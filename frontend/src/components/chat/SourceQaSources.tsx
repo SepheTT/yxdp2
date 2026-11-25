@@ -113,8 +113,9 @@ const sourceQaMarkdownComponents: Components = {
       const expanded = activeAnchor === anchor;
       return <button type="button" className="mx-0.5 rounded border border-primary/20 bg-surface-raised px-1.5 text-xs text-primary"
         aria-expanded={expanded} aria-controls={expanded ? panelId : undefined}
+        title={sourceQaLabel(sources[id])}
         onClick={event => expanded ? close() : void open({id, anchor, block, trigger: event.currentTarget})}>
-        {sourceQaLabel(sources[id])}
+        {sourceQaLabel(sources[id], true)}
       </button>;
     },
     p: ({node, children}) => <><p>{children}</p><SourceAfter block={node?.properties?.["data-qa-block"]}/></>,

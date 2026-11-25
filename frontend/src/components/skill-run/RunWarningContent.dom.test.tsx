@@ -18,6 +18,7 @@ require.cache[authId] = {id: authId, filename: authId, loaded: true, exports: {
 const { render, cleanup } = require("@testing-library/react");
 const { RunWarningContent } = require("./RunWarningContent");
 const { RunResultRenderer } = require("./RunResultRenderer");
+const warningProps = (warning: unknown) => { const { message, technical } = runWarningPresentation(warning); return { message, originals: technical && technical !== message ? [technical] : [] }; };
 try {
   for (const [warning, expected] of [
     ["consistency_review_incomplete", "这份结果还有引用需要对照原文核对。"],
@@ -28,7 +29,7 @@ try {
     [{ code: "patient_record_items_repaired_or_omitted", count: 2 }, "部分病历报告条目已修正或省略，请结合原文核对。"],
   ] as const) {
     role = "admin";
-    const view = render(<RunWarningContent warning={warning} technicalAccess />);
+    const view = render(<RunWarningContent {...warningProps(warning)} technicalAccess />);
     assert.ok(view.getByText(expected));
     const details = view.container.querySelector("details")!;
     assert.equal(details.open, false);
@@ -39,11 +40,11 @@ try {
     assert.equal(details.querySelector("pre")?.textContent, typeof warning === "string" ? warning : JSON.stringify(warning));
     cleanup();
     role = "member";
-    const member = render(<RunWarningContent warning={warning} technicalAccess />);
+    const member = render(<RunWarningContent {...warningProps(warning)} technicalAccess />);
     assert.equal(member.container.querySelector('details'), null);
     cleanup();
   }
-  const chinese = render(<RunWarningContent warning={{ message: "已删除 2 个未核实条目", code: "unknown" }} />);
+  const chinese = render(<RunWarningContent {...warningProps({ message: "已删除 2 个未核实条目", code: "unknown" })} />);
   assert.ok(chinese.getByText("已删除 2 个未核实条目")); cleanup();
   assert.equal(runWarningPresentation("文件缺失，请核对").message, "文件缺失，请核对");
   const original = "病历分析报告\n病历引用状态：not_found\n问题提示；病历引用状态：partial；依据状态：source_verified\n原文：病历引用状态：not_found";

@@ -14,6 +14,7 @@ export type RunResultFacts = {
 export type RunResultStatusInput = {
   status: string | null | undefined;
   result_status_facts?: RunResultFacts | null;
+  result_kind?: "check" | "document" | "other";
 };
 
 export type RunResultStatus = (
@@ -45,7 +46,7 @@ export function additionalCheckNote(incomplete: boolean, needsManual: boolean): 
   return [incomplete ? "部分没查完" : "", needsManual ? "部分需人工" : ""].filter(Boolean).join("、");
 }
 
-export function getRunResultStatus({ status, result_status_facts: facts }: RunResultStatusInput): RunResultStatus | null {
+export function getRunResultStatus({ status, result_status_facts: facts, result_kind }: RunResultStatusInput): RunResultStatus | null {
   if (!status) return null;
   const active = activeStatuses.has(status);
   const successful = successfulStatuses.has(status);
@@ -61,10 +62,10 @@ export function getRunResultStatus({ status, result_status_facts: facts }: RunRe
   if (interrupted || facts?.state === "incomplete") {
     return { label: "没跑完", variant: "warning" };
   }
+  if (facts?.needs_manual === true || facts?.kind === "check" && facts.state === "coverage_unknown") {
+    return { label: "需人工", variant: "warning" };
+  }
   if (facts?.kind === "check") {
-    if (facts.needs_manual === true || facts.state === "coverage_unknown") {
-      return { label: "需人工", variant: "warning" };
-    }
     if (facts.state === "complete" && facts.can_claim_clear === true) {
       return { label: "未见问题", variant: "success" };
     }
@@ -72,9 +73,9 @@ export function getRunResultStatus({ status, result_status_facts: facts }: RunRe
   if (facts?.kind === "other" && facts.state === "complete") {
     return { label: "已完成", variant: "success" };
   }
-  return facts?.kind === "other"
-    ? { label: "已完成", variant: "secondary" }
-    : { label: "已完成", variant: "secondary", detailNote: "这次没有记录检查结论" };
+  return facts?.kind === "check" || (!facts || facts.kind === "unknown") && result_kind === "check"
+    ? { label: "已完成", variant: "secondary", detailNote: "这次没有记录检查结论" }
+    : { label: "已完成", variant: "secondary" };
 }
 
 export function getRunResultSummary(run: RunResultStatusInput): string | undefined {

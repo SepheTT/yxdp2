@@ -73,8 +73,16 @@ const locationDate = /^(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{4}年\d{1,2}月\d{1,2}�
 const locationHeading = /^(?:[【《（(][\u3400-\u9fff][\u3400-\u9fff\d、，（）() /-]{0,44}[】》）)]|[\u3400-\u9fff][\u3400-\u9fff、（）() ]{0,40}(?:章|节|条款|用药|说明))$/;
 const locationNumberedItem = new RegExp(`^(?:段落|条目)\\s*${ordinal}$`);
 
-export function sourceQaLabel(source?: SourceQaSource): string {
-  const title = source?.title?.trim() || "资料";
+export function sourceQaLabel(source?: SourceQaSource, compact = false): string {
+  let title = source?.title?.trim() || "资料";
+  if (compact) {
+    if (source?.source_type === "label_package") {
+      title = title.replace(/\s*[（(].*$/, "") || title;
+    }
+    title = title.replace(/\.(?:pdf|docx?|txt|md|rtf|xlsx?|pptx?)$/i, "") || title;
+    const characters = Array.from(title);
+    if (characters.length > 22) title = characters.slice(0, 22).join("") + "…";
+  }
   const locator = typeof source?.locator === "string" ? source.locator.trim() : "";
   const positions = locator.split(/\s*[·｜|，,]\s*|(?<=[页日条节】])\s+(?=第\s*\d|\d{4}[-/])|(?<=\d)\s+(?=第\s*\d)/)
     .filter(part => locationOrdinal.test(part) || locationDate.test(part) || locationHeading.test(part) || locationNumberedItem.test(part));

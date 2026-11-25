@@ -103,6 +103,28 @@ test('originals format headings and lists while keeping comparison signs and lit
   assert.equal(excerpt.getByRole('listitem').textContent,'没有键和值\n**原字**');
   assert.ok(excerpt.getByText(/> 5 - 5/));
 });
+test('a frozen HIS field is labeled and read as record evidence without masking a true reference gap', () => {
+  const check=item(1,'issue');
+  const quote='"diagnosis": "合成诊断"';
+  const record={...check.basis[0],role:'background' as const,wire_ref:'E0001',document_name:'',quote,
+    locator:{kind:'snapshot_detail' as const,version_id:'record-a',detail_id:'d',unit_id:'u',parse_run_id:'parse-a',
+      snapshot_sha256:'a'.repeat(64),manifest_sha256:'b'.repeat(64),record_document_id:'d',segment_index:0,
+      field:'data_content' as const,start:0,end:quote.length,detail_start:0,detail_end:quote.length}};
+  check.basis=[record];
+  check.basis_status.reference_original='not_found';
+  check.evidence_warnings=[{code:'reference_original_basis_missing'}];
+  const page=render(<CheckItemsReport report={value([check])}/>);
+  const findings=within(screen.getByRole('region',{name:'存在问题'}));
+  fireEvent.click(findings.getByRole('button',{name:'病历原文第1条 · 诊断'}));
+  assert.ok(detail().getByText('诊断：合成诊断'));
+  assert.ok(detail().getByText(/没有引用依据资料或作者规则的原文/));
+  assert.equal(detail().queryByText(/"diagnosis"/),null);
+  assert.equal(findings.queryByRole('button',{name:/依据原文第1条/}),null);
+
+  check.basis=[{...record,role:'reference_original',document_name:'合成依据'}];
+  page.rerender(<CheckItemsReport report={value([check])}/>);
+  assert.ok(findings.getByRole('button',{name:'依据资料《合成依据》'}));
+});
 test('50×6 table keeps findings and incomplete rows in view and can expand the rest',()=>{
   const v=value(Array.from({length:50},(_,n)=>Array.from({length:6},(_,aspect)=>({
     ...item(n+1,n===0&&aspect===0?'not_checked':n===1&&aspect===0?'issue':'no_concern'),
@@ -237,6 +259,48 @@ test('six known causes are counted once, an unknown cause stays independent, and
   pick(/记录8.*未完成/);
   assert.ok(screen.getByText('回答引用了其他对象的原文，未采用'));
   assert.doesNotMatch(page.container.textContent || '', /硬拦原文|硬拦结论/);
+});
+
+test('an unfinished table says the shared capacity cause once and keeps each unfinished item marked', () => {
+  const fixture = value([
+    ...Array.from({length: 6}, (_, n) => ({...item(n+1,'not_checked'), gap_reasons:['budget_exhausted']})),
+    {...item(7,'not_checked'), format_errors:['answer_structure_incomplete']},
+  ]);
+  fixture.table_review_contract = 'frozen_table_items_v1';
+  fixture.completion.stop_reason = 'input_cap';
+  const cause = '资料太多，部分内容没查完，请人工核对。';
+  fixture.result_completion = {
+    state:'incomplete', label:'未完成', coverage_known:true, expected:7, checked:0, manual_count:0,
+    issue_count:0, pending:[], manual:[], stop_reasons:[], can_claim_clear:false,
+    reader_attention:[{text:cause, sources:['runtime_limits','stop_reasons'], group:'coverage'}],
+    runtime_limits:{message:'单次输入放不下本次所需内容', visibility_version:1, hits:[], frozen_ref:null},
+  };
+  const view = render(<CheckItemsReport report={fixture} headerStatus="没跑完"/>);
+  assert.equal(view.getAllByText(cause).length, 1);
+  assert.doesNotMatch(view.container.textContent || '', /单次输入放不下|本次检查已达到使用限额|本次还有内容需要核对/);
+  const pending = within(view.getByRole('region',{name:'未完成的检查'}));
+  assert.equal(pending.getAllByRole('button',{name:/未完成$/}).length, 6);
+  assert.ok(pending.getByText('回答内容不完整，未采用'));
+  fireEvent.click(pending.getAllByRole('button',{name:/未完成$/})[0]);
+  assert.ok(detail().getByText('未完成'));
+  view.rerender(<CheckItemsReport report={fixture} headerStatus="没跑完" capacityReasonInAuthor/>);
+  assert.equal(view.queryByText(cause), null);
+  assert.equal(pending.getAllByRole('button',{name:/未完成$/}).length, 6);
+});
+
+test('manual items retain concrete reasons and the marker when the only text is generic', () => {
+  const fixture = value([
+    {...item(1,'manual_required'), review_reasons:['该项分析仍需人工核查。']},
+    {...item(2,'manual_required'), review_reasons:['该项分析仍需人工核查','缺少金额明细']},
+  ]);
+  delete fixture.evidence_policy;
+  delete fixture.coverage_snapshot!.packet_v2;
+  const view = render(<CheckItemsReport report={fixture}/>);
+  const manual = within(view.getByRole('region',{name:'需人工确认'}));
+  assert.equal(manual.getAllByRole('button',{name:'需人工'}).length, 2);
+  assert.equal(manual.getAllByText('转人工原因').length, 1);
+  assert.ok(manual.getByText(/缺少金额明细/));
+  assert.doesNotMatch(view.container.textContent || '', /该项分析仍需人工核查/);
 });
 
 for (const [kind, heading, text] of [

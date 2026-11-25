@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, Query
 
@@ -8,6 +8,7 @@ from app.api.deps import get_db, require_role
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
 from app.services.audit_service import (
+    list_audit_skills,
     list_audits,
     list_general_task_audits,
     list_mcp_audits,
@@ -33,6 +34,15 @@ def get_audits(
         date_from=date_from, date_to=date_to,
         page=page, page_size=page_size,
     ))
+
+
+@router.get("/skills")
+def get_audit_skills(
+    kind: Literal["general", "review"],
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+):
+    return ok(list_audit_skills(conn, kind=kind))
 
 
 @router.get("/mcp")

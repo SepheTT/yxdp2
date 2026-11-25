@@ -11,7 +11,7 @@ import json
 from app.core.database import fetch_one, loads_json
 from app.schemas.author_shape import AuthorShape, NOT_CHECKED, PENDING
 from app.services.author_result_edits import effective, run_edits
-from app.services.check_result_completion import saved_trace as completion_trace
+from app.services.check_result_completion import QUESTION_SCOPE_NOTE, saved_trace as completion_trace
 from app.services.runtime_limit_visibility import safe_for_saved_run as for_saved_run
 
 VIEW_SCHEMA = 'result_view/v1'
@@ -389,10 +389,12 @@ def attention_messages(view, *, reader=True):
         text = '停止原因：' + reason
         add(text, 'runtime_limits', 'coverage', [limit_message or text])
     if reader and scope and _OLD_SCOPE_RULE in scope:
-        scope = '本次按问题读取资料，其他内容是否需要检查尚未确认。'
-        if not active_limits and '本次按问题读取，覆盖范围待核对；' in limit_message:
-            scope = _reader_material_words(limit_message)
-            add(scope, 'runtime_limits', 'coverage', [limit_message])
+        scope = QUESTION_SCOPE_NOTE
+    if reader and scope == QUESTION_SCOPE_NOTE and not active_limits and (
+            limit_message.endswith(scope) or limit_message.startswith('本次按问题读取，覆盖范围待核对；')):
+        if limit_message.endswith(scope):
+            scope = limit_message
+        add(scope, 'runtime_limits', 'coverage', [limit_message])
     if scope == '此技能无逐项清单，覆盖范围由技能自述':
         scope = None
     if writing and c.get('state') == 'incomplete':
@@ -570,7 +572,14 @@ def reader_explanations(value):
             value['analysis_result'] = {**analysis, **summaries}
     raw = [w for warnings in (value.get('warnings'), analysis.get('warnings') if isinstance(analysis, dict) else None)
            if isinstance(warnings, list) for w in warnings]
+    report = (analysis.get('output_object') or {}) if isinstance(analysis, dict) else {}
+    explained = ''
+    if isinstance(report, dict) and report.get('schema_version') == 'check_items/v1' and report.get('table_review_contract'):
+        explained = ' '.join(item['text'] for item in (value.get('result_completion') or {}).get('reader_attention', [])
+                             if 'stop_reasons' in item['sources'])
     messages = [_reference_warning(warning) if isinstance(warning, str) else warning for warning in raw]
+    if explained:
+        messages = [warning for warning in messages if not _explained_stop_warning(warning, explained)]
     if messages != raw:
         value['reader_warnings'] = []
         for message in messages:
@@ -615,6 +624,12 @@ def _stop_reached(warning):
     return STOP_LABELS.get(code.group(1)) if code else None
 
 
+def _explained_stop_warning(warning, explained):
+    stop = _stop_reached(warning) if isinstance(warning, str) else None
+    reader = _reader_stop(stop) if stop else None
+    return bool(stop) and (stop in explained or bool(reader) and reader in explained)
+
+
 def run_without_knowledge_scope(run):
     options = loads_json((run or {}).get('options_json'), {}) or {}
     snapshot = loads_json((run or {}).get('skill_version_snapshot_json'), {}) or {}
@@ -631,7 +646,7 @@ def with_run_warnings(view, warnings, *, admin=False, uses_files=None, empty_kno
     shown = [w for w in warnings if not silent_warning(w, warnings)
              and not (w in REPORT_LEVEL_WORDS and explained) and not (w == FILE_NOTICE and uses_files is False)
              and not (w == NO_KNOWLEDGE_DOCS and view.get('writing_metrics') is not None and empty_knowledge_scope)
-             and not (_stop_reached(w) and _stop_reached(w) in said)]
+             and not _explained_stop_warning(w, said)]
     translated = [REPORT_LEVEL_WORDS.get(w) or (f'停止原因：{label}' if (label := _stop_reached(w)) else attention_text(w, reader=reader))
                   for w in shown]
     plain = [w if re.search(r'[\u3400-\u9fff]', w)

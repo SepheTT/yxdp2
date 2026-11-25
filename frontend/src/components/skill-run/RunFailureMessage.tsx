@@ -1,6 +1,8 @@
 import { interruptionMessage, serviceInterrupted } from '@/lib/run-interruption';
 import { AdminTechnicalDetails } from '@/components/shared/AdminTechnicalDetails';
 
+export const SYSTEM_ERROR_MESSAGE = '运行遇到系统错误，请稍后重新运行。';
+
 /** Shared by the full report and its chat card; preserve the original for diagnosis. */
 export function RunFailureMessage({ status, error, stage, userMessage, technicalAccess }: {
   status: string; error: string; stage?: string | null; userMessage?: string; technicalAccess?: boolean;
@@ -13,7 +15,7 @@ export function RunFailureMessage({ status, error, stage, userMessage, technical
     : stage === 'provider_quota_exhausted' ? '模型账号额度不足，已暂停，充值后可继续'
     : error === 'writing_full_source_too_large' ? '这份病历太长，当前写作方式一次读不完'
     : error === 'record_writing_incomplete' ? '本次写作未完成，已生成的正文保留。'
-    : technical && !missingFields ? userMessage || '运行遇到系统错误，请稍后重新运行。' : error;
+    : technical && !missingFields ? userMessage || SYSTEM_ERROR_MESSAGE : error;
   const original = stage && stage !== error ? `${stage}：${error}` : error;
   return <div className="space-y-1 text-sm">
     <p>{message}</p>

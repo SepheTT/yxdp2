@@ -1,6 +1,6 @@
 import {cleanSourceTitle, readerCitationNotice} from "@/lib/result-markdown";
 import type {CheckItem, CheckItemsReportValue} from './CheckItemsReport';
-import {frozenRecordLabel} from '@/lib/record-field-labels';
+import {formatRecordFieldExcerpt, frozenRecordLabel} from '@/lib/record-field-labels';
 import {resultObjectLabel} from '@/lib/result-reader-labels';
 import {resultStatus, resultVisibility} from '@/lib/result-visibility';
 import {packetCategory, packetLabels, type PacketCategory} from './packet-result-presentation';
@@ -132,12 +132,22 @@ function formatEvidenceLabel({base, ordinals}: EvidenceLabel): string {
   return ordinals.length ? `${base}（${ordinals.join('、')}）` : base;
 }
 
+export function packetRecordFieldExcerpt(basis: CheckItem['basis'][number], report: CheckItemsReportValue) {
+  if (basis.role !== 'background' && basis.role !== 'object_original') return;
+  const loc = basis.locator;
+  if (loc?.kind !== 'snapshot_detail' || !loc.detail_id || !loc.version_id || loc.version_id !== report.encounter_ref?.version_id) return;
+  const formatted = formatRecordFieldExcerpt(basis.quote || '');
+  return formatted !== basis.quote && formatted ? formatted : undefined;
+}
+
 function evidenceLabels(item: CheckItem, unfinished: boolean, report: CheckItemsReportValue): EvidenceLabel[] {
   let number = 0;
   const labels = item.basis.map(basis => {
     if (unfinished || basis.role !== 'object_original') number++;
     if (basis.role === 'object_original') return '本条原文';
     if (basis.role === 'local_rule_original') return isSkillRule(basis, report) ? '技能规则原文' : '本院规则原文';
+    const recordField = packetRecordFieldExcerpt(basis, report);
+    if (recordField) return `病历原文第${number}条 · ${recordField.split('：', 1)[0]}`;
     const name = cleanSourceTitle(basis.document_name || "");
     if (basis.role === 'reference_original' && name) return `依据资料《${name}》`;
     const description = name || (basis.role === 'background' && typeof basis.quote === 'string' ? cleanSourceTitle(basis.quote.split('\n')[0]).slice(0, 24) : '');
@@ -160,7 +170,7 @@ function reportEvidenceRefLabels(item: CheckItem, excerpts: EvidenceLabel[]): Ma
     if (!ref) continue;
     const excerpt = excerpts[index];
     const byBase = byRef.get(ref) ?? new Map<string, number[]>();
-    const base = excerpt.base.startsWith('依据原文第') ? excerpt.base.split(' · ', 1)[0] : excerpt.base;
+    const base = /^(?:依据|病历)原文第/.test(excerpt.base) ? excerpt.base.split(' · ', 1)[0] : excerpt.base;
     const ordinals = byBase.get(base) ?? [];
     ordinals.push(...excerpt.ordinals);
     byBase.set(base, ordinals);
@@ -194,7 +204,7 @@ export function displayProse(text: string, item: CheckItem, report: CheckItemsRe
   return displayFindingProse(replaceObjectHandles(text, handleLabels))
     .replace(EVIDENCE_RANGE, '多条材料')
     .replace(EVIDENCE_REF, ref => refs.get(ref) ?? '其他材料')
-    .replace(/背景资料\s*依据原文第(\d+)条/g, '背景资料第$1条')
+    .replace(/背景资料\s*(?:依据|病历)原文第(\d+)条/g, '背景资料第$1条')
     .replace(/规则\s*((?:本院|技能)规则原文)/g, '$1')
     .replace(LABEL_CODE, code => {
       const words = Object.entries(aliases).filter(([, value]) => value === code).map(([word]) => word);
@@ -234,7 +244,8 @@ export function buildPacketResultModel(report: CheckItemsReportValue) {
     const raw = category === 'not_checked' && !blockedOriginal
       ? item.raw_answer?.reason ?? (item.origin === 'host_missing' ? '' : item.reason) : '';
     const reviewReasons = !layered && category === 'manual_required'
-      ? [...new Set((item.review_reasons || []).filter(reason => typeof reason === 'string' && /[\u3400-\u9fff]/.test(reason))
+      ? [...new Set((item.review_reasons || []).filter(reason => typeof reason === 'string' && /[\u3400-\u9fff]/.test(reason)
+          && reason.trim().replace(/。$/, '') !== '该项分析仍需人工核查')
           .map(readerCitationNotice))] : [];
     return {item, itemIndex, category, object: byId.get(item.object_id)!, aspect: aspectById.get(item.check_id)!,
       sourceLabels, reviewReasons, blockedOriginal, reason: showText(item.reason), rawReason: showText(raw), recommendation: showText(item.recommendation)};

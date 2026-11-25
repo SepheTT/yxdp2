@@ -454,7 +454,7 @@ def build_visibility(*, report=None, status=None, trace=None, frozen=None,
 
 
 def message(entries, *, report=None, completion=None, version=None):
-    from app.services.check_result_completion import required_material_coverage, question_scoped_delivery
+    from app.services.check_result_completion import QUESTION_SCOPE_NOTE, required_material_coverage, question_scoped_delivery
     report = report or {}
     coverage = required_material_coverage(report)
     expected, delivered = coverage.get('expected_count'), coverage.get('delivered_count')
@@ -465,8 +465,7 @@ def message(entries, *, report=None, completion=None, version=None):
         missing_delivery = type(expected) is int and type(delivered) is int and expected > delivered
         if (missing_delivery and not model_gap and question_scoped_delivery(report, version)
                 and completion and completion['state'] == 'coverage_unknown'):
-            return (f'本次按问题读取，覆盖范围待核对；{material_scope}{expected}条材料、实际交付{delivered}条，'
-                '其余条目未全读，尚未确认是否属于本次要求；请按当前问题核对范围，必要时补读。')
+            return QUESTION_SCOPE_NOTE
         if completion and completion['state'] == 'incomplete' and (model_gap or missing_delivery):
             text = '本次未完成' + ('：仍有要求未检查' if model_gap else '')
             if type(expected) is int and type(delivered) is int and expected > delivered:

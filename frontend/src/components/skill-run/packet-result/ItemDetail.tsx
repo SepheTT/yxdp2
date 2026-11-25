@@ -7,7 +7,7 @@ import {citationLocationLabel, hasPdfRowLocation} from '@/lib/patient-record-loc
 import {downloadSupplementSource, getPatientRecordPageContent, getSupplementSource, type PatientRecordPageContent, type ResultSource} from '@/lib/api';
 import type {CheckItem, CheckItemsReportValue, TableSourceOwner} from '../CheckItemsReport';
 import {originalSourceLinks} from '../ReportSources';
-import {evidenceWarningText, isLayeredReport, isSkillRule, type ReportItem} from '../packet-result-model';
+import {evidenceWarningText, isLayeredReport, isSkillRule, packetRecordFieldExcerpt, type ReportItem} from '../packet-result-model';
 import {packetAuthorWord, unfinishedExplanation} from '../packet-result-presentation';
 
 type Basis = CheckItem['basis'][number];
@@ -68,6 +68,7 @@ function SourceCard({entry, index, report, tableSource, technicalAccess, localNo
 }) {
   const [showTable, setShowTable] = useState(false);
   const {item} = entry, basis = item.basis[index];
+  const recordField = packetRecordFieldExcerpt(basis, report);
   const {status, unchecked, messages} = sourceReview(item, basis);
   const recordSource = basis.role === 'object_original' || basis.role === 'background';
   const supplementary = basis.source_kind === 'supplement' || basis.channel?.startsWith('supplement');
@@ -112,8 +113,8 @@ function SourceCard({entry, index, report, tableSource, technicalAccess, localNo
       {pdfSource.quote && <RecordExcerpt text={pdfSource.quote} highlighted={false} format="record-fields"/>}
     </>)}
     {!tableOpened && !pdfSource && (basis.quote ? <blockquote className="mt-1 whitespace-pre-wrap break-words rounded-md bg-secondary/50 px-3 py-2 text-sm">
-      {/^[\s]*["[{#*-]/.test(basis.quote) ? <RecordExcerpt text={basis.quote} highlighted={false}
-        format="record-fields" /> : basis.quote}
+      {recordField || (/^[\s]*["[{#*-]/.test(basis.quote) ? <RecordExcerpt text={basis.quote} highlighted={false}
+        format="record-fields" /> : basis.quote)}
     </blockquote>
       : <p className="text-sm text-muted-foreground">本项未提供原文摘录。</p>)}
     {supplementary && <Supplement source={basis}/>}
@@ -130,9 +131,9 @@ export function reportItemExplanation(entry: ReportItem, report: CheckItemsRepor
   return unfinishedExplanation(entry.item, columns?.columns?.length !== 0);
 }
 
-export function ItemDetail({entry, report, sourceIndex, headingId, tableSource, expanded = false, technicalAccess}: {
+export function ItemDetail({entry, report, sourceIndex, headingId, tableSource, expanded = false, technicalAccess, causeShownAbove}: {
   entry?: ReportItem; report: CheckItemsReportValue; sourceIndex?: number; headingId: string; tableSource?: TableSourceOwner; expanded?: boolean;
-  technicalAccess?: boolean;
+  technicalAccess?: boolean; causeShownAbove?: boolean;
 }) {
   const target = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -141,14 +142,14 @@ export function ItemDetail({entry, report, sourceIndex, headingId, tableSource, 
   return <aside className="pr-detail space-y-3" aria-labelledby={headingId}>
     <h3 id={headingId} className="font-semibold">原文</h3>
     {entry ? <DetailBody key={entry.itemIndex} entry={entry} report={report} sourceIndex={sourceIndex}
-      selectedSource={target} tableSource={tableSource} expanded={expanded} technicalAccess={technicalAccess}/> :
+      selectedSource={target} tableSource={tableSource} expanded={expanded} technicalAccess={technicalAccess} causeShownAbove={causeShownAbove}/> :
       <p className="rounded-md border border-dashed border-faint p-3 text-sm text-muted-foreground">点表格中的状态，查看对应的理由和原文。</p>}
   </aside>;
 }
 
-function DetailBody({entry, report, sourceIndex, selectedSource, tableSource, expanded, technicalAccess}: {
+function DetailBody({entry, report, sourceIndex, selectedSource, tableSource, expanded, technicalAccess, causeShownAbove}: {
   entry: ReportItem; report: CheckItemsReportValue; sourceIndex?: number; selectedSource: React.Ref<HTMLElement>;
-  tableSource?: TableSourceOwner; expanded: boolean; technicalAccess?: boolean;
+  tableSource?: TableSourceOwner; expanded: boolean; technicalAccess?: boolean; causeShownAbove?: boolean;
 }) {
   const {item, category} = entry;
   const [originalOpen, setOriginalOpen] = useState(expanded);
@@ -186,8 +187,10 @@ function DetailBody({entry, report, sourceIndex, selectedSource, tableSource, ex
     <div><h4 className="font-semibold">{entry.object.name} · {entry.aspect.label}</h4>
       <p className="text-xs text-muted-foreground">{entry.object.label}</p></div>
     {explanation ? <div className="space-y-1">
-      {explanation.reason !== explanation.title && <p>{explanation.reason}</p>}
-      <p>{explanation.next}</p>
+      {causeShownAbove ? <p>未完成</p> : <>
+        {explanation.reason !== explanation.title && <p>{explanation.reason}</p>}
+        <p>{explanation.next}</p>
+      </>}
       {raw && <details><summary className="cursor-pointer text-muted-foreground">原回答（未采用）</summary>
         <p className="whitespace-pre-wrap"><MarkedText text={raw}/></p></details>}
     </div> : <div className="space-y-1">

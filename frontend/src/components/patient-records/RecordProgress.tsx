@@ -7,7 +7,7 @@ import {
   getPatientRecordProgress, listPatientRecordPages, retryPatientRecordPages, resumePatientRecordFacts, retryPatientRecordSnapshot,
   type PatientRecordPage, type PatientRecordProgress as Progress,
 } from "@/lib/api";
-import { patientRecordError, patientRecordReadTime, EMPTY_HIS_MESSAGE, PATIENT_RECORD_FACTS_PAUSED_STATUS } from "@/lib/patient-records";
+import { patientRecordError, patientRecordReadTime, EMPTY_HIS_MESSAGE, patientRecordFactsPausedNotice } from "@/lib/patient-records";
 import type { PageFilter } from "@/lib/patient-record-reading";
 
 export function progressText(progress: Progress): string {
@@ -79,8 +79,8 @@ export function RecordProgress({ versionId, canRetry, onFilter, onPage, onRetry,
     : qaIndex?.status === "failed" ? `失败：${qaIndex.reason || "请联系管理员"}` : "建立中";
   const facts = progress?.facts;
   const quotaPaused = facts?.error_code === "provider_quota_exhausted";
-  const factsText = quotaPaused ? "整理已暂停，请联系管理员后继续。" : facts?.notice || (facts?.status === "paused"
-    ? PATIENT_RECORD_FACTS_PAUSED_STATUS : facts?.status === "published"
+  const factsText = quotaPaused ? "整理已暂停，请联系管理员后继续。" : facts?.status === "paused"
+    ? patientRecordFactsPausedNotice(facts.notice) : facts?.notice || (facts?.status === "published"
     ? facts.failed ? "部分未能整理" : "已整理"
     : facts?.status === "failed" || (facts?.failed && facts.completed === facts.total)
       ? "整理未完成，原文仍可查阅"
@@ -147,7 +147,7 @@ export function RecordProgress({ versionId, canRetry, onFilter, onPage, onRetry,
       <p>{progress.processed_details ?? 0} / {progress.total_details ?? 0} 条明细</p>
       <p>读取时间：{patientRecordReadTime(progress.read_at)}</p>
       {progress.total_details !== 0 ? <p>{progress.is_readable ? "可查阅原文。" : "原文尚未就绪。"}</p> : null}
-      {facts && progress.total_details !== 0 ? <p>{factsText}。本次整理范围以已读入的资料为准。</p> : null}
+      {facts && progress.total_details !== 0 ? <p>{factsText.replace(/。$/, "")}。本次整理范围以已读入的资料为准。</p> : null}
     </>;
     return <section aria-label="处理进度" className="space-y-2 rounded-lg border p-3 text-sm">
       <div className="flex flex-wrap items-start justify-between gap-x-3">

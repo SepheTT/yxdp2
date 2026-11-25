@@ -25,7 +25,7 @@ class SkillRunsRoutingDiagnosticTests(unittest.TestCase):
         self.assertEqual(expected, _router_endpoints("app/api/v1/skill_runs.py"))
 
     def test_production_skill_runs_view_consumer_roster_matches_diagnostic(self):
-        expected_counts = {'api/v1/skill_test.py': 1, 'api/v1/chat.py': 1, 'services/skill_lifecycle_service.py': 1, 'services/run_artifact_service.py': 1, 'services/audit_service.py': 2, 'services/skill_run_router_service.py': 4}
+        expected_counts = {'api/v1/skill_test.py': 1, 'api/v1/chat.py': 1, 'services/skill_lifecycle_service.py': 1, 'services/run_artifact_service.py': 1, 'services/audit_service.py': 3, 'services/skill_run_router_service.py': 4}
         actual_counts: dict[str, int] = {}
         for path in APP_ROOT.rglob("*.py"):
             rel = path.relative_to(APP_ROOT).as_posix()

@@ -8,6 +8,7 @@ from unittest.mock import patch
 from openpyxl import load_workbook
 
 from app.services import skill_result_view_service as views
+from app.services.check_result_completion import QUESTION_SCOPE_NOTE
 from app.services.tool_runtime import reference_data_tools as reference
 
 
@@ -81,16 +82,14 @@ class ResultPresentationTests(unittest.TestCase):
         messages = value['reader_attention']
         self.assertEqual(len(messages), 1)
         self.assertIn('runtime_limits', messages[0]['sources'])
-        self.assertIn('已提供2条', messages[0]['text'])
-        self.assertNotIn('交付', messages[0]['text'])
+        self.assertEqual(messages[0]['text'], QUESTION_SCOPE_NOTE)
 
     def test_question_reading_without_limit_keeps_detail_and_both_batch_exports_in_sync(self):
         from app.services import skill_run_router_service as router
 
         from app.services.runtime_limit_visibility import build_visibility
         c = dict(completion(), state='coverage_unknown', pending=[], stop_reasons=[], runtime_limits={})
-        banner = '本次按问题读取，覆盖范围待核对；已列出5条材料、实际交付2条，' \
-            '其余条目未全读，尚未确认是否属于本次要求；请按当前问题核对范围，必要时补读。'
+        banner = QUESTION_SCOPE_NOTE
         report = dict(encounter_ref=dict(encounter_id='synthetic', version_id='v'),
                       material_coverage=dict(expected_count=5, delivered_count=2, pending_count=3))
         version = dict(_material_plan_snapshot=dict(plan=dict(ledger_mode='not_applicable')))
@@ -117,7 +116,7 @@ class ResultPresentationTests(unittest.TestCase):
                 row = views.result_reader_view(row, role='member')
                 detail = views.result_reader_view(dict(result_completion=dict(c, runtime_limits=visibility)), role='member')
                 expected = detail['result_completion']['reader_attention'][0]['text']
-                self.assertIn('已列出5条材料、已提供2条', expected)
+                self.assertEqual(expected.count(QUESTION_SCOPE_NOTE), 1)
                 self.assertIn(expected, [entry['text'] for entry in row['view']['attention']])
                 with patch.object(views, 'batch_rows', return_value=([row], SHAPE)):
                     runs = router._batch_children_as_shown(None, [run], user_id='reader', role='member')
@@ -399,7 +398,7 @@ class ResultPresentationTests(unittest.TestCase):
                     views.with_run_warnings(reader, [views.NO_KNOWLEDGE_DOCS]), role='member')
                 self.assertEqual([item['sources'] for item in member['attention']],
                                  [['runtime_limits', 'coverage'], ['warnings']])
-                self.assertIn('已提供2条', member['attention'][0]['text'])
+                self.assertEqual(member['attention'][0]['text'], QUESTION_SCOPE_NOTE)
                 self.assertEqual(member['attention'][1]['text'], '本次没有可读取的参考资料，未进行参考资料检索。')
                 self.assertEqual(member.get('supplementary_notes', []), supplements)
                 self.assertEqual(member['fields'], base['fields'])

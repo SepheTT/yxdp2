@@ -1240,6 +1240,7 @@ export type SkillRunDetail = {
   packet_progress?: PacketTrialProgress | null;
   item_review_report_hash?: string;
   capability_name?: string | null;
+  task_display_name?: string | null;
   capability_skill_id?: string | null;
   capability_version_id?: string | null;
   capability_version_label?: string | null;
@@ -7352,6 +7353,12 @@ export async function listAudits(
   query?: AuditQuery
 ): Promise<{ items: AuditItem[]; total: number; page: number; page_size: number }> {
   return requestJson(withQuery("/audits", query ?? {}));
+}
+
+export type AuditSkill = { skill_id: string; skill_name: string };
+
+export function listAuditSkills(kind: "general" | "review"): Promise<AuditSkill[]> {
+  return requestJson(withQuery("/audits/skills", { kind }));
 }
 
 // --- MCP Audit ---

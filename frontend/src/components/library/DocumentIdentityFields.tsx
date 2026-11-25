@@ -73,8 +73,11 @@ export function DocumentIdentityFields({
 
   const sourceChanged = identitySourceChanged(card, view);
   const staleFields = new Set(view.stale_filename_fields);
+  const showApprovalReasonInField = isLabel && card?.issues.includes("ambiguous_approval_number")
+    && (!card.product.approval_number || sourceChanged || staleFields.has("product.approval_number"));
   const issues = new Set(
-    (card?.issues ?? []).filter((issue) => !issue.startsWith("missing_")).map(identityIssueLabel)
+    (card?.issues ?? []).filter(issue => !issue.startsWith("missing_")
+      && !(showApprovalReasonInField && issue === "ambiguous_approval_number")).map(identityIssueLabel)
       .filter(label => !identityNoticeShown || label !== "原文需要进一步核对"),
   );
   if (sourceChanged) issues.add("资料已更新，识别结果待重新核对");
@@ -104,7 +107,9 @@ export function DocumentIdentityFields({
               <dd className="break-words">
                 {value && !sourceChanged && !staleFields.has(field) ? (
                   <>{value}{source && <> <span className="text-muted-foreground">{source}</span></>}</>
-                ) : <span className="text-muted-foreground">待确认</span>}
+                ) : key === "approval_number" && showApprovalReasonInField
+                  ? <span className="text-warning-fg">有多个候选，需核对</span>
+                  : <span className="text-muted-foreground">待确认</span>}
               </dd>
             </div>
           );

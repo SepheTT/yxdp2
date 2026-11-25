@@ -7,7 +7,7 @@ import {ItemReviewControl, useHasItemReview} from '@/components/result-view/Item
 import type {CheckItemsReportValue, TableSourceOwner} from './CheckItemsReport';
 import {buildPacketResultModel, reportSummary, type Finding, type ReportItem, type PacketResultSummary} from './packet-result-model';
 import {ItemDetail, reportItemExplanation} from './packet-result/ItemDetail';
-import {packetLabels} from './packet-result-presentation';
+import {packetLabels, tableCapacityAttention, tableCapacityStop} from './packet-result-presentation';
 import {NotesLine} from './packet-result/NotesLine';
 import {RuntimeLimitNotice} from './RuntimeLimitNotice';
 import {isPlatformResultState} from '@/lib/run-result-status';
@@ -24,9 +24,10 @@ const stopReasons: Record<string, string> = {
 type Selection = {itemIndex: number; sourceIndex?: number};
 type Model = ReturnType<typeof buildPacketResultModel>;
 
-export function PacketCheckItemsReport({report, inProgress, readOnly, tableSource, packetSummary, authorReferenceId, headerStatus, referenceReasonInAuthor, technicalAccess}: {
+export function PacketCheckItemsReport({report, inProgress, readOnly, tableSource, packetSummary, authorReferenceId, headerStatus, referenceReasonInAuthor, capacityReasonInAuthor, technicalAccess}: {
   report: CheckItemsReportValue; inProgress: boolean; readOnly: boolean; tableSource?: TableSourceOwner;
   packetSummary?: PacketResultSummary; authorReferenceId?: string; headerStatus?: string; referenceReasonInAuthor?: boolean;
+  capacityReasonInAuthor?: boolean;
   technicalAccess?: boolean;
 }) {
   const model = useMemo(() => buildPacketResultModel(report), [report]);
@@ -44,6 +45,10 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
   const stop = c?.stop_reason === 'tool_call_repeated' && completeBeforeStop ? null
     : c?.stop_reason && (stopReasons[c.stop_reason] || '本次已停止，请查看逐项未完成原因');
   const runtimeLimit = coverage?.runtime_limits;
+  const capacityStop = tableCapacityStop(report);
+  const capacityAttention = tableCapacityAttention(report);
+  const causeShownAbove = (explanation: ReturnType<typeof reportItemExplanation>) => !!capacityStop &&
+    (explanation.capacity === capacityStop || explanation.capacity === 'budget_exhausted');
   const unfinishedGroups = new Map<string, {explanation: ReturnType<typeof reportItemExplanation>; entries: ReportItem[]}>();
   for (const entry of model.unfinished) {
     const explanation = reportItemExplanation(entry, report);
@@ -53,23 +58,25 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
     group.entries.push(entry);
     unfinishedGroups.set(key, group);
   }
-  const stopGrouped = [...unfinishedGroups.values()].some(group => group.explanation.title === stop
+  const stopGrouped = !capacityStop && [...unfinishedGroups.values()].some(group => group.explanation.title === stop
     || c.stop_reason === 'time_cap' && group.explanation.title === '检查时间已用完');
   const attention = coverage?.reader_attention?.filter(item => item.text !== coverage.label && item.text !== scopeNote &&
+    !(capacityReasonInAuthor && item === capacityAttention) &&
     item.text !== summary.referenceReason && item.sources.some(source => ['coverage_gap', 'runtime_limits', 'stop_reasons', 'evidence'].includes(source))
     && !(stopGrouped && (item.text === runtimeLimit?.message
       || item.text.includes(stop || '\0') || item.text.includes('检查时间已用完') && c.stop_reason === 'time_cap')));
   const limitText = runtimeLimit?.message?.replace(/^停止原因：/, "");
-  const hideLimitMessage = limitText?.startsWith('工具和参数连续重复')
+  const hideLimitMessage = !!capacityAttention || (limitText?.startsWith('工具和参数连续重复')
     ? completeBeforeStop || attention?.some(item => item.text === '部分内容没查完，请人工核对。'
         && item.sources.some(source => source === 'runtime_limits' || source === 'stop_reasons'))
     : limitText?.startsWith('一致性复核只查看了部分引用')
       ? attention?.some(item => item.text === '这份结果还有引用需要对照原文核对。' && item.sources.includes('evidence'))
-      : stopGrouped;
-  const hasProjectedStop = runtimeLimit?.message || attention?.some(item => item.sources.includes('stop_reasons'));
+      : stopGrouped);
+  const hasProjectedStop = capacityAttention || runtimeLimit?.message || attention?.some(item => item.sources.includes('stop_reasons'));
   const stopNote = !stopGrouped && !hasProjectedStop && stop && `${stop}${table && summary.complete && !c.host_missing_pairs ? '（各项结论已全部提交）' : ''}`;
-  const limitMessages = [runtimeLimit?.message, ...(runtimeLimit?.info_messages || [])];
-  const stopNotes = [...new Set([...(attention?.map(item => item.text) || []), stopNote]
+  const limitMessages = [hideLimitMessage ? undefined : runtimeLimit?.message, ...(runtimeLimit?.info_messages || [])];
+  const stopNotes = [...new Set([...(attention?.map(item => item === capacityAttention
+    ? item.text.replace(`还有 ${model.unfinishedCount} 项待处理。`, '') : item.text) || []), stopNote]
     .filter((note): note is string => typeof note === 'string' && !!note && !limitMessages.includes(note)))];
   const heading = [!(headerStatus && isPlatformResultState(summary.heading)) && summary.heading,
     summary.authorReferenceReview && '报告中有内容未核实'].filter(Boolean).join('，');
@@ -106,10 +113,11 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
           <h3 className="mb-2 font-semibold">未完成的检查</h3>
           <ul className="space-y-2 text-sm">
             {[...unfinishedGroups.values()].map(({explanation, entries}) => <li key={entries[0].itemIndex}>
-              <p>{entries.length > 1 ? `${entries.length} 项未完成 · ` : ''}{explanation.title}</p>
+              {!causeShownAbove(explanation) && <p>{entries.length > 1 ? `${entries.length} 项未完成 · ` : ''}{explanation.title}</p>}
               {entries.map(entry => <button type="button" key={entry.itemIndex} className="block text-primary underline"
                 onClick={() => select({itemIndex: entry.itemIndex})}>
                 {table && entry.object.rowLabel ? entry.object.rowLabel : `${entry.object.name} · ${entry.object.label}`} · {entry.aspect.label}
+                {causeShownAbove(explanation) && ' · 未完成'}
               </button>)}
             </li>)}
           </ul>
@@ -120,7 +128,8 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
         </section>}
       </div>
       <ItemDetail entry={current} report={report} sourceIndex={selected ? selection?.sourceIndex : undefined}
-        headingId={detailHeading} tableSource={tableSource} expanded={!!selected} technicalAccess={technicalAccess}/>
+        headingId={detailHeading} tableSource={tableSource} expanded={!!selected} technicalAccess={technicalAccess}
+        causeShownAbove={current?.category === 'not_checked' && causeShownAbove(reportItemExplanation(current, report))}/>
     </div>
   </div>;
 }

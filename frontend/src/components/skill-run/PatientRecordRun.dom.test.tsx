@@ -251,7 +251,7 @@ async function run() {
   render(React.createElement(RunResultRenderer, { detail: { run_id: "partial", status: "success", runner_scope: "general", events: [], record_version_status: "voided", analysis_result: { output: "未经投影的正文", output_object: report, patient_record_report: { contract: "patient_record" } } } }));
   assert.ok(screen.getByText("引用的病历版本已作废"));
   assert.ok(screen.getByRole("heading", { name: "已核实原文事实" }));
-  assert.ok(screen.getByRole("heading", { name: "分析结果（待人工审核）" }));
+  assert.ok(screen.getByRole("heading", { name: "发现的问题" }));
   assert.match(document.body.textContent || "", /💊阿司匹林100mg（本段部分内容未核实）/);
   assert.equal(screen.queryByText("被阻断的伪造事实"), null);
   assert.equal(screen.queryByText("未经投影的正文"), null);

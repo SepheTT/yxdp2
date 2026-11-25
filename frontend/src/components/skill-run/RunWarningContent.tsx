@@ -1,12 +1,12 @@
-import { runWarningPresentation } from "@/lib/run-warning-presentation";
 import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 
-export function RunWarningContent({ warning, technicalAccess }: { warning: unknown; technicalAccess?: boolean }) {
-  const { message, technical } = runWarningPresentation(warning);
+export function RunWarningContent({ message, originals = [], technicalAccess }: {
+  message?: string; originals?: string[]; technicalAccess?: boolean;
+}) {
   return <>
     {message && <p>{message}</p>}
-    {technical && technical !== message && <AdminTechnicalDetails authorized={technicalAccess === true}>
-      {() => <pre className="whitespace-pre-wrap break-words">{technical}</pre>}
+    {originals.length > 0 && <AdminTechnicalDetails authorized={technicalAccess === true}>
+      {() => <pre className="whitespace-pre-wrap break-words">{originals.join("\n")}</pre>}
     </AdminTechnicalDetails>}
   </>;
 }

@@ -61,7 +61,7 @@ class VisibilityTests(unittest.TestCase):
                         self.assertEqual((current,trace),before)
 
     def test_required_subset_does_not_rewrite_enumerated_counts_or_hide_model_gaps(self):
-        from app.services.check_result_completion import derive
+        from app.services.check_result_completion import QUESTION_SCOPE_NOTE, derive, required_material_coverage
         report = dict(encounter_ref=dict(encounter_id='synthetic',version_id='v'),facts=[],issues=[],
             ledger_status='not_applicable',ledger=[],gaps=[],material_coverage=dict(
                 expected_count=12,delivered_count=2,pending_count=10,question_scoped=True,
@@ -78,7 +78,9 @@ class VisibilityTests(unittest.TestCase):
         report['material_coverage']['required_delivered_count'] = 1
         report['material_coverage']['required_pending_count'] = 1
         self.assertEqual(derive(report,status='success')['state'],'coverage_unknown')
-        self.assertIn('本次必需2条材料、实际交付1条',build_visibility(report=report,status='success')['message'])
+        self.assertEqual(build_visibility(report=report,status='success')['message'], QUESTION_SCOPE_NOTE)
+        coverage = required_material_coverage(report)
+        self.assertEqual((coverage['expected_count'], coverage['delivered_count']), (2, 1))
         report['material_coverage']['required_expected_count'] = 'unknown'
         self.assertEqual(derive(report,status='success')['state'],'coverage_unknown')
         report['ledger_status'] = 'partial'

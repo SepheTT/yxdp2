@@ -315,13 +315,14 @@ test("paused classification without published facts says the original stays read
   data = {};
   structureStatus = "complete";
   currentSummary = { ...baseSummary, has_published: false,
-    facts: { status: "paused", label: "整理分类信息（已暂停）", completed: 0, total: 0, failed: 0 } };
+    facts: { status: "paused", label: "整理分类信息（已暂停）", completed: 0, total: 0, failed: 0,
+      notice: "分类信息整理已停用；文书目录完成后即可运行" } };
   const intervals: unknown[] = [];
   const original = window.setInterval;
   Object.defineProperty(window, "setInterval", { configurable: true, value: (...args: unknown[]) => { intervals.push(args); return 0; } });
   try {
     render(<RecordFacts progress={progressFor("paused")} hasPublished={currentSummary.has_published} versionId="paused" onLocate={() => {}} onPage={() => {}} />);
-    await waitFor(() => assert.ok(screen.getByText("分类信息整理已停用；文书目录完成后即可运行，原文仍可查阅")));
+    await waitFor(() => assert.ok(screen.getByText("这份病历没有整理成用药等分类明细，可先查看原件。")));
     assert.equal(screen.queryByText("文书目录整理完成后会自动开始。"), null);
     assert.equal(intervals.length, 0);
   } finally {
@@ -463,6 +464,34 @@ test("all medications share one review instruction and OCR headings have small r
     assert.ok(screen.getByRole("heading", { level: 5, name: "医师签名：" }));
     assert.ok(screen.getByText("药品编号 #123"));
     assert.equal(screen.queryByText(/^# /), null);
+  } finally { cleanup(); data = {}; }
+});
+
+test("medication dose units use one marker per row and one explanation", async () => {
+  const { cleanup, render, screen, within } = await import("@testing-library/react");
+  const { RecordFacts } = await import("./RecordFacts");
+  data = { medication_order: [
+    fact("medication_order", { name: "甲医嘱", dose: "0.2" }, { quality: "needs_review", missing_fields: { unit: "missing" } }),
+    fact("medication_order", { name: "乙医嘱", dose: "0.5" }, { quality: "needs_review", missing_fields: { unit: "missing", route: "source_conflict" } }),
+    fact("medication_order", { name: "丙医嘱", dose: "1", unit: "mg" }),
+    fact("medication_order", { name: "丁医嘱", dose: "2" }, { quality: "needs_review", missing_fields: { unit: "source_unbound" } }),
+    fact("medication_order", { name: "戊医嘱", dose: "0.1" }, { quality: "needs_review" }),
+  ] };
+  currentSummary = baseSummary;
+  try {
+    render(<RecordFacts versionId="v" hasPublished onLocate={() => {}} onPage={() => {}} />);
+    await screen.findByText("甲医嘱");
+    const row = (name: string) => within(screen.getByText(name).closest("tr")!);
+    assert.equal(screen.getAllByText(/带“单位待核”的剂量在原文中未能确认单位/).length, 1);
+    assert.equal(screen.queryByText("原文未能确认单位。"), null);
+    assert.equal(row("甲医嘱").getAllByText("单位待核").length, 1);
+    assert.equal(row("甲医嘱").queryByText("待核对", { exact: true }), null);
+    assert.ok(row("乙医嘱").getByText("途径与正文冲突，请对照原文。"));
+    assert.ok(row("丙医嘱").getByText("1 mg"));
+    assert.equal(row("丙医嘱").queryByText("单位待核"), null);
+    assert.ok(row("丁医嘱").getByText("单位在原始字段有记录，请核对正文。"));
+    assert.equal(row("戊医嘱").getAllByText("单位待核").length, 1);
+    assert.equal(row("戊医嘱").queryByText("待核对", { exact: true }), null);
   } finally { cleanup(); data = {}; }
 });
 

@@ -275,6 +275,38 @@ class OrganizeTests(unittest.TestCase):
         self.assertEqual(set(out['refs']), {'F1', 'R1', 'B1'})
         self.assertIn('F9', out['sections']['reason'])
 
+    def test_lowercase_record_citations_keep_only_existing_canonical_sources(self):
+        facts = [dict(fact_id='f1', assertion='年龄：42岁', raw_fields={'age': '42'}, record_evidence_status='verified'),
+                 dict(fact_id='f2', dimension='项目', assertion='合成事实甲', record_evidence_status='verified',
+                      record_refs=[dict(excerpt='合成原文甲', locator=dict(unit_id='u1'))]),
+                 dict(fact_id='f3', dimension='项目', assertion='合成事实乙', record_evidence_status='verified',
+                      record_refs=[dict(excerpt='合成原文乙', locator=dict(unit_id='u2'))])]
+        report = dict(facts=facts,
+                      issues=[dict(problem='合成问题', fact_ids=['f2'], basis_refs=[KB_BASIS], evidence_floor_verdict='已核对依据')],
+                      summary_notes=[], gaps=[], analysis_completion='completed')
+        shape = dict(kind='sections', conclusion=dict(options=['合理', '不合理']),
+                     sections=[dict(key='reason', title='理由', cited=True), dict(key='extra', title='说明', cited=True)])
+        _, catalog = svc.materials(dict(output_object=report))
+        self.assertEqual({key: item['fact_id'] for key, item in catalog.sources.items() if key.startswith('F')},
+                         {'F1': 'f2', 'F2': 'f3'})
+        self.assertEqual(svc.prose_source_ids('维生素b1。[B12]、r2切除。', catalog.sources), set())
+        self.assertEqual(svc.prose_source_ids('（见事实f2、f1）和【出处：b1】。', catalog.sources), {'F1', 'B1'})
+        out = svc.organize(version(shape), dict(status='success', output_object=report), call_model=lambda m, t: reply(
+            {'结论': '不合理', '理由': '见事实f2；（事实f1）', '说明': '另一段',
+             '_sources': {'理由': ['b1', 'B1', 'f1'], '说明': ['f2']}}))
+        self.assertEqual(set(out['refs']), {'F1', 'R1', 'B1'})
+        self.assertEqual(out['refs']['F1']['fact_id'], 'f2')
+        self.assertEqual(out['refs']['R1']['quote'], '合成原文甲')
+        self.assertEqual(out['sources'], {'reason': ['B1'], 'extra': ['F1']})
+        self.assertEqual(out['unverified'], ['reason'])
+
+        report.update(issues=[], summary_notes=[dict(text='依据见事实f2。', fact_ids=['f2'])])
+        clean = svc.organize(version(shape), dict(status='success', output_object=report), call_model=lambda m, t: reply(
+            {'结论': '合理', '理由': '无可疑记录', '说明': ''}))
+        self.assertEqual(clean['notes'], ['依据见事实f2。'])
+        self.assertEqual(set(clean['refs']), {'F1', 'R1'})
+        self.assertEqual(clean['refs']['F1']['fact_id'], 'f2')
+
     def test_record_report_keeps_the_platform_s_manual_marks_and_states_gaps_itself(self):
         fact = dict(fact_id='f1', dimension='用药', assertion='甲泼尼龙 8mg qd', record_evidence_status='verified',
                     record_refs=[dict(excerpt='注射用甲泼尼龙琥珀酸钠 8mg iv drip qd', locator=dict(unit_id='u1'))])

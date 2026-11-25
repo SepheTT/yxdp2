@@ -183,7 +183,7 @@ class ProductionSkillRunsViewConsumerRosterTests(unittest.TestCase):
         expected_counts = {
             "api/v1/chat.py": 1,
             "api/v1/skill_test.py": 1,
-            "services/audit_service.py": 2,
+            "services/audit_service.py": 3,
             "services/general_task_service.py": 1,
             "services/run_artifact_service.py": 1,
             "services/scheduled_task_service.py": 1,

@@ -1192,9 +1192,11 @@ def _pinned_chat_read_base(conn: Any, run_id: str) -> dict[str, Any] | None:
 def _run_display_metadata(conn, run_id, detail):
     """Exact executed version, with a batch's pinned child as its display identity."""
     row = fetch_one(conn, """SELECT gr.skill_id,gr.skill_version_id,gr.user_id,gr.input_files_json,
-        s.skill_name,sv.version_label,sv.compiled_dsl_json,u.display_name AS operator_display_name
+        s.skill_name,st.task_name,sv.version_label,sv.compiled_dsl_json,u.display_name AS operator_display_name
         FROM general_runs gr JOIN skills s ON s.skill_id=gr.skill_id
-        JOIN skill_versions sv ON sv.skill_version_id=gr.skill_version_id
+        LEFT JOIN skill_versions sv ON sv.skill_version_id=gr.skill_version_id AND sv.skill_id=gr.skill_id
+        LEFT JOIN scheduled_tasks st ON gr.run_purpose='scheduled_task' AND st.task_id=gr.scheduled_task_id
+            AND st.skill_id=gr.skill_id AND st.user_id=gr.user_id
         LEFT JOIN users u ON u.user_id=gr.user_id WHERE gr.run_id=%s""", (run_id,)) or {}
     identity = dict(skill_id=row.get('skill_id'), skill_version_id=row.get('skill_version_id'),
                     skill_name=row.get('skill_name'), version_label=row.get('version_label'))
@@ -1250,6 +1252,7 @@ def _run_display_metadata(conn, run_id, detail):
     if isinstance(record_inputs, list):
         object_name = f'{len(record_inputs)} 份病历'
     return dict(capability_name=identity.get('skill_name'),
+                task_display_name=row.get('task_name'),
                 capability_skill_id=identity.get('skill_id'), capability_version_id=identity.get('skill_version_id'),
                 capability_version_label=identity.get('version_label'),
                 capability_version_number=numbers.get(identity.get('skill_version_id')),
