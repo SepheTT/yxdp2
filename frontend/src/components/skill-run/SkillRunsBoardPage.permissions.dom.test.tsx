@@ -243,7 +243,7 @@ void(async()=>{
    const detail=render(<SkillRunDetailPage runId={run.run_id}/>);
    const detailHeader=within(await detail.findByTestId('run-result-header'));
    assert.equal(detailHeader.getByText(label).className,badgeClass);
-   if (facts.has_issues) assert.ok(detailHeader.getByText('另有内容没跑完，另有内容需人工核对。'));
+   if (facts.has_issues) assert.ok(detailHeader.getByText('部分没查完、部分需人工。'));
    if (facts.kind==='other') assert.equal(detailHeader.queryByText('这次没有记录检查结论'),null);
    cleanup();
   }

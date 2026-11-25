@@ -41,6 +41,26 @@ class TestRunAnswerProjection(unittest.TestCase):
         project_run_answer(payload, result, trace=trace, technical_access=admin)
         return payload
 
+    def test_saved_citation_notice_is_projected_once_and_quotes_are_unchanged(self):
+        from app.services.tool_runtime.kb_citation_audit import KB_CITATION_UNVERIFIED_NOTICE, KB_CITATION_UNVERIFIED_WARNING
+
+        old = '⚠️ 原回答包含未核验出处，系统已移除相关引用；以下内容需人工核实。'
+        saved = f'{old}\n\n报告正文\n\n> {old}'
+        actual = self.project(saved, trace={})['output']
+        self.assertEqual(actual, f'{KB_CITATION_UNVERIFIED_NOTICE}\n\n报告正文\n\n> {old}')
+        self.assertEqual(self.project(actual, trace={})['output'], actual)
+        self.assertEqual(self.project(f'> {old}', trace={})['output'], f'> {old}')
+        warnings = [KB_CITATION_UNVERIFIED_WARNING, '其他提醒']
+        result = dict(output=saved, warnings=warnings)
+        for visible_output in (saved, '其他正文'):
+            payload = dict(status='success', warnings=warnings)
+            analysis = dict(output=visible_output, warnings=warnings)
+            project_run_answer(payload, result, trace={}, technical_access=False, analysis=analysis)
+            expected = ['其他提醒'] if visible_output == saved else warnings
+            self.assertEqual(payload['warnings'], expected)
+            self.assertEqual(analysis['warnings'], expected)
+        self.assertEqual(result['warnings'], warnings)
+
     def test_keep_markdown_sources_and_body_between_diagnostics(self):
         member = self.project(MIXED)
         admin = self.project(MIXED, admin=True)

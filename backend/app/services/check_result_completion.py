@@ -821,7 +821,7 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None, r
         label = f'已完成，需人工 {len(manual)} 项' if manual else '已完成'
     # Not an unchecked item: a statement about what the platform can prove.
     scope_note = ('此技能无逐项清单，覆盖范围由技能自述' if question else None if known else
-        '没有可核验的逐项检查结果，覆盖范围待核对')
+        '没有可核对的逐项结果，查了哪些还需确认。')
     if question_scoped_delivery(report, version) and material_delivery_missing(report):
         scope_note = ('本次按问题读取；其余预先整理的条目未全读，尚未确认是否属于本次要求。'
             '完成判断另以明确缺口、执行中断及实际提交为准。')

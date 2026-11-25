@@ -348,7 +348,7 @@ test('batch table has server conclusion counts/filtering, separate manual and co
  assert.ok(screen.getByRole('columnheader',{name:'结论'}));
  const problemRow=screen.getByText('病历 A').closest('tr')!;
  assert.ok(within(problemRow).getByText('有问题'));
- assert.ok(within(problemRow).getByText('另有内容没跑完，另有内容需人工核对'));
+ assert.ok(within(problemRow).getByText('部分没查完、部分需人工'));
  assert.ok(within(problemRow).getByText('主要问题：合成对象·合成方面'));
  assert.ok(screen.getByRole('columnheader',{name:'用时'}));assert.ok(screen.getByText('2 分 10 秒'));
  assert.equal(document.querySelectorAll('tbody tr').length,3);

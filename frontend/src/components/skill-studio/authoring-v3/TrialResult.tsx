@@ -11,7 +11,7 @@ import { RunResultStatusBadge } from "@/components/shared/RunResultStatusBadge";
 import { Button } from "@/components/ui/button";
 import type { AuthorResultView, SavedVersionPreviewDetail } from "@/lib/api";
 import { generalRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
-import { getRunResultStatus, type RunResultStatusInput } from "@/lib/run-result-status";
+import { additionalCheckNote, getRunResultStatus, type RunResultStatusInput } from "@/lib/run-result-status";
 import { runWarningPresentation } from "@/lib/run-warning-presentation";
 
 export type TrialReadback = SavedVersionPreviewDetail & Pick<RunResultStatusInput, "result_status_facts"> & {
@@ -70,10 +70,8 @@ export function TrialResult({ detail, sameMissingBasis, onChooseBasis, onAuthorV
       {status.label === "有问题" && (detail.result_status_facts?.state === "incomplete" || detail.result_status_facts?.needs_manual) &&
         !attention?.length && !completion?.pending?.length && !completion?.manual?.length &&
         <p className="text-sm text-muted-foreground">
-          {[
-            detail.result_status_facts?.state === "incomplete" && "另有内容没跑完",
-            detail.result_status_facts?.needs_manual && "另有内容需人工核对",
-          ].filter(Boolean).join("，")}。
+          {additionalCheckNote(detail.result_status_facts?.state === "incomplete",
+            detail.result_status_facts?.needs_manual === true)}。
         </p>}
     </div>}
     {detail.basis_material_unavailable && <div className="space-y-1 text-sm">

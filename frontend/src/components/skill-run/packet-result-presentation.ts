@@ -1,7 +1,7 @@
 import type {CheckItem, CheckItemsReportValue} from './CheckItemsReport';
 
 export type PacketCategory = 'no_concern' | 'issue' | 'manual_required' | 'not_checked' | 'not_applicable';
-export const packetLabels: Record<PacketCategory, string> = {no_concern:'未见问题',issue:'有问题',manual_required:'需人工核对',not_checked:'未完成',not_applicable:'不涉及'};
+export const packetLabels: Record<PacketCategory, string> = {no_concern:'未见问题',issue:'有问题',manual_required:'需人工',not_checked:'未完成',not_applicable:'不涉及'};
 /** The saved adoption and execution receipt owns completion; an outer HTTP/run status never does. */
 export function packetCategory(item: CheckItem): PacketCategory {
   if (item.adoption_status !== 'adopted' || !['completed','host_completed'].includes(item.execution_status || '')) return 'not_checked';
@@ -15,7 +15,9 @@ export function packetAuthorWord(item: CheckItem, report: CheckItemsReportValue)
   const raw=item.raw_answer?.label;
   if (raw && aliases[raw] === category) return {word:raw,corresponding:[]};
   const words=Object.entries(aliases).filter(([,code])=>code===category).map(([word])=>word);
-  if (words.length === 1) return {word:words[0],corresponding:[]};
+  if (words.length === 1 && !(category === 'manual_required' && words[0] === '待人工')) {
+    return {word:words[0],corresponding:[]};
+  }
   return {word:packetLabels[category],corresponding:words};
 }
 /** The saved basis_mode is derived from adopted citation roles; a cited author rule or bound reference is not "general". Saved results without the field keep the old rule. */

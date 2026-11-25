@@ -4,6 +4,7 @@ import json
 import re
 
 from app.services.common_result_exit_service import verify_submission
+from app.services.tool_runtime.kb_citation_audit import KB_CITATION_UNVERIFIED_NOTICE, KB_CITATION_UNVERIFIED_WARNING
 
 
 _FAILED = frozenset(('failed', 'cancelled', 'partial_failed', 'blocked'))
@@ -13,6 +14,7 @@ _EMPTY_OUTPUT = frozenset((
 ))
 _NO_ANSWER = '这次没有可查看的答复，请核对任务要求后重试。'
 _REFERENCE_GAP = '附加资料没能核对，可稍后重试。'
+_SAVED_CITATION_NOTICE = '⚠️ 原回答包含未核验出处，系统已移除相关引用；以下内容需人工核实。'
 _GENERIC_FAILURE = '运行遇到系统错误，请稍后重新运行。'
 _MISSING_KEYS_CODE = 'authoring_result_json_missing_keys'
 _FAILURE_MESSAGES = {
@@ -307,7 +309,12 @@ def project_run_answer(payload, result, *, trace, technical_access, analysis=Non
                     carrier[key] = None
             if not reader_error:
                 payload['answer_notice'] = _NO_ANSWER
+    shown_citation_notice = False
     if answer:
+        head, separator, body = (reader_text or '').partition('\n\n')
+        if head in (_SAVED_CITATION_NOTICE, KB_CITATION_UNVERIFIED_NOTICE):
+            reader_text = KB_CITATION_UNVERIFIED_NOTICE + separator + body
+            shown_citation_notice = not payload.get('result_view')
         carrier['output'] = reader_text
         _project_evidence_floor(carrier, output=reader_text, receipts=receipts)
     if diagnostics and not reader_error:
@@ -322,5 +329,12 @@ def project_run_answer(payload, result, *, trace, technical_access, analysis=Non
         _remove_diagnostic_echoes(payload, receipts, exact)
         if carrier is not payload:
             _remove_diagnostic_echoes(carrier, receipts, exact)
+    if shown_citation_notice:
+        # The visible paragraph already explains this warning. The saved audit is untouched.
+        for destination in (payload,) if carrier is payload else (payload, carrier):
+            for field in ('warnings', 'reader_warnings'):
+                if isinstance(destination.get(field), list):
+                    destination[field] = [warning for warning in destination[field]
+                                          if warning != KB_CITATION_UNVERIFIED_WARNING]
     if technical_access and (diagnostics or technical_errors):
         payload['answer_diagnostics'] = list(dict.fromkeys([*diagnostics, *technical_errors]))

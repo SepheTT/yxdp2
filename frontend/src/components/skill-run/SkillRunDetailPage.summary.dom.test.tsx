@@ -233,7 +233,7 @@ async function batchProgressCase() {
   await waitFor(() => assert.ok(process.getByText("共用时 50 秒，2 份完成，1 份没跑完。")));
   assert.equal(view.getByTestId("run-workbench-workspace").hidden, true);
   assert.ok(within(view.getByTestId("run-result-header")).getByText("有问题"));
-  assert.ok(view.getByText("另有内容没跑完，另有内容需人工核对。"));
+  assert.ok(view.getByText("部分没查完、部分需人工。"));
   fireEvent.click(resultTab);
   fireEvent.click(processTab);
   assert.ok(within(view.getByTestId("run-workbench-records")).getByText("共用时 50 秒，2 份完成，1 份没跑完。"));
