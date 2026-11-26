@@ -11,6 +11,8 @@ BUDGETS = {'patient_record_overview': 4000, 'prepare_record_materials': 8000, **
     'patient_record_list_records', 'patient_record_medication_list',
     'patient_record_search', 'patient_record_read_original', 'patient_record_qa')}}
 ENVELOPE_RESERVE = 700
+REPEATED_RESULT_NOTICE = (' 本调用与本次运行此前的一次调用完全相同，结果没有变化；直接使用已返回的结果继续或提交报告，'
+                          '不要重复同一调用。')
 OUTPUT_LIMITS = ContextVar('patient_record_output_limits', default={})
 
 
