@@ -281,11 +281,14 @@ class DecisionFactCollection:
                         self.session.material_sent[ref] = max(self.session.material_sent.get(ref, 0), len(text))
         budget.input_observer = sent
 
+    def next_observation_id(self):
+        return f'decision_read_{len(self.observations)+1}'
+
     def project(self, name, payload):
         if not name.startswith(('read_', 'search_', 'patient_record_')):
             return payload
         # Keep the complete tool return on the host, including empty/error reads.
-        ident = f'decision_read_{len(self.observations)+1}'
+        ident = self.next_observation_id()
         self.observations[ident] = dict(tool=name, payload=deepcopy(payload))
         self.last_action = name + ('：' + str(payload.get('error')) if not payload.get('ok') else '：尚未核验新事实')
         seen = set()

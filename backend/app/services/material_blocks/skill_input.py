@@ -22,7 +22,7 @@ from app.services.material_blocks.assembly import DeliverySet, Preparation, prep
 from app.services.material_blocks.run_budget import RunBudget, LIMITS, UNLEDGERED_MODEL_ATTEMPTS
 from app.services.material_blocks.runtime import select_materials, item_names
 from app.services.material_blocks.transaction import material_connection_scope, validate_report
-from app.services.patient_record_output_budget import encoded, paginate, OUTPUT_LIMITS
+from app.services.patient_record_output_budget import encoded, paginate, size, OUTPUT_LIMITS, REPEATED_RESULT_NOTICE
 from app.services.material_blocks.run_budget import estimate_tokens
 from app.services.structured_table_result_service import INPUT_PRESSURE
 from app.services.tool_loop_budget import _request_shape
@@ -34,6 +34,9 @@ READ_TOOLS = frozenset(('patient_record_overview', 'patient_record_list_records'
 # A first request above this share of the per-call input cap starts from the
 # catalogue instead: navigation and counts first, medication rows on demand.
 CATALOGUE_INPUT_RATIO = 0.5
+SEARCH_RESPONSE_CHARS = 4000
+HIT_PAGES_CHARS = 256
+DOCUMENT_NAVIGATION_CHARS = 1024
 # Free capacity rather than compute: reclaim enough at once to avoid frequent prefix rewrites.
 HISTORY_MIN_SAVINGS_RATIO = 0.20
 # Findings are durable working memory: retain only a bounded tail of tool data.
@@ -52,6 +55,79 @@ ORIGINAL_TOOLS = frozenset(('patient_record_read_original', 'patient_record_medi
 RECORD_CONTEXT_WINDOW_WARNING = ('[宿主提醒] 上下文将满，下列原文回执下一轮将移出上下文：{refs}。'
     '其中还要用的内容请现在用 record_finding 记下；移出后需要原文措辞时按 source_ref 补读。')
 BASIS_STUB_FIELDS = ('source_ref', 'document_name', 'page_no', 'section_title', 'heading')
+
+
+def _page_intervals(intervals, *, max_gap=0):
+    merged = []
+    for start, end in sorted(intervals):
+        if merged and start <= merged[-1][1] + 1 + max_gap:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def _page_label(start, end):
+    return f'p{start}' if start == end else f'p{start}–{end}'
+
+
+def _search_hit_pages(match_count, items, unfinished, limit):
+    pages = {item.get('page_no') for item in items if type(item.get('page_no')) is int}
+    if not pages:
+        return None
+    intervals = _page_intervals((page, page) for page in pages)
+    scope = '已查范围内命中' if unfinished else '本次查询命中'
+    prefix = f'{scope}（{match_count}次，{len(items)}个片段） '
+    limit = min(limit, HIT_PAGES_CHARS)
+    exact = prefix + '、'.join(_page_label(start, end) for start, end in intervals)
+    if size({'hit_pages': exact}) <= limit:
+        return exact
+
+    # Only gaps present between exact intervals can change the projection.
+    gaps = {right[0] - left[1] - 1 for left, right in zip(intervals, intervals[1:])}
+    suffix = f'；区间内有命中，共{len(pages)}页'
+    for gap in sorted(gaps):
+        merged = _page_intervals(intervals, max_gap=gap)
+        candidate = prefix + '、'.join(_page_label(start, end) for start, end in merged) + suffix
+        if size({'hit_pages': candidate}) <= limit:
+            return candidate
+    return None
+
+
+def project_document_navigation(items, limit=DOCUMENT_NAVIGATION_CHARS):
+    """Fit whole locators and disclose omitted coverage, including JSON overhead."""
+    groups = {}
+    for item in items:
+        kind = item.get('type') or '未识别'
+        intervals, ids = groups.setdefault(kind, ([], []))
+        start, end = item.get('start_page'), item.get('end_page')
+        if type(start) is int and type(end) is int and 0 < start <= end:
+            intervals.append((start, end))
+        elif item.get('source_kind') == 'mda_medcase' and item.get('record_document_id'):
+            ids.append(item['record_document_id'])
+    parts = []
+    for kind, (intervals, ids) in groups.items():
+        labels = [_page_label(start, end) for start, end in _page_intervals(intervals)] + list(dict.fromkeys(ids))
+        for index, label in enumerate(labels):
+            prefix = '、' if index else ('；' if parts else '') + kind + ' '
+            parts.append(prefix + label)
+    if not parts:
+        return None
+
+    limit = min(limit, DOCUMENT_NAVIGATION_CHARS)
+    full = ''.join(parts)
+    if size({'document_navigation': full}) <= limit:
+        return full
+    omission = '省略{}项，完整目录用patient_record_overview翻页'
+    best = omission.format(len(parts))
+    prefix = ''
+    for included, part in enumerate(parts, 1):
+        prefix += part
+        candidate = prefix + '；' + omission.format(len(parts) - included)
+        if size({'document_navigation': candidate}) > limit:
+            break
+        best = candidate
+    return best if size({'document_navigation': best}) <= limit else None
 
 
 def _source_refs(content):
@@ -394,6 +470,7 @@ class RecordSkillInput:
         self.supplement_files = supplements.frozen_inputs(conn, run_id)
         inputs = version.get('material_inputs') or {}
         self.input_mode, self.large_ledger, self.withheld_materials = 'fast', False, []
+        self.document_navigation = None
         with material_connection_scope(conn, cancelled):
             if self.plan['ledger_mode'] == 'medication_entries':
                 from app.services.material_blocks import medication_batches
@@ -419,7 +496,7 @@ class RecordSkillInput:
             if conn is not None and self.delivery.expected:
                 from app.services.material_blocks.label_catalog import freeze
                 freeze(conn, run_id, context['user_id'], list(self.delivery.expected.values()))
-        self._install_tools()
+        self._install_tools(search_navigation=True)
         from app.services.material_blocks.record_index import catalogue
         self.index_snapshot = deepcopy(self.index_objects())
         self.record_index = catalogue(self.index_snapshot)
@@ -487,6 +564,17 @@ class RecordSkillInput:
                 material['delivery'].update(payload_hash=hashlib.sha256(encoded(material).encode()).hexdigest(),
                     chars=len(encoded(material)))
         self._attach_pending_reads()
+        if self.record_overview:
+            messages = [dict(role='system', content=prompt), dict(role='user', content=user_input), self.message()]
+            estimated = estimate_tokens(loop_budget.payload(messages, tool_set.schemas, {}))
+            # Choose the mode and all material first. Navigation alone uses the spare room.
+            threshold = int(loop_budget.max_input * CATALOGUE_INPUT_RATIO)
+            remaining = 2 * (threshold - estimated) - 4
+            if remaining > 0:
+                self.document_navigation = project_document_navigation(self.record_overview.get('items', []), remaining)
+                messages[-1] = self.message()
+                if estimate_tokens(loop_budget.payload(messages, tool_set.schemas, {})) > threshold:
+                    self.document_navigation = None
         self.steps.append(dict(step='record_initial_input_composition', input_mode=self.input_mode,
             prompt_chars=len(prompt), user_input_chars=len(user_input),
             tool_schema_chars=len(encoded(tool_set.schemas)),
@@ -521,7 +609,7 @@ class RecordSkillInput:
             max_attempts=loop_budget.max_attempts, max_total_input=loop_budget.max_total_input,
             limit_sources=deepcopy(loop_budget.limit_provenance),
             supplement_reserve_tokens=min(12000, loop_budget.max_input // 4),
-            record_search_page_size=20, record_search_response_chars=4000,
+            record_search_page_size=20, record_search_response_chars=SEARCH_RESPONSE_CHARS,
             kb_search_content_chars=min(40000, loop_budget.max_input // 2),
             kb_search_budget_policy='up_to_10_x_4000_chars; quarter_request_tokens; shared_ranked_prefixes'))
 
@@ -900,7 +988,12 @@ class RecordSkillInput:
             if not locations:
                 return ToolDispatchResult(dict(ok=False, error_code='RECORD_INDEX_LOCATION_MISSING'))
             args = {k:v for k,v in locations[0].items() if k in ('page_no','unit_id','record_document_id')}
-        token = OUTPUT_LIMITS.set({'patient_record_search':4000})
+        from app.services.patient_record_slim_tools import SEARCH_FIRST_PAGE_OBSERVER
+        search_scan = []
+        def observe(match_count, items, unfinished):
+            search_scan.append((match_count, items, unfinished))
+        token = OUTPUT_LIMITS.set({'patient_record_search': SEARCH_RESPONSE_CHARS})
+        observer_token = SEARCH_FIRST_PAGE_OBSERVER.set(observe if name == 'patient_record_search' and args.get('cursor', 0) == 0 else None)
         try:
             with material_connection_scope(self.conn, self.cancelled):
                 result = self.tool_set.dispatch(name, args)
@@ -911,6 +1004,7 @@ class RecordSkillInput:
                 raise
             return fixable
         finally:
+            SEARCH_FIRST_PAGE_OBSERVER.reset(observer_token)
             OUTPUT_LIMITS.reset(token)
         payload = result.payload
         record_payload = payload.get('source_kind') == 'record'
@@ -949,6 +1043,18 @@ class RecordSkillInput:
                 + ORIGINAL_REREAD_INSTRUCTION +
                 '缺少实际给药/资料时保留该项人工缺口。'
                 'facts用fact_id；ledger每行含该药fact_ids/basis_refs；所有分析引用都列出，不输出无来源算术硬结论。')
+        if search_scan and payload.get('ok') is True and payload.get('page') == 1 and payload.get('has_more'):
+            # Budget the model's repeated-call shape, including a new notice key
+            # when search metadata was paged away from the first response.
+            repeated = dict(payload, notice=(str(payload.get('notice') or '') + REPEATED_RESULT_NOTICE).strip())
+            dispatch = getattr(self.tool_set, 'dispatch_context', None)
+            decision = getattr(dispatch, 'decision_session', None)
+            if decision is not None and decision.collection.active:
+                repeated['decision_observation_id'] = decision.collection.next_observation_id().ljust(len('decision_read_000'), '0')
+            remaining = SEARCH_RESPONSE_CHARS - size(repeated)
+            hit_pages = _search_hit_pages(*search_scan[-1], remaining)
+            if hit_pages is not None:
+                payload['hit_pages'] = hit_pages
         return result
 
     def navigation(self):
@@ -960,6 +1066,8 @@ class RecordSkillInput:
                 **{k:self.record_overview[k] for k in ('total', 'document_type_counts') if k in self.record_overview},
                 instruction='以上计数是整份病历的文书规模，下面的目录及预选页仅是导航入口，不代表全部病历。'
                     '快照文书用 record_document_id 读取；PDF 用 page_no 按页读取，也可直接使用目录项的 read_args。')
+            if self.document_navigation:
+                result['record_overview']['document_navigation'] = self.document_navigation
         if self.input_mode != 'fast':
             result['material_summary'] = self.material_summary
         if len(self.record_index_pages) > 1:
@@ -989,7 +1097,7 @@ class RecordSkillInput:
         return dict(role='user', content=encoded(dict(prepared_materials=self.materials,
             **self.navigation(), instruction=instruction)))
 
-    def _install_tools(self):
+    def _install_tools(self, *, search_navigation=False):
         from app.services.material_blocks import supplements
         for schema in self.tool_set.schemas:
             if schema['function']['name'] == 'patient_record_read_original':
@@ -1001,7 +1109,10 @@ class RecordSkillInput:
             if schema['function']['name'] == 'patient_record_search':
                 properties = schema['function']['parameters']['properties']
                 if 'page_size' in properties: properties['page_size']['default'] = 20
-                schema['function']['description'] = schema['function'].get('description', '') + ' 本次每页最多20条、4000字符；has_more=true时保持筛选翻next_cursor，候选不能引用。'
+                # Keep the schema's character budget unchanged so mode and material selection stay identical.
+                description = (' 每页≤20条、4000字；hit_pages用page_no读，或保持筛选翻next_cursor；不可引用。'
+                    if search_navigation else ' 本次每页最多20条、4000字符；has_more=true时保持筛选翻next_cursor，候选不能引用。')
+                schema['function']['description'] = schema['function'].get('description', '') + description
         tools = [
             ('prepare_record_materials', '读取冻结材料对象目录及未交付对象的位置；不产生判断，原文须补读。',
              dict(cursor=dict(type='integer', minimum=0), page_size=dict(type='integer', minimum=1, maximum=200)), [], self.objects),

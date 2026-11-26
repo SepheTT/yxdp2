@@ -1,5 +1,6 @@
 """Bounded catalog projections; no changes to Chat or citation validation."""
 import hashlib
+from contextvars import ContextVar
 from fastapi import HTTPException
 from app.services import patient_record_tools as old, patient_record_qa_evidence as evidence
 from app.services import patient_record_search as search
@@ -15,6 +16,8 @@ COMPACT_FIELDS = dict(
     exam_report=('name', 'conclusion', 'time'), vital_sign=('name', 'value', 'unit', 'time'),
     procedure=('name', 'date', 'assertion'), billing=('name', 'quantity', 'unit', 'amount', 'date'))
 NAVIGATION_NOTICE = '仅供导航，不能引用；返回有上限、可翻页。翻页保持筛选参数和 page_size。'
+# Optional in-process observer. Never put the unpaged set into the search result.
+SEARCH_FIRST_PAGE_OBSERVER = ContextVar('patient_record_search_first_page_observer', default=None)
 
 
 def navigation_notice(ctx):
@@ -185,13 +188,17 @@ def search_records(conn, ctx, version, run, args, call_id):
         items = [{k:m.get(k) for k in ('page_no','unit_id','representation','snippet','quality_grade',
             'recognition','scan_origin','page_handwriting_signal')} for m in scanned['items']]
     unfinished = bool(scanned['unsearched_pages']) or scanned.get('completeness',{}).get('status') not in (None,'complete')
-    return navigation_page(args, ctx, items, dict(
+    result = navigation_page(args, ctx, items, dict(
         status='partial' if unfinished else 'complete', total=len(items),
         match_count=scanned['match_count'], unsearched_pages=scanned['unsearched_pages'], search_scope=scope,
         **({'source_identity':scanned['source_identity']} if 'source_identity' in scanned else {}),
         citation_eligible=False, notice=(('限定范围内' if limited else '整份病历范围') +
             ('检索尚未完成。' if unfinished else '完成检索。')) + navigation_notice(ctx)),
         dict(**scope, keywords=words, include_other_text=args.include_other_text))
+    observer = SEARCH_FIRST_PAGE_OBSERVER.get()
+    if observer is not None and result['page'] == 1 and result['has_more']:
+        observer(scanned['match_count'], items, unfinished)
+    return result
 
 
 # Stated once per read_original response instead of on every unit.

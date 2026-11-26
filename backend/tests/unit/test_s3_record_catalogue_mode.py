@@ -15,6 +15,7 @@ from app.services.check_items_contract import render as render_check_items
 from app.services.material_blocks import skill_input
 from app.services.material_blocks.run_budget import estimate_tokens
 from app.services.material_blocks.skill_input import RecordSkillInput, CONTRACT, skill_report_prompt
+from app.services.patient_record_output_budget import size
 from app.services.patient_record_qa_evidence import digest
 from app.services.tool_loop_budget import ToolLoopBudget
 from app.services.tool_runtime.bound_document_input import BoundDocumentInput
@@ -85,6 +86,35 @@ class RecordCatalogueModeTests(unittest.TestCase):
 
     def mode_step(self, reader):
         return next(s for s in reader.steps if s['step'] == 'record_input_mode')
+
+    def test_document_navigation_preserves_gaps_and_physical_his_entry_points(self):
+        rows = [dict(type='甲', start_page=2, end_page=4), dict(type='甲', start_page=5, end_page=5),
+                dict(type='甲', start_page=9, end_page=9), dict(type=None, start_page=8, end_page=8),
+                dict(type='乙', start_page=None, end_page=None, source_kind='mda_medcase',
+                     record_document_id='frozen-doc')]
+        self.assertEqual(skill_input.project_document_navigation(rows), '甲 p2–5、p9；未识别 p8；乙 frozen-doc')
+        rows += [dict(type=f'类型{n}', start_page=n, end_page=n) for n in range(10, 400)]
+        short = skill_input.project_document_navigation(rows)
+        self.assertLessEqual(size(dict(document_navigation=short)), 1024)
+        self.assertRegex(short, r'省略\d+项，完整目录用patient_record_overview翻页$')
+        self.assertIsNone(skill_input.project_document_navigation(rows, 10))
+
+    def test_document_navigation_uses_first_message_headroom_after_material_selection(self):
+        self.add_medications(30, 20)
+        items = [dict(type=f'类别{n}', start_page=n, end_page=n) for n in range(1, 200)]
+        with patch.object(skill_input.Preparation, 'record_overview', return_value=dict(total=len(items), items=items)):
+            with patch.object(skill_input, 'project_document_navigation', return_value=None):
+                probe = self.make()
+                messages = [dict(role='system', content=self.prompt), dict(role='user', content='check'), probe.message()]
+                cutoff = 2 * (estimate_tokens(probe.loop_budget.payload(messages, probe.tool_set.schemas, {})) + 130)
+                old = self.make(max_input=cutoff)
+            new = self.make(max_input=cutoff)
+        previous, current = [json.loads(reader.message()['content']) for reader in (old, new)]
+        self.assertEqual(old.input_mode, new.input_mode)
+        navigation = current['record_overview'].pop('document_navigation')
+        self.assertIn('省略', navigation)
+        self.assertEqual(previous, current)
+        self.assertIn('record.medications', {m['block_id'] for m in current['prepared_materials']})
 
     def test_t1_260_orders_and_200k_remarks_enter_catalogue_mode_before_any_model_call(self):
         self.add_medications(260, 760)
@@ -237,7 +267,7 @@ class BoundDirectoryModeTests(unittest.TestCase):
                 payload.update(items=[dict(title=f'合成文书{args.get("cursor", 0)}')], total=3,
                     complete=True, next_cursor=None, citation_eligible=False)
             return ToolDispatchResult(payload)
-        names = ('patient_record_medication_list', 'read_skill_kb_section')
+        names = ('patient_record_medication_list', 'read_skill_kb_section', 'patient_record_search')
         tool_set = RuntimeToolSet(schemas=[dict(type='function', function=dict(name=n,
             parameters=dict(type='object', properties={}))) for n in names],
             executors={n: (lambda a, n=n: dispatch(n, a)) for n in names})
@@ -275,6 +305,16 @@ class BoundDirectoryModeTests(unittest.TestCase):
         self.assertEqual(reader.input_mode, 'fast')
         reader.loop_budget.input_sent(reader.messages())
         self.assertEqual(reader.delivery.navigation_sent, set(reader.delivery.expected))
+
+    def test_bound_document_keeps_its_original_search_description_and_output(self):
+        reader = self.make(8, 0)
+        schema = next(s['function'] for s in reader.tool_set.schemas if s['function']['name'] == 'patient_record_search')
+        self.assertIn('has_more=true', schema['description'])
+        self.assertNotIn('hit_pages', schema['description'])
+        self.assertNotIn('document_navigation', reader.message()['content'])
+        args = dict(keywords=['合成'], page_size=1)
+        expected = reader.tool_set.dispatch('patient_record_search', args).payload
+        self.assertEqual(reader.dispatch('patient_record_search', args).payload, expected)
 
 
 class OutOfScopeCountOnlyTests(unittest.TestCase):

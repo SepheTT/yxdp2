@@ -6236,10 +6236,9 @@ def run_tool_runtime_agent(
                         incomplete_tool_calls.pop(call_signature, None)
                         if record_input is not None and not (record_findings_active and tool_name == 'record_finding'):
                             if call_signature in completed_tool_calls and not empty_payload:
+                                from app.services.patient_record_output_budget import REPEATED_RESULT_NOTICE
                                 tool_payload = dict(tool_payload, notice=(
-                                    str(tool_payload.get('notice') or '') +
-                                    ' 本调用与本次运行此前的一次调用完全相同，结果没有变化；直接使用已返回的结果继续或提交报告，'
-                                    '不要重复同一调用。').strip())
+                                    str(tool_payload.get('notice') or '') + REPEATED_RESULT_NOTICE).strip())
                             completed_tool_calls.add(call_signature)
                             if record_findings_active and not empty_payload:
                                 completed_count = completed_record_call_counts.get(call_signature, 0) + 1
