@@ -1,5 +1,6 @@
 """Run shell functions with synthetic files/command doubles; never run Docker."""
 import gzip
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -137,10 +138,12 @@ compose() { { cat "$QDRANT_STUB"; cat; } | "$TEST_PYTHON" -; }
 backup_qdrant "$SNAPSHOT_BACKUP_ROOT"
 '''
         stub = '''
+import http.client
 import io
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import urllib.request
 
 def urlopen(req, timeout):
@@ -149,16 +152,22 @@ def urlopen(req, timeout):
     if req.selector == '/collections':
         result = {'collections': [{'name': 'documents'}]}
     elif req.method == 'POST':
-        result = {'name': 'daily snapshot.snapshot', 'checksum': 'fake-checksum'}
+        result = {'name': 'daily snapshot.snapshot', **json.loads(os.environ['QDRANT_SNAPSHOT_META'])}
     elif req.method == 'GET':
         if failure in ('download', 'both'):
             raise OSError('synthetic download failure')
+        if failure == 'truncated':
+            socket = SimpleNamespace(makefile=lambda *args: io.BytesIO(
+                b'HTTP/1.1 200 OK\\r\\nContent-Length: 10\\r\\n\\r\\nabc'))
+            response = http.client.HTTPResponse(socket)
+            response.begin()
+            return response
         return io.BytesIO(b'snapshot bytes')
     else:
         assert req.method == 'DELETE'
         file = Path(os.environ['SNAPSHOT_BACKUP_ROOT']) / 'documents/daily snapshot.snapshot'
         if failure not in ('download', 'both'):
-            assert file.read_bytes() == b'snapshot bytes'
+            assert file.read_bytes() == (b'abc' if failure == 'truncated' else b'snapshot bytes')
         if failure in ('delete', 'both'):
             raise OSError('synthetic delete failure')
         result = True
@@ -166,14 +175,26 @@ def urlopen(req, timeout):
 
 urllib.request.urlopen = urlopen
 '''
-        for failure in ('none', 'delete', 'download', 'both'):
+        metadata = {'size': len(b'snapshot bytes'), 'checksum': 'fake-checksum'}
+        cases = [
+            ('none', metadata, None),
+            ('delete', metadata, None),
+            ('download', metadata, 'OSError: synthetic download failure'),
+            ('both', metadata, 'OSError: synthetic download failure'),
+            ('truncated', {'size': 10}, 'size mismatch: expected 10, got 3'),
+            ('checksum_ok', {'checksum': hashlib.sha256(b'snapshot bytes').hexdigest()}, None),
+            ('checksum_mismatch', {'checksum': 'fake-checksum'}, 'checksum mismatch'),
+            ('no_metadata', {}, None),
+        ]
+        for failure, snapshot_meta, expected_error in cases:
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
                 stub_file = root / 'qdrant-stub.py'
                 stub_file.write_text(stub)
                 backup = root / 'backup'
                 result = run_shell(script, QDRANT_STUB=str(stub_file), TEST_PYTHON=sys.executable,
-                                   SNAPSHOT_BACKUP_ROOT=str(backup), QDRANT_FAILURE=failure)
+                                   SNAPSHOT_BACKUP_ROOT=str(backup), QDRANT_FAILURE=failure,
+                                   QDRANT_SNAPSHOT_META=json.dumps(snapshot_meta))
                 snapshot = '/collections/documents/snapshots/daily%20snapshot.snapshot'
                 self.assertEqual(result.stdout.splitlines(), [
                     'GET /collections', 'POST /collections/documents/snapshots?wait=true',
@@ -184,16 +205,16 @@ urllib.request.urlopen = urlopen
                 else:
                     self.assertNotIn('synthetic delete failure', result.stderr)
                 manifest = backup / 'manifest.json'
-                if failure in ('download', 'both'):
+                if expected_error:
                     self.assertNotEqual(result.returncode, 0)
-                    self.assertTrue(result.stderr.rstrip().endswith('OSError: synthetic download failure'))
+                    self.assertTrue(result.stderr.rstrip().endswith(expected_error), result.stderr)
                     self.assertFalse(manifest.exists())
                 else:
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(json.loads(manifest.read_text()), {'documents': {
                         'snapshot_name': 'daily snapshot.snapshot',
                         'relative_path': 'documents/daily snapshot.snapshot',
-                        'checksum': 'fake-checksum',
+                        'checksum': snapshot_meta.get('checksum'),
                     }})
 
     def test_qdrant_cleanup_nested_tree_preserves_only_root_readme(self):
