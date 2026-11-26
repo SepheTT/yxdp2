@@ -147,18 +147,22 @@ for collection in collections:
         print(f"  跳过 {collection}: snapshot 创建失败", file=sys.stderr)
         continue
 
-    target_dir = backup_root / collection
-    target_dir.mkdir(parents=True, exist_ok=True)
-    target_path = target_dir / snap_name
+    snapshot_path = f"/collections/{quoted}/snapshots/{urllib.parse.quote(snap_name, safe='')}"
+    try:
+        target_dir = backup_root / collection
+        target_dir.mkdir(parents=True, exist_ok=True)
+        target_path = target_dir / snap_name
 
-    req = urllib.request.Request(
-        base + f"/collections/{quoted}/snapshots/{urllib.parse.quote(snap_name, safe='')}",
-        method="GET",
-    )
-    if api_key:
-        req.add_header("api-key", api_key)
-    with urllib.request.urlopen(req, timeout=600) as resp, target_path.open("wb") as fh:
-        shutil.copyfileobj(resp, fh)
+        req = urllib.request.Request(base + snapshot_path, method="GET")
+        if api_key:
+            req.add_header("api-key", api_key)
+        with urllib.request.urlopen(req, timeout=600) as resp, target_path.open("wb") as fh:
+            shutil.copyfileobj(resp, fh)
+    finally:
+        try:
+            open_url(f"{snapshot_path}?wait=true", method="DELETE")
+        except Exception as exc:
+            print(f"Warning: failed to delete Qdrant snapshot {collection!r}/{snap_name!r}: {exc}", file=sys.stderr)
 
     manifest[collection] = {
         "snapshot_name": snap_name,

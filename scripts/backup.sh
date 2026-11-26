@@ -200,6 +200,7 @@ backup_qdrant() {
   compose run --rm --no-deps -T \
     --volume "$target_dir:/backup" \
     backend python - <<'PY'
+import hashlib
 import json
 import os
 import shutil
@@ -263,18 +264,35 @@ for collection in collections:
     if not snapshot_name:
         raise RuntimeError(f"snapshot creation failed for collection {collection}: {snapshot_resp}")
 
-    target_dir = backup_root / collection
-    target_dir.mkdir(parents=True, exist_ok=True)
-    target_path = target_dir / snapshot_name
+    snapshot_path = f"/collections/{quoted_collection}/snapshots/{urllib.parse.quote(snapshot_name, safe='')}"
+    try:
+        target_dir = backup_root / collection
+        target_dir.mkdir(parents=True, exist_ok=True)
+        target_path = target_dir / snapshot_name
 
-    req = urllib.request.Request(
-        base + f"/collections/{quoted_collection}/snapshots/{urllib.parse.quote(snapshot_name, safe='')}",
-        method="GET",
-    )
-    if api_key:
-        req.add_header("api-key", api_key)
-    with urllib.request.urlopen(req, timeout=600) as resp, target_path.open("wb") as fh:
-        shutil.copyfileobj(resp, fh)
+        req = urllib.request.Request(base + snapshot_path, method="GET")
+        if api_key:
+            req.add_header("api-key", api_key)
+        with urllib.request.urlopen(req, timeout=600) as resp, target_path.open("wb") as fh:
+            shutil.copyfileobj(resp, fh)
+
+        expected_size = snapshot_meta.get("size")
+        expected_checksum = snapshot_meta.get("checksum")
+        if expected_size is not None:
+            actual_size = target_path.stat().st_size
+            if actual_size != expected_size:
+                raise RuntimeError(f"Qdrant snapshot {collection!r}/{snapshot_name!r} size mismatch: "
+                                   f"expected {expected_size}, got {actual_size}")
+        elif expected_checksum:
+            with target_path.open("rb") as fh:
+                actual_checksum = hashlib.file_digest(fh, "sha256").hexdigest()
+            if actual_checksum != expected_checksum:
+                raise RuntimeError(f"Qdrant snapshot {collection!r}/{snapshot_name!r} checksum mismatch")
+    finally:
+        try:
+            open_json(f"{snapshot_path}?wait=true", method="DELETE")
+        except Exception as exc:
+            print(f"Warning: failed to delete Qdrant snapshot {collection!r}/{snapshot_name!r}: {exc}", file=sys.stderr)
 
     manifest[collection] = {
         "snapshot_name": snapshot_name,
