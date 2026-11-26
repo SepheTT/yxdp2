@@ -263,18 +263,22 @@ for collection in collections:
     if not snapshot_name:
         raise RuntimeError(f"snapshot creation failed for collection {collection}: {snapshot_resp}")
 
-    target_dir = backup_root / collection
-    target_dir.mkdir(parents=True, exist_ok=True)
-    target_path = target_dir / snapshot_name
+    snapshot_path = f"/collections/{quoted_collection}/snapshots/{urllib.parse.quote(snapshot_name, safe='')}"
+    try:
+        target_dir = backup_root / collection
+        target_dir.mkdir(parents=True, exist_ok=True)
+        target_path = target_dir / snapshot_name
 
-    req = urllib.request.Request(
-        base + f"/collections/{quoted_collection}/snapshots/{urllib.parse.quote(snapshot_name, safe='')}",
-        method="GET",
-    )
-    if api_key:
-        req.add_header("api-key", api_key)
-    with urllib.request.urlopen(req, timeout=600) as resp, target_path.open("wb") as fh:
-        shutil.copyfileobj(resp, fh)
+        req = urllib.request.Request(base + snapshot_path, method="GET")
+        if api_key:
+            req.add_header("api-key", api_key)
+        with urllib.request.urlopen(req, timeout=600) as resp, target_path.open("wb") as fh:
+            shutil.copyfileobj(resp, fh)
+    finally:
+        try:
+            open_json(f"{snapshot_path}?wait=true", method="DELETE")
+        except Exception as exc:
+            print(f"Warning: failed to delete Qdrant snapshot {collection!r}/{snapshot_name!r}: {exc}", file=sys.stderr)
 
     manifest[collection] = {
         "snapshot_name": snapshot_name,

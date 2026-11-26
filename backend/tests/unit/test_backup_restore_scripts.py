@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -127,6 +128,73 @@ main
         for path in ('scripts/backup.sh', 'scripts/restore.sh', 'scripts/lib/backup-restore-compose.sh'):
             result = subprocess.run(['bash', '-n', str(ROOT / path)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_qdrant_backup_cleans_snapshot_after_download_attempt(self):
+        source = shell_function('scripts/backup.sh', 'backup_qdrant')
+        source = source.replace('Path("/backup")', 'Path(os.environ["SNAPSHOT_BACKUP_ROOT"])')
+        script = source + '''
+compose() { { cat "$QDRANT_STUB"; cat; } | "$TEST_PYTHON" -; }
+backup_qdrant "$SNAPSHOT_BACKUP_ROOT"
+'''
+        stub = '''
+import io
+import json
+import os
+from pathlib import Path
+import urllib.request
+
+def urlopen(req, timeout):
+    print(req.method, req.selector)
+    failure = os.environ['QDRANT_FAILURE']
+    if req.selector == '/collections':
+        result = {'collections': [{'name': 'documents'}]}
+    elif req.method == 'POST':
+        result = {'name': 'daily snapshot.snapshot', 'checksum': 'fake-checksum'}
+    elif req.method == 'GET':
+        if failure in ('download', 'both'):
+            raise OSError('synthetic download failure')
+        return io.BytesIO(b'snapshot bytes')
+    else:
+        assert req.method == 'DELETE'
+        file = Path(os.environ['SNAPSHOT_BACKUP_ROOT']) / 'documents/daily snapshot.snapshot'
+        if failure not in ('download', 'both'):
+            assert file.read_bytes() == b'snapshot bytes'
+        if failure in ('delete', 'both'):
+            raise OSError('synthetic delete failure')
+        result = True
+    return io.BytesIO(json.dumps({'result': result}).encode())
+
+urllib.request.urlopen = urlopen
+'''
+        for failure in ('none', 'delete', 'download', 'both'):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                stub_file = root / 'qdrant-stub.py'
+                stub_file.write_text(stub)
+                backup = root / 'backup'
+                result = run_shell(script, QDRANT_STUB=str(stub_file), TEST_PYTHON=sys.executable,
+                                   SNAPSHOT_BACKUP_ROOT=str(backup), QDRANT_FAILURE=failure)
+                snapshot = '/collections/documents/snapshots/daily%20snapshot.snapshot'
+                self.assertEqual(result.stdout.splitlines(), [
+                    'GET /collections', 'POST /collections/documents/snapshots?wait=true',
+                    f'GET {snapshot}', f'DELETE {snapshot}?wait=true',
+                ])
+                if failure in ('delete', 'both'):
+                    self.assertIn('synthetic delete failure', result.stderr)
+                else:
+                    self.assertNotIn('synthetic delete failure', result.stderr)
+                manifest = backup / 'manifest.json'
+                if failure in ('download', 'both'):
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertTrue(result.stderr.rstrip().endswith('OSError: synthetic download failure'))
+                    self.assertFalse(manifest.exists())
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(json.loads(manifest.read_text()), {'documents': {
+                        'snapshot_name': 'daily snapshot.snapshot',
+                        'relative_path': 'documents/daily snapshot.snapshot',
+                        'checksum': 'fake-checksum',
+                    }})
 
     def test_qdrant_cleanup_nested_tree_preserves_only_root_readme(self):
         with tempfile.TemporaryDirectory() as temp:
