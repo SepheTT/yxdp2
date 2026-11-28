@@ -145,6 +145,66 @@ class RecognitionTests(unittest.TestCase):
         self.assertEqual(expected, candidates[0]["evidence_recognition"])
         self.assertNotIn("parse_run_id", candidates[0])
 
+    def _gateway_table_row(self, *, extra_cell=False):
+        f = fixture()
+        unit = copy.deepcopy(f["unit"])
+        unit["structural_ref"].pop("structure_hydration_status", None)
+        row = {**f["row"], "table_id": f["table"]["table_id"]}
+        cells = list(f["cells"].values())
+        if extra_cell:
+            extra = {**cells[0], "cell_id": "dcell_extra_not_in_ref"}
+            row["cell_ids"] = [*row["cell_ids"], extra["cell_id"]]
+            cells.append(extra)
+        table = {**f["table"], "structure_html": "<table></table>",
+                 "structure_html_hash": unit["structural_ref"]["paired_structure_hash"]}
+        loaded = {"source_document_id": unit["doc_id"], "document_ir": {
+            "tables": [table], "table_rows": [row],
+            "table_cells": [{**cell, "table_id": table["table_id"]} for cell in cells]}}
+        return unit, loaded
+
+    def test_gateway_drops_row_with_unprovable_cell_scope_instead_of_failing(self):
+        # The stored reference omits a cell which the exact row requires.
+        from app.services import document_retrieval_gateway as gateway
+        unit, loaded = self._gateway_table_row(extra_cell=True)
+        candidates = [unit]
+        with (patch.object(gateway, "load_document_ir_view", return_value=loaded),
+              patch.object(gateway, "build_table_row_context", return_value={
+                  "rendered_text": "row", "rendered_text_hash": status.text_hash("row")})):
+            gateway._hydrate_structural_refs(object(), candidates)
+        self.assertEqual([], candidates)
+
+    def test_gateway_deadline_drops_unverifiable_row_but_keeps_verified_row(self):
+        from app.services import document_retrieval_gateway as gateway
+        good, good_ir = self._gateway_table_row()
+        bad, bad_ir = self._gateway_table_row(extra_cell=True)
+        interrupted = copy.deepcopy(good)
+        for unit, name in ((bad, "bad"), (interrupted, "interrupted")):
+            unit["chunk_id"] = name
+            unit["parse_run_id"] = unit["exact_evidence_scope"]["active_parse_run_id"] = name + "-parse"
+        candidates = [good, bad, interrupted]
+        with patch.object(gateway, "load_document_ir_view", side_effect=[
+            good_ir, bad_ir, gateway._RetrievalDeadlineExceeded("structure_hydration"),
+        ]):
+            try:
+                gateway._hydrate_structural_refs(object(), candidates)
+            except gateway._RetrievalDeadlineExceeded:
+                gateway._drop_unhydrated_structural_candidates(candidates)
+            else:
+                self.fail("the final parse must interrupt hydration")
+        self.assertEqual([good["chunk_id"]], [unit["chunk_id"] for unit in candidates])
+        self.assertEqual("exact", good["structural_ref"]["structure_hydration_status"])
+        self.assertIn("evidence_recognition", good)
+        self.assertNotIn("structure_raw", good["structural_ref"])
+        self.assertNotIn("evidence_recognition", bad)
+
+    def test_gateway_does_not_swallow_unrelated_snapshot_value_error(self):
+        from app.services import document_retrieval_gateway as gateway
+        unit, loaded = self._gateway_table_row()
+        with (patch.object(gateway, "load_document_ir_view", return_value=loaded),
+              patch.object(status, "table_snapshot", side_effect=ValueError("unrelated snapshot failure")),
+              self.assertRaisesRegex(ValueError, "unrelated snapshot failure")):
+            gateway._hydrate_structural_refs(object(), [unit])
+
     def test_export_keeps_exact_status_note_and_still_checks_message_identity(self):
         from app.api.v1 import chat as api
         from fastapi import HTTPException

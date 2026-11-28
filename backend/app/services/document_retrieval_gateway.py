@@ -1526,6 +1526,7 @@ def browse_canonical_children(
         exact_chunk_ids=chunk_ids,
         exact_evidence_scope=exact_scope,
         historical_doc_ids=resolved_scope._historical_doc_ids,
+        keep_unusable_table_rows=True,
     )
     by_id = {str(row.get("kb_chunk_id") or ""): row for row in opened}
     if any(not chunk_id or chunk_id not in by_id for chunk_id in chunk_ids):
@@ -1750,7 +1751,9 @@ def _trusted_structural_ref(hit: dict[str, Any]) -> dict[str, Any]:
     return trusted
 
 
-def _hydrate_structural_refs(conn: Any, candidates: list[dict[str, Any]]) -> None:
+def _hydrate_structural_refs(
+    conn: Any, candidates: list[dict[str, Any]], *, keep_unusable_table_rows: bool = False
+) -> None:
     """Attach exact syntax and drop only structurally unverifiable candidates."""
     from app.services.text_supplement_service import verify_served_body_sources
     from app.services.text_supplement_contract import SupplementError
@@ -1926,8 +1929,6 @@ def _hydrate_structural_refs(conn: Any, candidates: list[dict[str, Any]]) -> Non
         expected_hash = str(structural_ref.get("paired_structure_hash") or "")
         if not raw_structure or not actual_hash or actual_hash != expected_hash:
             continue
-        structural_ref["structure_raw"] = raw_structure
-        structural_ref["structure_hydration_status"] = "exact"
         if unit_kind == "table_row":
             if table is not None and row is not None and cells_by_id:
                 table_context = build_table_row_context(table, row, table_rows, cells_by_id)
@@ -1942,8 +1943,24 @@ def _hydrate_structural_refs(conn: Any, candidates: list[dict[str, Any]]) -> Non
                     model_view = table_view(table, row, table_rows, cells_by_id, table_context)
                     if model_view is not None:
                         candidate["_table_model_view"] = model_view
-                    from app.services.document_evidence_status_service import table_snapshot
-                    candidate["evidence_recognition"] = table_snapshot(candidate, table, row, cells_by_id)
+                    from app.services.document_evidence_status_service import EvidenceRecognitionScopeError, table_snapshot
+                    try:
+                        candidate["evidence_recognition"] = table_snapshot(candidate, table, row, cells_by_id)
+                    except EvidenceRecognitionScopeError:
+                        logging.getLogger(__name__).warning(
+                            "Withheld table row with unverifiable recognition scope: doc=%s row=%s",
+                            candidate.get("doc_id"), structural_ref.get("row_id"),
+                        )
+                        if keep_unusable_table_rows:
+                            # Find and Browse need the scan position. Omit the
+                            # row text and proof so it cannot be used as evidence.
+                            withheld = {"kb_chunk_id": candidate["kb_chunk_id"], "_structurally_unusable": True}
+                            if "total_unit_matches" in candidate:
+                                withheld["total_unit_matches"] = candidate["total_unit_matches"]
+                            verified.append(withheld)
+                        continue
+        structural_ref["structure_raw"] = raw_structure
+        structural_ref["structure_hydration_status"] = "exact"
         source_identity = candidate.get("source_identity")
         if isinstance(source_identity, dict):
             source_identity["structural_ref"] = dict(structural_ref)
@@ -3501,6 +3518,7 @@ def fetch_evidence(
     literal_layout_whitespace: bool = False,
     literal_ranking_query: str = "",
     literal_exclude_chunk_ids: list[str] | None = None,
+    keep_unusable_table_rows: bool = False,
 ) -> list[dict[str, Any]]:
     """Reload exact evidence text under one typed lifecycle identity."""
     allowed, _ = filter_default_doc_ids(conn, [exact_evidence_scope.doc_id], historical_doc_ids=historical_doc_ids)
@@ -3610,7 +3628,7 @@ def fetch_evidence(
             structural_ref = _trusted_structural_ref(row)
             if structural_ref:
                 row["structural_ref"] = structural_ref
-        _hydrate_structural_refs(conn, rows)
+        _hydrate_structural_refs(conn, rows, keep_unusable_table_rows=True)
         _freeze_public_structural_refs(rows)
         allowed, _ = filter_default_doc_ids(conn, [exact_evidence_scope.doc_id], historical_doc_ids=historical_doc_ids)
         if not allowed:
@@ -3692,7 +3710,7 @@ def fetch_evidence(
         for chunk_id in chunk_ids
         if chunk_id in by_id and str(by_id[chunk_id].get("evidence_text") or "")
     ]
-    _hydrate_structural_refs(conn, candidates)
+    _hydrate_structural_refs(conn, candidates, keep_unusable_table_rows=keep_unusable_table_rows)
     _freeze_public_structural_refs(candidates)
     allowed, _ = filter_default_doc_ids(conn, [exact_evidence_scope.doc_id], historical_doc_ids=historical_doc_ids)
     if not allowed:
