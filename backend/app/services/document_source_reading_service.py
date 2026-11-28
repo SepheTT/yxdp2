@@ -574,7 +574,7 @@ def prepare_query_read(
                 if following and following[0]['chunk_order'] <= anchor['chunk_order']:
                     raise DocumentSourceReadingError('browse_projection_order_invalid')
                 next_unit = (_candidate_from_row(context=context, exact=exact, row=following[0], unit_ref='')
-                             if following else None)
+                             if following and not following[0].get("_structurally_unusable") else None)
                 if needs_following_content(unit, next_unit):
                     intro_anchors.append(unit)
     following_scopes = []
@@ -621,6 +621,9 @@ def prepare_query_read(
             known = {u["chunk_id"] for u in visible}
             stop = "window_end"
             for index, row in enumerate(rows):
+                if row.get("_structurally_unusable"):
+                    stop = "unsupported_unit"
+                    break
                 unit = _candidate_from_row(context=context, exact=exact, row=row, unit_ref="")
                 if intro_anchors and not _within_section(unit, anchor):
                     stop = "section_boundary"
@@ -803,6 +806,8 @@ def prepare_small_document_query_read(
         if not isinstance(order, int) or isinstance(order, bool) or order <= prior_order:
             raise DocumentSourceReadingError("small_document_projection_order_invalid")
         prior_order = order
+        if row.get("_structurally_unusable"):
+            return reject('table_row_context_invalid')
         unit = _candidate_from_row(
             context=context, exact=exact, row=row, unit_ref=""
         )
@@ -976,6 +981,9 @@ def find_bound_units(
     scanned_chunk_ids: list[str] = []
     for row in window:
         scanned_chunk_ids.append(str(row["kb_chunk_id"]))
+        if row.get("_structurally_unusable"):
+            structurally_unusable_unit_count += 1
+            continue
         if str(row.get("source_unit_type") or "unknown") not in allowed_types:
             # Find previews are navigation only. Withhold unsupported units but
             # keep scanning for independently valid paragraph/table matches.
@@ -1823,6 +1831,8 @@ def browse_anchor_window(
         nonlocal remaining
         if row["kb_chunk_id"] in delivered_ids:
             return None
+        if row.get("_structurally_unusable"):
+            return "structural_identity_invalid"
         unit = _candidate_from_row(context=context, exact=exact, row=row, unit_ref="")
         if unit["source_type"] not in allowed:
             return "unsupported_unit"
@@ -2082,6 +2092,10 @@ def browse_bound_units(
     for row in considered:
         if row["kb_chunk_id"] in seen:
             continue
+        if row.get("_structurally_unusable"):
+            status = "unsupported_unit"
+            blocked_kind = "table_row"
+            break
         unit = _candidate_from_row(
             context=context,
             exact=exact,

@@ -733,7 +733,9 @@ def _retrieve(frozen, query, budget, deadline, check_execution, previously_read=
                 if decision is not None and decision['attempted']:
                     decision['fallback_path'] = 'target_sections_existing_query_read'
                     progress(label='全文未能交付，改读相关章节',
-                        detail='目标资料全文超出本次读取容量，已回退到相关章节读取；未读部分不能据此认定为原文未包含。')
+                        detail=('目标资料部分表格行无法核实，已改读相关章节。未读部分不能据此认定为原文未包含。'
+                                if decision.get('rejection_reason') == 'table_row_context_invalid'
+                                else '目标资料全文超出本次读取容量，已回退到相关章节读取；未读部分不能据此认定为原文未包含。'))
                 read = prepare_query_read(conn=conn, candidates=verified, budget=budget,
                     supported_source_types=allowed_types,
                     **({"navigate_table_captions": True} if frozen.get("caption_navigation_policy") == CAPTION_NAVIGATION_POLICY else {}),

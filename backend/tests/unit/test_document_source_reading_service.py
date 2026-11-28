@@ -6,6 +6,7 @@ database ACLs, retrieval, network SSE, model behavior, or medical semantics.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 import copy
 from types import SimpleNamespace
@@ -135,6 +136,109 @@ def _query_meta(question: str, candidates: list[dict]) -> dict:
         "authorization_scope_hash": scope_hash,
         "retrieval_receipt": receipt,
     }
+
+
+class GatewayTableRowReadingTest(unittest.TestCase):
+    @contextmanager
+    def _gateway_rows(self):
+        from app.services import document_retrieval_gateway as gateway
+
+        scope = _scope()
+        scope._seal = gateway._RESOLVED_SCOPE_SEAL
+        scope._historical_doc_ids = frozenset()
+        html = "<table></table>"
+        structure_hash = service._text_hash(html)
+        table = {"table_id": "table-1", "structure_html": html, "structure_html_hash": structure_hash}
+        rows, cells, hits = [], [], []
+        for index, cell_count in enumerate((129, 129, 1)):
+            row_id = f"row-{index}"
+            cell_ids = [f"{row_id}-cell-{i}" for i in range(cell_count)]
+            rows.append({"row_id": row_id, "table_id": "table-1", "row_index": index, "cell_ids": cell_ids})
+            cells.extend({"cell_id": cell_id, "table_id": "table-1", "row_id": row_id, "text": "命中词"}
+                         for cell_id in cell_ids)
+            hit = _row(chunk_id=f"chunk-{index}", text="命中词", source_unit_type="table_row", chunk_order=index)
+            hit["paragraph_id"] = f"table:table-1:row:{row_id}:window:1"
+            hit["source_ref"] = {"unit_kind": "table_row", "page_no": hit["page_no"], "table_id": "table-1",
+                                 "row_id": row_id, "cell_ids": cell_ids, "paired_structure_kind": "html",
+                                 "paired_structure_hash": structure_hash}
+            hits.append(hit)
+        ir = {"source_document_id": "doc-1", "document_ir": {
+            "tables": [table], "table_rows": rows, "table_cells": cells}}
+
+        missing_ids = set()
+
+        def fetch_all(_conn, sql, params):
+            if "SELECT kb_chunk_id,chunk_order FROM kb_chunks" in sql:
+                return [{key: hit[key] for key in ("kb_chunk_id", "chunk_order")}
+                        for hit in hits if hit["chunk_order"] > params[-2]][:params[-1]]
+            if "COUNT(*) OVER() AS total_unit_matches" in sql:
+                excluded = params[-3]  # exclusion IDs, exact-layout order key, LIMIT
+                matching = [hit for hit in hits if hit["kb_chunk_id"] not in excluded]
+                return [{**copy.deepcopy(hit), "total_unit_matches": len(matching)}
+                        for hit in matching[:params[-1]]]
+            self.assertIn("c.kb_chunk_id=ANY(%s)", sql)
+            return [copy.deepcopy(hit) for hit in hits
+                    if hit["kb_chunk_id"] in params[0] and hit["kb_chunk_id"] not in missing_ids]
+
+        with (patch.object(gateway, "fetch_all", side_effect=fetch_all),
+              patch.object(gateway, "filter_default_doc_ids", return_value=(["doc-1"], {})),
+              patch.object(gateway, "load_document_ir_view", return_value=ir)):
+            yield gateway, scope, missing_ids
+
+    def test_browse_unverifiable_rows_fall_back_but_missing_exact_row_is_fatal(self) -> None:
+        conn = object()
+        with self._gateway_rows() as (gateway, scope, missing_ids):
+            exact = scope.canonical_scopes[0]
+            opened = gateway.open_canonical_children(
+                conn, resolved_scope=scope, exact_scope=exact, chunk_ids=["chunk-0", "chunk-2"])
+            self.assertEqual(["chunk-2"], [row["kb_chunk_id"] for row in opened])
+            good = service._candidate_from_row(context=_medical_context(), exact=exact, row=opened[0], unit_ref="good")
+            budget = service.ReadingBudget()
+            decision = {}
+            kwargs = dict(question="命中词", candidates=[good], retrieval_meta=_query_meta("命中词", [good]),
+                          context=_medical_context(), budget=budget, supported_source_types={"table_row"},
+                          authorization_context=SimpleNamespace(session_id="session-1"), resolve_fn=lambda *_: scope)
+            self.assertIsNone(service.prepare_small_document_query_read(conn, decision=decision, **kwargs))
+            self.assertEqual("table_row_context_invalid", decision["rejection_reason"])
+            self.assertEqual(0, budget.action_count)
+            self.assertEqual(0, budget.consumed_bytes)
+            fallback = service.prepare_query_read(conn=conn, **kwargs)
+            self.assertEqual(["chunk-2"], [unit["chunk_id"] for unit in fallback["citeable_units"]])
+            self.assertIn("evidence_recognition", fallback["citeable_units"][0])
+
+            missing_ids.add("chunk-0")
+            with self.assertRaisesRegex(gateway.DocumentRetrievalGatewayError, "canonical_browse_unit_missing"):
+                service.prepare_small_document_query_read(conn, **kwargs)
+
+    def test_find_unverifiable_rows_count_as_scanned_and_keep_later_match(self) -> None:
+        conn = object()
+        with self._gateway_rows() as (_gateway, scope, missing_ids):
+            auth = SimpleNamespace(session_id="session-1")
+            kwargs = dict(context=_medical_context(), authorization_context=auth,
+                          resolve_fn=lambda *_: scope, supported_source_types={"table_row"})
+            first = service.find_bound_units(conn, keyword="命中词", budget=service.ReadingBudget(), max_units=1, **kwargs)
+            self.assertEqual("unsupported_only", first["status"])
+            self.assertEqual(3, first["total_unit_matches"])
+            self.assertEqual(1, first["structurally_unusable_unit_count"])
+            self.assertEqual(["chunk-0"], first["_scanned_chunk_ids"])
+            self.assertEqual([], first["matches"])
+            self.assertTrue(first["has_more"])
+
+            second = service.find_bound_units(conn, keyword="命中词", budget=service.ReadingBudget(),
+                                             exclude_chunk_ids=first["_scanned_chunk_ids"], **kwargs)
+            self.assertEqual("matched", second["status"])
+            self.assertEqual(2, second["total_unit_matches"])
+            self.assertEqual(1, second["structurally_unusable_unit_count"])
+            self.assertEqual(["chunk-1", "chunk-2"], second["_scanned_chunk_ids"])
+            self.assertEqual(["chunk-2"], [hit["_host_identity"]["chunk_id"] for hit in second["matches"]])
+            self.assertFalse(second["has_more"])
+            refs = [hit["open_ref"] for hit in second["matches"]]
+            open_kwargs = dict(descriptors=second["matches"], selected_open_refs=refs, **kwargs)
+            opened = service.open_bound_units(conn, budget=service.ReadingBudget(), **open_kwargs)
+            self.assertEqual(["chunk-2"], [unit["chunk_id"] for unit in opened["complete_units"]])
+            missing_ids.add("chunk-2")
+            with self.assertRaisesRegex(service.DocumentSourceReadingError, "open_source_unit_missing"):
+                service.open_bound_units(conn, budget=service.ReadingBudget(), **open_kwargs)
 
 
 class QueryReadingFixedEvidenceTest(unittest.TestCase):
