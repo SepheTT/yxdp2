@@ -12,11 +12,11 @@ import { Files, X } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 export type PendingRecordSelection = {encounterId:string;versionId:string;label:string};
-export function PatientRecordPicker({open,onClose,sessionId,onBound,revision=0,mode='bind_chat',onSelect,title,description,selectActionLabel}:{open:boolean;onClose:()=>void;sessionId?:string;onBound?:()=>void;revision?:number;mode?:'bind_chat'|'select_material';onSelect?:(record:PendingRecordSelection)=>void;title?:string;description?:string;selectActionLabel?:string}) {
+export function PatientRecordPicker({open,onClose,sessionId,onBound,revision=0,mode='bind_chat',onSelect,title,description,selectActionLabel,numberType}:{open:boolean;onClose:()=>void;sessionId?:string;onBound?:()=>void;revision?:number;mode?:'bind_chat'|'select_material';onSelect?:(record:PendingRecordSelection)=>void;title?:string;description?:string;selectActionLabel?:string;numberType?:'medical_record_no'}) {
   const router=useRouter();
   const [q,setQ]=useState('');
   const [page,setPage]=useState(0);
-  const filters=useMemo(()=>({q:q.trim()||undefined}),[q]);
+  const filters=useMemo(()=>({q:q.trim()||undefined,number_type:numberType}),[q,numberType]);
   const {items:encounters,result,loading,error:loadError,retry}=useEncounterPage(open,filters,page,true);
   const [selected,setSelected]=useState<PatientRecordEncounter|null>(null);
   const [error,setError]=useState(''); const [busy,setBusy]=useState(false);
@@ -38,7 +38,7 @@ export function PatientRecordPicker({open,onClose,sessionId,onBound,revision=0,m
     <p>{description||(mode==='select_material'?'选择固定版本。确认后保留在草稿中，不会自动运行或切换会话。':'固定本次就诊的一个版本。病历会话只读取病历；有新版时可另开对话。')}</p>
     {error?<p role="alert">{error}</p>:null}{busy?<p role="status">正在读取…</p>:null}
     {!selected?<>
-    <Input type="search" aria-label="搜索病历" placeholder="病案号或就诊号" value={q} onChange={event=>{setPage(0);setQ(event.target.value);}} />
+    <Input type="search" aria-label="搜索病历" placeholder={numberType?'病案号':'病案号或就诊号'} value={q} onChange={event=>{setPage(0);setQ(event.target.value);}} />
     {loadError?<p role="alert">{loadError} <button type="button" onClick={retry}>重试</button></p>:null}
     {loading?<p role="status">正在读取…</p>:null}
     {encounters.map(e=><div className="rounded border p-3" key={e.encounter_id}>

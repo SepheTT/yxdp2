@@ -89,11 +89,11 @@ def operation_requirements(form, catalog):
     return issues, list(dict.fromkeys(notices))
 
 
-def read_assets(conn, form, *, user_id, is_admin, preserved=False):
+def read_assets(conn, form, *, user_id, is_admin, preserved=False, author_text=None):
     """Text preview only. All six roles freeze/copy bytes through the host owner."""
     from app.services.authoring_bundle_asset_service import authorized_upload, _load_upload, validate_paths, BundleAssetError
     # Preserve the existing form prose limit; binary capacity is independent.
-    prose = (form.body or '') if preserved else serialize_form_skill_md(form.name, assemble_body(form))
+    prose = (form.body or '') if preserved else serialize_form_skill_md(form.name, assemble_body(form, author_text=author_text))
     if len(prose.encode('utf-8')) > 262144:
         raise forms.AuthoringFormError('bundle_file_too_large')
     bundle, seen = [], []
@@ -386,7 +386,7 @@ def shape_gate_errors(form, *, revising: bool) -> list:
     return []
 
 
-def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors, checks=None):
+def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors, checks=None, author_text=None):
     """Shared current owner predicates; no AI analysis or persistent writes."""
     errors = list(asset_errors)
     from app.services.authoring_writing import is_writing_form
@@ -415,7 +415,7 @@ def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors,
             errors.append(issue('form_shape_runtime_unsupported', ['output']))
     if form.processing == 'material' and TABLE_FILE_WORDS.search(form.input):
         errors.append(issue('form_material_table_input', ['processing', 'input']))
-    brief = make_brief(assemble_body(form), form_choices(form), catalog, resources=resources)
+    brief = make_brief(assemble_body(form, author_text=author_text), form_choices(form), catalog, resources=resources)
     if brief['platform_gaps']:
         errors.append({**issue('form_contract_unavailable', ['processing']),
             'message_template': brief['platform_gaps'][0]['message']})
@@ -435,16 +435,23 @@ def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors,
             errors.append(issue('form_table_checks_required', ['checks']))
         if not errors:
             candidate_files = [f for f in bundle if f['path'] == 'README.md' and not any(a.role == 'readme' for a in form.assets)]
-            candidate = assemble_form_candidate(form, checks=checks, bundle_files=candidate_files, resources=resources, inherited_bundle=True)
+            candidate = assemble_form_candidate(form, checks=checks, bundle_files=candidate_files, resources=resources, inherited_bundle=True, author_text=author_text)
             if form.processing != 'material':
-                brief = make_brief(assemble_body(form), form_choices(form), catalog, resources=resources, table_checks=checks)
+                brief = make_brief(assemble_body(form, author_text=author_text), form_choices(form), catalog, resources=resources, table_checks=checks)
                 if choice_errors(brief, candidate):
                     errors.append(issue('form_contract_unavailable', ['processing']))
     return errors, notices, brief, candidate
 
 
+def _workspace_author_text(row, form, internal):
+    assist = row.get('assist_json') or {}
+    if assist.get('workspace') or bool(assist.get('workspace_source')) != internal:
+        raise forms.AuthoringFormError('workspace_source_read_only', 409)
+    return form.authoring_entry.original_text if internal else None
+
+
 def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=False,
-                 retry_checks=False, no_concern_reference_check_ids=None, no_concern_requires_tools=None, scope_overrides=None, llm_client=None):
+                 retry_checks=False, no_concern_reference_check_ids=None, no_concern_requires_tools=None, scope_overrides=None, llm_client=None, _workspace=False):
     row = forms._owned(conn, form_draft_id, user_id)
     if forms.is_question_form(row):
         from app.services.authoring_runtime_bridge import prepare_bridge
@@ -459,6 +466,7 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
     if row['revision'] != expected_revision or row['state'] == 'archived':
         raise forms.AuthoringFormError('form_revision_conflict', 409)
     form = AuthoringFormInput.model_validate(row['form_json'])
+    author_text = _workspace_author_text(row, form, _workspace)
     from app.services.authoring_writing import writing_form_issue
     code = writing_form_issue(form)
     if code:
@@ -506,7 +514,7 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
     else:
         conn.commit()
     resources = apply_owner._resolve_resources(conn, resources=[dict(file_id=f, role='reference') for f in dict.fromkeys(form.basis_file_ids)], user_id=user_id, is_admin=is_admin)
-    bundle, external, asset_errors = read_assets(conn, form, user_id=user_id, is_admin=is_admin, preserved=bool(preserved))
+    bundle, external, asset_errors = read_assets(conn, form, user_id=user_id, is_admin=is_admin, preserved=bool(preserved), author_text=author_text)
     checks, status, checks_error = generation.get('checks') or [], generation.get('checks_status', 'empty'), generation.get('checks_error')
     reuse = False
     if form.checks.strip() and (retry_checks or not generation.get('checks_status')):
@@ -600,7 +608,7 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
             compile_rules(form, candidate['skill_spec'])
     else:
         errors, notices, brief, candidate = deterministic_form_checks(form, catalog, resources,
-            bundle=bundle, asset_errors=asset_errors, checks=checks)
+            bundle=bundle, asset_errors=asset_errors, checks=checks, author_text=author_text)
         errors += shape_gate_errors(form, revising=bool(old))
     if candidate and _needs_bundle(dict(candidate=candidate)):
         state, summary, external = freeze_form_assets(conn, form, generation, candidate, previous=previous,
@@ -614,8 +622,8 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
         checks_status=status, checks_error=checks_error, issues=errors, notices=notices,
         external_assets=external, candidate=candidate,
         preview=dict(body=form.body, skill_md=_preserved_prompt(candidate) if candidate else form.body, bundle_files=bundle) if preserved
-        else dict(body=assemble_body(form), skill_md=serialize_form_skill_md(form.name,
-            candidate['skill_spec']['system_prompt'] if form.processing == 'document' and candidate else assemble_body(form)), bundle_files=bundle),
+        else dict(body=assemble_body(form, author_text=author_text), skill_md=serialize_form_skill_md(form.name,
+            candidate['skill_spec']['system_prompt'] if form.processing == 'document' and candidate else assemble_body(form, author_text=author_text)), bundle_files=bundle),
         checks_review_hash=digest(dict(raw=form.checks, checks=checks, status=status)))
     if base:
         from app.services.skill_reference_scope_service import build_candidate
@@ -637,7 +645,7 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
 
 
 def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, checks_review_hash,
-                  user_id, is_admin=False, review_mode='organized', store=None):
+                  user_id, is_admin=False, review_mode='organized', store=None, _workspace=False):
     row = forms._owned(conn, form_draft_id, user_id)
     if forms.is_question_form(row):
         from app.services.authoring_runtime_bridge import generate_bridge
@@ -655,6 +663,7 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
     if row['revision'] != expected_revision or row['state'] == 'archived':
         raise forms.AuthoringFormError('form_revision_conflict', 409)
     from app.services.authoring_writing import writing_entry_block_code, writing_form_issue
+    _workspace_author_text(row, AuthoringFormInput.model_validate(row['form_json']), _workspace)
     blocked = writing_form_issue(AuthoringFormInput.model_validate(row['form_json']))
     if blocked:
         raise forms.AuthoringFormError(blocked, 409)
@@ -685,6 +694,7 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
     except BundleAssetError as exc:
         raise forms.AuthoringFormError('form_file_not_accessible' if exc.code == 'asset_file_not_accessible' else 'form_source_changed', 409) from exc
     form = AuthoringFormInput.model_validate(row['form_json'])
+    author_text = _workspace_author_text(row, form, _workspace)
     if digest(form.model_dump()) != g['source_hash']:
         raise forms.AuthoringFormError('form_source_changed', 409)
     if g.get('reference_basis'):
@@ -705,13 +715,13 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
         raise forms.AuthoringFormError('form_catalog_changed', 409)
     resources = apply_owner._resolve_resources(conn, resources=[dict(file_id=f, role='reference') for f in dict.fromkeys(form.basis_file_ids)], user_id=user_id, is_admin=is_admin)
     preserved = _preserved(row)
-    bundle, external, errors = read_assets(conn, form, user_id=user_id, is_admin=is_admin, preserved=bool(preserved))
+    bundle, external, errors = read_assets(conn, form, user_id=user_id, is_admin=is_admin, preserved=bool(preserved), author_text=author_text)
     if preserved:
         more, _ = preserved_form_checks(conn, form, g['base'], user_id=user_id, is_admin=is_admin)
         errors += more
     else:
         errors, _, _, candidate = deterministic_form_checks(form, catalog, resources,
-            bundle=bundle, asset_errors=errors, checks=g['checks'])
+            bundle=bundle, asset_errors=errors, checks=g['checks'], author_text=author_text)
     if errors:
         raise forms.AuthoringFormError('form_platform_issues', 422, detail=dict(code='form_platform_issues', issues=errors))
     if form.processing == 'table' and review_mode == 'raw_only':
@@ -724,6 +734,8 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
         checks_source=g['checks_status'] if review_mode != 'raw_only' else 'raw_only',
         checks_review_hash=checks_review_hash, external_assets=g['external_assets'],
         prepared_asset_digest=(g.get('bundle_assets') or {}).get('prepared_asset_digest'), confirmed=True)
+    if _workspace:
+        source['workspace_root_id'] = row['assist_json']['workspace_source']['root_id']
     from app.services.decision_rules_lifecycle import authoring_proof
     proof = authoring_proof(form)
     if proof:
@@ -733,7 +745,7 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
         source['preserved_runtime'] = {k: preserved.get(k) for k in ('skill_id', 'version_id', 'schema_version')}
     else:
         source.update(processing=form.processing, choices=form_choices(form), route=g['route'],
-                      source_text=assemble_body(form), table_checks=g['checks'])
+                      source_text=assemble_body(form, author_text=author_text), table_checks=g['checks'])
         if form.processing == 'document':
             from app.services.authoring_form_assembler import document_columns
             source['declared_columns'] = document_columns(form)

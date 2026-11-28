@@ -12,7 +12,7 @@ from app.services import patient_record_run_context as contexts
 
 
 @contextmanager
-def freeze_run(conn, run_id, encounter, *, version=None, expected_content_hash=None):
+def freeze_run(conn, run_id, encounter, *, version=None, expected_content_hash=None, expected_material_revision=None):
     """The caller's INSERT and the binding succeed or roll back together."""
     with conn.transaction():
         if expected_content_hash:
@@ -25,6 +25,8 @@ def freeze_run(conn, run_id, encounter, *, version=None, expected_content_hash=N
                 raise ValueError('workflow_skill_version_drift')
         yield
         context = contexts.bind_run(conn, run_id, **encounter)
+        if expected_material_revision is not None and str(context['parse_run_id']) != expected_material_revision:
+            raise ValueError('workspace_material_changed')
         from app.services.runtime_limits import freeze_bound_record_limits
         freeze_bound_record_limits(conn, run_id, context)
 

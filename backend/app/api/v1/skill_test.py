@@ -702,6 +702,10 @@ async def api_preview_saved_version(
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("member")),
 ):
+    return await start_saved_version_preview(conn, skill_id, version_id, req, current_user=current_user)
+
+
+async def start_saved_version_preview(conn, skill_id, version_id, req, *, current_user, reserved_run_id=None, expected_material_revision=None):
     from app.services.skill_run_service import stream_skill_run, validate_inputs
 
     skill = fetch_one(
@@ -763,6 +767,8 @@ async def api_preview_saved_version(
             runtime_options=req.runtime_options,
             lifecycle_enforcement="allow_non_active",
             run_purpose="studio_eval",
+            **({"reserved_run_id": reserved_run_id, "expected_material_revision": expected_material_revision}
+               if reserved_run_id else {}),
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

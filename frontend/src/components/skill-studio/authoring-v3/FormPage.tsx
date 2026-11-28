@@ -22,6 +22,7 @@ import { BatchFlowCards, BatchSummaryHint } from "./BatchFlowCards";
 import { BatchFlowTrialPanel } from "./BatchFlowTrialPanel";
 import { emptyWorkflowForm } from "./workflow-cards/workflow-form-model";
 import { DirectoryPreview } from "./DirectoryPreview";
+import { NewAuthoringWorkspace } from "./NewAuthoringWorkspace";
 import { ResumeFormsDialog } from "./ResumeFormsDialog";
 import { TrialPanel } from "./TrialPanel";
 import { TrialCompare } from "./TrialCompare";
@@ -793,6 +794,7 @@ function FormEntryPage() {
   </>;
   // Do not mount a legacy editor before the persisted opt-in marker is known.
   // Its catalog/review effects would otherwise run during the first paint.
+  if (state.draft?.workspace) return <NewAuthoringWorkspace initial={state.draft} key={state.draft.form_draft_id} />;
   const awaitingRestore = !state.draft && typeof window !== 'undefined'
     && (new URL(window.location.href).searchParams.has('draft_id')
       || new URL(window.location.href).searchParams.has('skill_id'));

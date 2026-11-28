@@ -171,6 +171,19 @@ class GeneralSkillProjectionTests(unittest.TestCase):
                 meta['form_source']['runtime_bridge'][field] = 'another-' + field
                 self.assertEqual(before, general_skill_content_hash(payload))
 
+    def test_workspace_root_stays_local_in_saved_version_and_bundle_mirror(self):
+        payload = self.bridge_payload()
+        metas = (payload['version']['authoring_meta'], payload['version']['authoring_bundle']['authoring_meta'])
+        for meta in metas:
+            meta['form_source'].pop('runtime_bridge')
+        before = general_skill_content_hash(payload)
+        for meta in metas:
+            meta['form_source']['workspace_root_id'] = 'source-instance-only'
+        self.assertEqual(before, general_skill_content_hash(payload))
+        projected = project_general_skill_content(payload)['version']
+        for meta in (projected['authoring_meta'], projected['authoring_bundle']['authoring_meta']):
+            self.assertNotIn('workspace_root_id', meta['form_source'])
+
     def test_bridge_presence_and_schema_change_content_in_each_mirror(self):
         original = self.bridge_payload()
         for mirror in (False, True):

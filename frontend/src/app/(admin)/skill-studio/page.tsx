@@ -12,7 +12,8 @@ import { Card } from "@/components/ui/card";
 import { getCapabilityCardEdit } from "@/lib/capability-editor";
 import { listCapabilityLibrary, type CapabilityLibraryItem } from "@/lib/api";
 
-const START_ENTRIES = [{title: "新建能力", description: "像交代同事一样写下工作要求，随时保存，回来继续。",
+const START_ENTRIES = [{title: "写病历报告", description: "写下工作说明，选一份病历，试着生成一份报告。",
+  hint: "可先保存工作说明", href: "/skill-studio/create?entry=record-writing&returnTo=%2Fskill-studio", Icon: Sparkles}, {title: "新建能力", description: "像交代同事一样写下工作要求，随时保存，回来继续。",
   hint: "先说需求，再核对做法、试用和发布", href: "/skill-studio/create?returnTo=%2Fskill-studio", Icon: Sparkles}] as const;
 
 function formatUpdatedAt(value?: string | null): string {
@@ -67,7 +68,7 @@ export default function SkillStudioPage(): JSX.Element {
             <h2 id="start-new-work" className="text-lg font-semibold text-foreground">开始新工作</h2>
             <p className="mt-1 text-sm text-muted-foreground">先写下你想完成的工作，后面再逐步核对。</p>
           </div>
-          <div className="max-w-2xl">
+          <div className="grid max-w-4xl gap-4 md:grid-cols-2">
             {START_ENTRIES.map(({ title, description, hint, href, Icon }) => (
               <Link key={title} href={href} className="group block rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
                 <Card className="h-full min-h-[196px] gap-0 rounded-md border-border bg-surface p-5 shadow-sm transition-colors group-hover:border-primary group-hover:bg-surface-raised">

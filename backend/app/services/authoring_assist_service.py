@@ -628,7 +628,7 @@ def propose_form_shape(conn, *, form_draft_id, expected_revision, user_id, chang
     return result
 
 
-def confirm_form_shape(conn, *, form_draft_id, expected_revision, shape, user_id, is_admin=False, group_confirmation=None):
+def confirm_form_shape(conn, *, form_draft_id, expected_revision, shape, user_id, is_admin=False, group_confirmation=None, _workspace=False):
     """Save the shape the author confirmed, bound to the current output text; a new revision."""
     from app.schemas.author_shape import ShapeConfirmation, output_hash, shape_hash
     from app.services import authoring_form_service as forms
@@ -645,4 +645,4 @@ def confirm_form_shape(conn, *, form_draft_id, expected_revision, shape, user_id
         writing_source_priorities=form.writing_section_source_priorities))
     confirmed = form.model_copy(update=dict(author_shape_confirmation=receipt))
     return forms.update_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision, form=confirmed,
-                             user_id=user_id, is_admin=is_admin, _shape_confirmation=receipt)
+                             user_id=user_id, is_admin=is_admin, _shape_confirmation=receipt, _workspace=_workspace)

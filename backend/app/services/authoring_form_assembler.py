@@ -22,10 +22,12 @@ ROLE_PATHS = {'input_sample': 'assets/samples/input', 'output_sample': 'assets/s
               'template': 'assets/templates', 'reference': 'references', 'script': 'scripts'}
 
 
-def assemble_body(form: AuthoringFormInput) -> str:
+def assemble_body(form: AuthoringFormInput, *, author_text: str | None = None) -> str:
     # Workflow forms share this assembler but have no questionnaire field.
     if getattr(form, 'authoring_questions', None) is not None:
         raise ValueError('questionnaire_runtime_not_open')
+    if author_text is not None:
+        return author_text
     from app.services.authoring_writing import is_writing_form
     if is_writing_form(form):
         # The author supplies all business rules in the section requirements.
@@ -116,7 +118,7 @@ def document_columns(form: AuthoringFormInput) -> list[str]:
     return ([shape.conclusion.label] if shape.conclusion else []) + [f.label for f in shape.fields]
 
 
-def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_files: list, resources: list, inherited_bundle=False) -> dict:
+def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_files: list, resources: list, inherited_bundle=False, author_text=None) -> dict:
     if getattr(form, 'authoring_questions', None) is not None:
         raise ValueError('questionnaire_runtime_not_open')
     from app.services.authoring_writing import require_writing_form, is_writing_form, writing_declarations
@@ -129,6 +131,7 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
     shape = form_shape(form)
     if is_writing_form(form):
         spec = writing_declarations(form)
+        spec['system_prompt'] = assemble_body(form, author_text=author_text)
         spec['bundle_files'] = deepcopy(bundle_files)
         spec['tool_runtime_tools'] = (_normalized_draft_tools(spec) or {}).get('enabled_tools', [])
         candidate = dict(object_type='skill', display_name=form.name, description=form.purpose, skill_spec=spec,
@@ -140,7 +143,7 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
         return candidate
     if form.processing == 'document':
         from app.services.skill_brief import document_section_candidate
-        candidate = document_section_candidate(assemble_body(form), resources=resources)
+        candidate = document_section_candidate(assemble_body(form, author_text=author_text), resources=resources)
         candidate.update(display_name=form.name, description=form.purpose)
         # The confirmed shape only fixes the columns here (document_columns); each section's own
         # structured table is already the author's columns, so nothing is arranged per section.
@@ -150,7 +153,7 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
         if blocking:
             raise ValueError('candidate_invalid: ' + '; '.join(blocking))
         return candidate
-    spec = dict(runtime_mode='deep_agent', execution_protocol='tool_runtime_v1', system_prompt=assemble_body(form),
+    spec = dict(runtime_mode='deep_agent', execution_protocol='tool_runtime_v1', system_prompt=assemble_body(form, author_text=author_text),
                 evidence_required=True, bundle_files=deepcopy(bundle_files), tool_runtime_tools=['search_skill_kb'])
     spec['input_schema'] = form_input_schema(form)
     if form.operation:

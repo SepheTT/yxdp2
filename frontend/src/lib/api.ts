@@ -2734,7 +2734,7 @@ export function retryPatientRecordPages(id: string, pageNumbers: number[]) {
   });
 }
 export type EncounterRunFilters = {
-  q?: string; encounter_time_from?: string; encounter_time_to?: string;
+  q?: string; number_type?: "medical_record_no"; encounter_time_from?: string; encounter_time_to?: string;
   ready_only?: boolean; skill_id?: string; ran?: "yes" | "no";
 };
 export type EncounterSelectionResult<T> = { items: T[]; total: number; selectable_count: number; returned_count: number; organizing_count?: number };
@@ -3978,6 +3978,7 @@ export type BatchFlowOption = { skill_id: string; version_id: string; object_kin
 export const getBatchFlowOptions = () => requestJson<BatchFlowOption[]>('/general-authoring/batch-flow/options');
 export type AuthoringFormInput = AbilityAuthoringFormInput | WorkflowAuthoringFormInput;
 export type AuthoringFormSummary = {
+  workspace_entry?: string;
   entry_pending?: boolean;
   authoring_profile?:'b1_light/v1';
   questionnaire_progress?: {total:number;confirmed:number;pending?:number;stale?:number;resolved_count?:number;total_instances?:number};
@@ -3995,7 +3996,7 @@ export type AuthoringFormSummary = {
   created_at: string;
   updated_at: string;
 };
-export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInput; generation?: AuthoringFormPrepared;
+export type AuthoringFormDraft = AuthoringFormSummary & { workspace?: AuthoringWorkspace; form: AuthoringFormInput; generation?: AuthoringFormPrepared;
   creation_notices?: { questionnaire_source_draft_id?: string; batch_summary_kept?: boolean; batch_summary_candidate?: string;
     retained_author_text?: { label: string; text: string }[] };
   creation_seed?: { entry: AuthoringEntry; sections: Record<AuthoringFormSectionKey, string> };
@@ -4317,6 +4318,43 @@ export function confirmAuthoringQuestionGroup(id: string, groupId: string, paylo
 }
 export function completeAuthoringQuestionnaire(id: string, payload: {expected_revision: number; request_id: string; readback_hash: string}): Promise<AuthoringFormDraft> {
   return requestJson(formPath(id, 'complete'), {method: 'POST', body: JSON.stringify(payload)});
+}
+
+export type WorkspaceMaterial = { adapter_key: string; material_id: string; material_revision: string; source_revision?: string | null };
+export type WorkspaceSections = { key?: string | null; title: string; source_quotes: string[] }[];
+export type WorkspaceTarget = { version_id: string; run_id: string };
+export type WorkspaceAttempt = { request_key: string; purpose: string; skill_id: string | null;
+  version_id: string | null; run_id: string; status: string; active: boolean; expected_workspace_revision: number };
+export type WorkspaceResultUnit = { run_id: string; unit_id: string; unit_digest: string; text: string; source_ids: string[] };
+export type AuthoringWorkspace = {
+  adapter_key: string; workspace_revision: number; shape: { sections: WorkspaceSections } | null;
+  materials: Partial<Record<"primary" | "secondary", WorkspaceMaterial | null>>;
+  current: WorkspaceTarget | null; review_target: WorkspaceTarget | null;
+  attempts: WorkspaceAttempt[]; units: WorkspaceResultUnit[]; result_digest: string | null;
+};
+export type WorkspaceUpdate = Pick<Partial<AuthoringWorkspace>, "shape" | "materials"> & {
+  expected_workspace_revision: number; form?: AbilityAuthoringFormInput;
+};
+export type WorkspaceRun = {
+  request_key: string; expected_workspace_revision: number; purpose: "initial";
+  base_version_id?: string; base_run_id?: string;
+};
+
+export function createAuthoringWorkspace(create_request_id: string, adapter_key: string, form: AbilityAuthoringFormInput) {
+  return requestJson<AuthoringFormDraft>("/general-authoring/forms/workspaces", {
+    method: "POST", body: JSON.stringify({ create_request_id, adapter_key, form }),
+  });
+}
+export function updateAuthoringWorkspace(id: string, payload: WorkspaceUpdate) {
+  return requestJson<AuthoringFormDraft>(`/general-authoring/forms/${encodeURIComponent(id)}/workspace`, {
+    method: "PUT", body: JSON.stringify(payload),
+  });
+}
+export function startAuthoringWorkspaceRun(id: string, payload: WorkspaceRun) {
+  return fetch(`${API_BASE}/general-authoring/forms/${encodeURIComponent(id)}/workspace/runs`, {
+    method: "POST", headers: { ...userHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
 }
 
 export function createAuthoringForm(payload: CreateAuthoringFormRequest): Promise<AuthoringFormDraft> {

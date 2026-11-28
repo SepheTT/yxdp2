@@ -35,7 +35,10 @@ def _project(row: dict, *, detail: bool = True) -> dict:
     result['processing'] = data.get('processing') or 'material'
     if data.get('authoring_entry') is not None:
         result['entry_pending'] = data['authoring_entry'].get('route') is None
-    waiting = (row.get('assist_json') or {}).get('decision_package_wait')
+    assist = row.get('assist_json') or {}
+    if workspace := assist.get('workspace'):
+        result['workspace_entry'] = workspace['adapter_key']
+    waiting = assist.get('decision_package_wait')
     result['waiting_for_rule_package'] = bool(waiting)
     result['rule_package_wait_stale'] = bool(waiting and waiting.get('stale'))
     for key in ('created_at', 'updated_at'):
@@ -61,7 +64,7 @@ def _project(row: dict, *, detail: bool = True) -> dict:
         if notices := generation_data.get('creation_notices'):
             result['creation_notices'] = notices
         # The assistant's last look and the author's choices travel with the draft, so a reload keeps them.
-        result['assist'] = deepcopy(row.get('assist_json') or {})
+        result['assist'] = deepcopy({k: v for k, v in assist.items() if k not in ('workspace', 'workspace_source')})
         from app.services.authoring_form_compile_service import _generation, project_generation
         generation = project_generation(_generation(row, row['revision']))
         if generation is not None:
@@ -112,10 +115,11 @@ def _initialize_questionnaire(form: AuthoringFormInput, *, schema_version: str,
 
 
 def create_form(conn, *, create_request_id: str, form: AuthoringForm, user_id: str, is_admin: bool = False,
-                authoring_flow=None, _creation_notices=None) -> dict:
+                authoring_flow=None, _creation_notices=None, _workspace=None, _workspace_source=None) -> dict:
     existing = fetch_one(conn, '''SELECT * FROM authoring_form_drafts
         WHERE owner_user_id=%s AND create_request_id=%s''', (user_id, create_request_id))
     if existing:
+        _check_workspace_creation(existing, _workspace, _workspace_source)
         # First write wins; retries return the current saved input even after
         # edits, or loss of access to an old file. Never overwrite on POST retry.
         return question_project(conn, existing, user_id=user_id, is_admin=is_admin) if is_question_form(existing) else _project(existing)
@@ -131,16 +135,30 @@ def create_form(conn, *, create_request_id: str, form: AuthoringForm, user_id: s
     if isinstance(form, AuthoringFormInput):
         form = form.model_copy(update={'decision_confirmation': None, 'decision_chapter_reviews': {}, 'author_shape_confirmation': None})
     validate_file_references(conn, form, user_id=user_id, is_admin=is_admin)
+    draft_id = str(uuid4())
+    assist = ({'workspace': dict(_workspace, root_id=draft_id)} if _workspace is not None else
+              {'workspace_source': _workspace_source} if _workspace_source is not None else None)
     row = fetch_one(conn, '''INSERT INTO authoring_form_drafts
-        (form_draft_id,owner_user_id,create_request_id,schema_version,form_json,generation_json)
-        VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (owner_user_id,create_request_id)
+        (form_draft_id,owner_user_id,create_request_id,schema_version,form_json,generation_json,assist_json)
+        VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (owner_user_id,create_request_id)
         DO NOTHING RETURNING *''',
-        (str(uuid4()), user_id, create_request_id, FORM_SCHEMA_VERSION, Jsonb(form.model_dump()),
-         Jsonb({'generations': [], 'creation_notices': _creation_notices}) if _creation_notices else None))
+        (draft_id, user_id, create_request_id, FORM_SCHEMA_VERSION, Jsonb(form.model_dump()),
+         Jsonb({'generations': [], 'creation_notices': _creation_notices}) if _creation_notices else None,
+         Jsonb(assist) if assist is not None else None))
     if row is None:
         row = fetch_one(conn, '''SELECT * FROM authoring_form_drafts
             WHERE owner_user_id=%s AND create_request_id=%s''', (user_id, create_request_id))
+    _check_workspace_creation(row, _workspace, _workspace_source)
     return question_project(conn, row, user_id=user_id, is_admin=is_admin) if is_question_form(row) else _project(row)
+
+
+def _check_workspace_creation(row, workspace, source):
+    assist = row.get('assist_json') or {}
+    existing = assist.get('workspace')
+    if ((existing or {}).get('adapter_key') != (workspace or {}).get('adapter_key')
+            or (existing or {}).get('create_digest') != (workspace or {}).get('create_digest')
+            or assist.get('workspace_source') != source):
+        raise AuthoringFormError('workspace_create_conflict', 409)
 
 
 def _creation_check_lines(text):
@@ -328,6 +346,10 @@ def get_form(conn, *, form_draft_id: str, user_id: str, is_admin: bool = False) 
     if is_question_form(row):
         return question_project(conn, row, user_id=user_id, is_admin=is_admin)
     result = _project(row)
+    if result.get('workspace_entry'):
+        from app.services.authoring_workspace_service import project_workspace
+        result['workspace'] = project_workspace(conn, row, user_id=user_id, is_admin=is_admin)
+        return result
     from app.services.skill_reference_scope_service import project_draft
     scope = project_draft(conn, row, user_id=user_id, is_admin=is_admin)
     if scope is not None:
@@ -541,7 +563,7 @@ def _reopen_preserved(conn, *, skill: dict, version: dict, create_request_id: st
 def list_forms(conn, *, user_id: str, page: int = 1, page_size: int = 20, is_admin=False) -> dict:
     if page < 1 or not 1 <= page_size <= 100:
         raise AuthoringFormError('form_pagination_invalid')
-    where = "owner_user_id=%s AND state NOT IN ('published','archived')"
+    where = "owner_user_id=%s AND state NOT IN ('published','archived') AND assist_json->'workspace_source' IS NULL"
     total = fetch_one(conn, f'SELECT count(*) AS total FROM authoring_form_drafts WHERE {where}', (user_id,))['total']
     rows = fetch_all(conn, f'''SELECT *
         FROM authoring_form_drafts WHERE {where}
@@ -554,10 +576,13 @@ def list_forms(conn, *, user_id: str, page: int = 1, page_size: int = 20, is_adm
 
 def update_form(conn, *, form_draft_id: str, expected_revision: int, form: AuthoringForm,
                 user_id: str, is_admin: bool = False, preview_run_id: str | None = None, _decision_confirmation=None,
-                _chapter_reviews=None, request_id=None, questionnaire_edits=None, _shape_confirmation=None, _assist=None) -> dict:
+                _chapter_reviews=None, request_id=None, questionnaire_edits=None, _shape_confirmation=None, _assist=None, _workspace=False) -> dict:
     current = _owned(conn, form_draft_id, user_id, for_update=True)
     if current['state'] == 'archived':
         raise AuthoringFormError('form_archived', 409)
+    workspace = current.get('assist_json') or {}
+    if workspace.get('workspace') or (workspace.get('workspace_source') and not _workspace):
+        raise AuthoringFormError('workspace_source_read_only', 409)
     if is_question_form(current):
         return update_question_form(conn, current, expected_revision=expected_revision, form=form,
             user_id=user_id, is_admin=is_admin, request_id=request_id, edits=questionnaire_edits,
@@ -644,7 +669,9 @@ def update_form(conn, *, form_draft_id: str, expected_revision: int, form: Autho
 
 
 def archive_form(conn, *, form_draft_id: str, expected_revision: int, user_id: str) -> dict:
-    _owned(conn, form_draft_id, user_id)
+    row = _owned(conn, form_draft_id, user_id, for_update=True)
+    if (row.get('assist_json') or {}).get('workspace_source'):
+        raise AuthoringFormError('workspace_source_read_only', 409)
     row = fetch_one(conn, '''UPDATE authoring_form_drafts
         SET state='archived', revision=revision+1, updated_at=now()
         WHERE form_draft_id=%s AND owner_user_id=%s AND revision=%s RETURNING *''',
