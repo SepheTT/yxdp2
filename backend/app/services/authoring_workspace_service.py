@@ -16,6 +16,7 @@ from app.services import skill_reference_scope_service as reference_scope
 from app.services.skill_reference_scope_service import digest
 
 ACTIVE = ('pending', 'queued', 'running')
+FOLLOW_UP = ('secondary', 'repeat')
 
 
 def workspace_of(row):
@@ -170,6 +171,7 @@ def project_workspace(conn, row, *, user_id, is_admin):
     for app_key, stored in sorted(ws['attempts'].items(), key=lambda item: item[1]['sequence'], reverse=True):
         item = {field: stored.get(field) for field in ('purpose', 'run_id', 'skill_id', 'version_id',
                                                         'expected_workspace_revision')}
+        item['base_run_id'] = (stored.get('base') or {}).get('run_id')
         item['active'] = app_key == ws['active_attempt_key']
         try:
             preview = _preview(conn, stored, user_id=user_id, is_admin=is_admin)
@@ -179,6 +181,11 @@ def project_workspace(conn, row, *, user_id, is_admin):
             item['status'] = preview['status'] if preview is not None else 'pending'
             if preview is not None:
                 authorized_previews[stored['run_id']] = preview
+                item['complete'] = adapter.assess_run(preview)
+                if (stored['purpose'] in FOLLOW_UP and item['complete'] and ws['current']
+                        and stored['version_id'] == ws['current']['version_id']):
+                    item['review_eligible'] = adapter.assess_review(
+                        conn, stored['skill_id'], stored['version_id'], stored['run_id'])
         attempts.append(dict(item, request_key=app_key))
     views = {}
     feedback = {}
@@ -187,9 +194,24 @@ def project_workspace(conn, row, *, user_id, is_admin):
         views[run_id] = {'units': units, 'result_digest': result_digest(run_id, units)}
     for run_id, saved in ws.get('feedback', {}).items():
         feedback[run_id] = saved if run_id in views else {'unavailable': True}
+    comparison = None
+    published = previously_published = False
+    if current := ws['current']:
+        release = fetch_one(conn, 'SELECT is_published,authoring_meta_json FROM skill_versions WHERE skill_version_id=%s',
+                            (current['version_id'],))
+        published = bool((release or {}).get('is_published'))
+        previously_published = bool(reference_scope.meta(release or {}).get('published_reference_basis'))
+        attempt = _attempt_for_run(ws, current['run_id'])
+        if attempt['purpose'] == 'revision':
+            before = attempt['base']['run_id']
+            after = current['run_id']
+            if before in views and after in views:
+                comparison = dict(before_run_id=before, after_run_id=after,
+                                  groups=adapter.compare_results(views[before]['units'], views[after]['units']))
     return dict(adapter_key=ws['adapter_key'], workspace_revision=ws['workspace_revision'], materials=materials,
         shape=ws['shape'], current=ws['current'], review_target=ws['review_target'], review_eligible=bool(ws.get('review_eligible')), attempts=attempts,
-        feedback=feedback, views=views)
+        feedback=feedback, views=views, comparison=comparison, current_published=published,
+        current_previously_published=previously_published)
 
 
 def _attempt_for_run(ws, run_id):
@@ -340,6 +362,12 @@ def reserve_attempt(conn, *, root_id, user_id, is_admin, request_key, expected_w
             version=dict(skill_id=previous['skill_id'], version_id=base_version_id), members=members,
             source_draft_id=previous['source_draft_id']),
             reference_baseline=reference_scope.baseline(conn, previous['skill_id']))
+    elif purpose == 'secondary':
+        material = ws['materials'].get('secondary')
+        if material and material['material_id'] == previous['material']['material_id']:
+            raise forms.AuthoringFormError('workspace_material_unchanged', 409)
+    elif purpose == 'repeat':
+        material = previous['material']
     elif purpose == 'material':
         if material == previous['material']:
             raise forms.AuthoringFormError('workspace_material_unchanged', 409)
@@ -363,7 +391,9 @@ def reserve_attempt(conn, *, root_id, user_id, is_admin, request_key, expected_w
             conn.execute('UPDATE authoring_form_drafts SET generation_json=%s WHERE form_draft_id=%s',
                          (Jsonb(source_meta), source['form_draft_id']))
     ws['attempts'][request_key] = attempt
-    ws.update(active_attempt_key=request_key, workspace_revision=ws['workspace_revision'] + 1)
+    if purpose not in FOLLOW_UP:
+        ws['active_attempt_key'] = request_key
+    ws['workspace_revision'] += 1
     _write(conn, row, ws)
     conn.commit()
     return attempt
@@ -413,7 +443,9 @@ async def start_attempt(conn, *, root_id, actor, **payload):
     if _preview(conn, attempt, user_id=user_id, is_admin=is_admin) is not None:
         return None, attempt['run_id']
     _, ws, adapter = _owned(conn, root_id, user_id, lock=True)
-    if ws['active_attempt_key'] != request_key:
+    still_selected = (ws['current'] == attempt['base'] if attempt['purpose'] in FOLLOW_UP
+                      else ws['active_attempt_key'] == request_key)
+    if not still_selected:
         raise forms.AuthoringFormError('workspace_attempt_superseded', 409)
     version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
                         (attempt['skill_id'], attempt['version_id']))

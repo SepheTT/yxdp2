@@ -1,5 +1,6 @@
 """Translate the short record-writing entry to the existing writing track."""
 import re
+from difflib import SequenceMatcher
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -102,6 +103,32 @@ def project_result(run_id, view):
                 sources = prose_source_ids(paragraph, refs)
                 parts.append((f"{section['key']}:{index}", paragraph, sorted(sources)))
     return result_units(run_id, parts)
+
+
+def compare_results(before, after):
+    def by_section(units):
+        groups = {}
+        for unit in units:
+            groups.setdefault(unit['unit_id'].rsplit(':', 1)[0], []).append(unit)
+        return groups
+
+    old, new = by_section(before), by_section(after)
+    groups = []
+    for key in dict.fromkeys([*new, *old]):
+        left, right = old.get(key, []), new.get(key, [])
+        matcher = SequenceMatcher(None, [unit['text'] for unit in left],
+                                  [unit['text'] for unit in right], autojunk=False)
+        rows = []
+        for change, a, b, c, d in matcher.get_opcodes():
+            if b - a == d - c:
+                rows.extend(dict(before=[old_unit['unit_id']], after=[new_unit['unit_id']],
+                                 changed=change != 'equal')
+                            for old_unit, new_unit in zip(left[a:b], right[c:d]))
+            else:
+                rows.append(dict(before=[unit['unit_id'] for unit in left[a:b]],
+                                 after=[unit['unit_id'] for unit in right[c:d]], changed=True))
+        groups.append(dict(key=key, rows=rows))
+    return groups
 
 
 def assess_run(preview):

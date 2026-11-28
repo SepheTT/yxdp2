@@ -12,10 +12,6 @@ import { Card } from "@/components/ui/card";
 import { getCapabilityCardEdit } from "@/lib/capability-editor";
 import { listCapabilityLibrary, type CapabilityLibraryItem } from "@/lib/api";
 
-const START_ENTRIES = [{title: "写病历报告", description: "写下工作说明，选一份病历，试着生成一份报告。",
-  hint: "可先保存工作说明", href: "/skill-studio/create?entry=record-writing&returnTo=%2Fskill-studio", Icon: Sparkles}, {title: "新建能力", description: "像交代同事一样写下工作要求，随时保存，回来继续。",
-  hint: "先说需求，再核对做法、试用和发布", href: "/skill-studio/create?returnTo=%2Fskill-studio", Icon: Sparkles}] as const;
-
 function formatUpdatedAt(value?: string | null): string {
   if (!value) return "更新时间未知";
   const date = new Date(value);
@@ -68,24 +64,25 @@ export default function SkillStudioPage(): JSX.Element {
             <h2 id="start-new-work" className="text-lg font-semibold text-foreground">开始新工作</h2>
             <p className="mt-1 text-sm text-muted-foreground">先写下你想完成的工作，后面再逐步核对。</p>
           </div>
-          <div className="grid max-w-4xl gap-4 md:grid-cols-2">
-            {START_ENTRIES.map(({ title, description, hint, href, Icon }) => (
-              <Link key={title} href={href} className="group block rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+          <div className="max-w-md">
+              <Link href="/skill-studio/create?returnTo=%2Fskill-studio" className="group block rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
                 <Card className="h-full min-h-[196px] gap-0 rounded-md border-border bg-surface p-5 shadow-sm transition-colors group-hover:border-primary group-hover:bg-surface-raised">
                   <span className="flex size-10 items-center justify-center rounded-md border border-border bg-accent text-primary">
-                    <Icon className="size-5" aria-hidden="true" />
+                    <Sparkles className="size-5" aria-hidden="true" />
                   </span>
-                  <h3 className="mt-5 text-card-title text-foreground">{title}</h3>
-                  <p className="mt-2 text-sm leading-6 text-muted-foreground">{description}</p>
+                  <h3 className="mt-5 text-card-title text-foreground">新建技能</h3>
+                  <p className="mt-2 text-sm leading-6 text-muted-foreground">写下工作说明，选一份材料试一试。</p>
                   <div className="mt-auto flex items-center justify-between gap-3 pt-5 text-xs text-text-tertiary">
-                    <span>{hint}</span>
+                    <span>可先保存工作说明</span>
                     <ArrowRight className="size-4 shrink-0 text-primary transition-transform group-hover:translate-x-0.5" />
                   </div>
                 </Card>
               </Link>
-            ))}
           </div>
-          <Link className="inline-block text-sm text-primary underline" href="/skill-studio/import">导入已有能力</Link>
+          <div className="flex gap-4 text-sm">
+            <Link className="text-muted-foreground underline" href="/skill-studio/create?entry=legacy">用原来的方式创建</Link>
+            <Link className="text-primary underline" href="/skill-studio/import">导入已有能力</Link>
+          </div>
         </section>
 
         <section aria-labelledby="recent-work" className="space-y-4">
@@ -104,7 +101,7 @@ export default function SkillStudioPage(): JSX.Element {
           ) : loadFailed ? (
             <div className="rounded-md border border-danger-border bg-danger-bg px-4 py-5 text-sm text-danger-fg">最近工作暂时加载失败，不影响上方创建与导入入口。</div>
           ) : recent.length === 0 ? (
-            <div className="rounded-md border border-dashed border-border bg-surface-subtle px-5 py-8 text-center text-sm text-muted-foreground">还没有最近工作。从上方“新建能力”开始。</div>
+            <div className="rounded-md border border-dashed border-border bg-surface-subtle px-5 py-8 text-center text-sm text-muted-foreground">还没有最近工作。</div>
           ) : (
             <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
               {recent.map((item) => {

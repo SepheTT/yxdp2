@@ -56,3 +56,17 @@ class WorkspaceCoreTests(unittest.TestCase):
         self.assertEqual(core.confirmed_text('保留', [dict(choice='skip')]), '保留')
         self.assertEqual(core.merge_changes('重重', [{'mark_id': 'm'}], [
             dict(mark_id='m', before='重', after='新')]), [{'mark_id': 'm', 'choice': None}])
+
+    def test_writing_comparison_keeps_insert_and_neighbour_in_own_sections(self):
+        from app.services.authoring_workspace_writing import compare_results
+
+        before = core.result_units('before', [('s:0', '保持原文', ['same']), ('s:1', '原段', ['same']),
+                                             ('n:0', '邻段', ['same'])])
+        after = core.result_units('after', [('s:0', '新增段', ['same']), ('s:1', '保持原文', ['same']),
+                                           ('s:2', '更改后', ['same']), ('n:0', '邻段', ['same'])])
+        self.assertEqual(compare_results(before, after), [
+            {'key': 's', 'rows': [dict(before=[], after=['s:0'], changed=True),
+                                  dict(before=['s:0'], after=['s:1'], changed=False),
+                                  dict(before=['s:1'], after=['s:2'], changed=True)]},
+            {'key': 'n', 'rows': [dict(before=['n:0'], after=['n:0'], changed=False)]},
+        ])

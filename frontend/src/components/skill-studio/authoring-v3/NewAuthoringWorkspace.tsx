@@ -18,10 +18,11 @@ import {
   type WorkspaceChange, type WorkspaceMaterial, type WorkspaceRun, type WorkspaceSections, type WorkspaceUpdate,
 } from "@/lib/api";
 import { ResumeFormsDialog } from "./ResumeFormsDialog";
+import { WorkspaceComparison } from "./WorkspaceComparison";
 
 const ENTRY = "record-writing";
 const RUNNING = new Set(["running", "pending", "queued"]);
-const blank: AbilityAuthoringFormInput = { mode: "ability", processing: "encounter", name: "病历报告",
+const blank: AbilityAuthoringFormInput = { mode: "ability", processing: "encounter", name: "未命名技能",
   purpose: "", input: "", checks: "", steps: "", output: "", basis: "", notes: "", assets: [], basis_file_ids: [] };
 
 export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraft }) {
@@ -44,6 +45,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   const [unitId, setUnitId] = useState("");
   const [feedbackText, setFeedbackText] = useState("");
   const revisionKey = useRef<{stamp: string; request_key: string}>();
+  const followUpKey = useRef<WorkspaceRun>();
   const selectedVersion = typeof window === "undefined" ? null : new URL(window.location.href).searchParams.get("version_id");
   const createId = useRef<string>();
   const pending = useRef<{request_key: string; expected_workspace_revision: number; purpose: "initial"}>();
@@ -54,6 +56,12 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   const currentRun = workspace?.current?.run_id;
   const currentVersion = workspace?.current?.version_id;
   const reviewSent = workspace?.review_target?.version_id === currentVersion && Boolean(currentVersion);
+  const released = workspace?.current_published || workspace?.current_previously_published;
+  const currentAttempt = workspace?.attempts.find(attempt => attempt.run_id === currentRun);
+  const followUps = workspace?.attempts.filter(attempt => attempt.version_id === currentVersion && attempt.base_run_id === currentRun
+    && (attempt.purpose === "secondary" || attempt.purpose === "repeat")) || [];
+  const workingFeedback = currentRun ? workspace?.feedback[currentRun] : undefined;
+  const unhandled = workingFeedback?.marks?.filter(mark => workingFeedback.changes?.find(change => change.mark_id === mark.mark_id)?.choice !== "skip").length || 0;
   const feedback = shownRun ? workspace?.feedback[shownRun] : undefined;
   const view = shownRun ? workspace?.views[shownRun] : undefined;
   const isWorkingResult = !currentRun || currentRun === shownRun;
@@ -144,9 +152,10 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
     await save(undefined);
     setNeedsGeneralEntry(false);
     const proposed = await draftAuthoringFormFromText(text);
-    if (proposed.task_intent?.kind === "checking" || proposed.multi_step) {
+    if (proposed.task_intent?.kind !== "writing" || proposed.processing !== "encounter" || proposed.multi_step || proposed.batch_plan) {
       setNeedsGeneralEntry(true);
-      setError("这项工作可以从通用创建入口继续。你的工作说明已保存。");
+      setError(proposed.fallback_reason === "model_failed" ? "暂时无法确认怎么试跑。可以重试，或带着原话用原来的方式创建。"
+        : "这类工作暂时请用原来的创建方式");
       return;
     }
     if (proposed.name?.trim()) setForm(current => ({ ...current, name: proposed.name }));
@@ -159,7 +168,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   async function openGeneralEntry() {
     const generalDraft = await createAuthoringForm({ create_request_id: crypto.randomUUID(),
       form: { ...form, processing: "material", authoring_entry: { original_text: text, route: null } } });
-    window.location.assign(`/skill-studio/create?draft_id=${encodeURIComponent(generalDraft.form_draft_id)}`);
+    window.location.assign(`/skill-studio/create?entry=legacy&draft_id=${encodeURIComponent(generalDraft.form_draft_id)}&returnTo=${encodeURIComponent(returnTo)}`);
   }
 
   function choose(record: PendingRecordSelection) {
@@ -183,13 +192,37 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   async function refreshRun(saved: AuthoringFormDraft, payload: WorkspaceRun) {
     const response = await startAuthoringWorkspaceRun(saved.form_draft_id, payload);
     if (!response.ok) throw new Error("trial");
-    setHistoryRun(response.headers.get("X-Run-Id") || undefined);
+    const followUp = payload.purpose === "secondary" || payload.purpose === "repeat";
+    if (!followUp) setHistoryRun(response.headers.get("X-Run-Id") || undefined);
     setDraft(await getAuthoringForm(saved.form_draft_id));
-    setStep("result");
+    if (!followUp) setStep("result");
     await response.body?.pipeTo(new WritableStream());
     const latest = await getAuthoringForm(saved.form_draft_id);
     setDraft(latest);
     setHistoryRun(undefined);
+  }
+
+  async function followUp(purpose: "secondary" | "repeat") {
+    if (!draft || !workspace || !currentVersion || !currentRun) return;
+    let saved = draft;
+    const selecting = purpose === "secondary" && JSON.stringify(materials.secondary) !== JSON.stringify(workspace.materials.secondary);
+    if (selecting) {
+      saved = await updateAuthoringWorkspace(draft.form_draft_id, {
+        expected_workspace_revision: workspace.workspace_revision,
+        materials: { ...workspace.materials, secondary: materials.secondary },
+      });
+      setDraft(saved);
+      setMaterials(saved.workspace!.materials);
+      followUpKey.current = undefined;
+    }
+    if (!followUpKey.current || followUpKey.current.purpose !== purpose || followUpKey.current.base_run_id !== currentRun) {
+      const pending = !selecting && followUps.find(attempt => attempt.purpose === purpose && attempt.status === "pending");
+      followUpKey.current = { request_key: pending ? pending.request_key : crypto.randomUUID(),
+        expected_workspace_revision: pending ? pending.expected_workspace_revision : saved.workspace!.workspace_revision,
+        base_version_id: currentVersion, base_run_id: currentRun, purpose };
+    }
+    await refreshRun(saved, followUpKey.current);
+    followUpKey.current = undefined;
   }
 
   async function start() {
@@ -288,17 +321,17 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   }
 
   return <>
-    <Header breadcrumbs={[{ label: "创作中心", href: returnTo }, { label: "写病历报告" }]} />
+    <Header breadcrumbs={[{ label: "创作中心", href: returnTo }, { label: "新建技能" }]} />
     <Main className="max-w-[1060px] space-y-5">
       <div className="flex items-center justify-between">
-        <h1 className="text-page-title">写病历报告</h1>
+        <h1 className="text-page-title">新建技能</h1>
         <Button variant="outline" onClick={() => setResume(true)}>继续上次的创建</Button>
       </div>
       {error && <p role="alert" className="text-sm text-danger-fg">{error}</p>}
       {step === "request" && <Card className="space-y-4 p-5">
         <h2 className="text-lg font-semibold">工作说明</h2>
-        <Textarea rows={12} aria-label="工作说明" placeholder="像交代同事一样，写下这份报告要做什么。" value={text}
-          disabled={busy} onChange={event => setText(event.target.value)} />
+        <Textarea rows={12} aria-label="工作说明" placeholder="像交代同事一样，写下要做什么、希望得到什么结果。" value={text}
+          disabled={busy} onChange={event => { setText(event.target.value); setNeedsGeneralEntry(false); setError(""); }} />
         <div className="flex gap-4">
           <label>参考资料 <input type="file" multiple disabled={busy} onChange={event => void action(() => attach(event.target.files, "reference"))} /></label>
           <label>结果示例 <input type="file" multiple disabled={busy} onChange={event => void action(() => attach(event.target.files, "output_sample"))} /></label>
@@ -306,17 +339,18 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
         {referenceList}
         <div className="flex gap-2">
           <Button variant="outline" disabled={busy} onClick={() => setReferencePicker(true)}>从资料库选择</Button>
-          {needsGeneralEntry && <Button variant="outline" disabled={busy} onClick={() => void action(openGeneralEntry)}>带着原话继续创建</Button>}
+          {needsGeneralEntry && <Button variant="outline" disabled={busy} onClick={() => void action(openGeneralEntry)}>带上原话去创建</Button>}
           <Button variant="outline" disabled={busy || !text.trim()} onClick={() => void action(async () => { await save(undefined); })}>保存待试跑</Button>
           <Button disabled={busy || !text.trim()} onClick={() => void action(prepare)}>去试一试</Button>
         </div>
+        <Link className="inline-block text-sm text-muted-foreground underline" href={`/skill-studio/create?entry=legacy&returnTo=${encodeURIComponent(returnTo)}`}>用原来的方式创建</Link>
       </Card>}
       {step === "materials" && <Card className="space-y-4 p-5">
         <h2 className="text-lg font-semibold">这次拿什么试</h2>
-        {(["primary", "secondary"] as const).map(slot => <div className="flex items-center gap-2" key={slot}>
-          <Button variant="outline" disabled={busy} onClick={() => setPicker(slot)}>{materials[slot] ? "更换病历" : slot === "primary" ? "选择病历" : "选择第二份病历（选填）"}</Button>
-          {materials[slot] && <span>{labels[slot] || (slot === "primary" ? "已选本次病历" : "已选第二份病历")}</span>}
-        </div>)}
+        <div className="flex items-center gap-2">
+          <Button variant="outline" disabled={busy} onClick={() => setPicker("primary")}>{materials.primary ? "更换病历" : "选择病历"}</Button>
+          {materials.primary && <span>{labels.primary || "已选本次病历"}</span>}
+        </div>
         <Link href="/patient-records" className="text-sm text-primary underline">去病历中心</Link>
         <h3 className="font-medium">报告会写哪些部分</h3>
         {sections.map((section, index) => <div key={section.key || index} className="grid grid-cols-[10rem_1fr] gap-2">
@@ -345,6 +379,10 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
           : RUNNING.has(preview?.status || active?.status || "") ? <p role="status">正在处理病历并整理报告。</p>
           : <p>这次没有可查看的正文。可以更换材料或重试。</p>}
         {RUNNING.has(preview?.status || "") && <Button variant="outline" onClick={() => void action(cancel)}>停止试跑</Button>}
+        {currentRun && !busy && <Button variant="outline" onClick={() => setStep("check")}>最后检查</Button>}
+        {shownRun === currentRun && workspace?.comparison && <WorkspaceComparison
+          key={`${workspace.comparison.before_run_id}:${workspace.comparison.after_run_id}`}
+          comparison={workspace.comparison} views={workspace.views} />}
         {!busy && !RUNNING.has(preview?.status || "") && <Button variant="outline" onClick={() => setStep("materials")}>{currentRun ? "换一份病历" : "回到试用材料"}</Button>}
         {feedback?.unavailable && <p>这份材料当前无法查看，之前的修改意见暂不可用。</p>}
         {view && !RUNNING.has(preview?.status || "") && <div className="space-y-3 border-t pt-4">
@@ -377,13 +415,51 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
             <Button disabled={busy || (!feedback?.reference_delta && !feedback?.changes?.some(change => change.choice && change.choice !== "skip"))
               || Boolean(feedback?.marks?.some(mark => !feedback.changes?.find(change => change.mark_id === mark.mark_id)?.choice))}
               onClick={() => void action(revise)}>确认这批改动，再试一次</Button>
-            {(workspace?.review_eligible || reviewSent) && <Button variant="outline" disabled={busy || reviewSent}
-              onClick={() => void action(() => updateFeedback({ review_run_id: shownRun }))}>
-              {reviewSent ? "等待管理员核对" : "交给管理员核对"}
-            </Button>}
           </>}
         </div>}
       </Card>}
+      {step === "check" && currentRun && currentVersion && <>
+        <Card className="space-y-4 p-5">
+          <h2 className="text-lg font-semibold">最后检查</h2>
+          <p className="text-sm text-muted-foreground">可以选第二份病历试一下，再用原病历跑一次，看看这一版的结果是否一致。</p>
+          <div className="space-y-2 border-t pt-3">
+            <h3 className="font-medium">换第二份病历试一次</h3>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" disabled={busy} onClick={() => setPicker("secondary")}>{materials.secondary ? "更换第二份" : "选择第二份"}</Button>
+              <Button variant="outline" disabled={busy || !materials.secondary} onClick={() => void action(() => followUp("secondary"))}>试跑第二份</Button>
+              {materials.secondary && <span>{labels.secondary || "已选第二份病历"}</span>}
+            </div>
+          </div>
+          <div className="space-y-2 border-t pt-3">
+            <h3 className="font-medium">用原病历再跑一次</h3>
+            <Button variant="outline" disabled={busy} onClick={() => void action(() => followUp("repeat"))}>同一份再跑一次</Button>
+          </div>
+          {busy && <p role="status">正在处理，请稍候。</p>}
+          {followUps.map(attempt => <div key={attempt.run_id} className="flex items-center gap-2 text-sm">
+            <span>{attempt.purpose === "secondary" ? "第二份病历" : "同份复跑"} · {attempt.complete ? "已完成" : RUNNING.has(attempt.status) ? "进行中" : "此次未完成"}</span>
+            <Button variant="ghost" disabled={busy} onClick={() => { setHistoryRun(attempt.run_id); setStep("result"); }}>查看结果</Button>
+          </div>)}
+        </Card>
+        <Card className="space-y-3 p-5">
+          <h2 className="text-lg font-semibold">发布</h2>
+          <p role="status">{workspace?.current_published ? "这一版已发布。" : workspace?.current_previously_published
+            ? "这一版曾发布，可在版本记录查看当前使用的版本。" : reviewSent ? "这一版已试跑，等管理员核对后发布。"
+              : "请选择这一版的试跑结果，交给管理员核对。"}</p>
+          {unhandled > 0 && <p className="text-sm text-warning-fg">当前版还有 {unhandled} 处标记未处理，可以返回改动清单。</p>}
+          <div className="flex flex-wrap gap-2">
+            <Button variant="ghost" disabled={busy} onClick={() => { setHistoryRun(currentRun); setStep("result"); }}>返回当前版试跑结果</Button>
+            {workspace?.review_eligible && !released && <Button variant="outline" disabled={busy || workspace.review_target?.run_id === currentRun}
+              onClick={() => void action(() => updateFeedback({ review_run_id: currentRun }))}>用当前结果交给管理员</Button>}
+            {!released && followUps.filter(attempt => attempt.review_eligible).map(attempt => <Button key={attempt.run_id} variant="outline"
+              disabled={busy || workspace?.review_target?.run_id === attempt.run_id}
+              onClick={() => void action(() => updateFeedback({ review_run_id: attempt.run_id }))}>
+              {attempt.purpose === "secondary" ? "用第二份结果交给管理员" : "用同份复跑结果交给管理员"}
+            </Button>)}
+            {currentAttempt?.skill_id && <Link href={`/skills/${encodeURIComponent(currentAttempt.skill_id)}?tab=versions`}
+              className="self-center text-sm text-primary underline">查看版本记录</Link>}
+          </div>
+        </Card>
+      </>}
       {referencePicker && <EnhancedFilePicker open referenceDocumentsOnly authoringBindableOnly maxFiles={100}
         excludeFileIds={new Set(referenceIds)} onClose={() => setReferencePicker(false)}
         onConfirm={selection => {

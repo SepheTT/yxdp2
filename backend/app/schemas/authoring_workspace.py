@@ -71,6 +71,6 @@ class WorkspaceUpdate(WorkspaceRequest):
 class WorkspaceRun(WorkspaceRequest):
     request_key: UUID
     expected_workspace_revision: int = Field(ge=0, strict=True)
-    purpose: Literal['initial', 'revision', 'material']
+    purpose: Literal['initial', 'revision', 'material', 'secondary', 'repeat']
     base_version_id: UUID | None = None
     base_run_id: UUID | None = None

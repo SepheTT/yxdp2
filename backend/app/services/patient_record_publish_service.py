@@ -346,6 +346,8 @@ def encounter_trial_readiness(conn, *, skill_id, version_id, version, role, run_
     from app.services.skill_normalizer.publish_gate_errors import readiness_for_publish_gate_error
     from app.services.authoring_workspace_identity import allowed_review
     can_select, run_id = allowed_review(conn, version, run_id)
+    meta = loads_json(version.get('authoring_meta_json'), {}) or {}
+    workspace_review = bool((meta.get('form_source') or {}).get('workspace_root_id'))
     if can_select and not run_id:
         latest = fetch_one(conn, """SELECT run_id FROM general_runs WHERE skill_id=%s AND skill_version_id=%s
             AND run_purpose='studio_eval' ORDER BY created_at DESC,run_id DESC LIMIT 1""", (skill_id, version_id))
@@ -368,8 +370,10 @@ def encounter_trial_readiness(conn, *, skill_id, version_id, version, role, run_
         message_zh=readiness_for_publish_gate_error(ValueError(reason))['message_zh'] if reason else None,
         publish_reason=publish_reason,
         publish_message_zh=readiness_for_publish_gate_error(ValueError(publish_reason))['message_zh'] if publish_reason else None,
-        can_approve=role == 'admin' and can_select and reason is None, approved=publish_reason is None,
-        approval=(loads_json(version.get('authoring_meta_json'), {}) or {}).get(APPROVAL_KEY))
+        can_approve=role == 'admin' and can_select and reason is None,
+        approved=publish_reason is None and (not workspace_review or historical),
+        approval=meta.get(APPROVAL_KEY),
+        **({'workspace_review_current': can_select} if workspace_review else {}))
 
 
 def _has_saved_encounter_approval(version):

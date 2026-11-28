@@ -24,10 +24,16 @@ const base = () => ({
     current: null, review_target: null, review_eligible: false, views: {}, feedback: {} },
 });
 let saved: any;
+let suggestion: any;
+let resultViews: Record<string, any> = {};
 const requests: any[] = [];
 mock("@/components/layout/header", { Header: () => null });
 mock("@/components/layout/main", { Main: ({ children }: React.PropsWithChildren) => <main>{children}</main> });
 mock("@/components/result-view/AuthorResult", { AuthorResult: ({ runId }: { runId: string }) => <div>报告正文 {runId}</div> });
+mock("@/components/result-view/AuthorResultBody", { AuthorResultBody: ({ text, onSelect }: any) =>
+  <button onClick={() => onSelect(["same"])}>{text}</button> });
+mock("@/components/result-view/SourcePanel", { SourceGroupPanel: ({ ids, refs, runId }: any) =>
+  <p>{runId} · {refs[ids[0]].quote}</p> });
 mock("@/components/chat/PatientRecordPicker", {
   PatientRecordPicker: ({ open, onClose, onSelect }: any) => open
     ? <button onClick={() => { onSelect({ encounterId: "encounter", versionId: "record", label: "合成病案" }); onClose(); }}>选病历</button>
@@ -40,15 +46,17 @@ mock("@/lib/api", {
     requests.push({ key, form }); saved = { ...base(), form, workspace: { ...base().workspace, shape: null, materials: {} } };
     return saved;
   },
-  draftAuthoringFormFromText: async () => ({ task_intent: { kind: "writing" }, writing_sections: sections }),
+  draftAuthoringFormFromText: async () => suggestion || ({ task_intent: { kind: "writing" }, processing: "encounter", writing_sections: sections }),
   updateAuthoringWorkspace: async (_: string, request: any) => {
     requests.push(request);
     saved = { ...saved, workspace: { ...saved.workspace, ...request,
+      review_target: request.review_run_id ? { version_id: saved.workspace.current.version_id, run_id: request.review_run_id }
+        : saved.workspace.review_target,
       workspace_revision: request.expected_workspace_revision + 1 } };
     return saved;
   },
   getSavedVersionPreview: async (runId: string) => ({ run_id: runId, status: runId === "failed-run" ? "failed" : "success",
-    result_view: runId === "failed-run" ? null : {} }),
+    result_view: runId === "failed-run" ? null : resultViews[runId] || {} }),
   startAuthoringWorkspaceRun: async (_: string, request: any) => {
     requests.push(request);
     const prior = saved.workspace.current;
@@ -63,9 +71,10 @@ mock("@/lib/api", {
 });
 
 const { NewAuthoringWorkspace } = require("./NewAuthoringWorkspace");
+const { WorkspaceComparison } = require("./WorkspaceComparison");
 const { render, screen, fireEvent, cleanup, waitFor } = require("@testing-library/react");
 const button = (name: string) => screen.getByRole("button", { name });
-afterEach(() => { cleanup(); saved = undefined; requests.length = 0; });
+afterEach(() => { cleanup(); saved = undefined; suggestion = undefined; resultViews = {}; requests.length = 0; });
 
 test("保存原话后确认部分和病历，首次试跑只启动一次", async () => {
   render(<NewAuthoringWorkspace />);
@@ -102,4 +111,55 @@ test("修订失败仍打开上一次报告，历史试改单独可读", async ()
   assert.ok(screen.getByText("报告正文 run-v1"));
   fireEvent.click(button("试跑 2"));
   await waitFor(() => screen.getByText("之前的试跑结果"));
+});
+
+test("同一个新建入口在试跑前把接不住的原话引回原入口", async () => {
+  suggestion = { task_intent: { kind: "checking" }, processing: "table", multi_step: false };
+  render(<NewAuthoringWorkspace />);
+  assert.ok(screen.getByRole("heading", { name: "新建技能" }));
+  fireEvent.change(screen.getByLabelText("工作说明"), { target: { value: original } });
+  fireEvent.click(button("去试一试"));
+  await waitFor(() => screen.getByText("这类工作暂时请用原来的创建方式"));
+  assert.ok(button("带上原话去创建"));
+  assert.equal(requests[0].form.authoring_entry.original_text, original);
+  assert.ok(requests.every(request => !request.purpose));
+});
+
+test("最后检查可以指定当前版的补跑，保留尚未带入本版的修改提示", async () => {
+  saved = base();
+  const current = { run_id: "run-v1", version_id: "v1" };
+  Object.assign(saved.workspace, { current, review_eligible: true,
+    attempts: [{ ...current, request_key: "first", status: "success" },
+      { run_id: "second", version_id: "v1", base_run_id: "run-v1", request_key: "second", purpose: "secondary",
+        complete: true, status: "success", review_eligible: true },
+      { run_id: "foreign", version_id: "old", base_run_id: "old-run", request_key: "foreign", purpose: "secondary",
+        status: "success", review_eligible: true }],
+    feedback: { "run-v1": { marks: [{ mark_id: "m1" }, { mark_id: "m2" }],
+      changes: [{ mark_id: "m1", choice: "apply" }, { mark_id: "m2", choice: "skip" }] } } });
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await waitFor(() => screen.getByText("报告正文 run-v1"));
+  fireEvent.click(button("最后检查"));
+  assert.ok(screen.getByText("当前版还有 1 处标记未处理，可以返回改动清单。"));
+  fireEvent.click(button("用第二份结果交给管理员"));
+  await waitFor(() => screen.getByText("这一版已试跑，等管理员核对后发布。"));
+  assert.equal(requests.at(-1).review_run_id, "second");
+  assert.deepEqual(saved.workspace.current, current);
+  assert.ok(!screen.queryByRole("button", { name: "发布这一版" }));
+});
+
+test("改前改后即使引用编号相同也分别打开自己的出处", async () => {
+  resultViews = {
+    first: { sections: [{ key: "s", title: "同一部分" }], refs: { same: { quote: "旧出处" } } },
+    revised: { sections: [{ key: "s", title: "同一部分" }], refs: { same: { quote: "新出处" } } },
+  };
+  const { container } = render(<WorkspaceComparison comparison={{ before_run_id: "first", after_run_id: "revised",
+    groups: [{ key: "s", rows: [{ before: ["s:0"], after: ["s:0"], changed: true }] }] }}
+    views={{ first: { result_digest: "v1", units: [{ unit_id: "s:0", run_id: "first", unit_digest: "b", text: "改前正文", source_ids: ["same"] }] },
+      revised: { result_digest: "v2", units: [{ unit_id: "s:0", run_id: "revised", unit_digest: "a", text: "改后正文", source_ids: ["same"] }] } }} />);
+  container.querySelector("details")!.open = true;
+  await waitFor(() => button("改前正文"));
+  fireEvent.click(button("改前正文"));
+  fireEvent.click(button("改后正文"));
+  assert.ok(screen.getByText("first · 旧出处"));
+  assert.ok(screen.getByText("revised · 新出处"));
 });

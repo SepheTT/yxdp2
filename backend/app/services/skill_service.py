@@ -3193,6 +3193,15 @@ def publish_version(
         references.validate_source(conn, reference_basis, lock=True)
         unavailable_references = references.validate_members(conn, reference_basis['members'], user_id=actor_user_id, is_admin=actor_is_admin)
 
+    if (references.meta(version).get('form_source') or {}).get('workspace_root_id'):
+        from app.services.authoring_workspace_identity import allowed_review
+
+        if not actor_is_admin:
+            raise ValueError('encounter_trial_admin_approval_required')
+        approved_run_id = version.get('last_dryrun_run_id')
+        if not approved_run_id or not allowed_review(conn, version, approved_run_id, lock=True)[0]:
+            raise ValueError('workspace_review_target_changed')
+
     from app.services.per_check_packet_contract import validate_packet_declaration
     validate_packet_declaration(version)
     from app.services.per_check_packet_contract import validate_object_scope

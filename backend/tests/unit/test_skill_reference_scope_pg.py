@@ -164,6 +164,21 @@ class ReferenceScopePGTests(unittest.TestCase):
             ws.update_workspace(conn, **actor, expected_workspace_revision=state['workspace_revision'], review_run_id=v1['run_id'])
             state = read()
             self.assertEqual(state['review_target'], first_target)
+            other = dict(material, material_id=str(uuid4()), material_revision=str(uuid4()), source_revision=str(uuid4()))
+            state = ws.update_workspace(conn, **actor, expected_workspace_revision=state['workspace_revision'],
+                materials={'primary': material, 'secondary': other})['workspace']
+            for purpose, expected_material, status in [('secondary', other, 'success'), ('repeat', material, 'failed')]:
+                follow = ws.reserve_attempt(conn, **actor, request_key=str(uuid4()), purpose=purpose,
+                    base_version_id=v1['version_id'], base_run_id=v1['run_id'],
+                    expected_workspace_revision=state['workspace_revision'])
+                self.assertEqual(follow['material'], expected_material)
+                self.assertEqual(follow['version_id'], v1['version_id'])
+                self.assertNotEqual(follow['run_id'], v1['run_id'])
+                save_run(conn, follow, status)
+                state = read()
+                self.assertEqual(state['current'], first_target)
+                self.assertEqual(state['review_target'], first_target)
+                self.assertEqual(bool(state['attempts'][0].get('review_eligible')), status == 'success')
             mark_ids = [str(uuid4()), str(uuid4())]
             for identity in mark_ids:
                 ws.update_workspace(conn, **actor, expected_workspace_revision=state['workspace_revision'],

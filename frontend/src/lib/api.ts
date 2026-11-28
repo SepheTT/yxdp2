@@ -4324,16 +4324,19 @@ export type WorkspaceMaterial = { adapter_key: string; material_id: string; mate
 export type WorkspaceSections = { key?: string | null; title: string; source_quotes: string[] }[];
 export type WorkspaceTarget = { version_id: string; run_id: string };
 export type WorkspaceAttempt = { request_key: string; purpose: string; skill_id: string | null;
-  version_id: string | null; run_id: string; status: string; active: boolean; expected_workspace_revision: number };
+  version_id: string | null; run_id: string; status: string; active: boolean; expected_workspace_revision: number;
+  base_run_id?: string | null; complete?: boolean; review_eligible?: boolean };
 export type WorkspaceResultUnit = { run_id: string; unit_id: string; unit_digest: string; text: string; source_ids: string[] };
 export type AuthoringWorkspace = {
   adapter_key: string; workspace_revision: number; shape: { sections: WorkspaceSections } | null;
   materials: Partial<Record<"primary" | "secondary", WorkspaceMaterial | null>>;
   current: WorkspaceTarget | null; review_target: WorkspaceTarget | null; review_eligible: boolean;
+  current_published?: boolean; current_previously_published?: boolean;
   attempts: WorkspaceAttempt[];
   views: Record<string, { units: WorkspaceResultUnit[]; result_digest: string }>;
   feedback: Record<string, WorkspaceFeedback>;
-
+  comparison?: { before_run_id: string; after_run_id: string;
+    groups: { key: string; rows: { before: string[]; after: string[]; changed: boolean }[] }[] } | null;
 };
 export type WorkspaceMark = {
   mark_id: string; run_id: string; unit_id: string | null; unit_digest: string; text: string;
@@ -4352,7 +4355,7 @@ export type WorkspaceUpdate = Pick<Partial<AuthoringWorkspace>, "shape" | "mater
   feedback_run_id?: string; reference_delta?: WorkspaceReferenceDelta; review_run_id?: string;
 };
 export type WorkspaceRun = {
-  request_key: string; expected_workspace_revision: number; purpose: "initial" | "revision" | "material";
+  request_key: string; expected_workspace_revision: number; purpose: "initial" | "revision" | "material" | "secondary" | "repeat";
   base_version_id?: string; base_run_id?: string;
 };
 
@@ -12373,7 +12376,8 @@ export function createRecordBatchDraft(skillId: string, versionId: string): Prom
 export type EncounterTrialReadiness = {
   run_id: string | null; trial_valid: boolean; reason: string | null; message_zh: string | null;
   publish_reason: string | null; publish_message_zh: string | null;
-  can_approve: boolean; approved: boolean; approval?: { run_id?: string; note?: string | null } | null;
+  can_approve: boolean; approved: boolean; workspace_review_current?: boolean;
+  approval?: { run_id?: string; note?: string | null } | null;
 };
 export function getEncounterTrialReadiness(skillId: string, versionId: string, runId?: string | null): Promise<EncounterTrialReadiness> {
   return requestJson(`/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/encounter-trial-readiness${runId ? `?run_id=${encodeURIComponent(runId)}` : ''}`);
