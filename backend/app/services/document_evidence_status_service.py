@@ -71,13 +71,20 @@ def validate_figure_text_snapshot(snapshot: Any, candidate: dict, structural: di
         raise ValueError("figure_text_recognition_invalid")
 
 
+class EvidenceRecognitionScopeError(ValueError):
+    """The exact table row's recognition scope could not be verified."""
+
+    def __init__(self) -> None:
+        super().__init__("evidence_recognition_scope_invalid")
+
+
 def table_snapshot(candidate: dict, table: dict, row: dict, cells: dict) -> dict:
     # Search candidates carry the Gateway-validated version in exact scope;
     # exact Open rows also expose it at the top level. Neither shape may
     # silently override a conflicting identity from the other.
     exact = candidate.get("exact_evidence_scope") or {}
     if not isinstance(exact, dict):
-        raise ValueError("evidence_recognition_scope_invalid")
+        raise EvidenceRecognitionScopeError()
     identity = {}
     for key, scoped_keys in (
         ("doc_id", ("doc_id",)),
@@ -88,7 +95,7 @@ def table_snapshot(candidate: dict, table: dict, row: dict, cells: dict) -> dict
         present = [value for value in values if value is not None and value != ""]
         if (not present or any(not isinstance(value, str) or not value.strip() for value in present)
             or len(set(present)) != 1):
-            raise ValueError("evidence_recognition_scope_invalid")
+            raise EvidenceRecognitionScopeError()
         identity[key] = present[0]
     # The verified projection row also includes matrix-inherited merged cells.
     # Bind the status to that exact row scope, not only physically owned cells.
@@ -100,7 +107,7 @@ def table_snapshot(candidate: dict, table: dict, row: dict, cells: dict) -> dict
         or any(not isinstance(i, str) or not i or i not in cells for i in ids)
         or len(set(ids)) != len(ids)
         or not set(row.get("cell_ids") or []).issubset(ids)):
-        raise ValueError("evidence_recognition_scope_invalid")
+        raise EvidenceRecognitionScopeError()
     ids = list(ids)
     issues = sorted(set(str(v) for v in [*(table.get("slot_map_unknown_reasons") or []), *(table.get("recognition_issue_codes") or [])]))
     if not table.get("header_rows_json") and not table.get("header_rows"):
