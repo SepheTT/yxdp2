@@ -136,6 +136,31 @@ def assess_run(preview):
     return preview['status'] == 'success' and completion.get('state') == 'complete'
 
 
+def assess_revision_base(conn, preview):
+    if (not preview or preview['status'] != 'success' or preview.get('cancel_requested_at')
+            or not preview.get('result_view')
+            or (preview.get('result_completion') or {}).get('state') not in ('complete', 'incomplete')):
+        return False
+    from app.core.database import fetch_one, loads_json
+    from app.services.check_result_completion import record_writing_parts, writing_has_audited_body
+    from app.services.patient_record_access import saved_writing_excerpt_reader
+
+    # The caller has already authorized the preview. The reader-facing projection
+    # omits audit receipts and can contain section headings and failure placeholders.
+    run = fetch_one(conn, '''SELECT output_object_json,skill_version_snapshot_json,user_id
+        FROM general_runs WHERE run_id=%s AND skill_version_id=%s''',
+        (preview['run_id'], preview['skill_version_id']))
+    if not run:
+        return False
+    report = loads_json(run['output_object_json'], {})
+    if not isinstance(report, dict) or not isinstance(report.get('record_writing'), dict):
+        return False
+    snapshot = loads_json(run['skill_version_snapshot_json'], {})
+    return writing_has_audited_body(record_writing_parts(report, snapshot,
+        run_id=preview['run_id'], version_id=preview['skill_version_id'],
+        read_writing_excerpt=saved_writing_excerpt_reader(conn, str(run['user_id']), report)))
+
+
 def revise_form(form, shape, text, edits, file_ids):
     original = form.authoring_entry.original_text
     updated_sections = []

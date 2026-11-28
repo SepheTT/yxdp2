@@ -4325,7 +4325,8 @@ export type WorkspaceSections = { key?: string | null; title: string; source_quo
 export type WorkspaceTarget = { version_id: string; run_id: string };
 export type WorkspaceAttempt = { request_key: string; purpose: string; skill_id: string | null;
   version_id: string | null; run_id: string; status: string; active: boolean; expected_workspace_revision: number;
-  base_run_id?: string | null; complete?: boolean; review_eligible?: boolean };
+  base_run_id?: string | null; complete?: boolean; review_eligible?: boolean; can_revise?: boolean;
+  reference_file_ids?: string[]; shape?: { sections: WorkspaceSections } };
 export type WorkspaceResultUnit = { run_id: string; unit_id: string; unit_digest: string; text: string; source_ids: string[] };
 export type AuthoringWorkspace = {
   adapter_key: string; workspace_revision: number; shape: { sections: WorkspaceSections } | null;

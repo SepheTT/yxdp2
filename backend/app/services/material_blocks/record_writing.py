@@ -1079,6 +1079,18 @@ def _section_title_line(line, titles):
     return label if label in titles else None
 
 
+def _step_label(line):
+    """Fold explicit heading decoration without rewriting the label itself."""
+    label = re.sub(r'^#{1,6}[ \t]+', '', line.strip())
+    label = re.sub(r'^[0-9一二三四五六七八九十]{1,4}[.、）)][ \t]*', '', label)
+    label = label.removesuffix('：').removesuffix(':').rstrip()
+    wrapper = re.fullmatch(r'\*\*([^*]+)\*\*|__([^_]+)__|【([^】]+)】', label)
+    if wrapper:
+        label = next(value for value in wrapper.groups() if value is not None).strip()
+        label = label.removesuffix('：').removesuffix(':').rstrip()
+    return label
+
+
 def writing_stop_code(exc):
     if isinstance(exc, ToolLoopBudgetExceeded):
         return exc.reason
@@ -1748,7 +1760,7 @@ class RecordWriting:
             raw = self.model_prose(messages, schemas, section=key is not None)
             if key is not None:
                 try:
-                    raw = self.require_section_prose(raw, key)
+                    raw = self.section_prose(raw, key)
                 except SectionShapeError as exc:
                     part['response_attempts'][-1]['shape_error'] = exc.reason
                     if any(p['section_key'] == key and p.get('shape_retry') for p in self.generation_parts):
@@ -1759,7 +1771,7 @@ class RecordWriting:
                     correction = '上次答复格式不符合本章要求。' + exc.reason + '。请用指定标题直接给出本章正文。'
                     messages[0] = dict(messages[0], content=messages[0]['content'] + '\n' + correction)
                     try:
-                        raw = self.require_section_prose(
+                        raw = self.section_prose(
                             self.model_prose(messages, schemas, section=True, correction=True), key)
                     except SectionShapeError as retry_error:
                         part['response_attempts'][-1]['shape_error'] = retry_error.reason
@@ -1848,6 +1860,45 @@ class RecordWriting:
         except (ToolLoopBudgetExceeded, ValueError, RuntimeError, TimeoutError, httpx.HTTPError):
             self.prose, self.segments, self.sections, self.diagnostics = previous
             raise
+
+    def repair_section_title(self, prose, key):
+        from app.services.patient_record_sourceqa_enhanced import writing_heading
+
+        lines = prose.splitlines(keepends=True)
+        index = next((i for i, line in enumerate(lines) if line.strip()), None)
+        if index is None:
+            return prose
+        requirements = self.section_requirements
+        if not requirements:
+            return prose
+        first = {k: next((line.strip() for line in requirement.splitlines() if line.strip()), '')
+            for k, requirement in requirements.items()}
+        steps = {k: _step_label(line) for k, line in first.items()}
+        label = steps.get(key)
+        titles = [section.title for section in self.shape.sections]
+        normalized_titles = {_step_label(title) for title in titles}
+        if (not label or _step_label(lines[index]) != label
+                or sum(step == label for step in steps.values()) != 1 or label in normalized_titles
+                or not writing_heading(first[key]) or not re.fullmatch(r'[\u3400-\u9fffA-Za-z ·—–\-]+', label)):
+            return prose
+        if any(_section_title_line(line, titles) or _step_label(CITATION_TOKEN.sub('', line)) in normalized_titles
+                for line in lines):
+            return prose
+        if any(_step_label(CITATION_TOKEN.sub('', line)) in steps.values() for line in lines[index+1:] if line.strip()):
+            return prose
+        if not any(char.isalnum() for char in CITATION_TOKEN.sub('', ''.join(lines[index+1:]))):
+            return prose
+        title = next(section.title for section in self.shape.sections if section.key == key)
+        ending = lines[index][len(lines[index].rstrip('\r\n')):]
+        lines[index] = '## ' + title + ending
+        return ''.join(lines)
+
+    def section_prose(self, prose, key):
+        repaired = self.repair_section_title(prose, key)
+        checked = self.require_section_prose(repaired, key)
+        if repaired != prose:
+            self.active_generation_part['response_attempts'][-1]['section_title_repaired'] = True
+        return checked
 
     def require_section_prose(self, prose, key):
         from app.services.patient_record_sourceqa_enhanced import writing_segments

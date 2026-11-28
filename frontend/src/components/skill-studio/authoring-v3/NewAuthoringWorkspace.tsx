@@ -42,6 +42,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   const [error, setError] = useState("");
   const [preview, setPreview] = useState<SavedVersionPreviewDetail>();
   const [historyRun, setHistoryRun] = useState<string>();
+  const [materialBaseRun, setMaterialBaseRun] = useState<string>();
   const [unitId, setUnitId] = useState("");
   const [feedbackText, setFeedbackText] = useState("");
   const revisionKey = useRef<{stamp: string; request_key: string}>();
@@ -52,9 +53,20 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   const workspace = draft?.workspace;
   const active = workspace?.attempts.find(attempt => attempt.active) || workspace?.attempts[0];
   const versionRun = selectedVersion && workspace?.attempts.find(attempt => attempt.version_id === selectedVersion)?.run_id;
-  const shownRun = historyRun || versionRun || workspace?.current?.run_id || active?.run_id;
   const currentRun = workspace?.current?.run_id;
   const currentVersion = workspace?.current?.version_id;
+  const retryBase = active?.purpose === "material" && workspace?.attempts.find(
+    attempt => attempt.can_revise && attempt.run_id === active.base_run_id);
+  const partialBase = retryBase || workspace?.attempts.find(attempt => attempt.can_revise);
+  const defaultRun = currentRun || (active && RUNNING.has(active.status) ? active.run_id : partialBase?.run_id || active?.run_id);
+  const shownRun = historyRun || versionRun || defaultRun;
+  const shownAttempt = workspace?.attempts.find(attempt => attempt.run_id === shownRun);
+  const revisionBaseVersion = currentRun ? (shownRun === currentRun ? currentVersion : undefined)
+    : shownAttempt?.can_revise ? shownAttempt.version_id : undefined;
+  const materialBase = !currentRun && workspace?.attempts.find(
+    attempt => attempt.run_id === materialBaseRun && attempt.can_revise);
+  const materialVersion = materialBaseRun === currentRun ? currentVersion : materialBase ? materialBase.version_id : undefined;
+  const materialSections = (materialBase && materialBase.shape?.sections) || sections;
   const reviewSent = workspace?.review_target?.version_id === currentVersion && Boolean(currentVersion);
   const released = workspace?.current_published || workspace?.current_previously_published;
   const currentAttempt = workspace?.attempts.find(attempt => attempt.run_id === currentRun);
@@ -64,9 +76,10 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   const unhandled = workingFeedback?.marks?.filter(mark => workingFeedback.changes?.find(change => change.mark_id === mark.mark_id)?.choice !== "skip").length || 0;
   const feedback = shownRun ? workspace?.feedback[shownRun] : undefined;
   const view = shownRun ? workspace?.views[shownRun] : undefined;
-  const isWorkingResult = !currentRun || currentRun === shownRun;
+  const isWorkingResult = defaultRun === shownRun;
   const delta = feedback?.reference_delta || { add_file_ids: [], remove_file_ids: [] };
-  const referenceIds = [...new Set([...form.basis_file_ids, ...delta.add_file_ids])];
+  const referenceIds = [...new Set([...(step === "result" && shownAttempt?.reference_file_ids
+    ? shownAttempt.reference_file_ids : form.basis_file_ids), ...delta.add_file_ids])];
   const referenceListKey = referenceIds.join(',');
   const returnTo = typeof window !== "undefined" && new URL(window.location.href).searchParams.get("returnTo") === "/my-skills"
     ? "/my-skills" : "/skill-studio";
@@ -226,17 +239,27 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   }
 
   async function start() {
-    if (currentRun && currentVersion && draft && workspace) {
-      const saved = await updateAuthoringWorkspace(draft.form_draft_id, {
-        expected_workspace_revision: workspace.workspace_revision, materials,
-      });
-      setDraft(saved);
-      await refreshRun(saved, { request_key: crypto.randomUUID(), expected_workspace_revision: saved.workspace!.workspace_revision,
-        base_version_id: currentVersion, base_run_id: currentRun, purpose: "material" });
+    if (materialVersion && materialBaseRun && draft && workspace) {
+      const selecting = JSON.stringify(materials) !== JSON.stringify(workspace.materials);
+      let saved = draft;
+      if (selecting) {
+        saved = await updateAuthoringWorkspace(draft.form_draft_id, {
+          expected_workspace_revision: workspace.workspace_revision, materials,
+        });
+        setDraft(saved);
+        setMaterials(saved.workspace!.materials);
+      }
+      const resumable = !selecting && workspace.attempts.find(attempt => attempt.active && attempt.status === "pending"
+        && attempt.purpose === "material" && attempt.base_run_id === materialBaseRun);
+      await refreshRun(saved, { request_key: resumable ? resumable.request_key : crypto.randomUUID(),
+        expected_workspace_revision: resumable ? resumable.expected_workspace_revision : saved.workspace!.workspace_revision,
+        base_version_id: materialVersion, base_run_id: materialBaseRun, purpose: "material" });
       return;
     }
+    if (materialBaseRun) throw new Error("trial");
     const saved = await save(sections, true);
-    const resumable = saved.workspace!.attempts.find(attempt => attempt.active && attempt.status === "pending");
+    const resumable = saved.workspace!.attempts.find(attempt => attempt.active && attempt.status === "pending"
+      && attempt.purpose === "initial");
     pending.current ||= { request_key: resumable?.request_key || crypto.randomUUID(),
       expected_workspace_revision: resumable?.expected_workspace_revision ?? saved.workspace!.workspace_revision,
       purpose: "initial" };
@@ -270,16 +293,16 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   }
 
   async function revise() {
-    if (!draft || !workspace || !currentVersion || !currentRun) return;
+    if (!draft || !workspace || !revisionBaseVersion || !shownRun) return;
     const resumable = workspace.attempts.find(attempt => attempt.active && attempt.status === "pending"
-      && attempt.purpose === "revision");
+      && attempt.purpose === "revision" && attempt.base_run_id === shownRun);
     const revision = resumable?.expected_workspace_revision ?? workspace.workspace_revision;
-    const stamp = `${currentRun}:${revision}`;
+    const stamp = `${shownRun}:${revision}`;
     if (revisionKey.current?.stamp !== stamp) {
       revisionKey.current = { stamp, request_key: resumable?.request_key || crypto.randomUUID() };
     }
     await refreshRun(draft, { request_key: revisionKey.current.request_key, expected_workspace_revision: revision,
-      base_version_id: currentVersion, base_run_id: currentRun, purpose: "revision" });
+      base_version_id: revisionBaseVersion, base_run_id: shownRun, purpose: "revision" });
     revisionKey.current = undefined;
   }
 
@@ -293,7 +316,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   }
 
   async function toggleReference(id: string) {
-    if (!currentRun) {
+    if (step !== "result" || !revisionBaseVersion) {
       setForm(current => ({ ...current, basis_file_ids: current.basis_file_ids.filter(file => file !== id) }));
       return;
     }
@@ -353,22 +376,23 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
         </div>
         <Link href="/patient-records" className="text-sm text-primary underline">去病历中心</Link>
         <h3 className="font-medium">报告会写哪些部分</h3>
-        {sections.map((section, index) => <div key={section.key || index} className="grid grid-cols-[10rem_1fr] gap-2">
-          <Input aria-label={`第 ${index + 1} 部分标题`} value={section.title} disabled={busy || Boolean(currentVersion)}
+        {materialSections.map((section, index) => <div key={section.key || index} className="grid grid-cols-[10rem_1fr] gap-2">
+          <Input aria-label={`第 ${index + 1} 部分标题`} value={section.title} disabled={busy || Boolean(materialVersion)}
             onChange={event => setSections(old => old.map((item, i) => i === index ? { ...item, title: event.target.value } : item))} />
-          <Textarea aria-label={`第 ${index + 1} 部分的工作说明原句`} rows={2} value={section.source_quotes.join("\n\n")} disabled={busy || Boolean(currentVersion)}
+          <Textarea aria-label={`第 ${index + 1} 部分的工作说明原句`} rows={2} value={section.source_quotes.join("\n\n")} disabled={busy || Boolean(materialVersion)}
             onChange={event => setSections(old => old.map((item, i) => i === index ? { ...item, source_quotes: [event.target.value] } : item))} />
         </div>)}
-        <Button variant="ghost" disabled={busy || Boolean(currentVersion) || sections.length >= 20} onClick={() => setSections(old => [...old, {title: "", source_quotes: [""]}])}>增加一部分</Button>
+        <Button variant="ghost" disabled={busy || Boolean(materialVersion) || sections.length >= 20} onClick={() => setSections(old => [...old, {title: "", source_quotes: [""]}])}>增加一部分</Button>
         <div className="flex gap-2">
-          <Button variant="ghost" disabled={busy} onClick={() => setStep(currentVersion ? "result" : "request")}>{currentVersion ? "返回结果" : "返回工作说明"}</Button>
-          {!currentVersion && <Button variant="outline" disabled={busy} onClick={() => void action(async () => { await save(sections.length && sections.every(section => section.title && section.source_quotes.every(quote => quote.trim())) ? sections : undefined, true); })}>保存待试跑</Button>}
-          <Button disabled={busy || !materials.primary || (!currentVersion && (!sections.length || sections.some(section => !section.title || section.source_quotes.some(quote => !quote.trim()))))}
+          <Button variant="ghost" disabled={busy} onClick={() => setStep(materialBaseRun || currentVersion ? "result" : "request")}>{materialBaseRun || currentVersion ? "返回结果" : "返回工作说明"}</Button>
+          {!materialVersion && !materialBaseRun && <Button variant="outline" disabled={busy} onClick={() => void action(async () => { await save(sections.length && sections.every(section => section.title && section.source_quotes.every(quote => quote.trim())) ? sections : undefined, true); })}>保存待试跑</Button>}
+          <Button disabled={busy || !materials.primary || Boolean(materialBaseRun && !materialVersion)
+            || (!materialVersion && (!sections.length || sections.some(section => !section.title || section.source_quotes.some(quote => !quote.trim()))))}
             onClick={() => void action(start)}>开始试跑</Button>
         </div>
       </Card>}
       {step === "result" && workspace && workspace.attempts.length > 1 && <div className="flex flex-wrap items-center gap-2">
-        <Button variant="outline" onClick={() => setHistoryRun(currentRun)}>继续上次结果</Button>
+        <Button variant="outline" onClick={() => setHistoryRun(defaultRun)}>继续上次结果</Button>
         {workspace.attempts.map((attempt, index) => <Button key={attempt.request_key} variant="ghost"
           onClick={() => setHistoryRun(attempt.run_id)}>试跑 {workspace.attempts.length - index}{attempt.status === "unavailable" ? "（无法查看）" : ""}</Button>)}
       </div>}
@@ -383,7 +407,10 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
         {shownRun === currentRun && workspace?.comparison && <WorkspaceComparison
           key={`${workspace.comparison.before_run_id}:${workspace.comparison.after_run_id}`}
           comparison={workspace.comparison} views={workspace.views} />}
-        {!busy && !RUNNING.has(preview?.status || "") && <Button variant="outline" onClick={() => setStep("materials")}>{currentRun ? "换一份病历" : "回到试用材料"}</Button>}
+        {!busy && !RUNNING.has(shownAttempt?.status || "") && <Button variant="outline" onClick={() => {
+          setMaterialBaseRun(currentRun || (revisionBaseVersion ? shownRun : undefined));
+          setStep("materials");
+        }}>{currentRun || revisionBaseVersion ? "换一份病历" : "回到试用材料"}</Button>}
         {feedback?.unavailable && <p>这份材料当前无法查看，之前的修改意见暂不可用。</p>}
         {view && !RUNNING.has(preview?.status || "") && <div className="space-y-3 border-t pt-4">
           <h3 className="font-semibold">哪里需要改</h3>
@@ -405,7 +432,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
             <Button variant="outline" disabled={busy || feedback.marks.length === feedback.changes?.length}
               onClick={() => void action(diagnose)}>看修改建议</Button>
           </div> : null}
-          {currentRun === shownRun && <>
+          {revisionBaseVersion && <>
             <label className="block text-sm">补参考资料 <input aria-label="补参考资料" type="file" multiple disabled={busy}
               onChange={event => void action(() => addReference(event.target.files))} /></label>
             <Button variant="outline" disabled={busy} onClick={() => setReferencePicker(true)}>从资料库补充</Button>
@@ -465,7 +492,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
         onConfirm={selection => {
           const added = selection.map(item => item.file.file_id);
           setReferencePicker(false);
-          if (!currentRun) setForm(current => ({ ...current, basis_file_ids: [...new Set([...current.basis_file_ids, ...added])] }));
+          if (step !== "result" || !revisionBaseVersion) setForm(current => ({ ...current, basis_file_ids: [...new Set([...current.basis_file_ids, ...added])] }));
           else void action(() => updateFeedback({ reference_delta: { ...delta, add_file_ids: [...new Set([...delta.add_file_ids, ...added])] } }));
         }} />}
       <PatientRecordPicker open={picker !== null} onClose={() => setPicker(null)} mode="select_material"

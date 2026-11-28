@@ -25,6 +25,9 @@ const base = () => ({
 });
 let saved: any;
 let suggestion: any;
+let revisionComplete: boolean | undefined;
+let materialComplete: boolean | undefined;
+let selectedMaterial = material;
 let resultViews: Record<string, any> = {};
 const requests: any[] = [];
 mock("@/components/layout/header", { Header: () => null });
@@ -36,7 +39,8 @@ mock("@/components/result-view/SourcePanel", { SourceGroupPanel: ({ ids, refs, r
   <p>{runId} · {refs[ids[0]].quote}</p> });
 mock("@/components/chat/PatientRecordPicker", {
   PatientRecordPicker: ({ open, onClose, onSelect }: any) => open
-    ? <button onClick={() => { onSelect({ encounterId: "encounter", versionId: "record", label: "合成病案" }); onClose(); }}>选病历</button>
+    ? <button onClick={() => { onSelect({ encounterId: selectedMaterial.material_id,
+      versionId: selectedMaterial.material_revision, label: "合成病案" }); onClose(); }}>选病历</button>
     : null,
 });
 mock("@/lib/api", {
@@ -49,10 +53,26 @@ mock("@/lib/api", {
   draftAuthoringFormFromText: async () => suggestion || ({ task_intent: { kind: "writing" }, processing: "encounter", writing_sections: sections }),
   updateAuthoringWorkspace: async (_: string, request: any) => {
     requests.push(request);
+    const feedback = { ...saved.workspace.feedback };
+    if (request.feedback_run_id) {
+      const run = request.feedback_run_id;
+      const prior = feedback[run] || { marks: [], changes: [] };
+      feedback[run] = { marks: [...prior.marks, ...(request.marks || [])],
+        changes: prior.changes.map((change: any) => ({
+          ...change, ...request.choices?.find((choice: any) => choice.mark_id === change.mark_id),
+        })) };
+    }
     saved = { ...saved, workspace: { ...saved.workspace, ...request,
+      feedback,
       review_target: request.review_run_id ? { version_id: saved.workspace.current.version_id, run_id: request.review_run_id }
         : saved.workspace.review_target,
       workspace_revision: request.expected_workspace_revision + 1 } };
+    return saved;
+  },
+  diagnoseAuthoringWorkspace: async (_: string, request: any) => {
+    const feedback = saved.workspace.feedback[request.run_id];
+    feedback.changes = request.mark_ids.map((mark_id: string) => ({ mark_id, before: "合成要求。", after: "合成改句。" }));
+    saved = { ...saved, workspace: { ...saved.workspace, workspace_revision: request.expected_workspace_revision + 1 } };
     return saved;
   },
   getSavedVersionPreview: async (runId: string) => ({ run_id: runId, status: runId === "failed-run" ? "failed" : "success",
@@ -60,6 +80,25 @@ mock("@/lib/api", {
   startAuthoringWorkspaceRun: async (_: string, request: any) => {
     requests.push(request);
     const prior = saved.workspace.current;
+    if (request.purpose === "material" && materialComplete !== undefined) {
+      const target = { run_id: materialComplete ? "run-v2-new" : "failed-run", version_id: request.base_version_id };
+      const attempt = { ...target, request_key: request.request_key, active: true, purpose: "material",
+        base_run_id: request.base_run_id, status: materialComplete ? "success" : "failed" };
+      saved = { ...saved, workspace: { ...saved.workspace, current: materialComplete ? target : prior,
+        review_eligible: materialComplete, attempts: [attempt, ...saved.workspace.attempts.map(
+          (older: any) => ({ ...older, active: false }))] } };
+      return new Response(null, { headers: { "X-Run-Id": target.run_id } });
+    }
+    if (request.purpose === "revision" && revisionComplete !== undefined) {
+      const target = { run_id: "run-v2", version_id: "v2" };
+      const attempt = { ...target, request_key: request.request_key, active: true, status: "success",
+        base_run_id: request.base_run_id, purpose: "revision", can_revise: !revisionComplete,
+        shape: { sections: [{ ...sections[0], source_quotes: ["合成改句。"] }] } };
+      saved = { ...saved, workspace: { ...saved.workspace, current: revisionComplete ? target : null,
+        review_eligible: revisionComplete, attempts: [attempt, ...saved.workspace.attempts],
+        views: { ...saved.workspace.views, "run-v2": { units: [], result_digest: "digest-v2" } } } };
+      return new Response(null, { headers: { "X-Run-Id": target.run_id } });
+    }
     const runId = prior ? "failed-run" : "run-v1";
     const version = prior ? "v2" : "v1";
     saved = { ...saved, workspace: { ...saved.workspace,
@@ -74,7 +113,8 @@ const { NewAuthoringWorkspace } = require("./NewAuthoringWorkspace");
 const { WorkspaceComparison } = require("./WorkspaceComparison");
 const { render, screen, fireEvent, cleanup, waitFor } = require("@testing-library/react");
 const button = (name: string) => screen.getByRole("button", { name });
-afterEach(() => { cleanup(); saved = undefined; suggestion = undefined; resultViews = {}; requests.length = 0; });
+afterEach(() => { cleanup(); saved = undefined; suggestion = undefined; revisionComplete = undefined;
+  materialComplete = undefined; selectedMaterial = material; resultViews = {}; requests.length = 0; });
 
 test("保存原话后确认部分和病历，首次试跑只启动一次", async () => {
   render(<NewAuthoringWorkspace />);
@@ -111,7 +151,70 @@ test("修订失败仍打开上一次报告，历史试改单独可读", async ()
   assert.ok(screen.getByText("报告正文 run-v1"));
   fireEvent.click(button("试跑 2"));
   await waitFor(() => screen.getByText("之前的试跑结果"));
+  assert.equal(screen.queryByRole("button", { name: "确认这批改动，再试一次" }), null);
 });
+
+for (const complete of [true, false]) {
+  test(complete ? "不完整首跑可以标记并修订为当前版" : "不完整修订可用保存版换材，失败保留原稿和意见", async () => {
+    saved = base();
+    revisionComplete = complete;
+    Object.assign(saved.workspace, {
+      attempts: [{ run_id: "run-v1", version_id: "v1", active: true, status: "success", request_key: "first", can_revise: true }],
+      views: { "run-v1": { units: [], result_digest: "digest" } },
+    });
+    render(<NewAuthoringWorkspace initial={saved} />);
+    await waitFor(() => screen.getByText("报告正文 run-v1"));
+    assert.equal(screen.queryByRole("button", { name: "最后检查" }), null);
+    fireEvent.change(screen.getByLabelText("修改意见"), { target: { value: "修改这一处" } });
+    fireEvent.click(button("记下这处"));
+    await waitFor(() => button("看修改建议"));
+    fireEvent.click(button("看修改建议"));
+    await waitFor(() => button("采用"));
+    fireEvent.click(button("采用"));
+    await waitFor(() => assert.equal(button("确认这批改动，再试一次").disabled, false));
+    fireEvent.click(button("确认这批改动，再试一次"));
+    await waitFor(() => button("试跑 2"));
+    await waitFor(() => screen.getByText("报告正文 run-v2"));
+    const revision = requests.find(request => request.purpose === "revision");
+    assert.equal(revision.base_run_id, "run-v1");
+    assert.equal(revision.base_version_id, "v1");
+    if (complete) {
+      await waitFor(() => button("最后检查"));
+    } else {
+      assert.equal(screen.queryByRole("button", { name: "最后检查" }), null);
+      for (const usable of [false, true]) {
+        materialComplete = usable;
+        selectedMaterial = { ...material, material_id: usable ? "other" : "different" };
+        fireEvent.click(button("换一份病历"));
+        const frozen = screen.getByLabelText("第 1 部分的工作说明原句");
+        assert.equal(frozen.value, "合成改句。");
+        assert.equal(frozen.disabled, true);
+        fireEvent.click(button("更换病历"));
+        fireEvent.click(button("选病历"));
+        fireEvent.click(button("开始试跑"));
+        await waitFor(() => screen.getByText(`报告正文 ${usable ? "run-v2-new" : "run-v2"}`));
+        await waitFor(() => button("换一份病历"));
+        const swapped = requests.filter(request => request.purpose === "material").at(-1);
+        assert.equal(swapped.base_run_id, "run-v2");
+        assert.equal(swapped.base_version_id, "v2");
+        assert.ok(requests.filter(request => request.materials).every(request => !request.form && !request.shape));
+        assert.ok(requests.every(request => request.purpose !== "initial"));
+        if (!usable) {
+          assert.equal(saved.workspace.current, null);
+          assert.equal(saved.workspace.review_target, null);
+          assert.equal(screen.queryByRole("button", { name: "最后检查" }), null);
+          fireEvent.click(button("试跑 1"));
+          await waitFor(() => screen.getByText("报告正文 run-v1"));
+          assert.equal(button("确认这批改动，再试一次").disabled, false);
+          fireEvent.click(button("继续上次结果"));
+          await waitFor(() => screen.getByText("报告正文 run-v2"));
+        }
+      }
+      assert.equal(saved.workspace.current.version_id, "v2");
+      await waitFor(() => button("最后检查"));
+    }
+  });
+}
 
 test("同一个新建入口在试跑前把接不住的原话引回原入口", async () => {
   suggestion = { task_intent: { kind: "checking" }, processing: "table", multi_step: false };

@@ -324,6 +324,38 @@ class RecordWritingTests(unittest.TestCase):
         self.assertEqual(e.require_section_prose('**一、票务安排**：\n正文内容。[S1]', 'ticketing'),
             '## 票务安排\n正文内容。[S1]')
 
+    def test_frozen_step_title_repair_changes_only_the_first_heading(self):
+        for subject in ('用药', '收费', '检验'):
+            with self.subTest(subject=subject):
+                e = engine([])
+                key, other, third = [section.key for section in e.shape.sections]
+                title, other_title, _ = [section.title for section in e.shape.sections]
+                step = f'梳理{subject}明细'
+                other_step = f'汇总{subject}凭据'
+                requirements = {key: f'2. **{step}**：\n说明原文。',
+                    other: f'3. **{other_step}**\n核对原文。', third: '说明原文。'}
+                e.section_requirements = requirements
+                body = '\r\n示例正文。[S1]\r\n第二条正文。[S2]'
+                raw = '\r\n2. **' + step + '**' + body
+                expected = '\r\n## ' + title + body
+                repaired = e.repair_section_title(raw, key)
+                self.assertEqual(repaired, expected)
+                self.assertEqual(e.require_section_prose(repaired, key), expected)
+                self.assertEqual(e.repair_section_title(expected, key), expected)
+                for text in (f'{step}的说明{body}', f'## {other_title}{body}', f'**{step}** [S3]{body}',
+                        f'**{step}**\n**{step}**{body}', f'**{step}**\n**{other_step}**{body}',
+                        f'**{step}**\n## {other_title}{body}', f'**{step}**\n## {title}{body}'):
+                    self.assertEqual(e.repair_section_title(text, key), text)
+                e.section_requirements = dict(requirements, **{other: f'### {step}\n其他要求。'})
+                self.assertEqual(e.repair_section_title(raw, key), raw)
+                e.section_requirements = dict(requirements, **{key: '2. **已完成**\n其他要求。'})
+                fact = '2. **已完成**\n' + body
+                self.assertEqual(e.repair_section_title(fact, key), fact)
+                e.section_requirements = requirements
+                for suffix in ('', '\n[S1]', '\n。[S1]'):
+                    with self.assertRaisesRegex(writing.SectionShapeError, writing.SECTION_SHAPE_ERROR):
+                        e.require_section_prose(e.repair_section_title(f'**{step}**' + suffix, key), key)
+
     def test_large_source_is_packed_and_only_successful_windows_are_processed(self):
         from app.services.check_result_completion import writing_reading_notice
 

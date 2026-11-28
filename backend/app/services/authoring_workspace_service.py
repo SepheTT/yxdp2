@@ -126,11 +126,17 @@ def _advance(conn, root_id, key, preview, *, user_id, is_admin, reviewable=False
     attempt = ws['attempts'].get(key)
     if not attempt or ws['active_attempt_key'] != key:
         return ws
+    base = attempt.get('base')
     pair = dict(version_id=attempt['version_id'], run_id=attempt['run_id'])
     if (ws['current'] == pair or not adapter.assess_run(preview)
-            or ws['current'] != attempt.get('base')
-            or attempt['changes_digest'] != digest(ws.get('feedback', {}).get((attempt.get('base') or {}).get('run_id'), {}))):
+            or ws['current'] != attempt.get('current_at_reservation', base)
+            or attempt['changes_digest'] != digest(ws.get('feedback', {}).get((base or {}).get('run_id'), {}))):
         return ws
+    if base and not ws['current']:
+        prior = _attempt_for_run(ws, base['run_id'])
+        if (prior['version_id'] != base['version_id'] or prior['skill_id'] != attempt['skill_id']
+                or not _editable_partial_source(conn, ws, adapter, prior, user_id=user_id, is_admin=is_admin)):
+            return ws
     target = ws['review_target']
     if target and target['version_id'] != pair['version_id']:
         target = None
@@ -187,6 +193,14 @@ def project_workspace(conn, row, *, user_id, is_admin):
                     item['review_eligible'] = adapter.assess_review(
                         conn, stored['skill_id'], stored['version_id'], stored['run_id'])
         attempts.append(dict(item, request_key=app_key))
+    if not ws['current']:
+        bases = _partial_revision_bases(ws, lambda stored: _editable_partial_source(
+            conn, ws, adapter, stored, user_id=user_id, is_admin=is_admin,
+            preview_for=lambda item: authorized_previews.get(item['run_id'])))
+        for item in attempts:
+            if source := bases.get(item['run_id']):
+                item.update(can_revise=True, reference_file_ids=source.basis_file_ids,
+                            shape=_attempt_for_run(ws, item['run_id'])['shape'])
     views = {}
     feedback = {}
     for run_id, preview in authorized_previews.items():
@@ -219,6 +233,42 @@ def _attempt_for_run(ws, run_id):
         if attempt['run_id'] == run_id and attempt.get('version_id'):
             return attempt
     raise forms.AuthoringFormError('workspace_run_mismatch', 409)
+
+
+def _editable_partial_source(conn, ws, adapter, attempt, *, user_id, is_admin, preview_for=None):
+    if not attempt.get('version_id'):
+        return None
+    try:
+        preview = (preview_for(attempt) if preview_for else
+                   _preview(conn, attempt, user_id=user_id, is_admin=is_admin))
+        if adapter.assess_revision_base(conn, preview):
+            form, _ = _exact_source(conn, ws, attempt, user_id=user_id, is_admin=is_admin)
+            return form
+    except (HTTPException, forms.AuthoringFormError):
+        return None
+    return None
+
+
+def _partial_revision_bases(ws, editable_source):
+    attempts = sorted(ws['attempts'].values(), key=lambda item: item['sequence'], reverse=True)
+    bases = {}
+    for item in attempts:
+        if source := editable_source(item):
+            bases[item['run_id']] = source
+            break
+    # A retry retains the material it was based on and the result where the
+    # author confirmed the wording carried into a failed material swap.
+    latest = attempts[0] if attempts else {}
+    prior_run = (latest.get('base') or {}).get('run_id')
+    if prior_run:
+        prior = _attempt_for_run(ws, prior_run)
+        if prior_run not in bases and (source := editable_source(prior)):
+            bases[prior_run] = source
+        if latest['purpose'] == 'material' and prior['purpose'] == 'revision':
+            origin = _attempt_for_run(ws, prior['base']['run_id'])
+            if origin['run_id'] not in bases and (source := editable_source(origin)):
+                bases[origin['run_id']] = source
+    return bases
 
 
 def _feedback_context(conn, ws, adapter, run_id, *, user_id, is_admin):
@@ -330,9 +380,12 @@ def reserve_attempt(conn, *, root_id, user_id, is_admin, request_key, expected_w
                     base_version_id=None, base_run_id=None):
     if purpose != 'initial':
         _, ws, _ = _owned(conn, root_id, user_id)
-        if ws.get('skill_id'):
+        skill_id = ws.get('skill_id')
+        if not skill_id and purpose in ('revision', 'material') and base_run_id:
+            skill_id = _attempt_for_run(ws, base_run_id)['skill_id']
+        if skill_id:
             # Approval takes the skill lock before the workspace lock.
-            fetch_one(conn, 'SELECT skill_id FROM skills WHERE skill_id=%s FOR SHARE', (ws['skill_id'],))
+            fetch_one(conn, 'SELECT skill_id FROM skills WHERE skill_id=%s FOR SHARE', (skill_id,))
     row, ws, adapter = _owned(conn, root_id, user_id, lock=True)
     request_hash = digest([expected_workspace_revision, purpose, base_version_id, base_run_id])
     if attempt := ws['attempts'].get(request_key):
@@ -343,9 +396,17 @@ def reserve_attempt(conn, *, root_id, user_id, is_admin, request_key, expected_w
     _expect(ws, expected_workspace_revision)
     current = ws['current']
     base = dict(version_id=base_version_id, run_id=base_run_id) if base_run_id and base_version_id else None
-    if current != base or (purpose == 'initial') != (current is None):
-        raise forms.AuthoringFormError('workspace_attempt_invalid', 409)
-    if purpose == 'initial' and (base_version_id or base_run_id):
+    if purpose == 'initial':
+        valid = current is None and not (base_version_id or base_run_id)
+    elif current is not None:
+        valid = current == base
+    elif purpose in ('revision', 'material') and base:
+        candidate = _attempt_for_run(ws, base_run_id)
+        valid = candidate['version_id'] == base_version_id and base_run_id in _partial_revision_bases(ws,
+            lambda stored: _editable_partial_source(conn, ws, adapter, stored, user_id=user_id, is_admin=is_admin))
+    else:
+        valid = False
+    if not valid:
         raise forms.AuthoringFormError('workspace_attempt_invalid', 409)
     material = ws['materials'].get('primary')
     prepared = None
@@ -369,14 +430,17 @@ def reserve_attempt(conn, *, root_id, user_id, is_admin, request_key, expected_w
     elif purpose == 'repeat':
         material = previous['material']
     elif purpose == 'material':
-        if material == previous['material']:
+        if material and (material == previous['material'] or (
+                not current and material['material_id'] == previous['material']['material_id'])):
             raise forms.AuthoringFormError('workspace_material_unchanged', 409)
+        shape = previous['shape']
     else:
         prepared, shape = adapter.prepare_form(forms.parse_form(row['form_json']), shape)
     if material is None:
         raise forms.AuthoringFormError('workspace_material_required', 409)
     adapter.resolve_material(conn, material, user_id=user_id)
     attempt = dict(purpose=purpose, request_digest=request_hash, run_id=str(uuid4()), base=base,
+                   current_at_reservation=current,
                    material=material, sequence=len(ws['attempts']), shape=shape,
                    changes_digest=digest(ws.get('feedback', {}).get(base_run_id, {})),
                    expected_workspace_revision=expected_workspace_revision)
@@ -443,10 +507,17 @@ async def start_attempt(conn, *, root_id, actor, **payload):
     if _preview(conn, attempt, user_id=user_id, is_admin=is_admin) is not None:
         return None, attempt['run_id']
     _, ws, adapter = _owned(conn, root_id, user_id, lock=True)
-    still_selected = (ws['current'] == attempt['base'] if attempt['purpose'] in FOLLOW_UP
-                      else ws['active_attempt_key'] == request_key)
+    reserved_current = attempt.get('current_at_reservation', attempt.get('base'))
+    still_selected = ws['current'] == reserved_current and (
+        attempt['purpose'] in FOLLOW_UP or ws['active_attempt_key'] == request_key)
     if not still_selected:
         raise forms.AuthoringFormError('workspace_attempt_superseded', 409)
+    base = attempt.get('base')
+    if base and not reserved_current:
+        prior = _attempt_for_run(ws, base['run_id'])
+        if (prior['version_id'] != base['version_id'] or prior['skill_id'] != attempt['skill_id']
+                or not _editable_partial_source(conn, ws, adapter, prior, user_id=user_id, is_admin=is_admin)):
+            raise forms.AuthoringFormError('workspace_attempt_invalid', 409)
     version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
                         (attempt['skill_id'], attempt['version_id']))
     source = forms._owned(conn, attempt['source_draft_id'], user_id)
