@@ -128,6 +128,15 @@ test('noncheck tasks have no fabricated zero counts and retain the real report e
   assert.equal(screen.queryByText(/是否全部查完/), null);
   assert.ok(screen.getByRole('link', { name: '查看完整报告' }));
 });
+test('partial writing shows the saved page gap and its own completion label', () => {
+  const notice = '本次根据可读取的病历内容整理。第 89 页有一张表未能读取，请核对原页，或重新上传清晰版本。';
+  const card: ChatSkillRunCardData = { ...base, result_kind: 'other', progress_label: '部分完成',
+    coverage_note: notice, counts: null, issues_preview: [] };
+  const markup = renderToStaticMarkup(<ChatSkillRunCard sessionId="chat" initialCard={card} />);
+  assert.match(markup, />部分完成</);
+  assert.ok(markup.includes(notice));
+  assert.doesNotMatch(markup, />已完成<|>没跑完</);
+});
 test('null statistics disappear as whole phrases while zero remains visible', async () => {
   current = { ...base, counts: { ...base.counts!, issues: 0, manual: 11, unfinished: null },
     issues_preview: [{ title: '缺手术时刻', kind: 'manual', report_href: base.report_href },

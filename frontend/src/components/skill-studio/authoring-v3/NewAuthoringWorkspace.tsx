@@ -12,7 +12,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  cancelSavedVersionPreview, createAuthoringForm, createAuthoringWorkspace, diagnoseAuthoringWorkspace, draftAuthoringFormFromText, getAuthoringForm, getLibraryFile,
+  ApiRequestError, cancelSavedVersionPreview, createAuthoringForm, createAuthoringWorkspace, diagnoseAuthoringWorkspace, draftAuthoringFormFromText, getAuthoringForm, getLibraryFile,
   getSavedVersionPreview, startAuthoringWorkspaceRun, updateAuthoringWorkspace, uploadLibraryFiles,
   type AbilityAuthoringFormInput, type AuthoringFormDraft, type SavedVersionPreviewDetail,
   type WorkspaceChange, type WorkspaceMaterial, type WorkspaceRun, type WorkspaceSections, type WorkspaceUpdate,
@@ -127,7 +127,11 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
 
   async function action(task: () => Promise<void>) {
     setBusy(true); setError("");
-    try { await task(); } catch { setError("这次操作未完成。请核对工作说明、试用材料和参考资料后重试。"); }
+    try { await task(); } catch (reason) {
+      setError(reason instanceof ApiRequestError && reason.error_code === "workspace_diagnosis_unavailable"
+        ? "暂时没能给出修改建议。标记已保存，可再次查看建议。"
+        : "这次操作未完成。请核对工作说明、试用材料和参考资料后重试。");
+    }
     finally { setBusy(false); }
   }
 

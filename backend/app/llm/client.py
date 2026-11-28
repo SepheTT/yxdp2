@@ -789,7 +789,10 @@ class LLMClient:
         structured_tool_name: str | None = None
         json_array_output = False
         if task_name == "general_capability_authoring_v1":
-            from app.schemas.authoring_assist import OutputDefinitionDraft, RequirementReviewOutput, TrialDiagnosisOutput, ReferenceSuggestionOutput, MaterialSuggestionOutput
+            from app.schemas.authoring_assist import (
+                MaterialSuggestionOutput, OutputDefinitionDraft, ReferenceSuggestionOutput,
+                RequirementReviewOutput, TrialDiagnosisOutput, WorkspaceDiagnosisOutput,
+            )
             from app.schemas.authoring_form import FormDescribeOutput
             from app.schemas.general_authoring import GeneralAuthoringModelDraft, TableChecksOrganizeOutput, CheckLabelsOutput
             from app.services.authoring_target_scope import TargetScopeOutput
@@ -859,7 +862,8 @@ class LLMClient:
                     task_prompt = ('按 context.instruction 和 context.request 的身份、类别及原文逐条核对。'
                         '用 submit_target_scope_sample_v1 提交 items；每项用 identity_id、class_id、state、reason、basis。'
                         'basis 每条用 source_id 和 quote。出处不足时保留为 unknown。')
-            elif output_model in (RequirementReviewOutput, OutputDefinitionDraft, TrialDiagnosisOutput, ReferenceSuggestionOutput):
+            elif output_model in (RequirementReviewOutput, OutputDefinitionDraft, TrialDiagnosisOutput,
+                                   WorkspaceDiagnosisOutput, ReferenceSuggestionOutput):
                 # The creation assistant's review, result-shape proposal and trial diagnosis: each its
                 # own small schema, tool and short task prompt.
                 definitions = response_json_schema.get("$defs") if isinstance(response_json_schema.get("$defs"), dict) else {}
@@ -871,7 +875,7 @@ class LLMClient:
                 elif output_model is OutputDefinitionDraft:
                     structured_tool_name = "submit_output_definition_v1"
                     task_prompt = load_prompt("tasks", "authoring_output_definition_v1")
-                elif output_model is TrialDiagnosisOutput:
+                elif output_model in (TrialDiagnosisOutput, WorkspaceDiagnosisOutput):
                     structured_tool_name = "submit_trial_diagnosis_v1"
                     task_prompt = load_prompt("tasks", "authoring_trial_diagnosis_v1")
                 else:

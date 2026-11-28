@@ -557,8 +557,17 @@ def build_skill_tool_result(
     if floor is not None:
         response['evidence_floor'] = floor
         response['evidence_authority'] = 'child_result_submission'
-    if run_result.get('output_object') is not None:
-        response['output_object'] = run_result['output_object']
+    report = run_result.get('output_object')
+    if report is not None:
+        response['output_object'] = report
+    writing = report.get('record_writing') if isinstance(report, dict) else None
+    if writing:
+        from app.services.check_result_completion import writing_table_gap_notice
+        from app.services.material_blocks.record_writing import writing_checkpoint_present, writing_checkpoint_valid
+        valid = not writing_checkpoint_present(writing) or writing_checkpoint_valid(writing, run_id=run_id)
+        if valid and (notice := writing_table_gap_notice(writing.get('reading') or {})):
+            response['material_scope'] = (notice + '如追问未能读取的表格，请回答“此项尚未核实”。'
+                '写作正文是整理结果，核对事实须回到原文出处。')
     grounded_fact_sets = run_result.get("grounded_fact_sets")
     if isinstance(grounded_fact_sets, list) and grounded_fact_sets:
         response["grounded_fact_sets"] = grounded_fact_sets

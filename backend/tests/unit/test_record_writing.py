@@ -88,6 +88,16 @@ def sent(e):
     e.budget.input_sent(e.generation_messages())
 
 
+def add_table_gap(e):
+    e.manifest.update(pages=[dict(page_no=1), dict(page_no=89)],
+        gaps=[dict(code='table_original_unavailable', page_no=89, unit_id='table')])
+    e.manifest['units'].append(dict(unit_id='table', page_no=89, unit_type='table',
+        chars=0, content_version=hashlib.md5(b'').hexdigest()))
+    e.coverage = full_read.Coverage(e.manifest)
+    e.coverage.observe(e.originals)
+    e.batches = [e.batch(e.originals, set())]
+
+
 def record_resolver(e):
     def resolve(conn, run_id, claim, **kwargs):
         o = next((o for o in e.originals if o['source']['source_ref'] == claim['source_ref']), None)
@@ -1331,6 +1341,12 @@ class RecordWritingTests(unittest.TestCase):
         self.assertIn('执行日期未见记载',projected['sections']['context'])
         self.assertNotIn('[S2]',projected['sections']['context'])
         self.assertNotIn('尚未核实该项',projected['sections']['context'])
+        from app.services.check_result_completion import _writing_missing_proof
+        saved = result['output_object']['record_writing']
+        self.assertTrue(_writing_missing_proof(saved, 'S2'))
+        saved['reading']['source_table_gaps'] = [dict(page_no=89, unit_id='table', code='table_original_unavailable')]
+        self.assertTrue(saved['reading']['source_read_complete'])
+        self.assertFalse(_writing_missing_proof(saved, 'S2'))
 
     def test_proof_reference_and_record_share_one_alias_space_without_role_inference(self):
         e=engine([original('原文明确尚未使用甲项目。')]); sent(e)

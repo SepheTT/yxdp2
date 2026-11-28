@@ -1687,9 +1687,13 @@ def project_batch_row(row, *, writing_batch=False, reader=True):
             row['view'] = {**row['view'], 'result_completion': row['result_completion']}
     if writing_batch:
         completion = row.get('result_completion') or {}
-        partial = (completion.get('record_writing') or {}).get('partial_delivery') is True
+        writing = completion.get('record_writing') or {}
+        partial = writing.get('partial_delivery') is True
         row['display'] = completion['label'] if partial else WRITING_BUCKET_LABELS[row['bucket']]
         row['summary'] = f"共 {metrics['section_count']} 节、{metrics['character_count']} 字" if metrics and metrics['section_count'] else ''
+        from app.services.check_result_completion import writing_table_gap_notice
+        if notice := writing_table_gap_notice(writing.get('reading') or {}):
+            row['summary'] = '。'.join(filter(None, [row['summary'], notice]))
         return row
     if row.get('is_check_result') or row['bucket'] == 'running':
         row['display'] = BUCKET_LABELS[row['bucket']]
@@ -1822,6 +1826,7 @@ def author_rows_xlsx(shape: dict, rows: list[dict], *, reader=True) -> bytes:
 
 def _author_sheet(book, title, shape, rows, *, with_bucket=False, reader=True):
     from app.services.batch_export_presentation import append_row
+    from app.services.check_result_completion import writing_table_gap_notice
     shape = AuthorShape.model_validate(shape)
     sheet = book.create_sheet(title)
     parts = [(f.key, f.label) for f in shape.fields] or [(s.key, s.title) for s in shape.sections]
@@ -1839,7 +1844,11 @@ def _author_sheet(book, title, shape, rows, *, with_bucket=False, reader=True):
         completion_text = (completion_explanation(c) if reader else explanation(c)) if c else ''
         # Use the page's exclusive buckets; a review limit can coexist with a found problem.
         bucket_labels = WRITING_BUCKET_LABELS if row.get('result_kind') == 'writing' else BUCKET_LABELS
-        bucket_cells = [bucket_labels[(row.get('bucket') if reader else None) or row_bucket(row)]] if with_bucket else []
+        bucket_cells = []
+        writing_completion = ((c or {}).get('record_writing') or {})
+        if with_bucket:
+            bucket = (row.get('bucket') if reader else None) or row_bucket(row)
+            bucket_cells = [c['label'] if writing_completion.get('partial_delivery') else bucket_labels[bucket]]
         if not view:
             append_row(sheet, [row['label'], row['display']] + [''] * len(parts) + ['；'.join(row.get('reasons') or []), '', '']
                 + ([completion_text] if with_completion else []) + bucket_cells + attribute_values)
@@ -1850,6 +1859,10 @@ def _author_sheet(book, title, shape, rows, *, with_bucket=False, reader=True):
                 messages = attention_messages(view, reader=reader)
             completion_text = '；'.join([c['label'], *[m['text'] for m in messages
                 if m['group'] == 'coverage' and (not reader or m['text'] != c['label'])]])
+            if writing:
+                notice = writing_table_gap_notice(writing_completion.get('reading') or {})
+                if notice and notice not in completion_text:
+                    completion_text += ' ' + notice
         values = {f['key']: f for f in view['fields']} if view['fields'] else {s['key']: s for s in view['sections']}
         cells = [_cell(values[key].get('value', values[key].get('text'))) for key, _ in parts]
         sources = _field_source_text(view, values, parts)

@@ -733,7 +733,9 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
         SEMANTIC_REVIEW_NOTICE, windowed_writing_present, writing_source_audit_present,
         writing_checkpoint_present, writing_without_response_attempts,
     )
-    from app.services.check_result_completion import _record_writing_completion, record_writing_parts, writing_reading_notice
+    from app.services.check_result_completion import (
+        _record_writing_completion, record_writing_parts, writing_has_audited_body, writing_reading_notice,
+    )
     writing, refs, aliases = report['record_writing'], _Refs(), {}
     source_audit = writing_checkpoint_present(writing) or writing_source_audit_present(writing)
     windowed = windowed_writing_present(writing)
@@ -759,14 +761,15 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
 
     writing_parts = record_writing_parts(report, version, run_id=run_id, version_id=version_id,
         read_writing_excerpt=read_writing_excerpt)
-    _, _, parts, _ = writing_parts
+    reading, _, parts, _ = writing_parts
+    show_body = not reading.get('source_table_gaps') or writing_has_audited_body(writing_parts)
     sections, sources = {}, {}
     for part in parts:
         fragments, cited, body_length = [], [], 0
         marks = {}
         has_blocked_claim = False
         claims = {s['segment_id']: s for s in part['claims']}
-        if part['mapping_valid']:
+        if part['mapping_valid'] and show_body:
             for segment in part['segments']:
                 text = segment['text']
                 if segment.get('kind') == 'structure':
@@ -823,7 +826,7 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
                 # Preserve original whitespace, even when a citation was the
                 # last thing on a Markdown line or at a sentence boundary.
                 fragments.append(rendered.rstrip() + group + mark + text[len(text.rstrip()):])
-        if not part['completed']:
+        if show_body and not part['completed']:
             failure = '（' + part['generation_failure'] + '）' if part['generation_failure'] else ''
             if body_length:
                 fragments.append('\n\n本节未写完' + failure)
@@ -849,7 +852,7 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
     reasons = ['本次写作未完成，已生成正文保留；未核实的句子已就地标注。'] if incomplete else []
     notes = [report['platform_rule_change']] if report.get('platform_rule_change') else []
     reading = completion['record_writing']['reading']
-    if windowed and not reading['completed']:
+    if (windowed or reading.get('source_table_gaps')) and not reading['completed']:
         notes.append('原文阅读：' + writing_reading_notice(reading))
     if source_audit:
         notes.append(SEMANTIC_REVIEW_NOTICE if writing.get('semantic_review') is False
