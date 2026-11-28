@@ -942,6 +942,10 @@ async def stream_skill_run(
     if '_packet_execution' in options_payload:
         runtime_payload['_packet_execution'] = options_payload['_packet_execution']
     version_snapshot = build_skill_version_snapshot(version, conn=conn, packet_snapshot=options_payload.get('_packet_execution'))
+    if run_purpose == "studio_eval":
+        source_meta = (loads_json(version.get("authoring_meta_json"), {}) or {}).get("form_source") or {}
+        if source_meta.get("workspace_root_id"):
+            version_snapshot["_workspace_root_id"] = source_meta["workspace_root_id"]
     from app.services.runtime_limits import freeze_version
     version_snapshot['_runtime_limits_enabled'] = True
     if runtime_mode in ('default','deep_agent'):

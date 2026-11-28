@@ -54,7 +54,7 @@ from app.schemas.authoring_form import (AdoptRecordQuestionnaireRequest, CreateA
     PrepareAuthoringFormRequest, GenerateAuthoringFormRequest, WorkflowReturnContextRequest, CompleteWorkflowReturnRequest,
     BeginAuthoringFormAnalysisRequest, AnalyzeAuthoringFormTargetRequest, DraftFormFromTextRequest, DraftLightFromTextRequest,
     SaveBridgeRequest, StartBridgeGenerationRequest, PreviewBridgeRequest, SuggestBridgeReferencesRequest, SuggestBridgeMaterialsRequest, SuggestBridgeTargetsRequest)
-from app.schemas.authoring_workspace import WorkspaceCreate, WorkspaceRun, WorkspaceUpdate
+from app.schemas.authoring_workspace import WorkspaceCreate, WorkspaceDiagnosis, WorkspaceRun, WorkspaceUpdate
 from app.schemas.authoring_writing import INVALID_WRITING_SOURCE_PRIORITIES
 from app.services import authoring_form_compile_service as form_compile
 from app.services import authoring_form_describe_service as form_describe
@@ -438,8 +438,12 @@ class TrialDiagnoseRequest(BaseModel):
 
 
 @router.post('/forms/{form_draft_id}/trial-diagnose')
-def trial_diagnose_endpoint(form_draft_id: UUID, payload: TrialDiagnoseRequest, conn=Depends(get_db),
+def trial_diagnose_endpoint(form_draft_id: UUID, payload: TrialDiagnoseRequest | WorkspaceDiagnosis, conn=Depends(get_db),
                             current_user: CurrentUser = Depends(require_role('member'))):
+    if isinstance(payload, WorkspaceDiagnosis):
+        from app.services.authoring_workspace_service import diagnose_feedback
+        return _form_call(diagnose_feedback, conn, current_user, root_id=str(form_draft_id),
+                          is_admin=current_user.is_admin, **payload.model_dump(mode='json'))
     # Advice only: names a likely cause and a change; the author decides and reruns.
     from app.services import authoring_trial_diagnose_service as diagnosis
     return _form_call(diagnosis.diagnose, conn, current_user, form_draft_id=str(form_draft_id), run_id=payload.run_id,

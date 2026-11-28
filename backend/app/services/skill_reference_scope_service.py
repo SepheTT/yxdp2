@@ -203,10 +203,22 @@ def validate_members(conn, members, *, user_id, is_admin):
     return unavailable
 
 
-def build_candidate(conn, *, skill_id, file_ids, source, user_id, is_admin, base=None):
+def readiness_identity(conn, members):
+    """Track whether an already selected reference has a different read generation."""
+    identity = {}
+    for item in members:
+        if item['enabled']:
+            row = _document(conn, item['doc_id'])
+            identity[item['file_id']] = digest([row.get(key) for key in (
+                'active_parse_run_id', 'active_retrieval_projection_id', 'active_projection_hash',
+                'is_searchable', 'index_status')])
+    return identity
+
+
+def build_candidate(conn, *, skill_id, file_ids, source, user_id, is_admin, base=None, inherited_members=None):
     from app.services.general_authoring_service import _resolve_resources
     base = deepcopy(base or baseline(conn, skill_id))
-    old = {m['file_id']: m for m in base['members']}
+    old = {m['file_id']: m for m in (base['members'] if inherited_members is None else inherited_members)}
     if any(m['enabled'] and not m['file_id'] for m in base['members']):
         raise ValueError('reference_file_mapping_unavailable')
     resolved = _resolve_resources(conn, resources=[dict(file_id=f, role='reference') for f in dict.fromkeys(file_ids)],
@@ -218,10 +230,17 @@ def build_candidate(conn, *, skill_id, file_ids, source, user_id, is_admin, base
         if conflict:
             raise ValueError('basis_bound_with_other_role')
         prior = old.get(r['file_id']) or {}
-        members.append(member(conn, r['doc_id'], binding_scope=prior.get('binding_scope', 'specific_skill'),
-            priority=prior.get('priority', 0)))
+        if inherited_members is not None and prior:
+            if str(r['doc_id']) != prior['doc_id']:
+                raise ValueError('workspace_reference_changed')
+            members.append(prior)
+        else:
+            members.append(member(conn, r['doc_id'], binding_scope=prior.get('binding_scope', 'specific_skill'),
+                priority=prior.get('priority', 0)))
     members = canonical(members)
-    validate_members(conn, members, user_id=user_id, is_admin=is_admin)
+    gaps = validate_members(conn, members, user_id=user_id, is_admin=is_admin)
+    if inherited_members is not None and gaps:
+        raise ValueError('workspace_reference_changed')
     return dict(schema_version=SCHEMA, members=members, hash=scope_hash(members),
         baseline=base, source=deepcopy(source))
 

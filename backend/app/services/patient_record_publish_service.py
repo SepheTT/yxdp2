@@ -322,6 +322,10 @@ def approve_encounter_trial(conn, *, skill_id, version_id, run_id, user_id, note
     fetch_one(conn, 'SELECT skill_version_id FROM skill_versions WHERE skill_version_id=%s FOR UPDATE', (version_id,))
     from app.services.run_process_retention import lock_reference_run
     lock_reference_run(conn, run_id)
+    from app.services.authoring_workspace_identity import allowed_review
+    version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s', (skill_id, version_id))
+    if version and not allowed_review(conn, version, run_id, lock=True)[0]:
+        raise ValueError('workspace_review_target_changed')
     version, proof = trial_proof(conn, skill_id, version_id, run_id)
     approval = {**proof, 'approved_by': user_id, 'approver_role': 'admin', 'approved_at': utc_now_iso(),
                 'scope': APPROVAL_SCOPE, 'audit_event_id': str(uuid.uuid4())}
@@ -340,17 +344,23 @@ def approve_encounter_trial(conn, *, skill_id, version_id, run_id, user_id, note
 def encounter_trial_readiness(conn, *, skill_id, version_id, version, role, run_id=None):
     """Read-only UI projection of the existing trial and publish gates."""
     from app.services.skill_normalizer.publish_gate_errors import readiness_for_publish_gate_error
-    if not run_id:
+    from app.services.authoring_workspace_identity import allowed_review
+    can_select, run_id = allowed_review(conn, version, run_id)
+    if can_select and not run_id:
         latest = fetch_one(conn, """SELECT run_id FROM general_runs WHERE skill_id=%s AND skill_version_id=%s
             AND run_purpose='studio_eval' ORDER BY created_at DESC,run_id DESC LIMIT 1""", (skill_id, version_id))
         run_id = (latest or {}).get('run_id')
     reason = None
-    try:
-        # A read-only projection: it must not hold the record row a trial start is about to bind.
-        verified = trial_proof(conn, skill_id, version_id, run_id, lock=False)
-    except ValueError as exc:
-        reason = str(exc)
-    if run_id == version.get('last_dryrun_run_id'):
+    historical = bool(run_id and run_id == version.get('last_dryrun_run_id') and version.get('dryrun_approved_at'))
+    if can_select or historical:
+        try:
+            # Read-only; a trial start may be binding the record.
+            verified = trial_proof(conn, skill_id, version_id, run_id, lock=False)
+        except ValueError as exc:
+            reason = str(exc)
+    else:
+        reason = 'workspace_review_target_changed'
+    if (can_select or historical) and run_id == version.get('last_dryrun_run_id'):
         publish_reason = reason if reason is not None else _approval_readiness(conn, version_id, *verified)
     else:
         publish_reason = encounter_publish_readiness(conn, skill_id, version_id, version, lock=False)
@@ -358,7 +368,7 @@ def encounter_trial_readiness(conn, *, skill_id, version_id, version, role, run_
         message_zh=readiness_for_publish_gate_error(ValueError(reason))['message_zh'] if reason else None,
         publish_reason=publish_reason,
         publish_message_zh=readiness_for_publish_gate_error(ValueError(publish_reason))['message_zh'] if publish_reason else None,
-        can_approve=role == 'admin' and reason is None, approved=publish_reason is None,
+        can_approve=role == 'admin' and can_select and reason is None, approved=publish_reason is None,
         approval=(loads_json(version.get('authoring_meta_json'), {}) or {}).get(APPROVAL_KEY))
 
 
@@ -384,10 +394,23 @@ def pending_encounter_trials(conn):
             sv.input_schema_json, sv.authoring_meta_json, sv.last_dryrun_run_id, sv.dryrun_approved_at,
             trial.run_id, trial.created_at AS trial_created_at, audit.model_name
         FROM skill_versions sv JOIN skills s ON s.skill_id=sv.skill_id
+        LEFT JOIN authoring_form_drafts source ON source.form_draft_id::text =
+            NULLIF(sv.authoring_meta_json, '')::jsonb->'form_source'->>'form_draft_id'
+        LEFT JOIN authoring_form_drafts root ON root.form_draft_id::text =
+            NULLIF(sv.authoring_meta_json, '')::jsonb->'form_source'->>'workspace_root_id'
+            AND source.assist_json->'workspace_source'->>'root_id'=root.form_draft_id::text
+            AND source.owner_user_id=root.owner_user_id AND root.state<>'archived'
         JOIN LATERAL (
             SELECT r.run_id, r.user_id, r.status, r.archived_at, r.created_at FROM general_runs r
             WHERE r.skill_id=sv.skill_id AND r.skill_version_id=sv.skill_version_id AND r.run_purpose='studio_eval'
               AND r.parent_run_id IS NULL
+              AND ((NULLIF(sv.authoring_meta_json, '')::jsonb->'form_source'->>'workspace_root_id') IS NULL OR (
+                root.assist_json->'workspace'->>'root_id'=root.form_draft_id::text
+                AND root.assist_json->'workspace'->>'skill_id'=sv.skill_id
+                AND root.assist_json->'workspace'->'current'->>'version_id'=sv.skill_version_id
+                AND root.assist_json->'workspace'->'review_target'->>'version_id'=sv.skill_version_id
+                AND root.assist_json->'workspace'->'review_target'->>'run_id'=r.run_id
+                AND r.user_id=root.owner_user_id AND r.external_run_id IS NULL))
             ORDER BY r.created_at DESC, r.run_id DESC LIMIT 1
         ) trial ON trial.status='success' AND trial.archived_at IS NULL
         JOIN LATERAL (
@@ -408,6 +431,8 @@ def pending_encounter_trials(conn):
         ORDER BY sv.created_at DESC, sv.skill_version_id DESC""", (SKILL_RUN_TASK,))
     eligible = [row for row in rows if has_encounter_input(row) and not is_forbidden_model(row['model_name'])
                 and not _has_saved_encounter_approval(row)]
+    from app.services.authoring_workspace_identity import allowed_review
+    eligible = [row for row in eligible if allowed_review(conn, row, row['run_id'])[0]]
     from app.services.skill_run_router_service import _run_list_subjects
     subjects = _run_list_subjects(conn, [row['run_id'] for row in eligible], mask_record_numbers=True)
     return [dict(skill_id=row['skill_id'], version_id=row['skill_version_id'], run_id=row['run_id'],

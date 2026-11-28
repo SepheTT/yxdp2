@@ -503,6 +503,14 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
         # and shared with its published version, so a revise keeps them as they are.
         base = {k: preserved[k] for k in ('skill_id', 'version_id')}
         rebind = set(form.basis_file_ids) != set(forms.bound_basis_file_ids(conn, preserved['skill_id']))
+    workspace_base = (row.get('generation_json') or {}).get('workspace_base') if _workspace else None
+    if workspace_base:
+        base = workspace_base['version']
+        source = forms._owned(conn, workspace_base['source_draft_id'], user_id)
+        previous = _generation(source, source['revision'])
+        if not previous or previous.get('source_hash') != digest(source['form_json']):
+            raise forms.AuthoringFormError('workspace_source_changed', 409)
+        rebind = False
     if generation and generation.get('started') and not generation.get('failed'):
         conn.commit()
         return project_generation(generation)
@@ -629,7 +637,8 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
         from app.services.skill_reference_scope_service import build_candidate
         generation['reference_basis'] = build_candidate(conn, skill_id=base['skill_id'], file_ids=form.basis_file_ids,
             source=dict(form_draft_id=form_draft_id, source_revision=expected_revision, source_hash=generation['source_hash']),
-            base=(row.get('generation_json') or {}).get('reference_baseline'), user_id=user_id, is_admin=is_admin)
+            base=(row.get('generation_json') or {}).get('reference_baseline'), user_id=user_id, is_admin=is_admin,
+            inherited_members=workspace_base['members'] if workspace_base else None)
     generation['prepared_hash'] = digest({k: generation.get(k) for k in ('source_hash', 'assembler_version', 'catalog_revision',
         'checks_review_hash', 'candidate', 'external_assets', 'issues', 'bundle_assets', 'reference_basis')})
     # A competing prepare may finish first. Never replace a started generation.
@@ -699,7 +708,9 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
         raise forms.AuthoringFormError('form_source_changed', 409)
     if g.get('reference_basis'):
         from app.services.skill_reference_scope_service import validate_members, supports_trial
-        validate_members(conn, g['reference_basis']['members'], user_id=user_id, is_admin=is_admin)
+        gaps = validate_members(conn, g['reference_basis']['members'], user_id=user_id, is_admin=is_admin)
+        if _workspace and gaps:
+            raise forms.AuthoringFormError('workspace_reference_changed', 409)
         base_version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (g['base']['version_id'],))
         if not supports_trial(base_version or {}) and ever_published(conn, g['base']['skill_id']):
             wanted = {m['doc_id'] for m in g['reference_basis']['members'] if m['enabled']}
@@ -758,7 +769,7 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
     _persist(conn, form_draft_id=form_draft_id, user_id=user_id, generation=g)
     forms.cancel_current_analysis(user_id=user_id, form_draft_id=form_draft_id)
     try:
-        if g.get('rebind_basis') and g.get('base'):
+        if not _workspace and g.get('rebind_basis') and g.get('base'):
             sync_basis_bindings(conn, skill_id=g['base']['skill_id'], file_ids=form.basis_file_ids, user_id=user_id, is_admin=is_admin)
         return _apply_generation(conn, form_draft_id=form_draft_id, g=g, source=source,
             candidate=candidate, resources=resources, user_id=user_id, is_admin=is_admin, store=store)

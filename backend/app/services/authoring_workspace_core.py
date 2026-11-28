@@ -44,7 +44,7 @@ def merge_changes(text, marks, suggestions):
     return changes
 
 
-def confirmed_text(text, changes):
+def confirmed_edits(text, changes):
     edits = []
     for change in changes:
         choice = change.get('choice')
@@ -65,10 +65,18 @@ def confirmed_text(text, changes):
         if left[1] > right[0]:
             raise AuthoringFormError('workspace_edits_overlap', 409, detail={
                 'code': 'workspace_edits_overlap', 'mark_ids': [left[3], right[3]]})
+    return edits
+
+
+def apply_edits(text, edits):
     for start, end, after, _ in reversed(edits):
         raw = text.encode('utf-16-le')
         text = utf16_slice(text, 0, start) + after + raw[end * 2:].decode('utf-16-le')
     return text
+
+
+def confirmed_text(text, changes):
+    return apply_edits(text, confirmed_edits(text, changes))
 
 
 def preview_call(*, skill_id, version_id, version, material, adapter, author_text):

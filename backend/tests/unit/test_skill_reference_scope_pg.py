@@ -108,6 +108,132 @@ class ReferenceScopePGTests(unittest.TestCase):
                 inputs={'input':'合成材料'}, run_purpose='studio_eval', runtime_options=options))
             return conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (run,)).fetchone()
 
+    def test_workspace_failed_reference_revision_and_late_success_keep_original_review(self):
+        from fastapi import HTTPException
+        from app.services import authoring_workspace_service as ws
+        from app.services import capability_library_service as library
+        from app.services import patient_record_publish_service as gate
+        from tests.unit.test_publish_patient_record_trial import TrialGatePG
+        a, doc_a = self.document('资料甲')
+        b, doc_b = self.document('资料乙')
+        adapter = ws.ADAPTERS['record-writing']
+        material = dict(adapter_key='record-writing', material_id=str(uuid4()), material_revision=str(uuid4()),
+                        source_revision=str(uuid4()))
+        original = ' \n报告写这一节。\n '
+        form = AuthoringFormInput(processing='encounter', name='合成报告', basis_file_ids=[a],
+                                  authoring_entry={'original_text': original, 'route': 'encounter'})
+
+        def read_preview(conn, attempt, **kwargs):
+            row = conn.execute('SELECT status FROM general_runs WHERE run_id=%s', (attempt['run_id'],)).fetchone()
+            return {'status': row['status'], 'result_completion': {'state': 'complete'}} if row else None
+
+        def proof(conn, skill_id, version_id, run_id, **kwargs):
+            if not run_id:
+                raise ValueError('encounter_trial_run_required')
+            version = conn.execute('SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
+                                   (skill_id, version_id)).fetchone()
+            return version, dict(skill_id=skill_id, skill_version_id=version_id, run_id=run_id)
+
+        def save_run(conn, attempt, status):
+            conn.execute("""INSERT INTO general_runs (run_id,skill_id,skill_version_id,user_id,engine_profile,
+                run_purpose,status,created_at,input_text) VALUES (%s,%s,%s,%s,'general_flexible','studio_eval',%s,now(),'合成材料')""",
+                (attempt['run_id'], attempt['skill_id'], attempt['version_id'], self.user, status))
+            TrialGatePG.remote_fixture(self, conn, attempt['run_id'])
+
+        with self.connection() as conn, patch.object(adapter, 'resolve_material', side_effect=lambda _, m, **__: m), \
+             patch.object(ws, '_preview', side_effect=read_preview), patch.object(gate, 'trial_proof', side_effect=proof), \
+             patch('app.services.reference_readiness_service.unavailable', return_value=None), \
+             patch('app.services.library_access_service.resolve_readable_doc_ids',
+                   side_effect=lambda *_, requested_doc_ids, **__: requested_doc_ids):
+            root = ws.create_workspace(conn, create_request_id=str(uuid4()), adapter_key='record-writing',
+                form=form, user_id=self.user, is_admin=True)['form_draft_id']
+            actor = dict(root_id=root, user_id=self.user, is_admin=True)
+            read = lambda: forms.get_form(conn, form_draft_id=root, user_id=self.user, is_admin=True)['workspace']
+            ws.update_workspace(conn, **actor, expected_workspace_revision=0, materials={'primary': material},
+                shape={'sections': [dict(title='第一节', source_quotes=['报告写这一节。'])]})
+            key1 = str(uuid4())
+            first = ws.reserve_attempt(conn, **actor, request_key=key1,
+                                       expected_workspace_revision=1, purpose='initial')
+            v1 = ws._prepare_version(conn, root, key1, first, user_id=self.user, is_admin=True)
+            source = forms._owned(conn, v1['source_draft_id'], self.user)
+            save_run(conn, v1, 'success')
+            state = read()
+            first_target = dict(version_id=v1['version_id'], run_id=v1['run_id'])
+            self.assertEqual(state['current'], first_target)
+            self.assertTrue(state['review_eligible'])
+            ws.update_workspace(conn, **actor, expected_workspace_revision=state['workspace_revision'], review_run_id=v1['run_id'])
+            state = read()
+            self.assertEqual(state['review_target'], first_target)
+            mark_ids = [str(uuid4()), str(uuid4())]
+            for identity in mark_ids:
+                ws.update_workspace(conn, **actor, expected_workspace_revision=state['workspace_revision'],
+                    feedback_run_id=v1['run_id'], marks=[dict(mark_id=identity, run_id=v1['run_id'], unit_id=None,
+                        unit_digest=state['views'][v1['run_id']]['result_digest'], text='合成意见')])
+                state = read()
+            with patch('app.services.authoring_trial_diagnose_service.diagnose_workspace',
+                       return_value=[dict(mark_id=m, before='报告写这一节。', after='逐点写这一节。') for m in mark_ids]) as diagnose:
+                ws.diagnose_feedback(conn, **actor, expected_workspace_revision=state['workspace_revision'],
+                                      run_id=v1['run_id'], mark_ids=mark_ids)
+                diagnose.assert_called_once()
+            state = read()
+            ws.update_workspace(conn, **actor, expected_workspace_revision=state['workspace_revision'],
+                feedback_run_id=v1['run_id'], reference_delta={'add_file_ids': [b], 'remove_file_ids': [a]},
+                choices=[dict(mark_id=mark_ids[0], choice='apply'), dict(mark_id=mark_ids[1], choice='skip')])
+            state = read()
+            key2 = str(uuid4())
+            revision = dict(**actor, request_key=key2, expected_workspace_revision=state['workspace_revision'],
+                            purpose='revision', base_version_id=v1['version_id'], base_run_id=v1['run_id'])
+            second = ws.reserve_attempt(conn, **revision)
+            self.assertEqual(second['material'], material)
+            self.assertEqual(ws.reserve_attempt(conn, **revision), second)
+            v2 = ws._prepare_version(conn, root, key2, second, user_id=self.user, is_admin=True)
+            self.assertEqual(v2['skill_id'], v1['skill_id'])
+            self.assertNotEqual(v2['version_id'], v1['version_id'])
+            self.assertNotEqual(v2['source_draft_id'], v1['source_draft_id'])
+            revised = self.row(v2)
+            self.assertEqual(revised['logic_notes'], original.replace('报告写这一节。', '逐点写这一节。'))
+            self.assertEqual(json.loads(revised['skill_config_json'])['writing_section_requirements'], {'section_1': '逐点写这一节。'})
+            save_run(conn, v2, 'failed')
+            self.assertEqual(read()['current'], first_target)
+            self.assertEqual([m['doc_id'] for m in scopes.candidate(self.row(v2))['members']], [doc_b])
+            self.assertEqual(forms.bound_basis_file_ids(conn, v1['skill_id']), [a])
+            with self.assertRaisesRegex(forms.AuthoringFormError, 'workspace_source_read_only'):
+                forms.archive_form(conn, form_draft_id=v1['source_draft_id'],
+                                   expected_revision=source['revision'], user_id=self.user)
+            unchanged = forms._owned(conn, v1['source_draft_id'], self.user)
+            self.assertEqual((unchanged['revision'], unchanged['form_json']),
+                             (source['revision'], source['form_json']))
+            basis = scopes.candidate(self.row(v1))
+            scopes.validate_source(conn, basis)
+            self.assertEqual(scopes.freeze(conn, skill_id=v1['skill_id'], version=self.row(v1),
+                user_id=self.user, is_admin=True, run_purpose='studio_eval', options={}, run_id='offline-replay'),
+                ([doc_a], [doc_a]))
+            state = read()
+            ws.update_workspace(conn, **actor, expected_workspace_revision=state['workspace_revision'],
+                feedback_run_id=v1['run_id'], reference_delta={'add_file_ids': [], 'remove_file_ids': []})
+            conn.execute("UPDATE general_runs SET status='success' WHERE run_id=%s", (v2['run_id'],))
+            self.assertEqual(read()['current'], first_target)
+            self.assertEqual([item['run_id'] for item in gate.pending_encounter_trials(conn)
+                              if item['skill_id'] == v1['skill_id']], [v1['run_id']])
+            self.assertFalse(gate.encounter_trial_readiness(conn, skill_id=v2['skill_id'], version_id=v2['version_id'],
+                version=self.row(v2), role='admin', run_id=v2['run_id'])['can_approve'])
+            with self.assertRaisesRegex(ValueError, 'workspace_review_target_changed'):
+                gate.approve_encounter_trial(conn, skill_id=v2['skill_id'], version_id=v2['version_id'],
+                                            run_id=v2['run_id'], user_id=self.user)
+            gate.approve_encounter_trial(conn, skill_id=v1['skill_id'], version_id=v1['version_id'],
+                                        run_id=v1['run_id'], user_id=self.user)
+            conn.commit()
+            self.assertIsNone(gate.encounter_publish_readiness(conn, v1['skill_id'], v1['version_id'], self.row(v1)))
+            subject = {'user_id': self.user, 'role': 'admin'}
+            default = library.get_capability_editor(conn, skill_id=v1['skill_id'], version_id=None, subject=subject)
+            explicit = library.get_capability_editor(conn, skill_id=v1['skill_id'], version_id=v2['version_id'], subject=subject)
+            self.assertTrue(default['editor_url'].endswith(f'draft_id={root}'))
+            self.assertTrue(explicit['editor_url'].endswith(f"version_id={v2['version_id']}"))
+            with patch.object(ws, '_preview', side_effect=HTTPException(404)):
+                withdrawn = read()
+                self.assertEqual(withdrawn['feedback'][v1['run_id']], {'unavailable': True})
+                self.assertNotIn(v1['run_id'], withdrawn['views'])
+
     def test_unavailable_references_launch_persist_and_remain_visible_after_completion(self):
         from app.services.skill_run_service import _update_run_success
         from app.services.check_result_completion import for_saved_run

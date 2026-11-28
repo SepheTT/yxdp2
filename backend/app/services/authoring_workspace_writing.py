@@ -8,7 +8,7 @@ from app.schemas.authoring_form import AuthoringEntry, AuthoringFormInput
 from app.schemas.authoring_workspace import WorkspaceSection
 from app.services.authoring_annotation_service import locate_quote, utf16_slice
 from app.services.authoring_form_service import AuthoringFormError
-from app.services.authoring_workspace_core import result_units
+from app.services.authoring_workspace_core import apply_edits, result_units
 from app.services.material_blocks.templates import assert_template_selection
 
 KEY = 'record-writing'
@@ -107,3 +107,38 @@ def project_result(run_id, view):
 def assess_run(preview):
     completion = preview.get('result_completion') or {}
     return preview['status'] == 'success' and completion.get('state') == 'complete'
+
+
+def revise_form(form, shape, text, edits, file_ids):
+    original = form.authoring_entry.original_text
+    updated_sections = []
+    for section in shape['sections']:
+        quotes = []
+        for quote in section['source_quotes']:
+            anchor = locate_quote(original, quote)
+            if anchor.status != 'unique':
+                raise AuthoringFormError('workspace_section_quote_changed', 409)
+            start, end = anchor.start_utf16, anchor.end_utf16
+            contained = []
+            for a, b, after, mark_id in edits:
+                if a < end and b > start:
+                    if a < start or b > end:
+                        raise AuthoringFormError('workspace_section_quote_changed', 409)
+                    contained.append((a - start, b - start, after, mark_id))
+            revised_quote = apply_edits(quote, contained)
+            if revised_quote.strip():
+                quotes.append(revised_quote)
+        updated_sections.append(dict(section, source_quotes=quotes))
+    form = form.model_copy(update=dict(basis_file_ids=file_ids,
+        authoring_entry=AuthoringEntry(original_text=text, route='encounter')))
+    return prepare_form(form, {'sections': updated_sections})
+
+
+def assess_review(conn, skill_id, version_id, run_id):
+    from app.services.patient_record_publish_service import trial_proof
+    from fastapi import HTTPException
+    try:
+        trial_proof(conn, skill_id, version_id, run_id, lock=False)
+    except (HTTPException, ValueError):
+        return False
+    return True

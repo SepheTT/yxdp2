@@ -29,16 +29,48 @@ class WorkspaceMaterial(WorkspaceRequest):
     source_revision: UUID | None = None
 
 
+class WorkspaceMark(WorkspaceRequest):
+    mark_id: UUID
+    run_id: UUID
+    unit_id: str | None = Field(default=None, max_length=160)
+    unit_digest: str = Field(pattern=r'^[a-f0-9]{64}$')
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class WorkspaceChoice(WorkspaceRequest):
+    mark_id: UUID
+    choice: Literal['apply', 'skip', 'self'] | None = None
+    before: str | None = Field(default=None, min_length=1, max_length=4000)
+    self_text: str | None = Field(default=None, max_length=8000)
+    answer: str | None = Field(default=None, max_length=2000)
+
+
+class WorkspaceReferenceDelta(WorkspaceRequest):
+    add_file_ids: list[UUID] = Field(default_factory=list, max_length=100)
+    remove_file_ids: list[UUID] = Field(default_factory=list, max_length=100)
+
+
+class WorkspaceDiagnosis(WorkspaceRequest):
+    expected_workspace_revision: int = Field(ge=0, strict=True)
+    run_id: UUID
+    mark_ids: list[UUID] = Field(min_length=1, max_length=30)
+
+
 class WorkspaceUpdate(WorkspaceRequest):
     expected_workspace_revision: int = Field(ge=0, strict=True)
     form: WritableAuthoringFormInput | None = None
     shape: dict[str, object] | None = None
     materials: dict[Literal['primary', 'secondary'], WorkspaceMaterial | None] | None = None
+    marks: list[WorkspaceMark] | None = Field(default=None, max_length=30)
+    choices: list[WorkspaceChoice] | None = Field(default=None, max_length=30)
+    feedback_run_id: UUID | None = None
+    reference_delta: WorkspaceReferenceDelta | None = None
+    review_run_id: UUID | None = None
 
 
 class WorkspaceRun(WorkspaceRequest):
     request_key: UUID
     expected_workspace_revision: int = Field(ge=0, strict=True)
-    purpose: Literal['initial']
+    purpose: Literal['initial', 'revision', 'material']
     base_version_id: UUID | None = None
     base_run_id: UUID | None = None

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
-import { getSkillDetail, listSkillVersions, getCapabilityEditor } from "@/lib/api";
+import { getSkillDetail, getCapabilityEditor } from "@/lib/api";
 import { capabilityEditorBlockedLabel } from '@/lib/capability-editor';
 import {
   getLegacySkillStudioEntryHref,
@@ -33,9 +33,7 @@ export default function LegacySkillEditEntryPage() {
         if (cancelled) {
           return;
         }
-        const versions = requestedVersionId ? [] : await listSkillVersions(skillId);
-        const versionId = requestedVersionId || versions[0]?.skill_version_id;
-        const contract = versionId ? await getCapabilityEditor(skillId, versionId) : null;
+        const contract = await getCapabilityEditor(skillId, requestedVersionId || undefined);
         if (cancelled) return;
         if (!contract?.editor_url) {
           setError(capabilityEditorBlockedLabel(contract?.blocked_reason) || '当前没有可用的编辑入口。'); return;

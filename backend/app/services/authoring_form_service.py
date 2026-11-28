@@ -348,8 +348,10 @@ def get_form(conn, *, form_draft_id: str, user_id: str, is_admin: bool = False) 
     result = _project(row)
     if result.get('workspace_entry'):
         from app.services.authoring_workspace_service import project_workspace
-        result['workspace'] = project_workspace(conn, row, user_id=user_id, is_admin=is_admin)
-        return result
+        workspace = project_workspace(conn, row, user_id=user_id, is_admin=is_admin)
+        if workspace['current'] != (row['assist_json']['workspace'].get('current')):
+            result = _project(_owned(conn, form_draft_id, user_id))
+        return dict(result, workspace=workspace)
     from app.services.skill_reference_scope_service import project_draft
     scope = project_draft(conn, row, user_id=user_id, is_admin=is_admin)
     if scope is not None:
@@ -428,6 +430,12 @@ def reopen_version_form(conn, *, skill_id: str, version_id: str, create_request_
         raise AuthoringFormError('content_release_managed', 409)
     version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s', (skill_id, version_id))
     source = form_version_source(version)
+    if source and source.get('workspace_root_id'):
+        from app.services.authoring_workspace_identity import version_root
+        root = version_root(conn, version)
+        if not root or root['owner_user_id'] != user_id:
+            raise AuthoringFormError('form_not_found', 404)
+        return get_form(conn, form_draft_id=str(root['form_draft_id']), user_id=user_id, is_admin=is_admin)
     if not source and preserved_form_version(skill, version):
         return _reopen_preserved(conn, skill=skill, version=version, create_request_id=create_request_id,
                                  user_id=user_id, is_admin=is_admin)

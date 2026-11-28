@@ -4329,14 +4329,30 @@ export type WorkspaceResultUnit = { run_id: string; unit_id: string; unit_digest
 export type AuthoringWorkspace = {
   adapter_key: string; workspace_revision: number; shape: { sections: WorkspaceSections } | null;
   materials: Partial<Record<"primary" | "secondary", WorkspaceMaterial | null>>;
-  current: WorkspaceTarget | null; review_target: WorkspaceTarget | null;
-  attempts: WorkspaceAttempt[]; units: WorkspaceResultUnit[]; result_digest: string | null;
+  current: WorkspaceTarget | null; review_target: WorkspaceTarget | null; review_eligible: boolean;
+  attempts: WorkspaceAttempt[];
+  views: Record<string, { units: WorkspaceResultUnit[]; result_digest: string }>;
+  feedback: Record<string, WorkspaceFeedback>;
+
+};
+export type WorkspaceMark = {
+  mark_id: string; run_id: string; unit_id: string | null; unit_digest: string; text: string;
+};
+export type WorkspaceChange = {
+  mark_id: string; before?: string; after?: string; self_text?: string; choice?: "apply" | "skip" | "self" | null;
+  disposition?: "edit" | "reference" | "material" | "clarify"; evidence?: string; question?: string; answer?: string;
+};
+export type WorkspaceReferenceDelta = { add_file_ids: string[]; remove_file_ids: string[] };
+export type WorkspaceFeedback = {
+  unavailable?: boolean; marks?: WorkspaceMark[]; changes?: WorkspaceChange[]; reference_delta?: WorkspaceReferenceDelta;
 };
 export type WorkspaceUpdate = Pick<Partial<AuthoringWorkspace>, "shape" | "materials"> & {
   expected_workspace_revision: number; form?: AbilityAuthoringFormInput;
+  marks?: WorkspaceMark[]; choices?: Pick<WorkspaceChange, "mark_id" | "choice" | "before" | "self_text" | "answer">[];
+  feedback_run_id?: string; reference_delta?: WorkspaceReferenceDelta; review_run_id?: string;
 };
 export type WorkspaceRun = {
-  request_key: string; expected_workspace_revision: number; purpose: "initial";
+  request_key: string; expected_workspace_revision: number; purpose: "initial" | "revision" | "material";
   base_version_id?: string; base_run_id?: string;
 };
 
@@ -4348,6 +4364,11 @@ export function createAuthoringWorkspace(create_request_id: string, adapter_key:
 export function updateAuthoringWorkspace(id: string, payload: WorkspaceUpdate) {
   return requestJson<AuthoringFormDraft>(`/general-authoring/forms/${encodeURIComponent(id)}/workspace`, {
     method: "PUT", body: JSON.stringify(payload),
+  });
+}
+export function diagnoseAuthoringWorkspace(id: string, payload: { expected_workspace_revision: number; run_id: string; mark_ids: string[] }) {
+  return requestJson<AuthoringFormDraft>(`/general-authoring/forms/${encodeURIComponent(id)}/trial-diagnose`, {
+    method: "POST", body: JSON.stringify(payload),
   });
 }
 export function startAuthoringWorkspaceRun(id: string, payload: WorkspaceRun) {
@@ -4544,7 +4565,7 @@ export function confirmAuthoringShape(formDraftId: string, expectedRevision: num
   return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/shape-confirm`,
     { method: 'POST', body: JSON.stringify({ expected_revision: expectedRevision, shape, ...(groupConfirmation ? {group_confirmation: groupConfirmation} : {}) }) });
 }
-export function getCapabilityEditor(skillId: string, versionId: string): Promise<CapabilityLibraryItem['authoring']> {
+export function getCapabilityEditor(skillId: string, versionId?: string): Promise<CapabilityLibraryItem['authoring']> {
   return requestJson(withQuery(`/capability-library/${encodeURIComponent(skillId)}/editor`, { version_id: versionId }), { cache: 'no-store' });
 }
 export function updateAuthoringForm(formDraftId: string, payload: UpdateAuthoringFormRequest): Promise<AuthoringFormDraft> {
@@ -7337,6 +7358,7 @@ export type PacketTrialProgress = {
 };
 export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue> = {
   technical_access?: boolean;
+  workspace_attempt?: { current?: boolean; purpose?: string };
   answer_notice?: string;
   answer_diagnostics?: string[];
   patient_record_report_view?: import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | null;

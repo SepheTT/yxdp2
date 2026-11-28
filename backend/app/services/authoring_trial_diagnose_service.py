@@ -171,3 +171,41 @@ def diagnose(conn, *, form_draft_id, user_id, is_admin, run_id, feedback_kind, f
                 cause_label=next(label for label, code in CAUSES.items() if code == cause),
                 evidence=str(out.get('evidence') or '')[:1000], missing=str(out.get('missing') or '')[:500],
                 edit=edit, action=action, revision=draft['revision'])
+
+
+def diagnose_workspace(conn, *, user_id, is_admin, run_id, original_text, marks, units, llm_client=None):
+    """One grounded suggestion per author mark, using the existing authoring route."""
+    from typing import Literal
+    from pydantic import BaseModel, Field
+    from app.services.authoring_assist_service import _call
+
+    class Suggestion(BaseModel):
+        model_config = {'extra': 'forbid'}
+        mark_id: str = Field(max_length=64)
+        before: str | None = Field(default=None, max_length=4000)
+        after: str | None = Field(default=None, max_length=8000)
+        disposition: Literal['edit', 'material', 'reference', 'clarify']
+        reason_source: Literal['author', 'run', 'version']
+        evidence: str = Field(max_length=500)
+        question: str | None = Field(default=None, max_length=300)
+
+    class Batch(BaseModel):
+        suggestions: list[Suggestion] = Field(max_length=30)
+
+    row = _trial_row(conn, run_id, user_id=user_id, is_admin=is_admin)
+    targets = {unit['unit_id']: unit for unit in units}
+    context = dict(object_type='skill_trial_diagnosis', author_text=original_text,
+        result=_clip([dict(mark_id=m['mark_id'], unit=targets.get(m['unit_id'])) for m in marks], 12000),
+        run_digest=fit_digest(run_digest(row)), author_feedback=marks,
+        instruction=('对每条标记分别给建议，保留 mark_id。改工作说明时，before 从原话逐字摘一处唯一原句，'
+            'after 给对应替换句。作者明确说材料没有记载才建议换材料，并标 author。缺参考资料建议 reference。'
+            '一次运行没找到只说明这次未核实，不能说材料没有。证据不足时仅问一个具体问题。'))
+    out, _ = _call(conn, Batch, context, user_id=user_id, purpose='trial_diagnosis', llm_client=llm_client)
+    result = (out or {}).get('suggestions', [])
+    for item in result:
+        if item['disposition'] == 'material' and item['reason_source'] != 'author':
+            item.update(disposition='clarify', question='材料本身没写，还是这次结果没有写出来？')
+        if item['disposition'] != 'edit':
+            item.pop('before', None)
+            item.pop('after', None)
+    return result
