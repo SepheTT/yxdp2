@@ -10,17 +10,23 @@ for (const [key,value] of Object.entries({window:dom.window,self:dom.window,docu
 const hash='a'.repeat(64), calls:any[]=[];
 function initial(editable=true):any {return {report_hash:hash,editable,total:1,pending_count:1,items:[{item_key:'items/0',item_hash:'b'.repeat(64),
   title:'合成检查',conclusion:'有问题',reason:'合成原因',status:'pending',note:'',revision:0,user_label:null,updated_at:null,history:[]}]};}
-let value=initial(),fail=false,reads=0;
+let value=initial(),fail=false,reads=0,role='admin';
+const authPath=require.resolve('@/lib/auth-context');
+require.cache[authPath]={id:authPath,filename:authPath,loaded:true,exports:{...require(authPath),
+  useOptionalAuth:()=>({user:{role},loading:false}),
+}} as never;
 const realApi=require('@/lib/api'),resolved=require.resolve('@/lib/api');
 require.cache[resolved]={id:resolved,filename:resolved,loaded:true,exports:{...realApi,
   getItemReviews:async()=>{reads++;return JSON.parse(JSON.stringify(value));},
   saveItemReview:async(runId:string,body:any)=>{calls.push({runId,body});if(fail)throw new realApi.ApiRequestError(409,'conflict');
     value={...value,pending_count:body.status==='pending'?1:0,items:[{...value.items[0],status:body.status,note:body.note,
-      revision:1,user_label:'演示复核人',updated_at:'2026-11-18T01:00:00Z',history:[{status:body.status,note:body.note,user_label:'演示复核人',updated_at:'2026-11-18T01:00:00Z',current_result:true}]}]};return value;},
+      revision:1,user_label:'演示复核人',updated_at:'2026-11-18T01:00:00Z',
+      ...(value.items[0].scope && body.status==='confirmed' ? {review_notice:'已人工确认属于检查范围，本次未对其执行检查'} : {}),
+      history:[{status:body.status,note:body.note,user_label:'演示复核人',updated_at:'2026-11-18T01:00:00Z',current_result:true}]}]};return value;},
 }} as never;
 const {render,screen,fireEvent,cleanup,act}=require('@testing-library/react');
 const {ItemReviewProvider,ItemReviewControl}=require('./ItemReviews');
-afterEach(()=>{cleanup();value=initial();calls.length=0;fail=false;reads=0;});
+afterEach(()=>{cleanup();value=initial();calls.length=0;fail=false;reads=0;role='admin';});
 async function mount(reportHash=hash) {await act(async()=>render(<ItemReviewProvider runId="r" reportHash={reportHash}><p>原检查结论和出处</p><ItemReviewControl path="items/0"/></ItemReviewProvider>));}
 
 test('saves a handling decision with the visible result hash and shows durable receipt/history',async()=>{
@@ -67,6 +73,44 @@ test('writing reports cannot enable the check review wrapper',()=>{
   const {hasReviewableReport}=require('./ItemReviews');
   assert.equal(hasReviewableReport({encounter_ref:{version_id:'v'},issues:[],record_writing:{}}),false);
   assert.equal(hasReviewableReport({schema_version:'check_items/v1',items:[]}),true);
+});
+
+test('frozen scope group shows one editor and all original rows, then persists scope-specific copy', async()=>{
+  const {CheckItemsReport}=require('@/components/skill-run/CheckItemsReport');
+  const {report}=require('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support');
+  const saved=report('success');
+  saved.items=[];
+  saved.coverage_snapshot.objects=[1,2].map(n=>({object_id:`o-${n}`,name:'合成药',members:[{raw_fields:{content:`原行 ${n}`}}]}));
+  saved.preparation_coverage={target_selection:{schema_version:'target-selection/v2',decisions:[1,2].map(n=>({object_id:`o-${n}`,state:'unknown',reason:'没有说明书'}))}};
+  const review={...value.items[0],item_key:'scope/identity/a',title:'合成药',scope:{rows:['o-1:0','o-2:0'],action:'upload',search:'合成药'}};
+  value={...value,items:[review]};
+  const mountScope = <ItemReviewProvider runId="r" reportHash={hash}><CheckItemsReport report={saved}/></ItemReviewProvider>;
+  await act(async()=>render(mountScope));
+  assert.equal(screen.getAllByRole('combobox').length,1);
+  assert.deepEqual(screen.getAllByRole('option').map((node:HTMLOptionElement)=>node.textContent),
+    ['未复核','属于检查范围','不属于检查范围','暂不确定']);
+  assert.ok((screen.getAllByRole('option')[0] as HTMLOptionElement).disabled);
+  assert.equal(screen.getByText('查看 2 条原始记录').closest('details')?.open,false);
+  assert.equal(screen.getByText('原行 1').closest('details'),screen.getByText('原行 2').closest('details'));
+  assert.equal(new URL(screen.getByRole('link',{name:'上传说明书'}).href).searchParams.get('q'),'合成药');
+  fireEvent.change(screen.getByRole('combobox'),{target:{value:'confirmed'}});
+  fireEvent.change(screen.getByRole('textbox',{name:'处理说明'}),{target:{value:'核对 <原文>'}});
+  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'保存处理'})));
+  assert.equal(calls[0].body.item_key, 'scope/identity/a');
+  assert.ok(screen.getByText('已人工确认属于检查范围，本次未对其执行检查'));
+  assert.ok(screen.getByText(/演示复核人.*已保存/));
+  const {scopeReviewsWordHtml}=require('./AuthorResult');
+  assert.match(scopeReviewsWordHtml(value.items),/属于检查范围.*核对 &lt;原文&gt;.*演示复核人.*2026/);
+  for (const [nextRole,action,link] of [['member','confirm',null],['viewer','upload',null],
+    ['member','upload','上传说明书'],['admin','confirm','去确认对应说明书']] as const) {
+    cleanup();role=nextRole;
+    value={...value,editable:false,items:[{...value.items[0],scope:{...review.scope,action}}]};
+    await act(async()=>render(mountScope));
+    assert.equal(screen.queryByRole('combobox'),null);
+    assert.ok(screen.getByText('已人工确认属于检查范围，本次未对其执行检查'));
+    if (link) assert.ok(screen.getByRole('link',{name:link}));
+    else assert.ok(screen.getByText('请联系管理员在说明书库处理'));
+  }
 });
 test('merged report reviews keep each original array index and retain export without repeating totals',async()=>{
   const {CheckItemsReport}=require('@/components/skill-run/CheckItemsReport');

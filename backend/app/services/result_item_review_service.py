@@ -7,6 +7,62 @@ from app.services.author_result_edits import result_hash
 from app.services.skill_result_view_service import ResultViewError
 
 STATUS_LABELS = dict(pending='待处理', confirmed='已确认问题', dismissed='不是问题', resolved='已处理')
+# These are the existing storage states. Their reader labels depend on the item kind.
+SCOPE_STATUS_LABELS = dict(pending='未复核', confirmed='属于检查范围', dismissed='不属于检查范围', resolved='暂不确定')
+SCOPE_NOT_CHECKED = '已人工确认属于检查范围，本次未对其执行检查'
+
+
+def _label_action(identity):
+    if (identity.get('source_lookup') or {}).get('tool_name') != 'read_drug_label':
+        return None
+    gaps = set(identity.get('gap_codes') or [])
+    if gaps & {'label_unconfirmed', 'needs_product_confirmation', 'label_catalog_identity_incomplete',
+               'hospital_identity_missing', 'label_source_changed'}:
+        return 'confirm'
+    if gaps & {'no_drug_label', 'no_exact_product_label'} and not any(
+            source.get('material_kind') == 'reference' for source in identity.get('sources') or []):
+        return 'upload'
+    return 'search'
+
+
+def _scope_items(report, prefix, digest):
+    from app.services.packet_target_selection import SCHEMA
+
+    receipt = (report.get('preparation_coverage') or {}).get('target_selection') or {}
+    if receipt.get('schema_version') != SCHEMA:
+        return []
+    identities = {entry['identity_id']: entry for entry in
+                  (receipt.get('classification_result') or {}).get('identities') or []}
+    unconfirmed = {decision['object_id']: decision for decision in receipt.get('decisions') or []
+                   if decision.get('state') == 'unknown'}
+    groups = {}
+    for obj in (report.get('coverage_snapshot') or {}).get('objects') or []:
+        oid = obj['object_id']
+        if (decision := unconfirmed.get(oid)) is None:
+            continue
+        identity_ids = decision.get('identity_ids') or []
+        member_count = len(obj.get('members') or [obj])
+        for index in range(member_count):
+            identity_id = identity_ids[index] if len(identity_ids) == member_count else None
+            if identity_id in identities:
+                identity = identities[identity_id]
+                # Search by the frozen product name without the original record prose or dosage.
+                search = (identity.get('identity') or {}).get('generic_name')
+                group_key = 'identity/' + identity_id
+            else:
+                identity, search = {}, None
+                group_key = 'object/' + oid
+            entry = groups.setdefault(group_key, dict(title=obj.get('name') or search or '未识别来源条目',
+                scope=dict(rows=[], action=_label_action(identity) if search else None, search=search), reasons=[]))
+            entry['scope']['rows'].append(f'{oid}:{index}')
+            if decision.get('reason') and decision['reason'] not in entry['reasons']:
+                entry['reasons'].append(decision['reason'])
+    result = []
+    for group_key, entry in groups.items():
+        key = prefix + 'scope/' + group_key
+        result.append(dict(item_key=key, item_hash=result_hash([digest, key]), report_hash=digest,
+                           conclusion='范围未能确认', reason='；'.join(entry.pop('reasons')), **entry))
+    return result
 
 
 def table_report(saved):
@@ -15,7 +71,7 @@ def table_report(saved):
 
 
 def enumerate_items(report, *, prefix=''):
-    """Only delivered issues/manual findings; coverage failures remain execution failures."""
+    """Enumerate findings and frozen scope decisions without changing execution coverage."""
     if not isinstance(report, dict):
         return []
     from app.services.result_display import item_status, object_label
@@ -70,6 +126,8 @@ def enumerate_items(report, *, prefix=''):
         for index, item in enumerate(report.get('ledger') or []):
             if item_status(item) == 'manual_required':
                 add('ledger', index, item)
+    if schema == 'check_items/v1':
+        result.extend(_scope_items(report, prefix, digest))
     return result
 
 
@@ -86,8 +144,10 @@ def project(items, history, *, editable):
         changes = [r for r in history if r['item_key'] == item['item_key']]
         current = [r for r in changes if r['item_hash'] == item['item_hash']]
         latest = current[-1] if current else {}
-        projected.append(dict(item, status=latest.get('status', 'pending'), note=latest.get('note') or '',
+        status = latest.get('status', 'pending')
+        projected.append(dict(item, status=status, note=latest.get('note') or '',
             user_label=latest.get('user_label'), updated_at=latest.get('created_at'),
+            **({'review_notice': SCOPE_NOT_CHECKED} if item.get('scope') and status == 'confirmed' else {}),
             revision=max((r['revision'] for r in changes), default=0),
             history=[dict(status=r['status'], note=r.get('note') or '', user_label=r['user_label'],
                 updated_at=r['created_at'], current_result=r['item_hash'] == item['item_hash']) for r in reversed(changes)]))
@@ -151,6 +211,8 @@ def save(conn, run_id, *, user_id, role, item_key, item_hash, status, note, expe
     item = next((i for i in items if i['item_key'] == item_key), None)
     if not item or item['item_hash'] != item_hash:
         raise ResultViewError('item_review_conflict', 409)
+    if item.get('scope') and status == 'pending':
+        raise ResultViewError('item_review_invalid', 422)
     history = records(conn, [run_id])
     current = next(i for i in project(items, history, editable=True)['items'] if i['item_key'] == item_key)
     if current['revision'] != expected_revision:
@@ -179,18 +241,32 @@ def batch_counts(conn, parent_run_id, rows, items, children):
         source_id, item_index, entries = batch_scope(parent_run_id, item, child)
         row['review_scope'] = 'table_item' if item_index is not None else 'run'
         value = project(entries, [r for r in saved if r['run_id'] == source_id], editable=False)
-        row['review_pending_count'], row['review_total'] = value['pending_count'], value['total']
+        scope = scope_counts(value)
+        if scope['reviewed'] or scope['unreviewed']:
+            row['scope_reviews'] = scope
+        row['review_pending_count'] = value['pending_count'] - scope['unreviewed']
+        row['review_total'] = value['total'] - scope['reviewed'] - scope['unreviewed']
+
+
+def scope_counts(value):
+    statuses = [item['status'] for item in value['items'] if item.get('scope')]
+    pending = statuses.count('pending')
+    return dict(reviewed=len(statuses) - pending, unreviewed=pending)
 
 
 def append_sheet(book, groups):
     """Keep original result columns intact; one row per finding carries the handling columns."""
     from app.services.batch_export_presentation import append_row
     sheet = book.create_sheet('复核处理')
-    append_row(sheet, ['记录', '检查项', '原结论', '处理状态', '处理说明', '操作人', '操作时间'])
+    has_scope = any(item.get('scope') for _, value in groups for item in value['items'])
+    append_row(sheet, ['记录', '检查项', '原结论', '处理状态', '处理说明', '操作人', '操作时间']
+               + (['检查说明'] if has_scope else []))
     for label, value in groups:
         for item in value['items']:
-            append_row(sheet, [label, item['title'], item['conclusion'], STATUS_LABELS[item['status']],
-                item['note'], item['user_label'], item['updated_at']])
+            labels = SCOPE_STATUS_LABELS if item.get('scope') else STATUS_LABELS
+            append_row(sheet, [label, item['title'], item['conclusion'], labels[item['status']],
+                item['note'], item['user_label'], item['updated_at']]
+                + ([item.get('review_notice')] if has_scope else []))
 
 
 def export_groups(conn, run_id, *, user_id, role, rows=None):
@@ -217,6 +293,42 @@ def with_export_reviews(data, conn, run_id, *, user_id, role, rows=None):
     book = load_workbook(BytesIO(data))
     append_sheet(book, groups)
     return finish_workbook(book)
+
+
+def batch_scope_export(conn, run_id, path, *, user_id, role):
+    """Overlay live scope reviews on an existing batch report download."""
+    from io import BytesIO
+    from app.services.skill_result_view_service import batch_rows
+
+    rows, _ = batch_rows(conn, run_id, user_id=user_id, role=role)
+    reviewed_rows = [row for row in rows if row.get('scope_reviews')]
+    if not reviewed_rows:
+        return None
+    groups = export_groups(conn, run_id, user_id=user_id, role=role, rows=reviewed_rows)
+    groups = [(label, {**value, 'items': [item for item in value['items'] if item.get('scope')]})
+              for label, value in groups]
+    if path.suffix == '.xlsx':
+        from openpyxl import load_workbook
+        from app.services.batch_export_presentation import finish_workbook
+
+        book = load_workbook(path)
+        append_sheet(book, groups)
+        return finish_workbook(book)
+    from docx import Document
+
+    doc = Document(path)
+    doc.add_heading('范围未能确认 · 人工复核', level=1)
+    for label, value in groups:
+        counts = scope_counts(value)
+        doc.add_heading(label, level=2)
+        doc.add_paragraph(f"已复核 {counts['reviewed']} 个 · 未复核 {counts['unreviewed']} 个")
+        for item in value['items']:
+            doc.add_paragraph(' · '.join(filter(None, [item['title'], SCOPE_STATUS_LABELS[item['status']],
+                item['review_notice'] if 'review_notice' in item else None,
+                item['note'], item['user_label'], item['updated_at']])))
+    out = BytesIO()
+    doc.save(out)
+    return out.getvalue()
 
 
 def result_workbook(conn, run_id, *, user_id, role, rows):

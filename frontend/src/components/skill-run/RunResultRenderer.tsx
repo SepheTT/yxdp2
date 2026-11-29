@@ -318,6 +318,7 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
 
       {composite ? original : decision ? <DecisionResultView decision={decision} view={authorView} objectLabel={detail.object_display_name || "本次对象"} >{authorView?.editable ? <details><summary>人工修改结果</summary><AuthorResult runId={detail.run_id} view={authorView} warnings={warnings} technicalAccess={inlineTechnical} showExport={!headerExports} onChange={view => { setAuthorView({ runId: detail.run_id, view }); onAuthorViewChange?.(view); }} /></details> : null}</DecisionResultView> : authorView ? <>
         <AuthorResult key={detail.run_id} runId={detail.run_id} view={authorView} warnings={warnings} technicalAccess={inlineTechnical}
+          itemReviewReportHash={detail.item_review_report_hash ?? authorView.item_review_report_hash}
           packetSummary={packetSummary} attentionId={authorReferenceId} headerStatus={headerStatus} showExport={!headerExports} onChange={view => { setAuthorView({ runId: detail.run_id, view }); onAuthorViewChange?.(view); }} />
       </> : legacy ? <>
         <LegacyReportBoundary key={detail.run_id} fallback={

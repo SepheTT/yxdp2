@@ -5,7 +5,8 @@ import { resultAttention, attentionGroups, readerAttentionLines } from "./result
 import { resultExcerptMarkdown, resultTextList } from "@/lib/result-markdown";
 import { markdownExcerptText } from "@/lib/markdown-utils";
 import { ResultExcerptMarkdown } from "./ResultExcerptMarkdown";
-import { ApiRequestError, editResultView, type AuthorResultView, type ResultEditMark, type ResultSource } from "@/lib/api";
+import { ApiRequestError, editResultView, getItemReviews, type AuthorResultView, type ItemReview, type ResultEditMark, type ResultSource } from "@/lib/api";
+import { scopeReviewStatusLabels } from "./ItemReviews";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -203,10 +204,30 @@ export function sectionsWordHtml(view: AuthorResultView): string {
   return parts.join("\n");
 }
 
-export function AuthorResult({ runId, view, onChange, showExport = true, warnings = [], technicalAccess, packetSummary, attentionId, headerStatus }: {
+export function scopeReviewsWordHtml(items: ItemReview[]): string {
+  const rows = items.filter(item => item.scope);
+  if (!rows.length) return '';
+  return '<h2>范围未能确认 · 人工复核</h2><ul>' + rows.map(item => `<li>${escapeHtml([
+    item.title, scopeReviewStatusLabels[item.status], item.review_notice, item.note,
+    item.user_label, item.updated_at && when(item.updated_at),
+  ].filter(Boolean).join(' · '))}</li>`).join('') + '</ul>';
+}
+
+export async function downloadSectionsWord(view: AuthorResultView, runId: string, reportHash?: string) {
+  let reviews = '';
+  if (reportHash && !view.writing_metrics && !view.decision) {
+    const value = await getItemReviews(runId);
+    if (value.total && value.report_hash !== reportHash) throw new Error('结果已更新，请刷新后重新导出。');
+    reviews = scopeReviewsWordHtml(value.items);
+  }
+  downloadBlob(new Blob(['\ufeff' + wrapWordHtml(sectionsWordHtml(view) + reviews)], {type:'application/msword'}), '结果.doc');
+}
+
+export function AuthorResult({ runId, view, onChange, showExport = true, warnings = [], technicalAccess, packetSummary, attentionId, headerStatus, itemReviewReportHash }: {
   warnings?: unknown[]; runId: string; view: AuthorResultView; onChange?: (view: AuthorResultView) => void; showExport?: boolean;
   technicalAccess?: boolean; packetSummary?: PacketResultSummary; attentionId?: string;
   headerStatus?: string;
+  itemReviewReportHash?: string;
 }) {
   const [citation, setCitation] = useState<{runId: string; ids: string[]} | null>(null);
   const group = citation?.runId === runId ? citation.ids.filter(id => view.refs[id]) : [];
@@ -394,8 +415,10 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
       {view.show === "problems_only" && view.kind === "row" ? <p className="border-t border-faint pt-3 text-xs text-muted-foreground">按作者设定只写有问题的方面。</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       {edited ? <p className="text-xs text-muted-foreground">有人工修改；导出和计数都用改后的内容。</p> : null}
-      {showExport && view.kind === "sections" ? <Button size="sm" variant="outline" onClick={() => downloadBlob(
-        new Blob(["\ufeff" + wrapWordHtml(sectionsWordHtml(view))], { type: "application/msword" }), "结果.doc")}>导出 Word</Button> : null}
+      {showExport && view.kind === "sections" ? <Button size="sm" variant="outline" onClick={() => {
+        setError('');
+        void downloadSectionsWord(view, runId, itemReviewReportHash).catch(() => setError('导出失败，请刷新后重试。'));
+      }}>导出 Word</Button> : null}
     </div>
     {(hasSourceButtons || group.length > 0) && <aside key={writing ? group.join(",") : undefined}
       className={`sticky top-4 max-h-[calc(100vh-2rem)] min-w-0 self-start overflow-y-auto rounded-md border border-faint p-4 ${writing ? "flex-[1_1_280px]" : "flex-[2_1_420px]"}`} aria-label="出处">

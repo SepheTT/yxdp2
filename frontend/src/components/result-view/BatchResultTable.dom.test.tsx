@@ -42,6 +42,18 @@ function view(display: string | null): any {
 }
 afterEach(() => { cleanup(); calls.length = 0; responseOverride = null; responseForQuery = null; childReads = 0; exportsCalled.length = 0; });
 
+test('batch displays per-record and aggregate scope reviews and refreshes after a save', async () => {
+  responseOverride = {...view(null), scope_reviews:{reviewed:5,unreviewed:3},
+    rows:[{...view(null).rows[0],scope_reviews:{reviewed:1,unreviewed:2}}]};
+  render(<BatchResultTable runId="run-1" legacyDetail={() => null}/>);
+  await act(async()=>calls.at(-1)!.finish());
+  assert.ok(screen.getByText('范围未能确认 · 已复核 5 个 · 未复核 3 个'));
+  assert.ok(screen.getByRole('columnheader',{name:'范围未能确认'}));
+  assert.ok(screen.getByRole('cell',{name:'已复核 1 个 · 未复核 2 个'}));
+  await act(async()=>window.dispatchEvent(new CustomEvent('result-item-review-changed')));
+  assert.equal(calls.length,2);
+});
+
 test("polls during a slow read wait for it instead of discarding it", async () => {
   const table = (refreshKey: number) => <BatchResultTable runId="run-1" refreshKey={refreshKey} legacyDetail={() => null} />;
   const { rerender } = render(table(0));

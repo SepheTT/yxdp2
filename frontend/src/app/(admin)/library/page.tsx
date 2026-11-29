@@ -53,6 +53,7 @@ export default function LibraryPage() {
   const isAdmin = user?.role === "admin";
   const labelPackage = useLabelLibraryPackage(canManage);
   const [isLabelTab, setIsLabelTab] = useState(false);
+  const [isLocalLabelTab, setIsLocalLabelTab] = useState(false);
   const [systemKbEnabled, setSystemKbEnabled] = useState(false);
   const [featureFlagsLoaded, setFeatureFlagsLoaded] = useState(false);
   const initialCategory = searchParams.get("category");
@@ -129,7 +130,10 @@ export default function LibraryPage() {
   useEffect(() => {
     const params = new URLSearchParams(searchParamString);
     const nextCategory = params.get("category");
-    setIsLabelTab(false);
+    const labelAction = params.get("label_action");
+    setIsLabelTab(labelAction === "search" && canManage);
+    setIsLocalLabelTab(labelAction === "confirm" && isAdmin || labelAction === "upload" && canManage);
+    if (labelAction === "upload" && canManage) setUploadOpen(true);
     const nextScope = params.get("scope");
     setActiveCategory(
       nextCategory === "chat_attachments" || nextCategory === "ai_generated" || nextCategory === "system_knowledge_base"
@@ -142,7 +146,7 @@ export default function LibraryPage() {
     selectFile(null);
     setFileEntryNotice("");
     setFileEntryFailed(false);
-  }, [searchParamString]);
+  }, [searchParamString, canManage, isAdmin]);
 
   // Resolve the exact readable search/return target via the detail ACL, even
   // when the personal list excludes its owner or a legacy shared KB source.
@@ -444,17 +448,17 @@ export default function LibraryPage() {
   // Upload is enabled when a scope or folder is selected,
   // but not for foreign personal folders (user scope where owner != current user)
   const currentUserId = getUserId();
-  const isMyFilesTab = activeCategory === "my_files";
-  const isSystemKbTab = activeCategory === "system_knowledge_base";
+  const isMyFilesTab = !isLocalLabelTab && activeCategory === "my_files";
+  const isSystemKbTab = !isLocalLabelTab && activeCategory === "system_knowledge_base";
   const isForeignUserFolder = !!selectedFolderId
     && selectedScope === "user"
     && selectedFolderOwner !== undefined
     && selectedFolderOwner !== currentUserId;
-  const mayUpload = isSystemKbTab ? isAdmin : canManage && isMyFilesTab && !isForeignUserFolder;
-  const canUpload = mayUpload && (isSystemKbTab || selectedScope === "user" || !!selectedFolderId);
-  const uploadScope: "system" | "user" = isSystemKbTab ? "system" : "user";
+  const mayUpload = isLocalLabelTab ? canManage : isSystemKbTab ? isAdmin : canManage && isMyFilesTab && !isForeignUserFolder;
+  const canUpload = mayUpload && (isLocalLabelTab || isSystemKbTab || selectedScope === "user" || !!selectedFolderId);
+  const uploadScope: "system" | "user" = isSystemKbTab || isLocalLabelTab && isAdmin ? "system" : "user";
   // 未归类 is a list filter, not a folder: uploading there means "no folder".
-  const uploadFolderId = selectedFolderId === UNFILED_FOLDER_ID ? null : selectedFolderId;
+  const uploadFolderId = isLocalLabelTab || selectedFolderId === UNFILED_FOLDER_ID ? null : selectedFolderId;
   // Only said when it changes what the user can do here.
   const scopeHint = canUpload || !(isMyFilesTab || isSystemKbTab)
     ? ""
@@ -503,9 +507,11 @@ export default function LibraryPage() {
         <section className="library-topbar" data-testid="library-topbar">
           <div className="library-topbar-lead">
             <Tabs
-              value={isLabelTab ? "label_library" : activeCategory}
+              value={isLabelTab ? "label_library" : isLocalLabelTab ? "local_labels" : activeCategory}
               onValueChange={(value) => {
                 setIsLabelTab(value === "label_library");
+                setIsLocalLabelTab(value === "local_labels");
+                if (value === "local_labels") return;
                 if (value === "label_library") { selectFile(null); return; }
                 fileEntryRequest.current += 1;
                 setFileEntryNotice(""); setFileEntryFailed(false);
@@ -530,6 +536,7 @@ export default function LibraryPage() {
                   <TabsTrigger value="system_knowledge_base">系统知识库</TabsTrigger>
                 ) : null}
                 <LabelLibraryTab info={labelPackage} />
+                {isLocalLabelTab && <TabsTrigger value="local_labels">本院说明书</TabsTrigger>}
               </TabsList>
             </Tabs>
           </div>
@@ -553,7 +560,7 @@ export default function LibraryPage() {
                 aria-describedby={scopeHint ? "library-scope-hint" : undefined}
               >
                 <UploadIcon className="mr-2 h-4 w-4" />
-                上传
+                {isLocalLabelTab ? "上传说明书" : "上传"}
               </Button>
             ) : null}
           </div> : null}
@@ -561,7 +568,9 @@ export default function LibraryPage() {
 
         {fileEntryNotice ? <p role="status" className="text-sm text-muted-foreground">{fileEntryNotice}{fileEntryFailed ? <Button variant="link" size="sm" onClick={() => setFileEntryRetry((value) => value + 1)}>重试打开文件</Button> : null}</p> : null}
 
-        {isLabelTab && labelPackage?.available ? <LabelLibraryBrowser info={labelPackage} /> : <div className={`library-page ${isMyFilesTab || isSystemKbTab ? "" : "library-page--flat"}`.trim()}>
+        {isLabelTab ? (labelPackage?.available
+          ? <LabelLibraryBrowser key={initialQuery} info={labelPackage} initialSearchText={initialQuery} />
+          : <p className="text-sm text-muted-foreground">{labelPackage?.reason || "正在加载药品说明书库…"}</p>) : <div className={`library-page ${isMyFilesTab || isSystemKbTab ? "" : "library-page--flat"}`.trim()}>
           {(isMyFilesTab || isSystemKbTab) && !isCompact ? (
             <aside className="library-sidebar">
               <FolderTree onLifecycleChange={() => setRefreshKey(k => k + 1)}
@@ -576,6 +585,9 @@ export default function LibraryPage() {
           ) : null}
 
           <main className="library-main">
+            {isLocalLabelTab && <p className="px-4 py-2 text-sm text-muted-foreground">
+              {isAdmin ? "选择对应的说明书，在文件详情中核对资料身份。" : "上传说明书后，请联系管理员核对资料身份。"}
+            </p>}
             {scopeHint || (isCompact && (isMyFilesTab || isSystemKbTab)) ? (
               <div className="library-pane-header library-main-header">
                 {scopeHint && <p id="library-scope-hint" className="library-pane-description mt-0" data-testid="library-scope-hint">{scopeHint}</p>}
@@ -587,9 +599,10 @@ export default function LibraryPage() {
               </div>
             ) : null}
             <FileTable
+              key={isLocalLabelTab ? "local_labels" : "files"}
               currentUserId={canManage ? user?.user_id : undefined}
               isAdmin={isAdmin}
-              category={activeCategory}
+              category={isLocalLabelTab ? undefined : activeCategory}
               folderId={selectedFolderId}
               scope={isMyFilesTab || isSystemKbTab ? selectedScope : null}
               selectedFileId={selectedFile?.file_id ?? null}
@@ -597,6 +610,7 @@ export default function LibraryPage() {
               onRefreshSelectedFile={refreshSelectedFile}
               onFilesChanged={handleFileChanged}
               initialSearchText={initialQuery}
+              initialDocType={isLocalLabelTab ? "drug_label" : undefined}
               initialDocumentKnowledge={
                 initialDocumentKnowledge === "available" || initialDocumentKnowledge === "none"
                   ? initialDocumentKnowledge
@@ -667,6 +681,7 @@ export default function LibraryPage() {
               />
             ) : null}
             <UploadDialog
+              key={isLocalLabelTab ? "local_labels" : "files"}
               open={uploadOpen}
               onClose={() => setUploadOpen(false)}
               onUploadComplete={() => {
@@ -675,6 +690,7 @@ export default function LibraryPage() {
               targetScope={uploadScope}
               targetFolderId={uploadFolderId}
               libraryCategory={isSystemKbTab ? "system_knowledge_base" : undefined}
+              initialDocType={isLocalLabelTab ? "drug_label" : undefined}
               canReviewIdentity={isAdmin}
             />
             <DuplicateFileManagerDialog

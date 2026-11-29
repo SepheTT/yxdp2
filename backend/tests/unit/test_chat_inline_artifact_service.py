@@ -359,6 +359,31 @@ class TestChatArtifactDownloadEndpoint(unittest.TestCase):
     def _make_user(self, user_id: str, role: str = "member") -> CurrentUser:
         return CurrentUser(user_id=user_id, role=role, display_name=user_id, auth_method="test")
 
+    def test_batch_report_download_adds_live_reviews_only_to_registered_report_path(self):
+        from app.api.v1.chat import download_artifact
+        from fastapi.responses import FileResponse
+
+        relative = 'exports/batch-synthetic.docx'
+        path = Path('/tmp') / relative
+        with patch('app.api.v1.chat.get_conn') as connection, \
+                patch('app.services.run_artifact_service.resolve_accessible_artifact_path', return_value=path) as resolve, \
+                patch('app.api.v1.chat.fetch_one', return_value=dict(docx_path=relative, xlsx_path=None)), \
+                patch('app.services.result_item_review_service.batch_scope_export', return_value=b'with live reviews') as export:
+            actor = self._make_user('owner')
+            unrelated = download_artifact('run', 'exports/batch-older.docx', download=1, current_user=actor)
+            self.assertIsInstance(unrelated, FileResponse)
+            export.assert_not_called()
+            response = download_artifact('run', relative, download=1, current_user=actor)
+            self.assertEqual(response.body, b'with live reviews')
+            self.assertEqual(response.headers['cache-control'], 'private, no-store')
+            export.assert_called_once_with(connection.return_value.__enter__.return_value, 'run', path, user_id='owner', role='member')
+            resolve.side_effect = ValueError('ARTIFACT_ACCESS_DENIED')
+            export.reset_mock()
+            with self.assertRaises(HTTPException) as ctx:
+                download_artifact('run', relative, download=1, current_user=actor)
+            self.assertEqual(ctx.exception.status_code, 404)
+            export.assert_not_called()
+
     def test_download_artifact_requires_owner_or_admin(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             artifact_dir = Path(tmpdir) / "artifacts" / "run-4"

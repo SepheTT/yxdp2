@@ -11,7 +11,51 @@ from openpyxl import load_workbook
 from app.services import result_item_review_service as reviews
 
 
+def scope_report():
+    ids = ('a', 'b', 'c')
+    gaps = (['no_drug_label'], ['label_unconfirmed'], ['needs_product_confirmation'])
+    return dict(schema_version='check_items/v1', items=[], coverage_snapshot=dict(objects=[
+        dict(object_id='o1', name='合成药', members=[{}, {}]), dict(object_id='o2', name='合成药'),
+        dict(object_id='o3', name='合成药')]), preparation_coverage=dict(target_selection=dict(
+            schema_version='target-selection/v2',
+            decisions=[dict(object_id=f'o{i+1}', state='unknown', reason='资料未核实。', identity_ids=identities)
+                       for i, identities in enumerate([['a', 'b'], ['a'], ['c']])],
+            classification_result=dict(identities=[dict(identity_id=identity_id,
+                identity=dict(generic_name='合成药'), gap_codes=gap,
+                source_lookup=dict(tool_name='read_drug_label')) for identity_id, gap in zip(ids, gaps)]))))
+
+
 class ResultExportTests(unittest.TestCase):
+    def test_current_scope_reviews_in_saved_batch_word_and_excel_downloads(self):
+        from docx import Document
+        from openpyxl import Workbook
+        items = reviews.enumerate_items(scope_report())
+        history = [dict(item_key=items[0]['item_key'], item_hash=items[0]['item_hash'], status='confirmed',
+                        note='已对照', user_label='合成复核人', revision=1, created_at='2026-11-29T10:00:00Z')]
+        value = reviews.project(items, history, editable=False)
+        row = dict(label='合成记录', scope_reviews=reviews.scope_counts(value))
+        with TemporaryDirectory() as tmp, \
+                patch('app.services.skill_result_view_service.batch_rows', return_value=([row, dict(result_unverified=True)], None)), \
+                patch.object(reviews, 'export_groups', return_value=[(row['label'], value)]) as groups:
+            doc = Document()
+            doc.add_paragraph('原文不动')
+            doc_path, book_path = Path(tmp) / 'saved.docx', Path(tmp) / 'saved.xlsx'
+            doc.save(doc_path)
+            Workbook().save(book_path)
+            actor = dict(user_id='viewer', role='viewer')
+            out = Document(BytesIO(reviews.batch_scope_export(None, 'batch', doc_path, **actor)))
+            paragraphs = [p.text for p in out.paragraphs]
+            self.assertEqual(paragraphs[0], '原文不动')
+            self.assertIn('已复核 1 个 · 未复核 2 个', paragraphs)
+            self.assertIn('合成药 · 属于检查范围 · ' + reviews.SCOPE_NOT_CHECKED +
+                          ' · 已对照 · 合成复核人 · 2026-11-29T10:00:00Z', paragraphs)
+            book = load_workbook(BytesIO(reviews.batch_scope_export(None, 'batch', book_path, **actor)))
+            self.assertEqual(list(book['复核处理'].values)[1],
+                ('合成记录', '合成药', '范围未能确认', '属于检查范围', '已对照', '合成复核人',
+                 '2026-11-29T10:00:00Z', reviews.SCOPE_NOT_CHECKED))
+            groups.assert_called_with(None, 'batch', rows=[row], **actor)
+            self.assertNotIn('范围未能确认', [p.text for p in Document(doc_path).paragraphs])
+
     def test_native_reader_workbook_withholds_conflicted_child_and_keeps_other_results(self):
         for profile in ('_batch_check', '_table_review'):
             with self.subTest(profile=profile):
@@ -78,6 +122,30 @@ class ResultExportTests(unittest.TestCase):
 
 
 class ItemEnumerationTests(unittest.TestCase):
+    def test_scope_groups_by_frozen_identity_and_retains_every_original_member(self):
+        report = scope_report()
+        first, second, third = reviews.enumerate_items(report)
+        self.assertEqual([item['scope']['action'] for item in (first, second, third)], ['upload', 'confirm', 'confirm'])
+        self.assertEqual(first['scope'], dict(rows=['o1:0', 'o2:0'], action='upload', search='合成药'))
+        self.assertEqual(second['scope']['rows'], ['o1:1'])
+        self.assertEqual(third['scope']['rows'], ['o3:0'])
+        self.assertEqual(len({item['item_key'] for item in (first, second, third)}), 3)
+        report['preparation_coverage']['target_selection']['schema_version'] = 'target-selection/v1'
+        self.assertEqual(reviews.enumerate_items(report), [])
+
+    def test_batch_scope_counts_and_pending_filter_do_not_change_original_outcome(self):
+        from app.services.skill_result_view_service import batch_view
+        rows = [dict(item_index=i, bucket='clear', display_bucket='completed', review_pending_count=0)
+                for i in range(2)]
+        rows[0]['scope_reviews'] = dict(reviewed=2, unreviewed=0)
+        rows[1]['scope_reviews'] = dict(reviewed=1, unreviewed=3)
+        with patch('app.services.skill_result_view_service.batch_rows', return_value=(rows, None)):
+            value = batch_view(None, 'batch', user_id='u', role='member', only_pending=True, limit=1)
+        self.assertEqual(value['scope_reviews'], dict(reviewed=3, unreviewed=3))
+        self.assertEqual(value['counts']['clear'], 2)
+        self.assertEqual(value['filtered'], 1)
+        self.assertEqual(value['rows'][0]['item_index'], 1)
+
     def test_three_contracts_and_rejected_packet(self):
         report = dict(schema_version='check_items/v1', items=[
             dict(object_id='o', check_id='c', conclusion_code='issue', reason='原因', basis=[dict(quote='原句')]),

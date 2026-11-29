@@ -138,6 +138,7 @@ export function BatchResultTable({ runId, legacyDetail, legacyDetailAvailable = 
   if (!data) return <p role="status">正在读取结果…</p>;
   const writing = data.result_kind === 'writing';
   const hasReviewCounts = !writing && data.rows.some(row => row.review_pending_count !== undefined);
+  const hasScopeReviews = !writing && !!data.scope_reviews;
   const openIndex = open ? data.rows.findIndex(row => row.item_index === open.item_index) : -1;
   async function exportRows() {
     try { downloadBlob(await downloadResultView(runId, {display_bucket: display, ...(onlyPending ? {only_pending:true} : {})}), '筛选明细.xlsx'); }
@@ -155,6 +156,7 @@ export function BatchResultTable({ runId, legacyDetail, legacyDetailAvailable = 
           <th className="whitespace-nowrap px-3 py-2">{writing ? '状态' : '结论'}</th>
           <th className="px-3 py-2">{writing ? '结果摘要' : '主要问题'}</th>
           {writing && WRITING_COLUMNS.map(([key, label]) => <th key={key} className="whitespace-nowrap px-3 py-2">{label}</th>)}
+          {hasScopeReviews && <th className="whitespace-nowrap px-3 py-2">范围未能确认</th>}
           {hasReviewCounts && <th className="whitespace-nowrap px-3 py-2">未处理</th>}<th className="whitespace-nowrap px-3 py-2">用时</th><th className="px-3 py-2"><span className="sr-only">查看</span></th>
         </tr></thead>
         <tbody>{data.rows.map(row => <tr key={row.item_index} tabIndex={0} className="cursor-pointer border-t border-faint align-top hover:bg-secondary/60"
@@ -163,6 +165,7 @@ export function BatchResultTable({ runId, legacyDetail, legacyDetailAvailable = 
           <td className="px-3 py-2 font-medium"><BatchRowConclusion row={row} statusLabels={statusLabels} /></td>
           <td className="px-3 py-2 leading-6">{writing ? row.summary : row.representative_issue}</td>
           {writing && WRITING_COLUMNS.map(([key]) => <td key={key} className="whitespace-nowrap px-3 py-2">{row.view?.writing_metrics?.[key] ?? "—"}</td>)}
+          {hasScopeReviews && <td className="whitespace-nowrap px-3 py-2">{row.scope_reviews ? scopeReviewText(row.scope_reviews) : '—'}</td>}
           {hasReviewCounts && <td className="whitespace-nowrap px-3 py-2">{typeof row.review_pending_count === "number" ? `${row.review_pending_count} 条` : "—"}</td>}<td className="whitespace-nowrap px-3 py-2">{runDuration(row.duration_ms)}</td>
           <td className="whitespace-nowrap px-3 py-2"><button type="button" className="text-primary underline" onClick={e => { e.stopPropagation(); setOpen(row); }}>查看</button>{edited(row) ? <span className="ml-2 text-xs text-warning-fg">已修改</span> : null}</td>
         </tr>)}</tbody>
@@ -197,17 +200,21 @@ export function BatchResultTable({ runId, legacyDetail, legacyDetailAvailable = 
   </section>;
 }
 
+function scopeReviewText({reviewed, unreviewed}: NonNullable<BatchResultView['scope_reviews']>) {
+  return `已复核 ${reviewed} 个 · 未复核 ${unreviewed} 个`;
+}
+
 /** Same counts/filter controls in the result header, and in standalone trial summaries. */
 export function BatchResultOverview({data, display, pick, statusLabels}: {data: BatchResultView; display: BatchDisplayBucket | null; pick: (value: BatchDisplayBucket | null) => void; statusLabels?: StatusLabels}) {
   const counts = data.display_counts ?? {};
   const buckets = (data.result_kind === 'writing' ? WRITING_BUCKETS : CHECK_BUCKETS)
     .filter(bucket => bucket === display || !!counts[bucket]);
-  return <div className="flex gap-2 overflow-x-auto py-1" role="group" aria-label="按结果筛选" data-testid="batch-result-overview">
+  return <div className="space-y-1"><div className="flex gap-2 overflow-x-auto py-1" role="group" aria-label="按结果筛选" data-testid="batch-result-overview">
     <Button size="sm" aria-pressed={display === null} variant={display === null ? 'default' : 'outline'} onClick={() => pick(null)}>全部 {data.display_total ?? data.total}</Button>
     {buckets.map(bucket => (
       <Button key={bucket} size="sm" aria-pressed={display === bucket} variant={display === bucket ? 'default' : 'outline'} onClick={() => pick(bucket)}>
         {statusLabels?.[bucket] || resultLabel[bucket]} {counts[bucket] || 0}
       </Button>
     ))}
-  </div>;
+  </div>{data.scope_reviews && <p className="text-sm text-muted-foreground">范围未能确认 · {scopeReviewText(data.scope_reviews)}</p>}</div>;
 }
