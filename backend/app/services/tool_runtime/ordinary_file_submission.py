@@ -1,10 +1,11 @@
 """Accept only structured results supported by actually delivered file text."""
 from collections import Counter, defaultdict
-from dataclasses import replace
+from dataclasses import dataclass, replace
 import hashlib
 import json
 import math
 import re
+from typing import Optional
 
 from app.schemas.author_shape import AuthorShape
 from app.services.common_result_exit_service import seal_submission
@@ -27,6 +28,24 @@ class InvalidSubmission(ValueError):
     def __init__(self, *details):
         super().__init__('ordinary_file_submission_invalid')
         self.details = list(details)
+
+
+@dataclass
+class ReviewedUnit:
+    key: str
+    result: dict
+    submitted: object
+    replaces: Optional[int] = None
+    rejected_id: Optional[int] = None
+
+
+def _correction(raw):
+    if not isinstance(raw, dict) or 'replaces' not in raw:
+        return raw, None
+    correction_id = raw['replaces']
+    if type(correction_id) is not int or correction_id < 1:
+        raise InvalidSubmission(dict(code='invalid_rejected_id', field='replaces'))
+    return {key: value for key, value in raw.items() if key != 'replaces'}, correction_id
 
 
 def _target(source, manifest):
@@ -174,6 +193,10 @@ def _blocked(reason, details, *, normalized=False):
     return result
 
 
+def empty_section_issue():
+    return dict(code='empty_section', field='paragraphs', expected='合并结果中每个已确认小标题都需有已核对正文')
+
+
 def _as_text(value):
     if value is None:
         return ''
@@ -300,19 +323,23 @@ def _units(reader, shape, payload, absence_labels, fully_read):
         labels = {field.label: field.key for field in shape.fields}
         count = 0
         for raw in payload['rows']:
+            raw, correction_id = _correction(raw)
             details = _keys(raw, {'cells', 'citations'}, 'row')
             split = None if details else _split_cells(raw['cells'], len(columns))
+            if correction_id and split:
+                raise InvalidSubmission(dict(code='correction_requires_one_row', field='replaces'))
             count += len(split) if split else 1
             if count > 100:
                 raise InvalidSubmission(dict(code='too_many_rows', field='rows', max_items=100))
             if details:
-                yield 'row', _blocked('invalid_result_unit', details)
+                yield ReviewedUnit('row', _blocked('invalid_result_unit', details), raw, correction_id)
                 continue
             rows = split or [raw['cells']]
             claims = _split_citations(split, raw['citations']) if split else [raw['citations']]
             for cells, citations in zip(rows, claims):
-                yield 'row', _row(reader, dict(cells=cells, citations=citations), columns, labels,
-                                  split is not None, absence_labels, fully_read)
+                row = dict(cells=cells, citations=citations)
+                result = _row(reader, row, columns, labels, split is not None, absence_labels, fully_read)
+                yield ReviewedUnit('row', result, row, correction_id)
         return
     sections = payload['sections']
     keys = [section.key for section in shape.sections]
@@ -320,7 +347,8 @@ def _units(reader, shape, payload, absence_labels, fully_read):
         details = _keys(section, {'key', 'paragraphs'}, 'section')
         if details:
             raise InvalidSubmission(*(dict(issue, section_index=index) for issue in details))
-    if [section['key'] for section in sections] != keys:
+    submitted_keys = [section['key'] for section in sections]
+    if submitted_keys != [key for key in keys if key in submitted_keys]:
         raise InvalidSubmission(dict(code='unexpected_section_keys', field='sections', expected_keys=keys))
     for section in sections:
         paragraphs = section['paragraphs']
@@ -330,10 +358,8 @@ def _units(reader, shape, payload, absence_labels, fully_read):
         if len(paragraphs) > 60:
             raise InvalidSubmission(dict(code='too_many_paragraphs', field='paragraphs',
                                          section_key=section['key'], max_items=60))
-        if not paragraphs:
-            yield section['key'], _blocked('empty_section',
-                [dict(code='empty_section', field='paragraphs', expected='每个已确认小标题都需有正文')])
         for index, paragraph in enumerate(paragraphs, 1):
+            paragraph, correction_id = _correction(paragraph)
             details = _keys(paragraph, {'sentences'}, 'paragraph')
             if not details:
                 sentences = paragraph['sentences']
@@ -342,8 +368,8 @@ def _units(reader, shape, payload, absence_labels, fully_read):
                 elif not 1 <= len(sentences) <= 40:
                     details = [dict(code='invalid_sentence_count', field='sentences', min_items=1, max_items=40)]
             if details:
-                yield section['key'], _blocked('invalid_result_paragraph',
-                                               [dict(issue, paragraph_index=index) for issue in details])
+                result = _blocked('invalid_result_paragraph', [dict(issue, paragraph_index=index) for issue in details])
+                yield ReviewedUnit(section['key'], result, paragraph, correction_id)
                 continue
             content = [_sentence(reader, sentence) for sentence in sentences]
             citations = [item for sentence in content for item in sentence['citations']]
@@ -351,13 +377,16 @@ def _units(reader, shape, payload, absence_labels, fully_read):
                           sentences=content, citations=citations)
             if any(sentence.get('normalized') for sentence in content):
                 result['normalized'] = True
-            yield section['key'], result
+            yield ReviewedUnit(section['key'], result, paragraph, correction_id)
 
 
 def submit(reader, payload, *, version, shape, stop_reason=None):
     shape = AuthorShape.model_validate(shape)
     entries, accounted = review_submission(reader, payload, version=version, shape=shape)
-    return seal_result(reader, entries, accounted=accounted, version=version, shape=shape, stop_reason=stop_reason)
+    if any(entry.replaces for entry in entries):
+        raise InvalidSubmission(dict(code='invalid_rejected_id', field='replaces'))
+    return seal_result(reader, [(entry.key, entry.result) for entry in entries], accounted=accounted,
+                       version=version, shape=shape, stop_reason=stop_reason)
 
 
 def review_submission(reader, payload, *, version, shape):
@@ -373,6 +402,12 @@ def seal_result(reader, entries, *, accounted, version, shape, stop_reason=None)
     from copy import deepcopy
 
     entries = deepcopy(entries)
+    if shape.kind == 'sections' and (entries or accounted['delivered']):
+        # Only the final report needs a placeholder for a heading with no
+        # submitted content. Rejected content already has its own placeholder.
+        present = {key for key, _ in entries}
+        entries.extend((section.key, _blocked('empty_section', [empty_section_issue()]))
+                       for section in shape.sections if section.key not in present)
     anchors = [(key, _anchor(unit['citations'])) for key, unit in entries]
     counts = Counter(anchors)
     units, adopted = [], {}
@@ -401,6 +436,11 @@ def full_coverage(accounted):
                 and not accounted.get('gaps') and all(unit['state'] == 'delivered' for unit in units))
 
 
+def verified_section_keys(entries):
+    return {key for key, unit in entries if any(sentence['state'] == 'verified' and sentence.get('text', '').strip()
+                                               for sentence in unit.get('sentences') or [])}
+
+
 def is_complete(report):
     units = report.get('units') or []
     if (report.get('completion') or {}).get('stop_reason') or not (full_coverage(report.get('coverage') or {}) and units
@@ -408,8 +448,7 @@ def is_complete(report):
         return False
     shape = AuthorShape.model_validate(report['shape'])
     if shape.kind == 'sections':
-        return {section.key for section in shape.sections} == {unit['key'] for unit in units
-            if any(sentence.get('text', '').strip() for sentence in unit.get('sentences') or [])}
+        return {section.key for section in shape.sections} == verified_section_keys((unit['key'], unit) for unit in units)
     keys = {field.key for field in shape.fields}
     return bool(keys) and all((cells := unit.get('cells') or {}).keys() == keys
                               and all(value.strip() for value in cells.values()) for unit in units)

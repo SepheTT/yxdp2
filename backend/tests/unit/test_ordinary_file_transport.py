@@ -228,7 +228,7 @@ class FileTransportTests(unittest.TestCase):
             calls.append(messages)
             packets = [json.loads(message['content']) for message in messages if message['role'] == 'tool']
             args = handler(packets, messages)
-            if 'rows' not in args:
+            if 'rows' not in args and 'sections' not in args:
                 if usage := args.get('usage'):
                     reserved = budget.reserve_attempt(budget.payload(messages, tools, kwargs))
                     budget.input_sent(messages)
@@ -273,6 +273,7 @@ class FileTransportTests(unittest.TestCase):
             self.assertIn('submission', repair)
             self.assertEqual(repair['receipt']['needs_review'], 1)
             self.assertNotIn(self.material.units[1].text, json.dumps(messages, ensure_ascii=False))
+            good['rows'][0]['replaces'] = repair['receipt']['rejected'][0]['rejected_id']
             return good
 
         result, calls = self.run_file(respond, capacity=30000, total=40000)
@@ -315,6 +316,99 @@ class FileTransportTests(unittest.TestCase):
                          [('p1', 'done'), ('p2', 'done')])
         self.assertEqual(len(result['refs']), 2)
 
+    def test_rejected_early_row_survives_later_batch_and_format_gets_immediate_repair(self):
+        for bad_field in ('cells', 'citations'):
+            repairs = []
+            rejected = None
+
+            def respond(packets, messages):
+                nonlocal rejected
+                if not packets:
+                    repair = json.loads(messages[-1]['content'].split('\n', 1)[1])
+                    repairs.append(repair['has_more'])
+                    self.assertEqual('source_windows' in repair, bad_field == 'citations')
+                    rejected = repair['receipt']['rejected'][0]['rejected_id']
+                    if bad_field == 'citations':
+                        return {'rows': [dict(cells={'item': '仍缺出处'}, citations=[], replaces=rejected)]}
+                    return {'rows': []}
+                packet, = packets
+                row = dict(cells={'item': '首段' if packet['has_more'] else '末段'},
+                           citations=[self.cite(packet['windows'][0], 3)])
+                if packet['has_more']:
+                    row[bad_field] = {'wrong': '首段'} if bad_field == 'cells' else []
+                elif rejected is not None:
+                    pending = messages[1]['content'].split('\n仍待核对：', 1)[1].split('\n', 1)[0]
+                    self.assertEqual(json.loads(pending), [dict(rejected_id=rejected, key='row')])
+                return {'rows': [row]}
+
+            with self.subTest(bad_field=bad_field):
+                result, calls = self.run_file(respond, capacity=4000, total=30000, readback=True)
+                self.assertEqual(repairs, [True])
+                self.assertEqual(len(calls), 3)
+                self.assertEqual(result['state'], 'not_checked')
+                self.assertEqual([(row['values'], row['state']) for row in result['table_rows']],
+                                 [({}, 'manual_required'), ({'item': '末段'}, 'done')])
+
+    def section_result(self, key, window):
+        return dict(key=key, paragraphs=[dict(sentences=[dict(text=key, citations=[self.cite(window, 3)])])])
+
+    def test_multi_batch_sections_can_omit_or_leave_covered_section_empty(self):
+        self.shape = dict(kind='sections', sections=[dict(key=key, title=key) for key in ('body', 'notes')])
+        for keep_empty in (False, True):
+            def respond(packets, _messages):
+                packet, = packets
+                window = packet['windows'][0]
+                if packet['has_more']:
+                    return {'sections': [self.section_result('body', window)]}
+                sections = [dict(key='body', paragraphs=[])] if keep_empty else []
+                return {'sections': [*sections, self.section_result('notes', window)]}
+
+            with self.subTest(keep_empty=keep_empty):
+                result, calls = self.run_file(respond, capacity=4200, total=30000, readback=True)
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(result['state'], 'done')
+                self.assertEqual(result['sections'], {'body': 'body', 'notes': 'notes'})
+
+    def test_missing_section_at_end_is_repaired_against_merged_body(self):
+        self.shape = dict(kind='sections', sections=[dict(key=key, title=key) for key in ('body', 'notes')])
+        for repaired in (True, False):
+            def respond(packets, messages):
+                if packets:
+                    return {'sections': [self.section_result('body', packets[0]['windows'][0])]}
+                repair = json.loads(messages[-1]['content'].split('\n', 1)[1])
+                missing, = repair['receipt']['rejected']
+                self.assertEqual((missing['section_key'], missing['reasons']), ('notes', ['empty_section']))
+                if not repaired:
+                    return {'sections': []}
+                window = next(window for window in repair['source_windows'] if window['ordinal'] == 3)
+                return {'sections': [self.section_result('notes', window)]}
+
+            with self.subTest(repaired=repaired):
+                result, calls = self.run_file(respond, capacity=30000, total=40000, readback=True)
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(result['state'], 'done' if repaired else 'not_checked')
+                self.assertEqual(result['sections'], {'body': 'body', 'notes': 'notes' if repaired else '待人工核对。'})
+
+    def test_section_repair_can_omit_or_leave_verified_section_empty(self):
+        self.shape = dict(kind='sections', sections=[dict(key=key, title=key) for key in ('body', 'notes')])
+        for keep_empty in (False, True):
+            def respond(packets, messages):
+                if packets:
+                    return {'sections': [self.section_result('body', packets[0]['windows'][0]),
+                        dict(key='notes', paragraphs=[dict(sentences=[dict(text='notes', citations=[])])])]}
+                repair = json.loads(messages[-1]['content'].split('\n', 1)[1])
+                window = next(window for window in repair['source_windows'] if window['ordinal'] == 3)
+                notes = self.section_result('notes', window)
+                notes['paragraphs'][0]['replaces'] = repair['receipt']['rejected'][0]['rejected_id']
+                sections = [dict(key='body', paragraphs=[])] if keep_empty else []
+                return {'sections': [*sections, notes]}
+
+            with self.subTest(keep_empty=keep_empty):
+                result, calls = self.run_file(respond, capacity=30000, total=40000, readback=True)
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(result['state'], 'done')
+                self.assertEqual(result['sections'], {'body': 'body', 'notes': 'notes'})
+
     def test_truncated_final_batch_cannot_promote_earlier_absence_on_readback(self):
         absence = dict(cells={'item': '未找到'}, citations=[])
 
@@ -329,7 +423,7 @@ class FileTransportTests(unittest.TestCase):
                 return {'rows': [verified, absence]}
 
             with self.subTest(truncated=truncated):
-                result, calls = self.run_file(respond, capacity=4000, total=30000,
+                result, calls = self.run_file(respond, capacity=4300, total=30000,
                                              logic_notes='未找到时写“未找到”。', readback=True)
                 self.assertEqual(len(calls), 2)
                 first, second = result['table_rows']
@@ -353,7 +447,10 @@ class FileTransportTests(unittest.TestCase):
                 if first.get('content'):
                     self.assertEqual(repair['previous_reply'], first['content'])
                 window = next(window for window in repair['source_windows'] if window['text'] == '首段原文。')
-                return {'rows': [dict(cells={'item': window['text']}, citations=[self.cite(window)])]}
+                row = dict(cells={'item': window['text']}, citations=[self.cite(window)])
+                if rejected_id := repair['receipt']['rejected'][0].get('rejected_id'):
+                    row['replaces'] = rejected_id
+                return {'rows': [row]}
 
             with self.subTest(first=first):
                 result, calls = self.run_file(respond, capacity=30000, total=40000)
@@ -373,7 +470,8 @@ class FileTransportTests(unittest.TestCase):
             self.assertEqual(repair['source_windows'][0]['text'], '首段原文。')
             window = repair['source_windows'][0]
             self.assertEqual(window['ordinal'], 1)
-            return {'rows': [dict(cells={'item': '首段原文。'}, citations=[self.cite(window)])]}
+            return {'rows': [dict(cells={'item': '首段原文。'}, citations=[self.cite(window)],
+                                  replaces=repair['receipt']['rejected'][0]['rejected_id'])]}
 
         result, calls = self.run_file(respond, capacity=4000, total=30000)
         self.assertEqual(len(calls), 3)
@@ -392,7 +490,32 @@ class FileTransportTests(unittest.TestCase):
         self.assertEqual(runtime.submit(submission(earlier, dict(text='无出处', citations=[])))['needs_review'], 1)
         self.assertEqual(runtime.submit(submission(later))['confirmed'], 1)
         units = runtime.finish()['output_object']['units']
-        self.assertEqual([sentence['text'] for unit in units for sentence in unit['sentences']], ['前段', '末段'])
+        self.assertEqual([sentence['text'] for unit in units for sentence in unit['sentences'] if 'text' in sentence],
+                         ['前段', '末段'])
+        self.assertEqual(units[0]['sentences'][1]['state'], 'manual_required')
+
+    def test_withdrawal_clears_only_named_rejection_and_keeps_verified_sentence(self):
+        shape = dict(kind='sections', sections=[dict(key='body', title='正文'), dict(key='notes', title='备注')])
+        runtime, citation = self.runtime(shape)
+        submitted = {'sections': [dict(key='body', paragraphs=[dict(sentences=[
+            dict(text='已核对', citations=[citation]), dict(text='无出处', citations=[]),
+        ])]), dict(key='notes', paragraphs=[dict(sentences=[dict(text='缺出处', citations=[])])])]}
+        body, notes = runtime.submit(submitted)['rejected']
+        missing_id = max(body['rejected_id'], notes['rejected_id']) + 1
+        self.assertFalse(runtime.submit({'sections': [], 'withdrawn': [body['rejected_id'], missing_id]})['ok'])
+        self.assertFalse(runtime.submit({'sections': [dict(key='notes', paragraphs=[dict(
+            sentences=[dict(text='备注', citations=[citation])], replaces=body['rejected_id'])])]})['ok'])
+        result = runtime.finish()['output_object']
+        self.assertEqual([unit['state'] for unit in result['units']], ['manual_required', 'manual_required'])
+        self.assertTrue(runtime.submit({'sections': [], 'withdrawn': [body['rejected_id']]})['ok'])
+        result = runtime.finish()['output_object']
+        self.assertEqual([unit['state'] for unit in result['units']], ['verified', 'manual_required'])
+        self.assertEqual(result['completion']['status'], 'incomplete')
+        self.assertTrue(runtime.submit({'sections': [dict(key='notes', paragraphs=[dict(
+            sentences=[dict(text='备注', citations=[citation])], replaces=notes['rejected_id'])])]})['ok'])
+        result = runtime.finish()['output_object']
+        self.assertEqual(result['completion']['status'], 'complete')
+        self.assertEqual([unit['sentences'][0]['text'] for unit in result['units']], ['已核对', '备注'])
 
     def test_final_provider_usage_over_cap_preserves_verified_row_and_reports_stop(self):
         def respond(packets, _messages):
@@ -470,8 +593,10 @@ class FileTransportTests(unittest.TestCase):
         receipt = runtime.submit({'rows': [dict(cells=cells, citations=[first, ambiguous, last])]})
         # Both full quotes include the fourth row's generic value.
         self.assertEqual(receipt['confirmed'], 0)
+        withdrawn = [row['rejected_id'] for row in receipt['rejected']]
         cells[-1]['literal'] = '另一值'
-        receipt = runtime.submit({'rows': [dict(cells=cells, citations=[first, ambiguous, last])]})
+        receipt = runtime.submit({'rows': [dict(cells=cells, citations=[first, ambiguous, last])],
+                                  'withdrawn': withdrawn})
         self.assertEqual((receipt['confirmed'], receipt['needs_review']), (2, 2))
         units = runtime.finish()['output_object']['units']
         self.assertEqual([[cite['quote'] for cite in row['citations']] for row in units],
@@ -537,7 +662,7 @@ class FileTransportTests(unittest.TestCase):
     def test_section_receipt_pinpoints_sections_paragraphs_and_sentences(self):
         shape = dict(kind='sections', sections=[dict(key='body', title='正文'), dict(key='notes', title='备注')])
         runtime, citation = self.runtime(shape)
-        wrong_order = runtime.submit({'sections': [{'key': 'notes', 'paragraphs': []}]})
+        wrong_order = runtime.submit({'sections': [dict(key=key, paragraphs=[]) for key in ('notes', 'body')]})
         self.assertEqual(wrong_order['rejected'][0]['details'][0]['expected_keys'], ['body', 'notes'])
         receipt = runtime.submit({'sections': [
             dict(key='body', paragraphs=[dict(sentences='嵌套出错'), dict(sentences=[

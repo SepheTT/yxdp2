@@ -1,4 +1,5 @@
 """Deliver and organize the exact file frozen for this run."""
+from dataclasses import replace
 import json
 import re
 from time import monotonic
@@ -11,14 +12,15 @@ from app.services.tool_loop_budget import ToolLoopBudgetExceeded
 from app.services.tool_runtime.document_delivery import DocumentDelivery, nodes
 from app.services.tool_runtime.ordinary_file_delivery import NAME as READ, OrdinaryFileDelivery
 from app.services.tool_runtime.ordinary_file_submission import (
-    InvalidSubmission, coverage, full_coverage, not_found_labels, review_submission, seal_result, submission_example,
+    InvalidSubmission, coverage, empty_section_issue, full_coverage, not_found_labels, review_submission, seal_result,
+    submission_example, verified_section_keys,
 )
 
 SUBMIT = 'submit_file_result'
 _SOURCE_REJECTIONS = {
     'source_required', 'invalid_source_claim', 'source_not_actually_sent', 'source_range_not_actually_sent',
     'quote_not_literal_in_sent_range', 'quote_not_unique_in_source', 'source_role_mismatch', 'source_identity_mismatch',
-    'empty_result',
+    'empty_result', 'empty_section',
 }
 
 
@@ -28,20 +30,23 @@ def _verified_identity(key, assertion):
     return json.dumps((key, anchors, value), ensure_ascii=False, sort_keys=True)
 
 
-def _carry_verified(previous, current):
-    def assertions(unit):
-        return [item for item in unit.get('sentences', [unit]) if item['state'] == 'verified']
-
-    seen = {_verified_identity(key, item) for key, unit in current for item in assertions(unit)}
-    for key, unit in previous:
-        retained = [item for item in assertions(unit) if _verified_identity(key, item) not in seen]
+def _carry_entries(previous, current, replaced):
+    seen = {_verified_identity(entry.key, item) for entry in current
+            for item in entry.result.get('sentences', [entry.result]) if item['state'] == 'verified'}
+    for entry in previous:
+        unit = entry.result
+        resolved = entry.rejected_id in replaced
+        retained = [item for item in unit.get('sentences', [unit])
+                    if (_verified_identity(entry.key, item) not in seen if item['state'] == 'verified' else not resolved)]
         if not retained:
             continue
-        if 'sentences' in unit:
-            yield key, dict(unit, state='verified', sentences=retained,
-                            citations=[cite for item in retained for cite in item['citations']])
+        if 'sentences' in unit and retained != unit['sentences']:
+            state = 'manual_required' if entry.rejected_id and not resolved else 'verified'
+            yield replace(entry, rejected_id=None if resolved else entry.rejected_id,
+                          result=dict(unit, state=state, sentences=retained,
+                                      citations=[cite for item in retained for cite in item['citations']]))
         else:
-            yield key, unit
+            yield entry
 
 
 def _needs_original(receipt):
@@ -62,6 +67,7 @@ class FileRuntime:
         self.observer = DocumentDelivery(self.registry, None, [])
         self.candidate = None
         self.entries = []
+        self.next_rejected_id = 1
         self.next_cursor = None
         self.tools = [self._submission_tool()]
 
@@ -73,14 +79,20 @@ class FileRuntime:
         return packet
 
     def submit(self, payload):
+        withdrawn = []
+        if isinstance(payload, dict) and 'withdrawn' in payload:
+            withdrawn = payload['withdrawn']
+            payload = {key: value for key, value in payload.items() if key != 'withdrawn'}
         try:
             entries, accounted = review_submission(self.reader, payload, version=self.version, shape=self.shape)
+            self._merge(entries, withdrawn)
         except InvalidSubmission as error:
             return dict(ok=False, confirmed=0, needs_review=0, reading_complete=full_coverage(coverage(self.reader)),
                         rejected=[dict(reasons=[str(error)], details=error.details)],
                         example=submission_example(self.shape))
         rejected = []
-        for index, (key, unit) in enumerate(entries, 1):
+        for index, entry in enumerate(entries, 1):
+            unit = entry.result
             if unit['state'] == 'verified':
                 continue
             reasons = list(unit.get('reasons', []))
@@ -89,21 +101,60 @@ class FileRuntime:
                 reasons.extend(sentence.get('reasons', []))
                 details.extend(dict(issue, sentence_index=sentence_index)
                                for issue in sentence.get('details', []))
-            rejection = dict(index=index, reasons=list(dict.fromkeys(reasons)), details=details)
+            rejection = dict(index=index, rejected_id=entry.rejected_id,
+                             reasons=list(dict.fromkeys(reasons)), details=details)
             if self.shape.kind == 'sections':
-                rejection['section_key'] = key
+                rejection['section_key'] = entry.key
             rejected.append(rejection)
-        receipt = dict(ok=True, confirmed=len(entries) - len(rejected), needs_review=len(rejected),
+        confirmed = len(entries) - len(rejected)
+        if self.shape.kind == 'sections' and self.next_cursor is None:
+            covered = verified_section_keys((entry.key, entry.result) for entry in self.entries)
+            rejected_sections = {rejection.get('section_key') for rejection in rejected}
+            for section in self.shape.sections:
+                if section.key not in covered and section.key not in rejected_sections:
+                    rejected.append(dict(section_key=section.key, reasons=['empty_section'], details=[empty_section_issue()]))
+        receipt = dict(ok=True, confirmed=confirmed, needs_review=len(rejected),
                        reading_complete=full_coverage(accounted), rejected=rejected,
-                       normalized=any(unit.get('normalized') for _, unit in entries))
-        if not entries:
+                       normalized=any(entry.result.get('normalized') for entry in entries))
+        if withdrawn:
+            receipt['withdrawn'] = withdrawn
+        if not self.entries and not rejected and self.shape.kind == 'row':
             receipt['rejected'] = [dict(reasons=['empty_result'], details=[])]
         if receipt['rejected']:
             receipt['example'] = submission_example(self.shape)
         if entries:
-            self.entries = [*_carry_verified(self.entries, entries), *entries]
             self.candidate = payload
         return receipt
+
+    def _merge(self, entries, withdrawn):
+        pending = {entry.rejected_id: entry for entry in self.entries if entry.rejected_id is not None}
+        if not isinstance(withdrawn, list) or any(type(item) is not int or item not in pending for item in withdrawn):
+            raise InvalidSubmission(dict(code='invalid_rejected_id', field='withdrawn'))
+        replaced = set(withdrawn)
+        for entry in entries:
+            if entry.replaces is None:
+                continue
+            previous = pending.get(entry.replaces)
+            if previous is None or previous.key != entry.key or entry.replaces in replaced:
+                raise InvalidSubmission(dict(code='invalid_rejected_id', field='replaces', rejected_id=entry.replaces))
+            replaced.add(entry.replaces)
+
+        for entry in entries:
+            correction_id = entry.replaces
+            if correction_id is None:
+                # An identical resubmission can pass after actual coverage changes.
+                correction_id = next((item for item, previous in pending.items() if item not in replaced
+                                      and previous.key == entry.key and previous.submitted == entry.submitted
+                                      and (entry.result['state'] != 'verified'
+                                           or previous.result.get('reasons') == ['coverage_incomplete'])), None)
+                if correction_id is not None:
+                    replaced.add(correction_id)
+            if entry.result['state'] != 'verified':
+                if correction_id is None:
+                    correction_id = self.next_rejected_id
+                    self.next_rejected_id += 1
+                entry.rejected_id = correction_id
+        self.entries = [*_carry_entries(self.entries, entries, replaced), *entries]
 
     def _repair_windows(self, packet, payload, previous_reply):
         submitted = list(nodes(payload))
@@ -165,30 +216,35 @@ class FileRuntime:
             end=dict(type='integer'), quote=dict(type='string')),
             required=['source_ref', 'quote'], additionalProperties=False)
         citations = dict(type='array', items=claim)
+        replaces = dict(type='integer', description='修正已有拒收项时，填写回执的 rejected_id。')
         if self.shape.kind == 'row':
             columns = {field.key: dict(type='string', description=field.label) for field in self.shape.fields}
             row = dict(type='object', properties=dict(cells=dict(type='object', properties=columns,
-                required=list(columns), additionalProperties=False), citations=citations),
+                required=list(columns), additionalProperties=False), citations=citations, replaces=replaces),
                 required=['cells', 'citations'], additionalProperties=False)
             output = dict(rows=dict(type='array', items=row, description='每行分别填写，每个字段都需填写。'))
         else:
             sentence = dict(type='object', properties=dict(text=dict(type='string'), citations=citations),
                             required=['text', 'citations'], additionalProperties=False)
-            paragraph = dict(type='object', properties=dict(sentences=dict(type='array', items=sentence)),
+            paragraph = dict(type='object', properties=dict(sentences=dict(type='array', items=sentence), replaces=replaces),
                              required=['sentences'], additionalProperties=False)
             section = dict(type='object', properties=dict(
                 key=dict(type='string', enum=[s.key for s in self.shape.sections]),
                 paragraphs=dict(type='array', items=paragraph)), required=['key', 'paragraphs'], additionalProperties=False)
             output = dict(sections=dict(type='array', items=section,
-                description='按顺序提交，每节必须有正文：' + '、'.join(f'{s.key}={s.title}' for s in self.shape.sections)))
+                description='按顺序提交本次有正文的节：' + '、'.join(f'{s.key}={s.title}' for s in self.shape.sections)))
+        required = list(output)
+        output['withdrawn'] = dict(type='array', items=dict(type='integer'),
+            description='只撤回确认无需交付的拒收项，填写其 rejected_id。')
         return dict(type='function', function=dict(name=SUBMIT, description='提交整理结果，每条引用带逐字原句和出处。',
-            parameters=dict(type='object', properties=output, required=list(output), additionalProperties=False)))
+            parameters=dict(type='object', properties=output, required=required, additionalProperties=False)))
 
     def prompt(self):
         columns = '、'.join(f'{field.key} 表示{field.label}' for field in self.shape.fields)
         submission = ('rows 中每条结果单独占一行。每行的 cells 用字段键对象，citations 填该行出处。'
                       if self.shape.kind == 'row'
-                      else '用 sections 依序交各节，paragraphs 放段落，sentences 放句子，每句填 text 和 citations。')
+                      else '用 sections 依序交本次有新增或修正正文的节，每节最终须有已核对正文。'
+                           'paragraphs 放段落，sentences 放句子，每句填 text 和 citations。')
         absence = not_found_labels(self.version) if self.shape.kind == 'row' else ()
         absence_note = ('原话明确允许的未找到写法为' + '、'.join(f'“{text}”' for text in sorted(absence))
             + '。只有读完全部可核原文仍未找到时，该字段才填指定原词，该行 citations 留空。'
@@ -205,7 +261,8 @@ class FileRuntime:
             '没有送达或无法核实的位置留给平台提示。只调用一次 submit_file_result 提交。'
             + submission
             + absence_note
-            + '若收到核对回执，按 rejected 中的问题补交或修正。'
+            + '修正拒收的行或段落时，在对应行或段落用 replaces 指定 rejected_id，并补齐该项的全部拒收内容。'
+            '只在确认该项重复或不应交付时用 withdrawn 明确撤回，遗漏或仍无法核对的项继续待核对。'
             '遇到无法修正的出处不要猜造。示例里的占位文字须替换。'
             '不要把结果写在普通回复中。'
             + (f'表格固定字段键为 {columns}。每个字段填写字符串。' if columns else '')
@@ -248,6 +305,10 @@ class FileRuntime:
             progress('file_reading', 'running', '正在读取主资料')
             prefix = base.copy()
             prior = '根据本批主资料按工作说明整理。'
+            pending = [dict(rejected_id=entry.rejected_id, key=entry.key) for entry in self.entries
+                       if entry.rejected_id is not None]
+            if pending:
+                prior += '\n仍待核对：' + json.dumps(pending, ensure_ascii=False)
             if self.candidate is not None:
                 prior += '\n上批结果：' + json.dumps(self.candidate, ensure_ascii=False)
             prefix.append(dict(role='user', content=prior))
@@ -271,7 +332,8 @@ class FileRuntime:
                 steps.append(dict(tool=SUBMIT, windows=len(packet['windows']), receipt=receipt))
                 if budget.total_usage_exceeded:
                     break
-                if not receipt['ok'] or (receipt['rejected'] and (not packet['has_more'] or _needs_original(receipt))):
+                if any(not packet['has_more'] or item['reasons'] != ['coverage_incomplete']
+                       for item in receipt['rejected']):
                     repair_messages = self._repair_messages(base, packet, payload, receipt, previous_reply,
                                                            budget=budget, kwargs=kwargs)
                     budget.admit(budget.payload(repair_messages, self.tools, kwargs))
@@ -306,7 +368,7 @@ class FileRuntime:
 
     def finish(self, *, steps=(), warnings=(), stop_reason=None):
         self.reader.check_access()
-        result = seal_result(self.reader, self.entries, accounted=coverage(self.reader),
+        result = seal_result(self.reader, [(entry.key, entry.result) for entry in self.entries], accounted=coverage(self.reader),
                              version=self.version, shape=self.shape, stop_reason=stop_reason)
         result['trace'].update(steps=list(steps), protocol='tool_runtime_v1',
             total_duration_ms=int((monotonic() - self.started) * 1000), material_stop_reason=stop_reason,
