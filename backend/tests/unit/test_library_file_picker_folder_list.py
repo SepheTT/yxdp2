@@ -117,6 +117,19 @@ class PickerFolderListTests(unittest.TestCase):
         self.assertEqual(self.listing(hidden)['total'],0)
         self.assertEqual(set(f['file_id'] for f in self.listing(personal,q='目标',page_size=100)['items']),set(expected))
 
+    def test_label_search_finds_confirmed_and_candidate_card_names_under_file_acl(self):
+        folder = self.folder('说明书')
+        confirmed = self.files(folder, 1, doc_type='drug_label', prefix='归档编号')[0]
+        candidate = self.files(folder, 1, doc_type='other', prefix='待核文档', owner=self.user+'-other')[0]
+        self.conn.execute('UPDATE kb_documents SET identity_card_json=%s::jsonb WHERE source_file_id=%s',
+            ('{"product":{"generic_name":"合成药%"}}', confirmed))
+        self.conn.execute('UPDATE kb_documents SET identity_card_draft_json=%s::jsonb WHERE source_file_id=%s',
+            ('{"product":{"generic_name":"合成药%"},"proposed_changes":{"doc_type":"drug_label"}}', candidate))
+        self.files(folder, 1, doc_type='drug_label', prefix='合成药')
+        self.assertEqual([row['file_id'] for row in self.listing(folder, q='合成药%', doc_type='drug_label')['items']], [confirmed])
+        self.assertEqual({row['file_id'] for row in self.listing(folder, q='合成药%', doc_type='drug_label', is_admin=True)['items']},
+                         {confirmed, candidate})
+
     def test_authoring_bindable_listing_offers_exactly_what_binding_accepts(self):
         from app.services.general_authoring_service import ResourceBindingError, _resolve_resources
         folder = self.folder('依据')

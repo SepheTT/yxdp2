@@ -3,8 +3,7 @@
 import Link from "next/link";
 import {isPartialWritingCompletion} from '@/lib/check-result-completion';
 import { Button } from "@/components/ui/button";
-import { downloadBlob, wrapWordHtml } from "@/lib/artifact-export";
-import { sectionsWordHtml } from "@/components/result-view/AuthorResult";
+import { downloadSectionsWord } from "@/components/result-view/AuthorResult";
 import { batchResultKind, runAgainHref, prepareRunAgain, exportRunExcel } from "./runResultActions";
 import { pairProcessCalls, runDuration } from "./runProcess";
 import {serviceInterrupted} from "@/lib/run-interruption";
@@ -189,6 +188,13 @@ function SkillRunDetailContent({ runId }: SkillRunDetailPageProps): JSX.Element 
     catch { setExportError('导出失败，请核对权限后重试。'); }
     finally { setExporting(false); }
   }
+  async function word() {
+    if (!detail?.result_view || exporting) return;
+    setExporting(true); setExportError('');
+    try { await downloadSectionsWord(detail.result_view, detail.run_id, detail.item_review_report_hash ?? detail.result_view.item_review_report_hash); }
+    catch { setExportError('导出失败，请刷新后重试。'); }
+    finally { setExporting(false); }
+  }
   return <>
     <Header />
     <Main><div className="mx-auto max-w-[1240px]">
@@ -203,7 +209,7 @@ function SkillRunDetailContent({ runId }: SkillRunDetailPageProps): JSX.Element 
         statusSummary={batchKind ? '正在逐份处理材料' : runStages.packet_progress?.label || runStages.business_stages?.find(stage => stage.state === 'running')?.label || (current ? `正在${current.phase}` : '正在准备材料')}
         actions={<>
           {(detail.result_view || batchKind) ? <Button variant="outline" disabled={exporting || !!batchKind && !batchReady} onClick={() => void excel()}>导出 Excel</Button> : null}
-          {detail.result_view?.kind === 'sections' ? <Button variant="outline" onClick={() => downloadBlob(new Blob(['\ufeff' + wrapWordHtml(sectionsWordHtml(detail.result_view!))], {type: 'application/msword'}), '结果.doc')}>导出 Word</Button> : null}
+          {detail.result_view?.kind === 'sections' ? <Button variant="outline" disabled={exporting} onClick={() => void word()}>导出 Word</Button> : null}
           {href ? <Button asChild variant="outline"><Link href={href} onClick={event => {
             try { prepareRunAgain(detail); }
             catch { event.preventDefault(); setExportError('无法保存选择清单，请在能力运行页重新选择病历。'); }

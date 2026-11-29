@@ -37,9 +37,9 @@ export function LabelLibraryTab({ info }: { info: LabelLibraryPackage | null }) 
   return info?.available ? <TabsTrigger value="label_library">药品说明书库</TabsTrigger> : null;
 }
 
-export default function LabelLibraryBrowser({ info }: { info: LabelLibraryPackage }) {
-  const { query: searchQuery, pending: searchPending, inputProps: searchInputProps } = useLibrarySearch();
-  const [query, setQuery] = useState({ q: '', page: 1, pageSize: 20 });
+export default function LabelLibraryBrowser({ info, initialSearchText = '' }: { info: LabelLibraryPackage; initialSearchText?: string }) {
+  const { query: searchQuery, pending: searchPending, inputProps: searchInputProps } = useLibrarySearch(initialSearchText);
+  const [query, setQuery] = useState({ q: initialSearchText.trim(), page: 1, pageSize: 20 });
   const [entries, setEntries] = useState<LabelLibraryEntry[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);

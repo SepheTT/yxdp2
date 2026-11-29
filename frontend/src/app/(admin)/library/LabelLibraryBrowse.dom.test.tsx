@@ -23,8 +23,9 @@ function stub(name: string, exports: unknown) {
   const path = require.resolve(name);
   require.cache[path] = { id: path, filename: path, loaded: true, exports } as never;
 }
+let queryString = '';
 stub('next/navigation', {
-  useRouter: () => ({ push() {} }), useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({ push() {} }), useSearchParams: () => new URLSearchParams(queryString),
 });
 let role = 'member';
 const auth = () => ({ user: { user_id: 'synthetic', role } });
@@ -33,9 +34,13 @@ stub('../../../components/layout/header', { Header: () => <div /> });
 stub('../../../components/layout/main', { Main: ({ children }: { children: React.ReactNode }) => <main>{children}</main> });
 stub('./library.css', {});
 stub('./LibraryManagementMenu', { LibraryManagementMenu: () => <div /> });
-for (const name of ['FolderTree', 'FileTable', 'FileDetailPanel', 'DuplicateFileManagerDialog', 'UploadDialog']) {
+for (const name of ['FolderTree', 'FileDetailPanel', 'DuplicateFileManagerDialog']) {
   stub(`../../../components/library/${name}`, { __esModule: true, default: () => <div /> });
 }
+stub('../../../components/library/FileTable', {__esModule:true, default: (props: Record<string,string>) =>
+  <div data-testid="file-table" data-q={props.initialSearchText} data-type={props.initialDocType} data-category={props.category}/>});
+stub('../../../components/library/UploadDialog', {__esModule:true, default: (props: Record<string,string>) => props.open
+  ? <div data-testid="upload-dialog" data-type={props.initialDocType} data-scope={props.targetScope}/> : null});
 stub('../../../components/library/StorageIntegrityManagerDialog', { StorageIntegrityManagerDialog: () => <div /> });
 stub('../../../components/document-distillation/LibraryDocumentOrganizationDialog', { LibraryDocumentOrganizationDialog: () => <div /> });
 
@@ -266,8 +271,46 @@ async function run() {
     cleanup();
     console.log('PASS late detail cannot replace current selection');
   }
+  mode = 'available';
+  queryString = new URLSearchParams({label_action:'search',q:'合成药'}).toString();
+  for (const nextRole of ['member', 'admin']) {
+    role = nextRole;
+    const start = calls.length;
+    const view = render(<Page />);
+    await view.findByRole('table', {name:'说明书列表'});
+    assert.equal((view.getByRole('textbox',{name:'搜索说明书'}) as HTMLInputElement).value,'合成药');
+    await waitFor(() => assert.equal(calls.slice(start).filter(({url})=>url.pathname.endsWith('/label-library/labels'))
+      .at(-1)?.url.searchParams.get('q'),'合成药'));
+    assert.equal(view.queryByRole('tab',{name:'本院说明书'}), null);
+    cleanup();
+  }
+  console.log('PASS scope search deep link seeds the label package query for members and administrators');
+  queryString = new URLSearchParams({label_action:'confirm',q:'合成药'}).toString();
+  for (const nextRole of ['member','admin']) {
+    role = nextRole;
+    const view = render(<Page />);
+    await act(async () => {});
+    assert.equal(!!view.queryByRole('tab',{name:'本院说明书'}), role === 'admin');
+    const table = view.getByTestId('file-table');
+    assert.equal(table.dataset.q,'合成药');
+    assert.equal(table.dataset.type,role === 'admin' ? 'drug_label' : undefined);
+    assert.equal(view.queryByTestId('upload-dialog'),null);
+    cleanup();
+  }
+  console.log('PASS scope confirm deep link opens the drug-label file list only for administrators');
+  queryString = new URLSearchParams({label_action:'upload',q:'合成药'}).toString();
+  for (const [nextRole, scope] of [['viewer',undefined],['member','user'],['admin','system']] as const) {
+    role = nextRole;
+    const view = render(<Page />);
+    await act(async () => {});
+    const dialog = view.queryByTestId('upload-dialog');
+    assert.equal(dialog?.dataset.scope, scope);
+    assert.equal(dialog?.dataset.type,scope ? 'drug_label' : undefined);
+    cleanup();
+  }
+  console.log('PASS scope upload deep link seeds the existing permissioned upload dialog');
   assert.ok(calls.every(({ method }) => method === 'GET'));
-  console.log('PASS all browser requests are GET; 8 scenarios passed');
+  console.log('PASS all browser requests are GET; 11 scenarios passed');
 }
 
 run().catch((error) => { console.error(error); process.exitCode = 1; });
