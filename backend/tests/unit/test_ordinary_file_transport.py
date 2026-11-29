@@ -1,23 +1,30 @@
 from copy import deepcopy
 import hashlib
+from io import BytesIO
 import json
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from fastapi import HTTPException
+from openpyxl import load_workbook
 
+from app.services.authoring_workspace_document import project_author_result, read_author_result
 from app.services import general_run_knowledge_source_service as saved_sources
 from app.services import ordinary_file_material as materials
 from app.services.chat_artifact_service import validate_knowledge_grounding
 from app.services.common_result_exit_service import verify_submission
+from app.services.check_result_completion import derive
+from app.services.skill_result_view_service import author_runs_workbook, author_view, completion_view
 from app.services.knowledge_source_projection_service import HostReceiptRegistry
 from app.services.tool_runtime.document_delivery import DocumentDelivery
 from app.services.tool_runtime.ordinary_file_authoring import FileRuntime
 from app.services.tool_runtime.ordinary_file_delivery import NAME, OrdinaryFileDelivery
-from app.services.tool_runtime.ordinary_file_submission import coverage, not_found_labels, submit
+from app.services.tool_runtime.ordinary_file_submission import coverage, not_found_labels, report_gaps, submit
+from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET, ToolLoopBudget
 from app.services.workspace_material_binding import KEY
 
 
@@ -92,7 +99,7 @@ class FileTransportTests(unittest.TestCase):
         material = materials.Material(self.material.file_id, self.material.file_sha256, self.material.name, self.material.path,
             self.material.identity, units, ())
         reader = OrdinaryFileDelivery(material, material.manifest(), self.registry, check_access=lambda: None)
-        packet = reader.read({})
+        packet = reader.read({}, window_chars=16500)
         self.assertLessEqual(sum(len(item['text']) for item in packet['windows']), 16000)
         self.assertEqual(len(packet['windows']), 5)
         continuation = reader.read({'cursor': packet['next_cursor']})
@@ -208,6 +215,342 @@ class FileTransportTests(unittest.TestCase):
         runtime.observer.input_sent([{'role': 'tool', 'content': json.dumps(packet)}])
         return runtime, self.cite(packet['windows'][0])
 
+    def run_file(self, handler, *, capacity, total, logic_notes='', readback=False):
+        runtime = FileRuntime(self.material, self.manifest, version={**self.version, 'output_schema': {'author_shape': self.shape}},
+                              run_id='run', check_access=lambda: None)
+        runtime.version['logic_notes'] = logic_notes
+        budget = ToolLoopBudget(SimpleNamespace())
+        budget.total_token_budget, budget.max_input, budget.max_total_input = True, capacity, total
+        calls = []
+
+        def model(messages, tools, **kwargs):
+            self.assertIs(ACTIVE_TOOL_LOOP_BUDGET.get(), budget)
+            calls.append(messages)
+            packets = [json.loads(message['content']) for message in messages if message['role'] == 'tool']
+            args = handler(packets, messages)
+            if 'rows' not in args and 'sections' not in args:
+                if usage := args.get('usage'):
+                    reserved = budget.reserve_attempt(budget.payload(messages, tools, kwargs))
+                    budget.input_sent(messages)
+                    budget.record_usage(reserved, usage)
+                return args
+            return {'tool_calls': [dict(id='submit', type='function', function=dict(name='submit_file_result',
+                arguments=json.dumps(args, ensure_ascii=False)))]}
+
+        result = runtime.run(prompt='整理主资料。', budget=budget, call_model=model, kwargs={'max_tokens': 128},
+                             steps=[], cancelled=lambda: False, progress=lambda *args: None)
+        if readback:
+            run = dict(run_id='run', skill_version_id='v1', status=result['status'], output=result['output'],
+                       output_object_json=result['output_object'], trace_json={**result['trace'],
+                           'knowledge_grounding': result['knowledge_grounding']})
+            return read_author_result(run, {'private': {'manifest': self.manifest}}, self.material), calls
+        return result['output_object'], calls
+
+    def test_budget_stops_before_next_send_and_keeps_verified_result(self):
+        def respond(packets, _messages):
+            packet, = packets
+            self.assertTrue(packet['has_more'])
+            return {'rows': [dict(cells={'item': '首段'}, citations=[self.cite(packet['windows'][0])])]}
+
+        result, calls = self.run_file(respond, capacity=4000, total=4000)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(result['completion'], dict(status='incomplete', stop_reason='cumulative_input_cap'))
+        self.assertIn('未完成：用量上限', report_gaps(result))
+        self.assertEqual(result['units'][0]['cells'], {'item': '首段'})
+        self.assertEqual(result['coverage']['units'][-1]['state'], 'not_delivered')
+
+    def test_retry_contains_only_submission_and_receipt(self):
+        good = None
+        def respond(packets, messages):
+            nonlocal good
+            if packets:
+                packet, = packets
+                self.assertFalse(packet['has_more'])
+                citation = self.cite(packet['windows'][0])
+                good = {'rows': [dict(cells={'item': '首段'}, citations=[citation])]}
+                return {'rows': [dict(cells={'unknown': '首段'}, citations=[citation])]}
+            repair = json.loads(messages[-1]['content'].split('\n', 1)[1])
+            self.assertIn('submission', repair)
+            self.assertEqual(repair['receipt']['needs_review'], 1)
+            self.assertNotIn(self.material.units[1].text, json.dumps(messages, ensure_ascii=False))
+            good['rows'][0]['replaces'] = repair['receipt']['rejected'][0]['rejected_id']
+            return good
+
+        result, calls = self.run_file(respond, capacity=30000, total=40000)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(result['completion']['status'], 'complete')
+        self.assertEqual(result['coverage']['delivered'], 3)
+
+    def test_large_material_passes_only_the_new_windows_and_previous_result(self):
+        previous, windows = [], []
+
+        def respond(packets, messages):
+            packet, = packets
+            batch = packet['windows']
+            keys = [(item['unit_key'], item['start']) for item in batch]
+            self.assertFalse(set(keys) & set(windows))
+            if windows:
+                carry = json.loads(messages[1]['content'].split('\n上批结果：', 1)[1])
+                self.assertEqual(carry, {'rows': previous})
+            windows.extend(keys)
+            item = batch[0]
+            previous.append(dict(cells={'item': f'结果 {len(windows)}'}, citations=[self.cite(item, 6)]))
+            return {'rows': previous}
+
+        result, calls = self.run_file(respond, capacity=4000, total=30000)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(windows, [('p1', 0), ('p2', 0), ('p2', 4000), ('p3', 0)])
+        self.assertEqual(result['completion']['status'], 'complete')
+        self.assertEqual(len(result['units']), 2)
+
+    def test_same_count_later_batch_keeps_both_verified_rows_on_readback(self):
+        def respond(packets, _messages):
+            packet, = packets
+            window = packet['windows'][0]
+            return {'rows': [dict(cells={'item': window['unit_key']}, citations=[self.cite(window, 3)])]}
+
+        result, calls = self.run_file(respond, capacity=4000, total=30000, readback=True)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(result['state'], 'done')
+        self.assertEqual([(row['values']['item'], row['state']) for row in result['table_rows']],
+                         [('p1', 'done'), ('p2', 'done')])
+        self.assertEqual(len(result['refs']), 2)
+
+    def test_rejected_early_row_survives_later_batch_and_format_gets_immediate_repair(self):
+        for bad_field in ('cells', 'citations'):
+            repairs = []
+            rejected = None
+
+            def respond(packets, messages):
+                nonlocal rejected
+                if not packets:
+                    repair = json.loads(messages[-1]['content'].split('\n', 1)[1])
+                    repairs.append(repair['has_more'])
+                    self.assertEqual('source_windows' in repair, bad_field == 'citations')
+                    rejected = repair['receipt']['rejected'][0]['rejected_id']
+                    if bad_field == 'citations':
+                        return {'rows': [dict(cells={'item': '仍缺出处'}, citations=[], replaces=rejected)]}
+                    return {'rows': []}
+                packet, = packets
+                row = dict(cells={'item': '首段' if packet['has_more'] else '末段'},
+                           citations=[self.cite(packet['windows'][0], 3)])
+                if packet['has_more']:
+                    row[bad_field] = {'wrong': '首段'} if bad_field == 'cells' else []
+                elif rejected is not None:
+                    pending = messages[1]['content'].split('\n仍待核对：', 1)[1].split('\n', 1)[0]
+                    self.assertEqual(json.loads(pending), [dict(rejected_id=rejected, key='row')])
+                return {'rows': [row]}
+
+            with self.subTest(bad_field=bad_field):
+                result, calls = self.run_file(respond, capacity=4000, total=30000, readback=True)
+                self.assertEqual(repairs, [True])
+                self.assertEqual(len(calls), 3)
+                self.assertEqual(result['state'], 'not_checked')
+                self.assertEqual([(row['values'], row['state']) for row in result['table_rows']],
+                                 [({}, 'manual_required'), ({'item': '末段'}, 'done')])
+
+    def section_result(self, key, window):
+        return dict(key=key, paragraphs=[dict(sentences=[dict(text=key, citations=[self.cite(window, 3)])])])
+
+    def test_multi_batch_sections_can_omit_or_leave_covered_section_empty(self):
+        self.shape = dict(kind='sections', sections=[dict(key=key, title=key) for key in ('body', 'notes')])
+        for keep_empty in (False, True):
+            def respond(packets, _messages):
+                packet, = packets
+                window = packet['windows'][0]
+                if packet['has_more']:
+                    return {'sections': [self.section_result('body', window)]}
+                sections = [dict(key='body', paragraphs=[])] if keep_empty else []
+                return {'sections': [*sections, self.section_result('notes', window)]}
+
+            with self.subTest(keep_empty=keep_empty):
+                result, calls = self.run_file(respond, capacity=4200, total=30000, readback=True)
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(result['state'], 'done')
+                self.assertEqual(result['sections'], {'body': 'body', 'notes': 'notes'})
+
+    def test_missing_section_at_end_is_repaired_against_merged_body(self):
+        self.shape = dict(kind='sections', sections=[dict(key=key, title=key) for key in ('body', 'notes')])
+        for repaired in (True, False):
+            def respond(packets, messages):
+                if packets:
+                    return {'sections': [self.section_result('body', packets[0]['windows'][0])]}
+                repair = json.loads(messages[-1]['content'].split('\n', 1)[1])
+                missing, = repair['receipt']['rejected']
+                self.assertEqual((missing['section_key'], missing['reasons']), ('notes', ['empty_section']))
+                if not repaired:
+                    return {'sections': []}
+                window = next(window for window in repair['source_windows'] if window['ordinal'] == 3)
+                return {'sections': [self.section_result('notes', window)]}
+
+            with self.subTest(repaired=repaired):
+                result, calls = self.run_file(respond, capacity=30000, total=40000, readback=True)
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(result['state'], 'done' if repaired else 'not_checked')
+                self.assertEqual(result['sections'], {'body': 'body', 'notes': 'notes' if repaired else '待人工核对。'})
+
+    def test_section_repair_can_omit_or_leave_verified_section_empty(self):
+        self.shape = dict(kind='sections', sections=[dict(key=key, title=key) for key in ('body', 'notes')])
+        for keep_empty in (False, True):
+            def respond(packets, messages):
+                if packets:
+                    return {'sections': [self.section_result('body', packets[0]['windows'][0]),
+                        dict(key='notes', paragraphs=[dict(sentences=[dict(text='notes', citations=[])])])]}
+                repair = json.loads(messages[-1]['content'].split('\n', 1)[1])
+                window = next(window for window in repair['source_windows'] if window['ordinal'] == 3)
+                notes = self.section_result('notes', window)
+                notes['paragraphs'][0]['replaces'] = repair['receipt']['rejected'][0]['rejected_id']
+                sections = [dict(key='body', paragraphs=[])] if keep_empty else []
+                return {'sections': [*sections, notes]}
+
+            with self.subTest(keep_empty=keep_empty):
+                result, calls = self.run_file(respond, capacity=30000, total=40000, readback=True)
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(result['state'], 'done')
+                self.assertEqual(result['sections'], {'body': 'body', 'notes': 'notes'})
+
+    def test_truncated_final_batch_cannot_promote_earlier_absence_on_readback(self):
+        absence = dict(cells={'item': '未找到'}, citations=[])
+
+        for truncated in (True, False):
+            def respond(packets, _messages):
+                packet, = packets
+                if not packet['has_more']:
+                    if truncated:
+                        return {'tool_calls': [{'function': {'name': 'submit_file_result'}}], 'finish_reason': 'length'}
+                    return {'rows': [absence]}
+                verified = dict(cells={'item': '首段'}, citations=[self.cite(packet['windows'][0], 3)])
+                return {'rows': [verified, absence]}
+
+            with self.subTest(truncated=truncated):
+                result, calls = self.run_file(respond, capacity=4300, total=30000,
+                                             logic_notes='未找到时写“未找到”。', readback=True)
+                self.assertEqual(len(calls), 2)
+                first, second = result['table_rows']
+                self.assertEqual(first['values']['item'], '首段')
+                if truncated:
+                    self.assertEqual(second['state'], 'manual_required')
+                    self.assertEqual(second['values'], {})
+                    self.assertNotIn('coverage_note', second)
+                else:
+                    self.assertEqual(second['values'], {'item': '未找到'})
+                    self.assertIn('已读完全部可核原文', second['coverage_note'])
+
+    def test_missing_citations_or_missing_tool_get_sent_source_and_repair_context(self):
+        for first in ({'rows': [dict(cells={'item': '首段原文。'})]},
+                      {'rows': [dict(cells={'item': '首段原文。'}, citations=[])]},
+                      {'content': '首段原文。'}, {'tool_calls': None}, {'rows': []}):
+            def respond(packets, messages):
+                if packets:
+                    return first
+                repair = json.loads(messages[-1]['content'].split('\n', 1)[1])
+                if first.get('content'):
+                    self.assertEqual(repair['previous_reply'], first['content'])
+                window = next(window for window in repair['source_windows'] if window['text'] == '首段原文。')
+                row = dict(cells={'item': window['text']}, citations=[self.cite(window)])
+                if rejected_id := repair['receipt']['rejected'][0].get('rejected_id'):
+                    row['replaces'] = rejected_id
+                return {'rows': [row]}
+
+            with self.subTest(first=first):
+                result, calls = self.run_file(respond, capacity=30000, total=40000)
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(result['completion']['status'], 'complete')
+
+    def test_repair_recovers_matching_original_from_an_earlier_batch(self):
+        def respond(packets, messages):
+            if packets:
+                packet, = packets
+                if packet['has_more']:
+                    window = packet['windows'][0]
+                    return {'rows': [dict(cells={'item': '首段'}, citations=[self.cite(window, 3)])]}
+                self.assertNotIn('p1', [window['unit_key'] for window in packet['windows']])
+                return {'rows': [dict(cells={'item': '首段原文。'}, citations=[])]}
+            repair = json.loads(messages[-1]['content'].split('\n', 1)[1])
+            self.assertEqual(repair['source_windows'][0]['text'], '首段原文。')
+            window = repair['source_windows'][0]
+            self.assertEqual(window['ordinal'], 1)
+            return {'rows': [dict(cells={'item': '首段原文。'}, citations=[self.cite(window)],
+                                  replaces=repair['receipt']['rejected'][0]['rejected_id'])]}
+
+        result, calls = self.run_file(respond, capacity=4000, total=30000)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(result['completion']['status'], 'complete')
+        self.assertEqual([unit['cells']['item'] for unit in result['units']], ['首段', '首段原文。'])
+
+    def test_later_section_submission_retains_verified_sentence_from_mixed_paragraph(self):
+        runtime, citation = self.runtime(dict(kind='sections', sections=[dict(key='body', title='正文')]))
+        earlier = dict(text='前段', citations=[citation])
+        later = dict(text='末段', citations=[dict(source_ref=ref, quote=window['text'])
+                     for ref, window in runtime.registry.delivery_windows.items() if window['text'] == '末段原文。'])
+
+        def submission(*sentences):
+            return dict(sections=[dict(key='body', paragraphs=[dict(sentences=list(sentences))])])
+
+        self.assertEqual(runtime.submit(submission(earlier, dict(text='无出处', citations=[])))['needs_review'], 1)
+        self.assertEqual(runtime.submit(submission(later))['confirmed'], 1)
+        units = runtime.finish()['output_object']['units']
+        self.assertEqual([sentence['text'] for unit in units for sentence in unit['sentences'] if 'text' in sentence],
+                         ['前段', '末段'])
+        self.assertEqual(units[0]['sentences'][1]['state'], 'manual_required')
+
+    def test_withdrawal_clears_only_named_rejection_and_keeps_verified_sentence(self):
+        shape = dict(kind='sections', sections=[dict(key='body', title='正文'), dict(key='notes', title='备注')])
+        runtime, citation = self.runtime(shape)
+        submitted = {'sections': [dict(key='body', paragraphs=[dict(sentences=[
+            dict(text='已核对', citations=[citation]), dict(text='无出处', citations=[]),
+        ])]), dict(key='notes', paragraphs=[dict(sentences=[dict(text='缺出处', citations=[])])])]}
+        body, notes = runtime.submit(submitted)['rejected']
+        missing_id = max(body['rejected_id'], notes['rejected_id']) + 1
+        self.assertFalse(runtime.submit({'sections': [], 'withdrawn': [body['rejected_id'], missing_id]})['ok'])
+        self.assertFalse(runtime.submit({'sections': [dict(key='notes', paragraphs=[dict(
+            sentences=[dict(text='备注', citations=[citation])], replaces=body['rejected_id'])])]})['ok'])
+        result = runtime.finish()['output_object']
+        self.assertEqual([unit['state'] for unit in result['units']], ['manual_required', 'manual_required'])
+        self.assertTrue(runtime.submit({'sections': [], 'withdrawn': [body['rejected_id']]})['ok'])
+        result = runtime.finish()['output_object']
+        self.assertEqual([unit['state'] for unit in result['units']], ['verified', 'manual_required'])
+        self.assertEqual(result['completion']['status'], 'incomplete')
+        self.assertTrue(runtime.submit({'sections': [dict(key='notes', paragraphs=[dict(
+            sentences=[dict(text='备注', citations=[citation])], replaces=notes['rejected_id'])])]})['ok'])
+        result = runtime.finish()['output_object']
+        self.assertEqual(result['completion']['status'], 'complete')
+        self.assertEqual([unit['sentences'][0]['text'] for unit in result['units']], ['已核对', '备注'])
+
+    def test_final_provider_usage_over_cap_preserves_verified_row_and_reports_stop(self):
+        def respond(packets, _messages):
+            window = packets[0]['windows'][0]
+            args = {'rows': [dict(cells={'item': '首段'}, citations=[self.cite(window, 3)])]}
+            return {'tool_calls': [dict(id='submit', type='function', function=dict(name='submit_file_result',
+                arguments=json.dumps(args)))], 'usage': {'prompt_tokens': 12001, 'completion_tokens': 20}}
+
+        result, calls = self.run_file(respond, capacity=9000, total=12000)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(result['coverage']['delivered'], 3)
+        self.assertEqual(result['units'][0]['state'], 'verified')
+        self.assertEqual(result['completion'], dict(status='incomplete', stop_reason='cumulative_input_cap'))
+        self.assertIn('未完成：用量上限', report_gaps(result))
+
+    def test_zero_rows_at_the_cap_exports_run_status_and_reason(self):
+        def respond(_packets, _messages):
+            self.fail('a request cannot fit in the run budget')
+
+        result, calls = self.run_file(respond, capacity=9000, total=500)
+        self.assertEqual(calls, [])
+        version = {'output_schema': {'author_shape': self.shape}}
+        author = project_author_result(version, {'output_object': result})
+        view = completion_view(author_view(author), result, completion=derive(result, status='success'))
+        self.assertEqual(view['table_rows'], [])
+        exported = author_runs_workbook([dict(run_id='run', parent_run_id=None, created_at='2026-11-29T12:34:00',
+            skill_version_id='v1', version_label='V1', author_result_json=author, reader_view=view)], {})
+        with BytesIO(exported) as blob:
+            book = load_workbook(blob)
+            self.addCleanup(book.close)
+            _, status = list(book.active.values)
+        self.assertEqual(status[:2], ('2026-11-29 12:34', '未完成'))
+        self.assertIsNone(status[2])
+        self.assertTrue(any('用量上限' in cell for cell in status[3:] if isinstance(cell, str)), status)
+
     def test_result_receipt_names_missing_extra_and_invalid_field_types(self):
         runtime, citation = self.runtime(self.shape)
         receipt = runtime.submit({'rows': [dict(cells=cells, citations=[citation]) for cells in (
@@ -250,8 +593,10 @@ class FileTransportTests(unittest.TestCase):
         receipt = runtime.submit({'rows': [dict(cells=cells, citations=[first, ambiguous, last])]})
         # Both full quotes include the fourth row's generic value.
         self.assertEqual(receipt['confirmed'], 0)
+        withdrawn = [row['rejected_id'] for row in receipt['rejected']]
         cells[-1]['literal'] = '另一值'
-        receipt = runtime.submit({'rows': [dict(cells=cells, citations=[first, ambiguous, last])]})
+        receipt = runtime.submit({'rows': [dict(cells=cells, citations=[first, ambiguous, last])],
+                                  'withdrawn': withdrawn})
         self.assertEqual((receipt['confirmed'], receipt['needs_review']), (2, 2))
         units = runtime.finish()['output_object']['units']
         self.assertEqual([[cite['quote'] for cite in row['citations']] for row in units],
@@ -317,7 +662,7 @@ class FileTransportTests(unittest.TestCase):
     def test_section_receipt_pinpoints_sections_paragraphs_and_sentences(self):
         shape = dict(kind='sections', sections=[dict(key='body', title='正文'), dict(key='notes', title='备注')])
         runtime, citation = self.runtime(shape)
-        wrong_order = runtime.submit({'sections': [{'key': 'notes', 'paragraphs': []}]})
+        wrong_order = runtime.submit({'sections': [dict(key=key, paragraphs=[]) for key in ('notes', 'body')]})
         self.assertEqual(wrong_order['rejected'][0]['details'][0]['expected_keys'], ['body', 'notes'])
         receipt = runtime.submit({'sections': [
             dict(key='body', paragraphs=[dict(sentences='嵌套出错'), dict(sentences=[

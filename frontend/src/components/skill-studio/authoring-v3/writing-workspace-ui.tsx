@@ -74,8 +74,8 @@ export const writingWorkspaceUi: WorkspaceUi = {
   revision: () => undefined,
   Picker: WorkspaceRecordPicker,
   Configuration,
-  Result: ({ preview }) => preview.result_view
+  renderResult: preview => preview.result_view
     ? <AuthorResult runId={preview.run_id} view={{ ...preview.result_view, editable: false }} showExport={false} />
-    : <p>这次没有可查看的正文。可以更换材料或重试。</p>,
+    : null,
   Comparison: WritingWorkspaceComparison,
 };

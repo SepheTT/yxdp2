@@ -259,6 +259,7 @@ export const workflowWorkspaceUi: WorkspaceUi = {
   retryMarked: true,
   Picker,
   Configuration,
-  Result,
+  renderResult: preview => (preview as unknown as { workspace_result?: ResultPacket }).workspace_result
+    ? <Result preview={preview} /> : null,
   Comparison,
 };

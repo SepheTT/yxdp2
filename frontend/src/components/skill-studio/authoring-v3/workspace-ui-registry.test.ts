@@ -30,7 +30,7 @@ test("workspace UI composition matches the shared adapter keys", () => {
     const ui = workspaceUi(key);
     assert.ok(ui, key);
     assert.equal(ui, pageAdapters[key], key);
-    for (const component of [ui.Picker, ui.Configuration, ui.Result, ui.Comparison]) {
+    for (const component of [ui.Picker, ui.Configuration, ui.renderResult, ui.Comparison]) {
       assert.equal(typeof component, "function", key);
     }
   }

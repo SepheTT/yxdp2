@@ -15,6 +15,7 @@ import math
 QWEN_CAPACITY = dict(accepted_input_tokens=191239, effective_input_tokens=100000,
                      output_tokens=16384, source='runtime-limits-audit:2026-10-09:5.1; L7 56643 pass/113242 fail')
 ACTIVE_WORKFLOW_STEP = ContextVar('active_workflow_step', default=None)
+SINGLE_FILE_RUN_TOKEN_LIMIT = 260000
 STOP_LABELS = dict(input_cap='资料太多，超出一次能处理的量',
     findings_complete='已转为提交报告，检查覆盖范围仍需核对',
     tool_call_repeated='工具和参数连续重复，已停止继续读取',
@@ -378,6 +379,11 @@ def derive_budget(capacity, *, route, checks, objects=1, concurrency=1):
         formula='item=clamp(120+max(1,checks)*calls*p95*1.25,route_floor,7200); T=min(432600,ceil(max(1,objects)/concurrency)*item+600); C=max(360000,clamp(objects,1,300)*ceil(max(1,checks)*calls*prompt_p95*1.25+60000))')
 
 
+def single_file_limits(budget):
+    return {**budget, 'C': min(budget.get('C', SINGLE_FILE_RUN_TOKEN_LIMIT), SINGLE_FILE_RUN_TOKEN_LIMIT),
+            'cumulative_usage': 'total_tokens', 'C_source': 'single_file_run_token_limit'}
+
+
 def freeze_version(conn, version, *, record=False):
     from app.llm.registry_runtime import resolve_chat_completion_target
     from app.core.database import loads_json
@@ -405,6 +411,9 @@ def freeze_version(conn, version, *, record=False):
             concurrency = CONCURRENCY
     budget = derive_budget(capacity_limits(target), route='record' if record else 'general',
                            checks=declared_checks(version), concurrency=concurrency)
+    from app.services.workspace_material_binding import declaration
+    if (declaration(version) or {}).get('adapter') == 'document-file':
+        budget = single_file_limits(budget)
     resolved = getattr(target, 'resolved', target)
     budget.update(model_name=target.model_name if isinstance(target.model_name, str) else None,
         model_id=resolved.model_id if isinstance(getattr(resolved, 'model_id', None), str) else None,
@@ -558,7 +567,8 @@ def apply_budget(loop, frozen, *, objects=None):
         budget = record_text_budget(budget, frozen)
     loop.max_input = budget['S']
     loop.max_output = budget['O']
-    if budget['route'] != 'general' or loop.max_total_input is not None:
+    loop.total_token_budget = budget.get('cumulative_usage') == 'total_tokens'
+    if budget['route'] != 'general' or loop.max_total_input is not None or loop.total_token_budget:
         loop.max_total_input = budget['C']
         if objects is None and budget.get('object_count', 1) > 1 and not frozen.get('packet_v2'):
             # One object of a batch: its fair share of the shared pool, so a heavy

@@ -40,14 +40,18 @@ def items(conn, parent_run_id):
 
 
 def stop_unstarted_for_budget(conn, parent_run_id):
+    from app.services.general_run_persistence import execute_run_write
+
     now = utc_now_iso()
-    execute(conn, '''WITH stopped AS (
+    stopped = [row['child_run_id'] for row in fetch_all(conn, '''
         UPDATE workflow_v2_iteration_items SET status='failed', error_code='budget_exhausted',
                safe_reason='预算到限，未执行', updated_at=%s
-        WHERE parent_run_id=%s AND status='pending' RETURNING child_run_id)
-        UPDATE general_runs SET status='failed', error_text='budget_exhausted', ended_at=%s
-        WHERE run_id IN (SELECT child_run_id FROM stopped) AND status='queued' ''',
-        (now, parent_run_id, now))
+        WHERE parent_run_id=%s AND status='pending' RETURNING child_run_id''', (now, parent_run_id))
+        if row['child_run_id']]
+    if stopped:
+        # Child status is a completion input: write it through the projection boundary.
+        execute_run_write(conn, '''UPDATE general_runs SET status='failed', error_text='budget_exhausted', ended_at=%s
+            WHERE run_id = ANY(%s) AND status='queued' ''', (now, stopped))
     conn.commit()
 
 
