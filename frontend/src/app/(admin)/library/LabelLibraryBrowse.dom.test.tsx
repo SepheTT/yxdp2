@@ -51,6 +51,10 @@ const SECOND = { ...ENTRY, label_id: 'test:2', generic_name: 'Beta片' };
 const DETAIL = {
   ...ENTRY, english_name: 'English 1', holder: '测试持有人', dosage_form: '片剂',
   approved_at: null, revised_at: null, ingredients: [{ name: '合成成分1', english_name: 'Ingredient 1' }],
+  source_metadata: {
+    source_category: '原网站分类值', classification_tree_reference: '未核实的树路径',
+    specification_variants: ['配套规格片段'],
+  },
   package_version: 'browse-test-v1', sections: [
     { section: '适应症', text: '原文第一行\n原文第二行', items: [] },
     { section: '用法用量', text: null, items: [
@@ -156,6 +160,13 @@ async function run() {
     assert.ok(within(panel).getByText('原文第一行 原文第二行'));
     assert.ok(within(panel).getByText('第一条原文'));
     assert.ok(within(panel).getByText('第二条原文'));
+    const reference = within(panel).getByText('来源参考（仅供查阅）').closest('details')!;
+    assert.equal(reference.open, false);
+    fireEvent.click(within(reference).getByText('来源参考（仅供查阅）'));
+    for (const text of ['原网站分类值', '未核实的树路径', '配套规格片段']) {
+      assert.ok(within(reference).getByText(text));
+      assert.equal(within(list).queryByText(text), null);
+    }
     const table = within(panel).getByRole('table', { name: '用法用量表格' });
     assert.equal(within(table).getAllByRole('row').length, 2);
     assert.deepEqual(within(table).getAllByRole('cell').map((cell) => cell.textContent), ['列一', '列二', '值一', '值二']);
