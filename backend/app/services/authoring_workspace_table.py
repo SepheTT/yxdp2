@@ -153,6 +153,22 @@ def _parse(model, payload):
             code='workspace_action_input_invalid', fields=['.'.join(map(str, e['loc'])) for e in exc.errors()])) from exc
 
 
+def _validate_check_quotes(text, checks, replacement):
+    replaced = locate_quote(text, replacement) if replacement else None
+    if replaced and replaced.status != 'unique':
+        raise AuthoringFormError('workspace_table_grouping_quote_invalid', 422)
+    for check in checks:
+        for quote in [check['source_quote'], *check.get('supplemental_source_quotes', [])]:
+            anchor = locate_quote(text, quote)
+            if anchor.status != 'unique':
+                raise AuthoringFormError('workspace_check_quote_invalid', 422)
+            if (replaced and anchor.start_utf16 < replaced.end_utf16
+                    and replaced.start_utf16 < anchor.end_utf16):
+                code = 'workspace_table_check_quote_replaced'
+                raise AuthoringFormError(code, 422, detail=dict(code=code, message=(
+                    f'「{check["label"]}」引用了要替换的行组规则。请在这一项的原句中只保留仍有效的原话，再确认。')))
+
+
 def _settings(form, args, previous):
     text = form.authoring_entry.original_text
     checks, policy, labels = args['checks'], args['policy'], args['labels']
@@ -165,13 +181,9 @@ def _settings(form, args, previous):
     conflicts = original in ('row', 'group') and original != policy['grouping']
     if not original or bool(replacement) != conflicts:
         raise AuthoringFormError('workspace_table_grouping_confirmation_required', 422)
-    if replacement and (locate_quote(text, replacement).status != 'unique' or text.count(replacement) != 1):
-        raise AuthoringFormError('workspace_table_grouping_quote_invalid', 422)
+    _validate_check_quotes(text, checks, replacement)
     old = {check['source_quote']: check['check_id'] for check in previous}
     for check in checks:
-        quotes = [check['source_quote'], *check.get('supplemental_source_quotes', [])]
-        if any(locate_quote(text, quote).status != 'unique' for quote in quotes):
-            raise AuthoringFormError('workspace_check_quote_invalid', 422)
         if check['source_quote'] in old and check['check_id'] != old[check['source_quote']]:
             raise AuthoringFormError('workspace_check_id_changed', 409)
         if tools := check.get('no_concern_requires_tools'):
@@ -396,6 +408,8 @@ def _freeze(conn, ws, form, material, draft, *, user_id):
     if (not settings or not material or any(asset.role != 'input_sample' for asset in form.assets)
             or settings['author_hash'] != digest(form.authoring_entry.original_text)):
         raise AuthoringFormError('workspace_requirements_unconfirmed', 409)
+    if replacement := settings.get('replace_grouping_quote'):
+        _validate_check_quotes(form.authoring_entry.original_text, settings['checks'], replacement)
     _, receipt, _, _ = _selection(conn, ws, material, user_id)
     if receipt['policy_hash'] != digest(settings['policy']):
         raise AuthoringFormError('workspace_material_mapping_changed', 409)
@@ -468,10 +482,11 @@ def effective_author_text(author_text, settings):
     return author_text
 
 
-def effective_checks(checks, settings):
+def effective_checks(checks, settings, author_text):
     replacement = settings.get('replace_grouping_quote')
     if not replacement:
         return checks
+    _validate_check_quotes(author_text, checks, replacement)
     grouping = _grouping_text(settings['policy'])
     return [dict(check, instruction=check['instruction'].replace(replacement, grouping)) for check in checks]
 

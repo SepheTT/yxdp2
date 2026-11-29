@@ -8,12 +8,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { ApiRequestError } from "@/lib/api";
 import type { AuthoringWorkspace, WorkspaceMaterial, WorkspaceTarget } from "@/lib/api";
 import type { WorkspaceConfigurationProps, WorkspaceUi } from "./workspace-ui";
 
 const words = { issue: "有问题", manual_required: "需人工核对", no_concern: "未见问题", not_checked: "未完成" };
 type Check = {check_id: string; label: string; instruction: string; source_quote: string;
-  no_concern_basis_roles?: string[]; no_concern_requires_tools?: string[]};
+  supplemental_source_quotes?: string[]; no_concern_basis_roles?: string[]; no_concern_requires_tools?: string[]};
 type GroupingAnswer = "row" | "group" | "unspecified";
 type Settings = {policy: TableInputPolicy; checks: Check[]; labels: typeof words; batch_report: {requirement: string};
   original_grouping?: GroupingAnswer; replace_grouping_quote?: string};
@@ -93,13 +94,20 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
       check.check_id, (fields[check.check_id] || "").split(/[、,，]/).map(value => value.trim()).filter(Boolean)]))};
   const edit = (key: string, delta: Partial<Check>) => setChecks(list => list.map(check =>
     check.check_id === key ? {...check, ...delta} : check));
+  function editQuotes(check: Check, sourceQuote: string, supplements = check.supplemental_source_quotes || []) {
+    edit(check.check_id, {source_quote: sourceQuote, supplemental_source_quotes: supplements,
+      instruction: [sourceQuote, ...supplements.filter(quote => quote.trim())].join("\n")});
+  }
   function markEdited() {
     setConfirmed(false);
     setShape({pending_confirmation: true});
   }
   async function apply(fn: () => Promise<void>) {
     setMessage("");
-    try { await fn(); } catch { setMessage("请核对原话、每项需要的列和分组要求，再确认。"); }
+    try { await fn(); } catch (reason) {
+      setMessage(reason instanceof ApiRequestError && reason.error_code === "workspace_table_check_quote_replaced"
+        ? reason.message : "请核对原话、每项需要的列和分组要求，再确认。");
+    }
   }
   return <div className="space-y-5">
     {!locked && <>
@@ -148,8 +156,12 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
         </>}
         {checks.map(check => <div key={check.check_id} className="space-y-2 rounded border p-3">
           <label>检查项名称<Input value={check.label} onChange={event => edit(check.check_id, {label: event.target.value})}/></label>
-          <label>对应的原句<Textarea rows={3} value={check.source_quote} onChange={event => edit(check.check_id,
-            {source_quote: event.target.value, instruction: event.target.value})}/></label>
+          <label>对应的原句<Textarea rows={3} value={check.source_quote}
+            onChange={event => editQuotes(check, event.target.value)}/></label>
+          {check.supplemental_source_quotes?.map((quote, index, quotes) => <label key={index}>
+            补充原句（清空可移除）<Textarea rows={2} value={quote} onChange={event => editQuotes(check,
+              check.source_quote, quotes.map((original, position) => position === index ? event.target.value : original))}/>
+          </label>)}
           <label>要看的列（用顿号分隔）<Input value={fields[check.check_id] || ""}
             onChange={event => setFields(old => ({...old, [check.check_id]: event.target.value}))}/></label>
           <label className="flex gap-2"><input type="checkbox" checked={check.no_concern_basis_roles?.includes("reference_original") || false}
@@ -182,7 +194,9 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
         <Button variant="outline" disabled={!policy || !originalGrouping || Boolean(groupingConflict && (!useNewGrouping || !groupingQuote.trim()))
           || !checks.length || !confirmed || Boolean(saved.output_sample_count && !discard)}
           onClick={() => void apply(async () => {
-            await action("save_requirements", {policy, checks, labels, file_ids: saved.file_ids, original_grouping: originalGrouping,
+            const confirmedChecks = checks.map(check => ({...check,
+              supplemental_source_quotes: check.supplemental_source_quotes?.filter(quote => quote.trim())}));
+            await action("save_requirements", {policy, checks: confirmedChecks, labels, file_ids: saved.file_ids, original_grouping: originalGrouping,
               ...(groupingConflict && useNewGrouping && {replace_grouping_quote: groupingQuote.trim()}),
               batch_report: {requirement}, discard_output_samples: discard, confirmed: true}, saved.base);
             setShape(undefined);

@@ -190,6 +190,7 @@ class WorkspaceTableTests(unittest.TestCase):
 
     def test_author_resolves_conflicting_original_before_compiling_exact_grouping(self):
         from app.services.fixed_batch_authoring import table_execution_settings
+        from app.services.skill_rule_basis_service import AUTHOR_CHECKS_PATH
 
         original = '每个物理行独立出结论，不合并同号行。'
         check = '逐行核对数量。'
@@ -215,6 +216,9 @@ class WorkspaceTableTests(unittest.TestCase):
         self.assertNotIn(original, spec['system_prompt'])
         self.assertIn('按「编号」将同一编号的行合为一组给出结论。', spec['system_prompt'])
         self.assertIn(check, spec['system_prompt'])
+        self.assertEqual([rule['text'] for rule in spec['local_rules']], [check])
+        self.assertEqual(spec['output_schema']['result_contract']['checks'][0]['instruction'], check)
+        self.assertEqual(next(f['content'] for f in spec['bundle_files'] if f['path'] == AUTHOR_CHECKS_PATH), original + check)
         self.assertEqual(table_execution_settings(spec)[table.POLICY_KEY], policy)
         self.assertEqual(form.authoring_entry.original_text, original + check)
         self.assertTrue(table.verify_version_source(dict(spec, logic_notes=spec['system_prompt']),
@@ -224,6 +228,38 @@ class WorkspaceTableTests(unittest.TestCase):
         consistent = form_for('不同号不合并、同号合并。')
         confirmed = table._settings(consistent, {**args, 'original_grouping': 'group'}, [])
         self.assertEqual(compile_for(consistent, confirmed)['system_prompt'], consistent.authoring_entry.original_text)
+
+    def test_replaced_grouping_rule_cannot_be_part_of_a_confirmed_check_quote(self):
+        original = '每个物理行独立出结论，不合并同号行。'
+        check = '逐行核对数量。'
+        text = '📋\n' + original + check
+        form = AuthoringFormInput(name='数量核对', processing='table',
+            authoring_entry=AuthoringEntry(original_text=text, route='table'))
+        policy = table.InputPolicy(grouping='group', group_key_field='编号', group_continuation='previous',
+            check_fields={'check_1': ['数量']}).model_dump(mode='json', exclude_none=True)
+        args = dict(confirmed=True, policy=policy, labels=table.LABELS, batch_report={'requirement': ''},
+                    original_grouping='row', replace_grouping_quote=original)
+        item = dict(check_id='check_1', label='数量', instruction=original + check, source_quote=check)
+
+        for overlap in ({'source_quote': original + check}, {'source_quote': '同号行。' + check},
+                        {'supplemental_source_quotes': [original]}):
+            with self.subTest(overlap=overlap):
+                checks = [{**item, **overlap}]
+                with self.assertRaisesRegex(AuthoringFormError, 'workspace_table_check_quote_replaced') as error:
+                    table._settings(form, {**args, 'checks': checks}, [])
+                self.assertIn('「数量」', error.exception.detail['message'])
+                # A draft sealed before validation must ask for the same correction before compiling.
+                sealed = {**args, 'checks': checks}
+                with self.assertRaisesRegex(AuthoringFormError, 'workspace_table_check_quote_replaced'):
+                    assemble_form_candidate(table._form(form, sealed), checks=checks, bundle_files=[], resources=[],
+                        author_text=text, confirmed_checklist=sealed)
+
+        settings = table._settings(form, {**args, 'checks': [item]}, [])
+        spec = assemble_form_candidate(table._form(form, settings), checks=settings['checks'], bundle_files=[], resources=[],
+            author_text=text, confirmed_checklist=settings)['skill_spec']
+        self.assertEqual(spec['output_schema']['result_contract']['checks'][0]['instruction'],
+            '按「编号」将同一编号的行合为一组给出结论。空编号接到上一组。' + check)
+        self.assertEqual([rule['text'] for rule in spec['local_rules']], [check])
 
     def test_inspect_and_preview_do_not_touch_unstarted_revision_reservation(self):
         import asyncio

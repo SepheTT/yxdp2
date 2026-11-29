@@ -160,7 +160,7 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
     if confirmed_checklist is not None:
         from app.services.authoring_workspace_table import effective_author_text, effective_checks
         body_text = effective_author_text(author_text, confirmed_checklist)
-        execution_checks = effective_checks(checks, confirmed_checklist)
+        execution_checks = effective_checks(checks, confirmed_checklist, author_text)
     spec = dict(runtime_mode='deep_agent', execution_protocol='tool_runtime_v1', system_prompt=assemble_body(form, author_text=body_text),
                 evidence_required=True, bundle_files=deepcopy(bundle_files), tool_runtime_tools=['search_skill_kb'])
     spec['input_schema'] = form_input_schema(form)
@@ -185,10 +185,10 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
                 if any(f['path'] == AUTHOR_CHECKS_PATH for f in spec['bundle_files']):
                     raise ValueError('skill_rule_original_path_conflict')
                 rule_text = author_text if confirmed_checklist is not None else form.checks
-                spec['local_rules'] = author_check_rules(checks, rule_text)
+                spec['local_rules'] = author_check_rules(execution_checks, rule_text)
                 spec['bundle_files'].append(dict(path=AUTHOR_CHECKS_PATH, content=rule_text))
-                contract['skill_rule_basis'] = (SKILL_RULE_BASIS_V2 if any(c.get('supplemental_source_quotes') for c in checks)
-                                               else SKILL_RULE_BASIS)
+                contract['skill_rule_basis'] = (SKILL_RULE_BASIS_V2
+                    if any(c.get('supplemental_source_quotes') for c in execution_checks) else SKILL_RULE_BASIS)
         spec['output_schema'] = _output_schema(dict(input_schema=spec['input_schema'], output_schema=dict(result_contract=contract)))
     from app.services.result_display import normalize_display, is_check_contract
     contract = spec['output_schema']['result_contract']

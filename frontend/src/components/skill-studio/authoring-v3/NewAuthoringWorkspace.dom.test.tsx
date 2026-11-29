@@ -48,8 +48,11 @@ mock("@/components/chat/PatientRecordPicker", {
       versionId: selectedMaterial.material_revision, label: "合成病案" }); onClose(); }}>选病历</button>
     : null,
 });
+class TestApiRequestError extends Error {
+  constructor(message: string, readonly error_code: string) { super(message); }
+}
 mock("@/lib/api", {
-  ApiRequestError: class extends Error {},
+  ApiRequestError: TestApiRequestError,
   listAuthoringForms: async () => ({ items: [], total: 0 }),
   getAuthoringForm: async () => saved,
   getLibraryFile: async (id: string) => ({ original_name: id }),
@@ -62,6 +65,15 @@ mock("@/lib/api", {
   },
   createAuthoringForm: async (request: any) => { requests.push({ legacy: request.form }); throw new Error('stop before navigation'); },
   runAuthoringWorkspaceAction: async (_: string, request: any) => {
+    if (saved.workspace.adapter_key === "table-checking" && request.action === "save_requirements") {
+      requests.push(request);
+      const [item] = request.payload.checks;
+      if (item.source_quote !== "逐行核对数量。" || item.supplemental_source_quotes.length) {
+        throw new TestApiRequestError("「数量」引用了要替换的行组规则。请在这一项的原句中只保留仍有效的原话，再确认。",
+          "workspace_table_check_quote_replaced");
+      }
+      return { draft: saved, result: null };
+    }
     const writing = !suggestion || suggestion.task_intent?.kind === "writing";
     const checking = suggestion?.task_intent?.kind === "checking" && suggestion.processing === "encounter";
     if (checking && request.action === "save_requirements") {
@@ -161,6 +173,36 @@ const { render, screen, fireEvent, cleanup, waitFor } = require("@testing-librar
 const button = (name: string) => screen.getByRole("button", { name });
 afterEach(() => { cleanup(); saved = undefined; suggestion = undefined; revisionComplete = undefined;
   materialComplete = undefined; interruptRevision = false; selectedMaterial = material; resultViews = {}; requests.length = 0; previewReads.length = 0; });
+
+test("表格检查引用了已替换的行组规则时可按提示收窄并重新确认", async () => {
+  const replaced = "每个物理行独立出结论，不合并同号行。";
+  const active = "逐行核对数量。";
+  const originalText = replaced + active;
+  saved = {...base(), form: {...base().form, processing: "table", authoring_entry: {original_text: originalText}},
+    workspace: {...base().workspace, adapter_key: "table-checking", materials: {}, adapter_view: {
+      file_ids: [], output_sample_count: 0, requirements_confirmed: false,
+      settings: {checks: [{check_id: "quantity", label: "数量", instruction: originalText, source_quote: originalText,
+        supplemental_source_quotes: [replaced]}], batch_report: {requirement: ""},
+        policy: {grouping: "group", group_key_field: "编号", group_continuation: "previous", check_fields: {quantity: ["数量"]}}},
+    }}};
+  render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.change(screen.getByLabelText(/原要求说一次查哪几行/), {target: {value: "row"}});
+  fireEvent.click(screen.getByLabelText("按本次选择，替换原要求中的行组规则"));
+  fireEvent.change(screen.getByLabelText("粘贴要替换的完整原句"), {target: {value: replaced}});
+  fireEvent.click(screen.getByLabelText("我已核对行组、检查项、依据和结果用语"));
+  fireEvent.click(button("确认检查要求"));
+  assert.match((await screen.findByRole("alert")).textContent, /「数量」引用了要替换的行组规则/);
+
+  fireEvent.change(screen.getByLabelText("对应的原句"), {target: {value: active}});
+  fireEvent.change(screen.getByLabelText("补充原句（清空可移除）"), {target: {value: ""}});
+  fireEvent.click(screen.getByLabelText("我已核对行组、检查项、依据和结果用语"));
+  fireEvent.click(button("确认检查要求"));
+  await waitFor(() => assert.equal(requests.length, 2));
+  assert.deepEqual(requests[1].payload.checks, [{check_id: "quantity", label: "数量", instruction: active,
+    source_quote: active, supplemental_source_quotes: []}]);
+  assert.equal(requests[1].payload.replace_grouping_quote, replaced);
+  assert.equal(screen.queryByRole("alert"), null);
+});
 
 test("误放到参考资料的工作簿由作者移为试跑材料，保存后仍保留", async () => {
   const initial = render(<NewAuthoringWorkspace />);
