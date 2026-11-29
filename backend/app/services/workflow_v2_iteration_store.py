@@ -39,6 +39,18 @@ def items(conn, parent_run_id):
         WHERE parent_run_id=%s ORDER BY item_index''', (parent_run_id,))
 
 
+def stop_unstarted_for_budget(conn, parent_run_id):
+    now = utc_now_iso()
+    execute(conn, '''WITH stopped AS (
+        UPDATE workflow_v2_iteration_items SET status='failed', error_code='budget_exhausted',
+               safe_reason='预算到限，未执行', updated_at=%s
+        WHERE parent_run_id=%s AND status='pending' RETURNING child_run_id)
+        UPDATE general_runs SET status='failed', error_text='budget_exhausted', ended_at=%s
+        WHERE run_id IN (SELECT child_run_id FROM stopped) AND status='queued' ''',
+        (now, parent_run_id, now))
+    conn.commit()
+
+
 def profile_items(conn, parent_run_id, *, profile, node):
     return fetch_all(conn, '''SELECT * FROM workflow_v2_iteration_items
         WHERE parent_run_id=%s AND profile=%s AND iteration_node_id=%s ORDER BY item_index''',

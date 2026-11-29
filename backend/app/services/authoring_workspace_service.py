@@ -122,7 +122,8 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
     if review_run_id:
         review_attempt = _attempt_for_run(ws, review_run_id)
         preview = _preview(conn, review_attempt, user_id=user_id, is_admin=is_admin)
-        if (not ws['current'] or ws['current']['version_id'] != review_attempt['version_id']
+        if (review_attempt.get('execution_scope') == 'partial'
+                or not ws['current'] or ws['current']['version_id'] != review_attempt['version_id']
                 or not preview or not adapter.assess_run(preview)):
             raise forms.AuthoringFormError('workspace_review_target_changed', 409)
         review_ready = adapter.assess_review(conn, review_attempt['skill_id'], review_attempt['version_id'], review_run_id)
@@ -194,6 +195,10 @@ def _preview(conn, attempt, *, user_id, is_admin):
     return _project_saved_version_preview(conn, attempt['run_id'], user_id=user_id, is_admin=is_admin)
 
 
+def _assess_progress(adapter, preview):
+    return getattr(adapter, 'assess_progress', adapter.assess_run)(preview)
+
+
 def _advance(conn, root_id, key, preview, *, user_id, is_admin, reviewable=False):
     row, ws, adapter = _owned(conn, root_id, user_id, lock=True)
     attempt = ws['attempts'].get(key)
@@ -201,7 +206,7 @@ def _advance(conn, root_id, key, preview, *, user_id, is_admin, reviewable=False
         return ws
     base = attempt.get('base')
     pair = dict(version_id=attempt['version_id'], run_id=attempt['run_id'])
-    if (ws['current'] == pair or not adapter.assess_run(preview)
+    if (attempt.get('cancelled') or ws['current'] == pair or not _assess_progress(adapter, preview)
             or ws['current'] != attempt.get('current_at_reservation', base)
             or attempt['changes_digest'] != digest(ws.get('feedback', {}).get((base or {}).get('run_id'), {}))):
         return ws
@@ -211,7 +216,10 @@ def _advance(conn, root_id, key, preview, *, user_id, is_admin, reviewable=False
                 or not _editable_partial_source(conn, ws, adapter, prior, user_id=user_id, is_admin=is_admin)):
             return ws
     target = ws['review_target']
-    if target and target['version_id'] != pair['version_id']:
+    if attempt.get('execution_scope') == 'partial':
+        target = None
+        reviewable = False
+    elif target and target['version_id'] != pair['version_id']:
         target = None
     ws.update(current=pair, skill_id=attempt['skill_id'], review_target=target, review_eligible=reviewable,
               shape=attempt.get('shape', ws['shape']),
@@ -243,8 +251,9 @@ def project_workspace(conn, row, *, user_id, is_admin, advance=True):
             preview = None
         if preview is not None and preview['status'] not in ACTIVE and (
                 not current or current['run_id'] != attempt['run_id']):
-            if adapter.assess_run(preview):
-                qualified = adapter.assess_review(conn, attempt['skill_id'], attempt['version_id'], attempt['run_id'])
+            if _assess_progress(adapter, preview):
+                qualified = attempt.get('execution_scope') != 'partial' and adapter.assess_review(
+                    conn, attempt['skill_id'], attempt['version_id'], attempt['run_id'])
                 ws = _advance(conn, ws['root_id'], key, preview, user_id=user_id, is_admin=is_admin, reviewable=qualified)
     materials = {}
     for slot, ref in ws['materials'].items():
@@ -257,6 +266,8 @@ def project_workspace(conn, row, *, user_id, is_admin, advance=True):
     for app_key, stored in sorted(ws['attempts'].items(), key=lambda item: item[1]['sequence'], reverse=True):
         item = {field: stored.get(field) for field in ('purpose', 'run_id', 'skill_id', 'version_id',
                                                         'expected_workspace_revision')}
+        if 'execution_scope' in stored:
+            item['execution_scope'] = stored['execution_scope']
         item['base_run_id'] = (stored.get('base') or {}).get('run_id')
         item['active'] = app_key == ws['active_attempt_key']
         try:
@@ -271,7 +282,8 @@ def project_workspace(conn, row, *, user_id, is_admin, advance=True):
             if preview is not None:
                 authorized_previews[stored['run_id']] = preview
                 item['complete'] = adapter.assess_run(preview)
-                if (stored['purpose'] in FOLLOW_UP and item['complete'] and ws['current']
+                if (stored.get('execution_scope') != 'partial' and stored['purpose'] in FOLLOW_UP
+                        and item['complete'] and ws['current']
                         and stored['version_id'] == ws['current']['version_id']):
                     item['review_eligible'] = adapter.assess_review(
                         conn, stored['skill_id'], stored['version_id'], stored['run_id'])
@@ -559,7 +571,7 @@ def _revision_source(conn, ws, adapter, current_attempt, *, user_id, is_admin):
 
 
 def reserve_attempt(conn, *, root_id, user_id, is_admin, request_key, expected_workspace_revision, purpose,
-                    base_version_id=None, base_run_id=None):
+                    base_version_id=None, base_run_id=None, expected_impact_digest=None):
     if purpose != 'initial':
         _, ws, _ = _owned(conn, root_id, user_id)
         skill_id = ws.get('skill_id')
@@ -570,7 +582,10 @@ def reserve_attempt(conn, *, root_id, user_id, is_admin, request_key, expected_w
             fetch_one(conn, 'SELECT skill_id FROM skills WHERE skill_id=%s FOR SHARE', (skill_id,))
     row, ws, adapter = _owned(conn, root_id, user_id, lock=True)
     require_adapter(adapter)
-    request_hash = digest([expected_workspace_revision, purpose, base_version_id, base_run_id])
+    request_parts = [expected_workspace_revision, purpose, base_version_id, base_run_id]
+    if expected_impact_digest is not None:
+        request_parts.append(expected_impact_digest)
+    request_hash = digest(request_parts)
     if attempt := ws['attempts'].get(request_key):
         if attempt['request_digest'] != request_hash:
             raise forms.AuthoringFormError('workspace_request_conflict', 409)
@@ -602,6 +617,7 @@ def reserve_attempt(conn, *, root_id, user_id, is_admin, request_key, expected_w
         active_key = ws['active_attempt_key']
         active = ws['attempts'].get(active_key)
         if (active and active['purpose'] == 'revision' and active['base'] == base and not active.get('cancelled')
+                and active.get('impact_digest') == expected_impact_digest
                 and not fetch_one(conn, 'SELECT run_id FROM general_runs WHERE run_id=%s', (active['run_id'],))):
             # A refreshed client can still reach the same unstarted reservation.
             conn.commit()
@@ -643,6 +659,15 @@ def reserve_attempt(conn, *, root_id, user_id, is_admin, request_key, expected_w
                    material=material, sequence=len(ws['attempts']), shape=shape,
                    changes_digest=digest(ws.get('feedback', {}).get(base_run_id, {})),
                    expected_workspace_revision=expected_workspace_revision)
+    if planner := getattr(adapter, 'plan_revision', None):
+        attempt['execution_scope'] = 'full'
+        if purpose == 'revision':
+            plan = planner(conn, ws, previous, user_id=user_id, is_admin=is_admin)
+            if expected_impact_digest != digest([expected_workspace_revision, attempt['changes_digest'], plan]):
+                raise forms.AuthoringFormError('workspace_revision_impact_changed', 409)
+            attempt['impact_digest'] = expected_impact_digest
+            if plan is not None:
+                attempt.update(execution_scope='partial', revision_plan=plan)
     if prepared is None:
         attempt.update({field: previous[field] for field in ('source_draft_id', 'version_id', 'skill_id')})
         attempt['reference_readiness'] = previous.get('reference_readiness', {})
@@ -664,6 +689,16 @@ def reserve_attempt(conn, *, root_id, user_id, is_admin, request_key, expected_w
     _write(conn, row, ws)
     conn.commit()
     return attempt
+
+
+def revision_impact(conn, ws, adapter, base, *, user_id, is_admin):
+    previous = _attempt_for_run(ws, base['run_id'])
+    if previous['version_id'] != base['version_id']:
+        raise forms.AuthoringFormError('workspace_attempt_invalid', 409)
+    feedback = _current_revision_feedback(conn, ws, adapter, previous, user_id=user_id, is_admin=is_admin)
+    plan = adapter.plan_revision(conn, ws, previous, user_id=user_id, is_admin=is_admin)
+    return dict(plan=adapter.project_revision_plan(plan),
+                impact_digest=digest([ws['workspace_revision'], digest(feedback), plan]))
 
 
 def _prepare_version(conn, root_id, request_key, attempt, *, user_id, is_admin):

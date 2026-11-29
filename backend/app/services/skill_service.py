@@ -1340,6 +1340,8 @@ def list_skills(
         is_department_head=is_department_head, department=department,
     )
     query = f"SELECT * FROM skills WHERE ({vis_sql})"
+    from app.services.managed_workflow import exclude_private_steps_sql
+    query += ' AND ' + exclude_private_steps_sql('skills.skill_id')
     params: list = list(vis_params)
     query += f" AND {default_agent_substrate_exclusion_sql(skill_alias='skills')}"
 
@@ -1555,7 +1557,7 @@ def get_skill_detail(conn, skill_id: str, *, version_id: str | None = None) -> O
         SELECT skill_id, version_label, is_published, clinical_intent,
                runtime_mode, runtime_adapter, output_object_types_json,
                launch_contract_json, reasoning_schema_json, entry_shell_policy,
-               sv.package_id,
+               sv.package_id, sv.authoring_meta_json,
                p.source_type AS package_source_type,
                p.source_ref AS package_source_ref,
                p.source_repo AS package_source_repo,
@@ -1571,7 +1573,8 @@ def get_skill_detail(conn, skill_id: str, *, version_id: str | None = None) -> O
         """,
         version_params,
     )
-    if version_id and not best_version:
+    from app.services.managed_workflow import private_step
+    if (version_id and not best_version) or private_step(best_version or {}):
         return None
     skill = _apply_skill_canonical_fields(skill, version=best_version)
     skill = _apply_skill_package_summary(skill, version=best_version)
@@ -1676,7 +1679,8 @@ def list_skill_versions(
         """,
         (skill_id, version_id) if version_id else (skill_id,),
     )
-    return [_hydrate_version(row, conn=conn) for row in rows]
+    from app.services.managed_workflow import private_step
+    return [_hydrate_version(row, conn=conn) for row in rows if private_step(row) is None]
 
 
 def set_default_agent_auto_select(
@@ -1864,6 +1868,7 @@ def create_skill_version(
     caller_user_id: str | None = None,
     catalog_privileged: bool | None = None,
     content_release_metadata: dict | None = None,
+    _workspace_source: dict | None = None,
 ) -> str:
     if content_release_metadata is not None:
         from app.services.general_skill_release_codec import validate_source_provenance
@@ -1881,13 +1886,19 @@ def create_skill_version(
         payload["output_schema"] = normalized_output
     skill_row = fetch_one(
         conn,
-        """SELECT skill_id, execution_profile, skill_scope, capability_type,
-                  applicable_review_type, owner_user_id, updated_by, visibility_scope
-           FROM skills WHERE skill_id = %s""",
+        """SELECT s.skill_id, s.execution_profile, s.skill_scope, s.capability_type,
+                  s.applicable_review_type, s.owner_user_id, s.updated_by, s.visibility_scope,
+                  EXISTS (SELECT 1 FROM skill_versions v WHERE v.skill_id=s.skill_id AND (
+                     NULLIF(v.authoring_meta_json,'')::jsonb ? 'workflow_step_source' OR (v.runtime_mode='workflow'
+                     AND NULLIF(v.authoring_meta_json,'')::jsonb #>> '{form_source,workspace_root_id}' IS NOT NULL)))
+                     AS workspace_workflow_managed
+           FROM skills s WHERE s.skill_id = %s FOR UPDATE OF s""",
         (skill_id,),
     )
     if not skill_row:
         raise ValueError("skill not found")
+    if _workspace_source is None and skill_row.get('workspace_workflow_managed'):
+        raise ValueError('workspace_workflow_edit_in_workspace')
 
     runtime_mode = payload.get("runtime_mode", "default")
     if runtime_mode not in ("default", "deep_agent", "workflow"):
@@ -2023,6 +2034,15 @@ def create_skill_version(
     authoring_meta = _resolve_structured_object("authoring_meta", "authoring_meta_json")
     if isinstance(authoring_meta, dict):
         authoring_meta.pop("encounter_trial_approval", None)
+        authoring_meta.pop('workflow_step_source', None)
+        if runtime_mode == 'workflow' and _workspace_source is None:
+            source = authoring_meta.get('form_source') or {}
+            if source.get('workspace_root_id'):
+                raise ValueError('workspace_workflow_edit_in_workspace')
+    if _workspace_source is not None:
+        authoring_meta = {**(authoring_meta or {}), **_workspace_source}
+        authoring_meta.pop('workspace_review_approval', None)
+        authoring_meta.pop('published_reference_basis', None)
     reasoning_schema = _resolve_structured_object("reasoning_schema", "reasoning_schema_json")
     # Evidence-convergence (ECL) config: the editor/API save path does NOT carry
     # evidence_convergence (it's not in CreateSkillVersionRequest), so when the
@@ -2112,11 +2132,16 @@ def create_skill_version(
             "reasoning_schema": reasoning_schema,
         }
     from app.services.runtime_capability_catalog_service import assert_new_catalog_declarations
+    workspace_version = None
+    if runtime_mode == 'workflow' and _workspace_source is not None:
+        workspace_version = dict(skill_id=skill_id, runtime_mode=runtime_mode, authoring_meta_json=authoring_meta,
+                                 compiled_dsl_json=payload.get('workflow_definition'))
     assert_new_catalog_declarations(conn,
         {**payload, 'runtime_mode': runtime_mode, 'execution_protocol': execution_protocol,
          'tool_runtime_tools': tools, 'skill_config': skill_config},
         privileged=caller_is_admin if catalog_privileged is None else catalog_privileged,
-        user_id=caller_user_id or payload.get('updated_by'),parent_skill_id=skill_id)
+        user_id=caller_user_id or payload.get('updated_by') or (skill_row.get('owner_user_id') if workspace_version else None),
+        parent_skill_id=skill_id, **({'workspace_version': workspace_version} if workspace_version else {}))
     compiled_dsl = {}
     workflow_validation_result: str | None = None
     # V1 emits plain strings; V2 emits structured {code, message, node_id, field}.
@@ -2734,6 +2759,8 @@ def compile_version(conn, skill_id: str, version_id: str) -> dict:
     )
     if not row:
         raise ValueError("version not found")
+    from app.services.managed_workflow import reject_independent_edit
+    reject_independent_edit(row)
 
     payload = {
         "clinical_intent": row["clinical_intent"],
@@ -2785,7 +2812,7 @@ def validate_version(conn, skill_id: str, version_id: str, dsl: dict) -> dict:
     row = fetch_one(
         conn,
         """
-        SELECT sv.skill_version_id, sv.runtime_mode, sv.compiled_dsl_json,
+        SELECT sv.skill_version_id, sv.runtime_mode, sv.compiled_dsl_json, sv.authoring_meta_json,
                s.applicable_review_type, s.execution_profile, s.skill_id,
                s.visibility_scope, s.owner_user_id, s.updated_by
         FROM skill_versions sv
@@ -2796,6 +2823,8 @@ def validate_version(conn, skill_id: str, version_id: str, dsl: dict) -> dict:
     )
     if not row:
         raise ValueError("version not found")
+    from app.services.managed_workflow import reject_independent_edit
+    reject_independent_edit(row)
 
     runtime_mode = str(row.get("runtime_mode") or "default")
     if runtime_mode == "workflow":
@@ -3057,6 +3086,8 @@ def revalidate_version(conn, skill_id: str, version_id: str) -> dict:
     )
     if not version:
         raise ValueError("version not found")
+    from app.services.managed_workflow import reject_independent_edit
+    reject_independent_edit(version)
     if version.get("runtime_mode") != "deep_agent":
         raise ValueError("revalidate is only for deep_agent versions")
 
@@ -3180,7 +3211,7 @@ def publish_version(
                facts_contract_id, catalog_id, catalog_version, catalog_hash, report_template_id,
                authoring_bundle_json, launch_contract_json, evidence_convergence_json,
                tool_runtime_tools_json, authoring_meta_json, output_schema_json,
-               skill_config_json, compatibility_report_json, is_published, skill_id
+               skill_config_json, compatibility_report_json, is_published, skill_id, snapshot_digest, snapshot_path
         FROM skill_versions
         WHERE skill_id = %s AND skill_version_id = %s
         FOR UPDATE
@@ -3191,6 +3222,23 @@ def publish_version(
         raise ValueError("version not found")
 
     from app.services import skill_reference_scope_service as references
+    from app.services import managed_workflow
+    managed_workflow.reject_independent_step(version)
+    managed_graph = managed_workflow.definition(version)
+    managed_steps = {}
+    if managed_graph is not None:
+        actor = fetch_one(conn, 'SELECT role,is_active FROM users WHERE user_id=%s FOR SHARE', (actor_user_id,))
+        if not actor_is_admin or not actor or actor['role'] != 'admin' or not actor['is_active']:
+            raise ValueError('workspace_review_admin_required')
+        if not workspace_review_run_id or table_batch_follow_single_version_id or record_batch_follow_single_version_id:
+            raise ValueError('workspace_review_target_changed')
+        original = references.meta(version).get('workspace_review_approval')
+        if original:
+            if (not version['is_published'] or original.get('run_id') != workspace_review_run_id
+                    or original.get('approver_user_id') != actor_user_id):
+                raise ValueError('workspace_review_target_changed')
+            managed_workflow.approved_reactivation(conn, version)
+            return []
     reference_basis = references.candidate(version)
     unavailable_references = []
     if reference_basis is not None:
@@ -3204,10 +3252,11 @@ def publish_version(
                 return []  # Exact committed retry, including a lost response.
             raise ValueError('reference_candidate_already_published')
         references.validate_source(conn, reference_basis, lock=True)
-        unavailable_references = references.validate_members(conn, reference_basis['members'], user_id=actor_user_id, is_admin=actor_is_admin)
+        if managed_graph is None:
+            unavailable_references = references.validate_members(conn, reference_basis['members'], user_id=actor_user_id, is_admin=actor_is_admin)
 
     if references.is_workspace_version(version):
-        from app.services.authoring_workspace_identity import allowed_review, review_adapter
+        from app.services.authoring_workspace_identity import allowed_review, review_adapter, version_root
 
         if not actor_is_admin:
             raise ValueError('encounter_trial_admin_approval_required')
@@ -3224,6 +3273,23 @@ def publish_version(
             if not actor or actor['role'] != 'admin' or not actor['is_active']:
                 raise ValueError('workspace_review_admin_required')
             approval = dict(run_id=workspace_review_run_id, approver_user_id=actor_user_id, approved_at=utc_now_iso())
+            if managed_graph is not None:
+                from app.services.general_workflow_v2_service import assert_workflow_v2_publish_proof
+
+                author_id = version_root(conn, version)['owner_user_id']
+                managed_graph, managed_steps = managed_workflow.validate_frozen(conn, version,
+                    user_id=author_id, write_snapshots=True)
+                if reference_basis is None or references.validate_members(
+                        conn, reference_basis['members'], user_id=author_id, is_admin=False):
+                    raise ValueError('workspace_workflow_reference_unavailable')
+                assert_workflow_v2_publish_proof(conn, skill_id=skill_id, version_id=version_id,
+                    owner_user_id=author_id, workflow_definition=managed_graph, workspace_review_run_id=workspace_review_run_id)
+                from app.services.skill_snapshot_service import create_strict_snapshot
+
+                step_snapshots = {key: create_strict_snapshot(conn, step['skill_id'], key)['content_digest']
+                                  for key, step in managed_steps.items()}
+                approval = managed_workflow.approval(conn, version, workspace_review_run_id,
+                    author_id=author_id, approver_id=actor_user_id, graph=managed_graph, step_snapshots=step_snapshots)
             metadata = {**references.meta(version), 'workspace_review_approval': approval}
             execute(conn, '''INSERT INTO nl_authoring_events(event_id,event_type,skill_version_id,payload_json,success,created_at)
                 VALUES(%s,'workspace_review_approved',%s,%s,TRUE,%s)''',
@@ -3232,7 +3298,7 @@ def publish_version(
                 WHERE skill_version_id=%s''', (dumps_json(metadata), workspace_review_run_id, approval['approved_at'], version_id))
             version.update(authoring_meta_json=metadata, last_dryrun_run_id=workspace_review_run_id,
                            dryrun_approved_at=approval['approved_at'])
-        elif workspace_review_run_id:
+        elif workspace_review_run_id or managed_graph is not None:
             raise ValueError('workspace_review_target_changed')
         elif not version.get('last_dryrun_run_id') or not allowed_review(conn, version, version['last_dryrun_run_id'], lock=True)[0]:
             raise ValueError('workspace_review_target_changed')
@@ -3244,7 +3310,7 @@ def publish_version(
     from app.services.per_check_packet_contract import validate_object_scope
     validate_object_scope(version)
 
-    if version.get("runtime_mode") == "workflow":
+    if version.get("runtime_mode") == "workflow" and managed_graph is None:
         from app.services.document_section_organize import assert_published_child
         assert_published_child(conn,loads_json(version.get('compiled_dsl_json'),{}))
         from app.services.batch_check_service import fixed_batch_child
@@ -3283,7 +3349,7 @@ def publish_version(
     )
 
     runtime_mode = (version.get("runtime_mode") or "default")
-    if runtime_mode == "workflow":
+    if runtime_mode == "workflow" and managed_graph is None:
         workflow_def = loads_json(version.get("compiled_dsl_json"), {})
         workflow_format = str(workflow_def.get("format") or "") if isinstance(workflow_def, dict) else ""
         if workflow_format == "general_workflow_v2":
@@ -3390,8 +3456,16 @@ def publish_version(
                              bundle_assets_meta["bundle_assets"])
 
     references.publish(conn, skill_id=skill_id, version=version, user_id=actor_user_id, is_admin=actor_is_admin)
-    execute(conn, "UPDATE skill_versions SET is_published = 0 WHERE skill_id = %s", (skill_id,))
     refreshed_launch_contract = _refresh_launch_contract_for_publish(skill_row or {}, version)
+    if managed_graph is not None:
+        from app.services.skill_snapshot_service import create_strict_snapshot
+
+        execute(conn, 'UPDATE skill_versions SET launch_contract_json=%s WHERE skill_version_id=%s',
+                (dumps_json(refreshed_launch_contract) if refreshed_launch_contract is not None else None, version_id))
+        snapshot = create_strict_snapshot(conn, skill_id, version_id)
+        references.verify_published_snapshot(skill_id, version_id, reference_basis, snapshot)
+
+    execute(conn, "UPDATE skill_versions SET is_published = 0 WHERE skill_id = %s", (skill_id,))
     execute(
         conn,
         """
@@ -3413,7 +3487,7 @@ def publish_version(
     # copy so scripts/resources survive local template cleanup.
     try:
         from app.services.skill_snapshot_service import create_version_snapshot
-        snapshot_manifest = create_version_snapshot(conn, skill_id, version_id)
+        snapshot_manifest = snapshot if managed_graph is not None else create_version_snapshot(conn, skill_id, version_id)
         if reference_basis is not None:
             references.verify_published_snapshot(skill_id, version_id, reference_basis, snapshot_manifest)
         snapshot_bundle_root = str(snapshot_manifest.get("bundle_root_path") or "").strip()
@@ -3531,7 +3605,7 @@ def assert_workflow_v2_publish_route(
 
     row = fetch_one(
         conn,
-        """SELECT sv.runtime_mode, sv.compiled_dsl_json,
+        """SELECT sv.runtime_mode, sv.compiled_dsl_json, sv.authoring_meta_json,
                   s.skill_id, s.owner_user_id, s.updated_by, s.visibility_scope,
                   s.execution_profile, s.applicable_review_type
              FROM skill_versions sv
@@ -3541,6 +3615,9 @@ def assert_workflow_v2_publish_route(
     )
     if not row or str(row.get("runtime_mode") or "") != "workflow":
         return
+    from app.services.managed_workflow import definition as managed_definition
+    if managed_definition(row) is not None:
+        raise ValueError('workspace_workflow_publish_route_forbidden')
     definition = loads_json(row.get("compiled_dsl_json"), {}) or {}
     from app.services.general_workflow_v2_service import (
         assert_workflow_v2_publish_proof,
@@ -3605,6 +3682,9 @@ def rollback_skill(conn, skill_id: str, target_version: str, *, user_id: str = '
     if not row:
         raise ValueError("target version not found")
     from app.services import skill_reference_scope_service as references
+    from app.services import managed_workflow
+    managed_workflow.reject_independent_step(row)
+    managed_graph = managed_workflow.definition(row)
     workspace_target = references.is_workspace_version(row)
     if not is_admin:
         # A legacy target must not let a member deactivate a workspace release.
@@ -3616,7 +3696,16 @@ def rollback_skill(conn, skill_id: str, target_version: str, *, user_id: str = '
     references.require_workspace_publication(row)
     from app.services.workspace_material_binding import validate_reactivation
 
-    validate_reactivation(conn, row, user_id=user_id)
+    if managed_graph is not None:
+        actor = fetch_one(conn, 'SELECT role,is_active FROM users WHERE user_id=%s FOR SHARE', (user_id,))
+        if not actor or actor['role'] != 'admin' or not actor['is_active'] or _content_restore_deployment_id:
+            raise ValueError('workspace_rollback_admin_required')
+        approved = managed_workflow.approved_reactivation(conn, row)
+        if references.validate_members(conn, references.published_basis(row)['members'],
+                                       user_id=approved['author_user_id'], is_admin=False):
+            raise ValueError('workspace_workflow_reference_unavailable')
+    else:
+        validate_reactivation(conn, row, user_id=user_id)
     validate_skill_publish(
         conn,
         skill_id,
@@ -3626,12 +3715,13 @@ def rollback_skill(conn, skill_id: str, target_version: str, *, user_id: str = '
         is_admin=is_admin,
         prefetched_skill=skill_row,
     )
-    assert_workflow_v2_publish_route(
-        conn,
-        skill_id=skill_id,
-        version_id=str(row["skill_version_id"]),
-        caller="rollback_skill",
-    )
+    if managed_graph is None:
+        assert_workflow_v2_publish_route(
+            conn,
+            skill_id=skill_id,
+            version_id=str(row["skill_version_id"]),
+            caller="rollback_skill",
+        )
 
     if _content_restore_deployment_id:
         references.restore_deployment(conn, skill_id=skill_id, version=row, deployment_id=_content_restore_deployment_id,
@@ -3674,6 +3764,8 @@ def export_skill_as_md(conn, skill_id: str, version_id: Optional[str] = None) ->
 
     if not version:
         raise ValueError("no published version found for export")
+    from app.services.managed_workflow import reject_export
+    reject_export(version)
 
     # Priority 1: skill_md_file_id original content (storage-backed round-trip)
     if version.get("skill_md_file_id"):

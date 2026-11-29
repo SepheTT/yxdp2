@@ -18,6 +18,8 @@ FIELDS = ('doc_id', 'file_id', 'binding_role', 'binding_scope', 'enabled', 'prio
 
 
 def supports_trial(version):
+    if is_workspace_version(version) and version.get('runtime_mode') == 'workflow':
+        return True
     return (version.get('runtime_mode') == 'deep_agent' and version.get('execution_protocol') == 'tool_runtime_v1'
             and not uses_child_reference_scope(version))
 

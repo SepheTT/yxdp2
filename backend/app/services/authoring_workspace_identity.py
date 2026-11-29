@@ -60,7 +60,8 @@ def allowed_review(conn, version, run_id=None, *, lock=False):
             or (ws.get('current') or {}).get('version_id') != version['skill_version_id']
             or target.get('run_id') != run_id or not run_id):
         return False, run_id
-    if not any(attempt['run_id'] == run_id for attempt in root['attempts']):
+    if not any(attempt['run_id'] == run_id and attempt.get('execution_scope') != 'partial'
+               for attempt in root['attempts']):
         return False, run_id
     run = fetch_one(conn, '''SELECT user_id,skill_id,skill_version_id,run_purpose,parent_run_id,external_run_id
         FROM general_runs WHERE run_id=%s''', (run_id,))

@@ -757,6 +757,11 @@ async def start_saved_version_preview(conn, skill_id, version_id, req, *, curren
     )
     if not version:
         raise HTTPException(status_code=404, detail="Skill version not found")
+    from app.services import managed_workflow
+    if managed_workflow.private_step(version) is not None:
+        raise HTTPException(status_code=404, detail='Skill version not found')
+    if managed_workflow.definition(version) is not None and not (reserved_run_id and workspace_material_binding):
+        raise HTTPException(status_code=409, detail='workspace_workflow_trial_in_workspace')
     from app.services.skill_reference_scope_service import is_workspace_version
     if is_workspace_version(version):
         from app.services.authoring_form_service import AuthoringFormError

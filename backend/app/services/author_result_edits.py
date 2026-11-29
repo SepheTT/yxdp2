@@ -104,7 +104,11 @@ def record_edit(conn, *, run_id, user_id, role, path, value, reason=None, expect
     if role != 'admin' and run['user_id'] != user_id:
         raise EditError('result_edit_forbidden', 403)
     from fastapi import HTTPException
-    from app.services.workspace_material_binding import result_readback
+    from app.services.workspace_material_binding import KEY, STEP_KEY, result_readback
+
+    options = loads_json(run.get('options_json'), {}) or {}
+    if STEP_KEY in options or (options.get(KEY) or {}).get('workflow_hashes'):
+        raise EditError('result_not_editable', 409)
 
     try:
         readback = result_readback(conn, run, user_id=user_id)

@@ -91,3 +91,4 @@ class WorkspaceRun(WorkspaceRequest):
     purpose: Literal['initial', 'revision', 'material', 'secondary', 'repeat']
     base_version_id: UUID | None = None
     base_run_id: UUID | None = None
+    expected_impact_digest: str | None = Field(default=None, min_length=64, max_length=64)

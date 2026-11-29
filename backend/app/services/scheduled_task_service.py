@@ -679,6 +679,13 @@ def _supports_sandbox_settings(version: Optional[dict]) -> bool:
 def _scheduled_text_contract(version: dict) -> tuple[Optional[str], bool, Optional[str]]:
     """Return support error, text required, and the typed workflow text key."""
     unavailable = ("scheduled_input_unsupported", False, None)
+    from app.services import managed_workflow, workspace_material_binding
+    if managed_workflow.private_step(version) is not None:
+        return unavailable
+    if managed_workflow.definition(version) is not None:
+        claimed = workspace_material_binding.provider(version)
+        if not claimed or 'scheduled_task' not in getattr(claimed[0], 'FORMAL_PURPOSES', ()):
+            return unavailable
     fields = schema_fields(version)
     contract = loads_json(version.get("launch_contract_json"), {}) or {}
     meta = loads_json(version.get("authoring_meta_json"), {}) or {}

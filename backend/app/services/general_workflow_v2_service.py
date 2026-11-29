@@ -993,6 +993,7 @@ class DbDependencyResolver:
         is_admin: bool,
         skill_id: str = "",
         ensure_bindings: bool = False,
+        workspace_root_id: str | None = None,
     ) -> None:
         self.conn = conn
         self.user_id = user_id
@@ -1002,6 +1003,7 @@ class DbDependencyResolver:
         # second Workflow knowledge-binding table.
         self.skill_id = str(skill_id or "")
         self.ensure_bindings = bool(ensure_bindings)
+        self.workspace_root_id = workspace_root_id
 
     def resolve_skill(self, *, node_id: str, skill_id: str, skill_version_id: str | None = None) -> dict[str, Any]:
         """Freeze the exact child Version this step will really be able to run.
@@ -1033,12 +1035,24 @@ class DbDependencyResolver:
             (skill_id, skill_version_id) if skill_version_id else (skill_id,),
         )
         linked=False
+        if not row and skill_version_id and self.workspace_root_id:
+            row = fetch_one(self.conn, '''SELECT v.*,s.skill_name,s.owner_user_id,s.updated_by,s.visibility_scope,
+                s.execution_profile,s.status FROM skill_versions v JOIN skills s USING(skill_id)
+                WHERE v.skill_id=%s AND v.skill_version_id=%s AND s.archived_at IS NULL''', (skill_id, skill_version_id))
         if not row and skill_version_id and self.skill_id:
             from app.services.document_section_organize import linked_child
             row=linked_child(self.conn,parent_skill_id=self.skill_id,skill_id=skill_id,version_id=skill_version_id,user_id=self.user_id,is_admin=self.is_admin)
             linked=bool(row)
         if not row:
             raise DependencyUnavailable("workflow_skill_unavailable", f"skill {skill_id} has no published version")
+        from app.services.managed_workflow import private_step, step_fingerprint
+
+        step = private_step(row)
+        if step is not None and (not self.workspace_root_id or step.get('root_id') != self.workspace_root_id
+                or step.get('parent_skill_id') != self.skill_id or row['is_published']):
+            raise DependencyUnavailable('workflow_skill_unavailable', 'private step belongs to another workflow')
+        if self.workspace_root_id and not skill_version_id:
+            raise DependencyUnavailable('workflow_skill_pin_required', 'workspace steps require an exact version')
         runtime_mode = str(row.get("runtime_mode") or "default")
         if runtime_mode == "workflow":
             raise DependencyUnavailable("workflow_skill_unavailable", "workflow skills cannot be called as a step")
@@ -1067,7 +1081,7 @@ class DbDependencyResolver:
         from app.services.document_section_organize import section_version
         if section_version(row):
             content=dict(content_hash=version_fingerprint(row),document_section_child=True,published_at_freeze=bool(row.get('is_published')))
-        if has_encounter_input(row):
+        if has_encounter_input(row) and step is None:
             from app.services.encounter_skill_run_launch import eligible_child
             try:
                 eligible_child(self.conn, skill_id=skill_id, version_id=str(row['skill_version_id']),
@@ -1079,6 +1093,14 @@ class DbDependencyResolver:
             content['content_hash'] = version_fingerprint(row)
             content['published_at_freeze'] = True
         bindings = child_external_binding_snapshot(self.conn, dict(row))
+        if self.workspace_root_id:
+            from app.services import skill_reference_scope_service as reference_scope
+
+            content.update(content_hash=step_fingerprint(row), workspace_step=step is not None,
+                           published_at_freeze=bool(row.get('is_published')),
+                           reference_scope_hash=reference_scope.scope_hash(reference_scope.current(self.conn, skill_id)))
+            if step is None and not row.get('is_published'):
+                raise DependencyUnavailable('workflow_skill_unavailable', 'a new workflow must select a published version')
         if content and any(item.get('effect') == SIDE_EFFECT_WRITE for item in bindings):
             raise DependencyUnavailable("workflow_skill_unavailable", "encounter capability cannot write externally")
         return {
@@ -1954,6 +1976,10 @@ def _v_skill(validator, node, spec, config, scope) -> dict[str, OutputField]:
                 )
                 if key in resolved
             }
+            if 'workspace_step' in resolved:
+                validator.manifest_skills[node_id].update(workspace_step=resolved['workspace_step'],
+                                                         reference_scope_hash=resolved['reference_scope_hash'],
+                                                         external_bindings=resolved['external_bindings'])
     return _static_outputs(spec)
 
 
@@ -2558,7 +2584,7 @@ def autosave_workflow_v2_draft(
     row = fetch_one(
         conn,
         """
-        SELECT sv.skill_version_id, sv.skill_id, sv.is_published, sv.compiled_dsl_json,
+        SELECT sv.skill_version_id, sv.skill_id, sv.is_published, sv.compiled_dsl_json, sv.authoring_meta_json, sv.runtime_mode,
                s.owner_user_id, s.updated_by, s.visibility_scope
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
@@ -2572,6 +2598,11 @@ def autosave_workflow_v2_draft(
     owner = str(row.get("owner_user_id") or row.get("updated_by") or "")
     if not (is_admin or owner == user_id):
         raise WorkflowV2Error("resource_access_denied", "only the owner may edit this draft")
+    from app.services.managed_workflow import reject_independent_edit
+    try:
+        reject_independent_edit(row)
+    except ValueError as exc:
+        raise WorkflowV2Error('workspace_workflow_edit_in_workspace', '请在创建助手中修改此流程') from exc
     if int(row.get("is_published") or 0) == 1:
         raise WorkflowV2Error("version_immutable", "published versions cannot be edited")
 
@@ -3123,6 +3154,7 @@ def _assert_frozen_manifest_still_runnable(
     manifest: dict[str, Any],
     user_id: str,
     is_admin: bool,
+    workspace_steps_verified: bool = False,
 ) -> None:
     """A published Version's frozen manifest must still describe *this* graph.
 
@@ -3176,6 +3208,10 @@ def _assert_frozen_manifest_still_runnable(
         child_version_id = str((entry or {}).get("skill_version_id") or "")
         if config.get('skill_version_id') is not None and config['skill_version_id'] != child_version_id:
             raise _identity_error(f"step {node_id} has a different exact version pin")
+        if workspace_steps_verified:
+            if config.get('skill_version_id') != child_version_id:
+                raise _identity_error(f"step {node_id} is missing its exact version pin")
+            continue
         if entry.get('document_section_child'):
             from app.services.patient_record_publish_service import version_fingerprint
             from app.services.document_section_organize import linked_child
@@ -3388,6 +3424,8 @@ def record_workflow_v2_run_proof(
     model_snapshot: dict[str, Any] | None = None,
     test_scope: str = TEST_SCOPE_FULL_WORKFLOW,
     target_node_id: str = "",
+    execution_scope: str | None = None,
+    reused: list[str] | None = None,
 ) -> dict[str, Any]:
     """Merge the run proof into the existing run snapshot column.
 
@@ -3415,6 +3453,8 @@ def record_workflow_v2_run_proof(
     snapshot = loads_json(row.get("skill_version_snapshot_json"), {}) or {}
     if not isinstance(snapshot, dict):
         snapshot = {}
+    if execution_scope is not None:
+        proof.update(execution_scope=execution_scope, reused=list(reused or []))
     snapshot["workflow_v2_proof"] = proof
     execute(
         conn,
@@ -3520,6 +3560,7 @@ def match_workflow_v2_proof_runs(
     version_id: str,
     workflow_definition: Any,
     owner_user_id: str,
+    workspace_review_run_id: str | None = None,
 ) -> dict[str, Any]:
     """The successful full-graph ``studio_eval`` runs that prove this definition.
 
@@ -3538,18 +3579,22 @@ def match_workflow_v2_proof_runs(
         workflow_definition, run_id=f"publish:{version_id}"
     )
 
+    exact = workspace_review_run_id is not None
+    exact_clause = ("AND run_id = %s AND user_id = %s AND parent_run_id IS NULL AND external_run_id IS NULL AND ended_at IS NOT NULL"
+                    if exact else "")
     rows = fetch_all(
         conn,
-        """
+        f"""
         SELECT run_id, user_id, skill_version_snapshot_json, ended_at, created_at
           FROM general_runs
          WHERE skill_id = %s
            AND skill_version_id = %s
            AND run_purpose = 'studio_eval'
            AND status = 'success'
+           {exact_clause}
          ORDER BY created_at DESC
         """,
-        (skill_id, version_id),
+        (skill_id, version_id, workspace_review_run_id, owner_user_id) if exact else (skill_id, version_id),
     )
     from app.services.batch_check_service import fixed_batch_child
     fixed_batch = fixed_batch_child(conn, workflow_definition) is not None
@@ -3602,6 +3647,9 @@ def match_workflow_v2_proof_runs(
         if dict(proof.get("resolved_model_snapshot") or {}) != current_model_snapshot:
             continue
         run_id = str(row.get("run_id") or "")
+        if exact and (proof.get('execution_scope') != 'full' or proof.get('reused') != []
+                      or not _workspace_workflow_has_fresh_lineage(conn, run_id)):
+            continue
         if required_execution is not None and (snapshot.get('batch_execution_settings') != required_execution
                 or snapshot.get('batch_grouping') != required_grouping or snapshot.get('batch_report') != required_report):
             continue
@@ -3637,6 +3685,21 @@ def match_workflow_v2_proof_runs(
         "covered_write_nodes": covered_write_nodes,
         "covered_write_skills": covered_write_skills,
     }
+
+
+def _workspace_workflow_has_fresh_lineage(conn, run_id):
+    """Reject node seeds and iteration receipts whose child belongs to another run."""
+    parent = fetch_one(conn, 'SELECT workflow_trace_json FROM general_runs WHERE run_id=%s', (run_id,))
+    trace = loads_json((parent or {}).get('workflow_trace_json'), {}) or {}
+    if not trace.get('nodes') or any(node.get('reused') is True for node in trace['nodes']):
+        return False
+    rows = fetch_all(conn, '''SELECT i.child_run_id, i.status, i.attempts_json, c.parent_run_id, c.run_purpose
+        FROM workflow_v2_iteration_items i LEFT JOIN general_runs c ON c.run_id=i.child_run_id
+        WHERE i.parent_run_id=%s''', (run_id,))
+    return all(row['status'] == 'success'
+               and (not row['child_run_id'] or (row['parent_run_id'], row['run_purpose']) == (run_id, 'studio_eval'))
+               and not any(item.get('reused') or item.get('reuse_source') for item in loads_json(row['attempts_json'], []))
+               for row in rows)
 
 
 def _first_table_shell_source(conn: Any, workflow_definition: Any, *, single_version_id: str) -> dict[str, Any] | None:
@@ -3745,6 +3808,7 @@ def assert_workflow_v2_publish_proof(
     owner_user_id: str,
     table_batch_follow_single_version_id: str | None = None,
     record_batch_follow_single_version_id: str | None = None,
+    workspace_review_run_id: str | None = None,
 ) -> dict[str, str] | None:
     """Publish gate for a ``general_workflow_v2`` Version.
 
@@ -3779,6 +3843,10 @@ def assert_workflow_v2_publish_proof(
     if not isinstance(manifest, dict):
         raise ValueError("cannot publish: workflow_v2_dependencies_not_frozen")
 
+    if workspace_review_run_id is not None and (not workspace_review_run_id
+            or table_batch_follow_single_version_id or record_batch_follow_single_version_id):
+        raise ValueError(WORKFLOW_V2_PROOF_REQUIRED)
+
     if record_batch_follow_single_version_id:
         source = record_batch_follow_publish_source(conn, skill_id=skill_id, version_id=version_id,
             workflow_definition=workflow_definition, single_version_id=record_batch_follow_single_version_id)
@@ -3809,6 +3877,7 @@ def assert_workflow_v2_publish_proof(
         version_id=version_id,
         workflow_definition=workflow_definition,
         owner_user_id=owner_user_id,
+        **({'workspace_review_run_id': workspace_review_run_id} if workspace_review_run_id is not None else {}),
     )
     if not matched["matched_runs"]:
         raise ValueError(WORKFLOW_V2_PROOF_REQUIRED)

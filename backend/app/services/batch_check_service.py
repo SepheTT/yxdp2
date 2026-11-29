@@ -58,7 +58,8 @@ def fixed_batch_child(conn, definition):
     from app.services.general_workflow_v2_service import compute_execution_definition_hash
     frozen = (definition.get('frozen_dependencies') or {}).get('skills', {}).get('check_record')
     if (not isinstance(frozen, dict) or not frozen.get('content_hash')
-            or not frozen.get('published_at_freeze') or frozen.get('external_write_capable')):
+            or not (frozen.get('published_at_freeze') or frozen.get('workspace_step') is True)
+            or frozen.get('external_write_capable')):
         return None
     child = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
                       (frozen.get('skill_id'), frozen.get('skill_version_id')))
@@ -272,7 +273,9 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
     parent = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR UPDATE', (run_id,))
     if not parent or parent['user_id'] != user_id:
         raise ValueError('workflow_batch_parent_invalid')
-    if parent.get('run_purpose') == 'studio_eval':
+    from app.services import managed_workflow, workspace_material_binding
+    hosted = workspace_material_binding.KEY in loads_json(parent.get('options_json'), {}) and 'workspace_step' in frozen
+    if parent.get('run_purpose') == 'studio_eval' and not hosted:
         from app.services.fixed_batch_authoring import assert_record_version_author
         assert_record_version_author(conn, skill_id=parent['skill_id'],
             version_id=parent['skill_version_id'], user_id=user_id)
@@ -281,7 +284,8 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
     existing = saved_inputs.get('_batch_check')
     child = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
                       (frozen['skill_id'], frozen['skill_version_id']))
-    if not child or version_fingerprint(child) != frozen['content_hash']:
+    fingerprint = managed_workflow.step_fingerprint if hosted else version_fingerprint
+    if not child or fingerprint(child) != frozen['content_hash']:
         raise ValueError('workflow_skill_version_drift')
     from app.services.patient_record_skill_input import schema_fields
     shared = {f['key']: saved_inputs.get('general_input', {})[f['key']]
@@ -289,7 +293,7 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
               and f['key'] in saved_inputs.get('general_input', {})}
     child_seconds = child_wait_budget(child)
     concurrency = (existing['concurrency'] if existing and 'concurrency' in existing
-                   else min(len(resources), batch_concurrency()))
+                   else 1 if hosted and parent['run_purpose'] == 'studio_eval' else min(len(resources), batch_concurrency()))
     budget = batch_budget(len(resources), child_seconds=child_seconds, concurrency=concurrency)
     wrapper = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (parent.get('skill_version_id'),))
     wrapper_hash = version_fingerprint(wrapper) if wrapper else None
@@ -326,8 +330,8 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
         return existing
     # The child policy is global; reject it before item dispatch or persistence.
     child = launch.eligible_child(conn, skill_id=frozen['skill_id'], version_id=frozen['skill_version_id'],
-                                  user_id=user_id)
-    if version_fingerprint(child) != frozen['content_hash']:
+                                  user_id=user_id, **({'workspace_parent': (run_id, 'check_record')} if hosted else {}))
+    if fingerprint(child) != frozen['content_hash']:
         raise ValueError('workflow_skill_version_drift')
     from app.services.patient_record_run_context import load_user
     denied = require_readable_selection(conn, resources, load_user(conn, user_id))
@@ -365,7 +369,8 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
                         child_inputs.update(shared)
                         child_id = launch.create_child(conn, skill_id=frozen['skill_id'], version_id=frozen['skill_version_id'],
                             inputs=child_inputs, user_id=user_id, parent_run_id=run_id, content_hash=frozen['content_hash'],
-                            safe_mode=safe_mode, commit_launch=False)['run_id']
+                            safe_mode=safe_mode, commit_launch=False,
+                            **({'workflow_child': ('check_record', managed_workflow.references.digest(resource))} if hosted else {}))['run_id']
             except (HTTPException, ValueError) as exc:
                 if isinstance(exc, HTTPException) and isinstance(exc.detail, dict) and exc.detail.get('code') in RECORD_INPUT_BLOCKS:
                     raise

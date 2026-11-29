@@ -481,7 +481,16 @@ def _execute_node(
     for attempt in range(1, max(1, attempts) + 1):
         state.ctx.check_budget()
         try:
-            return executor(state.ctx, node, resolver, **kwargs), attempt
+            from app.services.runtime_limits import ACTIVE_WORKFLOW_STEP
+
+            item = getattr(state.ctx, 'user_table_item', None)
+            object_key = str(item['item_key']) if isinstance(item, dict) else (
+                f'{owner}:{iteration_index}' if iteration_index is not None else 'root')
+            token = ACTIVE_WORKFLOW_STEP.set((node_id, object_key))
+            try:
+                return executor(state.ctx, node, resolver, **kwargs), attempt
+            finally:
+                ACTIVE_WORKFLOW_STEP.reset(token)
         except NodeFailure as exc:
             # Only the frozen whitelist may be retried.  Validation, ACL,
             # deterministic business rejections, external reads and external
@@ -1351,15 +1360,34 @@ def execute_general_workflow_v2(
         if run_purpose != STUDIO_EVAL_RUN_PURPOSE and not version_is_published:
             raise WorkflowV2Error('workflow_encounter_published_wrapper_required',
                                   'formal encounter workflows require a published wrapper')
-    definition, manifest, hashes = prepare_workflow_v2_run(
-        conn,
-        parent_skill_id=parent_skill_id,
-        workflow_definition=workflow_definition,
-        user_id=user_id,
-        is_admin=is_admin,
-        skill_version_id=skill_version_id,
-        version_is_published=version_is_published,
-    )
+    from app.services import managed_workflow, workspace_material_binding
+    managed = managed_workflow.definition(evidence_version or {}) is not None
+    if managed:
+        from app.services.general_workflow_v2_service import workflow_v2_hashes
+
+        saved = workspace_material_binding.saved_row(conn, parent_run_id)
+        identity = (parent_skill_id, skill_version_id, user_id, run_purpose)
+        if not saved or (saved['skill_id'], saved['skill_version_id'], saved['user_id'], saved['run_purpose']) != identity:
+            raise WorkflowV2Error('workspace_material_binding_invalid', '试跑材料绑定不可用')
+        live = workspace_material_binding.read_binding(conn, saved, user_id=user_id, version=evidence_version)
+        definition, _ = managed_workflow.validate_frozen(conn, evidence_version, user_id=user_id)
+        manifest, hashes = definition['frozen_dependencies'], workflow_v2_hashes(definition)
+        if not live or live[2].get('workflow_hashes') != hashes or not hasattr(live[0], 'workflow_inputs'):
+            raise WorkflowV2Error('workspace_material_binding_invalid', '运行材料绑定不可用')
+        workflow_inputs = live[0].workflow_inputs(live[1], live[2], live[3])
+        if not isinstance(workflow_inputs, dict):
+            raise WorkflowV2Error('workspace_material_binding_invalid', '运行材料绑定不可用')
+        private_binding = live[2]['private']
+    else:
+        definition, manifest, hashes = prepare_workflow_v2_run(
+            conn,
+            parent_skill_id=parent_skill_id,
+            workflow_definition=workflow_definition,
+            user_id=user_id,
+            is_admin=is_admin,
+            skill_version_id=skill_version_id,
+            version_is_published=version_is_published,
+        )
     from app.services.user_table_review import qualified_definition as user_table_definition
     user_table_active = user_table_definition(definition)
     from app.services.document_section_organize import qualified_definition as document_definition
@@ -1402,7 +1430,7 @@ def execute_general_workflow_v2(
     # persisted original Run instead of trusting the request.
     scope_plan = resolve_workflow_v2_test_scope(
         definition,
-        runtime_options=runtime_options,
+        runtime_options={} if managed else runtime_options,
         run_purpose=run_purpose,
         conn=conn,
         skill_id=parent_skill_id,
@@ -1410,6 +1438,13 @@ def execute_general_workflow_v2(
         user_id=user_id,
         is_admin=is_admin,
     )
+    if managed and run_purpose == 'studio_eval' and private_binding.get('execution_scope') == 'partial':
+        prepare = getattr(live[0], 'prepare_revision_scope', None)
+        if prepare is None:
+            raise WorkflowV2Error('workspace_revision_scope_unavailable', '无法核对需要沿用的结果，请完整试跑')
+        scope_plan = prepare(conn, parent_run_id, evidence_version, live[2], live[3], user_id=user_id)
+        if scope_plan.test_scope == 'full_workflow':
+            raise WorkflowV2Error('workspace_revision_scope_unavailable', '请重新确认要试跑的范围')
 
     if ((user_table_active or document_active)) and scope_plan.test_scope != 'full_workflow':
         raise WorkflowV2Error('workflow_table_full_scope_required', '固定处方流程必须完整运行')
@@ -1483,6 +1518,9 @@ def execute_general_workflow_v2(
         ctx.llm_invoke_factory = lambda item_ctx: _make_llm_invoke(chat_target,parent_run_id,user_table_ctx=item_ctx)
     ctx.llm_invoke = _make_llm_invoke(chat_target, parent_run_id, workflow_ctx=ctx)
 
+    from app.services.workspace_material_binding import KEY as workspace_binding_key
+    trial_material = (loads_json((limits_parent or {}).get('options_json'), {}) or {}).get(workspace_binding_key) or {}
+    workspace_scope = (trial_material.get('private') or {}).get('execution_scope') if run_purpose == 'studio_eval' else None
     record_workflow_v2_run_proof(
         conn,
         run_id=parent_run_id,
@@ -1493,6 +1531,7 @@ def execute_general_workflow_v2(
         model_snapshot=model_snapshot,
         test_scope=scope_plan.test_scope,
         target_node_id=scope_plan.target_node_id,
+        **({'execution_scope': workspace_scope, 'reused': sorted(scope_plan.seeded)} if workspace_scope else {}),
     )
 
     # A Studio run keeps each node's value in the checkpointed trace so a later
@@ -1543,6 +1582,15 @@ def execute_general_workflow_v2(
         _drain_journal(state)
         raise WorkflowV2RunError(exc.code, exc.message, trace=_trace_payload(state)) from exc
     _drain_journal(state)
+    if workspace_scope:
+        from app.services.runtime_limits import workspace_trial_budget_stopped
+        if workspace_trial_budget_stopped(conn, parent_run_id):
+            from app.services.workflow_v2_iteration_store import stop_unstarted_for_budget
+
+            stop_unstarted_for_budget(conn, parent_run_id)
+            return dict(status='failed', output='', output_object={}, error_code='budget_exhausted',
+                error='预算到限，未执行的对象仍可在结果清单查看', workflow_trace=_trace_payload(state),
+                artifacts=[], warnings=[])
     if failure is not None:
         raise WorkflowV2RunError(
             str(failure.get("error_code") or CODE_NODE_FAILED),

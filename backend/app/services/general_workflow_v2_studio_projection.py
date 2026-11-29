@@ -286,7 +286,7 @@ def build_workflow_v2_publish_readiness(
     row = fetch_one(
         conn,
         """
-        SELECT sv.skill_version_id, sv.skill_id, sv.version_label, sv.is_published,
+        SELECT sv.skill_version_id, sv.skill_id, sv.version_label, sv.is_published, sv.runtime_mode,
                sv.compiled_dsl_json, sv.authoring_meta_json, s.owner_user_id, s.updated_by, s.skill_name
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
@@ -315,6 +315,33 @@ def build_workflow_v2_publish_readiness(
             "publishable": False,
             "blocking": [{"code": "workflow_format_unsupported"}],
         }
+
+    from app.services import managed_workflow
+    if managed_workflow.definition(row) is not None:
+        from app.services.authoring_workspace_identity import review_readiness, version_root
+
+        readiness = review_readiness(conn, row) or {}
+        proof_run_id = readiness.get('run_id')
+        blocking = []
+        valid = tested = False
+        try:
+            origin = version_root(conn, row)
+            if not origin:
+                raise ValueError('workspace_source_changed')
+            managed_workflow.validate_frozen(conn, row, user_id=origin['owner_user_id'])
+            valid = True
+            if not readiness.get('ready'):
+                raise ValueError('workspace_review_target_changed')
+            assert_workflow_v2_publish_proof(conn, skill_id=skill_id, version_id=version_id,
+                workflow_definition=stored, owner_user_id=origin['owner_user_id'], workspace_review_run_id=proof_run_id)
+            tested = True
+        except ValueError as exc:
+            blocking.append({'code': _stable_publish_code(str(exc))})
+        return dict(schema_version=PUBLISH_READINESS_SCHEMA_VERSION, skill_id=skill_id, version_id=version_id,
+            version_label=str(row.get('version_label') or ''), is_published=bool(row['is_published']),
+            definition_valid=valid, tested=tested, publishable=tested and is_admin and not row['is_published'],
+            dependencies=_project_dependencies(stored.get('frozen_dependencies') or {}), blocking=blocking,
+            **_cards_publish_display(conn, row, stored, proof_run_id))
 
     blocking: list[dict[str, Any]] = []
     from app.services.batch_check_service import fixed_batch_child
@@ -566,10 +593,25 @@ def read_workflow_v2_run_events(
     from app.services.skill_run_router_service import studio_run_read_error
     if studio_run_read_error(conn, row, user_id=user_id, role='admin' if is_admin else 'member'):
         raise LookupError("run_not_found")
+    from app.services import workspace_material_binding as materials
+    binding = (loads_json(row.get('options_json'), {}) or {}).get(materials.KEY) or {}
+    workspace_events = bool(binding.get('workflow_hashes'))
+    live = None
+    if workspace_events:
+        try:
+            saved = materials.saved_row(conn, run_id)
+            live = materials.read_binding(conn, saved, user_id=user_id) if saved else None
+        except (ValueError, KeyError, OSError, TypeError) as exc:
+            raise LookupError('run_not_found') from exc
+        if not live:
+            raise LookupError('run_not_found')
     business_fields = {'node_id', 'node_type', 'iteration_index', 'status', 'active_ports',
                        'started_at', 'ended_at', 'duration_ms', 'child_run_id'}
     def event_payload(event):
         payload = event.get('payload') or {}
+        if workspace_events:
+            project = getattr(live[0], 'project_workflow_event', None)
+            return project(event, live[3]) if project else {}
         return payload if is_admin else {key: value for key, value in payload.items() if key in business_fields}
 
     events = [
@@ -647,7 +689,7 @@ def build_workflow_v2_resume_plan(
     version_row = fetch_one(
         conn,
         """
-        SELECT sv.compiled_dsl_json, s.owner_user_id, s.updated_by
+        SELECT sv.compiled_dsl_json, sv.authoring_meta_json, sv.runtime_mode, s.owner_user_id, s.updated_by
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
         WHERE sv.skill_id = %s AND sv.skill_version_id = %s
@@ -659,6 +701,10 @@ def build_workflow_v2_resume_plan(
     owner = str(version_row.get("owner_user_id") or version_row.get("updated_by") or "")
     if not (is_admin or owner == user_id):
         raise PermissionError("resource_access_denied")
+
+    from app.services.managed_workflow import definition as managed_definition
+    if managed_definition(version_row) is not None:
+        return blocked('workspace_workflow_trial_in_workspace')
 
     stored = loads_json(version_row.get("compiled_dsl_json"), {}) or {}
     if not is_workflow_v2_definition(stored):
@@ -818,7 +864,7 @@ def build_workflow_v2_publish_result(
     row = fetch_one(
         conn,
         """
-        SELECT sv.skill_version_id, sv.version_label, sv.is_published, sv.release_note,
+        SELECT sv.skill_version_id, sv.version_label, sv.is_published, sv.release_note, sv.runtime_mode,
                sv.compiled_dsl_json, sv.authoring_meta_json, s.owner_user_id, s.updated_by, s.skill_name
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
@@ -869,17 +915,21 @@ def build_workflow_v2_publish_result(
             )
 
     test_record: dict[str, Any] | None = None
-    try:
-        matched = match_workflow_v2_proof_runs(
-            conn,
-            skill_id=skill_id,
-            version_id=version_id,
-            workflow_definition=definition,
-            owner_user_id=owner,
-        )
-        details = matched.get("matched_details") or []
-    except Exception:  # noqa: BLE001 - a receipt must not fail on a probe
-        details = []
+    from app.services import managed_workflow, skill_reference_scope_service as references
+    details = []
+    if managed_workflow.definition(row) is not None:
+        approval = references.meta(row).get('workspace_review_approval') or {}
+        if approval.get('version_id') == version_id and approval.get('run_id'):
+            details = [dict(run_id=approval['run_id'], ended_at=approval['trial_ended_at'])]
+            published_at = approval['approved_at']
+            published_by_user_id = approval['approver_user_id']
+    else:
+        try:
+            matched = match_workflow_v2_proof_runs(conn, skill_id=skill_id, version_id=version_id,
+                workflow_definition=definition, owner_user_id=owner)
+            details = matched.get('matched_details') or []
+        except Exception:  # noqa: BLE001 - a receipt must not fail on a probe
+            details = []
     if details:
         # Several runs can jointly cover mutually exclusive write branches; the
         # newest is the one named, and "real" wins over "sample" because a real

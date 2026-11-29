@@ -10,6 +10,7 @@ import hashlib
 import json
 import logging
 import shutil
+from tempfile import TemporaryDirectory
 from pathlib import Path
 from typing import Any
 
@@ -159,7 +160,7 @@ def create_version_snapshot(conn: Any, skill_id: str, version_id: str) -> dict:
         raise
 
 
-def _create_version_snapshot(conn: Any, skill_id: str, version_id: str) -> dict:
+def _create_version_snapshot(conn: Any, skill_id: str, version_id: str, *, stage: Path | None = None) -> dict:
     """Export skill version content as immutable snapshot files.
 
     Returns manifest dict. Writes files to storage/skill-snapshots/{skill_id}/{version_id}/.
@@ -172,12 +173,13 @@ def _create_version_snapshot(conn: Any, skill_id: str, version_id: str) -> dict:
 
     from app.services.decision_rules_lifecycle import read_bundle_rules
     read_bundle_rules(version)
-    snapshot_dir = _version_snapshot_dir(skill_id, version_id)
+    destination = _version_snapshot_dir(skill_id, version_id)
+    snapshot_dir = stage or destination
     source_dir = snapshot_dir / "source"
     compiled_dir = snapshot_dir / "compiled"
 
     # Immutability: refuse to overwrite an existing snapshot
-    if snapshot_dir.exists():
+    if stage is None and snapshot_dir.exists():
         manifest_path = snapshot_dir / "manifest.json"
         if manifest_path.exists():
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -254,11 +256,14 @@ def _create_version_snapshot(conn: Any, skill_id: str, version_id: str) -> dict:
         "pack_format": str(version.get("pack_format", "")),
         "source_files": source_files,
         "compiled_files": compiled_files,
-        "bundle_root_path": str(snapshot_dir / "bundle") if bundle_files else None,
+        "bundle_root_path": str(destination / "bundle") if bundle_files else None,
         "bundle_files": bundle_files,
     }
     manifest_content = json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8")
     (snapshot_dir / "manifest.json").write_bytes(manifest_content)
+
+    if stage is not None:
+        return manifest
 
     # Update DB
     _ensure_db_columns(conn, version_id, content_digest, str(snapshot_dir))
@@ -268,6 +273,83 @@ def _create_version_snapshot(conn: Any, skill_id: str, version_id: str) -> dict:
                 len(source_files), len(compiled_files), len(bundle_files))
 
     return manifest
+
+
+def _verify_snapshot_directory(root: Path, manifest: dict, *, skill_id: str, version_id: str) -> None:
+    if (manifest.get('skill_id'), manifest.get('version_id')) != (skill_id, version_id):
+        raise ValueError('workspace_snapshot_identity_mismatch')
+    expected = {'manifest.json'}
+    hashes = []
+    for group, directory, field in (('source_files', 'source', 'name'), ('compiled_files', 'compiled', 'name'),
+                                    ('bundle_files', 'bundle', 'path')):
+        for entry in manifest[group]:
+            relative = Path(entry[field])
+            key = (Path(directory) / relative).as_posix()
+            if (relative.is_absolute() or '..' in relative.parts or not relative.parts or key in expected
+                    or (field == 'name' and len(relative.parts) != 1)):
+                raise ValueError('workspace_snapshot_path_unsafe')
+            expected.add(key)
+            path = root / key
+            if (not path.is_file() or any(parent.is_symlink() for parent in (path, *path.parents)
+                                          if parent == root or root in parent.parents)):
+                raise ValueError('workspace_snapshot_incomplete')
+            data = path.read_bytes()
+            if (len(data), _file_sha256(data)) != (entry['size'], entry['sha256']):
+                raise ValueError('workspace_snapshot_hash_mismatch')
+            hashes.append(entry['sha256'])
+    paths = list(root.rglob('*'))
+    if (any(path.is_symlink() for path in paths)
+            or {path.relative_to(root).as_posix() for path in paths if path.is_file()} != expected):
+        raise ValueError('workspace_snapshot_manifest_mismatch')
+    if manifest['content_digest'] != 'sha256:' + _file_sha256('|'.join(sorted(hashes)).encode()):
+        raise ValueError('workspace_snapshot_digest_mismatch')
+
+
+def verify_strict_snapshot(skill_id: str, version_id: str, *, digest: str | None = None) -> dict:
+    root = _version_snapshot_dir(skill_id, version_id)
+    if any(path.is_symlink() for path in (root, root.parent, root.parent.parent, root / 'manifest.json')):
+        raise ValueError('workspace_snapshot_path_unsafe')
+    try:
+        manifest = get_version_snapshot(skill_id, version_id)
+        if not manifest:
+            raise ValueError('workspace_snapshot_incomplete')
+        _verify_snapshot_directory(root, manifest, skill_id=skill_id, version_id=version_id)
+        bundle_root = str(root / 'bundle') if manifest['bundle_files'] else None
+        if manifest['bundle_root_path'] != bundle_root or (digest and manifest['content_digest'] != digest):
+            raise ValueError('workspace_snapshot_digest_mismatch')
+    except (OSError, KeyError, TypeError) as exc:
+        raise ValueError('workspace_snapshot_incomplete') from exc
+    return manifest
+
+
+def create_strict_snapshot(conn: Any, skill_id: str, version_id: str) -> dict:
+    """Under the Version lock, install a complete snapshot or verify an exact retry."""
+    destination = _version_snapshot_dir(skill_id, version_id)
+    if any(path.is_symlink() for path in (destination, destination.parent, destination.parent.parent)):
+        raise ValueError('workspace_snapshot_path_unsafe')
+    existing = verify_strict_snapshot(skill_id, version_id) if destination.exists() else None
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix='.snapshot-', dir=destination.parent) as temp:
+        stage = Path(temp) / 'version'
+        manifest = _create_version_snapshot(conn, skill_id, version_id, stage=stage)
+        _verify_snapshot_directory(stage, manifest, skill_id=skill_id, version_id=version_id)
+        if existing:
+            if any(existing[field] != manifest[field] for field in (
+                    'source_files', 'compiled_files', 'bundle_files', 'content_digest')):
+                raise ValueError('workspace_snapshot_retry_mismatch')
+            manifest = existing
+        else:
+            stage.rename(destination)
+    _ensure_db_columns(conn, version_id, manifest['content_digest'], str(destination))
+    return manifest
+
+
+def strict_snapshot_metadata(skill_id: str, version_id: str) -> dict | None:
+    root = _version_snapshot_dir(skill_id, version_id)
+    if not root.exists() and not root.is_symlink():
+        return None
+    verify_strict_snapshot(skill_id, version_id)
+    return json.loads((root / 'source' / 'authoring_meta.json').read_bytes())
 
 
 # ---------------------------------------------------------------------------

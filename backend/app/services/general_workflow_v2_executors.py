@@ -1817,13 +1817,22 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
         ctx.user_table_child = {'run_id': child_run_id, 'skill_id': frozen['skill_id'],
                                 'skill_version_id': frozen['skill_version_id'], 'status': 'running'}
     with ctx.conn_factory() as conn:
-        child_version = _accessible_frozen_child(
-            conn,
-            frozen=frozen,
-            user_id=ctx.user_id,
-            is_admin=ctx.is_admin,
-            draft_parent_id=ctx.parent_skill_id if ctx.document_section_definition is not None and ctx.run_purpose == 'studio_eval' else None,
-        )
+        managed = 'workspace_step' in frozen
+        if managed:
+            from app.services.managed_workflow import parent_step
+            try:
+                _, _, child_version = parent_step(conn, parent_run_id=ctx.parent_run_id,
+                    node_id=node_id, user_id=ctx.user_id, starting=True)
+            except ValueError as exc:
+                raise NodeFailure('workflow_skill_unavailable', '该步骤的材料或版本发生变化') from exc
+        else:
+            child_version = _accessible_frozen_child(
+                conn,
+                frozen=frozen,
+                user_id=ctx.user_id,
+                is_admin=ctx.is_admin,
+                draft_parent_id=ctx.parent_skill_id if ctx.document_section_definition is not None and ctx.run_purpose == 'studio_eval' else None,
+            )
         if not child_version:
             raise NodeFailure("workflow_skill_unavailable", "该能力当前不可用或无权调用")
         if frozen_limits is not None:
@@ -1842,6 +1851,7 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
 
         from app.services.patient_record_publish_service import has_encounter_input
         encounter_child = has_encounter_input(child_version)
+        workspace_child = (node_id, ctx.user_table_item['item_key'] if ctx.user_table_item else 'root')
         if encounter_child:
             from app.services.encounter_skill_run_launch import create_child, execute_child
             try:
@@ -1850,7 +1860,8 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
                     inputs={k: encoded[k] if k in encoded else v.value for k, v in mapping.items()},
                     user_id=ctx.user_id, parent_run_id=ctx.parent_run_id, content_hash=frozen.get('content_hash'),
                     safe_mode=ctx.safe_mode, options={'_source': 'workflow_v2',
-                        'workflow_parent_run_id': ctx.parent_run_id, 'workflow_node_id': node_id})
+                        'workflow_parent_run_id': ctx.parent_run_id, 'workflow_node_id': node_id},
+                    **({'workflow_child': workspace_child} if managed else {}))
                 child_run_id = created['run_id']
                 if frozen_limits is not None:
                     saved_child=fetch_one(conn,'SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s',(child_run_id,))
@@ -1920,6 +1931,7 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
                     # later child release must not retarget or invalidate it.
                     lifecycle_enforcement="allow_non_active",
                     run_purpose=ctx.run_purpose,
+                    **({'workflow_child': workspace_child} if managed else {}),
                     **({'execution_check': ctx.check_budget} if ctx.user_table_item is not None else {}),
                     options_override={
                         "_source": "workflow_v2",

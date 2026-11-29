@@ -711,7 +711,8 @@ def _post_chat_completion_to_target(
             legacy_enable_thinking=getattr(target.settings, "llm_enable_thinking", False),
         )
 
-    from app.services.runtime_limits import admit_target_payload
+    from app.services.runtime_limits import admit_target_payload, clamp_workspace_trial_payload
+    clamp_workspace_trial_payload(target, payload)
     capacity = admit_target_payload(target, payload)
     generation_params = {
         "runtime_capacity": capacity,
@@ -743,7 +744,9 @@ def _post_chat_completion_to_target(
     _read_timeout = timeout or target.settings.llm_timeout_seconds
     with httpx.Client(timeout=httpx.Timeout(_read_timeout, connect=min(10.0, _read_timeout))) as client:
         for attempt in range(attempts):
-            from app.services.runtime_limits import reserve_pool, record_pool_usage
+            from app.services.runtime_limits import (
+                reserve_pool, record_pool_usage, reserve_workspace_trial_attempt, settle_workspace_trial_attempt,
+            )
             from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET
             loop = ACTIVE_TOOL_LOOP_BUDGET.get()
             loop_reserved = loop.reserve_attempt(payload) if loop else None
@@ -766,6 +769,7 @@ def _post_chat_completion_to_target(
                     "payload": payload,
                 },
             )
+            workspace_reservation = reserve_workspace_trial_attempt(target, payload, f'{logical_call_id}:{attempt}')
             try:
                 resp = guarded_post(client,
                     target.url, settings=target.settings, resolved=target.resolved, api_base=target.api_base,
@@ -789,6 +793,7 @@ def _post_chat_completion_to_target(
                     response_payload=data,
                 )
                 usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+                settle_workspace_trial_attempt(workspace_reservation, usage)
                 record_pool_usage(pool_reservation, usage)
                 if loop:
                     loop.record_usage(loop_reserved, usage)
