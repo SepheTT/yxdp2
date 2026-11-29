@@ -156,7 +156,7 @@ def render_object(obj):
     return '\n'.join(lines)
 
 
-def read_material(conn, inputs, user_id, *, tool_definitions=None):
+def read_material(conn, inputs, user_id, *, tool_definitions=None, allow_partial=False):
     from app.services.table_review_entry_service import file_path
     from app.services.patient_record_run_context import load_user
     from app.services.table_prescription_material import prepare_table_prescriptions
@@ -175,7 +175,7 @@ def read_material(conn, inputs, user_id, *, tool_definitions=None):
         data_start_row=mapping['data_start_row'], column_mapping=mapping['column_mapping'],
         mapping_version=mapping['mapping_version'], group_key_field=mapping.get('group_key_field'),supply_days_mapping=mapping.get('supply_days_mapping'),
         group_continuation=mapping.get('group_continuation'), tool_inputs=mapping.get('tool_inputs'),
-        tool_definitions=tool_definitions)
+        tool_definitions=tool_definitions, allow_partial=allow_partial)
 
 
 def budget_seconds(count, marker):

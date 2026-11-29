@@ -322,6 +322,8 @@ def freeze(contract, objects, *, complete, generation, context, version_id):
         run_id=context['general_run_id'], skill_version_id=version_id)
     if contract.get('skill_rule_basis'):
         snapshot['skill_rule_basis'] = contract['skill_rule_basis']
+    if context.get('material_gaps'):
+        snapshot['material_gaps'] = deepcopy(context['material_gaps'])
     if contract.get('local_rules'):
         snapshot['local_rule_snapshot'] = dict(skill_version_id=version_id,rules=deepcopy(contract['local_rules']))
     snapshot['snapshot_hash'] = digest(snapshot)
@@ -818,6 +820,7 @@ def table_host_input(conn, run_id, user_input, binding=None):
     text coordinates, not fabricated spreadsheet coordinates.
     """
     from app.core.database import fetch_one, loads_json
+    from app.services.table_prescription_material import frozen_source_identity
     if binding is None:
         text = str(user_input or '')
         if not text.strip():
@@ -826,6 +829,9 @@ def table_host_input(conn, run_id, user_input, binding=None):
         return dict(item_key=identity, file_id='input:'+identity, file_hash=identity,
             sheet='输入文字', source_type='entered_text', row_indices=[1],
             rows=[dict(row=1, original_text=text)], gaps=[])
+    if binding.get('kind') == 'workspace_trial':
+        from app.services.authoring_workspace_table import frozen_run_source
+        return frozen_run_source(conn, run_id, binding)[1]
     child = fetch_one(conn, 'SELECT parent_run_id,user_id FROM general_runs WHERE run_id=%s', (run_id,))
     if not child or child['parent_run_id'] != binding['parent_run_id']:
         raise ItemIdentityError('check_items_table_parent_invalid')
@@ -842,12 +848,12 @@ def table_host_input(conn, run_id, user_input, binding=None):
     if saved_child.get('run_id') != run_id:
         raise ItemIdentityError('check_items_table_child_invalid')
     obj = loads_json(row['frozen_input_json'], {})
-    refs = list(obj.get('cell_refs', {}).values())
-    identities = {(r['file_id'], r['file_hash'], r['sheet']) for r in refs}
-    if obj.get('item_key') != binding['item_key'] or len(identities) != 1:
+    if obj.get('item_key') != binding['item_key']:
         raise ItemIdentityError('check_items_table_file_invalid')
-    file_id, file_hash, sheet = next(iter(identities))
-    return dict(obj, file_id=file_id, file_hash=file_hash, sheet=sheet, source_type='spreadsheet')
+    try:
+        return dict(obj, **frozen_source_identity(obj))
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ItemIdentityError('check_items_table_file_invalid') from exc
 
 
 def bind_table_input(accumulator, obj, *, conn, user_id, budget, steps, version_id, revalidate=None):
@@ -862,6 +868,8 @@ def bind_table_input(accumulator, obj, *, conn, user_id, budget, steps, version_
     table_ref = {k:deepcopy(obj[k]) for k in ('file_id','file_hash','sheet','item_key','row_indices','source_type')}
     delivery = DocumentDelivery(registry,budget,steps)
     context = dict(general_run_id=accumulator.run_id,user_id=user_id,table_ref=table_ref)
+    if 'unreadable_cells' in obj:
+        context['material_gaps'] = deepcopy(obj.get('gaps') or [])
     if accumulator.item_contract.get('skill_rule_basis'):
         context['skill_rule_basis'] = accumulator.item_contract['skill_rule_basis']
     originals, sources = [], []

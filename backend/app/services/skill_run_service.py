@@ -759,6 +759,7 @@ async def stream_skill_run(
     run_purpose: str = "production_review",
     reserved_run_id: str | None = None,
     expected_material_revision: str | None = None,
+    table_object_binding: dict | None = None,
 ) -> tuple[str, AsyncGenerator[str, None]]:
     """Execute a formal skill run with audit trail, returning (run_id, stream).
 
@@ -792,7 +793,18 @@ async def stream_skill_run(
         supplementary_files=supplementary_files, case_id=case_id,
     )
     runtime_payload = dict(runtime_options) if isinstance(runtime_options, dict) else {}
+    runtime_payload.pop('_table_object_binding', None)
+    if isinstance(runtime_payload.get('options'), dict):
+        runtime_payload['options'] = {k: v for k, v in runtime_payload['options'].items()
+                                      if k != '_table_object_binding'}
     run_id = reserved_run_id or str(uuid.uuid4())
+    if table_object_binding is not None:
+        if (not reserved_run_id or run_purpose != 'studio_eval' or runtime_file_ids or supplementary_files
+                or table_object_binding.get('kind') != 'workspace_trial'
+                or table_object_binding.get('run_id') != run_id
+                or table_object_binding.get('version_id') != version.get('skill_version_id')):
+            raise ValueError('check_items_table_binding_invalid')
+        runtime_payload['_table_object_binding'] = table_object_binding
     from app.services.per_check_packet_contract import reject_external_packet_options
     reject_external_packet_options(runtime_payload)
     skill_run_context = runtime_payload.get("skill_run_context") if isinstance(runtime_payload.get("skill_run_context"), dict) else {}
@@ -888,7 +900,7 @@ async def stream_skill_run(
             ),
             (skill_id, selected_table_ids) if selected_table_ids else (skill_id,),
         ))
-        if not encounter_input and not bound_files and not runtime_files and not has_bundle and not frc.get("has_visible_samples") and not has_data_tables:
+        if not encounter_input and not table_object_binding and not bound_files and not runtime_files and not has_bundle and not frc.get("has_visible_samples") and not has_data_tables:
             raise ValueError("NO_BOUND_FILES")
         if bound_files:
             bound_files_snapshot = freeze_bound_files_snapshot(bound_files)

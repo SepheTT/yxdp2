@@ -198,6 +198,7 @@ def inspect_table(path, sheet=None, *, generic=True, confirmed_header_rows=None,
 
 def frozen_source_table(conn, marker, frozen, *, user_id, is_admin):
     """Materialize only the mapped, frozen columns and rows with proven physical coordinates."""
+    from app.services.table_prescription_material import FORMULA_GAP, frozen_source_identity
     from app.services.table_submission_codec import table_cells, table_row_original
 
     try:
@@ -207,7 +208,7 @@ def frozen_source_table(conn, marker, frozen, *, user_id, is_admin):
         file_id = inputs['file']
         row_indices = frozen['row_indices']
         refs = frozen['cell_refs']
-        if not (file_id and sheet and header_rows and columns and row_indices and refs):
+        if not (file_id and sheet and header_rows and columns and row_indices):
             return None
         data_start = mapping['data_start_row']
         if type(data_start) is not int or data_start <= max(header_rows) or min(row_indices) < data_start:
@@ -215,22 +216,25 @@ def frozen_source_table(conn, marker, frozen, *, user_id, is_admin):
         columns = {field: col.upper() for field, col in columns.items()}
         if len(set(columns.values())) != len(columns) or row_indices != sorted(set(row_indices)):
             return None
-        identities = {(ref['file_id'], ref['file_hash'], ref['sheet']) for ref in refs.values()}
-        if len(identities) != 1:
-            return None
-        frozen_file, frozen_hash, frozen_sheet = next(iter(identities))
-        if (frozen_file, frozen_sheet) != (file_id, sheet) or not frozen_hash:
+        identity = frozen_source_identity(frozen)
+        frozen_hash = identity['file_hash']
+        if (identity['file_id'], identity['sheet']) != (file_id, sheet) or not frozen_hash:
             return None
         # Require exactly one frozen coordinate for every displayed grid position.
         coords = {f'{col}{row}': field for row in row_indices for field, col in columns.items()}
         cells = {ref['coordinate']: ref for ref in refs.values()}
-        if (len(cells) != len(refs) or cells.keys() != coords.keys()
-                or any(cells[coord]['field'] != field for coord, field in coords.items())):
+        unreadable = frozen.get('unreadable_cells', [])
+        gaps = {cell['coordinate']: cell for cell in unreadable}
+        if (len(cells) != len(refs) or len(gaps) != len(unreadable) or cells.keys() & gaps.keys()
+                or cells.keys() | gaps.keys() != coords.keys()
+                or any((cells.get(coord) or gaps[coord])['field'] != field for coord, field in coords.items())):
             return None
         frozen_rows = {row['row']: row for row in frozen['rows']}
         if sorted(frozen_rows) != row_indices or len(frozen_rows) != len(frozen['rows']):
             return None
         aliases = {(cell['row'], cell['column']): cell for cell in table_cells(frozen)}
+        if {f'{columns[field]}{row}' for row, field in aliases} != cells.keys():
+            return None
         path = Path(file_path(conn, file_id, user_id, is_admin))
         source_bytes = path.read_bytes()
         if hashlib.sha256(source_bytes).hexdigest() != frozen_hash:
@@ -244,10 +248,17 @@ def frozen_source_table(conn, marker, frozen, *, user_id, is_admin):
         if (len(headers) != len(columns) or not any(level['text'].strip() for col in headers for level in col['levels'])):
             return None
         rows = []
-        for row, values in inspected['rows'].items():
+        for row, values in sorted(inspected['rows'].items()):
             shown = []
             for col in headers:
                 physical = values[col['column']]
+                gap = gaps.get(physical['coordinate'])
+                if gap:
+                    if not physical['formula'] or physical['anchor'] != gap['anchor'] or gap['reason'] != FORMULA_GAP:
+                        return None
+                    shown.append(dict(column=col['column'], coordinate=physical['coordinate'], anchor=physical['anchor'],
+                                      text='', value='', unreadable_reason=FORMULA_GAP))
+                    continue
                 saved = cells[physical['coordinate']]
                 alias = aliases[row, col['field']]
                 if (physical['formula'] or physical['anchor'] != saved.get('anchor')

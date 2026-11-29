@@ -68,6 +68,16 @@ def _expect(ws, expected):
         raise forms.AuthoringFormError('workspace_revision_conflict', 409)
 
 
+def _resolve_material(conn, ws, adapter, material, *, user_id):
+    from types import MappingProxyType
+
+    resolver = getattr(adapter, 'resolve_workspace_material', None)
+    if resolver:
+        context = dict(root_id=ws['root_id'], adapter_materials=deepcopy(ws.get('adapter_materials') or {}))
+        return resolver(conn, MappingProxyType(context), material, user_id=user_id)
+    return adapter.resolve_material(conn, material, user_id=user_id)
+
+
 def create_workspace(conn, *, create_request_id, adapter_key, form, user_id, is_admin=False):
     require_workspace_writes()
     adapter = ADAPTERS.get(adapter_key)
@@ -123,7 +133,7 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
     forms.validate_file_references(conn, editable, user_id=user_id, is_admin=is_admin)
     if materials is not None:
         # The server resolves the revision when first selected and rechecks it on later writes.
-        ws['materials'] = {key: adapter.resolve_material(conn, value, user_id=user_id)
+        ws['materials'] = {key: _resolve_material(conn, ws, adapter, value, user_id=user_id)
                            for key, value in materials.items() if value is not None}
     if shape is not None:
         _, ws['shape'] = adapter.prepare_form(editable, shape)
@@ -222,7 +232,7 @@ def project_workspace(conn, row, *, user_id, is_admin):
     materials = {}
     for slot, ref in ws['materials'].items():
         try:
-            materials[slot] = adapter.resolve_material(conn, ref, user_id=user_id)
+            materials[slot] = _resolve_material(conn, ws, adapter, ref, user_id=user_id)
         except (HTTPException, forms.AuthoringFormError):
             continue
     attempts = []
@@ -578,6 +588,8 @@ def reserve_attempt(conn, *, root_id, user_id, is_admin, request_key, expected_w
             conn.commit()
             return dict(active, request_key=active_key)
         material = previous['material']
+        if revision_material := getattr(adapter, 'revision_material', None):
+            material = revision_material(ws, previous)
         prepared, shape, members, source_fields = _revision_source(conn, ws, adapter, previous, user_id=user_id, is_admin=is_admin)
         if prepared is None:
             conn.commit()
@@ -606,7 +618,7 @@ def reserve_attempt(conn, *, root_id, user_id, is_admin, request_key, expected_w
             prepared, shape = adapter.prepare_form(form, shape)
     if material is None:
         raise forms.AuthoringFormError('workspace_material_required', 409)
-    adapter.resolve_material(conn, material, user_id=user_id)
+    _resolve_material(conn, ws, adapter, material, user_id=user_id)
     attempt = dict(purpose=purpose, request_digest=request_hash, run_id=str(uuid4()), base=base,
                    current_at_reservation=current,
                    material=material, sequence=len(ws['attempts']), shape=shape,
@@ -615,6 +627,8 @@ def reserve_attempt(conn, *, root_id, user_id, is_admin, request_key, expected_w
     if prepared is None:
         attempt.update({field: previous[field] for field in ('source_draft_id', 'version_id', 'skill_id')})
         attempt['reference_readiness'] = previous.get('reference_readiness', {})
+        if 'source_context_hash' in previous:
+            attempt['source_context_hash'] = previous['source_context_hash']
     else:
         source = forms.create_form(conn, create_request_id=str(uuid4()), form=prepared,
             user_id=user_id, is_admin=is_admin, _workspace_source=dict(root_id=root_id, request_key=request_key))
@@ -695,12 +709,17 @@ async def start_attempt(conn, *, root_id, actor, **payload):
     source, basis = _exact_source(conn, ws, attempt, user_id=user_id, is_admin=is_admin)
     if validate := getattr(adapter, 'validate_trial_basis', None):
         validate(conn, basis, attempt, user_id=user_id, is_admin=is_admin)
-    material = adapter.resolve_material(conn, attempt['material'], user_id=user_id)
+    material = _resolve_material(conn, ws, adapter, attempt['material'], user_id=user_id)
+    launch = getattr(adapter, 'preview_launch_kwargs', None)
+    launch_kwargs = launch(ws, attempt, material) if launch else {
+        'expected_material_revision': material.get('source_revision')}
+    if set(launch_kwargs) - {'expected_material_revision', 'table_object_binding'}:
+        raise forms.AuthoringFormError('workspace_material_invalid', 422)
     args = preview_call(skill_id=attempt['skill_id'], version_id=attempt['version_id'], version=version, material=material, adapter=adapter,
                         author_text=source.authoring_entry.original_text)
     try:
         response = await start_saved_version_preview(conn, *args, current_user=actor,
-            reserved_run_id=attempt['run_id'], expected_material_revision=material['source_revision'])
+            reserved_run_id=attempt['run_id'], **launch_kwargs)
     except UniqueViolation:
         conn.rollback()
         if _preview(conn, attempt, user_id=user_id, is_admin=is_admin) is None:

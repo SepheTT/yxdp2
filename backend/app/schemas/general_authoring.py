@@ -284,6 +284,7 @@ class AuthoringOutputSchema(BaseModel):
     model_config_values: dict[str, Any] = Field(default_factory=dict, alias="model_config")
     result_contract: ResultContract
     batch_report: BatchReportRequirement | None = None
+    table_input_policy: dict[str, Any] | None = None
     author_shape: AuthorShape | None = None
     decision_rules: DecisionRulesDeclaration | None = None
 

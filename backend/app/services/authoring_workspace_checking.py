@@ -14,7 +14,7 @@ from app.schemas.authoring_light import CoreAnswer, CoreKey
 from app.services import authoring_light as light, authoring_runtime_bridge as bridge
 from app.services import skill_reference_scope_service as reference_scope
 from app.services.authoring_form_service import AuthoringFormError
-from app.services.authoring_workspace_core import result_units
+from app.services.authoring_workspace_core import legacy_material_revision, result_units
 from app.services.result_display import ResultDisplay, item_status, object_label, reader_text
 from app.services.skill_reference_scope_service import digest
 
@@ -517,7 +517,7 @@ def resolve_material(conn, material, *, user_id):
 
     if material.get('adapter_key') != KEY:
         raise AuthoringFormError('workspace_material_invalid')
-    version, parse = authorized_version(conn, material['material_id'], material['material_revision'], load_user(conn, user_id))
+    version, parse = authorized_version(conn, material['material_id'], legacy_material_revision(material), load_user(conn, user_id))
     parse_id = str(parse['parse_run_id'])
     if material.get('source_revision') not in (None, parse_id):
         raise AuthoringFormError('workspace_material_changed', 409)

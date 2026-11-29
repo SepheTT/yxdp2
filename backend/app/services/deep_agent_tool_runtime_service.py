@@ -4511,11 +4511,17 @@ def run_tool_runtime_agent(
                         '整张表格请用发布时自动生成的“·表格批量”入口上传运行；'
                         '只核对一个对象时，请把它的内容粘贴为文字，不带附件再发送。')
                 obj = table_host_input(host_conn,run_id,user_input,table_object_binding)
+                from app.services.authoring_workspace_table import policy_for
+                if policy := policy_for(version_meta):
+                    obj = {**obj, 'check_fields': policy['check_fields']}
+                    prompt += ('\n本版只使用已提供的原表值。需要先做固定换算或跨对象计算的，'
+                               '说明缺少哪个已核实值，保留相应项待人工。')
                 table_rows.registry = dispatch_ctx.knowledge_receipt_registry
                 table_original_message = bind_table_input(table_rows,obj,conn=host_conn,
                     user_id=run_tool_context.user_id,budget=loop_budget,steps=trace_steps,
                     version_id=version_meta.get('skill_version_id'),
-                    revalidate=lambda:table_host_input(host_conn,run_id,user_input,table_object_binding))
+                    revalidate=lambda: {**table_host_input(host_conn,run_id,user_input,table_object_binding),
+                        **({'check_fields': policy['check_fields']} if policy else {})})
                 dispatch_ctx.knowledge_receipt_registry = table_rows.registry
                 prompt += item_prompt(items_contract, allow_cell_refs=table_rows.allow_cell_refs)
                 allowed = {'append_table_rows','search_skill_kb','read_skill_kb_section','read_skill_rules'} | REFERENCE_DATA_TOOLS

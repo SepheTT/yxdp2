@@ -599,6 +599,9 @@ def _output_schema(spec: dict[str, Any]) -> dict[str, Any]:
     if raw.get("author_shape") is not None:
         from app.schemas.author_shape import AuthorShape
         schema["author_shape"] = AuthorShape.model_validate(raw["author_shape"]).model_dump()
+    from app.services.authoring_workspace_table import POLICY_KEY, InputPolicy
+    if raw.get(POLICY_KEY) is not None:
+        schema[POLICY_KEY] = InputPolicy.model_validate(raw[POLICY_KEY]).model_dump(mode='json', exclude_none=True)
     if raw.get('decision_rules') is not None:
         from app.services.decision_rules_lifecycle import declaration
         schema['decision_rules'] = declaration({'output_schema': raw})

@@ -70,7 +70,7 @@ def allowed_review(conn, version, run_id=None, *, lock=False):
     return bool(allowed), run_id
 
 
-def preview_attempt(conn, row):
+def preview_attempt(conn, row, *, include_adapter=False):
     snapshot = loads_json(row.get('skill_version_snapshot_json'), {}) or {}
     if not snapshot.get('_workspace_root_id'):
         return None
@@ -83,4 +83,5 @@ def preview_attempt(conn, row):
         return False
     attempt = next((a for a in root['attempts'] if a['run_id'] == row['run_id']), None)
     current = (root['workspace'].get('current') or {}).get('run_id') == row['run_id']
-    return dict(current=current, purpose=attempt['purpose'] if attempt else None) if attempt else {}
+    return dict(current=current, purpose=attempt['purpose'],
+                **({'adapter_key': root['workspace']['adapter_key']} if include_adapter else {})) if attempt else {}

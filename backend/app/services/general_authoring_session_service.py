@@ -3175,7 +3175,7 @@ def _model_organize_checks(conn, session, *, raw, user_id, client, bound_referen
     return draft
 
 
-def organize_checks(conn, session, *, raw, user_id, llm_client=None, bound_reference_file_ids=()):
+def organize_checks(conn, session, *, raw, user_id, llm_client=None, bound_reference_file_ids=(), sealed_ledger=False):
     """Host splits numbered originals; the model only names those fixed items."""
     from app.services.skill_brief import scoped_table_checks
     client = llm_client or LLMClient()
@@ -3212,7 +3212,7 @@ def organize_checks(conn, session, *, raw, user_id, llm_client=None, bound_refer
             else:
                 check.pop('no_concern_requires_tools', None)
     from app.services.check_runner.contract import authoring_enabled, legacy_checks
-    if not authoring_enabled():
+    if sealed_ledger or not authoring_enabled():
         contract = {'checks': legacy_checks(checks)}
         if any(not isinstance(c.get('source_quote'),str) or not c['source_quote'].strip() or c['source_quote'] not in raw
                for c in contract['checks']):

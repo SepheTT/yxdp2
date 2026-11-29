@@ -1,11 +1,28 @@
 """Task-independent feedback, edit and exact-version preview contracts."""
 from copy import deepcopy
+from dataclasses import dataclass
 import re
+from uuid import UUID
 
 from app.services.authoring_annotation_service import locate_quote, utf16_length, utf16_slice
 from app.services.authoring_assist_store import CHOICES
 from app.services.authoring_form_service import AuthoringFormError
 from app.services.skill_reference_scope_service import digest
+
+
+@dataclass(frozen=True)
+class IdentificationQuestion:
+    key: str
+    question: str
+    source_quotes: tuple[str, ...] = ()
+    entry_hint: str | None = None
+
+
+def legacy_material_revision(material):
+    try:
+        return str(UUID(material['material_revision']))
+    except (KeyError, ValueError, TypeError, AttributeError) as exc:
+        raise AuthoringFormError('workspace_material_invalid', 422) from exc
 
 
 def result_units(run_id, parts):

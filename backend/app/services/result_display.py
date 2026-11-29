@@ -24,6 +24,7 @@ class ResultDisplay(BaseModel):
     model_config = {'extra': 'forbid'}
     shown: list[Status] = Field(default_factory=lambda: list(DEFAULT_SHOWN), description='逐条列出：默认有问题、需人工和没查成；可加入正常项。')
     counts: list[Status] = Field(default_factory=lambda: list(DEFAULT_COUNTS), description='只计数：默认正常、不适用、范围外；不展开理由，内部覆盖仍全量记录。')
+    labels: dict[Status, str] | None = None
 
     @model_validator(mode='after')
     def partition(self):
@@ -31,6 +32,8 @@ class ResultDisplay(BaseModel):
         if (len(values) != len(set(values)) or set(values) != set(DEFAULT_SHOWN + DEFAULT_COUNTS)
                 or not set(DEFAULT_SHOWN) <= set(self.shown)):
             raise ValueError('result_display_partition_invalid')
+        if self.labels is not None and any(not label.strip() or len(label) > 80 for label in self.labels.values()):
+            raise ValueError('result_display_label_invalid')
         return self
 
 
@@ -41,7 +44,7 @@ def is_check_contract(contract):
 
 
 def display_for(contract=None):
-    return ResultDisplay.model_validate((contract or {}).get('display') or {}).model_dump()
+    return ResultDisplay.model_validate((contract or {}).get('display') or {}).model_dump(exclude_none=True)
 
 
 def normalize_display(contract):
