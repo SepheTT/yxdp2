@@ -528,11 +528,12 @@ def _current_revision_feedback(conn, ws, adapter, attempt, *, user_id, is_admin)
     if changes and feedback.get('base_version_id') not in (None, attempt['version_id']):
         raise forms.AuthoringFormError('workspace_result_changed', 409)
     adopted = {change['mark_id'] for change in changes if change.get('choice') in ('apply', 'self')}
-    stale = adopted & _stale_feedback(run_id, units, feedback)
+    retry_marked = getattr(adapter, 'retry_marked_feedback', lambda _: False)(feedback)
+    stale = ({mark['mark_id'] for mark in feedback['marks']} if retry_marked else adopted) & _stale_feedback(run_id, units, feedback)
     if stale:
         raise forms.AuthoringFormError('workspace_result_changed', 409, detail={
             'code': 'workspace_result_changed', 'mark_ids': sorted(stale)})
-    if {mark['mark_id'] for mark in feedback.get('marks', [])} != {change['mark_id'] for change in changes}:
+    if not retry_marked and {mark['mark_id'] for mark in feedback.get('marks', [])} != {change['mark_id'] for change in changes}:
         raise forms.AuthoringFormError('workspace_diagnosis_required', 409)
     if adopted and feedback.get('base_version_id') != attempt['version_id']:
         raise forms.AuthoringFormError('workspace_result_changed', 409)

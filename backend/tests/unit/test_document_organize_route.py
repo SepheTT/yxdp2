@@ -48,9 +48,12 @@ class DocumentOrganizePG(unittest.TestCase):
             expected_brief_revision=1, content_hash=session['brief']['content_hash'], turn_id=uuid.uuid4().hex),
             user_id=self.user, is_admin=is_admin, store=self.store, llm_client=self.model)
         self.assertEqual(generated['revision'], 1, generated.get('turn_validation'))
-        applied = authoring.apply_session(conn, session_id=session['session_id'], expected_revision=1,
-            apply_request_id=uuid.uuid4().hex, brief_review_hash=generated['coverage']['candidate_hash'],
-            user_id=self.user, is_admin=is_admin, store=self.store)
+        # Seed the version that could have been saved before retirement. All
+        # run, readback, continuation and export tests use the real consumers.
+        with patch('app.services.document_section_organize.require_legacy_creation_slot'):
+            applied = authoring.apply_session(conn, session_id=session['session_id'], expected_revision=1,
+                apply_request_id=uuid.uuid4().hex, brief_review_hash=generated['coverage']['candidate_hash'],
+                user_id=self.user, is_admin=is_admin, store=self.store)
         self.assertEqual(applied['bound_resources'], [{'doc_id':did, 'display_name':TITLE}])
         result = applied['apply_result']
         wrapper=conn.execute('SELECT compiled_dsl_json FROM skill_versions WHERE skill_version_id=%s',(result['skill_version_id'],)).fetchone()

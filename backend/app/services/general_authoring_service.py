@@ -861,6 +861,9 @@ def _normalized_draft_tools(spec):
 
 
 def _apply_deep_agent_skill(conn, *, draft: dict[str, Any], user_id: str, is_admin: bool) -> dict[str, str]:
+    if _authoring_meta(draft).get('document_batch_intent'):
+        from app.services.document_section_organize import require_legacy_creation_slot
+        require_legacy_creation_slot(conn, draft, user_id=user_id)
     from app.services.authoring_writing import require_writing_declaration
     require_writing_declaration(draft.get('skill_spec') or {})
     if (draft.get('form_source') or {}).get('runtime_bridge'):
@@ -1408,6 +1411,9 @@ def _revise_deep_agent_skill(
     spec = dict(draft.get("skill_spec") or {})
     skill_id = str(base["skill_id"])
     meta = _authoring_meta(draft)
+    if meta.get('document_batch_intent') and not _workspace_source:
+        from app.services.document_section_organize import require_legacy_creation_slot
+        require_legacy_creation_slot(conn, draft, user_id=user_id)
     contract = (spec.get("output_schema") or {}).get("result_contract") or {}
     checker = spec.get("check_runner") == {"version": 1} and contract.get("schema_version") == "check_runner/v1"
     items = contract.get("schema_version") == "check_items/v1" and contract.get("object_collection") == "table_objects"

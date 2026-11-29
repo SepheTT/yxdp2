@@ -8,6 +8,8 @@ from __future__ import annotations
 import re
 import json
 
+from fastapi import HTTPException
+
 from app.core.database import fetch_one, loads_json
 from app.schemas.author_shape import AuthorShape, NOT_CHECKED, PENDING
 from app.services.author_result_edits import effective, run_edits
@@ -1311,9 +1313,32 @@ def batch_rows(conn, parent_run_id, *, user_id, role, reader=True, status_only=F
         WHERE parent_run_id=%s AND profile = ANY(%s) ORDER BY item_index""",
         (parent_run_id, list(BATCH_PROFILES)))
     conflicted = set()
+    reuse_parents = {}
+    reuse_context = None
     for item in items:
         try:
-            item['child_id'] = _child_id(item, loads_json(item['result_json'], {}))
+            saved = loads_json(item['result_json'], {})
+            item['child_id'] = _child_id(item, saved)
+            if reader and item['profile'] == 'encounter_batch_v1' and saved.get('reuse'):
+                from app.services import workspace_material_binding as bindings
+                from app.services.workspace_workflow_result import read_reused_child
+
+                if reuse_context is None:
+                    try:
+                        reuse_context = bindings.read_binding(conn, bindings.saved_row(conn, parent_run_id), user_id=user_id) or ()
+                    except (HTTPException, ValueError, TypeError, KeyError, OSError):
+                        reuse_context = ()
+                objects = reuse_context[3]['objects'] if reuse_context else []
+                index = item['item_index']
+                selected = objects[index] if index < len(objects) else None
+                reused = None
+                if selected and not item['child_id'] and selected['resource'] == {
+                        key: item[key] for key in ('encounter_id', 'version_id')}:
+                    reused = read_reused_child(conn, reuse_context[2], selected, saved['reuse'], user_id=user_id)
+                if reused is None:
+                    raise ResultViewError('batch_child_identity_invalid', 409)
+                item['child_id'] = reused['run_id']
+                reuse_parents[index] = reused['parent_run_id']
         except ResultViewError:
             if not reader:
                 raise
@@ -1372,7 +1397,8 @@ def batch_rows(conn, parent_run_id, *, user_id, role, reader=True, status_only=F
         child = children.get(item['child_id'])
         if child:
             binding = bound.get(child['run_id'], {})
-            if (not _child_matches(item, child, binding.get('version_id'), parent_run_id, frozen.get(item['profile']))
+            original_parent = reuse_parents.get(item['item_index'], parent_run_id)
+            if (not _child_matches(item, child, binding.get('version_id'), original_parent, frozen.get(item['profile']))
                     or item['profile'] == 'encounter_batch_v1' and binding.get('encounter_id') != item['encounter_id']):
                 raise ResultViewError('batch_child_identity_invalid', 409)
         if item['profile'] == 'encounter_batch_v1':

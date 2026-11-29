@@ -219,6 +219,7 @@ class ExecutionContext:
     write_lock: threading.Lock = field(default_factory=threading.Lock)
     document_section_definition: dict | None = None
     workspace_material: dict | None = None
+    workspace_binding: dict | None = None
     document_section_floor: dict | None = None
     user_table_definition: dict | None = None
     # Host-frozen encounter batch: its check_records loop follows BATCH_OBJECT_MAX.

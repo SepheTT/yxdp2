@@ -711,8 +711,7 @@ def _post_chat_completion_to_target(
             legacy_enable_thinking=getattr(target.settings, "llm_enable_thinking", False),
         )
 
-    from app.services.runtime_limits import admit_target_payload, clamp_workspace_trial_payload
-    clamp_workspace_trial_payload(target, payload)
+    from app.services.runtime_limits import admit_target_payload
     capacity = admit_target_payload(target, payload)
     generation_params = {
         "runtime_capacity": capacity,

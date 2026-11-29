@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
 import type {
-  AbilityAuthoringFormInput, AuthoringFormDraft, AuthoringWorkspace, SavedVersionPreviewDetail,
+  AuthoringFormDraft, AuthoringWorkspace, SavedVersionPreviewDetail,
   WorkspaceMaterial, WorkspaceResultUnit, WorkspaceTarget, WorkspaceUpdate,
 } from "@/lib/api";
 import type { WorkspaceComparisonProps } from "./WorkspaceComparison";
@@ -39,16 +39,10 @@ export type WorkspaceUi = {
   markable?: (unit: WorkspaceResultUnit) => boolean;
   revisionAction?: string;
   showRevisionImpact?: boolean;
+  retryMarked?: boolean;
   cancelRevisionAction?: string;
   configOwnsMaterial?: boolean;
   configOwnsSwap?: boolean;
-  legacyTransfer?: {
-    hint: string;
-    button: string;
-    form: (draft: AuthoringFormDraft, material?: WorkspaceMaterial | null) => Promise<{
-      form: AbilityAuthoringFormInput; notice?: string;
-    }>;
-  };
   Picker: ComponentType<MaterialPickerProps>;
   Configuration: ComponentType<WorkspaceConfigurationProps>;
   Result: ComponentType<{ preview: SavedVersionPreviewDetail }>;

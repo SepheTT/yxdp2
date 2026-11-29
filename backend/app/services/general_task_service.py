@@ -5188,10 +5188,7 @@ def _call_llm_with_tools(
         loop_budget.admit(payload)
         if loop_budget.finalizing:
             attempts = 1
-    from app.services.runtime_limits import (
-        clamp_workspace_trial_payload, reserve_workspace_trial_attempt, settle_workspace_trial_attempt,
-    )
-    clamp_workspace_trial_payload(target, payload)
+    from app.services.runtime_limits import reserve_workspace_trial_attempt, settle_workspace_trial_attempt
     generation_params['max_tokens'] = payload.get('max_tokens')
     req_hash = request_hash(payload)
     material_budget = ACTIVE.get() if patient_record_run_id else None
@@ -7532,7 +7529,7 @@ def _call_packet_v2_json(messages, frozen, *, source_context, deadline, should_s
                         loop.reserve_attempt(payload)
                     observe('opened')
                     workspace_reservation = reserve_workspace_trial_attempt(target, payload, attempt_id,
-                        input_tokens=receipt['input_upper_tokens'], output_reserve_tokens=receipt['output_reserve_tokens'])
+                        packet_count=receipt)
                     reservation = reserve_packet_attempt(target, payload, attempt_id, count_receipt=receipt)
                     try:
                         observe('reserved',reservation=reservation)

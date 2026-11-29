@@ -24,6 +24,16 @@ def check_entry(*, is_admin):
     pass
 
 
+def retry_marked_feedback(feedback):
+    return bool(feedback.get('marks') and not feedback.get('changes') and not feedback.get('reference_delta'))
+
+
+def retires_form(form):
+    return (form.get('mode') == 'ability' and form.get('processing') == 'document'
+            and not (form.get('authoring_questions') or form.get('decision') or form.get('operation'))
+            and form.get('body') is None)
+
+
 def editable_form(form):
     if (not isinstance(form, AuthoringFormInput) or not form.authoring_entry or form.assets
             or form.authoring_questions or form.operation or form.decision or form.body is not None):
@@ -201,13 +211,14 @@ def prepare_revision(conn, ws, previous, form, text, file_ids, feedback, *, user
     if file_ids:
         raise AuthoringFormError('workspace_workflow_references_unsupported', 422)
     original = form.authoring_entry.original_text
-    if text == original:
+    retry_marked = text == original and retry_marked_feedback(feedback)
+    if text == original and not retry_marked:
         return None, None, None
     prior = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (previous['version_id'],))
     declared = bindings.declaration(prior)
     kind, requirements = declared['kind'], deepcopy(declared['requirements'])
     amended = form.model_copy(update={'authoring_entry': AuthoringEntry(original_text=text)})
-    if kind == materials.RECORDS:
+    if kind == materials.RECORDS and not retry_marked:
         from app.services.authoring_workspace_core import apply_edits, confirmed_edits
         if not requirements['focus']:
             raise AuthoringFormError('workspace_workflow_revision_needs_confirmation', 409)
@@ -219,7 +230,10 @@ def prepare_revision(conn, ws, previous, form, text, file_ids, feedback, *, user
             raise AuthoringFormError('workspace_workflow_revision_needs_confirmation', 409)
         requirements['focus'] = apply_edits(requirements['focus'], [
             (left - start, right - start, after, mark) for left, right, after, mark in edits])
-    return amended, requirements, _source(amended, kind, requirements)
+    source = _source(amended, kind, requirements)
+    if retry_marked:
+        source['retry_marked_units'] = sorted({mark['unit_id'] for mark in feedback['marks']})
+    return amended, requirements, source
 
 
 def source_context_hash(fields):
@@ -262,7 +276,13 @@ def prepare_version(conn, source, *, user_id, is_admin):
         draft=dict(draft_id=source_id, display_name=raw['name'] or '批量处理'),
         user_id=user_id, skill_kind='workflow')
     requirements = declared['requirements']
-    if declared['kind'] == materials.RECORDS:
+    if generation.get('retry_marked_units') and prior:
+        previous = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (prior['version_id'],))
+        if bindings.declaration(previous) != declared or previous['logic_notes'] != text:
+            raise AuthoringFormError('workspace_source_changed', 409)
+        from app.services import managed_workflow
+        graph, _ = managed_workflow.validate_frozen(conn, previous, user_id=user_id, lock=True)
+    elif declared['kind'] == materials.RECORDS:
         _, graph, _ = _record_step(conn, requirements['skill_id'], requirements['version_id'], user_id)
     else:
         graph = _section_step(conn, parent_id=parent_id, root_id=root_id, source_id=source_id,
@@ -323,8 +343,29 @@ def preview_launch_kwargs(ws, attempt, material, *, user_id):
 def validate_preview_material_binding(conn, ws, attempt, binding, *, user_id, input_files, supplementary_files):
     if input_files or supplementary_files:
         raise ValueError('workspace_material_binding_invalid')
-    if binding['private']['selection'] != _selection(conn, ws, attempt['material'], user_id):
+    selection = _selection(conn, ws, attempt['material'], user_id)
+    if binding['private']['selection'] != selection:
         raise ValueError('workspace_material_changed')
+    if attempt.get('execution_scope') == 'partial':
+        from app.services.workspace_workflow_result import reusable_objects
+        from app.services.general_workflow_v2_service import workflow_v2_hashes
+
+        plan = attempt['revision_plan']
+        previous = bindings.saved_row(conn, plan['base_run_id'])
+        version = fetch_one(conn, 'SELECT compiled_dsl_json FROM skill_versions WHERE skill_version_id=%s',
+                            (attempt['version_id'],))
+        hashes = workflow_v2_hashes(loads_json(version['compiled_dsl_json'], {}))
+        old_binding = loads_json(previous['options_json'], {}).get(bindings.KEY) if previous else None
+        if (not old_binding or old_binding['workflow_hashes'] != hashes
+                or old_binding['root_id'] != binding['root_id'] or old_binding['skill_id'] != binding['skill_id']
+                or attempt['base']['run_id'] != plan['base_run_id']):
+            raise ValueError('workspace_revision_scope_unavailable')
+        available = reusable_objects(conn, plan['base_run_id'], selection, user_id=user_id)
+        if not plan['reuse'] or any(available.get(key) != receipt for key, receipt in plan['reuse'].items()):
+            raise ValueError('workspace_revision_scope_unavailable')
+        if fetch_one(conn, '''SELECT 1 FROM general_runs WHERE parent_run_id=%s
+                    AND status IN ('queued','running','cancel_requested') LIMIT 1''', (plan['base_run_id'],)):
+            raise ValueError('workspace_revision_scope_unavailable')
     return True, {bindings.KEY: binding}
 
 
@@ -376,9 +417,19 @@ def plan_revision(conn, ws, previous, *, source_fields, user_id, is_admin):
     else:
         steps = ['检查', '汇总']
         unit = '份'
-    return dict(execution_scope='full', changed=True, unit=unit, steps=steps,
-                objects=[dict(key=obj['item_key'], position=index)
-                         for index, obj in enumerate(selection['objects'], 1)])
+    objects = [dict(key=obj['item_key'], position=index) for index, obj in enumerate(selection['objects'], 1)]
+    if marked := source_fields.get('retry_marked_units'):
+        from app.services.workspace_workflow_result import reusable_objects, unit_id
+
+        selected = {item['key'] for item in objects if unit_id(selection['kind'], item['key']) in marked}
+        if not selected:
+            raise AuthoringFormError('workspace_result_changed', 409)
+        available = reusable_objects(conn, previous['run_id'], selection, user_id=user_id)
+        reuse = {key: value for key, value in available.items() if key not in selected}
+        return dict(execution_scope='partial' if reuse else 'full', changed=True, unit=unit, steps=steps,
+                    marked=True, base_run_id=previous['run_id'], reuse=reuse,
+                    objects=[item for item in objects if item['key'] not in reuse])
+    return dict(execution_scope='full', changed=True, unit=unit, steps=steps, objects=objects)
 
 
 def project_revision_plan(plan):
@@ -386,6 +437,10 @@ def project_revision_plan(plan):
         return dict(message='要求没有变化，这次无需重跑。')
     count = len(plan['objects'])
     step, aggregate = plan['steps']
+    if plan.get('marked'):
+        reused = len(plan['reuse'])
+        return dict(message=f'按原要求重新{step} {count} {plan["unit"]}资料，沿用 {reused} {plan["unit"]}已核对的结果，再{aggregate}。',
+                    object_positions=[item['position'] for item in plan['objects']], steps=plan['steps'])
     return dict(message=f'{step}要求在这 {count} {plan["unit"]}资料上共用。本次重新{step}全部 {count} {plan["unit"]}，再{aggregate}。',
                 object_positions=[item['position'] for item in plan['objects']], steps=plan['steps'])
 

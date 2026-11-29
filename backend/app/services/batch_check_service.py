@@ -267,14 +267,23 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
     from app.services.patient_record_publish_service import version_fingerprint
     from app.services.workflow_v2_encounter_input import resource_start_inputs
     from app.services.patient_record_versions import resolve
-    inputs = resource_start_inputs(definition, coerce_workflow_v2_start_inputs(definition, inputs or {}),
-                                   resolve_id=lambda identity: resolve(conn, identity), fixed_batch=True)
-    resources = inputs['encounters']
     parent = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR UPDATE', (run_id,))
     if not parent or parent['user_id'] != user_id:
         raise ValueError('workflow_batch_parent_invalid')
     from app.services import managed_workflow, workspace_material_binding
-    hosted = workspace_material_binding.KEY in loads_json(parent.get('options_json'), {}) and 'workspace_step' in frozen
+    workspace_binding = loads_json(parent.get('options_json'), {}).get(workspace_material_binding.KEY) or {}
+    hosted = bool(workspace_binding) and 'workspace_step' in frozen
+    if hosted:
+        # Admission and execution must derive the same inputs from the saved
+        # material and exact version, including an empty frozen focus field.
+        live = workspace_material_binding.read_binding(conn, parent, user_id=user_id)
+        if live is None:
+            raise ValueError('workspace_material_binding_invalid')
+        adapter, declaration, binding, material = live
+        inputs = adapter.workflow_inputs(declaration, binding, material)
+    inputs = resource_start_inputs(definition, coerce_workflow_v2_start_inputs(definition, inputs or {}),
+                                   resolve_id=lambda identity: resolve(conn, identity), fixed_batch=True)
+    resources = inputs['encounters']
     if parent.get('run_purpose') == 'studio_eval' and not hosted:
         from app.services.fixed_batch_authoring import assert_record_version_author
         assert_record_version_author(conn, skill_id=parent['skill_id'],
@@ -360,9 +369,20 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
     # Every valid child and binding is frozen before any child may execute.
     # Item-domain errors roll back their savepoint; storage errors abort all.
     with conn.transaction():
+        from app.services.workspace_workflow_result import read_reused_child, reuse_for
+
+        selection = (workspace_binding.get('private') or {}).get('selection') or {}
         for index, resource in enumerate(resources):
             child_id = None
             error = RECORD_UNAVAILABLE_CODE if index + 1 in denied_positions else None
+            key = managed_workflow.references.digest(resource)
+            if reuse := reuse_for(workspace_binding, key):
+                item = selection['objects'][index]
+                if error or item['resource'] != resource or not read_reused_child(
+                        conn, workspace_binding, item, reuse, user_id=user_id):
+                    raise ValueError('workspace_revision_scope_unavailable')
+                store.insert(conn, run_id, index, resource, reuse=reuse)
+                continue
             try:
                 with conn.transaction():
                     if not error and not admit_only:
@@ -488,7 +508,7 @@ def prepare_submitted_batch(conn, run_id):
     conn.commit()
     for item in store.items(conn, run_id):
         check_cancel()
-        if item['child_run_id'] or item['status'] == 'failed':
+        if item['child_run_id'] or item['status'] in ('failed', 'success'):
             continue
         child_inputs = {key: {k: item[k] for k in ('encounter_id', 'version_id')}
                         if ref['scope'] == 'iteration' else inputs.get(ref['output_key'], '')
@@ -1096,6 +1116,7 @@ def summary(conn, run_id, *, user_id):
         authorized_objects = live[3]['objects']
         if len(authorized_objects) != len(items):
             raise HTTPException(409, 'BATCH_LEDGER_INCOMPLETE')
+    from app.services.workspace_workflow_result import read_reused_child
     for item in items:
         child = fetch_one(conn, 'SELECT run_id,parent_run_id,status,output,output_object_json,trace_json,skill_version_id,skill_version_snapshot_json,inputs_json,started_at,ended_at,duration_ms,author_result_json,options_json,cancel_requested_at FROM general_runs WHERE run_id=%s',
                           (item['child_run_id'],)) if item['child_run_id'] else None
@@ -1104,7 +1125,13 @@ def summary(conn, run_id, *, user_id):
         selected = authorized_objects[item['item_index']] if authorized_objects is not None else None
         source_valid = not hosted or bool(selected and selected['resource'] == {
             key: item[key] for key in ('encounter_id', 'version_id')})
-        if hosted and source_valid and child:
+        reuse = loads_json(item.get('result_json'), {}).get('reuse') if hosted else None
+        if source_valid and reuse:
+            child = read_reused_child(conn, live[2], selected, reuse, user_id=user_id)
+            source_valid = child is not None
+            if child:
+                item = dict(item, child_run_id=child['run_id'])
+        elif hosted and source_valid and child:
             child_row = workspace_material.saved_row(conn, child['run_id'])
             try:
                 claim = workspace_material.read_child_claim(conn, child_row, user_id=user_id)
@@ -1124,6 +1151,8 @@ def summary(conn, run_id, *, user_id):
         projected.append(project_item(item, child, loads_json((child or {}).get('output_object_json'), None),
                                       record_label=identity['label']))
         projected[-1]['record_identity'] = identity
+        if reuse:
+            projected[-1].update(reused=True, retry_available=False)
         if projected[-1].get('decision'):
             from app.services.author_result_edits import run_edits
             from app.services.skill_result_view_service import author_view

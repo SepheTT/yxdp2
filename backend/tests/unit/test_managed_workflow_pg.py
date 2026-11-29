@@ -68,10 +68,10 @@ class ManagedWorkflowPG(unittest.TestCase):
         version = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (version_id,)).fetchone()
         return version, child_id, child_version
 
-    def run_row(self, conn, version, scope='full', reused=None, *, attach_child=True):
+    def run_row(self, conn, version, scope='full', reused=None, *, attach_child=True, max_run=120000):
         run_id = str(uuid4())
         proof = _proof(loads_json(version['compiled_dsl_json'], {}), execution_scope=scope, reused=reused or [])
-        options = {KEY: dict(run_id=run_id), TRIAL_BUDGET_KEY: runtime_limits.new_workspace_trial_budget()}
+        options = {KEY: dict(run_id=run_id), TRIAL_BUDGET_KEY: {**runtime_limits.new_workspace_trial_budget(), 'max_run': max_run}}
         now = utc_now_iso()
         conn.execute('''INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,run_purpose,status,
             created_at,ended_at,input_text,skill_version_snapshot_json,options_json,workflow_trace_json)
@@ -163,7 +163,7 @@ class ManagedWorkflowPG(unittest.TestCase):
 
         with self.connection() as conn:
             version, child_id, child_version = self.version(conn)
-            parent = self.run_row(conn, version)
+            parent = self.run_row(conn, version, max_run=45000)
             child = str(uuid4())
             options = {STEP_KEY: dict(parent_run_id=parent, run_id=child, node_id='review', object_key='object')}
             conn.execute('''INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,run_purpose,
@@ -192,7 +192,7 @@ class ManagedWorkflowPG(unittest.TestCase):
 
         with self.connection() as conn:
             version, _, _ = self.version(conn)
-            parent = self.run_row(conn, version)
+            parent = self.run_row(conn, version, max_run=45000)
         target = registry_runtime.ChatCompletionTarget(self.settings, 'general_task', {'general_run_id': parent},
             'offline-model', 'http://127.0.0.1:1/v1', '', 'false')
         response = httpx.Response(200, request=httpx.Request('POST', target.url), json={
@@ -201,10 +201,11 @@ class ManagedWorkflowPG(unittest.TestCase):
         })
         messages = [dict(role='user', content='合成样本')]
         with patch('app.core.database.get_conn', self.connection), \
-                patch('app.services.material_blocks.run_budget.estimate_tokens', return_value=22000), \
+                patch('app.services.material_blocks.run_budget.estimate_tokens', return_value=20000), \
+                patch.object(runtime_limits, 'target_run_limits', return_value=dict(S=24000, O=5000, capacity_source='frozen')), \
                 patch.object(registry_runtime, 'guarded_post', return_value=response) as send:
             registry_runtime.post_chat_completion_to_target(target, messages=messages, max_tokens=6000, max_attempts=1)
-            self.assertEqual(send.call_args.kwargs['json']['max_tokens'], 3000)
+            self.assertEqual(send.call_args.kwargs['json']['max_tokens'], 5000)
             with self.assertRaisesRegex(ToolLoopBudgetExceeded, 'budget_exhausted'):
                 registry_runtime.post_chat_completion_to_target(target, messages=messages, max_tokens=6000, max_attempts=2)
             self.assertEqual(send.call_count, 1)
@@ -449,35 +450,35 @@ class ManagedWorkflowPG(unittest.TestCase):
             self.assertEqual(rejected.exception.status_code, 404)
             release.assert_called_once_with(self.user)
 
-    def test_packet_transport_uses_full_output_reserve_and_preserves_unknown_usage(self):
+    def test_packet_transport_admits_frozen_output_and_stops_at_parent_total(self):
         from contextlib import nullcontext
         from dataclasses import replace
 
         import httpx
 
         from app.services import general_task_service as tasks
+        from app.services import packet_v2_capacity as capacity
         from app.services.tool_loop_budget import ToolLoopBudgetExceeded
 
         with self.connection() as conn:
             version, _, _ = self.version(conn)
-            parent = self.run_row(conn, version)
+            parent = self.run_row(conn, version, max_run=45000)
         settings = replace(self.settings, llm_enabled=True, llm_mock_mode=False)
         target = SimpleNamespace(url='http://127.0.0.1:9/v1', api_key='', api_base='http://127.0.0.1:9', model_name='offline-model',
             source_context={'general_run_id': parent}, resolved=None)
         messages = [dict(role='user', content='合成样本')]
-        frozen = dict(skill_version_id=version['skill_version_id'], route_identity={},
-            capacity_contract=dict(generation_params=dict(max_tokens=2000, temperature=0, top_p=1, thinking='enabled'),
-                                   request_options={}))
-        receipt = dict(input_upper_tokens=23500, output_reserve_tokens=2900, reserved_tokens=26400)
+        frozen = dict(skill_version_id=version['skill_version_id'], route_identity={}, runtime_config={'model': 'offline-model'},
+            capacity_contract=dict(generation_params=dict(max_tokens=16384, temperature=0, top_p=1, thinking='enabled'),
+                request_options={}, count_policy=capacity.COUNT_POLICY, margin_policy=capacity.MARGIN_POLICY,
+                tokenizer_identity='utf8-byte-upper/v1', chat_template_identity='synthetic', wrapper_token_allowance=64,
+                input_budget=24000, output_reserve_tokens=16384))
         response = httpx.Response(200, request=httpx.Request('POST', target.url), json={
             'choices': [{'message': {'content': '{"items":[]}'}, 'finish_reason': 'stop'}],
         })
         with patch('app.core.database.get_conn', self.connection), \
                 patch.object(tasks, 'get_settings', return_value=settings), \
                 patch('app.services.packet_v2_contract.resolve_target', return_value=target), \
-                patch('app.services.packet_v2_capacity.payload_for', return_value={'max_tokens': 2000}), \
-                patch('app.services.packet_v2_capacity.count_request', return_value=receipt), \
-                patch('app.services.packet_v2_capacity.validate_count'), \
+                patch('app.services.packet_v2_input.input_upper', return_value=10084), \
                 patch('app.services.per_check_packet_contract.validate_packet_snapshot'), \
                 patch('app.services.packet_capacity.transport_slot', side_effect=lambda *_: nullcontext()), \
                 patch('app.services.runtime_limits.reserve_packet_attempt', return_value=None), \
@@ -486,17 +487,16 @@ class ManagedWorkflowPG(unittest.TestCase):
                 patch.object(tasks, 'guarded_post', return_value=response) as send:
             kwargs = dict(source_context=target.source_context, deadline=None, should_stop=None, check=lambda: None)
             tasks._call_packet_v2_json(messages, frozen, **kwargs)
-            receipt.update(input_upper_tokens=1000, output_reserve_tokens=4000, reserved_tokens=5000)
             with self.assertRaisesRegex(ToolLoopBudgetExceeded, 'budget_exhausted'):
                 tasks._call_packet_v2_json(messages, frozen, **kwargs)
             self.assertEqual(send.call_count, 1)
-            self.assertEqual(send.call_args.kwargs['json']['max_tokens'], 2000)
+            self.assertEqual(send.call_args.kwargs['json']['max_tokens'], 16384)
         with self.connection() as conn:
             row = conn.execute('SELECT options_json FROM general_runs WHERE run_id=%s', (parent,)).fetchone()
             pool = loads_json(row['options_json'], {})[TRIAL_BUDGET_KEY]
             self.assertTrue(pool['stopped'])
             self.assertEqual([(charge['charged'], charge['actual']) for charge in pool['charges'].values()],
-                             [(26400, False)])
+                             [(26468, False)])
 
     def test_stream_transport_replay_charges_new_attempt_before_sending(self):
         from dataclasses import replace
@@ -509,7 +509,7 @@ class ManagedWorkflowPG(unittest.TestCase):
 
         with self.connection() as conn:
             version, _, _ = self.version(conn)
-            parent = self.run_row(conn, version)
+            parent = self.run_row(conn, version, max_run=45000)
         settings = replace(self.settings, llm_enabled=True, llm_mock_mode=False, llm_retry_attempts=1, model_registry_enabled='true')
         target = registry_runtime.ChatCompletionTarget(settings, 'general_task', {'general_run_id': parent},
             'offline-model', 'http://127.0.0.1:9/v1', '', 'false')
@@ -565,3 +565,32 @@ class ManagedWorkflowPG(unittest.TestCase):
             self.assertEqual(update.call_args.kwargs['child_run_id'], 'child')
             saved = conn.execute('SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,)).fetchone()
             self.assertEqual(loads_json(saved['inputs_json'], {})['_batch_check']['preparation_state'], 'ready')
+
+    def test_managed_record_admission_and_execution_use_the_same_frozen_focus(self):
+        from app.services import batch_check_service as batch, authoring_workspace_workflow as workspace
+        from app.services.encounter_batch_workflow import fixed_batch_definition
+        from app.services.workspace_workflow_material import RECORDS
+
+        with self.connection() as conn:
+            wrapper, skill_id, version_id = self.version(conn)
+            parent = self.run_row(conn, wrapper, attach_child=False)
+            conn.execute("UPDATE general_runs SET run_purpose='production_review' WHERE run_id=%s", (parent,))
+            step = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (version_id,)).fetchone()
+            frozen = dict(skill_id=skill_id, skill_version_id=version_id, workspace_step=True,
+                          content_hash=managed_workflow.step_fingerprint(step))
+            graph = fixed_batch_definition({**step, 'input_schema_json': dumps_json({'fields': [
+                dict(key='record', label='病历', type='encounter', required=True)]})})
+            resource = dict(encounter_id=str(uuid4()), version_id=str(uuid4()))
+            declared = dict(kind=RECORDS, requirements=dict(focus=''))
+            material = dict(objects=[dict(resource=resource)])
+            with patch.object(batch, 'fixed_batch_child', return_value=frozen), \
+                    patch.object(batch.launch, 'eligible_child', return_value=step), \
+                    patch.object(batch, 'require_readable_selection', return_value=[]), \
+                    patch('app.services.patient_record_run_context.source_requirement', return_value=None), \
+                    patch('app.services.workspace_material_binding.read_binding', return_value=(workspace, declared, {}, material)):
+                original = batch.freeze_batch_if_eligible(conn, parent, graph, {'encounters': [resource]},
+                                                          user_id=self.user, admit_only=True)
+                self.assertEqual(original['inputs'], {'encounters': [resource], 'focus': ''})
+                retry = batch.freeze_batch_if_eligible(conn, parent, graph, {'encounters': [resource], 'focus': ''},
+                                                       user_id=self.user, admit_only=True)
+                self.assertEqual(retry, original)

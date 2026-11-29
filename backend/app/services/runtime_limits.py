@@ -210,8 +210,7 @@ def record_pool_usage(reservation, usage):
 
 
 def new_workspace_trial_budget():
-    return dict(max_input=24000, max_output=3000, max_step=45000, max_run=120000,
-                charges={}, stopped=False)
+    return dict(max_run=120000, charges={}, stopped=False)
 
 
 def _workspace_budget_owner(conn, run_id):
@@ -259,20 +258,8 @@ def _workspace_budget_owner(conn, run_id):
     return root['run_id'], (claim['node_id'], claim['object_key'])
 
 
-def clamp_workspace_trial_payload(target, payload):
-    from app.core.database import get_conn
-
-    source = getattr(target, 'source_context', None) or {}
-    run_id = source.get('general_run_id')
-    if not run_id:
-        return
-    with get_conn() as conn:
-        owner = _workspace_budget_owner(conn, run_id)
-    if owner:
-        payload['max_tokens'] = min(payload.get('max_tokens') or 3000, 3000)
-
-
-def reserve_workspace_trial_attempt(target, payload, attempt_id, *, input_tokens=None, output_reserve_tokens=None):
+def reserve_workspace_trial_attempt(target, payload, attempt_id, *, input_tokens=None, packet_count=None):
+    """Charge the admitted payload, or the Packet transport's validated count receipt."""
     from app.core.database import dumps_json, fetch_one, get_conn, loads_json
     from app.services.material_blocks.run_budget import estimate_tokens
     from app.services.tool_loop_budget import ToolLoopBudgetExceeded
@@ -297,14 +284,19 @@ def reserve_workspace_trial_attempt(target, payload, attempt_id, *, input_tokens
         charges = pool['charges']
         if attempt_id in charges:
             raise ValueError('workspace_budget_attempt_already_reserved')
-        requested_input = (input_tokens if output_reserve_tokens is not None
+        requested_input = (packet_count['input_upper_tokens'] if packet_count is not None
                            else max(input_tokens or 0, estimate_tokens(payload)))
-        requested_output = payload['max_tokens'] if output_reserve_tokens is None else output_reserve_tokens
+        requested_output = (packet_count['output_reserve_tokens'] if packet_count is not None
+                            else payload.get('max_tokens'))
+        if (type(requested_input) is not int or requested_input < 0
+                or type(requested_output) is not int or requested_output <= 0):
+            raise ValueError('workspace_workflow_step_budget_unsupported')
         reserved = requested_input + requested_output
+        if packet_count is not None and (packet_count['reserved_tokens'] != reserved
+                or type(payload.get('max_tokens')) is not int or not 0 < payload['max_tokens'] <= requested_output):
+            raise ValueError('workspace_workflow_step_budget_unsupported')
         total = sum(charge['charged'] for charge in charges.values())
-        step_total = sum(charge['charged'] for charge in charges.values() if tuple(charge['step']) == step)
-        rejected = (requested_input > pool['max_input'] or requested_output > pool['max_output']
-                    or step_total + reserved > pool['max_step'] or total + reserved > pool['max_run'])
+        rejected = total + reserved > pool['max_run']
         if rejected:
             pool['stopped'] = True
         else:
@@ -334,8 +326,7 @@ def settle_workspace_trial_attempt(reservation, usage):
         if not charge['actual']:
             charge.update(charged=prompt + completion, actual=True)
             charges = pool['charges'].values()
-            if (sum(item['charged'] for item in charges) > pool['max_run']
-                    or sum(item['charged'] for item in charges if item['step'] == charge['step']) > pool['max_step']):
+            if sum(item['charged'] for item in charges) > pool['max_run']:
                 pool['stopped'] = True
             execute(conn, 'UPDATE general_runs SET options_json=%s WHERE run_id=%s', (dumps_json(options), parent_id))
             conn.commit()

@@ -173,41 +173,38 @@ mock("@/lib/api", {
 
 const { NewAuthoringWorkspace } = require("./NewAuthoringWorkspace");
 const { WritingWorkspaceComparison: WorkspaceComparison } = require("./WritingWorkspaceComparison");
-const { documentWorkspaceUi } = require("./document-workspace-ui") as typeof import("./document-workspace-ui");
 const { render, screen, fireEvent, cleanup, waitFor } = require("@testing-library/react");
 const button = (name: string) => screen.getByRole("button", { name });
 afterEach(() => { cleanup(); saved = undefined; suggestion = undefined; revisionComplete = undefined;
   materialComplete = undefined; interruptRevision = false; selectedMaterial = material; resultViews = {}; requests.length = 0; previewReads.length = 0; });
 
-test('逐段需求只在确认后转交原工作说明和可读资料', async () => {
-  const text = '固定使用已选资料。先逐段整理，再汇总。栏目：原文、页码。';
-  saved = {...base(), form: {...base().form, processing: 'material', basis_file_ids: ['parsed-reference'],
+test("旧逐段工作说明可复制到新工作区，原文和参考角色保留", async () => {
+  const text = "固定使用已选资料。先逐段整理，再汇总。栏目：原文、页码。";
+  saved = {...base(), form: {...base().form, processing: "material", basis_file_ids: ["parsed-reference"],
       authoring_entry: {original_text: text}},
-    workspace: {...base().workspace, adapter_key: 'document-file', shape: null,
-      materials: {primary: {adapter_key: 'document-file', material_id: 'synthetic-doc', material_revision: 'rev'}},
-      adapter_view: {policy: 'fixed', suggestion: {granularity: 'parts_then_merge'}, sections: {output: '栏目：原文、页码。'}},
-      identification: {entry_hint: 'document', question: '需要用原来的文档整理入口。'}}};
+    workspace: {...base().workspace, adapter_key: "document-file", shape: null,
+      materials: {primary: {adapter_key: "document-file", material_id: "synthetic-doc", material_revision: "rev"}},
+      adapter_view: {policy: "fixed", suggestion: {granularity: "parts_then_merge"}}}};
   render(<NewAuthoringWorkspace initial={saved} />);
-  const transfer = button('带上要求去整理');
-  assert.equal(screen.queryByRole('button', {name: '开始试跑'}), null);
-  fireEvent.click(transfer);
-  fireEvent.click(transfer);
-  await waitFor(() => assert.equal(requests.filter(r => r.legacy).length, 1));
-  const form = requests.find(r => r.legacy).legacy;
-  assert.deepEqual(form.authoring_entry, {original_text: text, route: 'document'});
-  assert.deepEqual(form.basis_file_ids, ['synthetic-doc']);
-  assert.equal(form.processing, 'document');
+  assert.equal(screen.queryByRole("button", {name: "带上要求去整理"}), null);
+  assert.equal(screen.queryByRole("button", {name: "开始试跑"}), null);
+  fireEvent.click(button("复制工作说明去新建"));
+  await waitFor(() => assert.equal(requests.length, 1));
+  assert.equal(requests[0].key, null);
+  assert.deepEqual(requests[0].form.authoring_entry, {original_text: text, route: null});
+  assert.deepEqual(requests[0].form.basis_file_ids, ["parsed-reference"]);
 });
 
-test("逐段转交在主资料没准备好时不会用已解析的参考资料顶替", async () => {
+test("旧逐段工作区可读回原话，保留下一轮选材给新工作区", async () => {
   const text = "先逐段整理，再汇总。";
-  const draft = {...base(), form: {...base().form, basis_file_ids: ["parsed-reference"],
-    authoring_entry: {original_text: text}}};
-  const material = {adapter_key: "document-file", material_id: "not-ready", material_revision: "rev"};
-  const transfer = await documentWorkspaceUi.legacyTransfer!.form(draft as never, material);
-  assert.deepEqual(transfer.form.basis_file_ids, []);
-  assert.equal(transfer.form.authoring_entry?.original_text, text);
-  assert.match(transfer.notice!, /补选已解析的主资料/);
+  saved = {...base(), form: {...base().form, basis_file_ids: ["parsed-reference"],
+    authoring_entry: {original_text: text}},
+    workspace: {...base().workspace, adapter_key: "document-file",
+      adapter_view: {suggestion: {granularity: "parts_then_merge"}}}};
+  render(<NewAuthoringWorkspace initial={saved} />);
+  assert.ok(screen.getByText(text));
+  assert.ok(button("复制工作说明去新建"));
+  assert.equal(requests.length, 0);
 });
 
 test("表格检查引用了已替换的行组规则时可按提示收窄并重新确认", async () => {

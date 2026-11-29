@@ -241,26 +241,14 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
     window.location.assign(`/skill-studio/create?entry=legacy&draft_id=${encodeURIComponent(generalDraft.form_draft_id)}&returnTo=${encodeURIComponent(returnTo)}`);
   }
 
-  const legacyTransfer = ui?.legacyTransfer;
-  const transferRequest = useRef<{ signature: string; id: string; active: boolean }>();
-  const transferAvailable = legacyTransfer && workspace?.identification?.entry_hint === legacyTransfer.hint;
-  async function transferLegacy() {
-    if (!draft || !legacyTransfer || !transferAvailable || transferRequest.current?.active) return;
-    const signature = JSON.stringify([draft.form_draft_id, workspace?.workspace_revision, materials.primary]);
-    if (transferRequest.current?.signature !== signature) {
-      transferRequest.current = { signature, id: crypto.randomUUID(), active: false };
-    }
-    const request = transferRequest.current;
-    request.active = true;
-    try {
-      const target = await legacyTransfer.form(draft, materials.primary);
-      const saved = await createAuthoringForm({ create_request_id: request.id, form: target.form });
-      const query = new URLSearchParams({entry: "legacy", draft_id: saved.form_draft_id, returnTo});
-      if (target.notice) query.set("transfer_material", "choose");
-      window.location.assign(`/skill-studio/create?${query}`);
-    } finally {
-      request.active = false;
-    }
+  const oldSectionDraft = workspace?.adapter_key === "document-file" &&
+    (workspace.adapter_view as { suggestion?: { granularity?: string } })?.suggestion?.granularity === "parts_then_merge";
+  const sectionDraftRequest = useRef<string>();
+  async function reopenSectionDraft() {
+    const next = await createAuthoringWorkspace(sectionDraftRequest.current ??= crypto.randomUUID(), null,
+      { ...blank, name: form.name, assets: form.assets, basis_file_ids: form.basis_file_ids,
+        authoring_entry: { original_text: text, route: null } });
+    window.location.assign(`/skill-studio/create?draft_id=${encodeURIComponent(next.form_draft_id)}&returnTo=${encodeURIComponent(returnTo)}`);
   }
 
   function choose(slot: "primary" | "secondary", choice: MaterialChoice) {
@@ -533,7 +521,11 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
           : <Link className="inline-block text-sm text-muted-foreground underline" href={`/skill-studio/create?entry=legacy&returnTo=${encodeURIComponent(returnTo)}`}>用原来的方式创建</Link>)}
       </Card>}
       {workspace?.adapter_key && !ui && <p>这种草稿暂时无法在这里试跑，原话已保存。</p>}
-      {step === "materials" && Configuration && draft && workspace && ui && <Card className="space-y-4 p-5">
+      {oldSectionDraft && <Card className="space-y-3 p-5">
+        <p className="whitespace-pre-wrap">{text}</p>
+        <Button disabled={busy || !canWrite} onClick={() => void action(reopenSectionDraft)}>复制工作说明去新建</Button>
+      </Card>}
+      {!oldSectionDraft && step === "materials" && Configuration && draft && workspace && ui && <Card className="space-y-4 p-5">
         <h2 className="text-lg font-semibold">{pendingRevision ? "核对这批改动" : "这次拿什么试"}</h2>
         {(!ui.configOwnsMaterial || materialVersion && !ui.configOwnsSwap) && !pendingRevision && <div className="flex items-center gap-2">
           <Button variant="outline" disabled={busy || !canWrite} onClick={() => setPicker("primary")}>
@@ -544,10 +536,6 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
         {(!ui.configOwnsMaterial || !materialVersion || ui.configOwnsSwap) && <Configuration draft={draft} shape={configurationShape}
           setShape={setShape} material={materials.primary} onMaterial={value => choose("primary", value)}
           disabled={busy || !canWrite} locked={Boolean(materialVersion)} action={configurationAction} />}
-        {transferAvailable && <div className="space-y-2">
-          <p>{workspace.identification?.question}</p>
-          <Button disabled={busy || !canWrite} onClick={() => void action(transferLegacy)}>{legacyTransfer.button}</Button>
-        </div>}
         <div className="flex gap-2">
           <Button variant="ghost" disabled={busy} onClick={() => setStep(materialBaseRun || currentVersion || pendingRevision ? "result" : "request")}>
             {materialBaseRun || currentVersion || pendingRevision ? "返回结果" : "返回工作说明"}
@@ -556,7 +544,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
             onClick={() => void action(async () => { await requestAction(draft, ui.cancelRevisionAction!, {}, pendingRevision); setStep("result"); })}>取消这次修改</Button>}
           {!materialVersion && !materialBaseRun && !pendingRevision && !ui.configOwnsMaterial && <Button variant="outline"
             disabled={busy || !canWrite} onClick={() => void action(async () => { await save(ui.savedShape(shape), true); })}>保存待试跑</Button>}
-          {!transferAvailable && (!ui.configOwnsMaterial || materialVersion || ui.ready(workspace, shape)) && <Button
+          {(!ui.configOwnsMaterial || materialVersion || ui.ready(workspace, shape)) && <Button
             disabled={busy || !canWrite || (!pendingRevision && !materials.primary) || Boolean(materialBaseRun && !materialVersion)
               || (!materialVersion && !ui.ready(workspace, shape))}
             onClick={() => void action(start)}>{pendingRevision ? "开始试跑新版" : "开始试跑"}</Button>}
@@ -634,9 +622,12 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
               <p className="text-sm">本次参考资料改动已保存。</p>}
             {revisionImpact?.runId === shownRun && revisionImpact?.revision === workspace?.workspace_revision &&
               <p role="status" className="text-sm">{revisionImpact.message}</p>}
-            <Button disabled={busy || !canWrite || (!feedback?.reference_delta && !feedback?.changes?.some(change => change.choice && change.choice !== "skip"))
-              || Boolean(feedback?.marks?.some(mark => !feedback.changes?.find(change => change.mark_id === mark.mark_id)?.choice))}
-              onClick={() => void action(revise)}>{ui?.revisionAction || ui?.showRevisionImpact && revisionImpact?.revision !== workspace?.workspace_revision ? "核对这批改动" : "确认这批改动，再试一次"}</Button>
+            {ui?.retryMarked && feedback?.marks?.length && !feedback.changes?.length && !feedback.reference_delta ?
+              <Button disabled={busy || !canWrite || Boolean(feedback.stale_mark_ids?.length)}
+                onClick={() => void action(revise)}>{revisionImpact?.revision === workspace?.workspace_revision ? "确认重跑" : "核对标记项重跑范围"}</Button> :
+              <Button disabled={busy || !canWrite || (!feedback?.reference_delta && !feedback?.changes?.some(change => change.choice && change.choice !== "skip"))
+                || Boolean(feedback?.marks?.some(mark => !feedback.changes?.find(change => change.mark_id === mark.mark_id)?.choice))}
+                onClick={() => void action(revise)}>{ui?.revisionAction || ui?.showRevisionImpact && revisionImpact?.revision !== workspace?.workspace_revision ? "核对这批改动" : "确认这批改动，再试一次"}</Button>}
           </>}
         </div>}
       </Card>}

@@ -187,7 +187,7 @@ function Result({ preview }: { preview: SavedVersionPreviewDetail }) {
       <p>已选 {packet.report.counts.total} 份，完整 {packet.report.counts.success + packet.report.counts.not_applicable} 份，
         部分完成 {packet.report.counts.partial} 份，未完成 {packet.report.counts.total - packet.report.counts.success - packet.report.counts.not_applicable - packet.report.counts.partial} 份。</p>
       {packet.report.items.map(item => <details key={item.item_index} className="rounded-md border p-3">
-        <summary className="cursor-pointer">第 {item.item_index + 1} 份 · {item.result_completion?.label || item.safe_reason || "查看检查结果"}</summary>
+        <summary className="cursor-pointer">第 {item.item_index + 1} 份 · {item.result_completion?.label || item.safe_reason || "查看检查结果"}{item.reused && " · 沿用上次结果"}</summary>
         <RecordItemReport item={item} />
       </details>)}
     </>}
@@ -223,6 +223,7 @@ export const workflowWorkspaceUi: WorkspaceUi = {
   ready: workspace => Boolean(details(workspace).requirements),
   revision: () => undefined,
   showRevisionImpact: true,
+  retryMarked: true,
   Picker,
   Configuration,
   Result,

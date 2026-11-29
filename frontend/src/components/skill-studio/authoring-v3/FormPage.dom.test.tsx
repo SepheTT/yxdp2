@@ -730,14 +730,15 @@ test("processing switch on ① drops the prepared checklist; ② asks to confirm
   assert.equal(reviewStep().queryByText("你确认过了"), null);
   assert.equal((button("理解对了") as HTMLButtonElement).disabled, false);
 });
-test("remaining processing choices persist and the retired table choice is absent", async () => {
+test("remaining processing choices persist and the retired table and section choices are absent", async () => {
   fakeTimers();
   await mount(true); await goStep(1);
   assert.equal(screen.queryByRole("radio", { name: /表格逐行或分组/ }), null);
-  for (const title of ["按文档逐段整理", "一次住院病历", "一份材料"]) {
+  assert.equal(screen.queryByRole("radio", { name: /按文档逐段整理/ }), null);
+  for (const title of ["一次住院病历", "一份材料"]) {
     fireEvent.click(screen.getByRole("radio", { name: new RegExp(title) })); await advance(1600);
   }
-  assert.deepEqual(calls.filter(call => call.name === "update").map(call => call.args[1].form.processing), ["document", "encounter", "material"]);
+  assert.deepEqual(calls.filter(call => call.name === "update").map(call => call.args[1].form.processing), ["encounter", "material"]);
   assert.equal(currentStep(), 1);
   fireEvent.keyDown(screen.getByRole("radio", { name: /一份材料/ }), { key: "ArrowRight" }); await settle();
   assert.equal(screen.getByRole("radio", { name: /一次住院病历/ }).getAttribute("aria-checked"), "true");
@@ -895,16 +896,16 @@ test("SKILL preview on ④ uses the server response only", async () => {
 test("late save keeps a choice made while the request was pending", async () => {
   fakeTimers();
   await mount(true); await goStep(1);
-  fireEvent.click(screen.getByRole("radio", { name: /按文档逐段整理/ })); await settle();
+  fireEvent.click(screen.getByRole("radio", { name: /一次住院病历/ })); await settle();
   let resolve!: (value: AuthoringFormDraft) => void;
   delayedSave = () => new Promise(done => { resolve = done; });
   await advance(1600);
   assert.equal(calls.filter(call => call.name === "update").length, 1);
-  fireEvent.click(screen.getByRole("radio", { name: /一次住院病历/ })); await settle();
-  await React.act(async () => { resolve({ ...draft({ ...emptyForm, processing: "document" }), revision: 1 }); }); await settle();
-  assert.equal(screen.getByRole("radio", { name: /一次住院病历/ }).getAttribute("aria-checked"), "true");
+  fireEvent.click(screen.getByRole("radio", { name: /一份材料/ })); await settle();
+  await React.act(async () => { resolve({ ...draft({ ...emptyForm, processing: "encounter" }), revision: 1 }); }); await settle();
+  assert.equal(screen.getByRole("radio", { name: /一份材料/ }).getAttribute("aria-checked"), "true");
   delayedSave = null; await advance(1600);
-  assert.equal(calls.filter(call => call.name === "update").at(-1)!.args[1].form.processing, "encounter");
+  assert.equal(calls.filter(call => call.name === "update").at(-1)!.args[1].form.processing, "material");
 });
 test("late prepare is discarded after a processing change", async () => {
   stored = draft({ ...emptyForm, processing: "table", checks: "原文" });
@@ -2844,8 +2845,8 @@ test('changing material shape retains original words and attachment roles in the
     assets:[{file_id:'synthetic-file',role:'template'}],basis_file_ids:['guide']});
   await mount(true);fireEvent.click(screen.getByText('名称和材料类型'));
   // Changing the processing shape leaves the same original words and attachments in place.
-  fireEvent.click(screen.getByRole('radio',{name:/按文档逐段整理/}));await advance(1600);
-  assert.ok(stored.form.mode!=='workflow');assert.equal(stored.form.processing,'document');
+  fireEvent.click(screen.getByRole('radio',{name:/一次住院病历/}));await advance(1600);
+  assert.ok(stored.form.mode!=='workflow');assert.equal(stored.form.processing,'encounter');
   await click('← 回到 ① 说需求');assert.equal(describeBox().value,'  最初原话\n不丢。 ');
   assert.deepEqual(stored.form.assets,[{file_id:'synthetic-file',role:'template'}]);
 });
@@ -2958,6 +2959,13 @@ test("c3 reorganizing unchanged words leaves an edited summary and emptied secti
 for(const processing of ['table','material','document'] as const)test('describe retains main processing destination: '+processing,async()=>{
   fakeTimers();describeResult=described({processing});await rootCreation();
   fireEvent.change(describeBox(),{target:{value:'合成工作要求，不丢原话。'}});await click('帮我整理');await advance(50);
+  if (processing === 'document') {
+    const next = calls.find(call => call.name === 'create-workspace');
+    assert.equal(next?.args[2].authoring_entry.original_text, '合成工作要求，不丢原话。');
+    assert.equal(next?.args[1], null);
+    assert.equal(calls.some(call => call.name === 'generate'), false);
+    return;
+  }
   assert.ok(stored.form.mode!=='workflow');assert.equal(stored.form.processing,processing);assert.equal(stored.form.authoring_questions,undefined);
   assert.equal(stored.form.authoring_entry?.original_text,'合成工作要求，不丢原话。');
   assert.ok(screen.getByRole('region',{name:'我打算这样做'}));assert.equal(currentStep(),2);

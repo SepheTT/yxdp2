@@ -437,7 +437,14 @@ def prepare(ctx):
                 if live and live['status'] in ('running','queued'):
                     raise NodeFailure('document_section_child_still_running')
         else:
-            for i,o in enumerate(objects): store.insert_table(conn,ctx.parent_run_id,i,o,profile=PROFILE,iteration_node_id=ITERATION_ID)
+            from app.services.workspace_workflow_result import read_reused_child, reuse_for
+
+            binding = getattr(ctx, 'workspace_binding', None) or {}
+            for i, item in enumerate(objects):
+                reuse = reuse_for(binding, item['item_key'])
+                if reuse and not read_reused_child(conn, binding, item, reuse, user_id=ctx.user_id):
+                    raise NodeFailure('workspace_revision_scope_unavailable', '无法核对需要沿用的结果，请完整试跑')
+                store.insert_table(conn, ctx.parent_run_id, i, item, profile=PROFILE, iteration_node_id=ITERATION_ID, reuse=reuse)
         execute(conn,'UPDATE general_runs SET inputs_json=%s WHERE run_id=%s',(dumps_json({**inputs,'_document_sections':marker}),ctx.parent_run_id))
         conn.commit()
     deadline = time.monotonic() + remaining_budget(marker['budget_seconds'], marker['started_at'])
@@ -686,7 +693,8 @@ def merge_results(objects, values, *, frozen_columns=None, page_gaps=()):
             entry_status='no_entries_declared' if no_entries else None,no_entries_reason=no_entries_reason,
             attempt=value.get('attempt'),gaps=item['gaps'],gap_units=gap_units,
             cost=value.get('child_run',{}).get('cost'),repair_of=table.get('section',{}).get('repair_of'),
-            supplemental_deliveries=table.get('section',{}).get('supplemental_deliveries',[])))
+            supplemental_deliveries=table.get('section',{}).get('supplemental_deliveries',[]),
+            **({'reused': True} if value.get('reused') else {})))
         child_findings = deepcopy(result.get('evidence_floor', {}).get('findings', []))
         extra_findings.extend(child_findings[len(table.get('rows', [])):])
         for row_index, r in enumerate(table.get('rows', [])):
@@ -743,7 +751,19 @@ def merge(ctx):
         ledger=store.items(conn,ctx.parent_run_id)
         parent=fetch_one(conn,'SELECT inputs_json FROM general_runs WHERE run_id=%s',(ctx.parent_run_id,))
         marker=loads_json(parent['inputs_json'],{}).get('_document_sections',{})
-    values=[{**loads_json(r['result_json'],{}),'item_index':r['item_index'],'status':r['status'],'attempt':r['attempt'],'safe_reason':r['safe_reason']} for r in ledger]
+        values=[]
+        for row in ledger:
+            saved = loads_json(row['result_json'], {})
+            status = row['status']
+            if saved.get('reuse'):
+                from app.services.workspace_workflow_result import _read_section
+
+                saved = _read_section(conn, row, parent_run_id=ctx.parent_run_id, binding=ctx.workspace_binding,
+                    item=loads_json(row['frozen_input_json'], {}), user_id=ctx.user_id)
+                if not saved:
+                    status = 'failed'
+            values.append({**saved, 'item_index': row['item_index'], 'status': status, 'attempt': row['attempt'],
+                           'safe_reason': row['safe_reason']})
     table=merge_results([loads_json(r['frozen_input_json'],{}) for r in ledger],values,
                         frozen_columns=marker.get('columns'),page_gaps=marker.get('page_gaps', ()))
     ctx.document_section_floor=table['evidence_floor']
@@ -882,6 +902,16 @@ def _bindable_resources(conn, resources):
     return out
 
 
+def require_legacy_creation_slot(conn, draft, *, user_id):
+    from app.services.authoring_form_service import workflow_child_form
+
+    source = draft.get('form_source') or {}
+    form = fetch_one(conn, '''SELECT form_draft_id,owner_user_id FROM authoring_form_drafts
+        WHERE form_draft_id::text=%s AND owner_user_id=%s''', (str(source.get('form_draft_id') or ''), user_id))
+    if not workflow_child_form(conn, form):
+        raise ValueError('legacy_authoring_read_only')
+
+
 def materialize_wrapper(conn, *, child, draft, user_id, is_admin, base=None):
     """Derive the section entry for this exact child version.
 
@@ -894,6 +924,8 @@ def materialize_wrapper(conn, *, child, draft, user_id, is_admin, base=None):
     meta=loads_json((row or {}).get('authoring_meta_json'),{})
     intent=meta.get('document_batch_intent')
     if not intent: return child
+    # The remaining caller is a child form opened by a saved multi-step return slot.
+    require_legacy_creation_slot(conn, draft, user_id=user_id)
     def project(entry):
         if (draft.get('form_source') or {}).get('processing') == 'document':
             # The single-section skill reopens in the form; its derived

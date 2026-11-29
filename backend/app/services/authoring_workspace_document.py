@@ -28,10 +28,10 @@ def _suggestion(form, suggestion):
         return None
     if (suggestion.get('material_organization') or {}).get('kind') not in (None, 'one_file'):
         return None
-    if suggestion.get('processing') not in ('material', 'document'):
+    if suggestion.get('processing') != 'material':
         return None
     quote = data.get('granularity_quote')
-    if data.get('granularity') not in ('whole', 'parts_then_merge') or not quote or text.count(quote) != 1:
+    if data.get('granularity') != 'whole' or not quote or text.count(quote) != 1:
         return None
     return data
 
@@ -85,14 +85,10 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
     suggestion = draft.get('suggestion') or {}
     policy = payload.get('policy')
     if (ws.get('current') or set(payload) != {'policy'} or policy not in ('fixed', 'per_run')
-            or suggestion.get('granularity') not in ('whole', 'parts_then_merge')):
+            or suggestion.get('granularity') != 'whole'):
         raise AuthoringFormError('workspace_material_invalid', 422)
     draft['policy'] = policy
     ws['adapter_draft'] = draft
-    if suggestion['granularity'] == 'parts_then_merge':
-        ws['identification'] = dict(key='document-parts', entry_hint='document',
-            source_quotes=[suggestion['granularity_quote']],
-            question='你要求先逐段处理，再汇总结果。这种做法需要用原来的文档整理入口，工作说明和已选资料会一起带过去。')
     return None, None
 
 

@@ -1438,13 +1438,12 @@ def execute_general_workflow_v2(
         user_id=user_id,
         is_admin=is_admin,
     )
+    reused_objects = []
     if managed and run_purpose == 'studio_eval' and private_binding.get('execution_scope') == 'partial':
-        prepare = getattr(live[0], 'prepare_revision_scope', None)
-        if prepare is None:
+        revision = private_binding.get('revision_plan') or {}
+        reused_objects = sorted(revision.get('reuse') or {})
+        if not reused_objects or not (document_active or batch_marker):
             raise WorkflowV2Error('workspace_revision_scope_unavailable', '无法核对需要沿用的结果，请完整试跑')
-        scope_plan = prepare(conn, parent_run_id, evidence_version, live[2], live[3], user_id=user_id)
-        if scope_plan.test_scope == 'full_workflow':
-            raise WorkflowV2Error('workspace_revision_scope_unavailable', '请重新确认要试跑的范围')
 
     if ((user_table_active or document_active)) and scope_plan.test_scope != 'full_workflow':
         raise WorkflowV2Error('workflow_table_full_scope_required', '固定处方流程必须完整运行')
@@ -1476,6 +1475,7 @@ def execute_general_workflow_v2(
         conn_factory=lambda: bounded_run_connection(conn_factory or _default_conn_factory),
         document_section_definition=definition if document_active else None,
         workspace_material=live[3] if managed else None,
+        workspace_binding=live[2] if managed else None,
         user_table_definition=definition if user_table_active else None,
         encounter_batch_active=bool(batch_marker),
         deadline=time.monotonic() + run_seconds,
@@ -1532,7 +1532,7 @@ def execute_general_workflow_v2(
         model_snapshot=model_snapshot,
         test_scope=scope_plan.test_scope,
         target_node_id=scope_plan.target_node_id,
-        **({'execution_scope': workspace_scope, 'reused': sorted(scope_plan.seeded)} if workspace_scope else {}),
+        **({'execution_scope': workspace_scope, 'reused': reused_objects} if workspace_scope else {}),
     )
 
     # A Studio run keeps each node's value in the checkpointed trace so a later

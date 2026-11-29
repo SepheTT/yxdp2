@@ -87,6 +87,43 @@ class FixedWorkflowWorkspacePG(TestCase):
                 self.assertEqual(shown['steps'], steps)
                 self.assertEqual([item['key'] for item in plan['objects']], ['first', 'second'])
 
+    def test_mark_only_reruns_one_object_and_reuses_only_verified_neighbours(self):
+        from app.services import workspace_workflow_result as result
+
+        previous = dict(run_id='previous', material={})
+        receipt = dict(parent_run_id='original', child_run_id='second-run', result_hash='saved')
+        for kind in (materials.SECTIONS, materials.RECORDS):
+            selection = dict(kind=kind, objects=[dict(item_key='first'), dict(item_key='second'), dict(item_key='third')])
+            changed = dict(retry_marked_units=[result.unit_id(kind, 'first')])
+            with self.subTest(kind=kind), patch.object(workflow, '_selection', return_value=selection), \
+                    patch.object(result, 'reusable_objects', return_value={'first': receipt, 'second': receipt}):
+                plan = workflow.plan_revision(None, {}, previous, source_fields=changed, user_id=self.user, is_admin=False)
+                self.assertEqual(plan['execution_scope'], 'partial')
+                self.assertEqual(plan['reuse'], {'second': receipt})
+                self.assertEqual(workflow.project_revision_plan(plan)['object_positions'], [1, 3])
+
+    def test_standalone_legacy_section_form_is_read_only_at_each_write_entry(self):
+        from app.services import authoring_form_compile_service as compile, authoring_form_service as forms
+        from app.services.document_section_organize import require_legacy_creation_slot
+
+        form = AuthoringFormInput(name='已保存的逐段草稿', processing='document', purpose='逐段整理')
+        actor = dict(user_id=self.user, is_admin=False)
+        with self.connection() as conn:
+            historical = forms.create_form(conn, create_request_id=str(uuid4()), form=form, _workflow_child=True, **actor)
+            draft_id = historical['form_draft_id']
+            read = forms.get_form(conn, form_draft_id=draft_id, **actor)
+            self.assertTrue(read['legacy_authoring_read_only'])
+            self.assertEqual(read['form']['purpose'], '逐段整理')
+            args = dict(form_draft_id=draft_id, expected_revision=read['revision'], **actor)
+            for method, options in ((forms.update_form, {'form': form}),
+                                    (forms.switch_creation_route, {'route': 'single'}),
+                                    (compile.prepare_form, {}),
+                                    (compile.generate_form, {'prepared_hash': '', 'checks_review_hash': ''})):
+                with self.subTest(method=method.__name__), self.assertRaisesRegex(ValueError, 'legacy_authoring_read_only'):
+                    method(conn, **args, **options)
+            with self.assertRaisesRegex(ValueError, 'legacy_authoring_read_only'):
+                require_legacy_creation_slot(conn, {'form_source': {'form_draft_id': draft_id}}, user_id=self.user)
+
     def test_batch_recognition_owns_encounter_batch_even_if_intent_is_checking_or_writing(self):
         from app.services import authoring_workspace_checking as checking
         from app.services import authoring_workspace_writing as writing
