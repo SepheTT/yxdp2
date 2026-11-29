@@ -62,10 +62,9 @@ import {WritingRequirementsWorkspace, writingKey, writingShape, writingSourcePri
 // suggestion can select writing; unknown/failed suggestions ask about content.
 function recordCreationIntent(result: AuthoringFormTextDraft, text: string) {
   const intent=result.task_intent;
+  if(result.processing!=='encounter'&&result.batch_plan?.object_kind!=='encounter')return null;
   if (!intent && result.batch_plan?.object_kind === 'encounter') return null;
   if(intent?.kind==='clarify')return 'clarify';
-  if(result.fallback&&(result.processing==='encounter'||intent?.kind==='writing'))return 'clarify';
-  if(result.processing!=='encounter'&&result.batch_plan?.object_kind!=='encounter'&&intent?.kind!=='writing')return null;
   if(result.fallback||!intent||!intent.source_quotes.length||intent.source_quotes.some(q=>!q.trim()||!text.includes(q)))return 'clarify';
   if(intent.kind==='writing'&&result.processing!=='encounter')return 'clarify';
   return intent.kind;
@@ -106,7 +105,8 @@ function FormEntryPage() {
   const [transferError, setTransferError] = useState("");
   const [transferring, setTransferring] = useState(false);
   const transferRequest = useRef<{signature: string; id: string}>();
-  const tableTransferId = useRef<{text: string; id: string}>();
+  const workspaceTransferId = useRef<{text: string; id: string}>();
+  const workspaceTransferActive = useRef(false);
   const [recordEntry, setRecordEntry] = useState(false);
   const [recordChoice, setRecordChoice] = useState<{text: string; kind: 'clarify' | 'unavailable'; question?: string} | null>(null);
   const entryTransition = useRef(false);
@@ -250,7 +250,7 @@ function FormEntryPage() {
     const entry = current.authoring_entry;
     if (!workflowChild && current.mode !== "workflow" && result.processing === "table" && !result.multi_step
         && !result.batch_plan && result.task_intent?.kind === "checking") {
-      await transferTable(text, result.name || current.name, current);
+      await transferWorkspace(text, result.name || current.name, current);
       return;
     }
     if (!workflowChild && current.mode !== "workflow" && recordCreationIntent(result, text) === "writing") {
@@ -331,18 +331,21 @@ function FormEntryPage() {
     if (saved) { setDescribing(false); setStep(2); }
   }
 
-  async function transferTable(text: string, name: string, current: AbilityAuthoringFormInput) {
+  async function transferWorkspace(text: string, name: string, current: AbilityAuthoringFormInput) {
+    if (workspaceTransferActive.current) return;
+    workspaceTransferActive.current = true;
     setTransferring(true);
     setTransferError("");
     try {
-      if (tableTransferId.current?.text !== text) tableTransferId.current = {text, id: crypto.randomUUID()};
-      const next = await createAuthoringWorkspace(tableTransferId.current.id, null, { ...emptyForm, name,
+      if (workspaceTransferId.current?.text !== text) workspaceTransferId.current = {text, id: crypto.randomUUID()};
+      const next = await createAuthoringWorkspace(workspaceTransferId.current.id, null, { ...emptyForm, name,
         assets: current.assets, basis_file_ids: current.basis_file_ids, processing: "material",
         authoring_entry: {original_text: text, route: null} });
       router.push(`/skill-studio/create?draft_id=${encodeURIComponent(next.form_draft_id)}&returnTo=${encodeURIComponent(returnTo)}`);
     } catch {
       setTransferError("原话仍在，可以再次去新建技能。");
     } finally {
+      workspaceTransferActive.current = false;
       setTransferring(false);
     }
   }
@@ -886,7 +889,7 @@ function FormEntryPage() {
       <h1 className="text-page-title">{form.name}</h1>
       <p>此草稿用的是旧方式，复制原要求可新建。</p>
       <p className="whitespace-pre-wrap">{entry?.original_text || form.purpose}</p>
-      <Button disabled={transferring} onClick={() => void transferTable(entry?.original_text || form.purpose, form.name, form)}>复制原要求去新建</Button>
+      <Button disabled={transferring} onClick={() => void transferWorkspace(entry?.original_text || form.purpose, form.name, form)}>复制原要求去新建</Button>
       {transferError && <p role="alert">{transferError}</p>}
     </Main>
   </>;
@@ -968,6 +971,9 @@ function FormEntryPage() {
     <Header breadcrumbs={[{ label: "能力", href: returnTo }, { label: revising ? '编辑能力' : "创建能力" }]} />
     <Main className="min-w-0">
       {creationNotices}
+      {params.get("transfer_material") === "choose" && <p role="status" className="mb-3 text-sm">
+        工作说明已带入。请在这里补选已解析的主资料。
+      </p>}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><h1 className="text-xl font-semibold">{workflow ? "把几个能力串成流程" : revising ? '编辑能力' : "创建能力"}</h1><p className="mt-1 text-sm text-muted-foreground">{revising ? '修改后重新核对、生成、试跑与发布；生成会创建新版本，已发布版本保持不变。' : '把你的工作方法写下来，随时保存、回来继续。'}</p></div>
         <div className="flex flex-wrap gap-2"><Button asChild variant="ghost"><Link href={returnTo}>返回</Link></Button><Button variant="outline" disabled={busy || loading || uploading || pending.length > 0 || publishing} onClick={() => setResumeOpen(true)}>继续填写</Button></div>

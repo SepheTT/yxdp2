@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from app.api.deps import get_current_user, get_db
 from app.api.v1.general_authoring import router
 from app.schemas.auth import CurrentUser
-from app.schemas.authoring_form import FormDescribeOutput
+from app.schemas.authoring_form import FormDescribeOutput, WorkspaceDescribeOutput
 from app.services import authoring_form_describe_service as describe
 from app.services import general_authoring_session_service as sessions
 from app.services.authoring_form_service import AuthoringFormError
@@ -40,7 +40,7 @@ class DescribeTests(unittest.TestCase):
         result,_=self.run_describe(supported,[output])
         self.assertEqual(result['batch_plan']['unsupported_reason'],'')
 
-    def run_describe(self, raw, replies):
+    def run_describe(self, raw, replies, *, workspace=False):
         model = MagicMock()
         contexts = []
 
@@ -54,10 +54,10 @@ class DescribeTests(unittest.TestCase):
 
         model.call_structured_exact.side_effect = respond
         with patch.object(sessions, '_assert_route_stable', return_value='route') as route:
-            result = describe.draft_form_from_text(None, text=raw, user_id='author', llm_client=model)
+            result = describe.draft_form_from_text(None, text=raw, user_id='author', llm_client=model, workspace=workspace)
         route.assert_called_once()
         for call in model.call_structured_exact.call_args_list:
-            self.assertIs(call.kwargs['output_model'], FormDescribeOutput)
+            self.assertIs(call.kwargs['output_model'], WorkspaceDescribeOutput if workspace else FormDescribeOutput)
             self.assertEqual(call.kwargs['task_name'], sessions.GENERAL_AUTHORING_TASK)
             self.assertEqual(call.kwargs['resolved'], 'route')
         return result, contexts
@@ -393,6 +393,31 @@ class DescribeTests(unittest.TestCase):
             dict(title='有依据的建议', requirement='按已记载内容整理', source_quotes=[raw])])
         result, _ = self.run_describe(raw, [output])
         self.assertEqual([p['title'] for p in result['writing_sections']], ['有依据的建议'])
+
+    def test_writing_intent_and_material_suggestion_are_independent(self):
+        from app.schemas.authoring_form import EntrySuggestion
+
+        raw = '每次上传一份说明书，读完整份后写一份摘要。'
+        output = reply(processing='material', purpose=[raw])
+        output['task_intent'] = dict(kind='writing', source_quotes=['写一份摘要'])
+        output['material_input'] = dict(source='per_run', source_quote='每次上传一份说明书',
+            granularity='whole', granularity_quote='读完整份')
+        result, _ = self.run_describe(raw, [output], workspace=True)
+        self.assertEqual(result['task_intent']['kind'], 'writing')
+        self.assertEqual(result['material_input'], output['material_input'])
+        saved = EntrySuggestion.model_validate({key: value for key, value in result.items()
+                                                if key not in ('sections', 'check_draft')})
+        self.assertEqual(EntrySuggestion.model_validate_json(saved.model_dump_json()).material_input,
+                         saved.material_input)
+        changed = {**output, 'material_input': {**output['material_input'], 'source_quote': '没有这句'}}
+        legacy, _ = self.run_describe(raw, [output])
+        self.assertEqual(legacy['processing'], 'material')
+        self.assertEqual(legacy['task_intent']['kind'], 'clarify')
+        result, _ = self.run_describe(raw, [changed], workspace=True)
+        self.assertEqual(result['material_input'], {'granularity': 'whole', 'granularity_quote': '读完整份'})
+        result, _ = self.run_describe(raw, [{**output, 'multi_step': True}], workspace=True)
+        self.assertNotIn('material_input', result)
+        self.assertEqual(result['task_intent']['kind'], 'clarify')
 
     def test_real_describe_missing_chapter_title_stays_invalid_without_inventing_one(self):
         # Frozen shape of the 2026-11-18 real response: all chapter requirements

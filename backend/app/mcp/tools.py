@@ -396,6 +396,7 @@ def register_tools(mcp: FastMCP) -> None:
     def get_general_task_status(conn, identity: McpIdentity, run_id: str) -> dict:
         from app.services.general_task_service import get_general_task
         from app.services.object_access_policy import check_object_read_access
+        from app.services.workspace_material_binding import public_payload
 
         acl_error = check_object_read_access(
             conn, table_name="general_runs", id_column="run_id", id_value=run_id,
@@ -406,11 +407,16 @@ def register_tools(mcp: FastMCP) -> None:
         if acl_error:
             raise McpToolError("forbidden", "FORBIDDEN", "You can only view your own tasks")
 
-        task = get_general_task(conn, run_id)
+        from fastapi import HTTPException
+
+        try:
+            task = get_general_task(conn, run_id, reader_user_id=identity.platform_user_id)
+        except (HTTPException, ValueError, TypeError, KeyError, OSError) as exc:
+            raise McpToolError("error", "FORBIDDEN", "主资料不可用") from exc
         if task is None:
             raise McpToolError("error", "NOT_FOUND", f"General task {run_id} not found")
 
-        return task
+        return public_payload(task)
 
     @mcp.tool(
         name="list_available_skills",

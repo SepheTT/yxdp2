@@ -3,13 +3,13 @@
 from app.services.general_run_persistence import execute_run_write as execute
 
 from copy import deepcopy
-from dataclasses import asdict
 import hashlib
 import json
 import re
 import time
 
 from app.core.database import fetch_all, fetch_one, loads_json, dumps_json, utc_now_iso
+from app.services.document_material_quality import identity as material_identity, original_unit_coverage
 from app.services.document_structure_contract import TABLE_MATRIX_SAFE
 
 PROFILE = 'document_sections/v1'
@@ -56,14 +56,10 @@ def qualified_definition(graph):
 
 
 def identity(conn, exact):
-    row = fetch_one(conn, '''SELECT r.document_ir_hash,p.projection_identity_hash,p.projection_hash,
-        p.structure_annotation_id,a.annotation_identity_hash,a.annotation_hash
-        FROM document_parse_runs r JOIN document_retrieval_projections p ON p.parse_run_id=r.parse_run_id
-        LEFT JOIN document_structure_annotations a ON a.annotation_id=p.structure_annotation_id
-        WHERE r.parse_run_id=%s AND p.projection_id=%s''', (exact.active_parse_run_id, exact.active_projection_id))
-    if not row:
-        raise ValueError('document_section_identity_missing')
-    return dict(exact=asdict(exact), **row)
+    try:
+        return material_identity(conn, exact)
+    except ValueError as exc:
+        raise ValueError('document_section_identity_missing') from exc
 
 
 def document_display_name(conn, doc_id):
@@ -155,27 +151,6 @@ def split_units(units, snapshot, *, target=3500, maximum=6000):
             split_reason='section' if g[0]['section_path'] else 'page_range',
             gaps=sorted({gap for p in g for gap in p['gaps']})))
     return objects
-
-
-def original_unit_coverage(raw, units):
-    """Separate explicit projection policy exclusions from unread originals.
-
-    A table ID does not prove coverage of its backing blocks; those remain gaps
-    unless the activated projection maps them directly.
-    """
-    from app.services.document_retrieval_projection_service import EXCLUDED_BLOCK_ROLES
-    mapped = {loads_json(u.get('source_ref_json'), {}).get(k)
-              for u in units for k in ('block_id', 'table_id')}
-    missing, excluded = [], []
-    for unit in raw:
-        if unit['unit_id'] in mapped:
-            continue
-        role = str(unit.get('role_hint') or '').strip().lower()
-        if unit.get('unit_kind') == 'block' and role in EXCLUDED_BLOCK_ROLES:
-            excluded.append({**unit, 'reason': 'projection_policy_role_excluded:' + role})
-        else:
-            missing.append(unit)
-    return missing, excluded
 
 
 def attach_original_coverage(segments, missing, excluded):

@@ -84,7 +84,8 @@ def for_saved_run(row, *, read_writing_excerpt=None):
     parts = workflow_parts(row)
     if parts:
         c = compose(parts, status=row.get('status'))
-    if (is_check_result(report) or options.get('_table_object_binding') or snapshot.get('_unavailable_references')
+    if (is_check_result(report) or report.get('schema_version') == 'ordinary_file_result/v1'
+            or options.get('_table_object_binding') or snapshot.get('_unavailable_references')
             or contract.get('kind') in ('patient_record_report', 'check_items_report', 'check_runner_report')):
         c = derive(report, status=row.get('status'), trace=saved_trace(row), version=snapshot,
             run_id=row.get('run_id'), version_id=row.get('skill_version_id'), read_writing_excerpt=read_writing_excerpt)
@@ -728,7 +729,14 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None, r
         if code != 'findings_complete' and not after_all_submitted:
             interrupted = True
             pending.append(_pending('本次检查', stop_label(code)))
-    if schema == 'check_items/v1':
+    if schema == 'ordinary_file_result/v1':
+        from app.services.tool_runtime.ordinary_file_submission import report_gaps
+
+        accounted = report.get('coverage') or {}
+        expected, done = accounted.get('expected'), accounted.get('delivered') or 0
+        known = type(expected) is int and expected > 0
+        pending.extend(_pending('主资料', notice) for notice in report_gaps(report))
+    elif schema == 'check_items/v1':
         items = report.get('items') or []
         c = report.get('completion') or {}
         expected = c.get('expected_pairs')

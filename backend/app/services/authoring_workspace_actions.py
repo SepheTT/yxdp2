@@ -27,6 +27,8 @@ def _identify(conn, row, ws, *, user_id, is_admin):
         key, adapter, (form, fields) = candidates[0]
         adapter.check_entry(is_admin=is_admin)
         ws.pop('identification', None)
+        if ws.get('materials'):
+            ws['materials'] = {slot: value for slot, value in ws['materials'].items() if value['adapter_key'] == key}
         ws.update(fields, adapter_key=key)
         return form, None
     intent = suggestion.get('task_intent') or {}

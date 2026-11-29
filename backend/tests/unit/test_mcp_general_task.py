@@ -255,5 +255,36 @@ class TestMcpRunGeneralTaskNameResolver(unittest.TestCase):
         self.assertNotIn("LEFT JOIN skill_installs", block)
 
 
+class TestMcpGeneralTaskStatus(unittest.TestCase):
+    def test_authorized_status_uses_the_same_platform_identity_for_readback(self):
+        import asyncio
+
+        from app.mcp.identity import McpIdentity
+        from app.mcp.tools import mcp_meta_var, register_tools
+        from tests.unit.test_mcp_upload_file import _FakeMCP
+
+        mcp = _FakeMCP()
+        register_tools(mcp)
+        actor = McpIdentity('binding', 'feishu', 'im-user', 'platform-user', 'member', None, 'feishu:im-user')
+        conn = MagicMock()
+        with patch('app.mcp.tools._get_conn', return_value=conn), \
+             patch('app.mcp.tools.resolve_identity', return_value=actor), \
+             patch('app.mcp.tools.check_tool_gate', return_value=None), \
+             patch('app.mcp.tools.write_audit_log_safe'), patch('app.core.database.get_pool'), \
+             patch('app.services.object_access_policy.check_object_read_access', return_value=None) as access, \
+             patch('app.services.general_task_service.get_general_task', return_value={
+                 'status': 'success', 'output': '离线结果', 'options': {'_workspace_material_binding': {'private': {}}},
+             }) as read:
+            token = mcp_meta_var.set({'im_platform': 'feishu', 'im_user_id': 'im-user',
+                                      'source_skill': 'general-task', 'tool_name': 'get_general_task_status'})
+            try:
+                result = asyncio.run(mcp.tools['get_general_task_status'](run_id='run'))
+            finally:
+                mcp_meta_var.reset(token)
+        self.assertEqual(access.call_args.kwargs['user_id'], actor.platform_user_id)
+        read.assert_called_once_with(conn, 'run', reader_user_id=actor.platform_user_id)
+        self.assertEqual(result, {'status': 'success', 'output': '离线结果', 'options': {}})
+
+
 if __name__ == "__main__":
     unittest.main()

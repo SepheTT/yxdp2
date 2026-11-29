@@ -508,6 +508,9 @@ async def create_skill_run_stream(
 
     version = target.get("version") or {}
     inputs = _build_general_stream_inputs(payload, version=version)
+    material_policy = target.get('material_policy')
+    if not inputs and material_policy is not None and not material_policy['required']:
+        inputs = {'input': '按已确认要求处理绑定资料。'}
     if not inputs:
         raise SkillRunRouteError(
             422,
@@ -637,7 +640,8 @@ def _top_level_run_filters(alias, archived):
 
 def _run_list_where(conn, *, user_id, role, department, skill_id=None, skill_version_id=None, status=None,
                     date_from=None, date_to=None, keyword=None, conclusion=None, edited=False,
-                    completion=None, limit_code=None, archived=False, only_mine=False, record_access=None):
+                    completion=None, limit_code=None, archived=False, only_mine=False, record_access=None,
+                    material_exclusions=()):
     """The top-level runs a reader may list; shared by the list page and its export."""
     if (limit_code is not None or archived) and role != 'admin':
         raise SkillRunRouteError(403, 'admin_filter_required')
@@ -654,6 +658,9 @@ def _run_list_where(conn, *, user_id, role, department, skill_id=None, skill_ver
         f"((NOT EXISTS (SELECT 1 FROM encounter_run_bindings b WHERE b.run_id=gr.run_id) AND {visible}) OR {record_sql})",
         "(NOT EXISTS (SELECT 1 FROM workflow_v2_iteration_items bi WHERE bi.parent_run_id=gr.run_id) OR gr.user_id=%s OR %s='admin')"]
     params = [*params, *record_params, user_id, role]
+    if material_exclusions:
+        clauses.append('NOT gr.run_id=ANY(%s)')
+        params.append(list(material_exclusions))
     if only_mine:
         clauses.append("gr.user_id=%s")
         params.append(user_id)
@@ -835,6 +842,9 @@ def list_skill_runs(
     from functools import lru_cache
     from app.services.patient_record_run_access import bound_run_read_where
     from app.services.saved_run_status import filter_run_result_page, read_authorized_run_status_facts
+    from app.services.workspace_material_binding import denied_list_runs
+
+    denied = denied_list_runs(conn, user_id=user_id, role=role, department=department, archived=archived)
 
     @lru_cache(maxsize=2)
     def record_access(alias):
@@ -849,7 +859,8 @@ def list_skill_runs(
     where, params = _run_list_where(conn, user_id=user_id, role=role, department=department, skill_id=skill_id,
         skill_version_id=skill_version_id, status=status, date_from=date_from, date_to=date_to, keyword=keyword,
         conclusion=conclusion, edited=edited, completion=completion, limit_code=limit_code, archived=archived,
-        only_mine=only_mine, record_access=record_access)
+        only_mine=only_mine, record_access=record_access,
+        material_exclusions=denied if keyword or conclusion or result_status or completion or limit_code or edited else ())
     base = RUN_LIST_FROM
     # Paging has already applied the same current patient-record and attachment ACL.
     archive_acl_sql = RUN_ARCHIVE_SPECIAL_ACL_SQL if role == 'admin' else 'FALSE'
@@ -895,7 +906,7 @@ def list_skill_runs(
     snapshot_versions = {(row['primary_skill_id'], row['capability_version_id'])
                          for row in rows if row.pop('capability_version_has_snapshot')}
     publication_dates = {identity: get_version_publication_date(*identity) for identity in snapshot_versions}
-    page_run_ids = [row['run_id'] for row in rows]
+    page_run_ids = [row['run_id'] for row in rows if row['run_id'] not in denied]
     subjects = _run_list_subjects(conn, page_run_ids)
     for row in rows:
         if row.pop('archive_acl_candidate', False) and row['can_archive']:
@@ -904,6 +915,9 @@ def list_skill_runs(
         row['capability_version_number'] = numbers.get(row['capability_version_id'])
         row['capability_version_published_at'] = publication_dates.get((row['primary_skill_id'], row['capability_version_id']))
         row['review_types'] = loads_json(row.pop('review_types_json'), [])
+        if row['run_id'] in denied:
+            row.update(display_subtitle='主资料不可用', final_outcome='', edited=False,
+                completion_summary_json=None, display_completion_state=None, can_archive=False)
     if result_facts is None:
         result_facts = read_authorized_run_status_facts(conn, page_run_ids)
     # Only small saved summaries, including unknown for pre-backfill rows.
@@ -929,7 +943,7 @@ def list_skill_runs(
                        + base + every + " ORDER BY skill_name", tuple(every_params))
     scoped, scoped_params = _run_list_where(conn, user_id=user_id, role=role, department=department, skill_id=skill_id,
         skill_version_id=skill_version_id, status=status, date_from=date_from, date_to=date_to, keyword=keyword, archived=archived,
-        only_mine=only_mine, record_access=record_access)
+        only_mine=only_mine, record_access=record_access, material_exclusions=denied)
     # Compute each visible run's conclusion once before filtering and categorizing it.
     present = {r['c'] for r in fetch_all(conn, f"WITH visible_conclusions AS MATERIALIZED ("
         f"SELECT ({RUN_CONCLUSION_SQL}) AS conclusion " + base + scoped + ") "
@@ -1395,8 +1409,23 @@ def get_skill_run_detail(
             # Each object's findings are already in its own report; the parent copy is megabytes the page never shows.
             normalized['trace'] = {**normalized['trace'], 'evidence_floor': {k: v for k, v in floor.items() if k != 'findings'}}
     # The author-shaped result travels with the detail so a page decides how to show it in one read.
-    author = fetch_one(conn, 'SELECT user_id, author_result_json,options_json,skill_version_snapshot_json,input_files_json,output_artifacts_json,output_file_id,cancel_requested_at FROM general_runs WHERE run_id=%s', (run_id,)) or {}
+    author = fetch_one(conn, '''SELECT user_id,skill_version_id,author_result_json,options_json,skill_version_snapshot_json,
+        input_files_json,output_artifacts_json,output_file_id,cancel_requested_at,output_object_json,trace_json
+        FROM general_runs WHERE run_id=%s''', (run_id,)) or {}
+    from fastapi import HTTPException
+    from app.services.workspace_material_binding import result_readback
     author_result = loads_json(author.get('author_result_json'), None)
+    try:
+        readback = result_readback(conn, {**detail, **author, 'run_id': run_id}, user_id=user_id)
+    except (HTTPException, ValueError, TypeError, KeyError, OSError) as exc:
+        raise SkillRunRouteError(403, '主资料不可用') from exc
+    managed_material = readback is not None
+    if managed_material:
+        public_result, author_result = readback
+        detail = {**detail, **public_result}
+        report = public_result['output_object']
+        normalized['analysis_result'].update(output=public_result['output'], output_object=report)
+        normalized['knowledge_grounding'] = public_result['knowledge_grounding']
     from app.services.patient_record_access import saved_writing_excerpt_reader
     read_excerpt = saved_writing_excerpt_reader(conn, user_id, detail.get('output_object'))
     if isinstance(author_result, dict) and author_result.get('shape'):
@@ -1406,8 +1435,8 @@ def get_skill_run_detail(
             with_record_source_labels,
         )
         from app.services.runtime_limit_visibility import safe_for_saved_run as for_saved_run
-        normalized['result_view'] = completion_view(author_view(author_result, run_edits(conn, run_id),
-            editable=role == 'admin' or author.get('user_id') == user_id,
+        normalized['result_view'] = completion_view(author_view(author_result, () if managed_material else run_edits(conn, run_id),
+            editable=not managed_material and (role == 'admin' or author.get('user_id') == user_id),
             run_id=run_id, version_id=detail.get('skill_version_id'), read_writing_excerpt=read_excerpt),
             detail.get('output_object'), completion=for_saved_run({**detail, **author}, error_target=normalized,
                 read_writing_excerpt=read_excerpt))
@@ -1857,11 +1886,27 @@ def export_skill_runs(conn, *, skill_id, date_from=None, date_to=None, user_id, 
     runs = fetch_all(conn, """SELECT gr.run_id, gr.parent_run_id, gr.created_at, gr.skill_version_id, gr.author_result_json,
         gr.output_object_json, gr.status, gr.options_json, gr.skill_version_snapshot_json, gr.cancel_requested_at,
         gr.warnings_json, gr.trace_json, gr.agent_trace_json, gr.input_files_json, gr.output_artifacts_json, gr.output_file_id,
-        COALESCE(sv.version_label, gr.skill_version_id) AS version_label
-        FROM general_runs gr LEFT JOIN skill_versions sv ON sv.skill_version_id=gr.skill_version_id
+        COALESCE(sv.version_label, gr.skill_version_id) AS version_label,
+        NULLIF(sv.authoring_meta_json,'')::jsonb->'form_source'->'workspace_material' AS current_material_declaration
+        FROM general_runs gr LEFT JOIN skill_versions sv USING (skill_id,skill_version_id)
         WHERE (gr.run_id = ANY(%s) OR gr.parent_run_id = ANY(%s)) AND gr.author_result_json IS NOT NULL
         ORDER BY gr.created_at""", (ids, ids))
     runs = _batch_children_as_shown(conn, runs, user_id=user_id, role=role)
+    from app.services.workspace_material_binding import requires_result_readback
+    from app.services.skill_result_view_service import ResultViewError, run_view
+
+    filtered = []
+    for run in runs:
+        if requires_result_readback(run):
+            try:
+                view = run_view(conn, run['run_id'], user_id=user_id, role=role)
+            except ResultViewError:
+                continue
+            if view.get('source') != 'author':
+                continue
+            run['reader_view'] = view
+        filtered.append(run)
+    runs = filtered
     if not runs:
         raise SkillRunRouteError(404, 'no_author_results_to_export')
     edits = {}

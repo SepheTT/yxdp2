@@ -3235,6 +3235,24 @@ function writingDescription(text = writingOriginal, titles = ['基本信息','�
     task_intent:{kind:'writing',source_quotes:[text],clarification_question:''},
     writing_sections:titles.map(title=>({title,requirement:title,source_quotes:[title]}))};
 }
+test('单份文件的摘要保留在材料表单并往返保存识别建议', async () => {
+  fakeTimers();
+  const text = '每次上传一份说明书，读完整份后写一份摘要。';
+  describeResult = {
+    ...writingDescription(text, []),
+    processing: 'material',
+    material_input: {source: 'per_run', source_quote: '每次上传一份说明书',
+      granularity: 'whole', granularity_quote: '读完整份'},
+  };
+  await openNew();
+  fireEvent.change(describeBox(), {target: {value: text}});
+  await click('帮我整理');
+  await advance(50);
+  assert.equal(currentStep(), 2);
+  assert.equal((stored.form as AbilityAuthoringFormInput).creation_intent, undefined);
+  assert.equal(stored.form.authoring_entry?.original_text, text);
+  assert.deepEqual(stored.form.authoring_entry?.suggestion?.material_input, describeResult.material_input);
+});
 test('entry writing adopts exact original chapters, confirms and uses existing record trial and publish controls', async () => {
   fakeTimers(); describeResult = writingDescription(); await openNew();
   fireEvent.change(describeBox(), {target:{value:writingOriginal}}); await click('帮我整理');

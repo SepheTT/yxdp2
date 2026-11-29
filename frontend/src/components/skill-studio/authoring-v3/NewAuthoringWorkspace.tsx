@@ -204,7 +204,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
       setForm(response.draft.form as AbilityAuthoringFormInput);
     }
     const updatedMaterials = response.draft.workspace?.materials;
-    if (updatedMaterials) setMaterials(current => ({ ...current, ...updatedMaterials }));
+    if (updatedMaterials) setMaterials(current => name === "identify" ? updatedMaterials : { ...current, ...updatedMaterials });
     return response;
   }
 
@@ -236,6 +236,28 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
     const generalDraft = await createAuthoringForm({ create_request_id: crypto.randomUUID(),
       form: { ...form, processing: "material", authoring_entry: { original_text: text, route: null } } });
     window.location.assign(`/skill-studio/create?entry=legacy&draft_id=${encodeURIComponent(generalDraft.form_draft_id)}&returnTo=${encodeURIComponent(returnTo)}`);
+  }
+
+  const legacyTransfer = ui?.legacyTransfer;
+  const transferRequest = useRef<{ signature: string; id: string; active: boolean }>();
+  const transferAvailable = legacyTransfer && workspace?.identification?.entry_hint === legacyTransfer.hint;
+  async function transferLegacy() {
+    if (!draft || !legacyTransfer || !transferAvailable || transferRequest.current?.active) return;
+    const signature = JSON.stringify([draft.form_draft_id, workspace?.workspace_revision, materials.primary]);
+    if (transferRequest.current?.signature !== signature) {
+      transferRequest.current = { signature, id: crypto.randomUUID(), active: false };
+    }
+    const request = transferRequest.current;
+    request.active = true;
+    try {
+      const target = await legacyTransfer.form(draft, materials.primary);
+      const saved = await createAuthoringForm({ create_request_id: request.id, form: target.form });
+      const query = new URLSearchParams({entry: "legacy", draft_id: saved.form_draft_id, returnTo});
+      if (target.notice) query.set("transfer_material", "choose");
+      window.location.assign(`/skill-studio/create?${query}`);
+    } finally {
+      request.active = false;
+    }
   }
 
   function choose(slot: "primary" | "secondary", choice: MaterialChoice) {
@@ -499,6 +521,10 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
         {(!ui.configOwnsMaterial || !materialVersion || ui.configOwnsSwap) && <Configuration draft={draft} shape={configurationShape}
           setShape={setShape} material={materials.primary} onMaterial={value => choose("primary", value)}
           disabled={busy || !canWrite} locked={Boolean(materialVersion)} action={configurationAction} />}
+        {transferAvailable && <div className="space-y-2">
+          <p>{workspace.identification?.question}</p>
+          <Button disabled={busy || !canWrite} onClick={() => void action(transferLegacy)}>{legacyTransfer.button}</Button>
+        </div>}
         <div className="flex gap-2">
           <Button variant="ghost" disabled={busy} onClick={() => setStep(materialBaseRun || currentVersion || pendingRevision ? "result" : "request")}>
             {materialBaseRun || currentVersion || pendingRevision ? "返回结果" : "返回工作说明"}
@@ -507,7 +533,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
             onClick={() => void action(async () => { await requestAction(draft, ui.cancelRevisionAction!, {}, pendingRevision); setStep("result"); })}>取消这次修改</Button>}
           {!materialVersion && !materialBaseRun && !pendingRevision && !ui.configOwnsMaterial && <Button variant="outline"
             disabled={busy || !canWrite} onClick={() => void action(async () => { await save(ui.savedShape(shape), true); })}>保存待试跑</Button>}
-          {(!ui.configOwnsMaterial || materialVersion || ui.ready(workspace, shape)) && <Button
+          {!transferAvailable && (!ui.configOwnsMaterial || materialVersion || ui.ready(workspace, shape)) && <Button
             disabled={busy || !canWrite || (!pendingRevision && !materials.primary) || Boolean(materialBaseRun && !materialVersion)
               || (!materialVersion && !ui.ready(workspace, shape))}
             onClick={() => void action(start)}>{pendingRevision ? "开始试跑新版" : "开始试跑"}</Button>}

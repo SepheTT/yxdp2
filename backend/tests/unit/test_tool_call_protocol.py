@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -261,7 +264,7 @@ class TestToolCallProtocolValidator(unittest.TestCase):
 
 
 class TestToolCallProtocolAudit(unittest.TestCase):
-    def test_http_200_protocol_error_is_audited_after_stream_parse(self):
+    def call_with_invalid_arguments(self, offered_tool, returned_tool, arguments):
         from app.services.general_task_service import _call_llm_with_tools
         from app.services.tool_call_protocol import ToolCallProtocolError
 
@@ -298,7 +301,7 @@ class TestToolCallProtocolAudit(unittest.TestCase):
                                 {
                                     "index": 0,
                                     "id": "call-1",
-                                    "function": {"name": "write_file", "arguments": '{"secret":"never-log"'},
+                                    "function": {"name": returned_tool, "arguments": arguments},
                                 }
                             ]
                         },
@@ -326,17 +329,43 @@ class TestToolCallProtocolAudit(unittest.TestCase):
             with self.assertRaises(ToolCallProtocolError):
                 _call_llm_with_tools(
                     [{"role": "user", "content": "test"}],
-                    [{"type": "function", "function": {"name": "write_file", "parameters": {}}}],
+                    [{"type": "function", "function": {"name": offered_tool, "parameters": {}}}],
                 )
 
         record_attempt.assert_called_once()
-        audit_kwargs = record_attempt.call_args.kwargs
+        return record_attempt.call_args.kwargs
+
+    def test_http_200_protocol_error_is_audited_after_stream_parse(self):
+        from app.services.tool_call_protocol import ToolCallProtocolError
+
+        audit_kwargs = self.call_with_invalid_arguments("write_file", "write_file", '{"secret":"never-log"')
         self.assertEqual(audit_kwargs["status_code"], 200)
         self.assertIsInstance(audit_kwargs["error"], ToolCallProtocolError)
         self.assertEqual(audit_kwargs["usage"]["completion_tokens"], 5)
         audit_json = json.dumps(audit_kwargs["generation_params"], ensure_ascii=False)
         self.assertIn("tool_call_arguments_invalid_json", audit_json)
         self.assertNotIn("never-log", audit_json)
+
+    def test_streamed_file_result_arguments_are_captured_only_for_opt_in_file_submission(self):
+        raw = '{"rows":[{"cells":'
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "logical-1-attempt-00.json"
+            with patch.dict(os.environ, {"LLM_EVALUATION_CAPTURE_DIR": ""}):
+                self.call_with_invalid_arguments("submit_file_result", "submit_file_result", raw)
+                self.assertFalse(path.exists())
+            with patch.dict(os.environ, {"LLM_EVALUATION_CAPTURE_DIR": directory}):
+                self.call_with_invalid_arguments("write_file", "submit_file_result", raw)
+                self.assertFalse(path.exists())
+                self.call_with_invalid_arguments("submit_file_result", "write_file", raw)
+                self.assertFalse(path.exists())
+                audit = self.call_with_invalid_arguments("submit_file_result", "submit_file_result", raw)
+
+            capture = json.loads(path.read_text())
+            tool_call, = capture["response"]["tool_calls"]
+            self.assertEqual(tool_call["function"], {"name": "submit_file_result", "arguments": raw})
+            self.assertEqual(capture["logical_call_id"], audit["logical_call_id"])
+            self.assertNotIn("test-key", path.read_text())
+            self.assertNotIn(raw, json.dumps(audit["generation_params"]))
 
 
 if __name__ == "__main__":

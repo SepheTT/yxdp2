@@ -107,6 +107,10 @@ def check_object_read_access(
     Internally looks up user's department when needed.
     """
     if table_name == 'general_runs' and id_column == 'run_id':
+        from app.services.workspace_material_binding import read_access as material_access
+
+        if error := material_access(conn, id_value, user_id=user_id):
+            return error
         from app.services.document_section_organize import read_access as document_access
         document,error=document_access(conn,id_value,user_id)
         if document: return error

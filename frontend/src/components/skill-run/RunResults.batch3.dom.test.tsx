@@ -38,6 +38,7 @@ mock('@/lib/api',{...api,
  getLabelLibraryLabel:async(id:string)=>{labelReads.push(id);return {label_id:id,package_version:'pkg-v1',
   sections:[{section:'用法用量',text:'合成原文，说明书完整后文',items:[]}]};},
  getUnifiedSkillRunDetail:async()=>{if(detailFailure)throw detailFailure;return detail;},
+ getResultView:async()=>author,
  getSavedVersionPreview:async()=>previewDetail,
  getUnifiedSkillRunProgress:async()=>({events:progress,event_count:progress.length,technical_access:true}),
  getSkillRunControls:async()=>({status:detail.status,can_stop:true,can_rerun:true,stop_requested:false}),
@@ -273,6 +274,7 @@ test('Word moves to header, uses current edited sections, and raw model output l
  fireEvent.click(screen.getByRole('button',{name:'修改此段'}));
  fireEvent.change(screen.getByLabelText('修改内容'),{target:{value:'药师改后的正文'}});fireEvent.click(screen.getByRole('button',{name:'保存'}));
  await screen.findByText('药师改后的正文');fireEvent.click(screen.getByRole('button',{name:'导出 Word'}));
+ await waitFor(()=>assert.equal(downloads.length,1));
  const html=await downloads[0].blob.text();assert.match(html,/药师改后的正文/);assert.match(html,/第 4 条要人工确认/);assert.equal((html.match(/缺出院小结/g)||[]).length,1);
  const renderer=screen.getByTestId('run-result-renderer');assert.equal(renderer.lastElementChild?.querySelector('summary')?.textContent,'查看整理前的内容');
 });
