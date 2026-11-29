@@ -101,7 +101,7 @@ class FixedCalculationTests(unittest.TestCase):
         for value in (None, {}, plan(expand()), {'unexpected': True}):
             changed = deepcopy(content)
             changed['skill_config']['material_plan']['fact_preparation']['calculation_plan'] = value
-            with self.assertRaisesRegex(ValueError, 'packet_fixed_calculation_executor_unavailable'):
+            with self.assertRaisesRegex(ValueError, 'packet_fixed_calculation_object_unit_mismatch'):
                 validate(changed, contract)
 
     def test_literal_rules_are_typed_and_field_specific(self):

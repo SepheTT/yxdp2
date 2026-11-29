@@ -1185,8 +1185,12 @@ def bound_source_rows(conn, context, declaration, *, inspected_scope=False, sour
                       fixed_snapshot=None, checkpoint=None):
     from app.services.patient_record_run_context import revalidate
     _, version, _ = revalidate(conn, context)
-    if fixed_snapshot is not None and version.get('source_kind') != 'mda_medcase':
-        raise ValueError('packet_fixed_calculation_requires_mda')
+    if fixed_snapshot is not None:
+        from app.services.packet_fixed_calculation import source_binding
+        if version.get('source_kind') != 'mda_medcase':
+            raise ValueError('packet_fixed_calculation_requires_mda')
+        if context.get('fixed_calculation_binding') != source_binding(context, fixed_snapshot):
+            raise ValueError('packet_fixed_calculation_source_binding_changed')
     if version.get('source_kind') == 'pdf':
         from app.services.patient_record_pdf_source_rows import load_declared_material, enumerate_declared_source_rows, supported
         from app.services.packet_fact_preparation import SourceRows

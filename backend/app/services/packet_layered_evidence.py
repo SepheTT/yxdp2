@@ -472,6 +472,8 @@ def missing_item(snapshot, key, reason):
         reason=('预算到限，未完成' if reason in ('cumulative_input_cap', 'total_token_cap', 'budget_exhausted') else
             '必需材料超出本次容量，未完成' if reason in ('packet_single_object_capacity_blocked', 'input_cap') else
             '计算所需原文字段不完整，待核对' if reason == 'packet_fixed_calculation_incomplete' else
+            '资料无法在本次限额内完整发出，未完成' if reason == 'packet_fixed_preflight_capacity' else
+            '已达到累计输入或调用次数上限，未完成' if reason == 'packet_fixed_attempt_capacity' else
             '所需材料尚未准备完成，未完成' if reason == 'material_preparation_incomplete' or reason.startswith('narrative_') else reason),
         recommendation='', raw_answer=None, normalized_label=None, adoption_status='not_adopted',
         execution_status='uncompleted', evidence_warnings=[], hard_failures=[], format_errors=[], basis=[],

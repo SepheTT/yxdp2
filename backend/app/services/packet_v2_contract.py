@@ -254,9 +254,16 @@ def validate(version, contract):
         raise ValueError('packet_v2_check_binding_invalid')
     plan = cfg.get('material_plan') or {}
     declaration = plan.get('fact_preparation')
-    if isinstance(declaration, dict) and 'calculation_plan' in declaration:
-        raise ValueError('packet_fixed_calculation_executor_unavailable')
+    has_fixed = isinstance(declaration, dict) and 'calculation_plan' in declaration
+    if has_fixed != (cfg['packet_execution'].get('object_unit') == 'calculation_segment'):
+        raise ValueError('packet_fixed_calculation_object_unit_mismatch')
     prep = FactPreparation.model_validate(declaration).model_dump()
+    if has_fixed:
+        from app.services.packet_fixed_calculation import validate_declaration
+        if (cfg.get('background_selection') or not prep.get('calculation_plan')
+                or sum(f.get('type') == 'encounter' for f in object_value(version, 'input_schema').get('fields', [])) != 1):
+            raise ValueError('packet_fixed_calculation_mode_conflict')
+        validate_declaration(prep['calculation_plan'], prep, contract['source_rows'], checks)
     for entry in [*prep['calculations'], *prep['columns']]:
         if not set(entry['check_ids']) <= checks:
             raise ValueError('packet_preparation_check_invalid')

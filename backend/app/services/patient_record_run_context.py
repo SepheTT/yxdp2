@@ -262,7 +262,7 @@ def bind_run(conn, run_id, encounter_id, version_id):
     context['terminology_ref']=vocabulary.ref if vocabulary else dict(LEGACY_REF)
     from app.services.patient_record_runtime_source import source_context
     context.update(source_context(conn,version))
-    frozen = fetch_one(conn, 'SELECT options_json FROM general_runs WHERE run_id=%s', (run_id,))
+    frozen = fetch_one(conn, 'SELECT options_json,inputs_json,run_purpose FROM general_runs WHERE run_id=%s', (run_id,))
     from app.core.database import loads_json
     if ((loads_json((frozen or {}).get('options_json'), {}) or {}).get('_packet_execution') or {}).get('object_collection') == 'record_source_rows':
         context['object_collection'] = 'record_source_rows'
@@ -271,6 +271,17 @@ def bind_run(conn, run_id, encounter_id, version_id):
         # Launch gate after the prerun refresh: nobody is exempt here.
         scope = source_rows_scope(skill or {}) or dict(inspected=False)
         packet = (loads_json((frozen or {}).get('options_json'), {}) or {}).get('_packet_execution') or {}
+        if packet.get('fact_preparation', {}).get('calculation_plan'):
+            if version.get('source_kind') != 'mda_medcase':
+                raise HTTPException(409, 'packet_fixed_calculation_requires_mda')
+            from app.services.packet_fixed_calculation import assert_catalog_access, source_binding
+            assert_catalog_access(conn, skill, user_id=user.user_id, run_purpose=frozen['run_purpose'])
+            context['fixed_calculation_binding'] = source_binding(context, packet)
+            from app.services.general_run_persistence import execute_run_write
+            from app.services.per_check_packet_contract import digest
+            execute_run_write(conn, """UPDATE general_runs SET options_json=(options_json::jsonb ||
+                jsonb_build_object('_packet_run_input_hash',%s::text))::text WHERE run_id=%s""",
+                (digest(loads_json(frozen['inputs_json'], {})), run_id))
         if packet.get('source_rows'):
             from app.services.patient_record_pdf_source_rows import supported
             if supported(packet['source_rows']):

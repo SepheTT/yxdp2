@@ -38,10 +38,16 @@ def validate_cached(host, snapshot, preparation):
     fixed = snapshot.get('fixed_calculation')
     if fixed is not None:
         from app.services.packet_fixed_calculation import verify_receipt
-        from app.services.packet_v2_required_sources import validate_pair_index
-        calculated = host.item_input.source_enumeration['fixed_calculation']['receipt']
-        verify_receipt(calculated, preparation.get('fixed_calculation_receipt'))
-        validate_pair_index(preparation['required_sources'])
+        from app.services.packet_v2_required_sources import pair_bindings, select_pairs, validate_pair_index
+        calculation = host.item_input.source_enumeration['fixed_calculation']
+        verify_receipt(calculation['receipt'], preparation.get('fixed_calculation_receipt'))
+        required = preparation['required_sources']
+        validate_pair_index(required)
+        expected = select_pairs(snapshot, calculation['source_rows'], calculation['by_pair'])
+        if (required['rows'] != expected['rows'] or
+                {key: {field: value[field] for field in ('row_ids', 'reasons')}
+                 for key, value in pair_bindings(required).items()} != pair_bindings(expected)):
+            raise ItemIdentityError('packet_fixed_calculation_required_sources_changed')
     receipt=preparation.get('target_selection')
     if receipt is None:
         if ledger.target_declaration(snapshot['packet_v2']):

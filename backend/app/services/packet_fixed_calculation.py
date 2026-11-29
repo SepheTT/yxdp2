@@ -25,8 +25,8 @@ def validate_declaration(plan, preparation, source_rows, check_ids):
             or any(scope.get('exact_names_ref') or scope.get('field_value_sets') for scope in scopes.values())
             or any(selection.get('raw_projection') or selection.get('exact_names')
                    or selection.get('field_value_sets') for selection in source_rows['selections'])
-            or not selections <= ORDER_TYPES
-            or preparation.get('calculations') or preparation.get('classifications') or preparation.get('scope_annotation')):
+            or not selections or not selections <= ORDER_TYPES or source_rows.get('pdf_tables')
+            or any(preparation.get(key) for key in ('calculations', 'classifications', 'scope_annotation', 'columns'))):
         raise ItemIdentityError('packet_fixed_calculation_declaration_invalid')
     for slot in parsed.sources:
         scope = scopes.get(slot.source_scope_ref)
@@ -38,12 +38,32 @@ def validate_declaration(plan, preparation, source_rows, check_ids):
             valid = fields == {'discharge_date'} and all(
                 mapping.type == 'date' and mapping.role == 'fallback' for mapping in slot.fields.values())
         else:
-            valid = (types <= selections and fields <= ORDER_FIELDS | DOSE_PARTS.keys()
-                     and all(mapping.type == DOSE_PARTS[mapping.source_field] for mapping in slot.fields.values()
-                             if mapping.source_field in DOSE_PARTS))
+            allowed_types = {
+                'order_start_date': {'date'}, 'order_end_date': {'date'}, 'execution_date': {'date'},
+                'frequency': {'text', 'coefficient'},
+                **{field: {kind} for field, kind in DOSE_PARTS.items()},
+            }
+            valid = (bool(types) and types <= selections and fields <= ORDER_FIELDS | DOSE_PARTS.keys()
+                     and all(mapping.type in allowed_types.get(mapping.source_field, {'text'})
+                             for mapping in slot.fields.values()))
         if not valid:
             raise ItemIdentityError('packet_fixed_calculation_field_invalid')
     return parsed
+
+
+def assert_catalog_access(conn, version, *, user_id, run_purpose):
+    from app.services.patient_record_run_context import load_user
+    from app.services.per_check_packet_contract import object_value
+    from app.services.runtime_capability_catalog_service import assert_packet_v2_catalog_selection
+    allowed_to_validate = run_purpose == 'studio_eval' and load_user(conn, user_id).role == 'admin'
+    if not assert_packet_v2_catalog_selection(object_value(version, 'skill_config'), privileged=allowed_to_validate):
+        raise ItemIdentityError('packet_admin_trial_required')
+
+
+def source_binding(context, frozen):
+    return digest(dict(run_id=frozen['run_id'], snapshot_hash=frozen['snapshot_hash'],
+        source={key: context[key] for key in ('user_id', 'encounter_id', 'version_id', 'parse_run_id',
+            'structure_id', 'source_kind', 'file_sha256', 'manifest_ref')}))
 
 
 def _slice(location, unit, start, end):
@@ -196,9 +216,11 @@ def prepare(enumeration, snapshot, frozen, checkpoint):
                 blocked[oid, cid] = list(gaps)
         delivered = {}
         for delivery in plan.deliveries:
-            for value in outputs[delivery.step_id]:
-                if not _applies(value, output, delivery):
-                    continue
+            applicable = [value for value in outputs[delivery.step_id] if _applies(value, output, delivery)]
+            if not applicable:
+                for cid in delivery.check_ids:
+                    blocked.setdefault((oid, cid), []).append('calculation_output_unavailable')
+            for value in applicable:
                 view = _view_output(value, delivery)
                 delivered[view['output_id']] = view
                 for cid in delivery.check_ids:
@@ -209,7 +231,8 @@ def prepare(enumeration, snapshot, frozen, checkpoint):
                         blocked.setdefault((oid, cid), []).extend(gap['code'] for gap in view['gaps'])
         view_outputs[oid] = delivered
     receipt = dict(schema_version=core_receipt['schema_version'], run_id=frozen['run_id'],
-        skill_version_id=frozen['skill_version_id'], source_identity=proof, plan_hash=core_receipt['plan_hash'],
+        skill_id=frozen['skill_id'], skill_version_id=frozen['skill_version_id'], source_identity=proof,
+        plan_hash=core_receipt['plan_hash'],
         core_hash=core_receipt['receipt_hash'], core_receipt=core_receipt, outputs=view_outputs,
         object_mapping_hash=digest({oid:[row['row_id'] for row in obj['members']] for oid, obj in objects.items()}),
         gaps=[dict(object_id=oid, check_id=cid, codes=list(dict.fromkeys(codes)))
@@ -244,6 +267,20 @@ def verify_receipt(expected, adopted):
     if (not isinstance(adopted, dict) or adopted.get('receipt_hash') != expected['receipt_hash']
             or digest({k:v for k,v in adopted.items() if k != 'receipt_hash'}) != expected['receipt_hash']):
         raise ItemIdentityError('packet_fixed_calculation_receipt_mismatch')
+
+
+def stopped_preparation(snapshot, calculation, reason):
+    from app.services.packet_v2_required_sources import pair_bindings, select_pairs
+    required = select_pairs(snapshot, calculation['source_rows'], calculation['by_pair'])
+    for binding in pair_bindings(required).values():
+        binding.update(read_source_rows=[], missing_source_rows=list(binding['row_ids']), complete=False)
+    receipt = calculation['receipt']
+    blocked = [dict(object_id=gap['object_id'], check_id=gap['check_id'],
+        code='packet_fixed_calculation_incomplete', gaps=[dict(code=code) for code in gap['codes']])
+        for gap in receipt['gaps']]
+    return dict(scope={}, host_pairs=[], coverage=dict(source_enumeration=snapshot['source_enumeration'],
+        preparation_complete=False, gaps=[dict(code=reason)]), required_sources=required,
+        fixed_calculation_receipt=receipt), blocked
 
 
 def materials_for(receipt):

@@ -1384,14 +1384,16 @@ def project_check_items(result, item, child, report):
     rows=report['items']; c=report['completion']
     selection = (report.get('preparation_coverage') or {}).get('target_selection') or {}
     unconfirmed = sum(d['state'] == 'unknown' for d in selection.get('decisions', []))
-    if report['coverage_snapshot'].get('fixed_calculation'):
+    fixed_coverage = (report.get('preparation_coverage') or {}).get('fixed_calculation')
+    fixed_gaps = {(gap['object_id'], gap['check_id']) for gap in fixed_coverage['gaps']} if fixed_coverage else set()
+    if fixed_coverage:
         prepared = {obj['object_id'] for obj in report['coverage_snapshot']['objects']
                     if obj.get('source_status') == 'unknown'}
         unconfirmed = len(prepared & {row['object_id'] for row in rows if row['conclusion_code'] == 'not_checked'})
     scope=not unconfirmed and bool(rows) and all(r['conclusion_code'] in ('not_applicable','out_of_scope') for r in rows)
     result.update(status='not_applicable' if scope else {'complete':'success','partial':'partial','not_completed':'not_completed'}[c['status']],
         report_url='/skill-runs/'+child['run_id'],analysis_completion='completed' if c['status']=='complete' else c['status'],
-        ledger_status='complete' if c['status']=='complete' else 'partial',expected_complete=not unconfirmed,
+        ledger_status='complete' if c['status']=='complete' else 'partial',expected_complete=not (unconfirmed or fixed_gaps),
         clinical_review_status=report['clinical_review_status'],check_items=deepcopy(rows),completion=deepcopy(c),
         evidence_floor=deepcopy(report['evidence_floor']),schema_version=report['schema_version'],
         coverage_snapshot=deepcopy(report['coverage_snapshot']),error_code=None,safe_reason=None)
@@ -1418,6 +1420,9 @@ def project_check_items(result, item, child, report):
     result['checked_ok_count'] = sum(all(code == 'no_concern' for code in codes) for codes in groups.values())
     result['checked_object_count'] = sum(any(code != 'not_checked' for code in codes) for codes in groups.values())
     result['scope_unconfirmed_count'] = unconfirmed
+    if fixed_coverage:
+        result.update(preparation_pending_objects=len({oid for oid, _ in fixed_gaps}),
+            preparation_pending_pairs=len(fixed_gaps))
     result['class_confirmation_count']=0
     result['unfinished_scope']=[r['object_name']+' · '+r['check_label']+'：'+r['reason'] for r in rows if r['conclusion_code'] in ('manual_required','not_checked')]
     result['summary_notes']=[f"逐项：{c['resolved_pairs']}/{c['expected_pairs']} 已核对；需人工 {c['counts']['manual_required']}；宿主补缺 {c['host_missing_pairs']}；待药师审核"]

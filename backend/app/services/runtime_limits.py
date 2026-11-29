@@ -482,6 +482,9 @@ UNFINISHED_REASONS = dict(
     determinate_reason_missing='回答未说明判断原因，未采用',
     unverified_calculation='回答中的计算未能核对，未采用',
     material_preparation_incomplete='所需材料尚未整理完成',
+    packet_fixed_calculation_incomplete='计算所需的原文字段不完整',
+    packet_fixed_preflight_capacity='本次资料无法在计算检查限额内完整发出',
+    packet_fixed_attempt_capacity='本次检查已达到累计输入或调用次数上限',
     result_not_submitted='尚未收到这项检查的结果',
     not_submitted='尚未收到这项检查的结果',
     invalid_submission='这项检查结果未能保存',
@@ -765,7 +768,9 @@ def reserve_packet_attempt(target, payload, attempt_id, *, count_receipt):
             pool = options['_runtime_input_pool']
             if attempt_id in pool['packet_attempts']:
                 raise ValueError('packet_budget_attempt_already_reserved')
-            block = packet_budget_block(pool, reserved)
+            from app.services.packet_capacity import fixed_attempt_block
+            fixed_block = fixed_attempt_block(options, pool, count_receipt, run_id=run_id, owner_run_id=owner['run_id'])
+            block = fixed_block or packet_budget_block(pool, reserved)
             if block:
                 block.update(owner_run_id=owner['run_id'], attempt_id=attempt_id)
                 # Nothing has been reserved in any scope. Retain a content-free
@@ -774,7 +779,7 @@ def reserve_packet_attempt(target, payload, attempt_id, *, count_receipt):
                     COALESCE(options_json,'{}')::jsonb,'{_packet_budget_last_block}',%s::jsonb)::text
                     WHERE run_id=%s""", (dumps_json(block), run_id))
                 conn.commit()
-                error = ToolLoopBudgetExceeded('total_token_cap')
+                error = ToolLoopBudgetExceeded(fixed_block['reason'] if fixed_block else 'total_token_cap')
                 error.budget_details = block
                 raise error
             pool['packet_attempts'][attempt_id] = dict(state='inflight', reserved=reserved, actual=None,

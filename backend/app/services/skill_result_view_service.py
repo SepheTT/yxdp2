@@ -878,6 +878,19 @@ def _audience_result_view(value, *, technical, reader):
                if technical or k not in _DIAGNOSTIC_FIELDS}
     if technical:
         return cleaned
+    saved_coverage = value.get('coverage_snapshot')
+    if isinstance(saved_coverage, dict) and saved_coverage.get('fixed_calculation'):
+        coverage = cleaned['coverage_snapshot']
+        cleaned['coverage_snapshot'] = {key: coverage[key] for key in ('object_ids', 'check_ids', 'checks') if key in coverage}
+        cleaned['coverage_snapshot']['objects'] = [
+            {key: obj[key] for key in ('object_id', 'name') if key in obj} for obj in coverage.get('objects', [])]
+        packet = coverage.get('packet_v2') or {}
+        cleaned['coverage_snapshot']['packet_v2'] = {key: packet[key] for key in ('answer_contract',) if key in packet}
+        preparation = value.get('preparation_coverage') or {}
+        pending = (preparation.get('fixed_calculation') or {}).get('gaps', [])
+        cleaned['preparation_coverage'] = dict(fixed_calculation=dict(
+            pending_objects=len({gap['object_id'] for gap in pending}), pending_pairs=len(pending)))
+        cleaned.pop('blocked_pairs', None)
     if isinstance(value.get('raw_answer'), dict):
         cleaned['raw_answer'] = {key: value['raw_answer'][key] for key in
                                  ('label', 'reason', 'recommendation') if key in value['raw_answer']}
@@ -934,6 +947,8 @@ def workspace_packet_view(preview):
         public['coverage_snapshot']['packet_v2'] = {k: packet[k] for k in ('answer_contract',) if k in packet}
     preparation = view.get('preparation_coverage') or {}
     visible_preparation = {}
+    if fixed := preparation.get('fixed_calculation'):
+        visible_preparation['fixed_calculation'] = fixed
     if (preparation.get('narrative') or {}).get('counts', {}).get('rejected') is not None:
         visible_preparation['narrative'] = {'counts': {'rejected': preparation['narrative']['counts']['rejected']}}
     if (background := preparation.get('background_delivery')) is not None:

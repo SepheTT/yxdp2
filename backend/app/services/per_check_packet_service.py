@@ -10,7 +10,7 @@ import re
 import time
 
 from fastapi import HTTPException
-from app.core.database import get_conn, fetch_one, loads_json, utc_now_iso
+from app.core.database import get_conn, fetch_one, fetch_all, loads_json, utc_now_iso
 from app.services import workflow_v2_iteration_store as store
 from app.services.check_items_contract import COLUMNS, CODES, ItemIdentityError, digest, render, validate_saved, authorize_saved_sources, build_check_items_report, qualify_no_concern_reference_checks
 from app.services.per_check_packet_contract import INTERNAL_KEY, validate_packet_snapshot, require_packet_executor
@@ -255,7 +255,10 @@ def authority(conn, host, resource, *, allow_terminal=False):
     if host.item_contract['object_collection'] in ('medication_entries', 'record_source_rows'):
         from app.services.patient_record_run_context import revalidate, load_user
         revalidate(conn,host.item_input.context)
-        if row['run_purpose']=='studio_eval' and load_user(conn,row['user_id']).role!='admin':
+        if frozen.get('fact_preparation', {}).get('calculation_plan'):
+            from app.services.packet_fixed_calculation import assert_catalog_access
+            assert_catalog_access(conn, version, user_id=row['user_id'], run_purpose=row['run_purpose'])
+        elif row['run_purpose']=='studio_eval' and load_user(conn,row['user_id']).role!='admin':
             from app.services.runtime_capability_catalog_service import assert_packet_v2_catalog_selection
             from app.services.per_check_packet_contract import object_value
             if not assert_packet_v2_catalog_selection(object_value(version, 'skill_config')):
@@ -643,7 +646,7 @@ def real_trial_audits(conn, parent, *, before_material_read=None, report=None, o
             or (isinstance(frozen, dict) and frozen.get('mode') == V2)):
         try:
             return _real_trial_audits_v2(conn, parent, report, options, before_material_read=before_material_read)
-        except (ValueError, KeyError, TypeError, IndexError, AttributeError):
+        except (ValueError, KeyError, TypeError, IndexError, AttributeError, HTTPException):
             return False
     from app.services.patient_record_models import SKILL_RUN_TASK
     expected_model = (loads_json(parent.get('skill_version_snapshot_json'), {}) or {}).get('_runtime_limits', {}).get('model_name')
@@ -701,16 +704,29 @@ def _real_trial_audits_v2(conn, parent, report, options, *, before_material_read
     if before_material_read is not None and not before_material_read(report):
         return False
     fixed = coverage.get('fixed_calculation')
+    if bool(frozen['fact_preparation'].get('calculation_plan')) != (fixed is not None):
+        return False
     if fixed is not None:
         from app.services.packet_fixed_calculation import verify_receipt
         from app.services.packet_storage import load_preparation
+        from app.services.patient_record_run_context import start_run_context
+        from app.services.patient_record_snapshots import bound_source_rows
+        from app.services.skill_reference_scope_service import meta
+
+        context, _, _ = start_run_context(conn, parent['run_id'])
+        version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (parent['skill_version_id'],))
+        enumeration, _ = bound_source_rows(conn, context, frozen['source_rows'],
+            inspected_scope=bool((meta(version).get('form_source') or {}).get('runtime_bridge')),
+            source_field_projection=frozen.get('source_field_projection'), fixed_snapshot=frozen)
         prepared = load_preparation(conn, parent['run_id'], options['_packet_v2_preparation'])
         fixed_receipt = prepared['preparation']['fixed_calculation_receipt']
-        verify_receipt(fixed, fixed_receipt)
-        if (fixed_receipt['run_id'] != parent['run_id']
-                or fixed_receipt['skill_version_id'] != parent['skill_version_id']
+        expected_receipt = enumeration['fixed_calculation']['receipt']
+        verify_receipt(expected_receipt, fixed_receipt)
+        if (fixed['receipt_hash'] != expected_receipt['receipt_hash']
+                or coverage['snapshot_hash'] != options.get('_packet_fixed_coverage')
+                or fixed_receipt['skill_id'] != parent['skill_id']
                 or fixed_receipt['source_identity'] != fixed['source_identity']
-                or fixed_receipt['plan_hash'] != digest(frozen['fact_preparation']['calculation_plan'])):
+                or fixed_receipt['object_mapping_hash'] != fixed['object_mapping_hash']):
             return False
     adopted = {(r['object_id'], r['check_id']): r for r in report['items'] if r['origin'] == 'model'}
     proven = set()
@@ -735,6 +751,7 @@ def _real_trial_audits_v2(conn, parent, report, options, *, before_material_read
         if (len(rows) != len(body['items']) or len(targets) != len(set(targets))
                 or set(rows) != set(targets) or not set(targets) <= adopted.keys() or proven.intersection(targets)):
             return False
+        fixed_request_hashes = {}
         for key, row in rows.items():
             answer = adopted[key]
             request = body['requests'][row['request_id']]
@@ -745,16 +762,36 @@ def _real_trial_audits_v2(conn, parent, report, options, *, before_material_read
                     or list(key) not in request['manifest']['target_pairs']):
                 return False
             if fixed is not None:
+                from app.llm.registry_runtime import request_hash
                 from app.services.packet_fixed_calculation import validate_bound_material
+                from app.services.packet_v2_capacity import payload_for
                 from app.services.packet_v2_input import validate_manifest
                 manifest = request['manifest']
                 if manifest.get('fixed_calculation_receipt_hash') != fixed['receipt_hash']:
                     return False
-                validate_manifest(manifest)
+                if request['request_id'] not in fixed_request_hashes:
+                    messages = validate_manifest(manifest)
+                    fixed_request_hashes[request['request_id']] = request_hash(payload_for(frozen, messages))
                 for material in manifest['host_map'].values():
                     if material['kind'] == 'fixed_calculation' and list(key) in material['fixed_pairs']:
                         validate_bound_material(material, manifest['host_map'], manifest['target_pairs'],
                                                 fixed['receipt_hash'], fixed_receipt)
+        if fixed_request_hashes:
+            sent_hashes = set(fixed_request_hashes.values())
+            audits = fetch_all(conn, '''SELECT DISTINCT request_hash FROM llm_call_audit
+                WHERE run_id=%s AND task_name=%s AND source_kind='general_run' AND source_id=%s
+                AND model_name=%s AND model_id=%s AND provider_id=%s AND api_base_fingerprint=%s AND config_version=%s
+                AND generation_params_json->'audit_metadata'->>'batch_id'=%s
+                AND generation_params_json->'audit_metadata'->>'segment_index'=%s
+                AND generation_params_json->'audit_metadata'->>'stage'='check_packet_v2'
+                AND status_code BETWEEN 200 AND 299 AND error_kind IS NULL AND request_hash=ANY(%s)''',
+                (parent['run_id'], SKILL_RUN_TASK, parent['run_id'], route['model_name'], route['model_id'],
+                 route['provider_id'], route['api_base_fingerprint'], route['config_version'], item['item_key'],
+                 str(item['item_index']), sorted(sent_hashes)))
+            if {record['request_hash'] for record in audits} != sent_hashes:
+                return False
+            proven.update(targets)
+            continue
         audit = fetch_one(conn, '''SELECT audit_call_id FROM llm_call_audit
             WHERE run_id=%s AND task_name=%s AND source_kind='general_run' AND source_id=%s
             AND model_name=%s AND model_id=%s AND provider_id=%s AND api_base_fingerprint=%s AND config_version=%s
@@ -1052,6 +1089,8 @@ def _execute_v2_page(item, host, snapshot, parent_budget, call_model, kwargs):
         except (InterruptedError, ToolLoopBudgetExceeded, PacketRunStopped) as exc:
             conn.rollback()
             reason = 'cancelled' if isinstance(exc, InterruptedError) else exc.reason
+            if reason == 'packet_fixed_attempt_capacity':
+                latch_stop(conn, host.run_id, reason)
             # Persisted first-answer seal is preserved by cancel_packets/CAS.
             try:
                 live = store.packet_row(conn, item)
@@ -1332,6 +1371,33 @@ def project_terminal_v2_result(conn, row):
                 status=row['status'],run_id=row['run_id'])
             return {**row,'output':result['output'],'output_object_json':dumps_json(report),
                 'agent_trace_json':dumps_json(result['trace']),'trace_json':dumps_json(trace)}
+        if 'fixed_calculation' in snapshot:
+            committed_coverage = options.get('_packet_fixed_coverage')
+            if (committed_coverage is not None and committed_coverage != snapshot['snapshot_hash']
+                    or options.get('_packet_v2_plan') and committed_coverage is None):
+                raise ItemIdentityError('packet_parent_coverage_drift')
+            if not options.get('_packet_v2_plan'):
+                if store.packet_items(conn, row['run_id']):
+                    raise ItemIdentityError('packet_v2_plan_identity_drift')
+                authority(conn, host, dict(parent_coverage_hash=snapshot['snapshot_hash'],
+                    version_snapshot_hash=frozen['snapshot_hash']), allow_terminal=True)
+                reason = options.get('_packet_v2_stop_reason') or (
+                    'cancelled' if row['status'] == 'cancelled' else 'execution_failed')
+                from app.services.packet_fixed_calculation import stopped_preparation
+                preparation, blocked = stopped_preparation(snapshot, enumeration['fixed_calculation'], reason)
+                if options.get('_packet_v2_preparation'):
+                    partial = load_preparation(conn, row['run_id'], options['_packet_v2_preparation'])
+                    if (partial['hash'] != digest({k:v for k,v in partial.items() if k != 'hash'})
+                            or partial['coverage_hash'] != snapshot['snapshot_hash']):
+                        raise ItemIdentityError('packet_v2_preparation_drift')
+                    target_owner.validate_cached(host, snapshot, partial['preparation'])
+                    preparation = partial['preparation']
+                not_checked = {(oid, cid):reason for oid in snapshot['object_ids'] for cid in snapshot['check_ids']}
+                not_checked.update({(p['object_id'], p['check_id']):p['code'] for p in blocked})
+                report, floor = _v2_report(snapshot, preparation, [], {}, {}, not_checked,
+                    stopped=reason, blocked=blocked, background_deliveries={})
+                return _terminal_v2_view(row, version, original_input, snapshot, report, floor,
+                    source='frozen_calculation_scope')
         cached = load_preparation(conn, row['run_id'], options['_packet_v2_preparation'])
         plan = options['_packet_v2_plan']
         blocked = options['_packet_v2_blocked']
@@ -1354,6 +1420,11 @@ def project_terminal_v2_result(conn, row):
         resources = [loads_json(item['frozen_input_json'], {}) for item in ledger]
         if [r['packet_hash'] for r in resources] != plan['page_hashes']:
             raise ItemIdentityError('packet_v2_plan_identity_drift')
+        if 'fixed_calculation' in snapshot:
+            from app.services.packet_capacity import fixed_preflight
+            measured = fixed_preflight(frozen, snapshot, dict(pages=resources, blocked_pairs=blocked))
+            if plan.get('fixed_admission') != measured:
+                raise ItemIdentityError('packet_fixed_admission_changed')
         for index, (item, resource) in enumerate(zip(ledger, resources)):
             identity = dict(run_id=row['run_id'], version_id=row['skill_version_id'], page_index=index,
                 packet_spec_hash=frozen['packet_spec_hash'], target_pairs_hash=digest(resource['target_pairs']),
@@ -1394,22 +1465,27 @@ def project_terminal_v2_result(conn, row):
         report, floor = _v2_report(snapshot, preparation, ledger, qualified, findings, gaps,
             stopped=options.get('_packet_v2_stop_reason') or ('cancelled' if row['status']=='cancelled' else 'execution_failed'),
             blocked=blocked, background_deliveries=background_deliveries, classification_deliveries=classification_deliveries)
-        from app.services.common_result_exit_service import seal_submission
-        from app.services.trace_view_service import build_general_run_trace_payload
-        from app.core.database import dumps_json
-        result = dict(output=render(report), output_object=report, trace=dict(evidence_floor=floor,
-            check_items_snapshot=snapshot, packet_result_recovery=dict(source='signed_packet_checkpoints', read_only=True)))
-        seal_submission(result, run_id=row['run_id'], version=version, original_input=original_input)
-        trace = build_general_run_trace_payload(runtime_mode=row.get('runtime_mode') or 'deep_agent',
-            agent_trace=result['trace'], error_stage=row.get('error_stage'), result=result,
-            version=loads_json(row.get('skill_version_snapshot_json'), {}), status=row['status'], run_id=row['run_id'])
-        return {**row, 'output':result['output'], 'output_object_json':dumps_json(report),
-            'agent_trace_json':dumps_json(result['trace']), 'trace_json':dumps_json(trace)}
-    except (ValueError, KeyError, TypeError, HTTPException):
+        return _terminal_v2_view(row, version, original_input, snapshot, report, floor,
+            source='signed_packet_checkpoints')
+    except (ValueError, KeyError, TypeError, HTTPException, ToolLoopBudgetExceeded):
         # An unavailable identity/source never grants a new readable result.
         return row
     finally:
         read_scope.close()
+
+
+def _terminal_v2_view(row, version, original_input, snapshot, report, floor, *, source):
+    from app.services.common_result_exit_service import seal_submission
+    from app.services.trace_view_service import build_general_run_trace_payload
+    from app.core.database import dumps_json
+    result = dict(output=render(report), output_object=report, trace=dict(evidence_floor=floor,
+        check_items_snapshot=snapshot, packet_result_recovery=dict(source=source, read_only=True)))
+    seal_submission(result, run_id=row['run_id'], version=version, original_input=original_input)
+    trace = build_general_run_trace_payload(runtime_mode=row.get('runtime_mode') or 'deep_agent',
+        agent_trace=result['trace'], error_stage=row.get('error_stage'), result=result,
+        version=loads_json(row.get('skill_version_snapshot_json'), {}), status=row['status'], run_id=row['run_id'])
+    return {**row, 'output':result['output'], 'output_object_json':dumps_json(report),
+        'agent_trace_json':dumps_json(result['trace']), 'trace_json':dumps_json(trace)}
 
 
 def _run_v2(host, version, *, budget, call_model, kwargs, original_input, progress):
@@ -1424,6 +1500,7 @@ def _run_v2_owned(host, version, *, budget, call_model, kwargs, original_input, 
     from app.core.database import dumps_json
     from app.services.packet_v2_input import prepare
     from app.services.packet_layered_evidence import host_item
+    from app.services.packet_capacity import fixed_preflight
     from app.services.runtime_limits import freeze_packet_pool
     from app.services.packet_v2_transport import check_stop
     conn, run_id, snapshot = host.item_input.conn, host.run_id, host.item_snapshot
@@ -1464,6 +1541,14 @@ def _run_v2_owned(host, version, *, budget, call_model, kwargs, original_input, 
             except (InterruptedError, ToolLoopBudgetExceeded, PacketRunStopped) as exc:
                 checked_stop_reason = 'cancelled' if isinstance(exc, InterruptedError) else exc.reason
                 raise
+        if 'fixed_calculation' in snapshot:
+            committed_coverage = options.get('_packet_fixed_coverage')
+            if committed_coverage is None and '_packet_v2_plan' not in options:
+                execute(conn, """UPDATE general_runs SET options_json=(options_json::jsonb ||
+                    jsonb_build_object('_packet_fixed_coverage',%s::text))::text WHERE run_id=%s""",
+                    (snapshot['snapshot_hash'], run_id))
+            elif committed_coverage != snapshot['snapshot_hash']:
+                raise ItemIdentityError('packet_parent_coverage_drift')
         freeze_packet_pool(conn, run_id, frozen['runtime_config'])
         qualified, findings, gaps = {}, {}, {}
         stopped = options.get('_packet_v2_stop_reason')
@@ -1471,7 +1556,7 @@ def _run_v2_owned(host, version, *, budget, call_model, kwargs, original_input, 
         # A resumed plan must still prove every existing ledger identity.
         interruptible_plan = not rows and '_packet_v2_plan' not in options
 
-        def finish_unplanned(prepared, reason):
+        def finish_unplanned(prepared, reason, planned_blocked=None):
             # No packet was admitted. Retain the completed preparation and
             # host proofs, and spell out each active pair that was not checked.
             current = authority(conn, host, probe, allow_terminal=True)
@@ -1485,8 +1570,17 @@ def _run_v2_owned(host, version, *, budget, call_model, kwargs, original_input, 
             kept, kept_findings = {}, {}
             for key, proof in host_pairs.items():
                 kept[key], kept_findings[key] = host_item(snapshot, key, proof)
-            blocked = prepared.get('classification_blocked_pairs', [])
+            blocked = (prepared.get('classification_blocked_pairs', [])
+                if planned_blocked is None else planned_blocked)
+            if planned_blocked is None and 'fixed_calculation_receipt' in prepared:
+                blocked = [dict(object_id=g['object_id'], check_id=g['check_id'],
+                    code='packet_fixed_calculation_incomplete', gaps=[dict(code=code) for code in g['codes']])
+                    for g in prepared['fixed_calculation_receipt']['gaps']]
             not_checked = {(p['object_id'],p['check_id']):p['code'] for p in blocked}
+            if 'fixed_calculation_receipt' in prepared:
+                for oid in snapshot['object_ids']:
+                    for cid in snapshot['check_ids']:
+                        not_checked.setdefault((oid, cid), reason)
             report, floor = _v2_report(snapshot, prepared, [], kept, kept_findings, not_checked,
                 stopped=reason, blocked=blocked, background_deliveries={})
             return _seal_v2_result(host, version, snapshot, report, floor, original_input, reason,
@@ -1622,6 +1716,13 @@ def _run_v2_owned(host, version, *, budget, call_model, kwargs, original_input, 
             identity = dict(preparation_hash=cached['hash'],coverage_hash=snapshot['snapshot_hash'],
                 version_snapshot_hash=frozen['snapshot_hash'],input_cap=parent_budget.max_input,
                 page_hashes=[r['packet_hash'] for r in resources],blocked_hash=digest(plan['blocked_pairs']))
+            if 'fixed_calculation' in snapshot:
+                try:
+                    identity['fixed_admission'] = fixed_preflight(frozen, snapshot, plan)
+                except ToolLoopBudgetExceeded as exc:
+                    if not interruptible_plan:
+                        raise
+                    return finish_unplanned(preparation, exc.reason, plan['blocked_pairs'])
             identity['plan_hash'] = digest(identity)
             if interruptible_plan:
                 check()
