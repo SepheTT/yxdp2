@@ -1,5 +1,6 @@
 """Declared source capability adapter; classification policy stays in content."""
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
 from copy import deepcopy
 import json
 
@@ -20,6 +21,34 @@ def matching_policy(frozen):
     from app.services.packet_classification_preparation import NAME_INFERENCE_CONTRACT
     return (nullcontext() if frozen.get('classification_request_contract') == NAME_INFERENCE_CONTRACT
         else label_catalog.replay_legacy_matching())
+
+
+_FROZEN_VARIANT_IDENTITIES = ContextVar('frozen_label_variant_identities', default=None)
+
+
+@contextmanager
+def replay_target_matching(result):
+    ids = frozenset(i['identity_id'] for i in result['identities'] if i.get('label_variant_lookup') is True)
+    token = _FROZEN_VARIANT_IDENTITIES.set(ids)
+    try:
+        with matching_policy(result):
+            yield
+    finally:
+        _FROZEN_VARIANT_IDENTITIES.reset(token)
+
+
+def target_variants(identity):
+    from app.services.material_blocks.label_catalog import legacy_matching
+
+    ids = _FROZEN_VARIANT_IDENTITIES.get()
+    return (identity.get('purpose') == 'target' and not legacy_matching()
+            and (ids is None or identity['identity_id'] in ids))
+
+
+def variant_provenance(level):
+    from app.services.label_library import LEVEL_LABEL
+
+    return dict(variant_level=level, match_notice=LEVEL_LABEL[level]) if level else {}
 
 
 def lookup_product(fields, lookup):
@@ -102,6 +131,7 @@ def read(host, identity, preparation, check):
     """Use the version-declared capability and its real run/actor scope, not a guessed selector."""
     from app.services.material_blocks.label_sections import LabelReader
     from app.services.material_blocks import label_catalog
+    from app.services.label_library import variant_sections
     from app.services.label_package_fallback import affected_sections, ocr_notices, package_query
     from app.services.tool_runtime import reference_data_tools as tools
     lookup = identity['source_lookup']
@@ -118,12 +148,15 @@ def read(host, identity, preparation, check):
     if identity['gap_codes']:
         return result
     product = lookup_product(identity['rows'][0]['raw_fields'], lookup)
+    variants = target_variants(identity)
+    if variants:
+        result['label_variant_lookup'] = True
     record = host.item_input
     try:
         reader = LabelReader(record.conn, host.run_id, record.context['user_id'], record.registry, checkpoint=check)
         if identity.get('purpose')=='target':
             reader.include_physical=True
-        found = reader.read_product(product, lookup['sections'])
+        found = reader.read_product(product, lookup['sections'], **({'allow_variants': True} if variants else {}))
     except (ValueError, OSError) as exc:
         result['gap_codes'] = ['source_read_failed', type(exc).__name__]
         return result
@@ -139,12 +172,14 @@ def read(host, identity, preparation, check):
     if set(reasons).intersection(blocked):
         result['gap_codes'] = list(dict.fromkeys(reasons))
         return result
+    selected_variant = found.get('selection', {}).get('variant_level')
+    sections = variant_sections(lookup['sections']) if selected_variant else lookup['sections']
     windows = list(found.get('results', []))
-    affected = affected_sections(found, lookup['sections'])
-    notices = ocr_notices(found, lookup['sections'])
+    affected = affected_sections(found, sections)
+    notices = ocr_notices(found, sections)
     if notices:
         result['ocr_notices'] = list(notices.values())
-    missing = [s for s in lookup['sections'] if not any(h.get('section_name') in _section_aliases(s)
+    missing = [s for s in sections if not any(h.get('section_name') in _section_aliases(s)
         and (h.get('section_complete', True) or h.get('excluded_page_numbers')) for h in windows)]
     local_missing = [section for section in missing if section not in affected]
     package_pin = {}
@@ -169,7 +204,7 @@ def read(host, identity, preparation, check):
         result['gap_codes'].extend(reasons)
     allow_unmatched = bool(missing) and (set(reasons) == {'no_drug_label'} if legacy
                                          else can_try_package(result['gap_codes']))
-    query = package_query(found, product, lookup['sections'], allow_unmatched=allow_unmatched)
+    query = package_query(found, product, sections, allow_unmatched=allow_unmatched)
     if query and not blocked.intersection(result['gap_codes']):
         query_product, query_sections, exact = query
         check()
@@ -178,7 +213,7 @@ def read(host, identity, preparation, check):
             # Shared owner enforces its bounded read. A truncated window cannot
             # authorize a negative; keep this identity unresolved instead.
             more, package_reasons = tools.package_sections(package, query_product, query_sections, record.registry,
-                                                           exact_approval=exact)
+                exact_approval=exact, **({'allow_variants': True} if variants and not exact else {}))
             windows.extend(more)
             package_pin = dict(package_version=package.version, sqlite_sha256=package.sqlite_sha256,
                 manifest_hash=digest(json.loads(package._cache_key[1])))
@@ -201,7 +236,8 @@ def read(host, identity, preparation, check):
         record.registry.return_window(ref)
         source = dict(deepcopy(window['source']), start=window['start'], end=window['end'])
         provenance = dict(provider=hit.get('provider', 'hospital'), section_name=hit['section_name'],
-            match_level=hit.get('match_level'), selection=deepcopy(found.get('selection', {})))
+            match_level=hit.get('match_level'), selection=deepcopy(found.get('selection', {})),
+            **variant_provenance(hit.get('variant_level') or selected_variant))
         if excluded_pages:
             provenance['excluded_page_numbers'] = list(excluded_pages)
         if identity.get('purpose')=='target' and hit.get('physical_source'):

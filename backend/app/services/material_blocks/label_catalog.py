@@ -114,6 +114,27 @@ def name_family(name):
     return re.sub(r'(?:\([^()]+\))+$', '', name)
 
 
+# Only explicit concentrations/strengths; keep numeric drug names and qualifiers.
+_AMOUNT = r'(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)'
+_STRENGTH = _AMOUNT + r'(?:mg|μg|ug|mcg|g|ml|l|iu|毫克|微克|克|毫升|升|国际单位|单位)'
+_COMPOUND_STRENGTH = _STRENGTH + r'(?:[:/]' + _STRENGTH + r')?'
+_LEADING_STRENGTH = re.compile(
+    r'^(?:' + _AMOUNT + r'%(?=[^\W\d_])|' + _COMPOUND_STRENGTH + r'(?=[\u3400-\u9fff])'
+    + r'|\((?:' + _AMOUNT + r'%|' + _COMPOUND_STRENGTH + r')\)(?=[^\W\d_]))')
+_INJECTION_VARIANTS = {'注射液': '注射用', '注射用': '注射液'}
+
+
+def name_variants(base, form):
+    """Ordered classification candidates. Never change the original identity."""
+    stem = _LEADING_STRENGTH.sub('', base)
+    if stem != base:
+        yield 'name_variant', stem, form
+    if alternate := _INJECTION_VARIANTS.get(form):
+        yield 'form_variant', base, alternate
+        if stem != base:
+            yield 'form_variant', stem, alternate
+
+
 def route(value):
     key = norm(value)
     if not _LEGACY_MATCHING.get() and key in INHALATION_ROUTE:
@@ -180,10 +201,17 @@ def qualifies(row, conn=None):
     return None
 
 
-def select(row, documents, preferences=None, hospital_id=None):
-    """Pure exact selection; negative cards are diagnostic metadata, never evidence."""
+def select(row, documents, preferences=None, hospital_id=None, *, variant=None):
+    """Select against one spelling; negative cards are diagnostic metadata, never evidence."""
     request = product_input(row)
-    named = [d for d in documents if related(row, d['card'])]
+    same_named_form = False
+    if variant:
+        level, base, form = variant
+        request.update(generic_name=base, dosage_form=form)
+        named = [d for d in documents if name_form(d['card']['product'].get('generic_name'))[0] == base]
+        same_named_form = level == 'name_variant' and bool(form)
+    else:
+        named = [d for d in documents if related(row, d['card'])]
     reasons = []
     exact = []
     for d in named:
@@ -202,8 +230,8 @@ def select(row, documents, preferences=None, hospital_id=None):
             continue  # Approval number never erases a contradictory drug name.
         if request['dosage_form'] and norm(request['dosage_form']) != norm(form):
             continue
-        # Injectable dosage forms alone do not authorize a particular injection route.
-        if request['route']:
+        # For same-form class lookup, the recorded use need not be a labeled route.
+        if request['route'] and not same_named_form:
             if not route_matches_form(form, request['route']):
                 continue
         specs = request['specifications']
@@ -344,6 +372,22 @@ def catalog_choice(row, docs, prefs, hospital, complete):
             # Only superseded/excluded/unreadable cards: absence is not provable.
             choice['reason_codes'] = ['label_catalog_unavailable']
     return choice
+
+
+def classification_variant(row, docs, prefs, hospital):
+    request = product_input(row)
+    _, named_form, _ = name_form(row.get('name') or row.get('name_raw'))
+    if (request['approval_number'] or
+            (named_form and norm(named_form) != norm(request['dosage_form']))):
+        return None
+    for variant in name_variants(request['generic_name'], request['dosage_form']):
+        choice = select(row, docs, prefs, hospital, variant=variant)
+        if choice['candidates']:
+            choice['variant_level'] = variant[0]
+            if choice['selection_reason']:
+                choice['selection_reason'] = variant[0]
+            return choice
+    return None
 
 
 def freeze(conn, run_id, actor, rows):

@@ -12,8 +12,8 @@ PHYSICAL_FIELDS = ('document_id', 'doc_id', 'source_file_id', 'file_sha256', 'pa
 
 
 def matching_policy(receipt):
-    from app.services.packet_classification_sources import matching_policy as source_policy
-    return source_policy(receipt['classification_result'])
+    from app.services.packet_classification_sources import replay_target_matching
+    return replay_target_matching(receipt['classification_result'])
 
 
 def candidate_manifest(snapshot):
@@ -32,7 +32,7 @@ def stable_window_key(window):
     source = (window.get('provenance') or {}).get('physical_source') or window['source']
     return digest(dict(physical={k:deepcopy(source[k]) for k in PHYSICAL_FIELDS if k in source},
         provenance={k:deepcopy(v) for k,v in (window.get('provenance') or {}).items()
-            if k in ('section_name','package','provider')},
+            if k in ('section_name','package','provider','variant_level')},
         material_kind=window['material_kind'], complete=window['complete'], text_hash=digest(window['text'])))
 
 
@@ -86,12 +86,14 @@ def build_receipt(snapshot, declaration, result, *, schema_version=SCHEMA):
     candidates = {m['row_id']:m for o in objects.values() for m in o['members']}
     if any(row['data_type'] not in types for row in candidates.values()):
         raise ItemIdentityError('target_class_candidate_source_changed')
-    identities, source_keys, authority_keys = {}, {}, {}
+    identities, source_keys, authority_keys, match_notices = {}, {}, {}, {}
     for identity in result['identities']:
         if 'source_authority_hash' in identity:
             authority_keys[identity['identity_id']]=identity['source_authority_hash']
         for window in identity['sources']:
             source_keys[window['source_id']] = stable_window_key(window)
+            if notice := (window.get('provenance') or {}).get('match_notice'):
+                match_notices[window['source_id']] = notice
         for row in identity['rows']:
             rid = row['row_id']
             if (rid not in candidates or candidates[rid]['raw_fields'] != row['raw_fields']
@@ -114,6 +116,11 @@ def build_receipt(snapshot, declaration, result, *, schema_version=SCHEMA):
         basis = next((c['reason'] for c in values if c['method'] == NAME_INFERENCE), None) if state != 'unknown' else None
         if basis:
             reason = basis + ('，纳入检查' if state == 'included' else '，排除本次检查')
+        elif state != 'unknown' and (notices := list(dict.fromkeys(
+                match_notices[b['source_id']] for c in values for b in c['basis']
+                if b['source_id'] in match_notices))):
+            basis = '、'.join(notices)
+            reason += '（' + basis + '）'
         decision = dict(object_id=oid,state=state,identity_ids=[identities.get(m['row_id']) for m in obj['members']],
             cells=deepcopy([c for c in values if c is not None]),reason=reason)
         if basis:

@@ -167,7 +167,9 @@ def segment_request(frozen, declarations, segment):
             if contract else {k: deepcopy(v[k]) for k in ('id', 'class_name', 'definition')}
             for v in declarations if v['id'] in classes],
         expected_cells=deepcopy(segment['expected_cells']),
-        sources=[dict(source_id=sid, text=window['text']) for sid, window in mapping.items()])
+        sources=[dict(source_id=sid, text=window['text'], **(
+            {'match_notice': notice} if (notice := window.get('provenance', {}).get('match_notice')) else {}))
+            for sid, window in mapping.items()])
     if inference:
         body['name_inference_cells'] = deepcopy(inference)
     system = NAME_INFERENCE_SYSTEM if inference else CLASS_NAME_SYSTEM if contract else SYSTEM

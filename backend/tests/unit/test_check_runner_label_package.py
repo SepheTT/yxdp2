@@ -112,6 +112,43 @@ class PackageTest(unittest.TestCase):
             self.assertEqual(found['results'], [])
             self.assertEqual(found['reason_codes'], ['needs_product_confirmation'])
 
+    def test_classification_variants_do_not_supply_product_directions(self):
+        from app.services.tool_runtime import reference_data_tools as tools
+        from tests.unit.test_reference_data_tools import registry
+
+        self.records = [self.record(str(i), name, '通过') for i, name in enumerate((
+            '合成甲注射液', '注射用合成乙', '合成丙注射液', '注射用合成丙', '合成丁注射液'), 1)]
+        for record in self.records:
+            record['主表']['成份'] = '合成成份'
+        self.write_source()
+        package = self.package()
+        sections = ['成分', '用法用量', '规格']
+        for name, level, label in (
+                ('０．９％合成甲注射液', 'name_variant', '1'),
+                ('（10mg）合成甲注射液', 'name_variant', '1'),
+                ('100ml:5g合成甲注射液', 'name_variant', '1'),
+                ('5-合成甲注射液', None, None),
+                ('合成乙注射液', 'form_variant', '2'),
+                ('注射用合成丁', 'form_variant', '5'),
+                ('合成丙注射液', 'name', '3')):
+            with self.subTest(name=name):
+                found = package.find(dict(name=name, route='静脉滴注'), sections, allow_variants=True)
+                self.assertEqual(found['selection'].get('level'), level)
+                self.assertEqual(found['selection'].get('label_id'), 'site_a:' + label if label else None)
+                if level not in labels.VARIANT_LEVELS:
+                    continue
+                self.assertEqual([h['section'] for h in found['results']], ['成分'])
+                refs = registry()
+                with patch.object(tools, 'label_package', return_value=(package, [])):
+                    dose = tools.label_sections(dict(name=name, sections=['用法用量', '规格']), refs)
+                self.assertEqual(dose['results'], [])
+                self.assertEqual(refs.delivery_windows, {})
+        for product in (dict(name='合成乙注射液', route='口服'),
+                        dict(name='合成乙注射液', approval_number='H00000001'),
+                        dict(name='合成乙注射液', ingredient_qualifier='合成改型'),
+                        dict(name='合成乙注射液', dosage_form='口服溶液')):
+            self.assertFalse(package.find(product, sections, allow_variants=True)['results'])
+
     def test_missing_and_empty_qc_are_excluded(self):
         del self.records[0]['质检']
         self.records[1]['质检'] = None

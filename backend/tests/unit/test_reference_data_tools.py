@@ -260,6 +260,49 @@ class RecordReferenceFallbackTests(unittest.TestCase):
 class ConfirmedLabelToolTests(unittest.TestCase):
     setUp = ToolResultTests.setUp
 
+    def test_hospital_variant_is_classification_only_and_follows_exact_package(self):
+        from app.services import label_library
+        from tests.unit.test_label_catalog import document
+
+        data = json.loads((self.root / 'labels.json').read_text())
+        record = data['说明书'][0]
+        records = []
+        for number, name in enumerate(('合成甲注射液', '０．９％合成乙注射液'), 1):
+            meta = dict(record['主表'], 通用名称=name, 记录ID=str(number), 剂型='注射液')
+            records.append(dict(record, 主表=meta))
+        source = self.root / 'variants.json'
+        source.write_text(json.dumps(dict(data, 说明书=records)))
+        output = self.root / 'variants'
+        build_labels(source, output, package_version='variant-test-v1')
+        package = label_library.load(output)
+        self.addCleanup(package.close)
+
+        def doc(name):
+            return document(name=name, text='【成份】本院合成成份。\n【用法用量】本院合成用法。')
+
+        sections = ['成份', '用法用量']
+        product = dict(name='０．９％合成甲注射液')
+        with self.hospital([doc('合成甲注射液')], product) as reader, \
+                patch.object(tools, 'label_package', return_value=(package, [])):
+            found = reader.read_product(product, sections, allow_variants=True)
+            self.assertEqual(found['matched_doc_ids'], ['d'])
+            self.assertEqual([(h['section_name'], h['variant_level']) for h in found['results']],
+                             [('成份', 'name_variant')])
+            self.assertEqual(self.read(reader, dict(product, sections=['用法用量']))['results'], [])
+        product = dict(name='0.9%合成乙注射液')
+        with self.hospital([doc('合成乙注射液')], product) as reader, \
+                patch.object(tools, 'label_package', return_value=(package, [])):
+            found = reader.read_product(product, sections, allow_variants=True)
+            self.assertFalse(found['results'])
+            self.assertNotIn('variant_level', found['selection'])
+            exact = self.read(reader, dict(product, sections=['用法用量']))
+            self.assertEqual(exact['results'][0]['match_level'], label_library.LEVEL_LABEL['name'])
+        with self.hospital([doc(product['name'])], product) as reader, \
+                patch.object(tools, 'label_package', side_effect=AssertionError('use exact hospital card')):
+            found = reader.read_product(product, sections, allow_variants=True)
+            self.assertEqual(found['matched_doc_ids'], ['d'])
+            self.assertNotIn('variant_level', found['selection'])
+
     def test_selected_hospital_section_missing_does_not_query_package(self):
         from tests.unit.test_label_catalog import document
         args = dict(name='合成药片', sections=['适应症'])

@@ -8,7 +8,9 @@ import sqlite3
 from threading import RLock
 
 from app.services.label_approval import approval_authority, approval_number as normalize_approval_number
-from app.services.material_blocks.label_catalog import name_form, name_family, norm, route, route_matches_form
+from app.services.material_blocks.label_catalog import (
+    canonical_form, name_family, name_form, name_variants, norm, route, route_matches_form,
+)
 from app.services.label_specification import specifications_match
 
 
@@ -17,8 +19,11 @@ LEVEL_LABEL = {
     'approval': '批准文号一致',
     'name_spec': '通用名和规格一致',
     'name': '通用名一致，规格未对上或未提供',
+    'name_variant': '去除名称前导规格后匹配，仅供类别核对',
+    'form_variant': '注射剂型写法不同，仅供类别核对',
     'ingredient': '仅成分一致，非同一产品，仅供参考',
 }
+VARIANT_LEVELS = frozenset(('name_variant', 'form_variant'))
 
 REASON_LABELS = {
     'no_drug_label': '没找到这个药的说明书',
@@ -106,6 +111,12 @@ _SECTION_ALIASES = {name: group for group in BROWSE_SECTION_ORDER for name in gr
 def section_aliases(name):
     """Every spelling of one label heading (成份/成分); an unknown name stands alone."""
     return _SECTION_ALIASES.get(name, (name,))
+
+
+def variant_sections(sections):
+    """A different strength or formulation cannot supply product directions."""
+    return [section for section in (sections or ()) if section in
+            ('成份', '成分', '药理毒理', '分类路径', '作用类别')]
 
 
 def _browse_table(table):
@@ -271,7 +282,7 @@ class Package:
             self._ingredients = ingredients
             self._names = names
 
-    def find(self, row, sections, *, exact_approval=False) -> dict:
+    def find(self, row, sections, *, exact_approval=False, allow_variants=False) -> dict:
         """Choose one product at the first matching level, then deliver its sections."""
         sections = list(dict.fromkeys(sections))
         base, form, _ = name_form(row.get('name'))
@@ -318,6 +329,17 @@ class Package:
         if (base == name_family(base) and
                 len({name_form(p['generic_name'])[0] for p in candidates}) > 1):
             return dict(results=[], reason_codes=['needs_product_confirmation'], selection={})
+        explicit_form = canonical_form(row.get('dosage_form'))
+        if (not candidates and allow_variants and not (row.get('approval_number') or row.get('ingredient_qualifier'))
+                and (not explicit_form or not form or norm(explicit_form) == norm(form))):
+            for variant_level, stem, variant_form in name_variants(base, form or explicit_form):
+                candidates = [p for p in self._names.get(stem, [])
+                              if (not variant_form or norm(p['_form']) == norm(variant_form))
+                              and ((variant_level == 'name_variant' and variant_form)
+                                   or route_matches_form(p['_form'], requested_route))]
+                if candidates:
+                    level = variant_level
+                    break
         if not candidates:
             # A different product: a stated dosage form still limits it to the same route.
             if form and not requested_route:
@@ -336,8 +358,10 @@ class Package:
 
         best_rank = min(map(version_rank, candidates))
         preferred = [p for p in candidates if version_rank(p) == best_rank]
+        readable = set(variant_sections(sections)) if level in VARIANT_LEVELS else set(sections)
         content = {p['label_id']: {section: next((text for text in (format_section(self.section(p['label_id'], alias))
                                                                     for alias in section_aliases(section)) if text), '')
+                                    if section in readable else ''
                                  for section in sections} for p in preferred}
 
         def order(product):

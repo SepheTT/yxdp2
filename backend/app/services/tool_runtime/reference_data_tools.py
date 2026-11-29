@@ -193,10 +193,11 @@ def label_package():
     return package, [] if package is not None else ['label_package_unavailable']
 
 
-def package_sections(package, product, sections, registry, *, exact_approval=False):
+def package_sections(package, product, sections, registry, *, exact_approval=False, allow_variants=False):
     """Package fallback shared by the generic tool and record reference reads."""
     from app.services import label_library
-    found = package.find(product, sections, **({'exact_approval': True} if exact_approval else {}))
+    found = package.find(product, sections, **({'exact_approval': True} if exact_approval else {}),
+                         **({'allow_variants': True} if allow_variants else {}))
     results = []
     for hit in found['results']:
         label_id = hit['locator']['label_id']
@@ -210,6 +211,8 @@ def package_sections(package, product, sections, registry, *, exact_approval=Fal
             source_ref=_mint(registry, document_id=f'label:{package.version}:{label_id}',
                 document_name=title, chunk_id=f"{label_id}#{hit['section']}", text=text,
                 channel=DRUG_LABEL_TOOL)))
+        if hit['locator']['level'] in label_library.VARIANT_LEVELS:
+            results[-1]['variant_level'] = hit['locator']['level']
     return results, list(found['reason_codes'])
 
 
