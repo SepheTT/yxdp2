@@ -20,7 +20,7 @@ import { READ_ONLY_HISTORY_COPY, readOnlyV2History } from "./workflow-v2-history
  * flag is off — so this cannot become a back door into the V2 runtime. It also
  * never falls back to the V1 editor: a V2 definition stays V2, unopened.
  */
-export function WorkflowV2ReadOnlyHistory({ skillId, retired = false }: { skillId?: string; retired?: boolean }) {
+export function WorkflowV2ReadOnlyHistory({ skillId, versionId, retired = false }: { skillId?: string; versionId?: string | null; retired?: boolean }) {
   const [versions, setVersions] = useState<SkillVersion[] | null>(null);
 
   useEffect(() => {
@@ -32,7 +32,7 @@ export function WorkflowV2ReadOnlyHistory({ skillId, retired = false }: { skillI
     return () => { alive = false; };
   }, [skillId]);
 
-  const items = versions ? readOnlyV2History(versions) : [];
+  const items = versions ? readOnlyV2History(versions, versionId) : [];
 
   return (
     <Main className="space-y-4 px-4 py-6">
@@ -57,14 +57,16 @@ export function WorkflowV2ReadOnlyHistory({ skillId, retired = false }: { skillI
             <Loader2 className="size-4 animate-spin" aria-hidden="true" />正在读取历史记录…
           </p>
         ) : items.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{READ_ONLY_HISTORY_COPY.noVersions}</p>
+          <p className="text-sm text-muted-foreground">{versionId ? READ_ONLY_HISTORY_COPY.requestedUnreadable : READ_ONLY_HISTORY_COPY.noVersions}</p>
         ) : items.map((item) => (
           <article key={item.versionId} className="space-y-2 rounded-lg border border-border bg-card p-4">
             <header className="flex flex-wrap items-center gap-2">
               <Badge variant="secondary">{item.versionLabel}</Badge>
-              <Badge variant="outline" className="border-success-border bg-success-bg text-success-fg">已发布</Badge>
+              {item.isPublished ? <Badge variant="outline" className="border-success-border bg-success-bg text-success-fg">已发布</Badge>
+                : <Badge variant="outline">历史版本</Badge>}
               <span className="text-xs text-muted-foreground">{item.createdAt ?? ""}</span>
             </header>
+            {!item.isPublished ? <p className="text-sm text-muted-foreground">{READ_ONLY_HISTORY_COPY.notCurrent}</p> : null}
             {item.releaseNote ? (
               <p className="text-sm text-muted-foreground">发布说明：{item.releaseNote}</p>
             ) : null}

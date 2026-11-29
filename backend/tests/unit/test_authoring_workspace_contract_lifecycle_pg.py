@@ -80,9 +80,6 @@ class WorkspaceLifecycleContract(unittest.TestCase):
             self.assertEqual((response.status_code, response.json().get('detail')), (409, error), response.text)
         self.assertEqual(client.get(path).json()['data'], loaded)
 
-        # An old flow draft is itself retired and is never a workflow child.
-        if raw.get('mode') == 'workflow':
-            return
         # The parent is a stored old workflow draft with a pending return context
         # (old flows can no longer be created). The same form can be updated on that child.
         with self.connection() as conn:
@@ -91,6 +88,27 @@ class WorkspaceLifecycleContract(unittest.TestCase):
         context = {'child_form_draft_id': child_draft['form_draft_id']}
         child_path = self.path({'form_draft_id': context['child_form_draft_id']})
         child = client.get(child_path).json()['data']
+        if raw.get('mode') == 'workflow':
+            # An old flow draft keeps its saved state and revision: archiving is refused too.
+            def stored(draft_id):
+                with self.connection() as conn:
+                    return conn.execute('SELECT form_json,state,revision FROM authoring_form_drafts WHERE form_draft_id=%s',
+                                        (draft_id,)).fetchone()
+            before = stored(saved['form_draft_id'])
+            archived = client.delete(path, params={'expected_revision': loaded['revision']})
+            self.assertEqual((archived.status_code, archived.json().get('detail')), (409, error), archived.text)
+            self.assertEqual(stored(saved['form_draft_id']), before)
+            # The pending child still saves as an ability, but never writes itself into the old flow mode.
+            child_before = stored(child['form_draft_id'])
+            refused = client.put(child_path, json={'expected_revision': child['revision'], 'form': form})
+            self.assertEqual((refused.status_code, refused.json().get('detail')), (409, error), refused.text)
+            self.assertEqual(stored(child['form_draft_id']), child_before)
+            kept = client.put(child_path, json={'expected_revision': child['revision'],
+                                                'form': {**child['form'], 'purpose': '继续写这一步的用途'}})
+            self.assertEqual(kept.status_code, 200, kept.text)
+            self.assertEqual(kept.json()['data']['form']['mode'], 'ability')
+            self.assertEqual(kept.json()['data']['form']['purpose'], '继续写这一步的用途')
+            return
         updated = client.put(child_path, json={'expected_revision': child['revision'], 'form': form})
         self.assertEqual(updated.status_code, 200, updated.text)
         self.assertNotIn(facts['code'], client.get(child_path).json()['data'])

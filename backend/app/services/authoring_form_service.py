@@ -133,7 +133,9 @@ def require_independent_entry(conn, row, form, *, internal=False):
                 and root['state'] != 'archived' and not attempt.get('cancelled')
                 and attempt.get('source_draft_id') == str(row['form_draft_id'])):
             return
-    if not workflow_child_form(conn, row):
+    # A pending child of an old flow keeps its ability editing, but can never
+    # write itself into the retired flow mode.
+    if form.get('mode') == 'workflow' or not workflow_child_form(conn, row):
         error = _legacy_form_error(retired)
         raise AuthoringFormError(error['code'], 409, detail=error)
 
@@ -760,6 +762,10 @@ def archive_form(conn, *, form_draft_id: str, expected_revision: int, user_id: s
     row = _owned(conn, form_draft_id, user_id, for_update=True)
     if (row.get('assist_json') or {}).get('workspace_source'):
         raise AuthoringFormError('workspace_source_read_only', 409)
+    if (row.get('form_json') or {}).get('mode') == 'workflow':
+        # An old flow/batch draft is read-only, including its saved state and revision.
+        error = _legacy_form_error(_retired_adapter(row, row['form_json']))
+        raise AuthoringFormError(error['code'], 409, detail=error)
     row = fetch_one(conn, '''UPDATE authoring_form_drafts
         SET state='archived', revision=revision+1, updated_at=now()
         WHERE form_draft_id=%s AND owner_user_id=%s AND revision=%s RETURNING *''',

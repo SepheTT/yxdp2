@@ -45,13 +45,20 @@ def require_adapter(adapter):
     return adapter
 
 
+def _entry_routes():
+    from app.services.authoring_workspace_adapters import ADAPTERS
+    return {route for adapter in ADAPTERS.values() for route in getattr(adapter, 'ENTRY_ROUTES', ())}
+
+
 def unbound_form(form):
     from app.schemas.authoring_form import AuthoringEntry, AuthoringFormInput
     if (not isinstance(form, AuthoringFormInput) or not form.authoring_entry
             or not form.authoring_entry.original_text.strip()):
         raise forms.AuthoringFormError('form_describe_text_empty')
+    # Only an explicit author choice of route survives (e.g. 改做批量); identification honours it.
+    route = form.authoring_entry.route if form.authoring_entry.route in _entry_routes() else None
     return AuthoringFormInput(name=form.name, basis_file_ids=form.basis_file_ids, assets=form.assets,
-                              authoring_entry=AuthoringEntry(original_text=form.authoring_entry.original_text))
+                              authoring_entry=AuthoringEntry(original_text=form.authoring_entry.original_text, route=route))
 
 
 def _write(conn, row, ws, *, form=None):

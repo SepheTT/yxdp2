@@ -311,16 +311,17 @@ function FormEntryPage() {
     state.receiveSaved(next);
   }
 
-  async function transferWorkspace(text: string, name: string, current: Pick<AuthoringFormCommonInput, "assets" | "basis_file_ids">) {
+  async function transferWorkspace(text: string, name: string, current: Pick<AuthoringFormCommonInput, "assets" | "basis_file_ids">, route: "batch" | null = null) {
     if (workspaceTransferActive.current) return;
     workspaceTransferActive.current = true;
     setTransferring(true);
     setTransferError("");
     try {
-      if (workspaceTransferId.current?.text !== text) workspaceTransferId.current = {text, id: crypto.randomUUID()};
+      if (workspaceTransferId.current?.text !== `${route}:${text}`) workspaceTransferId.current = {text: `${route}:${text}`, id: crypto.randomUUID()};
       const next = await createAuthoringWorkspace(workspaceTransferId.current.id, null, { ...emptyForm, name,
         assets: current.assets, basis_file_ids: current.basis_file_ids, processing: "material",
-        authoring_entry: {original_text: text, route: null} });
+        // An explicit 改做批量 choice travels with the words; the workspace then asks only what is missing.
+        authoring_entry: {original_text: text, route} });
       openWorkspaceDraft(next);
     } catch {
       setTransferError("原话仍在，可以再次去新建技能。");
@@ -375,7 +376,7 @@ function FormEntryPage() {
     const current = formRef.current;
     if (current.mode === "workflow") return;
     const text = current.authoring_entry?.original_text || current.authoring_questions?.original_requirement || current.purpose;
-    if (text.trim()) await transferWorkspace(text, current.name, current);
+    if (text.trim()) await transferWorkspace(text, current.name, current, "batch");
   }
   const batchSwitch = <div className="flex flex-wrap items-center gap-2">
     <Button variant="outline" size="sm" disabled={disabled || busy || transferring} onClick={() => void transferBatch()}>改做批量</Button>
