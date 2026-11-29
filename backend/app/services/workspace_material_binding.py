@@ -319,7 +319,9 @@ def result_readback(conn, run, *, user_id):
     if live is None:
         return None
     adapter, _, binding, material = live
-    result = adapter.read_material_result(run, binding, material)
+    reader = getattr(adapter, 'read_bound_result', None)
+    result = (reader(conn, run, binding, material, user_id=user_id) if reader
+              else adapter.read_material_result(run, binding, material))
     return result, adapter.author_result_from_readback(result)
 
 

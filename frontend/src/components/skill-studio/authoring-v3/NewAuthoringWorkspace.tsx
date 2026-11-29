@@ -51,6 +51,9 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   const [materialBaseRun, setMaterialBaseRun] = useState<string>();
   const [unitId, setUnitId] = useState("");
   const [feedbackText, setFeedbackText] = useState("");
+  const [revisionImpact, setRevisionImpact] = useState<{
+    runId: string; revision: number; digest: string; message: string;
+  }>();
   const revisionKey = useRef<{stamp: string; request_key: string}>();
   const followUpKey = useRef<WorkspaceRun>();
   const selectedVersion = typeof window === "undefined" ? null : new URL(window.location.href).searchParams.get("version_id");
@@ -394,7 +397,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
     }));
   }
 
-  async function launchRevision(saved: AuthoringFormDraft, base: WorkspaceTarget) {
+  async function launchRevision(saved: AuthoringFormDraft, base: WorkspaceTarget, impactDigest?: string) {
     const ws = saved.workspace!;
     const resumable = ws.attempts.find(attempt => attempt.active && (attempt.reserved || RUNNING.has(attempt.status))
       && attempt.purpose === "revision" && attempt.base_run_id === base.run_id);
@@ -404,7 +407,8 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
       revisionKey.current = { stamp, request_key: resumable?.request_key || crypto.randomUUID() };
     }
     await refreshRun(saved, { request_key: revisionKey.current.request_key, expected_workspace_revision: revision,
-      base_version_id: base.version_id, base_run_id: base.run_id, purpose: "revision" });
+      base_version_id: base.version_id, base_run_id: base.run_id, purpose: "revision",
+      expected_impact_digest: resumable?.impact_digest || impactDigest });
     revisionKey.current = undefined;
   }
 
@@ -416,6 +420,25 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
         await requestAction(draft, ui.revisionAction, {}, base);
       }
       setStep("materials");
+      return;
+    }
+    if (ui?.showRevisionImpact) {
+      const existing = workspace.attempts.find(attempt => attempt.active && attempt.reserved
+        && attempt.purpose === "revision" && attempt.base_run_id === base.run_id);
+      if (existing?.impact_digest) {
+        await launchRevision(draft, base, existing.impact_digest);
+        return;
+      }
+      if (revisionImpact?.runId !== base.run_id || revisionImpact?.revision !== workspace.workspace_revision) {
+        const response = await requestAction<{ impact_digest: string; plan: { message: string } }>(
+          draft, "revision_impact", {}, base);
+        if (!response.result) throw new Error("revision impact unavailable");
+        setRevisionImpact({ runId: base.run_id, revision: workspace.workspace_revision,
+          digest: response.result.impact_digest, message: response.result.plan.message });
+        return;
+      }
+      await launchRevision(draft, base, revisionImpact.digest);
+      setRevisionImpact(undefined);
       return;
     }
     await launchRevision(draft, base);
@@ -609,9 +632,11 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
             {referenceList}
             {!!(feedback?.reference_delta?.add_file_ids.length || feedback?.reference_delta?.remove_file_ids.length) &&
               <p className="text-sm">本次参考资料改动已保存。</p>}
+            {revisionImpact?.runId === shownRun && revisionImpact?.revision === workspace?.workspace_revision &&
+              <p role="status" className="text-sm">{revisionImpact.message}</p>}
             <Button disabled={busy || !canWrite || (!feedback?.reference_delta && !feedback?.changes?.some(change => change.choice && change.choice !== "skip"))
               || Boolean(feedback?.marks?.some(mark => !feedback.changes?.find(change => change.mark_id === mark.mark_id)?.choice))}
-              onClick={() => void action(revise)}>{ui?.revisionAction ? "核对这批改动" : "确认这批改动，再试一次"}</Button>
+              onClick={() => void action(revise)}>{ui?.revisionAction || ui?.showRevisionImpact && revisionImpact?.revision !== workspace?.workspace_revision ? "核对这批改动" : "确认这批改动，再试一次"}</Button>
           </>}
         </div>}
       </Card>}

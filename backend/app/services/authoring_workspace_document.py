@@ -26,6 +26,8 @@ def _suggestion(form, suggestion):
     text = form.authoring_entry.original_text
     if suggestion.get('multi_step') or suggestion.get('batch_plan'):
         return None
+    if (suggestion.get('material_organization') or {}).get('kind') not in (None, 'one_file'):
+        return None
     if suggestion.get('processing') not in ('material', 'document'):
         return None
     quote = data.get('granularity_quote')

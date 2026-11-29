@@ -9,7 +9,8 @@ import re
 import time
 
 from app.core.database import fetch_all, fetch_one, loads_json, dumps_json, utc_now_iso
-from app.services.document_material_quality import identity as material_identity, original_unit_coverage
+from app.services.document_material_quality import (excluded_document_pages, identity as material_identity,
+    original_unit_coverage, unavailable_page_gaps)
 from app.services.document_structure_contract import TABLE_MATRIX_SAFE
 
 PROFILE = 'document_sections/v1'
@@ -168,17 +169,67 @@ def attach_original_coverage(segments, missing, excluded):
                 owner['gaps'].append('unmapped_original_units')
 
 
-def freeze_document(conn, *, run_id, user_id, skill_id, is_admin=False):
+def _unavailable_bound_pages(conn, *, run_id, user_id, skill_id, is_admin):
+    run = fetch_one(conn, '''SELECT user_id, skill_id, parent_run_id, skill_version_snapshot_json
+                         FROM general_runs WHERE run_id=%s''', (run_id,))
+    if not run or run['skill_id'] != skill_id or run['parent_run_id'] or run['user_id'] != user_id:
+        return []
+    frozen = loads_json(run['skill_version_snapshot_json'], {}) or {}
+    gaps = []
+    for reference in frozen.get('_unavailable_references') or []:
+        doc_id, file_id = reference.get('doc_id'), reference.get('file_id')
+        if not doc_id or not file_id or reference.get('reason_code') != 'reference_index_not_ready':
+            continue
+        bound = fetch_one(conn, '''SELECT 1 FROM skill_kb_bindings WHERE skill_id=%s AND doc_id=%s
+            AND enabled IS TRUE AND COALESCE(binding_role,'reference')='reference' ''', (skill_id, doc_id))
+        if bound:
+            gaps.extend(unavailable_page_gaps(conn, user_id=user_id, is_admin=is_admin, file_id=file_id, doc_id=doc_id))
+    return gaps
+
+
+def freeze_document(conn, *, run_id, user_id, skill_id, is_admin=False, page_gaps=None):
     from app.services.tool_runtime.search_skill_kb_tool import _resolve_bound_doc_ids
-    from app.services.document_retrieval_gateway import AuthorizationContext, RequestedScope, resolve_retrieval_scope, open_canonical_children
-    from app.services.tool_runtime.read_skill_kb_section_tool import ordered_children
+    from app.services.document_retrieval_gateway import AuthorizationContext, RequestedScope, resolve_retrieval_scope
     docs=_resolve_bound_doc_ids(conn,skill_id=skill_id,user_id=user_id,is_admin=is_admin,kb_scope=None)
+    if page_gaps is not None:
+        page_gaps.extend(_unavailable_bound_pages(conn, run_id=run_id, user_id=user_id, skill_id=skill_id, is_admin=is_admin))
+        if not docs and page_gaps:
+            return []
     scope=resolve_retrieval_scope(conn,AuthorizationContext(kind='skill_run',actor_user_id=user_id,persisted_run_id=run_id),RequestedScope(requested_doc_ids=tuple(docs)))
     if not scope.canonical_scopes or len(scope.canonical_scopes)!=len(docs):
         raise ValueError('document_section_canonical_scope_required')
+    return freeze_sections(conn, scope, page_gaps=page_gaps)
+
+
+def select_document(conn, *, file_id, user_id):
+    """Resolve the chosen primary file through the ordinary author's library scope."""
+    from app.services.document_retrieval_gateway import AuthorizationContext, RequestedScope, resolve_retrieval_scope
+    from app.services.ordinary_file_material import open_material
+    material = open_material(conn, file_id=file_id, user_id=user_id)
+    doc_id = (material.identity.get('exact') or {}).get('doc_id')
+    if not doc_id:
+        raise ValueError('document_section_canonical_scope_required')
+    scope = resolve_retrieval_scope(conn, AuthorizationContext(kind='user_chat', actor_user_id=user_id),
+                                    RequestedScope(requested_doc_ids=(doc_id,)))
+    if len(scope.canonical_scopes) != 1 or scope.canonical_scopes[0].doc_id != doc_id:
+        if material.units or not material.gaps:
+            raise ValueError('document_section_canonical_scope_required')
+        return dict(manifest=material.manifest(), objects=[], page_gaps=list(material.gaps))
+    page_gaps = []
+    objects = freeze_sections(conn, scope, page_gaps=page_gaps)
+    return dict(manifest=material.manifest(), objects=objects, page_gaps=page_gaps)
+
+
+def freeze_sections(conn, scope, *, page_gaps=None):
+    from app.services.document_ocr_quality import source_replacement_notice
+    from app.services.document_retrieval_gateway import open_canonical_children
+    from app.services.tool_runtime.read_skill_kb_section_tool import ordered_children
+
     objects=[]
     for exact in scope.canonical_scopes:
-        ordered=ordered_children(conn,exact)
+        name = document_display_name(conn, exact.doc_id)
+        excluded_pages = excluded_document_pages(conn, exact)
+        ordered = [row for row in ordered_children(conn, exact) if row['page_no'] not in excluded_pages]
         hits=[]
         for start in range(0,len(ordered),8):
             hits.extend(open_canonical_children(conn,resolved_scope=scope,exact_scope=exact,chunk_ids=[u['kb_chunk_id'] for u in ordered[start:start+8]]))
@@ -210,14 +261,20 @@ def freeze_document(conn, *, run_id, user_id, skill_id, is_admin=False):
         # appear as a structural gap. Never silently claim projection=whole IR.
         raw=fetch_all(conn,'''SELECT block_id AS unit_id,'block' AS unit_kind,page_no,role_hint FROM document_blocks WHERE parse_run_id=%s
             UNION ALL SELECT table_id AS unit_id,'table' AS unit_kind,page_no,NULL AS role_hint FROM document_tables WHERE parse_run_id=%s''',(exact.active_parse_run_id,exact.active_parse_run_id))
-        missing,excluded=original_unit_coverage(raw,units)
+        missing,excluded=original_unit_coverage([unit for unit in raw if unit['page_no'] not in excluded_pages],units)
         attach_gap_excerpts(conn,exact.active_parse_run_id,missing)
         snapshot=identity(conn,exact)
         snapshot['unmapped_units']=[u['unit_id'] for u in missing]
         segments=split_units(units,snapshot)
-        if not segments: raise ValueError('document_section_no_readable_units')
+        if excluded_pages and page_gaps is not None:
+            page_gaps.extend(dict(document_id=exact.doc_id, document_name=name, page_no=page,
+                reason='ocr_page_unreliable', notice=source_replacement_notice(name, [page]), identity=snapshot)
+                for page in sorted(excluded_pages))
+        if not segments:
+            if excluded_pages and page_gaps is not None:
+                continue
+            raise ValueError('document_section_no_readable_units')
         attach_original_coverage(segments,missing,excluded)
-        name = document_display_name(conn, exact.doc_id)
         for segment in segments:
             segment['document_name'] = name
         objects.extend(segments)
@@ -339,15 +396,20 @@ def prepare(ctx):
     from app.services.workflow_item_dispatch import remaining_budget
     from app.services.general_workflow_v2_executors import NodeFailure, NodeResult, RuntimeValue
     with ctx.conn_factory() as conn:
-        try:
-            objects=freeze_document(conn,run_id=ctx.parent_run_id,user_id=ctx.user_id,
-                                    skill_id=ctx.parent_skill_id,is_admin=ctx.is_admin)
-        except ValueError as exc:
-            if not getattr(exc,'limit_hits',None):
-                raise
-            error=NodeFailure('document_section_object_limit','本次分段超过50段上限，所有段尚未启动；请缩小文档范围后重新运行。')
-            error.limit_hits=exc.limit_hits
-            raise error from exc
+        page_gaps = []
+        material = getattr(ctx, 'workspace_material', None)
+        if material is not None:
+            objects, page_gaps = material['objects'], material['page_gaps']
+        else:
+            try:
+                objects=freeze_document(conn,run_id=ctx.parent_run_id,user_id=ctx.user_id,
+                                        skill_id=ctx.parent_skill_id,is_admin=ctx.is_admin,page_gaps=page_gaps)
+            except ValueError as exc:
+                if not getattr(exc,'limit_hits',None):
+                    raise
+                error=NodeFailure('document_section_object_limit','本次分段超过50段上限，所有段尚未启动；请缩小文档范围后重新运行。')
+                error.limit_hits=exc.limit_hits
+                raise error from exc
         child_ref=ctx.manifest['skills']['organize']
         child=fetch_one(conn,'SELECT authoring_meta_json FROM skill_versions WHERE skill_version_id=%s',(child_ref['skill_version_id'],))
         try:
@@ -359,10 +421,14 @@ def prepare(ctx):
         inputs=loads_json(original['inputs_json'],{})
         marker=dict(kind=PROFILE,inputs=ctx.workflow_inputs,material_hash=digest(objects),
                     skills=ctx.manifest['skills'],columns=columns,estimate=estimate,started_at=utc_now_iso(),budget_seconds=len(objects)*480+600)
+        if page_gaps:
+            marker.update(page_gaps=page_gaps, page_gap_hash=digest(page_gaps))
         prior=store.items(conn,ctx.parent_run_id)
-        if prior:
-            old=inputs.get('_document_sections') or {}
-            if old.get('material_hash')!=marker['material_hash'] or old.get('skills')!=marker['skills'] or old.get('columns',columns)!=columns:
+        old=inputs.get('_document_sections') or {}
+        if prior or old.get('page_gaps'):
+            if (old.get('material_hash')!=marker['material_hash'] or old.get('skills')!=marker['skills']
+                    or old.get('columns',columns)!=columns or old.get('page_gap_hash')!=marker.get('page_gap_hash')
+                    or old.get('page_gaps', [])!=page_gaps):
                 raise NodeFailure('document_section_identity_drift')
             marker={**old,'columns':columns,'estimate':estimate}
             for row in prior:
@@ -374,7 +440,8 @@ def prepare(ctx):
             for i,o in enumerate(objects): store.insert_table(conn,ctx.parent_run_id,i,o,profile=PROFILE,iteration_node_id=ITERATION_ID)
         execute(conn,'UPDATE general_runs SET inputs_json=%s WHERE run_id=%s',(dumps_json({**inputs,'_document_sections':marker}),ctx.parent_run_id))
         conn.commit()
-    ctx.deadline=time.monotonic()+remaining_budget(marker['budget_seconds'],marker['started_at'])
+    deadline = time.monotonic() + remaining_budget(marker['budget_seconds'], marker['started_at'])
+    ctx.deadline = min(ctx.deadline, deadline) if material is not None else deadline
     return NodeResult(outputs={'items':RuntimeValue([dict(object=o,notes=str(ctx.workflow_inputs.get('notes') or '')+'\n当前段：'+dumps_json(dict(item_key=o['item_key'],pages=o['pages'],section_path=o['section_path']))) for o in objects])},trace={'item_count':len(objects),'work_estimate':estimate})
 
 
@@ -414,6 +481,9 @@ def check_identity(conn, item, exact):
     try: current=identity(conn,exact)
     except ValueError as exc: raise SectionIdentityError('document_section_identity_drift') from exc
     if not active or (active['active_parse_run_id'],active['active_retrieval_projection_id'])!=(exact.active_parse_run_id,exact.active_projection_id) or current!=expected: raise SectionIdentityError('document_section_identity_drift')
+    blocked = excluded_document_pages(conn, exact)
+    if any(window['page_no'] in blocked for window in item['primary'] + item['supplemental']):
+        raise SectionIdentityError('document_section_identity_drift')
 
 
 def capture_child(ctx, conn, child_run_id, frozen):
@@ -584,7 +654,7 @@ def _merge_source_rows(records, objects):
     return [r['row'] for r in selected], [r['finding'] for r in selected if r['finding'] is not None], duplicates
 
 
-def merge_results(objects, values, *, frozen_columns=None):
+def merge_results(objects, values, *, frozen_columns=None, page_gaps=()):
     records, sections, extra_findings = [], [], []
     columns=deepcopy(frozen_columns)
     by_index={v['item_index']:v for v in values}
@@ -599,7 +669,7 @@ def merge_results(objects, values, *, frozen_columns=None):
         if table and columns!=table['columns']: state='partial';reason='column_mismatch'
         section = table.get('section') or {}
         no_entries_reason = section.get('no_entries_reason')
-        no_entries = (state == 'no_entries_declared' or reason == 'structure_gap') and not table.get('rows') and isinstance(no_entries_reason, str) and bool(no_entries_reason.strip()) and (
+        no_entries = bool(item.get('primary')) and (state == 'no_entries_declared' or reason == 'structure_gap') and not table.get('rows') and isinstance(no_entries_reason, str) and bool(no_entries_reason.strip()) and (
             section.get('checked_ranges') == item.get('primary') or
             section.get('checked_ranges') == [dict(range_index=j) for j in range(len(item.get('primary', [])))])
         gap_units = deepcopy(section.get('gap_units', structure_gap_units(item)))
@@ -630,13 +700,17 @@ def merge_results(objects, values, *, frozen_columns=None):
     for row in rows:
         present_row_sources(row, names)
     findings.extend(extra_findings)
-    complete=all(s['status'] in ('complete','no_entries_declared') and not s['gaps'] for s in sections)
+    complete=bool(sections) and not page_gaps and all(
+        s['status'] in ('complete','no_entries_declared') and not s['gaps'] and not s['gap_units']
+        and (s['status'] != 'no_entries_declared' or s['entry_status'] == 'no_entries_declared') for s in sections)
     needs_manual=not complete or any(r['status']=='需人工' for r in rows) or any(f.get('gap_reasons') for f in findings)
     pages=[b['page_no'] for r in rows for b in r['basis'] if isinstance(b.get('page_no'),int)]
     return dict(kind=PROFILE,columns=columns or ['整理内容'],rows=rows,sections=sections,duplicate_sources=duplicates,
+        **({'page_gaps': [{key: gap[key] for key in ('document_id', 'document_name', 'page_no', 'reason', 'notice')}
+                           for gap in page_gaps]} if page_gaps else {}),
         completion=dict(status='complete' if complete else 'partial',reason=None if complete else 'section_gaps',
             row_count=len(rows),last_basis_page_no=max(pages,default=None),
-            notice='逐段交付完成；条目穷尽性仍须原文对照。' if complete else '部分段未完成或存在结构缺口，需人工。'),
+            notice='逐段交付完成；条目穷尽性仍须原文对照。' if complete else '原文有未完成或不可读范围，请核对。'),
         evidence_floor=dict(schema_version='evidence_floor/v1',findings=findings,needs_manual=needs_manual))
 
 
@@ -667,9 +741,10 @@ def merge(ctx):
     with ctx.conn_factory() as conn:
         ledger=store.items(conn,ctx.parent_run_id)
         parent=fetch_one(conn,'SELECT inputs_json FROM general_runs WHERE run_id=%s',(ctx.parent_run_id,))
-        columns=loads_json(parent['inputs_json'],{}).get('_document_sections',{}).get('columns')
+        marker=loads_json(parent['inputs_json'],{}).get('_document_sections',{})
     values=[{**loads_json(r['result_json'],{}),'item_index':r['item_index'],'status':r['status'],'attempt':r['attempt'],'safe_reason':r['safe_reason']} for r in ledger]
-    table=merge_results([loads_json(r['frozen_input_json'],{}) for r in ledger],values,frozen_columns=columns)
+    table=merge_results([loads_json(r['frozen_input_json'],{}) for r in ledger],values,
+                        frozen_columns=marker.get('columns'),page_gaps=marker.get('page_gaps', ()))
     ctx.document_section_floor=table['evidence_floor']
     from tempfile import TemporaryDirectory
     from pathlib import Path
@@ -717,6 +792,8 @@ def unread_gap_units(item, sources):
 def finish_section(table, floor, *, item, sources, reading_progress, reason=None, no_entries_reason=None, checked_ranges=None):
     """Delivery completeness and the model's no-entry declaration are separate."""
     primary_progress=[p for p in reading_progress if p.get('primary') and p.get('item_key')==item['item_key']]
+    if not any(p['start'] < p['end'] for p in item['primary']):
+        reason = reason or 'unread_source'
     if not primary_progress or not all(p['complete'] for p in primary_progress): reason=reason or 'unread_source'
     unread = unread_gap_units(item, sources)
     if unread: reason=reason or 'unread_source'
@@ -872,6 +949,17 @@ def _frozen_sections(conn, run_id):
     return [loads_json(row['frozen_input_json'], {}) for row in store.items(conn, run_id)]
 
 
+def _frozen_coverage(conn, run_id, marker):
+    if not isinstance(marker, dict):
+        raise SectionIdentityError('document_section_identity_drift')
+    frozen = _frozen_sections(conn, run_id)
+    pages = marker.get('page_gaps', [])
+    if ((not frozen and not pages) or digest(frozen) != marker.get('material_hash')
+            or (pages or 'page_gap_hash' in marker) and digest(pages) != marker.get('page_gap_hash')):
+        raise SectionIdentityError('document_section_identity_drift')
+    return frozen, pages
+
+
 def _saved_source_files(conn, frozen):
     ids = set()
     for item in frozen:
@@ -893,19 +981,47 @@ def read_access(conn, run_id, user_id):
     from app.services.object_access_policy import check_object_read_access
     from app.services.library_access_service import _build_kb_tier_visibility, _lookup_user_department
     from app.core.private_file_sources import PRIVATE_SOURCE_CHANNELS
-    row = fetch_one(conn, 'SELECT user_id,inputs_json FROM general_runs WHERE run_id=%s', (run_id,))
+    row = fetch_one(conn, '''SELECT user_id,inputs_json,options_json,parent_run_id,skill_id,skill_version_id
+        FROM general_runs WHERE run_id=%s''', (run_id,))
+    options = loads_json((row or {}).get('options_json'), {}) or {}
+    if '_document_section' in options:
+        child = row
+        parent_id = child.get('parent_run_id')
+        if parent_id is None or parent_id == run_id:
+            return True, 'DOCUMENT_SECTION_ACCESS_DENIED'
+        row = fetch_one(conn, 'SELECT user_id,inputs_json,parent_run_id FROM general_runs WHERE run_id=%s', (parent_id,))
+        marker = loads_json((row or {}).get('inputs_json'), {}).get('_document_sections')
+        pinned = ((marker or {}).get('skills') or {}).get('organize') if isinstance(marker, dict) else None
+        try:
+            if (not row or row.get('parent_run_id') or row['user_id'] != child['user_id']
+                    or not pinned or pinned.get('skill_id') != child['skill_id']
+                    or pinned.get('skill_version_id') != child['skill_version_id']
+                    or not bound_item(conn, run_id)):
+                return True, 'DOCUMENT_SECTION_ACCESS_DENIED'
+        except (ValueError, KeyError, TypeError):
+            return True, 'DOCUMENT_SECTION_ACCESS_DENIED'
+        run_id = parent_id
     marker = loads_json((row or {}).get('inputs_json'), {}).get('_document_sections')
     if not marker: return False, None
     actor = load_user(conn, user_id)
     if row['user_id'] != user_id and actor.role != 'admin': return True, 'DOCUMENT_SECTION_ACCESS_DENIED'
     try:
-        frozen = _frozen_sections(conn, run_id)
         # Verify the frozen source IDs before using them to authorize saved output.
-        if not isinstance(marker, dict) or not frozen or digest(frozen) != marker.get('material_hash'):
-            return True, 'DOCUMENT_SECTION_SOURCE_CHANGED_OR_UNAVAILABLE'
+        frozen, pages = _frozen_coverage(conn, run_id, marker)
+        current_unavailable = {}
+        for page in pages:
+            frozen_source = page['identity']
+            if 'ocr_quality_hash' not in frozen_source:
+                continue
+            doc_id = frozen_source['exact']['doc_id']
+            if doc_id not in current_unavailable:
+                current_unavailable[doc_id] = unavailable_page_gaps(conn, user_id=user_id, is_admin=actor.role == 'admin',
+                    file_id=frozen_source['file_id'], doc_id=doc_id)
+            if page not in current_unavailable[doc_id]:
+                return True, 'DOCUMENT_SECTION_SOURCE_CHANGED_OR_UNAVAILABLE'
         doc_acl, doc_params = _build_kb_tier_visibility(user_id=user_id, is_admin=actor.role == 'admin',
             department=None if actor.role == 'admin' else _lookup_user_department(conn, user_id), table_alias='d')
-        for source in _saved_source_files(conn, frozen):
+        for source in _saved_source_files(conn, [*frozen, *pages]):
             if not source:
                 continue  # A deleted document does not delete the owner's saved output.
             if not fetch_one(conn, f'SELECT d.doc_id FROM kb_documents d WHERE d.doc_id=%s AND {doc_acl}',
@@ -917,6 +1033,8 @@ def read_access(conn, run_id, user_id):
                     or check_object_read_access(conn, table_name='files', id_column='file_id', id_value=source['file_id'],
                         user_id=user_id, role=actor.role)):
                 return True, 'DOCUMENT_SECTION_ACCESS_DENIED'
+    except SectionIdentityError:
+        return True, 'DOCUMENT_SECTION_SOURCE_CHANGED_OR_UNAVAILABLE'
     except (ValueError, TypeError, KeyError):
         return True, 'DOCUMENT_SECTION_ACCESS_DENIED'
     return True, None
@@ -925,7 +1043,10 @@ def read_access(conn, run_id, user_id):
 def original_material_notice(conn, run_id):
     from app.core.storage import require_local_path
     try:
-        for source in _saved_source_files(conn, _frozen_sections(conn, run_id)):
+        row = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,))
+        marker = loads_json((row or {}).get('inputs_json'), {}).get('_document_sections')
+        frozen, pages = _frozen_coverage(conn, run_id, marker)
+        for source in _saved_source_files(conn, [*frozen, *pages]):
             if not source or not source.get('file_id') or not require_local_path(source).is_file():
                 return '原始文档已不可用，当前显示已保存的结果。'
     except (ValueError, OSError):
@@ -942,13 +1063,15 @@ def execution_access(conn, run_id, user_id):
     actor=load_user(conn,user_id)
     if row['user_id']!=user_id and actor.role!='admin': return True,'DOCUMENT_SECTION_ACCESS_DENIED'
     try:
-        objects=freeze_document(conn,run_id=run_id,user_id=user_id,skill_id=row['skill_id'],is_admin=actor.role=='admin')
-        frozen = _frozen_sections(conn, run_id)
+        page_gaps = []
+        objects=freeze_document(conn,run_id=run_id,user_id=user_id,skill_id=row['skill_id'],
+                                is_admin=actor.role=='admin',page_gaps=page_gaps)
+        frozen, saved_page_gaps = _frozen_coverage(conn, run_id, marker)
         # Resuming requires both the stored bytes and today's canonical identity.
         # The live freeze enforces current bindings and ACL.
         def sources(items):
             return {digest({k:v for k,v in item['identity'].items() if k!='unmapped_units'}) for item in items}
-        if (not frozen or digest(frozen)!=marker['material_hash'] or sources(frozen)!=sources(objects)):
+        if saved_page_gaps != page_gaps or sources(frozen)!=sources(objects):
             raise SectionIdentityError('document_section_identity_drift')
     except ValueError:
         return True,'DOCUMENT_SECTION_SOURCE_CHANGED_OR_UNAVAILABLE'

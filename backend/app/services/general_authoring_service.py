@@ -1399,6 +1399,7 @@ def _revise_deep_agent_skill(
     base: dict[str, Any],
     user_id: str,
     is_admin: bool,
+    _workspace_source: dict | None = None,
 ) -> dict[str, str]:
     from app.services.authoring_writing import require_writing_declaration
     require_writing_declaration(draft.get('skill_spec') or {})
@@ -1447,6 +1448,7 @@ def _revise_deep_agent_skill(
             },
             caller_is_admin=is_admin,
             caller_user_id=user_id,
+            **({'_workspace_source': _workspace_source} if _workspace_source else {}),
         )
         version = fetch_one(
             conn,

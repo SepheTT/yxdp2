@@ -1087,16 +1087,37 @@ def summary(conn, run_id, *, user_id):
     items = store.items(conn, run_id)
     if len(items) != len(marker['inputs']['encounters']):
         raise HTTPException(409, 'BATCH_LEDGER_INCOMPLETE')
+    from app.services import workspace_material_binding as workspace_material
+    hosted = workspace_material.KEY in loads_json(row.get('options_json'), {})
+    authorized_objects = None
+    if hosted:
+        root = workspace_material.saved_row(conn, run_id)
+        live = workspace_material.read_binding(conn, root, user_id=user_id)
+        authorized_objects = live[3]['objects']
+        if len(authorized_objects) != len(items):
+            raise HTTPException(409, 'BATCH_LEDGER_INCOMPLETE')
     for item in items:
         child = fetch_one(conn, 'SELECT run_id,parent_run_id,status,output,output_object_json,trace_json,skill_version_id,skill_version_snapshot_json,inputs_json,started_at,ended_at,duration_ms,author_result_json,options_json,cancel_requested_at FROM general_runs WHERE run_id=%s',
                           (item['child_run_id'],)) if item['child_run_id'] else None
         if child and child['parent_run_id'] != run_id:
             raise HTTPException(409, 'BATCH_CHILD_IDENTITY_INVALID')
-        if not item_record_readable(conn, item, actor, user_id):
+        selected = authorized_objects[item['item_index']] if authorized_objects is not None else None
+        source_valid = not hosted or bool(selected and selected['resource'] == {
+            key: item[key] for key in ('encounter_id', 'version_id')})
+        if hosted and source_valid and child:
+            child_row = workspace_material.saved_row(conn, child['run_id'])
+            try:
+                claim = workspace_material.read_child_claim(conn, child_row, user_id=user_id)
+                source_valid = claim and claim['object_key'] == selected['item_key']
+            except (HTTPException, ValueError, OSError, TypeError, KeyError):
+                source_valid = False
+        if not source_valid or not item_record_readable(conn, item, actor, user_id):
             # Listed, never skipped; no child report, label or identity of that record.
             hidden = project_item({**item, 'status': 'failed'}, None, None, record_label='病历不可查看')
             hidden.update(execution_status=item['status'], error_code=RECORD_UNAVAILABLE_CODE,
                           safe_reason=RECORD_UNAVAILABLE_REASON, record_identity={}, retry_available=False)
+            if hosted:
+                hidden.update(encounter_id=None, version_id=None, child_run_id=None)
             projected.append(hidden)
             continue
         identity = record_identity(conn, item['version_id'])

@@ -50,7 +50,7 @@ def structured_workbook_bytes(table):
         completion = table['completion']
         status = book.create_sheet('整理状态')
         append_row(status, ['整理状态', '已保存行数', '最后已核对依据页', '说明'])
-        if table.get('sections'):
+        if 'sections' in table:
             # Sectioned document results are checks with a section denominator.
             from app.services.runtime_limit_visibility import safe_derive as derive
             from app.services.skill_result_view_service import completion_explanation
@@ -81,6 +81,15 @@ def structured_workbook_bytes(table):
                 json.dumps(segment.get('supplemental_deliveries',[]),ensure_ascii=False),
                 json.dumps(segment.get('excluded_units',[]),ensure_ascii=False),
                 segment.get('document_name') or segment.get('document_id') or ''])
+    if selection := table.get('selection_coverage'):
+        coverage = book.create_sheet('试跑选段')
+        append_row(coverage, ['本次选段', '材料全部段数'])
+        append_row(coverage, [selection['selected'], selection['available']])
+    if table.get('page_gaps'):
+        uncovered = book.create_sheet('不可读原文')
+        append_row(uncovered, ['资料', '物理页', '说明'])
+        for gap in table['page_gaps']:
+            append_row(uncovered, [gap['document_name'], gap['page_no'], gap['notice']])
     if table.get('reading_progress'):
         coverage = book.create_sheet('阅读范围')
         append_row(coverage, ['资料', '起始页', '最后交付页', '下一页', '阅读状态'])

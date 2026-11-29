@@ -69,6 +69,8 @@ def editable_form(form):
 
 
 def identify(form, suggestion):
+    if (suggestion.get('batch_plan') or {}).get('object_kind') == 'encounter':
+        return None
     intent = suggestion.get('task_intent') or {}
     if suggestion['processing'] != 'encounter' or suggestion['multi_step'] or intent.get('kind') != 'checking':
         return None

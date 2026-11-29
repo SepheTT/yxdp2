@@ -268,6 +268,8 @@ def project_workspace(conn, row, *, user_id, is_admin, advance=True):
                                                         'expected_workspace_revision')}
         if 'execution_scope' in stored:
             item['execution_scope'] = stored['execution_scope']
+        if stored.get('impact_digest'):
+            item['impact_digest'] = stored['impact_digest']
         item['base_run_id'] = (stored.get('base') or {}).get('run_id')
         item['active'] = app_key == ws['active_attempt_key']
         try:
@@ -764,6 +766,8 @@ async def start_attempt(conn, *, root_id, actor, **payload):
     if validate := getattr(adapter, 'validate_trial_basis', None):
         validate(conn, basis, attempt, user_id=user_id, is_admin=is_admin)
     material = _resolve_material(conn, ws, adapter, attempt['material'], user_id=user_id)
+    if resolve_preview := getattr(adapter, 'resolve_preview_material', None):
+        material = resolve_preview(conn, ws, material, user_id=user_id)
     launch = getattr(adapter, 'preview_launch_kwargs', None)
     launch_kwargs = launch(ws, attempt, material, user_id=user_id) if launch else {
         'expected_material_revision': material.get('source_revision')}

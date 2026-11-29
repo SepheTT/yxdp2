@@ -1475,6 +1475,7 @@ def execute_general_workflow_v2(
         external_write_test_mode=resolve_external_write_test_mode(options, run_purpose=run_purpose),
         conn_factory=lambda: bounded_run_connection(conn_factory or _default_conn_factory),
         document_section_definition=definition if document_active else None,
+        workspace_material=live[3] if managed else None,
         user_table_definition=definition if user_table_active else None,
         encounter_batch_active=bool(batch_marker),
         deadline=time.monotonic() + run_seconds,

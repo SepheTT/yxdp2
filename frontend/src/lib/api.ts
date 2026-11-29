@@ -4336,7 +4336,7 @@ export type WorkspaceSections = { key?: string | null; title: string; source_quo
 export type WorkspaceTarget = { version_id: string; run_id: string };
 export type WorkspaceAttempt = { request_key: string; purpose: string; skill_id: string | null;
   version_id: string | null; run_id: string; status: string; active: boolean; expected_workspace_revision: number;
-  base_run_id?: string | null; reserved?: boolean; complete?: boolean; review_eligible?: boolean; can_revise?: boolean;
+  base_run_id?: string | null; impact_digest?: string; reserved?: boolean; complete?: boolean; review_eligible?: boolean; can_revise?: boolean;
   reference_file_ids?: string[]; shape?: Record<string, unknown> };
 type WritingReaderPart = { text: string; reason?: string; source_ids?: string[] };
 export type WorkspaceResultUnit = { run_id: string; unit_id: string; unit_digest: string; text: string; source_ids: string[];
@@ -4377,7 +4377,7 @@ export type WorkspaceUpdate = Pick<Partial<AuthoringWorkspace>, "shape" | "mater
 };
 export type WorkspaceRun = {
   request_key: string; expected_workspace_revision: number; purpose: "initial" | "revision" | "material" | "secondary" | "repeat";
-  base_version_id?: string; base_run_id?: string;
+  base_version_id?: string; base_run_id?: string; expected_impact_digest?: string;
 };
 
 export type WorkspaceActionRequest = { action: string; request_id: string; expected_workspace_revision: number;

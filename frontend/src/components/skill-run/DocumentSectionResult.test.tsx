@@ -4,11 +4,11 @@ import React from "react";
 import { JSDOM } from "jsdom";
 const { renderToStaticMarkup } = require("react-dom/server") as { renderToStaticMarkup: (value: React.ReactNode) => string };
 import { DocumentSectionResult } from "./DocumentSectionResult";
-function render(sections: unknown[]) {
+function render(sections: unknown[], page_gaps: unknown[] = []) {
   const html = renderToStaticMarkup(<DocumentSectionResult value={{
     columns: ["内容"], rows: [{ cells: { 内容: "整理正文" }, status: "已核对依据",
       basis: [{ document_name: "资料.pdf", page_no: 2, quote: "逐字原文" }] }],
-    completion: { status: "partial" }, sections,
+    completion: { status: "partial" }, sections, page_gaps,
   }} />);
   return new JSDOM(html).window.document;
 }
@@ -53,4 +53,12 @@ test("整理正文与单独出处保留在不同格子", () => {
   const cells = doc.querySelector("tbody tr")!.querySelectorAll("td");
   assert.ok(cells[0].textContent === "整理正文");
   assert.ok(cells[3].textContent === "《资料.pdf》第2页：逐字原文");
+});
+
+test("不可读页单独列出，保留可读段的结果", () => {
+  const doc = render([{ status: "complete", pages: [1], row_count: 1 }],
+    [{ document_id: "d", page_no: 2, notice: "《资料.pdf》第 2 页识别内容不可靠，请核对原件或上传清晰版。" }]);
+  assert.match(doc.querySelector('[aria-label="不可读原文"]')?.textContent ?? "", /第 2 页识别内容不可靠/);
+  assert.match(doc.querySelectorAll("table")[1].textContent ?? "", /有行完成/);
+  assert.doesNotMatch(doc.querySelectorAll("table")[1].textContent ?? "", /第 2 页识别内容不可靠/);
 });

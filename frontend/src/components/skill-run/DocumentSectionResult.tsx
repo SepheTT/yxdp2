@@ -28,10 +28,16 @@ function SectionGaps({ section }: { section: Record<string, unknown> }) {
 
 export function DocumentSectionResult({ value }: { value: unknown }) {
   const table = record(value);
-  const completion = record(table.completion);
   const columns = list(table.columns).map(String);
+  const pageGaps = list(table.page_gaps).map(record);
+  const coverage = record(table.selection_coverage);
   return <div className="space-y-4">
     <CheckCompletion value={table.result_completion as CheckCompletionValue | undefined} />
+    {pageGaps.length > 0 && <ul aria-label="不可读原文" className="text-sm">
+      {pageGaps.map(gap => <li key={`${String(gap.document_id)}-${String(gap.page_no)}`}>{String(gap.notice)}</li>)}
+    </ul>}
+    {typeof coverage.selected === "number" && typeof coverage.available === "number" &&
+      <p className="text-sm">本次试跑选了 {coverage.selected} 段，材料共 {coverage.available} 段。</p>}
     <p className="text-sm">已保存 {list(table.rows).length} 行</p>
     <p className="text-sm text-muted-foreground">逐段完成与依据核对不证明条目已穷尽；无条目声明须对照原文。</p>
     <div className="overflow-auto"><table className="w-full text-sm"><caption className="text-left font-medium">整理结果</caption><thead><tr>{[...columns, "依据核对", "需人工原因", "原文依据", "来源段"].map(c => <th key={c} className="p-2 text-left">{c}</th>)}</tr></thead>
