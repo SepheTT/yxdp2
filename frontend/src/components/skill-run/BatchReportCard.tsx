@@ -105,7 +105,7 @@ export function BatchReportCard({ runId, runStatus, canContinue, batchSummary, o
         return;
       }
       const latest = checkItems ? await refresh() : report;
-      if (current.current !== runId || latest?.status !== 'done') return;
+      if (current.current !== runId || !latest || (latest.status !== 'done' && latest.failure_code !== 'custom_sections_failed')) return;
       if (kind === 'docx' && latest.docx_path) await downloadChatArtifact(runId, latest.docx_path, '汇总报告.docx');
       if (kind === 'snapshot' && latest.word_truncated && latest.xlsx_path) await downloadChatArtifact(runId, latest.xlsx_path, '汇总明细.xlsx');
     } catch {
@@ -150,7 +150,9 @@ export function BatchReportCard({ runId, runStatus, canContinue, batchSummary, o
         }
         finally { setBusy(false); }
       })()}>{report.confirmed ? '已核对汇总与明细一致' : '我已核对汇总与明细一致'}</Button>}
-      {report?.status === 'done' && report.docx_path ? <Button variant="outline" disabled={busy} onClick={() => void download('docx')}>下载汇总 Word</Button> : null}
+      {report?.docx_path ? <Button variant="outline" disabled={busy} onClick={() => void download('docx')}>
+        {report.failure_code === 'custom_sections_failed' ? '下载标准汇总 Word' : '下载汇总 Word'}
+      </Button> : null}
       {report?.xlsx_path || onDownloadDetails || checkItems ? <Button variant="outline" disabled={busy} onClick={() => void download('xlsx')}>导出全部明细 Excel</Button> : null}
       {report?.can_generate && !(checkItems && (generating || report.status === 'done')) ? <Button variant="outline" disabled={busy || generating}
         onClick={() => void generate()}>{firstGeneration ? '生成汇总报告' : '重新生成汇总报告'}</Button> : null}

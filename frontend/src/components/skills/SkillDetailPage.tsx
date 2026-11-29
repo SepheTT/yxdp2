@@ -4,7 +4,7 @@ import { tableTemplateHelp } from "@/components/skill-run/TableReviewPrepare";
 
 import { DecisionRulesView } from "@/components/decision-rules/DecisionRulesView";
 import type { DecisionRules } from "@/components/decision-rules/types";
-import { getDecisionRules } from "@/lib/api";
+import { getDecisionRules, getWorkspaceReviewReadiness, publishSkillVersion } from "@/lib/api";
 import Link from "next/link";
 import { EncounterTrialReview } from "./EncounterTrialReview";
 import { RecordBatchDraft, RecordBatchStatus } from "./RecordBatchDraft";
@@ -44,6 +44,35 @@ const message = (error: unknown) => error instanceof ApiRequestError
   ? error.message
   : "暂时无法加载，请稍后重试。";
 const versionState = (version: SkillVersion) => version.is_published ? "当前发布" : (version.published_version_number || version.snapshot_digest || version.published_at) ? "历史发布" : "草稿";
+
+function WorkspaceApproval({skillId, versionId, reportHref, onPublished}: {
+  skillId: string; versionId: string; reportHref: (runId: string) => string; onPublished: () => void;
+}) {
+  const [ready, setReady] = useState<Awaited<ReturnType<typeof getWorkspaceReviewReadiness>>>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void getWorkspaceReviewReadiness(skillId, versionId).then(value => { if (alive) setReady(value); })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, [skillId, versionId]);
+  if (!ready) return null;
+  return <Card className="space-y-3 p-4">
+    <h2 className="font-medium">发布前核对试跑</h2>
+    <p>{ready.message}</p>
+    {ready.run_id && <Link className="text-primary underline" href={reportHref(ready.run_id)}>查看提交的试跑</Link>}
+    {error && <p role="alert">{error}</p>}
+    {ready.ready && ready.run_id && <Button disabled={busy} onClick={() => {
+      setBusy(true);
+      setError("");
+      void publishSkillVersion(skillId, versionId, undefined, ready.run_id).then(result => {
+        if (result.warnings?.length) setError(result.warnings.join("。"));
+        onPublished();
+      }).catch(() => setError("提交的试跑已变化或发布未完成，请刷新后核对。")).finally(() => setBusy(false));
+    }}>确认并发布本版</Button>}
+  </Card>;
+}
 const workspaceVersion = (version?: SkillVersion | null) =>
   Boolean((version?.authoring_meta?.form_source as { workspace_root_id?: string } | undefined)?.workspace_root_id);
 const date = (value: string) => new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" });
@@ -415,6 +444,9 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
             </Card>}
             {canAuthor && hasEncounterInput && <EncounterTrialReview
               key={`${user?.user_id}:${versionId}`} skillId={skillId} versionId={versionId} summaryOnly reportHref={runId => trialHref(runId)} />}
+            {!readOnly && isAdmin && version && !version.is_published && !version.snapshot_digest && workspaceVersion(version) && !hasEncounterInput &&
+              <WorkspaceApproval key={versionId} skillId={skillId} versionId={versionId} reportHref={trialHref}
+                onPublished={() => window.location.reload()} />}
           </TabsContent>}
           <TabsContent value="runs" className="space-y-3">
             <Card className="min-w-0 p-4">

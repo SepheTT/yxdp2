@@ -10,6 +10,9 @@ export type MaterialPickerProps = {
   open: boolean;
   onClose: () => void;
   onSelect: (choice: MaterialChoice) => void;
+  draft?: AuthoringFormDraft;
+  slot?: "primary" | "secondary" | null;
+  action?: WorkspaceConfigurationProps["action"];
 };
 
 export type WorkspaceConfigurationProps = {
@@ -36,6 +39,7 @@ export type WorkspaceUi = {
   revisionAction?: string;
   cancelRevisionAction?: string;
   configOwnsMaterial?: boolean;
+  configOwnsSwap?: boolean;
   Picker: ComponentType<MaterialPickerProps>;
   Configuration: ComponentType<WorkspaceConfigurationProps>;
   Result: ComponentType<{ preview: SavedVersionPreviewDetail }>;

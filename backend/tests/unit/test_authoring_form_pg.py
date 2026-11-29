@@ -752,8 +752,10 @@ class AuthoringFormPGTests(unittest.TestCase):
                                           (saved['form_draft_id'],)).fetchone()['generation_json'], anchor)
 
     def test_list_paginates_owner_summaries_and_filters_finished(self):
-        saved = [self.create({'name': '识别名称', 'processing': 'table', 'purpose': 'secret text'}, request_id=str(uuid4())) for _ in range(4)]
+        saved = [self.create({'name': '识别名称', 'purpose': 'secret text'}, request_id=str(uuid4())) for _ in range(4)]
         with self.connection() as conn:
+            conn.execute("""UPDATE authoring_form_drafts SET form_json=jsonb_set(form_json, '{processing}', '"table"')
+                WHERE form_draft_id=ANY(%s)""", ([item['form_draft_id'] for item in saved],))
             conn.execute("UPDATE authoring_form_drafts SET state='published' WHERE form_draft_id=%s", (saved[0]['form_draft_id'],))
         self.client().delete(self.path(saved[1]) + '?expected_revision=0')
         first = self.client().get('/api/v1/general-authoring/forms?page_size=1').json()['data']
@@ -767,6 +769,21 @@ class AuthoringFormPGTests(unittest.TestCase):
         self.assertEqual(set(first['items'][0]), {'form_draft_id', 'schema_version', 'revision', 'state', 'created_at', 'updated_at', 'name', 'processing', 'mode', 'waiting_for_rule_package', 'rule_package_wait_stale'})
         for query in ('page=0', 'page_size=101', 'page_size=0'):
             self.assertEqual(self.client().get('/api/v1/general-authoring/forms?' + query).status_code, 422)
+
+    def test_retired_table_entry_reads_legacy_and_rejects_writes(self):
+        client = self.client()
+        invalid = client.post('/api/v1/general-authoring/forms', json={
+            'create_request_id': str(uuid4()), 'form': {'processing': 'table', 'purpose': '核对数量'}})
+        self.assertEqual(invalid.status_code, 409)
+        saved = self.create({'purpose': '核对数量'})
+        with self.connection() as conn:
+            conn.execute("""UPDATE authoring_form_drafts SET form_json=jsonb_set(form_json, '{processing}', '"table"')
+                WHERE form_draft_id=%s""", (saved['form_draft_id'],))
+        detail = client.get(self.path(saved)).json()['data']
+        self.assertTrue(detail['legacy_authoring_read_only'])
+        self.assertEqual(detail['form']['purpose'], '核对数量')
+        changed = client.put(self.path(saved), json={'expected_revision': 0, 'form': {'purpose': '替换'}})
+        self.assertEqual(changed.status_code, 409)
 
     def test_archive_cas_preserves_data_files_and_blocks_edits(self):
         file_id = self.file()

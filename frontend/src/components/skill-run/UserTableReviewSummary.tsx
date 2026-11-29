@@ -18,7 +18,8 @@ import { CheckRunnerSummary, type CheckRunnerSummaryValue } from './CheckRunnerS
 type Basis = { kind: 'record'; row: number; column_name: string; value: string; quote: string } | { kind?: 'kb'; source_ref: string; document_name: string; page_no: number; quote: string };
 type Finding = { verdict: string; reason: string; basis?: Basis[]; [key: string]: unknown };
 type Item = { item_review_report_hash?: string; retry_available?: boolean; retry_block_reason?: string | null; verdict?: string | null; item_index: number; group_key: string | null; row_indices: number[]; status: string; execution_status?: string; attempt?: number; error_code?: string; unchecked_checks?: {label: string; reason: string}[]; cell_refs?: Record<string,{file_id:string; file_hash:string; sheet:string; coordinate:string}>; result?: { display?: ResultDisplay; verdict?: string; findings: Finding[]; check_items_report?: CheckItemsReportValue; check_runner_report?: CheckRunnerReportValue }; child_run?: { run_id: string; skill_id: string; skill_version_id: string; source_refs?: unknown[] } | null; tool_calls?: unknown[]; deliveries?: unknown[] };
-type Summary = { can_continue?: boolean; completion_counts?: import("@/lib/check-result-completion").CheckCompletionCounts; owner_user_id?: string; completion?: {notice:string}; check_runner_summary?: CheckRunnerSummaryValue; status: string; counts: Record<string, number>; items: Item[] };
+type Summary = { can_continue?: boolean; completion_counts?: import("@/lib/check-result-completion").CheckCompletionCounts; owner_user_id?: string; completion?: {notice:string}; check_runner_summary?: CheckRunnerSummaryValue; status: string; counts: Record<string, number>; items: Item[];
+  ledger_counts?: Record<string, number>; coverage_notice?: string };
 export function tableReviewDownloadName(date = new Date()) {
   const pad = (n: number) => String(n).padStart(2,'0');
   return `明细总表-${date.getFullYear()}${pad(date.getMonth()+1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}.xlsx`;
@@ -68,7 +69,8 @@ export function UserTableReviewSummary({ runId, runStatus, embedded = false, tec
     setActionError(''); setBusy(true);
     try {
       // Author-shaped results export the author's columns; older results keep their own workbook.
-      const blob = await downloadResultView(runId).catch(() => downloadTableReview(runId));
+      const blob = summary?.ledger_counts ? await downloadTableReview(runId)
+        : await downloadResultView(runId).catch(() => downloadTableReview(runId));
       const url = URL.createObjectURL(blob);
       try { const a=document.createElement('a'); a.href=url; a.download=blob.downloadFilename || tableReviewDownloadName(); a.click(); }
       finally { URL.revokeObjectURL(url); }
@@ -103,7 +105,17 @@ export function UserTableReviewSummary({ runId, runStatus, embedded = false, tec
       {!embedded && (active || stopPhase !== 'idle') ? <Button variant="outline" disabled={!canExecute || stopping} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void stop()}>{stopping ? '停止中…' : '停止'}</Button> : null}
       {failedGroups>0&&<Button variant="outline" disabled={busy || !canExecute || !summary?.can_continue || failedGroups === 0 || active || stopping} title={!canExecute ? readOnlyReason : undefined} onClick={()=>void rerunFailed(failedGroups)}>补跑未完成的（{failedGroups}）</Button>}
     </div>
-    {capacityCount>0&&<p className="text-sm text-muted-foreground">另有 {capacityCount} 份资料太多，补跑也无法完成，需要缩小技能里的资料范围后重新生成版本。</p>}
+    {capacityCount>0&&<p className="text-sm text-muted-foreground">{summary?.ledger_counts
+      ? `另有 ${capacityCount} 份需先处理原表或输入，再运行。`
+      : `另有 ${capacityCount} 份资料太多，补跑也无法完成，需要缩小技能里的资料范围后重新生成版本。`}</p>}
+    {summary?.coverage_notice && <p role="status">{summary.coverage_notice}</p>}
+    {summary?.ledger_counts && <div className="space-y-1 text-sm">
+      <p>共 {summary.counts.total} 组，原表 {summary.ledger_counts.physical_rows || 0} 行。</p>
+      <p>有问题 {summary.ledger_counts.issue || 0} 组 · 需人工 {summary.ledger_counts.manual || 0} 组 ·
+        未完成 {summary.ledger_counts.unfinished || 0} 组 · 未见问题 {summary.ledger_counts.clear || 0} 组</p>
+      <p>应查 {summary.ledger_counts.expected_checks || 0} 项 · 自动判定 {summary.ledger_counts.automatic_checks || 0} 项 ·
+        归属待核对 {summary.ledger_counts.scope_unconfirmed || 0} 组</p>
+    </div>}
     {summary ? <BatchReportCard runId={runId} runStatus={status} batchSummary={summary} canContinue={canExecute && summary.can_continue === true} onDownloadDetails={embedded ? undefined : download} /> : null}
     {error || actionError ? <p role="alert">{actionError || error}</p> : null}
     {summary && !canExecute ? <p className="text-sm text-muted-foreground">{readOnlyReason}</p> : null}

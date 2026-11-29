@@ -730,16 +730,17 @@ test("processing switch on ① drops the prepared checklist; ② asks to confirm
   assert.equal(reviewStep().queryByText("你确认过了"), null);
   assert.equal((button("理解对了") as HTMLButtonElement).disabled, false);
 });
-test("all three processing choices on ① persist and the cards support the keyboard", async () => {
+test("remaining processing choices persist and the retired table choice is absent", async () => {
   fakeTimers();
   await mount(true); await goStep(1);
-  for (const title of ["表格逐行或分组", "一次住院病历", "一份材料"]) {
+  assert.equal(screen.queryByRole("radio", { name: /表格逐行或分组/ }), null);
+  for (const title of ["按文档逐段整理", "一次住院病历", "一份材料"]) {
     fireEvent.click(screen.getByRole("radio", { name: new RegExp(title) })); await advance(1600);
   }
-  assert.deepEqual(calls.filter(call => call.name === "update").map(call => call.args[1].form.processing), ["table", "encounter", "material"]);
+  assert.deepEqual(calls.filter(call => call.name === "update").map(call => call.args[1].form.processing), ["document", "encounter", "material"]);
   assert.equal(currentStep(), 1);
   fireEvent.keyDown(screen.getByRole("radio", { name: /一份材料/ }), { key: "ArrowRight" }); await settle();
-  assert.equal(screen.getByRole("radio", { name: /表格逐行或分组/ }).getAttribute("aria-checked"), "true");
+  assert.equal(screen.getByRole("radio", { name: /一次住院病历/ }).getAttribute("aria-checked"), "true");
 });
 test("internal revalidation notice stays hidden from a member and does not block generating the record trial version", async () => {
   capabilityStale = true; trialRole = "member";
@@ -894,13 +895,13 @@ test("SKILL preview on ④ uses the server response only", async () => {
 test("late save keeps a choice made while the request was pending", async () => {
   fakeTimers();
   await mount(true); await goStep(1);
-  fireEvent.click(screen.getByRole("radio", { name: /表格逐行或分组/ })); await settle();
+  fireEvent.click(screen.getByRole("radio", { name: /按文档逐段整理/ })); await settle();
   let resolve!: (value: AuthoringFormDraft) => void;
   delayedSave = () => new Promise(done => { resolve = done; });
   await advance(1600);
   assert.equal(calls.filter(call => call.name === "update").length, 1);
   fireEvent.click(screen.getByRole("radio", { name: /一次住院病历/ })); await settle();
-  await React.act(async () => { resolve({ ...draft({ ...emptyForm, processing: "table" }), revision: 1 }); }); await settle();
+  await React.act(async () => { resolve({ ...draft({ ...emptyForm, processing: "document" }), revision: 1 }); }); await settle();
   assert.equal(screen.getByRole("radio", { name: /一次住院病历/ }).getAttribute("aria-checked"), "true");
   delayedSave = null; await advance(1600);
   assert.equal(calls.filter(call => call.name === "update").at(-1)!.args[1].form.processing, "encounter");
@@ -1025,7 +1026,7 @@ test("every raw section, processing choice, assets and basis change expires the 
   fakeTimers();
   for (const key of [...sections.map(s => s.key), "processing", "assets", "basis_files"]) {
     cleanup(); calls.length = 0; await generate(); await startTrial();
-    if (key === "processing") { await goStep(1); fireEvent.click(screen.getByRole("radio", { name: /表格逐行或分组/ })); await settle(); }
+    if (key === "processing") { await goStep(1); fireEvent.click(screen.getByRole("radio", { name: /一次住院病历/ })); await settle(); }
     else if (key === "assets") {
       fireEvent.change(screen.getByLabelText("上传随附文件"), { target: { files: [new dom.window.File(["x"], "sample.md")] } }); await settle(); await click("确认用途");
     } else if (key === "basis_files") { await goStep(1); await click("选择依据资料"); await click("选定指南"); }
@@ -2843,8 +2844,8 @@ test('changing material shape retains original words and attachment roles in the
     assets:[{file_id:'synthetic-file',role:'template'}],basis_file_ids:['guide']});
   await mount(true);fireEvent.click(screen.getByText('名称和材料类型'));
   // Changing the processing shape leaves the same original words and attachments in place.
-  fireEvent.click(screen.getByRole('radio',{name:/表格逐行或分组/}));await advance(1600);
-  assert.ok(stored.form.mode!=='workflow');assert.equal(stored.form.processing,'table');
+  fireEvent.click(screen.getByRole('radio',{name:/按文档逐段整理/}));await advance(1600);
+  assert.ok(stored.form.mode!=='workflow');assert.equal(stored.form.processing,'document');
   await click('← 回到 ① 说需求');assert.equal(describeBox().value,'  最初原话\n不丢。 ');
   assert.deepEqual(stored.form.assets,[{file_id:'synthetic-file',role:'template'}]);
 });
@@ -3182,8 +3183,7 @@ for (const words of ['不要逐项检查这份病历，只看看', '给我一份
 });
 test('MVP keyboard new record selection uses the same saved Light draft', async () => {
   fakeTimers(); creationAvailability = true; await rootCreation(); await click('自己填写');
-  fireEvent.click(screen.getByRole('radio',{name:/表格逐行或分组/})); await settle();
-  fireEvent.keyDown(screen.getByRole('radio',{name:/表格逐行或分组/}),{key:'ArrowRight'}); await settle();
+  fireEvent.keyDown(screen.getByRole('radio',{name:/一份材料/}),{key:'ArrowRight'}); await settle();
   assert.ok(screen.getByLabelText('你希望完成什么检查？'));
   assert.equal(calls.filter(c => c.name === 'create' && c.args[0].form.authoring_questions).length, 1);
 });

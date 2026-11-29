@@ -106,6 +106,7 @@ function FormEntryPage() {
   const [transferError, setTransferError] = useState("");
   const [transferring, setTransferring] = useState(false);
   const transferRequest = useRef<{signature: string; id: string}>();
+  const tableTransferId = useRef<{text: string; id: string}>();
   const [recordEntry, setRecordEntry] = useState(false);
   const [recordChoice, setRecordChoice] = useState<{text: string; kind: 'clarify' | 'unavailable'; question?: string} | null>(null);
   const entryTransition = useRef(false);
@@ -205,6 +206,7 @@ function FormEntryPage() {
     && !('authoring_questions' in form && form.authoring_questions);
   const showDescribe = !loading && (describing || form.mode!=='workflow'&&form.creation_intent?.kind==='clarify' || !!entry && (step === 1 || !entry.suggestion && entry.route === null));
   const workflowChild = typeof window !== 'undefined' && new URL(window.location.href).searchParams.has('workflow_context');
+  const availableProcessingOptions = processingOptions.filter(option => workflowChild || option.key !== "table");
   const questionnaireSourceId = state.draft?.creation_notices?.questionnaire_source_draft_id;
   const newCreation = !workflowChild && (newEntrySession.current || !questionnaireSourceId && pendingOriginal);
   describeOpen.current = showDescribe;
@@ -246,6 +248,11 @@ function FormEntryPage() {
     if (!describeOpen.current || formRef.current.authoring_entry?.original_text !== text) return;
     const current = formRef.current;
     const entry = current.authoring_entry;
+    if (!workflowChild && current.mode !== "workflow" && result.processing === "table" && !result.multi_step
+        && !result.batch_plan && result.task_intent?.kind === "checking") {
+      await transferTable(text, result.name || current.name, current);
+      return;
+    }
     if (!workflowChild && current.mode !== "workflow" && recordCreationIntent(result, text) === "writing") {
       setWritingTransfer({ text, description: result });
       setTransferError("");
@@ -322,6 +329,22 @@ function FormEntryPage() {
       fallback: result.fallback ? result.fallback_reason || 'quote_unlocated' : null, multiStep: result.multi_step, text});
     const saved = await state.save();
     if (saved) { setDescribing(false); setStep(2); }
+  }
+
+  async function transferTable(text: string, name: string, current: AbilityAuthoringFormInput) {
+    setTransferring(true);
+    setTransferError("");
+    try {
+      if (tableTransferId.current?.text !== text) tableTransferId.current = {text, id: crypto.randomUUID()};
+      const next = await createAuthoringWorkspace(tableTransferId.current.id, null, { ...emptyForm, name,
+        assets: current.assets, basis_file_ids: current.basis_file_ids, processing: "material",
+        authoring_entry: {original_text: text, route: null} });
+      router.push(`/skill-studio/create?draft_id=${encodeURIComponent(next.form_draft_id)}&returnTo=${encodeURIComponent(returnTo)}`);
+    } catch {
+      setTransferError("原话仍在，可以再次去新建技能。");
+    } finally {
+      setTransferring(false);
+    }
   }
 
   async function transferWriting(description?: AuthoringFormTextDraft) {
@@ -671,15 +694,15 @@ function FormEntryPage() {
   const processingCard = !workflow && !preserved && <Card><CardHeader><CardTitle className="text-base">处理什么</CardTitle><p className="text-sm text-muted-foreground">先选这次工作面对的材料，原文由你填写。</p></CardHeader>
         <CardContent className="space-y-4">
           <div role="radiogroup" aria-label="处理什么" className="grid min-w-0 gap-3 md:grid-cols-4">
-            {processingOptions.map((option, index) => <Button key={option.key} role="radio" aria-checked={(form.processing || "material") === option.key}
+            {availableProcessingOptions.map((option, index) => <Button key={option.key} role="radio" aria-checked={(form.processing || "material") === option.key}
               disabled={disabled} variant="outline" className={`h-auto min-w-0 items-start justify-start whitespace-normal p-4 text-left ${form.processing === option.key ? "border-primary bg-secondary" : ""}`}
               tabIndex={(form.processing || "material") === option.key ? 0 : -1}
               onKeyDown={event => {
                 if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
                 event.preventDefault();
-                const next = event.key === "Home" ? 0 : event.key === "End" ? processingOptions.length - 1
-                  : (index + (event.key === "ArrowLeft" || event.key === "ArrowUp" ? processingOptions.length - 1 : 1)) % processingOptions.length;
-                chooseProcessing(processingOptions[next].key);
+                const next = event.key === "Home" ? 0 : event.key === "End" ? availableProcessingOptions.length - 1
+                  : (index + (event.key === "ArrowLeft" || event.key === "ArrowUp" ? availableProcessingOptions.length - 1 : 1)) % availableProcessingOptions.length;
+                chooseProcessing(availableProcessingOptions[next].key);
                 event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
               }}
               onClick={() => { if (form.processing !== option.key) chooseProcessing(option.key); }}>
@@ -857,6 +880,16 @@ function FormEntryPage() {
   // Do not mount a legacy editor before the persisted opt-in marker is known.
   // Its catalog/review effects would otherwise run during the first paint.
   if (state.draft?.workspace) return <NewAuthoringWorkspace initial={state.draft} key={state.draft.form_draft_id} />;
+  if (state.draft?.legacy_authoring_read_only && form.mode === "ability") return <>
+    <Header breadcrumbs={[{ label: "能力", href: returnTo }, { label: "旧草稿" }]} />
+    <Main className="space-y-4">
+      <h1 className="text-page-title">{form.name}</h1>
+      <p>此草稿用的是旧方式，复制原要求可新建。</p>
+      <p className="whitespace-pre-wrap">{entry?.original_text || form.purpose}</p>
+      <Button disabled={transferring} onClick={() => void transferTable(entry?.original_text || form.purpose, form.name, form)}>复制原要求去新建</Button>
+      {transferError && <p role="alert">{transferError}</p>}
+    </Main>
+  </>;
   if (state.draft?.legacy_writing_read_only) return <>
     <Header breadcrumbs={[{ label: "能力", href: returnTo }, { label: "旧写作草稿" }]} />
     <Main className="space-y-4">

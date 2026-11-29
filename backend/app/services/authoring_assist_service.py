@@ -590,6 +590,7 @@ def _current_form(conn, *, form_draft_id, expected_revision, user_id):
     from app.schemas.authoring_form import AuthoringFormInput, parse_form
     from app.services import authoring_form_service as forms
     current = forms._owned(conn, form_draft_id, user_id)
+    forms.require_independent_entry(conn, current, current['form_json'])
     if current['revision'] != expected_revision:
         raise forms.AuthoringFormError('form_revision_conflict', 409)
     form = parse_form(current['form_json'])

@@ -61,8 +61,24 @@ class FormCompilePGTests(unittest.TestCase):
     def create(self, processing='material', **fields):
         form = AuthoringFormInput(name='用户能力', purpose='  用途\r\n', input='输入\r\n ', output=' 输出；\r\n ',
                                  processing=processing, checks='核对年龄' if processing == 'table' else '', **fields)
+        return FormCompilePGTests.create_input(self, form)
+
+    def create_input(self, form):
         with self.connection() as conn:
-            return forms.create_form(conn, create_request_id=str(uuid4()), form=form, user_id=self.user, is_admin=True)
+            if form.processing != 'table':
+                return forms.create_form(conn, create_request_id=str(uuid4()), form=form, user_id=self.user, is_admin=True)
+            from app.schemas.authoring_form import WorkflowFormInput
+            from psycopg.types.json import Jsonb
+
+            parent = forms.create_form(conn, create_request_id=str(uuid4()), form=WorkflowFormInput(
+                mode='workflow', name='固定流程', cards={'schema_version': 'workflow_cards/v1', 'form_revision': 0,
+                'steps': [{'step_id': 'review', 'description': '检查'}]}), user_id=self.user, is_admin=True)
+            child = forms.create_form(conn, create_request_id=str(uuid4()), form=form, user_id=self.user,
+                                      is_admin=True, _workflow_child=True)
+            context = dict(state='pending', child_form_draft_id=child['form_draft_id'])
+            conn.execute('UPDATE authoring_form_drafts SET generation_json=%s WHERE form_draft_id=%s',
+                         (Jsonb(dict(workflow_return_contexts={'review': context})), parent['form_draft_id']))
+            return child
 
     def prepare(self, draft, **kwargs):
         with self.connection() as conn:
@@ -486,9 +502,9 @@ class FormCompilePGTests(unittest.TestCase):
         self.assertGreater(self.model.call_structured_exact.call_count, calls)
 
     def test_a_table_checklist_is_reused_too_while_the_checker_does_not_scope_it(self):
-        created = self.create()
+        created = self.create('table')
         form = AuthoringFormInput(**created['form'])
-        form.processing, form.checks = 'table', '核对年龄'
+        form.checks = '核对年龄'
         with self.connection() as conn:
             draft = forms.update_form(conn, form_draft_id=created['form_draft_id'], expected_revision=created['revision'], form=form, user_id=self.user)
         first = self.prepare(draft)
@@ -576,9 +592,7 @@ class FormCompilePGTests(unittest.TestCase):
         for fixture_path in sorted(root.glob('golden-*.json')):
             fixture = json.loads(fixture_path.read_text())
             with self.subTest(fixture=fixture_path.name):
-                with self.connection() as conn:
-                    draft = forms.create_form(conn, create_request_id=str(uuid4()), form=AuthoringFormInput(**fixture['form']),
-                                              user_id=self.user, is_admin=True)
+                draft = self.create_input(AuthoringFormInput(**fixture['form']))
                 # Nonempty fixture checks still go through the quote-validating helper.
                 self.model.call_structured_exact.return_value = ({'turn_type': 'checks', 'checks': [dict(label='检查',
                     instruction=fixture['form']['checks'], source_quote=fixture['form']['checks'])]}, {})

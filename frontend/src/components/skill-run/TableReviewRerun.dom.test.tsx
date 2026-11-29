@@ -112,17 +112,21 @@ for (const denied of [true, false]) test(`unavailable mapping falls back to edit
   assert.equal(screen.queryByRole('alert'), null);
   assert.equal(inspections[0].file_id, 'file');
   assert.equal(inspections[0].sheet, undefined);
+  assert.equal((screen.getByLabelText('用于合并的编号列') as HTMLSelectElement).value, '');
+  fireEvent.click(screen.getByRole('button', {name: '按「序号」分组'}));
   fireEvent.click(screen.getByRole('button', {name: '预览审核对象'}));
   await screen.findByRole('checkbox', {name:'我已核对列对应、合并方式和每份材料'});
   assert.equal(previews[0].mapping.group_key_field, '序号');
 });
 
-for (const continuation of [false, true]) test(`first upload selects suggested grouping and continuation=${continuation}`, async () => {
+for (const continuation of [false, true]) test(`first upload asks before applying suggested grouping and continuation=${continuation}`, async () => {
   inspection.group_suggestion!.continuation = continuation;
   render(<UnifiedSkillRunPage skillId="skill"/>);
   fireEvent.change(await screen.findByLabelText('上传审核表'), {target: {files: [new File(['synthetic'], 'synthetic.csv')]}});
-  await screen.findByText('已按「序号」分组（识别到同一编号连续多行），可改回不分组');
+  const suggestion = await screen.findByRole('button', {name:'按「序号」分组'});
+  assert.equal((screen.getByLabelText('用于合并的编号列') as HTMLSelectElement).value, '');
   assert.deepEqual(reads, []);
+  fireEvent.click(suggestion);
   assert.equal((screen.getByLabelText('用于合并的编号列') as HTMLSelectElement).value, '序号');
   assert.equal((screen.getByLabelText('编号为空的行接在上一条有编号的材料后') as HTMLInputElement).checked, continuation);
   fireEvent.change(screen.getByLabelText('用于合并的编号列'), {target: {value: ''}});
@@ -143,10 +147,12 @@ test('no suggestion stays ungrouped; restored ungrouped mapping takes priority o
   assert.equal((screen.getByLabelText('用于合并的编号列') as HTMLSelectElement).value, '');
 });
 
-test('trial applies grouping defaults but retains its confirmed mapping on restoration', async () => {
+test('trial proposes grouping and retains its confirmed mapping on restoration', async () => {
   const props = {skillId: 'skill', versionId: 'v1', preselectedFileId: 'file', trial: true};
   const view = render(<TableReviewPrepare {...props}/>);
-  await screen.findByText(/已按「序号」分组/);
+  const suggestion = await screen.findByRole('button', {name:'按「序号」分组'});
+  assert.equal((screen.getByLabelText('用于合并的编号列') as HTMLSelectElement).value, '');
+  fireEvent.click(suggestion);
   assert.equal((screen.getByLabelText('用于合并的编号列') as HTMLSelectElement).value, '序号');
   view.unmount();
   render(<TableReviewPrepare {...props} restoredMapping={inspection.mapping}/>);

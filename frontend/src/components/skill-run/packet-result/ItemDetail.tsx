@@ -81,7 +81,8 @@ function SourceCard({entry, index, report, tableSource, technicalAccess, localNo
     version_id: value.version_id || report.encounter_ref?.version_id,
     table_ref: value.table_ref ?? report.table_ref,
   });
-  const spreadsheet = !unchecked && !!report.table_review_contract && basis.role === 'object_original' && !!basis.row;
+  const spreadsheet = !unchecked && !!report.table_review_contract && report.table_ref?.source_type !== 'entered_text'
+    && basis.role === 'object_original' && !!basis.row;
   const pdf = !unchecked && !spreadsheet && recordSource && report.encounter_ref && hasPdfRowLocation(basis)
     && !!basis.parse_run_id && (!basis.version_id || basis.version_id === report.encounter_ref.version_id);
   const tableOpened = spreadsheet && showTable;
@@ -181,7 +182,8 @@ function DetailBody({entry, report, sourceIndex, selectedSource, tableSource, ex
   const notice = messages.length > 1 ? messages.map(text => text.replace(
     /，(?:请(?:打开原文|结合原文)核对|判断标准请自行核对)。$|。$/, '',
   )).join('，') + '，请对照原文核对。' : messages[0];
-  const word = layered && !unfinished ? packetAuthorWord(item, report).word : item.conclusion;
+  const word = report.display?.labels?.[item.conclusion_code]
+    || (layered && !unfinished ? packetAuthorWord(item, report).word : item.conclusion);
   const reasonInFindings = category === 'issue' || category === 'manual_required';
   return <div className="space-y-3 break-words rounded-md border border-faint p-3 text-sm">
     <div><h4 className="font-semibold">{entry.object.name} · {entry.aspect.label}</h4>

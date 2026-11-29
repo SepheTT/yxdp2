@@ -991,10 +991,11 @@ export function preferredEntryShellFromLaunchContract(
   return null;
 }
 
-export type SkillTableColumn = { label: string; required: boolean };
+export type SkillTableColumn = { key?: string; label: string; required: boolean };
 export type SkillRunConfigV2 = {
   table_columns?: SkillTableColumn[];
   batch_grouping?: "row" | "group" | null;
+  table_input_policy?: import("@/components/skill-run/table-review-types").TableInputPolicy;
   description?: string | null;
   selected_version_published?: boolean;
   table_batch_entry?: { skill_id: string; skill_version_id: string } | null;
@@ -3980,6 +3981,7 @@ export type AuthoringFormInput = AbilityAuthoringFormInput | WorkflowAuthoringFo
 export type AuthoringFormSummary = {
   workspace_entry?: string | null;
   legacy_writing_read_only?: boolean;
+  legacy_authoring_read_only?: boolean;
   entry_pending?: boolean;
   authoring_profile?:'b1_light/v1';
   questionnaire_progress?: {total:number;confirmed:number;pending?:number;stale?:number;resolved_count?:number;total_instances?:number};
@@ -4333,7 +4335,7 @@ export type WorkspaceResultUnit = { run_id: string; unit_id: string; unit_digest
   reader_parts?: unknown };
 export type AuthoringWorkspace = {
   adapter_key: string | null; workspace_revision: number; shape: Record<string, unknown> | null;
-  identification?: { question: string };
+  identification?: { question: string; key?: string; source_quotes?: string[]; entry_hint?: string | null };
   adapter_view?: unknown;
   materials: Partial<Record<"primary" | "secondary", WorkspaceMaterial | null>>;
   current: WorkspaceTarget | null; review_target: WorkspaceTarget | null; review_eligible: boolean;
@@ -6040,12 +6042,18 @@ export async function createSkillVersion(skillId: string, payload: CreateSkillVe
 export async function publishSkillVersion(
   skillId: string,
   versionId: string,
-  releaseNote?: string
+  releaseNote?: string,
+  workspaceReviewRunId?: string
 ): Promise<{ skill_id: string; version_id: string; status: string; warnings?: string[] } & RecordBatchDraftResult> {
   return requestJson<{ skill_id: string; version_id: string; status: string; warnings?: string[] } & RecordBatchDraftResult>(`/skills/${skillId}/publish`, {
     method: "POST",
-    body: JSON.stringify({ version_id: versionId, release_note: releaseNote })
+    body: JSON.stringify({ version_id: versionId, release_note: releaseNote, workspace_review_run_id: workspaceReviewRunId })
   });
+}
+
+export function getWorkspaceReviewReadiness(skillId: string, versionId: string) {
+  return requestJson<{ready: boolean; run_id?: string; message: string; trial_ended_at?: string}>(
+    `/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/workspace-review-readiness`);
 }
 
 export async function updateDefaultAgentAutoSelect(
@@ -11984,7 +11992,7 @@ export type TableSourceDisplay = {
   header_rows: number[];
   columns: {column: string; field: string; levels: {text: string; anchor: string}[]}[];
   rows: {row: number; reference_text: string;
-    cells: {column: string; coordinate: string; anchor: string; text: string; cell_ref: string; value: string}[]}[];
+    cells: {column: string; coordinate: string; anchor: string; text: string; cell_ref?: string; value: string; unreadable_reason?: string}[]}[];
 };
 export function getTableReviewItem(runId: string, itemIndex: number | 'current', includeSource = false) {
   return requestJson<Record<string, unknown> & {source_table?: TableSourceDisplay}>(
