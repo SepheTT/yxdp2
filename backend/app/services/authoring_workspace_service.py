@@ -50,7 +50,8 @@ def unbound_form(form):
     if (not isinstance(form, AuthoringFormInput) or not form.authoring_entry
             or not form.authoring_entry.original_text.strip()):
         raise forms.AuthoringFormError('form_describe_text_empty')
-    return AuthoringFormInput(name=form.name, authoring_entry=AuthoringEntry(original_text=form.authoring_entry.original_text))
+    return AuthoringFormInput(name=form.name, basis_file_ids=form.basis_file_ids, assets=form.assets,
+                              authoring_entry=AuthoringEntry(original_text=form.authoring_entry.original_text))
 
 
 def _write(conn, row, ws, *, form=None):
@@ -569,6 +570,13 @@ def reserve_attempt(conn, *, root_id, user_id, is_admin, request_key, expected_w
     shape = ws['shape']
     previous = _attempt_for_run(ws, base_run_id) if base else None
     if purpose == 'revision':
+        active_key = ws['active_attempt_key']
+        active = ws['attempts'].get(active_key)
+        if (active and active['purpose'] == 'revision' and active['base'] == base and not active.get('cancelled')
+                and not fetch_one(conn, 'SELECT run_id FROM general_runs WHERE run_id=%s', (active['run_id'],))):
+            # A refreshed client can still reach the same unstarted reservation.
+            conn.commit()
+            return dict(active, request_key=active_key)
         material = previous['material']
         prepared, shape, members, source_fields = _revision_source(conn, ws, adapter, previous, user_id=user_id, is_admin=is_admin)
         if prepared is None:
@@ -651,7 +659,7 @@ async def start_attempt(conn, *, root_id, actor, **payload):
     from app.api.v1.skill_test import start_saved_version_preview
     user_id, is_admin = actor.user_id, actor.is_admin
     attempt = reserve_attempt(conn, root_id=root_id, user_id=user_id, is_admin=is_admin, **payload)
-    request_key = payload['request_key']
+    request_key = attempt.get('request_key', payload['request_key'])
     if attempt.get('no_change'):
         return None, attempt['run_id']
     if not attempt.get('version_id'):

@@ -17,6 +17,7 @@ CONTRACT = 'per_check_packet/v2'
 RULES_PATH = 'references/authoring-rules.md'
 PRESERVE = ['肯定与否定', '条件与适用边界', '时间与先后', '计划与已发生的区别', '冲突与更正', '原文出处']
 CATEGORY_LABELS = dict(no_concern='正常', issue='有问题', manual_required='需人工')
+C8_INDEPENDENT_CONFLICT = '“每条原始记录独立出结果”与“相关记录合在一起判断”冲突。请重新确认判断单位。'
 
 
 def fail(code, message, status=409, **detail):
@@ -131,6 +132,8 @@ def validate_confirmation(checkpoint, confirmation, capabilities, *, complete=Fa
     if c['checkpoint_id'] != checkpoint['checkpoint_id'] or c['capabilities_hash'] != capabilities_hash(capabilities):
         fail('bridge_source_changed', '选用的材料已经变化，请重新查看后再生成。')
     a, sources = core_answers(checkpoint), source_map(capabilities)
+    if (checkpoint.get('declarations') or {}).get('independent') is True and a['C8']['mode'] == 'combined':
+        fail('workspace_requirements_unconfirmed', C8_INDEPENDENT_CONFLICT, 422)
     aspects = {x['id'] for x in a['C1']['aspects']}
     labels = {x['id'] for x in a['C10']['labels']}
     if c['target']['source_id'] is not None and (c['target']['source_id'] not in sources or not sources[c['target']['source_id']].get('target_supported', True)):
@@ -378,6 +381,11 @@ def compile_bridge(checkpoint, confirmation, capabilities, *, name, reference_sc
     key_body = dict(checkpoint=effective_checkpoint_hash(checkpoint), confirmation=effective_confirmation(c,checkpoint), compiler=VERSION, contract=CONTRACT,
         capabilities=capabilities_hash(capabilities))
     target_receipt_refs = c['target'].get('scope_receipt_refs') if target_class else None
+    if target_class:
+        from app.services.authoring_target_scope import UNKNOWN_SCOPE_NOTICE
+        from app.services.packet_target_selection import SCHEMA as TARGET_SELECTION_SCHEMA
+        key_body['target_selection_schema'] = TARGET_SELECTION_SCHEMA
+        body += '\n' + UNKNOWN_SCOPE_NOTICE + '\n'
     if target_receipt_refs is not None:
         key_body['target_scope_receipts']=deepcopy(target_receipt_refs)
     key = digest(key_body)
@@ -407,6 +415,8 @@ def compile_bridge(checkpoint, confirmation, capabilities, *, name, reference_sc
         preparation = spec['material_plan']['fact_preparation']
         if prepared_materials['classifications']:
             preparation['classifications'] = prepared_materials['classifications']
+        if target_class:
+            preparation['target_selection_schema'] = TARGET_SELECTION_SCHEMA
         spec['tool_runtime_tools'] = prepared_materials['tools']
     if c.get('background_mode') is not None:
         candidate['skill_spec']['background_selection'] = dict(schema_version='background-selection/v1',mode=c['background_mode'],

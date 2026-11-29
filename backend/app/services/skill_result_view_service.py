@@ -916,22 +916,43 @@ def workspace_packet_view(preview):
     items = ('object_id', 'object_name', 'check_id', 'check_label', 'conclusion', 'conclusion_code',
         'verdict', 'completion_state', 'adoption_status', 'origin', 'reason', 'recommendation', 'basis',
         'hard_failures', 'evidence_warnings', 'rejected_citations', 'review_reasons',
-        'basis_status', 'clinical_review_status', 'execution_status', 'gap_reasons', 'evidence_floor_verdict')
+        'basis_status', 'clinical_review_status', 'execution_status', 'gap_reasons', 'evidence_floor_verdict',
+        'normalized_label', 'basis_mode', 'policy_applied', 'policy_notice')
     public['items'] = [{**{k: item[k] for k in items if k in item}, 'basis': item.get('basis') or []}
         for item in view.get('items', [])]
+    for item, projected in zip(view.get('items', []), public['items']):
+        if item.get('preparation_warnings'):
+            projected['preparation_warnings'] = [
+                {**{k: warning[k] for k in ('code', 'notice', 'discarded_count') if k in warning},
+                 **({'discarded': [{k: detail[k] for k in ('segment_id', 'proposal_index') if k in detail}
+                                  for detail in warning['discarded']]} if warning.get('discarded') else {})}
+                for warning in item['preparation_warnings']]
     coverage = view.get('coverage_snapshot') or {}
     public['coverage_snapshot'] = {k: coverage[k] for k in ('object_ids', 'check_ids', 'checks') if k in coverage}
     if packet := coverage.get('packet_v2'):
         public['coverage_snapshot']['packet_v2'] = {k: packet[k] for k in ('answer_contract',) if k in packet}
-    selection = (view.get('preparation_coverage') or {}).get('target_selection') or {}
+    preparation = view.get('preparation_coverage') or {}
+    visible_preparation = {}
+    if (preparation.get('narrative') or {}).get('counts', {}).get('rejected') is not None:
+        visible_preparation['narrative'] = {'counts': {'rejected': preparation['narrative']['counts']['rejected']}}
+    if (background := preparation.get('background_delivery')) is not None:
+        visible_preparation['background_delivery'] = {
+            **{k: background[k] for k in ('referenced_count', 'unread_count', 'not_used_count',
+                                         'all_retained_fallback') if k in background},
+            'candidates': [{k: row[k] for k in ('row_id', 'referenced', 'name', 'source', 'time', 'reason') if k in row}
+                           for row in background.get('candidates', [])],
+        }
+    selection = preparation.get('target_selection') or {}
     from app.services.packet_target_selection import LEGACY_SCHEMA, SCHEMA
     unconfirmed = set()
     if selection.get('schema_version') in (LEGACY_SCHEMA, SCHEMA):
         decisions = [{k: item[k] for k in ('object_id', 'state', 'reason')} for item in selection['decisions']]
-        public['preparation_coverage'] = {'target_selection': {**{k: selection[k] for k in ('schema_version', 'counts')},
-            'decisions': decisions}}
+        visible_preparation['target_selection'] = {**{k: selection[k] for k in ('schema_version', 'counts')},
+                                                  'decisions': decisions}
         if selection['schema_version'] == SCHEMA:
             unconfirmed = {item['object_id'] for item in decisions if item['state'] == 'unknown'}
+    if visible_preparation:
+        public['preparation_coverage'] = visible_preparation
     public['coverage_snapshot']['objects'] = [
         {**{k: item[k] for k in ('object_id', 'name') if k in item},
          **({'members': [{k: row[k] for k in ('row_id', 'raw_fields', 'sources') if k in row}

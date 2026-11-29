@@ -28,6 +28,25 @@ def item(status='success'):
 
 
 class BatchSummaryContracts(unittest.TestCase):
+    def test_packet_unknown_and_excluded_candidates_are_never_counted_as_checked(self):
+        from app.services import packet_layered_evidence, packet_target_selection
+        from tests.unit.test_packet_target_selection import fixture
+
+        snapshot, declaration, classified = fixture(states=('member', *('unknown',) * 8, 'non_member'))
+        receipt = packet_target_selection.build_receipt(snapshot, declaration, classified)
+        saved, _ = packet_layered_evidence.report(snapshot, {}, {}, metadata={'preparation_coverage': {'target_selection': receipt}})
+        record = dict(item(), **saved['encounter_ref'])
+        with patch('app.services.common_result_exit_service.verify_submission', return_value=True):
+            projected = project_item(record, {'run_id': 'c', 'status': 'success'}, saved)
+        self.assertEqual([projected[k] for k in ('checked_object_count', 'scope_unconfirmed_count',
+                         'checked_ok_count', 'not_applicable_count', 'not_checked_count', 'expected_complete')],
+                         [0, 8, 0, 0, 1, False])
+        book = load_workbook(BytesIO(workbook_bytes(dict(items=[projected], counts={}, status='success', unfinished=False))))
+        headers, values = list(book['逐份汇总'].values)[:2]
+        cells = dict(zip(headers, values))
+        self.assertEqual([cells[k] for k in ('已检查的对象', '范围待确认', '范围是否确定',
+                         '未见可疑条目数', '不适用条目数')], [0, 8, '范围未全确定', 0, 0])
+
     def test_role_reaches_packet_and_legacy_excel_cells(self):
         from app.services.table_review_export_service import workbook_bytes as table_workbook
         packet = dict(schema_version='check_items/v1', items=[], completion=dict(

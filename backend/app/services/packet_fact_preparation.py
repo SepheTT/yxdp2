@@ -291,6 +291,7 @@ class FactPreparation(ContentModel):
     scope_annotation: ScopeAnnotation | None = None
     # Absent on historical declarations and snapshots, including model_dump.
     classifications: list[Classification] | None = None
+    target_selection_schema: Literal['target-selection/v2'] | None = None
 
     @model_validator(mode='after')
     def bindings(self):
@@ -346,6 +347,8 @@ class FactPreparation(ContentModel):
                     or sum(c.purpose=='target' for c in self.classifications)>1
                     or any(not set(c.source_set_refs) <= sets for c in self.classifications if c.purpose!='target')):
                 raise ValueError('classification_binding_invalid')
+        if self.target_selection_schema and not any(c.purpose == 'target' for c in self.classifications or []):
+            raise ValueError('target_selection_without_classification')
         if self.columns:
             for c in self.columns:
                 selector = (FullDocumentSelector if c.reading_scope=='document_types' else FieldSelector).model_validate(c.selector)

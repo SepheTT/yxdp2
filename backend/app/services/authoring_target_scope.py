@@ -128,9 +128,15 @@ def current(saved, checkpoint, capabilities):
         return None
 
 
+UNKNOWN_SCOPE_NOTICE = '类别归属无法确认的记录单列为范围待确认，不生成检查项，请人工核对。'
+
+
 def public(value):
-    return {k: deepcopy(value[k]) for k in ('proposal_hash', 'status', 'source_id',
+    projected = {k: deepcopy(value[k]) for k in ('proposal_hash', 'status', 'source_id',
         'description', 'author_quote', 'unsupported_conditions')}
+    if value.get('target_class') and value['status'] == 'suggested':
+        projected['description'] += UNKNOWN_SCOPE_NOTICE
+    return projected
 
 
 def resolve(checkpoint, capabilities, target, saved):

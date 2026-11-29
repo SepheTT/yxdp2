@@ -89,9 +89,13 @@ class AuthoringTargetClassification(unittest.TestCase):
 
         from app.services import authoring_target_scope_receipts as receipts
         from app.services import packet_classification_preparation as classes, packet_target_selection as ledger
+        from app.services.authoring_target_scope import UNKNOWN_SCOPE_NOTICE, public
         from app.services.packet_fact_preparation import Classification
         from tests.support import packet_v2 as samples
         contract = spec['output_schema']['result_contract']
+        self.assertEqual(ledger.frozen_schema(spec['material_plan']), ledger.SCHEMA)
+        self.assertIn(UNKNOWN_SCOPE_NOTICE, spec['system_prompt'])
+        self.assertIn(UNKNOWN_SCOPE_NOTICE, public(proposal)['description'])
         row = samples.row(1,name='合成对象')
         row['data_type'] = contract['source_rows']['selections'][0]['data_types'][0]
         enumeration = dict(identity=dict(kind='source_only',version_id='synthetic-version'),

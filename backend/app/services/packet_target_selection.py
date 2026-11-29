@@ -43,6 +43,11 @@ def target_declaration(frozen):
     return values[0] if values else None
 
 
+def frozen_schema(frozen):
+    # Older published versions instructed the runtime to check unknown objects.
+    return frozen['fact_preparation'].get('target_selection_schema', LEGACY_SCHEMA)
+
+
 def _unconfirmed_reason(verified, states, values):
     if not verified:
         return '原行或用于识别类别的字段未能核实。'
@@ -169,7 +174,7 @@ def bind_delivery(snapshot, receipt, identities):
     return value
 
 
-def unknown_receipt(frozen, snapshot, rows, *, run_id, reason, schema_version=SCHEMA):
+def unknown_receipt(frozen, snapshot, rows, *, run_id, reason, schema_version=None):
     """A stopped preparation preserves the full candidate range without reading or sending."""
     from app.services import packet_classification_preparation as classes, packet_classification_sources as sources
     declared=target_declaration(frozen)
@@ -177,4 +182,5 @@ def unknown_receipt(frozen, snapshot, rows, *, run_id, reason, schema_version=SC
     for identity in identities:
         identity['gap_codes']=[reason]
     plan=classes.plan(frozen,identities,[declared],run_id=run_id)
-    return build_receipt(snapshot, declared, classes.finalize(plan, []), schema_version=schema_version)
+    return build_receipt(snapshot, declared, classes.finalize(plan, []),
+                         schema_version=schema_version or frozen_schema(frozen))

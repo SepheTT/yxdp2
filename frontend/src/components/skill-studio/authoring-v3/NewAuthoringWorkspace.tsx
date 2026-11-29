@@ -195,6 +195,9 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
     });
     actionKey.current = undefined;
     setDraft(response.draft);
+    if (JSON.stringify(response.draft.form) !== JSON.stringify(saved.form)) {
+      setForm(response.draft.form as AbilityAuthoringFormInput);
+    }
     const primary = response.draft.workspace?.materials.primary;
     if (primary) setMaterials(current => ({ ...current, primary }));
     return response;
@@ -217,15 +220,6 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
       setNeedsGeneralEntry(true);
       setError(saved.workspace?.identification?.question || "这类工作暂时请用原来的创建方式");
       return;
-    }
-    const identified = saved.form as AbilityAuthoringFormInput;
-    const attachments = { ...identified, assets: form.assets, basis_file_ids: form.basis_file_ids };
-    if (JSON.stringify(attachments) !== JSON.stringify(identified) && registered.savedShape(registered.editableShape(saved.workspace))) {
-      saved = await updateAuthoringWorkspace(saved.form_draft_id, {
-        expected_workspace_revision: saved.workspace.workspace_revision, form: attachments,
-        shape: registered.savedShape(registered.editableShape(saved.workspace)),
-      });
-      setDraft(saved);
     }
     setForm(saved.form as AbilityAuthoringFormInput);
     setShape(registered.editableShape(saved.workspace));
@@ -320,9 +314,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
     }
     if (materialBaseRun) throw new Error("trial");
     if (pendingRevision && draft && workspace) {
-      await refreshRun(draft, { request_key: crypto.randomUUID(),
-        expected_workspace_revision: workspace.workspace_revision,
-        base_version_id: pendingRevision.version_id, base_run_id: pendingRevision.run_id, purpose: "revision" });
+      await launchRevision(draft, pendingRevision);
       return;
     }
     const saved = await save(ui?.savedShape(shape), true);
@@ -360,23 +352,31 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
     }));
   }
 
+  async function launchRevision(saved: AuthoringFormDraft, base: WorkspaceTarget) {
+    const ws = saved.workspace!;
+    const resumable = ws.attempts.find(attempt => attempt.active && (attempt.reserved || RUNNING.has(attempt.status))
+      && attempt.purpose === "revision" && attempt.base_run_id === base.run_id);
+    const revision = resumable?.expected_workspace_revision ?? ws.workspace_revision;
+    const stamp = `${base.run_id}:${revision}`;
+    if (revisionKey.current?.stamp !== stamp || (resumable && revisionKey.current.request_key !== resumable.request_key)) {
+      revisionKey.current = { stamp, request_key: resumable?.request_key || crypto.randomUUID() };
+    }
+    await refreshRun(saved, { request_key: revisionKey.current.request_key, expected_workspace_revision: revision,
+      base_version_id: base.version_id, base_run_id: base.run_id, purpose: "revision" });
+    revisionKey.current = undefined;
+  }
+
   async function revise() {
     if (!draft || !workspace || !revisionBaseVersion || !shownRun) return;
+    const base = { run_id: shownRun, version_id: revisionBaseVersion };
     if (ui?.revisionAction) {
-      await requestAction(draft, ui.revisionAction, {}, {run_id: shownRun, version_id: revisionBaseVersion});
+      if (pendingRevision?.run_id !== base.run_id || pendingRevision?.version_id !== base.version_id) {
+        await requestAction(draft, ui.revisionAction, {}, base);
+      }
       setStep("materials");
       return;
     }
-    const resumable = workspace.attempts.find(attempt => attempt.active && attempt.reserved
-      && attempt.purpose === "revision" && attempt.base_run_id === shownRun);
-    const revision = resumable?.expected_workspace_revision ?? workspace.workspace_revision;
-    const stamp = `${shownRun}:${revision}`;
-    if (revisionKey.current?.stamp !== stamp) {
-      revisionKey.current = { stamp, request_key: resumable?.request_key || crypto.randomUUID() };
-    }
-    await refreshRun(draft, { request_key: revisionKey.current.request_key, expected_workspace_revision: revision,
-      base_version_id: revisionBaseVersion, base_run_id: shownRun, purpose: "revision" });
-    revisionKey.current = undefined;
+    await launchRevision(draft, base);
   }
 
   async function addReference(files: FileList | null) {
@@ -438,6 +438,9 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
         <div className="flex gap-4">
           <label>参考资料 <input type="file" multiple disabled={busy || !canWrite} onChange={event => void action(() => attach(event.target.files, "reference"))} /></label>
           <label>结果示例 <input type="file" multiple disabled={busy || !canWrite} onChange={event => void action(() => attach(event.target.files, "output_sample"))} /></label>
+          {form.assets.some(asset => asset.role === "output_sample") && <p className="text-sm">
+            已选 {form.assets.filter(asset => asset.role === "output_sample").length} 份结果示例
+          </p>}
         </div>
         {referenceList}
         {!error && workspace?.identification && <p>{workspace.identification.question}</p>}

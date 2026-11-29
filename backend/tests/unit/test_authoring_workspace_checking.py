@@ -1,6 +1,8 @@
 from copy import deepcopy
 import unittest
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import uuid4
 
 from app.schemas.authoring_form import AuthoringEntry, AuthoringFormInput
 from app.services import authoring_light as light, authoring_workspace_checking as checking
@@ -24,25 +26,91 @@ class CheckingWorkspaceTests(unittest.TestCase):
                 patch('app.services.authoring_form_describe_service.LLMClient') as client:
             client.return_value.call_structured_exact.return_value = (output, {})
             suggestion = draft_form_from_text(object(), text=original, user_id='author', workspace=True)
-        self.assertEqual(suggestion['preparations'], [])
         saved, state = checking.identify(form, suggestion)
+        self.assertEqual(state['adapter_draft']['preparations'], [])
         state['adapter_draft']['preparations'] = [guessed]  # Draft saved by the previous implementation.
         view = checking.project_workspace(object(), {'form_json': saved.model_dump()},
                                           state, user_id='author', is_admin=False)
         self.assertIsNone(view['unsupported'])
         self.assertEqual(len(view['groups']), 4)
 
-    def test_calculation_and_grouping_are_saved_without_invoking_the_model(self):
+    def test_calculation_and_grouping_are_checked_only_by_the_checking_adapter(self):
         original = '  先算出逐日时间线。\r\n对每条用药（按品种×剂型×暴露时段聚合）给出判定。  '
         form = AuthoringFormInput(authoring_entry=AuthoringEntry(original_text=original))
-        with patch('app.services.general_authoring_session_service._assert_route_stable',
-                   side_effect=AssertionError('no model route')):
+        output = dict(processing='encounter', multi_step=False, name='逐项检查',
+                      sections={}, check_suggestions=[],
+                      task_intent=dict(kind='checking', source_quotes=['先算出逐日时间线。']))
+        with patch('app.services.general_authoring_session_service._assert_route_stable'), \
+                patch('app.services.authoring_form_describe_service.LLMClient') as client:
+            client.return_value.call_structured_exact.return_value = (output, {})
             suggestion = draft_form_from_text(object(), text=original, user_id='author', workspace=True)
+        self.assertNotIn('preparations', suggestion)
         saved, state = checking.identify(form, suggestion)
         self.assertEqual(saved.authoring_entry.original_text, original)
         self.assertEqual(checking.preparation_notice(state['adapter_draft']['preparations']), checking.PREPARATION_MESSAGE)
         with self.assertRaisesRegex(AuthoringFormError, 'workspace_preparation_unsupported'):
             checking.prepare_initial(object(), state, saved, None, user_id='author', is_admin=False)
+        writing = {**suggestion, 'task_intent': {'kind': 'writing'}}
+        self.assertIsNone(checking.identify(form, writing))
+
+    def test_explicit_grouping_conflicts_but_negated_preparation_can_compile(self):
+        grouped = '先把同次就诊的检验结果按项目归并，每个项目只给一个结论。'
+        read_only = '逐条核对已有检验记录，不要求先计算逐日时间线。'
+        caps = FIX['capabilities']()
+        for original in (grouped, read_only):
+            with self.subTest(original=original):
+                form = AuthoringFormInput(name='核对检验记录', processing='encounter',
+                    authoring_entry=AuthoringEntry(original_text=original, route='encounter'))
+                answers = deepcopy(FIX['answers']('laboratory'))
+                if original == grouped:
+                    answers['C8'].update(mode='combined', rule=grouped)
+                payload = dict(answers=list(answers.values()), confirmed=list(light.ORDER),
+                               independent=True, display_accepted=True)
+                row = dict(form_json=form.model_dump())
+                draft = {}
+                checking._save_requirements(None, row, draft, payload, user_id='author', is_admin=False)
+                if original == grouped:
+                    self.assertNotIn('checkpoint', draft)
+                    self.assertIn('冲突', draft['errors']['C8'][0]['message'])
+                    view = checking.project_workspace(None, row, dict(adapter_draft=draft), user_id='author', is_admin=False)
+                    self.assertFalse(next(q for group in view['groups'] for q in group['questions']
+                                          if q['answer']['key'] == 'C8')['confirmed'])
+                else:
+                    checkpoint = draft['checkpoint']
+                    choice = confirmation(checkpoint, 'laboratory')
+                    spec = checking.bridge.compile_bridge(checkpoint, choice, caps, name=form.name)['candidate']['skill_spec']
+                    self.assertEqual(spec['output_schema']['result_contract']['object_collection'], 'record_source_rows')
+                    self.assertFalse(spec['material_plan']['fact_preparation']['calculations'])
+                    self.assertFalse(draft['preparations'])
+                    # A previously saved contradictory checkpoint must also fail at the compiler boundary.
+                    next(rule for rule in checkpoint['core_rules'] if rule['key'] == 'C8')['effective_answer'].update(
+                        mode='combined', rule=grouped)
+                    with self.assertRaisesRegex(AuthoringFormError, 'workspace_requirements_unconfirmed'):
+                        checking.bridge.compile_bridge(checkpoint, choice, caps, name=form.name)
+
+    def test_unbound_selection_survives_identification_until_author_discards_output_sample(self):
+        reference, example = str(uuid4()), str(uuid4())
+        form = AuthoringFormInput(name='逐项核对', basis_file_ids=[reference],
+            assets=[dict(file_id=example, role='output_sample')],
+            authoring_entry=AuthoringEntry(original_text='逐条核对已有检验记录。'))
+        saved = workspace.unbound_form(form)
+        self.assertEqual((saved.basis_file_ids, saved.assets), (form.basis_file_ids, form.assets))
+        suggestion = dict(processing='encounter', multi_step=False, name=form.name, task_intent=dict(kind='checking'))
+        row = dict(form_json=saved.model_dump())
+        with patch('app.services.authoring_form_describe_service.draft_form_from_text', return_value=suggestion):
+            ws = {'current': None}
+            identified, _ = actions._identify(None, row, ws, user_id='author', is_admin=False)
+        self.assertEqual((identified.basis_file_ids, identified.assets), (form.basis_file_ids, form.assets))
+        row = dict(form_json=identified.model_dump())
+        args = dict(base=None, request_id='save', user_id='author', is_admin=False)
+        with patch.object(light, 'method_sources', return_value={}):
+            pending, _ = checking.perform_action(None, row, ws, 'save_requirements', dict(answers=[], file_ids=[reference]), **args)
+            self.assertEqual(pending.assets, form.assets)
+            self.assertIn('结果示例', ws['adapter_draft']['errors']['C10'][-1]['message'])
+            confirmed, _ = checking.perform_action(None, row, ws, 'save_requirements',
+                dict(answers=[], file_ids=[reference], discard_output_samples=True), **args)
+        self.assertEqual(confirmed.assets, [])
+        self.assertEqual(confirmed.basis_file_ids, [reference])
 
     def test_confirmation_does_not_fill_unanswered_modes_or_result_terms(self):
         original = '逐条核对合成记录。'
@@ -67,7 +135,9 @@ class CheckingWorkspaceTests(unittest.TestCase):
                 form = AuthoringFormInput(name=domain, processing='encounter',
                     authoring_entry=AuthoringEntry(original_text='逐条核对合成记录。', route='encounter'))
                 draft = {}
-                payload = dict(answers=list(FIX['answers'](domain).values()), confirmed=list(light.ORDER),
+                answers = FIX['answers'](domain)
+                answers['C8'].update(mode='independent', rule='')
+                payload = dict(answers=list(answers.values()), confirmed=list(light.ORDER),
                                independent=True, display_accepted=True)
                 checking._save_requirements(object(), dict(form_json=form.model_dump()), draft, payload,
                                             user_id='author', is_admin=False)
@@ -109,6 +179,23 @@ class CheckingWorkspaceTests(unittest.TestCase):
         self.assertEqual(checking.compare_results(units, checking.project_preview('two', preview)),
                          [dict(key='items', rows=[])])
 
+    def test_workspace_reader_keeps_adopted_labels_and_preparation_notices(self):
+        fields = dict(normalized_label='issue', adoption_status='adopted', execution_status='completed',
+                      basis_mode='model_general', policy_applied=True, policy_notice='通用标准',
+                      preparation_warnings=[dict(notice='整理提醒')])
+        background = dict(referenced_count=1, unread_count=0, not_used_count=0,
+                          candidates=[dict(row_id='row', referenced=True, name='合成记录', source='合成来源',
+                                           time=[], reason='相关', raw='technical')], raw='technical')
+        preparation = dict(narrative=dict(counts=dict(rejected=1), raw='technical'),
+                           background_delivery=background)
+        report = dict(schema_version='check_items/v1', items=[dict(**fields, raw_answer={'reason': 'raw'})],
+                      preparation_coverage=preparation)
+        view = workspace_packet_view(dict(output_object=report))
+        self.assertEqual(view['items'], [dict(**fields, basis=[])])
+        self.assertEqual(view['preparation_coverage']['narrative'], dict(counts=dict(rejected=1)))
+        self.assertEqual(view['preparation_coverage']['background_delivery']['referenced_count'], 1)
+        self.assertNotIn('technical', str(view))
+
     def test_unbound_and_write_switch_fail_closed_before_processing_actions(self):
         self.assertTrue(actions._action_available({'adapter_key': None}, None, 'identify'))
         self.assertFalse(actions._action_available({'adapter_key': None}, None, 'save_requirements'))
@@ -119,3 +206,77 @@ class CheckingWorkspaceTests(unittest.TestCase):
                 actions.execute_action(object(), root_id='root', action='identify', request_id='request',
                     expected_workspace_revision=0, base=None, payload={}, user_id='author', is_admin=False)
             owned.assert_not_called()
+
+
+class CheckingRevisionRetryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_restart_after_version_commit_resumes_the_same_checking_reservation(self):
+        base = dict(run_id='base-run', version_id='v1')
+        previous = dict(**base, purpose='initial', skill_id='skill', material={'source_revision': 'record'}, source_draft_id='prior')
+        stored = dict(current=base, skill_id='skill', active_attempt_key='first', attempts={'first': previous},
+                      workspace_revision=4, materials={}, shape=None)
+        actor = SimpleNamespace(user_id='author', is_admin=False)
+        source = dict(form_draft_id='private', assist_json={'workspace_source': {'root_id': 'root', 'request_key': 'revision-key'}})
+        form = AuthoringFormInput(authoring_entry=AuthoringEntry(original_text='核对合成记录。'))
+        version = dict(skill_version_id='v2', skill_id='skill')
+        conn = MagicMock()
+        args = dict(request_key='revision-key', expected_workspace_revision=4, purpose='revision',
+                    base_run_id='base-run', base_version_id='v1')
+        runner = AsyncMock(side_effect=[RuntimeError('dispatch interrupted'), 'stream'])
+
+        def save(_, row, ws):
+            stored.update(deepcopy(ws))
+
+        def query(_, sql, __):
+            return version if 'FROM skill_versions' in sql else None
+
+        with patch.object(workspace, 'require_workspace_writes'), \
+                patch.object(workspace, '_owned', side_effect=lambda *a, **k: ({}, deepcopy(stored), checking)), \
+                patch.object(workspace, '_write', side_effect=save), \
+                patch.object(workspace, 'fetch_one', side_effect=query), \
+                patch.object(workspace, '_revision_source', return_value=(form, {}, [], None)) as revised, \
+                patch.object(workspace.forms, 'create_form', return_value=source) as create, \
+                patch.object(workspace.forms, '_owned', return_value=source), \
+                patch.object(workspace.reference_scope, 'baseline', return_value={}), \
+                patch.object(workspace.reference_scope, 'readiness_identity', return_value={}), \
+                patch.object(workspace, '_exact_source', return_value=(form, {})), \
+                patch.object(workspace, '_current_revision_feedback', return_value={}), \
+                patch.object(workspace, '_preview', return_value=None), \
+                patch.object(workspace, 'preview_call', return_value=('skill', 'v2', {})), \
+                patch.object(checking, 'source_context_hash', return_value='source-context'), \
+                patch.object(checking, 'resolve_material', return_value=previous['material']), \
+                patch.object(checking, 'validate_trial_basis'), \
+                patch.object(checking, 'prepare_version', return_value={'skill_id': 'skill', 'version_id': 'v2'}) as generate, \
+                patch('app.api.v1.skill_test.start_saved_version_preview', runner):
+            with self.assertRaisesRegex(RuntimeError, 'dispatch interrupted'):
+                await workspace.start_attempt(conn, root_id='root', actor=actor, **args)
+            reserved = deepcopy(stored['attempts']['revision-key'])
+            self.assertEqual((reserved['source_draft_id'], reserved['version_id']), ('private', 'v2'))
+            self.assertEqual(await workspace.start_attempt(conn, root_id='root', actor=actor, **args),
+                             ('stream', reserved['run_id']))
+            alternate = workspace.reserve_attempt(conn, root_id='root', user_id='author', is_admin=False,
+                **{**args, 'request_key': 'new-key', 'expected_workspace_revision': 5})
+            self.assertEqual(alternate, dict(reserved, request_key='revision-key'))
+        create.assert_called_once()
+        generate.assert_called_once()
+        revised.assert_called_once()
+        self.assertEqual(list(stored['attempts']), ['first', 'revision-key'])
+        self.assertEqual([call.kwargs['reserved_run_id'] for call in runner.await_args_list], [reserved['run_id']] * 2)
+
+    async def test_unchanged_confirmed_revision_keeps_run_without_creating_source(self):
+        form = AuthoringFormInput(authoring_entry=AuthoringEntry(original_text='核对合成记录。'))
+        base = dict(version_id='v1', run_id='base-run')
+        shape = dict(checkpoint_hash='same-checkpoint', confirmation_hash='same-selection')
+        prior = dict(**base, purpose='initial', skill_id='skill', material={}, shape=shape)
+        draft = dict(base=base, feedback_digest=checking.digest({}), form=form.model_dump())
+        ws = dict(current=base, skill_id='skill', shape=shape, attempts={'first': prior}, active_attempt_key='first',
+                  adapter_draft=draft, workspace_revision=7, materials={})
+        with patch.object(workspace, '_owned', return_value=({}, ws, checking)), \
+                patch.object(workspace, 'fetch_one'), \
+                patch.object(workspace, 'revision_inputs', return_value=(form, form.authoring_entry.original_text, [], [], [], {})), \
+                patch.object(checking, '_freeze', return_value=(form, shape, {})), \
+                patch.object(workspace.forms, 'create_form') as create:
+            result = workspace.reserve_attempt(MagicMock(), root_id='root', user_id='author', is_admin=False,
+                request_key='unchanged', expected_workspace_revision=7, purpose='revision', base_version_id='v1',
+                base_run_id='base-run')
+        self.assertEqual(result, dict(no_change=True, run_id='base-run'))
+        create.assert_not_called()

@@ -260,13 +260,6 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None, work
         raise AuthoringFormError('form_text_invalid_utf8') from exc
     if size > DESCRIBE_TEXT_MAX_BYTES:
         raise AuthoringFormError('form_describe_text_too_large')
-    if workspace:
-        from app.services.authoring_workspace_checking import required_preparations
-        required = required_preparations(text)
-        if {item['kind'] for item in required} >= {'daily_timeline', 'cross_record_grouping'}:
-            result = _fallback(text, None, 'preparation_unsupported')
-            result['preparations'] = required
-            return result
     # Same exact route and availability check as checklist organizing; route errors map to 409.
     resolved = sessions._assert_route_stable(conn, {})
     client = llm_client or LLMClient()
@@ -296,8 +289,6 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None, work
             result = _result(output, sections, original_text=text)
             result['check_draft'] = project_draft(text, dict(name=output['name'],
                 suggestions=output.get('check_suggestions') or []))
-        # A verbatim model quote may describe a reference or a prohibition.
-        result['preparations'] = required
         return result
     output = None
     for attempt in range(2):

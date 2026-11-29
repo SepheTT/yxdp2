@@ -29,6 +29,7 @@ type CheckingDraft = {
   revision_text?: string;
   groups: { title: string; questions: Question[] }[];
   file_ids: string[];
+  output_sample_count?: number;
   references?: MethodReference[];
   independent?: boolean;
   display_accepted?: boolean;
@@ -47,6 +48,7 @@ function Configuration({ draft, disabled, onMaterial, setShape, action }: Worksp
   const [groups, setGroups] = useState(saved?.groups || []);
   const [independent, setIndependent] = useState(saved?.independent === true);
   const [display, setDisplay] = useState(saved?.display_accepted === true);
+  const [discardOutputSamples, setDiscardOutputSamples] = useState(false);
   const [references, setReferences] = useState<MethodReference[]>(saved?.references || []);
   const [fileIds, setFileIds] = useState(saved?.file_ids || []);
   const [pickFiles, setPickFiles] = useState(false);
@@ -118,7 +120,9 @@ function Configuration({ draft, disabled, onMaterial, setShape, action }: Worksp
       confirmed: scopeFields,
       quotes: Object.fromEntries(questions.flatMap(q => q.original_quote ? [[q.answer.key, q.original_quote]] : [])),
       file_ids: fileIds, independent, display_accepted: display, retain_aspect_ids: retained.filter(id => aspectIds.includes(id)),
+      discard_output_samples: discardOutputSamples,
     });
+    setDiscardOutputSamples(false);
     setShape(undefined);
   }
 
@@ -126,6 +130,10 @@ function Configuration({ draft, disabled, onMaterial, setShape, action }: Worksp
     <style>{lightAuthoringStyles}{bridgeStyles}</style>
     {saved.revision_text && <details><summary>修订后的工作说明</summary><p className="whitespace-pre-wrap">{saved.revision_text}</p></details>}
     <fieldset disabled={disabled} className="bl-stack">
+      {!!saved.output_sample_count && <label className="block text-sm">
+        <input type="checkbox" checked={discardOutputSamples} onChange={event => setDiscardOutputSamples(event.target.checked)} />
+        {" "}逐项检查无法使用已选的 {saved.output_sample_count} 份结果示例。确认从本草稿移除示例，继续核对要求。
+      </label>}
       {groups.map((group, index) => <details key={group.title} className="bl-card p-4" open={index === 0 || undefined}>
         <summary className="cursor-pointer font-semibold">{group.title}</summary>
         {group.questions.map(q => <section key={q.answer.key} id={`workspace-question-${q.answer.key}`} className="mt-4 space-y-2">

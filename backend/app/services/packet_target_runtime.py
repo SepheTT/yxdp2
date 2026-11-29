@@ -99,7 +99,7 @@ def prepare(conn, host, version, frozen, snapshot, preparation, budget, call_mod
         plan=classes.plan(frozen,[],[declaration],run_id=host.run_id)
         result=classes.finalize(plan,[])
         reference=dict(result_hash=result['result_hash'],run_id=host.run_id,preparation_refs=[])
-    receipt=ledger.build_receipt(snapshot,declaration,result)
+    receipt=ledger.build_receipt(snapshot,declaration,result,schema_version=ledger.frozen_schema(frozen))
     delivery=ledger.bind_delivery(snapshot,receipt,result['identities'])
     freeze_scope(conn,host,version,snapshot,receipt=receipt)
     # Target-use cells are not background annotations and cannot enter its merge.
@@ -146,8 +146,10 @@ def freeze_scope(conn, host, version, snapshot, *, receipt=None):
             return saved
     else:
         receipt=load_generation_receipt(conn,version,host.item_input.context,snapshot)
-        if receipt is not None and receipt['schema_version'] == ledger.LEGACY_SCHEMA:
-            receipt = ledger.build_receipt(snapshot, receipt['declaration'], receipt['classification_result'])
+        schema = ledger.frozen_schema(snapshot['packet_v2'])
+        if receipt is not None and receipt['schema_version'] != schema:
+            receipt = ledger.build_receipt(snapshot, receipt['declaration'], receipt['classification_result'],
+                                           schema_version=schema)
     value=dict(state='frozen' if receipt is not None else 'pending',candidate_snapshot_hash=snapshot['snapshot_hash'])
     if receipt is not None:
         ledger.validate_receipt(snapshot,receipt)

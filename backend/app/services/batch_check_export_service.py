@@ -20,19 +20,21 @@ def completion_label(item):
 
 def workbook_bytes(projection, *, technical=True):
     book = Workbook()
+    records = book.active
+    records.title = '逐份汇总'
     from app.services.table_review_export_service import append_check_items_sheets
     for item in projection['items']:
         if item.get('schema_version') == 'check_items/v1':
             report=dict(items=item['check_items'],completion=item['completion'],object_scope=item.get('object_scope'),overall_verdict=item.get('overall_verdict'))
             append_check_items_sheets(book, report, prefix=str(item['item_index']+1)+'-',
                                       record_label=str(item.get('record_label') or ''), technical=technical)
-    records = book.active
-    records.title = '逐份汇总'
+    book.move_sheet(records, offset=-book.index(records))
     classified = any('result_classification' in item for item in projection['items'])
+    packet_counts = any('checked_object_count' in item for item in projection['items'])
     records.append(['序号', '就诊', '入院日期', '医院', '状态', '执行状态', '子报告链接',
         '问题提示数', '阻断问题数', '未检查数', '台账状态', '范围是否确定', '病历引用状态',
         '依据状态', '药师审核状态', '安全原因', '问题点', '触发条件', '推理链路', '建议动作', '不适用条目数', '未见可疑条目数', '需人工确认药物类别条目数', '摘要说明（不计问题）',
-        *(['结果分类'] if classified else [])])
+        *(['结果分类'] if classified else []), *(['已检查的对象', '范围待确认'] if packet_counts else [])])
     for item in projection['items']:
         def issue_text(key):
             return '\n\n'.join(f"{i['issue_id']} [{state_label(i['record_evidence_status'])} / {state_label(i['basis_status'])}]\n{i.get(key) or ''}"
@@ -48,6 +50,8 @@ def workbook_bytes(projection, *, technical=True):
             '\n\n'.join(item.get('summary_notes', []))]
         if classified:
             values.append(item.get('result_classification'))
+        if packet_counts:
+            values.extend([item.get('checked_object_count'), item.get('scope_unconfirmed_count')])
         append_row(records, values)
     totals = book.create_sheet('总体计数')
     totals.append(['统计项', '数量'])
@@ -55,6 +59,7 @@ def workbook_bytes(projection, *, technical=True):
         'issue_count': '问题提示总数', 'blocked_issue_count': '阻断问题总数', 'not_checked_count': '已知未检查条目数',
         'not_applicable_count': '不适用条目数', 'checked_ok_count': '未见可疑条目数',
         'class_confirmation_count': '需人工确认药物类别条目数',
+        'checked_object_count': '已检查的对象', 'scope_unconfirmed_count': '范围待确认',
         'ledger_not_applicable': '台账不适用份数', 'counts_unknown': '问题数未知份数', 'scope_undetermined': '范围未全确定份数'}
     for key, value in projection['counts'].items():
         totals.append([labels.get(key, key), value])

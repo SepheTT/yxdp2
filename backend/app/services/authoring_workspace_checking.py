@@ -36,9 +36,10 @@ PREPARATION_PATTERNS = {
 def required_preparations(text):
     found = {}
     for kind, pattern in PREPARATION_PATTERNS.items():
-        if ((match := pattern.search(text))
-                and not re.search(r'(不|无需|免于)$', text[max(0, match.start() - 2):match.start()])):
-            found[kind] = match.group()
+        for match in pattern.finditer(text):
+            if not re.search(r'(?:不(?:要求|需要)?|无需|免于)\s*$', text[:match.start()]):
+                found[kind] = match.group()
+                break
     return [dict(kind=kind, quote=quote) for kind, quote in found.items()]
 
 
@@ -58,20 +59,20 @@ def _form_preparation_notice(form):
 
 def editable_form(form):
     if (not isinstance(form, AuthoringFormInput) or form.authoring_questions is not None
-            or form.operation or form.decision or form.body is not None or form.assets):
+            or form.operation or form.decision or form.body is not None
+            or any(asset.role != 'output_sample' for asset in form.assets)):
         raise AuthoringFormError('workspace_entry_unsupported')
     if not form.authoring_entry or not form.authoring_entry.original_text.strip():
         raise AuthoringFormError('form_describe_text_empty')
-    return AuthoringFormInput(name=form.name, processing='encounter', basis_file_ids=form.basis_file_ids,
+    return AuthoringFormInput(name=form.name, processing='encounter', basis_file_ids=form.basis_file_ids, assets=form.assets,
         authoring_entry=AuthoringEntry(original_text=form.authoring_entry.original_text, route='encounter'))
 
 
 def identify(form, suggestion):
     intent = suggestion.get('task_intent') or {}
-    preparations = suggestion.get('preparations') or []
-    if not preparations and (suggestion['processing'] != 'encounter' or suggestion['multi_step']
-                             or intent.get('kind') != 'checking'):
+    if suggestion['processing'] != 'encounter' or suggestion['multi_step'] or intent.get('kind') != 'checking':
         return None
+    preparations = required_preparations(form.authoring_entry.original_text)
     selected = editable_form(form.model_copy(update=dict(name=suggestion['name'] or form.name)))
     proposal = suggestion.get('check_draft') or {}
     return selected, dict(adapter_draft=dict(answers=proposal.get('answers', list(light.DEFAULTS.values())),
@@ -94,6 +95,7 @@ class Requirements(Request):
     file_ids: list[UUID] = Field(default_factory=list, max_length=100)
     independent: bool | None = None
     display_accepted: bool | None = None
+    discard_output_samples: bool = Field(default=False, strict=True)
     retain_aspect_ids: list[str] = Field(default_factory=list, max_length=100)
 
 
@@ -199,8 +201,15 @@ def _save_requirements(conn, row, draft, payload, *, user_id, is_admin):
         errors['C3'].append(dict(field='file_ids', message='请说明每份所选资料的用途，或移除不用的资料。'))
     if args['independent'] is not True:
         errors['C8'].append(dict(field='independent', message='请确认每条原始记录独立出检查结果。'))
+    elif answers['C8']['mode'] == 'combined':
+        errors['C8'].append(dict(field='mode', message=bridge.C8_INDEPENDENT_CONFLICT))
     if args['display_accepted'] is not True:
         errors['C10'].append(dict(field='display', message='请确认正常项只计数，逐条列出问题、需人工和没查成的项目。'))
+    if form.get('assets'):
+        if args['discard_output_samples']:
+            form['assets'] = [asset for asset in form['assets'] if asset['role'] != 'output_sample']
+        else:
+            errors['C10'].append(dict(field='output_sample', message='请确认本次检查不使用已选的结果示例。'))
     preparations = required_preparations(original)
     draft.update(form=form, answers=list(answers.values()), quotes=args['quotes'],
         confirmed=args['confirmed'], errors=errors, independent=args['independent'],
@@ -261,7 +270,7 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
     draft = _draft_for_action(ws, base)
     if action == 'save_requirements':
         _save_requirements(conn, row, draft, payload, **actor)
-        return None, None
+        return (editable_form(AuthoringFormInput.model_validate(draft['form'])) if base is None else None), None
     if notice := _form_preparation_notice(draft.get('form') or row['form_json']):
         bridge.fail('workspace_preparation_unsupported', notice)
     if not draft.get('checkpoint'):
@@ -349,12 +358,19 @@ def project_workspace(conn, row, ws, *, user_id, is_admin):
     draft = ws.get('adapter_draft') or {}
     form = draft.get('form') or row['form_json']
     answers = {item['key']: item for item in draft.get('answers') or light.DEFAULTS.values()}
+    errors = deepcopy(draft.get('errors') or {})
+    conflict = draft.get('independent') is True and answers['C8']['mode'] == 'combined'
+    if conflict:
+        issue = dict(field='mode', message=bridge.C8_INDEPENDENT_CONFLICT)
+        if issue not in errors.setdefault('C8', []):
+            errors['C8'].append(issue)
     public = dict(base=draft.get('base'), groups=[
         dict(title=title, questions=[dict(title=light.TITLES[key], prompt=light.PROMPTS[key],
             answer=answers[key], original_quote=(draft.get('quotes') or {}).get(key), no_special_rule=light.NA.get(key),
-            confirmed=key in draft.get('confirmed', []), errors=(draft.get('errors') or {}).get(key, []))
+            confirmed=key in draft.get('confirmed', []) and not (key == 'C8' and conflict), errors=errors.get(key, []))
             for key in keys]) for title, keys in GROUPS],
         file_ids=form.get('basis_file_ids', []),
+        output_sample_count=sum(asset['role'] == 'output_sample' for asset in form.get('assets', [])),
         independent=draft.get('independent'), display_accepted=draft.get('display_accepted'),
         unsupported=_form_preparation_notice(form))
     if public['file_ids']:
@@ -363,7 +379,7 @@ def project_workspace(conn, row, ws, *, user_id, is_admin):
         public['references'] = [file for file in files.values() if file]
     if draft.get('base'):
         public['revision_text'] = draft['form']['authoring_entry']['original_text']
-    if draft.get('checkpoint') and not public['unsupported']:
+    if draft.get('checkpoint') and not public['unsupported'] and not conflict:
         try:
             context = BridgeDraft(conn, row, draft, user_id=user_id, is_admin=is_admin)
             public['material_options'] = bridge.get_bridge(conn, form_draft_id=ws['root_id'], context=context,
@@ -382,7 +398,7 @@ def prepare_form(form, shape):
 def _freeze(conn, ws, form, material, draft, *, user_id, is_admin):
     if notice := preparation_notice(required_preparations(form.authoring_entry.original_text)):
         bridge.fail('workspace_preparation_unsupported', notice)
-    if not draft.get('checkpoint') or not draft.get('bridge', {}).get('workspace_confirmed'):
+    if form.assets or not draft.get('checkpoint') or not draft.get('bridge', {}).get('workspace_confirmed'):
         bridge.fail('workspace_requirements_unconfirmed', '请核对四组要求和试跑材料。')
     actor = dict(user_id=user_id, is_admin=is_admin)
     context = BridgeDraft(conn, dict(form_draft_id=ws['root_id'], revision=0), draft, **actor)

@@ -1,7 +1,9 @@
 """Author-approved target classes reuse one semantic ledger across deliveries."""
 from tests.support import test_env  # noqa: F401
 from copy import deepcopy
+from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 
 from app.services import packet_classification_preparation as classes
 from app.services.packet_fact_preparation import Classification
@@ -59,7 +61,62 @@ def fixture(domain='MEDICATION', *, states=('member','non_member','unknown')):
     return snapshot, declaration, result
 
 
+def replay_runtime_scope(snapshot, result, version, *, sample_receipt=None):
+    """Replay the live scope owner with a frozen classifier response and a local run receipt."""
+    from app.core import database
+    from app.services import authoring_target_scope_receipts as authoring
+    from app.services import packet_classification_sources as sources, packet_narrative_runtime as narrative
+    from app.services import packet_target_runtime as runtime
+    options = {}
+    conn = Mock()
+    host = SimpleNamespace(run_id='fresh-run', item_input=SimpleNamespace(context={'version_id': 'record'},
+        source_enumeration={'complete': True}))
+    preparation = dict(host_pairs={}, coverage={})
+
+    def persist(_, __, params):
+        options[params[0]] = database.loads_json(params[1], {})
+        options['_packet_run_input_hash'] = params[2]
+
+    def replay(*args, **kwargs):
+        if sample_receipt is not None:
+            raise AssertionError('A saved sample must not call classification again')
+        return dict(classification_result=result, classification_ref={})
+
+    with patch.object(database, 'fetch_one', side_effect=lambda *a: dict(inputs_json={}, options_json=deepcopy(options))), \
+            patch.object(database, 'execute', side_effect=persist), \
+            patch.object(authoring, 'load_generation_receipt', return_value=sample_receipt), \
+            patch.object(sources, 'inventory', return_value=result['identities']), \
+            patch.object(sources, 'read', side_effect=lambda _, identity, *a: identity), \
+            patch.object(sources, 'revalidate'), \
+            patch.object(narrative, 'prepare_classifications', side_effect=replay) as classify:
+        prepared = runtime.prepare(conn, host, version, snapshot['packet_v2'], snapshot, preparation, None,
+            Mock(side_effect=AssertionError('No model transport')), {}, Mock())
+    assert classify.call_count == int(sample_receipt is None)
+    assert prepared['target_selection'] == options[runtime.RUN_SCOPE_KEY]['receipt']
+    return prepared['target_selection']
+
+
 class TargetSelection(unittest.TestCase):
+    def test_new_and_reused_runs_follow_the_selected_version_even_after_rollback(self):
+        from app.services import packet_target_selection as target
+        snapshot, declaration, classification = fixture()
+        legacy = target.build_receipt(snapshot, declaration, classification, schema_version=target.LEGACY_SCHEMA)
+        latest = target.build_receipt(snapshot, declaration, classification)
+        for version_id, schema, sample_receipt in (('published-old', target.LEGACY_SCHEMA, latest),
+                ('newly-published', target.SCHEMA, legacy), ('published-old', target.LEGACY_SCHEMA, latest)):
+            version_snapshot = deepcopy(snapshot)
+            if schema == target.SCHEMA:
+                version_snapshot['packet_v2']['fact_preparation']['target_selection_schema'] = target.SCHEMA
+            version_snapshot['snapshot_hash'] = digest({k: v for k, v in version_snapshot.items() if k != 'snapshot_hash'})
+            for reused in (None, sample_receipt):
+                with self.subTest(version_id=version_id, reuse=bool(reused)):
+                    receipt = replay_runtime_scope(version_snapshot, classification, {'skill_version_id': version_id},
+                                                   sample_receipt=reused)
+                    self.assertEqual(receipt['schema_version'], schema)
+                    self.assertEqual(receipt['classification_result'], classification)
+                    expected = [('o1', 'c1')] if schema == target.SCHEMA else [('o1', 'c1'), ('o3', 'c1')]
+                    self.assertEqual(target.active_pairs(version_snapshot, receipt), expected)
+
     def test_explicit_target_declaration_is_accepted_and_background_dump_is_unchanged(self):
         parsed = Classification.model_validate(declared()).model_dump()
         self.assertEqual(parsed['purpose'], 'target')
@@ -113,6 +170,7 @@ class TargetSelection(unittest.TestCase):
         from app.services import packet_target_runtime as owner,packet_target_selection as target
         snapshot,declaration,result=fixture()
         f=sample.frozen();f['fact_preparation']['classifications']=[declaration]
+        f['fact_preparation']['target_selection_schema'] = target.SCHEMA
         value=dict(state='pending',candidate_snapshot_hash=snapshot['snapshot_hash']);value['hash']=digest(value)
         prepared=owner.terminal_preparation(snapshot,f,value,run_id='stopped-run',reason='cancelled')
         self.assertEqual(prepared['target_selection']['counts'],dict(candidate=3,included=0,excluded=0,unknown=3))
