@@ -57,6 +57,7 @@ export function formError(error: unknown) {
       assist_edit_changed: "这段正文已变化。请直接编辑原文，或请助手重新核对。",
       workflow_return_batch_single_ineligible: "这个版本暂不能用于逐份汇总。请核对输入和结果样子，病历检查还需完成管理员批准。",
       form_version_source_unavailable: "这个版本的填写原稿无法恢复。",
+      legacy_authoring_read_only: "这类能力已改到“新建技能”里创建，这里不能再保存。原文仍保留在本页，可复制后去新建技能。",
       form_preserved_body_required: "请填写正文。",
       form_preserved_assets_unsupported: "这个技能导入时只有正文、没有附件，沿用原设置时不能添加附件；请移除附件后重新核对。",
       form_preserved_unavailable: "暂时读不到原版本的设置，不能在表单里修改；请稍后重试，仍不行请联系管理员。",

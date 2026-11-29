@@ -291,8 +291,9 @@ class WorkflowFormPG(unittest.TestCase):
         self.assertEqual(values[0]['form']['revision'], 1)
 
     def test_legacy_json_without_mode_uses_original_ability_chain(self):
+        # Independent single-file drafts are retired; the mode-less JSON stays on the workflow-child path.
+        form = fixture.FormCompilePGTests.create_input(self, parse_form(dict(name='旧能力',purpose='用途',input='输入',output='输出')))
         with self.connection() as conn:
-            form = forms.create_form(conn, create_request_id=str(uuid4()), form=parse_form(dict(name='旧能力',purpose='用途',input='输入',output='输出')), user_id=self.user)
             conn.execute("UPDATE authoring_form_drafts SET form_json=form_json-'mode' WHERE form_draft_id=%s", (form['form_draft_id'],))
         prepared = self.prepare(form);result = self.generate(form, prepared)
         self.assertEqual(self.row(result)['runtime_mode'], 'deep_agent')

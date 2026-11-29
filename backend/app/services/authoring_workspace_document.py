@@ -79,29 +79,27 @@ def identify(form, suggestion):
         return editable_form(selected), state
 
 
-def retires_form(form, *, assist=None):
-    from app.schemas.author_shape import confirmed_shape
+_LEGACY_SECTIONS = ('purpose', 'input', 'checks', 'steps', 'output', 'basis', 'notes')
 
-    if (form.get('mode') != 'ability' or form.get('processing') != 'material' or form.get('authoring_questions')
-            or form.get('decision') or form.get('operation') or form.get('body') is not None or form.get('assets')):
+
+def retires_form(form, *, assist=None):
+    # Every independent single-file draft of the old form is read-only. Kept
+    # editable: questionnaires, rule packages (and drafts waiting for one),
+    # external operations, imported bodies, and an original whose route is
+    # still open or points to several steps/a batch (the workflow entry).
+    # Workflow child forms are exempted by the caller while their return is pending.
+    if (form.get('mode', 'ability') != 'ability' or form.get('processing', 'material') != 'material'
+            or form.get('authoring_questions') or form.get('decision') or form.get('operation')
+            or form.get('body') is not None or 'decision_package_wait' in (assist or {})):
         return False
-    entry = form.get('authoring_entry') or {}
+    entry = form.get('authoring_entry')
+    if entry is None:
+        # A pre-entry seven-section draft. A blank form has nothing to retire.
+        return any((form.get(key) or '').strip() for key in _LEGACY_SECTIONS)
     suggestion = entry.get('suggestion') or {}
-    data = suggestion.get('material_input') or {}
-    text = entry.get('original_text') or ''
-    quote = data.get('source_quote')
-    granularity = data.get('granularity_quote')
-    if (entry.get('route') != 'material' or suggestion.get('processing') != 'material'
-            or suggestion.get('multi_step') or suggestion.get('batch_plan') or data.get('source') != 'per_run'
-            or data.get('granularity') != 'whole' or not quote or text.count(quote) != 1
-            or quote not in (form.get('input') or '') or not granularity or text.count(granularity) != 1):
-        return False
-    try:
-        shape = confirmed_shape(form.get('author_shape'), form.get('author_shape_confirmation'), form.get('output') or '')
-    except (ValidationError, TypeError, ValueError):
-        return False
-    return bool(shape and not shape.conclusion and all(field.type != 'choice' for field in shape.fields)
-                and all(section.cited for section in shape.sections))
+    return (entry.get('route') == 'material' and not suggestion.get('multi_step')
+            and not suggestion.get('batch_plan')
+            and (suggestion.get('material_organization') or {}).get('kind') in (None, 'one_file'))
 
 
 def editable_form(form):

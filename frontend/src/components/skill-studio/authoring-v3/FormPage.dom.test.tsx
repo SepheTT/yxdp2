@@ -270,7 +270,9 @@ mock("@/lib/api", { ...api,
     if (describeDelay) await describeDelay; if (describeError) throw describeError; return clone(describeResult); },
   createAuthoringWorkspace: async (...args: any[]) => {
     calls.push({ name: "create-workspace", args });
-    return { ...draft(args[2]), form_draft_id: "new-workspace" };
+    // The server returns the whole draft with its workspace, as create_workspace does.
+    return { ...draft(args[2]), form_draft_id: "new-workspace",
+      workspace: { adapter_key: args[1], workspace_revision: 0, materials: {}, shape: null, attempts: [], current: null } };
   },
   createAuthoringForm: async (...args: any[]) => {
     calls.push({ name: "create", args: clone(args) });
@@ -417,6 +419,11 @@ async function openStepOne() { await openNew(); await click("自己填写"); }
 async function mount(saved = false) {
   if (!saved) { await openStepOne(); await click("下一步：核对做法"); return; }
   window.history.replaceState(null, "", "/skill-studio/create?draft_id=draft-one");
+  render(<FormPage />); await settle();
+}
+/** A saved workflow-child draft: the only old-form place that still offers every processing choice. */
+async function mountChild() {
+  window.history.replaceState(null, "", "/skill-studio/create?draft_id=draft-one&workflow_context=legacy-child-entry");
   render(<FormPage />); await settle();
 }
 // Workflow forms keep the seven-field layout with one textarea per section.
@@ -713,7 +720,7 @@ test("the ability steps offer no per-section writing examples (kept on the workf
 });
 test("processing switch on ① drops the prepared checklist; ② asks to confirm the platform's understanding again", async () => {
   fakeTimers();
-  stored = draft({ ...emptyForm, processing: "table", checks: "核对重复用药" }); await mount(true);
+  stored = draft({ ...emptyForm, processing: "table", checks: "核对重复用药" }); await mountChild();
   assert.match(reviewText(), /查哪几方面　已整理/);
   assert.ok(reviewStep().getByText("查看完整检查要求"));
   await click("理解对了"); assert.ok(reviewStep().getByText("你确认过了"));
@@ -730,18 +737,23 @@ test("processing switch on ① drops the prepared checklist; ② asks to confirm
   assert.equal(reviewStep().queryByText("你确认过了"), null);
   assert.equal((button("理解对了") as HTMLButtonElement).disabled, false);
 });
-test("remaining processing choices persist and the retired table and section choices are absent", async () => {
+test("remaining processing choices persist and the retired table, section and single-file choices are absent", async () => {
   fakeTimers();
   await mount(true); await goStep(1);
   assert.equal(screen.queryByRole("radio", { name: /表格逐行或分组/ }), null);
   assert.equal(screen.queryByRole("radio", { name: /按文档逐段整理/ }), null);
-  for (const title of ["一次住院病历", "一份材料"]) {
-    fireEvent.click(screen.getByRole("radio", { name: new RegExp(title) })); await advance(1600);
-  }
-  assert.deepEqual(calls.filter(call => call.name === "update").map(call => call.args[1].form.processing), ["encounter", "material"]);
+  assert.equal(screen.queryByRole("radio", { name: /一份材料/ }), null);
+  fireEvent.click(screen.getByRole("radio", { name: /一次住院病历/ })); await advance(1600);
+  assert.deepEqual(calls.filter(call => call.name === "update").map(call => call.args[1].form.processing), ["encounter"]);
   assert.equal(currentStep(), 1);
-  fireEvent.keyDown(screen.getByRole("radio", { name: /一份材料/ }), { key: "ArrowRight" }); await settle();
+  fireEvent.keyDown(screen.getByRole("radio", { name: /一次住院病历/ }), { key: "ArrowRight" }); await settle();
   assert.equal(screen.getByRole("radio", { name: /一次住院病历/ }).getAttribute("aria-checked"), "true");
+});
+test("a rule package or a draft waiting for one keeps its single-file choice", async () => {
+  stored = draft({ ...emptyForm, purpose: "用途" });
+  stored.assist = { decision_package_wait: { revision: 0, at: '2026-11-30T00:00:00Z', stale: false, downloaded: true } };
+  await mount(true); await goStep(1);
+  assert.equal(screen.getByRole("radio", { name: /一份材料/ }).getAttribute("aria-checked"), "true");
 });
 test("internal revalidation notice stays hidden from a member and does not block generating the record trial version", async () => {
   capabilityStale = true; trialRole = "member";
@@ -751,7 +763,7 @@ test("internal revalidation notice stays hidden from a member and does not block
   assert.ok(calls.some(call => call.name === "generate"));
 });
 test("only record skills offer an optional name for the extra input and save the author's choice", async () => {
-  fakeTimers(); await mount(true); await goStep(1);
+  fakeTimers(); await mountChild(); await goStep(1);
   const label = "运行时的补充说明怎么称呼（选填）";
   assert.equal(!!screen.queryByLabelText(label), false);
   fireEvent.click(screen.getByRole("radio", { name: /一次住院病历/ })); await settle();
@@ -895,7 +907,7 @@ test("SKILL preview on ④ uses the server response only", async () => {
 });
 test("late save keeps a choice made while the request was pending", async () => {
   fakeTimers();
-  await mount(true); await goStep(1);
+  await mountChild(); await goStep(1);
   fireEvent.click(screen.getByRole("radio", { name: /一次住院病历/ })); await settle();
   let resolve!: (value: AuthoringFormDraft) => void;
   delayedSave = () => new Promise(done => { resolve = done; });
@@ -912,7 +924,7 @@ test("late prepare is discarded after a processing change", async () => {
   let resolve!: (value: AuthoringFormPrepared) => void;
   delayedPrepare = () => new Promise(done => { resolve = done; });
   // ② asks for the checklist as it opens; the answer is held back.
-  await mount(true); assert.equal(calls.filter(call => call.name === "prepare").length, 1);
+  await mountChild(); assert.equal(calls.filter(call => call.name === "prepare").length, 1);
   await goStep(1); fireEvent.click(screen.getByRole("radio", { name: /一份材料/ })); await settle();
   await React.act(async () => { resolve(prepared()); }); await settle();
   await goStep(4);
@@ -2959,11 +2971,12 @@ test("c3 reorganizing unchanged words leaves an edited summary and emptied secti
 for(const processing of ['table','material','document'] as const)test('describe retains main processing destination: '+processing,async()=>{
   fakeTimers();describeResult=described({processing});await rootCreation();
   fireEvent.change(describeBox(),{target:{value:'合成工作要求，不丢原话。'}});await click('帮我整理');await advance(50);
-  if (processing === 'document') {
+  if (processing === 'document' || processing === 'material') {
     const next = calls.find(call => call.name === 'create-workspace');
     assert.equal(next?.args[2].authoring_entry.original_text, '合成工作要求，不丢原话。');
     assert.equal(next?.args[1], null);
     assert.equal(calls.some(call => call.name === 'generate'), false);
+    assertOpenedNewWorkspace();
     return;
   }
   assert.ok(stored.form.mode!=='workflow');assert.equal(stored.form.processing,processing);assert.equal(stored.form.authoring_questions,undefined);
@@ -3191,7 +3204,7 @@ for (const words of ['不要逐项检查这份病历，只看看', '给我一份
 });
 test('MVP keyboard new record selection uses the same saved Light draft', async () => {
   fakeTimers(); creationAvailability = true; await rootCreation(); await click('自己填写');
-  fireEvent.keyDown(screen.getByRole('radio',{name:/一份材料/}),{key:'ArrowRight'}); await settle();
+  fireEvent.keyDown(screen.getByRole('radio',{name:/一次住院病历/}),{key:'ArrowRight'}); await settle();
   assert.ok(screen.getByLabelText('你希望完成什么检查？'));
   assert.equal(calls.filter(c => c.name === 'create' && c.args[0].form.authoring_questions).length, 1);
 });
@@ -3475,6 +3488,7 @@ test('c6 entry writing correction from a question form creates an ordinary draft
   assert.equal(sent[1], 'record-writing');
   assert.equal(sent[2].authoring_entry.original_text, writingOriginal);
   assert.deepEqual(sent[2].authoring_entry.suggestion.writing_sections, describeResult.writing_sections);
+  assertOpenedNewWorkspace();
   assert.equal(calls.filter(c=>c.name==='adopt-record').length,1);
   assert.equal(calls.filter(c=>c.name==='create').length,1);
   assert.deepEqual(calls.filter(c=>c.name==='creation-route').map(c=>[c.args[0],c.args[2]]),[[originalQuestionnaireId,'single']]);
@@ -3495,4 +3509,37 @@ test('entry writing keeps other original judgement and steps in the server-norma
   assert.equal(submitted.checks,checks);assert.equal(submitted.steps,actions);assert.equal(submitted.notes,note);
   assert.equal((screen.getByLabelText('信息没找到时的写法与其他要求') as HTMLTextAreaElement).value,writingServerNotes);
   await click('保存草稿');assert.equal(stored.form.notes,writingServerNotes);
+});
+/** The created draft is shown in the new workspace on this page, without a same-route navigation. */
+function assertOpenedNewWorkspace() {
+  assert.ok(screen.getByRole('heading', { name: '新建技能' }));
+  assert.equal(new URL(window.location.href).searchParams.get('draft_id'), 'new-workspace');
+  assert.equal(calls.some(call => call.name === 'navigate'), false);
+  assert.equal(screen.queryByText('此草稿用的是旧方式，复制原要求可新建。'), null);
+}
+test('old single-file draft opens read-only and copies its original words to the new workspace', async () => {
+  stored = { ...draft({ ...emptyForm, name: '旧单份整理', purpose: '整理成摘要',
+    authoring_entry: { original_text: '每次给一份资料，读完整份，整理成摘要。', route: 'material' } }), legacy_authoring_read_only: true };
+  await mount(true);
+  assert.ok(screen.getByText('此草稿用的是旧方式，复制原要求可新建。'));
+  assert.ok(screen.getByText('每次给一份资料，读完整份，整理成摘要。'));
+  assert.equal(screen.queryAllByRole('radio').length, 0);
+  await click('复制原要求去新建');
+  const sent = calls.find(call => call.name === 'create-workspace')!.args;
+  assert.equal(sent[1], null);
+  assert.equal(sent[2].authoring_entry.original_text, '每次给一份资料，读完整份，整理成摘要。');
+  assert.equal(calls.some(call => ['update', 'prepare', 'generate'].includes(call.name)), false);
+  assertOpenedNewWorkspace();
+});
+test('an old seven-column single-file draft shows and copies every written column', async () => {
+  stored = { ...draft({ ...emptyForm, purpose: '整理说明书', output: '列出用法用量' }), legacy_authoring_read_only: true };
+  await mount(true);
+  const original = '用途 · 什么时候用\n整理说明书\n\n输出要求\n列出用法用量';
+  assert.equal(document.querySelector('p.whitespace-pre-wrap')?.textContent, original);
+  await click('复制原要求去新建');
+  assert.equal(calls.find(call => call.name === 'create-workspace')!.args[2].authoring_entry.original_text, original);
+  assertOpenedNewWorkspace();
+});
+test('a refused single-file save says where to create it instead of a reason code', async () => {
+  assert.match(require('./use-authoring-form').formError(new api.ApiRequestError(409, 'legacy_authoring_read_only')), /新建技能/);
 });

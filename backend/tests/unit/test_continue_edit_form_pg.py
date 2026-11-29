@@ -16,7 +16,11 @@ class ContinueEditFormPGTests(unittest.TestCase):
     tearDownClass = classmethod(fixture.FormCompilePGTests.tearDownClass.__func__)
     connection = fixture.FormCompilePGTests.connection
     setUp = fixture.FormCompilePGTests.setUp
-    create = fixture.FormCompilePGTests.create
+
+    # Reopening a published version to revise it in the old form stays open for kinds
+    # that are not retired; an independent single-file version reopens read-only.
+    def create(self, processing='encounter', **fields):
+        return fixture.FormCompilePGTests.create(self, processing, **fields)
     prepare = fixture.FormCompilePGTests.prepare
     generate = fixture.FormCompilePGTests.generate
     row = fixture.FormCompilePGTests.row
