@@ -17,16 +17,19 @@ from app.services import general_task_service as tasks
 from app.services import managed_workflow, workspace_material_binding as bindings
 from app.services import skill_run_service as runner
 from app.services import workspace_workflow_material as materials
+from app.services import workspace_workflow_result as results
 from app.services import skill_reference_scope_service as refs
-from app.services.common_result_exit_service import seal_submission
+from app.services.common_result_exit_service import submit_result
 from app.services.runtime_limits import freeze_version
 from app.api.v1 import skill_test
 from tests.unit import authoring_workspace_contract_pg as pg
 from tests.unit.authoring_workspace_contract_fixtures import CASES
 
 FACTS = CASES['fixed-workflow', materials.CHAIN]['01']
+REAL_RUN_SKILL_SYNC = tasks.run_skill_sync
 GOOD = '合成可核对的第二步段落。'
-RAW = '合成依据对不上的第二步原答'
+# Default conclusion words make the real evidence floor audit (and keep) this text.
+RAW = '合成依据对不上的第二步原答：该药禁用于孕妇，不推荐使用'
 
 
 class ChainExecutionPG(pg.FrozenWorkspacePG, unittest.TestCase):
@@ -48,8 +51,13 @@ class ChainExecutionPG(pg.FrozenWorkspacePG, unittest.TestCase):
         self.revoked_ref = source['source_ref']
         return source['excerpt']
 
-    def fake_child(self, conn, *, skill_id, version, general_input, run_id_override, parent_run_id,
-                   run_purpose, options_override, runtime_file_ids, **_):
+    def fake_child(self, conn, *, skill_id, version, general_input, run_id_override, parent_run_id=None,
+                   run_purpose='studio_eval', options_override=None, runtime_file_ids=(), **rest):
+        if parent_run_id is None:
+            # The parent run itself (stream entry) goes through the real task runner.
+            return REAL_RUN_SKILL_SYNC(conn, skill_id=skill_id, version=version, general_input=general_input,
+                run_id_override=run_id_override, run_purpose=run_purpose, options_override=options_override,
+                runtime_file_ids=runtime_file_ids, **rest)
         node = options_override['workflow_node_id']
         self.received.append((node, deepcopy(general_input), list(runtime_file_ids)))
         child, options = run_id_override, {}
@@ -71,9 +79,9 @@ class ChainExecutionPG(pg.FrozenWorkspacePG, unittest.TestCase):
             basis = next(iter(handoff['units'][0]['cells'].values()))
             second = {'paragraphs': [{'text': GOOD, 'basis': basis}] + (
                 [{'text': RAW, 'basis': '第一步没有交出的编造依据'}] if self.include_raw else [])}
-            sealed = seal_submission(dict(output=json.dumps(second, ensure_ascii=False), output_object=second,
-                trace={'evidence_floor': dict(schema_version='evidence_floor/v1', findings=[], needs_manual=False)}),
-                run_id=child, version=version, original_input=general_input)
+            # The real common exit: evidence floor audit, then the seal.
+            sealed = submit_result(dict(output=json.dumps(second, ensure_ascii=False), output_object=second),
+                version=version, original_input=general_input, sources=[], run_id=child)
             snapshot = {'_runtime_limits': freeze_version(conn, version)}
             inputs, files = general_input, []
         conn.execute("""INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,run_purpose,status,
@@ -149,7 +157,12 @@ class ChainExecutionPG(pg.FrozenWorkspacePG, unittest.TestCase):
             self.assertIn(RAW, trace['workflow_trace_json'])  # the saved trace still holds the raw answer
             writer = next(node['child_run_id'] for node in json.loads(trace['workflow_trace_json'])['nodes']
                           if node['node_id'] == materials.CHAIN_WRITER)
-            self.assertIn(RAW, fetch_one(conn, 'SELECT output FROM general_runs WHERE run_id=%s', (writer,))['output'])
+            saved_writer = fetch_one(conn, 'SELECT output,trace_json FROM general_runs WHERE run_id=%s', (writer,))
+            self.assertIn(RAW, saved_writer['output'])
+            # The real evidence floor audited the unchecked paragraph and kept its original text.
+            floor = json.loads(saved_writer['trace_json'])['evidence_floor']
+            self.assertTrue(floor['findings'])
+            self.assertIn(RAW, floor['original_output'])
             if trace['run_purpose'] == 'studio_eval':
                 preview = skill_test._project_saved_version_preview(conn, run_id, user_id=self.user, is_admin=False)
                 text = json.dumps(preview, ensure_ascii=False, default=str)
@@ -166,7 +179,8 @@ class ChainExecutionPG(pg.FrozenWorkspacePG, unittest.TestCase):
         owner = self.client()
         checked = 0
         for target in (run_id, writer):
-            for route in (f'/api/v1/skill-runs/{target}', f'/api/v1/skill-runs/{target}/result-view'):
+            for route in (f'/api/v1/skill-runs/{target}', f'/api/v1/skill-runs/{target}/result-view',
+                          f'/api/v1/skill-editor/previews/{target}', f'/api/v1/general-tasks/{target}'):
                 response = owner.get(route)
                 self.assertNotIn(RAW, response.text, route)
                 checked += response.status_code == 200
@@ -184,6 +198,32 @@ class ChainExecutionPG(pg.FrozenWorkspacePG, unittest.TestCase):
         with self.connection() as conn:
             self.deliver_workflow(conn, formal, FACTS['text'])
         self.assert_readers_withhold(formal)
+
+    def test_streamed_trial_sends_only_the_checked_readback(self):
+        from app.services import skill_run_service as streaming
+
+        self.include_raw = True
+        actor = CurrentUser(self.user, 'member', '合成作者', 'offline')
+        with self.connection() as conn:
+            reserved = self.freeze_workflow(conn, materials.CHAIN, FACTS, reserve_only=True)
+            conn.commit()
+
+            async def run():
+                response, run_id = await workspace.start_attempt(conn, actor=actor, **reserved.request)
+                return run_id, ''.join([part async for part in response.body_iterator])
+
+            with patch.object(tasks, 'run_skill_sync', side_effect=self.fake_child), \
+                    patch.object(streaming, 'get_conn', self.connection), patch.object(tasks, 'get_conn', self.connection), \
+                    patch('app.services.general_workflow_v2_runtime._default_conn_factory', self.connection), \
+                    patch('app.core.database.get_conn', self.connection):
+                run_id, stream = asyncio.run(run())
+        deltas = ''.join(json.loads(line[2:]) for line in stream.splitlines() if line.startswith('0:'))
+        self.assertNotIn(RAW, stream)
+        self.assertNotIn(RAW, deltas)
+        self.assertIn(GOOD, deltas)
+        self.assertEqual(json.loads(deltas)['kind'], results.CHAIN_PROFILE)
+        # The task runner persisted the run; every reader route of it withholds the raw answer too.
+        self.assert_readers_withhold(run_id)
 
     def test_reused_first_step_hands_on_only_what_still_verifies(self):
         with self.connection() as conn:

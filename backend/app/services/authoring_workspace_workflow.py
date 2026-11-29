@@ -71,7 +71,7 @@ _HANDOFF = re.compile(r'据此|依此|以此|由此|基于此|在此基础上|�
                       r'(?:根据|依据|基于|按照|参照|利用|使用|拿|把|将|用)(?:这些|这份|该|其|整理|提取|得到)')
 # One main file is read by the first step; several materials are a different job.
 _DOCS = r'(?:资料|材料|文件|文档|说明书|病历|报告|PDF|pdf)'
-_SEVERAL = re.compile(r'(?:[两二三四五六七八九十几多数]|\d+)\s*(?:份|[个篇本]' + _DOCS + r')|逐份|每份|各份|这些' + _DOCS)
+_SEVERAL = re.compile(r'(?:[两二三四五六七八九十几多数]|[2-9]|\d{2,})\s*(?:份|[个篇本]' + _DOCS + r')|逐份|每份|各份|这些' + _DOCS)
 
 
 # A sentence that opens with one of these is a further action, not a detail of a step.
@@ -966,9 +966,11 @@ def accept_runtime_result(result, *, version, run_id, original_input):
         result['output_object'] = dict(kind=CHAIN_PROFILE, second_step=_second_step(output.get('second_step')))
         result['output'] = json.dumps(result['output_object'], ensure_ascii=False)
         # Persist the sealed object; every reader verifies it again with the first step.
+        # Floors inherited from the steps audit their unchecked text and are not
+        # carried into the parent: the checked readback is the result.
         result['evidence_floor_active'] = True
-        result.setdefault('trace', {}).setdefault('evidence_floor', dict(
-            schema_version='evidence_floor/v1', findings=[], needs_manual=False))
+        result.setdefault('trace', {})['evidence_floor'] = dict(
+            schema_version='evidence_floor/v1', findings=[], needs_manual=False)
         return seal_submission(result, version=version, run_id=run_id, original_input=original_input)
     if declared['kind'] == materials.SECTIONS:
         valid = output.get('kind') == sections.PROFILE

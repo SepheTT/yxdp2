@@ -73,6 +73,9 @@ class ChainIdentification(unittest.TestCase):
         question = workflow.identify(form(FIRST + SECOND + '然后发给患者。'), proposal(FIRST, SECOND))
         self.assertEqual(question.key, 'workflow-unsupported')
         self.assertIn('然后发给患者', question.question)
+        # One named file is not several.
+        self.assertNotIsInstance(workflow.identify(form('先从1份说明书整理要点。再据此写提示。'),
+            proposal('先从1份说明书整理要点。', '再据此写提示。')), IdentificationQuestion)
         # The step text never absorbs the unarranged action.
         self.assertNotIsInstance(workflow.identify(form(FIRST + SECOND), proposal(FIRST, SECOND)), IdentificationQuestion)
 
@@ -159,7 +162,14 @@ class ChainHandoff(unittest.TestCase):
         results.redact_reader_payload(payload, dict(kind=results.CHAIN_PROFILE))
         self.assertNotIn(raw, str(payload))
         self.assertEqual(payload['workflow_trace']['nodes'][0]['child_run_id'], 'c')
-        child = dict(output='{}', trace={'agent_trace': raw}, workflow_trace={}, events=[raw])
+        floor = dict(findings=[dict(conclusion=raw)], original_output=raw)
+        parent = dict(output='{}', trace={'evidence_floor': floor}, analysis_result=dict(output='{}', evidence_floor=floor),
+                      workflow_trace=dict(nodes=[dict(node_id='step_2', status='success', evidence_floor=floor)]))
+        results.redact_reader_payload(parent, dict(kind=results.CHAIN_PROFILE))
+        self.assertNotIn(raw, str(parent))
+        self.assertEqual(parent['workflow_trace']['nodes'], [dict(node_id='step_2', status='success')])
+        child = dict(output='{}', trace={'agent_trace': raw}, workflow_trace={}, events=[raw],
+                     analysis_result=dict(output='{}', evidence_floor=floor))
         results.redact_reader_payload(child, dict(kind=results.CHAIN_STEP_PROFILE))
         self.assertNotIn(raw, str(child))
 

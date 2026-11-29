@@ -386,7 +386,11 @@ class ManagedWorkflowPG(unittest.TestCase):
             verify_child_material=lambda *_, **__: True,
             validate_preview_material_binding=lambda *_, **__: (True, {}),
             assess_review=lambda *_: True, accept_runtime_result=lambda result, **_: result,
-            project_author_result=lambda *_: None)
+            project_author_result=lambda *_: None,
+            # Like every real adapter, the bound result is read back for readers (and the stream).
+            read_material_result=lambda run, *_: dict(output=run.get('output'), output_object=None,
+                                                      knowledge_grounding=None),
+            author_result_from_readback=lambda _: None)
         approver = str(uuid4())
         with self.connection() as conn:
             conn.execute("UPDATE users SET role='member' WHERE user_id=%s", (self.user,))

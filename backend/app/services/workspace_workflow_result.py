@@ -634,20 +634,47 @@ def read_step_result(conn, parent, binding, material, claim, run, *, user_id):
     return dict(output=json.dumps(report, ensure_ascii=False), output_object=report, knowledge_grounding=None)
 
 
-_NODE_CONTENT = ('resume_outputs', 'outputs_summary', 'output_preview')
+# Run-progress facts a reader may see on a chain's trace nodes; anything else
+# (outputs, previews, evidence-floor audits) can carry a step's raw text.
+_NODE_FACTS = ('node_id', 'type', 'label', 'status', 'attempts', 'duration_ms', 'iteration_index', 'matched_case',
+               'child_run_id', 'child_run_purpose', 'result_completion', 'error_code', 'effect', 'test_mode',
+               'reused', 'started_at', 'finished_at', 'ended_at')
 _READER_DIAGNOSTICS = ('trace', 'workflow_trace', 'events', 'artifacts', 'output_file')
+# Audits written from a step's unchecked text; never part of the checked readback.
+_RAW_AUDITS = frozenset(('evidence_floor', 'original_output'))
+
+
+def _without(value, keys):
+    if isinstance(value, dict):
+        return {key: _without(item, keys) for key, item in value.items() if key not in keys}
+    if isinstance(value, list):
+        return [_without(item, keys) for item in value]
+    return value
 
 
 def redact_reader_payload(payload, report):
-    """Readers get the checked result only, never a step's raw text through a trace."""
+    """A chain's readers get its readback projection only.
+
+    Every saved diagnostic written from a step's own text (traces, node
+    outputs, evidence-floor audits with their findings and original output)
+    stays in the database and out of every reader response.
+    """
     mask_unavailable_record_metadata(payload, report)
     kind = report.get('kind') if isinstance(report, dict) else None
-    if kind == CHAIN_PROFILE:
-        trace = payload.get('workflow_trace')
-        if isinstance(trace, dict) and isinstance(trace.get('nodes'), list):
-            payload['workflow_trace'] = {**trace, 'nodes': [
-                {key: value for key, value in node.items() if key not in _NODE_CONTENT} if isinstance(node, dict)
-                else node for node in trace['nodes']]}
-    elif kind == CHAIN_STEP_PROFILE:
-        for key in _READER_DIAGNOSTICS:
-            payload.pop(key, None)
+    if kind not in (CHAIN_PROFILE, CHAIN_STEP_PROFILE):
+        return
+    trace = payload.get('workflow_trace')
+    for key in _READER_DIAGNOSTICS:
+        if kind == CHAIN_PROFILE and key in ('workflow_trace', 'events'):
+            continue
+        payload.pop(key, None)
+    if kind == CHAIN_PROFILE and isinstance(trace, dict):
+        payload['workflow_trace'] = {**{key: value for key, value in trace.items() if key != 'nodes'},
+            'nodes': [{key: node[key] for key in _NODE_FACTS if key in node}
+                      for node in trace.get('nodes') or [] if isinstance(node, dict)]}
+    if isinstance(payload.get('analysis_result'), dict):
+        for key in ('trace', 'workflow_trace', 'patient_record_report'):
+            payload['analysis_result'].pop(key, None)
+    cleaned = _without(payload, _RAW_AUDITS)
+    payload.clear()
+    payload.update(cleaned)
