@@ -113,6 +113,98 @@ class PackageTest(unittest.TestCase):
             self.assertEqual(found['results'], [])
             self.assertEqual(found['reason_codes'], ['needs_product_confirmation'])
 
+    def test_classification_variants_do_not_supply_product_directions(self):
+        from app.services.check_runner.basis import _source_row
+        from app.services.check_runner.labels import provider
+        from app.services.tool_runtime import reference_data_tools as tools
+        from tests.unit.test_reference_data_tools import registry
+
+        self.records = [self.record(str(i), name, '通过') for i, name in enumerate((
+            '合成甲注射液', '注射用合成乙', '合成丙注射液', '注射用合成丙', '合成丁注射液'), 1)]
+        for record in self.records:
+            ingredient = labels.name_form(record['主表']['通用名称'])[0]
+            record['主表']['成份'] = '合成成份'
+            for category in record['分类路径']:
+                category.update(成分ID=ingredient, 成分名称=ingredient)
+        self.write_source()
+        package = self.package()
+        sections = ['成分', '用法用量', '规格']
+        for name, level, label in (
+                ('０．９％合成甲注射液', 'name_variant', '1'),
+                ('（10mg）合成甲注射液', 'name_variant', '1'),
+                ('100ml:5g合成甲注射液', 'name_variant', '1'),
+                ('5-合成甲注射液', None, None),
+                ('合成乙注射液', 'form_variant', '2'),
+                ('10mg注射用合成乙', 'name_variant', '2'),
+                ('注射用合成丁', 'form_variant', '5'),
+                ('合成丙注射液', 'name', '3')):
+            with self.subTest(name=name):
+                found = package.find(dict(name=name, route='静脉滴注'), sections, allow_variants=True)
+                self.assertEqual(found['selection'].get('level'), level)
+                self.assertEqual(found['selection'].get('label_id'), 'site_a:' + label if label else None)
+                if level not in labels.VARIANT_LEVELS:
+                    continue
+                self.assertEqual([h['section'] for h in found['results']], ['成分'])
+                refs = registry()
+                with patch.object(tools, 'label_package', return_value=(package, [])):
+                    dose = tools.label_sections(dict(name=name, sections=['用法用量', '规格']), refs)
+                dose_hits = dose['results']
+                if level != 'form_variant':
+                    self.assertEqual(dose_hits, [])
+                    self.assertEqual(refs.delivery_windows, {})
+                    continue
+                hit, = dose_hits
+                checker_hit, = provider(package=package)(dict(name=name), dict(sections=['用法用量']))['results']
+                for delivery in (hit, _source_row(checker_hit, 'label')):
+                    self.assertEqual(delivery['locator']['level'], 'ingredient')
+                    self.assertEqual(delivery['locator']['label_id'], found['selection']['label_id'])
+                    self.assertIn('仅成分一致，非同一产品，仅供参考', delivery['title'])
+                    self.assertTrue(delivery['source_ref'])
+                self.assertEqual(hit['match_level'], labels.LEVEL_LABEL['ingredient'])
+                self.assertIn(hit['source_ref'], refs.delivery_windows)
+        for product in (dict(name='合成乙注射液', route='口服'),
+                        dict(name='合成乙注射液', approval_number='H00000001'),
+                        dict(name='合成乙注射液', ingredient_qualifier='合成改型'),
+                        dict(name='合成乙注射液', dosage_form='口服溶液')):
+            disabled = package.find(product, sections)
+            self.assertEqual(package.find(product, sections, allow_variants=True), disabled)
+
+    def test_variants_require_unqualified_name_and_compatible_form_or_route(self):
+        self.records = [self.record('1', '合成甲注射液', '通过'),
+                        self.record('2', '合成乙注射液（含氯化钠）', '通过')]
+        self.write_source()
+        package = self.package()
+        for row in (
+                dict(name='5%合成甲注射液（含氯化钠）', route='静滴'),
+                dict(name='5%合成甲注射液（不含防腐剂）', route='静滴'),
+                dict(name='5%合成乙注射液', route='静滴'),
+                dict(name='10mg合成甲')):
+            with self.subTest(row=row):
+                self.assertEqual(package.find(row, ['禁忌'], allow_variants=True),
+                                 package.find(row, ['禁忌']))
+        for row in (dict(name='10mg合成甲', route='静滴'),
+                    dict(name='5%合成甲注射液（集采）', route='肌肉注射')):
+            with self.subTest(row=row):
+                self.assertEqual(package.find(row, [], allow_variants=True)['selection']['level'], 'name_variant')
+
+    def test_variants_require_a_positively_compatible_route(self):
+        self.records = [self.record('1', '合成甲注射液', '通过'),
+                        self.record('2', '注射用合成乙', '通过')]
+        self.write_source()
+        package = self.package()
+        for name, level in (('5%合成甲注射液', 'name_variant'), ('5%合成乙注射液', 'form_variant')):
+            for route in ('静脉滴注', '静滴', '静注', 'iv', '肌注', '肌肉注射', '皮下', '泵入', '封管'):
+                with self.subTest(name=name, route=route):
+                    found = package.find(dict(name=name, route=route), [], allow_variants=True)
+                    self.assertEqual(found['selection'].get('level'), level)
+            for route in (None, '外用', '涂患处', '口服', '静滴后口服', '未知途径'):
+                with self.subTest(name=name, route=route):
+                    found = package.find(dict(name=name, route=route), ['成份'], allow_variants=True)
+                    self.assertEqual(found['reason_codes'], ['no_drug_label'])
+                    self.assertFalse(found['results'])
+        row = dict(name='5%合成甲注射液', route='静滴', route_raw='涂患处')
+        self.assertEqual(package.find(row, ['成份'], allow_variants=True), package.find(row, ['成份']))
+
     def test_missing_and_empty_qc_are_excluded(self):
         del self.records[0]['质检']
         self.records[1]['质检'] = None

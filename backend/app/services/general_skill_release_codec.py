@@ -59,7 +59,7 @@ _VERSION_HOST = frozenset("""
 """.split())
 _META_CONTENT = frozenset("""
     schema_version brief coverage environment_requirements evidence_required
-    table_review_contract form_source
+    table_review_contract form_source target_label_matching_policy
 """.split())
 _META_HOST = frozenset("""
     general_authoring_draft_id general_authoring_session_id request_id confirmation_id

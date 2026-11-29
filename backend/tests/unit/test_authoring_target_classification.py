@@ -259,7 +259,7 @@ class TargetScopeOwnerLifecycle(unittest.TestCase):
         row['raw_fields'].update(drug_name='合成甲片',route='口服')
         text = '合成匹配原文'
         package = SimpleNamespace(version='x',sqlite_sha256='a',_cache_key=[None,'{}'],
-            find=lambda *a:dict(reason_codes=[],results=[dict(locator={'label_id':'1'},section='成份',text=text)]))
+            find=lambda *a, **kw:dict(reason_codes=[],results=[dict(locator={'label_id':'1'},section='成份',text=text)]))
         registry = Mock()
         registry.delivery_windows = {'p':dict(text=text,source=dict(document_id='label:x:1',chunk_id='1#成份'),
             start=0,end=len(text))}
@@ -343,7 +343,7 @@ class TargetScopeOwnerLifecycle(unittest.TestCase):
                                      channel='confirmed_label')
                     local = [dict(section_name='用法用量', source_ref=hit, content=text, section_complete=not damaged,
                                   physical_source=physical, **meta)] if protected else []
-                    def read_product(reader, *args):
+                    def read_product(reader, *args, **kwargs):
                         reader.documents = docs
                         return dict(results=local, selection=choice, matched_doc_ids=['d'], reason_codes=reasons, **limits)
                     stack.enter_context(patch.object(LabelReader, 'read_product', autospec=True, side_effect=read_product))
@@ -501,7 +501,10 @@ class TargetScopeOwnerLifecycle(unittest.TestCase):
             stack.enter_context(patch.object(compile_owner,'project_generation',side_effect=lambda g:dict(prepared_hash=g['prepared_hash'],checks_review_hash=g['checks_review_hash'])))
             prepared=bridge.prepare_bridge(None,form_draft_id='form',expected_revision=7,user_id='u')
             g=deepcopy(row['generation_json']['generations'][-1])
-            self.assertEqual(g['target_scope_receipts'][ref['scope_key']]['receipt'],semantic)
+            saved_scope = g['target_scope_receipts'][ref['scope_key']]
+            self.assertEqual(saved_scope['receipt'],semantic)
+            self.assertEqual(saved_scope[sources.TARGET_LABEL_MATCHING_KEY],sources.TARGET_LABEL_MATCHING_POLICY)
+            self.assertTrue(all(i.get('label_variant_lookup') for i in semantic['classification_result']['identities']))
             stack.enter_context(patch.object(compile_owner,'_result',return_value=None))
             stack.enter_context(patch('app.services.authoring_bundle_asset_service.verify_upload_sources'))
             stack.enter_context(patch('app.services.authoring_bundle_asset_service.restore_bundle',return_value={}))

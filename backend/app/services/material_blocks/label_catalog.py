@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
+from functools import lru_cache
 import json
 import re
 
@@ -11,6 +12,7 @@ from app.services.document_identity_extractor import digest, snapshot
 from app.services.document_file_identity_service import confirmation_state, file_matches_sql, automatic_review_sql
 from app.services.label_specification import specifications_match
 from app.services.patient_record_medication_vocabulary import strip_name_notes, normalize_width
+from app.services.terminology_vocabulary import load_seed, match_key, match_term
 
 _PURPOSE = ContextVar('host_confirmed_label_read', default=None)
 _LEGACY_MATCHING = ContextVar('legacy_label_matching', default=False)
@@ -60,6 +62,7 @@ INHALATION_FORMS = {
 }
 INHALATION_SUFFIXES = tuple(sorted(INHALATION_FORMS, key=len, reverse=True))
 INHALATION_ROUTE = {'吸入', '吸入给药', '经口吸入', '雾化', '雾化吸入', '吸入用', 'inhalation', 'nebulization'}
+_INJECTABLE_FORMS = {'注射用', '注射液', '注射剂', '注射用浓溶液'}
 
 
 @contextmanager
@@ -114,6 +117,35 @@ def name_family(name):
     return re.sub(r'(?:\([^()]+\))+$', '', name)
 
 
+# Only explicit concentrations/strengths; keep numeric drug names and qualifiers.
+_AMOUNT = r'(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)'
+_STRENGTH = _AMOUNT + r'(?:mg|μg|ug|mcg|g|ml|l|iu|毫克|微克|克|毫升|升|国际单位|单位)'
+_COMPOUND_STRENGTH = _STRENGTH + r'(?:[:/]' + _STRENGTH + r')?'
+_LEADING_STRENGTH = re.compile(
+    r'^(?:' + _AMOUNT + r'%(?=[^\W\d_])|' + _COMPOUND_STRENGTH + r'(?=[\u3400-\u9fff])'
+    + r'|\((?:' + _AMOUNT + r'%|' + _COMPOUND_STRENGTH + r')\)(?=[^\W\d_]))')
+_INJECTION_VARIANTS = {'注射液': '注射用', '注射用': '注射液'}
+
+
+def name_variants(base, form):
+    """Ordered classification candidates. Never change the original identity."""
+    stem = _LEADING_STRENGTH.sub('', base)
+    if stem != base:
+        if stem.startswith('注射用'):
+            stem, inferred, _ = name_form(stem)
+            if form and norm(form) != norm(inferred):
+                return
+            yield 'name_variant', stem, inferred
+            if alternate := _INJECTION_VARIANTS.get(inferred):
+                yield 'form_variant', stem, alternate
+            return
+        yield 'name_variant', stem, form
+    if alternate := _INJECTION_VARIANTS.get(form):
+        yield 'form_variant', base, alternate
+        if stem != base:
+            yield 'form_variant', stem, alternate
+
+
 def route(value):
     key = norm(value)
     if not _LEGACY_MATCHING.get() and key in INHALATION_ROUTE:
@@ -131,10 +163,38 @@ def route(value):
 
 def route_matches_form(form, requested_route):
     oral = form in {'片', '胶囊', '颗粒', '口服溶液', '口服液', '肠溶片', '肠溶胶囊', '缓释片', '分散片', '咀嚼片', '干混悬剂', '混悬液', '散剂', '散'}
-    injectable = form in {'注射用', '注射液', '注射剂', '注射用浓溶液'}
     return (not requested_route or requested_route == 'oral' and oral
-        or requested_route in {'iv', 'im', 'sc'} and injectable
+        or requested_route in {'iv', 'im', 'sc'} and form in _INJECTABLE_FORMS
         or not _LEGACY_MATCHING.get() and requested_route == 'inhalation' and norm(form) in INHALATION_FORMS)
+
+
+@lru_cache(maxsize=1)
+def _variant_route_seed():
+    return load_seed()
+
+
+def variant_form_matches(form, candidate_form, requested_route):
+    candidate_form = norm(candidate_form)
+    if not requested_route or not candidate_form or (form and norm(form) != candidate_form):
+        return False
+    key = match_key(str(requested_route))
+    term = match_term(requested_route, 'route', _variant_route_seed())
+    if candidate_form in _INJECTABLE_FORMS:
+        # Both meanings of iv are compatible. Legacy record values outside the
+        # seed permit injectable classification without claiming an IV route.
+        return (term['status'] == 'matched' and term.get('is_injection', False)
+                or term['status'] == 'ambiguous' and set(term.get('candidates', ())) == {'iv_drip', 'iv_injection'}
+                or key in {'肌注', '皮下', '泵入', '封管', '管路冲洗'})
+    if key in {'外用', '涂患处'}:
+        return candidate_form in {'乳膏', '软膏', '凝胶'}
+    if key in INHALATION_ROUTE:
+        return candidate_form in INHALATION_FORMS
+    return term['status'] == 'matched' and route_matches_form(candidate_form, term['concept_id'])
+
+
+def unresolved_name_notes(notes):
+    return [n for n in notes if not re.fullmatch(
+        r'\((?:国采|集采|省集采|省采|非集采|非国采)\)', normalize_width(n))]
 
 
 def product_input(row):
@@ -147,7 +207,7 @@ def product_input(row):
         specifications=row.get('specifications') or row.get('specification') or row.get('specification_raw') or row.get('strength'),
         manufacturer=row.get('manufacturer'), marketing_authorization_holder=row.get('marketing_authorization_holder'),
         approval_number=row.get('approval_number'), ingredient_qualifier=row.get('ingredient_qualifier'),
-        notes=[n for n in notes if not re.fullmatch(r'\((?:国采|集采|省集采|省采|非集采|非国采)\)', normalize_width(n))])
+        notes=unresolved_name_notes(notes))
 
 
 def group_key(row):
@@ -180,32 +240,38 @@ def qualifies(row, conn=None):
     return None
 
 
-def select(row, documents, preferences=None, hospital_id=None):
-    """Pure exact selection; negative cards are diagnostic metadata, never evidence."""
+def select(row, documents, preferences=None, hospital_id=None, *, variant=None):
+    """Select against one spelling; negative cards are diagnostic metadata, never evidence."""
     request = product_input(row)
-    named = [d for d in documents if related(row, d['card'])]
+    if variant:
+        _, base, form = variant
+        raw_route = row.get('route_raw') or row.get('route')
+        request.update(generic_name=base, dosage_form=form)
+        named = [d for d in documents if name_form(d['card']['product'].get('generic_name'))[0] == base]
+    else:
+        named = [d for d in documents if related(row, d['card'])]
     reasons = []
     exact = []
     for d in named:
         p = d['card']['product']
-        _, card_form, _ = name_form(p.get('generic_name'))
+        card_name, card_form, notes = name_form(p.get('generic_name'))
         form = canonical_form(p.get('dosage_form') or card_form)
         if request['approval_number'] and not approval_numbers_match(request['approval_number'], p.get('approval_number')):
             continue
         if any(request.get(k) and norm(request[k]) != norm(p.get(k)) for k in
                ('manufacturer', 'marketing_authorization_holder', 'ingredient_qualifier')):
             continue
-        card_name = name_form(p.get('generic_name'))[0]
         if (request['generic_name'] != card_name and
                 (request['generic_name'] != name_family(request['generic_name'])
                  or request['generic_name'] != name_family(card_name))):
             continue  # Approval number never erases a contradictory drug name.
-        if request['dosage_form'] and norm(request['dosage_form']) != norm(form):
-            continue
-        # Injectable dosage forms alone do not authorize a particular injection route.
-        if request['route']:
-            if not route_matches_form(form, request['route']):
+        if variant:
+            if (unresolved_name_notes(notes)
+                    or not variant_form_matches(request['dosage_form'], form, raw_route)):
                 continue
+        elif ((request['dosage_form'] and norm(request['dosage_form']) != norm(form))
+              or (request['route'] and not route_matches_form(form, request['route']))):
+            continue
         specs = request['specifications']
         if not specifications_match(specs, p.get('specifications') or []):
             continue
@@ -344,6 +410,46 @@ def catalog_choice(row, docs, prefs, hospital, complete):
             # Only superseded/excluded/unreadable cards: absence is not provable.
             choice['reason_codes'] = ['label_catalog_unavailable']
     return choice
+
+
+def classification_variant(row, docs, prefs, hospital, incomplete=()):
+    request = product_input(row)
+    _, named_form, _ = name_form(row.get('name') or row.get('name_raw'))
+    if (request['approval_number'] or request['notes'] or request['ingredient_qualifier'] or
+            (named_form and norm(named_form) != norm(request['dosage_form']))):
+        return None
+    variants = tuple(name_variants(request['generic_name'], request['dosage_form']))
+    if not variants:
+        return None
+
+    for variant in variants:
+        choice = select(row, docs, prefs, hospital, variant=variant)
+        if not choice['candidates']:
+            continue
+        level, _, _ = variant
+        choice['variant_level'] = level
+        if choice['selection_reason']:
+            choice['selection_reason'] = level
+        return choice
+
+    bases = {name_family(base) for _, base, _ in variants}
+
+    def related_variant(card):
+        name, _, _ = name_form(card['product'].get('generic_name'))
+        stem = _LEADING_STRENGTH.sub('', name)
+        if stem != name:
+            stem, _, _ = name_form(stem)
+        return name_family(stem) in bases
+
+    # With no hospital card selected, an incomplete product need only establish
+    # the drug family to block package fallback.
+    if any(d['reason'] == 'label_unconfirmed' and related_variant(d['card']) for d in docs):
+        reason = 'label_unconfirmed'
+    elif any(related_variant(card) for card in incomplete):
+        reason = 'label_catalog_identity_incomplete'
+    else:
+        return None
+    return dict(selected=None, candidates=[], reason_codes=[reason], selection_reason=None)
 
 
 def freeze(conn, run_id, actor, rows):

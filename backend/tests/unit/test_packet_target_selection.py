@@ -98,6 +98,45 @@ def replay_runtime_scope(snapshot, result, version, *, sample_receipt=None):
 
 
 class TargetSelection(unittest.TestCase):
+    def test_fresh_material_uses_selected_skill_version_policy_and_saved_receipts_keep_theirs(self):
+        from app.services import packet_classification_sources as sources
+        from app.services import packet_v2_contract as contract
+        from app.services.general_task_service import freeze_packet_run_options
+        from app.services.patient_record_publish_service import version_fingerprint
+        from app.services.per_check_packet_contract import INTERNAL_KEY
+
+        version = sample.version(1)
+        declaration = declared('SYNTHETIC')
+        declaration.update(source_set_refs=['target:SYNTHETIC'], guideline_locators=[], definition_basis='drug_label')
+        version['skill_config']['material_plan']['fact_preparation']['classifications'] = [declaration]
+        version['tool_runtime_tools'] = dict(schema_version='tool_runtime_tools_v1', enabled_tools=['read_drug_label'])
+        version['authoring_meta_json'] = version['authoring_meta']
+        route = dict(**sample.ROUTE, capacity_contract=sample.frozen()['capacity_contract'])
+        identity = dict(identity_id='new-material-drug', purpose='target')
+        for enabled in (False, True, False):
+            with self.subTest(enabled=enabled), patch.object(contract, 'freeze_route', return_value=route), \
+                    patch('app.services.per_check_packet_retrieval.freeze_references', return_value=[]):
+                selected = deepcopy(version)
+                selected['skill_version_id'] = 'new' if enabled else 'old'
+                if enabled:
+                    selected['authoring_meta'][sources.TARGET_LABEL_MATCHING_KEY] = sources.TARGET_LABEL_MATCHING_POLICY
+                selected['authoring_meta_json'] = selected['authoring_meta']
+                options = {}
+                freeze_packet_run_options(selected, 'new-record-run', options)
+                frozen = options[INTERNAL_KEY]
+                self.assertEqual(frozen['classification_request_contract'], classes.NAME_INFERENCE_CONTRACT)
+                self.assertEqual(sources.TARGET_LABEL_MATCHING_KEY in contract.bound_content(frozen), enabled)
+                with sources.matching_policy(frozen):
+                    self.assertEqual(sources.target_variants(identity), enabled)
+                    self.assertFalse(sources.target_variants(dict(identity, purpose='background')))
+                if enabled:
+                    self.assertNotEqual(frozen['content_hash'], version_fingerprint(version))
+        for saved_variant in (False, True):
+            receipt = dict(classification_request_contract=classes.NAME_INFERENCE_CONTRACT,
+                identities=[dict(identity, **({'label_variant_lookup': True} if saved_variant else {}))])
+            with sources.replay_target_matching(receipt):
+                self.assertEqual(sources.target_variants(identity), saved_variant)
+
     def test_new_and_reused_runs_follow_the_selected_version_even_after_rollback(self):
         from app.services import packet_target_selection as target
         snapshot, declaration, classification = fixture()

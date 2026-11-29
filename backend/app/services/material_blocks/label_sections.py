@@ -166,21 +166,27 @@ class LabelReader:
             return dict(results=[], matched_doc_ids=[], reason_codes=['label_medication_not_frozen'], selection={})
         return self.read_choice(choice, sections)
 
-    def read_product(self, row, sections):
+    def read_product(self, row, sections, *, allow_variants=False):
         """Generic tool selection over the run's frozen, actor-readable card catalogue."""
         from app.services.material_blocks import label_catalog as cards
+        from app.services.label_package_fallback import classification_catalog_choice
         try:
             self.scope = cards.load_tool_scope(self.conn, self.run_id, self.actor)
         except ValueError as exc:
             return dict(results=[], matched_doc_ids=[], reason_codes=[str(exc)], selection={})
         self.documents = self.scope['documents']
-        choice = cards.catalog_choice(row, self.documents, self.scope['preferences'],
-            self.scope['hospital_id'], cards.identities_complete(self.scope['incomplete_identities'], row)
-            if 'incomplete_identities' in self.scope else self.scope['catalog_complete'])
+        incomplete = self.scope.get('incomplete_identities', ())
+        choice = classification_catalog_choice(row, self.documents, self.scope['preferences'],
+            self.scope['hospital_id'], cards.identities_complete(incomplete, row)
+            if 'incomplete_identities' in self.scope else self.scope['catalog_complete'],
+            allow_variants=allow_variants, incomplete=incomplete)
         choice.pop('selected')
         # Draft identities are not exposed by the generic tool.
         if 'label_unconfirmed' in choice['reason_codes']:
             choice['candidates'] = []
+        if choice.get('variant_level'):
+            from app.services.label_library import variant_sections
+            sections = variant_sections(sections)
         return self.read_choice(choice, sections)
 
     def read_choice(self, choice, sections):
@@ -201,6 +207,9 @@ class LabelReader:
         except ValueError as exc:
             return dict(results=[], matched_doc_ids=[], reason_codes=[str(exc)], selection=selection)
         present = {r['section_name'] for r in results}
+        if level := choice.get('variant_level'):
+            for hit in results:
+                hit['variant_level'] = level
         if sections is None and not present & DOSE:
             reasons.append('label_dosage_missing')
         if sections is None and not present & PEDIATRIC:
