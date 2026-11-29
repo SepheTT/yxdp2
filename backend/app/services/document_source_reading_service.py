@@ -233,11 +233,14 @@ def read_bound_projection_availability(
                 raise ValueError('projection receipt mismatch')
         except ValueError as exc:
             raise DocumentSourceReadingError('reading_projection_availability_invalid') from exc
+    from app.services.document_ocr_quality import EXCLUDED_PAGES
+    ocr_pages = (stats or {}).get(EXCLUDED_PAGES) or []
     return {
         'schema_version': 'bound-projection-availability/v1',
         **scope,
         'evidence_role': 'availability_only',
-        'excluded_page_numbers': list(receipt['excluded_page_numbers']) if receipt else [],
+        'excluded_page_numbers': sorted(set((receipt or {}).get('excluded_page_numbers', [])) | set(ocr_pages)),
+        **({EXCLUDED_PAGES: ocr_pages} if ocr_pages else {}),
         'reason_codes': list(receipt['reason_codes']) if receipt else [],
         'receipt_hash': receipt['receipt_hash'] if receipt else None,
         'projected_unit_count': int(stats.get('chunk_count') or 0),
@@ -2493,6 +2496,8 @@ def read_exact_source_pages(conn, *, context, authorization_context, pages, budg
     if ir.get("ir_hash") != context.get("document_ir_hash") or ir.get("source_file_sha256") != context.get("source_file_sha256"):
         raise DocumentSourceReadingError("source_pages_identity_invalid")
     projection = load_retrieval_projection(record, document_ir=ir)
+    from app.services.document_ocr_quality import EXCLUDED_PAGES
+    excluded = set((projection.get("chunk_policy") or {}).get(EXCLUDED_PAGES, []))
     members = [c for c in projection["chunks"] if c.get("page_no") in pages and c.get("retrieval_tier") == "canonical"]
     from app.services.document_ingest_contract import analyze_search_text
     terms = list(dict.fromkeys(t for t in analyze_search_text(query).split() if len(t) > 1))[:64]
@@ -2533,6 +2538,7 @@ def read_exact_source_pages(conn, *, context, authorization_context, pages, budg
     complete = not missing and all(c["chunk_id"] in seen for c in members)
     return {"citeable_units": units, "action": "exact_pages", "requested_pages": pages,
         "status": "complete_page_members" if complete else "partial_page_members",
-        "missing_pages": missing, "omitted_complete_unit_count": len([c for c in members if c["chunk_id"] not in seen]),
+        "missing_pages": missing, **({EXCLUDED_PAGES: sorted(excluded.intersection(pages))} if excluded else {}),
+        "omitted_complete_unit_count": len([c for c in members if c["chunk_id"] not in seen]),
         "group_not_fully_read": any(u.get("reading_status") == "group_not_fully_read" for u in units),
         "absence_inference_allowed": False, "consumed_bytes": budget.consumed_bytes, "action_count": budget.action_count}

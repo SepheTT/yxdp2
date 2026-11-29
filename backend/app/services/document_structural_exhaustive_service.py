@@ -246,6 +246,9 @@ def execute_section_or_list_exhaustive(
             "structural_anchor_not_found" if not matches else "structural_anchor_ambiguous"
         )
     node = matches[0]
+    from app.services.document_ocr_quality import EXCLUDED_PAGES
+    if node.get("start_page_number") in (retrieval_projection.get("chunk_policy") or {}).get(EXCLUDED_PAGES, []):
+        return structural_limitation("structural_anchor_unresolved")
     eligibility = str(node.get("eligibility") or "")
     if eligibility == "unresolved":
         return structural_limitation("structural_anchor_unresolved")

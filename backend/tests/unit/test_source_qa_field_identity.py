@@ -798,6 +798,7 @@ class EntryTests(unittest.TestCase):
     def test_only_new_source_qa_acceptance_opts_into_policy(self):
         with patch("app.services.agent_controlled_excerpt_contract_service.build_composable_qfo_contract",
                    return_value=None) as build, patch.object(source_qa_service, "fetch_all", return_value=[]), \
+             patch.object(source_qa_service, "_freeze_ocr_coverage", return_value=[]), \
              patch("app.services.source_qa_service.freeze", return_value={}) as frozen, \
              patch("app.services.label_qa_source_service.freeze_source", return_value=None), \
              patch("app.core.config.get_settings") as settings:

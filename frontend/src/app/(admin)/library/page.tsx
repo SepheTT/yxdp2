@@ -485,6 +485,10 @@ export default function LibraryPage() {
       documentKnowledgeRecoveryBusy={recoveringFileIds.includes(selectedFile.file_id)}
       documentKnowledgeRecoveryError={recoveryErrors[selectedFile.file_id] ?? null}
       onAskDocument={handleAskDocument}
+      onUploadClearCopy={canUpload ? () => {
+        selectFile(null);
+        setUploadOpen(true);
+      } : undefined}
       onOrganizeByTarget={handleOrganizeByTarget}
       askDocumentBusy={openingChat}
       documentKnowledgeProjection={selectedDocumentProjection}

@@ -258,7 +258,7 @@ def load_document_ir(conn: Any, parse_run_id: str) -> dict[str, Any]:
     row = fetch_one(
         conn,
         """SELECT parse_run_id, source_document_id, document_ir_hash, artifact_paths_json,
-                  raw_artifact_hash, coverage_state_hash, parse_status
+                  raw_artifact_hash, coverage_state_hash, parse_status, ocr_quality_json
              FROM document_parse_runs WHERE parse_run_id = %s""",
         (run_key,),
     )
@@ -275,6 +275,7 @@ def load_document_ir(conn: Any, parse_run_id: str) -> dict[str, Any]:
         "parse_run_id": run_key,
         "source_document_id": row.get("source_document_id"),
         "document_ir": loaded.get(DOCUMENT_IR_FILE) or {},
+        "ocr_quality": loads_json(row.get("ocr_quality_json"), None),
         "source_packet": loaded.get(SOURCE_PACKET_FILE) or {},
         "structural_packet": loaded.get(STRUCTURAL_PACKET_FILE) or {},
         "structure_map": loaded.get(STRUCTURE_MAP_FILE) or {},
@@ -289,7 +290,9 @@ def load_document_ir(conn: Any, parse_run_id: str) -> dict[str, Any]:
     }
 
 
-def load_document_ir_view(conn: Any, parse_run_id: str, *, shared: bool = False) -> dict[str, Any]:
+def load_document_ir_view(
+    conn: Any, parse_run_id: str, *, shared: bool = False, include_unreliable: bool = False,
+) -> dict[str, Any]:
     """Load only the immutable Document IR needed by retrieval hydration.
 
     The full repository loader verifies every parse artifact, including the raw
@@ -302,13 +305,14 @@ def load_document_ir_view(conn: Any, parse_run_id: str, *, shared: bool = False)
     ``shared=True`` returns a per-process cached view keyed by the DB-pinned
     identity and the file's mtime/size, so retrieval stops re-reading and
     re-hashing large IRs on every query. Shared views are read-only for callers.
+    Evidence consumers see only admitted pages. Offline audit can read raw IR.
     """
     run_key = str(parse_run_id or "").strip()
     if not run_key:
         raise DocumentIrRepositoryError("parse_run_id_required")
     row = fetch_one(
         conn,
-        """SELECT parse_run_id, source_document_id, document_ir_hash, artifact_paths_json
+        """SELECT parse_run_id, source_document_id, document_ir_hash, artifact_paths_json, ocr_quality_json
              FROM document_parse_runs WHERE parse_run_id = %s""",
         (run_key,),
     )
@@ -322,6 +326,8 @@ def load_document_ir_view(conn: Any, parse_run_id: str, *, shared: bool = False)
     if not document_ir_path or not expected_file_hash:
         raise DocumentIrRepositoryError("document_ir_artifact_identity_missing")
     expected_ir_hash = str(row.get("document_ir_hash") or "").strip()
+    from app.services.document_ocr_quality import filter_ir_for_ocr_quality, unreliable_pages
+    pages = [] if include_unreliable else unreliable_pages(loads_json(row.get("ocr_quality_json"), None))
     cache_key = None
     if shared:
         try:
@@ -330,7 +336,7 @@ def load_document_ir_view(conn: Any, parse_run_id: str, *, shared: bool = False)
             stat = None
         if stat is not None:
             cache_key = (run_key, str(row.get("source_document_id") or ""), document_ir_path,
-                         expected_file_hash, expected_ir_hash, stat.st_mtime_ns, stat.st_size)
+                         expected_file_hash, expected_ir_hash, tuple(pages), stat.st_mtime_ns, stat.st_size)
             with _SHARED_VIEWS_LOCK:
                 cached = _SHARED_VIEWS.get(cache_key)
                 if cached is not None:
@@ -344,7 +350,7 @@ def load_document_ir_view(conn: Any, parse_run_id: str, *, shared: bool = False)
     view = {
         "parse_run_id": run_key,
         "source_document_id": row.get("source_document_id"),
-        "document_ir": document_ir,
+        "document_ir": filter_ir_for_ocr_quality(document_ir, pages),
         "artifact_paths": artifact_paths,
     }
     if cache_key is not None and cache_key[-1] <= _SHARED_VIEWS_MAX_FILE_BYTES:

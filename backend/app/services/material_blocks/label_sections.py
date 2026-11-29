@@ -19,7 +19,7 @@ DOSE = frozenset(('用法用量','DOSAGE AND ADMINISTRATION'))
 PEDIATRIC = frozenset(('儿童用药','USE IN SPECIFIC POPULATIONS'))
 
 
-def split_sections(text):
+def split_sections(text, *, include_empty=False):
     """Offsets refer to original text. English subsections/TOC are not boundaries."""
     normal, positions = _compact(text, keep_space=True)
     headings = []
@@ -41,8 +41,12 @@ def split_sections(text):
     sections = []
     for n, (start, body, name) in enumerate(headings):
         end = headings[n+1][0] if n+1 < len(headings) else len(text)
-        if text[body:end].strip():
-            sections.append(dict(section_name=name, start=start, end=end, content=text[start:end]))
+        has_body = bool(text[body:end].strip())
+        if has_body or include_empty:
+            section = dict(section_name=name, start=start, end=end, content=text[start:end])
+            if include_empty:
+                section['has_body'] = has_body
+            sections.append(section)
     return sections
 
 
@@ -118,6 +122,23 @@ def assemble(chunks):
         spans.append((offset, len(text), hit, overlap))
         previous = (hit.get('source_unit_id'), end) if type(end) is int else None
     return text, spans
+
+
+def split_at_ocr_gaps(chunks, excluded_pages):
+    """Keep projection order and pair each segment with the excluded pages after it."""
+    start, previous_page = 0, None
+    for index, chunk in enumerate(chunks):
+        page = chunk.get('page_no')
+        if type(page) is not int:
+            continue
+        if previous_page is not None:
+            missing = [n for n in excluded_pages if previous_page < n < page]
+            if missing:
+                yield chunks[start:index], missing
+                start = index
+        previous_page = page
+    if chunks:
+        yield chunks[start:], [n for n in excluded_pages if previous_page is not None and previous_page < n]
 
 
 class LabelReader:
@@ -234,8 +255,11 @@ class LabelReader:
                     if prior['section_name']==name:prior['section_complete']=False
                 continue
             results.append(dict(source_ref=receipt.source_ref,doc_id=doc['doc_id'],doc_title=window['document_name'],
-                page_no=physical['page_no'],section_name=name,section_complete=name not in failed_sections,content=excerpt,
+                page_no=physical['page_no'],section_name=name,
+                section_complete=window['section_complete'] and name not in failed_sections,content=excerpt,
                 card_revision=doc['card_revision'],source_version=doc['source_version']))
+            if window.get('excluded_page_numbers'):
+                results[-1]['excluded_page_numbers'] = window['excluded_page_numbers']
             if self.registry.windowed_delivery:
                 results[-1].update(delivered_start=start,delivered_end=physical['end'])
             if getattr(self,'include_physical',False):

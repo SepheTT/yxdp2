@@ -382,6 +382,7 @@ class CanonicalIngestFenceWiringTests(unittest.TestCase):
                 "heartbeat:start",
                 "resolve_parse_run",
                 "fence",
+                "fence",
                 "stage:local",
                 "fence",
                 "stage:remote",

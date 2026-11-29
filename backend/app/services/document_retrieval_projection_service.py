@@ -30,6 +30,7 @@ from app.services.document_ingest_contract import (
     retrieval_projection_identity_hash,
     unicode_tokenizer_v1,
 )
+from app.services.document_ocr_quality import EXCLUDED_PAGES, filter_ir_for_ocr_quality
 from app.services.document_structure_contract import (
     graph_qa_eligible, FIGURE_CAPTION_POLICY, FIGURE_TEXT_POLICY, FIGURE_TEXT_KIND, figure_text_binding, figure_text_from_ref,
 )
@@ -1364,6 +1365,12 @@ def projection_v3_identity_hash(
             raise ProjectionV3Error("table_continuation_policy_unsupported")
         base_identity = canonical_hash({"base_projection_identity_hash": base_identity,
                                         "table_continuation_policy": continuation_policy})
+    pages = chunk_policy.get(EXCLUDED_PAGES, [])
+    if (not isinstance(pages, list) or any(type(p) is not int or p < 1 for p in pages)
+            or pages != sorted(set(pages))):
+        raise ProjectionV3Error("projection_ocr_pages_invalid")
+    if pages:
+        base_identity = canonical_hash({"base_projection_identity_hash": base_identity, EXCLUDED_PAGES: pages})
     if not str(table_page_safety_hash or "").strip():
         return base_identity
     return canonical_hash(
@@ -1494,6 +1501,7 @@ def build_document_retrieval_projection_v3(
     parent_max_tokens: int = DEFAULT_V3_PARENT_MAX_TOKENS,
     table_page_safety: dict[str, Any] | None = None,
     figure_text_policy: str | None = None,
+    ocr_excluded_pages: list[int] | None = None,
 ) -> dict[str, Any]:
     """Build Projection v3 without writing local/PG/Qdrant state."""
     from app.services.document_structure_annotation_service import (
@@ -1525,6 +1533,8 @@ def build_document_retrieval_projection_v3(
     if str(structure_annotation.get("parse_run_id") or "") != run_key:
         raise ProjectionV3Error("annotation_parse_run_scope_mismatch")
 
+    ocr_pages = ocr_excluded_pages or []
+    document_ir = filter_ir_for_ocr_quality(document_ir, ocr_pages)
     safety_hash = ""
     if table_page_safety is not None:
         from app.services.document_table_page_safety_service import (
@@ -1550,6 +1560,8 @@ def build_document_retrieval_projection_v3(
         "body_source_policy": BODY_SOURCE_POLICY,
         "table_continuation_policy": TABLE_CONTINUATION_POLICY,
     }
+    if ocr_pages:
+        chunk_policy[EXCLUDED_PAGES] = ocr_pages
     if figure_text_policy not in {None, FIGURE_TEXT_POLICY}:
         raise ProjectionV3Error("figure_text_policy_invalid")
     if figure_text_policy:
@@ -1568,6 +1580,24 @@ def build_document_retrieval_projection_v3(
         (str(item.get("unit_kind") or ""), str(item.get("unit_id") or "")): item
         for item in structure_annotation.get("unit_annotations") or []
     }
+    if ocr_pages:
+        # Keep context for sections with a wholly reliable span and ancestry.
+        # A title or structural boundary from an excluded page cannot be
+        # inherited by otherwise reliable evidence.
+        nodes = {node["structure_node_id"]: node for node in structure_annotation.get("structure_nodes", [])}
+        keep = set()
+        for node in nodes.values():
+            owner = node
+            while owner:
+                start, end = owner.get("start_page_number"), owner.get("end_page_number")
+                if type(start) is not int or type(end) is not int or any(start <= page <= end for page in ocr_pages):
+                    break
+                owner = nodes.get(owner.get("parent_node_id"))
+            else:
+                keep.add(node["structure_node_id"])
+        annotations = {key: item for key, item in annotations.items()
+                       if all(not item.get(field) or item[field] in keep for field in
+                              ("section_node_id", "semantic_group_node_id", "list_group_node_id"))}
     if table_page_safety is not None:
         # A retained unit remains usable without inherited headings.  Dropping
         # all annotation context is conservative and prevents an excluded-page
@@ -2243,6 +2273,8 @@ def build_document_retrieval_projection_v3(
         projection["table_page_safety_hash"] = safety_hash
         projection["stats"]["table_page_safety"] = table_page_safety
         projection["stats"]["table_page_safety_hash"] = safety_hash
+    if ocr_pages:
+        projection["stats"][EXCLUDED_PAGES] = ocr_pages
     projection["reading_groups"] = build_reading_groups(projection)
     group_by_chunk = {m["chunk_id"]: g["group_id"] for g in projection["reading_groups"] for m in g["members"]}
     for chunk in ordered:
@@ -2417,6 +2449,13 @@ def validate_document_retrieval_projection_v3(
         raise ProjectionV3Error("projection_identity_mismatch")
     if str(projection["projection_hash"]) != canonical_hash(_projection_v3_hash_payload(projection)):
         raise ProjectionV3Error("projection_hash_mismatch")
+    pages = (projection.get("chunk_policy") or {}).get(EXCLUDED_PAGES, [])
+    if pages != (projection.get("stats") or {}).get(EXCLUDED_PAGES, []):
+        raise ProjectionV3Error("projection_ocr_pages_mismatch")
+    if document_ir is not None:
+        if EXCLUDED_PAGES in document_ir and document_ir[EXCLUDED_PAGES] != pages:
+            raise ProjectionV3Error("projection_ocr_pages_mismatch")
+        document_ir = filter_ir_for_ocr_quality(document_ir, pages)
     from app.services.document_reading_group_service import validate_reading_groups
     try:
         validate_reading_groups(projection, document_ir=document_ir)
@@ -2490,6 +2529,8 @@ def validate_document_retrieval_projection_v3(
         raise ProjectionV3Error("projection_stats_mismatch")
     continuation_views: dict[str, dict[str, Any]] = {}
     for chunk in chunks:
+        if chunk.get("page_no") in pages:
+            raise ProjectionV3Error("projection_excluded_page_membership")
         ref = chunk.get("source_ref") or {}
         if ref.get("unit_kind") == FIGURE_TEXT_KIND:
             if (projection.get("chunk_policy", {}).get("figure_text_policy") != FIGURE_TEXT_POLICY

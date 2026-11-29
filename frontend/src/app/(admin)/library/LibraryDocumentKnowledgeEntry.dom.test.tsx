@@ -203,6 +203,7 @@ let identityView: Record<string, unknown> = {
 const identityPosts: Record<string, unknown>[] = [];
 let detailFetches = 0;
 let qualityScenario = false;
+let ocrScenario = false;
 let qualityReviewed = false;
 let qualityDetailFetches = 0;
 let releaseOldQualityDetail: (() => void) | null = null;
@@ -260,6 +261,15 @@ Object.defineProperty(globalThis, "fetch", {
     const detail = url.match(/\/library\/files\/(file-\d+)(\?|$)/);
     if (detail) {
       if (detail[1] === "file-1") detailFetches += 1;
+      if (ocrScenario && detail[1] === "file-1") {
+        return ok({ ...libraryFile, index_status:"failed", availability_state:"failed", is_searchable:false,
+          document_source_qa_summary: undefined,
+          ingest_warning_codes:["ocr_quality_rejected"],
+          document_quality:{ state:"needs_attention", fingerprint:"ocr-rejected", can_mark_reviewed:false,
+            issues:[{code:"ocr_quality_rejected", title:"识别结果有严重错误",
+              description:"原件可能模糊、过密或倾斜，请上传清晰的扫描件或电子版。",
+              action:"upload_clear_copy", reviewable:false, pages:[2]}] } });
+      }
       if (qualityScenario && detail[1] === 'file-1') {
         qualityDetailFetches += 1;
         const captured = { ...libraryFile, original_name: qualityReviewed ? 'after-review.pdf' : 'before-review.pdf', document_quality: qualitySummary() };
@@ -305,6 +315,25 @@ async function run() {
     cleanup();
     searchParamString = previousSearchParams;
     role = "admin";
+  }
+
+  {
+    const previousSearchParams = searchParamString;
+    searchParamString = "category=my_files&file_id=file-1";
+    role = "member";
+    ocrScenario = true;
+    const view = render(<LibraryPage />);
+    const upload = await view.findByRole("button", { name: "上传清晰件" });
+    assert.ok(view.getByText("第 2 页识别内容不可靠。"));
+    assert.equal(view.queryByTestId("file-detail-reprocess-primary"), null);
+    fireEvent.click(upload);
+    await view.findByRole("heading", { name: "上传文件" });
+    assert.ok(view.getByRole("button", { name: "选择文件" }));
+    assert.equal(view.queryByTestId("library-file-detail-drawer"), null);
+    cleanup();
+    ocrScenario = false;
+    role = "admin";
+    searchParamString = previousSearchParams;
   }
 
   /** 按目标整理 and its recovery live in the detail's ⋯ menu: open it when closed. */

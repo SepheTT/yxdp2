@@ -121,6 +121,9 @@ def _render_visual_asset(
 ) -> tuple[bytes, str, str, list[Any]]:
     """Prefer an original figure crop for readability; fall back to full page."""
     page_no = int(candidate.get("page_no") or 0)
+    from app.services.document_ocr_quality import EXCLUDED_PAGES
+    if page_no in ir.get(EXCLUDED_PAGES, []):
+        raise ValueError("visual_page_unavailable")
     if str(candidate.get("kind") or "") == "flow":
         figure = next(
             (
@@ -237,7 +240,8 @@ def resolve_visual_page_question(
             "当前活动解析产物不可读取，无法定位原始页面。",
             kind=kind,
         )
-    ir = loaded.get("document_ir") or {}
+    from app.services.document_ocr_quality import filter_ir_for_ocr_quality, unreliable_pages
+    ir = filter_ir_for_ocr_quality(loaded.get("document_ir") or {}, unreliable_pages(loaded.get("ocr_quality")))
     if (
         str(loaded.get("source_document_id") or "") != source_document_id
         or str(ir.get("parse_run_id") or "") != parse_run_id
@@ -484,7 +488,8 @@ def validate_visual_page_source(
         raise ValueError("document_source_identity_mismatch")
     try:
         loaded = load_document_ir(conn, parse_run_id)
-        ir = loaded.get("document_ir") or {}
+        from app.services.document_ocr_quality import filter_ir_for_ocr_quality, unreliable_pages
+        ir = filter_ir_for_ocr_quality(loaded.get("document_ir") or {}, unreliable_pages(loaded.get("ocr_quality")))
         if (
             str(loaded.get("source_document_id") or "") != source_document_id
             or str(ir.get("ir_hash") or "") != str(source.get("document_ir_hash") or "")

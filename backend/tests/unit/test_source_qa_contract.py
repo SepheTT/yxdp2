@@ -136,6 +136,7 @@ class SourceQaScopeProjectionTests(unittest.TestCase):
         from app.services.source_qa_contract import CPU_PROBE_REUSE_POLICY
         with patch('app.services.agent_controlled_excerpt_contract_service.build_composable_qfo_contract', return_value={'document_context':{}}), \
              patch.object(q, 'fetch_all', return_value=[]), \
+             patch.object(q, '_freeze_ocr_coverage', return_value=[]), \
              patch('app.core.config.get_settings', return_value=SimpleNamespace(
                  reranker_reuse_probe_enabled=False, source_qa_cpu_probe_reuse_enabled=True)):
             frozen = q.accept_context(None, session={'session_id':'s'}, actor='u',
@@ -150,7 +151,7 @@ class SourceQaScopeProjectionTests(unittest.TestCase):
         from app.services import source_qa_service as q
         context={'documents':[{'source_document_id':'d'}]}
         member={'source_document_id':'d','medical_evidence_contract':{'schema_version':'verified-test-policy'}}
-        with patch('app.services.agent_controlled_excerpt_contract_service.build_composable_qfo_contract',return_value={'document_context':context}), patch('app.services.document_source_quote_publication_service.controlled_scope_documents',return_value=[member]) as project, patch.object(q,'fetch_all',return_value=[]):
+        with patch('app.services.agent_controlled_excerpt_contract_service.build_composable_qfo_contract',return_value={'document_context':context}), patch('app.services.document_source_quote_publication_service.controlled_scope_documents',return_value=[member]) as project, patch.object(q,'fetch_all',return_value=[]), patch.object(q,'_freeze_ocr_coverage',return_value=[]):
             f=q.accept_context(None,session={'session_id':'s'},actor='u',is_admin=False,question='q',scope={})
         project.assert_called_once()
         self.assertEqual(f['context']['documents'][0]['medical_evidence_contract'],member['medical_evidence_contract'])

@@ -35,6 +35,7 @@ REASONS = {
     'label_medication_not_frozen': '本次运行的说明书确认目录里没有为这个药选定说明书',
     'label_package_hash_mismatch': '说明书数据包校验未通过，已停用',
     'label_window_discontinuity': '说明书章节原文分段拼接不连续，未交付',
+    'source_section_ocr_pages_excluded': '说明书章节跨过识别不可靠的页面，已保留可核实原文',
 }
 
 

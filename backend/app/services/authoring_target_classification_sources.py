@@ -5,11 +5,13 @@ import json
 from app.services.check_items_contract import digest
 
 
-def _window(text, physical, *, provider='hospital', package=None):
+def _window(text, physical, *, provider='hospital', package=None, complete=True, excluded_pages=None):
     provenance = dict(provider=provider, section_name=physical['section_name'], physical_source=deepcopy(physical))
     if package is not None:
         provenance['package'] = package
-    value = dict(text=text,source=deepcopy(physical),material_kind='reference',complete=True,provenance=provenance)
+    if excluded_pages:
+        provenance['excluded_page_numbers'] = list(excluded_pages)
+    value = dict(text=text,source=deepcopy(physical),material_kind='reference',complete=complete,provenance=provenance)
     from app.services.packet_target_selection import stable_window_key
     value['source_id'] = stable_window_key(value)
     return value
@@ -57,14 +59,16 @@ def read(conn, actor, rows, declaration, *, check=lambda:None):
                     RequestedScope(requested_doc_ids=(doc['doc_id'],)))
             with bounded_lock_wait(conn):
                 windows,reasons = read_card(conn,doc,lookup['sections'],scope_now)
-            identity['sources'].extend(_window(w['text'],w['physical']) for w in windows)
+            identity['sources'].extend(_window(w['text'],w['physical'],complete=w['section_complete'],
+                excluded_pages=w.get('excluded_page_numbers')) for w in windows)
             identity['gap_codes'].extend(reasons)
             remaining = [s for s in lookup['sections'] if not any(
                 w['provenance']['section_name'] in section_aliases(s) for w in identity['sources'])]
             if remaining and (cards.legacy_matching() or can_try_package(identity['gap_codes'])):
                 from app.services.packet_classification_reader import read_windows
                 more,receipt = read_windows(conn,doc,remaining,scope_now)
-                identity['sources'].extend(_window(w['text'],w['physical']) for w in more)
+                identity['sources'].extend(_window(w['text'],w['physical'],complete=w['section_complete'],
+                    excluded_pages=w.get('excluded_page_numbers')) for w in more)
                 identity['gap_codes'].extend(code for section in receipt['sections']
                     if section['state'] not in ('ready','missing') for code in section['reason_codes'])
         elif not cards.legacy_matching():
