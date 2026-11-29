@@ -339,6 +339,42 @@ class FixedCalculationTests(unittest.TestCase):
         self.assertEqual(result.issues, [dict(code='aggregate_scope_incomplete', item_id='days', row_ids=[],
                                               step_id='summed', check_ids=['amount'])])
 
+    def test_daily_sum_checks_actual_dates_and_unknown_groups_deliver_a_gap(self):
+        day = '2026-01-01'
+        fields = dict(category='A', start=day, end=day, quantity='3', unit='项')
+        initial = row(1, **fields, frequency='1')
+        zero = row(1, **fields, frequency='0')
+        for ref, steps in [('expanded', ()), ('segments', (segment(),))]:
+            for allow in (False, True):
+                total = summary(item('daily', ref, 'sum_daily', coefficient_field='frequency', count_zero=allow),
+                                groups=['category'])
+                spec = plan(expand(start_offset_days=1), *steps, total)
+                with self.subTest(ref=ref, count_zero=allow, scope='empty_dates'):
+                    result = calc.execute(spec, {'rows': source(initial)})
+                    entry, = result.outputs['summed']
+                    self.assertEqual(entry['group'], {'category': 'A'})
+                    daily = entry['items']['daily']
+                    if allow:
+                        self.assertEqual((daily['value'], daily['by_day']), ('0', {}))
+                        self.assertEqual(result.issues, [])
+                    else:
+                        self.assertNotIn('value', daily)
+                        self.assertEqual(result.issues, [dict(code='aggregate_scope_incomplete', item_id='daily',
+                            row_ids=['1'], step_id='summed', check_ids=['amount'])])
+                with self.subTest(ref=ref, count_zero=allow, scope='unknown'):
+                    result = calc.execute(spec, {'rows': source(complete=False)})
+                    entry, = result.outputs['summed']
+                    self.assertEqual(entry['group'], {})
+                    self.assertNotIn('value', entry['items']['daily'])
+                    self.assertEqual(result.issues, [dict(code='aggregate_scope_incomplete', item_id='daily',
+                        row_ids=[], step_id='summed', check_ids=['amount'])])
+                with self.subTest(ref=ref, count_zero=allow, scope='dated_zero'):
+                    result = run([zero], expand(), *steps, total)
+                    entry, = result.outputs['summed']
+                    daily = entry['items']['daily']
+                    self.assertEqual((daily['value'], daily['by_day']), ('0', {day: '0'}))
+                    self.assertEqual(result.issues, [])
+
     def test_group_witnesses_reach_aggregates_and_comparisons(self):
         initial = row(1, category='A', start='2026-01-01', end='2026-01-01', quantity='3', unit='项')
         total = summary(item('total'), groups=['category'])

@@ -593,6 +593,7 @@ def _segment(groups, params, checkpoint):
 
 
 def _aggregate(item, occurrences, *, complete, checkpoint):
+    uses_dates = item.op != 'sum'
     dates, amount, gaps, by_day = set(), Decimal(0), [], defaultdict(Decimal)
     row_ids = _rows(*(row['row_ids'] for row, _ in occurrences))
     evidence = []
@@ -602,8 +603,9 @@ def _aggregate(item, occurrences, *, complete, checkpoint):
         if row['gaps']:
             gaps.append(_issue('aggregate_dependency_incomplete', row, item_id=item.id))
             continue
-        if item.op == 'count_dates':
+        if uses_dates:
             dates.update(days)
+        if item.op == 'count_dates':
             continue
         value, refs = _take(row, item.value_field)
         unit, unit_refs = _take(row, item.unit_field)
@@ -632,7 +634,7 @@ def _aggregate(item, occurrences, *, complete, checkpoint):
                     by_day[day] += number * factor
         elif verified:
             amount += number
-    empty = not (dates if item.op == 'count_dates' else occurrences)
+    empty = not (dates if uses_dates else occurrences)
     if not complete or empty and not item.count_zero:
         gaps.append(dict(code='aggregate_scope_incomplete', item_id=item.id, row_ids=row_ids))
     result = dict(row_ids=row_ids, evidence=_witnesses(evidence), gaps=gaps)
