@@ -13,7 +13,12 @@ ROOT = Path(__file__).resolve().parents[3]
 SERVICES = ROOT / 'backend/app/services'
 REGISTRY = SERVICES / 'authoring_workspace_adapters.py'
 SHARED_KEYS = ROOT / 'frontend/src/components/skill-studio/authoring-v3/workspace-contract-keys.json'
-REQUIRED_FACTS = {'09': {'form', 'code', 'message'}}
+REQUIRED_FACTS = {
+    '01': {'text', 'material', 'status', 'shape'},
+    '02': {'text', 'shape', 'report_schema'},
+    '07': {'text', 'shape', 'edit_status'},
+    '09': {'form', 'code', 'message'},
+}
 
 
 def assignments(tree, name):

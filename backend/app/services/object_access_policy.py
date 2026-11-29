@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from app.core.database import fetch_one
+from app.core.database import fetch_one, loads_json
 
 # Owners that denote system-level assets (not a real user)
 _SYSTEM_OWNERS = ("system", "default", "legacy_default")
@@ -91,6 +91,47 @@ def build_object_read_where(
     return f"({' OR '.join(parts)})", params
 
 
+def is_workspace_trial(row):
+    snapshot = loads_json(row.get('skill_version_snapshot_json'), {}) or {}
+    return row.get('run_purpose') == 'studio_eval' and bool(snapshot.get('_workspace_root_id'))
+
+
+def _studio_material_error(conn, run, *, user_id, role):
+    inputs = loads_json(run.get('inputs_json'), {}) or {}
+    files = loads_json(run.get('input_files_json'), []) or inputs.get('input_files') or ()
+    for file in files:
+        file_id = file.get('file_id') if isinstance(file, dict) else file
+        if isinstance(file_id, str) and check_object_read_access(conn, table_name='files',
+                id_column='file_id', id_value=file_id, user_id=user_id, role=role):
+            return 'access_denied'
+    if is_workspace_trial(run):
+        from app.services.authoring_workspace_identity import validate_trial_material_read
+        from app.services.skill_reference_scope_service import assert_workspace_trial_file_access
+        try:
+            assert_workspace_trial_file_access(conn, run, user_id=user_id, is_admin=role == 'admin')
+            validate_trial_material_read(conn, run, user_id=user_id, is_admin=role == 'admin')
+        except ValueError:
+            return 'not_found'
+    return None
+
+
+def _bound_run_access(conn, run, *, user_id):
+    from app.services.workspace_material_binding import read_access as material_access
+
+    if error := material_access(conn, run, user_id=user_id):
+        return True, error
+    from app.services.document_section_organize import read_access as document_access
+    from app.services.table_review_service import read_access as table_access
+    from app.services.batch_check_service import batch_parent_access
+    from app.services.patient_record_run_access import bound_run_read_access
+
+    for access in (document_access, table_access, batch_parent_access, bound_run_read_access):
+        bound, error = access(conn, run['run_id'], user_id)
+        if bound:
+            return True, error
+    return False, None
+
+
 def check_object_read_access(
     conn,
     *,
@@ -100,6 +141,7 @@ def check_object_read_access(
     user_id: str,
     role: str,
     owner_column: str = "owner_user_id",
+    run_purpose: str | None = None,
 ) -> Optional[str]:
     """Check if user can read a specific object.
 
@@ -107,32 +149,29 @@ def check_object_read_access(
     Internally looks up user's department when needed.
     """
     if table_name == 'general_runs' and id_column == 'run_id':
-        from app.services.workspace_material_binding import read_access as material_access
+        from app.services.workspace_material_binding import saved_row
 
-        if error := material_access(conn, id_value, user_id=user_id):
+        row = saved_row(conn, id_value)
+        if not row or (run_purpose is not None and row['run_purpose'] != run_purpose):
+            return 'not_found'
+        studio = row['run_purpose'] == 'studio_eval'
+        if studio and role != 'admin' and row['user_id'] != user_id:
+            return 'not_found'
+        bound, error = _bound_run_access(conn, row, user_id=user_id)
+        if error:
             return error
-        from app.services.document_section_organize import read_access as document_access
-        document,error=document_access(conn,id_value,user_id)
-        if document: return error
-        from app.services.table_review_service import read_access as table_read_access
-        table, error = table_read_access(conn, id_value, user_id)
-        if table:
-            return error
-        from app.services.batch_check_service import batch_parent_access
-        batch, error = batch_parent_access(conn, id_value, user_id)
-        if batch:
-            return error
-        from app.services.patient_record_run_access import bound_run_read_access
-        bound, error = bound_run_read_access(conn, id_value, user_id)
+        if studio:
+            return _studio_material_error(conn, row, user_id=user_id, role=role)
         if bound:
-            return error
-
-    row = fetch_one(
-        conn,
-        f"SELECT {id_column}, {owner_column}, visibility_scope, department_id "
-        f"FROM {table_name} WHERE {id_column} = %s",
-        (id_value,),
-    )
+            return None
+        owner_column = 'user_id'
+    else:
+        row = fetch_one(
+            conn,
+            f"SELECT {id_column}, {owner_column}, visibility_scope, department_id "
+            f"FROM {table_name} WHERE {id_column} = %s",
+            (id_value,),
+        )
     if not row:
         return "not_found"
 

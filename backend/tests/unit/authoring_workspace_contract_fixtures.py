@@ -35,3 +35,17 @@ CASES = {
         }, 'code': 'legacy_authoring_read_only', 'message': '此草稿用的是旧方式，复制原要求可新建。'},
     },
 }
+
+_SECTION_SHAPE = {'kind': 'sections', 'sections': [{'key': 'body', 'title': '合成正文', 'cited': True}]}
+_READBACKS = {
+    ('record-writing', None): ('合成写作正文。', 'reference', 404, None, True),
+    ('record-checking', 'source_row'): ('合成逐行检查。', 'reference', 404, 'check_items/v1', False),
+    ('table-checking', None): ('合成表格检查。', 'source_table', 404, 'check_items/v1', False),
+    ('document-file', None): ('合成单文件正文。', 'primary_file', 403, None, False),
+}
+for pair, (text, material, status, report_schema, editable) in _READBACKS.items():
+    CASES[pair].update({
+        '01': {'text': text, 'material': material, 'status': status, 'shape': _SECTION_SHAPE},
+        '02': {'text': text, 'shape': _SECTION_SHAPE, 'report_schema': report_schema or 'no_reviews'},
+        '07': {'text': text, 'shape': _SECTION_SHAPE, 'edit_status': 200 if editable else 409},
+    })
