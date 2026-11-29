@@ -49,7 +49,7 @@ class ResultExportTests(unittest.TestCase):
             status='complete', expected_pairs=0, addressed_pairs=0, resolved_pairs=0,
             model_submitted_pairs=0, host_missing_pairs=0, stop_reason=None))
         for inputs, saved, technical_sheet, public_sheet in (
-            ({'_table_review': True}, {}, '技术明细', '逐对象汇总'),
+            ({'_table_review': {'kind': 'user_table_review/v1'}}, {}, '技术明细', '逐对象汇总'),
             ({}, packet, '技术详情', '原文依据'),
         ):
             for role in ('member', 'admin'):

@@ -198,6 +198,7 @@ def inspect_table(path, sheet=None, *, generic=True, confirmed_header_rows=None,
 
 def frozen_source_table(conn, marker, frozen, *, user_id, is_admin):
     """Materialize only the mapped, frozen columns and rows with proven physical coordinates."""
+    from app.services.table_prescription_material import FORMULA_GAP, frozen_source_identity
     from app.services.table_submission_codec import table_cells, table_row_original
 
     try:
@@ -207,7 +208,7 @@ def frozen_source_table(conn, marker, frozen, *, user_id, is_admin):
         file_id = inputs['file']
         row_indices = frozen['row_indices']
         refs = frozen['cell_refs']
-        if not (file_id and sheet and header_rows and columns and row_indices and refs):
+        if not (file_id and sheet and header_rows and columns and row_indices):
             return None
         data_start = mapping['data_start_row']
         if type(data_start) is not int or data_start <= max(header_rows) or min(row_indices) < data_start:
@@ -215,22 +216,25 @@ def frozen_source_table(conn, marker, frozen, *, user_id, is_admin):
         columns = {field: col.upper() for field, col in columns.items()}
         if len(set(columns.values())) != len(columns) or row_indices != sorted(set(row_indices)):
             return None
-        identities = {(ref['file_id'], ref['file_hash'], ref['sheet']) for ref in refs.values()}
-        if len(identities) != 1:
-            return None
-        frozen_file, frozen_hash, frozen_sheet = next(iter(identities))
-        if (frozen_file, frozen_sheet) != (file_id, sheet) or not frozen_hash:
+        identity = frozen_source_identity(frozen)
+        frozen_hash = identity['file_hash']
+        if (identity['file_id'], identity['sheet']) != (file_id, sheet) or not frozen_hash:
             return None
         # Require exactly one frozen coordinate for every displayed grid position.
         coords = {f'{col}{row}': field for row in row_indices for field, col in columns.items()}
         cells = {ref['coordinate']: ref for ref in refs.values()}
-        if (len(cells) != len(refs) or cells.keys() != coords.keys()
-                or any(cells[coord]['field'] != field for coord, field in coords.items())):
+        unreadable = frozen.get('unreadable_cells', [])
+        gaps = {cell['coordinate']: cell for cell in unreadable}
+        if (len(cells) != len(refs) or len(gaps) != len(unreadable) or cells.keys() & gaps.keys()
+                or cells.keys() | gaps.keys() != coords.keys()
+                or any((cells.get(coord) or gaps[coord])['field'] != field for coord, field in coords.items())):
             return None
         frozen_rows = {row['row']: row for row in frozen['rows']}
         if sorted(frozen_rows) != row_indices or len(frozen_rows) != len(frozen['rows']):
             return None
         aliases = {(cell['row'], cell['column']): cell for cell in table_cells(frozen)}
+        if {f'{columns[field]}{row}' for row, field in aliases} != cells.keys():
+            return None
         path = Path(file_path(conn, file_id, user_id, is_admin))
         source_bytes = path.read_bytes()
         if hashlib.sha256(source_bytes).hexdigest() != frozen_hash:
@@ -244,10 +248,17 @@ def frozen_source_table(conn, marker, frozen, *, user_id, is_admin):
         if (len(headers) != len(columns) or not any(level['text'].strip() for col in headers for level in col['levels'])):
             return None
         rows = []
-        for row, values in inspected['rows'].items():
+        for row, values in sorted(inspected['rows'].items()):
             shown = []
             for col in headers:
                 physical = values[col['column']]
+                gap = gaps.get(physical['coordinate'])
+                if gap:
+                    if not physical['formula'] or physical['anchor'] != gap['anchor'] or gap['reason'] != FORMULA_GAP:
+                        return None
+                    shown.append(dict(column=col['column'], coordinate=physical['coordinate'], anchor=physical['anchor'],
+                                      text='', value='', unreadable_reason=FORMULA_GAP))
+                    continue
                 saved = cells[physical['coordinate']]
                 alias = aliases[row, col['field']]
                 if (physical['formula'] or physical['anchor'] != saved.get('anchor')
@@ -263,16 +274,21 @@ def frozen_source_table(conn, marker, frozen, *, user_id, is_admin):
         return None
 
 
-def preview(conn, *, file_id, mapping, user_id, generic=True, tool_definitions=None):
+def preview(conn, *, file_id, mapping, user_id, generic=True, tool_definitions=None, policy=None):
     from app.services.user_table_review import read_material
-    material=read_material(conn,{'file':file_id,'mapping':json.dumps(mapping)},user_id,tool_definitions=tool_definitions)
+    if policy is not None:
+        from app.services.authoring_workspace_table import confirmed_mapping
+        mapping = confirmed_mapping(mapping, policy)
+    material=read_material(conn,{'file':file_id,'mapping':json.dumps(mapping)},user_id,tool_definitions=tool_definitions,
+        **({'allow_partial': True} if policy is not None else {}))
     stats=material['structure_preview']
     from app.schemas.skill_runs import BATCH_OBJECT_MAX
     # ready is structural readiness only. No current skill owner persists an
     # authoritative required-column declaration; do not infer one from a prompt.
     return {'counts':stats,'ready':1<=stats['objects']<=BATCH_OBJECT_MAX,
-        'column_requirements_status':'not_declared',
-        'input_completeness_notice':'本技能未声明必要列，尚未核对所需信息是否齐全。请按技能要求核对原表。',
+        'column_requirements_status':'confirmed' if policy is not None else 'not_declared',
+        'input_completeness_notice':('已核对必要列。表中不可读的值会按所在位置单独提示。' if policy is not None else
+            '本技能未声明必要列，尚未核对所需信息是否齐全。请按技能要求核对原表。'),
         'material_hash':table.digest(material),
         'samples':[{'rows':o['row_indices'],'fields':{'分组键':o['group_key'] or ''},'gaps':o['gaps'],'medications':[], 'object_rows':o['rows']} for o in material['objects']]}
 
@@ -292,6 +308,7 @@ def prepare_start_request(conn, payload, *, current_user):
     from app.schemas.skill_runs import SkillRunCreateRequest
     from app.services.user_table_review import qualified_definition
     from app.services.table_review_tool_inputs import pinned_tool_definitions
+    from app.services.authoring_workspace_table import policy_for
     target = require_workflow(conn, payload.skill_id, payload.skill_version_id,
                               current_user.user_id, current_user.role == 'admin')
     definition = loads_json(target['version'].get('compiled_dsl_json'), {})
@@ -299,7 +316,8 @@ def prepare_start_request(conn, payload, *, current_user):
     try:
         prepared = preview(conn, file_id=payload.file_id, mapping=payload.mapping,
             user_id=current_user.user_id, generic=generic,
-            tool_definitions=pinned_tool_definitions(conn, definition) if generic else None)
+            tool_definitions=pinned_tool_definitions(conn, definition) if generic else None,
+            **({'policy': policy} if (policy := policy_for(target['version'])) else {}))
     except (ValueError, TypeError, KeyError) as exc:
         raise HTTPException(422, preparation_error_code(exc)) from exc
     if not prepared['ready'] or prepared['material_hash'] != payload.material_hash:

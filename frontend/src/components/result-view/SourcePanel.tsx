@@ -421,7 +421,8 @@ function spreadsheetSource(table: TableSourceDisplay, sources: ResultSource[]) {
   const body = rows.map(({row, hits}) => table.columns.map(column => {
     const cell = row.cells.find(item => item.column === column.column);
     const marked = !!cell && hits.includes(cell);
-    return {text: cell?.text ?? '', anchor: cell?.anchor || `${column.column}${row.row}`, marked};
+    return {text: cell?.unreadable_reason ? '公式值未核对' : cell?.text ?? '',
+      anchor: cell?.anchor || `${column.column}${row.row}`, marked};
   }));
   return <>
     <div className="overflow-auto"><table className="w-full border-collapse text-sm" aria-label="表格原行">

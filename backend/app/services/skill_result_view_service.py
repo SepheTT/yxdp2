@@ -11,7 +11,8 @@ import json
 from app.core.database import fetch_one, loads_json
 from app.schemas.author_shape import AuthorShape, NOT_CHECKED, PENDING
 from app.services.author_result_edits import effective, run_edits
-from app.services.check_result_completion import QUESTION_SCOPE_NOTE, saved_trace as completion_trace
+from app.services.check_result_completion import (QUESTION_SCOPE_NOTE, material_gap_notes,
+    saved_trace as completion_trace, table_material_coverage)
 from app.services.runtime_limit_visibility import safe_for_saved_run as for_saved_run
 
 VIEW_SCHEMA = 'result_view/v1'
@@ -1391,6 +1392,19 @@ def batch_rows(conn, parent_run_id, *, user_id, role, reader=True, status_only=F
         if reader and readable and child and (item['profile'] != 'user_table_review/v1' or table_readable):
             display_reports[item['item_index']] = _verified_display_report(
                 item, child, versions.get(frozen.get(item['profile'])), table_tool_inputs=table_tool_inputs)
+        if table_marker.get('batch_execution_settings') and item['profile'] == 'user_table_review/v1':
+            obj = loads_json(item.get('frozen_input_json'), {}) or {}
+            coverage = table_material_coverage(obj)
+            if notes := material_gap_notes(coverage['gaps'], scope_unknown=coverage['scope_unknown']):
+                from app.services.runtime_limit_visibility import safe_table_item_completion
+                report = display_reports.get(item['item_index'])
+                if coverage['scope_unknown']:
+                    display_reports.pop(item['item_index'], None)
+                row['result_completion'] = safe_table_item_completion(
+                    {**obj, 'execution_status': row['execution_status']}, parent_status=parent_status,
+                    fallback_report=report, trace=completion_trace(child or {}), error_target=row)
+                row['material_gap_notes'] = notes
+                row['group_unknown'] = coverage['scope_unknown']
         if readable:
             readable_items.add(item['item_index'])
         rows.append(row)
@@ -1437,7 +1451,11 @@ def _batch_status_item(row, report, child, parent_status, *, readable, writing):
     active = bool(child and child.get('started_at') and parent_status in RUNNING and status in RUNNING)
     if status in RUNNING and not active:
         status = 'stopped' if parent_status in TERMINAL else None
-    if report and not writing:
+    if row.get('material_gap_notes') and not writing:
+        state = row.get('result_completion') or {}
+        facts = project_run_result_facts(status, 'check', completion=state,
+            has_published_issues=bool(state.get('issue_count')))
+    elif report and not writing:
         facts = project_verified_report(status, 'check', report, trace=completion_trace(child),
             version=loads_json(child.get('skill_version_snapshot_json'), {}) or {})
     else:
@@ -1590,6 +1608,10 @@ def display_outcome(row, report, *, child=None):
         return ('running' if status in RUNNING else None), None
     if row.get('state') == 'running':
         return 'running', None
+    if row.get('material_gap_notes'):
+        if c.get('issue_count'):
+            return 'problem', representative_report_item(report, 'issue', row.get('label')) if report else None
+        return 'not_finished', None
     if row.get('decision_batch') and not decision:
         return 'not_finished', None
     if row.get('result_kind') == 'writing':
@@ -1632,6 +1654,8 @@ def row_bucket(row):
     c, view, decision = row.get('result_completion') or {}, row.get('view') or {}, row.get('decision') or {}
     if row.get('state') == 'running' or c.get('state') == 'processing':
         return 'running'
+    if row.get('material_gap_notes'):
+        return 'problem' if c.get('issue_count', 0) else 'not_finished'
     if row.get('result_kind') == 'writing':
         complete = c.get('state') == 'complete' and bool(c.get('record_writing'))
         if not c and view.get('writing_metrics') is not None:
@@ -1778,8 +1802,15 @@ def filter_batch_rows(rows, *, display=None, problem=None, only_pending=False, d
     if only_pending:
         selected = [r for r in selected if (r.get('review_pending_count') or 0) > 0]
     if display_bucket:
-        selected = [r for r in selected if r.get('display_bucket') == display_bucket]
+        selected = [r for r in selected if display_bucket in _display_buckets(r)]
     return selected
+
+
+def _display_buckets(row):
+    primary = row.get('display_bucket')
+    if primary != 'running' and row.get('material_gap_notes'):
+        return {primary, 'manual', 'not_finished'}
+    return {primary}
 
 
 def batch_view(conn, parent_run_id, *, user_id, role, offset=0, limit=50, display=None, problem=None,
@@ -1791,8 +1822,7 @@ def batch_view(conn, parent_run_id, *, user_id, role, offset=0, limit=50, displa
     eligible = filter_batch_rows(rows, display=display, problem=problem, only_pending=only_pending)
     display_counts = dict.fromkeys(DISPLAY_BUCKETS, 0)
     for row in eligible:
-        bucket = row.get('display_bucket')
-        if bucket is not None:
+        for bucket in _display_buckets(row) - {None}:
             display_counts[bucket] += 1
     picked = filter_batch_rows(eligible, display_bucket=display_bucket) if display_bucket else eligible
     offset, limit = max(0, int(offset)), max(1, min(int(limit), 200))

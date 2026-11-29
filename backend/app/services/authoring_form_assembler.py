@@ -118,7 +118,8 @@ def document_columns(form: AuthoringFormInput) -> list[str]:
     return ([shape.conclusion.label] if shape.conclusion else []) + [f.label for f in shape.fields]
 
 
-def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_files: list, resources: list, inherited_bundle=False, author_text=None) -> dict:
+def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_files: list, resources: list,
+                            inherited_bundle=False, author_text=None, confirmed_checklist=None) -> dict:
     if getattr(form, 'authoring_questions', None) is not None:
         raise ValueError('questionnaire_runtime_not_open')
     from app.services.authoring_writing import require_writing_form, is_writing_form, writing_declarations
@@ -153,7 +154,14 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
         if blocking:
             raise ValueError('candidate_invalid: ' + '; '.join(blocking))
         return candidate
-    spec = dict(runtime_mode='deep_agent', execution_protocol='tool_runtime_v1', system_prompt=assemble_body(form, author_text=author_text),
+    use_checker = confirmed_checklist is None and form.processing == 'table' and authoring_enabled()
+    body_text = author_text
+    execution_checks = checks
+    if confirmed_checklist is not None:
+        from app.services.authoring_workspace_table import effective_author_text, effective_checks
+        body_text = effective_author_text(author_text, confirmed_checklist)
+        execution_checks = effective_checks(checks, confirmed_checklist, author_text)
+    spec = dict(runtime_mode='deep_agent', execution_protocol='tool_runtime_v1', system_prompt=assemble_body(form, author_text=body_text),
                 evidence_required=True, bundle_files=deepcopy(bundle_files), tool_runtime_tools=['search_skill_kb'])
     spec['input_schema'] = form_input_schema(form)
     if form.operation:
@@ -165,21 +173,22 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
     else:
         if form.processing != 'table':
             contract = dict(kind='text', description=form.output)
-        elif authoring_enabled():
+        elif use_checker:
             contract = check_runner_declaration(checks, source_text=form.checks)
         else:
             from app.services.check_items_contract import table_declaration
-            contract = table_declaration(checks, description=form.output.strip() or '逐项检查结果')
+            contract = table_declaration(execution_checks, description=form.output.strip() or '逐项检查结果')
             # Explicit version opt-in; saved/preserved versions never acquire it
             # merely by being loaded after this release.
             if not form.basis_file_ids and not resources and not any(a.role == 'reference' for a in form.assets):
                 from app.services.skill_rule_basis_service import SKILL_RULE_BASIS, SKILL_RULE_BASIS_V2, AUTHOR_CHECKS_PATH, author_check_rules
                 if any(f['path'] == AUTHOR_CHECKS_PATH for f in spec['bundle_files']):
                     raise ValueError('skill_rule_original_path_conflict')
-                spec['local_rules'] = author_check_rules(checks, form.checks)
-                spec['bundle_files'].append(dict(path=AUTHOR_CHECKS_PATH, content=form.checks))
-                contract['skill_rule_basis'] = (SKILL_RULE_BASIS_V2 if any(c.get('supplemental_source_quotes') for c in checks)
-                                               else SKILL_RULE_BASIS)
+                rule_text = author_text if confirmed_checklist is not None else form.checks
+                spec['local_rules'] = author_check_rules(execution_checks, rule_text)
+                spec['bundle_files'].append(dict(path=AUTHOR_CHECKS_PATH, content=rule_text))
+                contract['skill_rule_basis'] = (SKILL_RULE_BASIS_V2
+                    if any(c.get('supplemental_source_quotes') for c in execution_checks) else SKILL_RULE_BASIS)
         spec['output_schema'] = _output_schema(dict(input_schema=spec['input_schema'], output_schema=dict(result_contract=contract)))
     from app.services.result_display import normalize_display, is_check_contract
     contract = spec['output_schema']['result_contract']
@@ -191,9 +200,12 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
         if form.show_normal_items or (shape and shape.show == 'all'):
             contract['display']['counts'].remove('no_concern')
             contract['display']['shown'].append('no_concern')
-    if form.processing == 'table':
-        if authoring_enabled():
-            spec['check_runner'] = {'version': 1}
+    if use_checker:
+        spec['check_runner'] = {'version': 1}
+    if confirmed_checklist is not None:
+        from app.services.authoring_workspace_table import POLICY_KEY
+        spec['output_schema'][POLICY_KEY] = deepcopy(confirmed_checklist['policy'])
+        contract['display']['labels'] = deepcopy(confirmed_checklist['labels'])
     # Label and interaction data are generic tools: a material (a discharge list, a prescription text) may
     # need them as much as a table row or a record; the model calls them only when the work needs them.
     if form.processing in ('table', 'encounter', 'material'):

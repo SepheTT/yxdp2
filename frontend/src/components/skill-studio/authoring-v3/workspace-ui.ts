@@ -10,6 +10,9 @@ export type MaterialPickerProps = {
   open: boolean;
   onClose: () => void;
   onSelect: (choice: MaterialChoice) => void;
+  draft?: AuthoringFormDraft;
+  slot?: "primary" | "secondary" | null;
+  action?: WorkspaceConfigurationProps["action"];
 };
 
 export type WorkspaceConfigurationProps = {
@@ -27,6 +30,7 @@ export type WorkspaceUi = {
   materialName: string;
   noResult: string;
   markPlaceholder: string;
+  isInputSample?: (name: string) => boolean;
   step: (workspace: AuthoringWorkspace) => "request" | "materials" | "result";
   editableShape: (workspace?: AuthoringWorkspace) => WorkspaceUpdate["shape"];
   savedShape: (shape: WorkspaceUpdate["shape"]) => WorkspaceUpdate["shape"];
@@ -36,6 +40,7 @@ export type WorkspaceUi = {
   revisionAction?: string;
   cancelRevisionAction?: string;
   configOwnsMaterial?: boolean;
+  configOwnsSwap?: boolean;
   Picker: ComponentType<MaterialPickerProps>;
   Configuration: ComponentType<WorkspaceConfigurationProps>;
   Result: ComponentType<{ preview: SavedVersionPreviewDetail }>;

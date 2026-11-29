@@ -48,19 +48,32 @@ mock("@/components/chat/PatientRecordPicker", {
       versionId: selectedMaterial.material_revision, label: "合成病案" }); onClose(); }}>选病历</button>
     : null,
 });
+class TestApiRequestError extends Error {
+  constructor(message: string, readonly error_code: string) { super(message); }
+}
 mock("@/lib/api", {
-  ApiRequestError: class extends Error {},
+  ApiRequestError: TestApiRequestError,
   listAuthoringForms: async () => ({ items: [], total: 0 }),
   getAuthoringForm: async () => saved,
   getLibraryFile: async (id: string) => ({ original_name: id }),
   uploadLibraryFiles: async ({ files }: {files: File[]}) => ({
-    files: files.map(file => ({file_id: file.name})), skipped: [], failed: [],
+    files: files.map(file => ({file_id: file.name, original_name: file.name})), skipped: [], failed: [],
   }),
   createAuthoringWorkspace: async (_: string, key: string | null, form: any) => {
     requests.push({ key, form }); saved = { ...base(), form, workspace: { ...base().workspace, adapter_key: key, shape: null, materials: {} } };
     return saved;
   },
+  createAuthoringForm: async (request: any) => { requests.push({ legacy: request.form }); throw new Error('stop before navigation'); },
   runAuthoringWorkspaceAction: async (_: string, request: any) => {
+    if (saved.workspace.adapter_key === "table-checking" && request.action === "save_requirements") {
+      requests.push(request);
+      const [item] = request.payload.checks;
+      if (item.source_quote !== "逐行核对数量。" || item.supplemental_source_quotes.length) {
+        throw new TestApiRequestError("「数量」引用了要替换的行组规则。请在这一项的原句中只保留仍有效的原话，再确认。",
+          "workspace_table_check_quote_replaced");
+      }
+      return { draft: saved, result: null };
+    }
     const writing = !suggestion || suggestion.task_intent?.kind === "writing";
     const checking = suggestion?.task_intent?.kind === "checking" && suggestion.processing === "encounter";
     if (checking && request.action === "save_requirements") {
@@ -72,7 +85,9 @@ mock("@/lib/api", {
       adapter_view: writing ? { sections } : checking ? {groups: [], file_ids: saved.form.basis_file_ids,
         references: saved.form.basis_file_ids.map((file_id: string) => ({file_id, name: file_id})),
         output_sample_count: saved.form.assets.length} : undefined,
-      identification: writing || checking ? undefined : { question: "这类工作暂时请用原来的创建方式" },
+      identification: writing || checking ? undefined : { question: suggestion.batch_plan || suggestion.multi_step
+        ? "这类工作暂时请用原来的创建方式" : "每组照规则检查，还是调用已有能力？",
+        ...((suggestion.batch_plan || suggestion.multi_step) && { entry_hint: "workflow" }) },
       workspace_revision: request.expected_workspace_revision + 1,
     } };
     return { draft: saved, result: null };
@@ -158,6 +173,50 @@ const { render, screen, fireEvent, cleanup, waitFor } = require("@testing-librar
 const button = (name: string) => screen.getByRole("button", { name });
 afterEach(() => { cleanup(); saved = undefined; suggestion = undefined; revisionComplete = undefined;
   materialComplete = undefined; interruptRevision = false; selectedMaterial = material; resultViews = {}; requests.length = 0; previewReads.length = 0; });
+
+test("表格检查引用了已替换的行组规则时可按提示收窄并重新确认", async () => {
+  const replaced = "每个物理行独立出结论，不合并同号行。";
+  const active = "逐行核对数量。";
+  const originalText = replaced + active;
+  saved = {...base(), form: {...base().form, processing: "table", authoring_entry: {original_text: originalText}},
+    workspace: {...base().workspace, adapter_key: "table-checking", materials: {}, adapter_view: {
+      file_ids: [], output_sample_count: 0, requirements_confirmed: false,
+      settings: {checks: [{check_id: "quantity", label: "数量", instruction: originalText, source_quote: originalText,
+        supplemental_source_quotes: [replaced]}], batch_report: {requirement: ""},
+        policy: {grouping: "group", group_key_field: "编号", group_continuation: "previous", check_fields: {quantity: ["数量"]}}},
+    }}};
+  render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.change(screen.getByLabelText(/原要求说一次查哪几行/), {target: {value: "row"}});
+  fireEvent.click(screen.getByLabelText("按本次选择，替换原要求中的行组规则"));
+  fireEvent.change(screen.getByLabelText("粘贴要替换的完整原句"), {target: {value: replaced}});
+  fireEvent.click(screen.getByLabelText("我已核对行组、检查项、依据和结果用语"));
+  fireEvent.click(button("确认检查要求"));
+  assert.match((await screen.findByRole("alert")).textContent, /「数量」引用了要替换的行组规则/);
+
+  fireEvent.change(screen.getByLabelText("对应的原句"), {target: {value: active}});
+  fireEvent.change(screen.getByLabelText("补充原句（清空可移除）"), {target: {value: ""}});
+  fireEvent.click(screen.getByLabelText("我已核对行组、检查项、依据和结果用语"));
+  fireEvent.click(button("确认检查要求"));
+  await waitFor(() => assert.equal(requests.length, 2));
+  assert.deepEqual(requests[1].payload.checks, [{check_id: "quantity", label: "数量", instruction: active,
+    source_quote: active, supplemental_source_quotes: []}]);
+  assert.equal(requests[1].payload.replace_grouping_quote, replaced);
+  assert.equal(screen.queryByRole("alert"), null);
+});
+
+test("误放到参考资料的工作簿由作者移为试跑材料，保存后仍保留", async () => {
+  const initial = render(<NewAuthoringWorkspace />);
+  fireEvent.change(screen.getByLabelText("工作说明"), {target: {value: original}});
+  fireEvent.change(screen.getByLabelText("参考资料"), {target: {files: [new dom.window.File([], "试跑.xlsx")]}});
+  fireEvent.click(await screen.findByRole("button", {name: "放到试跑材料"}));
+  fireEvent.click(button("保存待试跑"));
+  await waitFor(() => assert.deepEqual(saved.form.assets, [{file_id: "试跑.xlsx", role: "input_sample"}]));
+  assert.deepEqual(saved.form.basis_file_ids, []);
+  assert.equal(saved.form.authoring_entry.original_text, original);
+  initial.unmount();
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await screen.findByText("已选 1 份试跑材料");
+});
 
 for (const saveFirst of [true, false]) {
   test(saveFirst ? "检查附件保存刷新后仍可确认用途" : "直接识别逐项检查时保留参考资料和结果示例", async () => {
@@ -320,16 +379,33 @@ for (const complete of [true, false]) {
   });
 }
 
-test("同一个新建入口在试跑前把接不住的原话引回原入口", async () => {
-  suggestion = { task_intent: { kind: "checking" }, processing: "table", multi_step: false };
+test("多步任务没有现成计划也可带着原话转交旧入口", async () => {
+  suggestion = { task_intent: { kind: "checking" }, processing: "table", multi_step: true };
   render(<NewAuthoringWorkspace />);
   assert.ok(screen.getByRole("heading", { name: "新建技能" }));
   fireEvent.change(screen.getByLabelText("工作说明"), { target: { value: original } });
   fireEvent.click(button("去试一试"));
   await waitFor(() => screen.getByText("这类工作暂时请用原来的创建方式"));
-  assert.ok(button("带上原话去创建"));
+  fireEvent.click(button("带上原话去创建"));
+  await waitFor(() => assert.equal(requests.at(-1).legacy.authoring_entry.original_text, original));
   assert.equal(requests[0].form.authoring_entry.original_text, original);
   assert.ok(requests.every(request => !request.purpose));
+});
+
+test("待确认用途的表格附件保存后刷新可继续确认", async () => {
+  const page = render(<NewAuthoringWorkspace />);
+  fireEvent.change(screen.getByLabelText("工作说明"), { target: { value: original } });
+  fireEvent.change(screen.getByLabelText("参考资料"), { target: { files: [new dom.window.File(['编号,数值'], '合成.xlsx')] } });
+  await screen.findByRole("button", { name: "放到试跑材料" });
+  fireEvent.click(button("保存待试跑"));
+  await waitFor(() => assert.deepEqual(saved.workspace.pending_input_file_ids, ['合成.xlsx']));
+  assert.deepEqual(saved.form.basis_file_ids, []);
+  assert.deepEqual(saved.form.assets, []);
+  page.unmount();
+  render(<NewAuthoringWorkspace initial={saved}/>);
+  await screen.findByText("合成.xlsx 可用于试跑。");
+  fireEvent.click(button("放到试跑材料"));
+  await screen.findByText("已选 1 份试跑材料");
 });
 
 test("最后检查可以指定当前版的补跑，保留尚未带入本版的修改提示", async () => {

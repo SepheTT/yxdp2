@@ -22,10 +22,11 @@ const resultColor = {running: 'info', problem: 'danger', not_finished: 'warning'
 const CHECK_BUCKETS: BatchDisplayBucket[] = ['running', 'problem', 'not_finished', 'manual', 'clear', 'completed'];
 const WRITING_BUCKETS: BatchDisplayBucket[] = ['running', 'not_finished', 'completed'];
 const WRITING_COLUMNS = [['character_count', '正文字数'], ['source_count', '出处数'], ['pending_sentence_count', '待核句数']] as const;
+type StatusLabels = Partial<Record<BatchDisplayBucket, string>>;
 
-export function BatchRowConclusion({row, includeReason = true}: {row: BatchResultRow; includeReason?: boolean}) {
+export function BatchRowConclusion({row, includeReason = true, statusLabels}: {row: BatchResultRow; includeReason?: boolean; statusLabels?: StatusLabels}) {
   const bucket = row.display_bucket;
-  const label = bucket ? resultLabel[bucket] : null;
+  const label = bucket ? statusLabels?.[bucket] || resultLabel[bucket] : null;
   const author = row.effective_conclusion?.label || (row.view?.state === 'done' ? row.view.conclusion?.value : null);
   const completion = row.result_completion;
   const notes = new Set<string>();
@@ -37,7 +38,7 @@ export function BatchRowConclusion({row, includeReason = true}: {row: BatchResul
         !!completion?.manual_count || completion?.state === 'coverage_unknown');
       if (additionalNote) notes.add(additionalNote);
     }
-    const reason = completion?.reader_attention?.find(item => item.group === 'coverage')?.text
+    const reason = row.material_gap_notes?.join('。') || completion?.reader_attention?.find(item => item.group === 'coverage')?.text
       || (bucket === 'not_finished' ? '请查看这份结果的未完成原因。' : undefined);
     if (reason) notes.add(reason);
   }
@@ -72,8 +73,9 @@ function ChildResult({ runId }: { runId: string }) {
 }
 
 /** The list has one row per object. Exports retain the confirmed author shape. */
-export function BatchResultTable({ runId, legacyDetail, legacyDetailAvailable = false, refreshKey, onOverviewChange, onWritingCountsChange, initialDisplay = null, onDisplayChange }: {
+export function BatchResultTable({ runId, legacyDetail, legacyDetailAvailable = false, refreshKey, onOverviewChange, onWritingCountsChange, initialDisplay = null, onDisplayChange, statusLabels }: {
   legacyDetailAvailable?: boolean;
+  statusLabels?: StatusLabels;
   initialDisplay?: BatchDisplayBucket | null; onDisplayChange?: (display: BatchDisplayBucket | null) => void;
   onOverviewChange?: (overview: ReactNode) => void;
   onWritingCountsChange?: (counts: BatchWritingCounts | null) => void;
@@ -116,8 +118,8 @@ export function BatchResultTable({ runId, legacyDetail, legacyDetailAvailable = 
   }, [runId, offset, display, onlyPending]);
   const pick = useCallback((value: BatchDisplayBucket | null) => { setDisplay(value); setOffset(0); onDisplayChange?.(value); }, [onDisplayChange]);
   useEffect(() => {
-    onOverviewChange?.(data ? <BatchResultOverview data={data} display={display} pick={pick} /> : null);
-  }, [data, display, pick, onOverviewChange]);
+    onOverviewChange?.(data ? <BatchResultOverview data={data} display={display} pick={pick} statusLabels={statusLabels} /> : null);
+  }, [data, display, pick, onOverviewChange, statusLabels]);
   useEffect(() => () => onOverviewChange?.(null), [onOverviewChange]);
   useEffect(() => {
     onWritingCountsChange?.(data?.result_kind === 'writing' ? {
@@ -142,7 +144,7 @@ export function BatchResultTable({ runId, legacyDetail, legacyDetailAvailable = 
     catch { setError('导出失败，请稍后重试。'); }
   }
   return <section className="space-y-3" data-testid="batch-result-table">
-    {!onOverviewChange && <BatchResultOverview data={data} display={display} pick={pick} />}
+    {!onOverviewChange && <BatchResultOverview data={data} display={display} pick={pick} statusLabels={statusLabels} />}
     <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-base font-semibold">逐份结果</h2>
       {!writing && <label className="ml-auto flex items-center gap-2 text-sm"><input type="checkbox" checked={onlyPending} onChange={e => {setOnlyPending(e.target.checked);setOffset(0);}}/>只看未处理</label>}
       <Button size="sm" variant="outline" onClick={() => void exportRows()}>导出筛选明细</Button></div>
@@ -158,7 +160,7 @@ export function BatchResultTable({ runId, legacyDetail, legacyDetailAvailable = 
         <tbody>{data.rows.map(row => <tr key={row.item_index} tabIndex={0} className="cursor-pointer border-t border-faint align-top hover:bg-secondary/60"
             onClick={() => setOpen(row)} onKeyDown={e => { if (e.key === "Enter") setOpen(row); }}>
           <td className="whitespace-nowrap px-3 py-2">{row.label}</td>
-          <td className="px-3 py-2 font-medium"><BatchRowConclusion row={row} /></td>
+          <td className="px-3 py-2 font-medium"><BatchRowConclusion row={row} statusLabels={statusLabels} /></td>
           <td className="px-3 py-2 leading-6">{writing ? row.summary : row.representative_issue}</td>
           {writing && WRITING_COLUMNS.map(([key]) => <td key={key} className="whitespace-nowrap px-3 py-2">{row.view?.writing_metrics?.[key] ?? "—"}</td>)}
           {hasReviewCounts && <td className="whitespace-nowrap px-3 py-2">{typeof row.review_pending_count === "number" ? `${row.review_pending_count} 条` : "—"}</td>}<td className="whitespace-nowrap px-3 py-2">{runDuration(row.duration_ms)}</td>
@@ -177,7 +179,7 @@ export function BatchResultTable({ runId, legacyDetail, legacyDetailAvailable = 
       <SheetContent side="right" aria-describedby={undefined} className="w-full gap-0 sm:max-w-[min(1440px,calc(100vw-3rem))]">
         <SheetHeader className="shrink-0 flex-row flex-wrap items-center gap-3 border-b border-[#D3E0EE] pr-12">
           <SheetTitle className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left"><span className="break-words">{open?.label}</span>
-            {open && <BatchRowConclusion row={open} includeReason={false} />}
+            {open && <BatchRowConclusion row={open} includeReason={false} statusLabels={statusLabels} />}
           </SheetTitle>
           <div className="flex shrink-0 items-center gap-2">
             <Button type="button" variant="outline" size="sm" disabled={openIndex <= 0} onClick={() => setOpen(data.rows[openIndex - 1])}>‹ 上一份</Button>
@@ -196,7 +198,7 @@ export function BatchResultTable({ runId, legacyDetail, legacyDetailAvailable = 
 }
 
 /** Same counts/filter controls in the result header, and in standalone trial summaries. */
-export function BatchResultOverview({data, display, pick}: {data: BatchResultView; display: BatchDisplayBucket | null; pick: (value: BatchDisplayBucket | null) => void}) {
+export function BatchResultOverview({data, display, pick, statusLabels}: {data: BatchResultView; display: BatchDisplayBucket | null; pick: (value: BatchDisplayBucket | null) => void; statusLabels?: StatusLabels}) {
   const counts = data.display_counts ?? {};
   const buckets = (data.result_kind === 'writing' ? WRITING_BUCKETS : CHECK_BUCKETS)
     .filter(bucket => bucket === display || !!counts[bucket]);
@@ -204,7 +206,7 @@ export function BatchResultOverview({data, display, pick}: {data: BatchResultVie
     <Button size="sm" aria-pressed={display === null} variant={display === null ? 'default' : 'outline'} onClick={() => pick(null)}>全部 {data.display_total ?? data.total}</Button>
     {buckets.map(bucket => (
       <Button key={bucket} size="sm" aria-pressed={display === bucket} variant={display === bucket ? 'default' : 'outline'} onClick={() => pick(bucket)}>
-        {resultLabel[bucket]} {counts[bucket] || 0}
+        {statusLabels?.[bucket] || resultLabel[bucket]} {counts[bucket] || 0}
       </Button>
     ))}
   </div>;

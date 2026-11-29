@@ -636,6 +636,9 @@ def complete_workflow_return_endpoint(form_draft_id: UUID, context_id: UUID, pay
 def _analysis_call(method, conn, current_user, **kwargs):
     from app.services.authoring_form_analysis_service import AuthoringFormAnalysisService
     try:
+        if method != 'get':
+            row = forms._owned(conn, kwargs['form_draft_id'], current_user.user_id)
+            forms.require_independent_entry(conn, row, row['form_json'])
         return ok(getattr(AuthoringFormAnalysisService(), method)(conn,
             user_id=current_user.user_id, is_admin=current_user.role == 'admin', **kwargs))
     except forms.AuthoringFormError as exc:

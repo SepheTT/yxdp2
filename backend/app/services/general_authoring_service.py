@@ -599,6 +599,9 @@ def _output_schema(spec: dict[str, Any]) -> dict[str, Any]:
     if raw.get("author_shape") is not None:
         from app.schemas.author_shape import AuthorShape
         schema["author_shape"] = AuthorShape.model_validate(raw["author_shape"]).model_dump()
+    from app.services.authoring_workspace_table import POLICY_KEY, InputPolicy
+    if raw.get(POLICY_KEY) is not None:
+        schema[POLICY_KEY] = InputPolicy.model_validate(raw[POLICY_KEY]).model_dump(mode='json', exclude_none=True)
     if raw.get('decision_rules') is not None:
         from app.services.decision_rules_lifecycle import declaration
         schema['decision_rules'] = declaration({'output_schema': raw})
@@ -1084,7 +1087,8 @@ def _v2_version_payload(draft: dict[str, Any], *, label: str, frozen: dict[str, 
         "clinical_intent": draft.get("description"),
         "logic_notes": draft.get("description"),
         "input_schema": projected["input_schema"],
-        "output_schema": {**projected["output_schema"], **({"batch_report": deepcopy(draft["workflow_spec"]["batch_report"])} if (draft.get("workflow_spec") or {}).get("batch_report") else {})},
+        "output_schema": {**projected["output_schema"], **{key: deepcopy(draft["workflow_spec"][key])
+            for key in ("batch_report", "table_input_policy") if (draft.get("workflow_spec") or {}).get(key) is not None}},
         "skill_config": {k: v for k, v in (draft.get("workflow_spec") or {}).items()
                          if k in ("evidence_requirements", "conclusion_terms", "conclusion_format") and v},
         "authoring_meta": _authoring_meta(draft),

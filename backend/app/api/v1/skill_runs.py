@@ -343,6 +343,16 @@ def export_result_view_endpoint(run_id: str, display: Optional[str] = None, prob
     saved = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,))
     inputs = loads_json((saved or {}).get('inputs_json'), {}) or {}
     is_batch = '_batch_check' in inputs or '_table_review' in inputs
+    if (inputs.get('_table_review') or {}).get('batch_execution_settings'):
+        if not (display or problem or only_pending or display_bucket):
+            return _export_table_ledger(conn, run_id, current_user)
+        try:
+            rows, _ = batch_rows(conn, run_id, user_id=current_user.user_id, role=current_user.role)
+            selected = filter_batch_rows(rows, display=display, problem=problem, only_pending=only_pending,
+                                         display_bucket=display_bucket)
+        except ResultViewError as exc:
+            raise HTTPException(status_code=exc.status, detail=exc.code) from exc
+        return _export_table_ledger(conn, run_id, current_user, item_indices={row['item_index'] for row in selected})
     if (loads_json((saved or {}).get('inputs_json'), {}) or {}).get('_batch_check'):
         from app.services.batch_check_service import authorized_parent, require_preparation_ready
         _, marker = authorized_parent(conn, run_id, current_user.user_id, lock=False)
@@ -801,9 +811,11 @@ def preview_table_review_endpoint(payload: TableReviewPreviewRequest, conn=Depen
     definition=loads_json(target['version'].get('compiled_dsl_json'),{})
     generic=qualified_definition(definition)
     from app.services.table_review_tool_inputs import pinned_tool_definitions
+    from app.services.authoring_workspace_table import policy_for
     try:
         return ok(preview(conn, file_id=payload.file_id, mapping=payload.mapping, user_id=current_user.user_id,generic=generic,
-                          tool_definitions=pinned_tool_definitions(conn, definition) if generic else None))
+                          tool_definitions=pinned_tool_definitions(conn, definition) if generic else None,
+                          **({'policy': policy} if (policy := policy_for(target['version'])) else {})))
     except (ValueError, TypeError, KeyError) as exc:
         from app.services.table_review_entry_service import preparation_error_code
         raise HTTPException(422, preparation_error_code(exc)) from exc
@@ -841,12 +853,32 @@ def reuse_table_review_mapping_endpoint(run_id: str, conn=Depends(get_db),
     return ok(reuse_mapping(conn, run_id, current_user.user_id))
 
 
+def _export_table_ledger(conn, run_id, user, *, item_indices=None):
+    from app.services.batch_export_presentation import register_export
+    from app.services.skill_result_view_service import ResultViewError
+    from app.services.table_review_export_service import export_table
+
+    try:
+        data = export_table(conn, run_id, user_id=user.user_id, item_indices=item_indices)
+    except ResultViewError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.code) from exc
+    path = register_export(conn, run_id, data, user_id=user.user_id, role=user.role)
+    filename = '明细总表.xlsx' if item_indices is None else '筛选明细.xlsx'
+    return FileResponse(path, media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Cache-Control': 'private, no-store', 'Content-Disposition': _build_download_disposition(filename)})
+
+
 @router.get("/{run_id}/table-review/export")
 def export_table_review_endpoint(run_id: str, conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role('viewer'))):
     from app.services.table_review_export_service import workbook_bytes
     from app.services.table_review_service import summary
     from app.services.batch_export_presentation import register_export
+    from app.core.database import fetch_one, loads_json
+    saved = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,)) if conn is not None else None
+    inputs = loads_json((saved or {}).get('inputs_json'), {}) or {}
+    if (inputs.get('_table_review') or {}).get('batch_execution_settings'):
+        return _export_table_ledger(conn, run_id, current_user)
     projection = summary(conn, run_id, user_id=current_user.user_id)
     data = workbook_bytes(projection, technical=current_user.role == 'admin')
     if conn is not None:

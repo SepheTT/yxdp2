@@ -98,6 +98,35 @@ def workflow_child_form(conn, row):
         (row['owner_user_id'], str(row['form_draft_id']))))
 
 
+def _retired_adapter(row, form):
+    from app.services.authoring_workspace_adapters import ADAPTERS
+
+    raw = (row or {}).get('form_json') or {}
+    return next((adapter for adapter in ADAPTERS.values() if (match := getattr(adapter, 'retires_form', None))
+                 and (match(raw) or match(form))), None)
+
+
+def retired_entry(conn, row, form):
+    return _retired_adapter(row, form) is not None and not workflow_child_form(conn, row)
+
+
+def require_independent_entry(conn, row, form, *, internal=False):
+    retired = _retired_adapter(row, form)
+    if retired is None:
+        return
+    if internal and row and (source := (row.get('assist_json') or {}).get('workspace_source')):
+        root = _owned(conn, source['root_id'], row['owner_user_id'])
+        ws = (root.get('assist_json') or {}).get('workspace') or {}
+        attempt = (ws.get('attempts') or {}).get(source['request_key']) or {}
+        if (ws.get('adapter_key') == retired.KEY and retired.retires_form(form)
+                and root['state'] != 'archived' and not attempt.get('cancelled')
+                and attempt.get('source_draft_id') == str(row['form_draft_id'])):
+            return
+    if not workflow_child_form(conn, row):
+        raise AuthoringFormError('legacy_authoring_read_only', 409, detail={
+            'code': 'legacy_authoring_read_only', 'message': '此草稿用的是旧方式，复制原要求可新建。'})
+
+
 def require_writing_entry(conn, row, form, *, internal=False):
     if not any(legacy_writing_form(raw) for raw in (form, (row or {}).get('form_json') or {})):
         return
@@ -151,7 +180,8 @@ def _initialize_questionnaire(form: AuthoringFormInput, *, schema_version: str,
 
 
 def create_form(conn, *, create_request_id: str, form: AuthoringForm, user_id: str, is_admin: bool = False,
-                authoring_flow=None, _creation_notices=None, _workspace=None, _workspace_source=None) -> dict:
+                authoring_flow=None, _creation_notices=None, _workspace=None, _workspace_source=None,
+                _workflow_child=False) -> dict:
     existing = fetch_one(conn, '''SELECT * FROM authoring_form_drafts
         WHERE owner_user_id=%s AND create_request_id=%s''', (user_id, create_request_id))
     if existing:
@@ -161,6 +191,8 @@ def create_form(conn, *, create_request_id: str, form: AuthoringForm, user_id: s
         return question_project(conn, existing, user_id=user_id, is_admin=is_admin) if is_question_form(existing) else _project(existing)
     if _workspace_source is None:
         require_writing_entry(conn, None, form.model_dump())
+    if _workspace_source is None and _workspace is None and not _workflow_child:
+        require_independent_entry(conn, None, form.model_dump())
     if authoring_flow or getattr(form, 'authoring_questions', None) is not None:
         if authoring_flow != 'questions_v1' or form.mode != 'ability' or form.authoring_questions is None:
             raise AuthoringFormError('questionnaire_flow_required')
@@ -292,6 +324,7 @@ def switch_creation_route(conn, *, form_draft_id, expected_revision, route, user
     if source['revision'] != expected_revision or source['state'] == 'archived':
         raise AuthoringFormError('form_revision_conflict', 409)
     raw = source['form_json']
+    require_independent_entry(conn, source, raw)
     batch = raw.get('batch_plan') or {}
     if raw.get('mode') == 'workflow' and not batch:
         raise AuthoringFormError('batch_flow_out_of_scope')
@@ -380,16 +413,18 @@ def _creation_sections(row, *, notices, single_from_batch=False):
     return sections
 
 
-def get_form(conn, *, form_draft_id: str, user_id: str, is_admin: bool = False) -> dict:
+def get_form(conn, *, form_draft_id: str, user_id: str, is_admin: bool = False, advance_workspace=True) -> dict:
     row = _owned(conn, form_draft_id, user_id)
     if (row.get('assist_json') or {}).get('workspace_source'):
         raise AuthoringFormError('form_not_found', 404)
+    if not (row.get('assist_json') or {}).get('workspace') and retired_entry(conn, row, row['form_json']):
+        return dict(_project(row), legacy_authoring_read_only=True)
     if is_question_form(row):
         return question_project(conn, row, user_id=user_id, is_admin=is_admin)
     result = _project(row)
     if 'workspace_entry' in result:
         from app.services.authoring_workspace_service import project_workspace
-        workspace = project_workspace(conn, row, user_id=user_id, is_admin=is_admin)
+        workspace = project_workspace(conn, row, user_id=user_id, is_admin=is_admin, advance=advance_workspace)
         if workspace['current'] != (row['assist_json']['workspace'].get('current')):
             result = _project(_owned(conn, form_draft_id, user_id))
         return dict(result, workspace=workspace)
@@ -489,6 +524,8 @@ def reopen_version_form(conn, *, skill_id: str, version_id: str, create_request_
         result = _project(dict(row, form_json=generation['source_form']))
         result.pop('writing_source_options', None)
         return dict(result, legacy_writing_read_only=True)
+    if retired_entry(conn, row, generation.get('source_form') or {}):
+        return dict(_project(dict(row, form_json=generation['source_form'])), legacy_authoring_read_only=True)
     applied = [g for g in (row.get('generation_json') or {}).get('generations', []) if g.get('started') and not g.get('failed')]
     latest = max(applied, key=lambda g: g['source_revision']) if applied else generation
     latest_result = _result(conn, latest, user_id=row['owner_user_id'], is_admin=is_admin)
@@ -641,6 +678,7 @@ def update_form(conn, *, form_draft_id: str, expected_revision: int, form: Autho
             (not _workspace or (current.get('generation_json') or {}).get('workspace_checkpoint')))):
         raise AuthoringFormError('workspace_source_read_only', 409)
     require_writing_entry(conn, current, form.model_dump(), internal=_workspace)
+    require_independent_entry(conn, current, form.model_dump(), internal=_workspace)
     if is_question_form(current):
         return update_question_form(conn, current, expected_revision=expected_revision, form=form,
             user_id=user_id, is_admin=is_admin, request_id=request_id, edits=questionnaire_edits,
@@ -897,12 +935,17 @@ def reject_question_source(conn, source, user_id, *, is_admin=False, candidate=N
     if source.get('form_draft_id'):
         # Old sessions keep their existing ACL/validation path. Only the
         # persisted opt-in flow is rejected, including a stripped source marker.
-        row = fetch_one(conn, """SELECT owner_user_id,form_json,generation_json FROM authoring_form_drafts
-            WHERE form_draft_id::text=%s AND (form_json ? 'authoring_questions' OR generation_json ? 'workspace_checkpoint')""",
+        row = fetch_one(conn, """SELECT form_draft_id,owner_user_id,form_json,generation_json,assist_json
+            FROM authoring_form_drafts WHERE form_draft_id::text=%s""",
                         (str(source['form_draft_id']),))
         if row:
+            form = row['form_json']
+            if not (_retired_adapter(row, form) or is_question_form(row)
+                    or (row.get('generation_json') or {}).get('workspace_checkpoint')):
+                return
             if row['owner_user_id'] != user_id:
                 raise AuthoringFormError('form_not_found', 404)
+            require_independent_entry(conn, row, form, internal=bool(source.get('workspace_root_id')))
             if (row.get('generation_json') or {}).get('workspace_checkpoint'):
                 raise AuthoringFormError('workspace_source_changed', 409)
             reject_question_form(row)
@@ -1156,6 +1199,7 @@ def _effective_question_shape(row, projected):
 
 def _question_row(conn, draft_id, user_id, expected_revision=None):
     row = _owned(conn, draft_id, user_id, for_update=True)
+    require_independent_entry(conn, row, row['form_json'])
     if not is_question_form(row):
         raise AuthoringFormError('questionnaire_flow_required')
     if row['state'] == 'archived':

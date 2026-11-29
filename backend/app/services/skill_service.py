@@ -3125,6 +3125,7 @@ def publish_version(
     internal_actor: bool = False,
     table_batch_follow_single_version_id: Optional[str] = None,
     record_batch_follow_single_version_id: Optional[str] = None,
+    workspace_review_run_id: Optional[str] = None,
 ) -> list[str]:
     from app.services.launch_contract_service import infer_launch_contract
     from app.services.skill_normalizer.publish_gate import validate_skill_publish
@@ -3188,19 +3189,46 @@ def publish_version(
         if references.meta(version).get('published_reference_basis'):
             if (version['is_published'] and live['version_id'] == version_id and references.same_scope(conn, live, reference_basis)
                     and references.meta(version)['published_reference_basis'] == reference_basis):
+                if (references.meta(version).get('workspace_review_approval') or workspace_review_run_id) and (
+                        workspace_review_run_id != version.get('last_dryrun_run_id')):
+                    raise ValueError('workspace_review_target_changed')
                 return []  # Exact committed retry, including a lost response.
             raise ValueError('reference_candidate_already_published')
         references.validate_source(conn, reference_basis, lock=True)
         unavailable_references = references.validate_members(conn, reference_basis['members'], user_id=actor_user_id, is_admin=actor_is_admin)
 
     if references.is_workspace_version(version):
-        from app.services.authoring_workspace_identity import allowed_review
+        from app.services.authoring_workspace_identity import allowed_review, review_adapter
 
         if not actor_is_admin:
             raise ValueError('encounter_trial_admin_approval_required')
-        approved_run_id = version.get('last_dryrun_run_id')
-        if not approved_run_id or not allowed_review(conn, version, approved_run_id, lock=True)[0]:
+        adapter = review_adapter(conn, version)
+        if adapter is not None:
+            from app.services.run_process_retention import lock_reference_run
+
+            if not workspace_review_run_id or not lock_reference_run(conn, workspace_review_run_id):
+                raise ValueError('workspace_review_target_changed')
+            if (not allowed_review(conn, version, workspace_review_run_id, lock=True)[0]
+                    or not adapter.assess_review(conn, skill_id, version_id, workspace_review_run_id)):
+                raise ValueError('workspace_review_target_changed')
+            actor = fetch_one(conn, 'SELECT role,is_active FROM users WHERE user_id=%s FOR SHARE', (actor_user_id,))
+            if not actor or actor['role'] != 'admin' or not actor['is_active']:
+                raise ValueError('workspace_review_admin_required')
+            approval = dict(run_id=workspace_review_run_id, approver_user_id=actor_user_id, approved_at=utc_now_iso())
+            metadata = {**references.meta(version), 'workspace_review_approval': approval}
+            execute(conn, '''INSERT INTO nl_authoring_events(event_id,event_type,skill_version_id,payload_json,success,created_at)
+                VALUES(%s,'workspace_review_approved',%s,%s,TRUE,%s)''',
+                (str(uuid.uuid4()), version_id, dumps_json(approval), approval['approved_at']))
+            execute(conn, '''UPDATE skill_versions SET authoring_meta_json=%s,last_dryrun_run_id=%s,dryrun_approved_at=%s
+                WHERE skill_version_id=%s''', (dumps_json(metadata), workspace_review_run_id, approval['approved_at'], version_id))
+            version.update(authoring_meta_json=metadata, last_dryrun_run_id=workspace_review_run_id,
+                           dryrun_approved_at=approval['approved_at'])
+        elif workspace_review_run_id:
             raise ValueError('workspace_review_target_changed')
+        elif not version.get('last_dryrun_run_id') or not allowed_review(conn, version, version['last_dryrun_run_id'], lock=True)[0]:
+            raise ValueError('workspace_review_target_changed')
+    elif workspace_review_run_id:
+        raise ValueError('workspace_review_target_changed')
 
     from app.services.per_check_packet_contract import validate_packet_declaration
     validate_packet_declaration(version)

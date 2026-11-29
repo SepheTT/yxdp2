@@ -17,10 +17,18 @@ const {render,fireEvent,waitFor,cleanup}=require('@testing-library/react');
 const {TableReviewPrepare}=require('./TableReviewPrepare');
 afterEach(()=>{cleanup();uploads=0;});
 test('EX-017 unsupported format names accepted types before uploading',async()=>{
- const view=render(<TableReviewPrepare skillId="s" versionId="v"/>);
- fireEvent.change(view.getByLabelText('上传审核表'),{target:{files:[new File(['x'],'wrong.xyz')]}});
- await waitFor(()=>assert.match(view.getByRole('alert').textContent,/只支持.*XLSX.*CSV/));
- assert.equal(uploads,0);
+ for (const [inputPolicy, accept, message] of [
+  [undefined, '.xlsx,.csv', '请上传 XLSX 或 CSV 文件。'],
+  [{grouping:'row',check_fields:{}}, '.xlsx,.csv,.tsv', '请上传 XLSX、CSV 或 TSV 文件。'],
+ ] as const) {
+  const view=render(<TableReviewPrepare skillId="s" versionId="v" inputPolicy={inputPolicy}/>);
+  const input=view.getByLabelText('上传审核表');
+  assert.equal(input.getAttribute('accept'),accept);
+  fireEvent.change(input,{target:{files:[new File(['x'],'wrong.xyz')]}});
+  await waitFor(()=>assert.equal(view.getByRole('alert').textContent,message));
+  assert.equal(uploads,0);
+  view.unmount();
+ }
 });
 test('EX-013 empty rows explains how to correct the file or starting row',async()=>{
  const view=render(<TableReviewPrepare skillId="s" versionId="v" preselectedFileId="f"/>);

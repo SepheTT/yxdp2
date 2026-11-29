@@ -42,7 +42,9 @@ const {matchCalculationColumns}=require('./table-review-preparation');
 void(async()=>{
  const prepare=render(<TableReviewPrepare generic skillId="skill" versionId="version"/>);
  fireEvent.change(prepare.getByLabelText('上传审核表'),{target:{files:[new File(['synthetic'],'synthetic.csv')]}});
- await waitFor(()=>assert.ok(prepare.getByText('已按「处方号」分组（识别到同一编号连续多行），可改回不分组')));
+ const proposal=await prepare.findByRole('button',{name:'按「处方号」分组'});
+ assert.equal((prepare.getByLabelText('用于合并的编号列') as HTMLSelectElement).value,'');
+ fireEvent.click(proposal);
  assert.equal(prepare.queryByLabelText('之前的运行ID'),null);
  assert.equal(prepare.queryByRole('button',{name:'复用列对应'}),null);
  assert.equal(prepare.queryByRole('button',{name:'按「订单ID」分组'}),null);
@@ -64,7 +66,10 @@ void(async()=>{
  const contiguous=inspection; inspection={...inspection,group_suggestion:{column:'A',value:'SYN-002',rows:[3,4],continuation:true}};
  const continued=render(<TableReviewPrepare generic skillId="skill" versionId="version"/>);
  fireEvent.change(continued.getByLabelText('上传审核表'),{target:{files:[new File(['synthetic'],'synthetic.csv')]}});
- await waitFor(()=>assert.ok(continued.getByText('已按「处方号」分组（识别到同一编号连续多行），可改回不分组')));
+ const continuation=await continued.findByRole('button',{name:'按「处方号」分组'});
+ assert.equal((continued.getByLabelText('用于合并的编号列') as HTMLSelectElement).value,'');
+ assert.equal((continued.getByLabelText('编号为空的行接在上一条有编号的材料后') as HTMLInputElement).checked,false);
+ fireEvent.click(continuation);
  assert.equal((continued.getByLabelText('用于合并的编号列') as HTMLSelectElement).value,'处方号');
  assert.equal((continued.getByLabelText('编号为空的行接在上一条有编号的材料后') as HTMLInputElement).checked,true);
  cleanup(); inspection=contiguous;

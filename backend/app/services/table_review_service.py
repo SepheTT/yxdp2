@@ -35,7 +35,9 @@ def authorize(conn, run_id, user_id, *, columns='*'):
 
 def frozen_file_hashes(conn, run_id):
     """Per object, the workbook bytes it was frozen from, as recorded in its cell references."""
-    return [set(r['hashes']) for r in fetch_all(conn, '''SELECT ARRAY(SELECT DISTINCT c.ref->>'file_hash'
+    return [set(r['hashes']) | ({r['source_hash']} if r.get('source_hash') else set())
+        for r in fetch_all(conn, '''SELECT CASE WHEN i.frozen_input_json::json->'unreadable_cells' IS NOT NULL
+        THEN i.frozen_input_json::json->>'file_hash' END AS source_hash, ARRAY(SELECT DISTINCT c.ref->>'file_hash'
         FROM json_each(CASE WHEN json_typeof(i.frozen_input_json::json->'cell_refs') = 'object'
                             THEN i.frozen_input_json::json->'cell_refs' ELSE '{}'::json END) AS c(key, ref)) AS hashes
         FROM workflow_v2_iteration_items i WHERE i.parent_run_id=%s''', (run_id,))]
@@ -136,7 +138,7 @@ def summary_view(full):
         result = item.get('result') or {}
         child = item.get('child_run') or {}
         return {**{k: item.get(k) for k in HEADER_FIELDS},
-                **{k:item[k] for k in ('retry_available','retry_block_reason') if k in item},
+                **{k:item[k] for k in ('retry_available','retry_block_reason','coverage_flags','group_unknown') if k in item},
                 **({'runtime_limits_error': item['runtime_limits_error']} if item.get('runtime_limits_error') else {}),
                 **({'result_completion': list_summary(item['result_completion'])} if item.get('result_completion') else {}),
                 'verdict': result.get('verdict') or (result.get('check_items_report') or {}).get('overall_verdict'),
@@ -184,9 +186,20 @@ def item_source_table(conn, run_id, item_index, *, user_id, role):
                                     user_id=user_id, role=role, owner_column='user_id'):
             raise HTTPException(404, '对象不存在。')
         child = fetch_one(conn, '''SELECT run_id, parent_run_id, skill_version_id,
+            options_json::json->'_table_object_binding' AS object_binding,
             options_json::json->'_table_object_binding'->>'item_key' AS bound_item_key,
             options_json::json->'_table_object_binding'->>'parent_run_id' AS bound_parent_run_id
             FROM general_runs WHERE run_id=%s''', (run_id,))
+        binding = loads_json(child.get('object_binding'), {}) if child else {}
+        if binding and binding.get('kind') == 'workspace_trial':
+            from app.services.authoring_workspace_table import frozen_run_source
+            from app.services.check_items_contract import ItemIdentityError
+            try:
+                marker, frozen = frozen_run_source(conn, run_id, binding, user_id=user_id, is_admin=role == 'admin')
+            except ItemIdentityError:
+                raise HTTPException(404, '对象不存在。') from None
+            source = frozen_source_table(conn, marker, frozen, user_id=user_id, is_admin=role == 'admin')
+            return {'source_table': source} if source else {}
         if not child or not child['parent_run_id'] or not child['bound_item_key']:
             raise HTTPException(404, '对象不存在。')
         run_id = child['parent_run_id']

@@ -200,7 +200,8 @@ def place_sections(raw: str, quoted: dict) -> tuple[dict, list]:
     return {key: '\n'.join(parts[key]) for key in SECTION_KEYS}, errors
 
 
-def _result(output: dict | None, sections: dict, *, fallback_reason: str | None = None, original_text: str = '') -> dict:
+def _result(output: dict | None, sections: dict, *, fallback_reason: str | None = None,
+            original_text: str = '', workspace=False) -> dict:
     output = output or dict(processing='material')
     name = ' '.join((output.get('name') or '').split())[:NAME_MAX_CHARS]
     plan = deepcopy(output.get('batch_plan'))
@@ -214,14 +215,15 @@ def _result(output: dict | None, sections: dict, *, fallback_reason: str | None 
             tail = original_text[max(child[0][1], summary[0][1]):].strip(' \t\r\n，,。.;；！!？?')
             if tail:
                 plan['unsupported_reason'] = f'还有要求未安排进这三步：“{tail}”。当前流程只能逐项检查再汇总，不能直接按这份需求生成'
-    intent, writing_sections = _intent_suggestion(output, original_text, failed=fallback_reason is not None)
+    intent, writing_sections = _intent_suggestion(output, original_text, failed=fallback_reason is not None,
+                                                   workspace=workspace)
     return dict(processing=output['processing'], multi_step=bool(output.get('multi_step')), name=name,
                 sections=sections, empty_sections=[k for k in SECTION_KEYS if not sections[k].strip()],
                 fallback=fallback_reason is not None, fallback_reason=fallback_reason, task_intent=intent,
                 writing_sections=writing_sections, **({'batch_plan': plan} if plan else {}))
 
 
-def _intent_suggestion(output: dict, raw: str, *, failed: bool) -> tuple[dict, list]:
+def _intent_suggestion(output: dict, raw: str, *, failed: bool, workspace=False) -> tuple[dict, list]:
     """Require source evidence without guessing task semantics from a word list."""
     intent = deepcopy(output.get('task_intent') or {})
     quotes = intent.get('source_quotes') or []
@@ -230,10 +232,16 @@ def _intent_suggestion(output: dict, raw: str, *, failed: bool) -> tuple[dict, l
                          and not output.get('batch_plan'))
     if failed or not grounded or intent.get('kind') not in ('checking', 'writing', 'clarify') or (intent.get('kind') == 'writing' and not supported_writing):
         return dict(kind='clarify', source_quotes=[],
-            clarification_question='请说说这份结果要写哪些内容，或给一小段你想要的样子。'), []
+            clarification_question=('要处理哪份材料，希望得到什么结果？' if workspace else
+                '请说说这份结果要写哪些内容，或给一小段你想要的样子。')), []
     if intent['kind'] == 'clarify':
         # One host-owned content question avoids returning a multi-question questionnaire.
-        intent['clarification_question'] = '请说说这份结果要写哪些内容，或给一小段你想要的样子。'
+        question = (intent.get('clarification_question') or '').strip()
+        intent['clarification_question'] = (question if workspace and 3 < len(question) <= 180
+            and '\n' not in question and question.endswith(('？', '?'))
+            and question.count('？') + question.count('?') == 1
+            else '要处理哪份材料，希望得到什么结果？' if workspace
+            else '请说说这份结果要写哪些内容，或给一小段你想要的样子。')
         return intent, []
     intent['clarification_question'] = ''
     if intent['kind'] != 'writing':
@@ -271,6 +279,9 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None, work
     if workspace:
         from app.services.authoring_light import _DRAFT_INSTRUCTION, project_draft
         context['instruction'] += (
+            '在新创建助手里，作者已经说明表内检查规则、按每行或同号多行检查，整表只汇总同一套结论时，'
+            'processing=table、multi_step=false、batch_plan=null、task_intent=checking。'
+            '只有每行需要选用或另建一项独立技能再汇总时，才填 batch_plan。'
             '一次住院逐项检查时，在 check_suggestions 附同次理解的候选，按下面的整理要求。'
             '把同一病历的其他记录用作参考、读取已存在的日期，都仍可逐条检查。'
             '如果无法区分作者是要先计算、合并记录，还是要把相关记录作为参考，'
@@ -283,10 +294,11 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None, work
             logger.warning('workspace_describe_failed exception_type=%s', type(exc).__name__)
             output = None
         if output is None:
-            result = _fallback(text, None, 'model_failed')
+            result = _result(None, {key: text if key == 'purpose' else '' for key in SECTION_KEYS},
+                             fallback_reason='model_failed', original_text=text, workspace=True)
         else:
             sections, _ = place_sections(text, output['sections'])
-            result = _result(output, sections, original_text=text)
+            result = _result(output, sections, original_text=text, workspace=True)
             result['check_draft'] = project_draft(text, dict(name=output['name'],
                 suggestions=output.get('check_suggestions') or []))
         return result

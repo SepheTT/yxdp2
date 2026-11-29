@@ -233,7 +233,7 @@ def create_return_context(conn, *, form_draft_id, expected_revision, request_id,
         child_form = AuthoringFormInput(purpose=step.description, processing='material', input=previous, output=step.handoff_text)
         notices = None
     child = forms.create_form(conn, create_request_id=str(uuid4()), form=child_form, user_id=user_id,
-                              is_admin=is_admin, _creation_notices=notices)
+                              is_admin=is_admin, _creation_notices=notices, _workflow_child=True)
     context = dict(context_id=str(uuid4()), request_id=str(request_id), step_id=step_id, source_revision=expected_revision,
         step_hash=digest(step.model_dump()), child_form_draft_id=child['form_draft_id'], state='pending')
     contexts[context['context_id']] = context

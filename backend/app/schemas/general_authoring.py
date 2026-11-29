@@ -284,6 +284,7 @@ class AuthoringOutputSchema(BaseModel):
     model_config_values: dict[str, Any] = Field(default_factory=dict, alias="model_config")
     result_contract: ResultContract
     batch_report: BatchReportRequirement | None = None
+    table_input_policy: dict[str, Any] | None = None
     author_shape: AuthorShape | None = None
     decision_rules: DecisionRulesDeclaration | None = None
 
@@ -846,6 +847,7 @@ class WorkflowV2DraftSpec(BaseModel):
     format: Literal["general_workflow_v2"] | None = None
     workflow_definition: dict[str, Any]
     batch_report: 'BatchReportRequirement | None' = None
+    table_input_policy: dict[str, Any] | None = None
     evidence_requirements: list[EvidenceRequirement] = Field(default_factory=list, max_length=100)
     conclusion_terms: list[str] = Field(default_factory=list, max_length=100)
     conclusion_format: dict[str, Any] | None = None

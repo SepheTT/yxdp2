@@ -441,7 +441,7 @@ def build_skill_version_snapshot(version: dict[str, Any], *, conn=None, packet_s
     if BOUND_REFERENCES_KEY in version:
         snapshot[BOUND_REFERENCES_KEY] = version[BOUND_REFERENCES_KEY]
     if version.get('runtime_mode') == 'workflow':
-        from app.services.fixed_batch_authoring import table_grouping
+        from app.services.fixed_batch_authoring import table_execution_settings, table_grouping
         if table_grouping(version):
             snapshot['batch_grouping'] = table_grouping(version)
         graph = version.get('compiled_dsl') or loads_json(version.get('compiled_dsl_json'), {}) or {}
@@ -450,6 +450,8 @@ def build_skill_version_snapshot(version: dict[str, Any], *, conn=None, packet_s
         report = (version.get('output_schema') or loads_json(version.get('output_schema_json'), {}) or {}).get('batch_report')
         if report is not None:
             snapshot['batch_report'] = report
+        if settings := table_execution_settings(version):
+            snapshot['batch_execution_settings'] = settings
     from app.services.skill_reference_scope_service import candidate
     reference_basis = candidate(version)
     if reference_basis is not None:
@@ -1311,6 +1313,8 @@ def _create_general_task_internal(
         # Host-owned run state/bindings never seed another run from a request.
         for key in ('_runtime_input_pool','_workflow_runtime_limits','_resume_attempts','_table_object_binding'):
             task_options.pop(key,None)
+        if isinstance(task_options.get('options'), dict):
+            task_options['options'] = {k: v for k, v in task_options['options'].items() if k != '_table_object_binding'}
         task_options.pop("label_catalog_scope", None)
         task_options["_match_method"] = skill_match_method
         from app.services.skill_reference_scope_service import freeze as freeze_references

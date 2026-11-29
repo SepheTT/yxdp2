@@ -17,7 +17,12 @@ def eligible_single(conn, *, skill_id, version_id, kind, user_id, is_admin):
     if not child or not child.get('is_published') or child.get('runtime_mode') != 'deep_agent':
         raise ValueError('batch_flow_published_readonly_required')
     schema = loads_json(child.get('output_schema_json'), {}) or {}
-    if not schema.get('author_shape') and not schema.get('decision_rules'):
+    ledger = False
+    if kind == 'table':
+        from app.services.check_items_contract import declaration as check_items, TABLE_MARKER
+        from app.services.material_blocks.skill_input import config
+        ledger = config(child).get('table_review_contract') == TABLE_MARKER and check_items(child) is not None
+    if not schema.get('author_shape') and not schema.get('decision_rules') and not ledger:
         raise ValueError('batch_flow_report_contract_required')
     if kind == 'encounter':
         from app.services.encounter_skill_run_launch import eligible_child
@@ -69,9 +74,13 @@ def assemble(conn, form, *, user_id, is_admin):
     except (ValueError, DependencyUnavailable) as exc:
         raise AuthoringFormError(getattr(exc, 'code', str(exc)), 409) from exc
     original = form.authoring_entry.original_text if form.authoring_entry else plan.original_text
+    from app.services.fixed_batch_authoring import table_execution_settings
+    execution = table_execution_settings(child) if plan.object_kind == 'table' else None
+    if execution and execution['table_input_policy']['grouping'] != plan.grouping:
+        raise AuthoringFormError('batch_flow_grouping_mismatch', 409)
     return dict(object_type='workflow', display_name=form.name, description=form.purpose or original,
         workflow_spec=dict(format='general_workflow_v2', workflow_definition=definition_for(child, plan.object_kind),
-                           batch_report={'requirement': plan.summary_requirement}),
+                           **{**(execution or {}), 'batch_report': {'requirement': plan.summary_requirement}}),
         resources=[], environment_requirements=[], open_questions=[])
 
 

@@ -386,7 +386,8 @@ def shape_gate_errors(form, *, revising: bool) -> list:
     return []
 
 
-def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors, checks=None, author_text=None):
+def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors, checks=None,
+                              author_text=None, confirmed_checklist=None):
     """Shared current owner predicates; no AI analysis or persistent writes."""
     errors = list(asset_errors)
     from app.services.authoring_writing import is_writing_form
@@ -409,7 +410,7 @@ def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors,
             errors.append(issue('form_document_basis_required', ['basis']))
         if form.operation:
             errors.append(issue('form_document_operation_unsupported', ['input']))
-    if form.processing == 'table' and check_runner_authoring_enabled():
+    if confirmed_checklist is None and form.processing == 'table' and check_runner_authoring_enabled():
         from app.services.authoring_form_assembler import form_shape
         if form_shape(form):
             errors.append(issue('form_shape_runtime_unsupported', ['output']))
@@ -435,7 +436,8 @@ def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors,
             errors.append(issue('form_table_checks_required', ['checks']))
         if not errors:
             candidate_files = [f for f in bundle if f['path'] == 'README.md' and not any(a.role == 'readme' for a in form.assets)]
-            candidate = assemble_form_candidate(form, checks=checks, bundle_files=candidate_files, resources=resources, inherited_bundle=True, author_text=author_text)
+            candidate = assemble_form_candidate(form, checks=checks, bundle_files=candidate_files, resources=resources,
+                inherited_bundle=True, author_text=author_text, confirmed_checklist=confirmed_checklist)
             if form.processing != 'material':
                 brief = make_brief(assemble_body(form, author_text=author_text), form_choices(form), catalog, resources=resources, table_checks=checks)
                 if choice_errors(brief, candidate):
@@ -450,6 +452,14 @@ def _workspace_author_text(row, form, internal):
     if assist.get('workspace') or bool(assist.get('workspace_source')) != internal:
         raise forms.AuthoringFormError('workspace_source_read_only', 409)
     return form.authoring_entry.original_text if internal else None
+
+
+def _confirmed_checklist(row, author_text):
+    sealed = (row.get('generation_json') or {}).get('confirmed_checklist')
+    if sealed is not None and (author_text is None or sealed.get('author_hash') != digest(author_text)
+                               or not sealed.get('checks')):
+        raise forms.AuthoringFormError('workspace_source_changed', 409)
+    return sealed
 
 
 def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=False,
@@ -469,7 +479,9 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
         raise forms.AuthoringFormError('form_revision_conflict', 409)
     form = AuthoringFormInput.model_validate(row['form_json'])
     author_text = _workspace_author_text(row, form, _workspace)
+    sealed = _confirmed_checklist(row, author_text)
     forms.require_writing_entry(conn, row, row['form_json'], internal=_workspace)
+    forms.require_independent_entry(conn, row, row['form_json'], internal=_workspace)
     from app.services.authoring_writing import writing_form_issue
     code = writing_form_issue(form)
     if code:
@@ -527,8 +539,14 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
     resources = apply_owner._resolve_resources(conn, resources=[dict(file_id=f, role='reference') for f in dict.fromkeys(form.basis_file_ids)], user_id=user_id, is_admin=is_admin)
     bundle, external, asset_errors = read_assets(conn, form, user_id=user_id, is_admin=is_admin, preserved=bool(preserved), author_text=author_text)
     checks, status, checks_error = generation.get('checks') or [], generation.get('checks_status', 'empty'), generation.get('checks_error')
+    if sealed is not None:
+        if retry_checks or any(option is not None for option in
+                (scope_overrides, no_concern_requires_tools, no_concern_reference_check_ids)):
+            raise forms.AuthoringFormError('workspace_source_read_only', 409)
+        checks, status, checks_error = deepcopy(sealed['checks']), 'organized', None
     reuse = False
-    if form.checks.strip() and (retry_checks or not generation.get('checks_status')):
+    organize = sealed is None and form.checks.strip() and (retry_checks or not generation.get('checks_status'))
+    if organize:
         last_checklist = max((g for g in (row.get('generation_json') or {}).get('generations', [])
             if g['source_revision'] <= expected_revision and g.get('checks')),
             key=lambda g: g['source_revision'], default={})
@@ -537,11 +555,11 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
         reuse = (not retry_checks and (form.processing != 'table' or not check_runner_authoring_enabled())
                  and last_checklist.get('checks_status') == 'organized'
                  and (last_checklist.get('source_form') or {}).get('checks') == form.checks)
-    if form.checks.strip() and (retry_checks or not generation.get('checks_status')) and reuse:
+    if organize and reuse:
         # The same check text was organized and confirmed before (another field or the shape changed since):
         # keep that list instead of asking the model again, so the confirmation stays valid.
         checks, status, checks_error = deepcopy(last_checklist['checks']), 'organized', None
-    elif form.checks.strip() and (retry_checks or not generation.get('checks_status')):
+    elif organize:
         try:
             resolved = sessions._resolve_route(conn)
             route = sessions.route_provenance(conn, resolved)
@@ -569,7 +587,7 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
                         else '原文已保留；可重新整理或只核对原文。')
             checks_error = f'{detail}（{reason}）{recovery}'
     from app.services.check_runner.contract import authoring_enabled
-    if form.processing == 'table' and checks and authoring_enabled():
+    if sealed is None and form.processing == 'table' and checks and authoring_enabled():
         from app.services.skill_brief import scoped_table_checks
         checks, _ = scoped_table_checks(checks, source_text=form.checks)
     if scope_overrides is not None:
@@ -619,8 +637,10 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
             compile_rules(form, candidate['skill_spec'])
     else:
         errors, notices, brief, candidate = deterministic_form_checks(form, catalog, resources,
-            bundle=bundle, asset_errors=asset_errors, checks=checks, author_text=author_text)
-        errors += shape_gate_errors(form, revising=bool(old))
+            bundle=bundle, asset_errors=asset_errors, checks=checks, author_text=author_text,
+            confirmed_checklist=sealed)
+        if sealed is None:
+            errors += shape_gate_errors(form, revising=bool(old))
     if candidate and _needs_bundle(dict(candidate=candidate)):
         state, summary, external = freeze_form_assets(conn, form, generation, candidate, previous=previous,
             user_id=user_id, is_admin=is_admin, preserved=preserved)
@@ -628,7 +648,7 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
     from app.services.check_runner.tools import REGISTRY
     # Scope controls are offered only while new table capabilities use the scoped contract.
     generation['platform_modules'] = ([dict(name=name, label=tool.label) for name, tool in REGISTRY.items()]
-                                      if authoring_enabled() else [])
+                                      if sealed is None and authoring_enabled() else [])
     generation.update(catalog_revision=catalog['catalog_revision'], route=brief['route'], checks=checks,
         checks_status=status, checks_error=checks_error, issues=errors, notices=notices,
         external_assets=external, candidate=candidate,
@@ -677,6 +697,7 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
     from app.services.authoring_writing import writing_entry_block_code, writing_form_issue
     _workspace_author_text(row, AuthoringFormInput.model_validate(row['form_json']), _workspace)
     forms.require_writing_entry(conn, row, row['form_json'], internal=_workspace)
+    forms.require_independent_entry(conn, row, row['form_json'], internal=_workspace)
     blocked = writing_form_issue(AuthoringFormInput.model_validate(row['form_json']))
     if blocked:
         raise forms.AuthoringFormError(blocked, 409)
@@ -708,6 +729,9 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
         raise forms.AuthoringFormError('form_file_not_accessible' if exc.code == 'asset_file_not_accessible' else 'form_source_changed', 409) from exc
     form = AuthoringFormInput.model_validate(row['form_json'])
     author_text = _workspace_author_text(row, form, _workspace)
+    sealed = _confirmed_checklist(row, author_text)
+    if sealed is not None and (g['checks'] != sealed['checks'] or review_mode != 'organized'):
+        raise forms.AuthoringFormError('workspace_source_changed', 409)
     if digest(form.model_dump()) != g['source_hash']:
         raise forms.AuthoringFormError('form_source_changed', 409)
     if g.get('reference_basis'):
@@ -736,7 +760,8 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
         errors += more
     else:
         errors, _, _, candidate = deterministic_form_checks(form, catalog, resources,
-            bundle=bundle, asset_errors=errors, checks=g['checks'], author_text=author_text)
+            bundle=bundle, asset_errors=errors, checks=g['checks'], author_text=author_text,
+            confirmed_checklist=sealed)
     if errors:
         raise forms.AuthoringFormError('form_platform_issues', 422, detail=dict(code='form_platform_issues', issues=errors))
     if form.processing == 'table' and review_mode == 'raw_only':
@@ -751,6 +776,8 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
         prepared_asset_digest=(g.get('bundle_assets') or {}).get('prepared_asset_digest'), confirmed=True)
     if _workspace:
         source['workspace_root_id'] = row['assist_json']['workspace_source']['root_id']
+        if sealed is not None:
+            source['confirmed_checklist_hash'] = digest(sealed)
     from app.services.decision_rules_lifecycle import authoring_proof
     proof = authoring_proof(form)
     if proof:

@@ -9,7 +9,7 @@ from app.schemas.authoring_form import AuthoringEntry, AuthoringFormInput
 from app.schemas.authoring_workspace import WorkspaceSection
 from app.services.authoring_annotation_service import locate_quote, utf16_slice
 from app.services.authoring_form_service import AuthoringFormError
-from app.services.authoring_workspace_core import apply_edits, result_units
+from app.services.authoring_workspace_core import apply_edits, legacy_material_revision, result_units
 from app.services.material_blocks.templates import assert_template_selection
 
 KEY = 'record-writing'
@@ -135,7 +135,7 @@ def resolve_material(conn, material, *, user_id):
     from app.services.patient_record_run_context import authorized_version, load_user
     if material.get('adapter_key') != KEY:
         raise AuthoringFormError('workspace_material_invalid')
-    version, parse = authorized_version(conn, material['material_id'], material['material_revision'],
+    version, parse = authorized_version(conn, material['material_id'], legacy_material_revision(material),
                                         load_user(conn, user_id))
     parse_id = str(parse['parse_run_id'])
     if material.get('source_revision') not in (None, parse_id):

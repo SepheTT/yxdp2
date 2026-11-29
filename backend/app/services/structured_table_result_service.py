@@ -1074,8 +1074,11 @@ class TableRowAccumulator:
                         if not (supported_issue and partial_reference_only):
                             scope_gaps.append("input_gap")
                     if table_domain:
-                        if self.item_input.input_gaps and not packet_scope:
-                            scope_gaps.append('input_gap')
+                        if not packet_scope and self.item_input.input_gaps:
+                            dependencies = (self.item_input.frozen_object or {}).get('check_fields', {}).get(key[1])
+                            if any(not dependencies or gap.get('field') in dependencies or not gap.get('field')
+                                   for gap in self.item_input.input_gaps):
+                                scope_gaps.append('input_gap')
                         from app.services.check_items_contract import object_basis_present
                         if any(b['role']=='object_original' for b in basis) and not object_basis_present(self.item_snapshot,key[0],basis,self.registry):
                             scope_gaps.append('object_original_not_for_object')

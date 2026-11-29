@@ -460,6 +460,12 @@ def _table_declared_columns(conn, version, table_profile, table_batch_entry):
     """Expose only column labels on the authorized, exact table entry."""
     if not version or not (table_profile or table_batch_entry):
         return []
+    from app.services.authoring_workspace_table import policy_for
+    if policy := policy_for(version):
+        fields = [field for fields in policy['check_fields'].values() for field in fields]
+        if policy.get('group_key_field'):
+            fields.append(policy['group_key_field'])
+        return [dict(key=field, label=field, required=True) for field in dict.fromkeys(fields)]
     if table_profile:
         from app.services.platform_batch_wrapper import platform_batch_wrapper_child
         child = platform_batch_wrapper_child(conn, version)
@@ -481,6 +487,15 @@ def _table_declared_columns(conn, version, table_profile, table_batch_entry):
         labels.add(label.casefold())
         result.append(dict(label=label, required=column['required']))
     return result
+
+
+def table_preparation_config(conn, version, *, table_profile=None, table_batch_entry=None, show_columns=True):
+    from app.services.authoring_workspace_table import policy_for
+    from app.services.fixed_batch_authoring import table_grouping
+
+    policy = policy_for(version or {}) if table_profile or table_batch_entry else None
+    return dict(table_columns=_table_declared_columns(conn, version, table_profile, table_batch_entry) if show_columns else [],
+                batch_grouping=table_grouping(version or {}), **({'table_input_policy': policy} if policy else {}))
 
 
 def get_run_config_v2(
@@ -570,7 +585,6 @@ def get_run_config_v2(
 
     table_profile = None
     from app.services.user_table_review import qualified_definition as user_table_definition, PROFILE as USER_TABLE_PROFILE
-    from app.services.fixed_batch_authoring import table_grouping
     if version and user_table_definition(loads_json(version.get('compiled_dsl_json'),{})):
         table_profile=USER_TABLE_PROFILE
     # Authored to review one table object (its "·表格批量" entry reviews whole tables).
@@ -602,7 +616,8 @@ def get_run_config_v2(
         "description": skill.get("description") or skill.get("clinical_intent") or (version or {}).get("clinical_intent"),
         "selected_version_published": bool((version or {}).get("is_published")),
         "table_batch_entry": table_batch_entry,
-        "table_columns": _table_declared_columns(conn, version, table_profile, table_batch_entry) if can_run else [],
+        **table_preparation_config(conn, version, table_profile=table_profile,
+                                   table_batch_entry=table_batch_entry, show_columns=can_run),
         "skill_id": skill["skill_id"],
         "skill_name": skill.get("skill_name"),
         "skill_code": skill.get("skill_code"),
@@ -632,7 +647,6 @@ def get_run_config_v2(
         "output_object_types": skill.get("output_object_types"),
         "workflow_format": workflow_format,
         "table_review_profile": table_profile,
-        "batch_grouping": table_grouping(version or {}),
         "table_object_skill": table_object_skill,
         "input_schema": _parse_input_schema(version, conn=conn) if version else None,
         "can_run": can_run,
@@ -759,6 +773,7 @@ async def stream_skill_run(
     run_purpose: str = "production_review",
     reserved_run_id: str | None = None,
     expected_material_revision: str | None = None,
+    table_object_binding: dict | None = None,
 ) -> tuple[str, AsyncGenerator[str, None]]:
     """Execute a formal skill run with audit trail, returning (run_id, stream).
 
@@ -792,7 +807,18 @@ async def stream_skill_run(
         supplementary_files=supplementary_files, case_id=case_id,
     )
     runtime_payload = dict(runtime_options) if isinstance(runtime_options, dict) else {}
+    runtime_payload.pop('_table_object_binding', None)
+    if isinstance(runtime_payload.get('options'), dict):
+        runtime_payload['options'] = {k: v for k, v in runtime_payload['options'].items()
+                                      if k != '_table_object_binding'}
     run_id = reserved_run_id or str(uuid.uuid4())
+    if table_object_binding is not None:
+        if (not reserved_run_id or run_purpose != 'studio_eval' or runtime_file_ids or supplementary_files
+                or table_object_binding.get('kind') != 'workspace_trial'
+                or table_object_binding.get('run_id') != run_id
+                or table_object_binding.get('version_id') != version.get('skill_version_id')):
+            raise ValueError('check_items_table_binding_invalid')
+        runtime_payload['_table_object_binding'] = table_object_binding
     from app.services.per_check_packet_contract import reject_external_packet_options
     reject_external_packet_options(runtime_payload)
     skill_run_context = runtime_payload.get("skill_run_context") if isinstance(runtime_payload.get("skill_run_context"), dict) else {}
@@ -888,7 +914,7 @@ async def stream_skill_run(
             ),
             (skill_id, selected_table_ids) if selected_table_ids else (skill_id,),
         ))
-        if not encounter_input and not bound_files and not runtime_files and not has_bundle and not frc.get("has_visible_samples") and not has_data_tables:
+        if not encounter_input and not table_object_binding and not bound_files and not runtime_files and not has_bundle and not frc.get("has_visible_samples") and not has_data_tables:
             raise ValueError("NO_BOUND_FILES")
         if bound_files:
             bound_files_snapshot = freeze_bound_files_snapshot(bound_files)

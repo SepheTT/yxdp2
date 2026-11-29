@@ -26,7 +26,7 @@ class WorkspaceSection(WorkspaceRequest):
 class WorkspaceMaterial(WorkspaceRequest):
     adapter_key: str = Field(min_length=1, max_length=64)
     material_id: UUID
-    material_revision: UUID
+    material_revision: str = Field(min_length=1, max_length=128)
     source_revision: UUID | None = None
     source_kind: str | None = Field(default=None, max_length=64)
 
@@ -74,6 +74,7 @@ class WorkspaceAction(WorkspaceRequest):
 class WorkspaceUpdate(WorkspaceRequest):
     expected_workspace_revision: int = Field(ge=0, strict=True)
     form: WritableAuthoringFormInput | None = None
+    pending_input_file_ids: list[UUID] | None = Field(default=None, max_length=100)
     shape: dict[str, object] | None = None
     materials: dict[Literal['primary', 'secondary'], WorkspaceMaterial | None] | None = None
     marks: list[WorkspaceMark] | None = Field(default=None, max_length=30)

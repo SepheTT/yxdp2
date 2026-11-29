@@ -1162,9 +1162,11 @@ def studio_run_read_error(conn, row, *, user_id, role):
                 id_column='file_id', id_value=file_id, user_id=user_id, role=role):
             return 'access_denied'
     if is_workspace_trial(row):
+        from app.services.authoring_workspace_identity import validate_trial_material_read
         from app.services.skill_reference_scope_service import assert_workspace_trial_file_access
         try:
             assert_workspace_trial_file_access(conn, row, user_id=user_id, is_admin=role == 'admin')
+            validate_trial_material_read(conn, row, user_id=user_id, is_admin=role == 'admin')
         except ValueError:
             return 'not_found'
     return None

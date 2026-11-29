@@ -13,6 +13,7 @@ let itemsOverride: Record<string, unknown>[] | null = null;
 let parentStatus = 'success';
 let confirmations = 0;
 let authRole = 'member';
+let ledger: Record<string, unknown> = {};
 const reviewSaves: {runId: string; body: Record<string, unknown>}[] = [];
 const reviews = (index?: number) => {
   if (index !== 4 && index !== 9) return {total:0,items:[]};
@@ -36,7 +37,7 @@ function resultView(){
    filtered:rows.length,offset:0,rows,shape:null,unfinished:rows.some(r=>r.display_bucket==='running')};
 }
 const authorReport = (runId: string) => ({parent_run_id:runId,report_kind:'author',status:'done',can_confirm:true,can_generate:true});
-mock('@/lib/api', {getTableReviewSummary:async()=>({status:parentStatus,can_continue:parentStatus!=='running' && items().some((i:any)=>(i.execution_status || i.status)!=='success'),owner_user_id:'owner',counts:{total:1,technical_failures:1},items:items().map((i:any)=>({...i,retry_available:parentStatus!=='running' && (i.execution_status || i.status)!=='success'}))}),
+mock('@/lib/api', {getTableReviewSummary:async()=>({status:parentStatus,can_continue:parentStatus!=='running' && items().some((i:any)=>(i.execution_status || i.status)!=='success'),owner_user_id:'owner',counts:{total:1,technical_failures:1},items:items().map((i:any)=>({...i,retry_available:parentStatus!=='running' && (i.execution_status || i.status)!=='success'})),...ledger}),
  getBatchReport:async(runId:string)=>runId==='run1'?authorReport(runId):{status:'not_supported',can_generate:false},
  confirmBatchReport:async(runId:string)=>{confirmations++;return {...authorReport(runId),confirmed:true};},
  getResultViewItems:async()=>resultView(),
@@ -173,4 +174,13 @@ void(async()=>{
   }
   cleanup();
   console.log('One saved table object owns its cited rows and review key even while another group runs: passed');
+  parentStatus = 'success';
+  itemsOverride = [{item_index: 0, group_key: '原表待查', row_indices: [2], status: 'failed', execution_status: 'failed'}];
+  ledger = {ledger_counts: {unfinished: 1, physical_rows: 1},
+    ledger_labels: {issue: '有差异', manual_required: '请复核', not_checked: '仍待检', no_concern: '吻合'}};
+  render(<UserTableReviewSummary runId="label-run"/>);
+  assert.ok(await screen.findByRole('button',{name:'仍待检 1'}));
+  assert.ok(await screen.findByText(/有差异 0 组.*请复核 0 组.*仍待检 1 组.*吻合 0 组/));
+  cleanup();
+  console.log('Frozen labels appear in the batch overview and its filters: passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});

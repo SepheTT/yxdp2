@@ -52,13 +52,17 @@ for(const [format,Component] of Object.entries(components)) {
 }
 test('items shows normal and excluded cells without listing their reasons, regardless of the saved display option',()=>{
  for (const all of [false,true]) {
-  const view=render(<CheckItemsReport report={report('items',statuses,all)}/>);
+  const saved=report('items',statuses,all);
+  if (all) saved.display={...saved.display,labels:{no_concern:'作者确认的正常用词'}};
+  const view=render(<CheckItemsReport report={saved}/>);
   const table=view.getByRole('table',{name:'本次检查的对象'});
   assert.match(table.textContent,/项目_no_concern.*未见问题/);
   assert.match(table.textContent,/项目_not_applicable.*不涉及/);
   assert.equal(view.queryByText(/原因_no_concern/),null);
   fireEvent.click(view.getByRole('button',{name:/项目_no_concern.*未见问题/}));
-  assert.match(view.getByRole('complementary',{name:'原文'}).textContent,/原因_no_concern/);
+  const detail=view.getByRole('complementary',{name:'原文'});
+  assert.match(detail.textContent,/原因_no_concern/);
+  if (all) assert.match(detail.textContent,/作者确认的正常用词/);
   cleanup();
  }
 });

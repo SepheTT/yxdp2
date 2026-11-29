@@ -194,6 +194,7 @@ def read_workflow_v2_draft(
         """
         SELECT sv.skill_version_id, sv.is_published, sv.compiled_dsl_json,
                sv.validation_result, sv.validation_messages_json, sv.authoring_meta_json,
+               sv.input_schema_json, sv.output_schema_json, sv.skill_id,
                s.owner_user_id, s.updated_by
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
@@ -210,11 +211,16 @@ def read_workflow_v2_draft(
     if not is_workflow_v2_definition(stored):
         raise ValueError("workflow_format_unsupported")
     normalized = normalize_workflow_v2_definition(stored)
+    from app.services.user_table_review import PROFILE, qualified_definition
+    from app.services.skill_run_service import table_preparation_config
+
+    preparation = table_preparation_config(conn, row, table_profile=PROFILE) if qualified_definition(stored) else None
     return {
         "skill_id": skill_id,
         "version_id": version_id,
         "is_published": bool(row.get("is_published")),
         "workflow_definition": normalized,
+        **({'table_preparation': preparation} if preparation is not None else {}),
         **({'batch_plan': ((loads_json(row.get('authoring_meta_json'), {}) or {}).get('form_source') or {})['batch_form']['batch_plan'],
             'batch_form_draft_id': ((loads_json(row.get('authoring_meta_json'), {}) or {}).get('form_source') or {}).get('form_draft_id')}
             if ((loads_json(row.get('authoring_meta_json'), {}) or {}).get('form_source') or {}).get('batch_form') else {}),
@@ -550,7 +556,8 @@ def read_workflow_v2_run_events(
     row = fetch_one(
         conn,
         """
-        SELECT run_id, user_id, status, run_purpose, duration_ms, ended_at, inputs_json, input_files_json
+        SELECT run_id, user_id, status, run_purpose, duration_ms, ended_at, inputs_json, input_files_json,
+               skill_id, skill_version_id, options_json, skill_version_snapshot_json
           FROM general_runs
          WHERE run_id = %s
         """,

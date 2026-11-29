@@ -74,14 +74,16 @@ def source_refs(payload, registry, *, compact=False):
 
 
 def table_row_original(row):
-    return row.get('original_text') or '；'.join(f'{key}：{value}' for key, value in row['fields'].items())
+    return row.get('original_text') or '；'.join(f'{key}：{value}' for key, value in row.get('fields', {}).items())
 
 
 def table_cells(obj):
     """Stable cell numbers within the frozen object; columns alone must be unique."""
     cells = []
+    stable = 'unreadable_cells' in (obj or {})
     for row in (obj or {}).get('rows', []):
-        for column, value in row.get('fields', {}).items():
+        fields = row.get('fields', {}).items()
+        for column, value in sorted(fields) if stable else fields:
             cells.append(dict(cell_ref=f'c{len(cells) + 1}', row=row['row'], column=column,
                               quote=str(value) if value is not None else ''))
     return cells

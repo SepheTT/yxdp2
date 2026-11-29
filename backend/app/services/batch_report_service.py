@@ -41,7 +41,7 @@ def cells_hash(data):
 
 def report_identity(report, schema, *, kind=None):
     return dict(started_at=str(report.get('started_at')), snapshot_hash=report.get('snapshot_hash'),
-                requirement='' if kind == 'check_items' else report_requirement(schema))
+                requirement=_custom_requirement(schema) if kind == 'check_items' else report_requirement(schema))
 
 
 def _check_items_snapshot_matches(conn, row, contract, profile, *, user_id, row_count, snapshot_hash, lock_children=False):
@@ -189,10 +189,13 @@ def _custom_requirement(schema):
 def _report_kind(schema, profile):
     if schema.get('decision_rules'):
         return 'decision'
+    contract = schema.get('result_contract') or {}
+    if (profile == 'user_table_review/v1' and schema.get('table_input_policy')
+            and contract.get('schema_version') == 'check_items/v1' and contract.get('kind') == 'table_review_report'):
+        return 'check_items'
     if schema.get('author_shape'):
         return 'author'
     expected = {'encounter_batch_v1': 'patient_record_report', 'user_table_review/v1': 'table_review_report'}
-    contract = schema.get('result_contract') or {}
     if (profile in expected and isinstance(contract, dict) and contract.get('schema_version') == 'check_items/v1'
             and contract.get('kind') == expected[profile]
             and not (_custom_requirement(schema) or schema.get('_child_has_custom_batch_report'))):
@@ -227,14 +230,15 @@ def _request_precedes_end(report, row, kind):
 
 def _view(row, report, schema, *, user_id, role, kind=None):
     status = report['status'] if report else 'pending' if _terminal(row) else 'waiting'
+    has_document = status == 'done' or (kind == 'check_items' and (report or {}).get('failure_code') == 'custom_sections_failed')
     return dict(parent_run_id=row['run_id'], status=status,
         **({'report_kind': kind} if kind else {}),
         reason=(report or {}).get('reason'), failure_code=(report or {}).get('failure_code'),
         row_count=(report or {}).get('row_count'), snapshot_hash=(report or {}).get('snapshot_hash'),
-        docx_path=(report or {}).get('docx_path') if (report or {}).get('status') == 'done' else None,
-        xlsx_path=(report or {}).get('xlsx_path') if (report or {}).get('status') == 'done' else None,
+        docx_path=(report or {}).get('docx_path') if has_document else None,
+        xlsx_path=(report or {}).get('xlsx_path') if has_document else None,
         model_name=(report or {}).get('model_name'), duration_ms=(report or {}).get('duration_ms'),
-        confirmed=bool(report and (loads_json(row.get('skill_version_snapshot_json'), {}) or {}).get('batch_report_confirmation') == report_identity(report, schema, kind=kind)),
+        confirmed=bool(status == 'done' and (loads_json(row.get('skill_version_snapshot_json'), {}) or {}).get('batch_report_confirmation') == report_identity(report, schema, kind=kind)),
         can_confirm=status == 'done' and role in ('member', 'admin') and row['user_id'] == user_id,
         can_generate=_terminal(row) and role != 'viewer' and (role == 'admin' or row['user_id'] == user_id))
 
@@ -252,8 +256,8 @@ def get_report(conn, run_id, *, user_id, role, include_details=False):
     conn.commit()
     report = fetch_one(conn, 'SELECT * FROM batch_reports WHERE parent_run_id=%s', (run_id,))
     if kind == 'check_items' and report:
-        if report['status'] == 'done':
-            if not _check_items_report_matches(conn, row, schema, profile, report, user_id=user_id):
+        if report['status'] == 'done' or report.get('failure_code') == 'custom_sections_failed':
+            if not _check_items_report_matches(conn, row, schema, profile, dict(report, status='done'), user_id=user_id):
                 report = dict(status='failed', reason=STALE_REPORT, failure_code='batch_report_stale')
         elif not _terminal(row) or report['status'] == 'not_supported' or _request_precedes_end(report, row, kind):
             report = None
@@ -566,12 +570,20 @@ def _append_delivery_scope(document, data, scope):
     return out.getvalue(), finish_workbook(book)
 
 
-def _finish_check_items_report(run_id, claimed, terminal_stamp, owner, contract, profile, summary, started):
+def _finish_check_items_report(run_id, claimed, terminal_stamp, owner, contract, profile, summary, started,
+                               *, requirement=''):
     from app.core.config import get_settings
     from app.services.batch_export_presentation import register_export
     from app.services.check_items_batch_report import document, workbook
 
-    report_doc = document(summary)
+    sections, model_name, reason = (), None, None
+    if requirement:
+        try:
+            sections, model_name = _check_items_sections(run_id, requirement, summary)
+        except Exception as exc:
+            log.warning('custom report sections failed: %s (%s)', run_id, type(exc).__name__)
+            reason = '定制栏目生成失败。可下载标准汇总，重新生成后才能核对定制报告。'
+    report_doc = document(summary, sections=sections, notice=reason) if sections or reason else document(summary)
     data = workbook(summary)
     digest = summary.snapshot_hash
     with get_conn() as conn:
@@ -592,13 +604,43 @@ def _finish_check_items_report(run_id, claimed, terminal_stamp, owner, contract,
                 reason=%s,ended_at=%s WHERE parent_run_id=%s""", (STALE_REPORT, utc_now_iso(), run_id))
             conn.commit()
             return
-        execute(conn, """UPDATE batch_reports SET status='done',docx_path=%s,xlsx_path=%s,model_name=NULL,
+        execute(conn, """UPDATE batch_reports SET status=%s,failure_code=%s,reason=%s,docx_path=%s,xlsx_path=%s,model_name=%s,
             row_count=%s,snapshot_hash=%s,duration_ms=%s,ended_at=%s WHERE parent_run_id=%s""",
-            (docx.relative_to(artifact_root).as_posix(), xlsx.relative_to(artifact_root).as_posix(),
+            ('failed' if reason else 'done', 'custom_sections_failed' if reason else None, reason,
+             docx.relative_to(artifact_root).as_posix(), xlsx.relative_to(artifact_root).as_posix(), model_name,
              len(summary.objects), digest, int((time.monotonic()-started)*1000), utc_now_iso(), run_id))
         _report_limit_event(conn, run_id, claimed, digest, [], visibility={},
                             delivery_scope=summary.delivery_scope(), word_truncated=summary.word_truncated)
         conn.commit()
+
+
+def _check_items_sections(run_id, requirement, summary):
+    """Only author headings and host-indexed ledger rows enter the custom Word."""
+    from app.services.general_task_service import _call_llm_with_tools
+
+    names = dict(enumerate((row[0] for row in summary.aspects), 1))
+    response = _call_llm_with_tools([
+        dict(role='system', content='请只返回 JSON 对象，sections 数组每项为 title（作者要求中的逐字栏目名）和 aspects（要放在该栏的检查项整数编号）。不写结论、解释、数字或表格，统计由系统生成。'),
+        dict(role='user', content=json.dumps(dict(requirement=requirement, aspects=names), ensure_ascii=False))],
+        [], task_name='generate_report', max_tokens=2048, deadline=time.monotonic() + 180,
+        source_context={'run_id': run_id, 'purpose': 'batch_report'})
+    try:
+        data = json.loads(response.get('content') or '') if response.get('finish_reason') != 'length' else {}
+        sections = data['sections']
+        if not isinstance(sections, list) or not 1 <= len(sections) <= 20:
+            raise ValueError('sections')
+        safe = []
+        for section in sections:
+            title, ids = section['title'], section['aspects']
+            if (set(section) != {'title', 'aspects'} or not isinstance(title, str)
+                    or not title.strip() or title not in requirement or len(title) > 80 or '\n' in title
+                    or not isinstance(ids, list) or len(ids) > len(names)
+                    or any(type(index) is not int or index not in names for index in ids)):
+                raise ValueError('section')
+            safe.append((title, tuple(dict.fromkeys(ids))))
+        return safe, response.get('model_name')
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError('batch_report_custom_sections_invalid') from exc
 
 
 def run_report(run_id, request_started_at=None):
@@ -668,7 +710,8 @@ def run_report(run_id, request_started_at=None):
                 time.sleep(5)
         if kind == 'check_items':
             _finish_check_items_report(run_id, claimed, terminal_stamp, owner, schema['result_contract'], profile,
-                                       check_summary, started)
+                                       check_summary, started,
+                                       **({'requirement': required} if (required := _custom_requirement(schema)) else {}))
             return
         if rows and all(row.get('result_kind') == 'writing' for row in rows):
             requirement = ('这是写作批次。逐份按明细中的状态统计完成、部分完成、未完成。'

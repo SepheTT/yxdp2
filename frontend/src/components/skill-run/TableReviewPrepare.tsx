@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { BATCH_OBJECT_MAX, uploadCaseFiles, inspectTableReview, previewTableReview, startTableReview, inspectCheckRunnerTrial, previewCheckRunnerTrial, type CheckRunnerTrialInspection, type CheckRunnerTrialPreview, type SkillTableColumn } from '@/lib/api';
-import type { TableInspection, TableMapping, TablePreview, TableToolInput } from './table-review-types';
+import type { TableInputPolicy, TableInspection, TableMapping, TablePreview, TableToolInput } from './table-review-types';
 import { bindingColumn, bindingOption, toolBindingsValid } from './table-tool-bindings';
 import { tablePreparationError } from './table-review-errors';
 import { calculationFields, groupingSuggestion, matchCalculationColumns } from './table-review-preparation';
@@ -19,14 +19,20 @@ export function tableTemplateHelp(declaredColumns: SkillTableColumn[]) {
     </div> : <p className="text-sm text-muted-foreground">这个能力还没有提供表格模板或必需列说明。</p>;
 }
 
-export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInputs = [], toolBindings, onPrepared, preselectedFileId, trial = false, restoredMapping, onInspected, onMappingChange, preparationOnly = false, requiredGrouping, declaredColumns = [] }: { declaredColumns?: SkillTableColumn[]; requiredGrouping?: "row" | "group" | null; skillId: string; versionId: string; canRun?: boolean; preparationOnly?: boolean; generic?: boolean; toolInputs?: TableToolInput[]; toolBindings?: TableMapping['tool_inputs']; onMappingChange?: () => void; preselectedFileId?: string; trial?: boolean; restoredMapping?: TableMapping; onInspected?: (value: CheckRunnerTrialInspection) => void; onPrepared?: (value: { fileId: string; mapping: TableMapping; materialHash: string; mappingHash?: string; fileHash?: string } | null) => void }) {
+type ObjectSelection = { fileId: string; mapping: TableMapping; materialHash: string; rows: number[] };
+type WorkspaceSelection = {
+  inspect: (fileId: string, sheet?: string) => Promise<TableInspection>;
+  preview: (fileId: string, mapping: TableMapping) => Promise<TablePreview>;
+  select: (value: ObjectSelection) => Promise<void>;
+};
+
+export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInputs = [], toolBindings, onPrepared, preselectedFileId, trial = false, restoredMapping, onInspected, onMappingChange, preparationOnly = false, requiredGrouping, declaredColumns = [], inputPolicy, workspaceSelection }: { declaredColumns?: SkillTableColumn[]; requiredGrouping?: "row" | "group" | null; skillId: string; versionId: string; canRun?: boolean; preparationOnly?: boolean; generic?: boolean; toolInputs?: TableToolInput[]; toolBindings?: TableMapping['tool_inputs']; onMappingChange?: () => void; preselectedFileId?: string; trial?: boolean; restoredMapping?: TableMapping; onInspected?: (value: CheckRunnerTrialInspection) => void; onPrepared?: (value: { fileId: string; mapping: TableMapping; materialHash: string; mappingHash?: string; fileHash?: string } | null) => void; inputPolicy?: TableInputPolicy; workspaceSelection?: WorkspaceSelection }) {
   const router = useRouter();
   const [fileId, setFileId] = useState(preselectedFileId || '');
   const [inspection, setInspection] = useState<TableInspection | null>(null);
   const [mapping, setMapping] = useState<TableMapping | null>(null);
   const [preview, setPreview] = useState<TablePreview | null>(null);
   const [confirmed, setConfirmed] = useState(false);
-  const [defaultGrouping, setDefaultGrouping] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [reused, setReused] = useState(false);
@@ -38,14 +44,16 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
   toolInputs = selectedTools;
   async function inspect(payload: Parameters<typeof inspectTableReview>[0]) {
     const source = epoch.current;
-    const result = await (trial ? inspectCheckRunnerTrial(payload) : inspectTableReview(payload));
+    const result = await (workspaceSelection ? workspaceSelection.inspect(payload.file_id, payload.sheet)
+      : trial ? inspectCheckRunnerTrial(payload) : inspectTableReview(payload));
     if (source !== epoch.current) throw new Error('stale');
     if (trial) onInspected?.(result as CheckRunnerTrialInspection);
     return result;
   }
   async function readPreview(payload: Parameters<typeof previewTableReview>[0]) {
     const source = epoch.current;
-    const result = await (trial ? previewCheckRunnerTrial(payload) : previewTableReview(payload));
+    const result = await (workspaceSelection ? workspaceSelection.preview(payload.file_id, payload.mapping)
+      : trial ? previewCheckRunnerTrial(payload) : previewTableReview(payload));
     if (source !== epoch.current) throw new Error('stale');
     return result;
   }
@@ -54,7 +62,7 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
   useLayoutEffect(() => {
     const source = ++epoch.current;
     if (preparationOnly) onPrepared?.(null);
-    setFileId(preselectedFileId || ''); setInspection(null); setMapping(null); setPreview(null); setConfirmed(false); setReused(false); setDefaultGrouping('');
+    setFileId(preselectedFileId || ''); setInspection(null); setMapping(null); setPreview(null); setConfirmed(false); setReused(false);
     if (preselectedFileId) void action(async () => {
       const result = await inspect({skill_id:skillId, skill_version_id:versionId, file_id:preselectedFileId, ...(restoredMapping ? {sheet: restoredMapping.sheet} : {})});
       if(source !== epoch.current) return;
@@ -65,11 +73,14 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
     return () => { epoch.current += 1; };
   }, [scope]);
   const identity = { skill_id: skillId, skill_version_id: versionId, file_id: fileId };
-  const suggestion = inspection && mapping ? groupingSuggestion(inspection, mapping) : null;
+  const suggestion = !inputPolicy && inspection && mapping ? groupingSuggestion(inspection, mapping) : null;
+  const fields = inputPolicy ? Object.fromEntries(declaredColumns.map(column => [column.key || column.label, column.label])) : inspection?.fields || {};
   const toolInputsValid = !mapping || toolBindingsValid(mapping, toolInputs);
-  const groupingValid = !mapping || !requiredGrouping || (requiredGrouping === 'row' ? !mapping.group_key_field : !!mapping.group_key_field);
+  const groupingValid = !mapping || (inputPolicy ? declaredColumns.every(column => !column.required || mapping.column_mapping[column.key || column.label])
+    : !requiredGrouping || (requiredGrouping === 'row' ? !mapping.group_key_field : !!mapping.group_key_field));
   function initialMapping(result: TableInspection) {
-    const value = !trial ? matchCalculationColumns(result) : result.mapping;
+    const value = inputPolicy ? {...result.mapping, column_mapping: {}, group_key_field: inputPolicy.group_key_field,
+      group_continuation: inputPolicy.group_continuation} : !trial ? matchCalculationColumns(result) : result.mapping;
     const definitions = result.tool_inputs ?? toolInputs;
     const bindings = trial ? toolBindings : result.tool_bindings_default ?? toolBindings;
     if (!definitions.length || !bindings) return value;
@@ -78,11 +89,9 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
   }
   function initializeMapping(result: TableInspection) {
     const value = initialMapping(result);
-    const hint = requiredGrouping === 'row' ? null : groupingSuggestion(result, value);
-    edit(requiredGrouping === 'row' ? {...value, group_key_field: null, group_continuation: undefined} : hint ? {...value, group_key_field: hint.field, group_continuation: hint.continuation ? 'previous' : undefined} : value, false);
-    setDefaultGrouping(hint?.label || '');
+    edit(requiredGrouping === 'row' ? {...value, group_key_field: undefined, group_continuation: undefined} : value, false);
   }
-  function edit(value: TableMapping, changed = true) { if (changed) onMappingChange?.(); setReused(false); setDefaultGrouping(''); setMapping(value); setPreview(null); setConfirmed(false); onPrepared?.(null); }
+  function edit(value: TableMapping, changed = true) { if (changed) onMappingChange?.(); setReused(false); setMapping(value); setPreview(null); setConfirmed(false); onPrepared?.(null); }
   async function action(fn: () => Promise<void>) {
     const source = epoch.current; setBusy(true); setError('');
     try { await fn(); } catch (reason) { if (source !== epoch.current) return; onPrepared?.(null); setPreview(null); setConfirmed(false); setError(tablePreparationError(reason)); }
@@ -96,11 +105,12 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
     {error ? <p role="alert" className="text-destructive">{error}</p> : null}
     {trial && reused ? <p role="note" className="text-sm text-muted-foreground">已沿用最近一次试做的列对应、分组和平台能力列；改动后需重新预览并确认。</p> : null}
     {!trial && reused ? <p role="note" className="text-sm text-muted-foreground">已带入上次运行的设置，可直接预览，也可修改</p> : null}
-    {defaultGrouping ? <p role="note" className="text-sm text-muted-foreground">已按「{defaultGrouping}」分组（识别到同一编号连续多行），可改回不分组</p> : null}
-    {!trial && <label className="block">{"审核表"}（XLSX / CSV）<Input type="file" aria-label={"上传审核表"} accept=".xlsx,.csv" disabled={busy || !canRun}
+    {!trial && <label className="block">审核表<Input type="file" aria-label={"上传审核表"} accept={inputPolicy ? ".xlsx,.csv,.tsv" : ".xlsx,.csv"} disabled={busy || !canRun}
       onChange={(event) => { const file = event.target.files?.[0]; if (!file) return;
-        onPrepared?.(null); setInspection(null); setMapping(null); setFileId(''); setPreview(null); setConfirmed(false); setReused(false); setDefaultGrouping('');
-        if (!/\.(xlsx|csv)$/i.test(file.name)) { setError('这个入口只支持 XLSX / CSV，请另存为这两种格式后重新上传。'); return; }
+        onPrepared?.(null); setInspection(null); setMapping(null); setFileId(''); setPreview(null); setConfirmed(false); setReused(false);
+        if (!(inputPolicy ? /\.(xlsx|csv|tsv)$/i : /\.(xlsx|csv)$/i).test(file.name)) {
+          setError(inputPolicy ? '请上传 XLSX、CSV 或 TSV 文件。' : '请上传 XLSX 或 CSV 文件。'); return;
+        }
         void action(async () => { const source=epoch.current; const [id] = await uploadCaseFiles([file]); if(source!==epoch.current)return; setFileId(id);
           const result = await inspect({ ...identity, file_id: id }); setInspection(result); initializeMapping(result); }); }} /></label>}
     {!trial && preselectedFileId && fileId === preselectedFileId && inspection?.file_name ? <p role="note" className="text-sm text-muted-foreground">已带入文件：{inspection.file_name}（重新选择可替换）</p> : null}
@@ -115,15 +125,17 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
         <label>数据起始行<Input aria-label="数据起始行" type="number" value={mapping.data_start_row} disabled={busy || !canRun}
           onChange={(e) => edit({ ...mapping, data_start_row: Number(e.target.value) })} /></label>
       </div>
-      <p className="text-sm">{"如果同一份材料占多行，请选写着共同编号的那一列。未选择编号列时，每行检查一份。选择编号列后，编号为空的行按下方设置处理。"}</p>
+      {inputPolicy ? <p className="text-sm">{inputPolicy.grouping === 'row' ? '每行各给结论。'
+        : `按「${inputPolicy.group_key_field}」合组。${inputPolicy.group_continuation === 'previous' ? '空编号的行接到上一组。' : '空编号的行留待核对。'}`}</p> : <>
+      <p className="text-sm">如果同一份材料占多行，请选写着共同编号的那一列。</p>
       {<div className="space-y-2"><label>用于合并的编号列<select aria-label="用于合并的编号列" className="block w-full rounded-md border p-2" value={mapping.group_key_field || ''} disabled={busy || !canRun || requiredGrouping === 'row'} onChange={e => edit({...mapping,group_key_field:e.target.value || null, group_continuation:e.target.value ? mapping.group_continuation : undefined})}><option value="">不分组，逐行审核</option>{Object.entries(inspection.fields).filter(([k])=>mapping.column_mapping[k]).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
         <label className="flex gap-2"><input type="checkbox" checked={mapping.group_continuation === 'previous'} disabled={busy || !canRun || !mapping.group_key_field} onChange={e => edit({...mapping, group_continuation:e.target.checked ? 'previous' : undefined})} />编号为空的行接在上一条有编号的材料后</label>
-      </div>}
+      </div>}</>}
       {suggestion && requiredGrouping !== 'row' ? <div className="space-y-2 text-sm" role="note"><p>{suggestion.continuation
         ? `「${suggestion.label}」列有空着的行接在有值的行下面（例如 ${suggestion.value} 连同下面空着的共 ${suggestion.count} 行），像是一个审核对象分几行写。如果是，请按它分组，空着的行并入上一行所在的组；否则每行会被单独审核。`
         : `「${suggestion.label}」列相同的值都连在一起（例如 ${suggestion.value} 连续 ${suggestion.count} 行）。如果同一编号的多行属于同一个审核对象，请按它分组；否则每行会被单独审核。`}</p>
         <Button type="button" variant="outline" disabled={busy || !canRun} onClick={() => edit({...mapping, group_key_field: suggestion.field, ...(suggestion.continuation ? {group_continuation: 'previous' as const} : {})})}>按「{suggestion.label}」分组</Button></div> : null}
-      <div className="grid gap-3 md:grid-cols-3">{Object.entries(inspection.fields).map(([key, label]) => <label key={key}>{label}{['prescription_id', 'medications.raw_name'].includes(key) ? ' *' : ''}
+      <div className="grid gap-3 md:grid-cols-3">{Object.entries(fields).map(([key, label]) => <label key={key}>{label}{declaredColumns.some(column => (column.key || column.label) === key && column.required) ? ' *' : ''}
         <select className="block w-full rounded-md border p-2" aria-label={`列对应：${label}`} disabled={busy || !canRun} value={mapping.column_mapping[key] || ''}
           onChange={(e) => { const columns = { ...mapping.column_mapping }; if (e.target.value) columns[key] = e.target.value; else delete columns[key]; edit({ ...mapping, column_mapping: columns }); }}>
           <option value="">未提供</option>{inspection.columns.map((c) => <option key={c.column} value={c.column}>{c.column} · {c.label || '无表头'}</option>)}</select></label>)}</div>
@@ -137,7 +149,7 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
           </select></label>))}</div>
         {!toolInputsValid ? <p role="alert" className="text-sm">请核对平台能力的输入列：必填输入要选列，一次只能从同一列识别条目。</p> : null}
       </fieldset> : null}
-      {!trial ? <details><summary>可选：供药天数与每日剂量计算列对应</summary><p className="text-xs">仅按明确单位和固定频次计算，不判断业务合理性；输入缺失时保留计算缺口。</p><div className="grid gap-3 md:grid-cols-3">{Object.entries(calculationFields).map(([k,label])=><label key={k}>{label}<select aria-label={`计算列：${label}`} className="block w-full rounded-md border p-2" disabled={busy || !canRun} value={mapping.supply_days_mapping?.[k] || ''} onChange={e=>{const calc={...mapping.supply_days_mapping}; if(e.target.value) calc[k]=e.target.value; else delete calc[k]; edit({...mapping,supply_days_mapping:calc});}}><option value="">不提供</option>{Object.entries(inspection.fields).filter(([field])=>mapping.column_mapping[field]).map(([field,title])=><option key={field} value={field}>{title}</option>)}</select></label>)}</div></details> : null}
+      {!trial && !inputPolicy ? <details><summary>可选：供药天数与每日剂量计算列对应</summary><p className="text-xs">仅按明确单位和固定频次计算，不判断业务合理性；输入缺失时保留计算缺口。</p><div className="grid gap-3 md:grid-cols-3">{Object.entries(calculationFields).map(([k,label])=><label key={k}>{label}<select aria-label={`计算列：${label}`} className="block w-full rounded-md border p-2" disabled={busy || !canRun} value={mapping.supply_days_mapping?.[k] || ''} onChange={e=>{const calc={...mapping.supply_days_mapping}; if(e.target.value) calc[k]=e.target.value; else delete calc[k]; edit({...mapping,supply_days_mapping:calc});}}><option value="">不提供</option>{Object.entries(inspection.fields).filter(([field])=>mapping.column_mapping[field]).map(([field,title])=><option key={field} value={field}>{title}</option>)}</select></label>)}</div></details> : null}
       {requiredGrouping && <p className="text-sm">{requiredGrouping === 'row' ? '本流程每行一份，不合并多行。' : '本流程按同一编号合并多行，请选择用于合并的编号列。'}</p>}
       {!groupingValid && <p role="alert" className="text-sm">请先选择用于合并的编号列，再预览。</p>}
       <div className="flex flex-wrap items-end gap-2">
@@ -151,10 +163,12 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
         {(p.object_rows || []).map(row => <table key={row.row} aria-label={`原行 ${row.row}`} className="mt-3 w-full text-sm"><caption className="text-left">原行 {row.row}</caption><tbody>
           {Object.entries(row.fields).map(([label, value]) => <tr key={label}><th scope="row" className="w-40 p-2 text-left font-medium">{label}</th><td className="whitespace-pre-wrap break-words p-2">{value || '未填写'}</td></tr>)}
         </tbody></table>)}
-        {p.gaps.map((g,i)=><p key={i}>缺口：{/[\u3400-\u9fff]/.test(g.reason) ? g.reason : '部分信息缺失，请核对原表；无法判断的检查会保留为需人工。'}</p>)}
+        {p.gaps.map((g,i)=><p key={i}>{g.coordinate ? `${g.coordinate} 的公式值未核对` : '部分信息缺失，请核对原表。'}</p>)}
+        {workspaceSelection && mapping && <Button type="button" variant="outline" disabled={busy || !canRun || p.group_unknown}
+          onClick={() => void action(() => workspaceSelection.select({fileId, mapping, materialHash: preview.material_hash, rows: p.rows}))}>选这组试跑</Button>}
       </details>)}
-      <label className="flex gap-2"><input type="checkbox" checked={confirmed} disabled={busy || !canRun || !preview.ready || !toolInputsValid} onChange={(e) => {setConfirmed(e.target.checked); if(!e.target.checked) onPrepared?.(null); if (preparationOnly && e.target.checked && mapping) onPrepared?.({fileId, mapping, materialHash: preview.material_hash});}} />{"我已核对列对应、合并方式和每份材料"}</label>
-      {!preparationOnly && <Button type="button" disabled={busy || !preview.ready || !confirmed || !canRun || !toolInputsValid} onClick={() => void action(async () => {
+      {!workspaceSelection && <label className="flex gap-2"><input type="checkbox" checked={confirmed} disabled={busy || !canRun || !preview.ready || !toolInputsValid} onChange={(e) => {setConfirmed(e.target.checked); if(!e.target.checked) onPrepared?.(null); if (preparationOnly && e.target.checked && mapping) onPrepared?.({fileId, mapping, materialHash: preview.material_hash});}} />{"我已核对列对应、合并方式和每份材料"}</label>}
+      {!workspaceSelection && !preparationOnly && <Button type="button" disabled={busy || !preview.ready || !confirmed || !canRun || !toolInputsValid} onClick={() => void action(async () => {
         if (!mapping) return; if (onPrepared) { onPrepared({fileId,mapping,materialHash:preview.material_hash, ...(trial ? {mappingHash:(preview as CheckRunnerTrialPreview).mapping_hash, fileHash:(preview as CheckRunnerTrialPreview).file_hash} : {})}); return; } const result = await startTableReview({ ...identity, mapping, material_hash: preview.material_hash }); router.push(`/skill-runs/${result.run_id}`);
       })}>{busy ? '正在处理…' : onPrepared ? '确认测试输入' : '开始审核'}</Button>}
     </> : null}

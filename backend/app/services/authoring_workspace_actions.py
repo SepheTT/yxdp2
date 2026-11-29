@@ -6,6 +6,7 @@ from uuid import uuid4
 from app.services import authoring_form_service as forms
 from app.services import authoring_workspace_service as workspace
 from app.services.authoring_workspace_adapters import ADAPTERS
+from app.services.authoring_workspace_core import IdentificationQuestion
 from app.services.skill_reference_scope_service import digest
 
 
@@ -15,15 +16,27 @@ def _identify(conn, row, ws, *, user_id, is_admin):
     form = forms.parse_form(row['form_json'])
     suggestion = draft_form_from_text(conn, text=form.authoring_entry.original_text, user_id=user_id,
                                       workspace=True)
+    candidates, questions = [], []
     for key, adapter in ADAPTERS.items():
         candidate = adapter.identify(form, suggestion)
-        if candidate is not None:
-            adapter.check_entry(is_admin=is_admin)
-            form, fields = candidate
-            ws.update(fields, adapter_key=key)
-            return form, None
-    ws['identification'] = dict(question=(suggestion.get('task_intent') or {}).get('clarification_question')
-        or '请说清要处理一份什么材料，以及希望得到什么结果。')
+        if isinstance(candidate, IdentificationQuestion):
+            questions.append(candidate)
+        elif candidate is not None:
+            candidates.append((key, adapter, candidate))
+    if len(candidates) == 1 and not questions:
+        key, adapter, (form, fields) = candidates[0]
+        adapter.check_entry(is_admin=is_admin)
+        ws.pop('identification', None)
+        ws.update(fields, adapter_key=key)
+        return form, None
+    intent = suggestion.get('task_intent') or {}
+    question = (IdentificationQuestion('conflicting-intent', '这次你想先完成哪一件事？') if len(candidates) > 1
+                else questions[0] if questions else IdentificationQuestion(
+                    'understand-work', intent.get('clarification_question') or '要处理哪份材料，希望得到什么结果？',
+                    tuple(intent.get('source_quotes') or ()),
+                    'workflow' if suggestion.get('batch_plan') or suggestion.get('multi_step') else None))
+    ws['identification'] = dict(key=question.key, question=question.question,
+                                source_quotes=list(question.source_quotes), entry_hint=question.entry_hint)
     return None, None
 
 
@@ -36,6 +49,17 @@ def _action_available(ws, adapter, action):
 def execute_action(conn, *, root_id, action, request_id, expected_workspace_revision, base, payload,
                    user_id, is_admin):
     workspace.require_workspace_writes()
+    if any(action in getattr(adapter, 'READ_ACTIONS', ()) for adapter in ADAPTERS.values()):
+        row, ws, adapter = workspace._owned(conn, root_id, user_id)
+        if action not in getattr(adapter, 'READ_ACTIONS', ()):
+            raise forms.AuthoringFormError('workspace_action_unavailable', 409)
+        workspace._expect(ws, expected_workspace_revision)
+        if base and (ws['current'] or base) != base:
+            raise forms.AuthoringFormError('workspace_attempt_invalid', 409)
+        _, result = adapter.perform_action(conn, row, ws, action, payload, base=base,
+            request_id=request_id, user_id=user_id, is_admin=is_admin)
+        return dict(draft=forms.get_form(conn, form_draft_id=root_id, user_id=user_id, is_admin=is_admin,
+                                        advance_workspace=False), result=result)
     row, ws, adapter = workspace._owned(conn, root_id, user_id, lock=True)
     request_hash = digest([action, expected_workspace_revision, base, payload])
     receipts = ws.setdefault('action_receipts', {})

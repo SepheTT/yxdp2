@@ -2,7 +2,7 @@
 import json
 import re
 from typing import Literal
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, model_serializer, model_validator
 
 Status = Literal['issue', 'manual_required', 'not_checked', 'no_concern', 'not_applicable', 'out_of_scope']
 DEFAULT_SHOWN = ('issue', 'manual_required', 'not_checked')
@@ -24,6 +24,14 @@ class ResultDisplay(BaseModel):
     model_config = {'extra': 'forbid'}
     shown: list[Status] = Field(default_factory=lambda: list(DEFAULT_SHOWN), description='逐条列出：默认有问题、需人工和没查成；可加入正常项。')
     counts: list[Status] = Field(default_factory=lambda: list(DEFAULT_COUNTS), description='只计数：默认正常、不适用、范围外；不展开理由，内部覆盖仍全量记录。')
+    labels: dict[Status, str] | None = None
+
+    @model_serializer(mode='wrap')
+    def serialize(self, handler):
+        value = handler(self)
+        if value.get('labels') is None:
+            value.pop('labels', None)
+        return value
 
     @model_validator(mode='after')
     def partition(self):
@@ -31,6 +39,8 @@ class ResultDisplay(BaseModel):
         if (len(values) != len(set(values)) or set(values) != set(DEFAULT_SHOWN + DEFAULT_COUNTS)
                 or not set(DEFAULT_SHOWN) <= set(self.shown)):
             raise ValueError('result_display_partition_invalid')
+        if self.labels is not None and any(not label.strip() or len(label) > 80 for label in self.labels.values()):
+            raise ValueError('result_display_label_invalid')
         return self
 
 

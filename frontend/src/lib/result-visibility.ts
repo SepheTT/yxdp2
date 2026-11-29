@@ -1,6 +1,6 @@
 /** Shared presentation policy; the full input ledger is never modified. */
 export type ResultStatus = 'issue' | 'manual_required' | 'not_checked' | 'no_concern' | 'not_applicable' | 'out_of_scope';
-export type ResultDisplay = {shown: readonly ResultStatus[]; counts: readonly ResultStatus[]};
+export type ResultDisplay = {shown: readonly ResultStatus[]; counts: readonly ResultStatus[]; labels?: Partial<Record<ResultStatus, string>>};
 export const DEFAULT_RESULT_DISPLAY: ResultDisplay = Object.freeze({
   shown: Object.freeze(['issue', 'manual_required', 'not_checked'] as const),
   counts: Object.freeze(['no_concern', 'not_applicable', 'out_of_scope'] as const),

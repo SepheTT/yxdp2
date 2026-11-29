@@ -30,7 +30,11 @@ class PacketIssueGateTests(unittest.TestCase):
         snapshot['snapshot_hash']=digest(snapshot)
         acc=TableRowAccumulator(registry=registry,run_id='r',item_contract=dict(object_collection=snapshot['object_collection'],checks=[check]))
         acc.item_snapshot=snapshot
-        acc.item_input=SimpleNamespace(conn=None,context={},delivery=None,input_gaps=list(gaps or []),packet_scope=packet,object_scope=dict(snapshot=snapshot))
+        frozen_object = None
+        if table:
+            frozen_object = {'check_fields': {check['check_id']: ['数量']}} if packet else {}
+        acc.item_input=SimpleNamespace(conn=None,context={},delivery=None,input_gaps=list(gaps or []),
+            packet_scope=packet,object_scope=dict(snapshot=snapshot),frozen_object=frozen_object)
         acc.item_revalidate=lambda:None
         cells=dict(object_id='a',check_id=check['check_id'],conclusion_code=code,conclusion='synthetic judgement',reason='【'+LABELS[code]+'】synthetic judgement',recommendation='verify synthetic rule')
         basis=[]

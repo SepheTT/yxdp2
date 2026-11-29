@@ -156,7 +156,7 @@ def render_object(obj):
     return '\n'.join(lines)
 
 
-def read_material(conn, inputs, user_id, *, tool_definitions=None):
+def read_material(conn, inputs, user_id, *, tool_definitions=None, allow_partial=False):
     from app.services.table_review_entry_service import file_path
     from app.services.patient_record_run_context import load_user
     from app.services.table_prescription_material import prepare_table_prescriptions
@@ -175,7 +175,7 @@ def read_material(conn, inputs, user_id, *, tool_definitions=None):
         data_start_row=mapping['data_start_row'], column_mapping=mapping['column_mapping'],
         mapping_version=mapping['mapping_version'], group_key_field=mapping.get('group_key_field'),supply_days_mapping=mapping.get('supply_days_mapping'),
         group_continuation=mapping.get('group_continuation'), tool_inputs=mapping.get('tool_inputs'),
-        tool_definitions=tool_definitions)
+        tool_definitions=tool_definitions, allow_partial=allow_partial)
 
 
 def budget_seconds(count, marker):
@@ -190,11 +190,18 @@ def prepare(ctx, inputs):
     from app.services.patient_record_publish_service import version_fingerprint
     from app.services import workflow_v2_iteration_store as store
     with ctx.conn_factory() as conn:
-        from app.services.fixed_batch_authoring import validate_table_grouping
+        from app.services.fixed_batch_authoring import table_execution_settings, validate_table_grouping
+        from app.services.authoring_workspace_table import POLICY_KEY, confirmed_mapping
         original=fetch_one(conn,'SELECT inputs_json,skill_version_snapshot_json FROM general_runs WHERE run_id=%s',(ctx.parent_run_id,))
+        snapshot = loads_json((original or {}).get('skill_version_snapshot_json'), {}) or {}
+        execution = snapshot.get('batch_execution_settings')
+        policy = execution.get(POLICY_KEY) if execution else None
         try:
-            validate_table_grouping((loads_json((original or {}).get('skill_version_snapshot_json'), {}) or {}).get('batch_grouping'),
-                                    loads_json(inputs.get('mapping'), {}))
+            mapping = loads_json(inputs.get('mapping'), {})
+            if policy:
+                mapping = confirmed_mapping(mapping, policy)
+                inputs = {**inputs, 'mapping': dumps_json(mapping)}
+            validate_table_grouping(snapshot.get('batch_grouping'), mapping)
         except ValueError as exc:
             raise NodeFailure(str(exc), '对象口径与流程不一致：请按流程确认每行一份或同号分组，再预览') from exc
         from app.services.decision_rules_lifecycle import declaration
@@ -202,7 +209,10 @@ def prepare(ctx, inputs):
             version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (child['skill_version_id'],))
             if version and declaration(version) is not None:
                 raise NodeFailure('decision_table_batch_unsupported', '判断规则技能暂不支持表格批量，请使用单次运行或病历批量入口')
-        material = read_material(conn, inputs, ctx.user_id)
+            child_execution = table_execution_settings(version or {}) or {}
+            if child_execution.get(POLICY_KEY) != policy:
+                raise NodeFailure('workflow_table_policy_mismatch', '整表版本与单组检查要求不一致，请重新确认后试跑。')
+        material = read_material(conn, inputs, ctx.user_id, **({'allow_partial': True} if policy else {}))
         if not 1 <= len(material['objects']) <= MAX_ITEMS:
             raise NodeFailure('workflow_iteration_limit_exceeded',f'表格支持1至{MAX_ITEMS}个审核对象')
         expected = ctx.runtime_options.get('table_material_hash')
@@ -213,6 +223,8 @@ def prepare(ctx, inputs):
                   'started_at': utc_now_iso(),
                   'item_count':len(material['objects']), 'budget_seconds':budget_seconds(len(material['objects']), {}),
                   'sources':[{'doc_id':d} for d in sorted({d for s in ctx.manifest.get('knowledge_scopes',{}).values() for d in s.get('resolved_doc_ids',[])})]}
+        if execution:
+            marker['batch_execution_settings'] = execution
         from app.services.runtime_limits import freeze_version, derive_budget, freeze_pool
         child_limits = {}
         for node_id, child in (ctx.manifest.get('skills', {}) if loads_json(original['skill_version_snapshot_json'], {}).get('_runtime_limits_enabled') else {}).items():
@@ -635,8 +647,17 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
     def run_row(row, stop):
         if row['status'] == 'success':
             return {'item_index': row['item_index'], 'status': 'success', **loads_json(row['result_json'], {})}
-        if blocked := table_retry_block_reason(row):
-            return {'item_index':row['item_index'],'status':'failed','safe_reason':blocked,**loads_json(row.get('result_json'),{})}
+        frozen = loads_json(row.get('frozen_input_json'), {})
+        # A local cell gap limits the affected checks, not the first execution.
+        # An unassigned row has no confirmed object to execute, even on its first attempt.
+        blocked = table_retry_block_reason(row) if frozen.get('group_unknown') or row['attempt'] else None
+        if blocked:
+            code = 'table_group_unknown' if frozen.get('group_unknown') else row.get('error_code')
+            if row['status'] != 'failed':
+                with ctx.conn_factory() as conn:
+                    store.update_table(conn, row, status='failed', error_code=code, safe_reason=blocked)
+            return {'item_index': row['item_index'], 'status': 'failed', 'error_code': code,
+                    'safe_reason': blocked, **loads_json(row.get('result_json'), {})}
         if row['attempt'] >= MAX_ITEM_ATTEMPTS:
             if row['status'] != 'failed':
                 # Persist the end state; otherwise the object reads as queued forever.
@@ -801,6 +822,11 @@ def table_retry_block_reason(item):
     from app.services.runtime_limits import retry_block_reason
     saved = loads_json(item.get('result_json'), {}) or {}
     result = saved.get('result') or item.get('result') or {}
+    frozen = loads_json(item.get('frozen_input_json'), {}) or {}
+    if item.get('error_code') == 'table_group_unknown' or item.get('group_unknown') or frozen.get('group_unknown'):
+        return '原表行的归属需要核对，请确认编号再运行。'
+    if any(gap.get('coordinate') for gap in item.get('gaps') or frozen.get('gaps', [])):
+        return '公式值未核对，请核对原表或上传已核实的值。'
     return retry_block_reason(result.get('check_items_report') or result.get('check_runner_report'), item.get('error_code'))
 
 
@@ -837,7 +863,9 @@ def summary(conn,run_id,*,user_id):
                           gaps=obj.get('gaps',[]), cell_refs=obj.get('cell_refs',{}),
                           row_indices=obj['row_indices'],rows=obj.get('rows',[]),status=status,execution_status=r['status'],attempt=r['attempt'],
                           result=result,tool_calls=saved.get('tool_calls',[]),deliveries=saved.get('deliveries',[]),
-                          child_run=saved.get('child_run'),error_code=r['error_code'],safe_reason=r.get('safe_reason')))
+                          child_run=saved.get('child_run'),error_code=r['error_code'],safe_reason=r.get('safe_reason'),
+                          **({'group_unknown': obj['group_unknown'], 'unreadable_cells': obj['unreadable_cells']}
+                             if 'unreadable_cells' in obj else {})))
     projection = dict(kind=PROFILE,run_id=run_id,status=row['status'],counts=dict(counts),items=items,
                 unfinished=any(i['execution_status'] in ('pending','running') for i in items))
     # Display eligibility only; the locked rerun path rechecks executor and material state.
@@ -881,6 +909,21 @@ def summary(conn,run_id,*,user_id):
                 item['result']['check_runner_report']['basis_gap_details'] = basis_gap_details(value)
     from app.services.runtime_limits import table_completion
     projection['completion']=table_completion(projection,marker)
+    if marker.get('batch_execution_settings') and terminal and not live_children:
+        from app.services.check_items_batch_report import table_summary
+        from app.services.skill_result_view_service import ResultViewError
+        try:
+            facts = table_summary(conn, run_id, user_id=user_id)
+        except ResultViewError as exc:
+            if exc.status != 409:
+                raise
+            projection['coverage_notice'] = '这批结果的统计凭证暂时无法核对。'
+        else:
+            projection['ledger_counts'] = dict(facts.counts)
+            if facts.labels:
+                projection['ledger_labels'] = facts.labels
+            for item, flags in zip(items, facts.object_flags or ()):
+                item['coverage_flags'] = flags
     from app.services.runtime_limit_visibility import safe_table_projection as table_projection
     return table_projection(projection)
 

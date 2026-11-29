@@ -35,6 +35,7 @@ def public_assist(assist):
 def _update(conn, form_draft_id: str, user_id: str, change) -> dict:
     from app.services import authoring_form_service as forms
     row = forms._owned(conn, form_draft_id, user_id, for_update=True)
+    forms.require_independent_entry(conn, row, row['form_json'])
     forms.reject_question_form(row)
     if row['state'] == 'archived':
         raise forms.AuthoringFormError('form_archived', 409)
