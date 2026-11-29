@@ -4,7 +4,7 @@ from dataclasses import asdict
 import json
 
 
-def read(conn, doc, sections, scope_now, *, section_locations=None):
+def read(conn, doc, sections, scope_now, *, section_locations=None, excluded_sections=None):
     from app.core.database import loads_json
     from app.services.document_ocr_quality import unreliable_pages
     from app.services.material_blocks.label_sections import PRIORITY, DOSE, PEDIATRIC
@@ -82,5 +82,8 @@ def read(conn, doc, sections, scope_now, *, section_locations=None):
         else:
             if identity not in scope_now().canonical_scopes:
                 raise ValueError('label_access_denied')
-            windows.extend(pending)
+            if excluded_pages and excluded_sections is not None:
+                excluded_sections.setdefault(name, set()).update(excluded_pages)
+            if not section.get('heading_only'):
+                windows.extend(pending)
     return windows,reasons

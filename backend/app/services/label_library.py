@@ -275,7 +275,7 @@ class Package:
             self._ingredients = ingredients
             self._names = names
 
-    def find(self, row, sections) -> dict:
+    def find(self, row, sections, *, exact_approval=False) -> dict:
         """Choose one product at the first matching level, then deliver its sections."""
         sections = list(dict.fromkeys(sections))
         base, form, _ = name_form(row.get('name'))
@@ -294,6 +294,8 @@ class Package:
         approval_ids = {p['label_id'] for p in self.by_approval(row['approval_number'])} if row.get('approval_number') else set()
         candidates = [p for p in exact if p['label_id'] in approval_ids]
         level = 'approval'
+        if exact_approval and not candidates:
+            return empty
         if not candidates:
             spec = row.get('specification')
             candidates = [p for p in exact if spec and specifications_match(spec, [r[0] for r in self.conn.execute(
@@ -316,9 +318,15 @@ class Package:
             level = 'ingredient'
         if not candidates:
             return empty
+        def version_rank(product):
+            # Older packages have no marker. Keep their existing tie breakers.
+            return {1: 0, None: 1, 0: 2}[product.get('is_primary')]
+
+        best_rank = min(map(version_rank, candidates))
+        preferred = [p for p in candidates if version_rank(p) == best_rank]
         content = {p['label_id']: {section: next((text for text in (format_section(self.section(p['label_id'], alias))
                                                                     for alias in section_aliases(section)) if text), '')
-                                 for section in sections} for p in candidates}
+                                 for section in sections} for p in preferred}
 
         def order(product):
             date = product['revised_at'] or product['approved_at'] or ''
@@ -326,7 +334,7 @@ class Package:
             date_key = tuple(-n for n in (parts + [0, 0, 0])[:3])
             return (-sum(bool(text) for text in content[product['label_id']].values()), date_key, product['label_id'])
 
-        chosen = min(candidates, key=order)
+        chosen = min(preferred, key=order)
         label_id = chosen['label_id']
         missing = [section for section, text in content[label_id].items() if not text]
         selection = dict(level=level, candidates=len(candidates), label_id=label_id,
@@ -340,6 +348,12 @@ class Package:
         title = format_title(f"{chosen['generic_name']}（{chosen['manufacturer'] or '未提供'}，{printed}）", level)
         locator = dict(provider='package', level=level, label_id=label_id, candidates=len(candidates),
                        package_version=self.version, source=self.source_label)
+        if chosen.get('is_primary') is not None:
+            primary = bool(chosen['is_primary'])
+            version = dict(is_primary=primary, version_group=chosen['version_group'],
+                           record_id=chosen['record_id'], source_url=chosen['source_url'])
+            selection['label_version'] = locator['label_version'] = version
+            title += '〔主版本〕' if primary else '〔非主版本〕'
         results = [dict(title=title, section=section, page_no=None, text=text,
                         source_ref=f'label:{self.version}:{label_id}#{section}', locator=dict(locator))
                    for section, text in content[label_id].items() if text]

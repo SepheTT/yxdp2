@@ -231,7 +231,9 @@ class RecordReferenceFallbackTests(unittest.TestCase):
         self.assertEqual(self.read(hospital)['results'], hospital['results'])
 
     def test_selected_hospital_missing_section_keeps_reason_when_package_unavailable(self):
-        hospital = dict(results=[], matched_doc_ids=['d'], reason_codes=[], selection={})
+        hospital = dict(results=[], matched_doc_ids=['d'], reason_codes=[],
+            ocr_excluded_sections={'适应症': [2]}, selection={'candidates': [
+                dict(doc_id='d', product=dict(generic_name='合成药片', approval_number='国药准字H00000001'))]})
         with patch.object(tools, 'label_package', return_value=(None, ['label_package_unavailable'])):
             out = self.read(hospital)
         self.assertEqual(set(out['reason_codes']), {'label_section_missing:适应症', 'label_package_unavailable'})
@@ -239,26 +241,28 @@ class RecordReferenceFallbackTests(unittest.TestCase):
 
     def test_record_partial_hospital_read_fills_only_missing_section(self):
         hospital = dict(results=[dict(section_name='适应症', content='本院部分', section_complete=False)],
-            matched_doc_ids=['d'], reason_codes=[], selection={})
+            matched_doc_ids=['d'], reason_codes=[], ocr_excluded_sections={'适应症': [2]},
+            selection={'candidates': [
+                dict(doc_id='d', product=dict(generic_name='合成药片', approval_number='国药准字H00000001'))]})
         out = self.read(hospital)
         self.assertEqual(out['results'][0]['content'], '本院部分')
         self.assertEqual(out['results'][1]['provider'], 'package')
+        self.assertIn('说明书数据包', out['ocr_notices'][0])
         self.assertIn('label_section_missing:适应症', out['reason_codes'])
 
 
 class ConfirmedLabelToolTests(unittest.TestCase):
     setUp = ToolResultTests.setUp
 
-    def test_selected_hospital_section_missing_retains_both_causes(self):
+    def test_selected_hospital_section_missing_does_not_query_package(self):
         from tests.unit.test_label_catalog import document
         args = dict(name='合成药片', sections=['适应症'])
-        for package_reason in ('label_package_unavailable', 'label_package_hash_mismatch'):
-            with self.subTest(reason=package_reason), self.hospital([document(name='合成药片')], args) as reader, \
-                    patch.object(tools, 'label_package', return_value=(None, [package_reason])):
-                out = self.read(reader, args)
-            self.assertIn('label_section_missing:适应症', out['reason_codes'])
-            self.assertIn(package_reason, out['reason_codes'])
-            self.assertFalse(out['results'])
+        with self.hospital([document(name='合成药片')], args) as reader, \
+                patch.object(tools, 'label_package') as load:
+            out = self.read(reader, args)
+        load.assert_not_called()
+        self.assertIn('label_section_missing:适应症', out['reason_codes'])
+        self.assertFalse(out['results'])
     @contextmanager
     def hospital(self, docs, args):
         from tests.unit.test_label_catalog import reader_fixture
@@ -317,14 +321,76 @@ class ConfirmedLabelToolTests(unittest.TestCase):
                 self.assertIn(reason, out['reason_codes'])
                 fetch.assert_not_called()
 
-    def test_missing_section_falls_back_without_replacing_hospital_sections(self):
+    def test_hospital_without_exclusion_keeps_original_and_reports_missing_heading(self):
         from tests.unit.test_label_catalog import document
         args = dict(name='合成药片', spec='10mg', sections=['用法用量', '适应症'])
         with self.hospital([document(name='合成药片', specs=['10mg'], text='【用法用量】本院用法。')], args) as reader:
             out = self.read(reader, args)
         by_section = {h['section_name']: h for h in out['results']}
         self.assertEqual((by_section['用法用量']['content'], by_section['用法用量']['source']), ('【用法用量】本院用法。', '本院说明书'))
-        self.assertEqual((by_section['适应症']['content'], by_section['适应症']['source']), ('合成适应症原文', '数据包'))
+        self.assertNotIn('适应症', by_section)
+        self.assertIn('label_section_missing:适应症', out['reason_codes'])
+
+    def test_pdf_exclusion_uses_pinned_approval_and_keeps_receipts_separate(self):
+        import fitz
+        from tests.unit.test_document_ocr_partial_evidence import build, chapter_ir, receipt
+        from tests.unit.test_label_catalog import document
+        from app.services import document_identity_extractor as identity
+        from app.services import document_retrieval_gateway as gateway
+        from app.services.document_version_scope_service import CanonicalDocumentScope
+
+        for body, approval, excluded in (
+                ('本院可核部分。', '国药准字H00000001', True),
+                ('', '国药准字H00000001', True),
+                ('本院可核部分。', '国药准字H00000002', True),
+                ('本院可核部分。', None, True),
+                ('本院完整正文。', '国药准字H00000001', False)):
+            with self.subTest(body=body, approval=approval, excluded=excluded), fitz.open() as pdf:
+                for page_text in ('【用法用量】本院用法。\n【适应症】' + body,
+                                  '第二页合成内容。', '【禁忌】本院禁忌。'):
+                    pdf.new_page().insert_text((30, 50), page_text, fontname='china-s')
+                with fitz.open(stream=pdf.tobytes(), filetype='pdf') as reopened:
+                    ir = chapter_ir(*(page.get_text().strip() for page in reopened))
+                projection = build(ir, [2] if excluded else [])
+                doc, live, _ = document(key='doc-equipment', name='合成药片')
+                live.update(active_parse_run_id=ir['parse_run_id'], active_retrieval_projection_id=projection['projection_id'],
+                            active_projection_hash=projection['projection_hash'], _active_ocr_quality=receipt() if excluded else None)
+                chunks = [{**c, 'text': c['evidence_text'], 'kb_chunk_id': c['chunk_id']} for c in projection['chunks']]
+                card = doc['card']
+                card['product']['approval_number'] = approval
+                card['source_snapshot'] = identity.snapshot(live)
+                card['sections'] = identity._locate_sections(live, chunks)
+                doc.update(card_hash=identity.digest(card), source_snapshot=card['source_snapshot'])
+                exact = CanonicalDocumentScope(doc['doc_id'], ir['parse_run_id'], projection['projection_id'])
+                scope = SimpleNamespace(canonical_scopes=[exact], authoritative_doc_title=lambda _: '合成说明书.pdf')
+                args = dict(name='合成药片', sections=['适应症', '用法用量', '药物相互作用'])
+                with self.hospital([(doc, live, None)], args) as reader, \
+                        patch.object(identity, 'load_identity_windows', return_value=chunks), \
+                        patch.object(gateway, 'resolve_retrieval_scope', return_value=scope), \
+                        patch.object(gateway, 'fetch_evidence', side_effect=lambda conn, exact_chunk_ids, **kwargs:
+                            [c for c in chunks if c['chunk_id'] in exact_chunk_ids]):
+                    out = self.read(reader, args)
+                originals = [h for h in out['results'] if h['provider'] == 'hospital']
+                supplements = [h for h in out['results'] if h['provider'] == 'package']
+                self.assertTrue(any(h['section_name'] == '用法用量' for h in originals))
+                self.assertTrue(all(reader.registry.get(h['source_ref']).channel == 'confirmed_label' for h in originals))
+                self.assertEqual(excluded, bool(out.get('ocr_notices')))
+                if excluded:
+                    self.assertNotIn('第二页合成内容', ''.join(h['content'] for h in originals))
+                    self.assertIn('第 2 页', out['ocr_notices'][0])
+                if excluded and not body:
+                    self.assertNotIn('适应症', [h['section_name'] for h in originals])
+                if excluded and approval == '国药准字H00000001':
+                    [hit] = supplements
+                    self.assertEqual((hit['section_name'], hit['content'], hit['source'], hit['match_level']),
+                                     ('适应症', '合成适应症原文', '说明书数据包', '批准文号一致'))
+                    package_ref = reader.registry.get(hit['source_ref'])
+                    self.assertEqual(package_ref.channel, 'read_drug_label')
+                    self.assertTrue(package_ref.document_name.startswith('说明书数据包'))
+                    self.assertTrue(tools.receipt_current(package_ref))
+                    self.assertIn('补充文字来自说明书数据包', out['ocr_notices'][0])
+                else:
+                    self.assertEqual(supplements, [])
 
     def test_hospital_heading_spelled_differently_is_the_same_section(self):
         from tests.unit.test_label_catalog import document

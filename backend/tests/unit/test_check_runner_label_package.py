@@ -231,6 +231,62 @@ class PackageTest(unittest.TestCase):
                                  '--package-version', 'test-v1'], capture_output=True, text=True, check=True)
         self.assertEqual(json.loads(result.stdout), self.manifest()['counts'])
 
+    def test_excel_build_reads_all_parts_and_prefers_primary_within_match_level(self):
+        from openpyxl import Workbook
+
+        headers = ('来源网站', '记录ID', '通用名称', '规格', '批准文号', '是否主版本', '版本组',
+                   '合并来源记录ID', '来源URL', 'QC状态', '成份', '药理毒理', '一级分类', '二级分类', '三级分类', '成分')
+        raw = self.root / 'raw'
+        raw.mkdir()
+        current = ('example', '2', '示例甲片', '10mg', '国药准字H00000001', '是', 'group-a',
+                   '1', 'https://example.invalid/2', '通过', '主版成份', None,
+                   '一级甲', '二级甲', '三级甲', '示例成分')
+        older = ('example', '1', '示例甲片', '20mg', '国药准字H00000001；进口药品注册证号：H00000002',
+                 '否', 'group-a', None, 'https://example.invalid/1', '已修正', '旧版成份', '旧版药理毒理')
+        unknown_form = ('example', '3', '示例乙', None, '非文号文字', '是', 'group-b', None, None, '通过')
+        parts = [raw / 'first.xlsx', raw / 'second.xlsx']
+        for path, rows in zip(parts, [[current], [older, unknown_form]]):
+            workbook = Workbook(write_only=True)
+            sheet = workbook.create_sheet('说明书')
+            sheet.append(headers)
+            for row in rows:
+                sheet.append(row)
+            workbook.save(path)
+        manifest = build(raw, self.out, package_version='excel-v1')
+        self.assertEqual((manifest['counts']['labels'], manifest['counts']['primary_labels'],
+                          manifest['counts']['approval_numbers'], manifest['counts']['classified_labels']), (3, 2, 2, 1))
+        self.assertEqual(manifest['counts']['nonempty_sections']['成份'], 2)
+        self.assertEqual(manifest['source']['files'], [
+            dict(name=p.name, sha256=hashlib.sha256(p.read_bytes()).hexdigest()) for p in parts])
+        other = self.root / 'explicit'
+        build(parts, other, package_version='excel-v2')
+        self.assertEqual(self.manifest(other)['sqlite_sha256'], manifest['sqlite_sha256'])
+        package = labels.load(self.out)
+        self.addCleanup(package.close)
+
+        product = dict(name='示例甲片')
+        picked = package.find(product, ['成份', '药理毒理', '分类路径'])
+        self.assertEqual(picked['selection']['missing_sections'], ['药理毒理'])
+        self.assertEqual(picked['selection']['label_id'], 'example:2')
+        self.assertEqual(picked['results'][0]['text'], '主版成份')
+        self.assertIn('三级分类：三级甲', picked['results'][1]['text'])
+        same_approval = package.find(dict(product, approval_number='H00000001'), ['成份'], exact_approval=True)
+        self.assertEqual(same_approval['selection']['label_id'], 'example:2')
+        older_match = package.find(dict(product, approval_number='进口药品注册证号：H00000002'), ['药理毒理'])
+        [hit] = older_match['results']
+        self.assertEqual(hit['locator']['level'], 'approval')
+        self.assertEqual(hit['locator']['label_version'], dict(is_primary=False, version_group='group-a',
+                         record_id='1', source_url='https://example.invalid/1'))
+        self.assertIn('非主版本', hit['title'])
+        self.assertEqual(package.find(dict(product, specification='20mg'), ['成份'])['selection']['level'], 'name_spec')
+        self.assertFalse(package.find(dict(product, approval_number='H00000003'), ['成份'], exact_approval=True)['results'])
+        self.assertEqual(package.by_name('示例甲片')[1]['merged_record_ids'], '1')
+        self.assertEqual(package.by_name('示例甲片')[1]['dosage_form'], '片')
+        self.assertEqual(package.by_name('示例甲片')[0]['qc_result'], '已修正')
+        self.assertIsNone(package.by_name('示例乙')[0]['dosage_form'])
+        self.assertEqual(package.section('example:3', '批准文号'), '非文号文字')
+        self.assertEqual(package.by_approval('非文号文字'), [])
+
 
 if __name__ == '__main__':
     unittest.main()

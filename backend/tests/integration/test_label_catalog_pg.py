@@ -339,9 +339,11 @@ class CatalogPg(unittest.TestCase):
             for name, sections in [('不存在的药片', ['用法用量']), (self.row['name'], ['适应症'])]:
                 missing = built.dispatch('read_drug_label', dict(name=name, sections=sections)).payload
                 self.assertEqual(missing['results'], [])
-                self.assertIn('label_package_unavailable', missing['reason_codes'])
                 if name == self.row['name']:
                     self.assertIn('label_section_missing:适应症', missing['reason_codes'])
+                    self.assertNotIn('label_package_unavailable', missing['reason_codes'])
+                else:
+                    self.assertIn('label_package_unavailable', missing['reason_codes'])
                 self.assertFalse(dispatch.reference_tool_gaps)
             hit = built.dispatch('read_drug_label', dict(name=self.row['name'], sections=['用法用量'])).payload
             self.assertTrue(hit['results'])

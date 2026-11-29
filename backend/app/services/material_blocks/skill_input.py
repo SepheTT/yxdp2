@@ -1116,7 +1116,7 @@ class RecordSkillInput:
         tools = [
             ('prepare_record_materials', '读取冻结材料对象目录及未交付对象的位置；不产生判断，原文须补读。',
              dict(cursor=dict(type='integer', minimum=0), page_size=dict(type='integer', minimum=1, maximum=200)), [], self.objects),
-            ('read_record_reference', '按本次已枚举药品的精确产品身份读取说明书的指定章节：先本院已确认说明书，没有时查说明书数据包（match_level 说明产品对上的程度）；身份不一致返回缺口，不猜替代产品。',
+            ('read_record_reference', '按本次已枚举药品的精确产品身份读取说明书的指定章节：先本院已确认说明书，没有时查说明书数据包（match_level 说明产品对上的程度）。本院排除页影响的章节只用同批准文号的数据包补充，答复时保留排除页提示并标明补充文字来自说明书数据包。',
              dict(entry_id=dict(type='string'), sections=dict(type='array', minItems=1, maxItems=30, items=dict(type='string', minLength=1, maxLength=100))),
              ['entry_id', 'sections'], self.reference),
             ('calculate_record_values', '只做显式单位换算/乘除/时刻差/日期差；每个输入必须含已交付原文范围、字面值和单位。'
@@ -1369,23 +1369,15 @@ class RecordSkillInput:
                 checkpoint=lambda: self.loop_budget.admit(self.loop_budget.payload([], [], {})))(row, sections=args['sections'])
         if any(reason in ('label_access_denied', 'label_source_changed') for reason in result['reason_codes']):
             raise HTTPException(409, 'PATIENT_RECORD_REFERENCE_SCOPE_CHANGED')
-        missing = [s for s in args['sections'] if not any(
-            r['section_name'] == s and r.get('section_complete', True) for r in result['results'])]
-        if result.get('matched_doc_ids'):
-            result['reason_codes'] += ['label_section_missing:' + s for s in missing]
-        if missing:
-            # Fill only undelivered sections; retain the hospital's gap reasons.
-            from app.services.material_blocks.label_catalog import product_input
-            from app.services.tool_runtime.reference_data_tools import label_package, package_sections
-            package, reasons = label_package()
-            if package is not None:
-                product = product_input(row)
-                results, reasons = package_sections(package, dict(name=row.get('name') or product['generic_name'],
-                    route=product['route'], specification=product['specifications'],
-                    approval_number=product['approval_number']), missing, self.registry)
-                result['results'].extend(results)
-            result['reason_codes'] = list(dict.fromkeys([*result['reason_codes'], *reasons]))
-        missing = set(args['sections']) - {r['section_name'] for r in result['results']}
+        from app.services.label_library import section_aliases
+        from app.services.material_blocks.label_catalog import product_input
+        from app.services.tool_runtime.reference_data_tools import label_fallback
+        product = product_input(row)
+        result.update(label_fallback(result, dict(name=row.get('name') or product['generic_name'],
+            route=product['route'], specification=product['specifications'],
+            approval_number=product['approval_number']), args['sections'], self.registry))
+        missing = {s for s in args['sections'] if not any(
+            r['section_name'] in section_aliases(s) for r in result['results'])}
         result['reason_codes'] = list(dict.fromkeys([*result['reason_codes'],
             *('label_section_missing:' + s for s in sorted(missing))]))
         return dict(ok=True, entry_id=args['entry_id'], **result)

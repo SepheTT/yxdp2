@@ -1,4 +1,4 @@
-"""Build a versioned, standalone read-only package from a nested export."""
+"""Build a versioned, read-only label package from JSON, JSONL, or XLSX."""
 import argparse
 from collections import Counter
 from datetime import datetime, timezone
@@ -9,19 +9,31 @@ from pathlib import Path
 import re
 import sqlite3
 import tempfile
+import unicodedata
+
+
+SECTION_FIELDS = (
+    '成份', '性状', '作用类别', '适应症', '规格', '用法用量', '不良反应', '禁忌',
+    '警告', '注意事项', '孕妇及哺乳期妇女用药', '儿童用药', '老年用药',
+    '特殊人群用药_其他', '药物相互作用', '药物过量', '临床试验', '临床研究',
+    '临床药理', '药理毒理', '非临床毒理', '药代动力学', '药物滥用和依赖性',
+    '药学研究', '贮藏', '包装', '有效期', '执行标准',
+)
+IDENTITY_FIELDS = ('通用名称', '商品名称', '英文名称', '企业名称', '持有人名称',
+                   '剂型', '来源URL', '抓取时间', '核准日期', '说明书修订日期')
+CLASS_FIELDS = ('一级分类', '二级分类', '三级分类', '成分')
+EXCEL_APPROVAL = re.compile(
+    r'(?<![A-Z0-9])(?:(国药准字|进口药品注册证号|医药产品注册证号|分装批准文号)[：:\s]*)?'
+    r'([A-Z]{1,2}\s*[0-9]{8})(?![A-Z0-9])', re.I)
+
+
+def _version(main):
+    return (main.get('版本组'), {'是': 1, '否': 0}.get(main.get('是否主版本')),
+            main.get('合并来源记录ID'))
 
 
 def _export_records(source, source_info):
-    """Export-format adapter; keep source field names and section selection here."""
-    section_fields = (
-        '成份', '性状', '作用类别', '适应症', '规格', '用法用量', '不良反应', '禁忌',
-        '警告', '注意事项', '孕妇及哺乳期妇女用药', '儿童用药', '老年用药',
-        '特殊人群用药_其他', '药物相互作用', '药物过量', '临床试验', '临床研究',
-        '临床药理', '药理毒理', '非临床毒理', '药代动力学', '药物滥用和依赖性',
-        '药学研究', '贮藏', '包装', '有效期', '执行标准',
-    )
-    identity_fields = ('通用名称', '商品名称', '英文名称', '企业名称', '持有人名称',
-                       '剂型', '来源URL', '抓取时间', '核准日期', '说明书修订日期')
+    """Read the existing nested export without interpreting its source text."""
     with source.open(encoding='utf-8-sig') as stream:
         if source.suffix.lower() == '.jsonl':
             # Per-record JSONL has no export envelope, so its database name remains unknown.
@@ -39,11 +51,12 @@ def _export_records(source, source_info):
             categories = record.get('分类路径') or []
             yield dict(
                 website=website, label_id=website + ':' + record_id, record_id=record_id,
-                qc_result=conclusion, identity=[main.get(key) for key in identity_fields],
-                sections=[(key, main[key]) for key in section_fields
+                qc_result=conclusion, identity=[main.get(key) for key in IDENTITY_FIELDS],
+                version=_version(main),
+                sections=[(key, main[key]) for key in SECTION_FIELDS
                           if isinstance(main.get(key), str) and main[key].strip()],
                 items=[(item['字段名'], item['条目序号'], item.get('内容'), item.get('表格JSON'))
-                       for item in record.get('章节条目', []) if item['字段名'] in section_fields],
+                       for item in record.get('章节条目', []) if item['字段名'] in SECTION_FIELDS],
                 specs=[(spec['序号'], spec.get('规格')) for spec in record.get('规格列表', [])],
                 approvals=[(approval['序号'], approval.get('规格'), approval.get('文号类型'),
                             approval['批准文号'], approval.get('原文'))
@@ -53,6 +66,63 @@ def _export_records(source, source_info):
                 categories=[(path.get('一级分类'), path.get('二级分类'), path.get('三级分类'),
                              path.get('成分ID')) for path in categories],
             )
+
+
+def _cell(value):
+    return str(value) if value is not None and str(value).strip() else None
+
+
+def _excel_approvals(text):
+    seen = set()
+    for match in EXCEL_APPROVAL.finditer(unicodedata.normalize('NFKC', text or '')):
+        kind, value = match.groups()
+        normalized = _approval_number(value, kind)
+        if normalized not in seen:
+            seen.add(normalized)
+            yield len(seen), None, kind, value, (kind or '') + value
+
+
+def _excel_records(sources):
+    from openpyxl import load_workbook
+    from app.services.material_blocks.label_catalog import name_form
+
+    required = {'来源网站', '记录ID', '通用名称', '批准文号', '是否主版本', '版本组', 'QC状态'}
+    for source in sources:
+        workbook = load_workbook(source, read_only=True, data_only=True)
+        try:
+            sheet = workbook['说明书']
+            rows = iter(sheet.values)
+            columns = next(rows, ())
+            if not required.issubset(columns) or len(set(columns)) != len(columns):
+                raise ValueError(f'label_excel_header_invalid:{source.name}')
+            for line, values in enumerate(rows, 2):
+                row = dict(zip(columns, values))
+                if all(value is None for value in values):
+                    continue
+                website, record_id, name = (_cell(row[key]) for key in ('来源网站', '记录ID', '通用名称'))
+                if not all((website, record_id, name)) or row['是否主版本'] not in ('是', '否'):
+                    raise ValueError(f'label_excel_row_invalid:{source.name}:{line}')
+                row['剂型'] = _cell(row.get('剂型')) or name_form(name)[1]
+                levels = tuple(_cell(row.get(key)) for key in CLASS_FIELDS)
+                ingredient = levels[-1]
+                sections = [(key, row[key]) for key in (*SECTION_FIELDS, '批准文号')
+                            if isinstance(row.get(key), str) and row[key].strip()]
+                if any(levels):
+                    sections.append(('分类路径', '\n'.join(f'{key}：{value}'
+                                                          for key, value in zip(CLASS_FIELDS, levels) if value)))
+                spec = _cell(row.get('规格'))
+                yield dict(
+                    website=website, label_id=f'{website}:{record_id}', record_id=record_id,
+                    qc_result=_cell(row['QC状态']) or '未提供',
+                    identity=[_cell(row.get(key)) for key in IDENTITY_FIELDS],
+                    version=_version(row), sections=sections, items=[],
+                    specs=[(1, spec)] if spec else [],
+                    approvals=_excel_approvals(_cell(row['批准文号'])),
+                    ingredients=[(ingredient, ingredient, None)] if ingredient else [],
+                    categories=[(*levels[:3], ingredient)] if any(levels) else [],
+                )
+        finally:
+            workbook.close()
 
 
 def _approval_number(value, approval_type):
@@ -75,12 +145,29 @@ def _sha256(path):
 
 
 def build(source, out, *, package_version):
-    source, out = Path(source), Path(out)
+    sources = [Path(p) for p in source] if isinstance(source, (tuple, list)) else [Path(source)]
+    if len(sources) == 1 and sources[0].is_dir():
+        sources = sorted(p for p in sources[0].iterdir() if p.suffix.lower() == '.xlsx' and not p.name.startswith('~$'))
+    excel = bool(sources) and all(p.suffix.lower() == '.xlsx' for p in sources)
+    if not excel and len(sources) != 1:
+        raise ValueError('label_input_requires_json_jsonl_or_xlsx')
+    out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     database = out / 'labels.sqlite'
     if database.exists():
         raise FileExistsError(database)
     source_info = dict(database=None, websites=[])
+    if excel:
+        input_files = [{'name': p.name, 'sha256': _sha256(p)} for p in sources]
+        source_info.update(format='xlsx', files=input_files,
+            description='药师审核宽表。含原表正文及分类列，缺原始 JSON、章节条目、结构化表格和规格清单。'
+                        '规格原栏单独保留，不推断批准文号与规格的对应关系。'
+                        '批准文号原栏保留，仅明确识别的号码进入精确查找索引。')
+        input_sha256 = hashlib.sha256(json.dumps(input_files, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+        records = _excel_records(sources)
+    else:
+        input_sha256 = _sha256(sources[0])
+        records = _export_records(sources[0], source_info)
     skipped, websites, seen = Counter(), set(), set()
     # Stage on the same filesystem. No partial package survives a failed build.
     with tempfile.TemporaryDirectory(prefix='.label-build-', dir=out) as staging:
@@ -93,7 +180,8 @@ def build(source, out, *, package_version):
                         label_id TEXT PRIMARY KEY, website TEXT NOT NULL, record_id TEXT NOT NULL,
                         generic_name TEXT, trade_name TEXT, english_name TEXT, manufacturer TEXT,
                         holder TEXT, dosage_form TEXT, source_url TEXT, fetched_at TEXT,
-                        approved_at TEXT, revised_at TEXT, qc_result TEXT NOT NULL);
+                        approved_at TEXT, revised_at TEXT, qc_result TEXT NOT NULL,
+                        version_group TEXT, is_primary INTEGER, merged_record_ids TEXT);
                     CREATE TABLE sections (label_id TEXT, section TEXT, text TEXT,
                                            PRIMARY KEY(label_id,section));
                     CREATE TABLE items (label_id TEXT, section TEXT, item_no INTEGER,
@@ -112,7 +200,7 @@ def build(source, out, *, package_version):
                     CREATE INDEX labels_name ON labels(generic_name);
                     CREATE INDEX approvals_number ON approvals(approval_number);
                 ''')
-                for record in _export_records(source, source_info):
+                for record in records:
                     label_id = record['label_id']
                     if label_id in seen:
                         raise ValueError('label_duplicate_id')
@@ -121,9 +209,9 @@ def build(source, out, *, package_version):
                     if record['qc_result'] not in ('通过', '已修正'):
                         skipped[record['qc_result']] += 1
                         continue
-                    conn.execute('INSERT INTO labels VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                    conn.execute('INSERT INTO labels VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                                  [label_id, record['website'], record['record_id'],
-                                  *record['identity'], record['qc_result']])
+                                  *record['identity'], record['qc_result'], *record['version']])
                     conn.executemany('INSERT INTO sections VALUES (?,?,?)',
                                      [(label_id, *section) for section in record['sections']])
                     conn.executemany('INSERT INTO items VALUES (?,?,?,?,?)',
@@ -148,13 +236,22 @@ def build(source, out, *, package_version):
                                      [(label_id, *category) for category in record['categories']])
                 counts = {table: conn.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]
                           for table in ('labels', 'sections', 'items', 'approvals', 'ingredients')}
+                if excel:
+                    counts.update(
+                        primary_labels=conn.execute('SELECT COUNT(*) FROM labels WHERE is_primary=1').fetchone()[0],
+                        approval_numbers=conn.execute('SELECT COUNT(DISTINCT approval_number) FROM approvals').fetchone()[0],
+                        generic_names=conn.execute('SELECT COUNT(DISTINCT generic_name) FROM labels').fetchone()[0],
+                        classified_labels=conn.execute('SELECT COUNT(DISTINCT label_id) FROM label_categories '
+                            'WHERE COALESCE(level_one,level_two,level_three) IS NOT NULL').fetchone()[0],
+                        nonempty_sections=dict(conn.execute('SELECT section,COUNT(*) FROM sections GROUP BY section')),
+                    )
         finally:
             conn.close()
         source_info['websites'] = sorted(websites)
         counts['skipped_by_qc'] = dict(sorted(skipped.items()))
         manifest = dict(schema='label_package/v1', package_version=package_version,
                         source=source_info, data_license='未确认（待商务确认）',
-                        built_at=datetime.now(timezone.utc).isoformat(), input_sha256=_sha256(source),
+                        built_at=datetime.now(timezone.utc).isoformat(), input_sha256=input_sha256,
                         sqlite_sha256=_sha256(staging / 'labels.sqlite'), counts=counts)
         (staging / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n',
                                               encoding='utf-8')
@@ -167,7 +264,8 @@ def build(source, out, *, package_version):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--source', required=True, type=Path)
+    parser.add_argument('--source', required=True, nargs='+', type=Path,
+                        help='one JSON/JSONL export, XLSX files, or one directory of XLSX files')
     parser.add_argument('--out', required=True, type=Path)
     parser.add_argument('--package-version', required=True)
     args = parser.parse_args()
@@ -176,4 +274,8 @@ def main():
 
 
 if __name__ == '__main__':
+    # With python -I, use this checkout's trusted application code, never the
+    # environment's editable checkout or a module relative to the input files.
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend'))
     main()
