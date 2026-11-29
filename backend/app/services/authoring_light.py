@@ -624,6 +624,12 @@ def freeze_advanced(state, projected):
     return list(result.values())
 
 
+def general_policy_binding(aspect_ids, unspecified_topics):
+    return dict(version=GENERAL_VERSION, notice=GENERAL_NOTICE, text=GENERAL_TEXT,
+        aspect_ids=list(aspect_ids), topics=TOPICS, unspecified_topics=list(unspecified_topics),
+        remaining_details='已补充主题中未明确的其他细节')
+
+
 def project(draft_id, state, legacy, valid_advanced, last_advanced, source_contexts):
     from app.services import authoring_questions as q
     files = (source_contexts or {}).get('_light_files', {})
@@ -776,10 +782,8 @@ def project(draft_id, state, legacy, valid_advanced, last_advanced, source_conte
         required_manifest_hash=q.digest([CATALOG, ORDER, sorted(PURE_PLATFORM), sorted(MIXED), CORE_REFS]),
         confirmation_hash=q.digest(effective), platform_policy_binding=dict(version=POLICY_VERSION, statements=PLATFORM),
         template_responsibilities={tid: 'P' if tid in PURE_PLATFORM else 'M' if tid in MIXED else 'B' for tid in q.TEMPLATES},
-        general_policy_binding=dict(version=GENERAL_VERSION, notice=GENERAL_NOTICE, text=GENERAL_TEXT,
-            aspect_ids=[x['id'] for x in aspects(state)], topics=TOPICS,
-            unspecified_topics=[s['topic'] for s in supplements if not s['confirmation']],
-            remaining_details='已补充主题中未明确的其他细节'),
+        general_policy_binding=general_policy_binding((x['id'] for x in aspects(state)),
+            (s['topic'] for s in supplements if not s['confirmation'])),
         core_confirmation_count=len(state.get('core_confirmations', [])))
     legacy['readback_hash'] = q.digest([legacy['required_manifest_hash'], legacy['effective_policy_hash'], legacy['body_hash']])
     if defaults:

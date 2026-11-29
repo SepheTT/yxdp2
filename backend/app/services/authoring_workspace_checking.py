@@ -109,11 +109,17 @@ class Candidates(Request):
     page_size: int = Field(default=50, ge=1, le=100)
 
 
+def _general_policy(answers):
+    return light.general_policy_binding((aspect['id'] for aspect in answers['C1']['aspects']), light.TOPICS)
+
+
 class BridgeDraft:
     """The Bridge owners operate on an isolated workspace snapshot."""
     def __init__(self, conn, row, draft, *, user_id, is_admin):
         self.caps = bridge.load_capabilities(conn, user_id=user_id, is_admin=is_admin)
         self.checkpoint = draft['checkpoint']
+        if 'unspecified_topics' not in self.checkpoint['general_policy_binding']:
+            self.checkpoint = {**self.checkpoint, 'general_policy_binding': _general_policy(bridge.core_answers(self.checkpoint))}
         self.row = dict(row, form_json=draft['form'], generation_json={
             'runtime_bridge': deepcopy(draft.get('bridge', {'revision': 0, 'receipts': {}}))})
 
@@ -224,7 +230,7 @@ def _save_requirements(conn, row, draft, payload, *, user_id, is_admin):
             quotes=args['quotes']), metadata_hash=_question_metadata_hash(form),
         core_rules=core, reference_bindings=[files[file_id] for file_id in sorted(set(chosen))],
         platform_policy_binding=dict(version=light.POLICY_VERSION, statements=light.PLATFORM),
-        general_policy_binding=dict(version=light.GENERAL_VERSION, notice=light.GENERAL_NOTICE),
+        general_policy_binding=_general_policy(answers),
         display=ResultDisplay().model_dump())
     if prior and bridge.effective_checkpoint_hash(prior) == bridge.effective_checkpoint_hash(checkpoint):
         checkpoint = prior

@@ -8,6 +8,7 @@ from app.services import authoring_workspace_actions as actions, authoring_works
 from app.services.authoring_form_describe_service import draft_form_from_text
 from app.services.authoring_form_service import AuthoringFormError
 from app.services.skill_result_view_service import workspace_packet_view
+from backend.tests.unit.test_authoring_runtime_bridge import FIX, confirmation
 
 
 class CheckingWorkspaceTests(unittest.TestCase):
@@ -59,6 +60,35 @@ class CheckingWorkspaceTests(unittest.TestCase):
         self.assertTrue(all(draft['errors'][key] for key in ('C4', 'C5', 'C6', 'C7', 'C8', 'C9', 'C10')))
         self.assertEqual([answer['mode'] for answer in draft['answers'] if answer['key'] in ('C5', 'C6', 'C7', 'C8')],
                          ['', '', '', ''])
+
+    def test_confirmed_requirements_compile_including_previously_saved_checkpoint(self):
+        for domain in ('medication', 'laboratory', 'billing'):
+            with self.subTest(domain=domain):
+                form = AuthoringFormInput(name=domain, processing='encounter',
+                    authoring_entry=AuthoringEntry(original_text='逐条核对合成记录。', route='encounter'))
+                draft = {}
+                payload = dict(answers=list(FIX['answers'](domain).values()), confirmed=list(light.ORDER),
+                               independent=True, display_accepted=True)
+                checking._save_requirements(object(), dict(form_json=form.model_dump()), draft, payload,
+                                            user_id='author', is_admin=False)
+                checkpoint = draft['checkpoint']
+                caps = FIX['capabilities']()
+                choice = confirmation(checkpoint, domain)
+                compiled = checking.bridge.compile_bridge(checkpoint, choice, caps, name=domain)
+                checks = compiled['candidate']['skill_spec']['judgement_policy']['checks']
+                self.assertTrue(checks)
+                for policy in checks.values():
+                    self.assertEqual(policy['general_policy_topic_refs'], [*light.TOPICS, 'remaining_details'])
+
+                saved = deepcopy(draft)
+                partial = dict(version=light.GENERAL_VERSION, notice=light.GENERAL_NOTICE)
+                saved['checkpoint']['general_policy_binding'] = partial
+                with patch.object(checking.bridge, 'load_capabilities', return_value=caps):
+                    old_view = checking.BridgeDraft(object(), {}, saved, user_id='author', is_admin=False)
+                    new_view = checking.BridgeDraft(object(), {}, draft, user_id='author', is_admin=False)
+                self.assertEqual(old_view.checkpoint, checkpoint)
+                self.assertEqual(saved['checkpoint']['general_policy_binding'], partial)
+                self.assertIs(new_view.checkpoint, checkpoint)
 
     def test_adapters_compare_stable_keys_without_reading_rejected_answer(self):
         items = [
