@@ -82,7 +82,7 @@ export function BridgeMaterialCard({status,entries,originals,gaps,selectedIds,ha
 
       </div>}
       {(hasChoice||stale||gaps.length>0)&&<Button variant="ghost" disabled={disabled} onClick={onClear}>移除本次类别建议</Button>}
-      {drugLabelTarget&&<p className="bl-help-text b2-material-note">类别会按说明书分类核实，核不实的保留检查。</p>}
+      {drugLabelTarget&&<p className="bl-help-text b2-material-note">类别会按说明书分类核实。范围无法确认的记录会单列，请人工核对。</p>}
       {!drugLabelTarget&&<p className="bl-help-text b2-material-note">{entries.some(entry=>entry.purpose==='target')?'类别用于你确认的检查范围或参考记录；每条记录的检查结论仍按你写的要求判断。拿不准的记录会保留。':'类别只帮助识别参考记录；每条记录的检查结论仍按你写的要求判断。不能确定的内容保留无法确定及原因。'}</p>}
       {error&&<p role="alert" id="bridge-material-error" className="b2-required">{error}</p>}
     </div>

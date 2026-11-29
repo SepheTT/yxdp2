@@ -11,6 +11,7 @@ import {packetLabels, tableCapacityAttention, tableCapacityStop} from './packet-
 import {NotesLine} from './packet-result/NotesLine';
 import {RuntimeLimitNotice} from './RuntimeLimitNotice';
 import {isPlatformResultState} from '@/lib/run-result-status';
+import {citationHref, citationLocationLabel, citationTargets} from '@/lib/patient-record-location';
 
 const stateStyles = {
   issue: 'bg-danger-bg text-danger-fg', manual_required: 'bg-warning-bg text-warning-fg',
@@ -113,6 +114,25 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
         {!!model.objects.length && <CoverageMatrix model={model} current={current} detailHeading={detailHeading} select={select} countNormal={countNormal}/>}
         <FindingSection title="存在问题" groups={model.issues} readOnly={readOnly} select={select} table={table}/>
         <FindingSection title="需人工确认" groups={model.manual} readOnly={readOnly} select={select} table={table}/>
+        {model.scopeUnconfirmed.length > 0 && <section aria-label="范围未能确认" className="space-y-2">
+          <h3 className="font-semibold">范围未能确认</h3>
+          <p className="text-sm text-muted-foreground">请人工核对下列 {model.scopeUnconfirmed.length} 条原始记录是否属于检查范围。</p>
+          <ul className="space-y-2 text-sm">
+            {model.scopeUnconfirmed.map(row => <li key={row.id} className="rounded-md border p-2">
+              <p className="font-medium">{[row.name, row.label].filter(Boolean).join(' · ')}</p>
+              {row.original && row.original !== row.name && <p className="whitespace-pre-wrap">{row.original}</p>}
+              <p>{row.reason}</p>
+              {row.sources.map((source, index) => {
+                const [target] = citationTargets(source);
+                const label = citationLocationLabel(source);
+                const encounter = report.encounter_ref?.encounter_id;
+                return <p key={index}>{target && encounter
+                  ? <a className="text-primary underline" href={citationHref(encounter, target)} target="_blank" rel="noreferrer">{label} · 查看原文</a>
+                  : label}</p>;
+              })}
+            </li>)}
+          </ul>
+        </section>}
         {!table && model.unfinishedCount > 0 && <section aria-label="未完成的检查">
           <h3 className="mb-2 font-semibold">未完成的检查</h3>
           <ul className="space-y-2 text-sm">

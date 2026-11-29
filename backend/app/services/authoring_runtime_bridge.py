@@ -1219,7 +1219,7 @@ def preview(conn, *, form_draft_id, payload, user_id, is_admin=False, llm_client
                 decision.update(status=choice['state'],reason='target_class_'+choice['state'])
                 if choice.get('basis_label'):
                     decision['basis_reason'] = choice['reason']
-        result['objects']={oid:obj for oid,obj in result['objects'].items() if decisions[oid]['state']!='excluded'}
+        result['objects']={oid:obj for oid,obj in result['objects'].items() if decisions[oid]['state']=='included'}
     else:
         validate_samples(conn,c,caps,user_id=user_id,is_admin=is_admin,observed={vid:result},
             checkpoint=checkpoint,target_suggestion=state.get('target_suggestion'))
@@ -1241,7 +1241,7 @@ def preview(conn, *, form_draft_id, payload, user_id, is_admin=False, llm_client
         source_fields_or_original_unverified='记录字段或原文暂不能核实，保留检查',
         target_class_included='资料出处核实属于作者声明的类别，纳入检查',
         target_class_excluded='资料出处核实不属于作者声明的类别，排除本次检查',
-        target_class_unknown='类别尚不能确定，保留检查',
+        target_class_unknown='类别尚不能确定，请人工确认检查范围',
         raw_entry_boundary_unknown='原始条目的边界尚不能确定，保留检查')
     for status in ('included','excluded','unknown'):
         for d in [d for d in decisions if d['status']==status and d['row_id'] in rows][:3]:

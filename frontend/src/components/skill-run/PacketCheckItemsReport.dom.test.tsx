@@ -22,6 +22,29 @@ function value(items: CheckItem[]): CheckItemsReportValue {
     resolved_pairs:items.length - incomplete, uncompleted_pairs:incomplete, host_missing_pairs:0}};
 }
 
+test('lists unconfirmed original rows separately from the check matrix and totals', () => {
+  const v = value([item(1, 'no_concern')]);
+  v.coverage_snapshot!.objects = [
+    {object_id:'object-1', name:'已确认甲'},
+    {object_id:'object-2', name:'待核乙', members:[{raw_fields:{content:'待核原行一'}},{raw_fields:{content:'待核原行二'}}]},
+    {object_id:'object-3', name:'范围外丙'},
+  ];
+  v.preparation_coverage = {target_selection:{schema_version:'target-selection/v2',decisions:[
+    {object_id:'object-1',state:'included'}, {object_id:'object-2',state:'unknown',reason:'类别资料不足。'},
+    {object_id:'object-3',state:'excluded'},
+  ]}};
+  render(<CheckItemsReport report={v}/>);
+  assert.equal(matrix().queryByText(/待核乙|范围外丙/), null);
+  assert.ok(screen.getByText(/1 个对象，1 个方面/));
+  assert.ok(screen.getByRole('heading',{name:'已检查项中未见问题'}));
+  const scope = within(screen.getByRole('region',{name:'范围未能确认'}));
+  assert.equal(scope.getAllByRole('listitem').length, 2);
+  assert.ok(scope.getByText('待核原行一'));
+  assert.ok(scope.getByText('待核原行二'));
+  assert.equal(scope.getAllByText('类别资料不足。').length,2);
+  assert.ok(scope.getByText(/请人工核对/));
+});
+
 test('groups the headline, preserves each record reason and binds both sources to their original items', () => {
   const v = value([1,2].map(n => ({...item(n,'issue'), object_name:'同名记录', recommendation:'核对材料',
     reason:`原因 ${n} 见 E0002`, basis:[{...item(n,'issue').basis[0],quote:`逐字摘录 ${n}`},

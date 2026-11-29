@@ -132,11 +132,13 @@ def _norm(value) -> str:
 
 
 def _call(conn, output_model, context, *, user_id, purpose, llm_client=None, error_formatter=None, format_attempts=2,
-          retry_exceptions=None, max_attempts=None, accept_parsed_json=False, request_admission=None):
+          retry_exceptions=None, max_attempts=None, accept_parsed_json=False, request_admission=None,
+          audit_context=None):
     """Bounded tries on the exact route; subsequent tries see compact format feedback."""
     resolved = sessions._assert_route_stable(conn, {})
     client = llm_client or LLMClient()
     source = dict(source_kind='sandbox', source_id=f'general_authoring:{purpose}_{uuid4().hex}', user_id=user_id)
+    source.update(audit_context or {})
     last = None
     for _ in range(format_attempts):
         try:

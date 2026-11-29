@@ -55,8 +55,27 @@ class WorkspaceCoreTests(unittest.TestCase):
                 dict(mark_id='a', choice='apply', before='一二', after='改'),
                 dict(mark_id='b', choice='self', self_before='二三', self_text='手改')])
         self.assertEqual(core.confirmed_text('保留', [dict(choice='skip')]), '保留')
-        self.assertEqual(core.merge_changes('重重', [{'mark_id': 'm'}], [
-            dict(mark_id='m', before='重', after='新')]), [{'mark_id': 'm', 'choice': None}])
+        change, = core.merge_changes('重重', [{'mark_id': 'm'}], [dict(mark_id='m', before='重', after='新')])
+        self.assertEqual(change['diagnosis_issue'], 'span_invalid')
+        self.assertNotIn('before', change)
+
+    def test_diagnosis_keeps_valid_suggestion_and_explains_each_rejection(self):
+        text = '甲。乙。丙。'
+        first, second, third = core.sentence_anchors(text)
+        marks = [dict(mark_id=key) for key in ('good', 'missing', 'stale', 'empty', 'same', 'multiple', 'unmatched')]
+        def edit(mark_id, sentence_id, replacement):
+            return dict(mark_id=mark_id, sentence_id=sentence_id, replacement=replacement, disposition='edit')
+        valid = edit('good', first, '改甲。')
+        changes = core.merge_changes(text, marks, [valid, valid, edit('good', 'stale', '其他。'),
+            edit('missing', None, '改。'), edit('stale', 'stale', '改。'), edit('empty', second, ' '),
+            edit('same', second, '乙。'), edit('multiple', second, '改乙。'), edit('multiple', third, '改丙。')])
+        self.assertEqual((changes[0]['before'], changes[0]['after']), ('甲。', '改甲。'))
+        self.assertEqual([change['diagnosis_issue'] for change in changes[1:]],
+            ['sentence_missing', 'sentence_unknown', 'replacement_invalid', 'replacement_unchanged',
+             'mark_conflict', 'mark_unmatched'])
+        for change in changes[1:]:
+            self.assertNotIn('before', change)
+            self.assertIn('自己改', change['evidence'])
 
     def test_sentence_anchors_preserve_utf16_whitespace_and_decimals(self):
         text = '😀 1.2；留在同句。\r\n 原样？再保留！\n重复。重复。'

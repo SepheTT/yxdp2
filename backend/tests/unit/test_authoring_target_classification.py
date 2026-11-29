@@ -396,7 +396,7 @@ class TargetScopeOwnerLifecycle(unittest.TestCase):
             call=stack.enter_context(patch('app.services.authoring_assist_service._call',side_effect=model))
             viewed=bridge.preview(None,form_draft_id='form',payload=dict(expected_revision=7,confirmation=c),user_id='u')
             self.assertEqual([viewed[k] for k in ('candidate_count','included_count','excluded_count','unknown_count','object_count')],
-                [3,2,1,0,2] if infer_member else [3,1,1,1,2])
+                [3,2,1,0,2] if infer_member else [3,1,1,1,1])
             if infer_member:
                 sample_view = next(s for s in viewed['selection_samples'] if s['object_id'] == 'o3')
                 self.assertIn('依据：药名推断（无说明书原文）', sample_view['reason'])
@@ -454,7 +454,8 @@ class TargetScopeOwnerLifecycle(unittest.TestCase):
             snap['snapshot_hash']=digest({k:v for k,v in snap.items() if k!='snapshot_hash'})
             bound=dict(state='frozen',candidate_snapshot_hash=snap['snapshot_hash'],receipt=semantic);bound['hash']=digest(bound)
             stopped=runtime.terminal_preparation(snap,sample.frozen(),bound,run_id='run',reason='cancelled')
-            self.assertEqual(ledger.active_pairs(snap,stopped['target_selection']),[(o,cid) for o in ('o1','o3') for cid in snap['check_ids']])
+            selected = ('o1', 'o3') if infer_member else ('o1',)
+            self.assertEqual(ledger.active_pairs(snap,stopped['target_selection']),[(o,cid) for o in selected for cid in snap['check_ids']])
             self.assertEqual(stopped['target_selection'],semantic)
             version=dict(skill_id='skill',skill_version_id='skill-version',authoring_meta=dict(form_source=g['bridge_source']))
             self.assertEqual(receipts.load_generation_receipt(None,version,dict(version_id=vid),snap),semantic)

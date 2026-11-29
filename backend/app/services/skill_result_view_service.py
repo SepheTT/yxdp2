@@ -923,8 +923,19 @@ def workspace_packet_view(preview):
     public['coverage_snapshot'] = {k: coverage[k] for k in ('object_ids', 'check_ids', 'checks') if k in coverage}
     if packet := coverage.get('packet_v2'):
         public['coverage_snapshot']['packet_v2'] = {k: packet[k] for k in ('answer_contract',) if k in packet}
+    selection = (view.get('preparation_coverage') or {}).get('target_selection') or {}
+    from app.services.packet_target_selection import LEGACY_SCHEMA, SCHEMA
+    unconfirmed = set()
+    if selection.get('schema_version') in (LEGACY_SCHEMA, SCHEMA):
+        decisions = [{k: item[k] for k in ('object_id', 'state', 'reason')} for item in selection['decisions']]
+        public['preparation_coverage'] = {'target_selection': {**{k: selection[k] for k in ('schema_version', 'counts')},
+            'decisions': decisions}}
+        if selection['schema_version'] == SCHEMA:
+            unconfirmed = {item['object_id'] for item in decisions if item['state'] == 'unknown'}
     public['coverage_snapshot']['objects'] = [
-        {k: item[k] for k in ('object_id', 'name') if k in item}
+        {**{k: item[k] for k in ('object_id', 'name') if k in item},
+         **({'members': [{k: row[k] for k in ('row_id', 'raw_fields', 'sources') if k in row}
+             for row in item.get('members', [])]} if item['object_id'] in unconfirmed else {})}
         for item in coverage.get('objects', []) if isinstance(item, dict)
     ]
     return public

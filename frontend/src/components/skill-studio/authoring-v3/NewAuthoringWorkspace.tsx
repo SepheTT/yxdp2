@@ -530,6 +530,13 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
             })}
             <Button variant="outline" disabled={busy || !canWrite || feedback.marks.length === feedback.changes?.length}
               onClick={() => void action(diagnose)}>看修改建议</Button>
+            {feedback.diagnoses?.filter(item => item.raw_response).map(item =>
+              <details key={item.logical_call_id} className="text-sm">
+                <summary className="cursor-pointer">查看诊断原始返回（{item.mark_ids.length} 条标记）</summary>
+                <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words">
+                  {JSON.stringify(item.raw_response, null, 2)}
+                </pre>
+              </details>)}
           </div> : null}
           {revisionBaseVersion && <>
             <label className="block text-sm">补参考资料 <input aria-label="补参考资料" type="file" multiple disabled={busy || !canWrite}

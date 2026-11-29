@@ -8,8 +8,8 @@ from __future__ import annotations
 import json
 import logging
 
-from pydantic import BaseModel, Field, PrivateAttr, ValidationError, field_validator, model_serializer, model_validator
-from typing import Literal
+from pydantic import BaseModel, Field, PrivateAttr, ValidationError, WithJsonSchema, field_validator, model_serializer, model_validator
+from typing import Annotated, Any, Literal
 
 OBJECTS = ['单个病人病历', '一批病人或处方', '一份表格', '一份材料', '对话问答', '运营数据', '其他']
 ISSUE_KINDS = ['前后矛盾', '复制残留', '应由程序计算', '每次运行会变的内容', '平台做不到', '需要病历以外的数据',
@@ -315,7 +315,7 @@ class TrialDiagnosisOutput(Tolerant):
 
 class WorkspaceDiagnosisSuggestion(BaseModel):
     model_config = {'extra': 'forbid'}
-    mark_id: str = Field(max_length=64)
+    mark_id: str = Field(max_length=64, description='逐字抄这条作者标记的短编号，例如 M1')
     sentence_id: str | None = Field(default=None, max_length=64,
         description='从 context.author_sentences 选要修改的一句的编号，无法定位就留空')
     replacement: str | None = Field(default=None, max_length=8000,
@@ -327,4 +327,5 @@ class WorkspaceDiagnosisSuggestion(BaseModel):
 
 
 class WorkspaceDiagnosisOutput(BaseModel):
-    suggestions: list[WorkspaceDiagnosisSuggestion] = Field(max_length=30)
+    # Advertise the full wire shape; the workspace resolves each item independently.
+    suggestions: list[Annotated[Any, WithJsonSchema(WorkspaceDiagnosisSuggestion.model_json_schema())]]

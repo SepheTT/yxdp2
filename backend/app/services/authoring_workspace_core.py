@@ -76,6 +76,45 @@ def _overlap(left, right):
     return left[0] < right[1] and right[0] < left[1]
 
 
+DIAGNOSIS_ISSUES = {
+    'response_unusable': '这次未收到可读的诊断建议。',
+    'mark_unmatched': '模型没有为这条标记返回可匹配的建议。',
+    'mark_conflict': '模型为这条标记返回了多条不同的建议。',
+    'suggestion_unusable': '模型给出的建议缺少可用内容。',
+    'sentence_missing': '模型没有指明要改的原句。',
+    'sentence_unknown': '模型给出的句号在本次工作说明中找不到。',
+    'replacement_invalid': '模型没有给出可用的改句。',
+    'replacement_too_long': '模型给出的改句超过了可保存的长度。',
+    'replacement_unchanged': '模型给出的改句与原句完全相同。',
+    'span_invalid': '这条建议无法定位到一处可修改的原话。',
+    'edit_overlap': '这条建议与另一条修改重叠。',
+}
+
+
+def _diagnostic_edit(text, sentences, suggestion, validate_edit_span):
+    item = dict(suggestion)
+    if item.get('disposition') == 'edit' or 'sentence_id' in item:
+        key = item.pop('sentence_id', None)
+        replacement = item.pop('replacement', None)
+        target = sentences.get(key) if isinstance(key, str) else None
+        if target is None:
+            return item, None, 'sentence_missing' if key is None or key == '' else 'sentence_unknown'
+        item.update(before=target[0], after=replacement)
+    if 'before' not in item and 'after' not in item:
+        return item, None, item.get('diagnosis_issue')
+    span = _edit_span(text, item.get('before'))
+    if not span or (validate_edit_span is not None and not validate_edit_span(text, *span)):
+        return item, None, 'span_invalid'
+    replacement = item.get('after')
+    if not isinstance(replacement, str) or not replacement.strip():
+        return item, None, 'replacement_invalid'
+    if len(replacement) > 8000:
+        return item, None, 'replacement_too_long'
+    if replacement == item['before']:
+        return item, None, 'replacement_unchanged'
+    return item, span, None
+
+
 def merge_changes(text, marks, suggestions, *, old=(), validate_edit_span=None):
     sentences = sentence_anchors(text)
     occupied = []
@@ -89,28 +128,30 @@ def merge_changes(text, marks, suggestions, *, old=(), validate_edit_span=None):
     spans = {}
     for mark in marks:
         mark_id = mark['mark_id']
-        matches = [s for s in suggestions if s['mark_id'] == mark_id]
-        item = dict(matches[0]) if len(matches) == 1 else {}
-        if 'sentence_id' in item:
-            target = sentences.get(item.pop('sentence_id'))
-            replacement = item.pop('replacement', None)
-            if target:
-                item.update(before=target[0], after=replacement)
-        span = _edit_span(text, item.get('before'))
-        if span and isinstance(item.get('after'), str) and (
-                validate_edit_span is None or validate_edit_span(text, *span)):
+        matches = [_diagnostic_edit(text, sentences, suggestion, validate_edit_span)
+                   for suggestion in suggestions if suggestion['mark_id'] == mark_id]
+        edits = {(span, item['after']): item for item, span, issue in matches if span and not issue}
+        if len(edits) == 1:
+            ((span, _), item), = edits.items()
             spans[mark_id] = span
+        elif len(matches) == 1:
+            item, _, issue = matches[0]
+            if issue:
+                item['diagnosis_issue'] = issue
+        else:
+            item = dict(diagnosis_issue='mark_conflict' if matches else 'mark_unmatched')
         changes.append(dict(item, mark_id=mark_id, choice=None))
     for item in changes:
         mark_id = item['mark_id']
         span = spans.get(mark_id)
-        if (not span or any(_overlap(span, prior) for prior in occupied)
+        if span and (any(_overlap(span, prior) for prior in occupied)
                 or any(other != mark_id and _overlap(span, candidate) for other, candidate in spans.items())):
+            item['diagnosis_issue'] = 'edit_overlap'
+        if issue := item.get('diagnosis_issue'):
             item.pop('before', None)
             item.pop('after', None)
-            if item.get('disposition') == 'edit':
-                item['evidence'] = ' '.join(filter(None, (item.get('evidence'),
-                    '这条建议无法定位到一处可修改的原话，请自己改或跳过。')))
+            item['evidence'] = ' '.join(filter(None, (item.get('evidence'),
+                DIAGNOSIS_ISSUES[issue], '你可以自己改或跳过。')))
     return changes
 
 

@@ -7,7 +7,7 @@ from psycopg.errors import UniqueViolation
 from psycopg.types.json import Jsonb
 
 from app.core.config import get_settings
-from app.core.database import fetch_one
+from app.core.database import fetch_all, fetch_one
 from app.services import authoring_form_service as forms
 from app.services.authoring_workspace_adapters import ADAPTERS
 from app.services.authoring_workspace_core import (
@@ -270,6 +270,19 @@ def project_workspace(conn, row, *, user_id, is_admin):
             change if change['mark_id'] not in stale else
             dict(mark_id=change['mark_id'], choice='skip' if change.get('choice') == 'skip' else None)
             for change in saved.get('changes', [])])
+        refs = feedback[run_id].pop('diagnosis_audit_refs', [])
+        if refs:
+            # The preview above rechecks run and material access on every read.
+            rows = fetch_all(conn, """SELECT source_id, logical_call_id,
+                generation_params_json->'workspace_diagnosis_response' AS raw_response
+                FROM llm_call_audit WHERE source_kind='sandbox' AND user_id=%s AND run_id=%s
+                AND source_id=ANY(%s) AND source_id LIKE %s ORDER BY created_at, retry_index""",
+                (user_id, run_id, [ref['source_id'] for ref in refs],
+                 f'general_authoring:trial_diagnosis:{ws["root_id"]}:%'))
+            refs_by_id = {ref['source_id']: ref for ref in refs}
+            feedback[run_id]['diagnoses'] = [dict(mark_ids=refs_by_id[call['source_id']]['mark_ids'],
+                base_version_id=refs_by_id[call['source_id']]['base_version_id'],
+                logical_call_id=call['logical_call_id'], raw_response=call['raw_response']) for call in rows]
     comparison = None
     published = previously_published = False
     if current := ws['current']:
@@ -411,9 +424,10 @@ def diagnose_feedback(conn, *, root_id, user_id, is_admin, expected_workspace_re
     source, _ = _exact_source(conn, ws, base, user_id=user_id, is_admin=is_admin)
     text = source.authoring_entry.original_text
     conn.commit()
+    audit_source_id = f'general_authoring:trial_diagnosis:{root_id}:{uuid4().hex}'
     digest_preview = getattr(adapter, 'diagnostic_summary', None)
     suggestions = diagnose_workspace(conn, user_id=user_id, run_id=run_id, is_admin=is_admin, original_text=text,
-                                    marks=selected, units=units,
+                                    marks=selected, units=units, audit_source_id=audit_source_id,
                                     **({'authorized_digest': digest_preview(preview)} if digest_preview else {}))
     row, ws, adapter = _owned(conn, root_id, user_id, lock=True)
     _expect(ws, expected_workspace_revision)
@@ -426,6 +440,8 @@ def diagnose_feedback(conn, *, root_id, user_id, is_admin, expected_workspace_re
     feedback['changes'] = old + merge_changes(text, selected, suggestions, old=old,
         validate_edit_span=(lambda original, start, end: validator(original, base['shape'], start, end))
         if validator else None)
+    feedback.setdefault('diagnosis_audit_refs', []).append(dict(source_id=audit_source_id,
+        base_version_id=base['version_id'], mark_ids=[mark['mark_id'] for mark in selected]))
     feedback['base_version_id'] = base['version_id']
     ws['active_attempt_key'] = None
     ws['workspace_revision'] += 1

@@ -4357,6 +4357,7 @@ export type WorkspaceReferenceDelta = { add_file_ids: string[]; remove_file_ids:
 export type WorkspaceFeedback = {
   unavailable?: boolean; marks?: WorkspaceMark[]; changes?: WorkspaceChange[]; reference_delta?: WorkspaceReferenceDelta;
   stale_mark_ids?: string[];
+  diagnoses?: {logical_call_id: string; base_version_id: string; mark_ids: string[]; raw_response: {choices: unknown[]} | null}[];
 };
 export type WorkspaceUpdate = Pick<Partial<AuthoringWorkspace>, "shape" | "materials"> & {
   expected_workspace_revision: number; form?: AbilityAuthoringFormInput;

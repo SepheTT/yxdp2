@@ -146,6 +146,8 @@ def freeze_scope(conn, host, version, snapshot, *, receipt=None):
             return saved
     else:
         receipt=load_generation_receipt(conn,version,host.item_input.context,snapshot)
+        if receipt is not None and receipt['schema_version'] == ledger.LEGACY_SCHEMA:
+            receipt = ledger.build_receipt(snapshot, receipt['declaration'], receipt['classification_result'])
     value=dict(state='frozen' if receipt is not None else 'pending',candidate_snapshot_hash=snapshot['snapshot_hash'])
     if receipt is not None:
         ledger.validate_receipt(snapshot,receipt)
@@ -164,7 +166,10 @@ def validate_pending_preparation(snapshot, frozen, value, preparation, *, run_id
     if (value['state']!='pending' or not isinstance(reason,str) or not reason
             or preparation.get('target_delivery') is not None):
         raise ItemIdentityError('target_scope_pending_preparation_changed')
-    expected=ledger.unknown_receipt(frozen,snapshot,rows(snapshot),run_id=run_id,reason=reason)
+    stored = preparation.get('target_selection') or {}
+    ledger.validate_receipt(snapshot, stored)
+    expected=ledger.unknown_receipt(frozen,snapshot,rows(snapshot),run_id=run_id,reason=reason,
+        schema_version=stored['schema_version'])
     if (preparation.get('target_selection')!=expected
             or preparation.get('coverage',{}).get('target_selection')!=expected):
         raise ItemIdentityError('target_scope_pending_preparation_changed')

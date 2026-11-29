@@ -9,7 +9,7 @@ import {isCancellableSkillRunStatus,isTerminalSkillRunStatus} from '@/components
 import {downloadBlob} from '@/lib/artifact-export';
 import {citationLocationLabel} from '@/lib/patient-record-location';
 import {packetAuthorWord,packetCategory,packetLabels,packetNotices,unfinishedExplanation,usesGeneralPolicy} from '@/components/skill-run/packet-result-presentation';
-import {displayProse,evidenceRefLabels,objectHandleLabels} from '@/components/skill-run/packet-result-model';
+import {buildPacketResultModel,displayProse,evidenceRefLabels,objectHandleLabels} from '@/components/skill-run/packet-result-model';
 import {ApiRequestError,previewAuthoringBridge,getAuthoringBridge,saveAuthoringBridge,getAuthoringBridgeGeneration,startAuthoringBridgeGeneration,getAuthoringForm,getPatientRecordVersion,getSavedVersionPreview,listSkillVersions,suggestAuthoringBridgeMaterials,type AuthoringBridge,type BridgeConfirmation,type BridgePreview,type AuthoringFormApplyResult,type AuthoringFormDraft,type StartBridgeGenerationRequest,type SaveAuthoringBridgeRequest,type SkillVersion,type SavedVersionPreviewDetail,type SuggestAuthoringBridgeMaterialsRequest} from '@/lib/api';
 import {patientRecordEncounterLabel,patientRecordRunReady} from '@/lib/patient-records';
 import type {CoreKey} from '@/lib/authoring-light';
@@ -481,6 +481,11 @@ export function BridgeWorkspace({draft,returnTo,onEdit,onDraft,onRecordPreview,o
     if(n.generalCount)lines.push(`有 ${n.generalCount} 项按通用标准判断（未设定本院标准）。涉及方面：${n.generalAspects.join('、')}。${n.generalNormalCount?'其中包括只计数量的正常项；提醒在这里保留。':''}`);
     if(n.discardedCount)lines.push(`整理提醒：有 ${n.discardedCount} 条要点找不回原文，已丢弃。这不代表原文没有相关记载。涉及方面：${n.preparationAspects.join('、')}。数量已按要点去重。`);
     lines.push(...n.preparationMessages);
+    const {scopeUnconfirmed}=buildPacketResultModel(report);
+    if(scopeUnconfirmed.length){
+      lines.push('',`范围未能确认 ${scopeUnconfirmed.length} 条，请人工核对。`);
+      for(const row of scopeUnconfirmed)lines.push([row.name,row.label,row.original,row.reason].filter(Boolean).join(' · '));
+    }
     for(const item of report.items){const category=packetCategory(item);if(category==='no_concern'||category==='not_applicable')continue;
       lines.push('',`${item.object_name} · ${item.check_label} · ${packetAuthorWord(item,report).word}`);
       if(category==='not_checked'){const why=unfinishedExplanation(item,columnCount>0);lines.push(why.title,why.reason,why.next,'这不是“需人工”的判断结论，也不计为正常。');}else lines.push(displayProse(item.reason,item,report,labels),displayProse(item.recommendation,item,report,labels));
