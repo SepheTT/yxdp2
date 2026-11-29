@@ -11,6 +11,10 @@ const adapters: Record<string, WorkspaceUi> = {
   "document-file": documentWorkspaceUi,
 };
 
+export function workspaceUiKeys() {
+  return Object.keys(adapters);
+}
+
 export function workspaceUi(key?: string | null) {
   return key ? adapters[key] : undefined;
 }

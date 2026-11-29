@@ -20,7 +20,7 @@ from app.llm.data_stream_format import (
 from app.schemas.skill_runs import SkillRunCreateRequest
 from app.services.general_run_event_service import list_general_run_events, summarize_general_run_events
 from app.services.general_task_service import create_general_task, get_general_task
-from app.services.object_access_policy import check_object_read_access
+from app.services.object_access_policy import check_object_read_access, is_workspace_trial
 from app.services.run_conclusion_filters import CATEGORIES as CONCLUSION_CATEGORIES, category_sql
 from app.services.launch_input_validator import (
     LaunchInputValidationError,
@@ -1163,33 +1163,8 @@ def studio_run_read_error(conn, row, *, user_id, role):
     if (not row or row.get('run_purpose') != 'studio_eval'
             or (role != 'admin' and row.get('user_id') != user_id)):
         return 'not_found'
-    run_id = row['run_id']
-    error = check_object_read_access(conn, table_name='general_runs', id_column='run_id',
-                                     id_value=run_id, user_id=user_id, role=role, owner_column='user_id')
-    if error:
-        return error
-    inputs = loads_json(row.get('inputs_json') or row.get('studio_inputs_json'), {}) or {}
-    files = loads_json(row.get('input_files_json'), []) or inputs.get('input_files') or ()
-    for file in files:
-        file_id = file.get('file_id') if isinstance(file, dict) else file
-        if isinstance(file_id, str) and check_object_read_access(conn, table_name='files',
-                id_column='file_id', id_value=file_id, user_id=user_id, role=role):
-            return 'access_denied'
-    if is_workspace_trial(row):
-        from app.services.authoring_workspace_identity import validate_trial_material_read
-        from app.services.skill_reference_scope_service import assert_workspace_trial_file_access
-        try:
-            assert_workspace_trial_file_access(conn, row, user_id=user_id, is_admin=role == 'admin')
-            validate_trial_material_read(conn, row, user_id=user_id, is_admin=role == 'admin')
-        except ValueError:
-            return 'not_found'
-    return None
-
-
-def is_workspace_trial(row):
-    snapshot = loads_json(row.get('skill_version_snapshot_json'), {}) or {}
-    return row.get('run_purpose') == 'studio_eval' and bool(snapshot.get('_workspace_root_id'))
-
+    return check_object_read_access(conn, table_name='general_runs', id_column='run_id',
+                                    id_value=row['run_id'], user_id=user_id, role=role, owner_column='user_id')
 
 def _run_reader_error(conn, base, *, user_id, role):
     if base.get('run_purpose') == 'studio_eval':

@@ -19,6 +19,8 @@ from app.services.result_display import ResultDisplay, item_status, object_label
 from app.services.skill_reference_scope_service import digest
 
 KEY = 'record-checking'
+# This adapter currently accepts only independent checks of original rows.
+WORKSPACE_CONTRACT_VARIANTS = ('source_row',)
 SOURCE_OWNER = bridge.VERSION
 PREPARATION_MESSAGE = '这份说明要求先算出逐日时间线，再合并记录检查。当前还不能完成这两步。已保存你的说明。'
 GROUPS = (
@@ -55,6 +57,16 @@ def preparation_notice(requirements):
 def _form_preparation_notice(form):
     original = form['authoring_entry']['original_text']
     return preparation_notice(required_preparations(original))
+
+
+def retires_form(form, *, assist=None):
+    entry = form.get('authoring_entry')
+    return (form.get('mode', 'ability') == 'ability' and form.get('processing') == 'encounter'
+            and (form.get('creation_intent') or {}).get('kind') == 'checking'
+            and (entry is None or entry.get('route') == 'encounter')
+            and not (form.get('authoring_questions') or form.get('decision') or form.get('operation'))
+            and 'decision_package_wait' not in (assist or {})
+            and form.get('body') is None)
 
 
 def editable_form(form):

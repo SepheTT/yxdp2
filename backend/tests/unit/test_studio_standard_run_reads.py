@@ -3,7 +3,9 @@ from contextlib import ExitStack
 import unittest
 from unittest.mock import patch
 
+from app.services import object_access_policy as access
 from app.services import skill_run_router_service as runs
+from app.services import workspace_material_binding as bindings
 
 
 class StudioReadTests(unittest.TestCase):
@@ -85,11 +87,24 @@ class StudioReadTests(unittest.TestCase):
         self.status_read.assert_not_called()
 
     def test_studio_standard_readers_check_frozen_attachment_access(self):
-        self.saved['input_files_json'] = '[{"file_id":"private-file"}]'
-        self.acl.side_effect = lambda _conn, **opts: 'access_denied' if opts['table_name'] == 'files' else None
-        for kind in ('detail', 'progress', 'events'):
-            with self.subTest(kind=kind), self.assertRaises(runs.SkillRunRouteError) as error:
-                self.call(kind, 'admin', 'admin')
-            self.assertEqual(error.exception.status_code, 403)
+        # The shared ACL reads the persisted run separately. A missing file
+        # referenced by its frozen inputs is inaccessible even to an admin.
+        saved_run = {**self.saved, 'input_files_json': '[{"file_id":"missing-file"}]'}
+        self.acl.side_effect = access.check_object_read_access
+        with (
+            patch.object(bindings, 'saved_row', return_value=saved_run),
+            patch.object(access, '_bound_run_access', return_value=(False, None)),
+            patch.object(access, 'fetch_one', return_value=None) as fetch_file,
+        ):
+            for kind in ('detail', 'progress', 'events'):
+                with self.subTest(kind=kind):
+                    fetch_file.reset_mock()
+                    with self.assertRaises(runs.SkillRunRouteError) as error:
+                        self.call(kind, 'admin', 'admin')
+                    self.assertEqual(error.exception.status_code, 403)
+                    fetch_file.assert_called_once()
+                    _, query, params = fetch_file.call_args.args
+                    self.assertIn('FROM files', query)
+                    self.assertEqual(params, ('missing-file',))
         self.task.assert_not_called()
         self.status_read.assert_not_called()

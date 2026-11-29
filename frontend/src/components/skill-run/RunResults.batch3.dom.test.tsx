@@ -31,6 +31,7 @@ let previewDetail: any = null;
 let batch:any;
 let rows:BatchResultView;
 let author:AuthorResultView;
+let currentItemReviews = {total: 0, report_hash: "", items: [] as Record<string, unknown>[]};
 let reportState:any={status:'not_supported',can_generate:false};
 const api=require('@/lib/api');
 mock('@/lib/api',{...api,
@@ -39,6 +40,7 @@ mock('@/lib/api',{...api,
   sections:[{section:'用法用量',text:'合成原文，说明书完整后文',items:[]}]};},
  getUnifiedSkillRunDetail:async()=>{if(detailFailure)throw detailFailure;return detail;},
  getResultView:async()=>author,
+ getItemReviews:async()=>currentItemReviews,
  getSavedVersionPreview:async()=>previewDetail,
  getUnifiedSkillRunProgress:async()=>({events:progress,event_count:progress.length,technical_access:true}),
  getSkillRunControls:async()=>({status:detail.status,can_stop:true,can_rerun:true,stop_requested:false}),
@@ -110,7 +112,7 @@ test('old unshaped results show the reader reference notice',()=>{
  assert.equal(screen.queryByText(/不要再调用/),null);
  assert.ok(screen.getByRole('button',{name:'下载原始结果'}));
 });
-afterEach(()=>{reportState={status:'not_supported',can_generate:false};cleanup();runRole='member';downloads.length=0;exportsCalled.length=0;retries.length=0;labelReads.length=0;filters.length=0;progress=[];cancelCount=0;detailFailure=null;previewDetail=null;});
+afterEach(()=>{reportState={status:'not_supported',can_generate:false};cleanup();runRole='member';downloads.length=0;exportsCalled.length=0;retries.length=0;labelReads.length=0;filters.length=0;progress=[];cancelCount=0;detailFailure=null;previewDetail=null;currentItemReviews={total:0,report_hash:"",items:[]};});
 
 test('病历准备中断后即使子记录都已排队仍可在原批次继续准备',async()=>{
  rows=batchRows();batch={owner_user_id:'owner',status:'failed',preparation_status:'pending',can_continue:true,
@@ -155,6 +157,25 @@ test('single header has capability, object, exact ordinal, runner, exports, pinn
  fireEvent.click(within(header).getByRole('button',{name:'导出 Excel'}));await waitFor(()=>assert.deepEqual(exportsCalled,['r']));
  assert.equal(downloads[0].name,'作者.xlsx');
  assert.equal(screen.queryByRole('button',{name:'重跑'}),null);
+});
+
+test('header Word exports current sections and reviews even if the detail loaded an older identity',async()=>{
+ const cached: AuthorResultView = {...result(), kind:'sections', item_review_report_hash:'prior',
+   sections:[{key:'main',title:'合成章节',text:'页面上的旧正文',sources:[],cited:true,unverified:false}]};
+ detail={...run(),item_review_report_hash:'prior',result_view:cached};
+ author={...cached,item_review_report_hash:'fresh',
+   sections:[{...cached.sections[0],text:'本次导出的正文'}]};
+ currentItemReviews={total:1,report_hash:'fresh',items:[
+   {scope:{},status:'confirmed',title:'本次人工复核',note:'当前意见'},
+ ]};
+ render(<SkillRunDetailPage runId="r"/>);
+ const header=within(await screen.findByTestId('run-result-header'));
+ fireEvent.click(header.getByRole('button',{name:'导出 Word'}));
+ await waitFor(()=>assert.equal(downloads.length,1));
+ const html=await downloads[0].blob.text();
+ assert.match(html,/本次导出的正文/);
+ assert.match(html,/本次人工复核.*当前意见/);
+ assert.doesNotMatch(html,/页面上的旧正文/);
 });
 
 test('old results only replace header; unknown publication number hides technical label and file preselection uses existing contract',async()=>{
@@ -267,7 +288,7 @@ test('one grouped source opens the original on the right',()=>{
 });
 
 test('Word moves to header, uses current edited sections, and raw model output link is at the bottom',async()=>{
- author={...result(),kind:'sections',fields:[],sections:[{key:'s1',title:'正文',text:'合成正文',sources:['S1'],unverified:false,cited:true}]};detail=run();
+ author={...result(),kind:'sections',item_review_report_hash:null,fields:[],sections:[{key:'s1',title:'正文',text:'合成正文',sources:['S1'],unverified:false,cited:true}]};detail=run();
  render(<SkillRunDetailPage runId="r"/>);await screen.findByText('合成正文');
  assert.equal(screen.getAllByRole('button',{name:'导出 Word'}).length,1);
  assert.ok(within(screen.getByTestId('run-result-header')).getByRole('button',{name:'导出 Word'}));
