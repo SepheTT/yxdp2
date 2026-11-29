@@ -20,6 +20,9 @@ from app.services.result_display import ResultDisplay, item_status, object_label
 from app.services.skill_reference_scope_service import digest
 
 KEY = 'record-checking'
+# Independent checks of original rows, or fixed-calculation segments built
+# from confirmed original orders (C8 combined with a confirmed plan).
+WORKSPACE_CONTRACT_VARIANTS = ('source_row', 'calculation_segment')
 SOURCE_OWNER = bridge.VERSION
 REIDENTIFY_AFTER_DESCRIPTION_EDIT = True
 READ_ACTIONS = {'preview_calculation'}
@@ -58,6 +61,16 @@ def preparation_notice(requirements):
 def _form_preparation_notice(form):
     original = form['authoring_entry']['original_text']
     return preparation_notice(required_preparations(original))
+
+
+def retires_form(form, *, assist=None):
+    entry = form.get('authoring_entry')
+    return (form.get('mode', 'ability') == 'ability' and form.get('processing') == 'encounter'
+            and (form.get('creation_intent') or {}).get('kind') == 'checking'
+            and (entry is None or entry.get('route') == 'encounter')
+            and not (form.get('authoring_questions') or form.get('decision') or form.get('operation'))
+            and 'decision_package_wait' not in (assist or {})
+            and form.get('body') is None)
 
 
 def editable_form(form):

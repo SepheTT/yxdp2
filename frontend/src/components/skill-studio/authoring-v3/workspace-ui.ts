@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import type { ComponentType, ReactElement } from "react";
 import type {
   AbilityAuthoringFormInput, AuthoringFormDraft, AuthoringWorkspace, SavedVersionPreviewDetail,
   WorkspaceMaterial, WorkspaceResultUnit, WorkspaceTarget, WorkspaceUpdate,
@@ -37,6 +37,7 @@ export type WorkspaceUi = {
   ready: (workspace: AuthoringWorkspace, shape: WorkspaceUpdate["shape"]) => boolean;
   revision: (workspace: AuthoringWorkspace) => WorkspaceTarget | undefined;
   markable?: (unit: WorkspaceResultUnit) => boolean;
+  requireResultUnits?: boolean;
   revisionAction?: string;
   cancelRevisionAction?: string;
   configOwnsMaterial?: boolean;
@@ -50,6 +51,6 @@ export type WorkspaceUi = {
   };
   Picker: ComponentType<MaterialPickerProps>;
   Configuration: ComponentType<WorkspaceConfigurationProps>;
-  Result: ComponentType<{ preview: SavedVersionPreviewDetail; onReviseCurrent?: () => void }>;
+  renderResult: (preview: SavedVersionPreviewDetail, options?: { onReviseCurrent?: () => void }) => ReactElement | null;
   Comparison: ComponentType<WorkspaceComparisonProps>;
 };

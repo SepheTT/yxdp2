@@ -89,6 +89,10 @@ def run_edits(conn, run_id) -> list[dict]:
     return fetch_all(conn, 'SELECT * FROM result_edits WHERE run_id=%s ORDER BY revision', (run_id,))
 
 
+def author_result_editable(run, *, user_id, role, managed=False):
+    return not managed and (role == 'admin' or run['user_id'] == user_id)
+
+
 def record_edit(conn, *, run_id, user_id, role, path, value, reason=None, expected_revision, request_id):
     """Write one edit; only the runner or an admin may edit, and only the latest revision."""
     if not isinstance(request_id, str) or not 1 <= len(request_id) <= 128:
@@ -101,7 +105,7 @@ def record_edit(conn, *, run_id, user_id, role, path, value, reason=None, expect
         WHERE r.run_id=%s FOR UPDATE OF r''', (run_id,))
     if not run:
         raise EditError('result_not_found', 404)
-    if role != 'admin' and run['user_id'] != user_id:
+    if not author_result_editable(run, user_id=user_id, role=role):
         raise EditError('result_edit_forbidden', 403)
     from fastapi import HTTPException
     from app.services.workspace_material_binding import result_readback
@@ -110,7 +114,7 @@ def record_edit(conn, *, run_id, user_id, role, path, value, reason=None, expect
         readback = result_readback(conn, run, user_id=user_id)
     except (HTTPException, ValueError, TypeError, KeyError, OSError) as exc:
         raise EditError('result_not_editable', 409) from exc
-    if readback is not None:
+    if not author_result_editable(run, user_id=user_id, role=role, managed=readback is not None):
         raise EditError('result_not_editable', 409)
     result = loads_json(run.get('author_result_json'), None)
     if not isinstance(result, dict) or not result.get('shape'):

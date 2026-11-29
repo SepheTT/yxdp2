@@ -15,6 +15,7 @@ for (const [key, value] of Object.entries({ window: dom.window, self: dom.window
   IS_REACT_ACT_ENVIRONMENT: true, React })) Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
 const edits: any[] = [];
 let exportView: any;
+let exportReviews: any;
 const reads: string[] = [];
 const realApi = require("@/lib/api");
 const resolved = require.resolve("@/lib/api");
@@ -24,6 +25,7 @@ require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, expo
     if (!exportView) throw new Error("access denied");
     return exportView;
   },
+  getItemReviews: async () => exportReviews,
   editResultView: async (runId: string, body: any) => { edits.push({ runId, body }); return { ...view(), state: "done", state_label: "",
     revision: 1, conclusion: { ...view().conclusion, value: body.value, display: body.value } }; },
 } } as never;
@@ -46,7 +48,7 @@ function view(): any {
     fields: [], sections: [], refs: {}, revision: 0, stale_edits: [], editable: true,
     attention: [{text: '部分内容未能找到对应的已核实原文，请人工核对。', sources: ['reasons'], group: 'manual'}] };
 }
-afterEach(() => { cleanup(); edits.length = 0; downloads.length = 0; reads.length = 0; exportView = undefined; role = "member"; });
+afterEach(() => { cleanup(); edits.length = 0; downloads.length = 0; reads.length = 0; exportView = undefined; exportReviews = undefined; role = "member"; });
 
 test("all-manual result shows an explicit undecided conclusion and its reason on screen and Word", () => {
   const result = { ...view(), kind: "sections", reasons: ["请逐条核对列出的问题。"],
@@ -109,7 +111,7 @@ test("writing deduplicates each paragraph and keeps its originals in the panel a
   fireEvent.click(panel.getAllByRole("button", {name: "查看完整原文"})[47]);
   assert.equal(panel.getByRole("button", {name: "收起完整原文"}).getAttribute("aria-expanded"), "true");
   assert.ok(within(section).getByText(/未找到原文中的数量/));
-  exportView = result;
+  exportView = {...result, item_review_report_hash: null};
   await act(async () => { fireEvent.click(screen.getByRole("button", {name: "导出 Word"})); });
   const word = new JSDOM(await downloads[0].blob.text()).window.document;
   const link = word.querySelector<HTMLAnchorElement>("p a")!;
@@ -122,7 +124,7 @@ test("writing deduplicates each paragraph and keeps its originals in the panel a
 });
 
 test("a written result exports as a Word document of what is shown", async () => {
-  exportView = written();
+  exportView = { ...written(), item_review_report_hash: null };
   render(<AuthorResult runId="run-1" view={written()} />);
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "导出 Word" })); });
   assert.deepEqual(downloads.map(d => [d.name, d.blob.type]), [["结果.doc", "application/msword"]]);
@@ -136,7 +138,7 @@ test("a written result exports as a Word document of what is shown", async () =>
   record.sections[0].sources = ["F1"];
   record.refs = { F1: { source_kind: "record_fact", quote: "入院后行胃镜检查", refs: ["R1"] },
     R1: { source_kind: "record", quote: "2026-10-01 胃镜：慢性非萎缩性胃炎" } };
-  exportView = record;
+  exportView = { ...record, item_review_report_hash: null };
   render(<AuthorResult runId="run-1" view={record} />);
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "导出 Word" })); });
   const recordHtml = await downloads[0].blob.text();
@@ -150,6 +152,30 @@ test("in-result Word export refuses a cached body after live read access is revo
   render(<AuthorResult runId="visible-run" view={written()} />);
   await act(async () => { fireEvent.click(screen.getByRole("button", {name: "导出 Word"})); });
   assert.deepEqual(reads, ["visible-run"]);
+  assert.equal(downloads.length, 0);
+  assert.ok(screen.getByRole("alert").textContent.includes("导出失败"));
+});
+
+test("in-result Word pairs the current view with its own reviews", async () => {
+  const cached = {...written(), item_review_report_hash: "prior"};
+  exportView = {...cached, item_review_report_hash: "fresh",
+    sections: [{...cached.sections[0], text: "本次读回正文"}]};
+  exportReviews = {report_hash: "fresh", total: 1, items: [{
+    scope: {}, title: "本次复核条目", status: "confirmed", note: "本次复核意见",
+  }]};
+  render(<AuthorResult runId="visible-run" view={cached} />);
+  await act(async () => { fireEvent.click(screen.getByRole("button", {name: "导出 Word"})); });
+  assert.equal(downloads.length, 1);
+  const html = await downloads[0].blob.text();
+  assert.match(html, /本次读回正文/);
+  assert.match(html, /本次复核意见/);
+});
+
+test("in-result Word rejects different review identities even when the new report has zero review items", async () => {
+  exportView = {...written(), item_review_report_hash: "fresh"};
+  exportReviews = {report_hash: "different", total: 0, items: []};
+  render(<AuthorResult runId="visible-run" view={exportView} />);
+  await act(async () => { fireEvent.click(screen.getByRole("button", {name: "导出 Word"})); });
   assert.equal(downloads.length, 0);
   assert.ok(screen.getByRole("alert").textContent.includes("导出失败"));
 });

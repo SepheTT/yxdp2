@@ -15,7 +15,8 @@ type Shape = {
 };
 type DraftDetails = {
   policy?: "fixed" | "per_run";
-  suggestion?: { source?: string; granularity?: string };
+  suggestion?: { source?: string; source_quote?: string; granularity?: string };
+  suggested_shape?: Shape;
   sections?: Record<string, string>;
 };
 
@@ -33,10 +34,11 @@ function shapeReady(shape: WorkspaceUpdate["shape"]) {
   return !!names?.length && names.every(Boolean) && new Set(names).size === names.length;
 }
 
-function Configuration({ draft, shape, setShape, disabled, locked, action }: WorkspaceConfigurationProps) {
+function Configuration({ draft, shape, setShape, material, disabled, locked, action }: WorkspaceConfigurationProps) {
   const [error, setError] = useState("");
   const data = details(draft.workspace);
   const parts = data.suggestion?.granularity === "parts_then_merge";
+  const knownSource = data.policy === "per_run" && data.suggestion?.source === "per_run" && data.suggestion.source_quote;
   const value = readShape(shape);
   const fields = value.kind === "row" ? value.fields || [] : value.sections || [];
   const selectShape = (kind: Shape["kind"]) => setShape(kind === "row" ? readShape(null) :
@@ -48,7 +50,10 @@ function Configuration({ draft, shape, setShape, disabled, locked, action }: Wor
   }
 
   return <>
-    <fieldset className="space-y-2" disabled={disabled || locked}>
+    {!parts && (knownSource || data.sections?.input) && <p className="text-sm">
+      <span className="font-medium">主资料要求</span>　{knownSource || data.sections?.input}
+    </p>}
+    {!parts && material && !knownSource && <fieldset className="space-y-2" disabled={disabled || locked}>
       <legend className="font-medium">这份文件是本次要处理的主资料吗？</legend>
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant={data.policy === "per_run" ? "default" : "outline"}
@@ -57,9 +62,10 @@ function Configuration({ draft, shape, setShape, disabled, locked, action }: Wor
           onClick={() => void choose("fixed")}>是，固定使用已选资料</Button>
       </div>
       {error && <p role="alert">{error}</p>}
-    </fieldset>
+    </fieldset>}
     {!parts && <fieldset className="space-y-2" disabled={disabled || locked}>
       <legend className="font-medium">结果怎么交付</legend>
+      {data.sections?.output && <p className="text-sm">{data.sections.output}</p>}
       <label className="text-sm">交付形式 <select aria-label="交付形式" value={value.kind}
         className="ml-2 rounded border p-1" onChange={event => selectShape(event.target.value as Shape["kind"])}>
         <option value="row">表格</option>
@@ -67,6 +73,7 @@ function Configuration({ draft, shape, setShape, disabled, locked, action }: Wor
       </select></label>
       {fields.map((field, index) => <div key={field.key} className="flex gap-2">
         <Input aria-label={`${value.kind === "row" ? "栏目" : "小标题"} ${index + 1}`}
+          placeholder={value.kind === "row" ? "填写栏目名称" : "填写小标题"}
           maxLength={40} value={"label" in field ? field.label : field.title} onChange={event => {
             const text = event.target.value;
             setShape(value.kind === "row" ? {...value, fields: value.fields!.map((item, i) => i === index ? {...item, label: text} : item)}
@@ -89,8 +96,9 @@ export const documentWorkspaceUi: WorkspaceUi = {
   materialName: "主资料",
   noResult: "本次没有可查看的内容。可以更换原件后再试。",
   markPlaceholder: "例：规格一栏请保留原文单位和括号。",
+  requireResultUnits: true,
   step: () => "materials",
-  editableShape: workspace => readShape(workspace?.shape),
+  editableShape: workspace => readShape(workspace?.shape || details(workspace).suggested_shape),
   savedShape: shape => shapeReady(shape) ? shape : undefined,
   ready: (workspace, shape) => details(workspace).suggestion?.granularity === "whole"
     && Boolean(details(workspace).policy) && shapeReady(shape),
@@ -98,9 +106,9 @@ export const documentWorkspaceUi: WorkspaceUi = {
   Picker: ({ open, onClose, onSelect }) => <LibraryMaterialPicker open={open} onClose={onClose}
     onSelect={file => onSelect({id: file.file_id, revision: "current", label: file.original_name})} />,
   Configuration,
-  Result: ({ preview }) => preview.result_view
+  renderResult: preview => preview.result_view
     ? <AuthorResult runId={preview.run_id} view={{ ...preview.result_view, editable: false }} showExport={false} />
-    : <p>本次没有可查看的内容。可以更换原件后再试。</p>,
+    : null,
   Comparison: WritingWorkspaceComparison,
   legacyTransfer: {
     hint: "document",

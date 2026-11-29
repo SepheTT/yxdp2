@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 
 from app.services import general_task_service as svc
 from app.services.material_blocks.run_budget import estimate_tokens
-from app.services.tool_loop_budget import ToolLoopBudget, _compact_result, _FINAL_NO_TOOLS
+from app.services.tool_loop_budget import ToolLoopBudget, ToolLoopBudgetExceeded, _compact_result, _FINAL_NO_TOOLS
 from app.services.knowledge_source_projection_service import HostReceiptRegistry, SCOPE_SKILL_KB
 
 TOOLS = [{"type": "function", "function": {"name": "search_skill_kb",
@@ -28,6 +28,23 @@ def settings(**overrides):
 
 
 class NativeLoopTests(unittest.TestCase):
+    def test_total_token_policy_counts_cache_and_readmits_retries(self):
+        budget = ToolLoopBudget(settings())
+        budget.total_token_budget = True
+        budget.use_host_direct_close_input_reserve()
+        payload = budget.payload([{'role': 'user', 'content': '整份资料'}], [], {'max_tokens': 128})
+        charge = budget.request_charge(payload)
+        self.assertGreater(charge, estimate_tokens(payload) + 128)
+        budget.max_total_input = 2 * charge - 1
+        first = budget.reserve_attempt(payload)
+        with self.assertRaisesRegex(ToolLoopBudgetExceeded, 'cumulative_input_cap'):
+            budget.reserve_attempt(payload, retry_reserved=first)
+        budget.record_usage(first, {'prompt_tokens': 300, 'completion_tokens': 25,
+                                    'prompt_tokens_details': {'cached_tokens': 250}})
+        self.assertEqual(budget.total_input, 325)
+        self.assertEqual(budget.reserve_attempt(payload, retry_reserved=first), charge)
+        self.assertEqual(budget.total_input, 325 + charge)
+
     def run_native(self, responses, *, limit=60000, rounds=1, result=None, registry=None, clock=None,
                    version=None, user_input="question"):
         seen = []

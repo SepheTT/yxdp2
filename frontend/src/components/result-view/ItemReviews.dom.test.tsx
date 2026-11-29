@@ -144,7 +144,7 @@ test('page and downloaded single Word distinguish opposite reviews for the same 
   const createUrl=t.mock.method(URL,'createObjectURL',(_blob: Blob)=> 'blob:synthetic');
   t.mock.method(dom.window.HTMLAnchorElement.prototype,'click',()=>{});
   await downloadSectionsWord({schema:'result_view/v1',source:'author',kind:'sections',show:'problems_only',state:'done',
-    state_label:'',reasons:[],notes:[],conclusion:null,fields:[],sections:[],refs:{},revision:0,stale_edits:[],editable:false},'r',hash);
+    state_label:'',reasons:[],notes:[],conclusion:null,fields:[],sections:[],refs:{},revision:0,stale_edits:[],editable:false,item_review_report_hash:hash},'r');
   const file=createUrl.mock.calls[0].arguments[0] as Blob;
   const word=new JSDOM(await file.text()).window.document;
   assert.deepEqual(Array.from(word.querySelectorAll('li'),li=>li.textContent),

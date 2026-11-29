@@ -121,7 +121,7 @@ def saved_row(conn, run_id):
     from app.core.database import fetch_one
 
     return fetch_one(conn, '''SELECT r.run_id,r.user_id,r.skill_id,r.skill_version_id,r.run_purpose,r.parent_run_id,
-        r.options_json,r.inputs_json,r.skill_version_snapshot_json,
+        r.options_json,r.inputs_json,r.input_files_json,r.skill_version_snapshot_json,r.visibility_scope,r.department_id,
         NULLIF(v.authoring_meta_json,'')::jsonb->'form_source'->'workspace_material' AS current_material_declaration
         FROM general_runs r LEFT JOIN skill_versions v USING (skill_id,skill_version_id) WHERE r.run_id=%s''', (run_id,))
 
@@ -163,17 +163,14 @@ def read_binding(conn, run, *, user_id, version=None):
     return adapter, declared, binding, material
 
 
-def read_access(conn, run_id, *, user_id):
+def read_access(conn, run, *, user_id):
     from fastapi import HTTPException
 
-    run = saved_row(conn, run_id) if conn is not None else None
-    if run:
-        try:
-            read_binding(conn, run, user_id=user_id)
-        except (ValueError, TypeError, KeyError, OSError, HTTPException):
-            return 'access_denied'
+    try:
+        read_binding(conn, run, user_id=user_id)
+    except (ValueError, TypeError, KeyError, OSError, HTTPException):
+        return 'access_denied'
     return None
-
 
 def execution_runtime(conn, version, run_id, *, user_id):
     if declaration(version) is None:

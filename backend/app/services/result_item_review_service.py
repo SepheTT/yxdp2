@@ -98,22 +98,33 @@ def table_report(saved):
     return result.get('check_items_report') or result.get('check_runner_report') or result
 
 
-def enumerate_items(report, *, prefix=''):
-    """Enumerate findings and frozen scope decisions without changing execution coverage."""
+def _review_field(report):
     if not isinstance(report, dict):
-        return []
-    from app.services.result_display import item_status, object_label
+        return None
     schema = report.get('schema_version')
     if schema == 'check_items/v1':
-        field = 'items'
-    elif schema == 'check_runner/v1':
-        field = 'cells'
-    elif report.get('encounter_ref') and 'issues' in report:
-        field = 'issues'
-    elif 'findings' in report:
-        field = 'findings'
-    else:
+        return 'items'
+    if schema == 'check_runner/v1':
+        return 'cells'
+    if report.get('encounter_ref') and 'issues' in report:
+        return 'issues'
+    if 'findings' in report:
+        return 'findings'
+    return None
+
+
+def review_report_hash(report):
+    return result_hash(report) if _review_field(report) else None
+
+
+def enumerate_items(report, *, prefix=''):
+    """Enumerate findings and frozen scope decisions without changing execution coverage."""
+    from app.services.result_display import item_status, object_label
+
+    field = _review_field(report)
+    if field is None:
         return []
+    schema = report.get('schema_version')
     packet = bool(report.get('evidence_policy') == 'layered_evidence/v1'
                   or (report.get('coverage_snapshot') or {}).get('packet_v2'))
     # Bind to saved content including citations and report context. A changed report cannot inherit
@@ -205,15 +216,19 @@ def _read_run(conn, run_id, *, user_id, role, lock=False):
     return row
 
 
-def _items(conn, run, item_index=None, *, lock=False):
+def _report(conn, run, item_index, *, lock=False):
     if item_index is None:
-        return enumerate_items(loads_json(run.get('output_object_json'), {}))
+        return loads_json(run.get('output_object_json'), {})
     item = fetch_one(conn, '''SELECT result_json FROM workflow_v2_iteration_items
         WHERE parent_run_id=%s AND item_index=%s AND profile='user_table_review/v1' '''
         + ('FOR UPDATE' if lock else ''), (run['run_id'], item_index))
     if not item:
         raise ResultViewError('result_not_found', 404)
-    return enumerate_items(table_report(loads_json(item.get('result_json'), {})), prefix=f'table/{item_index}/')
+    return table_report(loads_json(item.get('result_json'), {}))
+
+
+def _items(report, item_index):
+    return enumerate_items(report, prefix=f'table/{item_index}/' if item_index is not None else '')
 
 
 def can_write(run, user_id, role):
@@ -234,7 +249,11 @@ def batch_scope(parent_run_id, item, child):
 
 def read(conn, run_id, *, user_id, role, item_index=None):
     run = _read_run(conn, run_id, user_id=user_id, role=role)
-    return project(_items(conn, run, item_index), records(conn, [run_id]), editable=can_write(run, user_id, role))
+    report = _report(conn, run, item_index)
+    value = project(_items(report, item_index), records(conn, [run_id]), editable=can_write(run, user_id, role))
+    if value['report_hash'] is None:
+        value['report_hash'] = review_report_hash(report)
+    return value
 
 
 def save(conn, run_id, *, user_id, role, item_key, item_hash, status, note, expected_revision, item_index=None):
@@ -243,7 +262,7 @@ def save(conn, run_id, *, user_id, role, item_key, item_hash, status, note, expe
         raise ResultViewError('access_denied', 403)
     if status not in STATUS_LABELS or not isinstance(note, str) or len(note) > 500 or '\x00' in note:
         raise ResultViewError('item_review_invalid', 422)
-    items = _items(conn, run, item_index, lock=True)
+    items = _items(_report(conn, run, item_index, lock=True), item_index)
     item = next((i for i in items if i['item_key'] == item_key), None)
     if not item or item['item_hash'] != item_hash:
         raise ResultViewError('item_review_conflict', 409)
@@ -312,9 +331,14 @@ def export_groups(conn, run_id, *, user_id, role, rows=None):
     for row in rows:
         if row.get('result_unverified') or row.get('reasons') == ['病历不可查看']:
             continue
-        child_id = row.get('child_run_id') if row.get('review_scope') != 'table_item' else None
-        value = read(conn, child_id or run_id, user_id=user_id, role=role,
-                     item_index=None if child_id else row['item_index'])
+        if row.get('review_scope') == 'table_item':
+            value = read(conn, run_id, user_id=user_id, role=role, item_index=row['item_index'])
+        elif child_id := row.get('child_run_id'):
+            value = read(conn, child_id, user_id=user_id, role=role)
+        else:
+            # A record with no child still belongs in the workbook, but has
+            # no report to overlay. Its index is not a table review target.
+            continue
         groups.append((row['label'], value))
     return groups
 

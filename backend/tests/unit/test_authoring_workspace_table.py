@@ -31,7 +31,7 @@ class WorkspaceTableTests(unittest.TestCase):
 
     def test_common_studio_read_checks_the_private_table_receipt(self):
         from app.services import authoring_workspace_identity as identity, skill_run_router_service as router
-        from app.services import workspace_material_binding as bindings
+        from app.services import object_access_policy as access, workspace_material_binding as bindings
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory, 'rows.xlsx')
@@ -53,7 +53,8 @@ class WorkspaceTableTests(unittest.TestCase):
             run = dict(run_id='run', skill_id='skill', skill_version_id='v1', user_id='author', run_purpose='studio_eval',
                        skill_version_snapshot_json={'_workspace_root_id': 'root'}, options_json={'_table_object_binding': binding})
             root = dict(owner_user_id='author', state='applied', workspace=ws, attempts=[attempt])
-            with patch.object(router, 'check_object_read_access', return_value=None), \
+            with patch.object(bindings, 'saved_row', return_value=run) as saved, \
+                    patch.object(access, '_bound_run_access', return_value=(False, None)), \
                     patch('app.services.skill_reference_scope_service.assert_workspace_trial_file_access'), \
                     patch.object(identity, 'fetch_one', return_value={**run}), patch.object(identity, 'version_root', return_value=root), \
                     patch.object(table, 'fetch_one', return_value=run), patch.object(table, '_read', return_value=prepared) as read:
@@ -81,7 +82,8 @@ class WorkspaceTableTests(unittest.TestCase):
                 run['options_json'][bindings.KEY] = package
                 read.side_effect = AuthoringFormError('FILE_NOT_FOUND')
                 self.assertEqual(router.studio_run_read_error(None, run, user_id='author', role='member'), 'not_found')
-                self.assertIsNone(router._run_reader_error(None, {**run, 'run_purpose': 'production_review'},
+                saved.return_value = {**run, 'run_purpose': 'production_review'}
+                self.assertIsNone(router._run_reader_error(None, saved.return_value,
                                                           user_id='author', role='member'))
 
     def test_execution_audit_requires_success_source_and_frozen_model(self):

@@ -71,7 +71,7 @@ export function RunResultRenderer(props: Omit<Parameters<typeof RunResultContent
   const inlineReviews = enabled && !!reportHash && saved?.schema_version === 'check_items/v1'
     && shown?.schema_version === 'check_items/v1' && !!shown.completion && Array.isArray(shown.items) && workflowReportParts(props.detail.workflow_trace).length === 0
     && !analysis.table_review_summary && !analysis.batch_check_summary;
-  return <ItemReviewProvider runId={props.detail.run_id} enabled={enabled} reportHash={reportHash}
+  return <ItemReviewProvider runId={props.detail.run_id} enabled={enabled} reportHash={reportHash ?? undefined}
     hidePendingCount={inlineReviews} fallback={!!props.detail.result_view && !inlineReviews}>
     <RunResultContent {...props} inlineReviews={inlineReviews}/>
   </ItemReviewProvider>;
@@ -318,7 +318,6 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
 
       {composite ? original : decision ? <DecisionResultView decision={decision} view={authorView} objectLabel={detail.object_display_name || "本次对象"} >{authorView?.editable ? <details><summary>人工修改结果</summary><AuthorResult runId={detail.run_id} view={authorView} warnings={warnings} technicalAccess={inlineTechnical} showExport={!headerExports} onChange={view => { setAuthorView({ runId: detail.run_id, view }); onAuthorViewChange?.(view); }} /></details> : null}</DecisionResultView> : authorView ? <>
         <AuthorResult key={detail.run_id} runId={detail.run_id} view={authorView} warnings={warnings} technicalAccess={inlineTechnical}
-          itemReviewReportHash={detail.item_review_report_hash ?? authorView.item_review_report_hash}
           packetSummary={packetSummary} attentionId={authorReferenceId} headerStatus={headerStatus} showExport={!headerExports} onChange={view => { setAuthorView({ runId: detail.run_id, view }); onAuthorViewChange?.(view); }} />
       </> : legacy ? <>
         <LegacyReportBoundary key={detail.run_id} fallback={

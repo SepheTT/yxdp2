@@ -1,0 +1,478 @@
+"""PG persistence and HTTP helpers for synthetic frozen workspace runs."""
+from copy import deepcopy
+from dataclasses import replace
+import json
+from pathlib import Path
+from hashlib import sha256
+from types import SimpleNamespace
+from unittest.mock import patch
+from uuid import uuid4
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from psycopg.types.json import Jsonb
+
+from app.api.deps import get_current_user, get_db
+from app.api.v1 import general_authoring, general_tasks, skill_runs, skill_test
+from app.core.config import get_settings
+from app.schemas.auth import CurrentUser
+from app.schemas.authoring_form import AuthoringFormInput
+from app.schemas.runtime_capability_catalog import AcceptanceIndex, AcceptanceRef
+from app.services import authoring_form_service as forms
+from app.services import authoring_runtime_bridge as bridge
+from app.services import authoring_workspace_calculation as calculation
+from app.services import authoring_workspace_checking as checking
+from app.services import authoring_workspace_document as document
+from app.services import authoring_workspace_service as workspace
+from app.services import authoring_workspace_table as table
+from app.services import general_authoring_service as apply_owner
+from app.services import packet_v2_contract as packet_v2
+from app.services import runtime_capability_catalog_service as catalog
+from app.services import patient_record_snapshots as snapshots
+from app.services import patient_record_structure_storage as structure_storage
+from app.services.patient_record_snapshots import authoring_bridge_sources
+from app.services import skill_reference_scope_service as refs
+from app.services import skill_run_router_service as run_router
+from app.services import workspace_material_binding as bindings
+from app.services.authoring_form_assembler import form_candidate_hash
+from app.services.authoring_light import DEFAULTS
+from app.services.per_check_packet_contract import object_value, validate_packet_declaration
+from app.services.tool_runtime.ordinary_file_authoring import FileRuntime, READ
+from tests.support.b2_configuration import CAPACITY
+from tests.unit import test_authoring_form_compile_pg as fixture
+from tests.unit import test_patient_record_api as record_api
+from tests.unit import test_patient_record_p2m1_pg as record_fixture
+from tests.unit.test_authoring_runtime_bridge import checkpoint, confirmation
+
+
+# Author quotes for each confirmed calculation role, kept literally in the rules.
+CALCULATION_QUOTES = dict(scope='纳入合成品种。', time='从开始当天算到结束当天。',
+                          group='同品种同剂型的连续记录合并后逐段检查。', dose='用原文单位和频次算每日剂量。')
+
+
+# Original orders of one HIS snapshot. The first carries an exact unit and
+# both dates; the second has an alias name and a bare-number dose, so its
+# scope and daily dose stay gaps; the third is a derived execution-day row
+# with the same name, outside the confirmed original-order source.
+CALCULATION_LABELS = (('药品名称', 'drug_name'), ('给药途径', 'route'), ('医嘱开始日期', 'order_start_date'),
+                      ('医嘱结束日期', 'order_end_date'), ('剂量', 'dose'), ('给药频次', 'frequency'))
+CALCULATION_ROWS = (
+    dict(data_source='LONGTERM_ORDER', data_type='MEDICATION', fields=dict(
+        drug_name='合成品种', route='A', order_start_date='2026-01-01', order_end_date='2026-01-02',
+        dose='0.5 mg', frequency='QD')),
+    dict(data_source='LONGTERM_ORDER', data_type='MEDICATION', fields=dict(
+        drug_name='合成别名', route='A', order_start_date='2026-01-03', order_end_date='2026-01-03',
+        dose='0.5', frequency='QD')),
+    dict(data_source='LONGTERM_ORDER', data_type='V_MEDICATION', fields=dict(
+        drug_name='合成品种', route='A', order_start_date='2026-01-04', order_end_date='2026-01-04',
+        dose='0.5 mg', frequency='QD')),
+)
+
+
+def install_cases(test_class, adapters, cases, groups):
+    declared = {(key, variant) for key, adapter in adapters.items()
+                for variant in getattr(adapter, 'WORKSPACE_CONTRACT_VARIANTS', (None,))}
+    if declared != set(cases):
+        raise AssertionError(f'workspace fixture pairs: expected {declared!r}, got {set(cases)!r}')
+
+    def method(check, key, variant, facts):
+        def test(self):
+            check(self, key, variant, deepcopy(facts))
+        return test
+
+    for key, variant in sorted(declared, key=lambda pair: (pair[0], pair[1] or '')):
+        for group, check in groups.items():
+            setattr(test_class, f'test_{group}_{key}/{variant or "default"}',
+                    method(check, key, variant, cases[key, variant][group]))
+
+
+class FrozenWorkspacePG:
+    setUpClass = classmethod(fixture.FormCompilePGTests.setUpClass.__func__)
+    tearDownClass = classmethod(fixture.FormCompilePGTests.tearDownClass.__func__)
+    connection = fixture.FormCompilePGTests.connection
+    encounter = record_api.PatientRecordApiTests.encounter
+
+    def setUp(self):
+        fixture.FormCompilePGTests.setUp(self)
+        self.owner = self.user
+        self.other = 'workspace-peer-' + uuid4().hex
+        self.admin = 'workspace-admin-' + uuid4().hex
+        self.department = '合成部门'
+        self.actor = SimpleNamespace(user_id=self.user, role='member', is_admin=False)
+        self.settings = replace(self.settings, feature_skill_studio=True)
+        for module in (general_tasks, skill_test, skill_runs, run_router):
+            self.enterContext(patch.object(module, 'get_settings', return_value=self.settings))
+
+        self.enterContext(patch.object(workspace, 'get_settings', return_value=replace(
+            get_settings(), feature_authoring_workspace_writes=True)))
+        with self.connection() as conn:
+            conn.execute("UPDATE users SET role='member', department=%s WHERE user_id=%s", (self.department, self.user))
+            for uid, role in ((self.other, 'member'), (self.admin, 'admin')):
+                conn.execute("""INSERT INTO users(user_id,username,password_hash,role,department,created_at,updated_at)
+                    VALUES(%s,%s,'offline',%s,%s,'test','test')""", (uid, uid, role, self.department))
+
+    def client(self, user_id=None, role='member'):
+        app = FastAPI()
+        for router in (general_authoring.router, skill_runs.router, general_tasks.router, skill_test.router):
+            app.include_router(router, prefix='/api/v1')
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+            user_id or self.user, role, 'Workspace contract', 'offline', 'standard')
+
+        def db():
+            with self.connection() as conn:
+                yield conn
+
+        app.dependency_overrides[get_db] = db
+        return TestClient(app)
+
+    def asset(self, name, data):
+        file_id = str(uuid4())
+        storage = Path(get_settings().storage_root)
+        path = storage / 'uploads' / f'{file_id}-{name}'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        with self.connection() as conn:
+            conn.execute('''INSERT INTO files(file_id,original_name,stored_path,created_at,owner_user_id,
+                visibility_scope,source_channel,lifecycle_status,storage_backend,storage_key,file_sha256,file_size_bytes)
+                VALUES(%s,%s,%s,'test',%s,'user','library_upload','active','local',%s,%s,%s)''',
+                (file_id, name, str(path), self.user, str(path.relative_to(storage)), sha256(data).hexdigest(), len(data)))
+        return file_id
+
+    def upload(self):
+        client = record_api.PatientRecordApiTests.client(self)
+        return record_api.PatientRecordApiTests.upload(self, client)
+
+    def record(self):
+        encounter, version = record_fixture.PatientRecordM1PGTests.readable(self, for_run=True)
+        return {'encounter_id': encounter, 'version_id': version}
+
+    def mda_record(self):
+        """A frozen HIS snapshot whose original orders carry the calculation facts."""
+        info_id = uuid4().hex
+        with self.connection() as conn:
+            conn.execute("""INSERT INTO mda_medcase_info(id,instid,mc_code,patient_name,visit_type,visit_number,visit_date)
+                VALUES(%s,'synthetic',%s,'合成',2,%s,'2026-01-01')""", (info_id, uuid4().hex[:8], uuid4().hex[:8]))
+            for row in CALCULATION_ROWS:
+                fields = row['fields']
+                text = '\n'.join(f'{label}：{fields[key]}' for label, key in CALCULATION_LABELS if key in fields)
+                conn.execute("""INSERT INTO mda_medcase_data(id,mcid,data_source,data_type,data_content,data_json,visit_date)
+                    VALUES(%s,%s,%s,%s,%s,%s::jsonb,'2026-01-01')""",
+                    (uuid4().hex, info_id, row['data_source'], row['data_type'], text, json.dumps(fields, ensure_ascii=False)))
+        api = record_api.PatientRecordApiTests.client(self)
+        read = api.post('/api/v1/patient-records/his-records/read', json={'source_record_id': info_id},
+                        headers={'Idempotency-Key': uuid4().hex})
+        self.assertEqual(read.status_code, 200, read.text)
+        result = read.json()['data']
+        with self.connection() as conn:
+            job = snapshots.claim(conn, result['operation_id'])
+            conn.commit()
+            version = conn.execute("""SELECT v.*,f.stored_path,f.storage_backend,f.storage_key FROM encounter_versions v
+                JOIN files f ON f.file_id=v.file_id WHERE v.version_id=%s""", (result['version_id'],)).fetchone()
+            original = snapshots.read_original(version)
+            conn.commit()
+            with patch.object(structure_storage, 'call_model', side_effect=AssertionError('model forbidden')):
+                self.assertTrue(snapshots.process_snapshot(conn, job, version, original))
+            conn.commit()
+        base = f'/api/v1/patient-records/versions/{result["version_id"]}'
+        candidate = next(c for c in api.get(base + '/identity-candidates').json()['data']['candidates']
+                         if c['field'] == 'medical_record_no')
+        confirmed = api.post(base + '/identity-confirmation', json={'revision': 1, 'action': 'new', 'values': [
+            {'field': candidate['field'], 'value': candidate['value'], 'candidate_id': candidate['candidate_id']}]})
+        self.assertEqual(confirmed.status_code, 200, confirmed.text)
+        return {'encounter_id': confirmed.json()['data']['encounter_id'], 'version_id': result['version_id']}
+
+    def reference_file(self, conn):
+        file_id = self.asset('reference.md', '合成参考原文。'.encode())
+        doc_id = str(uuid4())
+        conn.execute("""INSERT INTO kb_documents(doc_id,source_file_id,doc_title,doc_type,source_channel,owner_user_id,
+            index_status,is_searchable,created_at,upload_status,parse_status)
+            VALUES(%s,%s,'合成参考','guideline','library_upload',%s,'success',true,'test','success','success')""",
+                     (doc_id, file_id, self.user))
+        return file_id, doc_id
+
+    def document_output(self, conn, opened, *, run_id, version_id, shape):
+        material = opened.manifest()
+
+        def check_access():
+            self.assertEqual(document.files.open_material(conn, file_id=opened.file_id,
+                                                         user_id=self.user).manifest(), material)
+
+        runtime = FileRuntime(opened, material, version={'skill_version_id': version_id,
+            'output_schema': {'author_shape': shape}}, run_id=run_id, check_access=check_access)
+        packet = runtime.read_next({})
+        runtime.returned(READ, packet, {})
+        runtime.observer.input_sent([{'role': 'tool', 'content': json.dumps(packet)}])
+        windows = packet['windows']
+        citations = [dict(source_ref=window['source_ref'], quote=window['text']) for window in windows]
+        if shape['kind'] == 'sections':
+            payload = {'sections': [dict(key=section['key'], paragraphs=[dict(sentences=[
+                dict(text=cite['quote'], citations=[cite])])])
+                for section, cite in zip(shape['sections'], citations, strict=True)]}
+        else:
+            payload = {'rows': [dict(cells={field['key']: cite['quote'] for field in shape['fields']},
+                                     citations=[cite]) for cite in citations]}
+        self.assertEqual(runtime.submit(payload)['needs_review'], 0)
+        result = runtime.finish()
+        result['trace']['knowledge_grounding'] = result['knowledge_grounding']
+        return result
+
+    def freeze(self, conn, key, *, text, variant, report=None, shape=None, reference=False, purpose='studio_eval', run_identifier=None):
+        """Install the saved JSON written by the hosts; all subsequent reads use real owners."""
+        root_id, source_id, request_key, session_id, skill_id, version_id, run_id = [str(uuid4()) for _ in range(7)]
+        run_id = run_identifier or run_id
+        source_file = self.reference_file(conn) if reference else None
+        form = AuthoringFormInput(name='合成合同', basis_file_ids=[source_file[0]] if reference else [],
+                                  authoring_entry={'original_text': text, 'route': 'material'})
+        attempt = dict(purpose='initial', source_draft_id=source_id, skill_id=skill_id, version_id=version_id,
+                       run_id=run_id, sequence=0, shape={}, expected_workspace_revision=0,
+                       request_digest=refs.digest([0, 'initial', None, None]))
+        ws = dict(root_id=root_id, adapter_key=key, skill_id=skill_id, attempts={request_key: attempt},
+                  workspace_revision=1, materials={}, feedback={}, active_attempt_key=request_key, shape=shape, review_target=None,
+                  current={'run_id': run_id, 'version_id': version_id})
+        source_metadata = {}
+        version_columns = dict(logic_notes=text, output_schema_json='{}', input_schema_json='{}',
+                               skill_config_json='{}', runtime_mode='default', execution_protocol='tool_runtime_v1',
+                               bundle_root_path=None, runtime_adapter=None)
+        run_options = {}
+        input_files = []
+        primary_id = None
+        trace = {}
+        body = text
+        encounter = None
+
+        if key == document.KEY:
+            material_text = text + ('\n\n第二个独立原文。' if len(shape.get('sections', [])) == 2 else '')
+            primary_id = self.asset('source.txt', material_text.encode())
+            form, confirmed = document.prepare_form(form, shape)
+            source_metadata.update(document._source(form, confirmed, 'per_run', None))
+            version_columns['output_schema_json'] = json.dumps({'author_shape': confirmed})
+            declared = source_metadata['workspace_material']
+            version_material = {'form_source': {'workspace_material': declared}}
+            version = dict(skill_id=skill_id, skill_version_id=version_id, authoring_meta_json=json.dumps(version_material))
+            # Freeze the file bytes using the production ordinary-file owner.
+            opened = document.files.open_material(conn, file_id=primary_id, user_id=self.user)
+            sealed = self.document_output(conn, opened, run_id=run_id, version_id=version_id, shape=confirmed)
+            body, report, trace = sealed['output'], sealed['output_object'], sealed['trace']
+            material = dict(adapter_key=key, material_id=primary_id,
+                            material_revision=opened.manifest()['material_revision'], source_kind='file')
+            attempt.update(shape=confirmed, material=material)
+            ws['materials']['primary'] = material
+            if purpose == 'studio_eval':
+                package = document.preview_launch_kwargs(
+                    ws, attempt, material, user_id=self.user)['workspace_material_binding']
+                _, run_options = document.validate_preview_material_binding(conn, ws, attempt, package,
+                    user_id=self.user, input_files=[], supplementary_files=[])
+            else:
+                bindings.bind_formal_material(conn, version, run_options, run_id=run_id,
+                    user_id=self.user, run_purpose=purpose, input_files=[primary_id], supplementary_files=[],
+                    inputs={'material_file': primary_id})
+
+        if key == table.KEY:
+            primary_id = self.asset('rows.csv', '编号,测量值\nA,7\nB,9\n'.encode())
+            conn.execute("UPDATE files SET visibility_scope='shared' WHERE file_id=%s", (primary_id,))
+            policy = table.InputPolicy(grouping='row', check_fields={'measurement': ['测量值']}).model_dump(
+                mode='json', exclude_none=True)
+            mapping = table.confirmed_mapping(dict(sheet='CSV', header_rows=[1], data_start_row=2,
+                column_mapping={'测量值': 'B'}), policy)
+            prepared = table._read(conn, primary_id, mapping, self.user)
+            obj = prepared['objects'][0]
+            receipt = dict(file_id=primary_id, file_hash=prepared['file_hash'], mapping=mapping,
+                           rows=obj['row_indices'], object_hash=table.digest(obj), policy_hash=table.digest(policy))
+            selection = table._save_selection(ws, receipt, 'primary')
+            attempt.update(material=selection, shape={'policy': policy})
+            if purpose == 'studio_eval':
+                run_options[bindings.LEGACY_KEY] = table._legacy_trial_binding(ws, attempt, selection)
+            checklist = dict(author_hash=refs.digest(text), checks=[], policy=policy)
+            source_metadata['confirmed_checklist'] = checklist
+            version_columns.update(output_schema_json=json.dumps({table.POLICY_KEY: policy}),
+                                   logic_notes=table.effective_author_text(text, checklist))
+
+        raw = form.model_dump(mode='json')
+        source = dict(workspace_root_id=root_id, form_draft_id=source_id, source_revision=0, source_hash=refs.digest(raw))
+        generation = dict(source_revision=0, source_hash=source['source_hash'], source_form=raw,
+                          session_id=session_id, started=True)
+        if key == document.KEY:
+            source['workspace_material'] = source_metadata['workspace_material']
+        if key == table.KEY:
+            source['confirmed_checklist_hash'] = refs.digest(source_metadata['confirmed_checklist'])
+            generation['checks'] = source_metadata['confirmed_checklist']['checks']
+        if key == checking.KEY:
+            caps = authoring_bridge_sources(conn, user_id=self.user, is_admin=False)
+            caps['packet_runtime'] = dict(packet_v2.approved_generation_defaults(CAPACITY['packet_v2']['authoring_defaults']),
+                                          model='synthetic-approved-runtime')
+            declarations = {}
+            if variant == 'calculation_segment':
+                authored, confirmed, declarations, encounter = self.calculation_confirmation(conn, caps)
+            else:
+                authored = checkpoint('laboratory')
+                confirmed = confirmation(authored, 'laboratory', columns=False)
+                pdf_source = next(source for source in caps['sources'] if source.get('source_kind') == 'pdf'
+                                  and source.get('pdf_tables'))
+                confirmed['target']['source_id'] = pdf_source['id']
+                confirmed['background_source_ids'] = []
+                confirmed.update(object_unit=variant, capabilities_hash=bridge.capabilities_hash(caps))
+            compiled = bridge.compile_bridge(authored, confirmed, caps, name=form.name)
+            spec = compiled['candidate']['skill_spec']
+            bundle = Path(get_settings().storage_root) / 'bundles' / version_id
+            for file in spec['bundle_files']:
+                path = bundle / file['path']
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(file['content'], encoding='utf-8')
+            version_columns.update(logic_notes=spec['system_prompt'], output_schema_json=json.dumps(spec['output_schema']),
+                                   input_schema_json=json.dumps(spec['input_schema']), runtime_mode=spec['runtime_mode'],
+                                   execution_protocol=spec['execution_protocol'],
+                                   bundle_root_path=str(bundle),
+                                   runtime_adapter=spec['runtime_mode'],
+                                   skill_config_json=json.dumps(apply_owner._draft_skill_config(compiled['candidate'])))
+            saved_checkpoint = dict(body=text, original_digest=refs.digest(text), display={}, declarations=declarations,
+                core_rules=[dict(key=name, core_answer=answer) for name, answer in DEFAULTS.items()],
+                general_policy_binding={}, platform_policy_binding={}, metadata_hash=refs.digest(text))
+            source_metadata['workspace_checkpoint'] = saved_checkpoint
+            candidate = {**compiled['candidate'], 'resources': [dict(file_id=source_file[0], role='reference')]
+                         if reference else []}
+            source['candidate_hash'] = form_candidate_hash(candidate)
+            marker = dict(generation_key='frozen', checkpoint_id='frozen', checkpoint_hash=bridge.effective_checkpoint_hash(saved_checkpoint))
+            source['runtime_bridge'] = marker
+            generation.update(bridge_version=bridge.VERSION, bridge_source=source, candidate=candidate, **marker)
+
+        for draft_id, assist, saved in (
+            (root_id, {'workspace': ws}, {}),
+            (source_id, {'workspace_source': {'root_id': root_id, 'request_key': request_key}},
+             dict(source_metadata, generations=[generation])),
+        ):
+            conn.execute("""INSERT INTO authoring_form_drafts
+                (form_draft_id,owner_user_id,create_request_id,schema_version,form_json,generation_json,assist_json)
+                VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+                (draft_id, self.user, str(uuid4()), forms.FORM_SCHEMA_VERSION, Jsonb(raw), Jsonb(saved), Jsonb(assist)))
+        conn.execute("""INSERT INTO skills(skill_id,skill_name,skill_code,skill_category,applicable_review_type,status,
+            owner_user_id,updated_by,execution_profile,skill_scope,created_at,updated_at)
+            VALUES(%s,'合成合同',%s,'general','general','published',%s,%s,'general_flexible','general','test','test')""",
+            (skill_id, apply_owner._stable_skill_code(session_id), self.user, self.user))
+        members = [refs.member(conn, source_file[1], binding_scope='full')] if reference else []
+        basis_source = dict(source, skill_id=skill_id, version_id=version_id) if key == checking.KEY else source
+        basis = dict(schema_version=refs.SCHEMA, hash=refs.scope_hash(members), members=members, source=basis_source, baseline={})
+        meta = dict(form_source=source, general_authoring_draft_id=session_id, reference_basis=basis, evidence_required=True)
+        conn.execute("""INSERT INTO skill_versions(skill_version_id,skill_id,version_label,logic_notes,output_schema_json,
+            input_schema_json,skill_config_json,runtime_mode,execution_protocol,bundle_root_path,runtime_adapter,
+            authoring_meta_json,is_published,runtime_status,created_at)
+            VALUES(%(version_id)s,%(skill_id)s,'1',%(logic_notes)s,%(output_schema_json)s,%(input_schema_json)s,
+                %(skill_config_json)s,%(runtime_mode)s,%(execution_protocol)s,%(bundle_root_path)s,%(runtime_adapter)s,
+                %(authoring_meta_json)s,0,'ready','test')""",
+            dict(version_columns, version_id=version_id, skill_id=skill_id, authoring_meta_json=json.dumps(meta)))
+        if variant is not None:
+            version = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (version_id,)).fetchone()
+            self.assert_frozen_object_unit(validate_packet_declaration(version), variant,
+                                           execution=object_value(version, 'skill_config').get('packet_execution'))
+            if variant == 'calculation_segment':
+                self.assert_calculation_facts(calculation.material_preview(
+                    conn, authored, caps, confirmed, user_id=self.user, is_admin=False)['fixed'])
+        snapshot = dict(_workspace_root_id=root_id) if purpose == 'studio_eval' else {}
+        if key == document.KEY:
+            snapshot[bindings.KEY] = source_metadata['workspace_material']
+        if purpose == 'studio_eval':
+            run_options.update(kb_scope={'doc_ids': [entry['doc_id'] for entry in members]})
+            run_options[refs.RUN_KEY] = dict(schema_version=refs.SCHEMA, run_id=run_id, skill_id=skill_id,
+                version_id=version_id, user_id=self.user, basis_hash=basis['hash'], source=basis_source)
+        author_result = ({'shape': shape, 'state': 'done',
+            'sections': {section['key']: text for section in shape.get('sections', [])}} if shape else None)
+        if key == document.KEY:
+            author_result = document.project_author_result({'output_schema': {'author_shape': confirmed}}, sealed)
+        conn.execute("""INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,input_text,status,
+            created_at,output,run_purpose,output_object_json,author_result_json,options_json,skill_version_snapshot_json,
+            input_files_json,department_id,visibility_scope,trace_json)
+            VALUES(%s,%s,%s,%s,'','success','2026-01-01T00:00:00Z',%s,%s,%s,%s,%s,%s,%s,%s,'shared',%s)""",
+            (run_id, skill_id, version_id, self.user, body, purpose, json.dumps(report) if report is not None else None,
+             json.dumps(author_result) if author_result is not None else None, json.dumps(run_options), json.dumps(snapshot), json.dumps(input_files), self.department, json.dumps(trace)))
+        conn.commit()
+        return SimpleNamespace(run=run_id, skill=skill_id, version=version_id, root=root_id, source=source_id,
+                               reference=source_file[0] if reference else None, primary=primary_id, options=run_options, trace=trace, report=report, shape=shape, request_key=request_key,
+                               encounter=encounter)
+
+    def calculation_confirmation(self, conn, caps):
+        """Confirm fixed calculation through the production author-choice compiler."""
+        sample = self.mda_record()
+        authored = checkpoint('medication')
+        for row in authored['core_rules']:
+            if row['key'] == 'C4':
+                for answer in (row.get('core_answer'), row.get('effective_answer')):
+                    if answer:
+                        answer.update(facts=calculation.SUPPORTED_FACTS, overview='unused', limit='')
+        quotes = dict(CALCULATION_QUOTES)
+        authored['body_text'] += '\n' + '\n'.join(quotes.values())
+        declarations = dict(independent=False, quotes={}, object_unit='calculation_segment', calculation_quotes=quotes)
+        authored['declarations'] = declarations
+        source = next(s for s in bridge.source_map(caps).values()
+                      if calculation.eligible(s) and s['data_types'] == ['MEDICATION'])
+        aspects = bridge.core_answers(authored)['C1']['aspects']
+        choices = calculation.Choices(source_id=source['id'], sample_version_id=sample['version_id'],
+            include=[dict(name='合成品种', group='合成品种', form='合成剂型')], unmatched='pending',
+            start='same_day', temporary='execution', include_end=True, use_discharge=False, gap_days=0,
+            same_day='count_each', day_count_aspects=[aspects[-1]['id']],
+            daily_dose=dict(aspect=aspects[0]['id'], unit='mg', frequencies={'QD': '1'}))
+        confirmed = calculation.make_confirmation(authored, caps, choices,
+            dict(ok='no_concern', issue='issue', manual='manual_required'))
+        return authored, confirmed, declarations, sample
+
+    def assert_calculation_facts(self, fixed):
+        """The model-free trial of the confirmed plan over the fixture's original orders."""
+        exact, alias, derived = (row['fields'] for row in CALCULATION_ROWS)
+        self.assertCountEqual([(row['data_type'], row['raw_fields']['drug_name']) for row in fixed['source_rows']],
+                         [('MEDICATION', alias['drug_name']), ('MEDICATION', exact['drug_name'])])
+        objects = {obj['source_status']: obj for obj in fixed['objects'].values()}
+        self.assertEqual(set(objects), {'included', 'unknown'})
+        segment, pending = objects['included'], objects['unknown']
+        self.assertEqual(segment['issues'], [])
+        self.assertIn(f"{exact['order_start_date']} 至 {exact['order_end_date']}", segment['name'])
+        member, = segment['members']
+        self.assertEqual({key: member['raw_fields'][key] for key in exact}, exact)
+        self.assertTrue(member['verified'])
+        self.assertTrue(all(source['locator']['kind'] == 'snapshot_detail' for source in member['sources']))
+        self.assertEqual(pending['issues'], ['unconfirmed_scope'])
+        gap, = pending['members']
+        self.assertEqual(gap['raw_fields']['dose'], alias['dose'])
+        steps = fixed['receipt']['core_receipt']['steps']
+        for step, item in (('days-count', 'days'), ('dose-by-day', 'dose')):
+            self.assertIn({'code': 'aggregate_scope_incomplete', 'item_id': item, 'row_ids': [gap['row_id']]},
+                          steps[step]['issues'])
+        members = [m['raw_fields'] for obj in fixed['objects'].values() for m in obj['members']]
+        self.assertNotIn(derived['order_start_date'], [fields['order_start_date'] for fields in members])
+
+    def pending_packet_capabilities(self, config):
+        """Exact packet bindings this version uses that the deployed catalog does not offer members."""
+        try:
+            catalog.assert_packet_v2_catalog_selection(config)
+        except ValueError as error:
+            return sorted(str(error).split('; '))
+        return []
+
+    def scoped_catalog_approval(self, config):
+        """Deployed acceptance plus a process-local passed proof for each binding still pending.
+
+        Never mutates deployed acceptance; hashes come from this current tree.
+        """
+        pending = {code.removeprefix('packet_v2_capability_unavailable:') for code in self.pending_packet_capabilities(config)}
+        policy, deployed = catalog._load_catalog_metadata()
+        with patch.object(catalog, '_catalog_hash', wraps=catalog._catalog_hash) as hashes:
+            admin = catalog.build_runtime_capability_catalog(role='admin', include_resources=False)
+        deps = next(call.args[0]['dependencies'] for call in hashes.call_args_list if 'entry' in call.args[0])
+        proofs = [AcceptanceRef(record_id='SYNTHETIC-CONTRACT:' + binding['id'], kind='real_data',
+            entry_ref=catalog.binding_entry_ref(entry, binding), binding_ref=binding['id'], status='passed',
+            code_revision='SYNTHETIC-NOT-ACCEPTANCE', implementation_hash=binding['implementation_hash'],
+            dependencies=deps, dataset_ref='tests/fixtures/synthetic', protocol_ref='tests/fixtures/synthetic',
+            result_ref='tests/fixtures/synthetic', result_hash='0' * 64, approved_by='SYNTHETIC-TEST-ONLY',
+            approved_at='2026-11-09T00:00:00Z')
+            for entry in admin['entries'] if entry['id'] in pending for binding in entry['bindings']]
+        self.assertEqual({proof.entry_ref.id for proof in proofs}, pending)
+        index = AcceptanceIndex(schema_version=deployed.schema_version, records=[*deployed.records, *proofs])
+        return patch.object(catalog, '_load_catalog_metadata', return_value=(policy, index))
+
+    def assert_frozen_object_unit(self, declaration, variant, *, execution):
+        # Original-row runtime declarations identify the unit by their
+        # collection. A new unit must be explicit, even on that collection.
+        # The unit is frozen in the packet execution spec, not the contract.
+        self.assertIsNotNone(declaration, 'missing frozen runtime declaration')
+        self.assertIsInstance(execution, dict, 'missing frozen packet execution')
+        unit = execution.get('object_unit')
+        if unit is None and declaration['object_collection'] == 'record_source_rows':
+            unit = 'source_row'
+        self.assertEqual(unit, variant, 'frozen runtime object_unit')

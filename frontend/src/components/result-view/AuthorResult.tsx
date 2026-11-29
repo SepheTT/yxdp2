@@ -214,28 +214,29 @@ export function scopeReviewsWordHtml(items: ItemReview[]): string {
 }
 
 // Compose the Word file from a view the caller has just read from the server.
-export async function downloadSectionsWord(view: AuthorResultView, runId: string, reportHash?: string) {
+export async function downloadSectionsWord(view: AuthorResultView, runId: string) {
+  const reportHash = view.item_review_report_hash;
+  if (reportHash === undefined) throw new Error('结果未提供复核版本，请刷新后重新导出。');
   let reviews = '';
-  if (reportHash && !view.writing_metrics && !view.decision) {
+  if (reportHash !== null) {
     const value = await getItemReviews(runId);
-    if (value.total && value.report_hash !== reportHash) throw new Error('结果已更新，请刷新后重新导出。');
+    if (value.report_hash !== reportHash) throw new Error('结果已更新，请刷新后重新导出。');
     reviews = scopeReviewsWordHtml(value.items);
   }
   downloadBlob(new Blob(['\ufeff' + wrapWordHtml(sectionsWordHtml(view) + reviews)], {type:'application/msword'}), '结果.doc');
 }
 
 // Pages export through a fresh, uncached server read so revoked material never leaves through page state.
-export async function exportSectionsWord(runId: string, reportHash?: string) {
+export async function exportSectionsWord(runId: string) {
   const view = await getResultView(runId);
   if (view.source !== "author" || view.kind !== "sections") throw new Error("结果当前不可导出");
-  await downloadSectionsWord(view, runId, reportHash);
+  await downloadSectionsWord(view, runId);
 }
 
-export function AuthorResult({ runId, view, onChange, showExport = true, warnings = [], technicalAccess, packetSummary, attentionId, headerStatus, itemReviewReportHash }: {
+export function AuthorResult({ runId, view, onChange, showExport = true, warnings = [], technicalAccess, packetSummary, attentionId, headerStatus }: {
   warnings?: unknown[]; runId: string; view: AuthorResultView; onChange?: (view: AuthorResultView) => void; showExport?: boolean;
   technicalAccess?: boolean; packetSummary?: PacketResultSummary; attentionId?: string;
   headerStatus?: string;
-  itemReviewReportHash?: string;
 }) {
   const [citation, setCitation] = useState<{runId: string; ids: string[]} | null>(null);
   const group = citation?.runId === runId ? citation.ids.filter(id => view.refs[id]) : [];
@@ -270,7 +271,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
   async function word() {
     setExporting(true);
     setError("");
-    try { await exportSectionsWord(runId, itemReviewReportHash); }
+    try { await exportSectionsWord(runId); }
     catch { setError("导出失败，请核对权限后重试。"); }
     finally { setExporting(false); }
   }

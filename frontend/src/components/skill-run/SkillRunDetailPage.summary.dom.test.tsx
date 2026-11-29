@@ -121,7 +121,8 @@ async function wordExportCase() {
   fireEvent.click(button);
   await page.findByText("导出失败，请核对权限后重试。");
   assert.equal(downloads.length, 0);
-  wordView = {...cached, sections: [{...cached.sections[0], text: "复核后正文", sources: []}], refs: {}};
+  wordView = {...cached, item_review_report_hash: null,
+    sections: [{...cached.sections[0], text: "复核后正文", sources: []}], refs: {}};
   fireEvent.click(button);
   await waitFor(() => assert.equal(downloads.length, 1));
   const html = await downloads[0].blob.text();

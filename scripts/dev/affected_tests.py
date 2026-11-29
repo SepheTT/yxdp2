@@ -13,6 +13,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = Path(__file__).with_name("test_policy.json")
 FRONTEND_TEST = re.compile(r"\.(?:test|spec)\.[cm]?[jt]sx?$")
+WORKSPACE_UI = "frontend/src/components/skill-studio/authoring-v3/"
+WORKSPACE_REGISTRY_INPUTS = {
+    "backend/app/services/authoring_workspace_adapters.py",
+    WORKSPACE_UI + "workspace-contract-keys.json",
+}
+WORKSPACE_REGISTRY_TEST = "direct:" + WORKSPACE_UI + "workspace-ui-registry.test.ts"
 
 
 def git(*args: str, root: Path = ROOT) -> str:
@@ -229,6 +235,9 @@ def build_plan(changed: list[str], root: Path = ROOT) -> dict:
     if full_reasons:
         reasons = {module: ["full fallback", *full_reasons] for module in modules}
     scripts = frontend_commands(root)
+    registry_inputs = sorted(WORKSPACE_REGISTRY_INPUTS.intersection(changed))
+    if registry_inputs and WORKSPACE_REGISTRY_TEST not in scripts:
+        raise ValueError(f"missing workspace registry test: {WORKSPACE_REGISTRY_TEST}")
     selected_frontend = []
     frontend_reasons = {}
     if frontend_changed or full_reasons:
@@ -258,6 +267,9 @@ def build_plan(changed: list[str], root: Path = ROOT) -> dict:
             if not impacted:
                 selected_frontend = list(scripts)
                 frontend_reasons = {name: ["no static frontend test coverage", *frontend_changed] for name in scripts}
+    if registry_inputs and WORKSPACE_REGISTRY_TEST not in selected_frontend:
+        selected_frontend.append(WORKSPACE_REGISTRY_TEST)
+        frontend_reasons[WORKSPACE_REGISTRY_TEST] = registry_inputs
     commands = []
     seen = set()
     for name in selected_frontend:

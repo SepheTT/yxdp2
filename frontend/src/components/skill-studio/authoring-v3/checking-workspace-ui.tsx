@@ -389,14 +389,14 @@ export const checkingWorkspaceUi: WorkspaceUi = {
   configOwnsMaterial: true,
   Picker: WorkspaceRecordPicker,
   Configuration,
-  Result: ({ preview, onReviseCurrent }) => {
+  renderResult: (preview, options) => {
     const report = packet(preview);
     return report ? <>
       <PacketCheckItemsReport report={report} inProgress={preview.status === "running"} readOnly countNormal />
-      {onReviseCurrent && report.calculation_segments?.objects.length === 0 &&
-        <Button variant="outline" onClick={onReviseCurrent}>回到当前版本修改计算口径</Button>}
+      {options?.onReviseCurrent && report.calculation_segments?.objects.length === 0 &&
+        <Button variant="outline" onClick={options.onReviseCurrent}>回到当前版本修改计算口径</Button>}
     </>
-      : <p>这次没有可查看的逐项结果。</p>;
+      : null;
   },
   Comparison,
 };
