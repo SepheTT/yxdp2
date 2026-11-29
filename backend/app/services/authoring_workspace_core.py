@@ -1,7 +1,8 @@
 """Task-independent feedback, edit and exact-version preview contracts."""
 from copy import deepcopy
+import re
 
-from app.services.authoring_annotation_service import locate_quote, utf16_slice
+from app.services.authoring_annotation_service import locate_quote, utf16_length, utf16_slice
 from app.services.authoring_assist_store import CHOICES
 from app.services.authoring_form_service import AuthoringFormError
 from app.services.skill_reference_scope_service import digest
@@ -40,16 +41,73 @@ def checked_marks(run_id, units, previous, additions):
     return list(marks.values())
 
 
-def merge_changes(text, marks, suggestions):
+def sentence_anchors(text):
+    """Keep exact source slices and bind each identifier to the original snapshot."""
+    prefix = digest(text)[:32]
+    anchors = {}
+    start = 0
+    boundaries = [(m.start(), m.end(), m.group()) for m in re.finditer(r'[。！？]+|\r\n|[\r\n]', text)]
+    boundaries.append((len(text), len(text), ''))
+    for index, (boundary, next_start, delimiter) in enumerate(boundaries, 1):
+        end = boundary if delimiter.startswith(('\r', '\n')) else next_start
+        quote = text[start:end]
+        position = (utf16_length(text[:start]), utf16_length(text[:end]))
+        start = next_start
+        if not quote.strip():
+            continue
+        anchor = locate_quote(text, quote)
+        if anchor.status == 'unique' and position == (anchor.start_utf16, anchor.end_utf16):
+            anchors[f'{prefix}:{index}'] = (quote, *position)
+    return anchors
+
+
+def _edit_span(text, before):
+    if before:
+        anchor = locate_quote(text, before)
+        if anchor.status == 'unique':
+            return anchor.start_utf16, anchor.end_utf16
+    return None
+
+
+def _overlap(left, right):
+    return left[0] < right[1] and right[0] < left[1]
+
+
+def merge_changes(text, marks, suggestions, *, old=(), validate_edit_span=None):
+    sentences = sentence_anchors(text)
+    occupied = []
+    for change in old:
+        choice = change.get('choice')
+        if choice != 'skip':
+            span = _edit_span(text, change.get('self_before' if choice == 'self' else 'before'))
+            if span:
+                occupied.append(span)
     changes = []
+    spans = {}
     for mark in marks:
-        matches = [s for s in suggestions if s['mark_id'] == mark['mark_id']]
+        mark_id = mark['mark_id']
+        matches = [s for s in suggestions if s['mark_id'] == mark_id]
         item = dict(matches[0]) if len(matches) == 1 else {}
-        before = item.get('before') or ''
-        if not before or locate_quote(text, before).status != 'unique':
+        if 'sentence_id' in item:
+            target = sentences.get(item.pop('sentence_id'))
+            replacement = item.pop('replacement', None)
+            if target:
+                item.update(before=target[0], after=replacement)
+        span = _edit_span(text, item.get('before'))
+        if span and isinstance(item.get('after'), str) and (
+                validate_edit_span is None or validate_edit_span(text, *span)):
+            spans[mark_id] = span
+        changes.append(dict(item, mark_id=mark_id, choice=None))
+    for item in changes:
+        mark_id = item['mark_id']
+        span = spans.get(mark_id)
+        if (not span or any(_overlap(span, prior) for prior in occupied)
+                or any(other != mark_id and _overlap(span, candidate) for other, candidate in spans.items())):
             item.pop('before', None)
             item.pop('after', None)
-        changes.append(dict(item, mark_id=mark['mark_id'], choice=None))
+            if item.get('disposition') == 'edit':
+                item['evidence'] = ' '.join(filter(None, (item.get('evidence'),
+                    '这条建议无法定位到一处可修改的原话，请自己改或跳过。')))
     return changes
 
 

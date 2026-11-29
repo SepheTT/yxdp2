@@ -177,16 +177,21 @@ def diagnose_workspace(conn, *, user_id, is_admin, run_id, original_text, marks,
     """One grounded suggestion per author mark, using the existing authoring route."""
     from app.services.authoring_assist_service import _call
     from app.services.authoring_form_service import AuthoringFormError
+    from app.services.authoring_workspace_core import sentence_anchors
 
     row = _trial_row(conn, run_id, user_id=user_id, is_admin=is_admin)
     targets = {unit['unit_id']: unit for unit in units}
     context = dict(object_type='skill_trial_diagnosis', author_text=original_text,
+        author_sentences=[dict(sentence_id=key, text=value[0])
+                          for key, value in sentence_anchors(original_text).items()],
         result=_clip([dict(mark_id=m['mark_id'], unit=targets.get(m['unit_id'])) for m in marks], 12000),
         run_digest=fit_digest(run_digest(row)), author_feedback=marks,
-        instruction=('对每条标记分别给建议，保留 mark_id。改工作说明时，before 从原话逐字摘一处唯一原句，'
-            'after 给对应替换句。作者明确说材料没有记载才建议换材料，并标 author。缺参考资料建议 reference。'
+        instruction=('对每条标记分别给建议，保留 mark_id。改工作说明时，从 author_sentences 选 sentence_id，'
+            '用 replacement 给完整替换句。没有合适原句时给理由，留给作者改。'
+            '作者明确说材料没有记载才建议换材料，并标 author。缺参考资料建议 reference。'
             '一次运行没找到只说明这次未核实，不能说材料没有。证据不足时仅问一个具体问题。'))
-    out, _ = _call(conn, WorkspaceDiagnosisOutput, context, user_id=user_id, purpose='trial_diagnosis', llm_client=llm_client)
+    out, _ = _call(conn, WorkspaceDiagnosisOutput, context, user_id=user_id, purpose='trial_diagnosis',
+                   llm_client=llm_client, format_attempts=1, max_attempts=1)
     result = (out or {}).get('suggestions') or []
     if not result:
         raise AuthoringFormError('workspace_diagnosis_unavailable', 503)
@@ -194,6 +199,6 @@ def diagnose_workspace(conn, *, user_id, is_admin, run_id, original_text, marks,
         if item['disposition'] == 'material' and item['reason_source'] != 'author':
             item.update(disposition='clarify', question='材料本身没写，还是这次结果没有写出来？')
         if item['disposition'] != 'edit':
-            item.pop('before', None)
-            item.pop('after', None)
+            item.pop('sentence_id', None)
+            item.pop('replacement', None)
     return result

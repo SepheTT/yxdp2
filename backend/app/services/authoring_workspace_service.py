@@ -374,8 +374,10 @@ def diagnose_feedback(conn, *, root_id, user_id, is_admin, expected_workspace_re
         return forms.get_form(conn, form_draft_id=root_id, user_id=user_id, is_admin=is_admin)
     mark_ids = {mark['mark_id'] for mark in selected}
     base = _attempt_for_run(ws, ws['current']['run_id']) if ws['current'] else attempt
-    source = forms._owned(conn, base['source_draft_id'], user_id)
-    text = forms.parse_form(source['form_json']).authoring_entry.original_text
+    if feedback.get('base_version_id') not in (None, base['version_id']):
+        raise forms.AuthoringFormError('workspace_result_changed', 409)
+    source, _ = _exact_source(conn, ws, base, user_id=user_id, is_admin=is_admin)
+    text = source.authoring_entry.original_text
     conn.commit()
     suggestions = diagnose_workspace(conn, user_id=user_id, run_id=run_id, is_admin=is_admin, original_text=text,
                                     marks=selected, units=units)
@@ -386,7 +388,10 @@ def diagnose_feedback(conn, *, root_id, user_id, is_admin, expected_workspace_re
         raise forms.AuthoringFormError('workspace_result_changed', 409)
     feedback = ws['feedback'][run_id]
     old = [item for item in feedback['changes'] if item['mark_id'] not in mark_ids]
-    feedback['changes'] = old + merge_changes(text, selected, suggestions)
+    validator = getattr(adapter, 'validate_edit_span', None)
+    feedback['changes'] = old + merge_changes(text, selected, suggestions, old=old,
+        validate_edit_span=(lambda original, start, end: validator(original, base['shape'], start, end))
+        if validator else None)
     feedback['base_version_id'] = base['version_id']
     ws['active_attempt_key'] = None
     ws['workspace_revision'] += 1

@@ -190,20 +190,36 @@ def assess_revision_base(conn, preview):
         read_writing_excerpt=saved_writing_excerpt_reader(conn, str(run['user_id']), report)))
 
 
+def _section_quote_span(original, quote):
+    anchor = locate_quote(original, quote)
+    if anchor.status != 'unique':
+        raise AuthoringFormError('workspace_section_quote_changed', 409)
+    return anchor.start_utf16, anchor.end_utf16
+
+
+def _crosses_quote(start, end, quote_start, quote_end):
+    return start < quote_end and end > quote_start and (start < quote_start or end > quote_end)
+
+
+def validate_edit_span(original, shape, start, end):
+    try:
+        return not any(_crosses_quote(start, end, *_section_quote_span(original, quote))
+                       for section in shape['sections'] for quote in section['source_quotes'])
+    except AuthoringFormError:
+        return False
+
+
 def revise_form(form, shape, text, edits, file_ids):
     original = form.authoring_entry.original_text
     updated_sections = []
     for section in shape['sections']:
         quotes = []
         for quote in section['source_quotes']:
-            anchor = locate_quote(original, quote)
-            if anchor.status != 'unique':
-                raise AuthoringFormError('workspace_section_quote_changed', 409)
-            start, end = anchor.start_utf16, anchor.end_utf16
+            start, end = _section_quote_span(original, quote)
             contained = []
             for a, b, after, mark_id in edits:
                 if a < end and b > start:
-                    if a < start or b > end:
+                    if _crosses_quote(a, b, start, end):
                         raise AuthoringFormError('workspace_section_quote_changed', 409)
                     contained.append((a - start, b - start, after, mark_id))
             revised_quote = apply_edits(quote, contained)

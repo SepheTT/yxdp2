@@ -316,8 +316,10 @@ class TrialDiagnosisOutput(Tolerant):
 class WorkspaceDiagnosisSuggestion(BaseModel):
     model_config = {'extra': 'forbid'}
     mark_id: str = Field(max_length=64)
-    before: str | None = Field(default=None, max_length=4000)
-    after: str | None = Field(default=None, max_length=8000)
+    sentence_id: str | None = Field(default=None, max_length=64,
+        description='从 context.author_sentences 选要修改的一句的编号，无法定位就留空')
+    replacement: str | None = Field(default=None, max_length=8000,
+        description='替换所选原句的完整文字，保留不需修改的内容')
     disposition: Literal['edit', 'material', 'reference', 'clarify']
     reason_source: Literal['author', 'run', 'version']
     evidence: str = Field(max_length=500)
