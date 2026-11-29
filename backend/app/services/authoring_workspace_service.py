@@ -7,7 +7,7 @@ from psycopg.errors import UniqueViolation
 from psycopg.types.json import Jsonb
 
 from app.core.config import get_settings
-from app.core.database import fetch_one
+from app.core.database import fetch_all, fetch_one
 from app.services import authoring_form_service as forms
 from app.services.authoring_workspace_adapters import ADAPTERS
 from app.services.authoring_workspace_core import (
@@ -36,7 +36,22 @@ def _owned(conn, root_id, user_id, *, lock=False):
         raise forms.AuthoringFormError('workspace_not_found', 404)
     if row['state'] == 'archived':
         raise forms.AuthoringFormError('form_archived', 409)
-    return row, ws, ADAPTERS[ws['adapter_key']]
+    return row, ws, ADAPTERS.get(ws['adapter_key'])
+
+
+def require_adapter(adapter):
+    if adapter is None:
+        raise forms.AuthoringFormError('workspace_adapter_required', 409)
+    return adapter
+
+
+def unbound_form(form):
+    from app.schemas.authoring_form import AuthoringEntry, AuthoringFormInput
+    if (not isinstance(form, AuthoringFormInput) or not form.authoring_entry
+            or not form.authoring_entry.original_text.strip()):
+        raise forms.AuthoringFormError('form_describe_text_empty')
+    return AuthoringFormInput(name=form.name, basis_file_ids=form.basis_file_ids, assets=form.assets,
+                              authoring_entry=AuthoringEntry(original_text=form.authoring_entry.original_text))
 
 
 def _write(conn, row, ws, *, form=None):
@@ -56,14 +71,18 @@ def _expect(ws, expected):
 def create_workspace(conn, *, create_request_id, adapter_key, form, user_id, is_admin=False):
     require_workspace_writes()
     adapter = ADAPTERS.get(adapter_key)
-    if adapter is None:
+    if adapter_key is not None and adapter is None:
         raise forms.AuthoringFormError('workspace_entry_unsupported')
-    adapter.check_entry(is_admin=is_admin)
-    form = adapter.editable_form(form)
+    if adapter:
+        adapter.check_entry(is_admin=is_admin)
+    seed = getattr(adapter, 'creation_seed', None) if adapter else None
+    fields = seed(form) if seed else {}
+    form = adapter.editable_form(form) if adapter else unbound_form(form)
+    form_hash = digest([form.model_dump(), fields]) if fields else digest(form.model_dump())
     root = forms.create_form(conn, create_request_id=create_request_id, form=form,
-        user_id=user_id, is_admin=is_admin, _workspace=dict(adapter_key=adapter_key,
-            workspace_revision=0, create_digest=digest(form.model_dump()), materials={},
-            shape=None, attempts={}, active_attempt_key=None, current=None, review_target=None))
+        user_id=user_id, is_admin=is_admin, _workspace=dict(adapter_key=adapter_key, create_adapter_key=adapter_key,
+            workspace_revision=0, create_digest=form_hash, materials={},
+            shape=None, attempts={}, active_attempt_key=None, current=None, review_target=None, **fields))
     return forms.get_form(conn, form_draft_id=root['form_draft_id'], user_id=user_id, is_admin=is_admin)
 
 
@@ -73,6 +92,9 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
     require_workspace_writes()
     row, ws, adapter = _owned(conn, root_id, user_id, lock=True)
     _expect(ws, expected_workspace_revision)
+    if any(value is not None for value in (shape, materials, marks, choices, reference_delta, review_run_id,
+                                           cancel_reserved_key, feedback_run_id)):
+        require_adapter(adapter)
     if cancel_reserved_key is not None:
         attempt = ws['attempts'].get(cancel_reserved_key)
         if not attempt or cancel_reserved_key != ws['active_attempt_key'] or fetch_one(conn,
@@ -89,14 +111,15 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
     review_ready = False
     if review_run_id:
         review_attempt = _attempt_for_run(ws, review_run_id)
+        preview = _preview(conn, review_attempt, user_id=user_id, is_admin=is_admin)
         if (not ws['current'] or ws['current']['version_id'] != review_attempt['version_id']
-                or not _preview(conn, review_attempt, user_id=user_id, is_admin=is_admin)):
+                or not preview or not adapter.assess_run(preview)):
             raise forms.AuthoringFormError('workspace_review_target_changed', 409)
         review_ready = adapter.assess_review(conn, review_attempt['skill_id'], review_attempt['version_id'], review_run_id)
         if not review_ready:
             raise forms.AuthoringFormError('workspace_review_target_changed', 409)
     saved_form = forms.parse_form(row['form_json'])
-    editable = adapter.editable_form(form) if form is not None else saved_form
+    editable = (adapter.editable_form(form) if adapter else unbound_form(form)) if form is not None else saved_form
     forms.validate_file_references(conn, editable, user_id=user_id, is_admin=is_admin)
     if materials is not None:
         # The server resolves the revision when first selected and rechecks it on later writes.
@@ -106,6 +129,8 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
         _, ws['shape'] = adapter.prepare_form(editable, shape)
     elif editable.model_dump() != saved_form.model_dump():
         ws['shape'] = None
+        ws.pop('identification', None)
+        ws.pop('adapter_draft', None)
     if marks is not None or choices is not None or reference_delta is not None:
         attempt, _, units = _feedback_context(conn, ws, adapter, feedback_run_id, user_id=user_id, is_admin=is_admin)
         feedback = ws.setdefault('feedback', {}).setdefault(attempt['run_id'], {'marks': [], 'changes': []})
@@ -165,8 +190,10 @@ def _advance(conn, root_id, key, preview, *, user_id, is_admin, reviewable=False
     ws.update(current=pair, skill_id=attempt['skill_id'], review_target=target, review_eligible=reviewable,
               shape=attempt.get('shape', ws['shape']),
               workspace_revision=ws['workspace_revision'] + 1)
+    if finish := getattr(adapter, 'finish_attempt', None):
+        finish(ws, attempt)
     source = forms._owned(conn, attempt['source_draft_id'], user_id)
-    _write(conn, row, ws, form=ADAPTERS[ws['adapter_key']].editable_form(forms.parse_form(source['form_json'])))
+    _write(conn, row, ws, form=adapter.editable_form(forms.parse_form(source['form_json'])))
     conn.commit()
     return ws
 
@@ -177,6 +204,11 @@ def project_workspace(conn, row, *, user_id, is_admin):
     attempt = ws['attempts'].get(key)
     current = ws.get('current')
     writes_enabled = get_settings().feature_authoring_workspace_writes
+    adapter = ADAPTERS.get(ws['adapter_key'])
+    if adapter is None:
+        return dict(adapter_key=ws['adapter_key'], workspace_revision=ws['workspace_revision'],
+                    writes_enabled=writes_enabled, identification=ws.get('identification'), attempts=[], materials={},
+                    shape=None, current=None, review_target=None, feedback={}, views={})
     if writes_enabled and attempt and row['state'] != 'archived':
         try:
             preview = _preview(conn, attempt, user_id=user_id, is_admin=is_admin)
@@ -184,11 +216,9 @@ def project_workspace(conn, row, *, user_id, is_admin):
             preview = None
         if preview is not None and preview['status'] not in ACTIVE and (
                 not current or current['run_id'] != attempt['run_id']):
-            if ADAPTERS[ws['adapter_key']].assess_run(preview):
-                adapter = ADAPTERS[ws['adapter_key']]
+            if adapter.assess_run(preview):
                 qualified = adapter.assess_review(conn, attempt['skill_id'], attempt['version_id'], attempt['run_id'])
                 ws = _advance(conn, ws['root_id'], key, preview, user_id=user_id, is_admin=is_admin, reviewable=qualified)
-    adapter = ADAPTERS[ws['adapter_key']]
     materials = {}
     for slot, ref in ws['materials'].items():
         try:
@@ -230,7 +260,7 @@ def project_workspace(conn, row, *, user_id, is_admin):
     views = {}
     feedback = {}
     for run_id, preview in authorized_previews.items():
-        units = adapter.project_result(run_id, preview.get('result_view') or {})
+        units = adapter.project_preview(run_id, preview)
         views[run_id] = {'units': units, 'result_digest': result_digest(run_id, units)}
     for run_id, saved in ws.get('feedback', {}).items():
         if run_id not in views:
@@ -241,6 +271,19 @@ def project_workspace(conn, row, *, user_id, is_admin):
             change if change['mark_id'] not in stale else
             dict(mark_id=change['mark_id'], choice='skip' if change.get('choice') == 'skip' else None)
             for change in saved.get('changes', [])])
+        refs = feedback[run_id].pop('diagnosis_audit_refs', [])
+        if refs:
+            # The preview above rechecks run and material access on every read.
+            rows = fetch_all(conn, """SELECT source_id, logical_call_id,
+                generation_params_json->'workspace_diagnosis_response' AS raw_response
+                FROM llm_call_audit WHERE source_kind='sandbox' AND user_id=%s AND run_id=%s
+                AND source_id=ANY(%s) AND source_id LIKE %s ORDER BY created_at, retry_index""",
+                (user_id, run_id, [ref['source_id'] for ref in refs],
+                 f'general_authoring:trial_diagnosis:{ws["root_id"]}:%'))
+            refs_by_id = {ref['source_id']: ref for ref in refs}
+            feedback[run_id]['diagnoses'] = [dict(mark_ids=refs_by_id[call['source_id']]['mark_ids'],
+                base_version_id=refs_by_id[call['source_id']]['base_version_id'],
+                logical_call_id=call['logical_call_id'], raw_response=call['raw_response']) for call in rows]
     comparison = None
     published = previously_published = False
     if current := ws['current']:
@@ -252,11 +295,13 @@ def project_workspace(conn, row, *, user_id, is_admin):
         if attempt['purpose'] == 'revision':
             before = attempt['base']['run_id']
             after = current['run_id']
-            if before in views and after in views:
+            if before in views and after in views and attempt['material'] == _attempt_for_run(ws, before)['material']:
                 comparison = dict(before_run_id=before, after_run_id=after,
                                   groups=adapter.compare_results(views[before]['units'], views[after]['units']))
+    project_adapter = getattr(adapter, 'project_workspace', None)
     return dict(adapter_key=ws['adapter_key'], workspace_revision=ws['workspace_revision'], materials=materials,
         writes_enabled=writes_enabled,
+        adapter_view=project_adapter(conn, row, ws, user_id=user_id, is_admin=is_admin) if project_adapter else None,
         shape=ws['shape'], current=ws['current'], review_target=ws['review_target'], review_eligible=bool(ws.get('review_eligible')), attempts=attempts,
         feedback=feedback, views=views, comparison=comparison, current_published=published,
         current_previously_published=previously_published)
@@ -310,7 +355,7 @@ def _feedback_context(conn, ws, adapter, run_id, *, user_id, is_admin):
     preview = _preview(conn, attempt, user_id=user_id, is_admin=is_admin)
     if not preview or preview['status'] in ACTIVE:
         raise forms.AuthoringFormError('workspace_result_pending', 409)
-    return attempt, preview, adapter.project_result(run_id, preview.get('result_view') or {})
+    return attempt, preview, adapter.project_preview(run_id, preview)
 
 
 def _stale_feedback(run_id, units, feedback):
@@ -361,8 +406,9 @@ def diagnose_feedback(conn, *, root_id, user_id, is_admin, expected_workspace_re
     require_workspace_writes()
     from app.services.authoring_trial_diagnose_service import diagnose_workspace
     row, ws, adapter = _owned(conn, root_id, user_id)
+    require_adapter(adapter)
     _expect(ws, expected_workspace_revision)
-    attempt, _, units = _feedback_context(conn, ws, adapter, run_id, user_id=user_id, is_admin=is_admin)
+    attempt, preview, units = _feedback_context(conn, ws, adapter, run_id, user_id=user_id, is_admin=is_admin)
     feedback = ws.get('feedback', {}).get(run_id, {})
     selected = [m for m in feedback.get('marks', []) if m['mark_id'] in mark_ids]
     if len(selected) != len(set(mark_ids)) or len(mark_ids) != len(selected):
@@ -374,11 +420,16 @@ def diagnose_feedback(conn, *, root_id, user_id, is_admin, expected_workspace_re
         return forms.get_form(conn, form_draft_id=root_id, user_id=user_id, is_admin=is_admin)
     mark_ids = {mark['mark_id'] for mark in selected}
     base = _attempt_for_run(ws, ws['current']['run_id']) if ws['current'] else attempt
-    source = forms._owned(conn, base['source_draft_id'], user_id)
-    text = forms.parse_form(source['form_json']).authoring_entry.original_text
+    if feedback.get('base_version_id') not in (None, base['version_id']):
+        raise forms.AuthoringFormError('workspace_result_changed', 409)
+    source, _ = _exact_source(conn, ws, base, user_id=user_id, is_admin=is_admin)
+    text = source.authoring_entry.original_text
     conn.commit()
+    audit_source_id = f'general_authoring:trial_diagnosis:{root_id}:{uuid4().hex}'
+    digest_preview = getattr(adapter, 'diagnostic_summary', None)
     suggestions = diagnose_workspace(conn, user_id=user_id, run_id=run_id, is_admin=is_admin, original_text=text,
-                                    marks=selected, units=units)
+                                    marks=selected, units=units, audit_source_id=audit_source_id,
+                                    **({'authorized_digest': digest_preview(preview)} if digest_preview else {}))
     row, ws, adapter = _owned(conn, root_id, user_id, lock=True)
     _expect(ws, expected_workspace_revision)
     _, _, live_units = _feedback_context(conn, ws, adapter, run_id, user_id=user_id, is_admin=is_admin)
@@ -386,7 +437,12 @@ def diagnose_feedback(conn, *, root_id, user_id, is_admin, expected_workspace_re
         raise forms.AuthoringFormError('workspace_result_changed', 409)
     feedback = ws['feedback'][run_id]
     old = [item for item in feedback['changes'] if item['mark_id'] not in mark_ids]
-    feedback['changes'] = old + merge_changes(text, selected, suggestions)
+    validator = getattr(adapter, 'validate_edit_span', None)
+    feedback['changes'] = old + merge_changes(text, selected, suggestions, old=old,
+        validate_edit_span=(lambda original, start, end: validator(original, base['shape'], start, end))
+        if validator else None)
+    feedback.setdefault('diagnosis_audit_refs', []).append(dict(source_id=audit_source_id,
+        base_version_id=base['version_id'], mark_ids=[mark['mark_id'] for mark in selected]))
     feedback['base_version_id'] = base['version_id']
     ws['active_attempt_key'] = None
     ws['workspace_revision'] += 1
@@ -412,7 +468,11 @@ def _exact_source(conn, ws, attempt, *, user_id, is_admin):
     basis = reference_scope._trial_basis(version)
     if basis is None:
         raise forms.AuthoringFormError('workspace_reference_changed', 409)
-    return forms.parse_form(generation['source_form']), basis
+    form = forms.parse_form(generation['source_form'])
+    adapter = require_adapter(ADAPTERS.get(ws['adapter_key']))
+    if not adapter.verify_version_source(version, source, row, generation, form):
+        raise forms.AuthoringFormError('workspace_source_changed', 409)
+    return form, basis
 
 
 def _current_revision_feedback(conn, ws, adapter, attempt, *, user_id, is_admin):
@@ -436,7 +496,7 @@ def _current_revision_feedback(conn, ws, adapter, attempt, *, user_id, is_admin)
     return feedback
 
 
-def _revision_source(conn, ws, adapter, current_attempt, *, user_id, is_admin):
+def revision_inputs(conn, ws, adapter, current_attempt, *, user_id, is_admin):
     feedback = _current_revision_feedback(conn, ws, adapter, current_attempt, user_id=user_id, is_admin=is_admin)
     form, basis = _exact_source(conn, ws, current_attempt, user_id=user_id, is_admin=is_admin)
     delta = feedback.get('reference_delta', {})
@@ -452,10 +512,21 @@ def _revision_source(conn, ws, adapter, current_attempt, *, user_id, is_admin):
     original = form.authoring_entry.original_text
     edits = confirmed_edits(original, feedback.get('changes', []))
     text = apply_edits(original, edits)
+    return form, text, edits, file_ids, prior, feedback
+
+
+def _revision_source(conn, ws, adapter, current_attempt, *, user_id, is_admin):
+    form, text, edits, file_ids, prior, feedback = revision_inputs(
+        conn, ws, adapter, current_attempt, user_id=user_id, is_admin=is_admin)
+    original = form.authoring_entry.original_text
+    if prepare := getattr(adapter, 'prepare_revision', None):
+        prepared, shape, source_fields = prepare(conn, ws, current_attempt, form, text, file_ids, feedback,
+                                                user_id=user_id, is_admin=is_admin)
+        return prepared, shape, prior, source_fields
     if text == original and set(file_ids) == set(form.basis_file_ids):
-        return None, None, None
+        return None, None, None, None
     prepared, shape = adapter.revise_form(form, current_attempt['shape'], text, edits, file_ids)
-    return prepared, shape, prior
+    return prepared, shape, prior, None
 
 
 def reserve_attempt(conn, *, root_id, user_id, is_admin, request_key, expected_workspace_revision, purpose,
@@ -469,6 +540,7 @@ def reserve_attempt(conn, *, root_id, user_id, is_admin, request_key, expected_w
             # Approval takes the skill lock before the workspace lock.
             fetch_one(conn, 'SELECT skill_id FROM skills WHERE skill_id=%s FOR SHARE', (skill_id,))
     row, ws, adapter = _owned(conn, root_id, user_id, lock=True)
+    require_adapter(adapter)
     request_hash = digest([expected_workspace_revision, purpose, base_version_id, base_run_id])
     if attempt := ws['attempts'].get(request_key):
         if attempt['request_digest'] != request_hash:
@@ -498,8 +570,15 @@ def reserve_attempt(conn, *, root_id, user_id, is_admin, request_key, expected_w
     shape = ws['shape']
     previous = _attempt_for_run(ws, base_run_id) if base else None
     if purpose == 'revision':
+        active_key = ws['active_attempt_key']
+        active = ws['attempts'].get(active_key)
+        if (active and active['purpose'] == 'revision' and active['base'] == base and not active.get('cancelled')
+                and not fetch_one(conn, 'SELECT run_id FROM general_runs WHERE run_id=%s', (active['run_id'],))):
+            # A refreshed client can still reach the same unstarted reservation.
+            conn.commit()
+            return dict(active, request_key=active_key)
         material = previous['material']
-        prepared, shape, members = _revision_source(conn, ws, adapter, previous, user_id=user_id, is_admin=is_admin)
+        prepared, shape, members, source_fields = _revision_source(conn, ws, adapter, previous, user_id=user_id, is_admin=is_admin)
         if prepared is None:
             conn.commit()
             return dict(no_change=True, run_id=base_run_id)
@@ -507,6 +586,7 @@ def reserve_attempt(conn, *, root_id, user_id, is_admin, request_key, expected_w
             version=dict(skill_id=previous['skill_id'], version_id=base_version_id), members=members,
             source_draft_id=previous['source_draft_id']),
             reference_baseline=reference_scope.baseline(conn, previous['skill_id']))
+        source_meta.update(source_fields or {})
     elif purpose == 'secondary':
         material = ws['materials'].get('secondary')
         if material and material['material_id'] == previous['material']['material_id']:
@@ -519,7 +599,11 @@ def reserve_attempt(conn, *, root_id, user_id, is_admin, request_key, expected_w
             raise forms.AuthoringFormError('workspace_material_unchanged', 409)
         shape = previous['shape']
     else:
-        prepared, shape = adapter.prepare_form(forms.parse_form(row['form_json']), shape)
+        form = forms.parse_form(row['form_json'])
+        if prepare := getattr(adapter, 'prepare_initial', None):
+            prepared, shape, source_meta = prepare(conn, ws, form, material, user_id=user_id, is_admin=is_admin)
+        else:
+            prepared, shape = adapter.prepare_form(form, shape)
     if material is None:
         raise forms.AuthoringFormError('workspace_material_required', 409)
     adapter.resolve_material(conn, material, user_id=user_id)
@@ -536,6 +620,8 @@ def reserve_attempt(conn, *, root_id, user_id, is_admin, request_key, expected_w
             user_id=user_id, is_admin=is_admin, _workspace_source=dict(root_id=root_id, request_key=request_key))
         attempt['source_draft_id'] = source['form_draft_id']
         if source_meta:
+            if source_context := getattr(adapter, 'source_context_hash', None):
+                attempt['source_context_hash'] = source_context(source_meta)
             conn.execute('UPDATE authoring_form_drafts SET generation_json=%s WHERE form_draft_id=%s',
                          (Jsonb(source_meta), source['form_draft_id']))
     ws['attempts'][request_key] = attempt
@@ -548,25 +634,13 @@ def reserve_attempt(conn, *, root_id, user_id, is_admin, request_key, expected_w
 
 
 def _prepare_version(conn, root_id, request_key, attempt, *, user_id, is_admin):
-    from app.services import authoring_form_compile_service as compile_form
-    from app.services.authoring_assist_service import confirm_form_shape
+    _, _, adapter = _owned(conn, root_id, user_id)
+    require_adapter(adapter)
     source_id = attempt['source_draft_id']
     source = forms._owned(conn, source_id, user_id, for_update=True)
     if (source.get('assist_json') or {}).get('workspace_source') != dict(root_id=root_id, request_key=request_key):
         raise forms.AuthoringFormError('workspace_source_changed', 409)
-    form = forms.parse_form(source['form_json'])
-    revision = source['revision']
-    if not form.author_shape_confirmation:
-        confirmed = confirm_form_shape(conn, form_draft_id=source_id, expected_revision=revision,
-            shape=form.author_shape, user_id=user_id, is_admin=is_admin, _workspace=True)
-        revision = confirmed['revision']
-    prepared = compile_form.prepare_form(conn, form_draft_id=source_id, expected_revision=revision,
-        user_id=user_id, is_admin=is_admin, _workspace=True)
-    if prepared.get('issues') or not prepared.get('prepared_hash'):
-        raise forms.AuthoringFormError('workspace_prepare_failed', detail=prepared.get('issues') or 'workspace_prepare_failed')
-    applied = compile_form.generate_form(conn, form_draft_id=source_id, expected_revision=revision,
-        prepared_hash=prepared['prepared_hash'], checks_review_hash=prepared['checks_review_hash'],
-        user_id=user_id, is_admin=is_admin, _workspace=True)
+    applied = adapter.prepare_version(conn, source, user_id=user_id, is_admin=is_admin)
     version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
                         (applied['skill_id'], applied['version_id']))
     basis = reference_scope._trial_basis(version or {})
@@ -574,6 +648,7 @@ def _prepare_version(conn, root_id, request_key, attempt, *, user_id, is_admin):
     row, ws, _ = _owned(conn, root_id, user_id, lock=True)
     attempt = ws['attempts'][request_key]
     attempt.update(version_id=applied['version_id'], skill_id=applied['skill_id'], reference_readiness=readiness)
+    _exact_source(conn, ws, attempt, user_id=user_id, is_admin=is_admin)
     _write(conn, row, ws)
     conn.commit()
     return attempt
@@ -584,7 +659,7 @@ async def start_attempt(conn, *, root_id, actor, **payload):
     from app.api.v1.skill_test import start_saved_version_preview
     user_id, is_admin = actor.user_id, actor.is_admin
     attempt = reserve_attempt(conn, root_id=root_id, user_id=user_id, is_admin=is_admin, **payload)
-    request_key = payload['request_key']
+    request_key = attempt.get('request_key', payload['request_key'])
     if attempt.get('no_change'):
         return None, attempt['run_id']
     if not attempt.get('version_id'):
@@ -615,12 +690,14 @@ async def start_attempt(conn, *, root_id, actor, **payload):
             raise forms.AuthoringFormError('workspace_attempt_superseded', 409)
     version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
                         (attempt['skill_id'], attempt['version_id']))
-    source = forms._owned(conn, attempt['source_draft_id'], user_id)
     if not version:
         raise forms.AuthoringFormError('workspace_source_changed', 409)
+    source, basis = _exact_source(conn, ws, attempt, user_id=user_id, is_admin=is_admin)
+    if validate := getattr(adapter, 'validate_trial_basis', None):
+        validate(conn, basis, attempt, user_id=user_id, is_admin=is_admin)
     material = adapter.resolve_material(conn, attempt['material'], user_id=user_id)
     args = preview_call(skill_id=attempt['skill_id'], version_id=attempt['version_id'], version=version, material=material, adapter=adapter,
-                        author_text=forms.parse_form(source['form_json']).authoring_entry.original_text)
+                        author_text=source.authoring_entry.original_text)
     try:
         response = await start_saved_version_preview(conn, *args, current_user=actor,
             reserved_run_id=attempt['run_id'], expected_material_revision=material['source_revision'])

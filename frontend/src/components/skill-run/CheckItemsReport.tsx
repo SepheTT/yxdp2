@@ -1,6 +1,7 @@
 "use client";
 import type {CheckCompletionValue} from "@/lib/check-result-completion";
 import type {ResultDisplay} from "@/lib/result-visibility";
+import type {RecordCitationLocation} from "@/lib/patient-record-location";
 import type {OriginalSource} from "./ReportSources";
 import {PacketCheckItemsReport} from "./PacketCheckItemsReport";
 import type {PacketResultSummary} from "./packet-result-model";
@@ -34,10 +35,10 @@ export type CheckItemsReportValue = {
   coverage_snapshot?: {local_rule_snapshot?: {skill_rule_basis?: string}; object_ids?: string[]; check_ids?: string[];
     checks?: {check_id: string; label: string}[];
     objects?: {object_id: string; name?: string; raw_fields?: Record<string, unknown>;
-      sources?: {source_date?: string | null}[];
-      members?: {data_type?: string; raw_fields?: Record<string, unknown>; sources?: {source_date?: string | null}[]}[]}[];
+      sources?: RecordCitationLocation[];
+      members?: {row_id?: string; data_type?: string; raw_fields?: Record<string, unknown>; sources?: RecordCitationLocation[]}[]}[];
     packet_v2?: {answer_contract?: {label_aliases: Record<string, string>}; [key: string]: unknown}};
-  preparation_coverage?: {target_selection?: {decisions?: {object_id: string; state: string}[]; counts?: {candidate:number;included:number;excluded:number;unknown:number}}; narrative?: {counts?: {rejected?: number}; segments?: {status: string}[]};
+  preparation_coverage?: {target_selection?: {schema_version?: string; decisions?: {object_id: string; state: string; reason?: string}[]; counts?: {candidate:number;included:number;excluded:number;unknown:number}}; narrative?: {counts?: {rejected?: number}; segments?: {status: string}[]};
     background_delivery?: {referenced_count:number;not_used_count:number;unread_count:number;all_retained_fallback:boolean;
       candidates:{row_id:string;name:string|null;source:string;time:(string|null)[];reason:string;referenced:boolean;unread:boolean}[]}};
   encounter_ref?: { encounter_id: string; version_id: string }; items: CheckItem[];

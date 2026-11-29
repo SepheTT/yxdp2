@@ -1,6 +1,6 @@
 """Small, creation-only inputs. No host receipts or platform policy are writable."""
 from typing import Annotated, Literal, Union
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 Text = Annotated[str, Field(strict=True, max_length=262144)]
 Id = Annotated[str, Field(strict=True, min_length=1, max_length=200, pattern=r'^[A-Za-z0-9_.:-]+$')]
@@ -127,3 +127,16 @@ class Core9(CoreInput):
 
 
 CoreAnswer = Annotated[Union[Core1, Core2, Core3, Core4, Core5, Core6, Core7, Core8, Core9, Core10], Field(discriminator='key')]
+
+
+class CoreSuggestion(Input):
+    answer: CoreAnswer
+    quote: str = Field(max_length=262144)
+    evidence: dict[str, str] = Field(default_factory=dict, max_length=200)
+    key: str | None = Field(default=None, max_length=3)
+
+    @model_validator(mode='after')
+    def consistent_key(self):
+        if self.key is not None and self.key != self.answer.key:
+            raise ValueError('suggestion_key_mismatch')
+        return self

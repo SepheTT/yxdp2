@@ -218,7 +218,22 @@ export function displayFindingProse(text: string) {
 
 export function buildPacketResultModel(report: CheckItemsReportValue) {
   const snapshot = report.coverage_snapshot, target = report.preparation_coverage?.target_selection;
-  const excluded = new Set(target?.decisions?.filter(decision => decision.state === 'excluded').map(decision => decision.object_id));
+  const scopeDecisions = new Map(target?.schema_version === 'target-selection/v2'
+    ? target.decisions?.filter(decision => decision.state === 'unknown').map(decision => [decision.object_id, decision])
+    : []);
+  const scopeUnconfirmed = (snapshot?.objects || []).flatMap(obj => {
+    const decision = scopeDecisions.get(obj.object_id);
+    if (!decision) return [];
+    return (obj.members?.length ? obj.members : [obj]).map((row, index) => {
+      const sources = row.sources || [];
+      const raw = row.raw_fields?.content;
+      return {id: `${obj.object_id}:${index}`, name: obj.name || '未识别来源条目',
+        label: frozenRecordLabel(row.raw_fields ? [row.raw_fields] : [], sources.map(source => source.source_date)),
+        original: typeof raw === 'string' ? raw : '', sources, reason: decision.reason};
+    });
+  });
+  const excluded = new Set(target?.decisions?.filter(decision =>
+    decision.state === 'excluded' || scopeDecisions.has(decision.object_id)).map(decision => decision.object_id));
   const items = report.items || [];
   const itemIds = new Set(items.map(item => item.object_id));
   const frozenIds = snapshot?.object_ids || snapshot?.objects?.map(object => object.object_id) || [];
@@ -276,7 +291,7 @@ export function buildPacketResultModel(report: CheckItemsReportValue) {
     objects.length * aspects.length - [...rows.values()].reduce((sum, cells) => sum + cells.size, 0));
   const unfinishedCount = Math.max(unfinished.length + missing, report.completion?.uncompleted_pairs ?? 0,
     report.completion?.host_missing_pairs ?? 0);
-  return {layered, objects, aspects, rows, entries, counts, issues, manual, unfinished, unfinishedCount};
+  return {layered, objects, aspects, rows, entries, counts, issues, manual, unfinished, unfinishedCount, scopeUnconfirmed};
 }
 
 export function findingCount(groups: Finding[]) {
@@ -329,12 +344,12 @@ export function reportSummary(report: CheckItemsReportValue, model: ReturnType<t
   else if (issues.groups) heading = manual.groups ? `${problemText}，另有 ${manualText}` : problemText;
   else if (model.unfinishedCount || completion?.state === 'incomplete' || !completion && report.completion.status === 'not_completed')
     heading = manual.groups ? `检查未完成，已有 ${manualText}` : '检查未完成';
-  else if (empty && complete) heading = '未找到符合条件的对象';
+  else if (empty && complete) heading = model.scopeUnconfirmed.length ? '暂无已确认的检查对象' : '未找到符合条件的对象';
   else if (excluded && complete) heading = '本次检查均不涉及';
   else if (manual.groups && complete) heading = `未发现问题，${manualText}`;
   else if (model.counts.no_concern) {
     const scopeUnconfirmed = !complete || completion?.can_claim_clear === false;
-    heading = scopeUnconfirmed || referenceGap || authorUnverified ? '已检查项中未见问题' : '未发现问题';
+    heading = scopeUnconfirmed || model.scopeUnconfirmed.length || referenceGap || authorUnverified ? '已检查项中未见问题' : '未发现问题';
     if (manual.groups) heading += `，${manualText}`;
     if (scopeUnconfirmed) scopeReview = completion?.scope_note || '尚未确认是否已覆盖全部检查范围。';
   } else if (manual.groups) heading = manualText;

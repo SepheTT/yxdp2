@@ -494,8 +494,10 @@ def report(snapshot, qualified, findings, missing_reasons=None, metadata=None):
     items, floor, missing = [], [], []
     objects = {o['object_id']:o for o in snapshot['objects']}
     checks = {c['check_id']:c for c in snapshot['checks']}
-    from app.services.packet_target_selection import active_pairs
-    for oid,cid in active_pairs(snapshot,(coverage or {}).get('target_selection')):
+    from app.services.packet_target_selection import SCHEMA, active_pairs
+    selection = (coverage or {}).get('target_selection') or {}
+    scope_unconfirmed = selection.get('schema_version') == SCHEMA and selection['counts']['unknown'] > 0
+    for oid,cid in active_pairs(snapshot,selection or None):
         key = oid, cid
         if key in qualified:
             item, record = deepcopy(qualified[key]), deepcopy(findings[key])
@@ -515,7 +517,8 @@ def report(snapshot, qualified, findings, missing_reasons=None, metadata=None):
     manual = sum(i['clinical_result'] == 'manual_required' for i in items)
     issue = any(i['conclusion_code'] == 'issue' and i['adoption_status'] == 'adopted' for i in items)
     verdict = ('不适用' if items and host == len(items) else '发现问题' if issue else
-        '部分未完成' if uncompleted else '需人工核对' if manual else '未见问题' if items else '无对象')
+        '部分未完成' if uncompleted else '需人工核对' if manual else '未见问题' if items else
+        '范围未能确认' if scope_unconfirmed else '无对象')
     if issue and uncompleted:
         verdict += f'，另有{uncompleted}项未完成'
     completion = dict(status='complete' if not uncompleted else 'partial' if completed else 'not_completed',
@@ -605,6 +608,19 @@ def render(saved):
     lines = [saved['overall_verdict'], f"已完成 {c['resolved_pairs']}/{c['expected_pairs']} 项；"
         f"模型 {c['model_pairs']}，宿主不适用 {c['host_pairs']}，未完成 {c['uncompleted_pairs']}，主动待人工 {c['clinical_manual_pairs']}",
         '证据提示不等于临床判断已证实；临床结论待人工审核。']
+    from app.services.packet_target_selection import SCHEMA
+    selection = (saved.get('preparation_coverage') or {}).get('target_selection') or {}
+    if selection.get('schema_version') == SCHEMA and selection['counts']['unknown']:
+        objects = {obj['object_id']: obj for obj in saved['coverage_snapshot']['objects']}
+        lines.append(f"范围未能确认 {selection['counts']['unknown']} 条，请人工核对。")
+        for decision in selection['decisions']:
+            if decision['state'] != 'unknown':
+                continue
+            obj = objects[decision['object_id']]
+            for row in obj['members']:
+                raw = row['raw_fields'].get('content')
+                label = raw if isinstance(raw, str) and raw.strip() else obj['name']
+                lines.append(f"原行 {label} · {decision['reason']}")
     preparation = (saved.get('preparation_coverage') or {}).get('narrative')
     background = (saved.get('preparation_coverage') or {}).get('background_delivery')
     if background:

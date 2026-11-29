@@ -1108,6 +1108,9 @@ def summary(conn, run_id, *, user_id):
         ledger_not_applicable=sum(i['ledger_status'] == 'not_applicable' for i in projected),
         counts_unknown=sum(i['issue_count'] is None for i in projected),
         scope_undetermined=sum(i['expected_complete'] is False for i in projected))
+    if any('checked_object_count' in item for item in projected):
+        for key in ('checked_object_count', 'scope_unconfirmed_count'):
+            counts[key] = sum(item.get(key, 0) for item in projected)
     from app.services.decision_runtime_service import batch_projection
     from app.services.decision_result_presentation import batch_rules
     rules = batch_rules(conn, run_id, projected) if marker.get('decision_rules') else None
@@ -1379,10 +1382,12 @@ def project_check_items(result, item, child, report):
         result.update(status='failed',error_code='workflow_batch_report_invalid',safe_reason='逐项合同无法验证')
         return result
     rows=report['items']; c=report['completion']
-    scope=bool(rows) and all(r['conclusion_code'] in ('not_applicable','out_of_scope') for r in rows)
+    selection = (report.get('preparation_coverage') or {}).get('target_selection') or {}
+    unconfirmed = sum(d['state'] == 'unknown' for d in selection.get('decisions', []))
+    scope=not unconfirmed and bool(rows) and all(r['conclusion_code'] in ('not_applicable','out_of_scope') for r in rows)
     result.update(status='not_applicable' if scope else {'complete':'success','partial':'partial','not_completed':'not_completed'}[c['status']],
         report_url='/skill-runs/'+child['run_id'],analysis_completion='completed' if c['status']=='complete' else c['status'],
-        ledger_status='complete' if c['status']=='complete' else 'partial',expected_complete=True,
+        ledger_status='complete' if c['status']=='complete' else 'partial',expected_complete=not unconfirmed,
         clinical_review_status=report['clinical_review_status'],check_items=deepcopy(rows),completion=deepcopy(c),
         evidence_floor=deepcopy(report['evidence_floor']),schema_version=report['schema_version'],
         coverage_snapshot=deepcopy(report['coverage_snapshot']),error_code=None,safe_reason=None)
@@ -1399,10 +1404,16 @@ def project_check_items(result, item, child, report):
         out_of_scope_pairs=c['counts']['out_of_scope'],not_applicable_pairs=c['counts']['not_applicable'],
         record_evidence_status='partial' if any(r['basis_status']['object_original']!='verified' for r in rows) else 'verified',
         basis_status='partial' if any(r['basis_status']['reference_original'] not in ('verified','not_required') for r in rows) else 'verified')
-    groups={o:[r for r in rows if r['object_id']==o] for o in report['coverage_snapshot']['object_ids']}
-    result['not_checked_count']=sum(any(r['conclusion_code']=='not_checked' for r in rs) for rs in groups.values())
-    result['not_applicable_count']=sum(all(r['conclusion_code'] in ('not_applicable','out_of_scope') for r in rs) for rs in groups.values())
-    result['checked_ok_count']=sum(all(r['conclusion_code']=='no_concern' for r in rs) for rs in groups.values())
+    groups = {}
+    for row in rows:
+        groups.setdefault(row['object_id'], []).append(row['conclusion_code'])
+    # The validated ledger can include completed checks on v1 scope-unknown objects.
+    result['not_checked_count'] = sum('not_checked' in codes for codes in groups.values())
+    result['not_applicable_count'] = sum(all(code in ('not_applicable', 'out_of_scope') for code in codes)
+                                         for codes in groups.values())
+    result['checked_ok_count'] = sum(all(code == 'no_concern' for code in codes) for codes in groups.values())
+    result['checked_object_count'] = sum(any(code != 'not_checked' for code in codes) for codes in groups.values())
+    result['scope_unconfirmed_count'] = unconfirmed
     result['class_confirmation_count']=0
     result['unfinished_scope']=[r['object_name']+' · '+r['check_label']+'：'+r['reason'] for r in rows if r['conclusion_code'] in ('manual_required','not_checked')]
     result['summary_notes']=[f"逐项：{c['resolved_pairs']}/{c['expected_pairs']} 已核对；需人工 {c['counts']['manual_required']}；宿主补缺 {c['host_missing_pairs']}；待药师审核"]

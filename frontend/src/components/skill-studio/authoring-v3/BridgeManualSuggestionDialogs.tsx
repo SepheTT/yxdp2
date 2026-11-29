@@ -197,7 +197,7 @@ export function BridgeManualMaterialDialog({data,value,disabled,onClose,onSubmit
         {targetClass && <label className="bl-check">
           <input type="checkbox" disabled={disabled} checked={purpose} onChange={event => choosePurpose(event.target.checked)} />用“{targetClass.class_name}”确定检查哪些记录
         </label>}
-        {withoutReferences && purpose && <p className="bl-help-text">按药品说明书分类核实，核不实的记录保留检查。</p>}
+        {withoutReferences && purpose && <p className="bl-help-text">按药品说明书分类核实。范围无法确认的记录会单列，请人工核对。</p>}
         {withoutReferences && !purpose && drugLabelBackgroundSources.length > 0 && <fieldset disabled={disabled} className="bl-choices">
           <legend>怎样识别这个类别</legend>
           {(['author_definition','drug_label'] as const).map(option => <label className="bl-check" key={option}>

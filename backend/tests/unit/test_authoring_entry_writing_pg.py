@@ -6,12 +6,25 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
-from app.schemas.authoring_form import AuthoringFormInput
+from app.schemas.authoring_form import AuthoringFormInput, WorkflowFormInput
 from app.services import authoring_form_compile_service as compile
 from app.services import authoring_form_service as forms
 from app.services import authoring_assist_service as assist
 from tests.unit.test_authoring_entry_writing import writing_form
 from tests.unit import test_authoring_form_pg as fixture
+
+
+def create_workflow_writing_child(conn, raw, *, user_id, is_admin=False):
+    from app.services.workflow_form_service import create_return_context
+
+    parent = forms.create_form(conn, create_request_id=str(uuid4()), user_id=user_id, is_admin=is_admin,
+        form=WorkflowFormInput(mode='workflow', cards=dict(schema_version='workflow_cards/v1', form_revision=0,
+            steps=[dict(step_id='report', description='准备报告')])))
+    context = create_return_context(conn, form_draft_id=parent['form_draft_id'], expected_revision=parent['revision'],
+        request_id=str(uuid4()), step_id='report', user_id=user_id, is_admin=is_admin)
+    child = forms.get_form(conn, form_draft_id=context['child_form_draft_id'], user_id=user_id, is_admin=is_admin)
+    return forms.update_form(conn, form_draft_id=child['form_draft_id'], expected_revision=child['revision'],
+        form=AuthoringFormInput.model_validate(raw), user_id=user_id, is_admin=is_admin)
 
 
 class WritingDraftPGTests(unittest.TestCase):
@@ -20,8 +33,19 @@ class WritingDraftPGTests(unittest.TestCase):
     setUp = fixture.AuthoringFormPGTests.setUp
     connection = fixture.AuthoringFormPGTests.connection
     client = fixture.AuthoringFormPGTests.client
-    create = fixture.AuthoringFormPGTests.create
     path = fixture.AuthoringFormPGTests.path
+
+    def create(self, form=None, client=None, request_id=None):
+        if not forms.legacy_writing_form(form or {}):
+            return fixture.AuthoringFormPGTests.create(self, form, client, request_id)
+        with self.connection() as conn:
+            return create_workflow_writing_child(conn, form, user_id=self.owner)
+
+    def test_ordinary_writing_create_is_read_only(self):
+        response = self.client().post('/api/v1/general-authoring/forms',
+            json={'create_request_id': str(uuid4()), 'form': writing_form().model_dump()})
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()['detail']['code'], 'legacy_writing_read_only')
 
     def save(self, draft, form):
         with self.connection() as conn:

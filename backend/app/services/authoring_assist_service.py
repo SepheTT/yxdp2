@@ -132,11 +132,13 @@ def _norm(value) -> str:
 
 
 def _call(conn, output_model, context, *, user_id, purpose, llm_client=None, error_formatter=None, format_attempts=2,
-          retry_exceptions=None, max_attempts=None, accept_parsed_json=False, request_admission=None):
+          retry_exceptions=None, max_attempts=None, accept_parsed_json=False, request_admission=None,
+          audit_context=None):
     """Bounded tries on the exact route; subsequent tries see compact format feedback."""
     resolved = sessions._assert_route_stable(conn, {})
     client = llm_client or LLMClient()
     source = dict(source_kind='sandbox', source_id=f'general_authoring:{purpose}_{uuid4().hex}', user_id=user_id)
+    source.update(audit_context or {})
     last = None
     for _ in range(format_attempts):
         try:
@@ -636,6 +638,7 @@ def confirm_form_shape(conn, *, form_draft_id, expected_revision, shape, user_id
     if forms.is_question_form(row):
         return forms.confirm_question_shape(conn, form_draft_id=form_draft_id, expected_revision=expected_revision,
             shape=shape, user_id=user_id, is_admin=is_admin, group_confirmation=group_confirmation)
+    forms.require_writing_entry(conn, row, row['form_json'], internal=_workspace)
     form = _current_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision, user_id=user_id)
     shape = AuthorShape.model_validate(shape)
     from app.services.authoring_writing import require_writing_form

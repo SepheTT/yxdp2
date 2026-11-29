@@ -385,6 +385,35 @@ class TestLLMClientDeterminism(unittest.TestCase):
             response_schema,
         )
 
+    def test_workspace_diagnosis_audits_original_before_resolving_separate_submissions(self) -> None:
+        from app.llm.client import LLMClient
+        from app.schemas.authoring_assist import WorkspaceDiagnosisOutput
+
+        client = LLMClient.__new__(LLMClient)
+        client.settings = _settings()
+        client._http = _FakeHttp()
+        name = "submit_trial_diagnosis_v1"
+        good_suggestions = [
+            {"mark_id": "M1", "sentence_id": "S1", "replacement": "新句一。"},
+            {"mark_id": "M2", "sentence_id": "S2", "replacement": "新句二。"},
+        ]
+        arguments = [json.dumps({"suggestions": [good_suggestions[0]]}), "invalid-json",
+                     json.dumps({"suggestions": [0, good_suggestions[1]]})]
+        choices = [{"finish_reason": "tool_calls", "message": {"content": None, "tool_calls": [
+            {"function": {"name": name, "arguments": arg}} for arg in arguments
+        ]}}]
+        response = httpx.Response(200, json={"choices": choices}, request=httpx.Request("POST", "https://example.test"))
+        route = SimpleNamespace(model_name="qwen3.6-35b-a3b", api_base="https://example.test/v1", api_key="fake",
+            model_id="m", model_alias="m", provider_id="p", config_version=1)
+        with patch('app.llm.client.assert_exact_resolved_provider', return_value=route), \
+                patch('app.llm.client.guarded_post', return_value=response), \
+                patch.object(client, '_record_attempt_audit') as audit:
+            result, _ = client.call_structured_exact(task_name="general_capability_authoring_v1", resolved=route,
+                output_model=WorkspaceDiagnosisOutput, context={}, max_attempts=1)
+        self.assertEqual(result['suggestions'], [good_suggestions[0], 0, good_suggestions[1]])
+        self.assertEqual(audit.call_count, 1)
+        self.assertEqual(audit.call_args.kwargs['workspace_response'], {'choices': choices})
+
     def test_remote_payload_can_use_per_call_overrides_without_deterministic_mode(self) -> None:
         from app.llm.client import LLMClient, _generation_controls
 

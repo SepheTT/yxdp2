@@ -20,7 +20,7 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from app.llm.client import LLMClient
-from app.schemas.authoring_form import FormDescribeOutput
+from app.schemas.authoring_form import FormDescribeOutput, WorkspaceDescribeOutput
 from app.services import general_authoring_session_service as sessions
 from app.services.authoring_form_service import AuthoringFormError
 
@@ -249,7 +249,7 @@ def _fallback(text: str, output: dict | None, reason: str) -> dict:
     return _result(output, {key: text if key == 'purpose' else '' for key in SECTION_KEYS}, fallback_reason=reason, original_text=text)
 
 
-def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None) -> dict:
+def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None, workspace=False) -> dict:
     if '\x00' in text:
         raise AuthoringFormError('form_text_invalid_character')
     if not text.strip():
@@ -268,6 +268,28 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None) -> d
     context = dict(object_type='form_sections', user_text=text, section_guide=_SECTION_GUIDE,
                    processing_options=_PROCESSING_OPTIONS, instruction=f'{_INSTRUCTION}可读材料：{catalogue}。')
     source = dict(source_kind='sandbox', source_id=f'general_authoring:form_describe_{uuid4().hex}', user_id=user_id)
+    if workspace:
+        from app.services.authoring_light import _DRAFT_INSTRUCTION, project_draft
+        context['instruction'] += (
+            '一次住院逐项检查时，在 check_suggestions 附同次理解的候选，按下面的整理要求。'
+            '把同一病历的其他记录用作参考、读取已存在的日期，都仍可逐条检查。'
+            '如果无法区分作者是要先计算、合并记录，还是要把相关记录作为参考，'
+            '用 task_intent 的 clarify 提出一个具体的澄清问题。'
+            + _DRAFT_INSTRUCTION)
+        try:
+            output, _ = client.call_structured_exact(task_name=sessions.GENERAL_AUTHORING_TASK, resolved=resolved,
+                output_model=WorkspaceDescribeOutput, source_context=source, context=context, max_attempts=1)
+        except Exception as exc:
+            logger.warning('workspace_describe_failed exception_type=%s', type(exc).__name__)
+            output = None
+        if output is None:
+            result = _fallback(text, None, 'model_failed')
+        else:
+            sections, _ = place_sections(text, output['sections'])
+            result = _result(output, sections, original_text=text)
+            result['check_draft'] = project_draft(text, dict(name=output['name'],
+                suggestions=output.get('check_suggestions') or []))
+        return result
     output = None
     for attempt in range(2):
         try:

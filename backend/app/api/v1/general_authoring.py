@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.routing import APIRoute
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from typing import Literal, Optional
 from uuid import UUID
 
@@ -54,7 +54,7 @@ from app.schemas.authoring_form import (AdoptRecordQuestionnaireRequest, CreateA
     PrepareAuthoringFormRequest, GenerateAuthoringFormRequest, WorkflowReturnContextRequest, CompleteWorkflowReturnRequest,
     BeginAuthoringFormAnalysisRequest, AnalyzeAuthoringFormTargetRequest, DraftFormFromTextRequest, DraftLightFromTextRequest,
     SaveBridgeRequest, StartBridgeGenerationRequest, PreviewBridgeRequest, SuggestBridgeReferencesRequest, SuggestBridgeMaterialsRequest, SuggestBridgeTargetsRequest)
-from app.schemas.authoring_workspace import WorkspaceCreate, WorkspaceDiagnosis, WorkspaceRun, WorkspaceUpdate
+from app.schemas.authoring_workspace import WorkspaceAction, WorkspaceCreate, WorkspaceDiagnosis, WorkspaceRun, WorkspaceUpdate
 from app.schemas.authoring_writing import INVALID_WRITING_SOURCE_PRIORITIES
 from app.services import authoring_form_compile_service as form_compile
 from app.services import authoring_form_describe_service as form_describe
@@ -63,22 +63,32 @@ from app.services import authoring_form_service as forms
 from app.services import workflow_form_service as workflow_forms
 from app.schemas.authoring_questions import ConfirmQuestionRequest, CompleteQuestionnaireRequest, ConfirmQuestionGroupRequest
 
+_FORM_DRAFT_ID_ADAPTER = TypeAdapter(UUID)
+
+
 def _questionnaire_action_guard(request: Request, conn=Depends(get_db),
                                 current_user: CurrentUser = Depends(require_role('member'))):
-    draft_id = request.path_params.get('form_draft_id')
-    if not draft_id:
-        return
-    suffix = request.url.path.split('/forms/' + str(draft_id), 1)[-1]
-    if suffix in {'', '/record-questionnaire', '/creation-route', '/shape-confirm', '/complete', '/bridge/generation'} or (suffix.startswith(('/questions/', '/question-groups/')) and suffix.endswith('/confirm')):
+    raw_draft_id = request.path_params.get('form_draft_id')
+    if not raw_draft_id:
         return
     try:
+        draft_id = _FORM_DRAFT_ID_ADAPTER.validate_python(raw_draft_id)
+    except ValidationError:
+        # Let the route's UUID parameter return its usual validation response.
+        return
+    suffix = request.url.path.split('/forms/' + raw_draft_id, 1)[-1]
+    try:
+        row = forms._owned(conn, str(draft_id), current_user.user_id)
+        if (row.get('assist_json') or {}).get('workspace_source'):
+            raise forms.AuthoringFormError('form_not_found', 404)
+        if suffix in {'', '/record-questionnaire', '/creation-route', '/shape-confirm', '/complete', '/bridge/generation'} or (suffix.startswith(('/questions/', '/question-groups/')) and suffix.endswith('/confirm')):
+            return
         if suffix in {'/bridge', '/bridge/candidates', '/bridge/preview', '/bridge/reference-suggestions', '/bridge/material-suggestions', '/bridge/target-suggestions', '/prepare', '/generate'}:
-            row = forms._owned(conn, str(draft_id), current_user.user_id)
             from app.services.authoring_light import is_light
             if forms.is_question_form(row) and is_light(row['form_json']['authoring_questions']):
                 # Each handler validates the persisted complete checkpoint.
                 return
-        forms.reject_question_form(forms._owned(conn, str(draft_id), current_user.user_id))
+        forms.reject_question_form(row)
     except forms.AuthoringFormError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
@@ -235,6 +245,14 @@ async def run_workspace_endpoint(form_draft_id: UUID, payload: WorkspaceRun, con
         _raise_session_error(exc)
     return response if response is not None else JSONResponse(ok({'run_id': run_id}),
                                                     headers=_saved_version_preview_headers(run_id))
+
+
+@router.post('/forms/{form_draft_id}/workspace/actions')
+def workspace_action_endpoint(form_draft_id: UUID, payload: WorkspaceAction, conn=Depends(get_db),
+                              current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.authoring_workspace_actions import execute_action
+    return _form_call(execute_action, conn, current_user, root_id=str(form_draft_id),
+                      is_admin=current_user.is_admin, **payload.model_dump(mode='json'))
 
 
 @router.get("/forms")

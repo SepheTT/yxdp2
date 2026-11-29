@@ -164,7 +164,7 @@ test('zero-guide drug target requests automatic suggestions and still needs adop
   const card=screen.getByRole('region',{name:'要识别的类别'});
   assert.match(target.textContent!,/按说明书分类核实“抗菌药物”/);
   assert.doesNotMatch(target.textContent!,/按已确认资料核实/);
-  assert.ok(within(card).getByText('类别会按说明书分类核实，核不实的保留检查。'));
+  assert.ok(within(card).getByText('类别会按说明书分类核实。范围无法确认的记录会单列，请人工核对。'));
   await click('确认并生成第 1 版');
   assert.ok(within(card).getByText('请核对并采用用于检查范围的类别。'));
   assert.equal(calls.some(call=>call.name==='generate'),false);
@@ -1631,10 +1631,10 @@ test('target-only ids cannot satisfy background completeness or be restored as b
 
 function targetReceiptBridge(){const data=materialBridge();data.material_proposal!.items[0].purpose='target';data.confirmation!.material_selection={proposal_hash:data.material_proposal!.proposal_hash,selected_ids:data.material_proposal!.items.map(item=>item.id)};data.suggestions=clone(data.confirmation!);return data;}
 const receiptRef={scope_key:'1'.repeat(64),hash:'2'.repeat(64),receipt_hash:'3'.repeat(64)};
-function receiptPreview(revision=1,versionId='record-a'):BridgePreview{return {source_revision:7,identity:{},object_count:2,check_count:2,item_count:4,background_count:0,unknown_count:1,candidate_count:3,included_count:1,excluded_count:1,selection_samples:[],objects:[],sample:null,bridge_revision:revision,scope_receipt_ref:{version_id:versionId,...receiptRef}};}
+function receiptPreview(revision=1,versionId='record-a'):BridgePreview{return {source_revision:7,identity:{},object_count:1,check_count:2,item_count:2,background_count:0,unknown_count:1,candidate_count:3,included_count:1,excluded_count:1,selection_samples:[],objects:[],sample:null,bridge_revision:revision,scope_receipt_ref:{version_id:versionId,...receiptRef}};}
 test('scope receipt preview merges the viewed sample into latest choices and saves its exact returned revision',async()=>{
   const data=targetReceiptBridge();previewResult=receiptPreview();await mount('generate',data);await click('用这个样例看看会查哪些记录');
-  assert.ok(screen.getByText('本次候选 3 条；将检查 2 条，其中未确定 1 条；范围外 1 条。'));fireEvent.click(within(screen.getByRole('dialog',{name:'这个样例会检查哪些记录'})).getByText('关闭',{selector:'button'}));await settle();
+  assert.ok(screen.getByText('本次候选 3 条；将检查 1 条；范围未能确认 1 条；范围外 1 条。'));fireEvent.click(within(screen.getByRole('dialog',{name:'这个样例会检查哪些记录'})).getByText('关闭',{selector:'button'}));await settle();
   await click('保存，稍后继续');assert.equal(calls.filter(call=>call.name==='save').length,1);const saved=calls.filter(call=>call.name==='save').at(-1)!.payload;
   assert.equal(saved.expected_bridge_revision,1);assert.deepEqual(saved.confirmation.target.scope_receipt_refs,{'record-a':receiptRef});
   assert.deepEqual(saved.confirmation.background_source_ids,data.confirmation!.background_source_ids);assert.deepEqual(saved.confirmation.material_selection,data.confirmation!.material_selection);

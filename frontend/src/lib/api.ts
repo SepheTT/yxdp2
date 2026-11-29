@@ -3978,7 +3978,8 @@ export type BatchFlowOption = { skill_id: string; version_id: string; object_kin
 export const getBatchFlowOptions = () => requestJson<BatchFlowOption[]>('/general-authoring/batch-flow/options');
 export type AuthoringFormInput = AbilityAuthoringFormInput | WorkflowAuthoringFormInput;
 export type AuthoringFormSummary = {
-  workspace_entry?: string;
+  workspace_entry?: string | null;
+  legacy_writing_read_only?: boolean;
   entry_pending?: boolean;
   authoring_profile?:'b1_light/v1';
   questionnaire_progress?: {total:number;confirmed:number;pending?:number;stale?:number;resolved_count?:number;total_instances?:number};
@@ -4320,18 +4321,20 @@ export function completeAuthoringQuestionnaire(id: string, payload: {expected_re
   return requestJson(formPath(id, 'complete'), {method: 'POST', body: JSON.stringify(payload)});
 }
 
-export type WorkspaceMaterial = { adapter_key: string; material_id: string; material_revision: string; source_revision?: string | null };
-export type WorkspaceSections = { key?: string | null; title: string; source_quotes: string[] }[];
+export type WorkspaceMaterial = { adapter_key: string; material_id: string; material_revision: string; source_revision?: string | null; source_kind?: string };
+export type WorkspaceSections = { key?: string | null; title: string; source_quotes: string[]; priority_sources?: string[] }[];
 export type WorkspaceTarget = { version_id: string; run_id: string };
 export type WorkspaceAttempt = { request_key: string; purpose: string; skill_id: string | null;
   version_id: string | null; run_id: string; status: string; active: boolean; expected_workspace_revision: number;
   base_run_id?: string | null; reserved?: boolean; complete?: boolean; review_eligible?: boolean; can_revise?: boolean;
-  reference_file_ids?: string[]; shape?: { sections: WorkspaceSections } };
+  reference_file_ids?: string[]; shape?: Record<string, unknown> };
 type WritingReaderPart = { text: string; reason?: string; source_ids?: string[] };
 export type WorkspaceResultUnit = { run_id: string; unit_id: string; unit_digest: string; text: string; source_ids: string[];
-  reader_parts?: WritingReaderPart[] };
+  reader_parts?: unknown };
 export type AuthoringWorkspace = {
-  adapter_key: string; workspace_revision: number; shape: { sections: WorkspaceSections } | null;
+  adapter_key: string | null; workspace_revision: number; shape: Record<string, unknown> | null;
+  identification?: { question: string };
+  adapter_view?: unknown;
   materials: Partial<Record<"primary" | "secondary", WorkspaceMaterial | null>>;
   current: WorkspaceTarget | null; review_target: WorkspaceTarget | null; review_eligible: boolean;
   current_published?: boolean; current_previously_published?: boolean;
@@ -4354,6 +4357,7 @@ export type WorkspaceReferenceDelta = { add_file_ids: string[]; remove_file_ids:
 export type WorkspaceFeedback = {
   unavailable?: boolean; marks?: WorkspaceMark[]; changes?: WorkspaceChange[]; reference_delta?: WorkspaceReferenceDelta;
   stale_mark_ids?: string[];
+  diagnoses?: {logical_call_id: string; base_version_id: string; mark_ids: string[]; raw_response: {choices: unknown[]} | null}[];
 };
 export type WorkspaceUpdate = Pick<Partial<AuthoringWorkspace>, "shape" | "materials"> & {
   expected_workspace_revision: number; form?: AbilityAuthoringFormInput;
@@ -4365,9 +4369,17 @@ export type WorkspaceRun = {
   base_version_id?: string; base_run_id?: string;
 };
 
-export function createAuthoringWorkspace(create_request_id: string, adapter_key: string, form: AbilityAuthoringFormInput) {
+export type WorkspaceActionRequest = { action: string; request_id: string; expected_workspace_revision: number;
+  base?: WorkspaceTarget; payload: Record<string, unknown> };
+
+export function createAuthoringWorkspace(create_request_id: string, adapter_key: string | null, form: AbilityAuthoringFormInput) {
   return requestJson<AuthoringFormDraft>("/general-authoring/forms/workspaces", {
     method: "POST", body: JSON.stringify({ create_request_id, adapter_key, form }),
+  });
+}
+export function runAuthoringWorkspaceAction<T = unknown>(id: string, request: WorkspaceActionRequest) {
+  return requestJson<{draft: AuthoringFormDraft; result: T | null}>(formPath(id, "workspace/actions"), {
+    method: "POST", body: JSON.stringify(request),
   });
 }
 export function updateAuthoringWorkspace(id: string, payload: WorkspaceUpdate) {
@@ -7374,6 +7386,7 @@ export type PacketTrialProgress = {
 export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue> = {
   technical_access?: boolean;
   workspace_attempt?: { current?: boolean; purpose?: string };
+  workspace_result?: import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue;
   answer_notice?: string;
   answer_diagnostics?: string[];
   patient_record_report_view?: import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | null;

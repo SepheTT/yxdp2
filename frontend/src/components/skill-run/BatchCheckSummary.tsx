@@ -73,6 +73,10 @@ export function BatchCheckSummary({ runId, runStatus, embedded = false, onReady,
     {sourceUpdated&&<p className="text-sm text-muted-foreground">{summary?.items.find(i=>i.retry_block_reason)?.retry_block_reason || '院内数据有更新，请在病历中心确认新版本后重新创建批次。'}</p>}
     {summary?.execution_status === 'not_run' && summary.safe_reason ? <p className="text-sm text-muted-foreground">{summary.safe_reason}</p> : null}
     {capacityCount>0&&<p className="text-sm text-muted-foreground">另有 {capacityCount} 份资料太多，补跑也无法完成，需要缩小技能里的资料范围后重新生成版本。</p>}
+    {summary?.counts.checked_object_count !== undefined && <p className="text-sm">
+      已检查的对象 {summary.counts.checked_object_count} · 范围待确认 {summary.counts.scope_unconfirmed_count}
+      {summary.counts.scope_unconfirmed_count > 0 && ' · 范围未全确定'}
+    </p>}
     {displaySummary ? <BatchReportCard runId={runId} runStatus={status}
       batchSummary={displaySummary}
       canContinue={canExecute && displaySummary.can_continue === true} onDownloadDetails={embedded ? undefined : () => action("export")} /> : null}
@@ -96,7 +100,9 @@ function RecordItemReport({ item }: { item: BatchItem }) {
         <p title={`就诊 ${item.encounter_id} · 固定版本 ${item.version_id}`} className="text-xs text-muted-foreground">使用固定病历版本</p>
         <CheckCompletion value={item.result_completion} />
         {item.safe_reason ? <p>{item.safe_reason}</p> : null}
-        <p className="text-sm">问题提示：{item.issue_count ?? '未知'} · 已阻断：{item.blocked_issue_count ?? '未知'} · 未检查：{item.ledger_status === 'not_applicable' ? '不适用' : item.not_checked_count ?? '未知'} · 需人工确认药物类别：{item.class_confirmation_count ?? '未知'}</p>
+        <p className="text-sm">问题提示：{item.issue_count ?? '未知'} · 已阻断：{item.blocked_issue_count ?? '未知'} · 未检查：{item.ledger_status === 'not_applicable' ? '不适用' : item.not_checked_count ?? '未知'}
+          {item.checked_object_count === undefined ? ` · 需人工确认药物类别：${item.class_confirmation_count ?? '未知'}`
+            : ` · 已检查的对象 ${item.checked_object_count} · 范围待确认 ${item.scope_unconfirmed_count}`}</p>
         {item.expected_complete === false ? <p>范围未全确定</p> : null}
         {item.report_url ? <p className="text-xs text-muted-foreground">台账：{verificationLabel(item.ledger_status)} · 病历引用：{verificationLabel(item.record_evidence_status)} · 依据：{verificationLabel(item.basis_status)} · {verificationLabel(item.clinical_review_status)}</p> : null}
         {resultVisibility(item.issues, undefined, issue => issue.evidence_floor_verdict === '需人工' || issue.record_evidence_status === 'blocked' ? 'manual_required' : 'issue').shown.map((issue) => <div key={issue.issue_id} className="space-y-1 border-t border-border pt-3 text-sm">

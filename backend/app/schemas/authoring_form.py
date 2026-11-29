@@ -10,6 +10,7 @@ from app.schemas.workflow_cards import WorkflowCards, Key
 from app.schemas.decision import Decision
 from app.schemas.author_shape import BatchReportRequirement, AuthorShape, ShapeConfirmation
 from app.schemas.authoring_assist import ManualMaterialItem
+from app.schemas.authoring_light import CoreSuggestion
 from app.schemas.authoring_questions import QuestionnaireMarker, QuestionnaireState, QuestionnaireEdit
 from app.schemas.general_authoring import AuthoringTableColumns
 from app.schemas.authoring_writing import (
@@ -719,6 +720,11 @@ class FormDescribeSections(BaseModel):
     notes: list[str] = Field(default_factory=list)
 
 
+class FormPreparationSuggestion(BaseModel):
+    kind: Literal['daily_timeline', 'cross_record_grouping', 'fixed_calculation']
+    quote: str = Field(min_length=1, max_length=4000)
+
+
 class FormDescribeOutput(BaseModel):
     """Model suggestion only; section text, coverage and the name limit are host-owned."""
     processing: Literal['material', 'table', 'encounter', 'document']
@@ -728,3 +734,9 @@ class FormDescribeOutput(BaseModel):
     batch_plan: BatchFlowSuggestion | None = None
     task_intent: TaskIntentSuggestion | None = None
     writing_sections: list[WritingSectionSuggestion] = Field(default_factory=list, max_length=20)
+
+
+class WorkspaceDescribeOutput(FormDescribeOutput):
+    """The same understanding call can also suggest source-bound rule fields."""
+    check_suggestions: list[CoreSuggestion] = Field(default_factory=list, max_length=10)
+    preparations: list[FormPreparationSuggestion] = Field(default_factory=list, max_length=10)

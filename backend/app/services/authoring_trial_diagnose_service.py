@@ -173,27 +173,54 @@ def diagnose(conn, *, form_draft_id, user_id, is_admin, run_id, feedback_kind, f
                 edit=edit, action=action, revision=draft['revision'])
 
 
-def diagnose_workspace(conn, *, user_id, is_admin, run_id, original_text, marks, units, llm_client=None):
+def diagnose_workspace(conn, *, user_id, is_admin, run_id, original_text, marks, units, llm_client=None,
+                       authorized_digest=None, audit_source_id=None):
     """One grounded suggestion per author mark, using the existing authoring route."""
     from app.services.authoring_assist_service import _call
     from app.services.authoring_form_service import AuthoringFormError
+    from app.services.authoring_workspace_core import sentence_anchors
 
     row = _trial_row(conn, run_id, user_id=user_id, is_admin=is_admin)
     targets = {unit['unit_id']: unit for unit in units}
+    sentences = {f'S{i}': (key, value[0]) for i, (key, value) in enumerate(sentence_anchors(original_text).items(), 1)}
+    marked = {f'M{i}': mark for i, mark in enumerate(marks, 1)}
     context = dict(object_type='skill_trial_diagnosis', author_text=original_text,
-        result=_clip([dict(mark_id=m['mark_id'], unit=targets.get(m['unit_id'])) for m in marks], 12000),
-        run_digest=fit_digest(run_digest(row)), author_feedback=marks,
-        instruction=('对每条标记分别给建议，保留 mark_id。改工作说明时，before 从原话逐字摘一处唯一原句，'
-            'after 给对应替换句。作者明确说材料没有记载才建议换材料，并标 author。缺参考资料建议 reference。'
+        author_sentences=[dict(sentence_id=key, text=value[1]) for key, value in sentences.items()],
+        result=_clip([dict(mark_id=key, unit=targets.get(mark['unit_id'], {}).get('reader_parts',
+            targets.get(mark['unit_id'], {}).get('text'))) for key, mark in marked.items()], 12000),
+        run_digest=fit_digest(run_digest(row) if authorized_digest is None else authorized_digest),
+        author_feedback=[dict(mark_id=key, text=mark['text']) for key, mark in marked.items()],
+        instruction=('对 author_feedback 每条标记给一条建议，逐字抄 M 开头的 mark_id。不同标记分别提交，不漏不重复。'
+            '作者指出具体可写清的规则时，优先给 edit。从 author_sentences 选一句并逐字抄 S 开头的 sentence_id，'
+            '用 replacement 给完整替换句，保留不相关的文字。用不同原句承接不同修改。'
+            '实在找不到可改的原句时给理由，留给作者改。'
+            '作者明确说材料没有记载才建议换材料，并标 author。缺参考资料建议 reference。'
             '一次运行没找到只说明这次未核实，不能说材料没有。证据不足时仅问一个具体问题。'))
-    out, _ = _call(conn, WorkspaceDiagnosisOutput, context, user_id=user_id, purpose='trial_diagnosis', llm_client=llm_client)
-    result = (out or {}).get('suggestions') or []
-    if not result:
+    out, _ = _call(conn, WorkspaceDiagnosisOutput, context, user_id=user_id, purpose='trial_diagnosis',
+                   llm_client=llm_client, format_attempts=1, max_attempts=1,
+                   audit_context=dict(run_id=run_id, **({'source_id': audit_source_id} if audit_source_id else {})))
+    if out is None:
         raise AuthoringFormError('workspace_diagnosis_unavailable', 503)
-    for item in result:
-        if item['disposition'] == 'material' and item['reason_source'] != 'author':
+    if not out['suggestions']:
+        return [dict(mark_id=mark['mark_id'], diagnosis_issue='response_unusable') for mark in marks]
+    result = []
+    for raw in out['suggestions']:
+        if not isinstance(raw, dict) or not isinstance(raw.get('mark_id'), str) or raw['mark_id'] not in marked:
+            continue
+        item = dict(mark_id=marked[raw['mark_id']]['mark_id'])
+        for key, limit in (('evidence', 500), ('question', 300)):
+            if isinstance(raw.get(key), str) and raw[key].strip():
+                item[key] = raw[key][:limit]
+        if raw.get('disposition') == 'edit' or raw.get('sentence_id') is not None or raw.get('replacement') is not None:
+            sentence = raw.get('sentence_id')
+            anchor = sentences.get(sentence) if isinstance(sentence, str) else None
+            item.update(disposition='edit', sentence_id=anchor[0] if anchor else sentence,
+                        replacement=raw.get('replacement'))
+        elif raw.get('disposition') in ('material', 'reference', 'clarify'):
+            item['disposition'] = raw['disposition']
+        else:
+            item['diagnosis_issue'] = 'suggestion_unusable'
+        if item.get('disposition') == 'material' and raw.get('reason_source') != 'author':
             item.update(disposition='clarify', question='材料本身没写，还是这次结果没有写出来？')
-        if item['disposition'] != 'edit':
-            item.pop('before', None)
-            item.pop('after', None)
+        result.append(item)
     return result

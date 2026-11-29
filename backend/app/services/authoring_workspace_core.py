@@ -1,7 +1,8 @@
 """Task-independent feedback, edit and exact-version preview contracts."""
 from copy import deepcopy
+import re
 
-from app.services.authoring_annotation_service import locate_quote, utf16_slice
+from app.services.authoring_annotation_service import locate_quote, utf16_length, utf16_slice
 from app.services.authoring_assist_store import CHOICES
 from app.services.authoring_form_service import AuthoringFormError
 from app.services.skill_reference_scope_service import digest
@@ -40,16 +41,117 @@ def checked_marks(run_id, units, previous, additions):
     return list(marks.values())
 
 
-def merge_changes(text, marks, suggestions):
+def sentence_anchors(text):
+    """Keep exact source slices and bind each identifier to the original snapshot."""
+    prefix = digest(text)[:32]
+    anchors = {}
+    start = start_utf16 = 0
+    boundaries = [(m.start(), m.end(), m.group()) for m in re.finditer(r'[。！？]+|\r\n|[\r\n]', text)]
+    boundaries.append((len(text), len(text), ''))
+    for index, (boundary, next_start, delimiter) in enumerate(boundaries, 1):
+        start_index = start
+        end = boundary if delimiter.startswith(('\r', '\n')) else next_start
+        quote = text[start:end]
+        end_utf16 = start_utf16 + utf16_length(quote)
+        position = (start_utf16, end_utf16)
+        start_utf16 = end_utf16 + utf16_length(text[end:next_start])
+        start = next_start
+        if not quote.strip() or text.find(quote) != start_index or text.find(quote, start_index + 1) != -1:
+            continue
+        anchor = locate_quote(text, quote)
+        if anchor.status == 'unique' and position == (anchor.start_utf16, anchor.end_utf16):
+            anchors[f'{prefix}:{index}'] = (quote, *position)
+    return anchors
+
+
+def _edit_span(text, before):
+    if before:
+        anchor = locate_quote(text, before)
+        if anchor.status == 'unique':
+            return anchor.start_utf16, anchor.end_utf16
+    return None
+
+
+def _overlap(left, right):
+    return left[0] < right[1] and right[0] < left[1]
+
+
+DIAGNOSIS_ISSUES = {
+    'response_unusable': '这次未收到可读的诊断建议。',
+    'mark_unmatched': '模型没有为这条标记返回可匹配的建议。',
+    'mark_conflict': '模型为这条标记返回了多条不同的建议。',
+    'suggestion_unusable': '模型给出的建议缺少可用内容。',
+    'sentence_missing': '模型没有指明要改的原句。',
+    'sentence_unknown': '模型给出的句号在本次工作说明中找不到。',
+    'replacement_invalid': '模型没有给出可用的改句。',
+    'replacement_too_long': '模型给出的改句超过了可保存的长度。',
+    'replacement_unchanged': '模型给出的改句与原句完全相同。',
+    'span_invalid': '这条建议无法定位到一处可修改的原话。',
+    'edit_overlap': '这条建议与另一条修改重叠。',
+}
+
+
+def _diagnostic_edit(text, sentences, suggestion, validate_edit_span):
+    item = dict(suggestion)
+    if item.get('disposition') == 'edit' or 'sentence_id' in item:
+        key = item.pop('sentence_id', None)
+        replacement = item.pop('replacement', None)
+        target = sentences.get(key) if isinstance(key, str) else None
+        if target is None:
+            return item, None, 'sentence_missing' if key is None or key == '' else 'sentence_unknown'
+        item.update(before=target[0], after=replacement)
+    if 'before' not in item and 'after' not in item:
+        return item, None, item.get('diagnosis_issue')
+    span = _edit_span(text, item.get('before'))
+    if not span or (validate_edit_span is not None and not validate_edit_span(text, *span)):
+        return item, None, 'span_invalid'
+    replacement = item.get('after')
+    if not isinstance(replacement, str) or not replacement.strip():
+        return item, None, 'replacement_invalid'
+    if len(replacement) > 8000:
+        return item, None, 'replacement_too_long'
+    if replacement == item['before']:
+        return item, None, 'replacement_unchanged'
+    return item, span, None
+
+
+def merge_changes(text, marks, suggestions, *, old=(), validate_edit_span=None):
+    sentences = sentence_anchors(text)
+    occupied = []
+    for change in old:
+        choice = change.get('choice')
+        if choice != 'skip':
+            span = _edit_span(text, change.get('self_before' if choice == 'self' else 'before'))
+            if span:
+                occupied.append(span)
     changes = []
+    spans = {}
     for mark in marks:
-        matches = [s for s in suggestions if s['mark_id'] == mark['mark_id']]
-        item = dict(matches[0]) if len(matches) == 1 else {}
-        before = item.get('before') or ''
-        if not before or locate_quote(text, before).status != 'unique':
+        mark_id = mark['mark_id']
+        matches = [_diagnostic_edit(text, sentences, suggestion, validate_edit_span)
+                   for suggestion in suggestions if suggestion['mark_id'] == mark_id]
+        edits = {(span, item['after']): item for item, span, issue in matches if span and not issue}
+        if len(edits) == 1:
+            ((span, _), item), = edits.items()
+            spans[mark_id] = span
+        elif len(matches) == 1:
+            item, _, issue = matches[0]
+            if issue:
+                item['diagnosis_issue'] = issue
+        else:
+            item = dict(diagnosis_issue='mark_conflict' if matches else 'mark_unmatched')
+        changes.append(dict(item, mark_id=mark_id, choice=None))
+    for item in changes:
+        mark_id = item['mark_id']
+        span = spans.get(mark_id)
+        if span and (any(_overlap(span, prior) for prior in occupied)
+                or any(other != mark_id and _overlap(span, candidate) for other, candidate in spans.items())):
+            item['diagnosis_issue'] = 'edit_overlap'
+        if issue := item.get('diagnosis_issue'):
             item.pop('before', None)
             item.pop('after', None)
-        changes.append(dict(item, mark_id=mark['mark_id'], choice=None))
+            item['evidence'] = ' '.join(filter(None, (item.get('evidence'),
+                DIAGNOSIS_ISSUES[issue], '你可以自己改或跳过。')))
     return changes
 
 
@@ -95,8 +197,9 @@ def preview_call(*, skill_id, version_id, version, material, adapter, author_tex
     from app.api.v1.skill_test import SavedVersionPreviewRequest
     from app.services.skill_run_service import validate_inputs
 
+    matches = getattr(adapter, 'matches_preview_source', None)
     if (str(version['skill_id']) != skill_id or str(version['skill_version_id']) != version_id
-            or version.get('logic_notes') != author_text):
+            or not (matches(version, author_text) if matches else version.get('logic_notes') == author_text)):
         raise AuthoringFormError('workspace_version_source_changed', 409)
     req = SavedVersionPreviewRequest.model_validate(adapter.build_preview_request(version, deepcopy(material)))
     if validate_inputs(version, req.inputs):

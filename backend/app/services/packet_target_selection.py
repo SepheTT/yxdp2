@@ -3,7 +3,8 @@ from copy import deepcopy
 
 from app.services.check_items_contract import ItemIdentityError, digest
 
-SCHEMA = 'target-selection/v1'
+LEGACY_SCHEMA = 'target-selection/v1'
+SCHEMA = 'target-selection/v2'
 PHYSICAL_FIELDS = ('document_id', 'doc_id', 'source_file_id', 'file_sha256', 'parse_run_id',
     'projection_id', 'projection_hash', 'chunk_id', 'kb_chunk_id', 'unit_id', 'source_unit_id',
     'page_no', 'start', 'end', 'card_revision', 'card_hash', 'source_version', 'source_snapshot',
@@ -42,7 +43,27 @@ def target_declaration(frozen):
     return values[0] if values else None
 
 
-def build_receipt(snapshot, declaration, result):
+def frozen_schema(frozen):
+    # Older published versions instructed the runtime to check unknown objects.
+    return frozen['fact_preparation'].get('target_selection_schema', LEGACY_SCHEMA)
+
+
+def _unconfirmed_reason(verified, states, values):
+    if not verified:
+        return '原行或用于识别类别的字段未能核实。'
+    if 'member' in states and 'non_member' in states:
+        return '同一对象的原行给出了不同的类别判断。'
+    gaps = {code for cell in values for code in cell['gap_codes']}
+    if 'source_assertion_conflict' in gaps:
+        return '可用来源对类别的记载相互冲突。'
+    if 'classification_semantic_unknown' in gaps:
+        return '可用原文或原始名称不足以确认是否属于本次检查的类别。'
+    if 'classification_capacity_blocked' in gaps:
+        return '本次可处理的材料量不足，未能完成类别核对。'
+    return '本次未取得可核实的类别判断。'
+
+
+def build_receipt(snapshot, declaration, result, *, schema_version=SCHEMA):
     from app.services.packet_classification_preparation import NAME_INFERENCE, validate_result
     binding = declaration.get('target_binding') or {}
     if (declaration.get('purpose') != 'target' or not binding.get('source_ids')
@@ -88,6 +109,8 @@ def build_receipt(snapshot, declaration, result):
             'excluded' if verified and states=={'non_member'} else 'unknown')
         reason = ('资料核实属于作者声明类别' if state=='included' else
             '资料核实不属于作者声明类别' if state=='excluded' else '类别尚未确定，保留检查')
+        if state == 'unknown' and schema_version == SCHEMA:
+            reason = _unconfirmed_reason(verified, states, values)
         basis = next((c['reason'] for c in values if c['method'] == NAME_INFERENCE), None) if state != 'unknown' else None
         if basis:
             reason = basis + ('，纳入检查' if state == 'included' else '，排除本次检查')
@@ -96,7 +119,7 @@ def build_receipt(snapshot, declaration, result):
         if basis:
             decision['basis_label'] = basis
         decisions.append(decision)
-    receipt = dict(schema_version=SCHEMA, candidate_manifest_hash=candidate_manifest(snapshot),
+    receipt = dict(schema_version=schema_version, candidate_manifest_hash=candidate_manifest(snapshot),
         declaration_hash=digest(declaration), declaration=deepcopy(declaration),
         classification_result=deepcopy(result), classification_result_hash=result['result_hash'],
         source_manifest_hash=digest(dict(windows=source_keys,authorities=authority_keys)), source_keys=source_keys,
@@ -107,11 +130,12 @@ def build_receipt(snapshot, declaration, result):
 
 
 def validate_receipt(snapshot, receipt):
-    if (receipt.get('schema_version') != SCHEMA
+    if (receipt.get('schema_version') not in (SCHEMA, LEGACY_SCHEMA)
             or receipt.get('receipt_hash') != digest({k:v for k,v in receipt.items() if k!='receipt_hash'})
             or receipt.get('candidate_manifest_hash') != candidate_manifest(snapshot)):
         raise ItemIdentityError('target_selection_identity_invalid')
-    rebuilt = build_receipt(snapshot, receipt['declaration'],receipt['classification_result'])
+    rebuilt = build_receipt(snapshot, receipt['declaration'], receipt['classification_result'],
+        schema_version=receipt['schema_version'])
     if rebuilt != receipt:
         raise ItemIdentityError('target_selection_ledger_invalid')
     return receipt
@@ -124,8 +148,9 @@ def active_pairs(snapshot, receipt=None):
         raise ItemIdentityError('target_selection_receipt_missing')
     if receipt is not None:
         validate_receipt(snapshot,receipt)
-        excluded = {d['object_id'] for d in receipt['decisions'] if d['state']=='excluded'}
-        object_ids = [oid for oid in object_ids if oid not in excluded]
+        allowed = {'included', 'unknown'} if receipt['schema_version'] == LEGACY_SCHEMA else {'included'}
+        active = {d['object_id'] for d in receipt['decisions'] if d['state'] in allowed}
+        object_ids = [oid for oid in object_ids if oid in active]
     return [(oid,cid) for oid in object_ids for cid in snapshot['check_ids']]
 
 
@@ -149,7 +174,7 @@ def bind_delivery(snapshot, receipt, identities):
     return value
 
 
-def unknown_receipt(frozen, snapshot, rows, *, run_id, reason):
+def unknown_receipt(frozen, snapshot, rows, *, run_id, reason, schema_version=None):
     """A stopped preparation preserves the full candidate range without reading or sending."""
     from app.services import packet_classification_preparation as classes, packet_classification_sources as sources
     declared=target_declaration(frozen)
@@ -157,4 +182,5 @@ def unknown_receipt(frozen, snapshot, rows, *, run_id, reason):
     for identity in identities:
         identity['gap_codes']=[reason]
     plan=classes.plan(frozen,identities,[declared],run_id=run_id)
-    return build_receipt(snapshot,declared,classes.finalize(plan,[]))
+    return build_receipt(snapshot, declared, classes.finalize(plan, []),
+                         schema_version=schema_version or frozen_schema(frozen))

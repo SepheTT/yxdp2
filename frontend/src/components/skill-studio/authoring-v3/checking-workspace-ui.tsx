@@ -1,0 +1,320 @@
+import { useEffect, useId, useState } from "react";
+import { Button } from "@/components/ui/button";
+import EnhancedFilePicker from "@/components/skill-editor/EnhancedFilePicker";
+import { PacketCheckItemsReport } from "@/components/skill-run/PacketCheckItemsReport";
+import { buildPacketResultModel } from "@/components/skill-run/packet-result-model";
+import { ItemDetail } from "@/components/skill-run/packet-result/ItemDetail";
+import type { CheckItemsReportValue } from "@/components/skill-run/CheckItemsReport";
+import {
+  getSavedVersionPreview, type AuthoringBridge, type AuthoringWorkspace, type BridgeConfirmation,
+  type BridgeManualMaterialItem, type BridgeManualTargetScope, type BridgePreview, type SavedVersionPreviewDetail,
+  type WorkspaceTarget,
+} from "@/lib/api";
+import type { CoreAnswer, MethodReference } from "@/lib/authoring-light";
+import { BridgeGeneratePanel } from "./BridgeGeneratePanel";
+import { bridgeError, bridgeMissing, bridgeRetainScopeReceipts } from "./bridge-model";
+import { LightCoreEditor } from "./LightCoreEditor";
+import { WorkspaceRecordPicker } from "./WorkspaceRecordPicker";
+import type { WorkspaceComparisonProps } from "./WorkspaceComparison";
+import type { WorkspaceConfigurationProps, WorkspaceUi } from "./workspace-ui";
+import { lightAuthoringStyles } from "./light-authoring-styles";
+import { bridgeStyles } from "./bridge-styles";
+
+type Question = {
+  title: string; prompt: string; answer: CoreAnswer; original_quote?: string;
+  no_special_rule?: string; confirmed: boolean; errors: { field: string; message: string }[];
+};
+type CheckingDraft = {
+  base?: WorkspaceTarget;
+  revision_text?: string;
+  groups: { title: string; questions: Question[] }[];
+  file_ids: string[];
+  output_sample_count?: number;
+  references?: MethodReference[];
+  independent?: boolean;
+  display_accepted?: boolean;
+  unsupported?: string;
+  material_options?: AuthoringBridge;
+  material_notice?: string;
+  ready?: boolean;
+};
+
+function view(workspace?: AuthoringWorkspace) {
+  return workspace?.adapter_view as CheckingDraft | undefined;
+}
+
+function Configuration({ draft, disabled, onMaterial, setShape, action }: WorkspaceConfigurationProps) {
+  const saved = view(draft.workspace);
+  const [groups, setGroups] = useState(saved?.groups || []);
+  const [independent, setIndependent] = useState(saved?.independent === true);
+  const [display, setDisplay] = useState(saved?.display_accepted === true);
+  const [discardOutputSamples, setDiscardOutputSamples] = useState(false);
+  const [references, setReferences] = useState<MethodReference[]>(saved?.references || []);
+  const [fileIds, setFileIds] = useState(saved?.file_ids || []);
+  const [pickFiles, setPickFiles] = useState(false);
+  const [retained, setRetained] = useState<string[]>([]);
+  const [error, setError] = useState("");
+  const [options, setOptions] = useState(saved?.material_options);
+  const [choice, setChoice] = useState(saved?.material_options?.confirmation || saved?.material_options?.suggestions);
+  const [attempted, setAttempted] = useState(false);
+  const [operation, setOperation] = useState("");
+
+  useEffect(() => {
+    setGroups(saved?.groups || []);
+    setReferences(saved?.references || []);
+    setFileIds(saved?.file_ids || []);
+    setIndependent(saved?.independent === true);
+    setDisplay(saved?.display_accepted === true);
+  }, [saved?.groups, saved?.references, saved?.file_ids, saved?.independent, saved?.display_accepted]);
+
+  const description = saved?.material_options;
+  useEffect(() => {
+    if (!description) { setChoice(undefined); setOptions(undefined); return; }
+    setOptions(description);
+    setChoice(current => current?.checkpoint_id === description.checkpoint_id
+      ? current : description.confirmation || description.suggestions);
+  }, [description]);
+
+  if (!saved) return <p>保存工作说明后，再核对本次要求。</p>;
+  if (saved.unsupported) return <p role="status" className="rounded-md bg-warning-bg p-3 text-warning-fg">{saved.unsupported}</p>;
+
+  const questions = groups.flatMap(group => group.questions);
+  const scopeFields = questions.filter(q => q.confirmed).map(q => q.answer.key);
+  const aspects = questions.find(q => q.answer.key === "C1")?.answer;
+  const labels = questions.find(q => q.answer.key === "C10")?.answer;
+
+  function changeQuestion(answer: CoreAnswer, confirmed: boolean) {
+    setShape({ pending_confirmation: true });
+    setGroups(all => all.map(group => ({ ...group, questions: group.questions.map(q => q.answer.key === answer.key
+      ? { ...q, answer, confirmed } : q) })));
+  }
+
+  function changeChoice(next: BridgeConfirmation) {
+    setShape({ pending_confirmation: true });
+    setChoice(current => bridgeRetainScopeReceipts(current ?? null, next));
+  }
+
+  async function request<T>(name: string, payload: Record<string, unknown> = {}) {
+    setError("");
+    setOperation(name);
+    try { return await action<T>(name, payload); }
+    catch (reason) { setError(bridgeError(reason)); throw reason; }
+    finally { setOperation(""); }
+  }
+
+  async function suggest(name: string, payload?: Record<string, unknown>) {
+    try {
+      const result = await request<AuthoringBridge>(name, payload);
+      if (result) setOptions(result);
+      return null;
+    } catch (reason) {
+      return bridgeError(reason);
+    }
+  }
+
+  async function save() {
+    const aspectIds = aspects?.key === "C1" ? aspects.aspects.map(item => item.id) : [];
+    await request("save_requirements", {
+      answers: questions.map(({ answer }) => answer.key === "C3"
+        ? { ...answer, standards: answer.standards.filter(rule => aspectIds.includes(rule.aspect_id)) } : answer),
+      confirmed: scopeFields,
+      quotes: Object.fromEntries(questions.flatMap(q => q.original_quote ? [[q.answer.key, q.original_quote]] : [])),
+      file_ids: fileIds, independent, display_accepted: display, retain_aspect_ids: retained.filter(id => aspectIds.includes(id)),
+      discard_output_samples: discardOutputSamples,
+    });
+    setDiscardOutputSamples(false);
+    setShape(undefined);
+  }
+
+  return <div className="bl-stack [--bl-border:var(--border)] [--bl-muted:var(--muted-foreground)] [--bl-raised:#F4F8FE]">
+    <style>{lightAuthoringStyles}{bridgeStyles}</style>
+    {saved.revision_text && <details><summary>修订后的工作说明</summary><p className="whitespace-pre-wrap">{saved.revision_text}</p></details>}
+    <fieldset disabled={disabled} className="bl-stack">
+      {!!saved.output_sample_count && <label className="block text-sm">
+        <input type="checkbox" checked={discardOutputSamples} onChange={event => setDiscardOutputSamples(event.target.checked)} />
+        {" "}逐项检查无法使用已选的 {saved.output_sample_count} 份结果示例。确认从本草稿移除示例，继续核对要求。
+      </label>}
+      {groups.map((group, index) => <details key={group.title} className="bl-card p-4" open={index === 0 || undefined}>
+        <summary className="cursor-pointer font-semibold">{group.title}</summary>
+        {group.questions.map(q => <section key={q.answer.key} id={`workspace-question-${q.answer.key}`} className="mt-4 space-y-2">
+          <h3 className="font-medium">{q.prompt}</h3>
+          {q.original_quote && <blockquote className="b2-source-quote whitespace-pre-wrap">{q.original_quote}</blockquote>}
+          <LightCoreEditor answer={q.answer} onChange={answer => changeQuestion(answer, false)}
+            aspects={aspects?.key === "C1" ? aspects.aspects : []} labels={labels?.key === "C10" ? labels.labels : []}
+            files={references} confirmedScopes={scopeFields} onSources={() => setPickFiles(true)}
+            onGo={key => {
+              const target = document.getElementById(`workspace-question-${key}`);
+              const group = target?.closest("details");
+              if (group) group.open = true;
+              target?.scrollIntoView({ block: "start" });
+            }} onAdded={id => document.getElementById(id)?.focus()}
+            errorId={`workspace-question-error-${q.answer.key}`} invalidFields={q.errors.map(e => e.field)} />
+          {q.answer.key === "C1" && saved.base && q.answer.aspects.map(aspect => <label className="block text-sm" key={aspect.id}>
+            <input type="checkbox" checked={retained.includes(aspect.id)}
+              onChange={event => setRetained(ids => event.target.checked ? [...ids, aspect.id] : ids.filter(id => id !== aspect.id))} />
+            {" "}把“{aspect.label}”与上一版同一项对照
+          </label>)}
+          {q.errors.length > 0 && <ul id={`workspace-question-error-${q.answer.key}`} className="text-sm text-warning-fg">
+            {q.errors.map((issue, i) => <li key={i}>{issue.message}</li>)}
+          </ul>}
+          <label className="block text-sm">
+            <input type="checkbox" checked={q.confirmed} onChange={event => changeQuestion(q.answer, event.target.checked)} />
+            {" "}这项按上面的要求执行
+          </label>
+        </section>)}
+        {index === 0 && <label className="mt-4 block text-sm">
+          <input type="checkbox" checked={independent} onChange={event => { setIndependent(event.target.checked); setShape({ pending_confirmation: true }); }} />
+          {" "}每条原始记录独立出结果，同一病历的其他记录可以作参考
+        </label>}
+        {index === 2 && <div className="mt-4 space-y-2">
+          <Button type="button" variant="outline" onClick={() => setPickFiles(true)}>从资料库选择依据</Button>
+          {references.map(file => <div key={file.file_id} className="flex items-center gap-2 text-sm">
+            <span>{file.name}</span>
+            <Button type="button" variant="ghost" size="sm" onClick={() => {
+              setReferences(old => old.filter(item => item.file_id !== file.file_id));
+              setFileIds(old => old.filter(id => id !== file.file_id));
+              setShape({ pending_confirmation: true });
+            }}>移除</Button>
+          </div>)}
+        </div>}
+        {index === 3 && <label className="mt-4 block text-sm">
+          <input type="checkbox" checked={display} onChange={event => { setDisplay(event.target.checked); setShape({ pending_confirmation: true }); }} />
+          {" "}逐条列出问题、需人工和没查成的项目，正常项目只计数
+        </label>}
+      </details>)}
+      <Button type="button" variant="outline" onClick={() => void save().catch(() => undefined)}>保存核对要求</Button>
+    </fieldset>
+    {pickFiles && <EnhancedFilePicker open referenceDocumentsOnly authoringBindableOnly maxFiles={100}
+      excludeFileIds={new Set(fileIds)} onClose={() => setPickFiles(false)} onConfirm={selection => {
+        setReferences(old => [...old, ...selection.map(({ file }) => ({
+          file_id: file.file_id, name: file.original_name, category: "参考资料", version: "", version_label: "当前可用版本",
+        }))]);
+        setFileIds(old => [...old, ...selection.map(({ file }) => file.file_id)]);
+        setPickFiles(false);
+        setShape({ pending_confirmation: true });
+      }} />}
+    {saved.material_notice && <p role="status">{saved.material_notice}</p>}
+    {error && <p role="alert" className="text-danger-fg">{error}</p>}
+    {options && choice && <section className="space-y-3" aria-label="核对试跑材料">
+      <h3 className="text-lg font-semibold">需要查看哪些病历内容</h3>
+      <BridgeGeneratePanel draftId={draft.form_draft_id} data={options} value={choice} disabled={disabled}
+        attempted={attempted} onChange={changeChoice} workspaceMode
+        onSample={sample => onMaterial({ id: sample.encounterId, revision: sample.versionId, label: sample.label })}
+        onEditTarget={() => document.getElementById("workspace-question-C2")?.scrollIntoView()}
+        onEditWords={() => document.getElementById("workspace-question-C10")?.scrollIntoView()}
+        onSuggestTarget={async () => { await suggest("suggest_scope", options.target_source_preference
+          ? { source_id: options.target_source_preference } : {}); }}
+        onManualTarget={(manual_scope: BridgeManualTargetScope) => suggest("suggest_scope", { manual_scope })}
+        targetSuggesting={operation === "suggest_scope"}
+        onSourcePreferenceChange={async source_id => {
+          const reset: BridgeConfirmation = { ...choice, target: { source_id, mode: null, exact_names: [], sample_version_ids: [] } };
+          delete reset.material_selection;
+          if (!await suggest("choose_source", { source_id, confirmation: reset })) changeChoice(reset);
+        }}
+        onSuggest={async () => { await suggest("suggest_references"); }} suggesting={operation === "suggest_references"}
+        onSuggestMaterials={async () => { await suggest("suggest_materials", { confirmation: choice }); }}
+        onManualMaterial={(manual_item: BridgeManualMaterialItem) => suggest("suggest_materials", { confirmation: choice, manual_item })}
+        suggestingMaterials={operation === "suggest_materials"}
+        onPreview={async sample_version_id => {
+          const result = await request<BridgePreview>("preview_scope", { sample_version_id, confirmation: choice });
+          if (!result) throw new Error("样例无法查看");
+          const ref = result.scope_receipt_ref;
+          if (ref) setChoice(current => current && ({ ...current, target: { ...current.target,
+            scope_receipt_refs: { ...current.target.scope_receipt_refs,
+              [sample_version_id]: { scope_key: ref.scope_key, hash: ref.hash, receipt_hash: ref.receipt_hash } },
+          } }));
+          return result;
+        }} />
+      <Button type="button" variant="outline" disabled={disabled} onClick={() => {
+        setAttempted(true);
+        if (bridgeMissing(options, choice).length) return;
+        void request("confirm_material", { confirmation: choice }).then(() => setShape(undefined)).catch(() => undefined);
+      }}>确认试跑材料</Button>
+    </section>}
+  </div>;
+}
+
+function packet(preview: SavedVersionPreviewDetail): CheckItemsReportValue | undefined {
+  const result = preview.workspace_result;
+  if (result && "schema_version" in result && result.schema_version === "check_items/v1") {
+    return { ...result as CheckItemsReportValue, result_completion: preview.result_completion };
+  }
+}
+
+function Comparison({ comparison }: WorkspaceComparisonProps) {
+  const [open, setOpen] = useState(false);
+  const [reports, setReports] = useState<CheckItemsReportValue[]>();
+  const [failed, setFailed] = useState(false);
+  const [selected, setSelected] = useState<string>();
+  const heading = useId();
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    setFailed(false);
+    setReports(undefined);
+    void Promise.all([comparison.before_run_id, comparison.after_run_id].map(async run => {
+      const preview = await getSavedVersionPreview(run, controller.signal);
+      const report = packet(preview);
+      if (preview.run_id !== run || !report) throw new Error("unavailable");
+      return report;
+    })).then(result => { if (!controller.signal.aborted) setReports(result); })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [open, comparison.before_run_id, comparison.after_run_id]);
+
+  const sides = reports?.map(report => ({ report, items: new Map(buildPacketResultModel(report).entries.map(
+    entry => [`${entry.item.object_id}:${entry.item.check_id}`, entry])) }));
+  const selectedRow = comparison.groups.flatMap(group => group.rows).find(row => (row.after[0] || row.before[0]) === selected);
+  return <details className="space-y-3 rounded-md border p-4" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary className="cursor-pointer font-medium">逐项对照改前和改后</summary>
+    {open && (failed ? <p role="alert">目前无法同时读取两份结果。</p> : !sides ? <p role="status">正在读取结果…</p> : <>
+      <div className="grid grid-cols-2 gap-4 font-semibold"><p>改前</p><p>改后</p></div>
+      {!comparison.groups.some(group => group.rows.length) && <p>结论及出处没有变化。</p>}
+      {comparison.groups.flatMap(group => group.rows.map(row => {
+        const ids = [row.before[0], row.after[0]], key = ids[1] || ids[0];
+        return <button type="button" className="grid w-full grid-cols-2 gap-4 rounded border p-3 text-left"
+          key={key} onClick={() => setSelected(key)}>
+          {ids.map((id, index) => {
+            const entry = sides[index].items.get(id);
+            return <span key={index}>{entry ? `${entry.object.name} · ${entry.aspect.label} · ${entry.item.conclusion || entry.reason}` : "本次没有此项"}</span>;
+          })}
+        </button>;
+      }))}
+      {selectedRow && <div className="grid grid-cols-2 gap-4">
+        {[selectedRow.before[0], selectedRow.after[0]].map((id, index) => {
+          const { report, items } = sides[index];
+          if (!id) return <p key={index}>本次没有此项。</p>;
+          const entry = items.get(id);
+          if (entry?.category === "no_concern" || entry?.category === "not_applicable") {
+            return <p key={index}>{entry.item.conclusion}</p>;
+          }
+          return <ItemDetail key={index} entry={entry} report={report} headingId={`${heading}-${index}`} expanded />;
+        })}
+      </div>}
+    </>)}
+  </details>;
+}
+
+export const checkingWorkspaceUi: WorkspaceUi = {
+  materialName: "病历",
+  noResult: "这次没有可查看的检查结果。可以更换材料或重试。",
+  markPlaceholder: "例：请核对这条记录的原文和判断依据。",
+  step: () => "materials",
+  editableShape: () => undefined,
+  savedShape: () => undefined,
+  ready: (workspace, shape) => view(workspace)?.ready === true && !shape?.pending_confirmation,
+  revision: workspace => view(workspace)?.base,
+  markable: unit => ["issue", "manual_required", "not_checked"].includes(
+    (unit.reader_parts as {status?: string} | undefined)?.status || ""),
+  revisionAction: "open_revision",
+  cancelRevisionAction: "cancel_revision",
+  configOwnsMaterial: true,
+  Picker: WorkspaceRecordPicker,
+  Configuration,
+  Result: ({ preview }) => {
+    const report = packet(preview);
+    return report ? <PacketCheckItemsReport report={report} inProgress={preview.status === "running"} readOnly countNormal />
+      : <p>这次没有可查看的逐项结果。</p>;
+  },
+  Comparison,
+};

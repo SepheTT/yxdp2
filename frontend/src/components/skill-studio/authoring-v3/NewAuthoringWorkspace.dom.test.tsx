@@ -20,13 +20,14 @@ const sections = [{ key: "section_1", title: "第一部分", source_quotes: ["�
 const base = () => ({
   form_draft_id: "draft", form: { mode: "ability", name: "病历报告", assets: [], basis_file_ids: [],
     authoring_entry: { original_text: original } },
-  workspace: { workspace_revision: 2, shape: { sections }, materials: { primary: material }, attempts: [],
+  workspace: { adapter_key: "record-writing", workspace_revision: 2, shape: { sections }, materials: { primary: material }, attempts: [],
     current: null, review_target: null, review_eligible: false, views: {}, feedback: {} },
 });
 let saved: any;
 let suggestion: any;
 let revisionComplete: boolean | undefined;
 let materialComplete: boolean | undefined;
+let interruptRevision = false;
 let selectedMaterial = material;
 let resultViews: Record<string, any> = {};
 const requests: any[] = [];
@@ -38,6 +39,9 @@ mock("@/components/result-view/AuthorResultBody", { AuthorResultBody: ({ text, r
   <button data-refs={Object.keys(refs).join(",")} onClick={() => onSelect(["same"])}>{text}</button> });
 mock("@/components/result-view/SourcePanel", { SourceGroupPanel: ({ ids, refs, runId }: any) =>
   <p>{runId} · {refs[ids[0]].quote}</p> });
+mock("@/components/skill-editor/EnhancedFilePicker", { __esModule: true, default: ({open, onConfirm}: any) => open
+  ? <button onClick={() => onConfirm([{file: {file_id: "合成参考.pdf", original_name: "合成参考.pdf"}}])}>选合成资料</button>
+  : null });
 mock("@/components/chat/PatientRecordPicker", {
   PatientRecordPicker: ({ open, onClose, onSelect }: any) => open
     ? <button onClick={() => { onSelect({ encounterId: selectedMaterial.material_id,
@@ -45,13 +49,34 @@ mock("@/components/chat/PatientRecordPicker", {
     : null,
 });
 mock("@/lib/api", {
+  ApiRequestError: class extends Error {},
   listAuthoringForms: async () => ({ items: [], total: 0 }),
   getAuthoringForm: async () => saved,
-  createAuthoringWorkspace: async (_: string, key: string, form: any) => {
-    requests.push({ key, form }); saved = { ...base(), form, workspace: { ...base().workspace, shape: null, materials: {} } };
+  getLibraryFile: async (id: string) => ({ original_name: id }),
+  uploadLibraryFiles: async ({ files }: {files: File[]}) => ({
+    files: files.map(file => ({file_id: file.name})), skipped: [], failed: [],
+  }),
+  createAuthoringWorkspace: async (_: string, key: string | null, form: any) => {
+    requests.push({ key, form }); saved = { ...base(), form, workspace: { ...base().workspace, adapter_key: key, shape: null, materials: {} } };
     return saved;
   },
-  draftAuthoringFormFromText: async () => suggestion || ({ task_intent: { kind: "writing" }, processing: "encounter", writing_sections: sections }),
+  runAuthoringWorkspaceAction: async (_: string, request: any) => {
+    const writing = !suggestion || suggestion.task_intent?.kind === "writing";
+    const checking = suggestion?.task_intent?.kind === "checking" && suggestion.processing === "encounter";
+    if (checking && request.action === "save_requirements") {
+      requests.push(request);
+      if (request.payload.discard_output_samples) saved = {...saved, form: {...saved.form, assets: []}};
+    }
+    saved = { ...saved, workspace: { ...saved.workspace,
+      adapter_key: writing ? "record-writing" : checking ? "record-checking" : null,
+      adapter_view: writing ? { sections } : checking ? {groups: [], file_ids: saved.form.basis_file_ids,
+        references: saved.form.basis_file_ids.map((file_id: string) => ({file_id, name: file_id})),
+        output_sample_count: saved.form.assets.length} : undefined,
+      identification: writing || checking ? undefined : { question: "这类工作暂时请用原来的创建方式" },
+      workspace_revision: request.expected_workspace_revision + 1,
+    } };
+    return { draft: saved, result: null };
+  },
   updateAuthoringWorkspace: async (_: string, request: any) => {
     requests.push(request);
     const feedback = { ...saved.workspace.feedback };
@@ -88,6 +113,15 @@ mock("@/lib/api", {
   startAuthoringWorkspaceRun: async (_: string, request: any) => {
     requests.push(request);
     const prior = saved.workspace.current;
+    if (request.purpose === "revision" && interruptRevision) {
+      interruptRevision = false;
+      const reservation = {run_id: "run-v2", version_id: "v2", request_key: request.request_key,
+        active: true, reserved: true, status: "pending", purpose: "revision",
+        expected_workspace_revision: request.expected_workspace_revision, base_run_id: request.base_run_id};
+      saved = {...saved, workspace: {...saved.workspace, workspace_revision: request.expected_workspace_revision + 1,
+        attempts: [reservation, ...saved.workspace.attempts]}};
+      throw new Error("disconnected after reservation");
+    }
     if (request.purpose === "material" && materialComplete !== undefined) {
       const target = { run_id: materialComplete ? "run-v2-new" : "failed-run", version_id: request.base_version_id };
       const attempt = { ...target, request_key: request.request_key, active: true, purpose: "material",
@@ -119,11 +153,72 @@ mock("@/lib/api", {
 });
 
 const { NewAuthoringWorkspace } = require("./NewAuthoringWorkspace");
-const { WorkspaceComparison } = require("./WorkspaceComparison");
+const { WritingWorkspaceComparison: WorkspaceComparison } = require("./WritingWorkspaceComparison");
 const { render, screen, fireEvent, cleanup, waitFor } = require("@testing-library/react");
 const button = (name: string) => screen.getByRole("button", { name });
 afterEach(() => { cleanup(); saved = undefined; suggestion = undefined; revisionComplete = undefined;
-  materialComplete = undefined; selectedMaterial = material; resultViews = {}; requests.length = 0; previewReads.length = 0; });
+  materialComplete = undefined; interruptRevision = false; selectedMaterial = material; resultViews = {}; requests.length = 0; previewReads.length = 0; });
+
+for (const saveFirst of [true, false]) {
+  test(saveFirst ? "检查附件保存刷新后仍可确认用途" : "直接识别逐项检查时保留参考资料和结果示例", async () => {
+    suggestion = {task_intent: {kind: "checking"}, processing: "encounter"};
+    const initial = render(<NewAuthoringWorkspace />);
+    fireEvent.change(screen.getByLabelText("工作说明"), {target: {value: original}});
+    if (saveFirst) {
+      fireEvent.change(screen.getByLabelText("参考资料"), {target: {files: [new dom.window.File([], "合成参考.pdf")]}});
+    } else {
+      fireEvent.click(button("从资料库选择"));
+      fireEvent.click(button("选合成资料"));
+    }
+    await waitFor(() => screen.getByText("合成参考.pdf"));
+    fireEvent.change(screen.getByLabelText("结果示例"), {target: {files: [new dom.window.File([], "合成示例.xlsx")]}});
+    await waitFor(() => screen.getByText("已选 1 份结果示例"));
+    if (saveFirst) {
+      fireEvent.click(button("保存待试跑"));
+      await waitFor(() => assert.ok(saved));
+      initial.unmount();
+      render(<NewAuthoringWorkspace initial={saved} />);
+      await waitFor(() => screen.getByText("已选 1 份结果示例"));
+    }
+    fireEvent.click(button("去试一试"));
+    const discardLabel = /逐项检查无法使用已选的 1 份结果示例/;
+    const discard = await screen.findByRole("checkbox", {name: discardLabel});
+    assert.deepEqual(saved.form.basis_file_ids, ["合成参考.pdf"]);
+    assert.deepEqual(saved.form.assets, [{file_id: "合成示例.xlsx", role: "output_sample"}]);
+    fireEvent.click(button("保存核对要求"));
+    await waitFor(() => assert.equal(requests.at(-1).payload.discard_output_samples, false));
+    assert.equal(saved.form.assets.length, 1);
+    await waitFor(() => assert.equal(discard.disabled, false));
+    fireEvent.click(discard);
+    fireEvent.click(button("保存核对要求"));
+    await waitFor(() => assert.ok(!screen.queryByRole("checkbox", {name: discardLabel})));
+    assert.deepEqual(saved.form.basis_file_ids, ["合成参考.pdf"]);
+    assert.equal(saved.form.assets.length, 0);
+  });
+}
+
+test("检查修订已预留后刷新重试沿用请求键和原工作区修订号", async () => {
+  const current = { run_id: "run-v1", version_id: "v1" };
+  saved = base();
+  Object.assign(saved.workspace, {adapter_key: "record-checking", current,
+    adapter_view: {base: current, ready: true, groups: [], file_ids: []}, attempts: []});
+  interruptRevision = true;
+  const mounted = render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.click(button("开始试跑新版"));
+  await screen.findByRole("alert");
+  const reservation = saved.workspace.attempts[0];
+  assert.equal(reservation.run_id, "run-v2");
+  assert.equal(saved.workspace.workspace_revision, 3);
+  mounted.unmount();
+  revisionComplete = true;
+  render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.click(button("开始试跑新版"));
+  await waitFor(() => assert.equal(saved.workspace.current.run_id, reservation.run_id));
+  assert.deepEqual(requests.filter(request => request.purpose === "revision"),
+    [requests[0], requests[0]]);
+  assert.equal(requests[0].request_key, reservation.request_key);
+  assert.equal(requests[0].expected_workspace_revision, 2);
+});
 
 test("保存原话后确认部分和病历，首次试跑只启动一次", async () => {
   render(<NewAuthoringWorkspace />);

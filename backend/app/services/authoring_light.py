@@ -3,10 +3,10 @@ from copy import deepcopy
 import json
 import re
 from uuid import uuid4
-from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from app.schemas.authoring_light import (Basis, Core1, Core2, Core3, Core4, Core5, Core6,
-                                        Core7, Core8, Core9, Core10, CoreAnswer)
+                                        Core7, Core8, Core9, Core10, CoreAnswer, CoreSuggestion as _CoreSuggestion)
 from app.schemas.authoring_questions import DraftAnswer, RegisteredItem
 
 PROFILE = 'b1_light/v1'
@@ -58,23 +58,6 @@ MODE_NAMES = {'reference': '使用所选资料', 'input': '使用记录中的标
 RECORD_MODE_NAMES = {**MODE_NAMES, 'reference': '看所选资料', 'input': '看病历里有没有写'}
 BOUNDARY = {'exclude': '不参与判断', 'include': '纳入判断', 'background': '仅作背景参考', 'conditional': '有条件参与', 'partial': '只让部分情况参与'}
 BOUNDARY_CASES = {'outside': '范围外已发生的记录', 'plan': '尚未实施的计划', 'crossing': '跨越范围的部分'}
-
-
-class _CoreSuggestion(BaseModel):
-    model_config = {'extra': 'forbid'}
-    answer: CoreAnswer
-    quote: str = Field(max_length=262144)
-    # Paths are relative to answer, e.g. standards.0.mode; not a receipt.
-    evidence: dict[str, str] = Field(default_factory=dict, max_length=200)
-    # Some structured providers echo the discriminator on the containing row.
-    # Accept only redundant, consistent metadata; never resolve a disagreement.
-    key: str | None = Field(default=None, max_length=3)
-
-    @model_validator(mode='after')
-    def consistent_key(self):
-        if self.key is not None and self.key != self.answer.key:
-            raise ValueError('suggestion_key_mismatch')
-        return self
 
 
 class _LightDraft(BaseModel):
@@ -162,6 +145,11 @@ def draft_from_text(conn, *, text, user_id, llm_client=None, suggest_standard_so
         questions=[dict(key=k, title=TITLES[k], question=PROMPTS[k]) for k in keys]),
         user_id=user_id, purpose='light_draft', llm_client=llm_client, error_formatter=_review_format_error,
         format_attempts=2, retry_exceptions=(json.JSONDecodeError, ValidationError), max_attempts=1)
+    return project_draft(text, out, failure=bool(failure), suggest_standard_sources=suggest_standard_sources)
+
+
+def project_draft(text, out, *, failure=False, suggest_standard_sources=False):
+    keys = REQUIRED[:2] if suggest_standard_sources else ORDER
     answers, sources = deepcopy(DEFAULTS), {}
     # A model cannot smuggle a paraphrase, invented threshold, document binding,
     # or unanchored choice into the editable suggestion. Semantics remain advice.
@@ -364,13 +352,15 @@ def method_file_ids(state):
     return list(dict.fromkeys(fid for a in values for fid in used_files(a)))
 
 
-def method_sources(conn, row, *, user_id, is_admin, lock=False):
+def method_sources(conn, row, *, user_id, is_admin, lock=False, method_ids=None):
     """Bind a whole-document METHOD to a real ACL/version, without inventing an excerpt."""
     from app.services.library_file_service import get_file_or_raise
     from app.core.knowledge_reference_policy import is_reference_document
-    state, form = row['form_json']['authoring_questions'], row['form_json']
+    form = row['form_json']
+    if method_ids is None:
+        method_ids = method_file_ids(form['authoring_questions'])
     result = {}
-    for fid in dict.fromkeys(form['basis_file_ids'] + method_file_ids(state)):
+    for fid in dict.fromkeys([*form['basis_file_ids'], *method_ids]):
         result[fid] = None
         if fid not in form['basis_file_ids']:
             continue
@@ -634,6 +624,12 @@ def freeze_advanced(state, projected):
     return list(result.values())
 
 
+def general_policy_binding(aspect_ids, unspecified_topics):
+    return dict(version=GENERAL_VERSION, notice=GENERAL_NOTICE, text=GENERAL_TEXT,
+        aspect_ids=list(aspect_ids), topics=TOPICS, unspecified_topics=list(unspecified_topics),
+        remaining_details='已补充主题中未明确的其他细节')
+
+
 def project(draft_id, state, legacy, valid_advanced, last_advanced, source_contexts):
     from app.services import authoring_questions as q
     files = (source_contexts or {}).get('_light_files', {})
@@ -786,10 +782,8 @@ def project(draft_id, state, legacy, valid_advanced, last_advanced, source_conte
         required_manifest_hash=q.digest([CATALOG, ORDER, sorted(PURE_PLATFORM), sorted(MIXED), CORE_REFS]),
         confirmation_hash=q.digest(effective), platform_policy_binding=dict(version=POLICY_VERSION, statements=PLATFORM),
         template_responsibilities={tid: 'P' if tid in PURE_PLATFORM else 'M' if tid in MIXED else 'B' for tid in q.TEMPLATES},
-        general_policy_binding=dict(version=GENERAL_VERSION, notice=GENERAL_NOTICE, text=GENERAL_TEXT,
-            aspect_ids=[x['id'] for x in aspects(state)], topics=TOPICS,
-            unspecified_topics=[s['topic'] for s in supplements if not s['confirmation']],
-            remaining_details='已补充主题中未明确的其他细节'),
+        general_policy_binding=general_policy_binding((x['id'] for x in aspects(state)),
+            (s['topic'] for s in supplements if not s['confirmation'])),
         core_confirmation_count=len(state.get('core_confirmations', [])))
     legacy['readback_hash'] = q.digest([legacy['required_manifest_hash'], legacy['effective_policy_hash'], legacy['body_hash']])
     if defaults:

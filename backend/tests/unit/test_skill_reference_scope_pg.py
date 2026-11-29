@@ -190,7 +190,7 @@ class ReferenceScopePGTests(unittest.TestCase):
                         unit_digest=state['views'][v1['run_id']]['result_digest'], text='合成意见')])
                 state = read()
             with patch('app.services.authoring_trial_diagnose_service.diagnose_workspace',
-                       return_value=[dict(mark_id=m, before='报告写这一节。', after='逐点写这一节。') for m in mark_ids]) as diagnose:
+                       return_value=[dict(mark_id=mark_ids[0], before='报告写这一节。', after='逐点写这一节。')]) as diagnose:
                 ws.diagnose_feedback(conn, **actor, expected_workspace_revision=state['workspace_revision'],
                                       run_id=v1['run_id'], mark_ids=mark_ids)
                 diagnose.assert_called_once()

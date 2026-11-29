@@ -101,7 +101,7 @@ def proposal(checkpoint, capabilities, output):
         labels = [source['fields'][f]['label'] + '为' + '、'.join(v) for f, v in out['field_values'].items()]
         description = source['label'] + ('；' + '；'.join(labels) if labels else '，逐条检查') + '；拿不准的记录保留。'
         if target_class:
-            description += '按已确认资料核实“'+target_class['class_name']+'”类别；不能确认的保留检查。'
+            description += '按已确认资料核实“'+target_class['class_name']+'”类别；不能确认的记录单列，请人工核对。'
         if exclude_nonmatching:
             description += '其他已写明类别不检查；未写明或原文不能核实的保留核对。'
     if not exclude_nonmatching:
@@ -128,9 +128,15 @@ def current(saved, checkpoint, capabilities):
         return None
 
 
+UNKNOWN_SCOPE_NOTICE = '类别归属无法确认的记录单列为范围待确认，不生成检查项，请人工核对。'
+
+
 def public(value):
-    return {k: deepcopy(value[k]) for k in ('proposal_hash', 'status', 'source_id',
+    projected = {k: deepcopy(value[k]) for k in ('proposal_hash', 'status', 'source_id',
         'description', 'author_quote', 'unsupported_conditions')}
+    if value.get('target_class') and value['status'] == 'suggested':
+        projected['description'] += UNKNOWN_SCOPE_NOTICE
+    return projected
 
 
 def resolve(checkpoint, capabilities, target, saved):

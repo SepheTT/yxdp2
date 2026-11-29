@@ -859,6 +859,11 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None, r
     # Not an unchecked item: a statement about what the platform can prove.
     scope_note = ('此技能无逐项清单，覆盖范围由技能自述' if question else None if known else
         '没有可核对的逐项结果，查了哪些还需确认。')
+    from app.services.packet_target_selection import SCHEMA as TARGET_SCOPE_SCHEMA
+    selection = (report.get('preparation_coverage') or {}).get('target_selection') or {}
+    scope_unknown = (selection.get('counts') or {}).get('unknown', 0) if selection.get('schema_version') == TARGET_SCOPE_SCHEMA else 0
+    if scope_unknown:
+        scope_note = f'有 {scope_unknown} 条记录需人工核对是否属于检查范围。'
     if question_scoped_delivery(report, version) and material_delivery_missing(report):
         scope_note = QUESTION_SCOPE_NOTE
     from collections import Counter
@@ -867,7 +872,7 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None, r
         checked=done, manual_count=len(manual), issue_count=issue_count,
         pending=pending, manual=manual, stop_reasons=[stop_label(c) + ('（各项结论已全部提交）' if after_all_submitted else '')
             for c in stops if c != 'findings_complete'],
-        can_claim_clear=state == 'complete' and known and not manual and issue_count == 0)
+        can_claim_clear=state == 'complete' and known and not manual and not scope_unknown and issue_count == 0)
 
 
 def batch_counts(completions):

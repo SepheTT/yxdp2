@@ -18,7 +18,7 @@ def replay_target(test, *, run_id, skill_id, original_version, next_version_id, 
     for forged in [dict(marks[0], run_id='another'), dict(marks[0], unit_digest='old')]:
         with test.assertRaisesRegex(AuthoringFormError, 'workspace_result_changed'):
             core.checked_marks(run_id, units, marks, [forged])
-    suggestions = [dict(mark_id=mark['mark_id'], before=before, after=after) for mark in marks]
+    suggestions = [dict(mark_id=marks[0]['mark_id'], before=before, after=after)]
     changes = core.merge_changes(author_text, marks, suggestions)
     changes[0]['choice'], changes[1]['choice'] = 'apply', 'skip'
     revised = core.confirmed_text(author_text, changes)
@@ -55,8 +55,59 @@ class WorkspaceCoreTests(unittest.TestCase):
                 dict(mark_id='a', choice='apply', before='一二', after='改'),
                 dict(mark_id='b', choice='self', self_before='二三', self_text='手改')])
         self.assertEqual(core.confirmed_text('保留', [dict(choice='skip')]), '保留')
-        self.assertEqual(core.merge_changes('重重', [{'mark_id': 'm'}], [
-            dict(mark_id='m', before='重', after='新')]), [{'mark_id': 'm', 'choice': None}])
+        change, = core.merge_changes('重重', [{'mark_id': 'm'}], [dict(mark_id='m', before='重', after='新')])
+        self.assertEqual(change['diagnosis_issue'], 'span_invalid')
+        self.assertNotIn('before', change)
+
+    def test_diagnosis_keeps_valid_suggestion_and_explains_each_rejection(self):
+        text = '甲。乙。丙。'
+        first, second, third = core.sentence_anchors(text)
+        marks = [dict(mark_id=key) for key in ('good', 'missing', 'stale', 'empty', 'same', 'multiple', 'unmatched')]
+        def edit(mark_id, sentence_id, replacement):
+            return dict(mark_id=mark_id, sentence_id=sentence_id, replacement=replacement, disposition='edit')
+        valid = edit('good', first, '改甲。')
+        changes = core.merge_changes(text, marks, [valid, valid, edit('good', 'stale', '其他。'),
+            edit('missing', None, '改。'), edit('stale', 'stale', '改。'), edit('empty', second, ' '),
+            edit('same', second, '乙。'), edit('multiple', second, '改乙。'), edit('multiple', third, '改丙。')])
+        self.assertEqual((changes[0]['before'], changes[0]['after']), ('甲。', '改甲。'))
+        self.assertEqual([change['diagnosis_issue'] for change in changes[1:]],
+            ['sentence_missing', 'sentence_unknown', 'replacement_invalid', 'replacement_unchanged',
+             'mark_conflict', 'mark_unmatched'])
+        for change in changes[1:]:
+            self.assertNotIn('before', change)
+            self.assertIn('自己改', change['evidence'])
+
+    def test_sentence_anchors_preserve_utf16_whitespace_and_decimals(self):
+        text = '😀 1.2；留在同句。\r\n 原样？再保留！\n重复。重复。'
+        anchors = core.sentence_anchors(text)
+        self.assertEqual(list(anchors.values()), [
+            ('😀 1.2；留在同句。', 0, 12), (' 原样？', 14, 18), ('再保留！', 18, 22)])
+        self.assertEqual(list(anchors), list(core.sentence_anchors(text)))
+        self.assertFalse(set(anchors) & core.sentence_anchors(text + '新。').keys())
+
+    def test_numbered_suggestions_respect_batch_overlap_and_section_boundaries(self):
+        from app.services.authoring_workspace_writing import validate_edit_span
+
+        text = '甲乙。丙丁。戊己。'
+        first, second, third = core.sentence_anchors(text)
+        suggestions = [dict(mark_id=mark, sentence_id=sentence, replacement='改。',
+                            disposition='edit') for mark, sentence in [
+            ('a', first), ('b', second), ('c', second), ('d', third), ('e', 'unknown'),
+        ]]
+        marks = [{'mark_id': s['mark_id']} for s in suggestions]
+        shape = dict(sections=[dict(source_quotes=['乙。', '戊己。'])])
+        validator = lambda original, start, end: validate_edit_span(original, shape, start, end)
+        changes = core.merge_changes(text, marks, suggestions, validate_edit_span=validator)
+        self.assertEqual([c.get('before') for c in changes], [None, None, None, '戊己。', None])
+        self.assertTrue(all(c.get('evidence') for c in changes if not c.get('before')))
+        for old in (
+            [dict(choice=None, before='甲乙。', after='先改')],
+            [dict(choice='self', self_before='甲乙。', self_text='先改')],
+        ):
+            changes = core.merge_changes(text, marks[:2], suggestions[:2], old=old)
+            self.assertEqual([c.get('before') for c in changes], [None, '丙丁。'])
+        skipped = [dict(choice='skip', before='甲乙。', after='先改')]
+        self.assertEqual(core.merge_changes(text, marks[:1], suggestions[:1], old=skipped)[0]['before'], '甲乙。')
 
     def test_writing_comparison_keeps_insert_and_neighbour_in_own_sections(self):
         from app.services.authoring_workspace_writing import compare_results

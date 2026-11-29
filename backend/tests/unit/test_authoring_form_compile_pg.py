@@ -805,10 +805,32 @@ class FormCompilePGTests(unittest.TestCase):
             mark = dict(mark_id=str(uuid4()), run_id=first_id, unit_id=unit['unit_id'],
                 unit_digest=unit['unit_digest'], text='分列')
             update(feedback_run_id=first_id, marks=[mark])
+            with patch('app.services.authoring_assist_service._call', return_value=(None, TimeoutError())):
+                revision = read()['workspace_revision']
+                with self.assertRaisesRegex(forms.AuthoringFormError, 'workspace_diagnosis_unavailable'):
+                    workspace.diagnose_feedback(conn, root_id=root, expected_workspace_revision=revision,
+                        run_id=first_id, mark_ids=[mark['mark_id']], **owner)
+                self.assertEqual(read()['workspace_revision'], revision)
+                self.assertEqual(read()['feedback'][first_id]['changes'], [])
+            raw_response = {'choices': [{'message': {'content': '合成诊断返回'}}]}
+            def diagnose_stub(db, **kwargs):
+                from app.services.llm_registry_service import record_llm_call
+                record_llm_call(db, source_kind='sandbox', source_id=kwargs['audit_source_id'],
+                    user_id=self.user, run_id=first_id, logical_call_id='synthetic-diagnosis',
+                    generation_params={'workspace_diagnosis_response': raw_response})
+                db.commit()
+                return [dict(mark_id=mark['mark_id'], before=before, after=after)]
+
             with patch('app.services.authoring_trial_diagnose_service.diagnose_workspace',
-                    return_value=[dict(mark_id=mark['mark_id'], before=before, after=after)]):
+                    side_effect=diagnose_stub):
                 workspace.diagnose_feedback(conn, root_id=root, expected_workspace_revision=read()['workspace_revision'],
                     run_id=first_id, mark_ids=[mark['mark_id']], **owner)
+            self.assertEqual(read()['feedback'][first_id]['diagnoses'], [
+                dict(mark_ids=[mark['mark_id']], base_version_id=first['version_id'],
+                     logical_call_id='synthetic-diagnosis', raw_response=raw_response)])
+            revoked.add(first_id)
+            self.assertEqual(read()['feedback'][first_id], {'unavailable': True})
+            revoked.remove(first_id)
             original_feedback = update(feedback_run_id=first_id,
                 choices=[dict(mark_id=mark['mark_id'], choice='apply')])['feedback'][first_id]
 

@@ -451,6 +451,11 @@ def _project_saved_version_preview(
     payload['basis_material_unavailable'] = attention_text(NO_KNOWLEDGE_DOCS) in reader_warnings
     payload['basis_scope_empty'] = warning_options['empty_knowledge_scope']
     reader_payload = result_reader_view(payload, role='admin' if is_admin else 'member')
+    if workspace_attempt is not None:
+        from app.services.skill_result_view_service import workspace_packet_view
+        packet = workspace_packet_view(reader_payload)
+        if packet is not None:
+            reader_payload['workspace_result'] = packet
     reader_payload['warnings'] = warnings if is_admin else reader_warnings
     reader_payload['reader_warnings'] = reader_warnings
     return reader_payload
