@@ -87,3 +87,46 @@ test('疑点展示通用示例并说明文字会用于所有已选病历', async
   assert.ok(screen.getByText(/示例：同一项目出现了两次/));
   assert.ok(await screen.findByText(/这段疑点用于所有所选病历/));
 });
+
+test('串联流程的正式运行页按声明从资料库选主资料，并以同一文件启动', async () => {
+  const { prepareSkillLaunch } = require('./skill-run-launch') as typeof import('./skill-run-launch');
+  const config = { ...c([{ key: 'material', label: '主资料', type: 'file', required: true }]), workflow_format: 'general_workflow_v2',
+    material_policy: { source: 'library', required: true, available: true, field: 'material', extensions: ['.pdf', '.txt'] } } as SkillRunConfigV2;
+  const view = render(<Harness config={config} />);
+  const picker = screen.getByRole('button', { name: '主资料 *' });
+  assert.equal(picker.textContent, '选择或上传资料');
+  assert.equal(document.querySelector('input[type="file"]'), null);
+  view.unmount();
+  const library = { fileId: 'lib-1', name: '已存.txt', status: 'readable' as const, source: 'library' as const, sizeBytes: 20, slotKey: 'material',
+    metadata: { file_id: 'lib-1', original_name: '已存.txt', file_size_bytes: 20, lifecycle_status: 'active', storage_status: 'available', stored_file_exists: true } as never };
+  assert.equal(validateSkillMaterials(config, { ...newSkillMaterialDraft(config), files: [library] }).ready, true);
+  const launch = await prepareSkillLaunch(config, { ...newSkillMaterialDraft(config), files: [library] }, {
+    readMaterialFile: async file => file, uploadCaseFiles: async () => { throw Error('no upload'); } });
+  assert.equal(launch.kind, 'general');
+  assert.deepEqual(launch.kind === 'general' && [launch.payload.general_input, launch.payload.input_files], [{ material: 'lib-1' }, ['lib-1']]);
+});
+
+test('逐段流程按起始字段从资料库选 PDF；旧版冻结图没有该字段时仍给出同一选择并以运行文件启动', async () => {
+  const { prepareSkillLaunch } = require('./skill-run-launch') as typeof import('./skill-run-launch');
+  const policy = { source: 'library', required: true, available: true, field: 'material_file', extensions: ['.pdf'] };
+  const notes = { key: 'notes', label: '补充说明（可选）', type: 'text', required: false };
+  const library = { fileId: 'pdf-1', name: '主资料.pdf', status: 'readable' as const, source: 'library' as const, sizeBytes: 20,
+    metadata: { file_id: 'pdf-1', original_name: '主资料.pdf', file_size_bytes: 20, lifecycle_status: 'active', storage_status: 'available',
+      stored_file_exists: true, doc_id: 'd', active_parse_run_id: 'p', active_retrieval_projection_id: 'r', is_searchable: true,
+      index_status: 'success', parse_status: 'success', upload_status: 'success' } as never };
+  for (const [name, fields, expected] of [
+    ['新版', [notes, { key: 'material_file', label: '主资料', type: 'file', required: false }], { material_file: 'pdf-1' }],
+    ['旧版', [notes], undefined],
+  ] as const) {
+    const config = { ...c([...fields]), workflow_format: 'general_workflow_v2', material_policy: policy } as SkillRunConfigV2;
+    const view = render(<Harness config={config} />);
+    assert.equal(screen.getByRole('button', { name: '主资料 *' }).textContent, '选择或上传资料', name);
+    assert.equal(document.querySelector('input[type="file"]'), null, name);
+    assert.match(document.body.textContent || '', /还缺：主资料/, name);
+    view.unmount();
+    const launch = await prepareSkillLaunch(config, { ...newSkillMaterialDraft(config), files: [library] }, {
+      readMaterialFile: async file => file, uploadCaseFiles: async () => { throw Error('no upload'); } });
+    assert.equal(launch.kind, 'general', name);
+    assert.deepEqual(launch.kind === 'general' && [launch.payload.general_input, launch.payload.input_files], [expected, ['pdf-1']], name);
+  }
+});

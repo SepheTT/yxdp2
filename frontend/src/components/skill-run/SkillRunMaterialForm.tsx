@@ -14,7 +14,7 @@ import SupplementaryFilesControl from './SupplementaryFilesControl';
 import { TableReviewPrepare } from './TableReviewPrepare';
 import { LibraryMaterialPicker } from '@/components/skill-editor/LibraryMaterialPicker';
 import { isWorkflowV2RunConfig } from './workflow-v2-run-form';
-import { assignMaterialFiles, batchRecords, fileSlots, materialFields, materialStatus, localMaterialFile, readMaterialFile, tableTarget, validateSkillMaterials, type SkillMaterialDraft } from './skill-run-launch';
+import { assignMaterialFiles, batchRecords, fileSlots, materialFields, policySlot, materialStatus, localMaterialFile, readMaterialFile, tableTarget, validateSkillMaterials, type SkillMaterialDraft } from './skill-run-launch';
 import type { TableMapping } from './table-review-types';
 
 export type MaterialDraftSetter = Dispatch<SetStateAction<SkillMaterialDraft>>;
@@ -85,7 +85,10 @@ export function SkillRunMaterialForm({ config, draft, onChange, disabled = false
   const setRecords = (key: string, selected: import('./RecordPicker').SelectedRecord[]) => onChange(d => ({ ...d,
     recordsByField: { ...d.recordsByField, [key]: selected }, supplementary: d.supplementary.map(file => file.role === 'patient_data' && JSON.stringify((d.recordsByField[key] || []).map(r => [r.encounter_id,r.version_id])) !== JSON.stringify(selected.map(r => [r.encounter_id,r.version_id])) ? { ...file, association_confirmed: false } : file),
     preparationError: undefined, refreshResults: [], batchReadiness: undefined }));
-  function renderField(field: Record<string, unknown>) {
+  const declaredSlot = policySlot(config);
+  function renderField(input: Record<string, unknown>) {
+    // The declared main material is required on this page even where the graph marks it optional.
+    const field = declaredSlot && input.key === declaredSlot.key ? declaredSlot : input;
     const key = String(field.key), type = String(field.type);
     const focus = ['focus', 'focus_scope'].includes(key) && recordFields.length > 0;
     const example = typeof field.example === 'string' && field.example.trim() ? field.example
@@ -139,6 +142,7 @@ export function SkillRunMaterialForm({ config, draft, onChange, disabled = false
       {!fields.length && !flow && !config.material_policy ? <div><Label htmlFor="general-input-text">输入内容</Label><Textarea id="general-input-text" placeholder="请输入本次要处理的内容" disabled={disabled} value={String(draft.values._text || '')} onChange={e => setValue('_text', e.target.value)} />{text ? <Button type="button" variant="link" disabled={disabled} onClick={() => setValue('_text', text)}>将输入文字用于此项</Button> : null}</div> : null}
       {config.material_policy?.required === false && <p className="text-sm">本次使用能力固定的主资料。</p>}
       {slots.some(s => s.key === '_attachments') ? renderField({ ...slots[0], key: '_attachments', label: '输入文件', type: 'list<file>' }) : null}
+      {declaredSlot && !fields.some(f => f.key === declaredSlot.key) ? renderField(declaredSlot) : null}
       {records.length === 1 ? <SupplementaryFilesControl value={draft.supplementary} onChange={supplementary => onChange(d => ({ ...d, supplementary }))} onBusyChange={supplementaryBusy => onChange(d => ({ ...d, supplementaryBusy }))} disabled={disabled} /> : null}
       {!records.length && draft.supplementary.length ? <p className="text-xs text-muted-foreground">已保留 {draft.supplementary.length} 份补充资料，请选择一份病历并重新确认关联。<Button type="button" variant="link" disabled={disabled} onClick={() => onChange(d => ({ ...d, supplementary: [] }))}>清空补充资料</Button></p> : null}
       {records.length > 1 ? <p className="text-xs text-muted-foreground">多份病历将逐份检查，一次最多 {BATCH_OBJECT_MAX} 份。批量不共享补充资料；需共用文件或其它材料时请改为单份。{draft.supplementary.length ? <Button type="button" variant="link" disabled={disabled} onClick={() => onChange(d => ({ ...d, supplementary: [] }))}>清空补充资料</Button> : null}</p> : null}

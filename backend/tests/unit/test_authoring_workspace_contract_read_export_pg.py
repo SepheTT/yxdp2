@@ -51,9 +51,14 @@ class WorkspaceReadExportContract(pg.FrozenWorkspacePG, unittest.TestCase):
 
         exported = owner.get(path + '/result-view/export')
         self.assertEqual(exported.status_code, 200, exported.text)
-        artifact = 'exports/batch-' + sha256(exported.content).hexdigest()[:24] + '.xlsx'
         history = dict(skill_id=saved.skill, version_id=saved.version, user_id=self.user, role='member')
         with self.connection() as conn:
+            # The registered address also covers the checked result an adapter declares the bytes depend on.
+            artifact = json.loads(conn.execute('SELECT output_artifacts_json FROM general_runs WHERE run_id=%s',
+                                               (saved.run,)).fetchone()['output_artifacts_json'])[-1]['path']
+            self.assertTrue(artifact.startswith('exports/batch-') and artifact.endswith('.xlsx'), artifact)
+            if variant != materials.CHAIN:
+                self.assertEqual(artifact, 'exports/batch-' + sha256(exported.content).hexdigest()[:24] + '.xlsx')
             def artifact_bytes():
                 return resolve_accessible_artifact_path(conn, run_id=saved.run, artifact_path=artifact,
                     user_id=self.user, role='member').read_bytes()

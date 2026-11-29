@@ -296,16 +296,17 @@ def resolve_public_run_target(
 
     runtime_mode = version.get("runtime_mode") or "default"
 
-    # Gate 7: bound files check (deep_agent)
-    if runtime_mode == "deep_agent":
-        from app.services.workspace_material_binding import public_policy
+    # Gate 7: the material a workspace adapter declared (any runtime), then
+    # bound files for an ordinary deep agent.
+    from app.services.workspace_material_binding import public_policy
 
-        material_policy = public_policy(conn, version, user_id=user_id)
-        if material_policy is not None:
-            result['material_policy'] = material_policy
-            if not material_policy['available']:
-                result.update(block_reason='workspace_material_unavailable', block_message='绑定的主资料暂不可用。')
-                return result
+    material_policy = public_policy(conn, version, user_id=user_id)
+    if material_policy is not None:
+        result['material_policy'] = material_policy
+        if not material_policy['available']:
+            result.update(block_reason='workspace_material_unavailable', block_message='绑定的主资料暂不可用。')
+            return result
+    if runtime_mode == "deep_agent":
         if material_policy is None and not _has_deep_agent_resources(conn, skill_id, version, user_id=user_id, is_admin=is_admin):
             result["block_reason"] = "no_bound_files"
             result["block_message"] = "该技能未绑定任何文件，无法执行"

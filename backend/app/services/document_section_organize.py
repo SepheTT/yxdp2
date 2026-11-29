@@ -30,11 +30,23 @@ def section_version(version):
     return bool(meta.get('document_batch_intent'))
 
 
-def definition(skill_id, version_id):
+MATERIAL_FIELD = 'material_file'
+
+
+def definition(skill_id, version_id, *, material_field=False):
+    """The fixed section graph.
+
+    ``material_field`` declares the main file as a start input, so a formal run
+    page offers it under the graph's own field. The runtime still reads the
+    frozen selection; graphs saved without the field remain qualified.
+    """
     def ref(n, k): return dict(scope='node', node_id=n, output_key=k, path=[])
     def node(i, t, c): return dict(id=i, type=t, node_version=1, config=c, error_policy=dict(mode='stop', max_attempts=1))
+    fields = [dict(key='notes', label='补充说明（可选）', type='text', required=False)]
+    if material_field:
+        fields.append(dict(key=MATERIAL_FIELD, label='主资料', type='file', required=False))
     return dict(format='general_workflow_v2', schema_version=1, nodes=[
-        node('start', 'start_input', dict(fields=[dict(key='notes', label='补充说明（可选）', type='text', required=False)])),
+        node('start', 'start_input', dict(fields=fields)),
         node('prepare', 'document_prepare', dict()),
         node(ITERATION_ID, 'iteration', dict(items_ref=ref('prepare', 'items'), max_concurrency=3,
             body=dict(nodes=[node('organize', 'skill', dict(skill_id=skill_id, skill_version_id=version_id,
@@ -51,7 +63,9 @@ def qualified_definition(graph):
     from app.services.general_workflow_v2_service import compute_execution_definition_hash
     try:
         child = graph['nodes'][2]['config']['body']['nodes'][0]['config']
-        return compute_execution_definition_hash(graph) == compute_execution_definition_hash(definition(child['skill_id'], child['skill_version_id']))
+        actual = compute_execution_definition_hash(graph)
+        return any(actual == compute_execution_definition_hash(definition(
+            child['skill_id'], child['skill_version_id'], material_field=declared)) for declared in (False, True))
     except (KeyError, TypeError, IndexError):
         return False
 

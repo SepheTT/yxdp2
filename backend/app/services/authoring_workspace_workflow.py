@@ -1,6 +1,7 @@
 """Author-confirmed fixed workflows on the existing V2 runtime."""
 from copy import deepcopy
 import json
+import re
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -64,6 +65,67 @@ def _chain_steps(text, chain):
     return [text[left:right].strip() for left, right in zip(bounds, bounds[1:])]
 
 
+_SENTENCE_END = '。！？!?；;\n'
+# The second step must name what it takes from the first; a bare writing order does not.
+_HANDOFF = re.compile(r'据此|依此|以此|由此|基于此|在此基础上|第一步|上一步|前一步|上述|以上|前面|上面|刚才|'
+                      r'(?:根据|依据|基于|按照|参照|利用|使用|拿|把|将|用)(?:这些|这份|该|其|整理|提取|得到)')
+# One main file is read by the first step; several materials are a different job.
+_DOCS = r'(?:资料|材料|文件|文档|说明书|病历|报告|PDF|pdf)'
+_SEVERAL = re.compile(r'(?:[两二三四五六七八九十几多数]|\d+)\s*(?:份|[个篇本]' + _DOCS + r')|逐份|每份|各份|这些' + _DOCS)
+
+
+# A sentence that opens with one of these is a further action, not a detail of a step.
+_NEXT_ACTION = re.compile(r'^(?:最后|然后|接着|之后|随后|再|并且|另外|同时|还要|还需|此外|完成后|第[一二三四五六七八九十\d]+步)')
+
+
+def _uncovered(text, chain):
+    """Whole sentences of the author's words that no step quote arranges.
+
+    Anything after the last step is a further action. Between or before the
+    steps, an unquoted sentence stays with its step (the model may drop a
+    detail) unless it opens like a next action.
+    """
+    spans = []
+    for item in chain.get('steps') or []:
+        quote = (item or {}).get('quote') or ''
+        start = text.index(quote)
+        spans.append((start, start + len(quote)))
+    covered = [False] * len(text)
+    for left, right in spans:
+        covered[left:right] = [True] * (right - left)
+    last_end = max(right for _, right in spans)
+    sentences, start = [], 0
+    for index, char in enumerate(text):
+        if char in _SENTENCE_END or index == len(text) - 1:
+            sentences.append((start, index + 1))
+            start = index + 1
+    missing = []
+    for left, right in sentences:
+        body = text[left:right].strip()
+        content = [i for i in range(left, right) if not text[i].isspace() and text[i] not in _SENTENCE_END + '，,、：:']
+        if (not body or not content or any(covered[i] for i in content)
+                or body.rstrip(_SENTENCE_END).endswith(('：', ':'))):
+            continue
+        if content[0] >= last_end or _NEXT_ACTION.match(body):
+            missing.append(body)
+    return missing
+
+
+def _chain_question(text, steps, chain):
+    """The host's own checks; a model that leaves unsupported_reason empty does not skip them."""
+    if missing := _uncovered(text, chain):
+        return IdentificationQuestion('workflow-unsupported',
+            '原话中“' + missing[0] + '”没有安排进两步里。现在一次只能串联两步：第一步读一份资料并整理，'
+            '第二步依据第一步的结果再写；发送、写回外部系统等动作做不到。请说明这句属于哪一步，或删去做不到的要求。')
+    if _SEVERAL.search(text):
+        return IdentificationQuestion('workflow-unsupported',
+            '原话要处理多份资料，但串联的第一步一次只读一份主资料。请改成处理一份资料，或分别运行。')
+    if not _HANDOFF.search(steps[1]):
+        return IdentificationQuestion('chain-steps',
+            '第二步要拿第一步交出的什么结果来做？如果只是同一篇文章的写作顺序，请直接写成一段要求。')
+    return None
+
+
 def identify(form, suggestion):
     organization = suggestion.get('material_organization') or {}
     plan = suggestion.get('batch_plan') or {}
@@ -77,6 +139,8 @@ def identify(form, suggestion):
         if len(steps) != 2:
             return IdentificationQuestion('workflow-unsupported',
                 '现在一次只能串联两步：第一步读一份资料并整理，第二步依据第一步的结果再写。请把要求合并成两步。')
+        if question := _chain_question(form.authoring_entry.original_text, steps, chain):
+            return question
         draft = dict(kind=materials.CHAIN, steps=[dict(text=quote) for quote in steps])
         return editable_form(form.model_copy(update={'name': suggestion.get('name') or form.name})), dict(adapter_draft=draft)
     if organization.get('kind') == materials.SECTIONS and not plan and not suggestion.get('multi_step'):
@@ -369,7 +433,7 @@ def _section_step(conn, *, parent_id, root_id, source_id, text, columns, user_id
     skill_id = authoring._create_skill_record(conn, draft=draft, user_id=user_id, skill_kind='package')
     result = authoring._revise_deep_agent_skill(conn, draft=draft, base={'skill_id': skill_id}, user_id=user_id,
         is_admin=is_admin, _workspace_source={'workflow_step_source': dict(parent_skill_id=parent_id, root_id=root_id)})
-    return sections.definition(skill_id, result['version_id'])
+    return sections.definition(skill_id, result['version_id'], material_field=True)
 
 
 def _chain_definition(steps):
@@ -457,7 +521,7 @@ def _reader_draft(source_id, name, step):
 
 def _writer_draft(source_id, name, step):
     """The second step reads only the first step's delivery and cites it verbatim."""
-    prompt = ('你在执行作者工作流的第二步。输入只有第一步已交付的内容（JSON，units 里 cells 或 sentences 的文字），'
+    prompt = ('你在执行作者工作流的第二步。输入只有第一步已核对交付的内容（JSON，units 里每项的 cells 与 quotes 的文字），'
               '不要读取或编造其他资料，不补充第一步之外的事实或判断。\n'
               '每段正文都在 basis 中逐字复制所依据的第一步文字，与第一步完全相同；依据有多条时用“' + BASIS_SEPARATOR
               + '”隔开。第一步没有交付的内容不要写。\n'
@@ -636,7 +700,7 @@ def public_material_policy(conn, declared, *, user_id):
         from app.services.ordinary_file_material import SUFFIXES
         return dict(source='library', required=True, available=True, field='material', extensions=list(SUFFIXES))
     if declared['kind'] == materials.SECTIONS:
-        return dict(source='library', required=True, available=True, field='material_file', extensions=['.pdf'])
+        return dict(source='library', required=True, available=True, field=sections.MATERIAL_FIELD, extensions=['.pdf'])
     return None
 
 
@@ -645,7 +709,9 @@ def freeze_formal_material(conn, declared, *, user_id, input_files, supplementar
         raise ValueError('workspace_material_input_invalid')
     if declared['kind'] == materials.RECORDS and not input_files:
         selection = materials.record_selection(conn, inputs.get('encounters'), user_id=user_id)
-    elif declared['kind'] == materials.SECTIONS and len(input_files) == 1:
+    elif (declared['kind'] == materials.SECTIONS and len(input_files) == 1
+          and inputs.get(sections.MATERIAL_FIELD, input_files[0]) == input_files[0]):
+        # Older frozen graphs have no start field; the file then arrives only as the run file.
         selection = materials.section_selection(conn, input_files[0], user_id=user_id)
     elif (declared['kind'] == materials.CHAIN and len(input_files) == 1
           and inputs.get('material') == input_files[0]):
@@ -810,6 +876,15 @@ def reader_presenter(preview):
     return from_preview(preview)
 
 
+def artifact_basis(conn, run, binding, material, *, user_id):
+    """A chain export depends on both steps as they read now (first-step grants, receipts, version)."""
+    from app.services.workspace_workflow_result import read_result
+
+    if material.get('kind') != materials.CHAIN:
+        return None
+    return references.digest(read_result(conn, run, binding, material, user_id=user_id)['output_object'])
+
+
 def read_bound_result(conn, run, binding, material, *, user_id):
     from app.services.workspace_workflow_result import read_result
     return read_result(conn, run, binding, material, user_id=user_id)
@@ -851,6 +926,23 @@ def reused_step_result(conn, binding, material, *, node_id, user_id):
     if child is None or not chain_definition(graph) or reuse.get('step_hash') != chain_step_hash(graph, node_id):
         raise ValueError('workspace_revision_scope_unavailable')
     return child
+
+
+def step_handoff(conn, binding, material, *, node_id, child_run_id, user_id):
+    """The first step hands on only what its own reader verifies now, for fresh and reused results alike."""
+    from app.services.workspace_workflow_result import chain_handoff
+
+    if material.get('kind') != materials.CHAIN or node_id != CHAIN_STEPS[0]:
+        return None
+    child = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (child_run_id,))
+    if not child:
+        raise ValueError('workspace_chain_first_step_unverified')
+    return chain_handoff(conn, child, user_id=user_id)
+
+
+def read_step_result(conn, parent, binding, material, claim, run, *, user_id):
+    from app.services.workspace_workflow_result import read_step_result as read
+    return read(conn, parent, binding, material, claim, run, user_id=user_id)
 
 
 def source_origin_run(conn, run, binding, material, source_ref, *, user_id):

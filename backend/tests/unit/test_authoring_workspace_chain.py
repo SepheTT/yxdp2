@@ -50,6 +50,32 @@ class ChainIdentification(unittest.TestCase):
         question = workflow.identify(form(text), proposal(FIRST, SECOND, unsupported_reason='“发给患者”需要外部发送，现在做不到。'))
         self.assertEqual((question.key, question.question), ('workflow-unsupported', '“发给患者”需要外部发送，现在做不到。'))
 
+    def test_host_asks_when_the_model_leaves_unsupported_reason_empty(self):
+        cases = {
+            # A writing order names no result of the first step.
+            ('先写背景。', '再写结尾。'): ('chain-steps', '第二步要拿第一步交出的什么结果'),
+            # Two declared materials and a trailing action the model did not quote.
+            ('先逐份整理两份说明书的要点。', '再据此写提示。'): ('workflow-unsupported', '最后写回外部系统'),
+        }
+        texts = {('先写背景。', '再写结尾。'): '先写背景。再写结尾。',
+                 ('先逐份整理两份说明书的要点。', '再据此写提示。'): '先逐份整理两份说明书的要点。再据此写提示。最后写回外部系统。'}
+        for quotes, (key, words) in cases.items():
+            with self.subTest(quotes=quotes):
+                question = workflow.identify(form(texts[quotes]), proposal(*quotes))
+                self.assertIsInstance(question, IdentificationQuestion)
+                self.assertEqual(question.key, key)
+                self.assertIn(words, question.question)
+        # Material count alone, and a further action alone, each still ask.
+        question = workflow.identify(form('先逐份整理两份说明书的要点。再据此写提示。'),
+                                     proposal('先逐份整理两份说明书的要点。', '再据此写提示。'))
+        self.assertEqual(question.key, 'workflow-unsupported')
+        self.assertIn('多份资料', question.question)
+        question = workflow.identify(form(FIRST + SECOND + '然后发给患者。'), proposal(FIRST, SECOND))
+        self.assertEqual(question.key, 'workflow-unsupported')
+        self.assertIn('然后发给患者', question.question)
+        # The step text never absorbs the unarranged action.
+        self.assertNotIsInstance(workflow.identify(form(FIRST + SECOND), proposal(FIRST, SECOND)), IdentificationQuestion)
+
     def test_without_a_declared_multi_step_handoff_the_chain_is_not_claimed(self):
         self.assertIsNone(workflow.identify(form(FIRST + SECOND), proposal(FIRST, SECOND, multi_step=False)))
         self.assertIsNone(workflow.identify(form(FIRST + SECOND), dict(processing='material', multi_step=True)))
@@ -102,6 +128,40 @@ class ChainHandoff(unittest.TestCase):
         self.assertEqual(matched[1]['source_refs'], ['ref-b', 'ref-a'])
         self.assertIsNone(matched[2]['text'])
         self.assertTrue(all(item['reason'] for item in matched[4:]))
+
+    def test_each_quote_is_one_contiguous_run_with_its_character_boundaries(self):
+        verified = [(['货位 1 2'], ['ref-a']), (['甲'], ['ref-b']), (['每日一次，饭后服用。'], ['ref-c'])]
+        matched = results.match_second_step([
+            dict(text='去货位十二。', basis='货位12'),
+            dict(text='去货位一二。', basis='货位 1 2'),
+            dict(text='去货位一二。', basis='货位\n1  2'),
+            dict(text='甲。', basis='甲'),
+            dict(text='的。', basis='的'),
+            dict(text='饭。', basis='饭'),
+        ], verified)
+        self.assertEqual([item['state'] for item in matched],
+                         ['manual_required', 'verified', 'verified', 'verified', 'manual_required', 'manual_required'])
+        self.assertEqual(matched[3]['source_refs'], ['ref-b'])
+
+    def test_an_empty_step_says_why_in_the_author_result(self):
+        report = dict(kind=results.CHAIN_PROFILE, completion=dict(status='incomplete'), sources={},
+            steps=[dict(key='step_1', state='unavailable', rows=[], gaps=['第一步结果无法核对，第二步不能据此交付。']),
+                   dict(key='step_2', state='not_delivered', paragraphs=[])])
+        author = results.chain_author_result(report)
+        self.assertEqual(author['sections']['step_2'], '本次未交付。')
+        self.assertIn('无法核对', author['sections']['step_1'])
+
+    def test_readers_never_get_step_text_through_traces(self):
+        raw = '未核对的第二步原答'
+        node = dict(node_id='step_2', status='success', child_run_id='c', resume_outputs={'text': raw},
+                    outputs_summary={'text': {'preview': raw}}, output_preview=raw)
+        payload = dict(output='{}', workflow_trace=dict(format='general_workflow_v2', nodes=[node]), events=[])
+        results.redact_reader_payload(payload, dict(kind=results.CHAIN_PROFILE))
+        self.assertNotIn(raw, str(payload))
+        self.assertEqual(payload['workflow_trace']['nodes'][0]['child_run_id'], 'c')
+        child = dict(output='{}', trace={'agent_trace': raw}, workflow_trace={}, events=[raw])
+        results.redact_reader_payload(child, dict(kind=results.CHAIN_STEP_PROFILE))
+        self.assertNotIn(raw, str(child))
 
     def test_presentation_withholds_unverified_text_and_keeps_both_step_positions(self):
         report = dict(kind=results.CHAIN_PROFILE, completion=dict(status='incomplete'),

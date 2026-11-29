@@ -334,6 +334,35 @@ def inherited_source_run(conn, run_id, source_ref, *, user_id):
     return hook(conn, run, live[2], live[3], source_ref, user_id=user_id) if hook else None
 
 
+def _step_readback(conn, run, *, user_id):
+    """A step child without its own material binding is read through its parent's adapter, if it says how."""
+    from app.services.managed_workflow import parent_step
+
+    claim = read_child_claim(conn, run, user_id=user_id) if run.get('parent_run_id') else None
+    if claim is None:
+        return None
+    parent, live, _ = parent_step(conn, parent_run_id=run['parent_run_id'], node_id=claim['node_id'], user_id=user_id)
+    hook = getattr(live[0], 'read_step_result', None)
+    result = hook(conn, parent, live[2], live[3], claim, run, user_id=user_id) if hook else None
+    return (result, None) if result is not None else None
+
+
+def step_handoff(conn, binding, material, *, node_id, child_run_id, user_id):
+    """The value a managed step passes on, when its adapter derives it from the step's checked readback."""
+    hook = getattr(_binding_adapter(binding), 'step_handoff', None)
+    return hook(conn, binding, material, node_id=node_id, child_run_id=child_run_id, user_id=user_id) if hook else None
+
+
+def artifact_basis(conn, run_id, *, user_id):
+    """Fingerprint of the checked result a saved export was rendered from, when the adapter declares one."""
+    run = saved_row(conn, run_id)
+    if not run or not requires_result_readback(run):
+        return None
+    live = read_binding(conn, run, user_id=user_id)
+    hook = getattr(live[0], 'artifact_basis', None) if live else None
+    return hook(conn, run, live[2], live[3], user_id=user_id) if hook else None
+
+
 def result_readback(conn, run, *, user_id):
     if not requires_result_readback(run):
         return None
@@ -342,7 +371,7 @@ def result_readback(conn, run, *, user_id):
         raise ValueError('workspace_material_binding_invalid')
     live = read_binding(conn, frozen, user_id=user_id)
     if live is None:
-        return None
+        return _step_readback(conn, frozen, user_id=user_id)
     adapter, _, binding, material = live
     reader = getattr(adapter, 'read_bound_result', None)
     result = (reader(conn, run, binding, material, user_id=user_id) if reader

@@ -324,8 +324,55 @@ def _chain_step_report(conn, child, *, user_id):
     return readback[0] if readback else None
 
 
+def _first_step_view(first):
+    """The first step as its own reader delivers it now: rows, sources and the verified handoff.
+
+    The same verified entries build the text handed to the second step and the
+    check of every second-step paragraph, so the two can never disagree.
+    """
+    report = first['output_object'] or {}
+    labels = {field['key']: field['label'] for field in (report.get('shape') or {}).get('fields') or []}
+    sources = {source['source_ref']: {key: value for key, value in source.items() if key not in _SOURCE_PRIVATE}
+               for source in (first.get('knowledge_grounding') or {}).get('sources') or []}
+    rows, verified, handoff = [], [], []
+    for unit in report.get('units') or []:
+        refs = [cite['source_ref'] for cite in unit.get('citations') or [] if cite['source_ref'] in sources]
+        cells = [[labels.get(key, key), value] for key, value in (unit.get('cells') or {}).items()]
+        done = unit.get('state') == 'verified' and bool(cells) and bool(refs)
+        rows.append(dict(cells=cells if done else [], source_refs=refs if done else [],
+                         state='verified' if done else 'manual_required'))
+        if done:
+            # The unit's verified original quotes are part of what the first step delivered.
+            quotes = [cite.get('quote') or '' for cite in unit.get('citations') or [] if cite['source_ref'] in sources]
+            verified.append(([value for _, value in cells] + quotes, refs))
+            handoff.append(dict(cells={label: value for label, value in cells}, quotes=quotes))
+    return report, sources, rows, verified, handoff
+
+
+def chain_handoff(conn, child, *, user_id):
+    """What the second step receives: only the first step's entries verified by the current readback."""
+    first = _chain_step_report(conn, child, user_id=user_id) if child else None
+    if first is None or not first.get('output_object'):
+        raise ValueError('workspace_chain_first_step_unverified')
+    value = dict(units=_first_step_view(first)[4])
+    return dict(text=json.dumps(value, ensure_ascii=False), object=value)
+
+
+def _first_step_verified(conn, run_id, binding, material, *, user_id):
+    child = _chain_child(conn, run_id, binding, material, user_id=user_id)
+    first = _chain_step_report(conn, child, user_id=user_id) if child else None
+    return _first_step_view(first)[3] if first and first.get('output_object') else []
+
+
 def _normalized(text):
-    return re.sub(r'\s+', '', str(text or ''))
+    """Collapse each whitespace run to one space; characters on either side stay apart."""
+    return re.sub(r'\s+', ' ', str(text or '')).strip()
+
+
+def _quoted_in(needle, piece):
+    """One contiguous run of one delivered piece; a single character only as the whole piece."""
+    piece = _normalized(piece)
+    return bool(needle) and (needle == piece if len(needle) < 2 else needle in piece)
 
 
 def match_second_step(paragraphs, verified):
@@ -339,7 +386,7 @@ def match_second_step(paragraphs, verified):
         for quote in quotes if matched else []:
             needle = _normalized(quote)
             found = next((unit_refs for pieces, unit_refs in verified
-                          if len(needle) >= 2 and any(needle in _normalized(piece) for piece in (
+                          if any(_quoted_in(needle, piece) for piece in (
                               [pieces] if isinstance(pieces, str) else pieces))), None)
             if found is None:
                 matched = False
@@ -363,20 +410,7 @@ def _chain_report(conn, run, binding, material, *, user_id):
         first_state = 'unavailable'
         gaps.append('第一步结果无法核对，第二步不能据此交付。')
     else:
-        report = first['output_object'] or {}
-        labels = {field['key']: field['label'] for field in (report.get('shape') or {}).get('fields') or []}
-        for source in (first.get('knowledge_grounding') or {}).get('sources') or []:
-            sources[source['source_ref']] = {key: value for key, value in source.items() if key not in _SOURCE_PRIVATE}
-        for unit in report.get('units') or []:
-            refs = [cite['source_ref'] for cite in unit.get('citations') or [] if cite['source_ref'] in sources]
-            cells = [[labels.get(key, key), value] for key, value in (unit.get('cells') or {}).items()]
-            done = unit.get('state') == 'verified' and bool(cells) and bool(refs)
-            first_rows.append(dict(cells=cells if done else [], source_refs=refs if done else [],
-                                   state='verified' if done else 'manual_required'))
-            if done:
-                # The unit's verified original quotes are part of what the first step delivered.
-                quotes = [cite.get('quote') or '' for cite in unit.get('citations') or [] if cite['source_ref'] in sources]
-                verified.append(([value for _, value in cells] + quotes, refs))
+        report, sources, first_rows, verified, _ = _first_step_view(first)
         from app.services.tool_runtime.ordinary_file_submission import report_gaps
         gaps.extend(report_gaps(report) if report.get('coverage') else [])
         first_state = 'complete' if (report.get('completion') or {}).get('status') == 'complete' else 'incomplete'
@@ -408,6 +442,10 @@ def _chain_entries(step):
             else ('待人工核对：' + item['reason'], []) for item in step.get('paragraphs') or []]
 
 
+_EMPTY_STEP = dict(not_delivered='本次未交付。', unavailable='本步结果无法核对，未交付。',
+                   incomplete='本步没有已核对的内容。', complete='本步没有可交付的内容。')
+
+
 def chain_author_result(report):
     """Present the two steps with the existing author result sections."""
     from app.services.author_result_service import SCHEMA
@@ -422,6 +460,9 @@ def chain_author_result(report):
         for text, ids in _chain_entries(step):
             parts.extend([dict(text=text, source_ids=ids), dict(text='\n\n', source_ids=[])])
             section_refs.setdefault(step['key'], []).extend(ids)
+        if not parts:
+            # A step that delivered nothing still says so, in the result and in every export.
+            parts.append(dict(text=_EMPTY_STEP.get(step['state'], '本步没有可交付的内容。'), source_ids=[]))
     texts = {key: ''.join(part['text'] for part in parts).strip() for key, parts in reader_parts.items()}
     reasons = [gap for step in report['steps'] for gap in step.get('gaps') or []]
     complete = (report.get('completion') or {}).get('status') == 'complete'
@@ -572,3 +613,41 @@ def preview_units(preview):
     if packet.get('kind') == materials.RECORDS:
         return list(_record_units(report))
     return []
+
+
+CHAIN_STEP_PROFILE = 'step_chain_step/v1'
+
+
+def read_step_result(conn, parent, binding, material, claim, run, *, user_id):
+    """A second-step child is read like its place in the parent: only verified paragraphs."""
+    if material.get('kind') != materials.CHAIN or claim.get('node_id') != materials.CHAIN_WRITER:
+        return None
+    from app.services.authoring_workspace_workflow import _second_step
+
+    row = fetch_one(conn, 'SELECT output,output_object_json,status FROM general_runs WHERE run_id=%s', (run['run_id'],))
+    raw = loads_json(row.get('output_object_json'), None) or row.get('output')
+    verified = _first_step_verified(conn, parent['run_id'], binding, material, user_id=user_id)
+    paragraphs = match_second_step(_second_step(raw)['paragraphs'], verified) if row['status'] == 'success' else []
+    report = dict(kind=CHAIN_STEP_PROFILE, step=materials.CHAIN_WRITER, paragraphs=paragraphs,
+                  completion=dict(status='complete' if paragraphs and all(
+                      item['state'] == 'verified' for item in paragraphs) else 'incomplete'))
+    return dict(output=json.dumps(report, ensure_ascii=False), output_object=report, knowledge_grounding=None)
+
+
+_NODE_CONTENT = ('resume_outputs', 'outputs_summary', 'output_preview')
+_READER_DIAGNOSTICS = ('trace', 'workflow_trace', 'events', 'artifacts', 'output_file')
+
+
+def redact_reader_payload(payload, report):
+    """Readers get the checked result only, never a step's raw text through a trace."""
+    mask_unavailable_record_metadata(payload, report)
+    kind = report.get('kind') if isinstance(report, dict) else None
+    if kind == CHAIN_PROFILE:
+        trace = payload.get('workflow_trace')
+        if isinstance(trace, dict) and isinstance(trace.get('nodes'), list):
+            payload['workflow_trace'] = {**trace, 'nodes': [
+                {key: value for key, value in node.items() if key not in _NODE_CONTENT} if isinstance(node, dict)
+                else node for node in trace['nodes']]}
+    elif kind == CHAIN_STEP_PROFILE:
+        for key in _READER_DIAGNOSTICS:
+            payload.pop(key, None)
