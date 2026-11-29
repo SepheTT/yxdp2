@@ -785,9 +785,16 @@ function FormEntryPage() {
       if (state.recordAdopting) return;
       update({ assets: [...formRef.current.assets.filter(item => !assets.some(asset => asset.file_id === item.file_id)), ...assets] }); setPending([]);
     }} />
-    <ResumeFormsDialog open={resumeOpen} onClose={() => setResumeOpen(false)} onSelect={id => {
+    <ResumeFormsDialog open={resumeOpen} onClose={() => setResumeOpen(false)} onSelect={(id, workspace) => {
       if (state.recordAdopting) return;
       if (dirty && !window.confirm("载入另一份表单会替换未保存的内容。确定继续？")) return;
+      if (workspace) {
+        const query = new URLSearchParams({ draft_id: id, returnTo });
+        const context = params.get("workflow_context");
+        if (context) query.set("workflow_context", context);
+        router.push(`/skill-studio/create?${query}`);
+        return;
+      }
       // A draft picked here opens where its work stands, like one opened by link.
       setResumeOpen(false); setFilled(null); setDescribing(false); startedBlank.current = false; newEntrySession.current = false; void state.load(id);
     }} />

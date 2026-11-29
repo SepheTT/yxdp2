@@ -16,7 +16,7 @@ import {BridgeMaterialCard} from './BridgeMaterialCard';
 import {BridgeColumnDocumentTypes,bridgeColumnDocumentTypeError} from './BridgeColumnDocumentTypes';
 import {BridgeManualMaterialDialog,BridgeManualTargetDialog} from './BridgeManualSuggestionDialogs';
 
-export function BridgeGeneratePanel({draftId,data,value,disabled,attempted,onChange,onEditTarget,onSuggestTarget,onSourcePreferenceChange,onManualTarget,targetSuggesting=false,onEditWords,onSample,statusText,alreadyGenerated=false,onSuggest,suggesting=false,onSuggestMaterials,onManualMaterial,materialSuggestionError,materialChangeReason,sampleRecheckReason,suggestingMaterials=false,onEditRequirement,onPreview}:{
+export function BridgeGeneratePanel({draftId,data,value,disabled,attempted,onChange,onEditTarget,onSuggestTarget,onSourcePreferenceChange,onManualTarget,targetSuggesting=false,onEditWords,onSample,statusText,alreadyGenerated=false,onSuggest,suggesting=false,onSuggestMaterials,onManualMaterial,materialSuggestionError,materialChangeReason,sampleRecheckReason,suggestingMaterials=false,onEditRequirement,onPreview,workspaceMode=false}:{
   draftId:string;data:AuthoringBridge;value:BridgeConfirmation;disabled:boolean;attempted:boolean;
   onChange:(value:BridgeConfirmation)=>void;onEditWords:()=>void;onEditTarget:()=>void;
   onSample:(record:PendingRecordSelection)=>void; statusText?:string; alreadyGenerated?:boolean;
@@ -27,6 +27,7 @@ export function BridgeGeneratePanel({draftId,data,value,disabled,attempted,onCha
   materialSuggestionError?:string;materialChangeReason?:string;sampleRecheckReason?:string;
   onSuggestTarget:()=>Promise<void>;targetSuggesting?:boolean;onPreview?:(sampleVersionId:string)=>Promise<BridgePreview>;
   onSourcePreferenceChange?:(sourceId:string|null)=>Promise<void>;
+  workspaceMode?:boolean;
 }) {
   const [picker,setPicker]=useState(false),[sample,setSample]=useState<PendingRecordSelection|null>(null),[sampleError,setSampleError]=useState('');
   const [background,setBackground]=useState<string[]|null>(null),[backgroundOpen,setBackgroundOpen]=useState(false),[noBackground,setNoBackground]=useState(false),[backgroundError,setBackgroundError]=useState('');
@@ -85,7 +86,7 @@ export function BridgeGeneratePanel({draftId,data,value,disabled,attempted,onCha
   }
   function sectionError(section:BridgeSection){return errors(section).length>0&&<p className="b2-required" id={`bridge-${section}-error`}>{errors(section)[0].message}</p>;}
   return <>
-    <div className="b2-progress"><div className="bl-progress"><strong>已备好 {sections.length-missing.length} / {sections.length} 处</strong><div className="bl-track" role="progressbar" aria-label="生成准备" aria-valuemin={0} aria-valuemax={sections.length} aria-valuenow={sections.length-missing.length}><div className="bl-fill" style={{width:`${(sections.length-missing.length)/sections.length*100}%`}}/></div></div><p>{alreadyGenerated?'当前内容已有保存版本；修改后才需要另生成新版本。':'建议内容已列好；点击“确认并生成”时一并确认，不需要逐块点确认。'}</p></div>
+    <div className="b2-progress"><div className="bl-progress"><strong>已备好 {sections.length-missing.length} / {sections.length} 处</strong><div className="bl-track" role="progressbar" aria-label={workspaceMode?"试跑准备":"生成准备"} aria-valuemin={0} aria-valuemax={sections.length} aria-valuenow={sections.length-missing.length}><div className="bl-fill" style={{width:`${(sections.length-missing.length)/sections.length*100}%`}}/></div></div><p>{workspaceMode?'核对好样例、依据和结果用词后，可以确认试跑材料。':alreadyGenerated?'当前内容已有保存版本；修改后才需要另生成新版本。':'建议内容已列好；点击“确认并生成”时一并确认，不需要逐块点确认。'}</p></div>
     {attempted&&missing.length>0&&<div role="alert" className="bl-callout bl-warning bl-notice"><strong>还有 {missing.length} 处需要选择，其他内容已保留</strong><div className="bl-row bl-wrap"><Button variant="ghost" onClick={()=>focusBridgeSection(missing[0].section)}>去第一处</Button>{missing.map(m=><Button key={m.section} variant="ghost" onClick={()=>focusBridgeSection(m.section)}>{bridgeSections[m.section]}</Button>)}</div></div>}
     {feedback&&<p role="status" className="bl-callout">{feedback}</p>}
     <div className="b2-generate-grid"><div className="bl-stack">

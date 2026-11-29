@@ -24,11 +24,12 @@ const stopReasons: Record<string, string> = {
 type Selection = {itemIndex: number; sourceIndex?: number};
 type Model = ReturnType<typeof buildPacketResultModel>;
 
-export function PacketCheckItemsReport({report, inProgress, readOnly, tableSource, packetSummary, authorReferenceId, headerStatus, referenceReasonInAuthor, capacityReasonInAuthor, technicalAccess}: {
+export function PacketCheckItemsReport({report, inProgress, readOnly, tableSource, packetSummary, authorReferenceId, headerStatus, referenceReasonInAuthor, capacityReasonInAuthor, technicalAccess, countNormal = false}: {
   report: CheckItemsReportValue; inProgress: boolean; readOnly: boolean; tableSource?: TableSourceOwner;
   packetSummary?: PacketResultSummary; authorReferenceId?: string; headerStatus?: string; referenceReasonInAuthor?: boolean;
   capacityReasonInAuthor?: boolean;
   technicalAccess?: boolean;
+  countNormal?: boolean;
 }) {
   const model = useMemo(() => buildPacketResultModel(report), [report]);
   const summary = packetSummary || reportSummary(report, model, inProgress);
@@ -97,6 +98,9 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
               : coverage?.state === 'incomplete' ? headerStatus ? '' : '，本次检查未完成'
                 : summary.complete && !summary.empty && !summary.excluded ? '，全部已检查' : ''}
           </p>
+          {countNormal && <p className="text-sm text-muted-foreground">
+            正常 {model.entries.filter(entry => entry.category === 'no_concern').length} 项
+          </p>}
           {scopeNote && <p className="text-sm text-muted-foreground">{scopeNote}</p>}
           <RuntimeLimitNotice simple value={runtimeLimit} hideMessage={hideLimitMessage}/>
           {stopNotes.map(note => <p key={note} className="text-sm text-muted-foreground">{note}</p>)}
@@ -106,7 +110,7 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
           </section>}
           {model.layered && <NotesLine report={report}/>}
         </section>
-        {!!model.objects.length && <CoverageMatrix model={model} current={current} detailHeading={detailHeading} select={select}/>}
+        {!!model.objects.length && <CoverageMatrix model={model} current={current} detailHeading={detailHeading} select={select} countNormal={countNormal}/>}
         <FindingSection title="存在问题" groups={model.issues} readOnly={readOnly} select={select} table={table}/>
         <FindingSection title="需人工确认" groups={model.manual} readOnly={readOnly} select={select} table={table}/>
         {!table && model.unfinishedCount > 0 && <section aria-label="未完成的检查">
@@ -134,11 +138,11 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
   </div>;
 }
 
-function CoverageMatrix({model, current, detailHeading, select}: {
-  model: Model; current?: ReportItem; detailHeading: string; select: (selection: Selection) => void;
+function CoverageMatrix({model, current, detailHeading, select, countNormal}: {
+  model: Model; current?: ReportItem; detailHeading: string; select: (selection: Selection) => void; countNormal: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const quiet = model.objects.length > 12 ? model.objects.filter(object => {
+  const quiet = countNormal || model.objects.length > 12 ? model.objects.filter(object => {
     const cells = model.rows.get(object.id);
     return cells?.size === model.aspects.length && [...cells.values()].every(entry =>
       entry.category === 'no_concern' || entry.category === 'not_applicable');
@@ -151,11 +155,12 @@ function CoverageMatrix({model, current, detailHeading, select}: {
         <thead><tr><th scope="col">对象</th>
           {model.aspects.map(aspect => <th key={aspect.id} scope="col">{aspect.label}</th>)}
         </tr></thead>
-        <tbody>{model.objects.map(object => (expanded || !quietIds.has(object.id)) && <tr key={object.id}>
+        <tbody>{model.objects.map(object => (!quietIds.has(object.id) || !countNormal && expanded) && <tr key={object.id}>
           <th scope="row">{object.name}<span className="block text-xs font-normal text-muted-foreground">{object.label}</span></th>
           {model.aspects.map(aspect => {
             const entry = model.rows.get(object.id)?.get(aspect.id);
-            return <td key={aspect.id}>{entry ? <button type="button"
+            const counted = countNormal && (entry?.category === 'no_concern' || entry?.category === 'not_applicable');
+            return <td key={aspect.id}>{entry && !counted ? <button type="button"
               className={`whitespace-nowrap rounded-md px-2 py-1 text-xs hover:underline ${stateStyles[entry.category]}`}
               aria-label={`${object.name}，${object.label}，${aspect.label}，${packetLabels[entry.category]}`}
               aria-describedby={detailHeading} aria-pressed={current?.itemIndex === entry.itemIndex}
@@ -165,7 +170,7 @@ function CoverageMatrix({model, current, detailHeading, select}: {
         </tr>)}</tbody>
       </table>
     </div>
-    {quiet.length > 0 && <Button type="button" variant="outline" size="sm" className="mt-2"
+    {!countNormal && quiet.length > 0 && <Button type="button" variant="outline" size="sm" className="mt-2"
       aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
       {expanded ? '收起' : '展开'}其余 {quiet.length} 个对象
     </Button>}

@@ -20,7 +20,7 @@ const sections = [{ key: "section_1", title: "第一部分", source_quotes: ["�
 const base = () => ({
   form_draft_id: "draft", form: { mode: "ability", name: "病历报告", assets: [], basis_file_ids: [],
     authoring_entry: { original_text: original } },
-  workspace: { workspace_revision: 2, shape: { sections }, materials: { primary: material }, attempts: [],
+  workspace: { adapter_key: "record-writing", workspace_revision: 2, shape: { sections }, materials: { primary: material }, attempts: [],
     current: null, review_target: null, review_eligible: false, views: {}, feedback: {} },
 });
 let saved: any;
@@ -47,11 +47,20 @@ mock("@/components/chat/PatientRecordPicker", {
 mock("@/lib/api", {
   listAuthoringForms: async () => ({ items: [], total: 0 }),
   getAuthoringForm: async () => saved,
-  createAuthoringWorkspace: async (_: string, key: string, form: any) => {
-    requests.push({ key, form }); saved = { ...base(), form, workspace: { ...base().workspace, shape: null, materials: {} } };
+  createAuthoringWorkspace: async (_: string, key: string | null, form: any) => {
+    requests.push({ key, form }); saved = { ...base(), form, workspace: { ...base().workspace, adapter_key: key, shape: null, materials: {} } };
     return saved;
   },
-  draftAuthoringFormFromText: async () => suggestion || ({ task_intent: { kind: "writing" }, processing: "encounter", writing_sections: sections }),
+  runAuthoringWorkspaceAction: async (_: string, request: any) => {
+    const writing = !suggestion || suggestion.task_intent?.kind === "writing";
+    saved = { ...saved, workspace: { ...saved.workspace,
+      adapter_key: writing ? "record-writing" : null,
+      adapter_view: writing ? { sections } : undefined,
+      identification: writing ? undefined : { question: "这类工作暂时请用原来的创建方式" },
+      workspace_revision: request.expected_workspace_revision + 1,
+    } };
+    return { draft: saved, result: null };
+  },
   updateAuthoringWorkspace: async (_: string, request: any) => {
     requests.push(request);
     const feedback = { ...saved.workspace.feedback };
@@ -119,7 +128,7 @@ mock("@/lib/api", {
 });
 
 const { NewAuthoringWorkspace } = require("./NewAuthoringWorkspace");
-const { WorkspaceComparison } = require("./WorkspaceComparison");
+const { WritingWorkspaceComparison: WorkspaceComparison } = require("./WritingWorkspaceComparison");
 const { render, screen, fireEvent, cleanup, waitFor } = require("@testing-library/react");
 const button = (name: string) => screen.getByRole("button", { name });
 afterEach(() => { cleanup(); saved = undefined; suggestion = undefined; revisionComplete = undefined;

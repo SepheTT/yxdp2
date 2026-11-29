@@ -1,0 +1,43 @@
+import type { ComponentType } from "react";
+import type {
+  AuthoringFormDraft, AuthoringWorkspace, SavedVersionPreviewDetail,
+  WorkspaceMaterial, WorkspaceResultUnit, WorkspaceTarget, WorkspaceUpdate,
+} from "@/lib/api";
+import type { WorkspaceComparisonProps } from "./WorkspaceComparison";
+
+export type MaterialChoice = { id: string; revision: string; label: string };
+export type MaterialPickerProps = {
+  open: boolean;
+  onClose: () => void;
+  onSelect: (choice: MaterialChoice) => void;
+};
+
+export type WorkspaceConfigurationProps = {
+  draft: AuthoringFormDraft;
+  shape: WorkspaceUpdate["shape"];
+  setShape: (shape: WorkspaceUpdate["shape"]) => void;
+  material: WorkspaceMaterial | null | undefined;
+  onMaterial: (choice: MaterialChoice) => void;
+  disabled: boolean;
+  locked: boolean;
+  action: <T = unknown>(name: string, payload?: Record<string, unknown>, base?: WorkspaceTarget) => Promise<T | null>;
+};
+
+export type WorkspaceUi = {
+  materialName: string;
+  noResult: string;
+  markPlaceholder: string;
+  step: (workspace: AuthoringWorkspace) => "request" | "materials" | "result";
+  editableShape: (workspace?: AuthoringWorkspace) => WorkspaceUpdate["shape"];
+  savedShape: (shape: WorkspaceUpdate["shape"]) => WorkspaceUpdate["shape"];
+  ready: (workspace: AuthoringWorkspace, shape: WorkspaceUpdate["shape"]) => boolean;
+  revision: (workspace: AuthoringWorkspace) => WorkspaceTarget | undefined;
+  markable?: (unit: WorkspaceResultUnit) => boolean;
+  revisionAction?: string;
+  cancelRevisionAction?: string;
+  configOwnsMaterial?: boolean;
+  Picker: ComponentType<MaterialPickerProps>;
+  Configuration: ComponentType<WorkspaceConfigurationProps>;
+  Result: ComponentType<{ preview: SavedVersionPreviewDetail }>;
+  Comparison: ComponentType<WorkspaceComparisonProps>;
+};
