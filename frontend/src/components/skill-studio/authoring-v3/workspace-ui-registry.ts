@@ -13,6 +13,10 @@ const adapters: Record<string, WorkspaceUi> = {
   "fixed-workflow": workflowWorkspaceUi,
 };
 
+export function workspaceUiKeys() {
+  return Object.keys(adapters);
+}
+
 export function workspaceUi(key?: string | null) {
   return key ? adapters[key] : undefined;
 }

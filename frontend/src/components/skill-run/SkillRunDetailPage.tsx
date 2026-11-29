@@ -191,7 +191,7 @@ function SkillRunDetailContent({ runId }: SkillRunDetailPageProps): JSX.Element 
       if (format === "word" && documentSections) {
         const file = await downloadTableReview(detail.run_id, "docx");
         downloadBlob(file, file.downloadFilename || "整理结果.docx");
-      } else if (format === "word") await exportSectionsWord(detail.run_id, detail.item_review_report_hash ?? detail.result_view?.item_review_report_hash);
+      } else if (format === "word") await exportSectionsWord(detail.run_id);
       else await exportRunExcel(detail.run_id, batchKind);
     }
     catch { setExportError('导出失败，请核对权限后重试。'); }

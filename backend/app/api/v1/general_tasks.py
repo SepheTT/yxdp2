@@ -73,7 +73,7 @@ def get_task_endpoint(
     from app.services.object_access_policy import check_object_read_access
     acl_error = check_object_read_access(
         conn, table_name="general_runs", id_column="run_id", id_value=run_id,
-        user_id=current_user.user_id, role=current_user.role, owner_column="user_id",
+        user_id=current_user.user_id, role=current_user.role, owner_column="user_id", run_purpose="production_review",
     )
     if acl_error == "not_found":
         raise HTTPException(status_code=404, detail="general task not found")

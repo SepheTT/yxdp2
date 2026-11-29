@@ -12,7 +12,7 @@ from fastapi import HTTPException
 
 from app.core.database import fetch_one, loads_json
 from app.schemas.author_shape import AuthorShape, NOT_CHECKED, PENDING
-from app.services.author_result_edits import effective, run_edits
+from app.services.author_result_edits import author_result_editable, effective, run_edits
 from app.services.check_result_completion import (QUESTION_SCOPE_NOTE, material_gap_notes,
     saved_trace as completion_trace, table_material_coverage)
 from app.services.runtime_limit_visibility import safe_for_saved_run as for_saved_run
@@ -1039,9 +1039,6 @@ def run_view(conn, run_id, *, user_id, role) -> dict:
         raise ResultViewError('result_not_found', 404)
     if is_workspace_trial(run):
         error = studio_run_read_error(conn, run, user_id=user_id, role=role)
-        from app.services.authoring_workspace_identity import preview_attempt
-        if not error and preview_attempt(conn, run) is False:
-            error = 'not_found'
     else:
         error = check_object_read_access(conn, table_name='general_runs', id_column='run_id', id_value=run_id,
                                          user_id=user_id, role=role, owner_column='user_id')
@@ -1065,15 +1062,18 @@ def run_view(conn, run_id, *, user_id, role) -> dict:
         from app.services.patient_record_access import saved_writing_excerpt_reader
         report = run.get('output_object') if readback is not None else loads_json(run.get('output_object_json'), {})
         read_excerpt = saved_writing_excerpt_reader(conn, user_id, report)
-        editable = readback is None and (role == 'admin' or run['user_id'] == user_id)
+        editable = author_result_editable(run, user_id=user_id, role=role, managed=readback is not None)
         edits = run_edits(conn, run_id) if readback is None else ()
         view = completion_view(author_view(author_result, edits, editable=editable,
             run_id=run_id, version_id=run['skill_version_id'], read_writing_excerpt=read_excerpt),
             report, completion=for_saved_run(run, read_writing_excerpt=read_excerpt))
         view = with_record_source_labels(conn, view, user_id=user_id, role=role)
         from app.services.decision_result_presentation import review_fingerprint
+        from app.services.result_item_review_service import review_report_hash
+        item_report_hash = None if view.get('decision') or view.get('writing_metrics') else review_report_hash(report)
         payload = dict(with_run_warnings(view, loads_json(run.get('warnings_json'), []), admin=role == 'admin',
             uses_files=run_uses_files(run), empty_knowledge_scope=run_without_knowledge_scope(run)), header=header,
+            item_review_report_hash=item_report_hash,
             **({'review_hash': review_fingerprint(run, view['revision'])} if view.get('decision') else {}))
         return result_reader_view(payload, role=role)
     output_object = loads_json(run.get('output_object_json'), {})

@@ -2,7 +2,6 @@
 from copy import deepcopy
 
 from pydantic import ValidationError
-from psycopg.types.json import Jsonb
 
 from app.schemas.authoring_form import AuthoringFormInput, parse_form
 from app.schemas.decision import Decision
@@ -40,19 +39,17 @@ def nodes(decision):
     return found
 
 
-def save(conn, *, form_draft_id, expected_revision, decision, questions, user_id, is_admin=False):
+def save(conn, *, form_draft_id, expected_revision, decision, questions, user_id, is_admin=False, _assist=None):
     row = forms._owned(conn, form_draft_id, user_id, for_update=True)
     _, form = current(conn, form_draft_id, user_id, expected_revision)
     changed = set((row.get('assist_json') or {}).get('decision_edited_ids') or [])
     if decision and form.decision:
         before = nodes(data(form.decision))
         changed.update(key for key, node in nodes(data(decision)).items() if before.get(key) != node)
-    assist = deepcopy(row.get('assist_json') or {})
+    assist = deepcopy(_assist if _assist is not None else (row.get('assist_json') or {}))
     assist['decision_edited_ids'] = sorted(changed)
-    conn.execute('UPDATE authoring_form_drafts SET assist_json=%s WHERE form_draft_id=%s',
-                 (Jsonb(assist), form_draft_id))
     return forms.save_decision(conn, form_draft_id=form_draft_id, expected_revision=expected_revision,
-                               decision=decision, questions=questions, user_id=user_id, is_admin=is_admin)
+                               decision=decision, questions=questions, user_id=user_id, is_admin=is_admin, _assist=assist)
 
 
 def import_package(conn, *, form_draft_id, expected_revision, package, user_id, confirmed_replace=False, is_admin=False):
@@ -78,10 +75,10 @@ def import_package(conn, *, form_draft_id, expected_revision, package, user_id, 
     assist = deepcopy(row.get('assist_json') or {})
     assist.pop('decision_package_wait', None)
     assist['decision_package'] = dict(revision=expected_revision + 1, imported_at=utc_now_iso(), metadata=metadata)
-    conn.execute('UPDATE authoring_form_drafts SET assist_json=%s WHERE form_draft_id=%s',
-                 (Jsonb(assist), form_draft_id))
+    # The old wait state still qualifies the locked draft for its first save.
+    # Consume it in the same transaction that saves the imported rules.
     return save(conn, form_draft_id=form_draft_id, expected_revision=expected_revision,
-                decision=decision, questions=[], user_id=user_id, is_admin=is_admin)
+                decision=decision, questions=[], user_id=user_id, is_admin=is_admin, _assist=assist)
 
 
 def wait_for_package(conn, *, form_draft_id, expected_revision, user_id, is_admin=False, downloaded=False):
