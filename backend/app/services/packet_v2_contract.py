@@ -7,6 +7,7 @@ from pydantic import Field, model_validator
 
 from app.services.per_check_packet_contract import ContentModel, RuleLocator, digest, object_value
 from app.services.packet_tokenizer_assets import PlatformTokenizerReference
+from app.services.packet_classification_sources import TARGET_LABEL_MATCHING_KEY
 
 MODE = 'per_check_packet/v2'
 POLICY = 'layered_evidence/v1'
@@ -24,7 +25,7 @@ BOUND_FIELDS = ('packet_spec', 'judgement_policy', 'answer_contract', 'fact_prep
                 'output_contract', 'answer_scope_policy', 'background_encoding', 'background_selection',
                 'input_projection', 'citation_role_policy', 'narrative_request_contract', 'output_parse_policy',
                 'reason_before_label', 'answer_reason_policy', 'classification_policy', 'classification_projection',
-                'classification_request_contract', 'source_field_projection')
+                'classification_request_contract', 'source_field_projection', TARGET_LABEL_MATCHING_KEY)
 
 
 def bound_content(frozen):
@@ -32,7 +33,7 @@ def bound_content(frozen):
             if key not in ('output_contract', 'answer_scope_policy', 'background_encoding', 'background_selection',
                            'input_projection', 'citation_role_policy', 'narrative_request_contract', 'output_parse_policy',
                            'reason_before_label', 'answer_reason_policy', 'classification_policy', 'classification_projection',
-                           'classification_request_contract', 'source_field_projection') or key in frozen}
+                           'classification_request_contract', 'source_field_projection', TARGET_LABEL_MATCHING_KEY) or key in frozen}
 
 
 class TokenizerReference(ContentModel):

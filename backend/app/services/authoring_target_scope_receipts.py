@@ -33,6 +33,9 @@ def compiled_scope(checkpoint, capabilities, confirmation, proposal, materials, 
 def prepare(conn, row, checkpoint, capabilities, confirmation, proposal, materials, reference_scopes,
         enumeration, *, user_id, llm_client=None):
     from app.services import authoring_target_classification_sources as source_owner
+    from app.services.packet_classification_sources import (
+        TARGET_LABEL_MATCHING_KEY, TARGET_LABEL_MATCHING_POLICY, matching_policy,
+    )
     from app.services import packet_classification_preparation as classes
     from app.services.packet_v2_contract import freeze_route, freeze_tokenizer, extract_profile
     from app.services.authoring_assist_service import _call
@@ -43,10 +46,13 @@ def prepare(conn, row, checkpoint, capabilities, confirmation, proposal, materia
     declaration,contract = compiled_scope(checkpoint,capabilities,confirmation,proposal,materials,reference_scopes)
     snapshot = scope_snapshot(enumeration,contract['source_rows'],contract['checks'],declaration)
     rows = [member for obj in snapshot['objects'].values() for member in obj['members']]
-    identities = source_owner.read(conn,user_id,rows,declaration)
+    matching = {TARGET_LABEL_MATCHING_KEY: TARGET_LABEL_MATCHING_POLICY,
+                'classification_request_contract': classes.NAME_INFERENCE_CONTRACT}
+    with matching_policy(matching):
+        identities = source_owner.read(conn,user_id,rows,declaration)
     sources = {window['source_id']:ledger.stable_window_key(window) for identity in identities for window in identity['sources']}
     key = digest(dict(form_draft_id=str(row['form_draft_id']),actor=str(user_id),
-        classification_request_contract=classes.NAME_INFERENCE_CONTRACT,
+        **matching,
         candidate_manifest_hash=ledger.candidate_manifest(snapshot),declaration_hash=digest(declaration),source_manifest_hash=digest(dict(windows=sources,authorities={i['identity_id']:i['source_authority_hash'] for i in identities if 'source_authority_hash' in i}))))
     state = (row.get('generation_json') or {}).get('runtime_bridge') or {}
     existing = (state.get('target_scope_receipts') or {}).get(key)
@@ -111,7 +117,8 @@ def prepare(conn, row, checkpoint, capabilities, confirmation, proposal, materia
             result = classes.merge_results([result,correction])
     receipt = ledger.build_receipt(snapshot,declaration,result)
     value = dict(scope_key=key,form_draft_id=str(row['form_draft_id']),actor=str(user_id),
-        source_version_id=enumeration['identity']['version_id'],receipt=receipt,receipt_hash=receipt['receipt_hash'])
+        source_version_id=enumeration['identity']['version_id'],receipt=receipt,receipt_hash=receipt['receipt_hash'],
+        **{TARGET_LABEL_MATCHING_KEY: TARGET_LABEL_MATCHING_POLICY})
     value['hash']=digest(value)
     return value
 

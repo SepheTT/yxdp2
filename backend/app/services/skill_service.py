@@ -2084,6 +2084,15 @@ def create_skill_version(
     facts_contract = resolved_authoring_bundle.get("facts_contract")
     report_template = resolved_authoring_bundle.get("report_template")
     authoring_meta = resolved_authoring_bundle.get("authoring_meta")
+    from app.services.packet_classification_sources import TARGET_LABEL_MATCHING_KEY, TARGET_LABEL_MATCHING_POLICY
+    from app.services.packet_v2_contract import MODE as PACKET_V2_MODE
+    classifications = ((skill_config.get('material_plan') or {}).get('fact_preparation') or {}).get('classifications') or []
+    if content_release_metadata is None:
+        if ((skill_config.get('packet_execution') or {}).get('mode') == PACKET_V2_MODE
+                and any(isinstance(d, dict) and d.get('purpose') == 'target' for d in classifications)):
+            authoring_meta = {**(authoring_meta or {}), TARGET_LABEL_MATCHING_KEY: TARGET_LABEL_MATCHING_POLICY}
+        elif authoring_meta and TARGET_LABEL_MATCHING_KEY in authoring_meta:
+            authoring_meta = {k: v for k, v in authoring_meta.items() if k != TARGET_LABEL_MATCHING_KEY}
     authoring_bundle = payload.get("authoring_bundle")
     if authoring_bundle is None:
         authoring_bundle = {

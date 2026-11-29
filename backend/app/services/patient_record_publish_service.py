@@ -39,6 +39,9 @@ def version_fingerprint(version):
         {'execution_profile': 'general_flexible'}, version)
     meta = loads_json(version.get('authoring_meta_json'), {}) or {}
     content['evidence_required'] = meta.get('evidence_required') is True
+    from app.services.packet_classification_sources import TARGET_LABEL_MATCHING_KEY
+    if TARGET_LABEL_MATCHING_KEY in meta:
+        content[TARGET_LABEL_MATCHING_KEY] = meta[TARGET_LABEL_MATCHING_KEY]
     root = version.get('bundle_root_path')
     content['bundle'] = []
     if root:

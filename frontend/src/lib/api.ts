@@ -106,6 +106,11 @@ export type LabelLibraryDetail = LabelLibraryEntry & {
   approved_at: string | null;
   revised_at: string | null;
   ingredients: { name: string | null; english_name: string | null }[];
+  source_metadata?: {
+    source_category: string | null;
+    classification_tree_reference: string | null;
+    specification_variants: string[];
+  };
   sections: LabelLibrarySection[];
   package_version: string;
 };

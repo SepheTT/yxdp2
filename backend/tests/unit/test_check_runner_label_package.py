@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 import hashlib
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,7 @@ import unittest
 from unittest.mock import patch
 
 from app.services import label_library as labels
-from scripts.labels.build_label_package import build
+from scripts.labels.build_label_package import _JSONStream, _json_records, build
 
 
 class PackageTest(unittest.TestCase):
@@ -111,6 +112,98 @@ class PackageTest(unittest.TestCase):
             found = package.find(dict(name=stem), ['用法用量'])
             self.assertEqual(found['results'], [])
             self.assertEqual(found['reason_codes'], ['needs_product_confirmation'])
+
+    def test_classification_variants_do_not_supply_product_directions(self):
+        from app.services.check_runner.basis import _source_row
+        from app.services.check_runner.labels import provider
+        from app.services.tool_runtime import reference_data_tools as tools
+        from tests.unit.test_reference_data_tools import registry
+
+        self.records = [self.record(str(i), name, '通过') for i, name in enumerate((
+            '合成甲注射液', '注射用合成乙', '合成丙注射液', '注射用合成丙', '合成丁注射液'), 1)]
+        for record in self.records:
+            ingredient = labels.name_form(record['主表']['通用名称'])[0]
+            record['主表']['成份'] = '合成成份'
+            for category in record['分类路径']:
+                category.update(成分ID=ingredient, 成分名称=ingredient)
+        self.write_source()
+        package = self.package()
+        sections = ['成分', '用法用量', '规格']
+        for name, level, label in (
+                ('０．９％合成甲注射液', 'name_variant', '1'),
+                ('（10mg）合成甲注射液', 'name_variant', '1'),
+                ('100ml:5g合成甲注射液', 'name_variant', '1'),
+                ('5-合成甲注射液', None, None),
+                ('合成乙注射液', 'form_variant', '2'),
+                ('10mg注射用合成乙', 'name_variant', '2'),
+                ('注射用合成丁', 'form_variant', '5'),
+                ('合成丙注射液', 'name', '3')):
+            with self.subTest(name=name):
+                found = package.find(dict(name=name, route='静脉滴注'), sections, allow_variants=True)
+                self.assertEqual(found['selection'].get('level'), level)
+                self.assertEqual(found['selection'].get('label_id'), 'site_a:' + label if label else None)
+                if level not in labels.VARIANT_LEVELS:
+                    continue
+                self.assertEqual([h['section'] for h in found['results']], ['成分'])
+                refs = registry()
+                with patch.object(tools, 'label_package', return_value=(package, [])):
+                    dose = tools.label_sections(dict(name=name, sections=['用法用量', '规格']), refs)
+                dose_hits = dose['results']
+                if level != 'form_variant':
+                    self.assertEqual(dose_hits, [])
+                    self.assertEqual(refs.delivery_windows, {})
+                    continue
+                hit, = dose_hits
+                checker_hit, = provider(package=package)(dict(name=name), dict(sections=['用法用量']))['results']
+                for delivery in (hit, _source_row(checker_hit, 'label')):
+                    self.assertEqual(delivery['locator']['level'], 'ingredient')
+                    self.assertEqual(delivery['locator']['label_id'], found['selection']['label_id'])
+                    self.assertIn('仅成分一致，非同一产品，仅供参考', delivery['title'])
+                    self.assertTrue(delivery['source_ref'])
+                self.assertEqual(hit['match_level'], labels.LEVEL_LABEL['ingredient'])
+                self.assertIn(hit['source_ref'], refs.delivery_windows)
+        for product in (dict(name='合成乙注射液', route='口服'),
+                        dict(name='合成乙注射液', approval_number='H00000001'),
+                        dict(name='合成乙注射液', ingredient_qualifier='合成改型'),
+                        dict(name='合成乙注射液', dosage_form='口服溶液')):
+            disabled = package.find(product, sections)
+            self.assertEqual(package.find(product, sections, allow_variants=True), disabled)
+
+    def test_variants_require_unqualified_name_and_compatible_form_or_route(self):
+        self.records = [self.record('1', '合成甲注射液', '通过'),
+                        self.record('2', '合成乙注射液（含氯化钠）', '通过')]
+        self.write_source()
+        package = self.package()
+        for row in (
+                dict(name='5%合成甲注射液（含氯化钠）', route='静滴'),
+                dict(name='5%合成甲注射液（不含防腐剂）', route='静滴'),
+                dict(name='5%合成乙注射液', route='静滴'),
+                dict(name='10mg合成甲')):
+            with self.subTest(row=row):
+                self.assertEqual(package.find(row, ['禁忌'], allow_variants=True),
+                                 package.find(row, ['禁忌']))
+        for row in (dict(name='10mg合成甲', route='静滴'),
+                    dict(name='5%合成甲注射液（集采）', route='肌肉注射')):
+            with self.subTest(row=row):
+                self.assertEqual(package.find(row, [], allow_variants=True)['selection']['level'], 'name_variant')
+
+    def test_variants_require_a_positively_compatible_route(self):
+        self.records = [self.record('1', '合成甲注射液', '通过'),
+                        self.record('2', '注射用合成乙', '通过')]
+        self.write_source()
+        package = self.package()
+        for name, level in (('5%合成甲注射液', 'name_variant'), ('5%合成乙注射液', 'form_variant')):
+            for route in ('静脉滴注', '静滴', '静注', 'iv', '肌注', '肌肉注射', '皮下', '泵入', '封管'):
+                with self.subTest(name=name, route=route):
+                    found = package.find(dict(name=name, route=route), [], allow_variants=True)
+                    self.assertEqual(found['selection'].get('level'), level)
+            for route in (None, '外用', '涂患处', '口服', '静滴后口服', '未知途径'):
+                with self.subTest(name=name, route=route):
+                    found = package.find(dict(name=name, route=route), ['成份'], allow_variants=True)
+                    self.assertEqual(found['reason_codes'], ['no_drug_label'])
+                    self.assertFalse(found['results'])
+        row = dict(name='5%合成甲注射液', route='静滴', route_raw='涂患处')
+        self.assertEqual(package.find(row, ['成份'], allow_variants=True), package.find(row, ['成份']))
 
     def test_missing_and_empty_qc_are_excluded(self):
         del self.records[0]['质检']
@@ -287,6 +380,120 @@ class PackageTest(unittest.TestCase):
                 with self.subTest(number=number):
                     found = package.find(dict(name=name, approval_number=number), ['用法用量'], exact_approval=True)
                     self.assertEqual(found['selection'].get('level'), 'approval' if number in accepted else None)
+
+    def test_flat_export_preserves_versions_sections_and_verified_approvals(self):
+        main = dict(self.records[0]['主表'], 是否主版本=True, 版本组='group-a',
+                    规格='口服液每支装10ml；片剂；每片重0.5g',
+                    批准文号='0.25g国药准字H20030907国药准字H20030908；进口药品注册标准 JX20090049')
+        older = dict(main, 记录ID='2', 是否主版本=False, 用法用量='旧版原文',
+                     批准文号='进口药品注册证号H20030909')
+        first = dict(main, 质检={'结论': '已修正'},
+                     规格列表=[{'序号': 1, '规格': '25g'}, {'序号': 2, '规格': '0.5g'}],
+                     批准文号列表=[
+                         {'序号': index, '批准文号': number, '文号类型': '国药准字', '规格': '0.25g'}
+                         for index, number in enumerate(('H20030907', 'JX20090049', 'H20030910'), 1)
+                     ], 章节条目=[
+                         {'字段名': '用法用量', '条目序号': 0, '内容': '更短的旧文字', '表格JSON': None},
+                         {'字段名': '用法用量', '条目序号': 0, '内容': '重复的旧文字', '表格JSON': None},
+                         {'字段名': '警告', '条目序号': 0, '内容': '表格原文', '表格JSON': [['项', '值']]},
+                         {'字段名': '警告', '条目序号': 1, '内容': '同名章节的另一条'},
+                     ])
+        second = dict(older, 质检={'结论': '通过'}, versionStatus='current', defaultSearchable=True)
+        self.source.write_text(json.dumps({'meta': {'导出时间': '2026-11-23', '说明书数': 2},
+                                           '说明书': [first, second]}, ensure_ascii=False), encoding='utf-8')
+        with patch.object(_JSONStream, 'chunk_size', 13):
+            package = self.package()
+        manifest = self.manifest()
+        self.assertEqual(manifest['source']['exported_at'], '2026-11-23')
+        self.assertEqual(manifest['input_sha256'], hashlib.sha256(self.source.read_bytes()).hexdigest())
+        self.assertEqual(manifest['counts']['primary_labels'], 1)
+        product = dict(name=main['通用名称'])
+        self.assertEqual(package.find(product, ['用法用量'])['results'][0]['text'], main['用法用量'])
+        self.assertEqual(package.section('site_a:1', '批准文号'), main['批准文号'])
+        self.assertEqual([item['content'] for item in package.section('site_a:1', '警告')],
+                         ['表格原文', '同名章节的另一条'])
+        self.assertEqual(package.find(dict(product, specification='0.5g'), ['规格'])['selection']['level'], 'name')
+        self.assertEqual(package.find(dict(product, specification=main['规格']), ['规格'])['selection']['level'],
+                         'name_spec')
+        detail = package.browse_detail('site_a:1')
+        self.assertEqual(detail['specs'], [main['规格']])
+        self.assertEqual(detail['source_metadata']['specification_variants'], ['0.5g'])
+        for number, label_id in [('H20030907', 'site_a:1'), ('H20030908', 'site_a:1'),
+                                 ('H20030909', 'site_a:2'), ('JX20090049', None), ('H20030910', None)]:
+            with self.subTest(approval=number):
+                found = package.find(dict(product, approval_number=number), ['用法用量'], exact_approval=True)
+                self.assertEqual(found['selection'].get('label_id'), label_id)
+        self.assertEqual(package.conn.execute('SELECT specification FROM approvals WHERE approval_number=?',
+                                              ('H20030907',)).fetchone()[0], '0.25g')
+
+    def test_flat_categories_prefer_record_paths_and_reject_unverified_site_categories(self):
+        tree = [{'分类名称': '大类', '子分类': [
+            {'分类名称': '小类', '子分类': [
+                {'分类名称': '甲类', '成分': [{'成分名称': '甲药'}]},
+                {'分类名称': '乙类', '成分': [{'成分名称': '碰撞药'}]},
+                {'分类名称': '丙类', '成分': [{'成分名称': '碰撞药'}]},
+            ]}
+        ]}]
+        records = []
+        for number, name, printed in [(1, '甲药片', '大类 > 小类 > 乙类'),
+                                      (2, '乙药片', '大类 > 小类 > 乙类'),
+                                      (3, '甲药片', '药品说明书查询'),
+                                      (4, '碰撞药片', '药品说明书查询')]:
+            records.append(dict(self.records[0]['主表'], 记录ID=str(number), 通用名称=name,
+                                是否主版本=True, 分类=printed, 质检={'结论': '通过'}))
+        records[0]['分类路径'] = [
+            {'一级分类': '大类', '二级分类': '小类', '三级分类': '实录类',
+             '成分ID': 'explicit-1', '成分': '甲药', '更深层级': ['甲子类']},
+            {'一级分类': '大类', '三级分类': '另一实录类', '成分ID': 'explicit-1', '成分': '甲药'},
+        ]
+        self.source.write_text(json.dumps({'说明书': records, '分类树': tree}), encoding='utf-8')
+        package = self.package()
+        path = lambda i: package.section(f'site_a:{i}', '分类路径')
+        self.assertIn('分类来源：导出分类路径', path(1))
+        self.assertIn('更深层级：甲子类', path(1))
+        self.assertIn('三级分类：另一实录类', path(1))
+        self.assertNotIn('三级分类：乙类', path(1))
+        self.assertIsNone(path(2))
+        self.assertEqual(package.browse_detail('site_a:2')['source_metadata']['source_category'],
+                         '大类 > 小类 > 乙类')
+        self.assertIsNone(path(3))
+        self.assertIsNone(package.section('site_a:3', '分类树参考'))
+        checked = package.find(dict(name='甲药片'), ['分类树参考'])
+        self.assertEqual(checked['reason_codes'], ['section_heading_missing'])
+        self.assertEqual(checked['results'], [])
+        hint = package.browse_detail('site_a:3')['source_metadata']['classification_tree_reference']
+        self.assertIn('该索引未核实本产品分类', hint)
+        self.assertIn('三级分类：甲类', hint)
+        self.assertIsNone(path(4))
+        self.assertIsNone(package.browse_detail('site_a:4')['source_metadata']['classification_tree_reference'])
+        self.assertEqual(package.browse_detail('site_a:3')['ingredients'], [])
+        self.assertEqual(self.manifest()['counts']['classified_labels'], 1)
+        early_tree = self.root / 'tree-first'
+        self.source.write_text(json.dumps({'分类树': tree, '说明书': records}), encoding='utf-8')
+        rebuilt = build(self.source, early_tree, package_version='test-v1')
+        self.assertEqual(rebuilt['sqlite_sha256'], self.manifest()['sqlite_sha256'])
+
+    def test_json_envelope_keeps_only_fields_used_by_builder(self):
+        data = {'extra_before': {'ignored': 'a' * 1024}, '说明书': [{'kept': 1}],
+                'extra_after': ['b' * 1024], 'meta': {'说明书数': 1}}
+        envelope = {}
+        self.assertEqual(list(_json_records(StringIO(json.dumps(data)), envelope)), data['说明书'])
+        self.assertEqual(envelope, {'meta': data['meta']})
+
+    def test_truncated_flat_export_and_wrong_count_never_publish(self):
+        row = dict(self.records[0]['主表'], 是否主版本=True, 质检={'结论': '通过'})
+        data = json.dumps({'meta': {'说明书数': 2}, '说明书': [row]}, ensure_ascii=False)
+        for bad_data, error in [(data[:-1], 'label_json_invalid_envelope'),
+                                (data + ' x', 'label_json_invalid_envelope'),
+                                (data, 'label_json_record_count_mismatch'),
+                                ('{"extra":"' + 'x' * 8192 + '","说明书":[]}', 'label_json_value_too_large')]:
+            with self.subTest(error=error):
+                self.source.write_text(bad_data, encoding='utf-8')
+                with patch.object(_JSONStream, 'chunk_size', 256), patch.object(_JSONStream, 'max_value_size', 4096), \
+                        self.assertRaisesRegex(ValueError, error):
+                    build(self.source, self.out, package_version='flat-test')
+                self.assertFalse(self.out.exists())
+                self.assertFalse(list(self.root.glob('.label-build-*')))
 
     def test_exact_approval_does_not_mix_distinct_printed_authorities(self):
         self.records = [self.record(str(index), '合成甲片', '通过') for index in range(3)]
