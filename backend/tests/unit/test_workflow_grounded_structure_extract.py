@@ -130,10 +130,7 @@ class WorkflowGroundedStructureExtractTests(unittest.TestCase):
                     "stored_path": "/tmp/source.pdf",
                     "file_sha256": self.file_sha,
                 }
-            if "FROM kb_documents" in sql:
-                self.assertIn("ORDER BY", sql)
-                return {"doc_id": "doc-1", "active_parse_run_id": "parse-1"}
-            return None
+            self.fail("active version must not be looked up a second time")
 
         document_ir = {
             "source_id": "doc-1",
@@ -157,6 +154,9 @@ class WorkflowGroundedStructureExtractTests(unittest.TestCase):
             "app.services.document_table_page_safety_service.resolve_canonical_source_safety",
             return_value={
                 "state": "full",
+                "doc_id": "doc-1",
+                "parse_run_id": "parse-1",
+                "projection_id": "projection-1",
                 "warnings": [],
                 "excluded_page_numbers": [],
             },
@@ -169,11 +169,53 @@ class WorkflowGroundedStructureExtractTests(unittest.TestCase):
         ) as persist:
             units, scope = _grounded_source_units_for_file(self.ctx, object(), "file-1")
 
-        self.assertGreaterEqual(calls, 2)
+        self.assertEqual(calls, 1)
         self.assertEqual(scope["source_kind"], "document_ir")
+        self.assertEqual(scope["projection_id"], "projection-1")
         self.assertEqual(units[0].locator.structural_path, "/blocks/0")
         self.assertEqual(units[0].locator.file_sha256, self.file_sha)
         persist.assert_called_once()
+
+    def test_cutover_uses_first_snapshot_then_new_requests_exclude_new_page(self):
+        from app.services.document_ocr_quality import EXCLUDED_PAGES
+        from app.services import general_workflow_v2_executors as executors
+
+        def ir(run, text):
+            return {"source_id": "doc-1", "parse_run_id": run, "ir_hash": "sha256:" + "b" * 64,
+                    "blocks": [{"block_id": f"block-{page}", "page_no": page, "text": value, "text_hash": sha256_uri(value)}
+                               for page, value in enumerate(["合成的清晰正文。", text], 1)]}
+        old = {"state": "full", "doc_id": "doc-1", "parse_run_id": "old", "projection_id": "p-old",
+               "warnings": [], "excluded_page_numbers": []}
+        new = {**old, "state": "degraded", "parse_run_id": "new", "projection_id": "p-new",
+               EXCLUDED_PAGES: [2], "excluded_page_numbers": [2]}
+        active = old
+
+        def snapshot(*args):
+            nonlocal active
+            frozen = active
+            active = new
+            return frozen
+
+        def fetch(conn, sql, params):
+            if "FROM files" in sql:
+                return {"file_id": "file-1", "file_sha256": self.file_sha}
+            return {"doc_id": "doc-1", "active_parse_run_id": active["parse_run_id"]}
+
+        artifacts = {"old": ir("old", "旧版第 2 页清晰正文。"), "new": ir("new", "新版第 2 页严重失真。")}
+        with (patch.object(executors, "fetch_one", side_effect=fetch),
+              patch.object(executors, "fetch_all", return_value=[]),
+              patch("app.services.document_table_page_safety_service.resolve_canonical_source_safety", side_effect=snapshot),
+              patch("app.services.document_ir_repository_service.load_document_ir",
+                    side_effect=lambda conn, run: {"document_ir": artifacts[run]}),
+              patch("app.services.grounded_extraction.runtime_sources.persist_runtime_source_units",
+                    side_effect=lambda **kwargs: kwargs["units"])):
+            for expected, length in ((old, 2), (new, 1)):
+                units, scope = _grounded_source_units_for_file(self.ctx, object(), "file-1")
+                self.assertEqual(length, len(units))
+                self.assertEqual({expected["parse_run_id"]}, {unit.locator.parse_run_id for unit in units})
+                self.assertEqual(expected["projection_id"], scope["projection_id"])
+                self.assertEqual(expected["excluded_page_numbers"], scope["excluded_page_numbers"])
+                self.assertFalse(any("严重失真" in unit.text for unit in units))
 
     def test_exact_only_ports_redact_unverified_candidate_text(self) -> None:
         unit = self._unit()

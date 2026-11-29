@@ -8405,7 +8405,8 @@ export type LibraryDocumentQuality = {
     code: string;
     title: string;
     description: string;
-    action: "identity" | "content" | "supplement" | "reprocess";
+    action: "identity" | "content" | "supplement" | "reprocess" | "upload_clear_copy";
+    pages?: number[];
     reviewable: boolean;
   }>;
   fingerprint: string;

@@ -163,7 +163,7 @@ class ServerBodyReplayPgTests(unittest.TestCase):
         # Real SQL tables and real hashed artifact readers; no production data.
         for definition in (
             'document_structure_repairs(source_document_id text,repair_kind text)',
-            'document_parse_runs(parse_run_id text,source_document_id text,document_ir_hash text,artifact_paths_json text)',
+            'document_parse_runs(parse_run_id text,source_document_id text,document_ir_hash text,artifact_paths_json text,ocr_quality_json jsonb)',
             'document_retrieval_projections(projection_id text,source_document_id text,parse_run_id text,artifact_path text,activated_at text)',
             'text_supplement_drafts(doc_id text,draft_id text,revision integer,payload_hash text,created_by text,created_at text)',
             'text_supplement_events(doc_id text,subject_id text,event_kind text,payload_json text,created_at text)',
@@ -175,7 +175,7 @@ class ServerBodyReplayPgTests(unittest.TestCase):
         with patch('app.services.document_ir_repository_service.repository_root', return_value=Path(self.tmp.name) / 'ir'):
             paths = persist_document_ir(source_document_id='doc-1', parse_run_id='prun-1',
                 projection_write_token='token', manifest={}, source_packet={}, document_ir=self.ir)
-        self.conn.execute('INSERT INTO document_parse_runs VALUES(%s,%s,%s,%s)',
+        self.conn.execute('INSERT INTO document_parse_runs(parse_run_id,source_document_id,document_ir_hash,artifact_paths_json) VALUES(%s,%s,%s,%s)',
             ('prun-1', 'doc-1', self.ir['ir_hash'], json.dumps(paths['artifact_paths'])))
         saved = persist_retrieval_projection(self.proj, projection_write_token='token', storage_root=Path(self.tmp.name) / 'projection')
         self.conn.execute('INSERT INTO document_retrieval_projections VALUES(%s,%s,%s,%s,%s)',

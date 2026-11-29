@@ -50,7 +50,8 @@ class LabelQaSourceTests(unittest.TestCase):
 
     def frozen(self, question='甲药片和乙药注射液能一起用吗', scope=None, context=None):
         with patch('app.services.agent_controlled_excerpt_contract_service.build_composable_qfo_contract',
-                   return_value={'document_context': context or {}}), patch.object(qa, 'fetch_all', return_value=[]):
+                   return_value={'document_context': context or {}}), patch.object(qa, 'fetch_all', return_value=[]), \
+             patch.object(qa, '_freeze_ocr_coverage', return_value=[]):
             return qa.accept_context(None, session={'session_id': 's'}, actor='u',
                 is_admin=False, question=question, scope=scope or {})
 

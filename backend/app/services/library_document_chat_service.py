@@ -9,13 +9,14 @@ from __future__ import annotations
 
 from typing import Any, Iterable
 
-from app.core.database import fetch_all, fetch_one
+from app.core.database import fetch_all, fetch_one, loads_json
 from app.retrieval.pg_fts import get_retrieval_chunks_table
 from app.services.document_distillation_workspace_service import (
     batch_structure_limitations,
     source_qa_state_for_availability,
 )
 from app.services.library_access_service import resolve_readable_doc_ids
+from app.services.document_ocr_quality import EXCLUDED_PAGES
 
 
 SOURCE_QA_STATES = {
@@ -59,7 +60,7 @@ def _load_source_rows(
                   p.parse_status,p.document_ir_hash,p.parser_backend,
                   p.source_file_id AS parse_source_file_id,
                   p.source_file_sha256 AS parse_source_file_sha256,
-                  rp.status AS projection_status,rp.chunk_count
+                  rp.status AS projection_status,rp.chunk_count,rp.stats_json AS projection_stats_json
              FROM files f
              {document_join} kb_documents d ON d.source_file_id=f.file_id
              {parse_join} document_parse_runs p
@@ -349,6 +350,8 @@ def _chat_context_for_row(
     doc_id = str(row.get("doc_id") or "").strip()
     projection_id = str(row.get("active_retrieval_projection_id") or "").strip()
     title = str(row.get("original_name") or row.get("doc_title") or "文档")
+    stats = loads_json(row.get("projection_stats_json"), {})
+    excluded_pages = stats.get(EXCLUDED_PAGES) if isinstance(stats, dict) else None
     context = {
         "context_type": "document_source_qa",
         "source_owner_type": "library_document",
@@ -375,6 +378,7 @@ def _chat_context_for_row(
         "source_index_status": "ready",
         "source_chunk_count": int(chunk_counts.get((doc_id, parse_run_id, projection_id)) or 0),
         "source_limitations": list(summary.get("limitations") or []),
+        **({EXCLUDED_PAGES: excluded_pages} if excluded_pages else {}),
     }
     if bind_controlled_excerpt_experiment:
         from app.core.config import get_settings

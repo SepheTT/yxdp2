@@ -7,6 +7,7 @@ from typing import Any
 
 from app.core.database import fetch_one
 from app.services.agent_runtime_contracts import canonical_sha256
+from app.services.document_ocr_quality import EXCLUDED_PAGES
 
 BINDING_KEY = "composable_document_binding"
 BINDING_VERSION = "document-composable-scope/v1"
@@ -64,6 +65,11 @@ def bind_document_context(context: dict[str, Any]) -> dict[str, Any]:
         or identity["document_id"] != identity["source_document_id"]
     ):
         raise ValueError("document_composable_scope_invalid")
+    if EXCLUDED_PAGES in result:
+        pages = result[EXCLUDED_PAGES]
+        if not isinstance(pages, list) or not pages or any(type(page) is not int or page < 1 for page in pages):
+            raise ValueError("document_composable_scope_invalid")
+        identity[EXCLUDED_PAGES] = pages
     result[BINDING_KEY] = {
         "schema_version": BINDING_VERSION,
         "identity_hash": canonical_sha256(identity),

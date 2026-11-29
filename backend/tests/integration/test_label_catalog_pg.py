@@ -46,7 +46,7 @@ class CatalogPg(unittest.TestCase):
             CREATE TABLE document_tables(parse_run_id text,table_id text);
             CREATE TABLE document_table_cells(parse_run_id text,table_id text,row_id text);
             CREATE TABLE document_figures(parse_run_id text,figure_id text);
-            CREATE TABLE document_parse_runs(parse_run_id text,source_file_id text,source_file_sha256 text);
+            CREATE TABLE document_parse_runs(parse_run_id text,source_file_id text,source_file_sha256 text,source_document_id text,ocr_quality_json jsonb);
             CREATE TABLE document_retrieval_projections(source_document_id text,parse_run_id text,projection_id text,projection_hash text);
             CREATE TABLE kb_document_identity_events(doc_id text,after_revision int,action text,actor text,reason text,payload_json jsonb);
             INSERT INTO users VALUES ('actor','member',true,NULL,'Actor','standard');
@@ -104,7 +104,7 @@ class CatalogPg(unittest.TestCase):
             self.assertEqual(scope.denied_requested_ids, ('d',))
         # Source QA keeps a persisted source-run pin; it must not bypass deletion.
         self.conn.execute('''CREATE TABLE chat_sessions(session_id text,user_id text,document_context_json text);
-            ALTER TABLE document_parse_runs ADD COLUMN distillation_run_id text, ADD COLUMN source_document_id text;
+            ALTER TABLE document_parse_runs ADD COLUMN distillation_run_id text;
             CREATE TABLE distilled_document_versions(version_id text,run_id text);
             INSERT INTO chat_sessions VALUES ('chat','actor','{"source_run_id":"source"}');
             INSERT INTO document_parse_runs(distillation_run_id,source_document_id) VALUES ('source','d');''')

@@ -1634,6 +1634,7 @@ document_parse_runs = Table(
     Column("raw_artifact_hash", String),
     Column("table_asset_hash", String),
     Column("coverage_state_hash", String),
+    Column("ocr_quality_json", JSONB),
     Column("artifact_paths_json", Text),
     Column("created_by", String, nullable=False),
     Column("created_at", String, nullable=False),
@@ -6768,6 +6769,7 @@ def init_pg_tables() -> None:
         "ALTER TABLE document_parse_runs ADD COLUMN IF NOT EXISTS parse_policy_snapshot_json TEXT",
         "ALTER TABLE document_parse_runs ADD COLUMN IF NOT EXISTS graph_status TEXT DEFAULT 'not_applicable'",
         "ALTER TABLE document_parse_runs ADD COLUMN IF NOT EXISTS graph_error_code TEXT",
+        "ALTER TABLE document_parse_runs ADD COLUMN IF NOT EXISTS ocr_quality_json JSONB",
         """CREATE TABLE IF NOT EXISTS document_structure_repairs (
           repair_id TEXT PRIMARY KEY,
           source_document_id TEXT NOT NULL REFERENCES documents(document_id),

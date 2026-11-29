@@ -147,6 +147,31 @@ class ContentInstallProbeWaitTests(unittest.TestCase):
         self.assertEqual(self.reconcile(), dict(status="install_failed", error_code="content_kb_index_failed"))
         self.search.assert_not_called()
 
+    def test_ocr_rejection_requires_a_new_source_even_with_old_searchable_data(self):
+        from app.services.document_ocr_quality import REJECT_CODE
+        self.request = {"request_status": "failed", "failure_code": REJECT_CODE}
+        with patch.object(service, "_mark_content_install_failed") as mark:
+            self.reconcile()
+        error = mark.call_args.args[2]
+        self.assertEqual(error.code, REJECT_CODE)
+        self.assertEqual(error.category, "remediation_required")
+        self.assertIn("需更换原件", error.detail)
+        self.search.assert_not_called()
+        self.row.update(status="install_failed", error_code=REJECT_CODE)
+        self.assertEqual(service._project_deployment(self.conn, self.row)["allowed_actions"], [])
+        with self.assertRaisesRegex(service.ContentReleaseError, REJECT_CODE):
+            service.install_content_deployment(self.conn, "dep", maintenance_confirmed=True)
+        with self.assertRaisesRegex(service.ContentReleaseError, REJECT_CODE):
+            service.preflight_content_deployment(self.conn, "dep")
+
+    def test_unavailable_rejected_asset_without_current_request_requires_replacement(self):
+        from app.services.document_ocr_quality import REJECT_CODE
+        self.refs["ingest_request_id"] = None
+        self.doc.update(index_status="failed", is_searchable=False, availability_state="failed",
+                        ingest_warning_codes_json=[REJECT_CODE])
+        self.assertEqual(self.reconcile(), dict(status="install_failed", error_code=REJECT_CODE))
+        self.search.assert_not_called()
+
     def test_missing_receipt_does_not_release_probe(self):
         self.request = None
         self.assertEqual(self.reconcile()["status"], "indexing")
@@ -169,6 +194,15 @@ class ContentInstallProbeWaitTests(unittest.TestCase):
         self.doc.update(index_status="pending", is_searchable=False, availability_state="processing")
         self.assertEqual(self.reconcile()["status"], "indexing")
         self.search.assert_not_called()
+
+    def test_partial_evidence_completes_or_retries_the_release_probe(self):
+        from app.services.document_ocr_quality import PARTIAL_CODE
+        self.doc.update(availability_state="ready_with_warnings", ingest_warning_codes_json=[PARTIAL_CODE])
+        self.assertEqual(self.reconcile()["status"], "ready_to_activate")
+        self.search.side_effect = TimeoutError("lexical_sql")
+        with patch.object(service, "_mark_content_install_failed") as mark:
+            self.reconcile()
+        self.assertEqual(mark.call_args.args[2].category, "retryable")
 
     def test_existing_ready_asset_without_new_ingest_can_probe(self):
         self.refs.pop("ingest_request_id")

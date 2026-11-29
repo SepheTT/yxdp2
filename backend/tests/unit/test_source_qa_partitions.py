@@ -612,6 +612,7 @@ class PublicationTests(unittest.TestCase):
                 patch("app.services.document_source_quote_publication_service.controlled_scope_documents",
                       return_value=ctx["documents"]), \
                 patch("app.services.label_qa_source_service.freeze_source", return_value=None), \
+                patch.object(service, "_freeze_ocr_coverage", return_value=[]), \
                 patch.object(service, "fetch_all", side_effect=[[], [
                     {"doc_id": "a", "version_label": "2025版"}, {"doc_id": "b", "version_label": "2026版"}]]):
             frozen = service.accept_context(None, session={"session_id": "s"}, actor="u",
@@ -1064,6 +1065,7 @@ class AntecedentTests(unittest.TestCase):
                       return_value=None), \
                 patch("app.services.label_qa_source_service.freeze_source", return_value=None), \
                 patch.object(service, "previous_source_identity", return_value=old), \
+                patch.object(service, "_freeze_ocr_coverage", return_value=[]), \
                 patch.object(service, "fetch_all", return_value=[]):
             frozen = service.accept_context(None, session={"session_id": "s"}, actor="u",
                                             is_admin=False, question="本品有什么限制？", scope={})

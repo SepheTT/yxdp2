@@ -78,3 +78,93 @@ class LibraryQualityPgTests(unittest.TestCase):
         self.conn.execute("UPDATE kb_documents SET ingest_warning_codes_json='[]' WHERE doc_id=%s", (did,))
         self.assertEqual(quality_summaries(self.conn, [fid])[fid]['state'], 'clear')
         self.assertEqual(self.listing()['total'], 0)
+
+    def test_rejected_version_is_skipped_by_repair_and_batch_rebuild(self):
+        from app.services import kb_service
+        from app.services.document_ocr_quality import REJECT_CODE, UNRELIABLE
+        fid, did = self.file([REJECT_CODE])
+        run_id = f"rejected-{did}"
+        receipt = {"outcome": UNRELIABLE, "hits": [{"page": 2, "reason": "repeat_loop", "source_id": "unit"}]}
+        self.conn.execute("""INSERT INTO document_parse_runs(parse_run_id,source_document_id,source_file_id,
+            source_file_sha256,parse_strategy,parse_status,created_by,created_at,updated_at,ocr_quality_json)
+            VALUES(%s,%s,%s,%s,'mineru_table_first','success','test','test','test',%s::jsonb)""",
+            (run_id, did, fid, fid, json.dumps(receipt)))
+        self.conn.execute("""UPDATE kb_documents SET latest_parse_run_id=%s,index_status='failed',
+            availability_state='failed',is_searchable=FALSE WHERE doc_id=%s""", (run_id, did))
+        issue, = quality_summaries(self.conn, [fid])[fid]["issues"]
+        self.assertEqual((issue["action"], issue["pages"], issue["reviewable"]), ("upload_clear_copy", [2], False))
+        rows = kb_service._fetch_no_chunk_repair_candidates(self.conn, 10_000)
+        self.assertNotIn(did, {row["doc_id"] for row in rows})
+        with patch.object(kb_service, "enqueue_canonical_ingest") as enqueue:
+            # Only this fixture could match; avoid enqueueing unrelated rows in shared test databases.
+            with patch.object(kb_service, "fetch_all", side_effect=lambda conn, sql: conn.execute(
+                f"SELECT * FROM ({sql}) candidate WHERE candidate.doc_id=%s", (did,),
+            ).fetchall()):
+                result = kb_service.batch_enqueue_failed_reindex(self.conn)
+            self.assertEqual(result["enqueued"], 0)
+            enqueue.assert_not_called()
+        self.conn.execute("UPDATE files SET file_sha256=%s WHERE file_id=%s", ("new-" + fid, fid))
+        rows = kb_service._fetch_no_chunk_repair_candidates(self.conn, 10_000)
+        self.assertIn(did, {row["doc_id"] for row in rows})
+
+    def test_partial_receipt_stays_repairable_and_only_active_run_is_used_for_answers(self):
+        from app.services import kb_service
+        from app.services.document_ocr_quality import PARTIAL_CODE
+        from app.services.source_qa_service import _freeze_ocr_coverage
+
+        fid, did = self.file([PARTIAL_CODE])
+        active, candidate = f"active-{did}", f"candidate-{did}"
+        for run_id, outcome, page in ((active, "partial", 2), (candidate, "unreliable", 5)):
+            receipt = {"outcome": outcome, "hits": [{"page": page, "reason": "repeat_loop", "source_id": "unit"}]}
+            self.conn.execute("""INSERT INTO document_parse_runs(parse_run_id,source_document_id,source_file_id,
+                source_file_sha256,parse_strategy,parse_status,created_by,created_at,updated_at,ocr_quality_json)
+                VALUES(%s,%s,%s,%s,'mineru_table_first','success','test','test','test',%s::jsonb)""",
+                (run_id, did, fid, fid, json.dumps(receipt)))
+        self.conn.execute("UPDATE kb_documents SET active_parse_run_id=%s,latest_parse_run_id=%s WHERE doc_id=%s",
+                          (active, candidate, did))
+        partial, = quality_summaries(self.conn, [fid])[fid]["issues"]
+        self.assertEqual((partial["code"], partial["pages"], partial["action"]), (PARTIAL_CODE, [2], "upload_clear_copy"))
+        allowed = self.conn.execute(f"SELECT {kb_service._OCR_QUALITY_REPAIR_ALLOWED_SQL} AS allowed FROM kb_documents d WHERE d.doc_id=%s",
+                                    (did,)).fetchone()
+        self.assertTrue(allowed["allowed"])
+        self.conn.execute("UPDATE kb_documents SET index_status='failed' WHERE doc_id=%s", (did,))
+        from app.services import document_ingest_request_service as requests
+
+        def create_without_delivering(conn, *, job_action, **kwargs):
+            return requests.create_ingest_request(conn, **kwargs)
+
+        with patch.object(kb_service, "enqueue_canonical_ingest", side_effect=create_without_delivering):
+            queued = kb_service.reindex_kb_document(self.conn, doc_id=did, current_user_id=self.user,
+                                                    current_user_role="admin")
+        stored = self.conn.execute("""SELECT target_parse_run_id,operation_kind FROM document_ingest_requests
+                                      WHERE request_id=%s""", (queued["request_id"],)).fetchone()
+        self.assertEqual(dict(target_parse_run_id=active, operation_kind="projection_repair"), stored)
+        self.assertEqual("unreliable", self.conn.execute("""SELECT ocr_quality_json->>'outcome' AS outcome
+            FROM document_parse_runs WHERE parse_run_id=%s""", (candidate,)).fetchone()["outcome"])
+        self.assertEqual(active, self.conn.execute("SELECT active_parse_run_id FROM kb_documents WHERE doc_id=%s",
+                                                 (did,)).fetchone()["active_parse_run_id"])
+        coverage = _freeze_ocr_coverage(self.conn, actor=self.user, is_admin=True, question="请按第2页回答",
+            scope={"doc_ids": [did]}, context={"documents": [dict(source_document_id=did, parse_run_id=active,
+                retrieval_projection_id="p1", document_title="合成质量资料")]})
+        item, = coverage
+        self.assertEqual((item["pages"], item["parse_run_id"], item["named"]), ([2], active, True))
+
+    def test_failed_first_ingest_only_describes_candidate_pages(self):
+        from app.services.library_document_quality_service import CANDIDATE_PARTIAL_CODE
+
+        fid, did = self.file()
+        run_id = f"candidate-{did}"
+        receipt = {"outcome": "partial", "hits": [{"page": 2, "reason": "repeat_loop", "source_id": "unit"}]}
+        self.conn.execute("""INSERT INTO document_parse_runs(parse_run_id,source_document_id,source_file_id,
+            source_file_sha256,parse_strategy,parse_status,created_by,created_at,updated_at,ocr_quality_json)
+            VALUES(%s,%s,%s,%s,'mineru_table_first','success','test','test','test',%s::jsonb)""",
+            (run_id, did, fid, fid, json.dumps(receipt)))
+        self.conn.execute("""INSERT INTO document_ingest_requests(request_id,source_document_id,operation_kind,
+            request_status,target_parse_run_id,created_at,updated_at)
+            VALUES(%s,%s,'ensure','failed',%s,'test','test')""", (f"req-{did}", did, run_id))
+        self.conn.execute("""UPDATE kb_documents SET latest_parse_run_id=%s,index_status='failed',is_searchable=FALSE
+            WHERE doc_id=%s""", (run_id, did))
+        issues = {issue["code"]: issue for issue in quality_summaries(self.conn, [fid])[fid]["issues"]}
+        self.assertIn("recognition_failed", issues)
+        self.assertEqual([2], issues[CANDIDATE_PARTIAL_CODE]["pages"])
+        self.assertIn("尚未用于问答", issues[CANDIDATE_PARTIAL_CODE]["description"])

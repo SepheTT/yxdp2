@@ -137,6 +137,7 @@ type FileDetailPanelProps = {
   documentKnowledgeRecoveryError?: string | null;
   /** Open canonical original-document Q&A for this library file. */
   onAskDocument?: (fileId: string) => void;
+  onUploadClearCopy?: () => void;
   /** 按目标整理: the single-document workbench with a one-shot new-target intent. */
   onOrganizeByTarget?: (documentId: string) => void;
   askDocumentBusy?: boolean;
@@ -247,6 +248,7 @@ export default function FileDetailPanel({
   documentKnowledgeRecoveryBusy = false,
   documentKnowledgeRecoveryError = null,
   onAskDocument,
+  onUploadClearCopy,
   onOrganizeByTarget,
   askDocumentBusy = false,
   documentKnowledgeProjection = null,
@@ -651,14 +653,16 @@ export default function FileDetailPanel({
   // converged yet (its index of record is still the workbench), and it is
   // deliberately unavailable while deferred: creating a request is exactly what
   // the paused mode exists to prevent.
+  const ocrRejected = !file.is_searchable && (file.document_quality?.issues.some(issue => issue.code === "ocr_quality_rejected")
+    || file.ingest_warning_codes?.includes("ocr_quality_rejected"));
   const supportsReprocess =
-    file.source_channel !== "chat_artifact"
+    !ocrRejected && file.source_channel !== "chat_artifact"
     && (!isDocumentKnowledgeSourceFile || !!file.active_parse_run_id)
     && canReprocessDocument(file);
   const isLibraryPdf = file.original_name.toLowerCase().endsWith(".pdf")
     && ["library_upload", "system_kb_upload", "kb_upload", "kb_submission"].includes(file.source_channel || "");
   const supportsMineruRebuild =
-    isAdmin
+    !ocrRejected && isAdmin
     && canWriteFile
     && canRebuildWithMinerU(file, {
       isLibraryPdf,
@@ -769,7 +773,8 @@ export default function FileDetailPanel({
       qaExplanation = "资料正在准备，稍后可再查看。";
       break;
     case "failed":
-      qaExplanation = showReprocessPrimary ? "上次处理没有成功，可以重新处理。" : "上次处理没有成功，请联系资料管理员。";
+      qaExplanation = ocrRejected ? null : showReprocessPrimary
+        ? "上次处理没有成功，可以重新处理。" : "上次处理没有成功，请联系资料管理员。";
       break;
     case "deferred":
       qaExplanation = isActivationBlockedDeferred(file)
@@ -1072,10 +1077,11 @@ export default function FileDetailPanel({
       <LibraryDocumentQuality key={file.file_id} fileId={file.file_id} summary={file.document_quality}
         useNotice={tableUsageNotice} showMaintenance={isAdmin}
         canWrite={isAdmin || canWriteFile} canOpenIdentity={isAdmin && !!file.doc_id} canReprocess={supportsReprocess && canWriteFile}
-        hiddenActions={[...(isAdmin && file.doc_id ? ["identity" as const] : []), ...(parsedContentAvailable ? ["content" as const, "supplement" as const] : []), ...(showReprocessPrimary ? ["reprocess" as const] : [])]}
+        hiddenActions={[...(isAdmin && file.doc_id ? ["identity" as const] : []), ...(parsedContentAvailable ? ["content" as const, "supplement" as const] : []), ...(showReprocessPrimary ? ["reprocess" as const] : []), ...(!onUploadClearCopy ? ["upload_clear_copy" as const] : [])]}
         onChanged={onFileUpdated} onAction={action => {
           if (action === "identity") setIdentityOpen(true);
           else if (action === "reprocess") { if (supportsReprocess) void handleReprocess(); }
+          else if (action === "upload_clear_copy") onUploadClearCopy?.();
           else setParsedContentOpen(true);
         }} />
       <TextSupplementAttention file={file} onChanged={onFileUpdated} showMaintenance={isAdmin}>

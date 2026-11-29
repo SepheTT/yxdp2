@@ -809,6 +809,7 @@ def _grounded_source_units_for_file(
         filter_document_ir_for_table_page_safety,
         resolve_canonical_source_safety,
     )
+    from app.services.document_ocr_quality import EXCLUDED_PAGES, filter_ir_for_ocr_quality
 
     safety = resolve_canonical_source_safety(conn, file_id)
     if safety["state"] == "indeterminate":
@@ -818,16 +819,7 @@ def _grounded_source_units_for_file(
             "warnings": safety["warnings"],
             "excluded_page_numbers": [],
         }
-    doc = fetch_one(
-        conn,
-        """SELECT doc_id, active_parse_run_id
-             FROM kb_documents
-            WHERE source_file_id = %s AND active_parse_run_id IS NOT NULL
-            ORDER BY status_updated_at DESC NULLS LAST, created_at DESC, doc_id DESC
-            LIMIT 1""",
-        (file_id,),
-    )
-    active_run_id = str((doc or {}).get("active_parse_run_id") or "")
+    active_run_id = safety.get("parse_run_id")
     if active_run_id:
         from app.services.document_ir_repository_service import load_document_ir
         from app.services.grounded_extraction.sources import build_document_ir_source_units
@@ -837,8 +829,8 @@ def _grounded_source_units_for_file(
         )
 
         loaded = load_document_ir(conn, active_run_id)
-        document_ir = loaded["document_ir"]
-        if safety["state"] == "degraded":
+        document_ir = filter_ir_for_ocr_quality(loaded["document_ir"], safety.get(EXCLUDED_PAGES, []))
+        if safety.get("table_page_safety") is not None:
             artifact_safety = loaded.get("table_page_safety")
             if artifact_safety != safety.get("table_page_safety"):
                 return [], {
@@ -911,8 +903,9 @@ def _grounded_source_units_for_file(
         return units, {
             "source_kind": "document_ir",
             "file_id": file_id,
-            "doc_id": str((doc or {}).get("doc_id") or ""),
+            "doc_id": safety["doc_id"],
             "parse_run_id": active_run_id,
+            "projection_id": safety["projection_id"],
             "document_ir_hash": document_ir.get("ir_hash"),
             "parser_backend": parser_version,
             "source_safety_state": safety["state"],

@@ -13,6 +13,7 @@ from typing import Any
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json, utc_now_iso
 from app.core.storage import require_local_path
 from app.schemas.auth import CurrentUser
+from app.services.document_ocr_quality import REPLACE_SOURCE_MESSAGE, UNRELIABLE
 from app.services.document_distillation_scope import canonical_hash
 from app.services.document_ir_repository_service import load_document_ir
 from app.services.text_supplement_contract import (
@@ -1389,7 +1390,7 @@ def body_versions(conn, row: dict, user) -> dict:
     rows = fetch_all(
         conn,
         """SELECT p.*,r.structure_repair_id,r.created_by AS parse_actor,
-        r.created_at AS parse_created_at,r.artifact_paths_json,s.repair_kind,
+        r.created_at AS parse_created_at,r.artifact_paths_json,r.ocr_quality_json,s.repair_kind,
         q.operation_kind AS activation_operation,q.created_by AS activation_actor,
         q.expected_old_active_parse_run_id,q.expected_old_active_retrieval_projection_id
         FROM document_retrieval_projections p JOIN document_parse_runs r ON r.parse_run_id=p.parse_run_id
@@ -1441,6 +1442,8 @@ def body_versions(conn, row: dict, user) -> dict:
             blocked = "历史索引不可用。"
         if v["projection_id"] in rollback_projection_ids and v["projection_id"] not in retained_projection_ids:
             blocked = _ROLLBACK_RETRIEVAL_UNAVAILABLE_REASON
+        if target != pair(row) and (v.get("ocr_quality_json") or {}).get("outcome") == UNRELIABLE:
+            blocked = REPLACE_SOURCE_MESSAGE
         base_parse = loaded.get("manifest", {}).get("base_parse_run_id")
         projection_rebuild = (
             v.get("activation_operation") == "projection_repair"
@@ -1615,7 +1618,7 @@ def rollback(conn, row: dict, user, body: dict) -> dict:
         blocked_reason = (
             _ROLLBACK_RETRIEVAL_UNAVAILABLE_REASON
             if exc.code in _ROLLBACK_RETRIEVAL_UNAVAILABLE_CODES
-            else str(exc)
+            else exc.detail if exc.code == "ocr_quality_rejected" else str(exc)
         )
         raise SupplementError(
             "supplement_rollback_unavailable",

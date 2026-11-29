@@ -164,6 +164,17 @@ def controlled_scope_documents(context: dict[str, Any]) -> list[dict[str, Any]]:
     return projected + independent
 
 
+def fixed_document_ocr_notice(context: dict[str, Any]) -> str:
+    from app.services.document_composable_chat_service import BINDING_KEY as FIXED_DOCUMENT_BINDING
+    from app.services.document_ocr_quality import EXCLUDED_PAGES, source_replacement_notice
+
+    if FIXED_DOCUMENT_BINDING not in context:
+        return ""
+    document = controlled_scope_documents(context)[0]
+    pages = document.get(EXCLUDED_PAGES)
+    return "\n\n" + source_replacement_notice(_inline_markdown(document["document_title"]), pages) if pages else ""
+
+
 def controlled_scope_identity(context: dict[str, Any]) -> dict[str, Any]:
     documents = controlled_scope_documents(context)
     if context.get("context_type") == "document_source_qa":
@@ -492,6 +503,7 @@ def _publication(
         if status == "clarification_required":
             from app.services.agent_composable_delivery_service import clarification_text
             body = clarification_text(body, context.get("delivery_requirement"), render_title=_inline_markdown)
+    body += fixed_document_ocr_notice(context)
     sources = []
     for item in safe_excerpts:
         owner = item.get("document") or document or {}

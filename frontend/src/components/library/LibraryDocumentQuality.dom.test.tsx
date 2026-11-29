@@ -88,6 +88,32 @@ async function main(){
   assert.equal(changes,2,"old file POST cannot refresh or overwrite a new selection");
   assert.ok(switched.getByRole("button",{name:"标记已核对"}));
   cleanup();
+  const ocrIssues: LibraryDocumentQuality = {...summary, can_mark_reviewed:false, issues:[
+    {code:"ocr_quality_rejected", title:"识别结果有严重错误", description:"请上传清晰的扫描件或电子版。",
+      action:"upload_clear_copy", reviewable:false, pages:[1,3]},
+  ]};
+  const member = render(<LibraryDocumentQuality {...props} showMaintenance={false} summary={ocrIssues}/>);
+  assert.match(member.getByTestId("library-document-quality").textContent||"",/第 1、3 页/);
+  fireEvent.click(member.getByRole("button",{name:"上传清晰件"}));
+  assert.equal(action,"upload_clear_copy");
+  assert.equal(member.queryByRole("button",{name:"标记已核对"}),null);
+  member.rerender(<LibraryDocumentQuality {...props} showMaintenance={false} summary={ocrIssues}
+    hiddenActions={["upload_clear_copy"]}/>);
+  assert.equal(member.queryByRole("button",{name:"上传清晰件"}),null);
+  member.rerender(<LibraryDocumentQuality {...props} showMaintenance={false} summary={{...ocrIssues, issues:[{
+    ...ocrIssues.issues[0], code:"ocr_quality_pages_excluded", title:"部分页面识别不可靠",
+  }]}}/>);
+  assert.match(member.getByTestId("library-document-quality").textContent||"",/第 1、3 页识别内容不可靠/);
+  assert.ok(member.getByRole("button",{name:"上传清晰件"}));
+  const candidate = {...ocrIssues, fingerprint:"candidate", issues:[{
+    ...ocrIssues.issues[0], code:"ocr_quality_candidate_pages_excluded", title:"本次识别有页面待核对",
+    description:"本次识别结果尚未用于问答。请核对原件或上传清晰版。",
+  }]};
+  member.rerender(<LibraryDocumentQuality {...props} showMaintenance={false} summary={candidate}/>);
+  assert.equal(member.queryByTestId("library-document-quality"), null);
+  member.rerender(<LibraryDocumentQuality {...props} showMaintenance summary={candidate}/>);
+  assert.match(member.getByTestId("library-document-quality").textContent||"",/本次识别结果尚未用于问答/);
+  cleanup();
   console.log("Quality actions, review confirmation, retained limits, new versions and read-only permissions: passed");
 }
 void main().catch(e=>{console.error(e);process.exit(1)});

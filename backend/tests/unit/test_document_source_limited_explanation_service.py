@@ -8,10 +8,12 @@ not prove real retrieval or medical semantic correctness.
 from __future__ import annotations
 
 import copy
+from contextlib import nullcontext
 import json
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import MagicMock, patch
 
 # scripts/evidence_qa_rc1_e_real_reviewer pulls in sibling scripts by bare name
 # (they are run as `python scripts/...`); make that importable when this module
@@ -559,10 +561,10 @@ class LimitedExplanationFixedEvidenceTests(unittest.TestCase):
             validate_controlled_excerpt_result_for_commit(result, context=context)["publication"],
         )
 
-    def _result(self) -> dict:
-        candidate, units = self._candidate()
+    def _result(self, context=None, candidate_and_units=None) -> dict:
+        candidate, units = candidate_and_units or self._candidate()
         return service.build_limited_explanation_result(
-            context=_bound_context(),
+            context=context or _bound_context(),
             candidate=candidate,
             review=self._review(candidate),
             selected_candidates=units,
@@ -597,6 +599,62 @@ class LimitedExplanationFixedEvidenceTests(unittest.TestCase):
                 result, context=_bound_context()
             )["publication"],
         )
+
+    def test_library_enhanced_answer_renders_ocr_gap_alongside_openable_source(self) -> None:
+        from app.api.v1 import library as route
+        from app.services import agent_runtime_chat_adapter as chat, library_document_chat_service as library
+        from app.services.agent_default_finalizer_service import render_composable_response_text
+        from app.services.document_ocr_quality import EXCLUDED_PAGES
+        from app.services.source_qa_contract import resolve_mode
+        from backend.tests.unit.test_library_document_chat_service import _ready_row, LibraryDocumentChatRouteTest
+
+        base = _base_context()
+        title = "设备操作手册.pdf"
+        for pages in ([], [2]):
+            with self.subTest(pages=pages):
+                row = {**_ready_row(), "original_name": title, "file_sha256": base["source_file_sha256"],
+                       "parse_source_file_sha256": base["source_file_sha256"], "document_ir_hash": base["document_ir_hash"],
+                       "projection_stats_json": {EXCLUDED_PAGES: pages}}
+                with (patch.object(route, "get_file_or_raise"),
+                      patch.object(library, "fetch_one", return_value={"file_id": "file-1"}),
+                      patch.object(library, "_load_source_rows", return_value=[row]),
+                      patch.object(library, "_active_chunk_counts", return_value={("doc-1", "parse-1", "projection-1"): 2}),
+                      patch.object(library, "resolve_readable_doc_ids", return_value=["doc-1"]),
+                      patch.object(library, "batch_structure_limitations", return_value={}),
+                      patch.object(route, "create_session", return_value={"session_id": "s", "runtime_kind": "pi_v1"}) as create,
+                      patch("app.services.document_composable_chat_service.require_available"),
+                      patch("app.services.agent_runtime_node_client.AgentRuntimeNodeClient"),
+                      patch("app.services.agent_runtime_chat_adapter.ensure_runtime_session_binding")):
+                    route.create_library_document_chat_session("file-1", route.CreateLibraryDocumentChatBody(),
+                        conn=MagicMock(), current_user=LibraryDocumentChatRouteTest()._user())
+                context = create.call_args.kwargs["document_context"]
+                self.assertEqual("enhanced", resolve_mode({}, None, enabled=True, has_task=True))
+                units = [_candidate("unit-1", page_no=1, doc_title=title),
+                         _candidate("unit-2", page_no=3, doc_title=title)]
+                candidate = service.build_explanation_candidate(question="第1页和第2页有哪些步骤？",
+                    segments=[{"text": units[0]["text"], "evidence_refs": ["unit-1", "unit-2"]}], read_units=units)
+                result = self._result(context, (candidate, units))
+                publication = validate_controlled_excerpt_result_for_commit(result, context=context)["publication"]
+                text = render_composable_response_text(ordinary_text="", publications=[publication])
+                turn = dict(turn_id="t", state="running", runtime_run_id="r", runtime_session_id="rs",
+                            chat_session_id="s", client_message_id="c", dispatch_context_json={
+                                "answer_mode": "enhanced", "document_composable_context": context})
+                final_item = dict(qualified_final_text=text, seq=1, finalization={"artifact_projection_json": {
+                    "composable_evidence_publications": [publication]}})
+                conn = MagicMock()
+                with (patch.object(chat, "get_conn", side_effect=lambda: nullcontext(conn)),
+                      patch.object(chat, "fetch_one", return_value=turn), patch.object(chat, "execute"),
+                      patch.object(chat, "_all_committed_messages", return_value=(1, [])),
+                      patch.object(chat, "_qualified_default_agent_projection", return_value=(final_item, {}, "")),
+                      patch.object(chat, "_insert_message") as insert):
+                    chat.project_terminal_turn(turn_id="t", lookup={"terminal_outcome": "succeeded"}, node=MagicMock())
+                saved = insert.call_args.kwargs
+                conn.commit.assert_called_once()
+                self.assertIn(units[0]["text"], saved["content"])
+                self.assertEqual(bool(pages), f"《{title}》第 2 页识别内容不可靠，请核对原件或上传清晰版" in saved["content"])
+                artifact = json.loads(saved["artifact_json"])["composable_evidence_publications"][0]
+                self.assertEqual([1, 3], [s["page_no"] for s in artifact["sources"]])
+                self.assertEqual(artifact["sources"][0]["source_ref"], artifact["excerpts"][0]["source_ref"])
 
     def test_unsupported_unknown_or_partial_review_cannot_publish(self) -> None:
         candidate, units = self._candidate()

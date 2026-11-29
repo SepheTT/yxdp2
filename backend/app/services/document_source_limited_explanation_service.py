@@ -24,6 +24,7 @@ from app.services.document_source_quote_publication_service import (
     _validate_full_unit,
     _validate_publication,
     controlled_scope_documents,
+    fixed_document_ocr_notice,
 )
 
 
@@ -1794,6 +1795,7 @@ def build_limited_explanation_result(
                 for excerpt in excerpts if excerpt["source_ref"] in statuses}
     body = _publication_body_segments(public_segments, issues)
     body += _notice_body(_host_notice(candidate), checked_review.get("answer_support", "unknown"))
+    body += fixed_document_ocr_notice(context)
     body += (
         "\n\n固定状态：仅完成当前问题下的资料支持复核；"
         "未判断医学安全性或患者适用性。"
@@ -2096,6 +2098,7 @@ def validate_limited_explanation_publication(
             raise ValueError("limited_explanation_publication_invalid")
     expected_body = _publication_body_segments(segments, issues)
     expected_body += _notice_body(notice, review.get("answer_support", "unknown"))
+    expected_body += fixed_document_ocr_notice(context)
     expected_body += "\n\n固定状态：仅完成当前问题下的资料支持复核；未判断医学安全性或患者适用性。"
     if publication.get("body_markdown") != expected_body:
         raise ValueError("limited_explanation_publication_invalid")

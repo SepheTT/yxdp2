@@ -173,6 +173,7 @@ function shortHash(value?: string | null): string {
 }
 
 function releaseErrorLabel(code?: string | null) {
+  if (code === "ocr_quality_rejected") return "需更换原件";
   if (code === "archive_expanded_size_exceeded" || code === "archive_too_large" || code === "archive_file_too_large") {
     return "发布包超出大小限制，请缩小发布包。";
   }

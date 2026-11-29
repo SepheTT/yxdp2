@@ -11,6 +11,7 @@ from typing import Any
 
 from app.core.database import fetch_all, fetch_one, loads_json
 from app.services.document_distillation_scope import canonical_hash
+from app.services.document_ocr_quality import EXCLUDED_PAGES, PARTIAL_CODE, REJECT_CODE
 
 
 TABLE_PAGE_SAFETY_CONTRACT = "table_page_safety/v1"
@@ -284,6 +285,12 @@ def block_authority_pages(block: Any) -> set[int] | None:
         if page is None:
             return None
         pages.add(page)
+    for value in (block, source_ref):
+        page_numbers = value.get("page_numbers")
+        if page_numbers is not None:
+            if not isinstance(page_numbers, list) or any(_positive_page(page) is None for page in page_numbers):
+                return None
+            pages.update(page_numbers)
     receipt_pages: list[int] = []
     for receipt in receipts:
         if receipt is None:
@@ -338,12 +345,23 @@ def filter_document_ir_for_table_page_safety(
 ) -> dict[str, Any]:
     """Return a conservative IR subset for projection/extraction consumers."""
     validate_table_page_safety_receipt(receipt)
-    excluded_pages = set(receipt["excluded_page_numbers"])
-    filtered = deepcopy(document_ir)
+    return filter_document_ir_pages(
+        document_ir, set(receipt["excluded_page_numbers"]),
+        allow_block=lambda block: _allowed_prose(block, receipt),
+        allow_table=lambda table: _allowed_table(table, document_ir, receipt),
+    )
+
+
+def filter_document_ir_pages(
+    document_ir: dict[str, Any], excluded_pages: set[int], *,
+    allow_block=None, allow_table=None, keep_figures: bool = False,
+) -> dict[str, Any]:
+    filtered = dict(document_ir)
     filtered["blocks"] = [
         block
         for block in document_ir.get("blocks") or []
-        if (pages := block_authority_pages(block)) is not None and (pages.isdisjoint(excluded_pages) or _allowed_prose(block, receipt))
+        if (pages := block_authority_pages(block)) is not None
+        and (pages.isdisjoint(excluded_pages) or (allow_block and allow_block(block)))
     ]
     rows_by_table: dict[str, list[dict[str, Any]]] = {}
     cells_by_table: dict[str, list[dict[str, Any]]] = {}
@@ -362,7 +380,7 @@ def filter_document_ir_for_table_page_safety(
             rows=rows_by_table.get(table_id, []),
             cells=cells_by_table.get(table_id, []),
         )
-        if table_id and pages is not None and (pages.isdisjoint(excluded_pages) or _allowed_table(table, document_ir, receipt)):
+        if table_id and pages is not None and (pages.isdisjoint(excluded_pages) or (allow_table and allow_table(table))):
             retained_table_ids.add(table_id)
             retained_tables.append(table)
     filtered["tables"] = retained_tables
@@ -374,9 +392,13 @@ def filter_document_ir_for_table_page_safety(
         cell for cell in document_ir.get("table_cells") or []
         if isinstance(cell, dict) and str(cell.get("table_id") or "") in retained_table_ids
     ]
-    filtered["figures"] = []
-    filtered["figure_nodes"] = []
-    filtered["figure_edges"] = []
+    figure_ids = {
+        figure["figure_id"] for figure in document_ir.get("figures") or []
+        if keep_figures and (pages := block_authority_pages(figure)) is not None
+        and pages.isdisjoint(excluded_pages)
+    }
+    for key in ("figures", "figure_nodes", "figure_edges"):
+        filtered[key] = [item for item in document_ir.get(key) or [] if item.get("figure_id") in figure_ids]
     return filtered
 
 
@@ -426,8 +448,14 @@ def resolve_canonical_source_safety(conn: Any, file_id: str) -> dict[str, Any]:
         }
     receipt = stats.get("table_page_safety")
     has_warning = WARNING_TABLE_PAGES_EXCLUDED in warnings
+    ocr_pages = stats.get(EXCLUDED_PAGES) or []
     if not projection_valid:
+        warning = {"code": REJECT_CODE, "excluded_page_numbers": []} if not active_parse and REJECT_CODE in warnings else _warning(False, [])
+        return {"state": "indeterminate", "doc_id": row.get("doc_id"), "excluded_page_numbers": [], "warnings": [warning]}
+    if (not isinstance(ocr_pages, list) or any(_positive_page(page) is None for page in ocr_pages)
+            or bool(ocr_pages) != (PARTIAL_CODE in warnings)):
         return {"state": "indeterminate", "doc_id": row.get("doc_id"), "excluded_page_numbers": [], "warnings": [_warning(False, [])]}
+    table_pages = []
     if has_warning or receipt is not None:
         try:
             validate_table_page_safety_receipt(receipt)
@@ -435,15 +463,18 @@ def resolve_canonical_source_safety(conn: Any, file_id: str) -> dict[str, Any]:
                 raise TablePageSafetyError("table_page_safety_projection_mismatch")
         except (TablePageSafetyError, KeyError, TypeError):
             return {"state": "indeterminate", "doc_id": row.get("doc_id"), "excluded_page_numbers": [], "warnings": [_warning(False, [])]}
-        excluded = list(receipt["excluded_page_numbers"])
+        table_pages = list(receipt["excluded_page_numbers"])
+    if table_pages or ocr_pages:
         return {
             "state": "degraded",
             "doc_id": str(row.get("doc_id") or ""),
             "parse_run_id": active_parse,
             "projection_id": active_projection,
             "table_page_safety": receipt,
-            "excluded_page_numbers": excluded,
-            "warnings": [_warning(True, excluded)],
+            "excluded_page_numbers": sorted(set(table_pages) | set(ocr_pages)),
+            **({EXCLUDED_PAGES: ocr_pages} if ocr_pages else {}),
+            "warnings": ([_warning(True, table_pages)] if table_pages else []) + (
+                [{"code": PARTIAL_CODE, "excluded_page_numbers": ocr_pages}] if ocr_pages else []),
         }
     return {
         "state": "full",

@@ -32,7 +32,9 @@ class SourceConnection:
             rows = [{'department': 'dept'}]
         elif 'SELECT d.doc_id FROM kb_documents' in sql:
             rows = [{'doc_id': r['doc_id']} for r in self.rows
-                    if r['doc_id'] not in self.unreadable and r['is_searchable']]
+                    if r['doc_id'] not in self.unreadable and r['is_searchable'] and 'ocr_quality_rejected' not in sql]
+        elif "ocr_quality_json->>'outcome'='partial'" in sql:
+            rows = []
         elif 'SELECT f.file_id FROM files f' in sql:
             ids = params[0] if isinstance(params[0], list) else [params[0]]
             rows = [{'file_id': r['file_id']} for r in self.rows

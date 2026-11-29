@@ -140,7 +140,7 @@ def read(host, identity, preparation, check):
         return result
     windows = list(found.get('results', []))
     missing = [s for s in lookup['sections'] if not any(h.get('section_name') in _section_aliases(s)
-        and h.get('section_complete', True) for h in windows)]
+        and (h.get('section_complete', True) or h.get('excluded_page_numbers')) for h in windows)]
     package_pin, package_missing = {}, []
     if missing and found.get('selection', {}).get('selection_reason') and (legacy or can_try_package(reasons)):
         from app.services import packet_classification_reader as local
@@ -179,9 +179,13 @@ def read(host, identity, preparation, check):
         reasons = list(dict.fromkeys([*reasons, *package_reasons]))
     for hit in windows:
         check()
-        if hit.get('truncated') or hit.get('section_complete') is False:
+        complete = hit.get('section_complete') is not False
+        excluded_pages = hit.get('excluded_page_numbers')
+        if hit.get('truncated') or not complete and not excluded_pages:
             result['gap_codes'].append('source_window_incomplete')
             continue
+        if not complete:
+            result['gap_codes'].extend(['source_section_ocr_pages_excluded', 'source_window_incomplete'])
         ref = hit['source_ref']
         window = record.registry.delivery_windows.get(ref)
         if window is None or window['text'] != hit['content']:
@@ -190,6 +194,8 @@ def read(host, identity, preparation, check):
         source = dict(deepcopy(window['source']), start=window['start'], end=window['end'])
         provenance = dict(provider=hit.get('provider', 'hospital'), section_name=hit['section_name'],
             match_level=hit.get('match_level'), selection=deepcopy(found.get('selection', {})))
+        if excluded_pages:
+            provenance['excluded_page_numbers'] = list(excluded_pages)
         if identity.get('purpose')=='target' and hit.get('physical_source'):
             provenance['physical_source']=deepcopy(hit['physical_source'])
         if hit.get('provider') == 'package':
@@ -197,12 +203,11 @@ def read(host, identity, preparation, check):
             if identity.get('purpose')=='target':
                 provenance['physical_source'] = dict(document_id=source['document_id'],chunk_id=source['chunk_id'],
                     page_no=None,start=source['start'],end=source['end'],section_name=hit['section_name'],**package_pin)
-        result['sources'].append(_window(hit['content'], source, provenance=provenance))
+        result['sources'].append(_window(hit['content'], source, complete=complete, provenance=provenance))
     result['sources'] = list({w['source_id']: w for w in result['sources']}.values())
     if not any(w['material_kind'] == 'reference' for w in result['sources']):
         result['gap_codes'] = list(dict.fromkeys([*result['gap_codes'], *reasons])) or ['source_retrieval_no_hit']
-    # Only complete independently bounded sections are allowed. A different
-    # section's gap remains visible without invalidating these exact windows.
+    # OCR-partial windows remain in the receipt. Only complete windows can support classification.
     result['gap_codes'] = list(dict.fromkeys(result['gap_codes']))
     return result
 
@@ -216,7 +221,7 @@ def restore_windows(registry, identities):
     from app.services.per_check_packet_input import staged_registry
     for identity in identities:
         for window in identity['sources']:
-            if window['material_kind'] != 'reference':
+            if window['material_kind'] != 'reference' or not window['complete']:
                 continue
             source = window['source']
             # Restore through the existing receipt parser before staging bytes.

@@ -120,6 +120,8 @@ def table_manifest(path, patient_data):
 
 
 def parse_location(conn, row):
+    from app.services.document_ocr_quality import EXCLUDED_PAGES, unreliable_pages
+
     v = fetch_one(conn, 'SELECT document_id,parse_run_id FROM encounter_versions WHERE file_id=%s', (row['file_id'],))
     kb = fetch_one(conn, 'SELECT doc_id,active_parse_run_id FROM kb_documents WHERE source_file_id=%s', (row['file_id'],))
     parse_id = v.get('parse_run_id') if v else (kb or {}).get('active_parse_run_id')
@@ -130,9 +132,11 @@ def parse_location(conn, row):
         raise ValueError('SUPPLEMENT_PARSE_IDENTITY_CHANGED')
     pages = fetch_all(conn, '''SELECT page_no,status,artifact_path,artifact_sha256 FROM document_parse_pages
         WHERE parse_run_id=%s ORDER BY page_no''', (parse_id,))
+    excluded = unreliable_pages(loads_json(run.get('ocr_quality_json'), None))
     # Knowledge PDF uses the canonical immutable IR rather than page artifacts.
     return dict(parse_run_id=parse_id, document_ir_hash=run.get('document_ir_hash'),
-                artifact_paths=loads_json(run.get('artifact_paths_json'), {}), pages=[dict(p) for p in pages])
+                artifact_paths=loads_json(run.get('artifact_paths_json'), {}), pages=[dict(p) for p in pages],
+                **({EXCLUDED_PAGES: excluded} if excluded else {}))
 
 
 def freeze_files(conn, raw, *, user_id, encounter, lock=True):
@@ -179,9 +183,12 @@ def revalidate(conn, frozen, user):
 
 
 def pdf_units(conn, frozen):
+    from app.services.document_ocr_quality import EXCLUDED_PAGES, filter_ir_for_ocr_quality
+
     location = frozen['location']
+    excluded = location.get(EXCLUDED_PAGES, [])
     for page in location['pages']:
-        if page['status'] not in ('success', 'low_confidence', 'suspected_blank') or not page['artifact_path']:
+        if page['page_no'] in excluded or page['status'] not in ('success', 'low_confidence', 'suspected_blank') or not page['artifact_path']:
             continue
         path = Path(page['artifact_path'])
         if file_hash(path) != page['artifact_sha256']:
@@ -199,6 +206,7 @@ def pdf_units(conn, frozen):
     ir = loaded['document_ir']
     if ir.get('ir_hash') != location['document_ir_hash']:
         raise ValueError('SUPPLEMENT_PAGE_HASH_CHANGED')
+    ir = filter_ir_for_ocr_quality(ir, excluded)
     for block in ir.get('blocks', []):
         source = block.get('source_ref') or {}
         page = block.get('page_no') or source.get('page_no')
@@ -316,8 +324,14 @@ def read_page(conn, run_id, frozen, *, cursor=0, keywords=(), max_chars=MAX_CHAR
     packet = _packet(run_id, frozen, cursor)
     is_pdf = frozen['location']['kind'] == 'pdf'
     if is_pdf:
+        from app.services.document_ocr_quality import EXCLUDED_PAGES, PARTIAL_CODE
+
+        excluded = frozen['location'].get(EXCLUDED_PAGES, [])
+        if excluded:
+            packet['gaps'].append(dict(code=PARTIAL_CODE, pages=excluded[:30], page_count=len(excluded)))
         missing = [p['page_no'] for p in frozen['location']['pages']
-                   if p['status'] not in ('success','low_confidence','suspected_blank') or not p['artifact_path']]
+                   if p['page_no'] not in excluded
+                   and (p['status'] not in ('success','low_confidence','suspected_blank') or not p['artifact_path'])]
         if missing:
             packet['gaps'].append(dict(code='supplement_pages_not_ready', pages=missing[:30], page_count=len(missing)))
     projected_items = []

@@ -105,7 +105,7 @@ _CAPTION_STOP_PHRASES = (
 )
 _IR_CACHE_MAXSIZE = 8
 _IR_CACHE_LOCK = threading.Lock()
-_IR_CACHE: OrderedDict[str, tuple[tuple[str, int, int], dict[str, Any]]] = OrderedDict()
+_IR_CACHE: OrderedDict[tuple[str, str], tuple[tuple[str, int, int], dict[str, Any]]] = OrderedDict()
 
 
 def _normalize(value: Any) -> str:
@@ -535,7 +535,7 @@ def _direct(
     return answer
 
 
-def _load_exact_ir(conn: Any, context: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+def _load_exact_ir(conn: Any, context: dict[str, Any], *, for_projection_validation: bool = False) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     source_document_id = str(context.get("source_document_id") or "").strip()
     parse_run_id = str(context.get("parse_run_id") or "").strip()
     if not source_document_id or not parse_run_id:
@@ -545,7 +545,9 @@ def _load_exact_ir(conn: Any, context: dict[str, Any]) -> tuple[dict[str, Any] |
             kind="unknown",
         )
     try:
-        loaded = _load_document_ir_cached(conn, parse_run_id)
+        projection_id = str(context.get("retrieval_projection_id") or "")
+        loaded = (_load_document_ir_cached(conn, parse_run_id, projection_id) if projection_id
+                  else load_document_ir(conn, parse_run_id))
     except DocumentIrRepositoryError:
         return None, _limitation(
             "structural_source_unavailable",
@@ -562,6 +564,9 @@ def _load_exact_ir(conn: Any, context: dict[str, Any]) -> tuple[dict[str, Any] |
             "活动解析版本已经变化，不能使用旧结构证据回答。",
             kind="unknown",
         )
+    if not for_projection_validation:
+        from app.services.document_ocr_quality import filter_ir_for_ocr_quality, unreliable_pages
+        ir = filter_ir_for_ocr_quality(ir, unreliable_pages(loaded.get("ocr_quality")))
     return ir, None
 
 
@@ -614,7 +619,9 @@ def _load_active_structural_artifacts(
         )
     ir, ir_error = _load_exact_ir(
         conn,
-        {"source_document_id": source_document_id, "parse_run_id": parse_run_id},
+        {"source_document_id": source_document_id, "parse_run_id": parse_run_id,
+         "retrieval_projection_id": row.get("projection_id")},
+        for_projection_validation=True,
     )
     if ir_error is not None or ir is None:
         return None, ir_error
@@ -679,10 +686,11 @@ def _load_active_structural_artifacts(
     }, None
 
 
-def _load_document_ir_cached(conn: Any, parse_run_id: str) -> dict[str, Any]:
+def _load_document_ir_cached(conn: Any, parse_run_id: str, projection_id: str) -> dict[str, Any]:
     """Cache one verified immutable IR while still detecting artifact changes."""
+    key = (parse_run_id, projection_id)
     with _IR_CACHE_LOCK:
-        cached = _IR_CACHE.get(parse_run_id)
+        cached = _IR_CACHE.get(key)
     if cached is not None:
         signature, loaded = cached
         try:
@@ -692,10 +700,10 @@ def _load_document_ir_cached(conn: Any, parse_run_id: str) -> dict[str, Any]:
             current = ("", -1, -1)
         if current == signature:
             with _IR_CACHE_LOCK:
-                _IR_CACHE.move_to_end(parse_run_id)
+                _IR_CACHE.move_to_end(key)
             return loaded
         with _IR_CACHE_LOCK:
-            _IR_CACHE.pop(parse_run_id, None)
+            _IR_CACHE.pop(key, None)
 
     loaded = load_document_ir(conn, parse_run_id)
     files = ((loaded.get("artifact_paths") or {}).get("files") or {})
@@ -707,8 +715,8 @@ def _load_document_ir_cached(conn: Any, parse_run_id: str) -> dict[str, Any]:
             return loaded
         signature = (document_ir_path, int(stat.st_mtime_ns), int(stat.st_size))
         with _IR_CACHE_LOCK:
-            _IR_CACHE[parse_run_id] = (signature, loaded)
-            _IR_CACHE.move_to_end(parse_run_id)
+            _IR_CACHE[key] = (signature, loaded)
+            _IR_CACHE.move_to_end(key)
             while len(_IR_CACHE) > _IR_CACHE_MAXSIZE:
                 _IR_CACHE.popitem(last=False)
     return loaded
@@ -1934,13 +1942,16 @@ def validate_structural_source(
         active, active_error = _load_active_structural_artifacts(conn, owners[0])
         if active_error is not None or active is None:
             raise ValueError("document_source_identity_mismatch")
-        ir = active["document_ir"]
+        from app.services.document_ocr_quality import EXCLUDED_PAGES, filter_ir_for_ocr_quality
+        ir = filter_ir_for_ocr_quality(active["document_ir"],
+            (active["retrieval_projection"].get("chunk_policy") or {}).get(EXCLUDED_PAGES, []))
         scope = active["exact_document_scope"]
         if any(str(source.get(key) or "") != str(value or "") for key, value in scope.items()):
             raise ValueError("document_source_identity_mismatch")
     else:
         loaded = load_document_ir(conn, parse_run_id)
-        ir = loaded.get("document_ir") or {}
+        from app.services.document_ocr_quality import filter_ir_for_ocr_quality, unreliable_pages
+        ir = filter_ir_for_ocr_quality(loaded.get("document_ir") or {}, unreliable_pages(loaded.get("ocr_quality")))
         if (
             str(loaded.get("source_document_id") or "") != source_document_id
             or str(ir.get("ir_hash") or "") != str(source.get("document_ir_hash") or "")

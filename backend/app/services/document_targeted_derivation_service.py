@@ -33,6 +33,7 @@ from app.services.document_distillation_pipeline import (
     write_state,
 )
 from app.services.document_structural_receipt_service import issue_structural_receipt
+from app.services.document_ocr_quality import EXCLUDED_PAGES, PARTIAL_CODE
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -96,6 +97,7 @@ def _source_artifacts(
     *,
     conn: Any | None = None,
     parse_run_id: str | None = None,
+    source_document_id: str | None = None,
 ) -> tuple[Path, dict[str, Any], dict[str, Any], dict[str, Any]]:
     """Load the source-side artifacts a targeted derivation reads.
 
@@ -111,18 +113,29 @@ def _source_artifacts(
             DocumentIrRepositoryError,
             load_document_ir,
         )
+        from app.services.document_distillation_ir_service import build_scope_source_packet
+        from app.services.document_ocr_quality import filter_ir_for_ocr_quality, unreliable_pages
 
         try:
             bundle = load_document_ir(conn, canonical_run)
-        except DocumentIrRepositoryError:
+        except DocumentIrRepositoryError as exc:
+            if source_document_id:
+                raise ValueError("source_reparse_required") from exc
             bundle = None
         if bundle is not None:
+            if source_document_id and bundle.get("source_document_id") != source_document_id:
+                raise ValueError("targeted_source_stale")
             generation_dir = Path(
                 str((bundle.get("artifact_paths") or {}).get("generation_dir") or "")
             )
+            manifest = bundle.get("manifest") or {}
+            if excluded := unreliable_pages(bundle.get("ocr_quality")):
+                ir = filter_ir_for_ocr_quality(bundle["document_ir"], excluded)
+                packet, structure = scope_engine.build_structure_artifacts(build_scope_source_packet(ir))
+                return generation_dir, {**manifest, EXCLUDED_PAGES: excluded}, packet, structure
             return (
                 generation_dir,
-                bundle.get("manifest") or {},
+                manifest,
                 bundle.get("structural_packet") or {},
                 bundle.get("structure_map") or {},
             )
@@ -288,8 +301,11 @@ def preview_targeted_scope(
     )
     source = resolve_current_source_run(conn, document_id)
     _source_dir, source_manifest, packet, structure = _source_artifacts(
-        source["source_run_id"], conn=conn, parse_run_id=source.get("parse_run_id")
+        source["source_run_id"], conn=conn, parse_run_id=source.get("parse_run_id"),
+        source_document_id=source.get("source_document_id"),
     )
+    if source_manifest.get(EXCLUDED_PAGES, []) != source.get(EXCLUDED_PAGES, []):
+        raise ValueError("targeted_source_stale")
     exhaustive_requested = bool(
         re.search(r"(?:全篇|全文|全部|所有章节|全量)", objective)
     )
@@ -309,7 +325,14 @@ def preview_targeted_scope(
             candidate_budget=12,
             context_token_budget=0,
         )
-        query_hits = list(bundle.candidates)
+        projection_id = source.get("retrieval_projection_id")
+        query_hits = [
+            hit for hit in bundle.candidates
+            if not projection_id or (
+                (hit.get("parse_run_id") or hit.get("run_id")) == source["parse_run_id"]
+                and hit.get("projection_id") == projection_id
+            )
+        ]
         retrieval_meta = {
             "retrieval_mode": "document_retrieval_gateway",
             "retrieval_contract_version": bundle.trace.get("retrieval_contract_version"),
@@ -331,6 +354,9 @@ def preview_targeted_scope(
     ]
     structural_coverage_receipt: dict[str, Any] | None = None
     structural_limitations: list[str] = []
+    excluded = source_manifest.get(EXCLUDED_PAGES, [])
+    if excluded:
+        structural_limitations.append(PARTIAL_CODE)
     if exhaustive_requested:
         enumerated_ids = [
             str(node.get("structure_node_id") or "").strip()
@@ -341,7 +367,7 @@ def preview_targeted_scope(
             source_document_id=str(source.get("source_document_id") or ""),
             parse_run_id=str(source.get("parse_run_id") or ""),
         )
-        if exact_scope and enumerated_ids and all(enumerated_ids):
+        if not excluded and exact_scope and enumerated_ids and all(enumerated_ids):
             unit_hashes = {
                 str(node["structure_node_id"]): _hash(node)
                 for node in structure_nodes
@@ -366,7 +392,7 @@ def preview_targeted_scope(
                     for node_id in enumerated_ids
                 ],
             )
-        else:
+        elif not excluded:
             structural_limitations.append(
                 "structural_scope_identity_unavailable"
                 if exact_scope is None
@@ -674,8 +700,10 @@ def create_targeted_derivation(
         raise ValueError("targeted_model_forbidden")
 
     source_dir, source_manifest, packet, structure = _source_artifacts(
-        source_run_id, conn=conn, parse_run_id=parse_run_id
+        source_run_id, conn=conn, parse_run_id=parse_run_id, source_document_id=source_document_id
     )
+    if source_manifest.get(EXCLUDED_PAGES, []) != source.get(EXCLUDED_PAGES, []):
+        raise ValueError("targeted_source_stale")
     node_ids = {
         str(node.get("structure_node_id") or "") for node in structure.get("nodes") or []
     }
@@ -732,6 +760,7 @@ def create_targeted_derivation(
                 "parse_run_id": parse_run_id,
                 "document_ir_hash": document_ir_hash,
                 "document_ir_path": _document_ir_path_for_manifest(source_dir),
+                **({EXCLUDED_PAGES: source_manifest[EXCLUDED_PAGES]} if source_manifest.get(EXCLUDED_PAGES) else {}),
                 "objective_text": objective,
                 "objective_hash": objective_hash,
                 # Creation-time lineage, recorded so a later merge can explain

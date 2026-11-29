@@ -4,7 +4,7 @@ import hashlib
 import json
 from typing import Any
 
-from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
+from app.core.database import execute, fetch_all, fetch_one, loads_json, utc_now_iso
 from app.services.knowledge_item_service import build_approved_source_grounding_candidates
 
 
@@ -672,6 +672,10 @@ def resolve_current_source_run(conn: Any, document_id: str, *, lock: bool = Fals
     if not parse_row:
         raise ValueError("source_run_not_ready")
     context = _source_parse_context(conn, parse_row)
+    from app.services.document_ocr_quality import EXCLUDED_PAGES, unreliable_pages
+
+    if excluded := unreliable_pages(loads_json(parse_row.get("ocr_quality_json"), None)):
+        context[EXCLUDED_PAGES] = excluded
     # `document_parse_runs.document_id` is empty for canonical ingest rows. The
     # workbench document remains the public owner of this source projection, so
     # every resolver result must carry that caller-scoped identity.

@@ -6,8 +6,9 @@ import json
 import re
 from pathlib import Path
 
-from app.core.database import fetch_all, fetch_one
-from app.services.material_blocks.label_sections import assemble, catalog, same_drug, split_sections
+from app.core.database import fetch_all, fetch_one, loads_json
+from app.services.document_ocr_quality import unreliable_pages
+from app.services.material_blocks.label_sections import assemble, catalog, same_drug, split_at_ocr_gaps, split_sections
 from functools import lru_cache
 from app.retrieval.linearrag.medical_ner import _load_dictionary_sections
 from app.services.document_retrieval_projection_service import chunk_text_hash
@@ -27,7 +28,7 @@ def snapshot(row):
                 projection_id=row.get('active_retrieval_projection_id'), projection_hash=row.get('active_projection_hash'))
 
 
-def load_document(conn, doc_id, *, lock=False):
+def load_document(conn, doc_id, *, lock=False, include_active_ocr_quality=False):
     """Use lock=True for mutations; lock='share' for consistent concurrent reads.
 
     KEY SHARE alone would permit non-key card/revision/projection updates.
@@ -47,6 +48,12 @@ def load_document(conn, doc_id, *, lock=False):
         if row.get('file_sha256') != (file['file_sha256'] if file else None):
             row.pop('_identity_file_matches', None)
         row['file_sha256'] = file['file_sha256'] if file else None
+    if include_active_ocr_quality and row.get('active_parse_run_id'):
+        # Read after the document lock so a concurrent activation cannot leave
+        # the row pointing to a parse whose receipt was invisible to the lock query.
+        parse = fetch_one(conn, '''SELECT ocr_quality_json FROM document_parse_runs
+            WHERE parse_run_id=%s AND source_document_id=%s''', (row['active_parse_run_id'], doc_id))
+        row['_active_ocr_quality'] = (parse or {}).get('ocr_quality_json')
     return row
 
 
@@ -640,20 +647,29 @@ def _locate_sections(row, chunks):
     if not chunks:
         return [dict(section_name=n, state='unlocatable', fragments=[], reason_codes=['label_projection_incomplete'])
                 for n in ('用法用量', '儿童用药', '禁忌')]
-    try:
-        text, spans = assemble(chunks)
-    except ValueError as exc:
-        return [dict(section_name=n, state='unlocatable', fragments=[], reason_codes=[str(exc)])
-                for n in ('用法用量', '儿童用药', '禁忌')]
+    excluded = unreliable_pages(loads_json(row.get('_active_ocr_quality'), None))
     result = []
-    for section in split_sections(text):
+    for segment, missing_after in split_at_ocr_gaps(chunks, excluded):
         try:
-            fragments = _anchors(spans, section['start'], section['end'], row)
-            reasons = []
-        except LocatorError as exc:
-            fragments, reasons = [], [str(exc)]
-        result.append(dict(section_name=section['section_name'], state='ready' if fragments else 'unlocatable',
-                           fragments=fragments, reason_codes=reasons))
+            text, spans = assemble(segment)
+        except ValueError as exc:
+            return [dict(section_name=n, state='unlocatable', fragments=[], reason_codes=[str(exc)])
+                    for n in ('用法用量', '儿童用药', '禁忌')]
+        sections = split_sections(text, include_empty=bool(missing_after))
+        for section in sections:
+            if not section.get('has_body', True):
+                continue
+            try:
+                fragments = _anchors(spans, section['start'], section['end'], row)
+                reasons = []
+            except LocatorError as exc:
+                fragments, reasons = [], [str(exc)]
+            located = dict(section_name=section['section_name'], state='ready' if fragments else 'unlocatable',
+                           fragments=fragments, reason_codes=reasons)
+            if fragments and missing_after and section['end'] == len(text):
+                located.update(state='partial', excluded_page_numbers=missing_after,
+                               reason_codes=['source_section_ocr_pages_excluded'])
+            result.append(located)
     from app.services.material_blocks.label_sections import DOSE, PEDIATRIC
     for name in ('用法用量', '儿童用药', '禁忌'):
         aliases = DOSE if name == '用法用量' else PEDIATRIC if name == '儿童用药' else {name}

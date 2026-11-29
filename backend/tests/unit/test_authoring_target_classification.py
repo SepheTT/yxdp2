@@ -348,7 +348,8 @@ class TargetScopeOwnerLifecycle(unittest.TestCase):
             physical=dict(document_id=doc['doc_id'],chunk_id=doc['doc_id']+'-chunk',section_name='合成类别原文',
                 page_no=None,start=0,end=len(text),card_hash=doc['card_hash'],card_revision='revision',source_version='source',
                 source_snapshot={},parse_run_id='parse-label',projection_id='projection-label',exact_evidence_scope=None)
-            return [dict(text=text,chunk_text=text,physical=physical,document_name='合成资料',evidence_text_hash='evidence')],[]
+            return [dict(text=text,chunk_text=text,physical=physical,document_name='合成资料',
+                         evidence_text_hash='evidence',section_complete=True)],[]
         calls=[]
         budgets=[]
         def model(conn,output_model,context,**kw):
