@@ -92,6 +92,16 @@ class PacketFixedCalculationTests(unittest.TestCase):
         with self.assertRaises(ItemIdentityError):
             fixed.verify_receipt(receipt, tampered)
 
+    def test_adapter_does_not_turn_an_unlocated_endpoint_into_a_missing_one(self):
+        detail = self.native['payload'].data[0]
+        detail['data_json'] = detail['data_json'] | {'order_end_date': '2024-02-29'}
+        result = fixed.prepare(self.enumeration, self.native, self.frozen, lambda: None)
+        object_id, obj = next((oid, obj) for oid, obj in result['objects'].items()
+                              if obj['members'][0]['row_id'] == 'rs_a')
+        self.assertIn('end_date_invalid', obj['issues'])
+        views = result['receipt']['outputs'][object_id].values()
+        self.assertTrue(all(w['row_id'] != 'rs_dep' for view in views for w in view['evidence']))
+
     def as_packet(self):
         snapshot = freeze(self.contract, self.calculated['objects'], complete=True, generation=self.enumeration['identity'],
             context=dict(general_run_id=self.frozen['run_id'], encounter_id='synthetic-encounter',

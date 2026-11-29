@@ -98,14 +98,13 @@ def _order_fields(row, detail, units, names):
     if names & DOSE_PARTS.keys():
         literal_names.add('dose')
     values, positions, _ = map_fields(detail, literal_names)
-    for name in literal_names:
+    for name, value in values.items():
         position = positions.get(name)
-        if position is None:
-            continue
-        original = _located_field(row, detail, units, values[name], position['detail_start'], position['detail_end'])
-        if original and name in names:
-            fields[name] = original
-        if original and name == 'dose' and (match := DOSE.fullmatch(values[name])):
+        original = (_located_field(row, detail, units, value, position['detail_start'], position['detail_end'])
+                    if position else None)
+        if name in names:
+            fields[name] = original or dict(value=value)
+        if original and name == 'dose' and (match := DOSE.fullmatch(value)):
             for index, part in enumerate(DOSE_PARTS, 1):
                 if part in names:
                     start, end = match.span(index)
@@ -152,7 +151,7 @@ def _native_inputs(enumeration, snapshot, plan, preparation, checkpoint):
                     sources=fields.get('discharge_date', {}).get('locations', []))
             else:
                 permitted_rows[oid] = row
-        inputs[slot.id] = dict(version=digest(identity), scope=slot.source_scope_ref,
+        inputs[slot.id] = dict(material_id=identity['version_id'], version=digest(identity), scope=slot.source_scope_ref,
                                complete=enumeration['complete'], rows=frozen_rows)
     return inputs, permitted_rows
 

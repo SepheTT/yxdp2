@@ -14,6 +14,7 @@ VERSION = 'fixed_calculation/v1'
 RECEIPT_VERSION = 'calculation_receipt/v1'
 MAX_DAYS_PER_ROW = 3660
 MAX_DAYS_PER_RUN = 50000
+DATE_COUNT_UNIT = '天'
 Identifier = Annotated[str, Field(pattern=r'^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,95}$')]
 LiteralValue = str | int | bool
 DateRole = Literal['start', 'end', 'execution', 'fallback']
@@ -134,7 +135,8 @@ class Aggregate(ContentModel):
     @model_validator(mode='after')
     def operands(self):
         if self.op == 'count_dates':
-            if any((self.value_field, self.unit_field, self.coefficient_field, self.coefficients)):
+            if (self.unit not in (None, DATE_COUNT_UNIT)
+                    or any((self.value_field, self.unit_field, self.coefficient_field, self.coefficients))):
                 raise ValueError('fixed_calculation_aggregate_invalid')
         elif not self.value_field or not self.unit or not self.unit_field:
             raise ValueError('fixed_calculation_aggregate_invalid')
@@ -207,6 +209,7 @@ class CalculationPlan(ContentModel):
         if len(shapes) != len(self.sources):
             raise ValueError('fixed_calculation_duplicate_source')
         source_ids = set(shapes)
+        multi_item_summaries = set()
         for step in self.steps:
             if (step.id in shapes or not set(step.input_refs) <= set(shapes)
                     or not set(step.author_rule_refs) <= set(self.author_rules)
@@ -214,11 +217,14 @@ class CalculationPlan(ContentModel):
                     or len(set(step.author_rule_refs)) != len(step.author_rule_refs)):
                 raise ValueError('fixed_calculation_step_binding_invalid')
             shapes[step.id] = _validate_step(step, shapes, source_ids)
+            if isinstance(step, SumStep) and len(step.params.items) > 1:
+                multi_item_summaries.add(step.id)
         outputs = set(shapes) - source_ids
         if (len({item.step_id for item in self.deliveries}) != len(self.deliveries)
                 or sum(item.object_source for item in self.deliveries) > 1
                 or any(item.step_id not in outputs or shapes[item.step_id][0] != item.projection
                        or item.object_source and item.projection != 'segments'
+                       or item.step_id in multi_item_summaries and len(item.check_ids) > 1
                        or len(set(item.check_ids)) != len(item.check_ids) for item in self.deliveries)):
             raise ValueError('fixed_calculation_delivery_binding_invalid')
         return self
@@ -283,6 +289,12 @@ def _validate_step(step, shapes, source_ids):
     return _validate_summary(params, shapes, step.input_refs)
 
 
+def _summary_grain(item, shapes):
+    # Segment identities belong to the exact segmentation step. Group-only
+    # inputs have no segment identity that can be joined to them.
+    return item.input_ref if shapes[item.input_ref][0] == 'segments' else None
+
+
 def _validate_summary(params, shapes, refs):
     items = {item.id: item for item in params.items}
     if (len(set(params.group_by)) != len(params.group_by) or len(items) != len(params.items)
@@ -304,14 +316,19 @@ def _validate_summary(params, shapes, refs):
         if item.coefficient_field:
             _fields(fields, [item.coefficient_field], {'coefficient'})
     for compare in params.compare:
-        if (compare.left not in items or compare.right not in items
-                or items[compare.left].unit != items[compare.right].unit):
+        if compare.left not in items or compare.right not in items:
+            raise ValueError('fixed_calculation_summary_binding_invalid')
+        left, right = items[compare.left], items[compare.right]
+        date_count = left.op == 'count_dates'
+        if date_count != (right.op == 'count_dates') or not date_count and left.unit != right.unit:
             raise ValueError('fixed_calculation_comparison_unit_invalid')
+        if _summary_grain(left, shapes) != _summary_grain(right, shapes):
+            raise ValueError('fixed_calculation_comparison_grain_invalid')
     return 'summary', {}
 
 
 class FrozenField(ContentModel):
-    """The adapter has already checked the exact literal and each locator."""
+    """A located literal, or an unlocated value used only to detect presence."""
     value: str | int | bool | None = None
     locations: list[dict] = Field(default_factory=list)
 
@@ -322,8 +339,11 @@ class FrozenRow(ContentModel):
 
 
 class FrozenSource(ContentModel):
+    """The adapter binds material identity and version independently of the row scope."""
+
     version: str = Field(min_length=1)
     scope: str = Field(min_length=1)
+    material_id: str | None = Field(default=None, min_length=1)
     complete: bool
     gaps: list[str] = Field(default_factory=list)
     rows: list[FrozenRow]
@@ -397,6 +417,8 @@ def _issue(code, row, **values):
 
 def _select(rows, params, checkpoint):
     selected, decisions, issues = [], [], []
+    hints = {**params.equivalences,
+             **{key: {**table, **params.equivalences.get(key, {})} for key, table in params.variant_hints.items()}}
     for row in rows:
         checkpoint()
         tests = [(rule, *_match(row, rule, params.equivalences)) for rule in params.rules]
@@ -405,11 +427,8 @@ def _select(rows, params, checkpoint):
         unknown = any(state is None and digest([rule.decision, rule.values]) not in classifications
                       for rule, state, _ in tests)
         evidence = _witnesses(*(refs for _, _, refs in tests))
-        variant = False
-        if not matched and params.variant_hints:
-            hints = {key: {**table, **params.equivalences.get(key, {})}
-                     for key, table in params.variant_hints.items()}
-            variant = any(_match(row, rule, hints)[0] is True for rule in params.rules)
+        variant = (not matched and bool(params.variant_hints)
+                   and any(_match(row, rule, hints)[0] is True for rule in params.rules))
         if len(classifications) > 1:
             reason = 'conflicting_selection_rules'
         elif unknown:
@@ -447,6 +466,9 @@ def _fallback(row, rule, slots, frozen, compiled, checkpoint):
         value, evidence = _take(row, rule.field)
         return _calendar(value, slots[rule.field]), _witnesses(condition_evidence, evidence), []
     source, fields = frozen[rule.source_ref]
+    primary, _ = frozen[row['source_id']]
+    if primary.material_id is None or (primary.material_id, primary.version) != (source.material_id, source.version):
+        return None, condition_evidence, [_issue('fallback_source_identity_mismatch', row, source_ref=rule.source_ref)]
     candidates = []
     for alternative in compiled[rule.source_ref]:
         checkpoint()
@@ -486,7 +508,8 @@ def _expand(rows, params, slots, frozen, compiled, remaining, checkpoint):
             first = _calendar(start_value, slots[interval.start])
             last = _calendar(end_value, slots[interval.end])
             evidence = _witnesses(evidence, start_evidence, end_evidence)
-            if end_value in (None, '') and interval.missing_end is not None:
+            if (end_value in (None, '') and interval.end not in row['unverified_fields']
+                    and interval.missing_end is not None):
                 last, refs, extra_gaps = _fallback(row, interval.missing_end, slots, frozen, compiled, checkpoint)
                 evidence = _witnesses(evidence, refs)
                 gaps.extend(extra_gaps)
@@ -609,11 +632,11 @@ def _aggregate(item, occurrences, *, complete, checkpoint):
                     by_day[day] += number * factor
         elif verified:
             amount += number
-    if not complete or not occurrences and not item.count_zero:
+    empty = not (dates if item.op == 'count_dates' else occurrences)
+    if not complete or empty and not item.count_zero:
         gaps.append(dict(code='aggregate_scope_incomplete', item_id=item.id, row_ids=row_ids))
     result = dict(row_ids=row_ids, evidence=_witnesses(evidence), gaps=gaps)
-    if item.unit is not None:
-        result['unit'] = item.unit
+    result['unit'] = DATE_COUNT_UNIT if item.op == 'count_dates' else item.unit
     if not gaps:
         if item.op == 'sum_daily':
             result['by_day'] = {day: _decimal(by_day[day]) for day in sorted(by_day)}
@@ -626,14 +649,17 @@ def _aggregate(item, occurrences, *, complete, checkpoint):
 
 def _sum_compare(params, outputs, contexts, member_indexes, complete, checkpoint):
     buckets = defaultdict(lambda: defaultdict(list))
-    keys = {}
+    keys, items_by_grain = {}, defaultdict(list)
+    populated_grains = set()
     for item in params.items:
-        kind = contexts[item.input_ref][0]
+        grain = _summary_grain(item, contexts)
+        items_by_grain[grain].append(item)
+        group_fields = contexts[grain][2] if grain is not None else params.group_by
         for entry in outputs[item.input_ref]:
             checkpoint()
             segment_key = None
-            if kind == 'segments':
-                row_by_id = member_indexes[item.input_ref]
+            if grain is not None:
+                row_by_id = member_indexes[grain]
                 days_by_member = defaultdict(list)
                 for day, members in entry['daily_members'].items():
                     for rid in members:
@@ -649,19 +675,29 @@ def _sum_compare(params, outputs, contexts, member_indexes, complete, checkpoint
                 segment_key = segment_key or digest(entry['row_ids'])
                 members = [(dict(row, gaps=[*row['gaps'], _issue('group_field_missing', row)]), days)
                            for row, days in members]
-            key = digest([group, segment_key])
+            key = (grain, digest([group, segment_key]))
             keys.setdefault(key, (group, segment_key))
-            buckets[key][item.id].extend(members)
-        if not params.group_by and kind != 'segments':
-            keys.setdefault(digest([{}, None]), ({}, None))
+            populated_grains.add(grain)
+            buckets[key][item.id].extend((dict(row, evidence=_group_evidence(row, group_fields)), days)
+                                         for row, days in members)
+        if grain is None and not params.group_by:
+            keys.setdefault((grain, digest([{}, None])), ({}, None))
+            populated_grains.add(grain)
+    for grain, items in items_by_grain.items():
+        if grain not in populated_grains and any(not complete[item.input_ref] for item in items):
+            # Unknown coverage has no verified group or segment to name.
+            keys[(grain, digest([{}, None]))] = ({}, None)
     results = []
     for key, (group, segment_key) in keys.items():
         checkpoint()
+        grain, _ = key
         items = {item.id: _aggregate(item, buckets[key][item.id],
                                     complete=complete[item.input_ref], checkpoint=checkpoint)
-                 for item in params.items}
+                 for item in items_by_grain[grain]}
         comparisons = {}
         for spec in params.compare:
+            if spec.left not in items:
+                continue
             left, right = items[spec.left], items[spec.right]
             refs = _rows(left['row_ids'], right['row_ids'])
             comparison = dict(row_ids=refs, evidence=_witnesses(left['evidence'], right['evidence']), gaps=[])
@@ -694,15 +730,20 @@ def _compile_inputs(plan, sources, checkpoint):
             checkpoint()
             if not set(row.fields) <= set(slot.fields):
                 raise ValueError('fixed_calculation_source_field_invalid')
-            values, field_evidence = {}, {}
+            values, field_evidence, unverified_fields = {}, {}, []
             for alias, field in sorted(row.fields.items()):
-                if field.value is None or not field.locations:
+                if field.value is None:
+                    continue
+                if not field.locations:
+                    if field.value != '':
+                        unverified_fields.append(alias)
                     continue
                 values[alias] = field.value
                 field_evidence[alias] = [dict(row_id=row.row_id, source_id=slot.id, field=alias,
                                               literal=field.value, location=loc)
                                          for loc in sorted(field.locations, key=digest)]
-            raw = dict(row_id=row.row_id, row_ids=[row.row_id], values=values,
+            raw = dict(row_id=row.row_id, row_ids=[row.row_id], source_id=slot.id,
+                       values=values, unverified_fields=unverified_fields,
                        field_evidence=field_evidence, evidence=[], gaps=[])
             if row.row_id in rows and raw != rows[row.row_id]:
                 raise ValueError('fixed_calculation_source_identity_conflict')
@@ -763,7 +804,8 @@ def execute(plan, sources, *, checkpoint=lambda: None):
         issue['check_ids'] = sorted(checks_by_step.get(issue['step_id'], ()))
     outputs = {step.id: outputs[step.id] for step in plan.steps}
     receipt = dict(schema_version=RECEIPT_VERSION, plan_hash=digest(plan.model_dump()),
-                   sources={sid: dict(version=source.version, scope=source.scope, complete=source.complete,
+                   sources={sid: dict(version=source.version, scope=source.scope, material_id=source.material_id,
+                                      complete=source.complete,
                                       gaps=source.gaps, source_hash=digest(source.model_dump(exclude={'rows'}) | {'rows': raw_inputs[sid]}))
                             for sid, (source, _) in frozen.items()},
                    steps=steps, deliveries=bindings, output_hash=digest(outputs), issues=issues)

@@ -77,8 +77,8 @@ def row(rid, **fields):
         for name, value in fields.items()})
 
 
-def source(*rows, complete=True):
-    return dict(version='synthetic-v1', scope='authorized-scope', complete=complete, rows=list(rows))
+def source(*rows, complete=True, **identity):
+    return dict(version='synthetic-v1', scope='authorized-scope', complete=complete, rows=list(rows)) | identity
 
 
 def run(rows, *steps):
@@ -177,8 +177,8 @@ class FixedCalculationTests(unittest.TestCase):
         spec['sources'].append(source_slot('case', departure=slot('departure', 'date', role='fallback')))
         rows = source(row(1, category='A', start='2024-02-28', kind='long'),
             row(2, category='B', start='2024-02-28', end='2024-02-28', kind='short'),
-            row(3, category='C', start='2024-02-28', end='2024-02-30', kind='long'))
-        result = calc.execute(spec, {'rows': rows, 'case': source(row('a', departure='2024-03-01'))})
+            row(3, category='C', start='2024-02-28', end='2024-02-30', kind='long'), material_id='A')
+        result = calc.execute(spec, {'rows': rows, 'case': source(row('a', departure='2024-03-01'), material_id='A')})
         first, second, third = result.outputs['expanded']
         self.assertEqual(first['dates'], ['2024-02-28', '2024-02-29', '2024-03-01'])
         self.assertEqual(first['row_ids'], ['1', 'a'])
@@ -187,7 +187,7 @@ class FixedCalculationTests(unittest.TestCase):
         self.assertIsNone(third['dates'])
         self.assertEqual(third['row_ids'], ['3'])
         missing = calc.execute(spec, {'rows': rows, 'case': source(
-            row('a', departure='2024-03-01'), row('b', departure='2024-03-02'))})
+            row('a', departure='2024-03-01'), row('b', departure='2024-03-02'), material_id='A')})
         self.assertEqual([entry['dates'] for entry in missing.outputs['expanded']], [None, ['2024-02-28'], None])
         self.assertIn('fallback_source_not_unique', {issue['code'] for issue in missing.issues})
 
@@ -239,6 +239,151 @@ class FixedCalculationTests(unittest.TestCase):
                          compare=[dict(id='delta', left='a', right='b')]))):
             with self.subTest(spec=spec), self.assertRaises(ValueError):
                 calc.CalculationPlan.model_validate(spec)
+
+    def test_comparisons_require_a_shared_summary_grain(self):
+        delta = [dict(id='delta', left='left', right='right')]
+        mixed = summary(item('left', 'expanded', 'count_dates', count_zero=True),
+                        item('right', 'segments', 'count_dates', count_zero=True),
+                        groups=['category'], compare=delta)
+        other_segments = dict(segment(allowed_gap_days=1), id='other_segments')
+        different_segments = summary(item('left', 'segments', 'count_dates', count_zero=True),
+                                     item('right', 'other_segments', 'count_dates', count_zero=True),
+                                     groups=['category'], compare=delta)
+        for steps in [(segment(), mixed), (segment(), other_segments, different_segments)]:
+            spec = plan(expand(), *steps)
+            if len(steps) == 3:
+                spec['deliveries'][2]['object_source'] = False
+            with self.subTest(summary=steps[-1]), self.assertRaisesRegex(ValueError, 'comparison_grain_invalid'):
+                calc.execute(spec, {'rows': source(row(1, category='A', start='2026-01-01', end='2026-01-01'))})
+
+        single = summary(item('left', 'segments', 'count_dates'), item('right', 'segments', 'count_dates'),
+                         item('all_dates', 'expanded', 'count_dates'), groups=['category'], compare=delta)
+        result = run([row(1, category='A', start='2026-01-01', end='2026-01-01')], expand(), segment(), single)
+        entry, group_total = result.outputs['summed']
+        self.assertEqual(entry['segment_output_id'], result.outputs['segments'][0]['output_id'])
+        self.assertEqual(set(entry['items']), {'left', 'right'})
+        self.assertEqual(entry['comparisons']['delta']['difference'], '0')
+        self.assertEqual(set(group_total['items']), {'all_dates'})
+        self.assertEqual(group_total['comparisons'], {})
+        self.assertEqual(result.issues, [])
+
+    def test_present_but_unlocated_end_cannot_use_fallback(self):
+        rows = [row(rid, start='2026-01-01', backup='2026-01-04', **end) for rid, end in
+                [('unverified', {'end': '2026-01-02'}), ('missing', {}), ('verified', {'end': '2026-01-02'})]]
+        rows[0]['fields']['end']['locations'] = []
+        result = run(rows, expand(missing_end=dict(field='backup')))
+        missing, unverified, verified = result.outputs['expanded']
+        self.assertEqual(missing['dates'], ['2026-01-01', '2026-01-02', '2026-01-03', '2026-01-04'])
+        self.assertIsNone(unverified['dates'])
+        self.assertEqual(unverified['gaps'], [dict(code='end_date_invalid', row_ids=['unverified'], field='end')])
+        self.assertEqual({ref['field'] for ref in unverified['evidence']}, {'start'})
+        self.assertEqual(verified['dates'], ['2026-01-01', '2026-01-02'])
+
+    def test_cross_source_fallback_requires_the_same_material_version(self):
+        expansion = expand(additional_inputs=['case'], missing_end=dict(field='departure', source_ref='case'))
+        spec = plan(expansion)
+        spec['sources'].append(source_slot('case', departure=slot('departure', 'date', role='fallback')))
+        without_identity = calc.execute(spec, {'rows': source(row(1, start='2026-01-01')),
+            'case': source(row('backup', departure='2026-01-04'), version='other-version')})
+        self.assertIsNone(without_identity.outputs['expanded'][0]['dates'])
+        rows = source(row(1, start='2026-01-01'), row(2, start='2026-01-01', end='2026-01-02'),
+                      material_id='A', version='v1', scope='orders')
+        case = source(row('backup', departure='2026-01-04'), material_id='A', version='v1', scope='case')
+        allowed = calc.execute(spec, {'rows': rows, 'case': case})
+        self.assertEqual(allowed.outputs['expanded'][0]['dates'][-1], '2026-01-04')
+        for identity in [dict(material_id='B', version='v2'), dict(material_id='B', version='v1'),
+                         dict(material_id='A', version='v2'), dict(material_id=None, version='v1')]:
+            with self.subTest(identity=identity):
+                result = calc.execute(spec, {'rows': rows, 'case': case | identity})
+                missing, explicit = result.outputs['expanded']
+                self.assertIsNone(missing['dates'])
+                self.assertNotIn('backup', missing['row_ids'])
+                self.assertEqual(explicit['dates'], ['2026-01-01', '2026-01-02'])
+                self.assertIn('fallback_source_identity_mismatch', {issue['code'] for issue in result.issues})
+
+    def test_date_count_keeps_its_unit_and_cannot_compare_with_amounts(self):
+        delta = [dict(id='delta', left='days', right='amount')]
+        for params, code in [
+                (summary(item('days', 'expanded', 'count_dates', unit='元'), item('amount', unit='元'),
+                         compare=delta), 'aggregate_invalid'),
+                (summary(item('days', 'expanded', 'count_dates', unit='天'), item('amount', unit='天'),
+                         compare=delta), 'comparison_unit_invalid')]:
+            with self.subTest(summary=params), self.assertRaisesRegex(ValueError, code):
+                calc.CalculationPlan.model_validate(plan(expand(), params))
+        supported = summary(item('days', 'expanded', 'count_dates'), item('shown', 'expanded', 'count_dates', unit='天'),
+                            compare=[dict(id='delta', left='days', right='shown')])
+        result = run([row(1, start='2026-01-01', end='2026-01-01')], expand(), supported)
+        entry, = result.outputs['summed']
+        self.assertEqual([(value['value'], value['unit']) for value in entry['items'].values()], [('1', '天'), ('1', '天')])
+        self.assertEqual(entry['comparisons']['delta']['difference'], '0')
+
+    def test_count_zero_checks_actual_dates_and_unknown_groups_deliver_a_gap(self):
+        empty = row(1, category='A', start='2026-01-01', end='2026-01-01')
+        for ref, steps in [('expanded', ()), ('segments', (segment(),))]:
+            for allow in (False, True):
+                with self.subTest(ref=ref, count_zero=allow):
+                    count = summary(item('days', ref, 'count_dates', count_zero=allow), groups=['category'])
+                    result = run([empty], expand(start_offset_days=1), *steps, count)
+                    entry, = result.outputs['summed']
+                    days = entry['items']['days']
+                    self.assertEqual(days.get('value'), '0' if allow else None)
+                    self.assertEqual([issue['code'] for issue in result.issues],
+                                     [] if allow else ['aggregate_scope_incomplete'])
+        count = summary(item('days', 'segments', 'count_dates', count_zero=True), groups=['category'])
+        spec = plan(expand(), segment(), count)
+        self.assertEqual(calc.execute(spec, {'rows': source()}).outputs['summed'], [])
+        result = calc.execute(spec, {'rows': source(complete=False)})
+        entry, = result.outputs['summed']
+        self.assertEqual(entry['group'], {})
+        self.assertNotIn('value', entry['items']['days'])
+        self.assertEqual(result.issues, [dict(code='aggregate_scope_incomplete', item_id='days', row_ids=[],
+                                              step_id='summed', check_ids=['amount'])])
+
+    def test_group_witnesses_reach_aggregates_and_comparisons(self):
+        initial = row(1, category='A', start='2026-01-01', end='2026-01-01', quantity='3', unit='项')
+        total = summary(item('total'), groups=['category'])
+        entry, = run([initial], total).outputs['summed']
+        self.assertEqual({ref['field'] for ref in entry['items']['total']['evidence']}, {'category', 'quantity', 'unit'})
+        for ref, steps in [('expanded', ()), ('segments', (segment(),))]:
+            with self.subTest(ref=ref):
+                days = summary(item('left', ref, 'count_dates'), item('right', ref, 'count_dates'), groups=['category'],
+                               compare=[dict(id='delta', left='left', right='right')])
+                result = run([initial], expand(), *steps, days)
+                entry, = result.outputs['summed']
+                for value in [entry['items']['left'], entry['comparisons']['delta']]:
+                    self.assertEqual({ref['field'] for ref in value['evidence']}, {'category', 'start', 'end'})
+                    original, = [ref['location'] for ref in value['evidence'] if ref['field'] == 'category']
+                    self.assertEqual(original, initial['fields']['category']['locations'][0])
+
+    def test_multi_check_summary_requires_unambiguous_delivery(self):
+        dose = item('dose', 'segments', 'sum_daily', coefficient_field='frequency')
+        days = item('days', 'segments', 'count_dates')
+        spec = plan(expand(), segment(), summary(dose, days, groups=['category']))
+        spec['deliveries'][-1]['check_ids'] = ['dose_check', 'time_check']
+        rows = source(row(1, category='A', start='2026-01-01', end='2026-01-01', quantity='3', frequency='1'))
+        with self.assertRaisesRegex(ValueError, 'delivery_binding_invalid'):
+            calc.execute(spec, {'rows': rows})
+
+        dosing = summary(dose, groups=['category'])
+        calendar = dict(summary(days, groups=['category']), id='calendar')
+        spec = plan(expand(), segment(), dosing, calendar)
+        spec['deliveries'][-2]['check_ids'] = ['dose_check']
+        spec['deliveries'][-1]['check_ids'] = ['time_check']
+        result = calc.execute(spec, {'rows': rows})
+        self.assertEqual(result.outputs['calendar'][0]['items']['days']['value'], '1')
+        self.assertEqual(result.issues, [dict(code='unit_missing_or_mismatched', row_ids=['1'], item_id='dose',
+                                              field='unit', step_id='summed', check_ids=['dose_check'])])
+
+    def test_variant_candidate_keeps_confirmed_equivalence_on_other_fields(self):
+        selection = select(rule('both', condition('name', 'eq', 'N'), condition('route', 'eq', 'A')),
+                           equivalences={'name': {'Ｎ': 'N'}}, variant_hints={'route': {'Ａ': 'A'}})
+        result = run([row(1, name='Ｎ', route='Ａ'), row(2, name='Ｎ', route='A'),
+                      row(3, name='Ｘ', route='Ａ')], selection)
+        self.assertEqual([entry['decision'] for entry in result.receipt['steps']['selected']['decisions']],
+                         ['pending', 'include', 'exclude'])
+        self.assertEqual([issue['code'] for issue in result.issues], ['unconfirmed_equivalence'])
+        candidate = result.outputs['selected'][0]
+        self.assertEqual({ref['literal'] for ref in candidate['evidence']}, {'Ｎ', 'Ａ'})
 
 
 if __name__ == '__main__':
