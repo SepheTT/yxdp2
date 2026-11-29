@@ -273,14 +273,18 @@ async function run() {
   }
   mode = 'available';
   queryString = new URLSearchParams({label_action:'search',q:'合成药'}).toString();
-  {
+  for (const nextRole of ['member', 'admin']) {
+    role = nextRole;
+    const start = calls.length;
     const view = render(<Page />);
     await view.findByRole('table', {name:'说明书列表'});
     assert.equal((view.getByRole('textbox',{name:'搜索说明书'}) as HTMLInputElement).value,'合成药');
-    assert.equal(calls.filter(({url})=>url.pathname.endsWith('/label-library/labels')).at(-1)?.url.searchParams.get('q'),'合成药');
+    await waitFor(() => assert.equal(calls.slice(start).filter(({url})=>url.pathname.endsWith('/label-library/labels'))
+      .at(-1)?.url.searchParams.get('q'),'合成药'));
+    assert.equal(view.queryByRole('tab',{name:'本院说明书'}), null);
     cleanup();
-    console.log('PASS scope search deep link seeds the label package query');
   }
+  console.log('PASS scope search deep link seeds the label package query for members and administrators');
   queryString = new URLSearchParams({label_action:'confirm',q:'合成药'}).toString();
   for (const nextRole of ['member','admin']) {
     role = nextRole;

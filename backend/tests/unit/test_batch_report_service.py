@@ -1018,6 +1018,7 @@ class BatchReportTests(unittest.TestCase):
         for key in ('docx_path', 'xlsx_path'):
             self.assertTrue(second[key])
             self.assertEqual(regenerated[key], second[key])
+            self.assertNotEqual(first[key], second[key])
         second_doc, second_book = self.read_check_items_artifacts(second)
         self.assertEqual([p.text for p in doc.paragraphs], [p.text for p in second_doc.paragraphs])
         self.assertEqual(list(book['发现的问题'].values), list(second_book['发现的问题'].values))

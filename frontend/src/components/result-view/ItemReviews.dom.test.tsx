@@ -102,16 +102,55 @@ test('frozen scope group shows one editor and all original rows, then persists s
   const {scopeReviewsWordHtml}=require('./AuthorResult');
   assert.match(scopeReviewsWordHtml(value.items),/属于检查范围.*核对 &lt;原文&gt;.*演示复核人.*2026/);
   for (const [nextRole,action,link] of [['member','confirm',null],['viewer','upload',null],
-    ['member','upload','上传说明书'],['admin','confirm','去确认对应说明书']] as const) {
+    ['member','upload','上传说明书'],['admin','confirm','去确认对应说明书'],
+    ['member','search','去说明书库核对'],['admin','search','去说明书库核对'],['viewer','search',null]] as const) {
     cleanup();role=nextRole;
     value={...value,editable:false,items:[{...value.items[0],scope:{...review.scope,action}}]};
     await act(async()=>render(mountScope));
     assert.equal(screen.queryByRole('combobox'),null);
     assert.ok(screen.getByText('已人工确认属于检查范围，本次未对其执行检查'));
-    if (link) assert.ok(screen.getByRole('link',{name:link}));
+    if (link) {
+      const url = new URL(screen.getByRole('link',{name:link}).href);
+      assert.equal(url.pathname, '/library');
+      assert.equal(url.searchParams.get('label_action'), action);
+      assert.equal(url.searchParams.get('q'), '合成药');
+    }
     else assert.ok(screen.getByText('请联系管理员在说明书库处理'));
   }
 });
+
+test('page and downloaded single Word distinguish opposite reviews for the same name', async(t)=>{
+  const {CheckItemsReport}=require('@/components/skill-run/CheckItemsReport');
+  const {report}=require('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support');
+  const {downloadSectionsWord}=require('./AuthorResult') as typeof import('./AuthorResult');
+  const saved=report('success');
+  saved.items=[];
+  const products = [
+    {id:'a', title:'合成药 · 规格 5 mg', status:'confirmed', label:'属于检查范围'},
+    {id:'b', title:'合成药 · 规格 10 mg', status:'dismissed', label:'不属于检查范围'},
+  ];
+  saved.coverage_snapshot.objects=products.map(({id})=>({object_id:id,name:'合成药'}));
+  saved.preparation_coverage={target_selection:{schema_version:'target-selection/v2',
+    decisions:products.map(({id})=>({object_id:id,state:'unknown',reason:'示例原因'}))}};
+  value={...initial(false),total:2,pending_count:0,items:products.map(({id,title,status})=>({...initial().items[0],
+    item_key:`scope/identity/${id}`,title,status,scope:{rows:[`${id}:0`],action:null,search:null}}))};
+  await act(async()=>render(<ItemReviewProvider runId="r" reportHash={hash}><CheckItemsReport report={saved}/></ItemReviewProvider>));
+  for (const {title,label} of products) {
+    const heading: HTMLElement = screen.getByRole('heading',{name:title});
+    const group = heading.closest('li');
+    assert.ok(group);
+    assert.ok(Array.from(group.querySelectorAll('span')).some(span=>span.textContent===label));
+  }
+  const createUrl=t.mock.method(URL,'createObjectURL',(_blob: Blob)=> 'blob:synthetic');
+  t.mock.method(dom.window.HTMLAnchorElement.prototype,'click',()=>{});
+  await downloadSectionsWord({schema:'result_view/v1',source:'author',kind:'sections',show:'problems_only',state:'done',
+    state_label:'',reasons:[],notes:[],conclusion:null,fields:[],sections:[],refs:{},revision:0,stale_edits:[],editable:false},'r',hash);
+  const file=createUrl.mock.calls[0].arguments[0] as Blob;
+  const word=new JSDOM(await file.text()).window.document;
+  assert.deepEqual(Array.from(word.querySelectorAll('li'),li=>li.textContent),
+    products.map(({title,label})=>`${title} · ${label}`));
+});
+
 test('merged report reviews keep each original array index and retain export without repeating totals',async()=>{
   const {CheckItemsReport}=require('@/components/skill-run/CheckItemsReport');
   const {report,item}=require('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support');

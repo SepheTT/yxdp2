@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
@@ -368,7 +369,7 @@ class TestChatArtifactDownloadEndpoint(unittest.TestCase):
         with patch('app.api.v1.chat.get_conn') as connection, \
                 patch('app.services.run_artifact_service.resolve_accessible_artifact_path', return_value=path) as resolve, \
                 patch('app.api.v1.chat.fetch_one', return_value=dict(docx_path=relative, xlsx_path=None)), \
-                patch('app.services.result_item_review_service.batch_scope_export', return_value=b'with live reviews') as export:
+                patch('app.services.batch_report_service.download_scope_reviews', return_value=b'with live reviews') as export:
             actor = self._make_user('owner')
             unrelated = download_artifact('run', 'exports/batch-older.docx', download=1, current_user=actor)
             self.assertIsInstance(unrelated, FileResponse)
@@ -376,13 +377,95 @@ class TestChatArtifactDownloadEndpoint(unittest.TestCase):
             response = download_artifact('run', relative, download=1, current_user=actor)
             self.assertEqual(response.body, b'with live reviews')
             self.assertEqual(response.headers['cache-control'], 'private, no-store')
-            export.assert_called_once_with(connection.return_value.__enter__.return_value, 'run', path, user_id='owner', role='member')
+            export.assert_called_once_with(connection.return_value.__enter__.return_value, 'run', relative, path,
+                                           user_id='owner', role='member')
             resolve.side_effect = ValueError('ARTIFACT_ACCESS_DENIED')
             export.reset_mock()
             with self.assertRaises(HTTPException) as ctx:
                 download_artifact('run', relative, download=1, current_user=actor)
             self.assertEqual(ctx.exception.status_code, 404)
             export.assert_not_called()
+
+    def test_batch_report_download_keeps_stale_docx_and_xlsx_free_of_new_child_reviews(self):
+        from collections import Counter
+        from io import BytesIO
+        from docx import Document
+        from openpyxl import Workbook, load_workbook
+        from fastapi.responses import FileResponse
+        from app.api.v1.chat import download_artifact
+        from app.services import batch_report_service as reports, result_item_review_service as reviews
+        from app.services.check_items_batch_report import Summary
+        from tests.unit.test_result_item_reviews import scope_report
+
+        record_report = scope_report()
+        row = dict(label='合成记录', child_run_id='child', scope_reviews=dict(reviewed=1, unreviewed=2))
+        summary = Summary([('1', '合成资料', '未完成')], [], {}, Counter(), 0, [])
+        live = dict(status='done', started_at='2026-11-29T10:00:00Z', row_count=1,
+                    docx_path='exports/batch-synthetic.docx', xlsx_path='exports/batch-synthetic.xlsx')
+        parent = dict(run_id='run', status='success', ended_at='2026-11-29T09:00:00Z')
+        schema = dict(result_contract=dict(kind='table_review_report', schema_version='check_items/v1'))
+        history = []
+
+        def review_child(note):
+            item = reviews.enumerate_items(record_report)[0]
+            history.append(dict(item_key=item['item_key'], item_hash=item['item_hash'], status='confirmed',
+                note=note, revision=len(history) + 1, user_label='合成复核人', created_at='2026-11-29T11:00:00Z'))
+
+        def read_batch_row(_conn, sql, _params):
+            return dict(live) if 'batch_reports' in sql else parent
+
+        with tempfile.TemporaryDirectory() as tmp, patch('app.api.v1.chat.get_conn'), \
+                patch('app.api.v1.chat.fetch_one', side_effect=read_batch_row), \
+                patch.object(reports, 'fetch_one', side_effect=read_batch_row), \
+                patch.object(reports, '_parent', return_value=(parent, schema, 'user_table_review/v1')), \
+                patch('app.services.check_items_batch_report.read_summary', return_value=summary), \
+                patch('app.services.skill_result_view_service.batch_rows', return_value=([row], None)), \
+                patch.object(reviews, '_read_run', side_effect=lambda *_args, **_kwargs: dict(
+                    user_id='owner', output_object_json=json.dumps(record_report))), \
+                patch.object(reviews, 'records', return_value=history), \
+                patch('app.services.run_artifact_service.resolve_accessible_artifact_path',
+                      side_effect=lambda _conn, *, artifact_path, **_kwargs: Path(tmp) / Path(artifact_path).name):
+            doc = Document()
+            doc.add_paragraph('旧快照正文')
+            doc.save(Path(tmp) / 'batch-synthetic.docx')
+            book = Workbook()
+            book.active['A1'] = '旧快照正文'
+            book.save(Path(tmp) / 'batch-synthetic.xlsx')
+            summary.child_versions = [('child', 1, 'success', parent['ended_at'], reviews.result_hash(record_report))]
+            live['snapshot_hash'] = summary.snapshot_hash
+            actor = self._make_user('owner')
+            review_child('第一次复核')
+            review_child('原结果追加复核')
+
+            for key in ('docx_path', 'xlsx_path'):
+                response = download_artifact('run', live[key], download=1, current_user=actor)
+                if key == 'docx_path':
+                    updated = Document(BytesIO(response.body))
+                    texts = [p.text for p in updated.paragraphs]
+                else:
+                    updated = load_workbook(BytesIO(response.body))
+                    texts = [updated.active['A1'].value, updated['复核处理']['E2'].value]
+                self.assertEqual(texts[0], '旧快照正文')
+                self.assertTrue(any('原结果追加复核' in t for t in texts))
+                self.assertFalse(any('第一次复核' in t for t in texts))
+
+            record_report['coverage_snapshot']['objects'][0]['name'] = '新版合成药'
+            record_report['preparation_coverage']['target_selection']['classification_result']['identities'][0][
+                'identity']['generic_name'] = '新版合成药'
+            summary.child_versions = [('child', 2, 'success', parent['ended_at'], reviews.result_hash(record_report))]
+            review_child('新版结果复核')
+            for key in ('docx_path', 'xlsx_path'):
+                relative = live[key]
+                response = download_artifact('run', relative, download=1, current_user=actor)
+                self.assertIsInstance(response, FileResponse)
+                self.assertEqual(Path(response.path), Path(tmp) / Path(relative).name)
+
+            # An unverified child contributes no result seal to an otherwise matching snapshot.
+            summary.child_versions = [('child', 2, 'success', parent['ended_at'], None)]
+            live['snapshot_hash'] = summary.snapshot_hash
+            for key in ('docx_path', 'xlsx_path'):
+                response = download_artifact('run', live[key], download=1, current_user=actor)
+                self.assertIsInstance(response, FileResponse)
 
     def test_download_artifact_requires_owner_or_admin(self):
         with tempfile.TemporaryDirectory() as tmpdir:

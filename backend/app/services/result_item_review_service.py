@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import uuid
+from collections import Counter
 from app.core.database import loads_json, fetch_all, fetch_one, execute, utc_now_iso
 from app.services.author_result_edits import result_hash
 from app.services.skill_result_view_service import ResultViewError
@@ -12,14 +13,31 @@ SCOPE_STATUS_LABELS = dict(pending='未复核', confirmed='属于检查范围', 
 SCOPE_NOT_CHECKED = '已人工确认属于检查范围，本次未对其执行检查'
 
 
+def _scope_title(name, product):
+    specification = product.get('specifications')
+    if isinstance(specification, (list, tuple)):
+        specification = '、'.join(value.strip() for value in specification if isinstance(value, str) and value.strip())
+    route = product.get('route')
+    route = {'oral': '口服', 'iv': '静脉给药', 'im': '肌内注射', 'sc': '皮下注射', 'inhalation': '吸入'}.get(route, route)
+    parts = [('规格', specification), ('剂型', product.get('dosage_form')), ('给药途径', route),
+             ('厂家', product.get('manufacturer')), ('持有人', product.get('marketing_authorization_holder')),
+             ('批准文号', product.get('approval_number')), ('成分', product.get('ingredient_qualifier'))]
+    return ' · '.join([name, *(f'{label} {value.strip()}' for label, value in parts
+                              if isinstance(value, str) and value.strip())])
+
+
 def _label_action(identity):
     if (identity.get('source_lookup') or {}).get('tool_name') != 'read_drug_label':
         return None
     gaps = set(identity.get('gap_codes') or [])
+    missing_local_label = gaps & {'no_drug_label', 'no_exact_product_label'}
+    # The receipt carries both reasons when the local miss falls through to ambiguous package candidates.
+    if missing_local_label and 'needs_product_confirmation' in gaps:
+        return 'search'
     if gaps & {'label_unconfirmed', 'needs_product_confirmation', 'label_catalog_identity_incomplete',
                'hospital_identity_missing', 'label_source_changed'}:
         return 'confirm'
-    if gaps & {'no_drug_label', 'no_exact_product_label'} and not any(
+    if missing_local_label and not any(
             source.get('material_kind') == 'reference' for source in identity.get('sources') or []):
         return 'upload'
     return 'search'
@@ -36,6 +54,7 @@ def _scope_items(report, prefix, digest):
     unconfirmed = {decision['object_id']: decision for decision in receipt.get('decisions') or []
                    if decision.get('state') == 'unknown'}
     groups = {}
+    row_number = 0
     for obj in (report.get('coverage_snapshot') or {}).get('objects') or []:
         oid = obj['object_id']
         if (decision := unconfirmed.get(oid)) is None:
@@ -43,22 +62,31 @@ def _scope_items(report, prefix, digest):
         identity_ids = decision.get('identity_ids') or []
         member_count = len(obj.get('members') or [obj])
         for index in range(member_count):
+            row_number += 1
             identity_id = identity_ids[index] if len(identity_ids) == member_count else None
             if identity_id in identities:
                 identity = identities[identity_id]
                 # Search by the frozen product name without the original record prose or dosage.
-                search = (identity.get('identity') or {}).get('generic_name')
                 group_key = 'identity/' + identity_id
             else:
-                identity, search = {}, None
+                identity = {}
                 group_key = 'object/' + oid
-            entry = groups.setdefault(group_key, dict(title=obj.get('name') or search or '未识别来源条目',
-                scope=dict(rows=[], action=_label_action(identity) if search else None, search=search), reasons=[]))
+            product = identity.get('identity') or {}
+            search = product.get('generic_name')
+            if group_key not in groups:
+                groups[group_key] = dict(title=_scope_title(search or obj.get('name') or '未识别来源条目', product),
+                    scope=dict(rows=[], action=_label_action(identity) if search else None, search=search),
+                    reasons=[], first_row=row_number)
+            entry = groups[group_key]
             entry['scope']['rows'].append(f'{oid}:{index}')
             if decision.get('reason') and decision['reason'] not in entry['reasons']:
                 entry['reasons'].append(decision['reason'])
     result = []
+    title_counts = Counter(entry['title'] for entry in groups.values())
     for group_key, entry in groups.items():
+        first_row = entry.pop('first_row')
+        if title_counts[entry['title']] > 1:
+            entry['title'] += f' · 待核对原记录第 {first_row} 条'
         key = prefix + 'scope/' + group_key
         result.append(dict(item_key=key, item_hash=result_hash([digest, key]), report_hash=digest,
                            conclusion='范围未能确认', reason='；'.join(entry.pop('reasons')), **entry))
@@ -295,13 +323,14 @@ def with_export_reviews(data, conn, run_id, *, user_id, role, rows=None):
     return finish_workbook(book)
 
 
-def batch_scope_export(conn, run_id, path, *, user_id, role):
-    """Overlay live scope reviews on an existing batch report download."""
+def batch_scope_export(conn, run_id, path, *, user_id, role, verified_children):
+    """Overlay live scope reviews for children verified against this batch snapshot."""
     from io import BytesIO
     from app.services.skill_result_view_service import batch_rows
 
     rows, _ = batch_rows(conn, run_id, user_id=user_id, role=role)
-    reviewed_rows = [row for row in rows if row.get('scope_reviews')]
+    reviewed_rows = [row for row in rows if row.get('scope_reviews') and row.get('child_run_id') in verified_children
+                     and row.get('review_scope') != 'table_item']
     if not reviewed_rows:
         return None
     groups = export_groups(conn, run_id, user_id=user_id, role=role, rows=reviewed_rows)

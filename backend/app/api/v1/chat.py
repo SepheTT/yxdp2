@@ -5045,9 +5045,9 @@ def download_artifact(
             if filename.startswith('exports/batch-') and file_path.suffix in ('.docx', '.xlsx'):
                 report = fetch_one(conn, 'SELECT docx_path,xlsx_path FROM batch_reports WHERE parent_run_id=%s', (run_id,))
                 if report and filename in (report['docx_path'], report['xlsx_path']):
-                    from app.services.result_item_review_service import batch_scope_export
-                    updated_export = batch_scope_export(conn, run_id, file_path,
-                                                        user_id=current_user.user_id, role=current_user.role)
+                    from app.services.batch_report_service import download_scope_reviews
+                    updated_export = download_scope_reviews(conn, run_id, filename, file_path,
+                                                            user_id=current_user.user_id, role=current_user.role)
     except ResultViewError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.code) from exc
     except ValueError as exc:

@@ -21,8 +21,9 @@ def scope_report():
             decisions=[dict(object_id=f'o{i+1}', state='unknown', reason='资料未核实。', identity_ids=identities)
                        for i, identities in enumerate([['a', 'b'], ['a'], ['c']])],
             classification_result=dict(identities=[dict(identity_id=identity_id,
-                identity=dict(generic_name='合成药'), gap_codes=gap,
-                source_lookup=dict(tool_name='read_drug_label')) for identity_id, gap in zip(ids, gaps)]))))
+                identity=dict(generic_name='合成药', specifications=[spec]), gap_codes=gap,
+                source_lookup=dict(tool_name='read_drug_label')) for identity_id, gap, spec in
+                zip(ids, gaps, ('5 mg', '10 mg', '20 mg'))]))))
 
 
 class ResultExportTests(unittest.TestCase):
@@ -31,9 +32,11 @@ class ResultExportTests(unittest.TestCase):
         from openpyxl import Workbook
         items = reviews.enumerate_items(scope_report())
         history = [dict(item_key=items[0]['item_key'], item_hash=items[0]['item_hash'], status='confirmed',
-                        note='已对照', user_label='合成复核人', revision=1, created_at='2026-11-29T10:00:00Z')]
+                        note='已对照', user_label='合成复核人', revision=1, created_at='2026-11-29T10:00:00Z'),
+                   dict(item_key=items[1]['item_key'], item_hash=items[1]['item_hash'], status='dismissed',
+                        note='', user_label='合成复核人', revision=1, created_at='2026-11-29T10:00:00Z')]
         value = reviews.project(items, history, editable=False)
-        row = dict(label='合成记录', scope_reviews=reviews.scope_counts(value))
+        row = dict(label='合成记录', child_run_id='child', scope_reviews=reviews.scope_counts(value))
         with TemporaryDirectory() as tmp, \
                 patch('app.services.skill_result_view_service.batch_rows', return_value=([row, dict(result_unverified=True)], None)), \
                 patch.object(reviews, 'export_groups', return_value=[(row['label'], value)]) as groups:
@@ -43,16 +46,19 @@ class ResultExportTests(unittest.TestCase):
             doc.save(doc_path)
             Workbook().save(book_path)
             actor = dict(user_id='viewer', role='viewer')
-            out = Document(BytesIO(reviews.batch_scope_export(None, 'batch', doc_path, **actor)))
+            out = Document(BytesIO(reviews.batch_scope_export(None, 'batch', doc_path, verified_children={'child'}, **actor)))
             paragraphs = [p.text for p in out.paragraphs]
             self.assertEqual(paragraphs[0], '原文不动')
-            self.assertIn('已复核 1 个 · 未复核 2 个', paragraphs)
-            self.assertIn('合成药 · 属于检查范围 · ' + reviews.SCOPE_NOT_CHECKED +
+            self.assertIn('已复核 2 个 · 未复核 1 个', paragraphs)
+            self.assertIn('合成药 · 规格 5 mg · 属于检查范围 · ' + reviews.SCOPE_NOT_CHECKED +
                           ' · 已对照 · 合成复核人 · 2026-11-29T10:00:00Z', paragraphs)
-            book = load_workbook(BytesIO(reviews.batch_scope_export(None, 'batch', book_path, **actor)))
-            self.assertEqual(list(book['复核处理'].values)[1],
-                ('合成记录', '合成药', '范围未能确认', '属于检查范围', '已对照', '合成复核人',
+            self.assertIn('合成药 · 规格 10 mg · 不属于检查范围 · 合成复核人 · 2026-11-29T10:00:00Z', paragraphs)
+            book = load_workbook(BytesIO(reviews.batch_scope_export(None, 'batch', book_path, verified_children={'child'}, **actor)))
+            rows = list(book['复核处理'].values)
+            self.assertEqual(rows[1],
+                ('合成记录', '合成药 · 规格 5 mg', '范围未能确认', '属于检查范围', '已对照', '合成复核人',
                  '2026-11-29T10:00:00Z', reviews.SCOPE_NOT_CHECKED))
+            self.assertEqual(rows[2][1:4], ('合成药 · 规格 10 mg', '范围未能确认', '不属于检查范围'))
             groups.assert_called_with(None, 'batch', rows=[row], **actor)
             self.assertNotIn('范围未能确认', [p.text for p in Document(doc_path).paragraphs])
 
@@ -132,6 +138,28 @@ class ItemEnumerationTests(unittest.TestCase):
         self.assertEqual(len({item['item_key'] for item in (first, second, third)}), 3)
         report['preparation_coverage']['target_selection']['schema_version'] = 'target-selection/v1'
         self.assertEqual(reviews.enumerate_items(report), [])
+
+    def test_scope_label_action_routes_hospital_and_package_candidates_separately(self):
+        report = scope_report()
+        receipt = report['preparation_coverage']['target_selection']['classification_result']
+        for local_miss in ('no_drug_label', 'no_exact_product_label'):
+            with self.subTest(local_miss=local_miss):
+                receipt['identities'][2]['gap_codes'] = [local_miss, 'needs_product_confirmation']
+                first, second, third = reviews.enumerate_items(report)
+                self.assertEqual((first['scope']['action'], second['scope']['action'], third['scope']['action']),
+                                 ('upload', 'confirm', 'search'))
+                self.assertEqual(third['scope']['search'], '合成药')
+        receipt['identities'][2]['gap_codes'] = ['needs_product_confirmation']
+        self.assertEqual(reviews.enumerate_items(report)[2]['scope']['action'], 'confirm')
+
+    def test_scope_titles_use_frozen_route_and_disambiguate_incomplete_identities_by_original_row(self):
+        report = scope_report()
+        identities = report['preparation_coverage']['target_selection']['classification_result']['identities']
+        for identity in identities:
+            identity['identity'].update(specifications='5 mg', dosage_form='片剂', route='oral')
+        base = '合成药 · 规格 5 mg · 剂型 片剂 · 给药途径 口服'
+        self.assertEqual([item['title'] for item in reviews.enumerate_items(report)],
+                         [f'{base} · 待核对原记录第 {n} 条' for n in (1, 2, 4)])
 
     def test_batch_scope_counts_and_pending_filter_do_not_change_original_outcome(self):
         from app.services.skill_result_view_service import batch_view
