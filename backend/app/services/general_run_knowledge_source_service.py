@@ -55,6 +55,7 @@ from app.services.chat_artifact_service import (
 )
 from app.services.knowledge_source_projection_service import (
     LOCATOR_KIND_CHUNK,
+    LOCATOR_KIND_FILE_UNIT,
     LOCATOR_KIND_PAGE,
     LOCATOR_KIND_REFERENCE_FILE,
     SOURCE_KIND_KB,
@@ -104,10 +105,11 @@ class ResolvedKnowledgeSource:
     # These fields deliberately remain outside ``to_meta()``.
     file_id: str | None = None
     file_sha256: str | None = None
+    file_unit_ordinal: int | None = None
 
     def to_meta(self) -> dict[str, Any]:
         """The exact public metadata shape. Seven keys, no path, no locator."""
-        return {
+        payload = {
             "source_kind": SOURCE_KIND_KB,
             "source_id": self.document_id,
             "original_name": self.original_name,
@@ -116,6 +118,9 @@ class ResolvedKnowledgeSource:
             "etag": self.etag,
             "content_length": self.content_length,
         }
+        if self.file_unit_ordinal is not None:
+            payload['file_unit_ordinal'] = self.file_unit_ordinal
+        return payload
 
 
 def resolve_general_run_knowledge_source(
@@ -156,6 +161,23 @@ def resolve_general_run_knowledge_source(
             # Missing and forbidden collapse to one answer here: the caller must
             # not learn whether the origin run exists.
             raise ValueError(ERR_SOURCE_ACCESS_DENIED) from None
+
+    if source.get('locator_kind') == LOCATOR_KIND_FILE_UNIT:
+        from fastapi import HTTPException
+        from app.services.ordinary_file_material import read_persisted_file_unit
+
+        try:
+            material = read_persisted_file_unit(conn, run_id=origin_run_id, user_id=user_id, source=source)
+            content_length = material.path.stat().st_size
+        except HTTPException:
+            raise ValueError(ERR_SOURCE_ACCESS_DENIED) from None
+        except (ValueError, OSError):
+            raise ValueError(ERR_SOURCE_UNAVAILABLE) from None
+        return ResolvedKnowledgeSource(source_ref=clean_ref, document_id=material.file_id, document_name=material.name,
+            original_name=material.name, content_type=mimetypes.guess_type(material.name)[0] or _DEFAULT_CONTENT_TYPE,
+            preview_supported=PREVIEW_DOWNLOAD, file_path=material.path, content_length=content_length,
+            etag=_etag(dict(file_sha256=material.file_sha256), source_ref=clean_ref, content_length=content_length),
+            file_id=material.file_id, file_sha256=material.file_sha256, file_unit_ordinal=source['file_locator']['ordinal'])
 
     return resolve_live_knowledge_source_pointer(
         conn, source=source, source_ref=clean_ref, user_id=user_id, is_admin=is_admin

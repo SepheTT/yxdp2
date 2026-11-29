@@ -169,6 +169,8 @@ class DocumentDelivery:
                 payload = json.loads(message.get('content') or '')
             except (ValueError, TypeError):
                 continue
+            if isinstance(payload, dict) and payload.get('tool') == 'read_uploaded_file' and message['role'] != 'tool':
+                continue
             digest = self.digest(payload)
             # Reduced transport results may differ from dispatch. Authorization
             # is checked against each frozen original, never a hash of a preview.
@@ -202,6 +204,10 @@ class DocumentDelivery:
                 w = self.registry.delivery_windows.get(ref)
                 text = item.get('text', item.get('content', item.get('excerpt')))
                 if not w or w['source'].get('source_kind') == 'supplement' or not isinstance(text, str):
+                    continue
+                if w['source'].get('channel') == 'read_uploaded_file' and (
+                        message['role'] != 'tool' or not isinstance(payload, dict)
+                        or payload.get('tool') != 'read_uploaded_file' or payload.get('ok') is not True):
                     continue
                 start = source.get('start', item.get('delivered_start', w['start']))
                 if type(start) is not int or not w['start'] <= start < w['end']:
