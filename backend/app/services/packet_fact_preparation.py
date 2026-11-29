@@ -11,6 +11,7 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
+from app.services.fixed_calculation import CalculationPlan
 from app.services.per_check_packet_contract import ContentModel, RuleLocator, FieldSelector, ReferenceSelector, digest
 
 Scalar = str | int | float | bool
@@ -292,6 +293,7 @@ class FactPreparation(ContentModel):
     # Absent on historical declarations and snapshots, including model_dump.
     classifications: list[Classification] | None = None
     target_selection_schema: Literal['target-selection/v2'] | None = None
+    calculation_plan: CalculationPlan | None = None
 
     @model_validator(mode='after')
     def bindings(self):

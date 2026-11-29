@@ -253,7 +253,10 @@ def validate(version, contract):
     if set(policy['checks']) != checks or set(answers['allowed_combinations']) != checks:
         raise ValueError('packet_v2_check_binding_invalid')
     plan = cfg.get('material_plan') or {}
-    prep = FactPreparation.model_validate(plan.get('fact_preparation')).model_dump()
+    declaration = plan.get('fact_preparation')
+    if isinstance(declaration, dict) and 'calculation_plan' in declaration:
+        raise ValueError('packet_fixed_calculation_executor_unavailable')
+    prep = FactPreparation.model_validate(declaration).model_dump()
     for entry in [*prep['calculations'], *prep['columns']]:
         if not set(entry['check_ids']) <= checks:
             raise ValueError('packet_preparation_check_invalid')
