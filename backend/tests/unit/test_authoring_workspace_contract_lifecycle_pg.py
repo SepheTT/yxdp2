@@ -200,7 +200,12 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
 
         def misrouted(checkpoint, confirmation, capabilities, **kwargs):
             self.assertEqual(confirmation['object_unit'], variant)
-            return compile_bridge(checkpoint, {**confirmation, 'object_unit': 'source_row'}, capabilities, **kwargs)
+            # Route the real compile to original rows: the bridge itself
+            # rejects a plan or a segment request on a source_row confirmation.
+            declarations = {k: v for k, v in checkpoint['declarations'].items() if k != 'object_unit'}
+            return compile_bridge({**checkpoint, 'declarations': declarations},
+                                  {**confirmation, 'object_unit': 'source_row', 'calculation_plan': None},
+                                  capabilities, **kwargs)
 
         with patch.object(bridge, 'compile_bridge', side_effect=misrouted):
             with self.assertRaisesRegex(AssertionError, 'frozen runtime object_unit'):

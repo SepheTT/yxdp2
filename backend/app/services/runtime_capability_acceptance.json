@@ -3084,6 +3084,27 @@
       ],
       "approved_by": "Ryan（用户 11-24 批准范围）／Claude 代审证据",
       "approved_at": "2026-11-24T21:48:14+08:00"
+    },
+    {
+      "record_id": "acceptance:material.record.fixed_calculation:per_check_packet/v2",
+      "kind": "real_data",
+      "entry_ref": {
+        "id": "material.record.fixed_calculation",
+        "version": 1,
+        "variant": "per_check_packet_v2"
+      },
+      "binding_ref": "material.record.fixed_calculation:per_check_packet/v2",
+      "status": "pending",
+      "protocol_ref": "tasks/platform-capability/acceptance/catalog-verify.protocol.md",
+      "result_ref": "backend/tests/unit/test_packet_fixed_calculation.py",
+      "result_hash": "051c126ef29f4fdf47bd38da604fe3714f9dd431afdf2e92ed2cf61fec025786",
+      "metrics": {
+        "evidence_kind": "offline_contract_definition",
+        "observations": []
+      },
+      "limitations": [
+        "当前仅登记离线契约，尚无精确版本绑定的真实验收、调用审计及审批。"
+      ]
     }
   ]
 }

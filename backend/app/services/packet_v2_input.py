@@ -34,7 +34,7 @@ def _summarize_decisions(decisions):
 
 def source_enumeration_coverage(enumeration, frozen):
     """Project record enumeration into its frozen coverage and trace view."""
-    omitted = {'objects', 'all_rows', 'target_rows'}
+    omitted = {'objects', 'all_rows', 'target_rows', 'fixed_calculation'}
     compact = frozen.get('coverage_projection') == SOURCE_ENUMERATION_SUMMARY
     if compact:
         omitted.add('decisions')
@@ -100,7 +100,7 @@ def _required_unit_cache(host, rows, authority):
     return cache
 
 
-def read_source_rows(host, rows, authority, *, source_projection=None):
+def read_source_rows(host, rows, authority, *, source_projection=None, fixed_memberships=None):
     """Read all continuations using the bound reader, retaining exact spans."""
     materials, gaps, cache = [], [], _required_unit_cache(host,rows,authority)
     native_hashes = {}
@@ -171,6 +171,9 @@ def read_source_rows(host, rows, authority, *, source_projection=None):
                     raise ItemIdentityError('packet_source_window_missing')
                 materials.append(dict(kind='source_row', text=item['text'][lo-source['start']:hi-source['start']],
                     source=dict(deepcopy(window['source']), start=lo, end=hi), object_ids=[row['row_id']], check_ids=[]))
+                if fixed_memberships is not None:
+                    materials[-1].update(row_id=row['row_id'],
+                        object_ids=list(fixed_memberships.get(row['row_id'], ())))
                 if 'recorded_time_raw' in row:
                     # Change only the material copy; retain the reader receipt.
                     value = deepcopy(row['recorded_time_raw'])
@@ -181,7 +184,7 @@ def read_source_rows(host, rows, authority, *, source_projection=None):
                     materials[-1]['source'].update(row_no=location['row_no'], representation=representation)
                 if 'source_fields' in row:
                     materials[-1]['source_fields'] = deepcopy(row['source_fields'])
-                if source_projection is not None:
+                if source_projection is not None or fixed_memberships is not None:
                     materials[-1]['source_row_identity'] = {k:row[k] for k in ('data_type', 'detail_id')}
             end = location['char_start']
             for lo, hi in sorted(intervals):
@@ -216,12 +219,31 @@ def prepare(host, frozen, snapshot, authority, *, source_sets=None, selection_re
             raise ItemIdentityError('background_selection_result_missing')
     elif selection_result is not None:
         raise ItemIdentityError('background_selection_not_enabled')
-    from app.services.packet_v2_required_sources import select
+    from app.services.packet_v2_required_sources import material_row_ids, pair_bindings, select, select_pairs
     from app.services.record_source_raw_entries import parent_rows
-    required_sources = select(snapshot, sets, selection=selection_result, parent_rows=parent_rows(snapshot, rows))
+    fixed = record_input.source_enumeration.get('fixed_calculation')
+    fixed_gaps = {}
+    if fixed is not None:
+        if selection_result is not None:
+            raise ItemIdentityError('packet_fixed_calculation_mode_conflict')
+        read_rows_by_id = {row['row_id']:row for row in fixed['source_rows']}
+        required_sources = select_pairs(snapshot, read_rows_by_id.values(), fixed['by_pair'])
+        bindings = pair_bindings(required_sources)
+        memberships = {}
+        for obj in snapshot['objects']:
+            for member in obj['members']:
+                memberships.setdefault(member['row_id'], []).append(obj['object_id'])
+        fixed_gaps = {(gap['object_id'], gap['check_id']):gap['codes'] for gap in fixed['receipt']['gaps']}
+    else:
+        required_sources = select(snapshot, sets, selection=selection_result, parent_rows=parent_rows(snapshot, rows))
     wanted = set(required_sources['rows'])
     read_options = {'source_projection':source_projection} if source_projection is not None else {}
+    if fixed is not None:
+        read_options['fixed_memberships'] = memberships
     materials, gaps = read_source_rows(record_input, [r for rid,r in read_rows_by_id.items() if rid in wanted], authority, **read_options)
+    if fixed is not None:
+        from app.services.packet_fixed_calculation import materials_for
+        materials.extend(materials_for(fixed['receipt']))
     scope, calculations, host_pairs = {}, {}, {}
     for obj in snapshot['objects']:
         authority()
@@ -238,7 +260,8 @@ def prepare(host, frozen, snapshot, authority, *, source_sets=None, selection_re
         for cid, receipt in calculations[obj['object_id']].items():
             materials.append(dict(kind='calculation', text=json.dumps(receipt, ensure_ascii=False, sort_keys=True),
                 object_ids=[obj['object_id']], check_ids=receipt['check_ids'], calculation=receipt, calculation_id=cid))
-    eligible_checks = {cid for oid in snapshot['object_ids'] for cid in snapshot['check_ids'] if (oid,cid) not in host_pairs}
+    eligible_checks = {cid for oid in snapshot['object_ids'] for cid in snapshot['check_ids']
+                       if (oid,cid) not in host_pairs and (oid,cid) not in fixed_gaps}
     from app.services.per_check_packet_record_context import RecordContext
     context = RecordContext(record_input)
     columns = [deepcopy(c) for c in spec['columns'] if eligible_checks.intersection(c['check_ids'])]
@@ -333,7 +356,7 @@ def prepare(host, frozen, snapshot, authority, *, source_sets=None, selection_re
         if value.get('unavailable_data_types'):
             set_coverage['unavailable_data_types'] = deepcopy(value['unavailable_data_types'])
         source_set_coverage[key] = set_coverage
-    read_rows = {oid for m in unique for oid in m['object_ids'] if m['kind'] == 'source_row'}
+    read_rows = {rid for m in unique for rid in material_row_ids(m, fixed=fixed is not None)}
     # A partial row is not a completed read. Shared reader failures affect every
     # required member, including rows with a different association/detail ID.
     read_rows -= {g['row_id'] for g in gaps if g.get('row_id')}
@@ -347,20 +370,23 @@ def prepare(host, frozen, snapshot, authority, *, source_sets=None, selection_re
         'packet_context_association_missing'}
     pair_input_gaps = []
     for obj in snapshot['objects']:
-        binding = required_sources['by_object'][obj['object_id']]
-        required_rows = set(binding['row_ids'])
-        binding['read_source_rows'] = sorted(required_rows & read_rows)
-        binding['missing_source_rows'] = sorted(required_rows - read_rows)
-        binding['complete'] = not binding['missing_source_rows'] and record_input.source_enumeration['complete']
         if not record_input.source_enumeration['complete']:
             gaps.append(dict(object_id=obj['object_id'], code='packet_source_enumeration_incomplete'))
         for cid in snapshot['check_ids']:
+            key = obj['object_id'], cid
+            binding = bindings[key] if fixed is not None else required_sources['by_object'][key[0]]
+            required_rows = set(binding['row_ids'])
+            binding['read_source_rows'] = sorted(required_rows & read_rows)
+            binding['missing_source_rows'] = sorted(required_rows - read_rows)
+            binding['complete'] = not binding['missing_source_rows'] and record_input.source_enumeration['complete']
             affected = [g for g in gaps if g.get('row_id') in required_rows
                 or g.get('object_id') == obj['object_id']
                 or g.get('column_id') and g['code'] not in absent_context and cid in g['check_ids']
                 or g.get('check_id') == cid and g.get('delivery_required') and g['code'] in ('packet_reference_unavailable',
                     'packet_reference_read_failed', 'packet_reference_incomplete_section',
                     'packet_reference_scope_reconfirmation_required')]
+            affected.extend(dict(code='packet_fixed_calculation_incomplete', reason=reason)
+                            for reason in fixed_gaps.get(key, ()))
             if affected:
                 pair_input_gaps.append(dict(object_id=obj['object_id'], check_id=cid, gaps=deepcopy(affected)))
             if not binding['complete'] or not record_input.source_enumeration['complete']:
@@ -376,8 +402,10 @@ def prepare(host, frozen, snapshot, authority, *, source_sets=None, selection_re
         narrative_sources=narrative_sources, narrative_columns=columns)
     if selection_ref is not None:
         result['selection_ref'] = deepcopy(selection_ref)
+    if fixed is not None:
+        result['fixed_calculation_receipt'] = deepcopy(fixed['receipt'])
     if source_projection is not None:
-        material_rows = {oid for material in unique if material['kind'] == 'source_row' for oid in material['object_ids']}
+        material_rows = {rid for material in unique for rid in material_row_ids(material, fixed=fixed is not None)}
         result['source_field_rows'] = {row['row_id']:deepcopy(row['source_fields']) for row in read_rows_by_id.values()
             if row['row_id'] in material_rows and 'source_fields' in row}
     return result
@@ -739,10 +767,18 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
     projection, role_policy = frozen.get('input_projection'), frozen.get('citation_role_policy')
     if projection not in (None, INPUT_PROJECTION) or role_policy not in (None, CITATION_ROLE_POLICY):
         raise ItemIdentityError('packet_projection_contract_invalid')
+    from app.services.packet_v2_required_sources import material_row_ids, pair_bindings, page_scope
+    fixed = preparation.get('fixed_calculation_receipt')
     required = None
-    if encoding or (frozen.get('background_selection') or {}).get('mode') == 'author_relevant':
-        from app.services.packet_v2_required_sources import page_scope
-        required = page_scope(preparation['required_sources'], object_ids)
+    source_pairs = {}
+    if fixed is not None or encoding or (frozen.get('background_selection') or {}).get('mode') == 'author_relevant':
+        required = page_scope(preparation['required_sources'], pairs if fixed is not None else object_ids)
+    if fixed is not None:
+        if fixed['receipt_hash'] != snapshot.get('fixed_calculation', {}).get('receipt_hash'):
+            raise ItemIdentityError('packet_fixed_calculation_receipt_mismatch')
+        for pair, binding in pair_bindings(required).items():
+            for rid in binding['row_ids']:
+                source_pairs.setdefault(rid, []).append(list(pair))
     selected, mapping = [], {}
     class_projection = frozen.get('classification_projection')
     if 'classification_projection' in frozen:
@@ -762,7 +798,7 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
         raise ItemIdentityError('packet_source_field_row_mismatch')
     if checkpoint is not None:
         checkpoint()
-    validate_materials(source_projection, materials, snapshot, preparation.get('source_field_rows'))
+    validate_materials(source_projection, materials, snapshot, preparation.get('source_field_rows'), fixed=fixed is not None)
     objects = set(object_ids)
     required_rows = required['rows'] if required is not None else None
     background_ids = set()
@@ -770,9 +806,9 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
         if checkpoint is not None and index % 256 == 0:
             checkpoint()
         if (material['kind'] == 'source_row'
-                and (required_rows is None or any(rid in required_rows for rid in material['object_ids']))
+                and (required_rows is None or any(rid in required_rows for rid in material_row_ids(material, fixed=fixed is not None)))
                 and not objects.intersection(material['object_ids'])):
-            background_ids.update(material['object_ids'])
+            background_ids.update(material_row_ids(material, fixed=fixed is not None))
     if class_projection is not None and preparation.get('classification_result') is not None:
         materials = _classification_page_materials(materials, preparation['classification_result'], background_ids, check_ids)
     for index, material in enumerate(materials):
@@ -785,14 +821,23 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
             if material in class_materials(preparation['classification_result']):
                 continue
         if (material['kind'] == 'source_row' and required_rows is not None
-                and not any(rid in required_rows for rid in material['object_ids'])):
+                and not any(rid in required_rows for rid in material_row_ids(material, fixed=fixed is not None))):
             continue
         if material['kind'] != 'source_row' and material['check_ids'] and not set(check_ids).intersection(material['check_ids']):
             continue
         if material['kind'] == 'calculation' and material['object_ids'] and not set(object_ids).intersection(material['object_ids']):
             continue
+        if material['kind'] == 'fixed_calculation' and not any(
+                oid in material['object_ids'] and cid in material['check_ids'] for oid, cid in pairs):
+            continue
+        if fixed is not None and material['kind'] == 'source_row':
+            allowed = source_pairs[material['row_id']]
+            member_ids = [oid for oid in material['object_ids'] if any(pair[0] == oid for pair in allowed)]
+            material = dict(material, object_ids=member_ids, source_pairs=allowed)
         ref = f'E{len(selected)+1:04d}'
         kind = ('target_row' if set(object_ids).intersection(material['object_ids']) else 'background_row') if material['kind'] == 'source_row' else material['kind']
+        if kind == 'fixed_calculation':
+            kind = 'calculation'
         public = dict(ref=ref, kind=kind, basis_roles=material_basis_roles(kind), text=material['text'])
         if role_policy:
             del public['basis_roles']
@@ -813,6 +858,10 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
         _bind_relation_targets(public, mapping)
         if projection and material['kind'] == 'narrative':
             _project_narrative(public)
+        if material['kind'] == 'fixed_calculation':
+            from app.services.packet_fixed_calculation import bind_material
+            mapping[public['ref']] = bind_material(material, mapping, fixed, pairs)
+            public['text'] = mapping[public['ref']]['text']
         if material['kind'] == 'calculation' and material.get('calculation'):
             receipt = material['calculation']
             calculation_public = {k:deepcopy(receipt[k]) for k in ('operation', 'operation_version', 'result', 'status',
@@ -1044,14 +1093,16 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
             manifest['target_instructions'] = {cid:semantics[cid]['instruction'] for cid in check_ids}
         if role_policy:
             manifest['citation_role_policy'] = role_policy
-        if encoding or (frozen.get('background_selection') or {}).get('mode') == 'author_relevant':
+        if required is not None:
             from app.services.packet_v2_required_sources import validate_delivery
-            validate_delivery(required, mapping)
+            validate_delivery(required, mapping, pairs=pairs)
             manifest['required_sources'] = required
             if encoding:
                 manifest['background_encoding'] = encoding if encoded else 'original/v1'
             if coverage.get('background_selection'):
                 manifest['background_selection_hash'] = coverage['background_selection']['result_hash']
+        if fixed is not None:
+            manifest['fixed_calculation_receipt_hash'] = fixed['receipt_hash']
         if classification_result is not None:
             manifest['classification_binding'] = class_binding
         if source_projection is not None:
@@ -1135,6 +1186,8 @@ def pages(frozen, snapshot, preparation, *, input_cap, token_counter=None, check
                 reasons = input_gaps[oid,cid]['gaps']
                 code = ('packet_reference_scope_reconfirmation_required' if any(
                     g.get('code') == 'packet_reference_scope_reconfirmation_required' for g in reasons)
+                    else 'packet_fixed_calculation_incomplete' if any(
+                        g.get('code') == 'packet_fixed_calculation_incomplete' for g in reasons)
                     else 'material_preparation_incomplete')
                 blocked.append(dict(object_id=oid, check_id=cid, code=code,
                     gaps=deepcopy(input_gaps[oid, cid]['gaps'])))
@@ -1187,7 +1240,8 @@ def validate_manifest(manifest):
             raise ItemIdentityError('packet_sent_manifest_range_invalid')
     from app.services.packet_source_fields import validate_materials, public_fields
     from app.services.packet_v2_background import publics
-    validate_materials(manifest.get('source_field_projection'), manifest['host_map'].values())
+    fixed = manifest.get('fixed_calculation_receipt_hash')
+    validate_materials(manifest.get('source_field_projection'), manifest['host_map'].values(), fixed=fixed is not None)
     for public, _ in publics(json.loads(messages[1]['content'])):
         original = public_fields(manifest['host_map'][public['ref']])
         for key, code in (('source_fields', 'packet_source_fields_changed'),
@@ -1197,7 +1251,15 @@ def validate_manifest(manifest):
                 raise ItemIdentityError(code)
     if manifest.get('required_sources') is not None:
         from app.services.packet_v2_required_sources import validate_delivery
-        validate_delivery(manifest['required_sources'], manifest['host_map'])
+        validate_delivery(manifest['required_sources'], manifest['host_map'], pairs=manifest['target_pairs'])
+    if fixed is not None:
+        from app.services.packet_fixed_calculation import validate_bound_material
+        from app.services.packet_v2_required_sources import PAIR_VERSION
+        if (manifest.get('required_sources') or {}).get('schema_version') != PAIR_VERSION:
+            raise ItemIdentityError('packet_required_sources_invalid')
+        for material in manifest['host_map'].values():
+            if material['kind'] == 'fixed_calculation':
+                validate_bound_material(material, manifest['host_map'], manifest['target_pairs'], fixed)
     if manifest.get('classification_binding') is not None:
         _validate_classification_manifest(manifest, messages)
     return messages

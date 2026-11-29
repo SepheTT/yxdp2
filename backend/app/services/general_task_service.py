@@ -2088,6 +2088,8 @@ def run_skill_sync(
                 conn, runtime_file_ids, user_id, is_admin=is_admin)
         prev_artifact_dir = None
         _run_dept_id = frozen_row.get('department_id')
+        from app.services.packet_fixed_calculation import validate_run_input
+        validate_run_input(frozen_row, options_override)
         claimed = fetch_one(conn, """UPDATE general_runs SET status='running', started_at=%s
             WHERE run_id=%s AND status='queued' AND cancel_requested_at IS NULL RETURNING run_id""", (now, run_id))
         if not claimed:
@@ -6228,16 +6230,33 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
     try:
         with get_conn() as conn, run_heartbeat_sync(run_id):
             now = utc_now_iso()
+            from app.services.check_items_contract import ItemIdentityError
+            from app.services.packet_fixed_calculation import validate_run_input
+            # The claim itself returns the frozen inputs and options, so the
+            # bound-hash check runs under the claim's row lock; a drifted run is
+            # rewritten to failed in the same transaction, so its started_at is
+            # never committed. Runs without a calculation plan skip the check.
             started = fetch_one(
                 conn,
                 """
                 UPDATE general_runs
                 SET status = 'running', started_at = %s
                 WHERE run_id = %s AND status = 'queued'
-                RETURNING run_id
+                RETURNING run_id, inputs_json, options_json
                 """,
                 (now, run_id),
             )
+            if started:
+                try:
+                    validate_run_input(started, loads_json(started.get('options_json'), {}))
+                except ItemIdentityError as exc:
+                    execute(conn, """UPDATE general_runs SET status='failed', started_at=NULL, ended_at=%s,
+                        error_text=%s, error_stage='execution' WHERE run_id=%s""", (now, str(exc), run_id))
+                    conn.commit()
+                    append_general_run_event(conn, run_id, event_type='failed', status='error',
+                                             label='运行输入已变化', detail=str(exc))
+                    conn.commit()
+                    return
             conn.commit()
             if not started:
                 logger.info(

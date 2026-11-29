@@ -131,8 +131,26 @@ class BoundDocumentInput(RecordSkillInput):
             from app.services.patient_record_snapshots import bound_source_rows
             from app.services.skill_reference_scope_service import meta
             inspected = bool((meta(version).get('form_source') or {}).get('runtime_bridge'))
+            fixed = frozen if frozen['fact_preparation'].get('calculation_plan') else None
+            last_source_check = None
+
+            def calculation_checkpoint():
+                nonlocal last_source_check
+                from time import monotonic
+                from app.services.patient_record_run_context import revalidate
+                from app.services.packet_v2_transport import check_stop
+                from app.services.tool_loop_budget import ToolLoopBudgetExceeded
+                if loop_budget.remaining() <= loop_budget.reserve_seconds:
+                    raise ToolLoopBudgetExceeded('time_cap')
+                now = monotonic()
+                if last_source_check is None or now-last_source_check >= 0.25:
+                    check_stop(conn, run_id)
+                    revalidate(conn, self.context)
+                    last_source_check = now
+
             self.source_enumeration, self.source_snapshot = bound_source_rows(conn, self.context, frozen['source_rows'],
-                inspected_scope=inspected, source_field_projection=frozen.get('source_field_projection'))
+                inspected_scope=inspected, source_field_projection=frozen.get('source_field_projection'),
+                **(dict(fixed_snapshot=fixed, checkpoint=calculation_checkpoint) if fixed else {}))
             if (loop_budget.frozen_limits is not None and loop_budget.frozen_limits.get('packet_v2')
                     and loop_budget.frozen_limits.get('route') == 'record' and conn is not None and self.object_scope is None):
                 from app.services.runtime_limits import freeze_packet_record_time_budget, apply_budget

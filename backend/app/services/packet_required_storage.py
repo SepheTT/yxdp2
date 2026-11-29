@@ -1,8 +1,10 @@
 """Lossless storage for the frozen required-source membership and locations."""
-from app.services.packet_v2_required_sources import VERSION as REQUIRED_VERSION
+from app.services.check_items_contract import ItemIdentityError, digest
+from app.services.packet_v2_required_sources import PAIR_VERSION, VERSION as REQUIRED_VERSION, validate_pair_index
 
 
 SCHEMA = 'packet-required-storage/v1'
+PAIR_SCHEMA = 'required-source-rows-packed/v2'
 SEQUENCES = ('row_ids', 'read_source_rows', 'missing_source_rows')
 
 
@@ -33,6 +35,8 @@ def _restore_sequence(stored, base, row_ids):
 
 def pack_required_sources(required):
     """Record common membership once, with ordered per-object differences."""
+    if required and required.get('schema_version') == PAIR_VERSION:
+        return _pack_pairs(required)
     if not required or required.get('schema_version') != REQUIRED_VERSION or len(required['rows']) < 256:
         return required
     rows = required['rows']
@@ -96,6 +100,8 @@ def pack_required_sources(required):
 
 def restore_required_sources(stored):
     """Restore insertion order and values before the existing proof checks."""
+    if stored and stored.get('schema_version') == PAIR_SCHEMA:
+        return _restore_pairs(stored)
     if not stored or stored.get('schema_version') != SCHEMA:
         return stored
     row_ids = [rid for rid, _ in stored['rows']]
@@ -128,3 +134,42 @@ def restore_required_sources(stored):
     storage_fields = ('base_sequences', 'bases', 'base_reasons', 'reason_codes', 'location_layouts', 'location_strings')
     return dict({key: value for key, value in stored.items() if key not in storage_fields},
         schema_version=REQUIRED_VERSION, by_object=objects, rows=rows)
+
+
+def _pack_pairs(required):
+    validate_pair_index(required)
+    if len(required['rows']) < 256:
+        return required
+    checks_by_object = {oid: list(checks) for oid, checks in required['by_pair'].items()}
+    flat = [binding for checks in required['by_pair'].values() for binding in checks.values()]
+    packed = pack_required_sources(dict(schema_version=REQUIRED_VERSION, rows=required['rows'],
+        by_object={str(i): binding for i, binding in enumerate(flat)}))
+    # Numeric references preserve both keys independently, including any punctuation.
+    packed['schema_version'] = PAIR_SCHEMA
+    by_ordinal = packed.pop('by_object')
+    packed['packed_bindings'] = list(by_ordinal.values())
+    packed['checks_by_object'] = checks_by_object
+    return packed
+
+
+def _restore_pairs(stored):
+    try:
+        flat = stored['packed_bindings']
+        ordered = [(oid, cid) for oid, checks in stored['checks_by_object'].items() for cid in checks]
+        if (len(ordered) != len(set(ordered)) or len(ordered) != len(flat)
+                or stored.keys() != {'schema_version', 'rows', 'base_sequences', 'bases', 'base_reasons',
+                    'reason_codes', 'location_layouts', 'location_strings', 'packed_bindings', 'checks_by_object'}):
+            raise ValueError('packet_required_sources_invalid')
+        parts = {key: value for key, value in stored.items() if key not in ('packed_bindings', 'checks_by_object')}
+        # Pair keys and identity are independent of the shared ordinal codec.
+        expanded = restore_required_sources(dict(parts, schema_version=SCHEMA,
+            by_object={str(i): binding for i, binding in enumerate(flat)}))
+        pairs = {oid: {} for oid in stored['checks_by_object']}
+        for i, (oid, cid) in enumerate(ordered):
+            pairs[oid][cid] = expanded['by_object'][str(i)]
+        result = dict(schema_version=PAIR_VERSION, by_pair=pairs, rows=expanded['rows'])
+        if digest(_pack_pairs(result)) != digest(stored):
+            raise ValueError('packet_required_sources_invalid')
+        return result
+    except (IndexError, KeyError, StopIteration, TypeError, ValueError) as exc:
+        raise ItemIdentityError('packet_required_sources_invalid') from exc

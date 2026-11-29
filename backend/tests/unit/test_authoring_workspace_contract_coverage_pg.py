@@ -2,6 +2,7 @@
 from tests.support import test_env  # noqa: F401
 
 import asyncio
+import contextlib
 from contextlib import closing
 from copy import deepcopy
 from io import BytesIO
@@ -412,7 +413,8 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
             version = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',
                                    (saved.version,)).fetchone()
             if key == 'record-checking':
-                clean['encounter'] = self.record()
+                # The record the version was confirmed on, else a readable one.
+                clean['encounter'] = saved.encounter or self.record()
             elif key == 'document-file':
                 clean['material_file'] = saved.primary
                 input_files = [saved.primary]
@@ -421,10 +423,25 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
         route = SimpleNamespace(model_name='synthetic-approved-runtime', model_id='offline', provider_id='offline',
                                 api_base_fingerprint='offline', config_version=1, model_capacity=CAPACITY)
         client = self.client()
-        with patch.object(tasks, '_EXECUTOR') as executor, patch.object(packet_v2, 'resolve_runtime_route', return_value=route):
-            launched = client.post('/api/v1/skill-runs', json={'skill_id': saved.skill, 'skill_version_id': saved.version,
-                'general_input': {**clean, **submitted}, 'input_files': input_files,
-                'runtime_options': {'options': {'nested': [{'keep': public_text, **private}], **private}}})
+        request = {'skill_id': saved.skill, 'skill_version_id': saved.version,
+                   'general_input': {**clean, **submitted}, 'input_files': input_files,
+                   'runtime_options': {'options': {'nested': [{'keep': public_text, **private}], **private}}}
+        config = json.loads(version['skill_config_json'] or '{}')
+        approval = contextlib.nullcontext()
+        if pending := self.pending_packet_capabilities(config):
+            # A binding still pending acceptance is refused before any run row
+            # exists; the same launch passes once only that binding is approved.
+            with patch.object(tasks, '_EXECUTOR') as executor, patch.object(packet_v2, 'resolve_runtime_route', return_value=route):
+                refused = client.post('/api/v1/skill-runs', json=request)
+            self.assertEqual((refused.status_code, refused.json()['detail']), (422, '; '.join(pending)), refused.text)
+            executor.submit.assert_not_called()
+            with self.connection() as conn:
+                self.assertEqual(conn.execute('SELECT count(*) AS n FROM general_runs WHERE skill_version_id=%s',
+                                              (saved.version,)).fetchone()['n'], 1)
+            approval = self.scoped_catalog_approval(config)
+        with approval, patch.object(tasks, '_EXECUTOR') as executor, \
+                patch.object(packet_v2, 'resolve_runtime_route', return_value=route):
+            launched = client.post('/api/v1/skill-runs', json=request)
         self.assertEqual(launched.status_code, 200, launched.text)
         run_id = launched.json()['data']['run_id']
         self.assertNotEqual(run_id, saved.run)
@@ -453,7 +470,7 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
             if variant is not None:
                 packet = options['_packet_execution']
                 self.assertEqual(packet['run_id'], run_id)
-                self.assert_frozen_object_unit(packet, variant)
+                self.assert_frozen_object_unit(packet, variant, execution=packet.get('packet_spec'))
             self.assertNotIn(bindings.LEGACY_KEY, options)
             self.assertNotIn('主机私有字段', json.dumps([inputs, options], ensure_ascii=False))
         for role, user in (('member', self.user), ('admin', self.admin)):

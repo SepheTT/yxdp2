@@ -80,7 +80,6 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   const shownRun = historyRun || versionRun || defaultRun;
   const shownAttempt = workspace?.attempts.find(attempt => attempt.run_id === shownRun);
   const shownPreview = preview?.run_id === shownRun ? preview : undefined;
-  const shownResult = step === "result" && shownPreview ? ui?.renderResult(shownPreview) : null;
   const shownStatus = shownPreview?.status || shownAttempt?.status || "";
   const runInProgress = !shownAttempt?.reserved && RUNNING.has(shownStatus);
   const reservedInitial = shownAttempt?.active && shownAttempt.purpose === "initial" && shownAttempt.reserved
@@ -96,6 +95,10 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   const currentAttempt = workspace?.attempts.find(attempt => attempt.run_id === currentRun);
   const followUps = workspace?.attempts.filter(attempt => attempt.version_id === currentVersion && attempt.base_run_id === currentRun
     && (attempt.purpose === "secondary" || attempt.purpose === "repeat")) || [];
+  const onReviseCurrent = canWrite && !busy && ui?.revisionAction && currentRun && currentVersion
+    && followUps.some(attempt => attempt.run_id === shownRun)
+    ? () => void action(() => revise({run_id:currentRun, version_id:currentVersion})) : undefined;
+  const shownResult = step === "result" && shownPreview ? ui?.renderResult(shownPreview, { onReviseCurrent }) : null;
   const workingFeedback = currentRun ? workspace?.feedback[currentRun] : undefined;
   const unhandled = workingFeedback?.marks?.filter(mark => workingFeedback.changes?.find(change => change.mark_id === mark.mark_id)?.choice !== "skip").length || 0;
   const feedback = shownRun ? workspace?.feedback[shownRun] : undefined;
@@ -417,13 +420,15 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
     revisionKey.current = undefined;
   }
 
-  async function revise() {
-    if (!draft || !workspace || !revisionBaseVersion || !shownRun) return;
-    const base = { run_id: shownRun, version_id: revisionBaseVersion };
+  async function revise(base?: WorkspaceTarget) {
+    if (!draft || !workspace) return;
+    base ??= revisionBaseVersion && shownRun ? { run_id: shownRun, version_id: revisionBaseVersion } : undefined;
+    if (!base) return;
     if (ui?.revisionAction) {
       if (pendingRevision?.run_id !== base.run_id || pendingRevision?.version_id !== base.version_id) {
         await requestAction(draft, ui.revisionAction, {}, base);
       }
+      setHistoryRun(undefined);
       setStep("materials");
       return;
     }

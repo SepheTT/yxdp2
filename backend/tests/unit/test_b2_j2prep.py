@@ -19,9 +19,13 @@ class MemberTemplateGuardTests(unittest.TestCase):
     setUp = catalog_fixtures.CatalogAcceptanceTests.setUp
     proofs = catalog_fixtures.CatalogAcceptanceTests.proofs
 
-    def config(self, domain='medication'):
+    def config(self, domain='medication', *, fixed=False):
         from tests.support.authoring_bridge import candidate
-        return candidate(domain)['skill_spec']
+        config = candidate(domain)['skill_spec']
+        if fixed:
+            from tests.unit.test_fixed_calculation import expand, plan, segment
+            config['material_plan']['fact_preparation']['calculation_plan'] = plan(expand(), segment())
+        return config
 
     def pending_v2_index(self):
         return self.index.model_copy(update={'records': [
@@ -54,7 +58,8 @@ class MemberTemplateGuardTests(unittest.TestCase):
                             if proof.entry_ref.id == 'material.record.original_pages' else 'packet_v2_capability_unavailable')
                 with self.subTest(binding=proof.binding_ref, change=change), patch.object(catalog, '_load_catalog_metadata',
                         return_value=(self.policy, index)), self.assertRaisesRegex(ValueError, expected):
-                    assert_template_selection(self.config(), privileged=False)
+                    assert_template_selection(self.config(fixed=proof.entry_ref.id == 'material.record.fixed_calculation'),
+                                              privileged=False)
 
     def test_catalog_approved_stale_policy_is_preserved(self):
         records = [r.model_copy(update={'implementation_hash': '0' * 64}) for r in self.proofs()]

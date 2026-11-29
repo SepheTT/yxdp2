@@ -48,6 +48,6 @@ export type WorkspaceUi = {
   configOwnsSwap?: boolean;
   Picker: ComponentType<MaterialPickerProps>;
   Configuration: ComponentType<WorkspaceConfigurationProps>;
-  renderResult: (preview: SavedVersionPreviewDetail) => ReactElement | null;
+  renderResult: (preview: SavedVersionPreviewDetail, options?: { onReviseCurrent?: () => void }) => ReactElement | null;
   Comparison: ComponentType<WorkspaceComparisonProps>;
 };

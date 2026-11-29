@@ -71,8 +71,10 @@ def shared_payload(frozen, preparation, windows, *, conn=None, check=None):
                     projected = ordinals.pack(map_materials(preparation, windows['windows'], packing=True),
                         windows['windows'], packed, check=check)
                     physical = ordinals.pack_physical(packed, check=check)
+                    from app.services.packet_v2_required_sources import PAIR_VERSION
+                    projection = ordinals.PAIR_FORMAT if required['schema_version'] == PAIR_VERSION else ordinals.FORMAT
                     payload.update(preparation=projected, physical_windows=physical,
-                        windows=dict(windows, windows=None), projection=ordinals.FORMAT,
+                        windows=dict(windows, windows=None), projection=projection,
                         projection_hash=wire_hash([projected, physical]))
                     return payload
             compact = pack_required_sources(required)
@@ -153,7 +155,10 @@ def expand_shared(row, *, conn=None):
     projection = shared.get('projection') if shared else None
     if projection is not None:
         from app.services import packet_shared_storage as ordinals
-        if (projection != ordinals.FORMAT or physical is None
+        from app.services.packet_required_storage import PAIR_SCHEMA
+        required = (shared.get('preparation') or {}).get('required_sources') or {}
+        expected = ordinals.PAIR_FORMAT if required.get('schema_version') == PAIR_SCHEMA else ordinals.FORMAT
+        if (projection != expected or physical is None
                 or shared.get('projection_hash') != wire_hash([shared.get('preparation'), physical])):
             raise ValueError('packet_shared_projection_drift')
     compact_required = False

@@ -769,6 +769,10 @@ class TableRowAccumulator:
             self.item_snapshot['object_generation'] = dict(record_input.source_enumeration['identity'],
                 structure_id=record_input.context['structure_id'])
             self.item_snapshot['source_enumeration'] = source_enumeration_coverage(record_input.source_enumeration, frozen)
+            if fixed := record_input.source_enumeration.get('fixed_calculation'):
+                receipt = fixed['receipt']
+                self.item_snapshot['fixed_calculation'] = {key: deepcopy(receipt[key]) for key in
+                    ('plan_hash', 'receipt_hash', 'source_identity', 'object_mapping_hash')}
             if any(d.get('purpose')=='target' for d in frozen['fact_preparation'].get('classifications') or []):
                 self.item_snapshot['target_source_rows'] = deepcopy(frozen['source_rows'])
             from app.services.packet_v2_contract import bound_content

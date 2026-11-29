@@ -13,6 +13,52 @@ from app.services.tool_loop_budget import ToolLoopBudget, ToolLoopBudgetExceeded
 from app.services.material_blocks.run_budget import estimate_tokens
 
 CONCURRENCY = 4
+FIXED_INPUT_LIMIT = 300_000
+FIXED_ATTEMPT_LIMIT = 10
+
+
+def fixed_preflight(frozen, snapshot, plan):
+    """Seal actual first requests and reserve one admissible repair per page."""
+    from app.services.check_items_contract import digest
+    from app.services.packet_v2_capacity import validate_count
+
+    repair_cap = frozen['capacity_contract']['input_budget']
+    first = [validate_count(frozen, page['request']['messages'], page['request']['capacity_receipt'])
+             for page in plan['pages']]
+    receipt = dict(schema_version='packet-fixed-admission/v1', version_snapshot_hash=frozen['snapshot_hash'],
+        coverage_hash=snapshot['snapshot_hash'], pages=first, blocked_hash=digest(plan['blocked_pairs']),
+        repair_input_upper=repair_cap,
+        estimated_input=sum(row['input_upper_tokens'] + repair_cap for row in first),
+        estimated_calls=2 * len(first), input_limit=FIXED_INPUT_LIMIT, attempt_limit=FIXED_ATTEMPT_LIMIT)
+    if (receipt['estimated_input'] > FIXED_INPUT_LIMIT or receipt['estimated_calls'] > FIXED_ATTEMPT_LIMIT
+            or any(pair['code'] == 'packet_single_object_capacity_blocked' for pair in plan['blocked_pairs'])):
+        raise ToolLoopBudgetExceeded('packet_fixed_preflight_capacity')
+    return receipt
+
+
+def fixed_attempt_block(options, pool, receipt, *, run_id, owner_run_id):
+    """Called while holding the existing parent budget row lock."""
+    from app.services.check_items_contract import digest
+
+    frozen = options.get('_packet_execution') or {}
+    if (run_id != owner_run_id or not frozen.get('fact_preparation', {}).get('calculation_plan')):
+        return None
+    plan = options.get('_packet_v2_plan') or {}
+    admission = plan.get('fixed_admission') or {}
+    if (plan.get('plan_hash') != digest({k: v for k, v in plan.items() if k != 'plan_hash'})
+            or admission.get('schema_version') != 'packet-fixed-admission/v1'
+            or admission.get('version_snapshot_hash') != frozen['snapshot_hash']
+            or admission.get('coverage_hash') != plan.get('coverage_hash')
+            or admission.get('blocked_hash') != plan.get('blocked_hash')
+            or admission.get('input_limit') != FIXED_INPUT_LIMIT
+            or admission.get('attempt_limit') != FIXED_ATTEMPT_LIMIT):
+        raise ValueError('packet_fixed_admission_missing')
+    charged = list(pool['packet_attempts'].values())
+    used_input = sum(attempt['count_receipt']['input_upper_tokens'] for attempt in charged)
+    if used_input + receipt['input_upper_tokens'] > admission['input_limit'] or len(charged) >= admission['attempt_limit']:
+        return dict(reason='packet_fixed_attempt_capacity', input_used=used_input, attempts_used=len(charged),
+            input_limit=admission['input_limit'], attempt_limit=admission['attempt_limit'])
+    return None
 
 
 def slot_key(index):

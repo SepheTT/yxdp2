@@ -305,6 +305,8 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None, work
             'quote逐字复制原话中证明这种组织方式的唯一连续片段，无法定位就留空。'
             '先后描述文章的内部顺序、明确说无需汇总或附了参考文件，不据此判断需要独立执行步骤、逐份或逐段处理。'
             '一次住院逐项检查时，在 check_suggestions 附同次理解的候选，按下面的整理要求。'
+            '先计算并合成分段时，只在 preparations 摘出逐字原话，按范围 scope、时间 time、'
+            '合段 group、剂量 dose、对照 comparison、缺信息 missing 分别摘录。不要编写运算或选择字段。'
             '把同一病历的其他记录用作参考、读取已存在的日期，都仍可逐条检查。'
             '如果无法区分作者是要先计算、合并记录，还是要把相关记录作为参考，'
             '用 task_intent 的 clarify 提出一个具体的澄清问题。'
@@ -321,6 +323,11 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None, work
         else:
             sections, _ = place_sections(text, output['sections'])
             result = _result(output, sections, original_text=text, workspace=True)
+            preparations = [item for item in output.get('preparations') or []
+                            if item.get('quote') and item['quote'] in text
+                            and item.get('kind') in ('scope', 'time', 'group', 'dose', 'comparison', 'missing')]
+            if preparations:
+                result['preparations'] = preparations
             result['check_draft'] = project_draft(text, dict(name=output['name'],
                 suggestions=output.get('check_suggestions') or []))
         return result

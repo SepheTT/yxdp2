@@ -8998,6 +8998,19 @@
       "verdict": "canonical"
     },
     {
+      "binding_scope": "implementation",
+      "canonical_ref": "material.record.fixed_calculation",
+      "decision_ref": "固定计算方案 v2 §3.5",
+      "excluded_reason": null,
+      "source_key": {
+        "contract_revision": null,
+        "environment": "code",
+        "item_id": "fixed_calculation/v1",
+        "source_id": "packet_v2"
+      },
+      "verdict": "canonical"
+    },
+    {
       "binding_scope": "support",
       "canonical_ref": null,
       "decision_ref": "tasks/platform-capability/catalog-unify-plan.v1.md#6; user-confirmed-2026-10-04-slices-AB",
@@ -13600,6 +13613,9 @@
       "scope": "implementation"
     },
     "material.record.fact_preparation": {
+      "scope": "implementation"
+    },
+    "material.record.fixed_calculation": {
       "scope": "implementation"
     },
     "material.record.key_labs": {

@@ -16,9 +16,9 @@ import { RecordDirectory } from "./RecordDirectory";
 import { RecordSearch } from "./RecordSearch";
 import { RecordFacts } from "./RecordFacts";
 
-export function RecordSnapshotReader({ versionId, detailId, unitId, highlightStart, highlightEnd, refreshKey,
+export function RecordSnapshotReader({ versionId, parseRunId, detailId, unitId, highlightStart, highlightEnd, refreshKey,
   showEmptySourceMessage = true, canReadRaw = false, onLocation, hasPublished, progress, onOrganized }: { versionId: string; detailId?: string | null; unitId?: string | null;
-  highlightStart?: number; highlightEnd?: number; refreshKey?: number | string; showEmptySourceMessage?: boolean; canReadRaw?: boolean;
+  parseRunId?: string; highlightStart?: number; highlightEnd?: number; refreshKey?: number | string; showEmptySourceMessage?: boolean; canReadRaw?: boolean;
   hasPublished?: boolean; progress?: PatientRecordProgress | null; onOrganized?: () => void;
   onLocation?: (detailId: string, unitId?: string, start?: number, end?: number) => void;
 }) {
@@ -46,19 +46,19 @@ export function RecordSnapshotReader({ versionId, detailId, unitId, highlightSta
     let active = true;
     setLoading(true); setError(""); setDirectory(null); setDocument(null);
     setDetail(null); setSelected(null);
-    void getPatientRecordDirectory(versionId).then(value => {
+    void getPatientRecordDirectory(versionId, parseRunId).then(value => {
       if (active && value.version_id === versionId) setDirectory(value);
     }).catch(reason => { if (active) setError(patientRecordError(reason)); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [versionId, refreshKey, attempt, documentsOpen]);
+  }, [versionId, parseRunId, refreshKey, attempt, documentsOpen]);
   useEffect(() => {
-    if (!documentsOpen || directory?.version_id !== versionId) return;
+    if (!documentsOpen || directory?.version_id !== versionId || (parseRunId && directory.parse_run_id !== parseRunId)) return;
     let active = true;
     setDetailError("");
     async function selectLocation() {
       const nodes = directory!.items.filter((n): n is PatientRecordSnapshotDocument => n.source_kind === "mda_medcase");
-      const unit = !detailId && unitId ? await getPatientRecordUnitContent(versionId, unitId) : null;
+      const unit = !detailId && unitId ? await getPatientRecordUnitContent(versionId, unitId, parseRunId) : null;
       if (!active) return;
       const target = detailId || unit?.units[0]?.source.locator.detail_id;
       const node = (target ? nodes.find(n => n.detail_ids.includes(target)) : nodes[0]) ?? null;
@@ -71,16 +71,16 @@ export function RecordSnapshotReader({ versionId, detailId, unitId, highlightSta
     }
     void selectLocation().catch(reason => { if (active) setDetailError(patientRecordError(reason)); });
     return () => { active = false; };
-  }, [directory, versionId, detailId, unitId, highlightStart, highlightEnd, documentsOpen]);
+  }, [directory, versionId, parseRunId, detailId, unitId, highlightStart, highlightEnd, documentsOpen]);
   useEffect(() => {
-    if (!documentsOpen || directory?.version_id !== versionId || !selected) return;
+    if (!documentsOpen || directory?.version_id !== versionId || (parseRunId && directory.parse_run_id !== parseRunId) || !selected) return;
     let active = true;
     setDetail(null); setDetailError("");
-    void getPatientRecordSnapshotDetail(versionId, selected)
+    void getPatientRecordSnapshotDetail(versionId, selected, parseRunId)
       .then(value => { if (active) setDetail(value); })
       .catch(reason => { if (active) setDetailError(patientRecordError(reason)); });
     return () => { active = false; };
-  }, [directory, versionId, selected, documentsOpen]);
+  }, [directory, versionId, parseRunId, selected, documentsOpen]);
   useEffect(() => { setDetailLimit(40); }, [document?.document_id]);
   function choose(id: string, start = 0, end = 0, uid?: string) {
     const node = directory?.items.find((n): n is PatientRecordSnapshotDocument => n.source_kind === "mda_medcase" && n.detail_ids.includes(id));

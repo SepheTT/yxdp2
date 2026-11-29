@@ -75,7 +75,7 @@ def capabilities_hash(capabilities):
 def effective_confirmation(confirmation, checkpoint=None):
     value=deepcopy(confirmation)
     value.pop('checkpoint_id', None)
-    if value['target']['mode']=='all':
+    if value['target']['mode']=='all' and not value.get('calculation_plan'):
         value['target'].update(exact_names=[],sample_version_ids=[])
     if value.get('background_mode') is not None and checkpoint is not None:
         requirement = core_answers(checkpoint)['C4']
@@ -134,6 +134,17 @@ def validate_confirmation(checkpoint, confirmation, capabilities, *, complete=Fa
     a, sources = core_answers(checkpoint), source_map(capabilities)
     if (checkpoint.get('declarations') or {}).get('independent') is True and a['C8']['mode'] == 'combined':
         fail('workspace_requirements_unconfirmed', C8_INDEPENDENT_CONFLICT, 422)
+    from app.services import authoring_workspace_calculation as calculation
+    combined = calculation.requested(checkpoint)
+    plan = c.get('calculation_plan')
+    if (combined and a['C8']['mode'] != 'combined'
+            or (plan is not None or c['object_unit'] == 'calculation_segment') and not (
+                combined and plan and c['object_unit'] == 'calculation_segment'
+                and c['target']['mode'] == 'all' and len(c['target']['sample_version_ids']) == 1
+                and calculation.eligible(sources.get(c['target']['source_id'], {'data_types': []}))
+                and not (c['columns'] or c.get('material_selection') or c.get('background_mode')
+                         or c['background_source_ids'] or c['target']['exact_names']))):
+        fail('workspace_calculation_confirmation_invalid', '请确认每个分段分别判断，并核对原始医嘱和计算规则。', 422)
     aspects = {x['id'] for x in a['C1']['aspects']}
     labels = {x['id'] for x in a['C10']['labels']}
     if c['target']['source_id'] is not None and (c['target']['source_id'] not in sources or not sources[c['target']['source_id']].get('target_supported', True)):
@@ -163,7 +174,12 @@ def validate_confirmation(checkpoint, confirmation, capabilities, *, complete=Fa
         fail('bridge_reference_role_invalid', '这份资料的用法不需要另行选择。', 422)
     if complete:
         target = c['target']
-        if not target['source_id'] or not target['mode'] or c['object_unit'] != 'source_row':
+        if combined and not plan:
+            fail('workspace_calculation_confirmation_required', '请先试算并确认计算规则。', 422)
+        if combined:
+            calculation.require_supported_background(checkpoint)
+        if not target['source_id'] or not target['mode'] or c['object_unit'] != (
+                'calculation_segment' if combined else 'source_row'):
             fail('bridge_target_required', '请选择检查哪些记录，并确认每条记录分别判断。', 422)
         if target['mode'] == 'exact_names' and (not target['exact_names'] or not target['sample_version_ids']):
             fail('bridge_names_required', '请勾选至少一个名称，或选择“这一类记录全部检查”。', 422)
@@ -214,7 +230,10 @@ def compile_bridge(checkpoint, confirmation, capabilities, *, name, reference_sc
     target_class = (scoped or {}).get('target_class')
     if target_class and (not material_items or sum(i.get('purpose')=='target' for i in material_items)!=1):
         fail('bridge_material_confirmation_required', '请先确认检查对象类别的资料和样例。')
-    body += '\n\n## 这一版的确认\n每条' + target['unit_label'] + '分别判断；同名多条记录分别检查。\n'
+    fixed_plan = c.get('calculation_plan')
+    unit_text = ('每个合成分段分别判断，原始记录是这个分段的成员和出处。' if fixed_plan else
+        '每条' + target['unit_label'] + '分别判断；同名多条记录分别检查。')
+    body += '\n\n## 这一版的确认\n' + unit_text + '\n'
     rules = []
 
     def segment(title, text):
@@ -259,7 +278,8 @@ def compile_bridge(checkpoint, confirmation, capabilities, *, name, reference_sc
     if scoped is not None:
         selection = deepcopy(scoped['selection'])
     else:
-        selection_text = ('全部检查这类记录：'+target['label']+'；新出现的名称也检查。' if c['target']['mode']=='all'
+        selection_text = ('读取这类原始记录，由已确认的计算规则确定范围与分段。' if fixed_plan else
+            '全部检查这类记录：'+target['label']+'；新出现的名称也检查。' if c['target']['mode']=='all'
             else '只检查已选择的精确名称：'+json.dumps(c['target']['exact_names'], ensure_ascii=False)+'；不自动扩展同义名称。')
         if target.get('source_kind') == 'pdf' and c['target']['mode'] == 'exact_names':
             selection_text += '尚未确认名称的原格保留检查，并说明范围尚不能确定。'
@@ -301,6 +321,13 @@ def compile_bridge(checkpoint, confirmation, capabilities, *, name, reference_sc
             background[-1]['name_field'] = source['name_field']
         if c.get('background_mode') == 'author_relevant':
             background[-1]['display_label'] = source['label']
+    if fixed_plan:
+        from app.services.authoring_workspace_calculation import source_scope
+        background.append(source_scope(selection['data_types'], label='calculation-orders',
+                                      locator=segment('计算所用原始记录', selection_text)))
+        if any(slot['id'] == 'endpoints' for slot in fixed_plan['sources']):
+            background.append(source_scope(['CASE_INFO'], label='calculation-endpoint',
+                                          locator=segment('时间终点', '有原文可核对的出院日期。')))
     if not background:
         segment('参考背景', '不额外参考其他记录。')
     columns = []
@@ -410,6 +437,11 @@ def compile_bridge(checkpoint, confirmation, capabilities, *, name, reference_sc
         packet_execution=dict(mode=CONTRACT, packet_spec_version=2, group_by='record', page_unit='object_with_all_checks', evidence_policy='layered_evidence/v1'),
         packet_runtime=deepcopy(capabilities['packet_runtime']), answer_contract=dict(label_aliases=alias,allowed_combinations=combinations),
         judgement_policy=policy, shared_instructions=body, local_rules=rules))
+    if fixed_plan:
+        spec = candidate['skill_spec']
+        spec['packet_execution']['object_unit'] = 'calculation_segment'
+        spec['material_plan']['fact_preparation']['calculation_plan'] = deepcopy(fixed_plan)
+        spec['output_schema']['result_contract']['description'] = unit_text + '正常只计数，问题、需人工和未完成逐项列出。'
     if prepared_materials is not None:
         spec = candidate['skill_spec']
         preparation = spec['material_plan']['fact_preparation']
@@ -554,7 +586,7 @@ def selection_receipt(result, source, declaration):
 def validate_samples(conn, confirmation, capabilities, *, user_id, is_admin, prior=None, observed=None,
         checkpoint=None, target_suggestion=None, state=None, resolved_inputs=None):
     target = confirmation['target']
-    if not target['source_id'] or target['mode']=='all':
+    if not target['source_id'] or (target['mode']=='all' and not confirmation.get('calculation_plan')):
         return []
     source = source_map(capabilities)[target['source_id']]
     declaration = scope_declaration(checkpoint, confirmation, capabilities, target_suggestion)
@@ -821,6 +853,8 @@ def save_bridge(conn, *, form_draft_id, payload, user_id, is_admin=False, contex
     row, checkpoint, caps = (context.load if context else _owned_context)(conn, form_draft_id, user_id=user_id, is_admin=is_admin,
         expected_revision=payload['expected_revision'])
     state = deepcopy(_state(row))
+    if payload['confirmation'].get('calculation_plan') and context is None:
+        fail('workspace_calculation_confirmation_required', '请在创建助手中试算并保存计算选择。', 422)
     request_id, payload_hash = str(payload['request_id']), digest(payload)
     resolved_inputs = _resolve_confirmed_inputs(conn, checkpoint, caps, payload['confirmation'], state, user_id=user_id)
     previous = state['receipts'].get(request_id)
@@ -836,7 +870,7 @@ def save_bridge(conn, *, form_draft_id, payload, user_id, is_admin=False, contex
     if state['revision'] != payload['expected_bridge_revision']:
         fail('bridge_revision_conflict', '这些选择已在其他页面修改，请重新查看。')
     c = validate_confirmation(checkpoint, payload['confirmation'], caps, target_suggestion=state.get('target_suggestion'))
-    if c['target']['mode'] not in (None, 'author_scope'):
+    if c['target']['mode'] not in (None, 'author_scope') and not c.get('calculation_plan'):
         fail('bridge_target_scope_required', '请先理解检查范围，再采用与你要求一致的范围。', 422)
     old_source = (state.get('confirmation') or {}).get('target', {}).get('source_id')
     source_changed = bool(state.get('confirmation')) and c['target']['mode'] is None and old_source != c['target']['source_id']
@@ -1331,7 +1365,7 @@ def prepare_bridge(conn, *, form_draft_id, expected_revision, user_id, is_admin=
             or compile_owner._result(conn,generation,user_id=user_id,is_admin=is_admin)):
         return {**compile_owner.project_generation(generation), 'source_revision':expected_revision, 'generation_key':key,
             'runtime_bridge':dict(checkpoint_id=checkpoint['checkpoint_id'],confirmation_hash=state['confirmation_hash'])}
-    if c['target']['mode'] != 'author_scope':
+    if c['target']['mode'] != 'author_scope' and not (workspace_source and c.get('calculation_plan')):
         fail('bridge_target_scope_required', '请先理解检查范围，再采用与你要求一致的范围。', 422)
     # At most one apply can be in flight for this draft; a changed confirmation
     # cannot escape the old generation's durable recovery anchor.
@@ -1458,7 +1492,8 @@ def generate_bridge(conn, *, form_draft_id, expected_revision, prepared_hash, ch
     if (not g or g['checkpoint_hash']!=effective_checkpoint_hash(checkpoint) or g['checks_review_hash']!=checks_review_hash
             or g['confirmation_hash']!=state.get('confirmation_hash') or g['capabilities_hash']!=capabilities_hash(caps)):
         fail('bridge_prepare_required','检查要求或选择已修改，请重新查看后生成。')
-    if not g.get('started') and g['confirmation']['target']['mode'] != 'author_scope':
+    if (not g.get('started') and g['confirmation']['target']['mode'] != 'author_scope'
+            and not (workspace_source and g['confirmation'].get('calculation_plan'))):
         fail('bridge_target_scope_required', '请先理解检查范围，再采用与你要求一致的范围。', 422)
     validate_confirmation(checkpoint,g['confirmation'],caps,complete=True,target_suggestion=g.get('target_suggestion'))
     resolved_inputs = None

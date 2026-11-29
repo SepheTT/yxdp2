@@ -564,7 +564,8 @@ class BridgeConfirmation(BaseModel):
     reference_roles: list[BridgeReferenceRole] = Field(default_factory=list, max_length=1000)
     reference_scope: BridgeReferenceScope | None = None
     material_selection: BridgeMaterialSelection | None = None
-    object_unit: Literal['source_row'] | None = None
+    object_unit: Literal['source_row', 'calculation_segment'] | None = None
+    calculation_plan: dict | None = None
 
     @model_serializer(mode='wrap')
     def serialize(self, handler):
@@ -575,6 +576,8 @@ class BridgeConfirmation(BaseModel):
             value.pop('reference_scope',None)
         if value.get('material_selection') is None:
             value.pop('material_selection',None)
+        if value.get('calculation_plan') is None:
+            value.pop('calculation_plan', None)
         return value
 
     @model_validator(mode='after')
@@ -738,7 +741,8 @@ class FormDescribeSections(BaseModel):
 
 
 class FormPreparationSuggestion(BaseModel):
-    kind: Literal['daily_timeline', 'cross_record_grouping', 'fixed_calculation']
+    kind: Literal['daily_timeline', 'cross_record_grouping', 'fixed_calculation',
+                  'scope', 'time', 'group', 'dose', 'comparison', 'missing']
     quote: str = Field(min_length=1, max_length=4000)
 
 

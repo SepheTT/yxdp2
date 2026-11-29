@@ -252,6 +252,8 @@ export function bridgeError(error:unknown,materialBasis?:BridgeMaterialDefinitio
     if(messages[code])return messages[code];
     const detail=error.raw_detail as {message?:unknown}|null;
     const text=detail?.message;
+    if(code==='workspace_calculation_frequency_invalid'&&typeof text==='string'
+      && /^(?:第 [0-9]+ 行(?:应填写“频次=非负次数”|与第 [0-9]+ 行频次重复，请保留有效的一行)。)+$/.test(text))return text;
     if(typeof text==='string'&&text.length<=240&&/[\u3400-\u9fff]/.test(text)&&!/[\r\n]|[a-z][a-z0-9]+_[a-z0-9_]+|Traceback|https?:\/\//i.test(text))return text;
   }
   return fallback;
