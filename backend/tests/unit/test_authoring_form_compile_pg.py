@@ -65,7 +65,8 @@ class FormCompilePGTests(unittest.TestCase):
 
     def create_input(self, form):
         with self.connection() as conn:
-            if form.processing not in ('table', 'document'):
+            # Retired independent entries keep their shared compile path as workflow children.
+            if form.processing not in ('table', 'document', 'material'):
                 return forms.create_form(conn, create_request_id=str(uuid4()), form=form, user_id=self.user, is_admin=True)
             from app.schemas.authoring_form import WorkflowFormInput
             from psycopg.types.json import Jsonb
@@ -135,6 +136,9 @@ class FormCompilePGTests(unittest.TestCase):
         self.assertTrue(self.row(result)['is_published'])
 
     def test_material_generate_apply_and_repeat(self):
+        with self.connection() as conn, self.assertRaisesRegex(forms.AuthoringFormError, 'legacy_authoring_read_only'):
+            forms.create_form(conn, create_request_id=str(uuid4()), form=AuthoringFormInput(purpose='用途'),
+                              user_id=self.user, is_admin=True)
         draft = self.create()
         prepared = self.prepare(draft)
         self.assertFalse(prepared['issues'], prepared)
@@ -470,9 +474,8 @@ class FormCompilePGTests(unittest.TestCase):
         recovered = self.prepare(draft, retry_checks=True)
         self.assertEqual(recovered['checks_status'], 'organized')
         self.generate(draft, recovered)
-        with self.connection() as conn:
-            raw = forms.create_form(conn, create_request_id=str(uuid4()), form=AuthoringFormInput(name='原文核对',
-                purpose='用途', input='输入', output='输出', checks='核对年龄'), user_id=self.user, is_admin=True)
+        raw = self.create_input(AuthoringFormInput(name='原文核对',
+            purpose='用途', input='输入', output='输出', checks='核对年龄'))
         self.model.call_structured_exact.side_effect = ValueError('offline failed')
         prepared = self.prepare(raw)
         with self.assertRaisesRegex(forms.AuthoringFormError, 'form_review_required'):

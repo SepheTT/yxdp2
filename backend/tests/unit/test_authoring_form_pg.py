@@ -26,6 +26,10 @@ from app.schemas.auth import CurrentUser
 from app.schemas.authoring_form import AuthoringFormInput
 from app.services import authoring_form_service as forms
 
+# Generic draft-store behaviour runs on a form kind that is still editable in the old
+# entry. Independent single-file (material) drafts are retired and read-only.
+EDITABLE = {'processing': 'encounter'}
+
 
 class AuthoringTransferSchemaTests(unittest.TestCase):
     # Mark writable prose. IDs, generated suggestions/snapshots and the fixed
@@ -474,7 +478,7 @@ class AuthoringFormPGTests(unittest.TestCase):
         from app.services.authoring_assist_store import save_review
         visible = self.file(formal=True)
         revoked = self.file(formal=True)
-        draft = self.create({'purpose': '作者在原文写下的已知指南'})
+        draft = self.create({**EDITABLE, 'purpose': '作者在原文写下的已知指南'})
         with self.connection() as conn:
             saved = save_review(conn, form_draft_id=draft['form_draft_id'], user_id=self.owner, revision=0,
                 review=dict(status='done', questions=[dict(key='q')], documents=[dict(name='作者点名的指南',
@@ -559,7 +563,7 @@ class AuthoringFormPGTests(unittest.TestCase):
 
     def test_partial_save_roundtrip_cross_connection_and_no_business_records(self):
         raw = '  中文\r\n\r\n```\n abc\n```\n '
-        saved = self.create({'purpose': raw, 'notes': ''})
+        saved = self.create({**EDITABLE, 'purpose': raw, 'notes': ''})
         response = self.client().get(self.path(saved))
         self.assertEqual(response.json()['data'], saved)
         self.assertEqual(saved['form']['purpose'], raw)
@@ -587,7 +591,7 @@ class AuthoringFormPGTests(unittest.TestCase):
         self.assertEqual(self.client().get(self.path(d)).json()['data']['revision'], saved['revision'])
 
     def test_post_retry_returns_same_id_after_edit_without_overwrite(self):
-        saved = self.create({'purpose': 'first'})
+        saved = self.create({**EDITABLE, 'purpose': 'first'})
         form = saved['form'] | {'purpose': 'edited'}
         updated = self.client().put(self.path(saved), json={'expected_revision': 0, 'form': form}).json()['data']
         retry = self.create({'purpose': 'retry should not overwrite'})
@@ -651,14 +655,14 @@ class AuthoringFormPGTests(unittest.TestCase):
         self.assertEqual([r.status_code for r in responses], [403] * 5)
 
     def test_conflict_preserves_saved_text_and_retry_with_fresh_revision(self):
-        saved = self.create({'purpose': 'before'})
-        a = self.client().put(self.path(saved), json={'expected_revision': 0, 'form': {'purpose': 'winner'}})
+        saved = self.create({**EDITABLE, 'purpose': 'before'})
+        a = self.client().put(self.path(saved), json={'expected_revision': 0, 'form': {**EDITABLE, 'purpose': 'winner'}})
         self.assertEqual(a.status_code, 200)
-        conflict = self.client().put(self.path(saved), json={'expected_revision': 0, 'form': {'purpose': 'loser'}})
+        conflict = self.client().put(self.path(saved), json={'expected_revision': 0, 'form': {**EDITABLE, 'purpose': 'loser'}})
         self.assertEqual(conflict.status_code, 409)
         self.assertEqual(conflict.json()['detail'], 'form_revision_conflict')
         self.assertEqual(self.client().get(self.path(saved)).json()['data']['form']['purpose'], 'winner')
-        retry = self.client().put(self.path(saved), json={'expected_revision': 1, 'form': {'purpose': 'next'}})
+        retry = self.client().put(self.path(saved), json={'expected_revision': 1, 'form': {**EDITABLE, 'purpose': 'next'}})
         self.assertEqual(retry.json()['data']['revision'], 2)
 
     def test_concurrent_cas_one_winner(self):
@@ -669,14 +673,14 @@ class AuthoringFormPGTests(unittest.TestCase):
                 barrier.wait(timeout=5)
                 try:
                     return forms.update_form(conn, form_draft_id=saved['form_draft_id'], expected_revision=0,
-                                             form=AuthoringFormInput(purpose=str(i)), user_id=self.owner)['revision']
+                                             form=AuthoringFormInput(**EDITABLE, purpose=str(i)), user_id=self.owner)['revision']
                 except forms.AuthoringFormError as exc:
                     return exc.status_code
         with ThreadPoolExecutor(max_workers=2) as pool:
             self.assertEqual(sorted(pool.map(update, range(2))), [1, 409])
 
     def test_put_cannot_write_host_fields_or_invalid_text(self):
-        saved = self.create({'purpose': 'keep'})
+        saved = self.create({**EDITABLE, 'purpose': 'keep'})
         for body in ({'expected_revision': 0, 'form': {}, 'generation_json': {'skill_id': 'forged'}},
                      {'expected_revision': 0, 'form': {'state': 'published'}},
                      {'expected_revision': 0, 'form': {'purpose': 'x' * 262145}},
@@ -744,7 +748,7 @@ class AuthoringFormPGTests(unittest.TestCase):
         with self.connection() as conn:
             conn.execute("UPDATE authoring_form_drafts SET state='applied',generation_json=%s WHERE form_draft_id=%s",
                          (Jsonb(anchor), saved['form_draft_id']))
-        changed = self.client().put(self.path(saved), json={'expected_revision': 0, 'form': {'purpose': 'changed'}}).json()['data']
+        changed = self.client().put(self.path(saved), json={'expected_revision': 0, 'form': {**EDITABLE, 'purpose': 'changed'}}).json()['data']
         self.assertEqual(changed['state'], 'editing')
         self.assertNotIn('generation_json', changed)
         with self.connection() as conn:
@@ -752,7 +756,7 @@ class AuthoringFormPGTests(unittest.TestCase):
                                           (saved['form_draft_id'],)).fetchone()['generation_json'], anchor)
 
     def test_list_paginates_owner_summaries_and_filters_finished(self):
-        saved = [self.create({'name': '识别名称', 'purpose': 'secret text'}, request_id=str(uuid4())) for _ in range(4)]
+        saved = [self.create({**EDITABLE, 'name': '识别名称', 'purpose': 'secret text'}, request_id=str(uuid4())) for _ in range(4)]
         with self.connection() as conn:
             conn.execute("""UPDATE authoring_form_drafts SET form_json=jsonb_set(form_json, '{processing}', '"table"')
                 WHERE form_draft_id=ANY(%s)""", ([item['form_draft_id'] for item in saved],))
@@ -775,7 +779,7 @@ class AuthoringFormPGTests(unittest.TestCase):
         invalid = client.post('/api/v1/general-authoring/forms', json={
             'create_request_id': str(uuid4()), 'form': {'processing': 'table', 'purpose': '核对数量'}})
         self.assertEqual(invalid.status_code, 409)
-        saved = self.create({'purpose': '核对数量'})
+        saved = self.create({**EDITABLE, 'purpose': '核对数量'})
         with self.connection() as conn:
             conn.execute("""UPDATE authoring_form_drafts SET form_json=jsonb_set(form_json, '{processing}', '"table"')
                 WHERE form_draft_id=%s""", (saved['form_draft_id'],))
@@ -787,7 +791,7 @@ class AuthoringFormPGTests(unittest.TestCase):
 
     def test_archive_cas_preserves_data_files_and_blocks_edits(self):
         file_id = self.file()
-        saved = self.create({'purpose': 'retained', 'assets': [{'file_id': file_id, 'role': 'readme'}]})
+        saved = self.create({**EDITABLE, 'purpose': 'retained', 'assets': [{'file_id': file_id, 'role': 'readme'}]})
         self.assertEqual(self.client().delete(self.path(saved) + '?expected_revision=2').status_code, 409)
         response = self.client().delete(self.path(saved) + '?expected_revision=0')
         self.assertEqual(response.status_code, 200)
