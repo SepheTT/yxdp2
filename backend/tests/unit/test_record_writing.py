@@ -88,6 +88,16 @@ def sent(e):
     e.budget.input_sent(e.generation_messages())
 
 
+def add_table_gap(e):
+    e.manifest.update(pages=[dict(page_no=1), dict(page_no=89)],
+        gaps=[dict(code='table_original_unavailable', page_no=89, unit_id='table')])
+    e.manifest['units'].append(dict(unit_id='table', page_no=89, unit_type='table',
+        chars=0, content_version=hashlib.md5(b'').hexdigest()))
+    e.coverage = full_read.Coverage(e.manifest)
+    e.coverage.observe(e.originals)
+    e.batches = [e.batch(e.originals, set())]
+
+
 def record_resolver(e):
     def resolve(conn, run_id, claim, **kwargs):
         o = next((o for o in e.originals if o['source']['source_ref'] == claim['source_ref']), None)
@@ -323,6 +333,38 @@ class RecordWritingTests(unittest.TestCase):
         self.assertEqual(e.require_section_prose(raw, 'context'), raw)
         self.assertEqual(e.require_section_prose('**一、票务安排**：\n正文内容。[S1]', 'ticketing'),
             '## 票务安排\n正文内容。[S1]')
+
+    def test_frozen_step_title_repair_changes_only_the_first_heading(self):
+        for subject in ('用药', '收费', '检验'):
+            with self.subTest(subject=subject):
+                e = engine([])
+                key, other, third = [section.key for section in e.shape.sections]
+                title, other_title, _ = [section.title for section in e.shape.sections]
+                step = f'梳理{subject}明细'
+                other_step = f'汇总{subject}凭据'
+                requirements = {key: f'2. **{step}**：\n说明原文。',
+                    other: f'3. **{other_step}**\n核对原文。', third: '说明原文。'}
+                e.section_requirements = requirements
+                body = '\r\n示例正文。[S1]\r\n第二条正文。[S2]'
+                raw = '\r\n2. **' + step + '**' + body
+                expected = '\r\n## ' + title + body
+                repaired = e.repair_section_title(raw, key)
+                self.assertEqual(repaired, expected)
+                self.assertEqual(e.require_section_prose(repaired, key), expected)
+                self.assertEqual(e.repair_section_title(expected, key), expected)
+                for text in (f'{step}的说明{body}', f'## {other_title}{body}', f'**{step}** [S3]{body}',
+                        f'**{step}**\n**{step}**{body}', f'**{step}**\n**{other_step}**{body}',
+                        f'**{step}**\n## {other_title}{body}', f'**{step}**\n## {title}{body}'):
+                    self.assertEqual(e.repair_section_title(text, key), text)
+                e.section_requirements = dict(requirements, **{other: f'### {step}\n其他要求。'})
+                self.assertEqual(e.repair_section_title(raw, key), raw)
+                e.section_requirements = dict(requirements, **{key: '2. **已完成**\n其他要求。'})
+                fact = '2. **已完成**\n' + body
+                self.assertEqual(e.repair_section_title(fact, key), fact)
+                e.section_requirements = requirements
+                for suffix in ('', '\n[S1]', '\n。[S1]'):
+                    with self.assertRaisesRegex(writing.SectionShapeError, writing.SECTION_SHAPE_ERROR):
+                        e.require_section_prose(e.repair_section_title(f'**{step}**' + suffix, key), key)
 
     def test_large_source_is_packed_and_only_successful_windows_are_processed(self):
         from app.services.check_result_completion import writing_reading_notice
@@ -1299,6 +1341,12 @@ class RecordWritingTests(unittest.TestCase):
         self.assertIn('执行日期未见记载',projected['sections']['context'])
         self.assertNotIn('[S2]',projected['sections']['context'])
         self.assertNotIn('尚未核实该项',projected['sections']['context'])
+        from app.services.check_result_completion import _writing_missing_proof
+        saved = result['output_object']['record_writing']
+        self.assertTrue(_writing_missing_proof(saved, 'S2'))
+        saved['reading']['source_table_gaps'] = [dict(page_no=89, unit_id='table', code='table_original_unavailable')]
+        self.assertTrue(saved['reading']['source_read_complete'])
+        self.assertFalse(_writing_missing_proof(saved, 'S2'))
 
     def test_proof_reference_and_record_share_one_alias_space_without_role_inference(self):
         e=engine([original('原文明确尚未使用甲项目。')]); sent(e)

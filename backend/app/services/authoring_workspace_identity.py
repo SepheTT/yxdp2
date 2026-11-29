@@ -1,0 +1,78 @@
+"""Resolve server-owned version provenance for editor, preview and review surfaces."""
+from urllib.parse import urlencode
+
+from app.core.database import fetch_one, loads_json
+from app.services.skill_reference_scope_service import meta
+
+
+def version_root(conn, version, *, lock=False):
+    source = meta(version).get('form_source') or {}
+    root_id = source.get('workspace_root_id')
+    if not root_id:
+        return None
+    root = fetch_one(conn, '''SELECT root.form_draft_id,root.owner_user_id,root.state,root.assist_json
+        FROM authoring_form_drafts root JOIN authoring_form_drafts source
+          ON source.assist_json->'workspace_source'->>'root_id'=root.form_draft_id::text
+         AND source.owner_user_id=root.owner_user_id
+        WHERE root.form_draft_id=%s AND source.form_draft_id=%s''' + (' FOR UPDATE OF root' if lock else ''),
+        (root_id, source.get('form_draft_id')))
+    if not root:
+        return {}
+    ws = (root.get('assist_json') or {}).get('workspace') or {}
+    if ws.get('root_id') != root_id:
+        return {}
+    attempts = [attempt for attempt in ws.get('attempts', {}).values()
+        if attempt.get('skill_id') == version['skill_id'] and attempt.get('version_id') == version['skill_version_id']
+        and attempt.get('source_draft_id') == source['form_draft_id']]
+    return dict(root, workspace=ws, attempts=attempts)
+
+
+def editor(conn, version, *, user_id, explicit):
+    root = version_root(conn, version)
+    if root is None:
+        return None
+    if not root or root['owner_user_id'] != user_id or root['state'] == 'archived':
+        return dict(editor_kind='none', editor_url=None, blocked_reason='not_owner')
+    params = {'draft_id': root['form_draft_id']}
+    if explicit:
+        params['version_id'] = version['skill_version_id']
+    return dict(editor_kind='form', editor_url='/skill-studio/create?' + urlencode(params), blocked_reason=None)
+
+
+def allowed_review(conn, version, run_id=None, *, lock=False):
+    root = version_root(conn, version, lock=lock)
+    if root is None:
+        return True, run_id
+    if not root or root['state'] == 'archived':
+        return False, run_id
+    ws = root['workspace']
+    target = ws.get('review_target') or {}
+    run_id = run_id or target.get('run_id')
+    if (ws.get('skill_id') != version['skill_id'] or target.get('version_id') != version['skill_version_id']
+            or (ws.get('current') or {}).get('version_id') != version['skill_version_id']
+            or target.get('run_id') != run_id or not run_id):
+        return False, run_id
+    if not any(attempt['run_id'] == run_id for attempt in root['attempts']):
+        return False, run_id
+    run = fetch_one(conn, '''SELECT user_id,skill_id,skill_version_id,run_purpose,parent_run_id,external_run_id
+        FROM general_runs WHERE run_id=%s''', (run_id,))
+    allowed = (run and run['user_id'] == root['owner_user_id'] and run['skill_id'] == version['skill_id']
+        and run['skill_version_id'] == version['skill_version_id'] and run['run_purpose'] == 'studio_eval'
+        and not run['parent_run_id'] and not run['external_run_id'])
+    return bool(allowed), run_id
+
+
+def preview_attempt(conn, row):
+    snapshot = loads_json(row.get('skill_version_snapshot_json'), {}) or {}
+    if not snapshot.get('_workspace_root_id'):
+        return None
+    version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
+                        (row['skill_id'], row['skill_version_id']))
+    if not version:
+        return False
+    root = version_root(conn, version)
+    if not root:
+        return False
+    attempt = next((a for a in root['attempts'] if a['run_id'] == row['run_id']), None)
+    current = (root['workspace'].get('current') or {}).get('run_id') == row['run_id']
+    return dict(current=current, purpose=attempt['purpose'] if attempt else None) if attempt else {}

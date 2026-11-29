@@ -322,6 +322,9 @@ class RecordWritingExitTests(unittest.TestCase):
                 self.assertEqual(arranged['sources']['handoff'], [])
                 self.assertNotIn('零命中不代表事件未发生', rendered)
                 self.assertEqual({ref['source_kind'] for ref in view['refs'].values()}, {'record', 'reference'})
+                issued = {ref for section in view['sections'] for part in section.get('reader_parts', [])
+                          for ref in part.get('source_ids', [])}
+                self.assertEqual(issued, set(view['refs']))
                 if state == 'success':
                     self.assertNotIn('[S5]', rendered)
                     self.assertIn('本次范围核查未见交接日期记载。', rendered)

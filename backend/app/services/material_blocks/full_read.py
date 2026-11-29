@@ -315,6 +315,26 @@ def verify_originals(manifest, originals, *, allow_incomplete=False):
     _verify_parts(manifest, _parts(manifest, originals), allow_incomplete)
 
 
+def table_original_gaps(manifest):
+    """Return display locations only for a verified PDF with exclusively missing table text."""
+    gaps = manifest['gaps']
+    if (not gaps or manifest['manifest_complete'] is not True
+            or manifest['identity'].get('source_kind') != 'pdf'
+            or any(gap.get('code') != 'table_original_unavailable' for gap in gaps)):
+        return []
+    pages = {page['page_no'] for page in manifest.get('pages', ())}
+    units = {unit['unit_id']: unit for unit in manifest['units']}
+    for gap in gaps:
+        page = gap.get('page_no')
+        unit = units.get(gap.get('unit_id')) or {}
+        if (type(page) is not int or page <= 0 or page not in pages or unit.get('page_no') != page
+                or unit.get('unit_type') != 'table' or unit.get('chars') != 0):
+            return []
+    locations = {(gap['page_no'], gap['unit_id']) for gap in gaps}
+    return [dict(page_no=page, unit_id=unit_id, code='table_original_unavailable')
+        for page, unit_id in sorted(locations)]
+
+
 class Coverage:
     """Host-only ledger. Only a transport observer may observe ``delivered``.
 
@@ -401,6 +421,8 @@ class Coverage:
             pending_position_kind='page' if by_page else 'unit',
             source_read_complete=bool(known and total and reading['processed_chars'] == total),
             delivered_percent=100 * reading['delivered_chars'] / total if manifest['manifest_complete'] and total else None)
+        if gaps := table_original_gaps(manifest):
+            reading['source_table_gaps'] = gaps
         return reading
 
     def summary(self):
@@ -421,4 +443,6 @@ class Coverage:
             and self.manifest['total_chars'] and not result['pending_read'] and not result['pending_assessment'])
         result['delivered_percent'] = (100 * result['delivered_chars'] / result['total_chars']
             if self.manifest['manifest_complete'] and result['total_chars'] else None)
+        if gaps := table_original_gaps(self.manifest):
+            result['source_table_gaps'] = gaps
         return result

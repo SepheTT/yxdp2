@@ -250,11 +250,28 @@ def _writing_missing_proof(writing, check_id):
         and bool(proof.get('target')) and bool(writing.get('manifest_id'))
         and body.get('reading_scope') == writing.get('manifest_id')
         and reading.get('manifest_complete') is True and reading.get('source_read_complete') is True
+        and not writing_reading_has_gaps(reading)
         and type(reading.get('total_chars')) is int
         and all(reading.get(k) == reading['total_chars'] for k in ('acquired_chars', 'delivered_chars', 'processed_chars'))
         and bool(re.fullmatch(r'sha256:[0-9a-f]{64}', str(proof.get('review_hash') or '')))
         and proof.get('body_hash') == proof.get('sent_hash')
         == hashlib.sha256(encoded(body).encode('utf-8')).hexdigest())
+
+
+def writing_reading_has_gaps(reading):
+    return bool(reading.get('gaps') or reading.get('manifest_gaps') or reading.get('source_table_gaps')
+        or (reading.get('manifest') or {}).get('gaps'))
+
+
+def writing_table_gap_notice(reading):
+    from collections import Counter
+
+    counts = Counter(gap['page_no'] for gap in reading.get('source_table_gaps') or [])
+    if not counts:
+        return None
+    locations = ''.join(f"第 {page} 页有{'一' if count == 1 else count}张表未能读取，"
+        for page, count in sorted(counts.items()))
+    return '本次根据可读取的病历内容整理。' + locations + '请核对原页，或重新上传清晰版本。'
 
 
 def record_writing_parts(report, version=None, *, run_id=None, version_id=None, read_writing_excerpt=None):
@@ -295,8 +312,8 @@ def record_writing_parts(report, version=None, *, run_id=None, version_id=None, 
         and reading.get('manifest_complete') is True and type(total) is int and total >= 0
         and all(type(reading.get(k)) is int and reading[k] == total
             for k in ('acquired_chars', 'delivered_chars', 'processed_chars'))
-        and not any(reading.get(k) for k in ('pending_acquisition', 'pending_read', 'pending_assessment',
-            'gaps', 'manifest_gaps')))
+        and not any(reading.get(k) for k in ('pending_acquisition', 'pending_read', 'pending_assessment'))
+        and not writing_reading_has_gaps(reading))
     if windowed:
         reading_complete = reading_complete and _writing_window_coverage(writing, reading, compact=compact)
     schema = _object((version or {}).get('output_schema')) or _object((version or {}).get('output_schema_json'))
@@ -533,7 +550,9 @@ def writing_reading_notice(reading):
     if (reading.get('manifest_complete') is not True or not all(type(v) is int for v in (total, delivered, processed))
             or not 0 <= processed <= delivered <= total):
         return '原文阅读范围尚未核实。'
-    detail = f'原文共 {total} 字，已整理 {processed} 字，已送达但尚未整理 {delivered - processed} 字，未读 {total - delivered} 字。'
+    missing_tables = reading.get('source_table_gaps') or []
+    label = '可读原文' if missing_tables else '原文'
+    detail = f'{label}共 {total} 字，已整理 {processed} 字，已送达但尚未整理 {delivered - processed} 字，未读 {total - delivered} 字。'
     compact = reading.get('range_encoding') == CHECKPOINT_VERSION
     if compact:
         by_page = reading.get('pending_position_kind') == 'page'
@@ -560,7 +579,9 @@ def writing_has_audited_body(writing_parts):
 
     def body_sentence(claim):
         refs = claim['valid_source_refs']
-        if claim.get('audit_completed') is not True or claim['projection_status'] == 'blocked' or not refs:
+        checked = claim.get('audit_completed') is True or (
+            claim.get('reviewed') is True and claim.get('citation_bindings_valid') is True)
+        if not checked or claim['projection_status'] == 'blocked' or not refs:
             return False
         text = CITATION_TOKEN.sub(lambda match: '' if match[1] in refs else match[0], claim['text'])
         return any(c.isalnum() for c in _support_text(text)) and not writing_heading(text)
@@ -570,10 +591,20 @@ def writing_has_audited_body(writing_parts):
         body_sentence(claim) for claim in part['claims']) for part in parts)
 
 
+def writing_partial_scope(writing, reading):
+    from app.services.material_blocks.record_writing import WINDOW_PARTIAL_STOPS, windowed_writing_present
+
+    stop = writing.get('stop_reason')
+    if reading.get('source_table_gaps') and stop is None:
+        return True
+    return (windowed_writing_present(writing) and stop in WINDOW_PARTIAL_STOPS
+        and writing.get('semantic_review') is False)
+
+
 def _record_writing_completion(report, *, status=None, trace=None, reason=None, version=None,
                                run_id=None, version_id=None, writing_parts=None, read_writing_excerpt=None):
     from app.services.material_blocks.record_writing import (
-        DRAFT_SHAPE_ERROR, WINDOW_PARTIAL_STOPS, writing_checkpoint_present, writing_source_audit_present,
+        DRAFT_SHAPE_ERROR, writing_checkpoint_present, writing_source_audit_present,
         windowed_writing_present,
     )
     writing_parts = (writing_parts or
@@ -582,9 +613,12 @@ def _record_writing_completion(report, *, status=None, trace=None, reason=None, 
     writing = report.get('record_writing') or {}
     source_audit = writing_checkpoint_present(writing) or writing_source_audit_present(writing)
     pending, manual = [], []
+    table_notice = writing_table_gap_notice(reading)
     if not reading_complete:
-        if windowed_writing_present(writing):
+        if windowed_writing_present(writing) or reading.get('source_table_gaps'):
             detail = writing_reading_notice(reading)
+            if table_notice:
+                detail = table_notice + ' ' + detail
         else:
             total, delivered, processed = (reading.get(k) for k in ('total_chars', 'delivered_chars', 'processed_chars'))
             detail = ('原文总范围尚未确认' if reading.get('manifest_complete') is not True else
@@ -620,12 +654,12 @@ def _record_writing_completion(report, *, status=None, trace=None, reason=None, 
         pending.append(_pending('本次写作', '运行中断，已生成正文保留；未核实的句子已就地标注'))
     state = 'processing' if status in ACTIVE else 'incomplete' if pending else 'complete'
     partial_delivery = (state == 'incomplete' and status not in FAILED and writing.get('partial_delivery') is True
-        and windowed_writing_present(writing) and writing.get('stop_reason') in WINDOW_PARTIAL_STOPS
+        and writing_partial_scope(writing, reading)
         and writing_has_audited_body(writing_parts))
     label = '运行中' if state == 'processing' else '部分完成' if partial_delivery else '未完成' if state == 'incomplete' else (
         f'已完成，{len(manual)} 处细节待核' if manual else '已完成')
-    scope_note = None
-    if windowed_writing_present(writing) and reading.get('source_priority_fallback') is True:
+    scope_note = table_notice
+    if not scope_note and windowed_writing_present(writing) and reading.get('source_priority_fallback') is True:
         source_kind = ((reading.get('manifest') or {}).get('identity') or {}).get('source_kind')
         order_label = '原页序' if source_kind == 'pdf' else '原文顺序'
         scope_note = f'原文类别无法可靠识别，本次按{order_label}读取。'

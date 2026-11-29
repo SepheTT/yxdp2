@@ -75,7 +75,8 @@ def _project(form) -> dict:
     from app.services.authoring_form_assembler import assemble_body
     template = resolve_template(dict(id='check_one_record', version=1, variant='general_record_check'))
     plan = template.default_plan()
-    plan.update(reading_scope=dict(mode='full_bound_source'), ledger_mode='not_applicable')
+    # The bound-source reader owns material delivery for writing.
+    plan.update(blocks=[], reading_scope=dict(mode='full_bound_source'), ledger_mode='not_applicable')
     catalog = template.catalog(privileged=True)
     output = deepcopy(catalog['output_schema'])
     output['result_contract']['description'] = form.output

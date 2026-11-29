@@ -1,0 +1,77 @@
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+from app.schemas.authoring_form import WritableAuthoringFormInput
+
+
+class WorkspaceRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+
+
+class WorkspaceCreate(WorkspaceRequest):
+    create_request_id: UUID
+    adapter_key: str = Field(min_length=1, max_length=64)
+    form: WritableAuthoringFormInput
+
+
+class WorkspaceSection(WorkspaceRequest):
+    key: str | None = Field(default=None, pattern=r'^[A-Za-z][A-Za-z0-9_]{0,39}$')
+    title: str = Field(min_length=1, max_length=40)
+    source_quotes: list[str] = Field(min_length=1, max_length=20)
+
+
+class WorkspaceMaterial(WorkspaceRequest):
+    adapter_key: str = Field(min_length=1, max_length=64)
+    material_id: UUID
+    material_revision: UUID
+    source_revision: UUID | None = None
+
+
+class WorkspaceMark(WorkspaceRequest):
+    mark_id: UUID
+    run_id: UUID
+    unit_id: str | None = Field(default=None, max_length=160)
+    unit_digest: str = Field(pattern=r'^[a-f0-9]{64}$')
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class WorkspaceChoice(WorkspaceRequest):
+    mark_id: UUID
+    choice: Literal['apply', 'skip', 'self'] | None = None
+    before: str | None = Field(default=None, min_length=1, max_length=4000)
+    self_text: str | None = Field(default=None, max_length=8000)
+    answer: str | None = Field(default=None, max_length=2000)
+
+
+class WorkspaceReferenceDelta(WorkspaceRequest):
+    add_file_ids: list[UUID] = Field(default_factory=list, max_length=100)
+    remove_file_ids: list[UUID] = Field(default_factory=list, max_length=100)
+
+
+class WorkspaceDiagnosis(WorkspaceRequest):
+    expected_workspace_revision: int = Field(ge=0, strict=True)
+    run_id: UUID
+    mark_ids: list[UUID] = Field(min_length=1, max_length=30)
+
+
+class WorkspaceUpdate(WorkspaceRequest):
+    expected_workspace_revision: int = Field(ge=0, strict=True)
+    form: WritableAuthoringFormInput | None = None
+    shape: dict[str, object] | None = None
+    materials: dict[Literal['primary', 'secondary'], WorkspaceMaterial | None] | None = None
+    marks: list[WorkspaceMark] | None = Field(default=None, max_length=30)
+    choices: list[WorkspaceChoice] | None = Field(default=None, max_length=30)
+    feedback_run_id: UUID | None = None
+    reference_delta: WorkspaceReferenceDelta | None = None
+    review_run_id: UUID | None = None
+    cancel_reserved_key: UUID | None = None
+
+
+class WorkspaceRun(WorkspaceRequest):
+    request_key: UUID
+    expected_workspace_revision: int = Field(ge=0, strict=True)
+    purpose: Literal['initial', 'revision', 'material', 'secondary', 'repeat']
+    base_version_id: UUID | None = None
+    base_run_id: UUID | None = None

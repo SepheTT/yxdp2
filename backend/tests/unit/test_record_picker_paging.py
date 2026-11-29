@@ -39,6 +39,16 @@ class RecordPickerPagingTests(unittest.TestCase):
         self.assertIsNone(result['items'][0]['hospital'])
         view.assert_called_once_with(None, {'encounter_id': 'e'}, list_view=True)
 
+    def test_workspace_lookup_scopes_identifier_without_changing_acl_or_paging(self):
+        with patch.object(records, 'fetch_one', return_value={'n': 3}), \
+             patch.object(records, 'fetch_all', return_value=[]) as fetch:
+            self.assertEqual(self.listing(q=' A% ', number_type='medical_record_no', offset=50)['total'], 3)
+        sql, params = fetch.call_args.args[1:]
+        self.assertIn('i.identifier_type=%s', sql)
+        self.assertIn('LIMIT %s OFFSET %s', sql)
+        self.assertNotIn('inpatient_no', sql)
+        self.assertEqual(params, ('u', 'u', '%A\\%%', 'medical_record_no', 50, 50))
+
     def test_list_readiness_skips_runtime_snapshot_validation_but_detail_keeps_it(self):
         row = dict(encounter_id='e', uploaded_by='u', hospital='h', source=None,
                    display_summary='record', encounter_time=None, created_at='now', revision=1)

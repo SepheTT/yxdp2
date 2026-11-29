@@ -4,6 +4,7 @@ from tests.support import test_env  # noqa: F401
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from dataclasses import replace
 import json
 from pathlib import Path
 from threading import Barrier, Event
@@ -46,6 +47,9 @@ class ReferenceScopePGTests(unittest.TestCase):
     generate = harness.FormCompilePGTests.generate
     asset = harness.FormCompilePGTests.asset
     row = harness.FormCompilePGTests.row
+    client = harness.pg.PatientRecordApiTests.client
+    upload = harness.pg.PatientRecordApiTests.upload
+    encounter = harness.pg.PatientRecordApiTests.encounter
 
     def document(self, title):
         fid = self.asset(title + '.md', (title + '合成原文').encode())
@@ -107,6 +111,321 @@ class ReferenceScopePGTests(unittest.TestCase):
             run, _ = asyncio.run(stream_skill_run(conn, skill, version, user_id=user or self.user, is_admin=False,
                 inputs={'input':'合成材料'}, run_purpose='studio_eval', runtime_options=options))
             return conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (run,)).fetchone()
+
+    def test_workspace_failed_reference_revision_and_late_success_keep_original_review(self):
+        from fastapi import HTTPException
+        from app.services import authoring_workspace_service as ws
+        from app.services import capability_library_service as library
+        from app.services import patient_record_publish_service as gate
+        from tests.unit.test_publish_patient_record_trial import TrialGatePG
+        a, doc_a = self.document('资料甲')
+        b, doc_b = self.document('资料乙')
+        adapter = ws.ADAPTERS['record-writing']
+        material = dict(adapter_key='record-writing', material_id=str(uuid4()), material_revision=str(uuid4()),
+                        source_revision=str(uuid4()))
+        original = ' \n报告写这一节。\n '
+        form = AuthoringFormInput(processing='encounter', name='合成报告', basis_file_ids=[a],
+                                  authoring_entry={'original_text': original, 'route': 'encounter'})
+
+        def read_preview(conn, attempt, **kwargs):
+            row = conn.execute('SELECT status FROM general_runs WHERE run_id=%s', (attempt['run_id'],)).fetchone()
+            return {'status': row['status'], 'result_completion': {'state': 'complete'}} if row else None
+
+        def proof(conn, skill_id, version_id, run_id, **kwargs):
+            if not run_id:
+                raise ValueError('encounter_trial_run_required')
+            version = conn.execute('SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
+                                   (skill_id, version_id)).fetchone()
+            return version, dict(skill_id=skill_id, skill_version_id=version_id, run_id=run_id)
+
+        def save_run(conn, attempt, status):
+            conn.execute("""INSERT INTO general_runs (run_id,skill_id,skill_version_id,user_id,engine_profile,
+                run_purpose,status,created_at,input_text) VALUES (%s,%s,%s,%s,'general_flexible','studio_eval',%s,now(),'合成材料')""",
+                (attempt['run_id'], attempt['skill_id'], attempt['version_id'], self.user, status))
+            TrialGatePG.remote_fixture(self, conn, attempt['run_id'])
+
+        with self.connection() as conn, patch.object(adapter, 'resolve_material', side_effect=lambda _, m, **__: m), \
+             patch.object(ws, '_preview', side_effect=read_preview), patch.object(gate, 'trial_proof', side_effect=proof), \
+             patch('app.services.reference_readiness_service.unavailable', return_value=None), \
+             patch('app.services.library_access_service.resolve_readable_doc_ids',
+                   side_effect=lambda *_, requested_doc_ids, **__: requested_doc_ids):
+            root = ws.create_workspace(conn, create_request_id=str(uuid4()), adapter_key='record-writing',
+                form=form, user_id=self.user, is_admin=True)['form_draft_id']
+            actor = dict(root_id=root, user_id=self.user, is_admin=True)
+            read = lambda: forms.get_form(conn, form_draft_id=root, user_id=self.user, is_admin=True)['workspace']
+            ws.update_workspace(conn, **actor, expected_workspace_revision=0, materials={'primary': material},
+                shape={'sections': [dict(title='第一节', source_quotes=['报告写这一节。'])]})
+            key1 = str(uuid4())
+            first = ws.reserve_attempt(conn, **actor, request_key=key1,
+                                       expected_workspace_revision=1, purpose='initial')
+            v1 = ws._prepare_version(conn, root, key1, first, user_id=self.user, is_admin=True)
+            source = forms._owned(conn, v1['source_draft_id'], self.user)
+            save_run(conn, v1, 'success')
+            state = read()
+            first_target = dict(version_id=v1['version_id'], run_id=v1['run_id'])
+            self.assertEqual(state['current'], first_target)
+            self.assertTrue(state['review_eligible'])
+            ws.update_workspace(conn, **actor, expected_workspace_revision=state['workspace_revision'], review_run_id=v1['run_id'])
+            state = read()
+            self.assertEqual(state['review_target'], first_target)
+            other = dict(material, material_id=str(uuid4()), material_revision=str(uuid4()), source_revision=str(uuid4()))
+            state = ws.update_workspace(conn, **actor, expected_workspace_revision=state['workspace_revision'],
+                materials={'primary': material, 'secondary': other})['workspace']
+            for purpose, expected_material, status in [('secondary', other, 'success'), ('repeat', material, 'failed')]:
+                follow = ws.reserve_attempt(conn, **actor, request_key=str(uuid4()), purpose=purpose,
+                    base_version_id=v1['version_id'], base_run_id=v1['run_id'],
+                    expected_workspace_revision=state['workspace_revision'])
+                self.assertEqual(follow['material'], expected_material)
+                self.assertEqual(follow['version_id'], v1['version_id'])
+                self.assertNotEqual(follow['run_id'], v1['run_id'])
+                save_run(conn, follow, status)
+                state = read()
+                self.assertEqual(state['current'], first_target)
+                self.assertEqual(state['review_target'], first_target)
+                self.assertEqual(bool(state['attempts'][0].get('review_eligible')), status == 'success')
+            mark_ids = [str(uuid4()), str(uuid4())]
+            for identity in mark_ids:
+                ws.update_workspace(conn, **actor, expected_workspace_revision=state['workspace_revision'],
+                    feedback_run_id=v1['run_id'], marks=[dict(mark_id=identity, run_id=v1['run_id'], unit_id=None,
+                        unit_digest=state['views'][v1['run_id']]['result_digest'], text='合成意见')])
+                state = read()
+            with patch('app.services.authoring_trial_diagnose_service.diagnose_workspace',
+                       return_value=[dict(mark_id=m, before='报告写这一节。', after='逐点写这一节。') for m in mark_ids]) as diagnose:
+                ws.diagnose_feedback(conn, **actor, expected_workspace_revision=state['workspace_revision'],
+                                      run_id=v1['run_id'], mark_ids=mark_ids)
+                diagnose.assert_called_once()
+            state = read()
+            ws.update_workspace(conn, **actor, expected_workspace_revision=state['workspace_revision'],
+                feedback_run_id=v1['run_id'], reference_delta={'add_file_ids': [b], 'remove_file_ids': [a]},
+                choices=[dict(mark_id=mark_ids[0], choice='apply'), dict(mark_id=mark_ids[1], choice='skip')])
+            state = read()
+            key2 = str(uuid4())
+            revision = dict(**actor, request_key=key2, expected_workspace_revision=state['workspace_revision'],
+                            purpose='revision', base_version_id=v1['version_id'], base_run_id=v1['run_id'])
+            second = ws.reserve_attempt(conn, **revision)
+            self.assertEqual(second['material'], material)
+            self.assertEqual(ws.reserve_attempt(conn, **revision), second)
+            v2 = ws._prepare_version(conn, root, key2, second, user_id=self.user, is_admin=True)
+            self.assertEqual(v2['skill_id'], v1['skill_id'])
+            self.assertNotEqual(v2['version_id'], v1['version_id'])
+            self.assertNotEqual(v2['source_draft_id'], v1['source_draft_id'])
+            revised = self.row(v2)
+            self.assertEqual(revised['logic_notes'], original.replace('报告写这一节。', '逐点写这一节。'))
+            self.assertEqual(json.loads(revised['skill_config_json'])['writing_section_requirements'], {'section_1': '逐点写这一节。'})
+            save_run(conn, v2, 'failed')
+            self.assertEqual(read()['current'], first_target)
+            self.assertEqual([m['doc_id'] for m in scopes.candidate(self.row(v2))['members']], [doc_b])
+            self.assertEqual(forms.bound_basis_file_ids(conn, v1['skill_id']), [a])
+            with self.assertRaisesRegex(forms.AuthoringFormError, 'workspace_source_read_only'):
+                forms.archive_form(conn, form_draft_id=v1['source_draft_id'],
+                                   expected_revision=source['revision'], user_id=self.user)
+            unchanged = forms._owned(conn, v1['source_draft_id'], self.user)
+            self.assertEqual((unchanged['revision'], unchanged['form_json']),
+                             (source['revision'], source['form_json']))
+            basis = scopes.candidate(self.row(v1))
+            scopes.validate_source(conn, basis)
+            self.assertEqual(scopes.freeze(conn, skill_id=v1['skill_id'], version=self.row(v1),
+                user_id=self.user, is_admin=True, run_purpose='studio_eval', options={}, run_id='offline-replay'),
+                ([doc_a], [doc_a]))
+            state = read()
+            ws.update_workspace(conn, **actor, expected_workspace_revision=state['workspace_revision'],
+                feedback_run_id=v1['run_id'], reference_delta={'add_file_ids': [], 'remove_file_ids': []})
+            conn.execute("UPDATE general_runs SET status='success' WHERE run_id=%s", (v2['run_id'],))
+            self.assertEqual(read()['current'], first_target)
+            self.assertEqual([item['run_id'] for item in gate.pending_encounter_trials(conn)
+                              if item['skill_id'] == v1['skill_id']], [v1['run_id']])
+            self.assertFalse(gate.encounter_trial_readiness(conn, skill_id=v2['skill_id'], version_id=v2['version_id'],
+                version=self.row(v2), role='admin', run_id=v2['run_id'])['can_approve'])
+            with self.assertRaisesRegex(ValueError, 'workspace_review_target_changed'):
+                gate.approve_encounter_trial(conn, skill_id=v2['skill_id'], version_id=v2['version_id'],
+                                            run_id=v2['run_id'], user_id=self.user)
+            gate.approve_encounter_trial(conn, skill_id=v1['skill_id'], version_id=v1['version_id'],
+                                        run_id=v1['run_id'], user_id=self.user)
+            conn.commit()
+            self.assertIsNone(gate.encounter_publish_readiness(conn, v1['skill_id'], v1['version_id'], self.row(v1)))
+            subject = {'user_id': self.user, 'role': 'admin'}
+            default = library.get_capability_editor(conn, skill_id=v1['skill_id'], version_id=None, subject=subject)
+            explicit = library.get_capability_editor(conn, skill_id=v1['skill_id'], version_id=v2['version_id'], subject=subject)
+            self.assertTrue(default['editor_url'].endswith(f'draft_id={root}'))
+            self.assertTrue(explicit['editor_url'].endswith(f"version_id={v2['version_id']}"))
+            with patch.object(ws, '_preview', side_effect=HTTPException(404)):
+                withdrawn = read()
+                self.assertEqual(withdrawn['feedback'][v1['run_id']], {'unavailable': True})
+                self.assertNotIn(v1['run_id'], withdrawn['views'])
+
+    def test_workspace_rollback_requires_admin_and_committed_history(self):
+        from fastapi import HTTPException
+        from app.api.v1 import skills as api
+        from app.schemas.auth import CurrentUser
+        from app.services import patient_record_publish_service as approval
+
+        initial, reference, _, _, _ = self.released()
+        _, current = self.revise(initial, [reference])
+        self.publish(current)
+        _, draft = self.revise(current, [reference])
+        member = CurrentUser(self.user, 'member', 'fixture', 'fixture')
+        admin = CurrentUser('admin-fixture', 'admin', 'fixture', 'fixture')
+        root = str(uuid4())
+        with self.connection() as conn:
+            conn.execute("UPDATE users SET role='member' WHERE user_id=%s", (self.user,))
+            for version in (initial, current, draft):
+                state = scopes.meta(self.row(version))
+                state.setdefault('form_source', {})['workspace_root_id'] = root
+                if version is draft:
+                    state[approval.APPROVAL_KEY] = {'approved_by': admin.user_id, 'approver_role': 'admin'}
+                    # An inherited published basis is still insufficient for a new version.
+                    state['published_reference_basis'] = scopes.published_basis(self.row(current))
+                conn.execute('UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s',
+                             (json.dumps(state), version['version_id']))
+        for target, actor, status, code in (
+            (initial, member, 403, 'workspace_rollback_admin_required'),
+            (draft, admin, 409, 'workspace_rollback_requires_publication'),
+        ):
+            with self.subTest(code=code), self.connection() as conn, self.assertRaises(HTTPException) as rejected:
+                api.rollback_skill_version(initial['skill_id'], api.RollbackSkillRequest(target_version=target['version_id']),
+                                           conn=conn, current_user=actor)
+            self.assertEqual((rejected.exception.status_code, rejected.exception.detail), (status, code))
+            self.assertEqual(self.live(initial), (current['version_id'], [reference]))
+        with self.connection() as conn:
+            api.rollback_skill_version(initial['skill_id'], api.RollbackSkillRequest(target_version=initial['version_id']),
+                                       conn=conn, current_user=admin)
+        self.assertEqual(self.live(initial), (initial['version_id'], [reference]))
+
+    def test_workspace_interrupted_launch_and_live_revocation_across_read_exits(self):
+        from app.api.v1 import general_authoring, skill_runs, skill_test
+        from app.schemas.auth import CurrentUser
+        from app.services import authoring_workspace_service as workspace
+        from app.services import skill_run_service as runner
+        from types import SimpleNamespace
+        from tests.unit.test_patient_record_p2m1_pg import PatientRecordM1PGTests
+
+        self.owner = self.user
+        self.other = str(uuid4())
+        with self.connection() as conn:
+            conn.execute("UPDATE users SET role='member' WHERE user_id=%s", (self.user,))
+        encounter, record = PatientRecordM1PGTests.readable(self, for_run=True)
+        material = dict(adapter_key='record-writing', material_id=encounter, material_revision=record)
+        file_id, _ = self.document('合成依据')
+        form = AuthoringFormInput(processing='encounter', name='合成写作',
+            authoring_entry={'original_text': '写一节。', 'route': 'encounter'}, basis_file_ids=[file_id])
+        actor = CurrentUser(self.user, 'member', 'fixture', 'fixture')
+        owned = dict(user_id=self.user, is_admin=False)
+        self.enterContext(patch('app.services.patient_record_models.resolve_skill_run_model',
+                                return_value=SimpleNamespace(model_name='offline-fixture')))
+        with self.connection() as conn:
+            doc = workspace.create_workspace(conn, create_request_id=str(uuid4()), adapter_key='record-writing',
+                                             form=form, **owned)
+            root = doc['form_draft_id']
+            state = workspace.update_workspace(conn, root_id=root, expected_workspace_revision=0,
+                materials={'primary': material}, shape={'sections': [dict(title='一节', source_quotes=['写一节。'])]},
+                **owned)['workspace']
+            cancelled_key = str(uuid4())
+            before_cancel = dict(request_key=cancelled_key,
+                expected_workspace_revision=state['workspace_revision'], purpose='initial')
+            unstarted = workspace.reserve_attempt(conn, root_id=root, **before_cancel, **owned)
+            state = workspace.update_workspace(conn, root_id=root,
+                expected_workspace_revision=state['workspace_revision'] + 1, cancel_reserved_key=cancelled_key,
+                **owned)['workspace']
+            self.assertEqual(state['attempts'][0]['status'], 'cancelled')
+            with self.assertRaisesRegex(forms.AuthoringFormError, 'workspace_attempt_superseded'):
+                asyncio.run(workspace.start_attempt(conn, root_id=root, actor=actor, **before_cancel))
+            self.assertFalse(conn.execute('SELECT 1 FROM general_runs WHERE run_id=%s', (unstarted['run_id'],)).fetchone())
+        request = dict(request_key=str(uuid4()), expected_workspace_revision=state['workspace_revision'], purpose='initial')
+        execute = runner.execute
+
+        def interrupt_at_insert(conn, sql, params=()):
+            if 'INSERT INTO general_runs' in sql:
+                raise RuntimeError('before run insert')
+            return execute(conn, sql, params)
+
+        with self.connection() as conn, patch.object(runner, 'execute', side_effect=interrupt_at_insert):
+            with self.assertRaisesRegex(RuntimeError, 'before run insert'):
+                asyncio.run(workspace.start_attempt(conn, root_id=root, actor=actor, **request))
+            conn.rollback()
+        with self.connection() as conn:
+            state = forms.get_form(conn, form_draft_id=root, **owned)['workspace']
+            reservation = state['attempts'][0]
+            self.assertEqual(reservation['status'], 'pending')
+            self.assertTrue(reservation['reserved'])
+            self.assertEqual(reservation['request_key'], request['request_key'])
+            self.assertFalse(conn.execute('SELECT 1 FROM general_runs WHERE run_id=%s', (reservation['run_id'],)).fetchone())
+            response, run_id = asyncio.run(workspace.start_attempt(conn, root_id=root, actor=actor, **request))
+            self.assertIsNotNone(response)  # Do not consume the stream. Only the real launch transaction runs.
+            self.assertEqual(run_id, reservation['run_id'])
+            self.assertEqual(asyncio.run(workspace.start_attempt(conn, root_id=root, actor=actor, **request)), (None, run_id))
+            self.assertEqual(conn.execute('SELECT count(*) AS n FROM general_runs WHERE skill_id=%s',
+                (reservation['skill_id'],)).fetchone()['n'], 1)
+            shape = dict(kind='sections', sections=[dict(key='section_1', title='一节', cited=True)])
+            result = dict(shape=shape, state='done', sections={'section_1': '合成正文摘句'})
+            conn.execute("UPDATE general_runs SET status='success', output_object_json='{}', author_result_json=%s WHERE run_id=%s",
+                         (json.dumps(result), run_id))
+            self.assertEqual(conn.execute('SELECT count(*) AS n FROM llm_call_audit WHERE run_id=%s',
+                                         (run_id,)).fetchone()['n'], 0)
+            row = forms._owned(conn, root, self.user)
+            raw = row['assist_json']
+            raw['workspace'].setdefault('feedback', {})[run_id] = dict(
+                marks=[dict(mark_id='mark', run_id=run_id, unit_id='section_1:0', unit_digest='stale', text='合成标记')],
+                changes=[dict(mark_id='mark', evidence='合成诊断摘句')])
+            conn.execute('UPDATE authoring_form_drafts SET assist_json=%s WHERE form_draft_id=%s', (Jsonb(raw), root))
+        client = self.client()
+        for api in (general_authoring, skill_test, skill_runs):
+            client.app.include_router(api.router, prefix='/api/v1')
+        base = f'/api/v1/general-authoring/forms/{root}'
+        preview = f'/api/v1/skill-editor/previews/{run_id}'
+        result = f'/api/v1/skill-runs/{run_id}/result-view'
+        with client, patch.object(skill_test, 'get_settings', return_value=replace(self.settings, feature_skill_studio=True)):
+            allowed = client.get(base).json()['data']['workspace']
+            self.assertEqual(allowed['views'][run_id]['units'][0]['text'], '合成正文摘句')
+            for url in (preview, result):
+                self.assertIn('合成正文摘句', client.get(url).text)
+            for withdrawn in ('record', 'reference'):
+                with self.subTest(withdrawn=withdrawn), self.connection() as conn:
+                    if withdrawn == 'record':
+                        conn.execute('UPDATE encounters SET uploaded_by=%s WHERE encounter_id=%s', (self.other, encounter))
+                    else:
+                        conn.execute('UPDATE files SET owner_user_id=%s WHERE file_id=%s', (self.other, file_id))
+                    conn.commit()
+                    denied = client.get(base).json()['data']['workspace']
+                    self.assertNotIn(run_id, denied['views'])
+                    self.assertEqual(denied['feedback'][run_id], {'unavailable': True})
+                    if withdrawn == 'record':
+                        self.assertEqual(denied['materials'], {})
+                    else:
+                        self.assertEqual(denied['materials']['primary']['material_id'], encounter)
+                    legacy = client.put(base + '/assist/trial-rounds', json={'rounds': []})
+                    self.assertEqual(legacy.status_code, 200)
+                    self.assertEqual(legacy.json()['data']['assist'], {'trial_rounds': []})
+                    for url in (preview, result):
+                        response = client.get(url)
+                        self.assertIn(response.status_code, (403, 404))
+                        self.assertNotIn('合成正文摘句', response.text)
+                    if withdrawn == 'record':
+                        conn.execute('UPDATE encounters SET uploaded_by=%s WHERE encounter_id=%s', (self.user, encounter))
+                    else:
+                        conn.execute('UPDATE files SET owner_user_id=%s WHERE file_id=%s', (self.user, file_id))
+            with patch.object(workspace, 'get_settings',
+                              return_value=replace(self.settings, feature_authoring_workspace_writes=False)):
+                readback = client.get(base)
+                self.assertEqual(readback.status_code, 200)
+                self.assertFalse(readback.json()['data']['workspace']['writes_enabled'])
+                for url in (preview, result):
+                    self.assertIn('合成正文摘句', client.get(url).text)
+                for method, url, payload in (
+                    (client.post, '/api/v1/general-authoring/forms/workspaces',
+                     dict(create_request_id=str(uuid4()), adapter_key='record-writing', form=form.model_dump(mode='json'))),
+                    (client.put, base + '/workspace', dict(expected_workspace_revision=0)),
+                    (client.post, base + '/trial-diagnose',
+                     dict(expected_workspace_revision=0, run_id=run_id, mark_ids=[str(uuid4())])),
+                    (client.post, base + '/workspace/runs', request),
+                    (client.post, f"/api/v1/skill-editor/{reservation['skill_id']}/versions/{reservation['version_id']}/preview-stream",
+                     dict(inputs={})),
+                ):
+                    response = method(url, json=payload)
+                    self.assertEqual(response.status_code, 503)
+                    self.assertEqual(response.json()['detail'], 'workspace_writes_disabled')
+                legacy = client.post('/api/v1/general-authoring/forms', json={
+                    'create_request_id': str(uuid4()), 'form': {'name': '旧表单'}})
+                self.assertEqual(legacy.status_code, 200, legacy.text)
 
     def test_unavailable_references_launch_persist_and_remain_visible_after_completion(self):
         from app.services.skill_run_service import _update_run_success

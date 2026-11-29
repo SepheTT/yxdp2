@@ -1,5 +1,5 @@
 """Read-only card projection of the existing authorized formal report."""
-from app.services.check_result_completion import is_check_result
+from app.services.check_result_completion import is_check_result, writing_table_gap_notice
 
 ACTIVE = {'pending', 'queued', 'running', 'retrying', 'cancelling'}
 
@@ -14,7 +14,8 @@ def present_card(conn, link, detail, *, current_user):
     snapshot = detail.get('skill_version_snapshot') or {}
     output_schema = loads_json(snapshot.get('output_schema_json'), {}) or snapshot.get('output_schema') or {}
     from app.services.result_display import is_check_contract, check_result_summary
-    check = is_check_result(report) or is_check_contract(output_schema.get('result_contract') or {})
+    writing = completion.get('record_writing') or {}
+    check = not writing and (is_check_result(report) or is_check_contract(output_schema.get('result_contract') or {}))
     failed = detail['status'] == 'failed'
     failure = detail.get('error')
     card = dict(schema='chat_skill_run_card/v1', link_id=link['link_id'], run_id=run_id,
@@ -64,5 +65,9 @@ def present_card(conn, link, detail, *, current_user):
         card['counts'] = summary['counts']
         card['coverage_note'] = summary['coverage_note']
         card['issues_preview'] = [dict(item, report_href=href) for item in summary['findings'][:2]]
+    if notice := writing_table_gap_notice(writing.get('reading') or {}):
+        card['coverage_note'] = notice
+        if writing.get('partial_delivery') is True and detail['status'] == 'success':
+            card['progress_label'] = completion['label']
     card['can_export'] = bool(detail.get('result_view_source') == 'author')
     return card

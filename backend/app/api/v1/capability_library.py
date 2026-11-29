@@ -13,7 +13,7 @@ router = APIRouter(prefix="/capability-library", tags=["capability-library"])
 
 
 @router.get('/{skill_id}/editor')
-def get_capability_editor_endpoint(skill_id: str, version_id: str = Query(..., min_length=1),
+def get_capability_editor_endpoint(skill_id: str, version_id: str | None = Query(None, min_length=1),
                                   conn=Depends(get_db), current_user: CurrentUser = Depends(get_current_user)):
     try:
         return ok(get_capability_editor(conn, skill_id=skill_id, version_id=version_id, subject=_subject(current_user)))

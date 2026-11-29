@@ -9,7 +9,7 @@ from unittest.mock import patch
 from app.services.material_blocks import record_writing as writing
 from app.services.skill_result_view_service import author_view
 from app.services.tool_loop_budget import ToolLoopBudgetExceeded
-from tests.unit.test_record_writing import engine, original, record_resolver
+from tests.unit.test_record_writing import add_table_gap, engine, original, record_resolver
 
 
 INVALID_JSON = '{"sections":{"context":["SECRET_SYNTHETIC。 [S1]"]}  ]}'
@@ -27,10 +27,16 @@ def synthetic_window_result(case='partial'):
     """Same inputs in baseline and candidate. No DB, external transport or real model."""
     texts = ['用药记录。', '收费记录。', '检查记录。', '补充原文。']
     e = window_engine(texts)
+    if case == 'table_gap':
+        add_table_gap(e)
+        e.draft_batches = [e.subset(e.batches[0], [ref]) for ref in e.batches[0]['mapping']]
 
     def model(messages, tools, **kwargs):
         e.budget.input_sent(messages)
         body = json.loads(messages[1]['content'])
+        if case == 'table_gap':
+            assert body['source_table_gaps'] == [dict(code='table_original_unavailable', page_no=89, unit_id='table')]
+            assert '尚未核实' in messages[0]['content']
         ref = body['materials'][0]['ref']
         if 'drafts' in body:
             if case == 'hard_then_capacity' and body['sections'][0]['key'] == 'ticketing':
@@ -41,6 +47,8 @@ def synthetic_window_result(case='partial'):
                 claim = f'**{heading}** [{ref}]'
             content = '## ' + body['sections'][0]['title'] + '\n' + claim
         elif ref == 'S4':
+            if case in ('table_gap', 'complete'):
+                return dict(content='{"sections":{}}', finish_reason='stop')
             if case == 'cancelled':
                 raise ToolLoopBudgetExceeded('cancelled')
             if case in ('unknown', 'hard_then_capacity'):
@@ -212,6 +220,58 @@ class RecordWritingWindowRecoveryTests(unittest.TestCase):
         self.assertEqual(view['result_completion']['state'], 'incomplete')
         self.assertIn('已送达但尚未整理 5 字', '\n'.join(view['notes']))
         self.assertEqual([s['text'].split('。')[0] for s in view['sections']], ['用药记录', '收费记录', '检查记录'])
+
+    def test_located_table_gap_survives_all_window_requests_and_saved_projection(self):
+        e, result = synthetic_window_result('table_gap')
+        self.assertEqual(result['status'], 'success')
+        saved = result['output_object']['record_writing']
+        self.assertIsNone(saved['stop_reason'])
+        self.assertEqual(saved['reading']['processed_chars'], e.manifest['total_chars'])
+        self.assertFalse(saved['reading']['source_read_complete'])
+        self.assertEqual(saved['reading']['source_table_gaps'],
+            [dict(code='table_original_unavailable', page_no=89, unit_id='table')])
+        view = author_view(result['author_result'])
+        self.assertEqual(view['state_label'], '部分完成')
+        self.assertEqual(view['result_completion']['scope_note'],
+            '本次根据可读取的病历内容整理。第 89 页有一张表未能读取，请核对原页，或重新上传清晰版本。')
+        self.assertEqual(view['result_completion']['record_writing']['sections']['completed'], 3)
+
+    def test_table_gap_batch_exports_and_conversation_use_same_saved_scope(self):
+        from io import BytesIO
+        from docx import Document
+        from openpyxl import load_workbook
+        from app.services.batch_report_service import append_host_accounting
+        from app.services.chat_inline_artifact_service import build_skill_tool_result
+        from app.services.skill_result_view_service import author_rows_xlsx, project_batch_row
+        from app.services.skill_run_card_presentation import present_card
+
+        rows = []
+        for case, label in [('table_gap', '甲'), ('complete', '乙')]:
+            _, result = synthetic_window_result(case)
+            view = author_view(result['author_result'])
+            completion = view['result_completion']
+            rows.append(project_batch_row(dict(state=view['state'], label=label, execution_status='success',
+                result_completion=completion, view=view), writing_batch=True))
+            if case == 'table_gap':
+                notice = completion['scope_note']
+                card = present_card(None, {'link_id': 'link'}, dict(run_id='run', status='success',
+                    result_completion=completion, result_view_source='author',
+                    analysis_result={'output_object': result['output_object']}), current_user=None)
+                self.assertEqual((card['progress_label'], card['coverage_note']), ('部分完成', notice))
+                self.assertEqual((card['result_kind'], card['counts']), ('other', None))
+                tool_result = build_skill_tool_result('试跑', dict(result, run_id='run'))
+                self.assertTrue(tool_result['output'].startswith(notice))
+                self.assertIn('此项尚未核实', tool_result['material_scope'])
+        word = BytesIO()
+        Document().save(word)
+        document = Document(BytesIO(append_host_accounting(word.getvalue(), rows)))
+        body = '\n'.join(p.text for p in document.paragraphs)
+        self.assertIn('共 2 份，1 份完成，1 份部分完成', body)
+        self.assertIn('甲：部分完成。' + notice, body)
+        self.assertNotIn('未发现问题', body)
+        sheet = load_workbook(BytesIO(author_rows_xlsx(result['author_result']['shape'], rows, reader=False))).active
+        self.assertTrue(any(notice in str(cell.value) for cell in sheet[2]))
+        self.assertEqual((sheet[2][1].value, sheet[2][-1].value), ('部分完成', '部分完成'))
 
     def test_completion_keeps_partly_written_status_under_capacity_visibility(self):
         from app.services.runtime_limit_visibility import build_visibility

@@ -2734,7 +2734,7 @@ export function retryPatientRecordPages(id: string, pageNumbers: number[]) {
   });
 }
 export type EncounterRunFilters = {
-  q?: string; encounter_time_from?: string; encounter_time_to?: string;
+  q?: string; number_type?: "medical_record_no"; encounter_time_from?: string; encounter_time_to?: string;
   ready_only?: boolean; skill_id?: string; ran?: "yes" | "no";
 };
 export type EncounterSelectionResult<T> = { items: T[]; total: number; selectable_count: number; returned_count: number; organizing_count?: number };
@@ -3978,6 +3978,7 @@ export type BatchFlowOption = { skill_id: string; version_id: string; object_kin
 export const getBatchFlowOptions = () => requestJson<BatchFlowOption[]>('/general-authoring/batch-flow/options');
 export type AuthoringFormInput = AbilityAuthoringFormInput | WorkflowAuthoringFormInput;
 export type AuthoringFormSummary = {
+  workspace_entry?: string;
   entry_pending?: boolean;
   authoring_profile?:'b1_light/v1';
   questionnaire_progress?: {total:number;confirmed:number;pending?:number;stale?:number;resolved_count?:number;total_instances?:number};
@@ -3995,7 +3996,7 @@ export type AuthoringFormSummary = {
   created_at: string;
   updated_at: string;
 };
-export type AuthoringFormDraft = AuthoringFormSummary & { form: AuthoringFormInput; generation?: AuthoringFormPrepared;
+export type AuthoringFormDraft = AuthoringFormSummary & { workspace?: AuthoringWorkspace; form: AuthoringFormInput; generation?: AuthoringFormPrepared;
   creation_notices?: { questionnaire_source_draft_id?: string; batch_summary_kept?: boolean; batch_summary_candidate?: string;
     retained_author_text?: { label: string; text: string }[] };
   creation_seed?: { entry: AuthoringEntry; sections: Record<AuthoringFormSectionKey, string> };
@@ -4319,6 +4320,79 @@ export function completeAuthoringQuestionnaire(id: string, payload: {expected_re
   return requestJson(formPath(id, 'complete'), {method: 'POST', body: JSON.stringify(payload)});
 }
 
+export type WorkspaceMaterial = { adapter_key: string; material_id: string; material_revision: string; source_revision?: string | null };
+export type WorkspaceSections = { key?: string | null; title: string; source_quotes: string[] }[];
+export type WorkspaceTarget = { version_id: string; run_id: string };
+export type WorkspaceAttempt = { request_key: string; purpose: string; skill_id: string | null;
+  version_id: string | null; run_id: string; status: string; active: boolean; expected_workspace_revision: number;
+  base_run_id?: string | null; reserved?: boolean; complete?: boolean; review_eligible?: boolean; can_revise?: boolean;
+  reference_file_ids?: string[]; shape?: { sections: WorkspaceSections } };
+type WritingReaderPart = { text: string; reason?: string; source_ids?: string[] };
+export type WorkspaceResultUnit = { run_id: string; unit_id: string; unit_digest: string; text: string; source_ids: string[];
+  reader_parts?: WritingReaderPart[] };
+export type AuthoringWorkspace = {
+  adapter_key: string; workspace_revision: number; shape: { sections: WorkspaceSections } | null;
+  materials: Partial<Record<"primary" | "secondary", WorkspaceMaterial | null>>;
+  current: WorkspaceTarget | null; review_target: WorkspaceTarget | null; review_eligible: boolean;
+  current_published?: boolean; current_previously_published?: boolean;
+  writes_enabled?: boolean;
+  attempts: WorkspaceAttempt[];
+  views: Record<string, { units: WorkspaceResultUnit[]; result_digest: string }>;
+  feedback: Record<string, WorkspaceFeedback>;
+  comparison?: { before_run_id: string; after_run_id: string;
+    groups: { key: string; rows: { before: string[]; after: string[]; changed: boolean }[] }[] } | null;
+};
+export type WorkspaceMark = {
+  mark_id: string; run_id: string; unit_id: string | null; unit_digest: string; text: string;
+};
+export type WorkspaceChange = {
+  mark_id: string; before?: string; after?: string; self_before?: string; self_text?: string;
+  choice?: "apply" | "skip" | "self" | null;
+  disposition?: "edit" | "reference" | "material" | "clarify"; evidence?: string; question?: string; answer?: string;
+};
+export type WorkspaceReferenceDelta = { add_file_ids: string[]; remove_file_ids: string[] };
+export type WorkspaceFeedback = {
+  unavailable?: boolean; marks?: WorkspaceMark[]; changes?: WorkspaceChange[]; reference_delta?: WorkspaceReferenceDelta;
+  stale_mark_ids?: string[];
+};
+export type WorkspaceUpdate = Pick<Partial<AuthoringWorkspace>, "shape" | "materials"> & {
+  expected_workspace_revision: number; form?: AbilityAuthoringFormInput;
+  marks?: WorkspaceMark[]; choices?: Pick<WorkspaceChange, "mark_id" | "choice" | "before" | "self_text" | "answer">[];
+  feedback_run_id?: string; reference_delta?: WorkspaceReferenceDelta; review_run_id?: string; cancel_reserved_key?: string;
+};
+export type WorkspaceRun = {
+  request_key: string; expected_workspace_revision: number; purpose: "initial" | "revision" | "material" | "secondary" | "repeat";
+  base_version_id?: string; base_run_id?: string;
+};
+
+export function createAuthoringWorkspace(create_request_id: string, adapter_key: string, form: AbilityAuthoringFormInput) {
+  return requestJson<AuthoringFormDraft>("/general-authoring/forms/workspaces", {
+    method: "POST", body: JSON.stringify({ create_request_id, adapter_key, form }),
+  });
+}
+export function updateAuthoringWorkspace(id: string, payload: WorkspaceUpdate) {
+  return requestJson<AuthoringFormDraft>(`/general-authoring/forms/${encodeURIComponent(id)}/workspace`, {
+    method: "PUT", body: JSON.stringify(payload),
+  });
+}
+export function diagnoseAuthoringWorkspace(id: string, payload: { expected_workspace_revision: number; run_id: string; mark_ids: string[] }) {
+  return requestJson<AuthoringFormDraft>(`/general-authoring/forms/${encodeURIComponent(id)}/trial-diagnose`, {
+    method: "POST", body: JSON.stringify(payload),
+  });
+}
+export async function startAuthoringWorkspaceRun(id: string, payload: WorkspaceRun) {
+  const response = await fetch(`${API_BASE}/general-authoring/forms/${encodeURIComponent(id)}/workspace/runs`, {
+    method: "POST", headers: { ...userHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    if (response.status === 401) handleUnauthorized();
+    const raw = getApiErrorInfo(await response.json().catch(() => null));
+    throw new ApiRequestError(response.status, raw.detail || "试跑未启动", raw.error_code, raw.detail, raw.raw_detail);
+  }
+  return response;
+}
+
 export function createAuthoringForm(payload: CreateAuthoringFormRequest): Promise<AuthoringFormDraft> {
   return requestJson("/general-authoring/forms", { method: "POST", body: JSON.stringify(payload) });
 }
@@ -4506,7 +4580,7 @@ export function confirmAuthoringShape(formDraftId: string, expectedRevision: num
   return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/shape-confirm`,
     { method: 'POST', body: JSON.stringify({ expected_revision: expectedRevision, shape, ...(groupConfirmation ? {group_confirmation: groupConfirmation} : {}) }) });
 }
-export function getCapabilityEditor(skillId: string, versionId: string): Promise<CapabilityLibraryItem['authoring']> {
+export function getCapabilityEditor(skillId: string, versionId?: string): Promise<CapabilityLibraryItem['authoring']> {
   return requestJson(withQuery(`/capability-library/${encodeURIComponent(skillId)}/editor`, { version_id: versionId }), { cache: 'no-store' });
 }
 export function updateAuthoringForm(formDraftId: string, payload: UpdateAuthoringFormRequest): Promise<AuthoringFormDraft> {
@@ -7299,6 +7373,7 @@ export type PacketTrialProgress = {
 };
 export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue> = {
   technical_access?: boolean;
+  workspace_attempt?: { current?: boolean; purpose?: string };
   answer_notice?: string;
   answer_diagnostics?: string[];
   patient_record_report_view?: import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | null;
@@ -11949,7 +12024,7 @@ export type ResultViewHeader = { run_id: string; skill_id: string; skill_version
 export type ResultFieldView = { key: string; label: string; type: 'choice' | 'text' | 'cited_text'; options: string[];
   multi: boolean; value: string | string[]; sources: string[]; unverified: boolean; edit?: ResultEditMark | null };
 export type ResultSectionView = { key: string; title: string; cited: boolean; text: string; sources: string[];
-  unverified: boolean; edit?: ResultEditMark | null; reader_parts?: {text: string; reason?: string}[] };
+  unverified: boolean; edit?: ResultEditMark | null; reader_parts?: WritingReaderPart[] };
 export type AuthorResultView = {
   evidence_review?: {number: number; text: string; reasons: string[]}[];
   supplementary_notes?: string[];
@@ -12313,7 +12388,8 @@ export function createRecordBatchDraft(skillId: string, versionId: string): Prom
 export type EncounterTrialReadiness = {
   run_id: string | null; trial_valid: boolean; reason: string | null; message_zh: string | null;
   publish_reason: string | null; publish_message_zh: string | null;
-  can_approve: boolean; approved: boolean; approval?: { run_id?: string; note?: string | null } | null;
+  can_approve: boolean; approved: boolean; workspace_review_current?: boolean;
+  approval?: { run_id?: string; note?: string | null } | null;
 };
 export function getEncounterTrialReadiness(skillId: string, versionId: string, runId?: string | null): Promise<EncounterTrialReadiness> {
   return requestJson(`/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/encounter-trial-readiness${runId ? `?run_id=${encodeURIComponent(runId)}` : ''}`);

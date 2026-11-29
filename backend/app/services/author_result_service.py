@@ -733,7 +733,9 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
         SEMANTIC_REVIEW_NOTICE, windowed_writing_present, writing_source_audit_present,
         writing_checkpoint_present, writing_without_response_attempts,
     )
-    from app.services.check_result_completion import _record_writing_completion, record_writing_parts, writing_reading_notice
+    from app.services.check_result_completion import (
+        _record_writing_completion, record_writing_parts, writing_has_audited_body, writing_reading_notice,
+    )
     writing, refs, aliases = report['record_writing'], _Refs(), {}
     source_audit = writing_checkpoint_present(writing) or writing_source_audit_present(writing)
     windowed = windowed_writing_present(writing)
@@ -759,14 +761,15 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
 
     writing_parts = record_writing_parts(report, version, run_id=run_id, version_id=version_id,
         read_writing_excerpt=read_writing_excerpt)
-    _, _, parts, _ = writing_parts
+    reading, _, parts, _ = writing_parts
+    show_body = not reading.get('source_table_gaps') or writing_has_audited_body(writing_parts)
     sections, sources = {}, {}
     for part in parts:
         fragments, cited, body_length = [], [], 0
-        marks = {}
+        annotations = {}
         has_blocked_claim = False
         claims = {s['segment_id']: s for s in part['claims']}
-        if part['mapping_valid']:
+        if part['mapping_valid'] and show_body:
             for segment in part['segments']:
                 text = segment['text']
                 if segment.get('kind') == 'structure':
@@ -815,30 +818,35 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
                 cited.extend(sentence_refs)
                 group = '【出处：' + '、'.join(dict.fromkeys(sentence_refs)) + '】' if sentence_refs else ''
                 mark = ''
+                reason = None
                 if status in ('flagged', 'unreviewed'):
                     reason = _writing_check_reason(claim if source_audit or status == 'flagged' else {})
                     mark = '（待核：' + reason + '）'
-                    if reader_parts is not None:
-                        marks[len(fragments)] = (rendered.rstrip() + group, reason, text[len(text.rstrip()):])
+                if reader_parts is not None and (reason or sentence_refs):
+                    annotations[len(fragments)] = (rendered.rstrip() + group, reason,
+                        list(dict.fromkeys(sentence_refs)), text[len(text.rstrip()):])
                 # Preserve original whitespace, even when a citation was the
                 # last thing on a Markdown line or at a sentence boundary.
                 fragments.append(rendered.rstrip() + group + mark + text[len(text.rstrip()):])
-        if not part['completed']:
+        if show_body and not part['completed']:
             failure = '（' + part['generation_failure'] + '）' if part['generation_failure'] else ''
             if body_length:
                 fragments.append('\n\n本节未写完' + failure)
             elif not has_blocked_claim:
                 fragments = ['本节未生成' + failure]
+                annotations.clear()
             elif failure:
                 fragments.append('\n\n本节未生成' + failure)
         sections[part['key']] = ''.join(fragments).strip()
         sources[part['key']] = list(dict.fromkeys(cited))
-        if reader_parts is not None and marks:
+        if reader_parts is not None:
             pieces = []
             for index, fragment in enumerate(fragments):
-                if index in marks:
-                    body, reason, tail = marks[index]
-                    pieces.extend((dict(text=body, reason=reason), dict(text=tail)))
+                if index in annotations:
+                    body, reason, source_ids, tail = annotations[index]
+                    pieces.append(dict(text=body, source_ids=source_ids, **({'reason': reason} if reason else {})))
+                    if tail:
+                        pieces.append(dict(text=tail))
                 else:
                     pieces.append(dict(text=fragment))
             reader_parts[part['key']] = pieces
@@ -849,7 +857,7 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
     reasons = ['本次写作未完成，已生成正文保留；未核实的句子已就地标注。'] if incomplete else []
     notes = [report['platform_rule_change']] if report.get('platform_rule_change') else []
     reading = completion['record_writing']['reading']
-    if windowed and not reading['completed']:
+    if (windowed or reading.get('source_table_gaps')) and not reading['completed']:
         notes.append('原文阅读：' + writing_reading_notice(reading))
     if source_audit:
         notes.append(SEMANTIC_REVIEW_NOTICE if writing.get('semantic_review') is False
@@ -909,6 +917,8 @@ def saved_record_writing_presentation(view, *, run_id=None, version_id=None, rea
         sections[key] = remap_sources(text)
         for piece in reader_parts.get(key, ()):
             piece['text'] = remap_sources(piece['text'])
+            if 'source_ids' in piece:
+                piece['source_ids'] = [remap.get(ref, ref) for ref in piece['source_ids']]
         sources[key] = [remap.get(ref, ref) for ref in projected['sources'].get(key, [])]
     notes = [note for note in view.get('notes') or [] if note != SEMANTIC_REVIEW_NOTICE]
     notes = list(dict.fromkeys([*notes, *projected['notes']]))

@@ -123,18 +123,33 @@ def append_host_accounting(document, rows, *, report_limit_hits=None):
     from collections import Counter
     from io import BytesIO
     from docx import Document
+    from app.services.check_result_completion import writing_table_gap_notice
     from app.services.skill_result_view_service import row_bucket, attention_explanation
     doc = Document(BytesIO(document))
     counts = Counter(row_bucket(r) for r in rows)
-    doc.add_heading('处理记录与检查限制', level=1)
-    doc.add_paragraph(f"对象共 {len(rows)} 个；发现问题 {counts['problem']} 个；需人工 {counts['manual']} 个；"
-                      + (f"运行中 {counts['running']} 个；" if counts['running'] else '') +
-                      f"未完成 {counts['not_finished']} 个；未发现问题 {counts['clear']} 个。以逐对象明细和原文为准。")
+    writing = bool(rows) and all(row.get('result_kind') == 'writing' for row in rows)
+    if writing:
+        partial = sum(((r.get('result_completion') or {}).get('record_writing') or {}).get('partial_delivery') is True
+            for r in rows)
+        unfinished = counts['not_finished'] - partial
+        doc.add_heading('写作完成情况', level=1)
+        doc.add_paragraph(f"共 {len(rows)} 份，{counts['clear']} 份完成，{partial} 份部分完成"
+            + (f"，{unfinished} 份未完成" if unfinished else '')
+            + (f"，{counts['running']} 份运行中" if counts['running'] else '') + '。')
+    else:
+        doc.add_heading('处理记录与检查限制', level=1)
+        doc.add_paragraph(f"对象共 {len(rows)} 个；发现问题 {counts['problem']} 个；需人工 {counts['manual']} 个；"
+                          + (f"运行中 {counts['running']} 个；" if counts['running'] else '') +
+                          f"未完成 {counts['not_finished']} 个；未发现问题 {counts['clear']} 个。以逐对象明细和原文为准。")
     for row in rows:
         explanation = attention_explanation(row.get('view') or {})
         reasons = '；'.join(row.get('reasons') or [])
-        if explanation or reasons:
-            doc.add_paragraph(f"{row['label']}：{explanation or reasons}")
+        reading = ((row.get('result_completion') or {}).get('record_writing') or {}).get('reading') or {}
+        notice = writing_table_gap_notice(reading) if writing else None
+        if writing or explanation or reasons:
+            details = [row.get('display')] if writing else []
+            details.append(notice or explanation or reasons)
+            doc.add_paragraph(f"{row['label']}：" + '。'.join(filter(None, details)))
     if report_limit_hits:
         from app.services.runtime_limit_visibility import safe_build_visibility
         visibility = safe_build_visibility(trace=dict(limit_hits=report_limit_hits))
@@ -655,8 +670,14 @@ def run_report(run_id, request_started_at=None):
             _finish_check_items_report(run_id, claimed, terminal_stamp, owner, schema['result_contract'], profile,
                                        check_summary, started)
             return
-        document, model_name = (generate_decision_document(run_id, projection, report_requirement(schema), limit_hits=limit_hits) if projection is not None
-            else generate_document(run_id, data, report_requirement(schema), limit_hits=limit_hits))
+        if rows and all(row.get('result_kind') == 'writing' for row in rows):
+            requirement = ('这是写作批次。逐份按明细中的状态统计完成、部分完成、未完成。'
+                '写作完成情况栏的材料缺口随对象保留，汇总成功不会改变对象状态。'
+                '\n' + (_custom_requirement(schema) or '简要汇总每份写作的交付情况。'))
+        else:
+            requirement = report_requirement(schema)
+        document, model_name = (generate_decision_document(run_id, projection, requirement, limit_hits=limit_hits) if projection is not None
+            else generate_document(run_id, data, requirement, limit_hits=limit_hits))
         document = append_host_accounting(document, rows)
         from app.services.runtime_limit_visibility import safe_build_visibility
         visibility = safe_build_visibility(trace=dict(limit_hits=limit_hits), run_id=run_id)

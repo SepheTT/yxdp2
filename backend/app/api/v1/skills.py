@@ -485,6 +485,7 @@ def _raise_for_value_error(exc: ValueError) -> None:
         "lift_restriction_forbidden",
         "network_permission_admin_required",
         "batch_admin_publish_required",
+        "workspace_rollback_admin_required",
     }:
         raise HTTPException(status_code=403, detail=raw) from exc
     if raw in {
@@ -495,6 +496,7 @@ def _raise_for_value_error(exc: ValueError) -> None:
         "reference_published_baseline_changed",
         "reference_source_changed_regenerate_required",
         "reference_candidate_already_published",
+        "workspace_rollback_requires_publication",
     }:
         raise HTTPException(status_code=409, detail=raw) from exc
     publish_gate_detail = readiness_http_detail_for_publish_gate_error(exc)

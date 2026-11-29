@@ -188,7 +188,7 @@ class WritingFormContracts(unittest.TestCase):
                 self.assertEqual(projected['writing_section_requirements'], form.writing_section_requirements)
                 self.assertEqual(projected['material_plan']['reading_scope'], {'mode': 'full_bound_source'})
                 self.assertEqual(projected['material_plan']['ledger_mode'], 'not_applicable')
-                self.assertTrue(projected['material_plan']['blocks'])
+                self.assertEqual(projected['material_plan']['blocks'], [])
                 self.assertTrue(projected['material_plan']['limits'])
                 self.assertEqual(projected['template']['variant'], 'general_record_check')
                 self.assertEqual((projected['runtime_mode'], projected['execution_protocol']), ('deep_agent', 'tool_runtime_v1'))

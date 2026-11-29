@@ -23,7 +23,9 @@ def validate_plan(plan, input_schema, *, runtime_mode='deep_agent', execution_pr
         fail('one_required_encounter')
     if runtime_mode != 'deep_agent' or execution_protocol != 'tool_runtime_v1': fail('runtime_mismatch')
     declarations = plan.get('blocks')
-    if not isinstance(declarations, list) or not declarations or len(declarations) > len(BLOCKS): fail('blocks')
+    if (not isinstance(declarations, list) or len(declarations) > len(BLOCKS)
+            or not declarations and plan.get('reading_scope') != {'mode': 'full_bound_source'}):
+        fail('blocks')
     profiles = plan.get('profiles', {})
     if not isinstance(profiles, dict) or any(not isinstance(k, str) or not isinstance(v, list)
         or not v or len(v) > 30 or any(not isinstance(t, str) or not t or len(t) > 100 for t in v) for k,v in profiles.items()):

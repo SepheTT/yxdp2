@@ -1,6 +1,7 @@
 """V1 source checks: synthetic delivery, no semantic model or database."""
 from tests.support import test_env  # noqa: F401
 from copy import deepcopy
+import hashlib
 import unittest
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
@@ -9,7 +10,7 @@ from app.services import author_result_service as author, general_task_service a
 from app.services.check_result_completion import derive, record_writing_parts, for_saved_run
 from app.services.skill_result_view_service import author_view, completion_view
 from app.services.tool_loop_budget import ToolLoopBudget
-from tests.unit.test_record_writing import engine, original, prose, record_resolver, version
+from tests.unit.test_record_writing import add_table_gap, engine, original, prose, record_resolver, version
 
 OPTION = 'record_writing_semantic_review'
 
@@ -47,6 +48,46 @@ def audited(text='甲项已执行。', candidate=None):
 
 
 class WritingDeterministicTests(unittest.TestCase):
+    def test_located_table_gap_preserves_audited_direct_body_and_disables_full_source_proof(self):
+        for candidate, visible, status in (('原文明确未执行。[S1]', True, 'success'),
+                ('甲项不执行。[S9]', False, 'failed'), ('甲项未记录。', False, 'failed')):
+            with self.subTest(candidate=candidate):
+                e = host('原文明确未执行。甲项已执行。')
+                add_table_gap(e)
+                message = e.generation_messages()
+                self.assertIn('尚未核实', message[0]['content'])
+                self.assertEqual(e.batches[0]['body']['source_table_gaps'],
+                    [dict(code='table_original_unavailable', page_no=89, unit_id='table')])
+                self.assertNotIn(writing.MISSING_TOOL, str(e.generation_tools()))
+                generated(e, body(e, candidate))
+                with record_resolver(e):
+                    e.audit_prose()
+                data = result(e)
+                report = data['output_object']
+                self.assertEqual(data['status'], status)
+                completion = derive(report, version=e.version, status=data['status'])
+                self.assertEqual(completion['state'], 'incomplete')
+                self.assertEqual(bool(completion['record_writing'].get('partial_delivery')), visible)
+                view = author.project_record_writing(e.version, report)
+                self.assertTrue(writing.render_author(view).startswith(
+                    '本次根据可读取的病历内容整理。第 89 页有一张表未能读取，请核对原页，或重新上传清晰版本。'))
+                self.assertEqual(bool(view['refs']), visible)
+                self.assertEqual(any(candidate.split('。')[0] in text for text in view['sections'].values()), visible)
+                self.assertEqual(e.coverage.summary()['delivered_chars'], e.manifest['total_chars'])
+                self.assertFalse(e.coverage.summary()['source_read_complete'])
+                request = dict(target='核对', search_terms=['缺项'])
+                with self.assertRaisesRegex(ValueError, 'writing_missing_unchecked'):
+                    e.targeted_check(request)
+                gap = e.manifest['gaps'].pop()
+                proof_body = e.targeted_check(request)
+                alias = proof_body['check_id']
+                e.sent_checks.add(alias)
+                e.checks[alias]['sent_hash'] = hashlib.sha256(writing.encoded(proof_body).encode()).hexdigest()
+                self.assertIsInstance(e.proof(alias), dict)
+                e.manifest['gaps'].append(gap)
+                with self.assertRaisesRegex(ValueError, 'writing_missing_unchecked'):
+                    e.proof(alias)
+
     def test_new_launch_default_version_fallback_explicit_and_strict_bool(self):
         for cfg, incoming, expected in (({}, {}, False), ({OPTION:True}, {}, True),
                 ({OPTION:True}, {OPTION:False}, False), ({OPTION:False}, {OPTION:True}, True)):

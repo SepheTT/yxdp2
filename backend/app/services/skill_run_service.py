@@ -757,6 +757,8 @@ async def stream_skill_run(
     runtime_options: dict[str, Any] | None = None,
     lifecycle_enforcement: str = "active_published",
     run_purpose: str = "production_review",
+    reserved_run_id: str | None = None,
+    expected_material_revision: str | None = None,
 ) -> tuple[str, AsyncGenerator[str, None]]:
     """Execute a formal skill run with audit trail, returning (run_id, stream).
 
@@ -790,7 +792,7 @@ async def stream_skill_run(
         supplementary_files=supplementary_files, case_id=case_id,
     )
     runtime_payload = dict(runtime_options) if isinstance(runtime_options, dict) else {}
-    run_id = str(uuid.uuid4())
+    run_id = reserved_run_id or str(uuid.uuid4())
     from app.services.per_check_packet_contract import reject_external_packet_options
     reject_external_packet_options(runtime_payload)
     skill_run_context = runtime_payload.get("skill_run_context") if isinstance(runtime_payload.get("skill_run_context"), dict) else {}
@@ -940,6 +942,10 @@ async def stream_skill_run(
     if '_packet_execution' in options_payload:
         runtime_payload['_packet_execution'] = options_payload['_packet_execution']
     version_snapshot = build_skill_version_snapshot(version, conn=conn, packet_snapshot=options_payload.get('_packet_execution'))
+    if run_purpose == "studio_eval":
+        source_meta = (loads_json(version.get("authoring_meta_json"), {}) or {}).get("form_source") or {}
+        if source_meta.get("workspace_root_id"):
+            version_snapshot["_workspace_root_id"] = source_meta["workspace_root_id"]
     from app.services.runtime_limits import freeze_version
     version_snapshot['_runtime_limits_enabled'] = True
     if runtime_mode in ('default','deep_agent'):
@@ -969,7 +975,9 @@ async def stream_skill_run(
 
     from app.services.encounter_skill_run_launch import freeze_run
     try:
-        with freeze_run(conn, run_id, encounter_input) if encounter_input else nullcontext():
+        with freeze_run(conn, run_id, encounter_input, **(
+                {"expected_material_revision": expected_material_revision} if expected_material_revision else {}
+        )) if encounter_input else nullcontext():
             if encounter_input:
                 # This runs on the event loop. A record row held by a request whose own commit waits
                 # for the loop would never be released, so a busy record fails fast instead of

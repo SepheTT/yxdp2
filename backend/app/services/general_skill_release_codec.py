@@ -218,7 +218,8 @@ def project_form_source(raw: Any) -> dict:
     result = _inventory(value, frozenset({
         'assembler_version', 'processing', 'choices', 'source_text', 'table_checks', 'decision_authoring'}), frozenset({
         'form_draft_id', 'session_id', 'source_revision', 'source_hash', 'candidate_hash', 'checks_source',
-        'checks_review_hash', 'external_assets', 'route', 'prepared_asset_digest', 'confirmed', 'preserved_runtime', 'runtime_bridge'}), 'form_source')
+        'checks_review_hash', 'external_assets', 'route', 'prepared_asset_digest', 'confirmed', 'preserved_runtime',
+        'runtime_bridge', 'workspace_root_id'}), 'form_source')
     if 'runtime_bridge' in value:
         # Presence selects bridge approval/routing. Only the schema is portable;
         # generation/checkpoint identities belong to source-local provenance.
