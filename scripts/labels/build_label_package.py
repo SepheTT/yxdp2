@@ -100,16 +100,19 @@ def _json_records(stream, envelope):
             if reader.peek() != '"':
                 raise ValueError('label_json_invalid_envelope')
             key = reader.value()
-            if key in fields:
-                raise ValueError('label_json_duplicate_envelope_field')
-            fields.add(key)
+            if key in ('说明书', 'meta', '分类树'):
+                if key in fields:
+                    raise ValueError('label_json_duplicate_envelope_field')
+                fields.add(key)
             reader.consume(':')
             if key == '说明书':
                 for record in reader.array():
                     count += 1
                     yield record
-            else:
+            elif key in ('meta', '分类树'):
                 envelope[key] = reader.value()
+            else:
+                reader.value()
             if reader.peek() == '}':
                 break
             reader.consume(',')
@@ -130,11 +133,10 @@ def _version(main):
 
 
 def _classification_tree(nodes):
-    paths, ingredients = set(), {}
+    ingredients = {}
 
     def visit(node, parent):
         path = (*parent, node['分类名称'])
-        paths.add(path)
         for component in node.get('成分', []):
             ingredients.setdefault(component['成分名称'], set()).add(path)
         for child in node.get('子分类', []):
@@ -142,24 +144,20 @@ def _classification_tree(nodes):
 
     for node in nodes:
         visit(node, ())
-    return paths, ingredients
+    return ingredients
 
 
-def _flat_categories(record, tree, stem):
-    paths, components = tree
+def _category_text(levels, ingredient):
+    lines = [(key, value) for key, value in zip(CLASS_FIELDS[:3], levels) if value]
+    if deeper := [value for value in levels[3:] if value]:
+        lines.append(('更深层级', ' > '.join(deeper)))
+    if ingredient:
+        lines.append(('成分', ingredient))
+    return '\n'.join(f'{key}：{value}' for key, value in lines)
+
+
+def _flat_categories(record):
     categories, ingredients, lines = [], [], []
-
-    def add(levels, ingredient=None, ingredient_id=None):
-        # The searchable index has three levels. The evidence text keeps deeper levels.
-        indexed_levels = (*levels[:3], None, None, None)[:3]
-        categories.append((*indexed_levels, ingredient_id))
-        line = [(key, value) for key, value in zip(CLASS_FIELDS[:3], levels) if value]
-        if deeper := [value for value in levels[3:] if value]:
-            line.append(('更深层级', ' > '.join(deeper)))
-        if ingredient:
-            line.append(('成分', ingredient))
-        lines.append('\n'.join(f'{key}：{value}' for key, value in line))
-
     for path in record.get('分类路径') or ():
         ingredient_id = path.get('成分ID')
         ingredient = path.get('成分名称') or path.get('成分')
@@ -167,22 +165,30 @@ def _flat_categories(record, tree, stem):
             ingredients.append((ingredient_id, ingredient, path.get('英文名称')))
         levels = [path.get(key) for key in CLASS_FIELDS[:3]]
         if any(levels):
-            add([*levels, *(path.get('更深层级') or ())], ingredient, ingredient_id)
+            categories.append((*levels, ingredient_id))
+            lines.append(_category_text([*levels, *(path.get('更深层级') or ())], ingredient))
 
-    basis = '导出分类路径'
-    if not categories:
-        printed = tuple(part.strip() for part in (record.get('分类') or '').split('>'))
+    text = ('分类来源：导出分类路径\n' + '\n\n'.join(dict.fromkeys(lines))) if lines else None
+    return list(dict.fromkeys(categories)), ingredients, [('分类路径', text)] if text else []
+
+
+def _tree_references(conn, nodes):
+    from app.services.material_blocks.label_catalog import name_form
+
+    components = _classification_tree(nodes)
+    if not components:
+        return
+    unclassified = conn.execute(
+        "SELECT label_id,generic_name FROM labels WHERE NOT EXISTS "
+        "(SELECT 1 FROM sections WHERE sections.label_id=labels.label_id AND section='分类路径') "
+        "ORDER BY labels.rowid")
+    for label_id, name in unclassified:
+        stem = name_form(name)[0]
         reverse = components.get(stem, ())
-        if printed in paths:
-            add(printed)
-            basis = '导出分类字段'
-        elif len(reverse) == 1:
-            # An ingredient's tree placement does not establish the product's classification.
-            add(next(iter(reverse)), stem)
-            return [], ingredients, [('分类树参考',
-                '来源：导出分类树，按说明书通用名去剂型后匹配。该索引未核实本产品分类。\n' + lines[-1])], None
-    text = ('分类来源：' + basis + '\n' + '\n\n'.join(dict.fromkeys(lines))) if lines else None
-    return list(dict.fromkeys(categories)), ingredients, [('分类路径', text)] if text else [], basis
+        if len(reverse) == 1:
+            text = ('来源：导出分类树，按说明书通用名去剂型后匹配。该索引未核实本产品分类。\n'
+                    + _category_text(next(iter(reverse)), stem))
+            yield label_id, text
 
 
 def _flat_approvals(record):
@@ -200,57 +206,54 @@ def _flat_approvals(record):
         yield ordinal, next(iter(matched)) if len(matched) == 1 else None, kind, number, original
 
 
-def _flat_specs(record):
-    raw = _cell(record.get('规格'))
+def _flat_specification_variants(record, raw):
     if not raw:
         return []
-    # Some split specs lose decimal prefixes. Keep the full printed value and only
-    # add alternatives that can be located in it without cutting a number or unit.
+    # Display only. Some splits lose decimal prefixes or refer to a kit component.
     printed = re.sub(r'\s+', '', unicodedata.normalize('NFKC', raw)).casefold()
-    specs = [raw]
+    variants = []
     for spec in record.get('规格列表') or ():
         value = _cell(spec.get('规格'))
-        if value and value not in specs:
+        if value and value != raw and value not in variants:
             part = re.sub(r'\s+', '', unicodedata.normalize('NFKC', value)).casefold()
             if re.search(r'(?<![0-9.])' + re.escape(part) + r'(?![a-z0-9.%/:])', printed):
-                specs.append(value)
-    return list(enumerate(specs, 1))
+                variants.append(value)
+    return variants
 
 
-def _flat_record(record, tree, category_counts):
+def _flat_record(record):
     from app.services.material_blocks.label_catalog import name_form
 
     website, record_id, name = (_cell(record.get(key)) for key in ('来源网站', '记录ID', '通用名称'))
     primary = record.get('是否主版本')
     if not all((website, record_id, name)) or not (type(primary) is bool or primary in ('是', '否')):
         raise ValueError('label_source_invalid')
-    stem, form, _ = name_form(name)
+    _, form, _ = name_form(name)
     version = _version(record)
     identity = [_cell(record.get(key)) or (form if key == '剂型' else None) for key in IDENTITY_FIELDS]
-    categories, ingredients, category_sections, basis = _flat_categories(record, tree, stem)
+    categories, ingredients, category_sections = _flat_categories(record)
     sections = [(key, record[key]) for key in FLAT_SECTION_FIELDS
                 if isinstance(record.get(key), str) and record[key].strip()]
     sections.extend(category_sections)
     conclusion = (record.get('质检') or {}).get('结论') or '未提供'
-    if category_sections and conclusion in ('通过', '已修正'):
-        category_counts[basis or '分类树参考'] += 1
     # The existing reader gives items priority. Keep the reviewed whole section
     # authoritative, and read structured items only where there is no whole section.
     whole = {key for key, _ in sections}
     items = [(item['字段名'], item['条目序号'], item.get('内容'), item.get('表格JSON'))
              for item in record.get('章节条目') or ()
              if item['字段名'] in FLAT_SECTION_FIELDS and item['字段名'] not in whole]
+    raw_spec = _cell(record.get('规格'))
     return dict(website=website, label_id=f'{website}:{record_id}', record_id=record_id,
                 qc_result=conclusion, identity=identity, version=version, sections=sections,
-                items=items, specs=_flat_specs(record), approvals=_flat_approvals(record),
+                items=items, specs=[(1, raw_spec)] if raw_spec else [], approvals=_flat_approvals(record),
+                source_category=_cell(record.get('分类')),
+                specification_variants=_flat_specification_variants(record, raw_spec),
                 ingredients=ingredients, categories=categories)
 
 
-def _export_records(source, source_info):
+def _export_records(source, source_info, envelope):
     """Read either the nested export or the flat reviewed export."""
-    envelope, category_counts = {}, Counter()
     flat = None
-    tree = (set(), {})
     with source.open(encoding='utf-8-sig') as stream:
         if source.suffix.lower() == '.jsonl':
             # Per-record JSONL has no export envelope, so its database name remains unknown.
@@ -261,12 +264,10 @@ def _export_records(source, source_info):
             is_flat = '主表' not in record
             if flat is None:
                 flat = is_flat
-                if flat:
-                    tree = _classification_tree(envelope.get('分类树') or ())
             elif is_flat != flat:
                 raise ValueError('label_json_mixed_record_formats')
             if flat:
-                yield _flat_record(record, tree, category_counts)
+                yield _flat_record(record)
                 continue
             main = record['主表']
             website, record_id = main['来源网站'], str(main['记录ID'])
@@ -294,11 +295,9 @@ def _export_records(source, source_info):
     meta = envelope.get('meta') or {}
     source_info['database'] = meta.get('db')
     if flat:
-        if '分类树' in envelope and not tree[0] and envelope['分类树']:
-            raise ValueError('label_json_classification_tree_must_precede_records')
         source_info.update(format='flat_jsonl' if source.suffix.lower() == '.jsonl' else 'flat_json',
                            files=[{'name': source.name}], exported_at=meta.get('导出时间'),
-                           declared_labels=meta.get('说明书数'), classification=dict(sorted(category_counts.items())))
+                           declared_labels=meta.get('说明书数'))
 
 
 def _cell(value):
@@ -407,6 +406,7 @@ def build(source, out, *, package_version):
     if out.is_symlink() or out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise FileExistsError(out)
     source_info = dict(database=None, websites=[])
+    envelope = {}
     if excel:
         input_files = [{'name': p.name, 'sha256': _sha256(p)} for p in sources]
         source_info.update(format='xlsx', files=input_files,
@@ -417,7 +417,7 @@ def build(source, out, *, package_version):
         records = _excel_records(sources)
     else:
         input_sha256 = _sha256(sources[0])
-        records = _export_records(sources[0], source_info)
+        records = _export_records(sources[0], source_info, envelope)
     skipped, websites, seen = Counter(), set(), set()
     # Publish the manifest and database together with one same-filesystem rename.
     with tempfile.TemporaryDirectory(prefix='.label-build-', dir=out.parent) as workspace:
@@ -448,6 +448,9 @@ def build(source, out, *, package_version):
                                                     PRIMARY KEY(label_id,ingredient_id));
                     CREATE TABLE label_categories (label_id TEXT, level_one TEXT, level_two TEXT,
                                                    level_three TEXT, ingredient_id TEXT);
+                    CREATE TABLE label_source_metadata (
+                        label_id TEXT PRIMARY KEY, source_category TEXT,
+                        classification_tree_reference TEXT, specification_variants_json TEXT);
                     CREATE INDEX labels_name ON labels(generic_name);
                     CREATE INDEX approvals_number ON approvals(approval_number);
                 ''')
@@ -485,9 +488,23 @@ def build(source, out, *, package_version):
                                      (label_id, ingredient_id))
                     conn.executemany('INSERT INTO label_categories VALUES (?,?,?,?,?)',
                                      [(label_id, *category) for category in record['categories']])
+                    source_category = record.get('source_category')
+                    variants = record.get('specification_variants')
+                    if source_category or variants:
+                        conn.execute('INSERT INTO label_source_metadata '
+                                     '(label_id,source_category,specification_variants_json) VALUES (?,?,?)',
+                                     (label_id, source_category, json.dumps(variants, ensure_ascii=False) if variants else None))
+                flat = source_info.get('format', '').startswith('flat_json')
+                if flat:
+                    # Read the tree only after the envelope is consumed, regardless of key order.
+                    conn.executemany('INSERT INTO label_source_metadata '
+                                     '(label_id,classification_tree_reference) VALUES (?,?) '
+                                     'ON CONFLICT(label_id) DO UPDATE SET '
+                                     'classification_tree_reference=excluded.classification_tree_reference',
+                                     _tree_references(conn, envelope.get('分类树') or ()))
                 counts = {table: conn.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]
                           for table in ('labels', 'sections', 'items', 'approvals', 'ingredients')}
-                if excel or source_info.get('format', '').startswith('flat_json'):
+                if excel or flat:
                     counts.update(
                         primary_labels=conn.execute('SELECT COUNT(*) FROM labels WHERE is_primary=1').fetchone()[0],
                         approval_numbers=conn.execute('SELECT COUNT(DISTINCT approval_number) FROM approvals').fetchone()[0],
@@ -496,6 +513,15 @@ def build(source, out, *, package_version):
                             'WHERE COALESCE(level_one,level_two,level_three) IS NOT NULL').fetchone()[0],
                         nonempty_sections=dict(conn.execute('SELECT section,COUNT(*) FROM sections GROUP BY section')),
                     )
+                if flat:
+                    source_categories, tree_references = conn.execute(
+                        'SELECT COUNT(source_category),COUNT(classification_tree_reference) FROM label_source_metadata'
+                    ).fetchone()
+                    source_info['classification'] = {
+                        '导出分类路径': counts['classified_labels'],
+                        '来源网站分类（详情）': source_categories,
+                        '分类树参考（详情）': tree_references,
+                    }
         finally:
             conn.close()
         source_info['websites'] = sorted(websites)

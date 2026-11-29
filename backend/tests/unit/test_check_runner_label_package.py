@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 import hashlib
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,7 @@ import unittest
 from unittest.mock import patch
 
 from app.services import label_library as labels
-from scripts.labels.build_label_package import _JSONStream, build
+from scripts.labels.build_label_package import _JSONStream, _json_records, build
 
 
 class PackageTest(unittest.TestCase):
@@ -290,7 +291,7 @@ class PackageTest(unittest.TestCase):
 
     def test_flat_export_preserves_versions_sections_and_verified_approvals(self):
         main = dict(self.records[0]['主表'], 是否主版本=True, 版本组='group-a',
-                    规格='（1）0.25g；（2）0.5g',
+                    规格='口服液每支装10ml；片剂；每片重0.5g',
                     批准文号='0.25g国药准字H20030907国药准字H20030908；进口药品注册标准 JX20090049')
         older = dict(main, 记录ID='2', 是否主版本=False, 用法用量='旧版原文',
                      批准文号='进口药品注册证号H20030909')
@@ -319,7 +320,12 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(package.section('site_a:1', '批准文号'), main['批准文号'])
         self.assertEqual([item['content'] for item in package.section('site_a:1', '警告')],
                          ['表格原文', '同名章节的另一条'])
-        self.assertEqual(package.browse_detail('site_a:1')['specs'], [main['规格'], '0.5g'])
+        self.assertEqual(package.find(dict(product, specification='0.5g'), ['规格'])['selection']['level'], 'name')
+        self.assertEqual(package.find(dict(product, specification=main['规格']), ['规格'])['selection']['level'],
+                         'name_spec')
+        detail = package.browse_detail('site_a:1')
+        self.assertEqual(detail['specs'], [main['规格']])
+        self.assertEqual(detail['source_metadata']['specification_variants'], ['0.5g'])
         for number, label_id in [('H20030907', 'site_a:1'), ('H20030908', 'site_a:1'),
                                  ('H20030909', 'site_a:2'), ('JX20090049', None), ('H20030910', None)]:
             with self.subTest(approval=number):
@@ -348,33 +354,51 @@ class PackageTest(unittest.TestCase):
              '成分ID': 'explicit-1', '成分': '甲药', '更深层级': ['甲子类']},
             {'一级分类': '大类', '三级分类': '另一实录类', '成分ID': 'explicit-1', '成分': '甲药'},
         ]
-        self.source.write_text(json.dumps({'分类树': tree, '说明书': records}), encoding='utf-8')
+        self.source.write_text(json.dumps({'说明书': records, '分类树': tree}), encoding='utf-8')
         package = self.package()
         path = lambda i: package.section(f'site_a:{i}', '分类路径')
         self.assertIn('分类来源：导出分类路径', path(1))
         self.assertIn('更深层级：甲子类', path(1))
         self.assertIn('三级分类：另一实录类', path(1))
         self.assertNotIn('三级分类：乙类', path(1))
-        self.assertIn('分类来源：导出分类字段', path(2))
-        self.assertIn('三级分类：乙类', path(2))
+        self.assertIsNone(path(2))
+        self.assertEqual(package.browse_detail('site_a:2')['source_metadata']['source_category'],
+                         '大类 > 小类 > 乙类')
         self.assertIsNone(path(3))
-        hint = package.section('site_a:3', '分类树参考')
+        self.assertIsNone(package.section('site_a:3', '分类树参考'))
+        checked = package.find(dict(name='甲药片'), ['分类树参考'])
+        self.assertEqual(checked['reason_codes'], ['section_heading_missing'])
+        self.assertEqual(checked['results'], [])
+        hint = package.browse_detail('site_a:3')['source_metadata']['classification_tree_reference']
         self.assertIn('该索引未核实本产品分类', hint)
         self.assertIn('三级分类：甲类', hint)
         self.assertIsNone(path(4))
-        self.assertIsNone(package.section('site_a:4', '分类树参考'))
+        self.assertIsNone(package.browse_detail('site_a:4')['source_metadata']['classification_tree_reference'])
         self.assertEqual(package.browse_detail('site_a:3')['ingredients'], [])
-        self.assertEqual(self.manifest()['counts']['classified_labels'], 2)
+        self.assertEqual(self.manifest()['counts']['classified_labels'], 1)
+        early_tree = self.root / 'tree-first'
+        self.source.write_text(json.dumps({'分类树': tree, '说明书': records}), encoding='utf-8')
+        rebuilt = build(self.source, early_tree, package_version='test-v1')
+        self.assertEqual(rebuilt['sqlite_sha256'], self.manifest()['sqlite_sha256'])
+
+    def test_json_envelope_keeps_only_fields_used_by_builder(self):
+        data = {'extra_before': {'ignored': 'a' * 1024}, '说明书': [{'kept': 1}],
+                'extra_after': ['b' * 1024], 'meta': {'说明书数': 1}}
+        envelope = {}
+        self.assertEqual(list(_json_records(StringIO(json.dumps(data)), envelope)), data['说明书'])
+        self.assertEqual(envelope, {'meta': data['meta']})
 
     def test_truncated_flat_export_and_wrong_count_never_publish(self):
         row = dict(self.records[0]['主表'], 是否主版本=True, 质检={'结论': '通过'})
         data = json.dumps({'meta': {'说明书数': 2}, '说明书': [row]}, ensure_ascii=False)
         for bad_data, error in [(data[:-1], 'label_json_invalid_envelope'),
                                 (data + ' x', 'label_json_invalid_envelope'),
-                                (data, 'label_json_record_count_mismatch')]:
+                                (data, 'label_json_record_count_mismatch'),
+                                ('{"extra":"' + 'x' * 8192 + '","说明书":[]}', 'label_json_value_too_large')]:
             with self.subTest(error=error):
                 self.source.write_text(bad_data, encoding='utf-8')
-                with self.assertRaisesRegex(ValueError, error):
+                with patch.object(_JSONStream, 'chunk_size', 256), patch.object(_JSONStream, 'max_value_size', 4096), \
+                        self.assertRaisesRegex(ValueError, error):
                     build(self.source, self.out, package_version='flat-test')
                 self.assertFalse(self.out.exists())
                 self.assertFalse(list(self.root.glob('.label-build-*')))

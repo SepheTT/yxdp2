@@ -222,6 +222,16 @@ class Package:
                                  items=[dict(item_no=item['item_no'], content=item['content'],
                                              table_rows=_browse_table(item.get('table_json')))
                                         for item in value] if isinstance(value, list) else []))
+        # Older packages have no display-only metadata table.
+        if self.conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                             "AND name='label_source_metadata'").fetchone():
+            metadata = self.conn.execute(
+                'SELECT source_category,classification_tree_reference,specification_variants_json '
+                'FROM label_source_metadata WHERE label_id=?', (label_id,)).fetchone()
+            if metadata:
+                category, reference, variants = metadata
+                product['source_metadata'] = dict(source_category=category, classification_tree_reference=reference,
+                                                  specification_variants=json.loads(variants) if variants else [])
         return dict(product, sections=sections, package_version=self.version)
 
     def vocabulary(self):

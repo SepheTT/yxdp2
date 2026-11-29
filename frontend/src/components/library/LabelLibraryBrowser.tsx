@@ -150,6 +150,19 @@ export default function LabelLibraryBrowser({ info }: { info: LabelLibraryPackag
                   <dt className="text-muted-foreground">{name}</dt><dd className="min-w-0 break-words whitespace-pre-wrap">{value || '未提供'}</dd>
                 </div>)}
               </dl>
+              {detail.source_metadata ? <details className="file-detail-metadata">
+                <summary className="file-detail-metadata-summary">来源参考（仅供查阅）</summary>
+                <dl className="file-detail-metadata-body space-y-2">
+                  {([
+                    ['来源网站分类', detail.source_metadata.source_category],
+                    ['分类树参考', detail.source_metadata.classification_tree_reference],
+                    ['规格拆分', detail.source_metadata.specification_variants.join('、')],
+                  ] as const).filter(([, value]) => value).map(([name, value]) => <div key={name}>
+                    <dt className="text-muted-foreground">{name}</dt>
+                    <dd className="whitespace-pre-wrap break-words">{value}</dd>
+                  </div>)}
+                </dl>
+              </details> : null}
               {detail.sections.length === 0 ? <p>这份说明书没有章节内容。</p> : detail.sections.map((section) =>
                 <details open key={`${detail.label_id}:${section.section}`} className="file-detail-metadata">
                   <summary className="file-detail-metadata-summary">{section.section}</summary>
