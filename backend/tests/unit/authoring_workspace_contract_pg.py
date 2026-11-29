@@ -24,13 +24,20 @@ from app.services import authoring_workspace_document as document
 from app.services import authoring_workspace_service as workspace
 from app.services import authoring_workspace_table as table
 from app.services import general_authoring_service as apply_owner
+from app.services import packet_v2_contract as packet_v2
+from app.services.patient_record_snapshots import authoring_bridge_sources
 from app.services import skill_reference_scope_service as refs
 from app.services import skill_run_router_service as run_router
 from app.services import workspace_material_binding as bindings
 from app.services.authoring_form_assembler import form_candidate_hash
 from app.services.authoring_light import DEFAULTS
+from app.services.per_check_packet_contract import validate_packet_declaration
 from app.services.tool_runtime.ordinary_file_authoring import FileRuntime, READ
+from tests.support.b2_configuration import CAPACITY
 from tests.unit import test_authoring_form_compile_pg as fixture
+from tests.unit import test_patient_record_api as record_api
+from tests.unit import test_patient_record_p2m1_pg as record_fixture
+from tests.unit.test_authoring_runtime_bridge import checkpoint, confirmation
 
 
 def install_cases(test_class, adapters, cases, groups):
@@ -39,23 +46,26 @@ def install_cases(test_class, adapters, cases, groups):
     if declared != set(cases):
         raise AssertionError(f'workspace fixture pairs: expected {declared!r}, got {set(cases)!r}')
 
-    def method(check, key, facts):
+    def method(check, key, variant, facts):
         def test(self):
-            check(self, key, deepcopy(facts))
+            check(self, key, variant, deepcopy(facts))
         return test
 
     for key, variant in sorted(declared, key=lambda pair: (pair[0], pair[1] or '')):
         for group, check in groups.items():
-            setattr(test_class, f'test_{group}_{key}/{variant or "default"}', method(check, key, cases[key, variant][group]))
+            setattr(test_class, f'test_{group}_{key}/{variant or "default"}',
+                    method(check, key, variant, cases[key, variant][group]))
 
 
 class FrozenWorkspacePG:
     setUpClass = classmethod(fixture.FormCompilePGTests.setUpClass.__func__)
     tearDownClass = classmethod(fixture.FormCompilePGTests.tearDownClass.__func__)
     connection = fixture.FormCompilePGTests.connection
+    encounter = record_api.PatientRecordApiTests.encounter
 
     def setUp(self):
         fixture.FormCompilePGTests.setUp(self)
+        self.owner = self.user
         self.other = 'workspace-peer-' + uuid4().hex
         self.admin = 'workspace-admin-' + uuid4().hex
         self.department = '合成部门'
@@ -99,6 +109,14 @@ class FrozenWorkspacePG:
                 (file_id, name, str(path), self.user, str(path.relative_to(storage)), sha256(data).hexdigest(), len(data)))
         return file_id
 
+    def upload(self):
+        client = record_api.PatientRecordApiTests.client(self)
+        return record_api.PatientRecordApiTests.upload(self, client)
+
+    def record(self):
+        encounter, version = record_fixture.PatientRecordM1PGTests.readable(self, for_run=True)
+        return {'encounter_id': encounter, 'version_id': version}
+
     def reference_file(self, conn):
         file_id = self.asset('reference.md', '合成参考原文。'.encode())
         doc_id = str(uuid4())
@@ -134,7 +152,7 @@ class FrozenWorkspacePG:
         result['trace']['knowledge_grounding'] = result['knowledge_grounding']
         return result
 
-    def freeze(self, conn, key, *, text, report=None, shape=None, reference=False, purpose='studio_eval', run_identifier=None):
+    def freeze(self, conn, key, *, text, variant, report=None, shape=None, reference=False, purpose='studio_eval', run_identifier=None):
         """Install the saved JSON written by the hosts; all subsequent reads use real owners."""
         root_id, source_id, request_key, session_id, skill_id, version_id, run_id = [str(uuid4()) for _ in range(7)]
         run_id = run_identifier or run_id
@@ -148,7 +166,9 @@ class FrozenWorkspacePG:
                   workspace_revision=1, materials={}, feedback={}, active_attempt_key=request_key, shape=shape, review_target=None,
                   current={'run_id': run_id, 'version_id': version_id})
         source_metadata = {}
-        version_columns = {'logic_notes': text, 'output_schema_json': '{}'}
+        version_columns = dict(logic_notes=text, output_schema_json='{}', input_schema_json='{}',
+                               skill_config_json='{}', runtime_mode='default', execution_protocol='tool_runtime_v1',
+                               bundle_root_path=None, runtime_adapter=None)
         run_options = {}
         input_files = []
         primary_id = None
@@ -212,14 +232,37 @@ class FrozenWorkspacePG:
             source['confirmed_checklist_hash'] = refs.digest(source_metadata['confirmed_checklist'])
             generation['checks'] = source_metadata['confirmed_checklist']['checks']
         if key == checking.KEY:
-            checkpoint = dict(body=text, original_digest=refs.digest(text), display={}, declarations={},
+            authored = checkpoint('laboratory')
+            confirmed = confirmation(authored, 'laboratory', columns=False)
+            caps = authoring_bridge_sources(conn, user_id=self.user, is_admin=False)
+            pdf_source = next(source for source in caps['sources'] if source.get('source_kind') == 'pdf'
+                              and source.get('pdf_tables'))
+            confirmed['target']['source_id'] = pdf_source['id']
+            confirmed['background_source_ids'] = []
+            caps['packet_runtime'] = dict(packet_v2.approved_generation_defaults(CAPACITY['packet_v2']['authoring_defaults']),
+                                          model='synthetic-approved-runtime')
+            confirmed.update(object_unit=variant, capabilities_hash=bridge.capabilities_hash(caps))
+            compiled = bridge.compile_bridge(authored, confirmed, caps, name=form.name)
+            spec = compiled['candidate']['skill_spec']
+            bundle = Path(get_settings().storage_root) / 'bundles' / version_id
+            for file in spec['bundle_files']:
+                path = bundle / file['path']
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(file['content'], encoding='utf-8')
+            version_columns.update(logic_notes=spec['system_prompt'], output_schema_json=json.dumps(spec['output_schema']),
+                                   input_schema_json=json.dumps(spec['input_schema']), runtime_mode=spec['runtime_mode'],
+                                   execution_protocol=spec['execution_protocol'],
+                                   bundle_root_path=str(bundle),
+                                   runtime_adapter=spec['runtime_mode'],
+                                   skill_config_json=json.dumps(apply_owner._draft_skill_config(compiled['candidate'])))
+            saved_checkpoint = dict(body=text, original_digest=refs.digest(text), display={}, declarations={},
                 core_rules=[dict(key=name, core_answer=answer) for name, answer in DEFAULTS.items()],
                 general_policy_binding={}, platform_policy_binding={}, metadata_hash=refs.digest(text))
-            source_metadata['workspace_checkpoint'] = checkpoint
-            candidate = dict(resources=[dict(file_id=source_file[0], role='reference')] if reference else [],
-                skill_spec=dict(system_prompt=text, bundle_files=[dict(path=bridge.RULES_PATH, content=text)]))
+            source_metadata['workspace_checkpoint'] = saved_checkpoint
+            candidate = {**compiled['candidate'], 'resources': [dict(file_id=source_file[0], role='reference')]
+                         if reference else []}
             source['candidate_hash'] = form_candidate_hash(candidate)
-            marker = dict(generation_key='frozen', checkpoint_id='frozen', checkpoint_hash=bridge.effective_checkpoint_hash(checkpoint))
+            marker = dict(generation_key='frozen', checkpoint_id='frozen', checkpoint_hash=bridge.effective_checkpoint_hash(saved_checkpoint))
             source['runtime_bridge'] = marker
             generation.update(bridge_version=bridge.VERSION, bridge_source=source, candidate=candidate, **marker)
 
@@ -233,17 +276,23 @@ class FrozenWorkspacePG:
                 VALUES (%s,%s,%s,%s,%s,%s,%s)""",
                 (draft_id, self.user, str(uuid4()), forms.FORM_SCHEMA_VERSION, Jsonb(raw), Jsonb(saved), Jsonb(assist)))
         conn.execute("""INSERT INTO skills(skill_id,skill_name,skill_code,skill_category,applicable_review_type,status,
-            owner_user_id,updated_by,created_at,updated_at)
-            VALUES(%s,'合成合同',%s,'general','general','published',%s,%s,'test','test')""",
+            owner_user_id,updated_by,execution_profile,skill_scope,created_at,updated_at)
+            VALUES(%s,'合成合同',%s,'general','general','published',%s,%s,'general_flexible','general','test','test')""",
             (skill_id, apply_owner._stable_skill_code(session_id), self.user, self.user))
         members = [refs.member(conn, source_file[1], binding_scope='full')] if reference else []
         basis_source = dict(source, skill_id=skill_id, version_id=version_id) if key == checking.KEY else source
         basis = dict(schema_version=refs.SCHEMA, hash=refs.scope_hash(members), members=members, source=basis_source, baseline={})
-        meta = dict(form_source=source, general_authoring_draft_id=session_id, reference_basis=basis)
+        meta = dict(form_source=source, general_authoring_draft_id=session_id, reference_basis=basis, evidence_required=True)
         conn.execute("""INSERT INTO skill_versions(skill_version_id,skill_id,version_label,logic_notes,output_schema_json,
-            authoring_meta_json,is_published,created_at)
-            VALUES(%s,%s,'1',%s,%s,%s,0,'test')""",
-            (version_id, skill_id, version_columns['logic_notes'], version_columns['output_schema_json'], json.dumps(meta)))
+            input_schema_json,skill_config_json,runtime_mode,execution_protocol,bundle_root_path,runtime_adapter,
+            authoring_meta_json,is_published,runtime_status,created_at)
+            VALUES(%(version_id)s,%(skill_id)s,'1',%(logic_notes)s,%(output_schema_json)s,%(input_schema_json)s,
+                %(skill_config_json)s,%(runtime_mode)s,%(execution_protocol)s,%(bundle_root_path)s,%(runtime_adapter)s,
+                %(authoring_meta_json)s,0,'ready','test')""",
+            dict(version_columns, version_id=version_id, skill_id=skill_id, authoring_meta_json=json.dumps(meta)))
+        if variant is not None:
+            version = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (version_id,)).fetchone()
+            self.assert_frozen_object_unit(validate_packet_declaration(version), variant)
         snapshot = dict(_workspace_root_id=root_id) if purpose == 'studio_eval' else {}
         if key == document.KEY:
             snapshot[bindings.KEY] = source_metadata['workspace_material']
@@ -264,3 +313,12 @@ class FrozenWorkspacePG:
         conn.commit()
         return SimpleNamespace(run=run_id, skill=skill_id, version=version_id, root=root_id, source=source_id,
                                reference=source_file[0] if reference else None, primary=primary_id, options=run_options, trace=trace, report=report, shape=shape, request_key=request_key)
+
+    def assert_frozen_object_unit(self, declaration, variant):
+        # Original-row runtime declarations identify the unit by their
+        # collection. A new unit must be explicit, even on that collection.
+        self.assertIsNotNone(declaration, 'missing frozen runtime declaration')
+        unit = declaration.get('object_unit')
+        if unit is None and declaration['object_collection'] == 'record_source_rows':
+            unit = 'source_row'
+        self.assertEqual(unit, variant, 'frozen runtime object_unit')

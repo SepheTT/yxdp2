@@ -44,7 +44,7 @@ def creation_seed(form):
     return candidate[1] if candidate else {}
 
 
-def retires_form(form):
+def retires_form(form, *, assist=None):
     return form.get('processing') == 'encounter' and (form.get('creation_intent') or {}).get('kind') == 'writing'
 
 

@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from threading import Barrier
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 
 from psycopg.types.json import Jsonb
@@ -12,6 +13,7 @@ from psycopg.types.json import Jsonb
 from app.schemas.author_shape import AuthorShape, output_hash, shape_hash
 from app.schemas.authoring_form import AuthoringFormInput, WorkflowFormInput
 from app.services import authoring_form_service as forms
+from app.services import authoring_runtime_bridge as bridge
 from app.services import authoring_workspace_identity as identity
 from app.services import authoring_workspace_service as workspace
 from app.services import skill_service
@@ -20,6 +22,7 @@ from app.services.workflow_form_service import create_return_context
 from tests.unit.authoring_workspace_contract_fixtures import CASES
 from tests.unit import authoring_workspace_contract_pg as pg
 from tests.unit import test_authoring_form_pg as fixture
+from tests.unit.test_decision_authoring import rules
 
 
 class WorkspaceLifecycleContract(unittest.TestCase):
@@ -57,7 +60,7 @@ class WorkspaceLifecycleContract(unittest.TestCase):
         self.assertEqual(loaded['form'], form)
         retry = client.post(endpoint, json={'create_request_id': self.request_id, 'form': {}})
         self.assertEqual(retry.status_code, 200, retry.text)
-        self.assertEqual(retry.json()['data']['form'], form)
+        self.assertEqual(retry.json()['data'], loaded)
         for response in (
             client.put(path, json={'expected_revision': 0, 'form': {}}),
             client.post(path + '/prepare', json={'expected_revision': 0}),
@@ -97,6 +100,50 @@ class WorkspaceLifecycleContract(unittest.TestCase):
         blocked = client.put(child_path, json={'expected_revision': child['revision'], 'form': {}})
         self.assertEqual((blocked.status_code, blocked.json().get('detail')), (409, error))
 
+    def test_record_check_waiting_draft_resumes_and_imports_its_first_rule_package(self):
+        facts = CASES['record-checking', 'source_row']['09']
+        historical_form = AuthoringFormInput.model_validate(facts['form']).model_dump(mode='json')
+        waiting, retired = (self.create(request_id=str(uuid4())) for _ in range(2))
+        with self.connection() as conn:
+            for saved, assist in ((waiting, {'decision_package_wait': {'revision': 0, 'downloaded': True}}),
+                                  (retired, {})):
+                conn.execute('UPDATE authoring_form_drafts SET form_json=%s,assist_json=%s WHERE form_draft_id=%s',
+                             (Jsonb(historical_form), Jsonb(assist), saved['form_draft_id']))
+
+        client = self.client()
+        waiting_path, retired_path = self.path(waiting), self.path(retired)
+        before = client.get(waiting_path).json()['data']
+        self.assertTrue(before['waiting_for_rule_package'])
+        self.assertNotIn(facts['code'], before)
+        self.assertIsNone(before['form'].get('decision'))
+        invalid = client.post(waiting_path + '/decision/import', json={'expected_revision': 0, 'package': {}})
+        self.assertEqual(invalid.status_code, 422, invalid.text)
+        self.assertEqual(client.get(waiting_path).json()['data'], before)
+
+        payload = {'expected_revision': 0, 'package': rules()}
+        imported = client.post(waiting_path + '/decision/import', json=payload)
+        self.assertEqual(imported.status_code, 200, imported.text)
+        after = client.get(waiting_path).json()['data']
+        self.assertEqual(after['revision'], 1)
+        self.assertFalse(after['waiting_for_rule_package'])
+        self.assertNotIn('decision_package_wait', after['assist'])
+        self.assertEqual(after['assist']['decision_package']['revision'], 1)
+        self.assertTrue(after['decision_validation']['valid'])
+        self.assertNotIn(facts['code'], after)
+
+        control = client.get(retired_path).json()['data']
+        self.assertEqual(control['form'], before['form'])
+        self.assertTrue(control[facts['code']])
+        blocked = client.post(retired_path + '/decision/import', json=payload)
+        self.assertEqual((blocked.status_code, blocked.json()['detail']['code']), (409, facts['code']))
+        self.assertEqual(client.get(retired_path).json()['data'], control)
+
+        retained_body = '保留的合成技能正文。'
+        retained = self.create({**historical_form, 'body': retained_body}, request_id=str(uuid4()))
+        retained = client.get(self.path(retained)).json()['data']
+        self.assertEqual(retained['form']['body'], retained_body)
+        self.assertNotIn(facts['code'], retained)
+
 
 
 def retirement_case(facts):
@@ -112,12 +159,34 @@ for key, adapter in ADAPTERS.items():
 
 
 class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
+    def test_copied_source_row_facts_cannot_exercise_calculation_segment(self):
+        key, variant = 'record-checking', 'calculation_segment'
+        copied = deepcopy(CASES[key, 'source_row'])
+
+        class CopiedCase:
+            pass
+
+        class DeclaredMode:
+            WORKSPACE_CONTRACT_VARIANTS = (variant,)
+
+        pg.install_cases(CopiedCase, {key: DeclaredMode}, {(key, variant): copied},
+                         {'04': WorkspaceFrozenLifecycleContract.frozen_source})
+        compile_bridge = bridge.compile_bridge
+
+        def misrouted(checkpoint, confirmation, capabilities, **kwargs):
+            self.assertEqual(confirmation['object_unit'], variant)
+            return compile_bridge(checkpoint, {**confirmation, 'object_unit': 'source_row'}, capabilities, **kwargs)
+
+        with patch.object(bridge, 'compile_bridge', side_effect=misrouted):
+            with self.assertRaisesRegex(AssertionError, 'frozen runtime object_unit'):
+                getattr(CopiedCase, f'test_04_{key}/{variant}')(self)
+
     def version_row(self, conn, saved):
         return conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (saved.version,)).fetchone()
 
-    def frozen_source(self, key, facts):
+    def frozen_source(self, key, variant, facts):
         with self.connection() as conn:
-            saved = self.freeze(conn, key, text=facts['text'], shape=facts['shape'], reference=True)
+            saved = self.freeze(conn, key, variant=variant, text=facts['text'], shape=facts['shape'], reference=True)
             version = self.version_row(conn, saved)
             root = identity.version_root(conn, version)
             attempt = root['attempts'][0]
@@ -138,9 +207,9 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
             self.assertEqual(self.version_row(conn, saved), version)
             self.assertEqual(identity.version_root(conn, version), {})
 
-    def release_anchor(self, key, facts):
+    def release_anchor(self, key, variant, facts):
         with self.connection() as conn:
-            saved = self.freeze(conn, key, text=facts['text'], shape=facts['shape'])
+            saved = self.freeze(conn, key, variant=variant, text=facts['text'], shape=facts['shape'])
             basis = self.version_row(conn, saved)
             row = forms._owned(conn, saved.root, self.user, for_update=True)
             ws = row['assist_json']['workspace']
@@ -163,9 +232,9 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
                 self.assertTrue(ADAPTERS[key].assess_review(conn, saved.skill, saved.version, saved.run))
                 self.assertFalse(ADAPTERS[key].assess_review(conn, saved.skill, saved.version, unrelated))
 
-    def resume_reservation(self, key, facts):
+    def resume_reservation(self, key, variant, facts):
         with self.connection() as conn:
-            saved = self.freeze(conn, key, text=facts['text'], shape=facts['shape'])
+            saved = self.freeze(conn, key, variant=variant, text=facts['text'], shape=facts['shape'])
             row = forms._owned(conn, saved.root, self.user, for_update=True)
             ws = row['assist_json']['workspace']
             ws['current'] = None

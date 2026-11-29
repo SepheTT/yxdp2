@@ -5,6 +5,7 @@ import asyncio
 from copy import deepcopy
 from io import BytesIO
 import json
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
@@ -14,11 +15,17 @@ from openpyxl import load_workbook
 from app.mcp import tools as mcp_tools
 from app.mcp.identity import McpIdentity
 from app.services import authoring_form_service as forms
+from app.services import authoring_workspace_table as table
+from app.services import patient_record_run_context as record_context
+from app.services import workflow_v2_iteration_store as store
+from app.services import general_task_service as tasks
+from app.services import packet_v2_contract as packet_v2
 from app.services import workspace_material_binding as bindings
 from app.services.authoring_workspace_adapters import ADAPTERS
-from app.services.check_result_completion import batch_counts, derive
+from app.services.check_result_completion import derive
 from app.services.common_result_exit_service import verify_submission
 from app.services.skill_result_view_service import run_view
+from tests.support.b2_configuration import CAPACITY
 from tests.unit.authoring_workspace_contract_fixtures import CASES
 from tests.unit import authoring_workspace_contract_pg as pg
 from tests.unit import test_record_writing_deterministic as writing
@@ -35,34 +42,130 @@ def check_report(text):
 
 
 class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
-    def coverage_batch(self, key, facts):
-        version = None
+    def coverage_batch(self, key, variant, facts):
+        client = self.client()
+        with self.connection() as conn:
+            saved = self.freeze(conn, key, variant=variant, text=facts['text'], shape=facts['shape'],
+                                purpose='production_review')
+            if key == 'document-file':
+                # This adapter currently accepts one top-level document.
+                path = f'/api/v1/skill-runs/{saved.run}'
+                batch = client.get(path + '/batch-check')
+                self.assertEqual((batch.status_code, batch.json()['detail']), (409, 'BATCH_REQUIRED'))
+                self.assertEqual(client.get(path + '/result-view/items').json()['data']['total'], 0)
+                view = client.get(path + '/result-view').json()['data']
+                self.assertEqual(view['result_completion']['state'], 'complete')
+                self.assertEqual(self.export_objects(client, path), [saved.run[:8]])
+                return
+            parent = str(uuid4())
+            if key == 'table-checking':
+                summary_route, objects, labels = self.freeze_table_batch(conn, parent, saved, facts)
+            else:
+                summary_route, objects, labels = self.freeze_encounter_batch(conn, parent, saved, key, facts)
+
+        path = f'/api/v1/skill-runs/{parent}'
+        summary = client.get(path + summary_route)
+        self.assertEqual(summary.status_code, 200, summary.text)
+        summary = summary.json()['data']
+        self.assertEqual(summary['counts']['total'], facts['batch_size'])
+        identity_fields = tuple(objects[0])
+        self.assertEqual([{field: row[field] for field in identity_fields} for row in summary['items']], objects)
+
+        full = client.get(path + '/result-view/items')
+        self.assertEqual(full.status_code, 200, full.text)
+        full = full.json()['data']
+        self.assertEqual(full['total'], facts['batch_size'])
+        self.assertEqual(sum(full['counts'].values()), facts['batch_size'])
+        self.assertEqual([(r['item_index'], r['label']) for r in full['rows']], list(enumerate(labels)))
+        counts = full['completion_counts']
+        self.assertEqual((counts['total'], counts['incomplete'], counts['processing']), (facts['batch_size'], 1, 2))
+        self.assertEqual(counts['completed'] if key == 'record-writing' else counts['coverage_unknown'], 1)
+        self.assertIsNone(full['rows'][2]['child_run_id'])
+        self.assertFalse(full['rows'][2]['result_completion']['can_claim_clear'])
+        self.assertEqual(self.export_objects(client, path), labels)
+
+        # Filter to the failed objects, including an object without a child.
+        query = {'display': 'not_finished'}
+        filtered = client.get(path + '/result-view/items', params=query)
+        self.assertEqual(filtered.status_code, 200, filtered.text)
+        filtered = filtered.json()['data']
+        self.assertEqual(filtered['total'], facts['batch_size'])
+        self.assertEqual(filtered['filtered'], 1)
+        self.assertEqual([(r['item_index'], r['label']) for r in filtered['rows']], [(2, labels[2])])
+        self.assertEqual(self.export_objects(client, path, query), [labels[2]])
+
+    def export_objects(self, client, path, query=None):
+        response = client.get(path + '/result-view/export', params=query)
+        self.assertEqual(response.status_code, 200, response.text if response.status_code != 200 else '')
+        book = load_workbook(BytesIO(response.content), read_only=True)
+        try:
+            rows = list(book['明细'].values)
+            self.assertEqual(rows[0][0], '对象')
+        finally:
+            book.close()
+        return [row[0] for row in rows[1:]]
+
+    def freeze_batch_parent(self, conn, parent, saved, marker, node):
+        conn.execute("""INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,input_text,status,
+            run_purpose,created_at,inputs_json,skill_version_snapshot_json)
+            VALUES(%s,%s,%s,%s,'','running','production_review','test',%s,%s)""",
+            (parent, saved.skill, saved.version, self.user, json.dumps(marker),
+             json.dumps({'batch_child_versions': {node: saved.version}})))
+
+    def freeze_encounter_batch(self, conn, parent, saved, key, facts):
+        objects = [self.record() for _ in range(facts['batch_size'])]
+        labels = [f'病案号 synthetic-{index}' for index in range(len(objects))]
+        marker = {'_batch_check': {'kind': 'encounter_batch_v1', 'wrapper_version_id': saved.version,
+                                   'inputs': {'encounters': objects}}}
+        self.freeze_batch_parent(conn, parent, saved, marker, 'check_record')
+        for index, obj in enumerate(objects):
+            conn.execute("""INSERT INTO encounter_identity_confirmations(confirmation_id,version_id,candidates_json,
+                confirmed_values_json,config_version,match_result_json,confirmed_by,confirmed_at)
+                VALUES(%s,%s,'[]',%s,'test','{}',%s,'2026-01-01')""",
+                (str(uuid4()), obj['version_id'], json.dumps([{'field': 'medical_record_no', 'value': f'synthetic-{index}'}]),
+                 self.user))
+            store.insert(conn, parent, index, obj, child_run_id=saved.run if index == 0 else None,
+                         error_code='workflow_batch_child_failed' if index == 2 else None)
+        report = {'analysis_completion': 'completed', 'issues': [], 'encounter_ref': objects[0]}
+        snapshot = {}
         if key == 'record-writing':
             host, full = writing.audited(facts['text'], candidate=facts['text'] + '[S1]')
-            report = full['output_object']
-            version = host.version
-        elif key == 'document-file':
-            with self.connection() as conn:
-                report = self.freeze(conn, key, text=facts['text'], shape=facts['shape']).report
-        else:
-            report = check_report(facts['text'])
-        resolved = derive(report, status='success', version=version)
-        self.assertEqual(resolved['state'], 'complete', resolved)
-        missing = derive({}, status='success')
-        unavailable = derive({}, status='failed')
-        pending = derive({}, status='running')
-        counts = batch_counts([resolved, missing, unavailable, pending])
-        self.assertEqual(counts['total'], facts['batch_size'])
-        self.assertEqual(counts['completed'], 1)
-        self.assertEqual(counts['incomplete'], 1)
-        self.assertEqual(counts['processing'], 1)
-        self.assertEqual(counts['coverage_unknown'], 1)
-        self.assertFalse(missing['can_claim_clear'])
+            report = {**full['output_object'], 'encounter_ref': objects[0]}
+            snapshot = host.version
+        conn.execute("""UPDATE general_runs SET parent_run_id=%s, output_object_json=%s, skill_version_snapshot_json=%s
+            WHERE run_id=%s""", (parent, json.dumps(report), json.dumps(snapshot), saved.run))
+        record_context.bind_run(conn, saved.run, **objects[0])
+        store.update(conn, store.items(conn, parent)[0], status='success', commit=False)
+        return '/batch-check', objects, labels
 
-    def delivered_units(self, key, facts):
+    def freeze_table_batch(self, conn, parent, saved, facts):
+        lines = ['编号,测量值', *(f'S{index},{index}' for index in range(facts['batch_size']))]
+        file_id = self.asset('batch.csv', '\n'.join(lines).encode())
+        policy = table.InputPolicy(grouping='row', check_fields={'measurement': ['测量值']}).model_dump(
+            mode='json', exclude_none=True)
+        mapping = table.confirmed_mapping({'sheet': 'CSV', 'header_rows': [1], 'data_start_row': 2,
+                                           'column_mapping': {'测量值': 'B'}}, policy)
+        prepared = table._read(conn, file_id, mapping, self.user)
+        profile = 'user_table_review/v1'
+        self.freeze_batch_parent(conn, parent, saved, {'_table_review': {'kind': profile,
+            'item_count': len(prepared['objects']), 'inputs': {'file': file_id, 'mapping': mapping}}}, 'judge')
+        for index, obj in enumerate(prepared['objects']):
+            store.insert_table(conn, parent, index, obj, profile=profile, iteration_node_id='review_objects')
+        objects = prepared['objects']
+        item = store.items(conn, parent)[0]
+        conn.execute('UPDATE general_runs SET parent_run_id=%s,options_json=%s WHERE run_id=%s',
+                     (parent, json.dumps({bindings.LEGACY_KEY: {'item_key': objects[0]['item_key'], 'parent_run_id': parent}}),
+                      saved.run))
+        store.update_table(conn, item, status='success', commit=False,
+                           result={'result': {'verdict': '合理', 'child_run_id': saved.run}})
+        store.update_table(conn, store.items(conn, parent)[2], status='failed', commit=False)
+        labels = [obj.get('group_key') or f'第{obj["row_indices"][0]}行' for obj in objects]
+        return '/table-review/summary', [{'item_key': obj['item_key']} for obj in objects], labels
+
+    def delivered_units(self, key, variant, facts):
         complete_report = check_report(facts['text']) if facts['report_schema'] == 'check_items/v1' else None
         with self.connection() as conn:
-            saved = self.freeze(conn, key, text=facts['text'], shape=facts['shape'], report=complete_report,
+            saved = self.freeze(conn, key, variant=variant, text=facts['text'], shape=facts['shape'], report=complete_report,
                                 purpose='production_review')
             view = run_view(conn, saved.run, user_id=self.user, role='member')
             self.assertEqual([section['key'] for section in view['sections']],
@@ -111,17 +214,43 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
             self.assertTrue(any(facts['text'] in str(cell) for cell in cells), cells)
             self.assertNotIn('技术明细', book.sheetnames)
 
-    def host_owned_inputs(self, key, facts):
+    def host_owned_inputs(self, key, variant, facts):
         private = {name: {'secret_note': '主机私有字段'} for name in bindings.HOST_KEYS}
-        submitted = {'payload': [{'text': facts['public_text'], **private}], **private}
-        clean = {'payload': [{'text': facts['public_text']}]}
-        self.assertEqual(bindings.public_payload(submitted), clean)
-        self.assertEqual(submitted['payload'][0][bindings.KEY], private[bindings.KEY])
+        public_text = facts['public_text']
+        submitted = {'payload': [{'text': public_text, **private}], **private}
+        clean = {'payload': [{'text': public_text}]}
+        input_files = []
         with self.connection() as conn:
-            saved = self.freeze(conn, key, text=facts['text'], shape=facts['shape'])
-            run = bindings.saved_row(conn, saved.run)
+            saved = self.freeze(conn, key, variant=variant, text=facts['text'], shape=facts['shape'])
+            conn.execute('UPDATE skill_versions SET is_published=1 WHERE skill_version_id=%s', (saved.version,))
             version = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',
                                    (saved.version,)).fetchone()
+            if key == 'record-checking':
+                clean['encounter'] = self.record()
+            elif key == 'document-file':
+                clean['material_file'] = saved.primary
+                input_files = [saved.primary]
+            elif key == 'table-checking':
+                input_files = [saved.primary]
+        route = SimpleNamespace(model_name='synthetic-approved-runtime', model_id='offline', provider_id='offline',
+                                api_base_fingerprint='offline', config_version=1, model_capacity=CAPACITY)
+        client = self.client()
+        with patch.object(tasks, '_EXECUTOR') as executor, patch.object(packet_v2, 'resolve_runtime_route', return_value=route):
+            launched = client.post('/api/v1/skill-runs', json={'skill_id': saved.skill, 'skill_version_id': saved.version,
+                'general_input': {**clean, **submitted}, 'input_files': input_files,
+                'runtime_options': {'options': {'nested': [{'keep': public_text, **private}], **private}}})
+        self.assertEqual(launched.status_code, 200, launched.text)
+        run_id = launched.json()['data']['run_id']
+        self.assertNotEqual(run_id, saved.run)
+        executor.submit.assert_called_once()
+        self.assertEqual(executor.submit.call_args.args[1], run_id)
+        with self.connection() as conn:
+            run = bindings.saved_row(conn, run_id)
+            self.assertEqual(run['skill_version_id'], saved.version)
+            self.assertEqual(run['run_purpose'], 'production_review')
+            inputs, options = (json.loads(run[field]) for field in ('inputs_json', 'options_json'))
+            self.assertEqual(inputs['general_input'], clean)
+            self.assertEqual(options['nested'], [{'keep': public_text}])
             if key == 'document-file':
                 _, _, host, material = bindings.read_binding(conn, run, user_id=self.user, version=version)
                 self.assertEqual(material.file_id, saved.primary)
@@ -129,25 +258,29 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
                     bindings.read_binding(conn, {**run, 'parent_run_id': str(uuid4())},
                                           user_id=self.user, version=version)
                 with self.assertRaisesRegex(ValueError, 'workspace_material_binding_invalid'):
-                    bindings.bind_formal_material(conn, version, {}, run_id=saved.run, user_id=self.user,
+                    bindings.bind_formal_material(conn, version, {}, run_id=run_id, user_id=self.user,
                         run_purpose='production_review', parent_run_id=str(uuid4()),
                         input_files=[saved.primary], supplementary_files=[], inputs={'material_file': saved.primary})
-                self.assertEqual(host['run_id'], saved.run)
+                self.assertEqual(host['run_id'], run_id)
             else:
                 self.assertIsNone(bindings.read_binding(conn, run, user_id=self.user, version=version))
-            # Save hostile keys only as unrecognized nested run metadata, not as
-            # an actual host receipt. All public responses must strip them.
-            conn.execute('UPDATE general_runs SET options_json=%s WHERE run_id=%s',
-                (json.dumps({**saved.options, 'submitted': submitted}), saved.run))
-            conn.commit()
+            if variant is not None:
+                packet = options['_packet_execution']
+                self.assertEqual(packet['run_id'], run_id)
+                self.assert_frozen_object_unit(packet, variant)
+            self.assertNotIn(bindings.LEGACY_KEY, options)
+            self.assertNotIn('主机私有字段', json.dumps([inputs, options], ensure_ascii=False))
         for role, user in (('member', self.user), ('admin', self.admin)):
-            detail = self.client(user, role).get(f'/api/v1/skill-runs/{saved.run}')
+            detail = self.client(user, role).get(f'/api/v1/skill-runs/{run_id}')
             self.assertEqual(detail.status_code, 200, detail.text)
+            public_inputs = detail.json()['data']['inputs']
+            self.assertEqual(public_inputs['general_input'], clean)
+            self.assertEqual(public_inputs['options']['nested'], [{'keep': public_text}])
             for name in bindings.HOST_KEYS:
                 self.assertNotIn(name, detail.text)
             self.assertNotIn('主机私有字段', detail.text)
 
-    def route_identity(self, key, facts):
+    def route_identity(self, key, variant, facts):
         client = self.client()
         form_path = '/api/v1/general-authoring/forms'
         with patch.object(forms, '_owned', wraps=forms._owned) as lookup:
@@ -158,9 +291,9 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
         self.assertEqual(client.get(form_path + '/' + str(uuid4())).status_code, 404)
         legacy_id = 'legacy-' + uuid4().hex
         with self.connection() as conn:
-            saved = self.freeze(conn, key, text=facts['text'], shape=facts['shape'],
+            saved = self.freeze(conn, key, variant=variant, text=facts['text'], shape=facts['shape'],
                                 purpose='production_review', run_identifier=legacy_id)
-            studio = self.freeze(conn, key, text=facts['text'], shape=facts['shape'])
+            studio = self.freeze(conn, key, variant=variant, text=facts['text'], shape=facts['shape'])
             self.assertEqual(client.get(form_path + '/' + studio.root).status_code, 200)
             self.assertEqual(self.client(self.other).get(form_path + '/' + studio.root).status_code, 404)
             formal = client.get('/api/v1/general-tasks/' + legacy_id)

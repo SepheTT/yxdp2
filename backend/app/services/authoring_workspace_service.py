@@ -224,6 +224,30 @@ def _advance(conn, root_id, key, preview, *, user_id, is_admin, reviewable=False
     return ws
 
 
+def _readable_input_files(conn, ws, raw_form, *, user_id, is_admin):
+    from app.services.library_file_service import get_file_or_raise
+
+    # A selected table can also be present in the public form as an input sample.
+    candidates = dict.fromkeys(ws.get('pending_input_file_ids', []))
+    draft_form = (ws.get('adapter_draft') or {}).get('form') or {}
+    for form in (raw_form, draft_form):
+        candidates.update(dict.fromkeys(a['file_id'] for a in form.get('assets', []) if a['role'] == 'input_sample'))
+    readable = set()
+    for file_id in candidates:
+        try:
+            file = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+        except ValueError:
+            continue
+        if file.get('lifecycle_status') == 'active':
+            readable.add(file_id)
+    return readable
+
+
+def project_input_samples(form, readable):
+    return dict(form, assets=[asset for asset in form.get('assets', [])
+                             if asset['role'] != 'input_sample' or asset['file_id'] in readable])
+
+
 def project_workspace(conn, row, *, user_id, is_admin, advance=True):
     ws = workspace_of(row)
     key = ws['active_attempt_key']
@@ -231,12 +255,7 @@ def project_workspace(conn, row, *, user_id, is_admin, advance=True):
     current = ws.get('current')
     writes_enabled = get_settings().feature_authoring_workspace_writes
     adapter = ADAPTERS.get(ws['adapter_key'])
-    if adapter is None:
-        return dict(adapter_key=ws['adapter_key'], workspace_revision=ws['workspace_revision'],
-                    pending_input_file_ids=ws.get('pending_input_file_ids', []),
-                    writes_enabled=writes_enabled, identification=ws.get('identification'), attempts=[], materials={},
-                    shape=None, current=None, review_target=None, feedback={}, views={})
-    if advance and writes_enabled and attempt and row['state'] != 'archived':
+    if adapter is not None and advance and writes_enabled and attempt and row['state'] != 'archived':
         try:
             preview = _preview(conn, attempt, user_id=user_id, is_admin=is_admin)
         except HTTPException:
@@ -246,6 +265,12 @@ def project_workspace(conn, row, *, user_id, is_admin, advance=True):
             if adapter.assess_run(preview):
                 qualified = adapter.assess_review(conn, attempt['skill_id'], attempt['version_id'], attempt['run_id'])
                 ws = _advance(conn, ws['root_id'], key, preview, user_id=user_id, is_admin=is_admin, reviewable=qualified)
+    readable = _readable_input_files(conn, ws, row['form_json'], user_id=user_id, is_admin=is_admin)
+    pending = [file_id for file_id in ws.get('pending_input_file_ids', []) if file_id in readable]
+    if adapter is None:
+        return dict(adapter_key=ws['adapter_key'], workspace_revision=ws['workspace_revision'],
+                    pending_input_file_ids=pending, writes_enabled=writes_enabled, identification=ws.get('identification'),
+                    attempts=[], materials={}, shape=None, current=None, review_target=None, feedback={}, views={}), readable
     materials = {}
     for slot, ref in ws['materials'].items():
         try:
@@ -326,14 +351,19 @@ def project_workspace(conn, row, *, user_id, is_admin, advance=True):
                 comparison = dict(before_run_id=before, after_run_id=after,
                                   groups=adapter.compare_results(views[before]['units'], views[after]['units']))
     project_adapter = getattr(adapter, 'project_workspace', None)
+    public_row = dict(row, form_json=project_input_samples(row['form_json'], readable))
+    public_ws = dict(ws, materials=materials, pending_input_file_ids=pending)
+    if (draft := ws.get('adapter_draft')) and draft.get('form'):
+        public_ws['adapter_draft'] = dict(draft, form=project_input_samples(draft['form'], readable))
     return dict(adapter_key=ws['adapter_key'], workspace_revision=ws['workspace_revision'], materials=materials,
-        pending_input_file_ids=ws.get('pending_input_file_ids', []),
+        pending_input_file_ids=pending,
         identification=ws.get('identification'),
         writes_enabled=writes_enabled,
-        adapter_view=project_adapter(conn, row, ws, user_id=user_id, is_admin=is_admin) if project_adapter else None,
+        adapter_view=project_adapter(conn, public_row, public_ws,
+                                     user_id=user_id, is_admin=is_admin) if project_adapter else None,
         shape=ws['shape'], current=ws['current'], review_target=ws['review_target'], review_eligible=bool(ws.get('review_eligible')), attempts=attempts,
         feedback=feedback, views=views, comparison=comparison, current_published=published,
-        current_previously_published=previously_published)
+        current_previously_published=previously_published), readable
 
 
 def _attempt_for_run(ws, run_id):

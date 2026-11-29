@@ -8,6 +8,7 @@ import unittest
 from uuid import uuid4
 
 from openpyxl import load_workbook
+from psycopg.types.json import Jsonb
 
 from app.core.config import get_settings
 from app.services.author_result_edits import result_hash
@@ -20,14 +21,32 @@ from tests.unit import authoring_workspace_contract_pg as pg
 
 
 class WorkspaceReadExportContract(pg.FrozenWorkspacePG, unittest.TestCase):
-    def current_read(self, key, facts):
+    def current_read(self, key, variant, facts):
         with self.connection() as conn:
-            saved = self.freeze(conn, key, text=facts['text'], reference=facts['material'] == 'reference',
+            saved = self.freeze(conn, key, variant=variant, text=facts['text'], reference=facts['material'] == 'reference',
                                 shape=facts['shape'])
+            if facts['material'] == 'source_table':
+                # The selected table can also be attached as the form's trial sample.
+                conn.execute("UPDATE authoring_form_drafts SET form_json=jsonb_set(form_json,'{assets}',%s) WHERE form_draft_id=%s",
+                             (Jsonb([{'file_id': saved.primary, 'role': 'input_sample'}]), saved.root))
+                conn.execute("""UPDATE authoring_form_drafts
+                    SET assist_json=jsonb_set(assist_json,'{workspace,pending_input_file_ids}',%s)
+                    WHERE form_draft_id=%s""", (Jsonb([saved.primary]), saved.root))
         path = f'/api/v1/skill-runs/{saved.run}'
         preview = f'/api/v1/skill-editor/previews/{saved.run}'
         compat = f'/api/v1/general-tasks/{saved.run}'
         owner, admin, peer = self.client(), self.client(self.admin, 'admin'), self.client(self.other)
+        workspace_path = f'/api/v1/general-authoring/forms/{saved.root}'
+        if facts['material'] == 'source_table':
+            response = owner.get(workspace_path)
+            self.assertEqual(response.status_code, 200, response.text)
+            workspace = response.json()['data']['workspace']
+            self.assertIn('primary', workspace['materials'])
+            self.assertEqual(workspace['pending_input_file_ids'], [saved.primary])
+            self.assertEqual(workspace['adapter_view']['input_sample_id'], saved.primary)
+            self.assertEqual(workspace['adapter_view']['selected_files'], {'primary': saved.primary})
+            self.assertEqual(workspace['adapter_view']['selected_rows'], {'primary': [2]})
+            self.assertTrue(workspace['adapter_view']['ready'])
         for route in (path, path + '/item-reviews', path + '/result-view', preview):
             for client in (owner, admin):
                 response = client.get(route)
@@ -72,6 +91,19 @@ class WorkspaceReadExportContract(pg.FrozenWorkspacePG, unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'ARTIFACT_(RUN_NOT_FOUND|ACCESS_DENIED)'):
                 resolve_accessible_artifact_path(conn, run_id=saved.run, artifact_path='result.txt',
                     user_id=self.user, role='member')
+        if facts['material'] == 'source_table':
+            response = owner.get(workspace_path)
+            self.assertEqual(response.status_code, 200, response.text)
+            workspace = response.json()['data']['workspace']
+            self.assertNotIn('primary', workspace['materials'])
+            self.assertEqual(workspace['pending_input_file_ids'], [])
+            self.assertEqual(workspace['adapter_view']['selected_files'], {})
+            self.assertEqual(workspace['adapter_view']['selected_rows'], {})
+            self.assertIsNone(workspace['adapter_view']['input_sample_id'])
+            self.assertEqual(response.json()['data']['form']['assets'], [])
+            self.assertTrue(workspace['adapter_view']['requirements_confirmed'])
+            self.assertFalse(workspace['adapter_view']['ready'])
+            self.assertNotIn(saved.primary, response.text)
         for suffix in ('', '/item-reviews', '/result-view', '/result-view/export'):
             response = owner.get(path + suffix)
             self.assertEqual(response.status_code, facts['status'], (suffix, response.text))
@@ -88,11 +120,16 @@ class WorkspaceReadExportContract(pg.FrozenWorkspacePG, unittest.TestCase):
         with self.connection() as conn:
             self.assertEqual(conn.execute('SELECT count(*) AS count FROM result_item_reviews WHERE run_id=%s',
                 (saved.run,)).fetchone()['count'], 0)
+            if facts['material'] == 'source_table':
+                row = conn.execute('SELECT form_json, assist_json FROM authoring_form_drafts WHERE form_draft_id=%s',
+                                   (saved.root,)).fetchone()
+                self.assertEqual(row['form_json']['assets'][0]['file_id'], saved.primary)
+                self.assertIn('primary', row['assist_json']['workspace']['materials'])
 
-    def export_identity(self, key, facts):
+    def export_identity(self, key, variant, facts):
         report = None if facts['report_schema'] == 'no_reviews' else {'schema_version': facts['report_schema'], 'items': []}
         with self.connection() as conn:
-            saved = self.freeze(conn, key, text=facts['text'], report=report, shape=facts['shape'])
+            saved = self.freeze(conn, key, variant=variant, text=facts['text'], report=report, shape=facts['shape'])
         client = self.client()
         path = f'/api/v1/skill-runs/{saved.run}'
         body = client.get(path + '/result-view')
@@ -110,9 +147,9 @@ class WorkspaceReadExportContract(pg.FrozenWorkspacePG, unittest.TestCase):
             self.assertIsNone(report)
             self.assertFalse(data['editable'])
 
-    def immutable_body(self, key, facts):
+    def immutable_body(self, key, variant, facts):
         with self.connection() as conn:
-            saved = self.freeze(conn, key, text=facts['text'],
+            saved = self.freeze(conn, key, variant=variant, text=facts['text'],
                                 shape=facts['shape'] if facts['edit_status'] == 200 or key == 'document-file' else None)
             before = conn.execute('SELECT author_result_json,output_object_json,options_json FROM general_runs WHERE run_id=%s',
                                   (saved.run,)).fetchone()

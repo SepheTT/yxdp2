@@ -323,9 +323,14 @@ def export_groups(conn, run_id, *, user_id, role, rows=None):
     for row in rows:
         if row.get('result_unverified') or row.get('reasons') == ['病历不可查看']:
             continue
-        child_id = row.get('child_run_id') if row.get('review_scope') != 'table_item' else None
-        value = read(conn, child_id or run_id, user_id=user_id, role=role,
-                     item_index=None if child_id else row['item_index'])
+        if row.get('review_scope') == 'table_item':
+            value = read(conn, run_id, user_id=user_id, role=role, item_index=row['item_index'])
+        elif child_id := row.get('child_run_id'):
+            value = read(conn, child_id, user_id=user_id, role=role)
+        else:
+            # A record with no child still belongs in the workbook, but has
+            # no report to overlay. Its index is not a table review target.
+            continue
         groups.append((row['label'], value))
     return groups
 

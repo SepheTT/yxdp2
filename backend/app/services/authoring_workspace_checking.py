@@ -59,12 +59,13 @@ def _form_preparation_notice(form):
     return preparation_notice(required_preparations(original))
 
 
-def retires_form(form):
+def retires_form(form, *, assist=None):
     entry = form.get('authoring_entry')
     return (form.get('mode', 'ability') == 'ability' and form.get('processing') == 'encounter'
             and (form.get('creation_intent') or {}).get('kind') == 'checking'
             and (entry is None or entry.get('route') == 'encounter')
             and not (form.get('authoring_questions') or form.get('decision') or form.get('operation'))
+            and 'decision_package_wait' not in (assist or {})
             and form.get('body') is None)
 
 

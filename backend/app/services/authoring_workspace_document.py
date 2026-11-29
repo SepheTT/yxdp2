@@ -41,7 +41,7 @@ def identify(form, suggestion):
         return editable_form(selected), dict(adapter_draft={'suggestion': data, 'sections': suggestion['sections']})
 
 
-def retires_form(form):
+def retires_form(form, *, assist=None):
     from app.schemas.author_shape import confirmed_shape
 
     if (form.get('mode') != 'ability' or form.get('processing') != 'material' or form.get('authoring_questions')
