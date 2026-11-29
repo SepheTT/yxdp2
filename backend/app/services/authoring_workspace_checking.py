@@ -33,10 +33,10 @@ PREPARATION_PATTERNS = {
 }
 
 
-def required_preparations(text, suggestions=()):
-    found = {s['kind']: s['quote'] for s in suggestions if s['quote'].strip() and s['quote'] in text}
+def required_preparations(text):
+    found = {}
     for kind, pattern in PREPARATION_PATTERNS.items():
-        if (kind not in found and (match := pattern.search(text))
+        if ((match := pattern.search(text))
                 and not re.search(r'(不|无需|免于)$', text[max(0, match.start() - 2):match.start()])):
             found[kind] = match.group()
     return [dict(kind=kind, quote=quote) for kind, quote in found.items()]
@@ -49,6 +49,11 @@ def preparation_notice(requirements):
     if kinds:
         return '这份说明要求先计算或合并记录。当前还不能按这个要求试跑。已保存你的说明。'
     return None
+
+
+def _form_preparation_notice(form):
+    original = form['authoring_entry']['original_text']
+    return preparation_notice(required_preparations(original))
 
 
 def editable_form(form):
@@ -190,7 +195,7 @@ def _save_requirements(conn, row, draft, payload, *, user_id, is_admin):
         errors['C8'].append(dict(field='independent', message='请确认每条原始记录独立出检查结果。'))
     if args['display_accepted'] is not True:
         errors['C10'].append(dict(field='display', message='请确认正常项只计数，逐条列出问题、需人工和没查成的项目。'))
-    preparations = required_preparations(original, draft.get('preparations') or [])
+    preparations = required_preparations(original)
     draft.update(form=form, answers=list(answers.values()), quotes=args['quotes'],
         confirmed=args['confirmed'], errors=errors, independent=args['independent'],
         display_accepted=args['display_accepted'], preparations=preparations)
@@ -251,8 +256,8 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
     if action == 'save_requirements':
         _save_requirements(conn, row, draft, payload, **actor)
         return None, None
-    if draft.get('preparations'):
-        bridge.fail('workspace_preparation_unsupported', preparation_notice(draft['preparations']))
+    if notice := _form_preparation_notice(draft.get('form') or row['form_json']):
+        bridge.fail('workspace_preparation_unsupported', notice)
     if not draft.get('checkpoint'):
         bridge.fail('workspace_requirements_unconfirmed', '请先核对四组要求。')
     context = BridgeDraft(conn, row, draft, **actor)
@@ -336,15 +341,16 @@ def replay_action(conn, row, ws, action, payload, *, user_id, is_admin):
 
 def project_workspace(conn, row, ws, *, user_id, is_admin):
     draft = ws.get('adapter_draft') or {}
+    form = draft.get('form') or row['form_json']
     answers = {item['key']: item for item in draft.get('answers') or light.DEFAULTS.values()}
     public = dict(base=draft.get('base'), groups=[
         dict(title=title, questions=[dict(title=light.TITLES[key], prompt=light.PROMPTS[key],
             answer=answers[key], original_quote=(draft.get('quotes') or {}).get(key), no_special_rule=light.NA.get(key),
             confirmed=key in draft.get('confirmed', []), errors=(draft.get('errors') or {}).get(key, []))
             for key in keys]) for title, keys in GROUPS],
-        file_ids=(draft.get('form') or row['form_json']).get('basis_file_ids', []),
+        file_ids=form.get('basis_file_ids', []),
         independent=draft.get('independent'), display_accepted=draft.get('display_accepted'),
-        unsupported=preparation_notice(draft.get('preparations') or []))
+        unsupported=_form_preparation_notice(form))
     if public['file_ids']:
         files = light.method_sources(conn, dict(form_json={'basis_file_ids': public['file_ids']}),
                                      user_id=user_id, is_admin=is_admin, method_ids=[])
@@ -368,7 +374,7 @@ def prepare_form(form, shape):
 
 
 def _freeze(conn, ws, form, material, draft, *, user_id, is_admin):
-    if notice := preparation_notice(draft.get('preparations') or required_preparations(form.authoring_entry.original_text)):
+    if notice := preparation_notice(required_preparations(form.authoring_entry.original_text)):
         bridge.fail('workspace_preparation_unsupported', notice)
     if not draft.get('checkpoint') or not draft.get('bridge', {}).get('workspace_confirmed'):
         bridge.fail('workspace_requirements_unconfirmed', '请核对四组要求和试跑材料。')

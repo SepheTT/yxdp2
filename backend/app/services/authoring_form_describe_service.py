@@ -279,8 +279,9 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None, work
         from app.services.authoring_light import _DRAFT_INSTRUCTION, project_draft
         context['instruction'] += (
             '一次住院逐项检查时，在 check_suggestions 附同次理解的候选，按下面的整理要求。'
-            '对明确要求先完成的固定计算、逐日时间线或跨原始行合并判断，在 preparations 逐项给类型和逐字原话。'
-            '查看同一病历上下文、解释一条原始记录或读取已有日期不是固定计算。'
+            '把同一病历的其他记录用作参考、读取已存在的日期，都仍可逐条检查。'
+            '如果无法区分作者是要先计算、合并记录，还是要把相关记录作为参考，'
+            '用 task_intent 的 clarify 提出一个具体的澄清问题。'
             + _DRAFT_INSTRUCTION)
         try:
             output, _ = client.call_structured_exact(task_name=sessions.GENERAL_AUTHORING_TASK, resolved=resolved,
@@ -295,7 +296,8 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None, work
             result = _result(output, sections, original_text=text)
             result['check_draft'] = project_draft(text, dict(name=output['name'],
                 suggestions=output.get('check_suggestions') or []))
-        result['preparations'] = required_preparations(text, (output or {}).get('preparations') or [])
+        # A verbatim model quote may describe a reference or a prohibition.
+        result['preparations'] = required
         return result
     output = None
     for attempt in range(2):
