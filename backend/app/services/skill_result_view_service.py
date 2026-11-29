@@ -11,7 +11,7 @@ import json
 from app.core.database import fetch_one, loads_json
 from app.schemas.author_shape import AuthorShape, NOT_CHECKED, PENDING
 from app.services.author_result_edits import effective, run_edits
-from app.services.check_result_completion import QUESTION_SCOPE_NOTE, saved_trace as completion_trace
+from app.services.check_result_completion import QUESTION_SCOPE_NOTE, material_gap_notes, saved_trace as completion_trace
 from app.services.runtime_limit_visibility import safe_for_saved_run as for_saved_run
 
 VIEW_SCHEMA = 'result_view/v1'
@@ -1391,6 +1391,11 @@ def batch_rows(conn, parent_run_id, *, user_id, role, reader=True, status_only=F
         if reader and readable and child and (item['profile'] != 'user_table_review/v1' or table_readable):
             display_reports[item['item_index']] = _verified_display_report(
                 item, child, versions.get(frozen.get(item['profile'])), table_tool_inputs=table_tool_inputs)
+        if table_marker.get('batch_execution_settings') and item['profile'] == 'user_table_review/v1':
+            obj = loads_json(item.get('frozen_input_json'), {}) or {}
+            notes = material_gap_notes(obj.get('gaps') or [], scope_unknown=bool(obj.get('group_unknown')))
+            if notes:
+                row['material_gap_notes'] = notes
         if readable:
             readable_items.add(item['item_index'])
         rows.append(row)
@@ -1632,6 +1637,8 @@ def row_bucket(row):
     c, view, decision = row.get('result_completion') or {}, row.get('view') or {}, row.get('decision') or {}
     if row.get('state') == 'running' or c.get('state') == 'processing':
         return 'running'
+    if row.get('material_gap_notes'):
+        return 'problem' if c.get('issue_count', 0) else 'manual'
     if row.get('result_kind') == 'writing':
         complete = c.get('state') == 'complete' and bool(c.get('record_writing'))
         if not c and view.get('writing_metrics') is not None:

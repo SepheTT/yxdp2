@@ -6,7 +6,27 @@ same two graph owners. Dependencies are always exact published versions.
 from app.core.database import fetch_one, loads_json
 
 
+def table_execution_settings(version):
+    from app.services.authoring_workspace_table import POLICY_KEY, policy_for
+
+    if (policy := policy_for(version)) is None:
+        return None
+    schema = version.get('output_schema') or loads_json(version.get('output_schema_json'), {}) or {}
+    return {POLICY_KEY: policy, **({'batch_report': schema['batch_report']} if 'batch_report' in schema else {})}
+
+
+def table_section_settings(version):
+    settings = table_execution_settings(version)
+    if settings is None:
+        return None
+    schema = version.get('output_schema') or loads_json(version.get('output_schema_json'), {}) or {}
+    return {**settings, 'display': (schema.get('result_contract') or {}).get('display')}
+
+
 def table_grouping(version):
+    from app.services.authoring_workspace_table import policy_for
+    if policy := policy_for(version):
+        return policy['grouping']
     meta = version.get('authoring_meta') or loads_json(version.get('authoring_meta_json'), {}) or {}
     plan = ((meta.get('form_source') or {}).get('batch_form') or {}).get('batch_plan') or {}
     return plan.get('grouping') if plan.get('object_kind') == 'table' and plan.get('grouping') in ('row', 'group') else None

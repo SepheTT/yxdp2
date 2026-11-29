@@ -116,3 +116,48 @@ class WorkspaceTableTests(unittest.TestCase):
                 self.assertEqual(spec['system_prompt'], text)
                 self.assertTrue(any(bundle['content'] == text for bundle in spec['bundle_files']))
         self.assertEqual(*results)
+
+    def test_unknown_object_is_pending_and_does_not_enter_item_denominator(self):
+        from app.services import check_items_batch_report as batch
+
+        def entry(rows, *, unknown=False, gaps=()):
+            obj = dict(row_indices=rows, unreadable_cells=[], group_unknown=unknown, gaps=list(gaps))
+            return (dict(frozen_input_json=obj, attempt=0), {}, None, None)
+
+        entries = [entry([2]), entry([3, 4], unknown=True), entry([5],
+            gaps=[dict(reason='formula_cell_requires_verified_value', coordinate='B5')])]
+        contract = dict(checks=[dict(check_id='check_1', label='数量')])
+        with patch.object(batch, '_verified_report', return_value=(None, '无已核结果')):
+            summary = batch._summarize(contract, entries)
+        self.assertEqual(summary.counts['physical_rows'], 4)
+        self.assertEqual(summary.counts['scope_unconfirmed_rows'], 2)
+        self.assertEqual(summary.counts['expected_checks'], 2)
+        self.assertEqual(summary.counts['unfinished'], 3)
+        self.assertEqual(summary.counts['manual'], 2)
+        self.assertEqual(summary.counts['clear'] + summary.counts['empty'] + summary.counts['out_of_scope'], 0)
+        self.assertIn('B5', summary.objects[2][2])
+        self.assertGreater(len(batch.workbook(summary)), 0)
+        self.assertGreater(len(batch.document(summary)), 0)
+
+    def test_custom_word_dispatch_and_reference_validation(self):
+        from types import SimpleNamespace
+        from app.services import batch_report_service as reports
+
+        schema = dict(table_input_policy=dict(grouping='row'), author_shape={'kind': 'row'},
+                      batch_report={'requirement': '栏目为检查结果'},
+                      result_contract={'schema_version': 'check_items/v1', 'kind': 'table_review_report'})
+        kind = reports._report_kind(schema, 'user_table_review/v1')
+        self.assertEqual(kind, 'check_items')
+        self.assertEqual(reports.report_identity({}, schema, kind=kind)['requirement'], '栏目为检查结果')
+        self.assertEqual(reports._report_kind({k: v for k, v in schema.items() if k != 'table_input_policy'},
+                                             'user_table_review/v1'), 'author')
+        target = 'app.services.general_task_service._call_llm_with_tools'
+        for indices in ([1], [2], [True]):
+            with self.subTest(indices=indices), patch(target, return_value=dict(content=__import__('json').dumps(
+                    dict(sections=[dict(title='检查结果', aspects=indices)])))):
+                if indices == [1] and type(indices[0]) is int:
+                    self.assertEqual(reports._check_items_sections('test', '栏目为检查结果',
+                        SimpleNamespace(aspects=[['数量']]))[0], [('检查结果', (1,))])
+                else:
+                    with self.assertRaisesRegex(ValueError, 'batch_report_custom_sections_invalid'):
+                        reports._check_items_sections('test', '栏目为检查结果', SimpleNamespace(aspects=[['数量']]))

@@ -35,7 +35,9 @@ def authorize(conn, run_id, user_id, *, columns='*'):
 
 def frozen_file_hashes(conn, run_id):
     """Per object, the workbook bytes it was frozen from, as recorded in its cell references."""
-    return [set(r['hashes']) for r in fetch_all(conn, '''SELECT ARRAY(SELECT DISTINCT c.ref->>'file_hash'
+    return [set(r['hashes']) | ({r['source_hash']} if r.get('source_hash') else set())
+        for r in fetch_all(conn, '''SELECT CASE WHEN i.frozen_input_json::json->'unreadable_cells' IS NOT NULL
+        THEN i.frozen_input_json::json->>'file_hash' END AS source_hash, ARRAY(SELECT DISTINCT c.ref->>'file_hash'
         FROM json_each(CASE WHEN json_typeof(i.frozen_input_json::json->'cell_refs') = 'object'
                             THEN i.frozen_input_json::json->'cell_refs' ELSE '{}'::json END) AS c(key, ref)) AS hashes
         FROM workflow_v2_iteration_items i WHERE i.parent_run_id=%s''', (run_id,))]

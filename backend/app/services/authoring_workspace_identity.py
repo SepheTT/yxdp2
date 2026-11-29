@@ -70,6 +70,31 @@ def allowed_review(conn, version, run_id=None, *, lock=False):
     return bool(allowed), run_id
 
 
+def review_adapter(conn, version):
+    root = version_root(conn, version)
+    if not root:
+        return None
+    from app.services.authoring_workspace_adapters import ADAPTERS
+
+    adapter = ADAPTERS.get(root['workspace']['adapter_key'])
+    return adapter if getattr(adapter, 'REVIEW_ON_PUBLISH', False) else None
+
+
+def review_readiness(conn, version):
+    adapter = review_adapter(conn, version)
+    if adapter is None:
+        return None
+    chosen, run_id = allowed_review(conn, version)
+    result = dict(run_id=run_id, ready=False, message='请作者选择本版本的一次试跑提交核对。')
+    if chosen:
+        result['ready'] = adapter.assess_review(conn, version['skill_id'], version['skill_version_id'], run_id)
+        result['message'] = ('已核对检查覆盖、结果出处和试跑材料。' if result['ready'] else
+                             '试跑凭证不完整或材料已变化，请作者核对后重试。')
+        row = fetch_one(conn, 'SELECT ended_at FROM general_runs WHERE run_id=%s', (run_id,))
+        result['trial_ended_at'] = (row or {}).get('ended_at')
+    return result
+
+
 def preview_attempt(conn, row, *, include_adapter=False):
     snapshot = loads_json(row.get('skill_version_snapshot_json'), {}) or {}
     if not snapshot.get('_workspace_root_id'):

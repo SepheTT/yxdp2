@@ -678,8 +678,16 @@ def _record_writing_completion(report, *, status=None, trace=None, reason=None, 
             judgements=dict(total=None, automatic=None, manual=None, automatic_rate=None)))
 
 
+def material_gap_notes(gaps, *, scope_unknown=False):
+    notes = ['原表行的归属需要核对，请确认编号再运行。'] if scope_unknown else []
+    formula_cells = [gap['coordinate'] for gap in gaps if gap.get('coordinate')]
+    if formula_cells:
+        notes.append('公式值未核对（' + '、'.join(formula_cells) + '），请核对原表或上传已核实的值。')
+    return notes
+
+
 def derive(report=None, *, status=None, trace=None, reason=None, version=None, run_id=None, version_id=None,
-           read_writing_excerpt=None):
+           read_writing_excerpt=None, material_coverage=None):
     """Return a display contract, not a new persisted lifecycle state.
 
     Missing information stays unknown. Caller must perform ACL, identity, seal
@@ -696,6 +704,11 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None, r
     expected = None
     issue_count = done = 0
     interrupted = status in FAILED
+    coverage = material_coverage or {}
+    gaps = coverage.get('gaps') or (report.get('coverage_snapshot') or {}).get('material_gaps') or []
+    for notice in material_gap_notes(gaps, scope_unknown=coverage.get('scope_unknown', False)):
+        pending.append(_pending('原表覆盖', notice, manual=True))
+        manual.append(_pending('原表覆盖', notice, manual=True))
     if question and ((report.get('material_coverage') or {}).get('interrupted') or report.get('report_degradation')):
         interrupted = True
     # Explicit finish and an unchanged-findings closeout both end normally;

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any, Literal, Optional
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
@@ -113,6 +114,7 @@ class PublishSkillRequest(BaseModel):
     version_id: str
     release_note: Optional[str] = None
     approval_token_id: Optional[str] = None
+    workspace_review_run_id: UUID | None = None
 
 
 class RollbackSkillRequest(BaseModel):

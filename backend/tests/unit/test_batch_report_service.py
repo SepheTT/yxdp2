@@ -914,6 +914,24 @@ class BatchReportTests(unittest.TestCase):
         reports.run_report(self.parent, self.enqueue.await_args.args[1])
         self.assertEqual(self.get()['status'], 'done')
 
+    def test_custom_table_report_failure_keeps_standard_download_and_blocks_confirmation(self):
+        profile = self.set_check_items_version(requirement='按检查项汇总')
+        self.update("UPDATE skill_versions SET output_schema_json=(output_schema_json::jsonb || %s::jsonb)::text WHERE skill_version_id=%s",
+                    (json.dumps({'table_input_policy': {'group_mode': 'row'}}), self.child_version))
+        obj, report = self.table_check_report()
+        self.insert_check_items(profile, 0, obj=obj, report=report)
+        self.request()
+        with patch.object(reports, '_check_items_sections', side_effect=ValueError('section')):
+            reports.run_report(self.parent, self.enqueue.await_args.args[1])
+        result = self.get()
+        self.assertEqual((result['status'], result['failure_code']), ('failed', 'custom_sections_failed'))
+        self.assertTrue(result['docx_path'] and result['xlsx_path'])
+        self.assertFalse(result['can_confirm'] or result['confirmed'])
+        with get_conn() as conn:
+            self.assertFalse(reports.report_matches(conn, self.parent, user_id=self.owner, role='member', require_confirmation=False))
+        response = self.batch_report_client().post(f'/skill-runs/{self.parent}/batch-report/confirm')
+        self.assertEqual(response.status_code, 409)
+
     def test_check_items_second_file_failure_does_not_publish_report(self):
         from app.services.batch_export_presentation import register_export
         profile = self.set_check_items_version()
@@ -1368,3 +1386,23 @@ class BatchReportTests(unittest.TestCase):
         response = client.post(f'/skill-runs/{self.parent}/batch-report')
         self.assertEqual(response.status_code, 200, response.text)
         client.post(f'/skill-runs/{self.parent}/batch-report'); self.assertEqual(self.enqueue.await_count, 1)
+
+    def test_frozen_table_excel_routes_deliver_identical_ledger(self):
+        from openpyxl import load_workbook
+
+        profile = self.set_check_items_version()
+        self.update("UPDATE general_runs SET inputs_json=(inputs_json::jsonb || %s::jsonb)::text WHERE run_id=%s",
+                    (json.dumps({'_table_review': {'kind': profile, 'inputs': {'file': 'fixture'}, 'item_count': 1,
+                                                   'batch_execution_settings': {'group_mode': 'row'}}}), self.parent))
+        obj, report = self.table_check_report()
+        self.insert_check_items(profile, 0, obj=obj, report=report)
+        client = self.batch_report_client()
+        snapshots = []
+        for route in ('table-review/export', 'result-view/export'):
+            response = client.get(f'/skill-runs/{self.parent}/{route}')
+            self.assertEqual(response.status_code, 200)
+            with BytesIO(response.content) as stream:
+                book = load_workbook(stream, read_only=True)
+                snapshots.append([(sheet.title, list(sheet.values)) for sheet in book])
+                book.close()
+        self.assertEqual(snapshots[0], snapshots[1])

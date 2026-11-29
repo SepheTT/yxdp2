@@ -651,6 +651,8 @@ def table_completion(projection, marker):
     checks = [c for b in frozen.values() for c in b.get('checks', [])]
     rows = []
     for item in projection['items']:
+        if item.get('group_unknown'):
+            continue
         result = item.get('result') or {}
         nested = result.get('check_items_report')
         if nested:

@@ -3487,6 +3487,7 @@ def publish_skill_version(
             is_admin=current_user.role == "admin",
             approval_token_id=payload.approval_token_id,
             caller="skills_publish",
+            **({'workspace_review_run_id': str(payload.workspace_review_run_id)} if payload.workspace_review_run_id else {}),
         )
     except ValueError as exc:
         _raise_for_value_error(exc)
@@ -3496,6 +3497,20 @@ def publish_skill_version(
     batch = _try_record_batch_draft(conn, skill_id=skill_id, version_id=payload.version_id)
     return ok({"skill_id": skill_id, "version_id": payload.version_id, "status": "published", "warnings": warnings,
         **batch})
+
+
+@router.get("/{skill_id}/versions/{version_id}/workspace-review-readiness")
+def workspace_review_readiness(skill_id: uuid.UUID, version_id: uuid.UUID, conn=Depends(get_db),
+                               current_user: CurrentUser = Depends(require_role("admin"))):
+    from app.services.authoring_workspace_identity import review_readiness
+
+    _require_skill_authoring_access(conn, str(skill_id), current_user)
+    version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
+                        (str(skill_id), str(version_id)))
+    result = review_readiness(conn, version) if version else None
+    if result is None:
+        raise HTTPException(404, "Workspace review not found")
+    return ok(result)
 
 
 def _try_record_batch_draft(conn, *, skill_id: str, version_id: str) -> dict:

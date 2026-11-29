@@ -460,6 +460,12 @@ def _table_declared_columns(conn, version, table_profile, table_batch_entry):
     """Expose only column labels on the authorized, exact table entry."""
     if not version or not (table_profile or table_batch_entry):
         return []
+    from app.services.authoring_workspace_table import policy_for
+    if policy := policy_for(version):
+        fields = [field for fields in policy['check_fields'].values() for field in fields]
+        if policy.get('group_key_field'):
+            fields.append(policy['group_key_field'])
+        return [dict(key=field, label=field, required=True) for field in dict.fromkeys(fields)]
     if table_profile:
         from app.services.platform_batch_wrapper import platform_batch_wrapper_child
         child = platform_batch_wrapper_child(conn, version)
@@ -597,6 +603,8 @@ def get_run_config_v2(
                 alternatives.append(dict(version_id=candidate['skill_version_id'], label=candidate.get('version_label') or '其他已发布版本'))
     from app.services.published_version_display import published_version_numbers
     version_numbers = published_version_numbers(conn, [skill_id]) if version else {}
+    from app.services.authoring_workspace_table import policy_for
+    table_policy = policy_for(version or {}) if table_profile or table_batch_entry else None
     return {
         "selected_version_number": version_numbers.get((version or {}).get("skill_version_id")),
         "description": skill.get("description") or skill.get("clinical_intent") or (version or {}).get("clinical_intent"),
@@ -633,6 +641,7 @@ def get_run_config_v2(
         "workflow_format": workflow_format,
         "table_review_profile": table_profile,
         "batch_grouping": table_grouping(version or {}),
+        **({'table_input_policy': table_policy} if table_policy else {}),
         "table_object_skill": table_object_skill,
         "input_schema": _parse_input_schema(version, conn=conn) if version else None,
         "can_run": can_run,

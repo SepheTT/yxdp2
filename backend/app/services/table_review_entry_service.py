@@ -274,16 +274,21 @@ def frozen_source_table(conn, marker, frozen, *, user_id, is_admin):
         return None
 
 
-def preview(conn, *, file_id, mapping, user_id, generic=True, tool_definitions=None):
+def preview(conn, *, file_id, mapping, user_id, generic=True, tool_definitions=None, policy=None):
     from app.services.user_table_review import read_material
-    material=read_material(conn,{'file':file_id,'mapping':json.dumps(mapping)},user_id,tool_definitions=tool_definitions)
+    if policy is not None:
+        from app.services.authoring_workspace_table import confirmed_mapping
+        mapping = confirmed_mapping(mapping, policy)
+    material=read_material(conn,{'file':file_id,'mapping':json.dumps(mapping)},user_id,tool_definitions=tool_definitions,
+        **({'allow_partial': True} if policy is not None else {}))
     stats=material['structure_preview']
     from app.schemas.skill_runs import BATCH_OBJECT_MAX
     # ready is structural readiness only. No current skill owner persists an
     # authoritative required-column declaration; do not infer one from a prompt.
     return {'counts':stats,'ready':1<=stats['objects']<=BATCH_OBJECT_MAX,
-        'column_requirements_status':'not_declared',
-        'input_completeness_notice':'本技能未声明必要列，尚未核对所需信息是否齐全。请按技能要求核对原表。',
+        'column_requirements_status':'confirmed' if policy is not None else 'not_declared',
+        'input_completeness_notice':('已核对必要列。表中不可读的值会按所在位置单独提示。' if policy is not None else
+            '本技能未声明必要列，尚未核对所需信息是否齐全。请按技能要求核对原表。'),
         'material_hash':table.digest(material),
         'samples':[{'rows':o['row_indices'],'fields':{'分组键':o['group_key'] or ''},'gaps':o['gaps'],'medications':[], 'object_rows':o['rows']} for o in material['objects']]}
 
@@ -303,6 +308,7 @@ def prepare_start_request(conn, payload, *, current_user):
     from app.schemas.skill_runs import SkillRunCreateRequest
     from app.services.user_table_review import qualified_definition
     from app.services.table_review_tool_inputs import pinned_tool_definitions
+    from app.services.authoring_workspace_table import policy_for
     target = require_workflow(conn, payload.skill_id, payload.skill_version_id,
                               current_user.user_id, current_user.role == 'admin')
     definition = loads_json(target['version'].get('compiled_dsl_json'), {})
@@ -310,7 +316,8 @@ def prepare_start_request(conn, payload, *, current_user):
     try:
         prepared = preview(conn, file_id=payload.file_id, mapping=payload.mapping,
             user_id=current_user.user_id, generic=generic,
-            tool_definitions=pinned_tool_definitions(conn, definition) if generic else None)
+            tool_definitions=pinned_tool_definitions(conn, definition) if generic else None,
+            **({'policy': policy} if (policy := policy_for(target['version'])) else {}))
     except (ValueError, TypeError, KeyError) as exc:
         raise HTTPException(422, preparation_error_code(exc)) from exc
     if not prepared['ready'] or prepared['material_hash'] != payload.material_hash:
