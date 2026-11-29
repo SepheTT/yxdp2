@@ -29,6 +29,7 @@ from app.services import document_parse_orchestrator_service as parse_orchestrat
 from app.services import document_source_coverage_service as source_coverage_engine
 from app.services import document_source_retrieval_service as source_retrieval_engine
 from app.services import document_table_knowledge_schema as table_knowledge_schema
+from app.services.document_ocr_quality import EXCLUDED_PAGES
 from app.services import document_distillation_workbench as workbench
 from app.services.document_distillation_queue_identity import (
     LEGACY_QUEUE_NAME,
@@ -3766,7 +3767,7 @@ def execute_pipeline_sync(run_id: str) -> dict[str, Any]:
             with get_conn() as conn:
                 current_source = resolve_current_source_run(conn, document_id)
                 conn.rollback()
-            if any(
+            if current_source.get(EXCLUDED_PAGES, []) != manifest.get(EXCLUDED_PAGES, []) or any(
                 str(current_source.get(current_key) or "")
                 != str(manifest.get(manifest_key) or "")
                 for current_key, manifest_key in (

@@ -11,26 +11,34 @@ POLICY = 'classification-local-sections/v1'
 
 def locate(chunks, live, requested, *, document_ir):
     """Preserve projection order; each rejected continuity edge starts a segment."""
-    from app.services.material_blocks.label_sections import assemble, split_sections
+    from app.services.material_blocks.label_sections import assemble, split_at_ocr_gaps, split_sections
     from app.services.document_identity_extractor import _anchors
+    from app.services.document_ocr_quality import EXCLUDED_PAGES
     from app.services.document_retrieval_projection_service import rebuild_v3_evidence_text
     from app.services.label_library import section_aliases
-    segments, current, breaks = [], [], []
-    for chunk in chunks:
-        try:
-            assemble([*current, chunk])
-        except ValueError as exc:
-            if current:
-                segments.append(current)
-            breaks.append(dict(before_chunk_id=chunk['chunk_id'], reason=str(exc)))
-            current = []
-        current.append(chunk)
-    if current:
-        segments.append(current)
+    excluded = document_ir.get(EXCLUDED_PAGES, [])
+    segments, breaks = [], []
+    page_segments = list(split_at_ocr_gaps(chunks, excluded))
+    for index, (page_chunks, missing_after) in enumerate(page_segments):
+        current = []
+        for chunk in page_chunks:
+            try:
+                assemble([*current, chunk])
+            except ValueError as exc:
+                if current:
+                    segments.append((current, []))
+                breaks.append(dict(before_chunk_id=chunk['chunk_id'], reason=str(exc)))
+                current = []
+            current.append(chunk)
+        segments.append((current, missing_after))
+        if missing_after:
+            next_chunk = page_segments[index+1][0][0]['chunk_id'] if index+1 < len(page_segments) else None
+            breaks.append(dict(before_chunk_id=next_chunk, reason='source_section_ocr_pages_excluded',
+                               excluded_page_numbers=missing_after))
     located, seen = [], set()
-    for number, segment in enumerate(segments):
+    for number, (segment, missing_after) in enumerate(segments):
         text, spans = assemble(segment)
-        candidates = split_sections(text)
+        candidates = split_sections(text, include_empty=bool(missing_after))
         real = []
         for section in candidates:
             # A cut may remove the reference verb immediately before a bracket.
@@ -46,6 +54,8 @@ def locate(chunks, live, requested, *, document_ir):
                     continue
             real.append(section)
         for section in real:
+            if not section.get('has_body', True):
+                continue
             names = [name for name in requested if section['section_name'] in section_aliases(name)]
             if not names:
                 continue
@@ -53,11 +63,14 @@ def locate(chunks, live, requested, *, document_ir):
             # The next real heading in this same segment must close the body.
             following = next((s for s in real if s['start'] > section['start']), None)
             end = following['start'] if following else len(text)
-            complete = following is not None
             anchors = _anchors(spans, section['start'], end, live)
+            complete = following is not None
+            missing = missing_after if not complete else []
             located.append(dict(section_name=section['section_name'], requested_names=names,
                 state='ready' if complete else 'partial', fragments=anchors, segment=number,
-                reason_codes=[] if complete else ['source_section_boundary_incomplete']))
+                **({'excluded_page_numbers': missing} if missing else {}),
+                reason_codes=(['source_section_ocr_pages_excluded'] if missing else
+                              [] if complete else ['source_section_boundary_incomplete'])))
     for name in requested:
         if name not in seen:
             located.append(dict(section_name=name, requested_names=[name], state='unknown' if breaks else 'missing',
@@ -114,7 +127,8 @@ def read_windows(conn, doc, requested, scope_now):
         sections, breaks = locate(chunks, live, requested, document_ir=view['document_ir'])
         results = []
         for section in sections:
-            if section['state'] != 'ready':
+            complete = section['state'] == 'ready'
+            if not complete and not (section['state'] == 'partial' and section.get('excluded_page_numbers')):
                 continue
             anchors = section['fragments']
             opened = []
@@ -148,7 +162,8 @@ def read_windows(conn, doc, requested, scope_now):
                     card_hash=doc['card_hash'],card_revision=doc['card_revision'],source_version=doc['source_version'],
                     source_snapshot=deepcopy(source),exact_evidence_scope=asdict(exact))
                 results.append(dict(text=excerpt,physical=physical,document_name=scope.authoritative_doc_title(doc['doc_id']),
-                    evidence_text_hash=hit['evidence_text_hash']))
+                    evidence_text_hash=hit['evidence_text_hash'],section_complete=complete,
+                    **({'excluded_page_numbers': section['excluded_page_numbers']} if not complete else {})))
         receipt = dict(reader_policy=POLICY, source_snapshot=source, card_hash=doc['card_hash'], card_revision=doc['card_revision'],
             ir_hash=view['document_ir']['ir_hash'], projection_hash=projection['projection_hash'], breaks=breaks,
             sections=sections)
@@ -174,8 +189,10 @@ def read(reader, doc, requested):
             excerpt=excerpt,delivery_window=(start,physical['end']),runtime_owner='tool_runtime',origin_run_id=run_id,
             usage='citation',channel='confirmed_label',evidence_text_hash=window['evidence_text_hash'])
         if minted.excerpt!=excerpt:raise ValueError('label_fragment_uncitable')
-        results.append(dict(source_ref=minted.source_ref,section_name=physical['section_name'],section_complete=True,
+        results.append(dict(source_ref=minted.source_ref,section_name=physical['section_name'],section_complete=window['section_complete'],
             content=excerpt,provider='hospital',doc_id=doc['doc_id']))
+        if window.get('excluded_page_numbers'):
+            results[-1]['excluded_page_numbers'] = window['excluded_page_numbers']
         if getattr(reader,'include_physical',False):results[-1]['physical_source']=physical
     receipt['windows']=[dict(source_ref=h['source_ref'],section_name=h['section_name'],text_hash=digest(h['content'])) for h in results]
     receipt['reader_hash']=digest(receipt)

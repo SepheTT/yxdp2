@@ -65,6 +65,7 @@ def freeze_requirements(conn: Any, question: str, documents: list[dict], *, boun
     from app.services.document_ir_repository_service import load_document_ir_view
     from app.services.document_structure_annotation_repository_service import load_structure_annotation
     from app.services.document_label_heading_service import structural_ir_blocks
+    from app.services.document_ocr_quality import EXCLUDED_PAGES
     result = []
     requested = [(doc, path[-1], path) for doc, path in bound_sections] if bound_sections is not None else [
         (doc, label, None) for doc, label in requested_sections(question, documents)]
@@ -79,7 +80,8 @@ def freeze_requirements(conn: Any, question: str, documents: list[dict], *, boun
         ir = load_document_ir_view(conn, parse_id)['document_ir']
         if ir.get('ir_hash') != doc.get('document_ir_hash') or ir.get('source_file_sha256') != doc.get('source_file_sha256'):
             raise ValueError('section_attribution_source_identity_invalid')
-        annotation = load_structure_annotation(record, document_ir=ir)
+        raw_ir = load_document_ir_view(conn, parse_id, include_unreliable=True)['document_ir'] if ir.get(EXCLUDED_PAGES) else ir
+        annotation = load_structure_annotation(record, document_ir=raw_ir)
         nodes = annotation['structure_nodes']
         targets = [n for n in nodes if n.get('node_kind') == 'section' and n.get('label') == label
                    and (requested_path is None or n.get('path_json') == requested_path)]
@@ -88,6 +90,8 @@ def freeze_requirements(conn: Any, question: str, documents: list[dict], *, boun
         node = targets[0]
         blocks = {b['block_id']: b for b in structural_ir_blocks(ir, repair_reference_headings=True, strict_context=True)}
         heading = blocks.get(node.get('heading_block_id'), {})
+        if ir.get(EXCLUDED_PAGES) and not heading:
+            continue
         # A parser/OCR guess alone is not a boundary. Reuse the existing strict heading split.
         original_heading = heading.get('source_heading_label') or (
             requested_path is not None and heading.get('role_hint') == 'heading'

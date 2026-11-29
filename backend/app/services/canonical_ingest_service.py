@@ -24,6 +24,17 @@ from app.services import document_ingest_contract as contract
 from app.services import document_ingest_request_service as requests
 from app.services import document_ir_repository_service as ir_repo
 from app.services.document_distillation_scope import canonical_hash
+from app.services.document_ocr_quality import (
+    EXCLUDED_PAGES,
+    PARTIAL,
+    PARTIAL_CODE,
+    REJECT_CODE,
+    REPLACE_SOURCE_MESSAGE,
+    UNRELIABLE,
+    check_document_ir,
+    filter_ir_for_ocr_quality,
+    unreliable_pages,
+)
 from app.services.document_retrieval_projection_service import (
     EmptyProjectionError,
     build_document_retrieval_projection,
@@ -590,6 +601,7 @@ def _resolve_v3_derived_layers(
     lease_epoch: int,
     projection_write_token: str,
     heartbeat: requests.LeaseHeartbeat,
+    ocr_pages: list[int] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     """Build/reuse annotation then projection, recording every layer receipt."""
     from app.services.document_structure_annotation_service import (
@@ -711,6 +723,7 @@ def _resolve_v3_derived_layers(
             "table_continuation_policy": TABLE_CONTINUATION_POLICY,
             "figure_text_policy": FIGURE_TEXT_POLICY,
             "figure_caption_policy": FIGURE_CAPTION_POLICY,
+            **({EXCLUDED_PAGES: ocr_pages} if ocr_pages else {}),
         },
         lexical_analyzer_version=contract.LEXICAL_ANALYZER_VERSION,
         embedding_identity=embedding_identity,
@@ -757,6 +770,7 @@ def _resolve_v3_derived_layers(
             doc_version=str(document.get("doc_version") or "uploaded"),
             table_page_safety=table_page_safety,
             figure_text_policy=FIGURE_TEXT_POLICY,
+            ocr_excluded_pages=ocr_pages,
         )
         if str(projection.get("projection_identity_hash") or "") != projection_identity:
             raise CanonicalIngestError(
@@ -2053,6 +2067,24 @@ def _document_graph_status(graph_status: str) -> str:
     return "skipped"
 
 
+def _parse_ocr_quality(conn: Any, doc_id: str, parse_run_id: str) -> dict | None:
+    row = fetch_one(
+        conn,
+        "SELECT ocr_quality_json FROM document_parse_runs WHERE parse_run_id = %s AND source_document_id = %s",
+        (parse_run_id, doc_id),
+    )
+    return (row or {}).get("ocr_quality_json")
+
+
+def _rollback_ocr_warnings(document: dict, quality: dict | None) -> str:
+    warnings = set(loads_json(document.get("ingest_warning_codes_json"), []) or [])
+    warnings.discard(REJECT_CODE)
+    warnings.discard(PARTIAL_CODE)
+    if unreliable_pages(quality):
+        warnings.add(PARTIAL_CODE)
+    return dumps_json(sorted(warnings))
+
+
 def rollback_active_parse_run(
     conn: Any,
     *,
@@ -2069,7 +2101,7 @@ def rollback_active_parse_run(
     """
     document = fetch_one(
         conn,
-        "SELECT doc_id, active_parse_run_id FROM kb_documents WHERE doc_id = %s FOR UPDATE",
+        "SELECT doc_id, active_parse_run_id, ingest_warning_codes_json FROM kb_documents WHERE doc_id = %s FOR UPDATE",
         (doc_id,),
     )
     if not document:
@@ -2078,12 +2110,15 @@ def rollback_active_parse_run(
         raise CanonicalIngestError(contract.STAGE_ACTIVATED, "active_pointer_changed", doc_id)
     target = fetch_one(
         conn,
-        """SELECT parse_run_id, parse_status, graph_status FROM document_parse_runs
+        """SELECT parse_run_id, parse_status, graph_status, ocr_quality_json FROM document_parse_runs
             WHERE parse_run_id = %s AND source_document_id = %s""",
         (target_parse_run_id, doc_id),
     )
     if not target or str(target.get("parse_status")) not in {"success", "partial"}:
         raise CanonicalIngestError(contract.STAGE_ACTIVATED, "rollback_target_not_verified", target_parse_run_id)
+    quality = target.get("ocr_quality_json")
+    if (quality or {}).get("outcome") == UNRELIABLE:
+        raise CanonicalIngestError(contract.STAGE_ACTIVATED, REJECT_CODE, REPLACE_SOURCE_MESSAGE)
     verified = fetch_one(
         conn,
         """SELECT COUNT(*) AS n FROM kb_chunks
@@ -2098,12 +2133,14 @@ def rollback_active_parse_run(
               SET active_parse_run_id = %s,
                   graph_status = %s,
                   availability_state = %s,
+                  ingest_warning_codes_json = %s,
                   status_updated_at = NOW()
             WHERE doc_id = %s""",
         (
             target_parse_run_id,
             _document_graph_status(str(target.get("graph_status") or "not_applicable")),
             contract.AVAILABILITY_READY_WITH_WARNINGS,
+            _rollback_ocr_warnings(document, quality),
             doc_id,
         ),
     )
@@ -2134,7 +2171,7 @@ def rollback_active_projection_pair(
 
     document = fetch_one(
         conn,
-        """SELECT doc_id, active_parse_run_id, active_retrieval_projection_id
+        """SELECT doc_id, active_parse_run_id, active_retrieval_projection_id, ingest_warning_codes_json
              FROM kb_documents WHERE doc_id = %s FOR UPDATE""",
         (doc_id,),
     )
@@ -2147,6 +2184,9 @@ def rollback_active_projection_pair(
         != str(expected_current_active_projection_id or "")
     ):
         raise CanonicalIngestError(contract.STAGE_ACTIVATED, "active_pointer_changed", doc_id)
+    quality = _parse_ocr_quality(conn, doc_id, target_parse_run_id)
+    if (quality or {}).get("outcome") == UNRELIABLE:
+        raise CanonicalIngestError(contract.STAGE_ACTIVATED, REJECT_CODE, REPLACE_SOURCE_MESSAGE)
     target = fetch_one(
         conn,
         """SELECT * FROM document_retrieval_projections
@@ -2174,6 +2214,8 @@ def rollback_active_projection_pair(
         projection = projection_repo.load_retrieval_projection(
             dict(target), structure_annotation=annotation
         )
+        if unreliable_pages(quality) != (projection.get("chunk_policy") or {}).get(EXCLUDED_PAGES, []):
+            raise ValueError("projection_ocr_pages_mismatch")
     except ValueError as exc:
         raise CanonicalIngestError(
             contract.STAGE_ACTIVATED, "rollback_target_unavailable", str(exc)
@@ -2272,6 +2314,7 @@ def rollback_active_projection_pair(
                   lifecycle_hash = NULL,
                   graph_status = %s,
                   availability_state = %s,
+                  ingest_warning_codes_json = %s,
                   index_status = 'success', parse_status = 'success', is_searchable = TRUE,
                   status_updated_at = NOW()
             WHERE doc_id = %s""",
@@ -2281,6 +2324,7 @@ def rollback_active_projection_pair(
             projection["projection_hash"],
             _document_graph_status(str(parse_row.get("graph_status") or "not_applicable")),
             contract.AVAILABILITY_READY_WITH_WARNINGS,
+            _rollback_ocr_warnings(document, quality),
             doc_id,
         ),
     )
@@ -2306,6 +2350,58 @@ def rollback_active_projection_pair(
 # ── Failure bookkeeping (D8) ─────────────────────────────────────────
 
 
+def _settle_ocr_projection(
+    conn: Any, *, doc_id: str, parse_run_id: str, request_id: str,
+    owner_token: str, lease_epoch: int, heartbeat: requests.LeaseHeartbeat,
+    quality: dict | None, chunk_count: int, warning_codes: list[str], defer_receipt: bool,
+    cutover_blocked_reason: str | None,
+) -> dict | None:
+    if quality is None:
+        return None
+    pages = unreliable_pages(quality)
+    if pages and chunk_count:
+        warning_codes.append(PARTIAL_CODE)
+    heartbeat.fence(conn)
+    if pages and not chunk_count and cutover_blocked_reason:
+        if not defer_receipt:
+            _persist_ocr_quality(conn, doc_id, parse_run_id, quality, chunk_count)
+        requests.record_stage(
+            conn, request_id=request_id, lease_owner_token=owner_token, lease_epoch=lease_epoch,
+            stage=contract.STAGE_LOCAL_PROJECTED, inputs={"parse_run_id": parse_run_id},
+            outputs={"outcome": "candidate_rejected", "ocr_quality": quality,
+                     "blocked_reason": cutover_blocked_reason},
+        )
+        requests.finish_request_fenced(
+            conn, request_id=request_id, lease_owner_token=owner_token, lease_epoch=lease_epoch,
+            status=contract.REQUEST_FAILED, failure_stage=contract.STAGE_LOCAL_PROJECTED,
+            failure_code=REJECT_CODE, failure_detail=parse_run_id,
+        )
+        _restore_document_state_after_shadow(conn, doc_id=doc_id)
+        conn.commit()
+        return {"request_id": request_id, "status": "failed", "code": REJECT_CODE,
+                "parse_run_id": parse_run_id, "blocked_reason": cutover_blocked_reason}
+    if not defer_receipt or pages and not chunk_count:
+        _persist_ocr_quality(conn, doc_id, parse_run_id, quality, chunk_count)
+    if not pages or chunk_count:
+        return None
+    if not _record_failure(
+        conn, doc_id=doc_id, request_id=request_id, lease_owner_token=owner_token,
+        lease_epoch=lease_epoch, stage=contract.STAGE_LOCAL_PROJECTED,
+        code=REJECT_CODE, detail=parse_run_id,
+    ):
+        return {"request_id": request_id, "status": "fenced", "reason": "lease_lost"}
+    conn.commit()
+    return {"request_id": request_id, "status": "failed", "code": REJECT_CODE, "parse_run_id": parse_run_id}
+
+
+def _persist_ocr_quality(conn: Any, doc_id: str, parse_run_id: str, quality: dict, chunk_count: int) -> None:
+    if unreliable_pages(quality) and chunk_count:
+        quality = {**quality, "outcome": PARTIAL}
+    execute(conn, """UPDATE document_parse_runs SET ocr_quality_json=%s::jsonb
+        WHERE parse_run_id=%s AND source_document_id=%s""",
+        (dumps_json(quality), parse_run_id, doc_id))
+
+
 def _record_failure(
     conn: Any,
     *,
@@ -2329,10 +2425,48 @@ def _record_failure(
         return False
     document = fetch_one(
         conn,
-        "SELECT active_parse_run_id, ingest_warning_codes_json FROM kb_documents WHERE doc_id = %s",
+        """SELECT active_parse_run_id, active_retrieval_projection_id, ingest_warning_codes_json, is_searchable
+             FROM kb_documents WHERE doc_id = %s FOR UPDATE""",
         (doc_id,),
     ) or {}
     has_active = bool(str(document.get("active_parse_run_id") or "").strip())
+    if code == REJECT_CODE:
+        warnings = set(loads_json(document.get("ingest_warning_codes_json"), []) or [])
+        warnings.add(REJECT_CODE)
+        # Rejection concerns this candidate. A served legacy projection can
+        # exist without an active parse-run pointer.
+        serving = bool(document.get("is_searchable"))
+        if serving and document.get("active_parse_run_id") == detail:
+            projection_id = document.get("active_retrieval_projection_id")
+            if projection_id:
+                _supersede_active_projection(conn, doc_id=doc_id, parse_run_id=detail, projection_id=projection_id)
+            execute(conn, """UPDATE kb_documents SET active_parse_run_id=NULL,
+                active_retrieval_projection_id=NULL,active_projection_hash=NULL,latest_parse_run_id=%s
+                WHERE doc_id=%s""", (detail, doc_id))
+            warnings.discard(PARTIAL_CODE)
+            serving = False
+        execute(
+            conn,
+            """UPDATE kb_documents SET parse_status='success', index_status=%s,
+                      availability_state=%s, is_searchable=%s, active_job_id=NULL,
+                      ingest_warning_codes_json=%s, last_ingest_stage=%s,
+                      last_parse_error_text=%s, last_index_error_text=%s, status_updated_at=NOW()
+                WHERE doc_id=%s""",
+            (
+                "success" if serving else "failed",
+                contract.AVAILABILITY_READY_WITH_WARNINGS if serving else contract.AVAILABILITY_FAILED,
+                serving, dumps_json(sorted(warnings)), stage,
+                None if serving else REPLACE_SOURCE_MESSAGE,
+                REPLACE_SOURCE_MESSAGE if serving else None,
+                doc_id,
+            ),
+        )
+        requests.finish_request_fenced(
+            conn, request_id=request_id, lease_owner_token=lease_owner_token,
+            lease_epoch=lease_epoch, status=contract.REQUEST_FAILED,
+            failure_stage=stage, failure_code=code, failure_detail=detail,
+        )
+        return True
     if has_active:
         warnings = loads_json(document.get("ingest_warning_codes_json"), []) or []
         if contract.WARNING_LATEST_REQUEST_FAILED not in warnings:
@@ -2517,6 +2651,7 @@ def run_canonical_ingest(conn: Any, *, request_id: str, cancel_event: Any = None
         )
         stage = contract.STAGE_IR_PERSISTED
         document_ir = bundle["document_ir"]
+        quality = check_document_ir(document_ir, is_pdf=True) if is_pdf else None
         warning_codes.extend(
             _document_ir_warning_codes(
                 document_ir,
@@ -2542,10 +2677,20 @@ def run_canonical_ingest(conn: Any, *, request_id: str, cancel_event: Any = None
                 warning_codes=warning_codes,
                 resolved_policy=resolved,
                 reused_parse_run=reused,
+                ocr_quality=quality,
             )
 
+        # Gate C also applies when OCR rejects every page before verification.
+        # A configured disabled policy is an explicit administrator decision.
+        if contract.unified_ingest_mode() != contract.MODE_ACTIVE:
+            blocked_reason = "shadow_mode_no_activation"
+        elif not cutover_allowed(resolved.get("policy")):
+            blocked_reason = "ocr_policy_not_configured"
+        else:
+            blocked_reason = None
+
         projection = build_document_retrieval_projection(
-            document_ir,
+            filter_ir_for_ocr_quality(document_ir, unreliable_pages(quality)),
             source_document_id=doc_id,
             parse_run_id=parse_run_id,
             file_id=str(document.get("source_file_id") or ""),
@@ -2555,6 +2700,14 @@ def run_canonical_ingest(conn: Any, *, request_id: str, cancel_event: Any = None
             doc_title=str(document.get("doc_title") or ""),
             doc_version=str(document.get("doc_version") or "uploaded"),
         )
+        defer_ocr_receipt = bool(quality is not None and document.get("active_parse_run_id") == parse_run_id)
+        failure = _settle_ocr_projection(conn, doc_id=doc_id, parse_run_id=parse_run_id,
+            request_id=request_id, owner_token=owner_token, lease_epoch=lease_epoch,
+            heartbeat=heartbeat, quality=quality, chunk_count=len(projection["chunks"]),
+            warning_codes=warning_codes, defer_receipt=defer_ocr_receipt,
+            cutover_blocked_reason=blocked_reason)
+        if failure:
+            return failure
         if not projection["chunks"]:
             raise CanonicalIngestError(
                 contract.STAGE_LOCAL_PROJECTED, contract.FAILURE_EMPTY_PROJECTION, doc_id
@@ -2654,21 +2807,9 @@ def run_canonical_ingest(conn: Any, *, request_id: str, cancel_event: Any = None
                 else []
             )
 
-        mode = contract.unified_ingest_mode()
-        # Gate C (D12.2): an administrator must have saved the OCR policy at
-        # least once before any canonical version may become the served one.
-        # Choosing `disabled` is a valid decision; leaving the migration default
-        # in place is not, because it would silently ship body-only indexes as
-        # if someone had accepted that trade-off.
-        ocr_cutover_allowed = cutover_allowed(resolved.get("policy"))
-        if mode != contract.MODE_ACTIVE or not ocr_cutover_allowed:
+        if blocked_reason:
             # Shadow: everything above is verified, but the pointer stays where
             # it is. Nothing rebuilt the parser a second time to get here.
-            blocked_reason = (
-                "shadow_mode_no_activation"
-                if mode != contract.MODE_ACTIVE
-                else "ocr_policy_not_configured"
-            )
             requests.finish_request_fenced(
                 conn,
                 request_id=request_id,
@@ -2699,6 +2840,8 @@ def run_canonical_ingest(conn: Any, *, request_id: str, cancel_event: Any = None
 
         stage = contract.STAGE_ACTIVATED
         heartbeat.fence(conn)
+        if defer_ocr_receipt:
+            _persist_ocr_quality(conn, doc_id, parse_run_id, quality, local_count)
         activation = activate_parse_run(
             conn,
             request_id=request_id,
@@ -2845,6 +2988,7 @@ def _run_v3_projection_flow(
     warning_codes: list[str],
     resolved_policy: dict[str, Any],
     reused_parse_run: bool,
+    ocr_quality: dict | None = None,
 ) -> dict[str, Any]:
     """Continue a verified IR v3 through isolated staging and pair activation."""
     request_id = str(claimed["request_id"])
@@ -2864,12 +3008,21 @@ def _run_v3_projection_flow(
             lease_epoch=lease_epoch,
             projection_write_token=request_write_token,
             heartbeat=heartbeat,
+            ocr_pages=unreliable_pages(ocr_quality),
         )
         validate_document_retrieval_projection_v3(
             projection,
             document_ir=document_ir,
             structure_annotation=annotation,
         )
+        defer_ocr_receipt = bool(ocr_quality is not None and document.get("active_parse_run_id") == parse_run_id)
+        failure = _settle_ocr_projection(conn, doc_id=doc_id, parse_run_id=parse_run_id,
+            request_id=request_id, owner_token=owner_token, lease_epoch=lease_epoch,
+            heartbeat=heartbeat, quality=ocr_quality, chunk_count=len(projection.get("chunks") or []),
+            warning_codes=warning_codes, defer_receipt=defer_ocr_receipt,
+            cutover_blocked_reason=_projection_cutover_blocked_reason(operation, resolved_policy))
+        if failure:
+            return failure
         if not projection.get("chunks") and table_page_safety is None:
             raise CanonicalIngestError(
                 contract.STAGE_LOCAL_PROJECTED, contract.FAILURE_EMPTY_PROJECTION, doc_id
@@ -3044,18 +3197,8 @@ def _run_v3_projection_flow(
                 if resolved_policy["structure_capability_degraded"]
                 else []
             )
-        mode = contract.unified_ingest_mode()
-        ocr_cutover_allowed = (
-            True
-            if operation == contract.OPERATION_STRUCTURE_REPAIR
-            else cutover_allowed(resolved_policy.get("policy"))
-        )
-        if mode != contract.MODE_ACTIVE or not ocr_cutover_allowed:
-            blocked_reason = (
-                "shadow_mode_no_activation"
-                if mode != contract.MODE_ACTIVE
-                else "ocr_policy_not_configured"
-            )
+        blocked_reason = _projection_cutover_blocked_reason(operation, resolved_policy)
+        if blocked_reason:
             requests.finish_request_fenced(
                 conn,
                 request_id=request_id,
@@ -3083,6 +3226,8 @@ def _run_v3_projection_flow(
 
         stage = contract.STAGE_ACTIVATED
         heartbeat.fence(conn)
+        if defer_ocr_receipt:
+            _persist_ocr_quality(conn, doc_id, parse_run_id, ocr_quality, expected_count)
         activation = activate_projection_pair(
             conn,
             request_id=request_id,
@@ -3124,6 +3269,14 @@ def _run_v3_projection_flow(
         raise
     except Exception as exc:  # noqa: BLE001 - retain the exact v3 stage in failure audit
         raise CanonicalIngestError(stage, contract.FAILURE_INDEX_FAILED, str(exc)[:500]) from exc
+
+
+def _projection_cutover_blocked_reason(operation: str, resolved_policy: dict[str, Any]) -> str | None:
+    if contract.unified_ingest_mode() != contract.MODE_ACTIVE:
+        return "shadow_mode_no_activation"
+    if operation != contract.OPERATION_STRUCTURE_REPAIR and not cutover_allowed(resolved_policy.get("policy")):
+        return "ocr_policy_not_configured"
+    return None
 
 
 def _verified_projection_repair_identity(

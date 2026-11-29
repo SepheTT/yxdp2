@@ -154,7 +154,7 @@ class RealRoundTripPgTests(unittest.TestCase):
         for definition in (
             'kb_documents(doc_id text,source_version_state text,default_retrieval_excluded boolean,source_channel text,index_status text,is_searchable boolean)',
             'document_structure_repairs(source_document_id text,repair_kind text)',
-            'document_parse_runs(parse_run_id text,source_document_id text,document_ir_hash text,artifact_paths_json text)',
+            'document_parse_runs(parse_run_id text,source_document_id text,document_ir_hash text,artifact_paths_json text,ocr_quality_json jsonb)',
             'document_retrieval_projections(projection_id text,source_document_id text,parse_run_id text,artifact_path text,activated_at text)',
             'text_supplement_drafts(doc_id text,draft_id text,revision integer,payload_hash text)',
             'text_supplement_events(doc_id text,subject_id text,event_kind text,payload_json text)',
@@ -169,7 +169,7 @@ class RealRoundTripPgTests(unittest.TestCase):
         ir,annotation,p = real(sample,True); doc,run,proj=ir['source_id'],ir['parse_run_id'],p['projection_id']
         with patch('app.services.document_ir_repository_service.repository_root',return_value=Path(self.tmp.name)/'ir'):
             paths=persist_document_ir(source_document_id=doc,parse_run_id=run,projection_write_token='token',manifest={},source_packet={},document_ir=ir)
-        self.conn.execute('INSERT INTO document_parse_runs VALUES(%s,%s,%s,%s)',(run,doc,ir['ir_hash'],json.dumps(paths['artifact_paths'])))
+        self.conn.execute('INSERT INTO document_parse_runs(parse_run_id,source_document_id,document_ir_hash,artifact_paths_json) VALUES(%s,%s,%s,%s)',(run,doc,ir['ir_hash'],json.dumps(paths['artifact_paths'])))
         saved=persist_retrieval_projection(p,projection_write_token='token',storage_root=Path(self.tmp.name)/'projection')
         self.conn.execute('INSERT INTO document_retrieval_projections VALUES(%s,%s,%s,%s,%s)',(proj,doc,run,saved['record']['artifact_path'],'now'))
         self.conn.execute("INSERT INTO kb_documents VALUES(%s,'current',FALSE,'upload','success',TRUE)",(doc,))

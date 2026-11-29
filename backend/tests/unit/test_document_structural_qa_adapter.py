@@ -359,8 +359,9 @@ class DocumentStructuralQaAdapterTests(unittest.TestCase):
                 "app.services.document_structural_qa_adapter.load_document_ir",
                 return_value=loaded,
             ) as load_ir:
-                first = resolve_structural_question(object(), self.context, "奥美拉唑用于 GERD 吗？")
-                second = resolve_structural_question(object(), self.context, "奥美拉唑用于 GERD 吗？")
+                context = {**self.context, "retrieval_projection_id": "projection-1"}
+                first = resolve_structural_question(object(), context, "奥美拉唑用于 GERD 吗？")
+                second = resolve_structural_question(object(), context, "奥美拉唑用于 GERD 吗？")
 
         self.assertEqual("answered", first["answer_status"])
         self.assertEqual("answered", second["answer_status"])

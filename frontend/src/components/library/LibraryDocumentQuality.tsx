@@ -12,7 +12,8 @@ export const qualityStateLabel = (state: Quality["state"]) => ({
 })[state];
 
 export function isLibraryUsageIssue(issue: Quality["issues"][number]): boolean {
-  return issue.code !== "identity" && issue.code !== "identity_conflict";
+  return issue.code !== "identity" && issue.code !== "identity_conflict"
+    && !issue.code.startsWith("ocr_quality_candidate_");
 }
 
 export function libraryTableUsageNotice(file: LibraryFile): string | undefined {
@@ -30,6 +31,7 @@ const actionLabel = {
   content: "核对识别内容",
   supplement: "查看正文与补录",
   reprocess: "重新识别",
+  upload_clear_copy: "上传清晰件",
 };
 
 export function LibraryDocumentQuality({ fileId, summary, useNotice, showMaintenance = true, canWrite, canOpenIdentity = true, canReprocess = true, hiddenActions = [], onAction, onChanged }: {
@@ -90,6 +92,8 @@ export function LibraryDocumentQuality({ fileId, summary, useNotice, showMainten
     {issues.map(issue => <div key={issue.code} className="space-y-1.5">
       <div className="font-medium">{issue.title}</div>
       <p className="leading-5 text-muted-foreground">{issue.description}</p>
+      {!!issue.pages?.length &&
+        <p className="leading-5 text-muted-foreground">第 {issue.pages.join("、")} 页识别内容不可靠。</p>}
       {!hiddenActions.includes(issue.action) && <Button size="sm" variant="outline" disabled={busy || (issue.action === "reprocess" && (!canWrite || !canReprocess)) || (issue.action === "identity" && !canOpenIdentity)}
         onClick={() => onAction(issue.action)}>{actionLabel[issue.action]}</Button>}
       {issue.action === "identity" && !canOpenIdentity && <p className="text-muted-foreground">请联系资料管理员校对身份。</p>}

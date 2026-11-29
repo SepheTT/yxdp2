@@ -94,6 +94,7 @@ def resolve_readable_doc_ids(
     user_id: str,
     is_admin: bool = False,
     requested_doc_ids: list[str] | None = None,
+    only_ocr_unavailable: bool = False,
 ) -> list[str]:
     """Return doc_ids the given user is allowed to read.
 
@@ -109,7 +110,9 @@ def resolve_readable_doc_ids(
     )
     clauses = [
         _build_active_backing_file_clause(doc_alias="d", file_alias="f"),
-        "d.is_searchable = TRUE",
+        ("d.is_searchable IS FALSE AND d.availability_state='failed' "
+         "AND d.ingest_warning_codes_json::jsonb ? 'ocr_quality_rejected'"
+         if only_ocr_unavailable else "d.is_searchable = TRUE"),
         visibility_sql,
     ]
     if requested_doc_ids is not None:

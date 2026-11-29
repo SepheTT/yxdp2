@@ -9,10 +9,12 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone, timedelta
 import json
+import re
 import time
 import uuid
 
-from app.core.database import get_conn, fetch_one, fetch_all, execute
+from app.core.database import get_conn, fetch_one, fetch_all, execute, loads_json
+from app.services.document_ocr_quality import EXCLUDED_PAGES, UNRELIABLE, source_replacement_notice, unreliable_pages
 from app.services.source_qa_contract import (VERSION, LEGACY_VERSION, EVIDENCE_POLICY, PARENT_SIBLING_POLICY,
     PARENT_SIBLING_POLICY_V2, PARENT_SIBLING_POLICY_V3, PARENT_SIBLING_POLICIES, SECTION_CONTEXT_POLICY,
     TABLE_GROUP_POLICY, WHOLE_DOCUMENT_POLICY, WHOLE_DOCUMENT_POLICIES, WHOLE_DOCUMENT_MAX_TARGETS, TOTAL_CAPACITY_POLICY,
@@ -61,6 +63,95 @@ def previous_source_identity(conn, *, session_id, actor):
         for binding in requirement.get("source_identity_bindings", [])]}
 
 
+def _freeze_ocr_coverage(conn, *, actor, is_admin, question, scope, context):
+    from app.services.agent_composable_delivery_service import _title
+    from app.services.agent_controlled_excerpt_tool_service import _explicit_source_pages
+    from app.services.library_access_service import resolve_readable_doc_ids
+
+    documents = context.get("documents", [])
+    targets = set((context.get("delivery_requirement") or {}).get("target_document_ids", []))
+    selected = list(dict.fromkeys((scope or {}).get("doc_ids") or []))
+    single_selection = selected[0] if len(selected) == 1 else None
+    quoted_titles = {_title(title) for title in re.findall(r"《([^》]+)》", question)}
+    single_page_source = len(documents) == 1 and bool(_explicit_source_pages(question))
+    filenames = {
+        _title(name) for name in re.findall(
+            r"(?<![\w.])([^\s《》\"'，。；：！？(),;:!?]+\.(?:pdf|docx?|md|txt|rtf|csv|tsv|xlsx?|html?))(?![a-z0-9_.])",
+            question, flags=re.I)
+    }
+
+    def named(title):
+        key = _title(title)
+        return bool(key and (key in quoted_titles or key in filenames))
+
+    runs = {d["parse_run_id"]: d for d in documents}
+    coverage = []
+    if runs:
+        rows = fetch_all(conn, """SELECT parse_run_id,source_document_id,ocr_quality_json
+            FROM document_parse_runs WHERE parse_run_id=ANY(%s) AND ocr_quality_json->>'outcome'='partial'""",
+            (list(runs),))
+        for row in rows:
+            doc = runs[row["parse_run_id"]]
+            doc_id, title = doc["source_document_id"], doc["document_title"]
+            pages = unreliable_pages(loads_json(row["ocr_quality_json"], {}))
+            if pages and doc_id == row["source_document_id"]:
+                coverage.append(dict(doc_id=doc_id, title=title, pages=pages,
+                    parse_run_id=doc["parse_run_id"], projection_id=doc["retrieval_projection_id"],
+                    named=(doc_id in targets if targets else
+                           doc_id == single_selection or named(title) or
+                           single_page_source and not (quoted_titles or filenames))))
+
+    unavailable_ids = resolve_readable_doc_ids(conn, user_id=actor, is_admin=is_admin,
+        requested_doc_ids=selected or None, only_ocr_unavailable=True)
+    if unavailable_ids:
+        rows = fetch_all(conn, """SELECT d.doc_id,d.doc_title,f.original_name,r.parse_run_id,r.ocr_quality_json
+            FROM kb_documents d JOIN files f ON f.file_id=d.source_file_id
+            JOIN document_parse_runs r ON r.parse_run_id=d.latest_parse_run_id AND r.source_document_id=d.doc_id
+            WHERE d.doc_id=ANY(%s) AND d.is_searchable IS FALSE
+              AND r.source_file_sha256=f.file_sha256 AND r.ocr_quality_json->>'outcome'=%s
+              AND (%s OR f.folder_id=ANY(%s))""",
+            (unavailable_ids, UNRELIABLE, not (scope or {}).get("collection_ids"), (scope or {}).get("collection_ids") or []))
+        served_titles = {_title(d["document_title"]) for d in documents}
+        for row in rows:
+            title = row["doc_title"] or row["original_name"]
+            if (row["doc_id"] in targets if targets else
+                    row["doc_id"] == single_selection or
+                    _title(title) not in served_titles and (named(title) or named(row["original_name"]))):
+                coverage.append(dict(doc_id=row["doc_id"], title=title, parse_run_id=row["parse_run_id"],
+                    pages=unreliable_pages(loads_json(row["ocr_quality_json"], {})), named=True, unavailable=True))
+    return coverage
+
+
+def _ocr_coverage(frozen, sources, source_ids):
+    coverage = (frozen.get("context") or {}).get("ocr_coverage") or []
+    if not coverage:
+        return []
+    used = {(sources[key].get("doc_id"), sources[key].get("parse_run_id"), sources[key].get("projection_id"))
+            for key in source_ids if key in sources}
+    return [item for item in coverage if item["pages"] and
+            (item["named"] or (item["doc_id"], item["parse_run_id"], item.get("projection_id")) in used)]
+
+
+def _ocr_answer_notice(frozen, coverage):
+    if not coverage:
+        return ""
+    from app.services.agent_controlled_excerpt_tool_service import _explicit_source_pages
+
+    requested = set(_explicit_source_pages(frozen["question"]))
+    exhaustive = re.search(r"列全|全部|所有|完整|全文|逐页|逐项|逐条|一项不漏", frozen["question"])
+    lines = []
+    for item in coverage:
+        title = item["title"]
+        pages = "、".join(map(str, item["pages"]))
+        lines.append(source_replacement_notice(title, item["pages"]))
+        missing = requested.intersection(item["pages"])
+        if missing:
+            lines.append(f"《{title}》第 {'、'.join(map(str, sorted(missing)))} 页所问内容尚未核实。")
+        elif exhaustive and not item.get("unavailable"):
+            lines.append(f"《{title}》只能根据可核实的内容作答，第 {pages} 页涉及的条目尚未核实，无法确认已列全。")
+    return "\n\n" + "\n".join(lines)
+
+
 def accept_context(conn, *, session, actor, is_admin, question, scope):
     started = time.monotonic()
     from app.core.config import get_settings
@@ -92,6 +183,8 @@ def accept_context(conn, *, session, actor, is_admin, question, scope):
     members = controlled_scope_documents(context) if context.get("documents") else []
     context["documents"] = [{**d, "source_continuation_policy": CONTINUATION_VERSION}
         for d in members]
+    if coverage := _freeze_ocr_coverage(conn, actor=actor, is_admin=is_admin, question=question, scope=scope, context=context):
+        context["ocr_coverage"] = coverage
     history = fetch_all(conn, """SELECT role,content FROM chat_messages
         WHERE session_id=%s AND message_type='text' AND role IN ('user','assistant')
         ORDER BY seq DESC LIMIT 4""", (session["session_id"],))
@@ -825,6 +918,11 @@ def admit_units(frozen, sources, units):
     Identity dedup uses full source/version identity, never that empty field.
     """
     for original in units:
+        if any(original.get("page_no") in item["pages"] and
+               (original.get("doc_id"), original.get("parse_run_id"), original.get("projection_id")) ==
+               (item["doc_id"], item["parse_run_id"], item.get("projection_id"))
+               for item in frozen.get("context", {}).get("ocr_coverage", [])):
+            continue
         if original.get("source_type") == "figure_text":
             if frozen.get("figure_text_policy") != FIGURE_TEXT_POLICY:
                 raise ValueError("source_qa_figure_text_policy_required")
@@ -988,6 +1086,11 @@ def generation_messages(frozen, sources, traces, feedback, can_lookup, *, answer
     if unread_documents:
         payload['reading_scope'].append({'unread_documents': unread_documents,
             'notice': '以上资料本次未读完。不得据此写“资料未提及”“未列出”或“没有”；尚未核实的部分只能写“本次未读到”。'})
+    ocr_coverage = _ocr_coverage(frozen, sources, sources)
+    if ocr_coverage:
+        payload['reading_scope'].append({'unreliable_pages': [
+            {'document_title': item['title'], 'pages': item['pages']} for item in ocr_coverage],
+            'notice': '这些页无法作为依据。用其余原文作答。依赖这些页才能回答的事项写“尚未核实”，不得据此推断原文没有记载或完整列出。换件提示由系统附加。'})
     for trace in traces:
         if trace.get('record_lookup') and not trace.get('model_reading_scope_omitted'):
             lookup = record_lookup_delivery(trace['record_lookup']['requested_ids'], sources)
@@ -1430,6 +1533,9 @@ def finish(turn_id, token, answer, *, error=None):
         from app.services.source_qa_contract import RECOGNITION_POLICY, source_recognition_notice, strip_recognition_notice
         if answer and frozen.get("recognition_policy") == RECOGNITION_POLICY:
             body = strip_recognition_notice(body) + source_recognition_notice(sources, answer.get("source_ids", []))
+        if answer:
+            coverage = _ocr_coverage(frozen, sources, answer.get("source_ids", []))
+            body += _ocr_answer_notice(frozen, coverage)
         if frozen["version"] == LEGACY_VERSION:
             body = "**资料问答 · 未独立语义核验**\n\n" + body
         result = {"version": frozen["version"], "mode": "source_qa", "semantic_review": "not_performed",
@@ -1547,6 +1653,11 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
         checkpoint(turn_id, token)
         requirement = frozen["context"].get("delivery_requirement", {})
         partition = frozen.get("source_partitions")
+        if (not partition and any(item.get("unavailable") for item in _ocr_coverage(frozen, {}, []))
+                and not requirement.get("target_document_ids")):
+            finish(turn_id, token, {"body": "指定资料没有可核实的内容，本次无法依据该资料作答。",
+                "completeness": "insufficient", "source_ids": []})
+            return {"completed": True}
         if partition and not partition["parts"]:
             from app.services.source_qa_partitions import render
             finish(turn_id, token, render(frozen, {}, set(), {}))
@@ -1590,6 +1701,10 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
         if enhanced is not None:
             enhanced.set_navigation(traces)
         checkpoint(turn_id, token, sources=sources, traces=traces, budget=vars(budget), stage="generating")
+        if not partition and not sources and any(read.get(EXCLUDED_PAGES) for read in trace.get("reads", [])):
+            finish(turn_id, token, {"body": "指定页面的内容尚未核实。",
+                "completeness": "insufficient", "source_ids": []})
+            return {"completed": True}
         if partition and not sources:
             from app.services.source_qa_partitions import render
             finish(turn_id, token, render(frozen, {}, set(), {}))

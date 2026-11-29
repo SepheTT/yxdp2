@@ -170,6 +170,10 @@ def build_document_ir(
             or ""
         ),
         "parser_sources": list(getattr(parsed, "parse_sources", None) or []),
+        **({"ocr_page_numbers": [page["page_no"] for page in parsed.pages
+                                if page.get("source") == "vlm_ocr"]}
+           if "pymupdf" in (getattr(parsed, "parse_sources", None) or [])
+           and "vlm_ocr" in (getattr(parsed, "parse_sources", None) or []) else {}),
         "source_alignment_contract_version": mineru_ir.PDF_BBOX_TEXT_ALIGNMENT_VERSION,
         "source_fragment_repair_version": mineru_ir.SOURCE_FRAGMENT_REPAIR_VERSION,
         "page_order_contract_version": mineru_ir.PDF_READING_ORDER_VERSION,
@@ -298,6 +302,7 @@ def rebuild_document_ir_derived_fields(document_ir: dict[str, Any]) -> dict[str,
                     "mineru_table_admission",
                     "program_recognition",
                     "page_coverage",
+                    "ocr_page_numbers",
                     "text_supplement_operations",
                     "text_supplement_inverse_markers",
                 )

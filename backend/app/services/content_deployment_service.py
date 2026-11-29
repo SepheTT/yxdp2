@@ -24,6 +24,7 @@ from app.services.content_release_contract import (
     sha256_uri,
     validate_content_archive,
 )
+from app.services.document_ocr_quality import REJECT_CODE, REPLACE_SOURCE_MESSAGE
 
 
 CONTENT_DEPLOYMENT_SOURCE_CHANNEL = "content_release"
@@ -92,6 +93,10 @@ def _project_item(row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _ocr_rejection_error() -> ContentReleaseError:
+    return ContentReleaseError(REJECT_CODE, category="remediation_required", detail=f"需更换原件。{REPLACE_SOURCE_MESSAGE}")
+
+
 def _allowed_actions(status: str, items: list[dict[str, Any]]) -> list[str]:
     if status in {"uploaded", "preflight_failed"}:
         return ["preflight"]
@@ -155,7 +160,7 @@ def _project_deployment(conn: Any, row: Mapping[str, Any]) -> dict[str, Any]:
         "target_environment_key": row.get("target_environment_key"),
         "status": status,
         "ui_step": _ui_step(status),
-        "allowed_actions": _allowed_actions(status, item_rows),
+        "allowed_actions": [] if row.get("error_code") == REJECT_CODE else _allowed_actions(status, item_rows),
         "base_desired_state_hash": row.get("base_desired_state_hash"),
         "desired_state_hash": row.get("desired_state_hash"),
         "manifest_hash": row.get("manifest_hash"),
@@ -409,6 +414,8 @@ def preflight_content_deployment(
     replacements: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     row = _load_deployment(conn, deployment_id, lock=True)
+    if row.get("error_code") == REJECT_CODE:
+        raise _ocr_rejection_error()
     status = str(row.get("status") or "")
     result = loads_json(row.get("result_json"), {}) or {}
     has_decisions = any(value is not None for value in (confirmed_removals, retained_removals, replacements))
@@ -1045,6 +1052,8 @@ def _general_document_candidate(conn: Any, metadata: Mapping[str, Any], created_
         raise ContentReleaseError("general_knowledge_reuse_ambiguous", detail=dumps_json({"candidate_doc_ids": [d["doc_id"] for d in docs]}))
     if docs:
         if docs[0].get("index_status") == "failed" or docs[0].get("availability_state") == "failed":
+            if REJECT_CODE in (loads_json(docs[0].get("ingest_warning_codes_json"), []) or []):
+                raise _ocr_rejection_error()
             raise ContentReleaseError("content_kb_index_failed")
         return docs[0]
     return matching[0] if matching else None
@@ -1641,6 +1650,8 @@ def install_content_deployment(
 ) -> dict[str, Any]:
     row = _load_deployment(conn, deployment_id, lock=True)
     status = str(row.get("status") or "")
+    if row.get("error_code") == REJECT_CODE:
+        raise _ocr_rejection_error()
     if status not in {"preflight_passed", "install_failed"}:
         raise ContentReleaseError(
             "content_deployment_install_state_invalid",
@@ -2188,7 +2199,7 @@ def reconcile_content_deployment(
                 break
         doc = fetch_one(
             conn,
-            """SELECT d.doc_id,d.index_status,d.is_searchable,d.availability_state,
+            """SELECT d.doc_id,d.index_status,d.is_searchable,d.availability_state,d.ingest_warning_codes_json,
                       d.active_parse_run_id,d.current_ingest_request_id,
                       r.request_status AS ingest_request_status,
                       r.failure_code AS ingest_failure_code
@@ -2202,6 +2213,8 @@ def reconcile_content_deployment(
         if not doc:
             failed = ContentReleaseError("content_kb_target_missing")
             break
+        unavailable = doc.get("index_status") == "failed" or doc.get("availability_state") == "failed"
+        source_rejected = unavailable and REJECT_CODE in (loads_json(doc.get("ingest_warning_codes_json"), []) or [])
         request_id = refs.get("ingest_request_id") or doc.get("current_ingest_request_id")
         if request_id:
             from app.services.document_ingest_contract import REQUEST_FAILED, REQUEST_PARTIAL, REQUEST_SUCCESS
@@ -2209,7 +2222,8 @@ def reconcile_content_deployment(
             # Task status and served document identity share one DB snapshot.
             request_status = doc.get("ingest_request_status")
             if request_status == REQUEST_FAILED:
-                failed = ContentReleaseError("content_kb_index_failed", category="retryable")
+                failed = (_ocr_rejection_error() if doc.get("ingest_failure_code") == REJECT_CODE
+                          else ContentReleaseError("content_kb_index_failed", category="retryable"))
                 break
             if request_status == REQUEST_PARTIAL:
                 # Terminal but not activated (e.g. OCR policy unset): waiting
@@ -2221,11 +2235,12 @@ def reconcile_content_deployment(
             if request_status != REQUEST_SUCCESS:
                 pending = True
                 continue
-        elif "ingest_request_id" in refs:
+        elif "ingest_request_id" in refs and not source_rejected:
             pending = True
             continue
-        if str(doc.get("index_status") or "") == "failed" or str(doc.get("availability_state") or "") == "failed":
-            failed = ContentReleaseError("content_kb_index_failed", category="retryable")
+        if unavailable:
+            failed = (_ocr_rejection_error() if source_rejected
+                      else ContentReleaseError("content_kb_index_failed", category="retryable"))
             break
         if not (
             str(doc.get("index_status") or "") == "success"

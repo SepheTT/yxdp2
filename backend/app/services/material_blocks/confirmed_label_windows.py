@@ -5,6 +5,8 @@ import json
 
 
 def read(conn, doc, sections, scope_now, *, section_locations=None):
+    from app.core.database import loads_json
+    from app.services.document_ocr_quality import unreliable_pages
     from app.services.material_blocks.label_sections import PRIORITY, DOSE, PEDIATRIC
     from app.services.label_library import section_aliases
     from app.services.material_blocks import label_catalog as cards
@@ -16,7 +18,7 @@ def read(conn, doc, sections, scope_now, *, section_locations=None):
     for aliases in (DOSE, PEDIATRIC):
         if wanted & aliases:
             wanted.update(aliases)
-    live = load_document(conn, doc['doc_id'], lock='share')
+    live = load_document(conn, doc['doc_id'], lock='share', include_active_ocr_quality=True)
     if (cards.qualifies(live,conn) or digest(live['identity_card_json'])!=doc['card_hash']
             or not confirmation_revision_matches(conn,doc['doc_id'],doc['card_revision'],live['identity_card_revision'])
             or not cards.same_file_pin(conn,doc,live)):
@@ -29,9 +31,10 @@ def read(conn, doc, sections, scope_now, *, section_locations=None):
     if identity.active_parse_run_id!=source['parse_run_id'] or identity.active_projection_id!=source['projection_id']:
         raise ValueError('label_source_changed')
     cache = section_locations if section_locations is not None else {}
-    key = (doc['doc_id'],doc['card_hash'],digest(source))
+    excluded = unreliable_pages(loads_json(live.get('_active_ocr_quality'), None))
+    key = (doc['doc_id'],doc['card_hash'],digest(source),tuple(excluded))
     if key not in cache:
-        cache[key] = (live['identity_card_json'].get('sections',[]) if projection_matches(
+        cache[key] = (live['identity_card_json'].get('sections',[]) if not excluded and projection_matches(
             live['identity_card_json'].get('source_snapshot'),live) else live_sections(conn,live))
     ordered = sorted(cache[key],key=lambda s: PRIORITY.index(s['section_name']) if s['section_name'] in PRIORITY else len(PRIORITY))
     windows,reasons = [],[]
@@ -39,9 +42,12 @@ def read(conn, doc, sections, scope_now, *, section_locations=None):
         name = section['section_name']
         if name not in wanted:
             continue
-        if section['state']!='ready' or not section.get('fragments'):
+        complete = section['state'] == 'ready'
+        excluded_pages = section.get('excluded_page_numbers')
+        if not complete or not section.get('fragments'):
             reasons.extend(section.get('reason_codes') or ['label_section_'+section['state']])
-            continue
+            if not (section['state'] == 'partial' and excluded_pages and section.get('fragments')):
+                continue
         anchors = section['fragments']
         opened = fetch_evidence(conn,exact_chunk_ids=[a['chunk_id'] for a in anchors],exact_evidence_scope=identity)
         by_id = {h['kb_chunk_id']:{**h,'text':h.get('evidence_text',h.get('text'))} for h in opened}
@@ -68,8 +74,11 @@ def read(conn, doc, sections, scope_now, *, section_locations=None):
                 card_hash=doc['card_hash'],source_version=doc['source_version'],source_snapshot=deepcopy(source),
                 parse_run_id=source['parse_run_id'],projection_id=source['projection_id'],section_name=name,
                 exact_evidence_scope=asdict(identity))
-            pending.append(dict(text=excerpt,chunk_text=hit['text'],physical=physical,
-                document_name=scope.authoritative_doc_title(doc['doc_id']),evidence_text_hash=hit.get('evidence_text_hash')))
+            window = dict(text=excerpt,chunk_text=hit['text'],physical=physical,section_complete=complete,
+                document_name=scope.authoritative_doc_title(doc['doc_id']),evidence_text_hash=hit.get('evidence_text_hash'))
+            if excluded_pages:
+                window['excluded_page_numbers'] = excluded_pages
+            pending.append(window)
         else:
             if identity not in scope_now().canonical_scopes:
                 raise ValueError('label_access_denied')
