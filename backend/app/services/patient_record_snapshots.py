@@ -1181,9 +1181,16 @@ def enumerate_source_rows(snapshot, directory, declaration, *, source_field_proj
     return result
 
 
-def bound_source_rows(conn, context, declaration, *, inspected_scope=False, source_field_projection=None):
+def bound_source_rows(conn, context, declaration, *, inspected_scope=False, source_field_projection=None,
+                      fixed_snapshot=None, checkpoint=None):
     from app.services.patient_record_run_context import revalidate
     _, version, _ = revalidate(conn, context)
+    if fixed_snapshot is not None:
+        from app.services.packet_fixed_calculation import source_binding
+        if version.get('source_kind') != 'mda_medcase':
+            raise ValueError('packet_fixed_calculation_requires_mda')
+        if context.get('fixed_calculation_binding') != source_binding(context, fixed_snapshot):
+            raise ValueError('packet_fixed_calculation_source_binding_changed')
     if version.get('source_kind') == 'pdf':
         from app.services.patient_record_pdf_source_rows import load_declared_material, enumerate_declared_source_rows, supported
         from app.services.packet_fact_preparation import SourceRows
@@ -1206,4 +1213,11 @@ def bound_source_rows(conn, context, declaration, *, inspected_scope=False, sour
             or any(not d['document_id'].startswith(context['structure_id'] + ':') for d in directory['items'])
             or any(u['source']['locator']['manifest_sha256'] != context['manifest_ref'] for u in snapshot['units'])):
         raise ValueError('record_source_rows_identity_changed')
-    return enumerate_source_rows(snapshot, directory, declaration, source_field_projection=source_field_projection), snapshot
+    enumeration = enumerate_source_rows(snapshot, directory, declaration, source_field_projection=source_field_projection)
+    if fixed_snapshot is not None:
+        from app.services.packet_fixed_calculation import prepare
+        fixed = prepare(enumeration, snapshot, fixed_snapshot, checkpoint or (lambda: None))
+        enumeration['objects'] = fixed['objects']
+        enumeration['objects_after_merge'] = len(fixed['objects'])
+        enumeration['fixed_calculation'] = fixed
+    return enumeration, snapshot

@@ -11,6 +11,7 @@ from app.services import runtime_capability_catalog_service as catalog
 from app.services.runtime_capability_catalog_sources import PACKET_V2_CAPABILITIES
 
 ROOT = Path(__file__).resolve().parents[3]
+FIXED = 'material.record.fixed_calculation'
 
 
 class PacketV2CatalogTests(unittest.TestCase):
@@ -18,9 +19,13 @@ class PacketV2CatalogTests(unittest.TestCase):
     proofs = fixtures.CatalogAcceptanceTests.proofs
     build = fixtures.CatalogAcceptanceTests.build
 
-    def candidate(self, domain='medication'):
+    def candidate(self, domain='medication', *, fixed=False):
         from tests.support.authoring_bridge import candidate
-        return candidate(domain)
+        result = candidate(domain)
+        if fixed:
+            from tests.unit.test_fixed_calculation import expand, plan, segment
+            result['skill_spec']['material_plan']['fact_preparation']['calculation_plan'] = plan(expand(), segment())
+        return result
 
     def unapproved_v2_records(self):
         return [r for r in self.index.records if r.entry_ref.variant != 'per_check_packet_v2']
@@ -40,6 +45,10 @@ class PacketV2CatalogTests(unittest.TestCase):
             prior_admin = bindings(self.build(self.unapproved_v2_records(), role='admin'))
         for binding_id in sorted(identities):
             with self.subTest(binding=binding_id):
+                if binding_id == FIXED + ':per_check_packet/v2':
+                    self.assertIn(binding_id, admin)
+                    self.assertIn(binding_id, prior_admin)
+                    continue
                 binding = member[binding_id]
                 self.assertTrue(binding['availability']['available'])
                 self.assertTrue(binding['selectable_as'])
@@ -66,7 +75,10 @@ class PacketV2CatalogTests(unittest.TestCase):
                 details = []
                 errors = catalog.validate_catalog_selection(self.candidate(domain), member, issue_details=details)
                 self.assertTrue(all(('material_block_unavailable:record.original_pages' if i == 'material.record.original_pages'
-                    else 'packet_v2_capability_unavailable:' + i) in errors for i in identities))
+                    else 'packet_v2_capability_unavailable:' + i) in errors for i in identities - {FIXED}))
+                self.assertNotIn('packet_v2_capability_unavailable:' + FIXED, errors)
+                self.assertIn('packet_v2_capability_unavailable:' + FIXED,
+                    catalog.validate_catalog_selection(self.candidate(domain, fixed=True), member))
                 self.assertNotIn('material_template_required:check_one_record', errors)
                 self.assertEqual(catalog.validate_catalog_selection(self.candidate(domain), self.original), [])
                 self.assertTrue(all(d['location'] for d in details))
@@ -103,7 +115,7 @@ class PacketV2CatalogTests(unittest.TestCase):
                     if change is not None:
                         changed.append(proof.model_copy(update=change))
                     member = self.build(changed, role='member')
-                    errors = catalog.validate_catalog_selection(self.candidate(), member)
+                    errors = catalog.validate_catalog_selection(self.candidate(fixed=identity == FIXED), member)
                     self.assertIn('material_block_unavailable:record.original_pages' if identity == 'material.record.original_pages'
                         else 'packet_v2_capability_unavailable:' + identity, errors)
 

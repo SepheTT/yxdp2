@@ -22,6 +22,40 @@ function value(items: CheckItem[]): CheckItemsReportValue {
     resolved_pairs:items.length - incomplete, uncompleted_pairs:incomplete, host_missing_pairs:0}};
 }
 
+test('opens the verified operand excerpt from the calculation result', () => {
+  const row = item(1, 'issue');
+  row.basis = [{...row.basis[0], role:'calculation', wire_ref:'E0099', quote:'',
+    calculation_result:{items:{dose:{value:'2', unit:'mg'}}},
+    calculation_witnesses:[{source_ref:'operand', quote:'0.5', source_kind:'mda_medcase', start:2, end:5,
+      locator:{kind:'snapshot_detail', version_id:'v', parse_run_id:'p', detail_id:'d', unit_id:'u',
+        detail_start:10, detail_end:18, segment_index:1, snapshot_sha256:'s', manifest_sha256:'m',
+        record_document_id:'doc', field:'data_content', start:0, end:8}}]}];
+  const report = {...value([row]), encounter_ref:{encounter_id:'e', version_id:'v'}};
+  render(<CheckItemsReport report={report}/>);
+  fireEvent.click(screen.getByRole('button',{name:'计算结果'}));
+  assert.match(detail().getByText(/合计 2/).textContent || '', /2 mg/);
+  assert.ok(detail().getByText('0.5'));
+  assert.ok(detail().getByRole('link',{name:'打开原文'}).getAttribute('href')?.includes('start=12&end=15'));
+});
+
+test('opens both dated member originals from the host segment and dose', () => {
+  const first = '/patient-records/e?version=v&parse=p&detail=d1&unit=u1';
+  const second = '/patient-records/e?version=v&parse=p&detail=d2&unit=u2';
+  const day = '2026-01-01';
+  const v = value([item(1, 'no_concern')]);
+  v.calculation_segments = {objects:[{object_id:'s', name:'合成分段', member_count:2, member_urls:[first, second],
+    outputs:[{step_id:'segments', value:{dates:[day], occurrences_by_date:{[day]:2},
+      daily_member_indices:{[day]:[0,1]}}, gaps:[]},
+    {step_id:'dose-by-day', value:{items:{dose:{value:'1', unit:'mg', by_day:{[day]:'1'}}},
+      daily_member_indices:{[day]:[0,1]}}, gaps:[]}]}]};
+  render(<CheckItemsReport report={v}/>);
+  for (const title of ['逐日记录（1 天）', '逐日计算']) {
+    const section = screen.getByText(title).closest('details')!;
+    assert.deepEqual(within(section).getAllByRole('link', {hidden:true}).map(link => link.getAttribute('href')),
+      [first, second]);
+  }
+});
+
 test('lists unconfirmed original rows separately from the check matrix and totals', () => {
   const v = value([item(1, 'no_concern')]);
   v.coverage_snapshot!.objects = [

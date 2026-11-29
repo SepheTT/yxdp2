@@ -32,6 +32,7 @@ class PacketExecution(ContentModel):
     group_by: Literal['record'] | None = None
     page_unit: Literal['object_with_all_checks'] | None = None
     evidence_policy: Literal['layered_evidence/v1'] | None = None
+    object_unit: Literal['source_row', 'calculation_segment'] | None = None
 
     @model_validator(mode='before')
     @classmethod
@@ -43,7 +44,7 @@ class PacketExecution(ContentModel):
     @model_validator(mode='after')
     def version_fields(self):
         if self.mode == 'per_check_packet/v1':
-            if self.packet_spec_version != 1 or any(v is not None for v in (self.group_by, self.page_unit, self.evidence_policy)):
+            if self.packet_spec_version != 1 or any(v is not None for v in (self.group_by, self.page_unit, self.evidence_policy, self.object_unit)):
                 raise ValueError('packet_v1_fields_invalid')
         elif (self.packet_spec_version != 2 or self.group_by != 'record'
                 or self.page_unit != 'object_with_all_checks' or self.evidence_policy != 'layered_evidence/v1'):
@@ -314,9 +315,16 @@ def object_value(version, name):
 
 def packet_enabled(version):
     cfg = object_value(version, 'skill_config')
+    plan = cfg.get('material_plan')
+    material = plan.get('fact_preparation') if isinstance(plan, dict) else None
+    has_plan = isinstance(material, dict) and 'calculation_plan' in material
     if 'packet_execution' not in cfg:
+        if has_plan:
+            raise ValueError('packet_fixed_calculation_v2_required')
         return False
-    PacketExecution.model_validate(cfg['packet_execution'])
+    execution = PacketExecution.model_validate(cfg['packet_execution'])
+    if has_plan != (execution.object_unit == 'calculation_segment'):
+        raise ValueError('packet_fixed_calculation_object_unit_mismatch')
     return True
 
 
@@ -404,7 +412,10 @@ def validate_packet_declaration(version, *, field_catalog=None, authorized_doc_i
 
 def reject_external_packet_options(options):
     if isinstance(options, dict):
-        if INTERNAL_KEY in options or 'packet_execution' in options or SCOPE_KEY in options or 'object_scope' in options or '_packet_v2_preparation' in options or '_packet_v2_stop_reason' in options or '_packet_v2_blocked' in options:
+        owned = {INTERNAL_KEY, 'packet_execution', SCOPE_KEY, 'object_scope', '_packet_v2_preparation',
+            '_packet_v2_stop_reason', '_packet_v2_blocked', '_packet_v2_plan', '_packet_fixed_coverage',
+            '_packet_run_input_hash'}
+        if owned.intersection(options):
             raise ValueError('packet_options_host_owned')
         for value in options.values():
             reject_external_packet_options(value)
@@ -506,6 +517,19 @@ def validate_packet_snapshot(snapshot, *, run_id, version_id):
     if ('coverage_projection' in snapshot and (snapshot.get('mode') != 'per_check_packet/v2'
             or snapshot['coverage_projection'] != SOURCE_ENUMERATION_SUMMARY)):
         raise ValueError('packet_coverage_projection_invalid')
+    spec = snapshot.get('packet_spec') or {}
+    prep = snapshot.get('fact_preparation') or {}
+    if ('calculation_plan' in prep) != (spec.get('object_unit') == 'calculation_segment'):
+        raise ValueError('packet_fixed_calculation_object_unit_mismatch')
+    calculation = prep.get('calculation_plan')
+    if 'calculation_plan' in prep and (snapshot.get('mode') != 'per_check_packet/v2'
+            or snapshot.get('object_collection') != 'record_source_rows'
+            or not isinstance(calculation, dict)
+            or calculation.get('schema_version') != 'fixed_calculation/v1'):
+        raise ValueError('packet_fixed_calculation_snapshot_invalid')
+    if calculation:
+        from app.services.packet_fixed_calculation import validate_narrative_selectors
+        validate_narrative_selectors(snapshot['checks'])
     if 'source_field_projection' in snapshot:
         from app.services.packet_source_fields import validate_projection
         validate_projection(snapshot['source_field_projection'])

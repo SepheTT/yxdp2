@@ -102,12 +102,14 @@ def _persist_child(run_id, attempt_id, deadline):
                   AND options_json::jsonb->'_packet_v2_plan'=%s::jsonb
                   AND options_json::jsonb->'_packet_v2_preparation'=%s::jsonb
                   AND options_json::jsonb->'_packet_v2_blocked' IS NOT DISTINCT FROM %s::jsonb
+                  AND options_json::jsonb->'_packet_fixed_coverage' IS NOT DISTINCT FROM %s::jsonb
                   AND options_json::jsonb->'_packet_run_input_hash' IS NOT DISTINCT FROM %s::jsonb RETURNING run_id''',
                 (result['output'], result['output_object_json'], result['agent_trace_json'], result['trace_json'],
                  KEY, dumps_json(marker), run_id, row['status'], row.get('inputs_json'), row['skill_version_id'],
                  KEY, attempt_id, dumps_json(options['_packet_execution']), dumps_json(options['_packet_v2_plan']),
                  dumps_json(options['_packet_v2_preparation']),
                  dumps_json(options['_packet_v2_blocked']) if '_packet_v2_blocked' in options else None,
+                 dumps_json(options['_packet_fixed_coverage']) if '_packet_fixed_coverage' in options else None,
                  dumps_json(options['_packet_run_input_hash']) if '_packet_run_input_hash' in options else None))
             if saved:
                 append_general_run_event(conn, run_id, event_type='packet_result_recovery', status='done',
@@ -224,14 +226,18 @@ def recovery_notice(row):
 
 
 def project_target_terminal_read(conn, row):
-    """The target-only pre-page stop has no persisted page plan to schedule."""
+    """Recover a frozen scope on read when no page plan was ever committed."""
     if (not row or row.get('status') not in ('failed','cancelled') or row.get('process_cleared_at')
             or row.get('output') or row.get('output_object_json')):
         return row
     options=loads_json(row.get('options_json'),{})
     frozen=options.get('_packet_execution') or {}
-    if (frozen.get('mode')!='per_check_packet/v2' or '_packet_v2_plan' in options or '_packet_v2_target_scope' not in options
-            or not any(d.get('purpose')=='target' for d in frozen.get('fact_preparation',{}).get('classifications') or [])):
+    if frozen.get('mode') != 'per_check_packet/v2' or '_packet_v2_plan' in options:
+        return row
+    preparation = frozen.get('fact_preparation') or {}
+    target = '_packet_v2_target_scope' in options and any(
+        declaration.get('purpose') == 'target' for declaration in preparation.get('classifications') or [])
+    if not target and not (preparation.get('calculation_plan') and options.get('_packet_run_input_hash')):
         return row
     from app.services.per_check_packet_service import project_terminal_v2_result
     return project_terminal_v2_result(conn,row)

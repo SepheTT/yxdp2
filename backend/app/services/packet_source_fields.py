@@ -81,7 +81,7 @@ def validate_source_row(row, projection):
         raise ItemIdentityError('packet_source_field_projection_invalid')
 
 
-def validate_materials(projection, materials, snapshot=None, rows=None):
+def validate_materials(projection, materials, snapshot=None, rows=None, *, fixed=False):
     if projection is not None:
         validate_projection(projection)
     members = {member['row_id']: member for obj in (snapshot or {}).get('objects', [])
@@ -93,29 +93,33 @@ def validate_materials(projection, materials, snapshot=None, rows=None):
             raise ItemIdentityError('packet_source_field_projection_invalid')
         for value in rows.values():
             validate_row(value, projection)
+    from app.services.packet_v2_required_sources import material_row_ids
     for material in materials:
         value = material.get('source_fields')
         identity = material.get('source_row_identity')
-        if projection is not None and material['kind'] == 'source_row':
+        row_ids = material_row_ids(material, fixed=fixed)
+        if fixed and material['kind'] == 'source_row' and not isinstance(identity, dict):
+            raise ItemIdentityError('packet_source_field_row_mismatch')
+        if (projection is not None or fixed) and material['kind'] == 'source_row':
             locator = (material.get('source') or {}).get('locator') or {}
             if (not isinstance(identity, dict) or set(identity) != {'data_type', 'detail_id'}
                     or not all(isinstance(v, str) and v for v in identity.values())):
                 raise ItemIdentityError('packet_source_field_row_mismatch')
-            declared = identity['data_type'] in projection['bindings']
-            if declared and identity['detail_id'] != locator.get('detail_id'):
+            declared = projection is not None and identity['data_type'] in projection['bindings']
+            if (declared or fixed) and identity['detail_id'] != locator.get('detail_id'):
                 raise ItemIdentityError('packet_source_field_row_mismatch')
             if declared != (value is not None):
                 raise ItemIdentityError('packet_source_field_row_mismatch')
-            for oid in material['object_ids']:
+            for oid in row_ids:
                 if oid in members and any(members[oid][k] != v for k, v in identity.items()):
                     raise ItemIdentityError('packet_source_field_row_mismatch')
         elif identity is not None:
             raise ItemIdentityError('packet_source_field_projection_invalid')
-        for oid in material.get('object_ids', []) if material['kind'] == 'source_row' else []:
+        for oid in row_ids:
             if rows is not None and (oid in rows or value is not None) and digest(rows.get(oid)) != digest(value):
                 raise ItemIdentityError('packet_source_field_row_mismatch')
         if value is None:
-            if material['kind'] == 'source_row' and any('source_fields' in members.get(oid, {}) for oid in material.get('object_ids', [])):
+            if any('source_fields' in members.get(oid, {}) for oid in row_ids):
                 raise ItemIdentityError('packet_source_field_row_mismatch')
             continue
         if projection is None or material['kind'] != 'source_row':
@@ -126,6 +130,6 @@ def validate_materials(projection, materials, snapshot=None, rows=None):
         validate_row(value, projection, detail_id=locator.get('detail_id'))
         if value['data_type'] != identity['data_type']:
             raise ItemIdentityError('packet_source_field_row_mismatch')
-        for oid in material['object_ids']:
+        for oid in row_ids:
             if oid in members and digest(members[oid].get('source_fields')) != digest(value):
                 raise ItemIdentityError('packet_source_field_row_mismatch')

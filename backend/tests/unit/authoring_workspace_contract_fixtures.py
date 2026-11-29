@@ -18,6 +18,13 @@ CASES = {
                'code': 'legacy_authoring_read_only',
                'message': '此草稿用的是旧方式，复制原要求可新建。'},
     },
+    ('record-checking', 'calculation_segment'): {
+        '09': {'form': {'processing': 'encounter', 'creation_intent': {'kind': 'checking'},
+                        'authoring_entry': {'route': 'encounter',
+                                            'original_text': '同品种连续医嘱合并成分段，按原文单位算每日剂量。'}},
+               'code': 'legacy_authoring_read_only',
+               'message': '此草稿用的是旧方式，复制原要求可新建。'},
+    },
     ('table-checking', None): {
         '09': {'form': {'processing': 'table', 'purpose': '核对合成表各行。'},
                'code': 'legacy_authoring_read_only',
@@ -40,6 +47,7 @@ _SECTION_SHAPE = {'kind': 'sections', 'sections': [{'key': 'body', 'title': '合
 _READBACKS = {
     ('record-writing', None): ('合成写作正文。', 'reference', 404, None, True),
     ('record-checking', 'source_row'): ('合成逐行检查。', 'reference', 404, 'check_items/v1', False),
+    ('record-checking', 'calculation_segment'): ('合成分段计算检查。', 'reference', 404, 'check_items/v1', False),
     ('table-checking', None): ('合成表格检查。', 'source_table', 404, 'check_items/v1', False),
     ('document-file', None): ('合成单文件正文。', 'primary_file', 403, None, False),
 }

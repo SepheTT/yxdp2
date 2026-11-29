@@ -323,3 +323,20 @@ def delivery_summary(result, snapshot, required, delivered):
     return dict(referenced_count=len(referenced),not_used_count=len(unused),unread_count=len(missing),
         all_retained_fallback=not result['selection_complete'] and not result['excluded_row_ids'],
         candidates=details,delivered_by_object={k:sorted(set(v)) for k,v in delivered.items()})
+
+
+def pair_delivery_summary(required, delivered):
+    from app.services.check_items_contract import ItemIdentityError
+    from app.services.packet_v2_required_sources import pair_bindings, validate_pair_index
+    validate_pair_index(required)
+    bindings = pair_bindings(required)
+    if not delivered.keys() <= bindings.keys():
+        raise ItemIdentityError('packet_required_sources_invalid')
+    by_pair, by_object = {}, {}
+    for (oid, cid), binding in bindings.items():
+        rows = set(delivered.get((oid, cid), ()))
+        if not rows <= set(binding['row_ids']):
+            raise ItemIdentityError('packet_required_sources_invalid')
+        by_pair.setdefault(oid, {})[cid] = sorted(rows)
+        by_object.setdefault(oid, set()).update(rows)
+    return dict(delivered_by_pair=by_pair, delivered_by_object={oid:sorted(rows) for oid, rows in by_object.items()})

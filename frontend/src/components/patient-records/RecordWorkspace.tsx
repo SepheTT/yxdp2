@@ -299,7 +299,7 @@ function PdfRecordWorkspace({ versionId, page, pageCount, filter, onFilter, onPa
 
 
 type WorkspaceProps = React.ComponentProps<typeof PdfRecordWorkspace> & {
-  sourceKind?: "pdf" | "mda_medcase"; detailId?: string | null; highlightStart?: number; highlightEnd?: number;
+  sourceKind?: "pdf" | "mda_medcase"; detailId?: string | null; parseRunId?: string; highlightStart?: number; highlightEnd?: number;
   showEmptySourceMessage?: boolean; canReadRaw?: boolean;
   hasPublished?: boolean; progress?: PatientRecordProgress | null; explicitPage?: boolean;
   onSnapshotLocation?: (detailId: string, unitId?: string, start?: number, end?: number) => void;
@@ -345,6 +345,7 @@ function PdfFactSource({ props, source }: { props: WorkspaceProps; source: Patie
 
 export function RecordWorkspace(props: WorkspaceProps) {
   return props.sourceKind === "mda_medcase" ? <RecordSnapshotReader versionId={props.versionId}
+    parseRunId={props.parseRunId}
     detailId={props.detailId} unitId={props.initialUnitId} highlightStart={props.highlightStart} highlightEnd={props.highlightEnd}
     hasPublished={props.hasPublished} progress={props.progress} onOrganized={props.onRetry} canReadRaw={props.canReadRaw} refreshKey={props.refreshKey}
     showEmptySourceMessage={props.showEmptySourceMessage} onLocation={props.onSnapshotLocation} /> : <PdfRecordOverview {...props} />;

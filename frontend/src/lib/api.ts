@@ -2727,8 +2727,8 @@ export function listPatientRecordPages(
 export function getPatientRecordPageContent(id: string, page: number, parseRunId?: string, view: 'reading' | 'all' = 'reading') {
   return requestJson<PatientRecordPageContent>(withQuery(patientRecordPath(`versions/${recordId(id)}/pages/${page}/content`), {parse_run_id: parseRunId, view: view === 'reading' ? undefined : view}));
 }
-export function getPatientRecordDirectory(id: string) {
-  return requestJson<PatientRecordDirectory>(patientRecordPath(`versions/${recordId(id)}/documents`));
+export function getPatientRecordDirectory(id: string, parseRunId?: string) {
+  return requestJson<PatientRecordDirectory>(withQuery(patientRecordPath(`versions/${recordId(id)}/documents`), {parse_run_id: parseRunId}));
 }
 export function searchPatientRecord(id: string, query: string, page = 1, includeOtherText = false) {
   const params = new URLSearchParams({ q: query, page: String(page) });
@@ -12257,8 +12257,8 @@ export function getPatientRecordDocument(id: string, documentId: string) {
 export function getPatientRecordSnapshotDetail(id: string, detailId: string, parseRunId?: string) {
   return requestJson<PatientRecordSnapshotDetail>(withQuery(patientRecordPath(`versions/${recordId(id)}/snapshot/details/${recordId(detailId)}`), {parse_run_id: parseRunId}));
 }
-export function getPatientRecordUnitContent(id: string, unitId: string) {
-  return requestJson<SnapshotReading>(patientRecordPath(`versions/${recordId(id)}/units/${recordId(unitId)}/content`));
+export function getPatientRecordUnitContent(id: string, unitId: string, parseRunId?: string) {
+  return requestJson<SnapshotReading>(withQuery(patientRecordPath(`versions/${recordId(id)}/units/${recordId(unitId)}/content`), {parse_run_id: parseRunId}));
 }
 export function getPatientRecordUnitExcerpt(id: string, unitId: string, parseRunId: string, start: number, end: number, sha256: string) {
   return requestJson<{text: string}>(withQuery(patientRecordPath(`versions/${recordId(id)}/units/${recordId(unitId)}/content`),

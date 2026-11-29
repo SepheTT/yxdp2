@@ -6,6 +6,7 @@ warning, never a fabricated clinical decision. ACL/snapshot failures stay fatal.
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
+import json
 
 from app.services.check_items_contract import digest, ItemIdentityError
 from app.services.packet_v2_contract import provenance, combinations_for, normalize_label
@@ -103,7 +104,7 @@ def evidence(acc, raw, oid, cid, request):
             canonical_role = role
             if host_roles:
                 from app.services.packet_v2_codec import host_role
-                canonical_role = host_role(material, oid)
+                canonical_role = host_role(material, oid, cid)
             elif role in ('reference_original', 'local_rule_original'):
                 if kind == 'reference':
                     canonical_role = 'reference_original'
@@ -144,6 +145,24 @@ def evidence(acc, raw, oid, cid, request):
                     rejected.append(dict(code='unverified_calculation', ref=number, role=role))
                     continue
                 replay_calculation(material['calculation'])
+            if kind == 'fixed_calculation':
+                from app.services.packet_fixed_calculation import validate_bound_material, witness_fragments
+                fixed = acc.item_input.fixed_calculation_receipt
+                try:
+                    validate_bound_material(material, mapping, request['manifest']['target_pairs'],
+                                            acc.item_snapshot['fixed_calculation']['receipt_hash'], fixed)
+                    for evidence_ref in {ref for witness in material['fixed_witnesses']
+                                         for ref in witness['evidence_refs']}:
+                        original = mapping[evidence_ref]['source']
+                        ref = original['source_ref']
+                        if (not acc.registry.window_allows(ref, original['start'], original['end'])
+                                or authorize_source(original, ref, registry=acc.registry, run_id=acc.run_id,
+                                    context=acc.item_input.context, conn=acc.item_input.conn,
+                                    delivery=acc.item_input.delivery)):
+                            raise ItemIdentityError('packet_fixed_calculation_witness_not_delivered')
+                except ItemIdentityError:
+                    rejected.append(dict(code='unverified_calculation', ref=number, role=role))
+                    continue
             if host_roles and 'role' in claim and canonical_role != role:
                 warnings.append(dict(code='evidence_role_overridden', ref=number,
                     from_role=deepcopy(role), to_role=canonical_role))
@@ -155,9 +174,9 @@ def evidence(acc, raw, oid, cid, request):
                 warnings.append(dict(code='evidence_bound_to_other_check', ref=number,
                     check_id=cid, bound_check_ids=deepcopy(material['check_ids']),
                     notice='引用了绑定其他检查项的依据'))
-            if not quote:
+            if not quote and kind != 'fixed_calculation':
                 warnings.append(dict(code='quote_missing', ref=number))
-            elif not item_quote_supported(quote, material['text']):
+            elif quote and not item_quote_supported(quote, material['text']):
                 # Tiered policy: an unmatched literal is flagged, not treated as
                 # fabrication; identity, delivery, scope and ACL stay hard gates.
                 warnings.append(dict(code='literal_quote_unverified', ref=number))
@@ -168,6 +187,12 @@ def evidence(acc, raw, oid, cid, request):
                 **{k:deepcopy(source[k]) for k in ('page_no', 'unit_id', 'locator', 'record_document_id', 'row_no', 'representation') if source and k in source})
             if material.get('rule_id'):
                 accepted.update(rule_id=material['rule_id'], skill_version_id=acc.item_snapshot['skill_version_id'])
+            if kind == 'fixed_calculation':
+                result = json.loads(material['text'])
+                accepted['calculation_result'] = result['result']
+                accepted['calculation_sources'] = result['evidence_refs']
+                accepted['calculation_witnesses'] = witness_fragments(material, mapping)
+                accepted['quote'] = ''
             basis.append(accepted)
     return basis, rejected, warnings
 
@@ -447,6 +472,9 @@ def missing_item(snapshot, key, reason):
     item = dict(object_id=key[0], check_id=key[1], conclusion_code='not_checked', conclusion='未完成',
         reason=('预算到限，未完成' if reason in ('cumulative_input_cap', 'total_token_cap', 'budget_exhausted') else
             '必需材料超出本次容量，未完成' if reason in ('packet_single_object_capacity_blocked', 'input_cap') else
+            '计算所需原文字段不完整，待核对' if reason == 'packet_fixed_calculation_incomplete' else
+            '资料无法在本次限额内完整发出，未完成' if reason == 'packet_fixed_preflight_capacity' else
+            '已达到累计输入或调用次数上限，未完成' if reason == 'packet_fixed_attempt_capacity' else
             '所需材料尚未准备完成，未完成' if reason == 'material_preparation_incomplete' or reason.startswith('narrative_') else reason),
         recommendation='', raw_answer=None, normalized_label=None, adoption_status='not_adopted',
         execution_status='uncompleted', evidence_warnings=[], hard_failures=[], format_errors=[], basis=[],
@@ -563,6 +591,26 @@ def validate_saved(saved, snapshot=None):
     expected = active_pairs(coverage,preparation.get('target_selection'))
     if [(i['object_id'], i['check_id']) for i in saved['items']] != expected:
         raise ValueError('packet_saved_pairs_invalid')
+    if 'fixed_calculation' in coverage:
+        from app.services.packet_material_selection import pair_delivery_summary
+        from app.services.packet_required_storage import restore_required_sources
+        from app.services.packet_v2_required_sources import pair_bindings
+        fixed = preparation.get('fixed_calculation') or {}
+        snapshot_binding = coverage['fixed_calculation']
+        if any(fixed.get(key) != snapshot_binding[key] for key in ('receipt_hash', 'plan_hash')):
+            raise ValueError('packet_fixed_calculation_receipt_mismatch')
+        required = restore_required_sources(fixed['required_sources'])
+        if set(pair_bindings(required)) != set(expected):
+            raise ValueError('packet_saved_pairs_invalid')
+        delivered = {(oid, cid): row_ids for oid, checks in fixed['delivered_by_pair'].items()
+                     for cid, row_ids in checks.items()}
+        calculated = pair_delivery_summary(required, delivered)
+        if any(fixed[key] != value for key, value in calculated.items()):
+            raise ValueError('packet_fixed_calculation_delivery_invalid')
+        pending = {(gap['object_id'], gap['check_id']) for gap in fixed['gaps']}
+        if not pending <= set(expected) or any((item['object_id'], item['check_id']) in pending
+                and item['conclusion_code'] != 'not_checked' for item in saved['items']):
+            raise ValueError('packet_fixed_calculation_pair_invalid')
     for item in saved['items']:
         completed = item['adoption_status'] == 'adopted'
         policy = provenance(coverage['packet_v2'], item['check_id'], item['basis'], origin=item['origin'], completed=completed)
