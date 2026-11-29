@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { LibraryMaterialPicker } from "@/components/skill-editor/LibraryMaterialPicker";
 import { DocumentSectionResult } from "@/components/skill-run/DocumentSectionResult";
+import { RecordItemReport } from "@/components/skill-run/BatchCheckSummary";
+import type { BatchSummary } from "@/components/skill-run/batch-check-types";
 import { RecordPicker, type SelectedRecord } from "@/components/skill-run/RecordPicker";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -54,7 +56,7 @@ function Configuration({ draft, action, disabled, locked }: WorkspaceConfigurati
     <legend className="font-medium">{data.kind === "document_parts" ? "确认整理结果的栏目" : "确认每份病历执行的技能"}</legend>
     {data.kind === "document_parts" ? <>
       {columns.map((column, index) => <div key={index} className="flex gap-2">
-        <Input aria-label={`栏目 \${index + 1}`} value={column} maxLength={40}
+        <Input aria-label={`栏目 ${index + 1}`} value={column} maxLength={40}
           onChange={event => setColumns(previous => previous.map((item, i) => i === index ? event.target.value : item))} />
         <Button type="button" variant="ghost"
           onClick={() => setColumns(previous => previous.filter((_, i) => i !== index))}>移除</Button>
@@ -145,8 +147,8 @@ function Picker({ open, onClose, onSelect, draft, slot, action }: MaterialPicker
           onChange={event => {
             const key = object.item_key!;
             setSelectedKeys(previous => event.target.checked ? [...previous, key] : previous.filter(item => item !== key));
-          }} />}{object.pages ? [object.section_path?.join(" / "), `第 \${object.pages.join("、")} 页`].filter(Boolean).join(" · ")
-          : `第 \${object.position || index + 1} 份病历`}</li>)}</ol>
+          }} />}{object.pages ? [object.section_path?.join(" / "), `第 ${object.pages.join("、")} 页`].filter(Boolean).join(" · ")
+          : `第 ${object.position || index + 1} 份病历`}</li>)}</ol>
       {inspected.selection.page_gaps.map(gap => <p className="text-sm" key={gap.page_no}>{gap.notice}</p>)}
       <Button disabled={busy || data.kind === "document_parts" && inspected.selection.objects.length > 0 && !selectedKeys.length}
         onClick={() => void confirm()}>确认清单</Button>
@@ -163,48 +165,36 @@ function Picker({ open, onClose, onSelect, draft, slot, action }: MaterialPicker
   return <RecordPicker open={open} onOpenChange={value => { if (!value) close(); }}
     skillId={data.requirements.skill_id} value={emptyRecords} max={2}
     onConfirm={records => void inspect({ encounters: records.map(({ encounter_id, version_id }) => ({ encounter_id, version_id })) },
-      `\${records.length} 份病历`)} />;
+      `${records.length} 份病历`)} />;
 }
 
-type RecordSummary = {
-  counts: { total: number; success: number; not_applicable: number; partial: number };
-  items: {
-    item_index: number;
-    safe_reason?: string;
-    status: string;
-    issue_count?: number;
-    issues?: { issue_id: string; problem?: string; recommendation?: string; record_evidence_status?: string }[];
-  }[];
-};
-type ResultPacket = { kind: "document_parts" | "encounter_batch"; report: RecordSummary; complete: boolean };
+type ResultPacket = { kind: "encounter_batch"; report: BatchSummary; complete: boolean }
+  | { kind: "document_parts"; report: unknown; complete: boolean };
 
 function Result({ preview }: { preview: SavedVersionPreviewDetail }) {
   const [error, setError] = useState("");
   const packet = (preview as unknown as { workspace_result?: ResultPacket }).workspace_result;
   if (!packet) return <p>当前还没有可查看的结果。</p>;
-  async function exportExcel() {
+  async function exportResult(format: "xlsx" | "docx") {
     setError("");
     try {
-      const file = await (packet!.kind === "document_parts" ? downloadTableReview(preview.run_id) : downloadBatchCheck(preview.run_id));
-      downloadBlob(file, "试跑结果.xlsx");
+      const file = await (packet!.kind === "document_parts" ? downloadTableReview(preview.run_id, format) : downloadBatchCheck(preview.run_id));
+      downloadBlob(file, `试跑结果.${format}`);
     } catch { setError("当前无法下载，请核对资料权限后重试。"); }
   }
-  const { report } = packet;
   return <div className="space-y-3">
-    {packet.kind === "document_parts" ? <DocumentSectionResult value={report} /> : <>
-      <p>已选 {report.counts.total} 份，完整 {report.counts.success + report.counts.not_applicable} 份，
-        部分完成 {report.counts.partial} 份，未完成 {report.counts.total - report.counts.success - report.counts.not_applicable - report.counts.partial} 份。</p>
-      <ol className="list-decimal space-y-2 pl-5">
-        {report.items.map(item => <li key={item.item_index}>{item.safe_reason || (item.issue_count != null
-          ? `\${item.issue_count} 个问题` : "结果待核对")}
-          {!!item.issues?.length && <details className="mt-1">
-            <summary className="cursor-pointer">查看本次问题</summary>
-            <ul className="ml-4 list-disc">{item.issues.filter(issue => issue.record_evidence_status !== "blocked")
-              .map(issue => <li key={issue.issue_id}>{issue.problem}{issue.recommendation && <p>{issue.recommendation}</p>}</li>)}</ul>
-          </details>}</li>)}
-      </ol>
+    {packet.kind === "document_parts" ? <DocumentSectionResult value={packet.report} /> : <>
+      <p>已选 {packet.report.counts.total} 份，完整 {packet.report.counts.success + packet.report.counts.not_applicable} 份，
+        部分完成 {packet.report.counts.partial} 份，未完成 {packet.report.counts.total - packet.report.counts.success - packet.report.counts.not_applicable - packet.report.counts.partial} 份。</p>
+      {packet.report.items.map(item => <details key={item.item_index} className="rounded-md border p-3">
+        <summary className="cursor-pointer">第 {item.item_index + 1} 份 · {item.result_completion?.label || item.safe_reason || "查看检查结果"}</summary>
+        <RecordItemReport item={item} />
+      </details>)}
     </>}
-    <Button variant="outline" onClick={() => void exportExcel()}>下载 Excel</Button>
+    <div className="flex gap-2">
+      <Button variant="outline" onClick={() => void exportResult("xlsx")}>下载 Excel</Button>
+      {packet.kind === "document_parts" && <Button variant="outline" onClick={() => void exportResult("docx")}>下载 Word</Button>}
+    </div>
     {error && <p role="alert">{error}</p>}
   </div>;
 }

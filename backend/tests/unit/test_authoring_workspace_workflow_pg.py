@@ -75,6 +75,18 @@ class FixedWorkflowWorkspacePG(TestCase):
                 with self.subTest(keys=keys), self.assertRaises(ValueError):
                     materials.section_selection(None, 'file', user_id=self.user, item_keys=keys)
 
+    def test_shared_revision_affects_every_selected_object_and_the_aggregate(self):
+        for kind, steps in ((materials.SECTIONS, ['整理', '合并']), (materials.RECORDS, ['检查', '汇总'])):
+            selection = dict(kind=kind, objects=[dict(item_key='first'), dict(item_key='second')])
+            with self.subTest(kind=kind), patch.object(workflow, '_selection', return_value=selection):
+                plan = workflow.plan_revision(None, {}, {'material': {}}, source_fields={'changed': True},
+                                              user_id=self.user, is_admin=False)
+                shown = workflow.project_revision_plan(plan)
+                self.assertEqual(plan['execution_scope'], 'full')
+                self.assertEqual(shown['object_positions'], [1, 2])
+                self.assertEqual(shown['steps'], steps)
+                self.assertEqual([item['key'] for item in plan['objects']], ['first', 'second'])
+
     def test_batch_recognition_owns_encounter_batch_even_if_intent_is_checking_or_writing(self):
         from app.services import authoring_workspace_checking as checking
         from app.services import authoring_workspace_writing as writing

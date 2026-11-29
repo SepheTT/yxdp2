@@ -3,7 +3,13 @@ import { test } from "node:test";
 import React from "react";
 import { JSDOM } from "jsdom";
 const { renderToStaticMarkup } = require("react-dom/server") as { renderToStaticMarkup: (value: React.ReactNode) => string };
-import { DocumentSectionResult } from "./DocumentSectionResult";
+const previewPath = require.resolve("@/components/knowledge-sources/KnowledgeSourcePreviewDialog");
+require.cache[previewPath] = { id: previewPath, filename: previewPath, loaded: true, exports: {
+  KnowledgeSourcePreviewDialog: ({ owner, sourceRef, initialPage }: {
+    owner: { runId: string }; sourceRef: string; initialPage: number;
+  }) => <p>{owner.runId} · {sourceRef} · {initialPage}</p>,
+} } as NodeModule;
+const { DocumentSectionResult } = require("./DocumentSectionResult") as typeof import("./DocumentSectionResult");
 function render(sections: unknown[], page_gaps: unknown[] = []) {
   const html = renderToStaticMarkup(<DocumentSectionResult value={{
     columns: ["内容"], rows: [{ cells: { 内容: "整理正文" }, status: "已核对依据",
@@ -61,4 +67,22 @@ test("不可读页单独列出，保留可读段的结果", () => {
   assert.match(doc.querySelector('[aria-label="不可读原文"]')?.textContent ?? "", /第 2 页识别内容不可靠/);
   assert.match(doc.querySelectorAll("table")[1].textContent ?? "", /有行完成/);
   assert.doesNotMatch(doc.querySelectorAll("table")[1].textContent ?? "", /第 2 页识别内容不可靠/);
+});
+
+test("打开归并后的出处使用保留行的真实子运行和物理页", () => {
+  const dom = new JSDOM("<!doctype html><html><body></body></html>");
+  for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document,
+    navigator: dom.window.navigator, HTMLElement: dom.window.HTMLElement, Node: dom.window.Node })) {
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+  }
+  const { render, fireEvent } = require("@testing-library/react") as typeof import("@testing-library/react");
+  const view = render(<DocumentSectionResult value={{ columns: ["原文"], rows: [{
+    cells: { 原文: "已交付原文" }, source_run_id: "kept-child",
+    origins: [{ child_run_id: "other-child" }, { child_run_id: "kept-child" }],
+    basis: [{ document_name: "资料.pdf", page_no: 7, source_ref: "real-ref", quote: "已交付原文" }],
+  }] }} />);
+  fireEvent.click(view.getByRole("button", { name: "《资料.pdf》第7页" }));
+  assert.ok(view.getByText("kept-child · real-ref · 7"));
+  view.unmount();
+  dom.window.close();
 });

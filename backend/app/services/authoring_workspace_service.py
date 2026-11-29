@@ -664,11 +664,11 @@ def reserve_attempt(conn, *, root_id, user_id, is_admin, request_key, expected_w
     if planner := getattr(adapter, 'plan_revision', None):
         attempt['execution_scope'] = 'full'
         if purpose == 'revision':
-            plan = planner(conn, ws, previous, user_id=user_id, is_admin=is_admin)
+            plan = planner(conn, ws, previous, source_fields=source_meta, user_id=user_id, is_admin=is_admin)
             if expected_impact_digest != digest([expected_workspace_revision, attempt['changes_digest'], plan]):
                 raise forms.AuthoringFormError('workspace_revision_impact_changed', 409)
             attempt['impact_digest'] = expected_impact_digest
-            if plan is not None:
+            if plan and plan.get('execution_scope') == 'partial':
                 attempt.update(execution_scope='partial', revision_plan=plan)
     if prepared is None:
         attempt.update({field: previous[field] for field in ('source_draft_id', 'version_id', 'skill_id')})
@@ -697,8 +697,9 @@ def revision_impact(conn, ws, adapter, base, *, user_id, is_admin):
     previous = _attempt_for_run(ws, base['run_id'])
     if previous['version_id'] != base['version_id']:
         raise forms.AuthoringFormError('workspace_attempt_invalid', 409)
-    feedback = _current_revision_feedback(conn, ws, adapter, previous, user_id=user_id, is_admin=is_admin)
-    plan = adapter.plan_revision(conn, ws, previous, user_id=user_id, is_admin=is_admin)
+    _, _, _, source_fields = _revision_source(conn, ws, adapter, previous, user_id=user_id, is_admin=is_admin)
+    feedback = ws.get('feedback', {}).get(previous['run_id'], {})
+    plan = adapter.plan_revision(conn, ws, previous, source_fields=source_fields, user_id=user_id, is_admin=is_admin)
     return dict(plan=adapter.project_revision_plan(plan),
                 impact_digest=digest([ws['workspace_revision'], digest(feedback), plan]))
 

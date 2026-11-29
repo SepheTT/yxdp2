@@ -366,12 +366,28 @@ freeze_child_material = materials.freeze_child_material
 verify_child_material = materials.verify_child_material
 
 
-def plan_revision(conn, ws, previous, *, user_id, is_admin):
-    return None
+def plan_revision(conn, ws, previous, *, source_fields, user_id, is_admin):
+    if source_fields is None:
+        return dict(execution_scope='full', objects=[], steps=[], changed=False)
+    selection = _selection(conn, ws, previous['material'], user_id)
+    if selection['kind'] == materials.SECTIONS:
+        steps = ['整理', '合并']
+        unit = '段'
+    else:
+        steps = ['检查', '汇总']
+        unit = '份'
+    return dict(execution_scope='full', changed=True, unit=unit, steps=steps,
+                objects=[dict(key=obj['item_key'], position=index)
+                         for index, obj in enumerate(selection['objects'], 1)])
 
 
 def project_revision_plan(plan):
-    return dict(message='逐份处理的要求变了，本次重新处理全部资料。')
+    if not plan['changed']:
+        return dict(message='要求没有变化，这次无需重跑。')
+    count = len(plan['objects'])
+    step, aggregate = plan['steps']
+    return dict(message=f'{step}要求在这 {count} {plan["unit"]}资料上共用。本次重新{step}全部 {count} {plan["unit"]}，再{aggregate}。',
+                object_positions=[item['position'] for item in plan['objects']], steps=plan['steps'])
 
 
 def project_preview(run_id, preview):

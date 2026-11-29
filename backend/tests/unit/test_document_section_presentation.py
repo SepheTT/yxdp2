@@ -11,10 +11,28 @@ from types import SimpleNamespace
 
 from openpyxl import load_workbook
 from app.services import document_section_organize as org
-from app.services.table_review_export_service import structured_workbook_bytes
+from app.services.table_review_export_service import document_section_word_bytes, structured_workbook_bytes
 
 
 class DocumentSectionPresentation(unittest.TestCase):
+    def test_word_and_excel_use_the_same_rows_sources_and_section_coverage(self):
+        from docx import Document
+
+        projection = dict(columns=['原文', '数量'], rows=[dict(cells={'原文': '本段交付原文', '数量': 0}, status='已核对',
+            basis=[dict(document_name='资料.pdf', page_no=7, quote='本段交付原文')], review_reasons=[])],
+            sections=[dict(item_key='section', section_index=1, section_path=['正文'], pages=[7],
+                row_count=1, status='complete', gaps=[])], selection_coverage=dict(selected=1, available=2))
+        word = Document(BytesIO(document_section_word_bytes(projection)))
+        excel = load_workbook(BytesIO(structured_workbook_bytes(projection)))
+        text = '\n'.join(paragraph.text for paragraph in word.paragraphs)
+        data = list(excel['整理结果'].values)
+        self.assertIn(data[1][0], text)
+        self.assertEqual(data[1][1], 0)
+        self.assertIn('数量：0', text)
+        self.assertIn(data[1][2], text)
+        self.assertEqual(list(excel['试跑选段'].values)[1], (1, 2))
+        self.assertIn('本次试跑选了 1 段，材料共 2 段。', text)
+
     def item(self, gaps=None):
         item = org.split_units([dict(kb_chunk_id='chunk', source_unit_id='block', page_no=7,
             text='原文开头用于定位。' * 20, section_path_json=[], gaps=gaps or [])],

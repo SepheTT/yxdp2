@@ -12015,8 +12015,9 @@ export function getTableReviewItem(runId: string, itemIndex: number | 'current',
 export function reuseTableReviewMapping(runId: string) {
   return requestJson<import('@/components/skill-run/table-review-types').TableMapping>(`/skill-runs/${encodeURIComponent(runId)}/table-review/mapping`);
 }
-export async function downloadTableReview(runId: string): Promise<Blob & { downloadFilename?: string }> {
-  const response = await fetch(`${API_BASE}/skill-runs/${encodeURIComponent(runId)}/table-review/export`, { headers: userHeaders(), cache: 'no-store' });
+export async function downloadTableReview(runId: string, format: "xlsx" | "docx" = "xlsx"): Promise<Blob & { downloadFilename?: string }> {
+  const query = format === "docx" ? "?format=docx" : "";
+  const response = await fetch(`${API_BASE}/skill-runs/${encodeURIComponent(runId)}/table-review/export${query}`, { headers: userHeaders(), cache: 'no-store' });
   if (!response.ok) throw new Error('处方导出失败');
   const blob = await response.blob();
   const disposition = response.headers.get('Content-Disposition') || '';

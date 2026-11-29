@@ -91,7 +91,7 @@ export function BatchCheckSummary({ runId, runStatus, embedded = false, onReady,
   </section>;
 }
 
-function RecordItemReport({ item }: { item: BatchItem }) {
+export function RecordItemReport({ item }: { item: BatchItem }) {
   return <article className="space-y-3">
         <div className="flex flex-wrap gap-2"><h3 className="font-medium">{item.item_index + 1}. {item.record_label}</h3>
           <span>{item.result_completion?.label || batchStatusLabel[item.status]}</span>

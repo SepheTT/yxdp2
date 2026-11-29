@@ -617,6 +617,7 @@ def _merge_source_rows(records, objects):
         chosen = min(group, key=lambda r: _row_priority(r, objects))
         row = chosen['row']
         row['origins'] = [r['origin'] for r in group]
+        row['source_run_id'] = chosen['origin']['child_run_id']
         for discarded in group:
             if discarded is chosen:
                 continue

@@ -1,6 +1,7 @@
-import React from "react";
+import React, { useState } from "react";
 import {CheckCompletion} from "./CheckCompletion";
 import type {CheckCompletionValue} from "@/lib/check-result-completion";
+import { KnowledgeSourcePreviewDialog } from "@/components/knowledge-sources/KnowledgeSourcePreviewDialog";
 
 const record = (value: unknown): Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
@@ -27,6 +28,7 @@ function SectionGaps({ section }: { section: Record<string, unknown> }) {
 }
 
 export function DocumentSectionResult({ value }: { value: unknown }) {
+  const [source, setSource] = useState<{ runId: string; ref: string; page: number; name: string } | null>(null);
   const table = record(value);
   const columns = list(table.columns).map(String);
   const pageGaps = list(table.page_gaps).map(record);
@@ -41,7 +43,30 @@ export function DocumentSectionResult({ value }: { value: unknown }) {
     <p className="text-sm">已保存 {list(table.rows).length} 行</p>
     <p className="text-sm text-muted-foreground">逐段完成与依据核对不证明条目已穷尽；无条目声明须对照原文。</p>
     <div className="overflow-auto"><table className="w-full text-sm"><caption className="text-left font-medium">整理结果</caption><thead><tr>{[...columns, "依据核对", "需人工原因", "原文依据", "来源段"].map(c => <th key={c} className="p-2 text-left">{c}</th>)}</tr></thead>
-      <tbody>{list(table.rows).map((item, index) => { const row = record(item); const cells = record(row.cells); return <tr key={index} className="border-t">{columns.map(c => <td key={c} className="p-2 align-top whitespace-pre-wrap">{String(cells[c] ?? "")}</td>)}<td className="p-2 align-top">{String(row.status ?? "需人工")}</td><td className="p-2 align-top whitespace-pre-wrap">{list(row.review_reasons).map(String).join("；")}</td><td className="p-2 align-top whitespace-pre-wrap">{list(row.basis).map(b => { const basis = record(b); return `《${String(basis.document_name ?? "资料")}》第${String(basis.page_no ?? "?")}页：${String(basis.quote ?? "")}`; }).join("\n")}</td><td className="p-2 align-top">{list(row.origins).map(o => String(record(o).item_key ?? "")).join(", ")}</td></tr>; })}</tbody></table></div>
+      <tbody>{list(table.rows).map((item, index) => {
+        const row = record(item);
+        const cells = record(row.cells);
+        const origins = list(row.origins).map(record);
+        const runId = row.source_run_id ?? (origins.length === 1 ? origins[0].child_run_id : undefined);
+        return <tr key={index} className="border-t">
+          {columns.map(c => <td key={c} className="p-2 align-top whitespace-pre-wrap">{String(cells[c] ?? "")}</td>)}
+          <td className="p-2 align-top">{String(row.status ?? "需人工")}</td>
+          <td className="p-2 align-top whitespace-pre-wrap">{list(row.review_reasons).map(String).join("；")}</td>
+          <td className="p-2 align-top whitespace-pre-wrap">{list(row.basis).map((entry, i) => {
+            const basis = record(entry);
+            const name = String(basis.document_name ?? "资料");
+            const page = basis.page_no;
+            const ref = basis.source_ref;
+            const label = `《${name}》第${String(page ?? "?")}页`;
+            return <p key={i}>{typeof runId === "string" && typeof ref === "string" && typeof page === "number" && page > 0
+              ? <button type="button" className="text-primary underline" onClick={() => setSource({ runId, ref, page, name })}>{label}</button>
+              : label}：{String(basis.quote ?? "")}</p>;
+          })}</td>
+          <td className="p-2 align-top">{origins.map(o => String(o.item_key ?? "")).join(", ")}</td>
+        </tr>;
+      })}</tbody></table></div>
     <div className="overflow-auto"><table className="w-full text-sm"><caption className="text-left font-medium">逐段完成清单</caption><thead><tr>{["章节/页段", "状态", "行数", "原因与缺口"].map(c => <th key={c} className="p-2 text-left">{c}</th>)}</tr></thead><tbody>{list(table.sections).map((item, index) => { const s = record(item); return <tr key={String(s.item_key ?? index)} className="border-t"><td className="p-2">第{String(s.section_index ?? index + 1)}段 · {String(s.document_name || s.document_id || "")} {list(s.section_path).join(" / ") || "页段"} · {list(s.pages).join(", ")}</td><td className="p-2">{sectionStatus(s)}{s.needs_manual || s.status === "partial" ? "；需人工核对" : ""}</td><td className="p-2">{String(s.row_count ?? 0)}</td><td className="p-2"><SectionGaps section={s} /></td></tr>; })}</tbody></table></div>
+    {source && <KnowledgeSourcePreviewDialog open onOpenChange={open => { if (!open) setSource(null); }}
+      owner={{ runtime: "skill_run", runId: source.runId }} sourceRef={source.ref} initialPage={source.page} docTitle={source.name} />}
   </div>;
 }

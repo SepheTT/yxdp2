@@ -342,6 +342,8 @@ def export_result_view_endpoint(run_id: str, display: Optional[str] = None, prob
     from app.core.database import fetch_one, loads_json
     saved = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,))
     inputs = loads_json((saved or {}).get('inputs_json'), {}) or {}
+    if inputs.get('_document_sections'):
+        return _export_document_sections(conn, run_id, current_user)
     is_batch = '_batch_check' in inputs or '_table_review' in inputs
     if (inputs.get('_table_review') or {}).get('batch_execution_settings'):
         if not (display or problem or only_pending or display_bucket):
@@ -868,15 +870,43 @@ def _export_table_ledger(conn, run_id, user, *, item_indices=None):
         headers={'Cache-Control': 'private, no-store', 'Content-Disposition': _build_download_disposition(filename)})
 
 
+def _export_document_sections(conn, run_id, user, *, format='xlsx'):
+    from app.services.batch_export_presentation import register_export
+    from app.services.document_section_organize import PROFILE
+    from app.services.table_review_export_service import document_section_word_bytes, structured_workbook_bytes
+
+    try:
+        detail = get_skill_run_detail(conn, run_id, user_id=user.user_id, role=user.role,
+            department=user.department, is_department_head=user.is_department_head)
+    except SkillRunRouteError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
+    projection = detail.get('analysis_result', {}).get('output_object') or {}
+    if projection.get('kind') != PROFILE:
+        raise HTTPException(409, 'DOCUMENT_SECTIONS_REQUIRED')
+    if format == 'docx':
+        data = document_section_word_bytes(projection)
+        mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    else:
+        data = structured_workbook_bytes(projection)
+        mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    filename = f'整理结果.{format}'
+    path = register_export(conn, run_id, data, user_id=user.user_id, role=user.role, filename=filename, mime_type=mime)
+    return FileResponse(path, media_type=mime,
+        headers={'Cache-Control': 'private, no-store', 'Content-Disposition': _build_download_disposition(filename),
+                 'Access-Control-Expose-Headers': 'Content-Disposition'})
+
+
 @router.get("/{run_id}/table-review/export")
 def export_table_review_endpoint(run_id: str, conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role('viewer'))):
+    current_user: CurrentUser = Depends(require_role('viewer')), format: Literal['xlsx', 'docx'] = 'xlsx'):
     from app.services.table_review_export_service import workbook_bytes
     from app.services.table_review_service import summary
     from app.services.batch_export_presentation import register_export
     from app.core.database import fetch_one, loads_json
     saved = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,)) if conn is not None else None
     inputs = loads_json((saved or {}).get('inputs_json'), {}) or {}
+    if format == 'docx' or inputs.get('_document_sections'):
+        return _export_document_sections(conn, run_id, current_user, format=format)
     if (inputs.get('_table_review') or {}).get('batch_execution_settings'):
         return _export_table_ledger(conn, run_id, current_user)
     projection = summary(conn, run_id, user_id=current_user.user_id)
