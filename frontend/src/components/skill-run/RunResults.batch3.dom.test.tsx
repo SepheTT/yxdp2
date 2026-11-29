@@ -955,13 +955,15 @@ for (const kind of ['user_table_review/v1','encounter_batch_summary_v1']) {
  test(`failed ${kind} shows saved objects and one parent diagnosis for admins only`, async ()=>{
   const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
   rows=batchRows();
-  batch={owner_user_id:'owner',status:'failed',items:[{...rows.rows[0],status:'success',execution_status:'success',row_indices:[2]}]};
+  batch={owner_user_id:'owner',status:'failed',counts:{total:1,success:1},
+    items:[{...rows.rows[0],status:'success',execution_status:'success',row_indices:[2]}]};
   const key=kind==='user_table_review/v1' ? 'table_review_summary' : 'batch_check_summary';
   const detail={...run(),status:'failed',result_view:null,technical_access:true,analysis_result:{[key]:{kind}},
     warnings:['unknown_parent_warning'],error:'parent_execution_failure',error_stage:'execution',answer_diagnostics:['parent_answer_diagnostic']};
   runRole='member';
   const member=render(<RunResultRenderer detail={detail}/>);
   await screen.findByText(rows.rows[0].label);
+  assert.equal(member.queryByText(/已检查的对象/),null);
   assert.equal(member.queryByText('技术详情'),null);
   assert.doesNotMatch(member.container.textContent || '',/unknown_parent_warning|parent_answer_diagnostic|parent_execution_failure/);
   member.unmount();
@@ -979,13 +981,17 @@ for (const kind of ['user_table_review/v1','encounter_batch_summary_v1']) {
  test(`failed ${kind} retains an unchanged Chinese parent error in admin diagnostics`, async ()=>{
   const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
   rows=batchRows();
-  batch={owner_user_id:'owner',status:'failed',items:[{...rows.rows[0],status:'success',execution_status:'success',row_indices:[2]}]};
-  const key=kind==='user_table_review/v1' ? 'table_review_summary' : 'batch_check_summary';
+  const recordBatch=kind==='encounter_batch_summary_v1';
+  batch={owner_user_id:'owner',status:'failed',counts:{total:1,success:1,
+    ...(recordBatch ? {checked_object_count:1,scope_unconfirmed_count:2} : {})},
+    items:[{...rows.rows[0],status:'success',execution_status:'success',row_indices:[2]}]};
+  const key=recordBatch ? 'batch_check_summary' : 'table_review_summary';
   const error='这份材料缺少金额列。';
   const detail={...run(),status:'failed',result_view:null,technical_access:true,analysis_result:{[key]:{kind}},error};
   runRole='admin';
   const admin=render(<RunResultRenderer detail={detail}/>);
   await admin.findByText(rows.rows[0].label);
+  if (recordBatch) assert.ok(admin.getByText('已检查的对象 1 · 范围待确认 2 · 范围未全确定'));
   assert.equal(admin.getAllByText('技术详情').length,1);
   assert.equal(admin.queryByText(error),null);
   openDiagnostics(admin);

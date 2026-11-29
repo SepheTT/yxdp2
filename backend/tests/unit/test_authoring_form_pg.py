@@ -632,8 +632,14 @@ class AuthoringFormPGTests(unittest.TestCase):
             self.assertEqual(client.get('/api/v1/general-authoring/forms').json()['data']['total'], 0)
 
     def test_unknown_and_malformed_ids(self):
-        self.assertEqual(self.client().get('/api/v1/general-authoring/forms/' + str(uuid4())).status_code, 404)
-        self.assertEqual(self.client().get('/api/v1/general-authoring/forms/not-a-uuid').status_code, 422)
+        client = self.client()
+        path = '/api/v1/general-authoring/forms/'
+        unknown_id = uuid4()
+        self.assertEqual(client.get(path + str(unknown_id)).status_code, 404)
+        with patch.object(forms, '_owned', wraps=forms._owned) as owned:
+            for malformed in ('not-a-uuid', unknown_id.hex + '-'):
+                self.assertEqual(client.get(path + malformed).status_code, 422)
+            owned.assert_not_called()
 
     def test_viewer_cannot_use_any_crud(self):
         saved = self.create()

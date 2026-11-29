@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.routing import APIRoute
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from typing import Literal, Optional
 from uuid import UUID
 
@@ -63,12 +63,20 @@ from app.services import authoring_form_service as forms
 from app.services import workflow_form_service as workflow_forms
 from app.schemas.authoring_questions import ConfirmQuestionRequest, CompleteQuestionnaireRequest, ConfirmQuestionGroupRequest
 
+_FORM_DRAFT_ID_ADAPTER = TypeAdapter(UUID)
+
+
 def _questionnaire_action_guard(request: Request, conn=Depends(get_db),
                                 current_user: CurrentUser = Depends(require_role('member'))):
-    draft_id = request.path_params.get('form_draft_id')
-    if not draft_id:
+    raw_draft_id = request.path_params.get('form_draft_id')
+    if not raw_draft_id:
         return
-    suffix = request.url.path.split('/forms/' + str(draft_id), 1)[-1]
+    try:
+        draft_id = _FORM_DRAFT_ID_ADAPTER.validate_python(raw_draft_id)
+    except ValidationError:
+        # Let the route's UUID parameter return its usual validation response.
+        return
+    suffix = request.url.path.split('/forms/' + raw_draft_id, 1)[-1]
     try:
         row = forms._owned(conn, str(draft_id), current_user.user_id)
         if (row.get('assist_json') or {}).get('workspace_source'):

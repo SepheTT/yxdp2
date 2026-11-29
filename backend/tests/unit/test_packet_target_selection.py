@@ -16,6 +16,7 @@ def declared(domain='MEDICATION', *, target=True):
         'MEDICATION': ('PPI', '检查所有PPI医嘱'),
         'CHARGE': ('合成收费类别', '检查所有合成收费类别明细'),
         'LABORATORY': ('合成检验类别', '检查所有合成检验类别记录'),
+        'SYNTHETIC': ('PPI', '检查所有PPI医嘱'),
     }[domain]
     value = dict(id='target-class', class_name=class_name, definition=definition,
         source_set_refs=['target-source'], identity_fields=['name'], check_ids=['c1'], confirmed=True,
