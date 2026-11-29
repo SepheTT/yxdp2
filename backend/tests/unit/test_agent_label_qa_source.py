@@ -198,7 +198,9 @@ class AgentLabelQaTests(unittest.TestCase):
         context['documents'] = [base.context]
         context = publication.bind_controlled_excerpt_publication(context)
         delivered = {**base.unit, 'doc_title': '甲药片', 'section_path': ['药物相互作用']}
-        with patch('app.services.label_qa_source_service._hospital_sources', return_value=({'甲药片'}, {})):
+        local = dict(title='甲药片', selection=dict(selection_reason='confirmed_delivered_product',
+            candidates=[dict(doc_id=delivered['doc_id'], product=dict(generic_name='甲药片'))]))
+        with patch('app.services.label_qa_source_service._hospital_sources', return_value=({'甲药片': [local]}, {})):
             units, trace = sources.read_sources(None, context=context, delivered_units=[delivered])
         self.assertEqual(len(units), 1)
         self.assertIn('hospital_confirmed_source_delivered', trace['reason_codes'])
@@ -216,6 +218,26 @@ class AgentLabelQaTests(unittest.TestCase):
                 context=context, authorization_context=SimpleNamespace(actor_user_id='u'))
         kb.assert_called_once()
         self.assertEqual(guarded, result)
+
+    def test_confirmed_ocr_supplement_keeps_pre_registered_enhanced_source(self):
+        from app.services import supplemental_answer_source_service as sources
+        context = self.contract()['document_context']
+        before, _ = sources.read_sources(None, context=context, delivered_units=[])
+        original = next(u for u in before if u['source_metadata']['query_name'] == '甲药片')
+        exact = dict(title='甲药本院说明书', ocr_excluded_sections={'药物相互作用': [2]},
+            selection=dict(selection_reason='confirmed_delivered_product', candidates=[
+                dict(doc_id='d', product=dict(generic_name='甲药片', approval_number='国药准字H00000001'))]))
+        with patch('app.services.label_qa_source_service._hospital_sources',
+                   return_value=({'甲药片': [exact]}, {})):
+            units, trace = sources.read_sources(None, context=context, delivered_units=[{'doc_id': 'd'}])
+        self.assertIn(original, units)
+        self.assertIn('第 2 页', trace['ocr_notices'][0])
+        result = publication.build_controlled_excerpt_result_from_units(context=context,
+            selected_candidates=[dict(original, candidate_id='unit:1')], candidate_count=1,
+            reading_trace=publication._new_reading_trace())
+        checked = publication.revalidate_controlled_excerpt_sources_for_commit(None, result, context=context,
+            authorization_context=SimpleNamespace(actor_user_id='u'))
+        self.assertEqual(checked, result)
 
     def test_unconfirmed_hospital_keeps_enhanced_registered_source_identity(self):
         from app.services import supplemental_answer_source_service as sources

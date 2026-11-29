@@ -657,7 +657,9 @@ def _locate_sections(row, chunks):
                     for n in ('用法用量', '儿童用药', '禁忌')]
         sections = split_sections(text, include_empty=bool(missing_after))
         for section in sections:
-            if not section.get('has_body', True):
+            heading_only = not section.get('has_body', True)
+            crosses_gap = bool(missing_after) and section['end'] == len(text)
+            if heading_only and not crosses_gap:
                 continue
             try:
                 fragments = _anchors(spans, section['start'], section['end'], row)
@@ -666,9 +668,11 @@ def _locate_sections(row, chunks):
                 fragments, reasons = [], [str(exc)]
             located = dict(section_name=section['section_name'], state='ready' if fragments else 'unlocatable',
                            fragments=fragments, reason_codes=reasons)
-            if fragments and missing_after and section['end'] == len(text):
+            if fragments and crosses_gap:
                 located.update(state='partial', excluded_page_numbers=missing_after,
                                reason_codes=['source_section_ocr_pages_excluded'])
+                if heading_only:
+                    located['heading_only'] = True
             result.append(located)
     from app.services.material_blocks.label_sections import DOSE, PEDIATRIC
     for name in ('用法用量', '儿童用药', '禁忌'):

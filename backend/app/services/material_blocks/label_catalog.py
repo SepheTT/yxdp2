@@ -6,6 +6,7 @@ import json
 import re
 
 from app.core.database import fetch_all, fetch_one
+from app.services.label_approval import approval_numbers_match
 from app.services.document_identity_extractor import digest, snapshot
 from app.services.document_file_identity_service import confirmation_state, file_matches_sql, automatic_review_sql
 from app.services.label_specification import specifications_match
@@ -160,7 +161,7 @@ def related(row, card):
     p = card.get('product') or {}
     request = product_input(row)
     return (name_family(request['generic_name']) == name_family(name_form(p.get('generic_name'))[0]) and bool(request['generic_name'])) or (
-        bool(request['approval_number']) and norm(request['approval_number']) == norm(p.get('approval_number')))
+        approval_numbers_match(request['approval_number'], p.get('approval_number')))
 
 
 def qualifies(row, conn=None):
@@ -189,8 +190,10 @@ def select(row, documents, preferences=None, hospital_id=None):
         p = d['card']['product']
         _, card_form, _ = name_form(p.get('generic_name'))
         form = canonical_form(p.get('dosage_form') or card_form)
+        if request['approval_number'] and not approval_numbers_match(request['approval_number'], p.get('approval_number')):
+            continue
         if any(request.get(k) and norm(request[k]) != norm(p.get(k)) for k in
-               ('approval_number', 'manufacturer', 'marketing_authorization_holder', 'ingredient_qualifier')):
+               ('manufacturer', 'marketing_authorization_holder', 'ingredient_qualifier')):
             continue
         card_name = name_form(p.get('generic_name'))[0]
         if (request['generic_name'] != card_name and

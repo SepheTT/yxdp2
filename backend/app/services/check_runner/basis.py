@@ -202,6 +202,13 @@ def collect(*, targets, units, groups, check_items, tool_bindings, tool_options,
                     inputs[key] = str(value)
             options = deepcopy({**spec.default_options, **tool_options.get(name, {})})
             answer = providers[name](inputs, options)
+            if notices := answer.get('ocr_notices'):
+                target_notices = gaps.setdefault('source_notices', {}).setdefault(unit.unit_id, [])
+                for notice in notices:
+                    if notice not in target_notices:
+                        target_notices.append(notice)
+                    if warnings is not None and notice not in warnings:
+                        warnings.append(notice)
             results = answer['results']
             add(target_key, results, 'label')
             if not any(row.get('text') and row.get('source_ref') for row in results):

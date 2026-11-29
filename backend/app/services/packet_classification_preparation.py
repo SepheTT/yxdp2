@@ -161,7 +161,8 @@ def segment_request(frozen, declarations, segment):
     by_identity = {v['identity_id']: v for v in identities}
     name_inputs = {iid: _inference_input(by_identity[iid], by_id[cid]) for iid, cid in inference}
     body = dict(identities=[dict(identity_id=v['identity_id'], identity=deepcopy(name_inputs.get(v['identity_id'], v['identity'])),
-        allowed_source_ids=allow[v['identity_id']]) for v in identities],
+        allowed_source_ids=allow[v['identity_id']],
+        **({'source_notices': v['ocr_notices']} if v.get('ocr_notices') else {})) for v in identities],
         classes=[dict(id=v['id'], class_name=v['class_name'], definition=v['class_name'], author_context=v['definition'])
             if contract else {k: deepcopy(v[k]) for k in ('id', 'class_name', 'definition')}
             for v in declarations if v['id'] in classes],

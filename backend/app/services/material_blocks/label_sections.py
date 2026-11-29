@@ -197,7 +197,7 @@ class LabelReader:
         try:
             from app.services.material_blocks.transaction import bounded_lock_wait
             with bounded_lock_wait(self.conn):
-                results, reasons = self.card_fragments(doc, sections=sections)
+                results, reasons, ocr_limits = self.card_fragments(doc, sections=sections)
         except ValueError as exc:
             return dict(results=[], matched_doc_ids=[], reason_codes=[str(exc)], selection=selection)
         present = {r['section_name'] for r in results}
@@ -205,7 +205,8 @@ class LabelReader:
             reasons.append('label_dosage_missing')
         if sections is None and not present & PEDIATRIC:
             reasons.append('label_pediatric_missing')
-        return dict(results=results, matched_doc_ids=[doc_id], reason_codes=list(dict.fromkeys(reasons)), selection=selection)
+        return dict(results=results, matched_doc_ids=[doc_id], reason_codes=list(dict.fromkeys(reasons)),
+                    selection=selection, **ocr_limits)
 
     def general_references(self, hits):
         from app.core.database import fetch_all
@@ -236,7 +237,9 @@ class LabelReader:
             with cards._host_read(self.run_id, self.actor):
                 return resolve_retrieval_scope(self.conn, AuthorizationContext(kind='skill_run',actor_user_id=self.actor,
                     persisted_run_id=self.run_id), RequestedScope(requested_doc_ids=(doc['doc_id'],)))
-        windows,reasons = read(self.conn,doc,sections,scope_now,section_locations=self._section_locations)
+        ocr_limits = {}
+        windows,reasons = read(self.conn,doc,sections,scope_now,section_locations=self._section_locations,
+                               ocr_limits=ocr_limits)
         results=[]
         failed_sections=set()
         for window in windows:
@@ -264,7 +267,7 @@ class LabelReader:
                 results[-1].update(delivered_start=start,delivered_end=physical['end'])
             if getattr(self,'include_physical',False):
                 results[-1]['physical_source']=physical
-        return results,reasons
+        return results,reasons,ocr_limits
 
 
 def form_description(text):

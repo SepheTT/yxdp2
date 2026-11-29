@@ -152,6 +152,11 @@ def _ocr_answer_notice(frozen, coverage):
     return "\n\n" + "\n".join(lines)
 
 
+def _label_source_notices(traces):
+    return list(dict.fromkeys(notice for trace in traces for key in ('ocr_notices', 'product_notices')
+        for notice in trace.get('package_source', {}).get(key, [])))
+
+
 def accept_context(conn, *, session, actor, is_admin, question, scope):
     started = time.monotonic()
     from app.core.config import get_settings
@@ -1091,6 +1096,8 @@ def generation_messages(frozen, sources, traces, feedback, can_lookup, *, answer
         payload['reading_scope'].append({'unreliable_pages': [
             {'document_title': item['title'], 'pages': item['pages']} for item in ocr_coverage],
             'notice': '这些页无法作为依据。用其余原文作答。依赖这些页才能回答的事项写“尚未核实”，不得据此推断原文没有记载或完整列出。换件提示由系统附加。'})
+    if label_notices := _label_source_notices(traces):
+        payload['reading_scope'].append({'label_source_notices': label_notices})
     for trace in traces:
         if trace.get('record_lookup') and not trace.get('model_reading_scope_omitted'):
             lookup = record_lookup_delivery(trace['record_lookup']['requested_ids'], sources)
@@ -1536,6 +1543,8 @@ def finish(turn_id, token, answer, *, error=None):
         if answer:
             coverage = _ocr_coverage(frozen, sources, answer.get("source_ids", []))
             body += _ocr_answer_notice(frozen, coverage)
+            if label_notices := _label_source_notices(state.get('traces', [])):
+                body += '\n\n' + '\n'.join(label_notices)
         if frozen["version"] == LEGACY_VERSION:
             body = "**资料问答 · 未独立语义核验**\n\n" + body
         result = {"version": frozen["version"], "mode": "source_qa", "semantic_review": "not_performed",

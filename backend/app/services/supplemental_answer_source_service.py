@@ -56,9 +56,24 @@ def read_sources(conn, *, context, delivered_units):
     # Source QA's later, contextual version pairing out of that frozen contract.
     units, trace = provider.read_sources(conn, frozen=registration.get('frozen') or {},
         delivered_units=delivered_units, pair_hospital_versions=False)
+    registered = {u['source_unit_id']: u for u in registration.get('registered_sources') or []}
+    delivered = []
     for unit in units:
+        if unit['source_metadata'].get('query_approval_number'):
+            # The exact approval lookup supplies eligibility. Delivery still
+            # uses the same version, locator and bytes registered at acceptance.
+            pinned = registered.get(unit['source_unit_id'])
+            if pinned is None or pinned['source_metadata']['text_length'] > len(unit['text']):
+                trace['reason_codes'].append('hospital_exact_approval_source_not_registered')
+                continue
+            unit = {**pinned, 'text': unit['text'][:pinned['source_metadata']['text_length']]}
         revalidate_unit(context, unit)
-    return units, trace
+        delivered.append(unit)
+    if units != delivered:
+        trace.update(delivered_count=len(delivered), read_chars=sum(len(u['text']) for u in delivered),
+            reads=[dict(locator=u['paragraph_id'], text_hash=u['evidence_text_hash'], read_chars=len(u['text']))
+                   for u in delivered])
+    return delivered, trace
 
 
 def public_metadata(unit):

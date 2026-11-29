@@ -102,6 +102,7 @@ def read(host, identity, preparation, check):
     """Use the version-declared capability and its real run/actor scope, not a guessed selector."""
     from app.services.material_blocks.label_sections import LabelReader
     from app.services.material_blocks import label_catalog
+    from app.services.label_package_fallback import affected_sections, ocr_notices, package_query
     from app.services.tool_runtime import reference_data_tools as tools
     lookup = identity['source_lookup']
     if lookup['tool_name'] != tools.DRUG_LABEL_TOOL:
@@ -139,10 +140,15 @@ def read(host, identity, preparation, check):
         result['gap_codes'] = list(dict.fromkeys(reasons))
         return result
     windows = list(found.get('results', []))
+    affected = affected_sections(found, lookup['sections'])
+    notices = ocr_notices(found, lookup['sections'])
+    if notices:
+        result['ocr_notices'] = list(notices.values())
     missing = [s for s in lookup['sections'] if not any(h.get('section_name') in _section_aliases(s)
         and (h.get('section_complete', True) or h.get('excluded_page_numbers')) for h in windows)]
-    package_pin, package_missing = {}, []
-    if missing and found.get('selection', {}).get('selection_reason') and (legacy or can_try_package(reasons)):
+    local_missing = [section for section in missing if section not in affected]
+    package_pin = {}
+    if local_missing and found.get('selection', {}).get('selection_reason') and (legacy or can_try_package(reasons)):
         from app.services import packet_classification_reader as local
         selected = found['selection'].get('candidates', [])
         doc = next((d for d in reader.documents if len(selected) == 1 and d['doc_id'] == selected[0]['doc_id']), None)
@@ -150,33 +156,35 @@ def read(host, identity, preparation, check):
             result['gap_codes'].append('classification_selected_source_unavailable')
         else:
             try:
-                more, receipt = local.read(reader, doc, missing)
+                more, receipt = local.read(reader, doc, local_missing)
                 result['source_reader'] = receipt
                 windows.extend(more)
-                package_missing = [s['section_name'] for s in receipt['sections'] if s['state'] == 'missing']
                 result['gap_codes'].extend(code for s in receipt['sections'] if s['state'] not in ('ready', 'missing')
                     for code in s['reason_codes'])
             except (ValueError, OSError) as exc:
                 result['gap_codes'].extend(['source_read_failed', str(exc) if isinstance(exc, ValueError) else type(exc).__name__])
-    elif missing and reasons and set(reasons) <= {'no_drug_label'}:
-        package_missing = missing
-    elif missing:
+    elif missing and not (reasons and set(reasons) <= {'no_drug_label'}):
         result['gap_codes'].extend(reasons or ['source_section_unlocatable'])
     if not legacy:
         result['gap_codes'].extend(reasons)
-        package_missing = [s for s in missing if not any(w.get('section_name') in _section_aliases(s)
-            and w.get('section_complete', True) for w in windows)] if can_try_package(result['gap_codes']) else []
-    if package_missing:
+    allow_unmatched = bool(missing) and (set(reasons) == {'no_drug_label'} if legacy
+                                         else can_try_package(result['gap_codes']))
+    query = package_query(found, product, lookup['sections'], allow_unmatched=allow_unmatched)
+    if query and not blocked.intersection(result['gap_codes']):
+        query_product, query_sections, exact = query
         check()
         package, package_reasons = tools.label_package()
         if package is not None:
             # Shared owner enforces its bounded read. A truncated window cannot
             # authorize a negative; keep this identity unresolved instead.
-            more, package_reasons = tools.package_sections(package, product, package_missing, record.registry)
+            more, package_reasons = tools.package_sections(package, query_product, query_sections, record.registry,
+                                                           exact_approval=exact)
             windows.extend(more)
             package_pin = dict(package_version=package.version, sqlite_sha256=package.sqlite_sha256,
                 manifest_hash=digest(json.loads(package._cache_key[1])))
         reasons = list(dict.fromkeys([*reasons, *package_reasons]))
+        if exact:
+            result['gap_codes'].extend(package_reasons)
     for hit in windows:
         check()
         complete = hit.get('section_complete') is not False
@@ -200,6 +208,8 @@ def read(host, identity, preparation, check):
             provenance['physical_source']=deepcopy(hit['physical_source'])
         if hit.get('provider') == 'package':
             provenance['package'] = package_pin
+            if pages := affected.get(hit['section_name']):
+                provenance['excluded_page_numbers'] = pages
             if identity.get('purpose')=='target':
                 provenance['physical_source'] = dict(document_id=source['document_id'],chunk_id=source['chunk_id'],
                     page_no=None,start=source['start'],end=source['end'],section_name=hit['section_name'],**package_pin)
