@@ -1841,7 +1841,8 @@ def filter_batch_rows(rows, *, display=None, problem=None, only_pending=False, d
 
     selected = picked(rows, display, problem)
     if only_pending:
-        selected = [r for r in selected if (r.get('review_pending_count') or 0) > 0]
+        selected = [r for r in selected if (r.get('review_pending_count') or 0) > 0
+                    or (r.get('scope_reviews') or {}).get('unreviewed', 0) > 0]
     if display_bucket:
         selected = [r for r in selected if display_bucket in _display_buckets(r)]
     return selected
@@ -1866,6 +1867,8 @@ def batch_view(conn, parent_run_id, *, user_id, role, offset=0, limit=50, displa
         for bucket in _display_buckets(row) - {None}:
             display_counts[bucket] += 1
     picked = filter_batch_rows(eligible, display_bucket=display_bucket) if display_bucket else eligible
+    scope = {key: sum((r.get('scope_reviews') or {}).get(key, 0) for r in rows)
+             for key in ('reviewed', 'unreviewed')}
     offset, limit = max(0, int(offset)), max(1, min(int(limit), 200))
     from app.services.runtime_limit_visibility import safe_batch_counts as batch_counts
     diagnostic = {}
@@ -1882,6 +1885,7 @@ def batch_view(conn, parent_run_id, *, user_id, role, offset=0, limit=50, displa
             for row in picked[offset:offset + limit]]
     return dict(**diagnostic, schema=VIEW_SCHEMA, source='batch', run_id=parent_run_id, total=len(rows), counts=counts,
                 display_total=len(eligible), display_counts=display_counts,
+                **({'scope_reviews': scope} if any(scope.values()) else {}),
                 **({'result_kind': 'writing'} if any(r.get('result_kind') == 'writing' for r in rows) else {}),
                 **({'decision_projection': batch_projection(rows, rules=rules), 'decision_rules_unavailable': rules is None} if decision else {}),
                 completion_counts=completion_counts,

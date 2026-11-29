@@ -2102,11 +2102,15 @@ def run_skill_sync(
                 and child_binding.get('parent_run_id') == parent_run_id and child_binding.get('item_key')):
             from app.services.user_table_review import PROFILE
 
+            # The ledger reserves the child in result_json before its run row
+            # exists. The foreign key cannot reference that provisional ID.
             if fetch_one(conn, '''SELECT 1 FROM workflow_v2_iteration_items AS item
                 JOIN general_runs AS parent ON parent.run_id = item.parent_run_id
-                WHERE item.parent_run_id=%s AND item.item_key=%s AND item.child_run_id=%s
-                  AND item.profile=%s AND parent.user_id=%s''',
-                (parent_run_id, child_binding['item_key'], run_id, PROFILE, user_id)):
+                WHERE item.parent_run_id=%s AND item.item_key=%s
+                  AND item.profile=%s AND item.status='running' AND parent.user_id=%s
+                  AND item.result_json::jsonb #>> '{child_run,run_id}' = %s
+                  AND (item.child_run_id IS NULL OR item.child_run_id=%s)''',
+                (parent_run_id, child_binding['item_key'], PROFILE, user_id, run_id, run_id)):
                 options_override[LEGACY_KEY] = child_binding
         if workflow_child:
             node_id, object_key = workflow_child

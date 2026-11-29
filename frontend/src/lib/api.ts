@@ -12080,12 +12080,14 @@ export type AuthorShapeValue = { kind: 'row' | 'sections'; conclusion: { label: 
   sections: { key: string; title: string; cited: boolean }[]; show: string };
 export type BatchResultBucket = 'problem' | 'manual' | 'running' | 'not_finished' | 'clear';
 export type BatchDisplayBucket = BatchResultBucket | 'completed';
-export type BatchResultRow = { review_scope?: 'run' | 'table_item'; review_pending_count?: number | null; review_total?: number; bucket: BatchResultBucket; review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; effective_conclusion?: {id: string; label: string; reasons: string[]}; reviewed?: boolean; started_at?: string | null; ended_at?: string | null; duration_ms?: number | null; result_completion?: import('./check-result-completion').CheckCompletionValue; item_index: number; label: string; child_run_id: string | null;
+type ScopeReviewCounts = {reviewed: number; unreviewed: number};
+export type BatchResultRow = { scope_reviews?: ScopeReviewCounts; review_scope?: 'run' | 'table_item'; review_pending_count?: number | null; review_total?: number; bucket: BatchResultBucket; review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; effective_conclusion?: {id: string; label: string; reasons: string[]}; reviewed?: boolean; started_at?: string | null; ended_at?: string | null; duration_ms?: number | null; result_completion?: import('./check-result-completion').CheckCompletionValue; item_index: number; label: string; child_run_id: string | null;
   material_gap_notes?: string[];
   display_bucket?: BatchDisplayBucket | null; representative_issue?: string; result_unverified?: boolean;
   state: 'done' | 'manual_required' | 'not_checked' | 'running' | 'legacy'; display: string; summary?: string;
   reasons?: string[]; view: AuthorResultView | null };
 export type BatchResultView = { decision_rules_unavailable?: boolean; decision_projection?: import('@/components/decision-rules/types').DecisionProjection; completion_counts?: import('./check-result-completion').CheckCompletionCounts; schema: 'result_view/v1'; source: 'batch'; run_id: string; total: number;
+  scope_reviews?: ScopeReviewCounts;
   display_counts?: Partial<Record<BatchDisplayBucket, number>>; display_total?: number;
   result_kind?: 'writing';
   counts: Record<string, number>; filtered: number; offset: number; rows: BatchResultRow[];
@@ -12892,6 +12894,7 @@ export function updateRunProcessRetentionSettings(value: RunProcessRetentionSett
 export type ItemReviewStatus = 'pending' | 'confirmed' | 'dismissed' | 'resolved';
 export type ItemReviewHistory = {status: ItemReviewStatus; note: string; user_label: string; updated_at: string; current_result: boolean};
 export type ItemReview = {item_key: string; item_hash: string; title: string; conclusion: string; reason: string;
+  scope?: {rows: string[]; action: 'upload' | 'confirm' | 'search' | null; search: string | null}; review_notice?: string;
   status: ItemReviewStatus; note: string; revision: number; user_label: string | null; updated_at: string | null; history: ItemReviewHistory[]};
 export type ItemReviewsValue = {report_hash: string | null; editable: boolean; total: number; pending_count: number; items: ItemReview[]};
 export function getItemReviews(runId: string, itemIndex?: number) {

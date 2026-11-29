@@ -60,6 +60,7 @@ type FileTableProps = {
   onRefreshSelectedFile?: (file: LibraryFile) => void;
   onFilesChanged?: () => void;
   initialSearchText?: string;
+  initialDocType?: DocumentType;
   /** Seeds the 文档知识 filter from the URL so a deep link lands filtered. */
   initialDocumentKnowledge?: DocumentKnowledgeFilter;
   refreshKey: number;
@@ -184,6 +185,7 @@ export default function FileTable({
   onRefreshSelectedFile,
   onFilesChanged,
   initialSearchText,
+  initialDocType,
   initialDocumentKnowledge,
   refreshKey,
   locationTitle,
@@ -224,7 +226,7 @@ export default function FileTable({
   const [indexFilter, setIndexFilter] = useState<string | undefined>(undefined);
   const [identityFilter, setIdentityFilter] = useState<LibraryFileQuery["identity_state"]>(undefined);
   const [qualityFilter, setQualityFilter] = useState<LibraryFileQuery["quality_state"]>(undefined);
-  const [docTypeFilter, setDocTypeFilter] = useState<string | undefined>(undefined);
+  const [docTypeFilter, setDocTypeFilter] = useState<string | undefined>(initialDocType);
   // 文档知识 filter. Server-side on purpose: "具备文档知识" means chat can
   // actually resolve the document, which no client-side pass over the current
   // page could decide without breaking pagination and the count.
@@ -514,7 +516,7 @@ export default function FileTable({
       <div className="file-table-toolbar">
         <Input
           placeholder="搜索文件名"
-          aria-label="搜索文件名"
+          aria-label={initialDocType === 'drug_label' ? '搜索药名或文件名' : '搜索文件名'}
           className="h-8 min-w-[180px] flex-1 text-caption-light"
           {...searchInputProps}
         />

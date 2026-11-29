@@ -5,7 +5,8 @@ import { resultAttention, attentionGroups, readerAttentionLines } from "./result
 import { resultExcerptMarkdown, resultTextList } from "@/lib/result-markdown";
 import { markdownExcerptText } from "@/lib/markdown-utils";
 import { ResultExcerptMarkdown } from "./ResultExcerptMarkdown";
-import { ApiRequestError, editResultView, getResultView, type AuthorResultView, type ResultEditMark, type ResultSource } from "@/lib/api";
+import { ApiRequestError, editResultView, getItemReviews, getResultView, type AuthorResultView, type ItemReview, type ResultEditMark, type ResultSource } from "@/lib/api";
+import { scopeReviewStatusLabels } from "./ItemReviews";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -203,16 +204,38 @@ export function sectionsWordHtml(view: AuthorResultView): string {
   return parts.join("\n");
 }
 
-export async function exportSectionsWord(runId: string) {
-  const view = await getResultView(runId);
-  if (view.source !== "author" || view.kind !== "sections") throw new Error("结果当前不可导出");
-  downloadBlob(new Blob(["\ufeff" + wrapWordHtml(sectionsWordHtml(view))], { type: "application/msword" }), "结果.doc");
+export function scopeReviewsWordHtml(items: ItemReview[]): string {
+  const rows = items.filter(item => item.scope);
+  if (!rows.length) return '';
+  return '<h2>范围未能确认 · 人工复核</h2><ul>' + rows.map(item => `<li>${escapeHtml([
+    item.title, scopeReviewStatusLabels[item.status], item.review_notice, item.note,
+    item.user_label, item.updated_at && when(item.updated_at),
+  ].filter(Boolean).join(' · '))}</li>`).join('') + '</ul>';
 }
 
-export function AuthorResult({ runId, view, onChange, showExport = true, warnings = [], technicalAccess, packetSummary, attentionId, headerStatus }: {
+// Compose the Word file from a view the caller has just read from the server.
+export async function downloadSectionsWord(view: AuthorResultView, runId: string, reportHash?: string) {
+  let reviews = '';
+  if (reportHash && !view.writing_metrics && !view.decision) {
+    const value = await getItemReviews(runId);
+    if (value.total && value.report_hash !== reportHash) throw new Error('结果已更新，请刷新后重新导出。');
+    reviews = scopeReviewsWordHtml(value.items);
+  }
+  downloadBlob(new Blob(['\ufeff' + wrapWordHtml(sectionsWordHtml(view) + reviews)], {type:'application/msword'}), '结果.doc');
+}
+
+// Pages export through a fresh, uncached server read so revoked material never leaves through page state.
+export async function exportSectionsWord(runId: string, reportHash?: string) {
+  const view = await getResultView(runId);
+  if (view.source !== "author" || view.kind !== "sections") throw new Error("结果当前不可导出");
+  await downloadSectionsWord(view, runId, reportHash);
+}
+
+export function AuthorResult({ runId, view, onChange, showExport = true, warnings = [], technicalAccess, packetSummary, attentionId, headerStatus, itemReviewReportHash }: {
   warnings?: unknown[]; runId: string; view: AuthorResultView; onChange?: (view: AuthorResultView) => void; showExport?: boolean;
   technicalAccess?: boolean; packetSummary?: PacketResultSummary; attentionId?: string;
   headerStatus?: string;
+  itemReviewReportHash?: string;
 }) {
   const [citation, setCitation] = useState<{runId: string; ids: string[]} | null>(null);
   const group = citation?.runId === runId ? citation.ids.filter(id => view.refs[id]) : [];
@@ -247,7 +270,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
   async function word() {
     setExporting(true);
     setError("");
-    try { await exportSectionsWord(runId); }
+    try { await exportSectionsWord(runId, itemReviewReportHash); }
     catch { setError("导出失败，请核对权限后重试。"); }
     finally { setExporting(false); }
   }

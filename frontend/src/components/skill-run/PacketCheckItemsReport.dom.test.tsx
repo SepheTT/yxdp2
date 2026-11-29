@@ -45,6 +45,16 @@ test('lists unconfirmed original rows separately from the check matrix and total
   assert.ok(scope.getByText(/请人工核对/));
 });
 
+test('older scope receipts retain their checked rows and explain the historical scope', () => {
+  const v = value([item(1, 'no_concern')]);
+  v.preparation_coverage = {target_selection:{schema_version:'target-selection/v1',counts:{candidate:1,included:0,excluded:0,unknown:1},
+    decisions:[{object_id:'object-1',state:'unknown'}]}};
+  render(<CheckItemsReport report={v}/>);
+  assert.ok(screen.getByText(/采用当时的检查范围口径/));
+  assert.ok(matrix().getByRole('row', {name:/未见/}));
+  assert.equal(screen.queryByRole('region',{name:'范围未能确认'}),null);
+});
+
 test('groups the headline, preserves each record reason and binds both sources to their original items', () => {
   const v = value([1,2].map(n => ({...item(n,'issue'), object_name:'同名记录', recommendation:'核对材料',
     reason:`原因 ${n} 见 E0002`, basis:[{...item(n,'issue').basis[0],quote:`逐字摘录 ${n}`},

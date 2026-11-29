@@ -227,9 +227,10 @@ def list_library_files(
     page_size: int = 20,
 ) -> dict[str, Any]:
     """List library files with filters, pagination, and visibility enforcement."""
+    label_search = q if doc_type == 'drug_label' else None
     where_clauses, params = library_file_base_where(
         conn, user_id=user_id, is_admin=is_admin, category=category, scope=scope,
-        folder_id=folder_id, q=q, lifecycle_status=lifecycle_status,
+        folder_id=folder_id, q=None if label_search else q, lifecycle_status=lifecycle_status,
         storage_status=storage_status, hide_system_kb=hide_system_kb,
         reference_documents_only=reference_documents_only,
         authoring_bindable_only=authoring_bindable_only,
@@ -256,6 +257,11 @@ def list_library_files(
     if doc_type:
         if doc_type == 'drug_label':
             where_clauses.append("(kd.doc_type='drug_label' OR kd.identity_card_draft_json->'proposed_changes'->>'doc_type'='drug_label')")
+            if label_search:
+                where_clauses.append('''(strpos(lower(f.original_name), lower(%s)) > 0
+                    OR strpos(lower(kd.identity_card_json->'product'->>'generic_name'), lower(%s)) > 0
+                    OR strpos(lower(kd.identity_card_draft_json->'product'->>'generic_name'), lower(%s)) > 0)''')
+                params.extend([label_search] * 3)
         else:
             where_clauses.append("kd.doc_type = %s")
             params.append(doc_type)

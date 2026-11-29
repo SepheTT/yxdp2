@@ -276,7 +276,8 @@ class PatientReportSavingPG(unittest.TestCase):
             with patch.object(streams, 'get_conn', self.connection):
                 streams._update_run_success(run_id, result, runtime_mode='deep_agent')
             from app.services.general_run_knowledge_source_service import _find_grounding_source, ERR_SOURCE_NOT_FOUND
-            saved = _find_grounding_source(conn, run_id=run_id, source_ref=adopted)
+            saved, managed = _find_grounding_source(conn, run_id=run_id, source_ref=adopted)
+            self.assertIs(managed, False)
             self.assertEqual(saved, grounding['sources'][0])
             with self.assertRaisesRegex(ValueError, ERR_SOURCE_NOT_FOUND):
                 _find_grounding_source(conn, run_id=run_id, source_ref=unused.source_ref)
