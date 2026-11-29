@@ -15,7 +15,8 @@ import {
   ApiRequestError, cancelSavedVersionPreview, createAuthoringForm, createAuthoringWorkspace, diagnoseAuthoringWorkspace, draftAuthoringFormFromText, getAuthoringForm, getLibraryFile,
   getSavedVersionPreview, startAuthoringWorkspaceRun, updateAuthoringWorkspace, uploadLibraryFiles,
   type AbilityAuthoringFormInput, type AuthoringFormDraft, type SavedVersionPreviewDetail,
-  type WorkspaceChange, type WorkspaceMaterial, type WorkspaceRun, type WorkspaceSections, type WorkspaceUpdate,
+  type WorkspaceChange, type WorkspaceMark, type WorkspaceMaterial, type WorkspaceResultUnit,
+  type WorkspaceRun, type WorkspaceSections, type WorkspaceUpdate,
 } from "@/lib/api";
 import { ResumeFormsDialog } from "./ResumeFormsDialog";
 import { WorkspaceComparison } from "./WorkspaceComparison";
@@ -61,6 +62,8 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   const defaultRun = currentRun || (active && RUNNING.has(active.status) ? active.run_id : partialBase?.run_id || active?.run_id);
   const shownRun = historyRun || versionRun || defaultRun;
   const shownAttempt = workspace?.attempts.find(attempt => attempt.run_id === shownRun);
+  const reservedInitial = shownAttempt?.active && shownAttempt.purpose === "initial" && shownAttempt.reserved
+    ? shownAttempt : undefined;
   const revisionBaseVersion = currentRun ? (shownRun === currentRun ? currentVersion : undefined)
     : shownAttempt?.can_revise ? shownAttempt.version_id : undefined;
   const materialBase = !currentRun && workspace?.attempts.find(
@@ -85,7 +88,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
     ? "/my-skills" : "/skill-studio";
 
   useEffect(() => {
-    if (!shownRun || !draft?.form_draft_id) return;
+    if (!shownRun || !draft?.form_draft_id || shownAttempt?.reserved) return;
     const id = draft.form_draft_id;
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -103,7 +106,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
     }
     void read();
     return () => { disposed = true; clearTimeout(timer); };
-  }, [draft?.form_draft_id, shownRun]);
+  }, [draft?.form_draft_id, shownRun, shownAttempt?.reserved, view?.result_digest]);
 
   useEffect(() => {
     if (!draft) return;
@@ -128,9 +131,13 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   async function action(task: () => Promise<void>) {
     setBusy(true); setError("");
     try { await task(); } catch (reason) {
-      setError(reason instanceof ApiRequestError && reason.error_code === "workspace_diagnosis_unavailable"
-        ? "暂时没能给出修改建议。标记已保存，可再次查看建议。"
-        : "这次操作未完成。请核对工作说明、试用材料和参考资料后重试。");
+      const code = reason instanceof ApiRequestError ? reason.error_code : undefined;
+      const messages: Record<string, string> = {
+        workspace_diagnosis_unavailable: "暂时没能给出修改建议。标记已保存，可再次查看建议。",
+        workspace_result_changed: "试跑结果有变化。请重新确认受影响的位置，其他已选改动仍然保留。",
+        workspace_writes_disabled: "新建方式暂时暂停。已保存的试跑结果仍可查看。",
+      };
+      setError((code && messages[code]) || "这次操作未完成。请核对工作说明、试用材料和参考资料后重试。");
     }
     finally { setBusy(false); }
   }
@@ -166,7 +173,8 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   }
 
   async function prepare() {
-    await save(undefined);
+    const saved = await save(undefined);
+    if (saved.workspace?.writes_enabled === false) throw new ApiRequestError(503, "workspace_writes_disabled");
     setNeedsGeneralEntry(false);
     const proposed = await draftAuthoringFormFromText(text);
     if (proposed.task_intent?.kind !== "writing" || proposed.processing !== "encounter" || proposed.multi_step || proposed.batch_plan) {
@@ -207,16 +215,24 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   }
 
   async function refreshRun(saved: AuthoringFormDraft, payload: WorkspaceRun) {
-    const response = await startAuthoringWorkspaceRun(saved.form_draft_id, payload);
-    if (!response.ok) throw new Error("trial");
     const followUp = payload.purpose === "secondary" || payload.purpose === "repeat";
-    if (!followUp) setHistoryRun(response.headers.get("X-Run-Id") || undefined);
-    setDraft(await getAuthoringForm(saved.form_draft_id));
-    if (!followUp) setStep("result");
-    await response.body?.pipeTo(new WritableStream());
-    const latest = await getAuthoringForm(saved.form_draft_id);
-    setDraft(latest);
-    setHistoryRun(undefined);
+    try {
+      const response = await startAuthoringWorkspaceRun(saved.form_draft_id, payload);
+      if (!followUp) setHistoryRun(response.headers.get("X-Run-Id") || undefined);
+      setDraft(await getAuthoringForm(saved.form_draft_id));
+      if (!followUp) setStep("result");
+      await response.body?.pipeTo(new WritableStream());
+      setDraft(await getAuthoringForm(saved.form_draft_id));
+      setHistoryRun(undefined);
+    } catch (reason) {
+      const latest = await getAuthoringForm(saved.form_draft_id).catch(() => undefined);
+      if (latest) {
+        setDraft(latest);
+        if (payload.purpose === "initial" && latest.workspace?.attempts.some(
+          attempt => attempt.request_key === payload.request_key && attempt.active)) setStep("result");
+      }
+      throw reason;
+    }
   }
 
   async function followUp(purpose: "secondary" | "repeat") {
@@ -233,7 +249,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
       followUpKey.current = undefined;
     }
     if (!followUpKey.current || followUpKey.current.purpose !== purpose || followUpKey.current.base_run_id !== currentRun) {
-      const pending = !selecting && followUps.find(attempt => attempt.purpose === purpose && attempt.status === "pending");
+      const pending = !selecting && followUps.find(attempt => attempt.purpose === purpose && attempt.reserved);
       followUpKey.current = { request_key: pending ? pending.request_key : crypto.randomUUID(),
         expected_workspace_revision: pending ? pending.expected_workspace_revision : saved.workspace!.workspace_revision,
         base_version_id: currentVersion, base_run_id: currentRun, purpose };
@@ -253,7 +269,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
         setDraft(saved);
         setMaterials(saved.workspace!.materials);
       }
-      const resumable = !selecting && workspace.attempts.find(attempt => attempt.active && attempt.status === "pending"
+      const resumable = !selecting && workspace.attempts.find(attempt => attempt.active && attempt.reserved
         && attempt.purpose === "material" && attempt.base_run_id === materialBaseRun);
       await refreshRun(saved, { request_key: resumable ? resumable.request_key : crypto.randomUUID(),
         expected_workspace_revision: resumable ? resumable.expected_workspace_revision : saved.workspace!.workspace_revision,
@@ -262,7 +278,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
     }
     if (materialBaseRun) throw new Error("trial");
     const saved = await save(sections, true);
-    const resumable = saved.workspace!.attempts.find(attempt => attempt.active && attempt.status === "pending"
+    const resumable = saved.workspace!.attempts.find(attempt => attempt.active && attempt.reserved
       && attempt.purpose === "initial");
     pending.current ||= { request_key: resumable?.request_key || crypto.randomUUID(),
       expected_workspace_revision: resumable?.expected_workspace_revision ?? saved.workspace!.workspace_revision,
@@ -298,7 +314,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
 
   async function revise() {
     if (!draft || !workspace || !revisionBaseVersion || !shownRun) return;
-    const resumable = workspace.attempts.find(attempt => attempt.active && attempt.status === "pending"
+    const resumable = workspace.attempts.find(attempt => attempt.active && attempt.reserved
       && attempt.purpose === "revision" && attempt.base_run_id === shownRun);
     const revision = resumable?.expected_workspace_revision ?? workspace.workspace_revision;
     const stamp = `${shownRun}:${revision}`;
@@ -342,7 +358,14 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
 
   async function cancel() {
     if (shownRun) {
-      await cancelSavedVersionPreview(shownRun);
+      if (reservedInitial) {
+        await updateAuthoringWorkspace(draft!.form_draft_id, {
+          expected_workspace_revision: workspace!.workspace_revision, cancel_reserved_key: reservedInitial.request_key,
+        });
+        pending.current = undefined;
+      } else {
+        await cancelSavedVersionPreview(shownRun);
+      }
       setDraft(await getAuthoringForm(draft!.form_draft_id));
     }
   }
@@ -402,16 +425,24 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
       </div>}
       {shownRun && step === "result" && <Card className="space-y-3 p-5">
         <h2 className="text-lg font-semibold">{isWorkingResult ? "试跑结果" : "之前的试跑结果"}</h2>
-        {preview?.run_id === shownRun && preview.result_view
+        {reservedInitial ? <p role="status">上次试跑还没开始，可以继续或回去换材料。</p>
+          : preview?.run_id === shownRun && preview.result_view
           ? <AuthorResult runId={shownRun} view={{ ...preview.result_view, editable: false }} showExport={false} />
-          : RUNNING.has(preview?.status || active?.status || "") ? <p role="status">正在处理病历并整理报告。</p>
+          : !shownAttempt?.reserved && RUNNING.has(shownAttempt?.status || "") ? <p role="status">正在处理病历并整理报告。</p>
           : <p>这次没有可查看的正文。可以更换材料或重试。</p>}
-        {RUNNING.has(preview?.status || "") && <Button variant="outline" onClick={() => void action(cancel)}>停止试跑</Button>}
+        {reservedInitial && <Button disabled={busy || workspace?.writes_enabled === false} onClick={() => void action(async () => {
+          await refreshRun(draft!, { request_key: reservedInitial.request_key,
+            expected_workspace_revision: reservedInitial.expected_workspace_revision, purpose: "initial" });
+          pending.current = undefined;
+        })}>继续这次试跑</Button>}
+        {(reservedInitial || !shownAttempt?.reserved && RUNNING.has(
+          (preview?.run_id === shownRun ? preview.status : shownAttempt?.status) || "")) &&
+          <Button variant="outline" disabled={!!reservedInitial && busy} onClick={() => void action(cancel)}>停止试跑</Button>}
         {currentRun && !busy && <Button variant="outline" onClick={() => setStep("check")}>最后检查</Button>}
         {shownRun === currentRun && workspace?.comparison && <WorkspaceComparison
           key={`${workspace.comparison.before_run_id}:${workspace.comparison.after_run_id}`}
           comparison={workspace.comparison} views={workspace.views} />}
-        {!busy && !RUNNING.has(shownAttempt?.status || "") && <Button variant="outline" onClick={() => {
+        {!busy && (shownAttempt?.reserved || !RUNNING.has(shownAttempt?.status || "")) && <Button variant="outline" onClick={() => {
           setMaterialBaseRun(currentRun || (revisionBaseVersion ? shownRun : undefined));
           setStep("materials");
         }}>{currentRun || revisionBaseVersion ? "换一份病历" : "回到试用材料"}</Button>}
@@ -430,9 +461,16 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
           <Button variant="outline" disabled={busy || !feedbackText.trim()} onClick={() => void action(addMark)}>记下这处</Button>
           {feedback?.marks?.length ? <div className="space-y-3">
             <h3 className="font-semibold">改动清单</h3>
-            {feedback.marks.map(mark => <FeedbackItem key={mark.mark_id} text={mark.text} disabled={busy}
-              change={feedback.changes?.find(change => change.mark_id === mark.mark_id)}
-              onChoice={change => void action(() => updateFeedback({ choices: [change] }))} />)}
+            {feedback.marks.map(mark => {
+              const change = feedback.changes?.find(item => item.mark_id === mark.mark_id);
+              return feedback.stale_mark_ids?.includes(mark.mark_id)
+                ? <StaleFeedbackItem key={mark.mark_id} mark={mark} units={view.units} resultDigest={view.result_digest}
+                    skipped={change?.choice === "skip"} disabled={busy}
+                    onConfirm={mark => void action(() => updateFeedback({ marks: [mark] }))}
+                    onSkip={() => void action(() => updateFeedback({ choices: [{ mark_id: mark.mark_id, choice: "skip" }] }))} />
+                : <FeedbackItem key={mark.mark_id} text={mark.text} disabled={busy} change={change}
+                    onChoice={change => void action(() => updateFeedback({ choices: [change] }))} />;
+            })}
             <Button variant="outline" disabled={busy || feedback.marks.length === feedback.changes?.length}
               onClick={() => void action(diagnose)}>看修改建议</Button>
           </div> : null}
@@ -512,12 +550,13 @@ function FeedbackItem({ text, change, disabled, onChoice }: {
   text: string; change?: WorkspaceChange; disabled: boolean;
   onChoice: (change: Pick<WorkspaceChange, "mark_id" | "choice" | "before" | "self_text" | "answer">) => void;
 }) {
-  const [before, setBefore] = useState(change?.before || "");
+  const [before, setBefore] = useState(change?.self_before || change?.before || "");
   const [after, setAfter] = useState(change?.self_text || change?.after || "");
   const [answer, setAnswer] = useState(change?.answer || "");
   useEffect(() => {
-    setBefore(change?.before || ""); setAfter(change?.self_text || change?.after || ""); setAnswer(change?.answer || "");
-  }, [change?.before, change?.self_text, change?.after, change?.answer]);
+    setBefore(change?.self_before || change?.before || ""); setAfter(change?.self_text || change?.after || ""); setAnswer(change?.answer || "");
+  }, [change?.self_before, change?.before, change?.self_text, change?.after, change?.answer]);
+  const own = change?.choice === "self";
   return <Card className="space-y-2 p-3">
     <p className="font-medium">{text}</p>
     {change && <>
@@ -528,18 +567,50 @@ function FeedbackItem({ text, change, disabled, onChoice }: {
         <Input value={answer} disabled={disabled} onChange={event => setAnswer(event.target.value)} />
         <Button variant="outline" disabled={disabled || !answer.trim()} onClick={() => onChoice({ mark_id: change.mark_id, answer })}>保存答复</Button>
       </label>}
-      <div className="grid grid-cols-2 gap-2">
-        <label className="text-sm">原句 <Textarea value={before} disabled={disabled} onChange={event => setBefore(event.target.value)} /></label>
-        <label className="text-sm">改成 <Textarea value={after} disabled={disabled} onChange={event => setAfter(event.target.value)} /></label>
-      </div>
+      {change.choice !== "skip" && (own || change.before && change.after) && <dl className="grid grid-cols-2 gap-2 text-sm">
+        <div><dt>{change.choice ? "已确认的原句" : "建议改的原句"}</dt><dd className="whitespace-pre-wrap">{own ? change.self_before : change.before}</dd></div>
+        <div><dt>{change.choice ? "已确认的改句" : "建议改句"}</dt><dd className="whitespace-pre-wrap">{own ? change.self_text : change.after}</dd></div>
+      </dl>}
+      <details className="space-y-2">
+        <summary className="cursor-pointer text-sm">填写自己的改法</summary>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="text-sm">我想改的原句 <Textarea value={before} disabled={disabled} onChange={event => setBefore(event.target.value)} /></label>
+          <label className="text-sm">我想改成 <Textarea value={after} disabled={disabled} onChange={event => setAfter(event.target.value)} /></label>
+        </div>
+        <Button variant={own ? "default" : "outline"} disabled={disabled || !before.trim() || !after.trim()}
+          onClick={() => onChoice({ mark_id: change.mark_id, choice: "self", before, self_text: after })}>按我写的改</Button>
+      </details>
       <div className="flex gap-2">
         <Button variant={change.choice === "apply" ? "default" : "outline"} disabled={disabled || !change.before || !change.after}
           onClick={() => onChoice({ mark_id: change.mark_id, choice: "apply" })}>采用</Button>
         <Button variant={change.choice === "skip" ? "default" : "outline"} disabled={disabled}
           onClick={() => onChoice({ mark_id: change.mark_id, choice: "skip" })}>不采用</Button>
-        <Button variant={change.choice === "self" ? "default" : "outline"} disabled={disabled || !before.trim() || !after.trim()}
-          onClick={() => onChoice({ mark_id: change.mark_id, choice: "self", before, self_text: after })}>按我写的改</Button>
       </div>
     </>}
+  </Card>;
+}
+
+function StaleFeedbackItem({ mark, units, resultDigest, skipped, disabled, onConfirm, onSkip }: {
+  mark: WorkspaceMark; units: WorkspaceResultUnit[]; resultDigest: string; skipped: boolean; disabled: boolean;
+  onConfirm: (mark: WorkspaceMark) => void; onSkip: () => void;
+}) {
+  const [unitId, setUnitId] = useState(mark.unit_id ?? "");
+  const unit = units.find(item => item.unit_id === unitId);
+  return <Card className="space-y-2 p-3">
+    <p className="font-medium">{mark.text}</p>
+    <p className="text-sm">{skipped ? "已选不采用。" : "这处对应的结果或改动记录有变化，请确认现在的位置。"}</p>
+    <label className="block text-sm">重新选择位置
+      <select className="ml-2 max-w-md rounded border bg-background p-1" value={unitId} disabled={disabled}
+        onChange={event => setUnitId(event.target.value)}>
+        {unitId && !unit && <option value={unitId}>原位置已变化，请重新选择</option>}
+        <option value="">整份报告或漏写内容</option>
+        {units.map(item => <option key={item.unit_id} value={item.unit_id}>{item.text.slice(0, 85)}</option>)}
+      </select>
+    </label>
+    <div className="flex gap-2">
+      <Button variant="outline" disabled={disabled || Boolean(unitId && !unit)}
+        onClick={() => onConfirm({ ...mark, unit_id: unit?.unit_id || null, unit_digest: unit?.unit_digest || resultDigest })}>重新确认位置</Button>
+      {!skipped && <Button variant="outline" disabled={disabled} onClick={onSkip}>不采用</Button>}
+    </div>
   </Card>;
 }

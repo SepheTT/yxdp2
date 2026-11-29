@@ -8,23 +8,32 @@ from app.services.skill_reference_scope_service import digest
 
 
 def result_units(run_id, parts):
-    return [dict(run_id=run_id, unit_id=unit_id, text=text, source_ids=list(source_ids),
-                 unit_digest=digest([run_id, unit_id, text, list(source_ids)]))
-            for unit_id, text, source_ids in parts]
+    units = []
+    for unit_id, text, source_ids, *reader_parts in parts:
+        unit = dict(run_id=run_id, unit_id=unit_id, text=text, source_ids=list(source_ids))
+        unit['unit_digest'] = digest([run_id, unit_id, text, unit['source_ids'], *reader_parts])
+        if reader_parts:
+            unit['reader_parts'] = reader_parts[0]
+        units.append(unit)
+    return units
 
 
 def result_digest(run_id, units):
     return digest([run_id, [unit['unit_digest'] for unit in units]])
 
 
-def checked_marks(run_id, units, previous, additions):
+def changed_mark_ids(run_id, units, marks):
     available = {unit['unit_id']: unit['unit_digest'] for unit in units}
     available[None] = result_digest(run_id, units)
+    return {mark['mark_id'] for mark in marks if mark['run_id'] != run_id
+            or available.get(mark['unit_id']) != mark['unit_digest']}
+
+
+def checked_marks(run_id, units, previous, additions):
+    if changed_mark_ids(run_id, units, additions):
+        raise AuthoringFormError('workspace_result_changed', 409)
     marks = {mark['mark_id']: mark for mark in previous}
     for mark in additions:
-        if (mark['run_id'] != run_id or mark['unit_id'] not in available
-                or available[mark['unit_id']] != mark['unit_digest']):
-            raise AuthoringFormError('workspace_result_changed', 409)
         prior = marks.setdefault(mark['mark_id'], mark)
         if prior != mark:
             raise AuthoringFormError('workspace_mark_conflict', 409)
@@ -52,8 +61,10 @@ def confirmed_edits(text, changes):
             raise AuthoringFormError('workspace_choice_required', 409)
         if choice == 'skip':
             continue
-        before = change.get('before') or ''
-        after = change.get('self_text') if choice == 'self' else change.get('after')
+        if choice == 'self':
+            before, after = change.get('self_before'), change.get('self_text')
+        else:
+            before, after = change.get('before'), change.get('after')
         if not before or not isinstance(after, str):
             raise AuthoringFormError('workspace_edit_required', 409)
         anchor = locate_quote(text, before)

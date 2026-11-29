@@ -1138,8 +1138,8 @@ def _studio_read_base(conn, run_id, *, user_id, role):
     # Match preview's owner/admin rule before the usual bound-record ACL.
     # This is read selection only; trial runs stay out of production lists and
     # production control/retry paths.
-    return fetch_one(conn, """SELECT run_id, 'general' AS runner_scope, skill_id, status, run_purpose,
-           user_id,input_files_json,inputs_json AS studio_inputs_json
+    return fetch_one(conn, """SELECT run_id, 'general' AS runner_scope, skill_id, skill_version_id, status, run_purpose,
+           user_id,input_files_json,inputs_json AS studio_inputs_json,skill_version_snapshot_json,options_json
         FROM general_runs WHERE run_id=%s AND run_purpose='studio_eval'
           AND runtime_origin='internal' AND external_run_id IS NULL
           AND (user_id=%s OR %s)""", (run_id, user_id, role == 'admin'))
@@ -1161,7 +1161,18 @@ def studio_run_read_error(conn, row, *, user_id, role):
         if isinstance(file_id, str) and check_object_read_access(conn, table_name='files',
                 id_column='file_id', id_value=file_id, user_id=user_id, role=role):
             return 'access_denied'
+    if is_workspace_trial(row):
+        from app.services.skill_reference_scope_service import assert_workspace_trial_file_access
+        try:
+            assert_workspace_trial_file_access(conn, row, user_id=user_id, is_admin=role == 'admin')
+        except ValueError:
+            return 'not_found'
     return None
+
+
+def is_workspace_trial(row):
+    snapshot = loads_json(row.get('skill_version_snapshot_json'), {}) or {}
+    return row.get('run_purpose') == 'studio_eval' and bool(snapshot.get('_workspace_root_id'))
 
 
 def _run_reader_error(conn, base, *, user_id, role):
@@ -1174,7 +1185,7 @@ def _run_reader_error(conn, base, *, user_id, role):
 def studio_history_rows(conn, *, skill_id, version_id, user_id, role, archived=False):
     if archived and role != 'admin':
         raise SkillRunRouteError(403, 'admin_filter_required')
-    rows = fetch_all(conn, f"""SELECT run_id, user_id, run_purpose, inputs_json, input_files_json, status, started_at,
+    rows = fetch_all(conn, f"""SELECT run_id, skill_id, skill_version_id, user_id, run_purpose, inputs_json, input_files_json, options_json, status, started_at,
             ended_at, duration_ms, created_at, skill_version_snapshot_json, archived_at,
             (%s AND ({RUN_ARCHIVE_LOCAL_SQL})) AS can_archive
         FROM general_runs gr WHERE skill_id=%s AND skill_version_id=%s

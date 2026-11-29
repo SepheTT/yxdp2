@@ -9,8 +9,10 @@ type Side = { runId: string; result: AuthorResultView; units: Map<string, Worksp
 
 function Paragraph({ unit, side }: { unit: WorkspaceResultUnit; side: Side }) {
   const [sources, setSources] = useState<string[]>([]);
+  const refs = Object.fromEntries(unit.source_ids.flatMap(id => side.result.refs[id] ? [[id, side.result.refs[id]]] : []));
+  const text = unit.reader_parts?.map(part => part.text + (part.reason ? `（待核：${part.reason}）` : "")).join("") ?? unit.text;
   return <div className="min-w-0 space-y-2 break-words">
-    <AuthorResultBody text={unit.text} refs={side.result.refs} fallbackSources={unit.source_ids}
+    <AuthorResultBody text={text} refs={refs}
       selected={sources.join(",")} onSelect={ids => setSources(ids.join(",") === sources.join(",") ? [] : ids)} writing />
     {sources.length > 0 && <SourceGroupPanel key={sources.join(",")} ids={sources} refs={side.result.refs} runId={side.runId} />}
   </div>;

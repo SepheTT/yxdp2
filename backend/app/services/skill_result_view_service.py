@@ -451,7 +451,7 @@ def attention_messages(view, *, reader=True):
                 if matched and '；'.join(matched) == reason:
                     continue
             if reader and category == 'manual' and writing and any(
-                    section['title'] == item_label and section.get('reader_parts')
+                    section['title'] == item_label and any(part.get('reason') for part in section.get('reader_parts', ()))
                     for section in view.get('sections') or []):
                 continue
             originals = [f"{text}；下一步：{item.get('next_step')}"]
@@ -516,7 +516,8 @@ def attention_messages(view, *, reader=True):
         message = add(text, 'check_review')
         if message:
             message['targets'] = list(dict.fromkeys([*message.get('targets', []), *labels]))
-    if reader and writing and any(section.get('reader_parts') for section in view.get('sections') or []):
+    if reader and writing and any(part.get('reason')
+            for section in view.get('sections') or [] for part in section.get('reader_parts', ())):
         add('有些句子的出处需要核对。', 'evidence')
     if view.get('evidence_review'):
         add('部分内容缺少可核对的资料原文。' if any(
@@ -753,6 +754,7 @@ def _clip_identity_sources(refs, blocks, supplementary):
             block[content_key] = [part for part in value if not hidden(part)]
         elif hidden(value):
             block[content_key] = ''
+            block.pop('reader_parts', None)
         if isinstance(block['edit'], dict) and hidden(block['edit'].get('original')):
             block['edit'] = {**block['edit'], 'original': ''}
         visible = block[content_key]
@@ -960,17 +962,24 @@ def with_record_source_labels(conn, view, *, user_id, role):
 def run_view(conn, run_id, *, user_id, role) -> dict:
     """Read access is the run's own; edit rights are the runner's or an admin's."""
     from app.services.object_access_policy import check_object_read_access
-    error = check_object_read_access(conn, table_name='general_runs', id_column='run_id', id_value=run_id,
-                                     user_id=user_id, role=role, owner_column='user_id')
+    from app.services.skill_run_router_service import is_workspace_trial, studio_run_read_error
+    run = fetch_one(conn, '''SELECT run_id, skill_id, skill_version_id, user_id, status, created_at, ended_at,
+        author_result_json,output_object_json,inputs_json,trace_json,agent_trace_json,options_json,skill_version_snapshot_json,warnings_json,
+        input_files_json,output_artifacts_json,output_file_id,cancel_requested_at,run_purpose FROM general_runs WHERE run_id=%s''', (run_id,))
+    if not run:
+        raise ResultViewError('result_not_found', 404)
+    if is_workspace_trial(run):
+        error = studio_run_read_error(conn, run, user_id=user_id, role=role)
+        from app.services.authoring_workspace_identity import preview_attempt
+        if not error and preview_attempt(conn, run) is False:
+            error = 'not_found'
+    else:
+        error = check_object_read_access(conn, table_name='general_runs', id_column='run_id', id_value=run_id,
+                                         user_id=user_id, role=role, owner_column='user_id')
     if error == 'not_found':
         raise ResultViewError('result_not_found', 404)
     if error:
         raise ResultViewError('access_denied', 403)
-    run = fetch_one(conn, '''SELECT run_id, skill_id, skill_version_id, user_id, status, created_at, ended_at,
-        author_result_json,output_object_json,inputs_json,trace_json,agent_trace_json,options_json,skill_version_snapshot_json,warnings_json,
-        input_files_json,output_artifacts_json,output_file_id,cancel_requested_at FROM general_runs WHERE run_id=%s''', (run_id,))
-    if not run:
-        raise ResultViewError('result_not_found', 404)
     header = dict(run_id=run['run_id'], skill_id=run['skill_id'], skill_version_id=run['skill_version_id'],
                   user_id=run['user_id'], status=run['status'], created_at=run['created_at'], ended_at=run['ended_at'])
     author_result = loads_json(run.get('author_result_json'), None)

@@ -13,6 +13,8 @@ from app.services.authoring_workspace_core import apply_edits, result_units
 from app.services.material_blocks.templates import assert_template_selection
 
 KEY = 'record-writing'
+PARAGRAPH_BREAK = re.compile(r'\n[ \t]*\n|\n(?=\s*(?:[-*+] |\d+[.)] ))')
+SOURCE_MARK = re.compile(r'【出处[：:][^】\n]*】')
 
 
 def editable_form(form):
@@ -92,17 +94,44 @@ def build_preview_request(version, material):
 
 
 def project_result(run_id, view):
-    from app.services.author_result_service import prose_source_ids
     refs = view.get('refs') or {}
-    parts = []
+    units = []
     for section in (view.get('sections') or []) + (view.get('supplementary_sections') or []):
-        # Reader parts already apply the saved-result presentation and evidence checks.
-        text = ''.join(part['text'] for part in (section.get('reader_parts') or [])) or section.get('text') or ''
-        for index, paragraph in enumerate(re.split(r'\n[ \t]*\n|\n(?=\s*(?:[-*+] |\d+[.)] ))', text)):
+        # Only the projection's final, host-appended group may become a link.
+        pieces = []
+        for part in section.get('reader_parts') or [{'text': section.get('text') or ''}]:
+            text = part['text']
+            issued = part.get('source_ids') or []
+            suffix = f"【出处：{'、'.join(issued)}】" if issued else ''
+            attached = suffix and text.endswith(suffix) and all(ref in refs for ref in issued)
+            body = text[:-len(suffix)] if attached else text
+            body = SOURCE_MARK.sub('（出处未核实）', body)
+            pieces.append((body + (suffix if attached else ''), part.get('reason'), issued if attached else []))
+        text = ''.join(body for body, _, _ in pieces)
+        breaks = list(PARAGRAPH_BREAK.finditer(text))
+        starts = [0, *(match.end() for match in breaks)]
+        ends = [*(match.start() for match in breaks), len(text)]
+        pos = 0
+        remaining = iter(pieces)
+        piece = next(remaining, None)
+        for index, (start, end) in enumerate(zip(starts, ends)):
+            paragraph = text[start:end]
+            reader_parts = []
+            while piece is not None and pos < end:
+                body, reason, source_ids = piece
+                stop = pos + len(body)
+                if stop > start:
+                    reader_parts.append(dict(text=body[max(0, start - pos):end - pos],
+                        **({'reason': reason} if reason and stop <= end else {}),
+                        **({'source_ids': source_ids} if source_ids and stop <= end else {})))
+                if stop > end:
+                    break
+                pos = stop
+                piece = next(remaining, None)
             if paragraph.strip():
-                sources = prose_source_ids(paragraph, refs)
-                parts.append((f"{section['key']}:{index}", paragraph, sorted(sources)))
-    return result_units(run_id, parts)
+                sources = list(dict.fromkeys(ref for part in reader_parts for ref in part.get('source_ids', [])))
+                units.append((f"{section['key']}:{index}", paragraph, sources, reader_parts))
+    return result_units(run_id, units)
 
 
 def compare_results(before, after):
@@ -122,7 +151,7 @@ def compare_results(before, after):
         for change, a, b, c, d in matcher.get_opcodes():
             if b - a == d - c:
                 rows.extend(dict(before=[old_unit['unit_id']], after=[new_unit['unit_id']],
-                                 changed=change != 'equal')
+                                 changed=change != 'equal' or old_unit.get('reader_parts') != new_unit.get('reader_parts'))
                             for old_unit, new_unit in zip(left[a:b], right[c:d]))
             else:
                 rows.append(dict(before=[unit['unit_id'] for unit in left[a:b]],

@@ -3193,7 +3193,7 @@ def publish_version(
         references.validate_source(conn, reference_basis, lock=True)
         unavailable_references = references.validate_members(conn, reference_basis['members'], user_id=actor_user_id, is_admin=actor_is_admin)
 
-    if (references.meta(version).get('form_source') or {}).get('workspace_root_id'):
+    if references.is_workspace_version(version):
         from app.services.authoring_workspace_identity import allowed_review
 
         if not actor_is_admin:
@@ -3567,6 +3567,16 @@ def rollback_skill(conn, skill_id: str, target_version: str, *, user_id: str = '
     )
     if not row:
         raise ValueError("target version not found")
+    from app.services import skill_reference_scope_service as references
+    workspace_target = references.is_workspace_version(row)
+    if not is_admin:
+        # A legacy target must not let a member deactivate a workspace release.
+        live = None if workspace_target else fetch_one(conn, """
+            SELECT authoring_meta_json FROM skill_versions WHERE skill_id=%s AND is_published=1
+            """, (skill_id,))
+        if workspace_target or references.is_workspace_version(live or {}):
+            raise ValueError('workspace_rollback_admin_required')
+    references.require_workspace_publication(row)
     validate_skill_publish(
         conn,
         skill_id,
@@ -3583,12 +3593,11 @@ def rollback_skill(conn, skill_id: str, target_version: str, *, user_id: str = '
         caller="rollback_skill",
     )
 
-    from app.services.skill_reference_scope_service import restore, restore_deployment
     if _content_restore_deployment_id:
-        restore_deployment(conn, skill_id=skill_id, version=row, deployment_id=_content_restore_deployment_id,
+        references.restore_deployment(conn, skill_id=skill_id, version=row, deployment_id=_content_restore_deployment_id,
             user_id=user_id, is_admin=is_admin)
     else:
-        restore(conn, skill_id=skill_id, version=row, user_id=user_id, is_admin=is_admin)
+        references.restore(conn, skill_id=skill_id, version=row, user_id=user_id, is_admin=is_admin)
 
     execute(conn, "UPDATE skill_versions SET is_published = 0 WHERE skill_id = %s", (skill_id,))
     execute(conn, "UPDATE skill_versions SET is_published = 1 WHERE skill_version_id = %s", (row["skill_version_id"],))

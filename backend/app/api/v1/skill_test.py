@@ -317,19 +317,6 @@ def _project_saved_version_preview(
     workspace_attempt = preview_attempt(conn, row)
     if workspace_attempt is False:
         raise HTTPException(404, 'Preview run not found')
-    if workspace_attempt is not None:
-        from app.services.library_file_service import get_file_or_raise
-        from app.services.skill_reference_scope_service import RUN_KEY
-        options = loads_json(row.get('options_json'), {}) or {}
-        if options.get(RUN_KEY):
-            from app.services.skill_reference_scope_service import _trial_basis
-            version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (row['skill_version_id'],))
-            try:
-                for member in (_trial_basis(version or {}) or {}).get('members', []):
-                    if member['enabled']:
-                        get_file_or_raise(conn, file_id=member['file_id'], user_id=user_id, is_admin=is_admin)
-            except ValueError as exc:
-                raise HTTPException(404, 'Preview run not found') from exc
     from app.services.packet_result_recovery_service import schedule_terminal_packet_recovery, recovery_notice, project_target_terminal_read
     from app.services.author_result_edits import result_hash
     saved_report = loads_json(row.get('output_object_json'), None)
@@ -747,6 +734,14 @@ async def start_saved_version_preview(conn, skill_id, version_id, req, *, curren
     )
     if not version:
         raise HTTPException(status_code=404, detail="Skill version not found")
+    from app.services.skill_reference_scope_service import is_workspace_version
+    if is_workspace_version(version):
+        from app.services.authoring_form_service import AuthoringFormError
+        from app.services.authoring_workspace_service import require_workspace_writes
+        try:
+            require_workspace_writes()
+        except AuthoringFormError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     # Studio-only host snapshot. Never trust a client-supplied historical identity.
     from app.services import decision_trial_authoring_service as decision_trials
     options = dict(req.runtime_options or {})

@@ -6,11 +6,12 @@ from fastapi import HTTPException
 from psycopg.errors import UniqueViolation
 from psycopg.types.json import Jsonb
 
+from app.core.config import get_settings
 from app.core.database import fetch_one
 from app.services import authoring_form_service as forms
 from app.services.authoring_workspace_adapters import ADAPTERS
 from app.services.authoring_workspace_core import (
-    apply_edits, checked_marks, confirmed_edits, merge_changes, preview_call, result_digest,
+    apply_edits, changed_mark_ids, checked_marks, confirmed_edits, merge_changes, preview_call, result_digest,
 )
 from app.services import skill_reference_scope_service as reference_scope
 from app.services.skill_reference_scope_service import digest
@@ -21,6 +22,11 @@ FOLLOW_UP = ('secondary', 'repeat')
 
 def workspace_of(row):
     return (row.get('assist_json') or {}).get('workspace')
+
+
+def require_workspace_writes():
+    if not get_settings().feature_authoring_workspace_writes:
+        raise forms.AuthoringFormError('workspace_writes_disabled', 503)
 
 
 def _owned(conn, root_id, user_id, *, lock=False):
@@ -48,6 +54,7 @@ def _expect(ws, expected):
 
 
 def create_workspace(conn, *, create_request_id, adapter_key, form, user_id, is_admin=False):
+    require_workspace_writes()
     adapter = ADAPTERS.get(adapter_key)
     if adapter is None:
         raise forms.AuthoringFormError('workspace_entry_unsupported')
@@ -62,9 +69,21 @@ def create_workspace(conn, *, create_request_id, adapter_key, form, user_id, is_
 
 def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspace_revision, form=None,
                      shape=None, materials=None, marks=None, choices=None, feedback_run_id=None,
-                     reference_delta=None, review_run_id=None):
+                     reference_delta=None, review_run_id=None, cancel_reserved_key=None):
+    require_workspace_writes()
     row, ws, adapter = _owned(conn, root_id, user_id, lock=True)
     _expect(ws, expected_workspace_revision)
+    if cancel_reserved_key is not None:
+        attempt = ws['attempts'].get(cancel_reserved_key)
+        if not attempt or cancel_reserved_key != ws['active_attempt_key'] or fetch_one(conn,
+                'SELECT run_id FROM general_runs WHERE run_id=%s', (attempt['run_id'],)):
+            raise forms.AuthoringFormError('workspace_reservation_changed', 409)
+        attempt['cancelled'] = True
+        ws['active_attempt_key'] = None
+        ws['workspace_revision'] += 1
+        _write(conn, row, ws)
+        conn.commit()
+        return forms.get_form(conn, form_draft_id=root_id, user_id=user_id, is_admin=is_admin)
     if ws['current'] and (form is not None or shape is not None):
         raise forms.AuthoringFormError('workspace_use_feedback', 409)
     review_ready = False
@@ -90,11 +109,14 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
     if marks is not None or choices is not None or reference_delta is not None:
         attempt, _, units = _feedback_context(conn, ws, adapter, feedback_run_id, user_id=user_id, is_admin=is_admin)
         feedback = ws.setdefault('feedback', {}).setdefault(attempt['run_id'], {'marks': [], 'changes': []})
-        feedback['marks'] = checked_marks(attempt['run_id'], units, feedback['marks'], marks or [])
+        stale = _stale_feedback(attempt['run_id'], units, feedback)
+        if marks is not None:
+            _save_marks(attempt['run_id'], units, feedback, marks, stale)
+            stale = _stale_feedback(attempt['run_id'], units, feedback)
         if len(feedback['marks']) > 30 or any(not mark['text'].strip() for mark in feedback['marks']):
             raise forms.AuthoringFormError('workspace_mark_invalid')
         if choices is not None:
-            _set_choices(feedback, choices)
+            _set_choices(feedback, choices, stale=stale)
         if reference_delta is not None:
             feedback['reference_delta'] = reference_delta
     if review_ready:
@@ -154,7 +176,8 @@ def project_workspace(conn, row, *, user_id, is_admin):
     key = ws['active_attempt_key']
     attempt = ws['attempts'].get(key)
     current = ws.get('current')
-    if attempt and row['state'] != 'archived':
+    writes_enabled = get_settings().feature_authoring_workspace_writes
+    if writes_enabled and attempt and row['state'] != 'archived':
         try:
             preview = _preview(conn, attempt, user_id=user_id, is_admin=is_admin)
         except HTTPException:
@@ -184,7 +207,10 @@ def project_workspace(conn, row, *, user_id, is_admin):
         except HTTPException:
             item['status'] = 'unavailable'
         else:
-            item['status'] = preview['status'] if preview is not None else 'pending'
+            item['status'] = preview['status'] if preview is not None else (
+                'cancelled' if stored.get('cancelled') else 'pending')
+            if preview is None and not stored.get('cancelled'):
+                item['reserved'] = True
             if preview is not None:
                 authorized_previews[stored['run_id']] = preview
                 item['complete'] = adapter.assess_run(preview)
@@ -207,7 +233,14 @@ def project_workspace(conn, row, *, user_id, is_admin):
         units = adapter.project_result(run_id, preview.get('result_view') or {})
         views[run_id] = {'units': units, 'result_digest': result_digest(run_id, units)}
     for run_id, saved in ws.get('feedback', {}).items():
-        feedback[run_id] = saved if run_id in views else {'unavailable': True}
+        if run_id not in views:
+            feedback[run_id] = {'unavailable': True}
+            continue
+        stale = _stale_feedback(run_id, views[run_id]['units'], saved)
+        feedback[run_id] = dict(saved, stale_mark_ids=sorted(stale), changes=[
+            change if change['mark_id'] not in stale else
+            dict(mark_id=change['mark_id'], choice='skip' if change.get('choice') == 'skip' else None)
+            for change in saved.get('changes', [])])
     comparison = None
     published = previously_published = False
     if current := ws['current']:
@@ -223,6 +256,7 @@ def project_workspace(conn, row, *, user_id, is_admin):
                 comparison = dict(before_run_id=before, after_run_id=after,
                                   groups=adapter.compare_results(views[before]['units'], views[after]['units']))
     return dict(adapter_key=ws['adapter_key'], workspace_revision=ws['workspace_revision'], materials=materials,
+        writes_enabled=writes_enabled,
         shape=ws['shape'], current=ws['current'], review_target=ws['review_target'], review_eligible=bool(ws.get('review_eligible')), attempts=attempts,
         feedback=feedback, views=views, comparison=comparison, current_published=published,
         current_previously_published=previously_published)
@@ -279,22 +313,52 @@ def _feedback_context(conn, ws, adapter, run_id, *, user_id, is_admin):
     return attempt, preview, adapter.project_result(run_id, preview.get('result_view') or {})
 
 
-def _set_choices(feedback, choices):
+def _stale_feedback(run_id, units, feedback):
+    stale = changed_mark_ids(run_id, units, feedback.get('marks', []))
+    # Earlier custom edits overwrote the proposal's anchor. That proposal
+    # cannot be reconstructed from the saved pair.
+    stale.update(change['mark_id'] for change in feedback.get('changes', [])
+                 if change.get('self_text') is not None and 'self_before' not in change)
+    return stale
+
+
+def _save_marks(run_id, units, feedback, additions, stale):
+    rebound = {mark['mark_id'] for mark in additions} & stale
+    previous = {mark['mark_id']: mark for mark in feedback['marks']}
+    if any(mark['text'] != previous[mark['mark_id']]['text'] for mark in additions if mark['mark_id'] in rebound):
+        raise forms.AuthoringFormError('workspace_mark_conflict', 409)
+    updated = checked_marks(run_id, units, [mark for key, mark in previous.items() if key not in rebound], additions)
+    by_id = {mark['mark_id']: mark for mark in updated}
+    feedback['marks'] = [by_id.pop(key) for key in previous] + list(by_id.values())
+    feedback['changes'] = [change for change in feedback['changes'] if change['mark_id'] not in rebound]
+
+
+def _set_choices(feedback, choices, *, stale=()):
     existing = {item['mark_id']: item for item in feedback['changes']}
     for choice in choices:
-        item = existing.get(choice['mark_id'])
+        mark_id = choice['mark_id']
+        if mark_id in stale:
+            if choice.get('choice') != 'skip':
+                raise forms.AuthoringFormError('workspace_result_changed', 409)
+            if mark_id not in existing:
+                existing[mark_id] = {'mark_id': mark_id}
+                feedback['changes'].append(existing[mark_id])
+        item = existing.get(mark_id)
         if item is None:
             raise forms.AuthoringFormError('workspace_mark_not_found', 409)
-        if choice.get('choice') == 'self' and choice.get('before') is not None:
-            item['before'] = choice['before']
+        if choice.get('choice') == 'self':
+            if not (choice.get('before') or '').strip() or not (choice.get('self_text') or '').strip():
+                raise forms.AuthoringFormError('workspace_edit_required', 409)
+            item.update(self_before=choice['before'], self_text=choice['self_text'])
         if choice.get('answer') and not item.get('question'):
             raise forms.AuthoringFormError('workspace_question_missing', 409)
-        for field in ('choice', 'self_text', 'answer'):
+        for field in ('choice', 'answer'):
             if field in choice:
                 item[field] = choice[field]
 
 
 def diagnose_feedback(conn, *, root_id, user_id, is_admin, expected_workspace_revision, run_id, mark_ids):
+    require_workspace_writes()
     from app.services.authoring_trial_diagnose_service import diagnose_workspace
     row, ws, adapter = _owned(conn, root_id, user_id)
     _expect(ws, expected_workspace_revision)
@@ -304,8 +368,11 @@ def diagnose_feedback(conn, *, root_id, user_id, is_admin, expected_workspace_re
     if len(selected) != len(set(mark_ids)) or len(mark_ids) != len(selected):
         raise forms.AuthoringFormError('workspace_mark_not_found', 409)
     checked_marks(run_id, units, [], selected)
-    if all(any(change['mark_id'] == mark['mark_id'] for change in feedback['changes']) for mark in selected):
+    existing = {change['mark_id'] for change in feedback['changes']}
+    selected = [mark for mark in selected if mark['mark_id'] not in existing]
+    if not selected:
         return forms.get_form(conn, form_draft_id=root_id, user_id=user_id, is_admin=is_admin)
+    mark_ids = {mark['mark_id'] for mark in selected}
     base = _attempt_for_run(ws, ws['current']['run_id']) if ws['current'] else attempt
     source = forms._owned(conn, base['source_draft_id'], user_id)
     text = forms.parse_form(source['form_json']).authoring_entry.original_text
@@ -348,15 +415,30 @@ def _exact_source(conn, ws, attempt, *, user_id, is_admin):
     return forms.parse_form(generation['source_form']), basis
 
 
-def _revision_source(conn, ws, adapter, current_attempt, *, user_id, is_admin):
-    _feedback_context(conn, ws, adapter, current_attempt['run_id'], user_id=user_id, is_admin=is_admin)
-    form, basis = _exact_source(conn, ws, current_attempt, user_id=user_id, is_admin=is_admin)
-    feedback = ws.get('feedback', {}).get(current_attempt['run_id'], {})
+def _current_revision_feedback(conn, ws, adapter, attempt, *, user_id, is_admin):
+    run_id = attempt['run_id']
+    # Result edits take FOR UPDATE on this row before changing the readback.
+    fetch_one(conn, 'SELECT run_id FROM general_runs WHERE run_id=%s FOR SHARE', (run_id,))
+    _, _, units = _feedback_context(conn, ws, adapter, run_id, user_id=user_id, is_admin=is_admin)
+    feedback = ws.get('feedback', {}).get(run_id, {})
     changes = feedback.get('changes', [])
-    if changes and feedback.get('base_version_id') != current_attempt['version_id']:
+    if changes and feedback.get('base_version_id') not in (None, attempt['version_id']):
         raise forms.AuthoringFormError('workspace_result_changed', 409)
+    adopted = {change['mark_id'] for change in changes if change.get('choice') in ('apply', 'self')}
+    stale = adopted & _stale_feedback(run_id, units, feedback)
+    if stale:
+        raise forms.AuthoringFormError('workspace_result_changed', 409, detail={
+            'code': 'workspace_result_changed', 'mark_ids': sorted(stale)})
     if {mark['mark_id'] for mark in feedback.get('marks', [])} != {change['mark_id'] for change in changes}:
         raise forms.AuthoringFormError('workspace_diagnosis_required', 409)
+    if adopted and feedback.get('base_version_id') != attempt['version_id']:
+        raise forms.AuthoringFormError('workspace_result_changed', 409)
+    return feedback
+
+
+def _revision_source(conn, ws, adapter, current_attempt, *, user_id, is_admin):
+    feedback = _current_revision_feedback(conn, ws, adapter, current_attempt, user_id=user_id, is_admin=is_admin)
+    form, basis = _exact_source(conn, ws, current_attempt, user_id=user_id, is_admin=is_admin)
     delta = feedback.get('reference_delta', {})
     remove, add = set(delta.get('remove_file_ids', [])), set(delta.get('add_file_ids', []))
     prior = [m for m in basis['members'] if m['enabled'] and m['file_id'] not in remove]
@@ -368,7 +450,7 @@ def _revision_source(conn, ws, adapter, current_attempt, *, user_id, is_admin):
         raise forms.AuthoringFormError('workspace_reference_changed', 409)
     file_ids = list(dict.fromkeys([m['file_id'] for m in prior] + sorted(add)))
     original = form.authoring_entry.original_text
-    edits = confirmed_edits(original, changes)
+    edits = confirmed_edits(original, feedback.get('changes', []))
     text = apply_edits(original, edits)
     if text == original and set(file_ids) == set(form.basis_file_ids):
         return None, None, None
@@ -391,6 +473,8 @@ def reserve_attempt(conn, *, root_id, user_id, is_admin, request_key, expected_w
     if attempt := ws['attempts'].get(request_key):
         if attempt['request_digest'] != request_hash:
             raise forms.AuthoringFormError('workspace_request_conflict', 409)
+        if attempt.get('cancelled'):
+            raise forms.AuthoringFormError('workspace_attempt_superseded', 409)
         conn.commit()
         return attempt
     _expect(ws, expected_workspace_revision)
@@ -496,6 +580,7 @@ def _prepare_version(conn, root_id, request_key, attempt, *, user_id, is_admin):
 
 
 async def start_attempt(conn, *, root_id, actor, **payload):
+    require_workspace_writes()
     from app.api.v1.skill_test import start_saved_version_preview
     user_id, is_admin = actor.user_id, actor.is_admin
     attempt = reserve_attempt(conn, root_id=root_id, user_id=user_id, is_admin=is_admin, **payload)
@@ -504,13 +589,18 @@ async def start_attempt(conn, *, root_id, actor, **payload):
         return None, attempt['run_id']
     if not attempt.get('version_id'):
         attempt = _prepare_version(conn, root_id, request_key, attempt, user_id=user_id, is_admin=is_admin)
-    if _preview(conn, attempt, user_id=user_id, is_admin=is_admin) is not None:
-        return None, attempt['run_id']
+    # Use the publication lock order and keep the reservation selected until
+    # the runner inserts and commits its row. The returned stream executes later.
+    fetch_one(conn, 'SELECT skill_id FROM skills WHERE skill_id=%s FOR SHARE', (attempt['skill_id'],))
     _, ws, adapter = _owned(conn, root_id, user_id, lock=True)
+    attempt = ws['attempts'][request_key]
+    if _preview(conn, attempt, user_id=user_id, is_admin=is_admin) is not None:
+        conn.commit()
+        return None, attempt['run_id']
     reserved_current = attempt.get('current_at_reservation', attempt.get('base'))
     still_selected = ws['current'] == reserved_current and (
         attempt['purpose'] in FOLLOW_UP or ws['active_attempt_key'] == request_key)
-    if not still_selected:
+    if not still_selected or attempt.get('cancelled'):
         raise forms.AuthoringFormError('workspace_attempt_superseded', 409)
     base = attempt.get('base')
     if base and not reserved_current:
@@ -518,6 +608,11 @@ async def start_attempt(conn, *, root_id, actor, **payload):
         if (prior['version_id'] != base['version_id'] or prior['skill_id'] != attempt['skill_id']
                 or not _editable_partial_source(conn, ws, adapter, prior, user_id=user_id, is_admin=is_admin)):
             raise forms.AuthoringFormError('workspace_attempt_invalid', 409)
+    if attempt['purpose'] == 'revision':
+        prior = _attempt_for_run(ws, base['run_id'])
+        feedback = _current_revision_feedback(conn, ws, adapter, prior, user_id=user_id, is_admin=is_admin)
+        if attempt['changes_digest'] != digest(feedback):
+            raise forms.AuthoringFormError('workspace_attempt_superseded', 409)
     version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
                         (attempt['skill_id'], attempt['version_id']))
     source = forms._owned(conn, attempt['source_draft_id'], user_id)
@@ -526,7 +621,6 @@ async def start_attempt(conn, *, root_id, actor, **payload):
     material = adapter.resolve_material(conn, attempt['material'], user_id=user_id)
     args = preview_call(skill_id=attempt['skill_id'], version_id=attempt['version_id'], version=version, material=material, adapter=adapter,
                         author_text=forms.parse_form(source['form_json']).authoring_entry.original_text)
-    conn.commit()
     try:
         response = await start_saved_version_preview(conn, *args, current_user=actor,
             reserved_run_id=attempt['run_id'], expected_material_revision=material['source_revision'])

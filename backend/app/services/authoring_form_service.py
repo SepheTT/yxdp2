@@ -64,7 +64,8 @@ def _project(row: dict, *, detail: bool = True) -> dict:
         if notices := generation_data.get('creation_notices'):
             result['creation_notices'] = notices
         # The assistant's last look and the author's choices travel with the draft, so a reload keeps them.
-        result['assist'] = deepcopy({k: v for k, v in assist.items() if k not in ('workspace', 'workspace_source')})
+        from app.services.authoring_assist_store import public_assist
+        result['assist'] = deepcopy(public_assist(assist))
         from app.services.authoring_form_compile_service import _generation, project_generation
         generation = project_generation(_generation(row, row['revision']))
         if generation is not None:
