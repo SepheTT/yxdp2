@@ -55,6 +55,7 @@ from app.services.chat_artifact_service import (
 )
 from app.services.knowledge_source_projection_service import (
     LOCATOR_KIND_CHUNK,
+    LOCATOR_KIND_FILE_UNIT,
     LOCATOR_KIND_PAGE,
     LOCATOR_KIND_REFERENCE_FILE,
     SOURCE_KIND_KB,
@@ -104,10 +105,12 @@ class ResolvedKnowledgeSource:
     # These fields deliberately remain outside ``to_meta()``.
     file_id: str | None = None
     file_sha256: str | None = None
+    file_unit_ordinal: int | None = None
+    file_unit_excerpt: str | None = None
 
     def to_meta(self) -> dict[str, Any]:
         """The exact public metadata shape. Seven keys, no path, no locator."""
-        return {
+        payload = {
             "source_kind": SOURCE_KIND_KB,
             "source_id": self.document_id,
             "original_name": self.original_name,
@@ -116,6 +119,10 @@ class ResolvedKnowledgeSource:
             "etag": self.etag,
             "content_length": self.content_length,
         }
+        if self.file_unit_ordinal is not None:
+            payload['file_unit_ordinal'] = self.file_unit_ordinal
+            payload['file_unit_excerpt'] = self.file_unit_excerpt
+        return payload
 
 
 def resolve_general_run_knowledge_source(
@@ -141,7 +148,7 @@ def resolve_general_run_knowledge_source(
     is_admin = role == "admin"
 
     _require_general_run_read_access(conn, run_id=clean_run_id, user_id=user_id, role=role)
-    source = _find_grounding_source(conn, run_id=clean_run_id, source_ref=clean_ref)
+    source, managed = _find_grounding_source(conn, run_id=clean_run_id, source_ref=clean_ref)
     _require_receipt_seal(source)
 
     # An inherited entry is only openable if the run it came from is also
@@ -157,9 +164,37 @@ def resolve_general_run_knowledge_source(
             # not learn whether the origin run exists.
             raise ValueError(ERR_SOURCE_ACCESS_DENIED) from None
 
-    return resolve_live_knowledge_source_pointer(
+    from fastapi import HTTPException
+    from app.services.workspace_material_binding import source_material
+
+    try:
+        bound_source = managed or source.get('sent_window') is not None or source.get('locator_kind') == LOCATOR_KIND_FILE_UNIT
+        material = source_material(conn, origin_run_id or clean_run_id, source, user_id=user_id) if bound_source else None
+        if managed and (material is None or origin_run_id != clean_run_id):
+            raise ValueError(ERR_SOURCE_UNAVAILABLE)
+        if source.get('locator_kind') == LOCATOR_KIND_FILE_UNIT:
+            if material is None:
+                raise ValueError(ERR_SOURCE_UNAVAILABLE)
+            content_length = material.path.stat().st_size
+            return ResolvedKnowledgeSource(source_ref=clean_ref, document_id=material.file_id, document_name=material.name,
+                original_name=material.name, content_type=mimetypes.guess_type(material.name)[0] or _DEFAULT_CONTENT_TYPE,
+                preview_supported=PREVIEW_DOWNLOAD, file_path=material.path, content_length=content_length,
+                etag=_etag(dict(file_sha256=material.file_sha256), source_ref=clean_ref, content_length=content_length),
+                file_id=material.file_id, file_sha256=material.file_sha256, file_unit_ordinal=source['file_locator']['ordinal'],
+                file_unit_excerpt=source['excerpt'])
+        if source.get('sent_window') is not None and material is None:
+            raise ValueError(ERR_SOURCE_UNAVAILABLE)
+    except HTTPException:
+        raise ValueError(ERR_SOURCE_ACCESS_DENIED) from None
+    except (ValueError, TypeError, KeyError, OSError):
+        raise ValueError(ERR_SOURCE_UNAVAILABLE) from None
+
+    resolved = resolve_live_knowledge_source_pointer(
         conn, source=source, source_ref=clean_ref, user_id=user_id, is_admin=is_admin
     )
+    if material is not None and (resolved.file_id, resolved.file_sha256) != (material.file_id, material.file_sha256):
+        raise ValueError(ERR_SOURCE_UNAVAILABLE)
+    return resolved
 
 
 def resolve_chat_message_knowledge_source(
@@ -295,32 +330,34 @@ def _require_receipt_seal(source: dict[str, Any]) -> None:
         raise ValueError(ERR_SOURCE_UNAVAILABLE)
 
 
-def _find_grounding_source(conn, *, run_id: str, source_ref: str) -> dict[str, Any]:
+def _find_grounding_source(conn, *, run_id: str, source_ref: str) -> tuple[dict[str, Any], bool]:
     """Return the one persisted grounding entry whose `source_ref` matches exactly.
 
-    The only accepted input is `general_runs.trace_json.knowledge_grounding`, and
-    only after it passes the frozen public schema validator — an entry from a
-    payload that cannot be displayed must not be openable either.
+    The selected entry must pass the frozen public schema. A malformed sibling
+    cannot invalidate an independent source, and duplicate target IDs fail closed.
     """
-    row = fetch_one(conn, "SELECT trace_json FROM general_runs WHERE run_id = %s", (run_id,))
+    row = fetch_one(conn, "SELECT trace_json,skill_version_snapshot_json FROM general_runs WHERE run_id = %s", (run_id,))
     if not row:
         raise ValueError(ERR_RUN_NOT_FOUND)
     payload = loads_json(row.get("trace_json"), None)
     if not isinstance(payload, dict):
         raise ValueError(ERR_SOURCE_NOT_FOUND)
-    grounding = validate_knowledge_grounding(payload.get("knowledge_grounding"))
-    if grounding is None:
+    grounding = payload.get("knowledge_grounding")
+    if not isinstance(grounding, dict) or not isinstance(grounding.get("sources"), list):
         raise ValueError(ERR_SOURCE_NOT_FOUND)
     matches = [
         entry
-        for entry in grounding.get("sources") or ()
+        for entry in grounding["sources"]
         if isinstance(entry, dict) and str(entry.get("source_ref") or "") == source_ref
     ]
-    if len(matches) != 1:
+    if len(matches) != 1 or validate_knowledge_grounding({**grounding, "sources": matches}) is None:
         # 0: not served by this run. >1: the pointer is ambiguous, and picking
         # one would mean the host chooses which document the answer cited.
         raise ValueError(ERR_SOURCE_NOT_FOUND)
-    return matches[0]
+    from app.services.workspace_material_binding import KEY
+
+    snapshot = loads_json(row.get('skill_version_snapshot_json'), {}) or {}
+    return matches[0], KEY in snapshot
 
 
 def _find_chat_message_grounding_source(

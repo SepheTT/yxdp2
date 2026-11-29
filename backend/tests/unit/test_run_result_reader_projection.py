@@ -12,6 +12,9 @@ from app.services.skill_result_view_service import member_result_view
 
 class RunResultReaders(unittest.TestCase):
     def test_run_list_prepares_record_acl_once_per_alias(self):
+        conn = MagicMock()
+        conn.execute.return_value.fetchall.return_value = []  # No workspace material candidates.
+
         def read_rows(conn, sql, params):
             if ' AS skill_name ' in sql and 'SELECT DISTINCT' in sql:
                 return [{'skill_id': 's', 'skill_name': '合成能力'}]
@@ -23,8 +26,10 @@ class RunResultReaders(unittest.TestCase):
                    return_value=('TRUE', [])) as acl, \
              patch.object(runs, 'fetch_one', return_value={'total': 0}), \
              patch.object(runs, 'fetch_all', side_effect=read_rows):
-            result = runs.list_skill_runs(None, user_id='u', role='member', department=None,
+            result = runs.list_skill_runs(conn, user_id='u', role='member', department=None,
                 is_department_head=False, keyword='synthetic', skill_id='s')
+        conn.execute.assert_called_once()
+        self.assertIn('_workspace_material_binding', conn.execute.call_args.args[1])
         self.assertEqual(result, dict(items=[], total=0, page=1, page_size=20,
             skills=[{'skill_id': 's', 'skill_name': '合成能力'}], conclusions=['category:issue']))
         self.assertEqual([c.kwargs.get('run_alias', 'gr') for c in acl.call_args_list], ['gr', 'child'])

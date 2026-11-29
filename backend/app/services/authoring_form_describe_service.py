@@ -69,7 +69,10 @@ _INSTRUCTION = (
     '同时填写task_intent：kind=checking（逐项检查、核对并给问题或结论）、writing（按要求组织连贯正文、章节或摘要）或clarify（任务或来源不清、矛盾、当前单份任务不能覆盖）。'
     'processing只表示处理什么材料，不能用病历输入推断任务一定是检查。task_intent.source_quotes必须逐字复制证明真实任务的完整原话；不能拿被否定的任务名、示例名称或引用标题当作者任务。'
     '检查结果报告不等于写文章；“不要写药历，只检查问题”是checking；正文中分析问题或给建议仍可以是writing。不要按药历等关键词判定。'
-    '本批写作仅支持每次绑定一份住院病历；表格写文章、跨病历成文、先检查再另写一篇等复合需求填clarify，不能静默删掉一部分。'
+    '单独判断处理对象、任务和交付方式。跨对象关联、先检查再另写一篇等复合需求填clarify，保留完整原话。'
+    '有单份主输入的明确原话时，在material_input中分别建议source（selected已选、per_run每次提供、undecided未定）'
+    '与granularity（parts_then_merge逐部分处理后汇总、whole整份处理、undecided未定）。'
+    'source_quote和granularity_quote逐字复制各自证据；没有证据对应字段留空。参考资料、样例和补充文件不能推断为主输入。'
     'writing_sections给待作者采用的章节候选，每项必须有非空title、非空requirement及source_quotes，不能省略标题或把几节要求合成无标题的一项；作者明确章名和逐节要求时严格逐字保留，不擅自增加章节或业务规则。'
     '作者未明确章节时，根据其原话表达的任务，在同一次回答中提出合适的章表和逐节内容要求，供作者核对修改；建议章名不必出现在原话中。'
     '建议只组织作者要完成的内容，不添加未要求的临床判断、结论、治疗建议或业务标准，不套用固定章表。'
@@ -217,10 +220,18 @@ def _result(output: dict | None, sections: dict, *, fallback_reason: str | None 
                 plan['unsupported_reason'] = f'还有要求未安排进这三步：“{tail}”。当前流程只能逐项检查再汇总，不能直接按这份需求生成'
     intent, writing_sections = _intent_suggestion(output, original_text, failed=fallback_reason is not None,
                                                    workspace=workspace)
+    material_input = {}
+    if fallback_reason is None and not (output.get('multi_step') or output.get('batch_plan')):
+        suggested = output.get('material_input') or {}
+        for axis in ('source', 'granularity'):
+            quote = suggested.get(axis + '_quote')
+            if suggested.get(axis) and quote and len(_occurrences(original_text, quote)) == 1 and quote in original_text:
+                material_input.update({axis: suggested[axis], axis + '_quote': quote})
     return dict(processing=output['processing'], multi_step=bool(output.get('multi_step')), name=name,
                 sections=sections, empty_sections=[k for k in SECTION_KEYS if not sections[k].strip()],
                 fallback=fallback_reason is not None, fallback_reason=fallback_reason, task_intent=intent,
-                writing_sections=writing_sections, **({'batch_plan': plan} if plan else {}))
+                writing_sections=writing_sections, **({'batch_plan': plan} if plan else {}),
+                **({'material_input': material_input} if material_input else {}))
 
 
 def _intent_suggestion(output: dict, raw: str, *, failed: bool, workspace=False) -> tuple[dict, list]:
@@ -228,8 +239,8 @@ def _intent_suggestion(output: dict, raw: str, *, failed: bool, workspace=False)
     intent = deepcopy(output.get('task_intent') or {})
     quotes = intent.get('source_quotes') or []
     grounded = bool(quotes) and all(_occurrences(raw, quote) for quote in quotes)
-    supported_writing = (output.get('processing') == 'encounter' and not output.get('multi_step')
-                         and not output.get('batch_plan'))
+    supported_writing = ((workspace or output.get('processing') == 'encounter')
+                         and not (output.get('multi_step') or output.get('batch_plan')))
     if failed or not grounded or intent.get('kind') not in ('checking', 'writing', 'clarify') or (intent.get('kind') == 'writing' and not supported_writing):
         return dict(kind='clarify', source_quotes=[],
             clarification_question=('要处理哪份材料，希望得到什么结果？' if workspace else

@@ -144,15 +144,40 @@ def _valid_grounding_source(source: Any) -> bool:
     from app.services.knowledge_source_projection_service import (
         EXCERPT_MAX_CHARS,
         LOCATOR_KIND_CHUNK,
+        LOCATOR_KIND_FILE_UNIT,
         LOCATOR_KIND_PAGE,
         LOCATOR_KIND_REFERENCE_FILE,
         LOCATOR_KINDS,
         RUNTIME_OWNERS,
         SOURCE_KIND_KB,
         USAGES,
+        _file_locator,
+        valid_sent_window,
     )
 
     source_keys = set(source.keys()) if isinstance(source, dict) else set()
+    if source_keys == _SEALED_TYPED_GROUNDING_SOURCE_KEYS | {'delivery_window', 'sent_window'}:
+        if (source['locator_kind'] != LOCATOR_KIND_CHUNK or not source['origin_run_id']
+                or not valid_sent_window(source)):
+            return False
+        source_keys = _SEALED_TYPED_GROUNDING_SOURCE_KEYS
+    file_unit = source_keys == _SEALED_GROUNDING_SOURCE_KEYS | {'file_locator', 'delivery_window'}
+    if file_unit:
+        window, excerpt = source['delivery_window'], source['excerpt']
+        if (source.get('locator_kind') != LOCATOR_KIND_FILE_UNIT or source.get('document_id') is not None
+                or any(source.get(key) is not None for key in ('parse_run_id', 'projection_id', 'chunk_id', 'page_no'))
+                or not source.get('origin_run_id') or not isinstance(window, list) or len(window) != 2
+                or not isinstance(excerpt, str) or not 0 < len(excerpt) <= EXCERPT_MAX_CHARS
+                or any(type(value) is not int for value in window)
+                or not 0 <= window[0] < window[1] or len(excerpt) != window[1] - window[0]):
+            return False
+        try:
+            locator = _file_locator(source['file_locator'], start=window[0], end=window[1], text=excerpt)
+        except ValueError:
+            return False
+        if source['evidence_text_hash'] != locator['window_hash']:
+            return False
+        source_keys = _SEALED_GROUNDING_SOURCE_KEYS
     if not isinstance(source, dict) or source_keys not in {
         _LEGACY_GROUNDING_SOURCE_KEYS,
         _GROUNDING_SOURCE_KEYS,
@@ -166,11 +191,13 @@ def _valid_grounding_source(source: Any) -> bool:
         return False
     if source["source_kind"] != SOURCE_KIND_KB:
         return False
-    if not (isinstance(source["document_id"], str) and source["document_id"]):
+    if not file_unit and not (isinstance(source["document_id"], str) and source["document_id"]):
         return False
     if not (isinstance(source["document_name"], str) and source["document_name"]):
         return False
     if source["locator_kind"] not in LOCATOR_KINDS:
+        return False
+    if (source["locator_kind"] == LOCATOR_KIND_FILE_UNIT) != file_unit:
         return False
     if source["usage"] not in USAGES:
         return False

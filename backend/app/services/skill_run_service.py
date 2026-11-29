@@ -298,7 +298,15 @@ def resolve_public_run_target(
 
     # Gate 7: bound files check (deep_agent)
     if runtime_mode == "deep_agent":
-        if not _has_deep_agent_resources(conn, skill_id, version, user_id=user_id, is_admin=is_admin):
+        from app.services.workspace_material_binding import public_policy
+
+        material_policy = public_policy(conn, version, user_id=user_id)
+        if material_policy is not None:
+            result['material_policy'] = material_policy
+            if not material_policy['available']:
+                result.update(block_reason='workspace_material_unavailable', block_message='绑定的主资料暂不可用。')
+                return result
+        if material_policy is None and not _has_deep_agent_resources(conn, skill_id, version, user_id=user_id, is_admin=is_admin):
             result["block_reason"] = "no_bound_files"
             result["block_message"] = "该技能未绑定任何文件，无法执行"
             return result
@@ -328,6 +336,10 @@ def _has_deep_agent_resources(
     """Check if deep_agent has enough resources to run (aligned with general_task_service gate 8)."""
     from app.services.general_agent_runtime_service import resolve_bound_files
     from app.services.general_task_service import _build_file_role_context
+    from app.services.workspace_material_binding import declaration, public_policy
+
+    if declaration(version) is not None:
+        return public_policy(conn, version, user_id=user_id)['available']
 
     has_bundle = bool(version.get("bundle_root_path"))
     if has_bundle:
@@ -433,6 +445,7 @@ def build_run_config(target: dict) -> dict:
         "is_owner": target["is_owner"],
         "is_installed": target["is_installed"],
         "effective_install_source": target["effective_install_source"],
+        **({'material_policy': target['material_policy']} if 'material_policy' in target else {}),
     }
     return config
 
@@ -664,6 +677,7 @@ def get_run_config_v2(
         or (loads_json(version.get("output_schema_json"), {}) if version else {}),
         "preferred_entry_shell": preferred_entry_shell,
         "launch_contract": launch_contract,
+        **({'material_policy': run_target['material_policy']} if 'material_policy' in run_target else {}),
         **package_summary,
     }
 
@@ -773,7 +787,7 @@ async def stream_skill_run(
     run_purpose: str = "production_review",
     reserved_run_id: str | None = None,
     expected_material_revision: str | None = None,
-    table_object_binding: dict | None = None,
+    workspace_material_binding: dict | None = None,
 ) -> tuple[str, AsyncGenerator[str, None]]:
     """Execute a formal skill run with audit trail, returning (run_id, stream).
 
@@ -801,24 +815,27 @@ async def stream_skill_run(
     runtime_mode = version.get("runtime_mode") or "default"
     runtime_file_ids = list(input_files or [])
     from app.services.patient_record_skill_input import parse_input
+    from app.services import workspace_material_binding as material_bindings
 
+    inputs = material_bindings.public_payload(inputs)
     text_inputs, encounter_input = parse_input(
         conn, version, inputs, user_id=user_id, input_files=runtime_file_ids,
         supplementary_files=supplementary_files, case_id=case_id,
     )
-    runtime_payload = dict(runtime_options) if isinstance(runtime_options, dict) else {}
-    runtime_payload.pop('_table_object_binding', None)
-    if isinstance(runtime_payload.get('options'), dict):
-        runtime_payload['options'] = {k: v for k, v in runtime_payload['options'].items()
-                                      if k != '_table_object_binding'}
+    runtime_payload = material_bindings.public_payload(runtime_options) if isinstance(runtime_options, dict) else {}
     run_id = reserved_run_id or str(uuid.uuid4())
-    if table_object_binding is not None:
-        if (not reserved_run_id or run_purpose != 'studio_eval' or runtime_file_ids or supplementary_files
-                or table_object_binding.get('kind') != 'workspace_trial'
-                or table_object_binding.get('run_id') != run_id
-                or table_object_binding.get('version_id') != version.get('skill_version_id')):
-            raise ValueError('check_items_table_binding_invalid')
-        runtime_payload['_table_object_binding'] = table_object_binding
+    has_material = False
+    if workspace_material_binding is not None:
+        has_material, projection = material_bindings.validate_trial_launch(
+            conn, workspace_material_binding, skill_id=skill_id, version=version, run_id=run_id,
+            user_id=user_id, run_purpose=run_purpose, reserved_run_id=reserved_run_id,
+            input_files=runtime_file_ids, supplementary_files=supplementary_files)
+        runtime_payload.update(projection)
+        runtime_payload.setdefault(material_bindings.KEY, workspace_material_binding)
+    elif material_bindings.declaration(version) is not None:
+        has_material = material_bindings.bind_formal_material(conn, version, runtime_payload, run_id=run_id,
+            user_id=user_id, run_purpose=run_purpose, input_files=runtime_file_ids,
+            supplementary_files=supplementary_files, inputs=inputs)
     from app.services.per_check_packet_contract import reject_external_packet_options
     reject_external_packet_options(runtime_payload)
     skill_run_context = runtime_payload.get("skill_run_context") if isinstance(runtime_payload.get("skill_run_context"), dict) else {}
@@ -914,7 +931,7 @@ async def stream_skill_run(
             ),
             (skill_id, selected_table_ids) if selected_table_ids else (skill_id,),
         ))
-        if not encounter_input and not table_object_binding and not bound_files and not runtime_files and not has_bundle and not frc.get("has_visible_samples") and not has_data_tables:
+        if not encounter_input and not has_material and not bound_files and not runtime_files and not has_bundle and not frc.get("has_visible_samples") and not has_data_tables:
             raise ValueError("NO_BOUND_FILES")
         if bound_files:
             bound_files_snapshot = freeze_bound_files_snapshot(bound_files)
@@ -1082,6 +1099,7 @@ async def stream_skill_run(
                             is_admin=is_admin,
                             safe_mode=safe_mode,
                             runtime_file_ids=runtime_file_ids,
+                            supplementary_files=supplementary_files,
                             run_id_override=run_id,
                             lifecycle_enforcement=lifecycle_enforcement,
                             run_purpose=run_purpose,

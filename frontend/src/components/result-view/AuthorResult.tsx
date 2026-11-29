@@ -5,7 +5,8 @@ import { resultAttention, attentionGroups, readerAttentionLines } from "./result
 import { resultExcerptMarkdown, resultTextList } from "@/lib/result-markdown";
 import { markdownExcerptText } from "@/lib/markdown-utils";
 import { ResultExcerptMarkdown } from "./ResultExcerptMarkdown";
-import { ApiRequestError, editResultView, type AuthorResultView, type ResultEditMark, type ResultSource } from "@/lib/api";
+import { ApiRequestError, editResultView, getItemReviews, getResultView, type AuthorResultView, type ItemReview, type ResultEditMark, type ResultSource } from "@/lib/api";
+import { scopeReviewStatusLabels } from "./ItemReviews";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -203,10 +204,38 @@ export function sectionsWordHtml(view: AuthorResultView): string {
   return parts.join("\n");
 }
 
-export function AuthorResult({ runId, view, onChange, showExport = true, warnings = [], technicalAccess, packetSummary, attentionId, headerStatus }: {
+export function scopeReviewsWordHtml(items: ItemReview[]): string {
+  const rows = items.filter(item => item.scope);
+  if (!rows.length) return '';
+  return '<h2>范围未能确认 · 人工复核</h2><ul>' + rows.map(item => `<li>${escapeHtml([
+    item.title, scopeReviewStatusLabels[item.status], item.review_notice, item.note,
+    item.user_label, item.updated_at && when(item.updated_at),
+  ].filter(Boolean).join(' · '))}</li>`).join('') + '</ul>';
+}
+
+// Compose the Word file from a view the caller has just read from the server.
+export async function downloadSectionsWord(view: AuthorResultView, runId: string, reportHash?: string) {
+  let reviews = '';
+  if (reportHash && !view.writing_metrics && !view.decision) {
+    const value = await getItemReviews(runId);
+    if (value.total && value.report_hash !== reportHash) throw new Error('结果已更新，请刷新后重新导出。');
+    reviews = scopeReviewsWordHtml(value.items);
+  }
+  downloadBlob(new Blob(['\ufeff' + wrapWordHtml(sectionsWordHtml(view) + reviews)], {type:'application/msword'}), '结果.doc');
+}
+
+// Pages export through a fresh, uncached server read so revoked material never leaves through page state.
+export async function exportSectionsWord(runId: string, reportHash?: string) {
+  const view = await getResultView(runId);
+  if (view.source !== "author" || view.kind !== "sections") throw new Error("结果当前不可导出");
+  await downloadSectionsWord(view, runId, reportHash);
+}
+
+export function AuthorResult({ runId, view, onChange, showExport = true, warnings = [], technicalAccess, packetSummary, attentionId, headerStatus, itemReviewReportHash }: {
   warnings?: unknown[]; runId: string; view: AuthorResultView; onChange?: (view: AuthorResultView) => void; showExport?: boolean;
   technicalAccess?: boolean; packetSummary?: PacketResultSummary; attentionId?: string;
   headerStatus?: string;
+  itemReviewReportHash?: string;
 }) {
   const [citation, setCitation] = useState<{runId: string; ids: string[]} | null>(null);
   const group = citation?.runId === runId ? citation.ids.filter(id => view.refs[id]) : [];
@@ -220,6 +249,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
     setHasSourceButtons(!!resultBody.current?.querySelector("[data-author-citation]"));
   }, [view, editing]);
   const [busy, setBusy] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState("");
   const firstUnverified = useRef<HTMLElement>(null);
   const edited = !!(view.conclusion?.edit || view.fields.some(f => f.edit) || view.sections.some(s => s.edit));
@@ -235,6 +265,14 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
     } catch (err) {
       setError(err instanceof ApiRequestError && err.status === 409 ? "结果刚被改过，请刷新后再改。" : "没能保存修改，请稍后重试。");
     } finally { setBusy(false); }
+  }
+
+  async function word() {
+    setExporting(true);
+    setError("");
+    try { await exportSectionsWord(runId, itemReviewReportHash); }
+    catch { setError("导出失败，请核对权限后重试。"); }
+    finally { setExporting(false); }
   }
 
   function editor(path: string, options?: string[], multi?: boolean) {
@@ -332,7 +370,18 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
       <EditNote mark={view.conclusion?.edit} />
       {writing && view.result_completion?.scope_note ? <p className="text-sm text-muted-foreground">{view.result_completion.scope_note}</p> : null}
       {view.stale_edits.length ? <p role="status" className="text-sm text-warning-fg">原结果已重新生成，之前的 {view.stale_edits.length} 处修改没有带过来。</p> : null}
-      {view.fields.map(field => {
+      {view.table_rows?.length ? <div className="overflow-x-auto">
+        <table aria-label="整理结果" className="w-full border-collapse text-left text-sm">
+          <thead><tr>{view.fields.map(field => <th className="border-b p-2" key={field.key}>{field.label}</th>)}
+            <th className="border-b p-2">出处</th></tr></thead>
+          <tbody>{view.table_rows.map(row => <tr key={row.id} className="border-b align-top">
+            {view.fields.map(field => <td className="whitespace-pre-wrap break-words p-2" key={field.key}>{row.values[field.key]}</td>)}
+            <td className="p-2">{row.state === "manual_required" ? "待人工核对" : row.coverage_note ||
+              <SourceChips ids={row.sources.filter(id => view.refs[id])} refs={view.refs} selected={selected} onSelect={setSelected} />}</td>
+          </tr>)}</tbody>
+        </table>
+      </div> : null}
+      {!view.table_rows && view.fields.map(field => {
         const path = `values.${field.key}`;
         const fieldValue = field.label === "问题类型" && !field.edit
           ? packetSummary?.tableIssueTypes ?? field.value : field.value;
@@ -394,8 +443,8 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
       {view.show === "problems_only" && view.kind === "row" ? <p className="border-t border-faint pt-3 text-xs text-muted-foreground">按作者设定只写有问题的方面。</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       {edited ? <p className="text-xs text-muted-foreground">有人工修改；导出和计数都用改后的内容。</p> : null}
-      {showExport && view.kind === "sections" ? <Button size="sm" variant="outline" onClick={() => downloadBlob(
-        new Blob(["\ufeff" + wrapWordHtml(sectionsWordHtml(view))], { type: "application/msword" }), "结果.doc")}>导出 Word</Button> : null}
+      {showExport && view.kind === "sections" ? <Button size="sm" variant="outline" disabled={exporting}
+        onClick={() => void word()}>导出 Word</Button> : null}
     </div>
     {(hasSourceButtons || group.length > 0) && <aside key={writing ? group.join(",") : undefined}
       className={`sticky top-4 max-h-[calc(100vh-2rem)] min-w-0 self-start overflow-y-auto rounded-md border border-faint p-4 ${writing ? "flex-[1_1_280px]" : "flex-[2_1_420px]"}`} aria-label="出处">

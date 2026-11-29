@@ -145,9 +145,15 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
         # The server resolves the revision when first selected and rechecks it on later writes.
         ws['materials'] = {key: _resolve_material(conn, ws, adapter, value, user_id=user_id)
                            for key, value in materials.items() if value is not None}
-    if shape is not None:
+    identified_by_description = getattr(adapter, 'REIDENTIFY_AFTER_DESCRIPTION_EDIT', False)
+    reidentify = (identified_by_description
+                  and editable.authoring_entry.original_text != saved_form.authoring_entry.original_text)
+    if reidentify:
+        editable = unbound_form(editable)
+        ws['adapter_key'] = None
+    if shape is not None and not reidentify:
         _, ws['shape'] = adapter.prepare_form(editable, shape)
-    elif editable.model_dump() != saved_form.model_dump():
+    elif reidentify or (not identified_by_description and editable.model_dump() != saved_form.model_dump()):
         ws['shape'] = None
         ws.pop('identification', None)
         ws.pop('adapter_draft', None)
@@ -322,6 +328,7 @@ def project_workspace(conn, row, *, user_id, is_admin, advance=True):
     project_adapter = getattr(adapter, 'project_workspace', None)
     return dict(adapter_key=ws['adapter_key'], workspace_revision=ws['workspace_revision'], materials=materials,
         pending_input_file_ids=ws.get('pending_input_file_ids', []),
+        identification=ws.get('identification'),
         writes_enabled=writes_enabled,
         adapter_view=project_adapter(conn, row, ws, user_id=user_id, is_admin=is_admin) if project_adapter else None,
         shape=ws['shape'], current=ws['current'], review_target=ws['review_target'], review_eligible=bool(ws.get('review_eligible')), attempts=attempts,
@@ -723,9 +730,9 @@ async def start_attempt(conn, *, root_id, actor, **payload):
         validate(conn, basis, attempt, user_id=user_id, is_admin=is_admin)
     material = _resolve_material(conn, ws, adapter, attempt['material'], user_id=user_id)
     launch = getattr(adapter, 'preview_launch_kwargs', None)
-    launch_kwargs = launch(ws, attempt, material) if launch else {
+    launch_kwargs = launch(ws, attempt, material, user_id=user_id) if launch else {
         'expected_material_revision': material.get('source_revision')}
-    if set(launch_kwargs) - {'expected_material_revision', 'table_object_binding'}:
+    if set(launch_kwargs) - {'expected_material_revision', 'workspace_material_binding'}:
         raise forms.AuthoringFormError('workspace_material_invalid', 422)
     author_text = source.authoring_entry.original_text
     if effective_text := getattr(adapter, 'effective_author_text', None):

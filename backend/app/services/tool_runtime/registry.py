@@ -317,6 +317,7 @@ def build_runtime_tool_set(
     display_table: dict[str, DisplayProjection] = {}
     budget_class_table: dict[str, BudgetClass] = {}
     spec_table: dict[str, ToolSpec] = {}
+    material_runtime = getattr(dispatch_ctx, 'workspace_material_runtime', None)
     for spec in specs:
         if prepare and spec.name not in DISCOVERY_TOOLS:
             continue
@@ -339,6 +340,10 @@ def build_runtime_tool_set(
             if not role_ok:
                 raise ValueError(f"required role for {spec.name} not satisfied: {spec.required_role}")
         if spec.realm is Realm.SANDBOX:
+            pass
+        elif (material_runtime is not None and material_runtime.run_id == run_ctx.run_id
+              and spec.realm is Realm.HOST_CONTEXT and not spec.side_effect
+              and material_runtime.tools.get(spec.name, (None,))[0] is spec):
             pass
         elif spec.realm is Realm.HOST_DB and spec.access == "read" and spec.name in {"search_skill_kb", "read_skill_kb_section"}:
             pass

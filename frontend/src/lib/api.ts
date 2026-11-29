@@ -998,6 +998,7 @@ export function preferredEntryShellFromLaunchContract(
 
 export type SkillTableColumn = { key?: string; label: string; required: boolean };
 export type SkillRunConfigV2 = {
+  material_policy?: {source: "library"; required: boolean; available: boolean; field?: string | null; extensions: string[]};
   table_columns?: SkillTableColumn[];
   batch_grouping?: "row" | "group" | null;
   table_input_policy?: import("@/components/skill-run/table-review-types").TableInputPolicy;
@@ -3654,6 +3655,8 @@ export type KnowledgeSourceMeta = {
   preview_supported: "pdf" | "download";
   etag: string;
   content_length?: number | null;
+  file_unit_ordinal?: number;
+  file_unit_excerpt?: string;
 };
 
 function chatMessageKnowledgeSourcePath(
@@ -4439,6 +4442,8 @@ export function reopenAuthoringForm(payload: { skill_id: string; version_id: str
 export type AuthoringFormTextDraft = {
   task_intent?: {kind: 'checking' | 'writing' | 'clarify'; source_quotes: string[]; clarification_question: string};
   writing_sections?: {title: string; requirement: string; source_quotes: string[]; priority_sources?: string[]}[];
+  material_input?: {source?: 'selected' | 'per_run' | 'undecided'; source_quote?: string;
+    granularity?: 'parts_then_merge' | 'whole' | 'undecided'; granularity_quote?: string};
   batch_plan?: BatchFlowSuggestion;
   processing: "material" | "table" | "encounter" | "document"; multi_step: boolean; name: string;
   sections: Record<"purpose" | "input" | "checks" | "steps" | "output" | "basis" | "notes", string>;
@@ -12037,6 +12042,7 @@ export async function downloadSkillRunsExport(query: { skill_id: string; date_fr
 
 // One projection of a run's result for every page and export (backend skill_result_view_service).
 export type ResultSource = { source_kind?: string; source_ref?: string; document_name?: string; document_id?: string;
+  ordinal?: number; locator_kind?: string;
   source_date?: string | null;
   file_id?: string; page_no?: number | string; row?: number | string; row_no?: number | null; column_name?: string; unit_id?: string;
   chunk_id?: string; quote?: string; excerpt?: string; refs?: string[]; fact_id?: string; locator?: Record<string, unknown>;
@@ -12055,6 +12061,7 @@ export type ResultFieldView = { key: string; label: string; type: 'choice' | 'te
 export type ResultSectionView = { key: string; title: string; cited: boolean; text: string; sources: string[];
   unverified: boolean; edit?: ResultEditMark | null; reader_parts?: WritingReaderPart[] };
 export type AuthorResultView = {
+  table_rows?: {id: string; values: Record<string, string>; sources: string[]; state: "done" | "manual_required"; coverage_note?: string}[];
   evidence_review?: {number: number; text: string; reasons: string[]}[];
   supplementary_notes?: string[];
   item_review_report_hash?: string; review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; supplementary_sections?: {key: string; title: string; text: string; sources: string[]}[]; attention?: { text: string; sources: string[]; group?: 'coverage' | 'manual'; originals?: string[]; targets?: string[] }[]; warning_messages?: string[]; attention_technical?: string[]; result_completion?: import('./check-result-completion').CheckCompletionValue; schema: 'result_view/v1'; source: 'author'; kind: 'row' | 'sections'; show: string;
@@ -12072,12 +12079,14 @@ export type AuthorShapeValue = { kind: 'row' | 'sections'; conclusion: { label: 
   sections: { key: string; title: string; cited: boolean }[]; show: string };
 export type BatchResultBucket = 'problem' | 'manual' | 'running' | 'not_finished' | 'clear';
 export type BatchDisplayBucket = BatchResultBucket | 'completed';
-export type BatchResultRow = { review_scope?: 'run' | 'table_item'; review_pending_count?: number | null; review_total?: number; bucket: BatchResultBucket; review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; effective_conclusion?: {id: string; label: string; reasons: string[]}; reviewed?: boolean; started_at?: string | null; ended_at?: string | null; duration_ms?: number | null; result_completion?: import('./check-result-completion').CheckCompletionValue; item_index: number; label: string; child_run_id: string | null;
+type ScopeReviewCounts = {reviewed: number; unreviewed: number};
+export type BatchResultRow = { scope_reviews?: ScopeReviewCounts; review_scope?: 'run' | 'table_item'; review_pending_count?: number | null; review_total?: number; bucket: BatchResultBucket; review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; effective_conclusion?: {id: string; label: string; reasons: string[]}; reviewed?: boolean; started_at?: string | null; ended_at?: string | null; duration_ms?: number | null; result_completion?: import('./check-result-completion').CheckCompletionValue; item_index: number; label: string; child_run_id: string | null;
   material_gap_notes?: string[];
   display_bucket?: BatchDisplayBucket | null; representative_issue?: string; result_unverified?: boolean;
   state: 'done' | 'manual_required' | 'not_checked' | 'running' | 'legacy'; display: string; summary?: string;
   reasons?: string[]; view: AuthorResultView | null };
 export type BatchResultView = { decision_rules_unavailable?: boolean; decision_projection?: import('@/components/decision-rules/types').DecisionProjection; completion_counts?: import('./check-result-completion').CheckCompletionCounts; schema: 'result_view/v1'; source: 'batch'; run_id: string; total: number;
+  scope_reviews?: ScopeReviewCounts;
   display_counts?: Partial<Record<BatchDisplayBucket, number>>; display_total?: number;
   result_kind?: 'writing';
   counts: Record<string, number>; filtered: number; offset: number; rows: BatchResultRow[];
@@ -12884,6 +12893,7 @@ export function updateRunProcessRetentionSettings(value: RunProcessRetentionSett
 export type ItemReviewStatus = 'pending' | 'confirmed' | 'dismissed' | 'resolved';
 export type ItemReviewHistory = {status: ItemReviewStatus; note: string; user_label: string; updated_at: string; current_result: boolean};
 export type ItemReview = {item_key: string; item_hash: string; title: string; conclusion: string; reason: string;
+  scope?: {rows: string[]; action: 'upload' | 'confirm' | 'search' | null; search: string | null}; review_notice?: string;
   status: ItemReviewStatus; note: string; revision: number; user_label: string | null; updated_at: string | null; history: ItemReviewHistory[]};
 export type ItemReviewsValue = {report_hash: string | null; editable: boolean; total: number; pending_count: number; items: ItemReview[]};
 export function getItemReviews(runId: string, itemIndex?: number) {

@@ -814,6 +814,7 @@ def author_view(author_result, edits=(), *, editable=False, run_id=None, version
                 reasons=list(view.get('reasons') or []),
                 notes=list(view.get('notes') or []), conclusion=conclusion, supplementary_sections=supplementary,
                 fields=fields, sections=sections, refs=refs, revision=view['revision'],
+                **({'table_rows': view['table_rows']} if view.get('table_rows') is not None else {}),
                 stale_edits=view['stale_edits'], editable=editable, organized=view.get('organized') is not False))
 
 
@@ -905,6 +906,9 @@ def _audience_result_view(value, *, technical, reader):
 
 
 def result_reader_view(value, *, role, reader=True):
+    from app.services.workspace_material_binding import public_payload
+
+    value = public_payload(value)
     if reader:
         value = reader_explanations(value)
     technical = role == 'admin'
@@ -1038,10 +1042,11 @@ def with_record_source_labels(conn, view, *, user_id, role):
 
 def run_view(conn, run_id, *, user_id, role) -> dict:
     """Read access is the run's own; edit rights are the runner's or an admin's."""
+    from fastapi import HTTPException
     from app.services.object_access_policy import check_object_read_access
     from app.services.skill_run_router_service import is_workspace_trial, studio_run_read_error
     run = fetch_one(conn, '''SELECT run_id, skill_id, skill_version_id, user_id, status, created_at, ended_at,
-        author_result_json,output_object_json,inputs_json,trace_json,agent_trace_json,options_json,skill_version_snapshot_json,warnings_json,
+        author_result_json,output,output_object_json,inputs_json,trace_json,agent_trace_json,options_json,skill_version_snapshot_json,warnings_json,
         input_files_json,output_artifacts_json,output_file_id,cancel_requested_at,run_purpose FROM general_runs WHERE run_id=%s''', (run_id,))
     if not run:
         raise ResultViewError('result_not_found', 404)
@@ -1060,12 +1065,22 @@ def run_view(conn, run_id, *, user_id, role) -> dict:
     header = dict(run_id=run['run_id'], skill_id=run['skill_id'], skill_version_id=run['skill_version_id'],
                   user_id=run['user_id'], status=run['status'], created_at=run['created_at'], ended_at=run['ended_at'])
     author_result = loads_json(run.get('author_result_json'), None)
+    from app.services.workspace_material_binding import result_readback
+
+    try:
+        readback = result_readback(conn, run, user_id=user_id)
+    except (HTTPException, ValueError, TypeError, KeyError, OSError) as exc:
+        raise ResultViewError('access_denied', 403) from exc
+    if readback is not None:
+        public_result, author_result = readback
+        run['output_object'] = public_result['output_object']
     if isinstance(author_result, dict) and author_result.get('shape'):
         from app.services.patient_record_access import saved_writing_excerpt_reader
-        report = loads_json(run.get('output_object_json'), {})
+        report = run.get('output_object') if readback is not None else loads_json(run.get('output_object_json'), {})
         read_excerpt = saved_writing_excerpt_reader(conn, user_id, report)
-        editable = role == 'admin' or run['user_id'] == user_id
-        view = completion_view(author_view(author_result, run_edits(conn, run_id), editable=editable,
+        editable = readback is None and (role == 'admin' or run['user_id'] == user_id)
+        edits = run_edits(conn, run_id) if readback is None else ()
+        view = completion_view(author_view(author_result, edits, editable=editable,
             run_id=run_id, version_id=run['skill_version_id'], read_writing_excerpt=read_excerpt),
             report, completion=for_saved_run(run, read_writing_excerpt=read_excerpt))
         view = with_record_source_labels(conn, view, user_id=user_id, role=role)
@@ -1815,7 +1830,8 @@ def filter_batch_rows(rows, *, display=None, problem=None, only_pending=False, d
 
     selected = picked(rows, display, problem)
     if only_pending:
-        selected = [r for r in selected if (r.get('review_pending_count') or 0) > 0]
+        selected = [r for r in selected if (r.get('review_pending_count') or 0) > 0
+                    or (r.get('scope_reviews') or {}).get('unreviewed', 0) > 0]
     if display_bucket:
         selected = [r for r in selected if display_bucket in _display_buckets(r)]
     return selected
@@ -1840,6 +1856,8 @@ def batch_view(conn, parent_run_id, *, user_id, role, offset=0, limit=50, displa
         for bucket in _display_buckets(row) - {None}:
             display_counts[bucket] += 1
     picked = filter_batch_rows(eligible, display_bucket=display_bucket) if display_bucket else eligible
+    scope = {key: sum((r.get('scope_reviews') or {}).get(key, 0) for r in rows)
+             for key in ('reviewed', 'unreviewed')}
     offset, limit = max(0, int(offset)), max(1, min(int(limit), 200))
     from app.services.runtime_limit_visibility import safe_batch_counts as batch_counts
     diagnostic = {}
@@ -1856,6 +1874,7 @@ def batch_view(conn, parent_run_id, *, user_id, role, offset=0, limit=50, displa
             for row in picked[offset:offset + limit]]
     return dict(**diagnostic, schema=VIEW_SCHEMA, source='batch', run_id=parent_run_id, total=len(rows), counts=counts,
                 display_total=len(eligible), display_counts=display_counts,
+                **({'scope_reviews': scope} if any(scope.values()) else {}),
                 **({'result_kind': 'writing'} if any(r.get('result_kind') == 'writing' for r in rows) else {}),
                 **({'decision_projection': batch_projection(rows, rules=rules), 'decision_rules_unavailable': rules is None} if decision else {}),
                 completion_counts=completion_counts,
@@ -1979,6 +1998,16 @@ def _author_sheet(book, title, shape, rows, *, with_bucket=False, reader=True):
                 if notice and notice not in completion_text:
                     completion_text += ' ' + notice
         values = {f['key']: f for f in view['fields']} if view['fields'] else {s['key']: s for s in view['sections']}
+        if view.get('table_rows') is not None:
+            for item in view['table_rows']:
+                refs = [{**values[key], 'sources': item['sources']} for key, _ in parts]
+                sources = _field_source_text(view, dict(zip(values, refs)), parts)
+                coverage_note = item.get('coverage_note') or ''
+                state = '已查未见' if coverage_note else '已核对' if item['state'] == 'done' else '待人工核对'
+                append_row(sheet, [row['label'], state,
+                    *[_cell(item['values'].get(key)) for key, _ in parts], coverage_note, sources, '']
+                    + ([completion_text] if with_completion else []) + bucket_cells + attribute_values)
+            continue
         cells = [_cell(values[key].get('value', values[key].get('text'))) for key, _ in parts]
         sources = _field_source_text(view, values, parts)
         edited = [p for p, e in ((('conclusion', (view['conclusion'] or {}).get('edit')),) + tuple(

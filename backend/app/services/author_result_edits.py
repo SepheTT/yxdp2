@@ -95,11 +95,23 @@ def record_edit(conn, *, run_id, user_id, role, path, value, reason=None, expect
         raise EditError('result_edit_request_invalid')
     if reason is not None and (not isinstance(reason, str) or len(reason) > 500):
         raise EditError('result_edit_reason_invalid')
-    run = fetch_one(conn, 'SELECT run_id, user_id, author_result_json FROM general_runs WHERE run_id=%s FOR UPDATE', (run_id,))
+    run = fetch_one(conn, '''SELECT r.run_id, r.user_id, r.author_result_json, r.skill_version_snapshot_json, r.options_json,
+        NULLIF(v.authoring_meta_json,'')::jsonb->'form_source'->'workspace_material' AS current_material_declaration
+        FROM general_runs r LEFT JOIN skill_versions v USING (skill_id,skill_version_id)
+        WHERE r.run_id=%s FOR UPDATE OF r''', (run_id,))
     if not run:
         raise EditError('result_not_found', 404)
     if role != 'admin' and run['user_id'] != user_id:
         raise EditError('result_edit_forbidden', 403)
+    from fastapi import HTTPException
+    from app.services.workspace_material_binding import result_readback
+
+    try:
+        readback = result_readback(conn, run, user_id=user_id)
+    except (HTTPException, ValueError, TypeError, KeyError, OSError) as exc:
+        raise EditError('result_not_editable', 409) from exc
+    if readback is not None:
+        raise EditError('result_not_editable', 409)
     result = loads_json(run.get('author_result_json'), None)
     if not isinstance(result, dict) or not result.get('shape'):
         raise EditError('result_not_editable', 409)

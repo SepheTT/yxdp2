@@ -477,6 +477,8 @@ def _raise_for_value_error(exc: ValueError) -> None:
     """Map service-layer ValueError to the correct HTTP status code."""
     raw = str(exc)
     msg = raw.lower()
+    if raw == "workspace_rollback_material_unavailable":
+        raise HTTPException(409, "这版固定使用的主资料已变更或无法读取。请确认主资料后创建草稿、重新试跑并发布。") from exc
     if any(kw in msg for kw in _NOT_FOUND_KEYWORDS):
         raise HTTPException(status_code=404, detail=raw) from exc
     if raw in {

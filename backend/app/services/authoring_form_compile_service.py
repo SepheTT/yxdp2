@@ -387,7 +387,7 @@ def shape_gate_errors(form, *, revising: bool) -> list:
 
 
 def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors, checks=None,
-                              author_text=None, confirmed_checklist=None):
+                              author_text=None, confirmed_checklist=None, workspace_material=None):
     """Shared current owner predicates; no AI analysis or persistent writes."""
     errors = list(asset_errors)
     from app.services.authoring_writing import is_writing_form
@@ -437,7 +437,8 @@ def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors,
         if not errors:
             candidate_files = [f for f in bundle if f['path'] == 'README.md' and not any(a.role == 'readme' for a in form.assets)]
             candidate = assemble_form_candidate(form, checks=checks, bundle_files=candidate_files, resources=resources,
-                inherited_bundle=True, author_text=author_text, confirmed_checklist=confirmed_checklist)
+                inherited_bundle=True, author_text=author_text, confirmed_checklist=confirmed_checklist,
+                workspace_material=workspace_material)
             if form.processing != 'material':
                 brief = make_brief(assemble_body(form, author_text=author_text), form_choices(form), catalog, resources=resources, table_checks=checks)
                 if choice_errors(brief, candidate):
@@ -460,6 +461,13 @@ def _confirmed_checklist(row, author_text):
                                or not sealed.get('checks')):
         raise forms.AuthoringFormError('workspace_source_changed', 409)
     return sealed
+
+
+def _workspace_material(row, author_text):
+    material = (row.get('generation_json') or {}).get('workspace_material')
+    if material is not None and (author_text is None or material.get('author_hash') != digest(author_text)):
+        raise forms.AuthoringFormError('workspace_source_changed', 409)
+    return material
 
 
 def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=False,
@@ -638,7 +646,7 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
     else:
         errors, notices, brief, candidate = deterministic_form_checks(form, catalog, resources,
             bundle=bundle, asset_errors=asset_errors, checks=checks, author_text=author_text,
-            confirmed_checklist=sealed)
+            confirmed_checklist=sealed, workspace_material=_workspace_material(row, author_text))
         if sealed is None:
             errors += shape_gate_errors(form, revising=bool(old))
     if candidate and _needs_bundle(dict(candidate=candidate)):
@@ -761,7 +769,7 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
     else:
         errors, _, _, candidate = deterministic_form_checks(form, catalog, resources,
             bundle=bundle, asset_errors=errors, checks=g['checks'], author_text=author_text,
-            confirmed_checklist=sealed)
+            confirmed_checklist=sealed, workspace_material=_workspace_material(row, author_text))
     if errors:
         raise forms.AuthoringFormError('form_platform_issues', 422, detail=dict(code='form_platform_issues', issues=errors))
     if form.processing == 'table' and review_mode == 'raw_only':
@@ -776,6 +784,8 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
         prepared_asset_digest=(g.get('bundle_assets') or {}).get('prepared_asset_digest'), confirmed=True)
     if _workspace:
         source['workspace_root_id'] = row['assist_json']['workspace_source']['root_id']
+        if material := _workspace_material(row, author_text):
+            source['workspace_material'] = material
         if sealed is not None:
             source['confirmed_checklist_hash'] = digest(sealed)
     from app.services.decision_rules_lifecycle import authoring_proof

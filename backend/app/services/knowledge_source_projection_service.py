@@ -99,8 +99,9 @@ SOURCE_KIND_KB = "kb"
 LOCATOR_KIND_CHUNK = "chunk"
 LOCATOR_KIND_PAGE = "page"
 LOCATOR_KIND_REFERENCE_FILE = "reference_file"
+LOCATOR_KIND_FILE_UNIT = "file_unit"
 LOCATOR_KINDS = frozenset(
-    {LOCATOR_KIND_CHUNK, LOCATOR_KIND_PAGE, LOCATOR_KIND_REFERENCE_FILE}
+    {LOCATOR_KIND_CHUNK, LOCATOR_KIND_PAGE, LOCATOR_KIND_REFERENCE_FILE, LOCATOR_KIND_FILE_UNIT}
 )
 
 USAGE_CITATION = "citation"
@@ -254,6 +255,10 @@ def _receipt_seal_body(source: Mapping[str, Any]) -> bytes:
     }
     if 'delivery_window' in source:
         body['delivery_window'] = source['delivery_window']
+    if 'sent_window' in source:
+        body['sent_window'] = source['sent_window']
+    if 'file_locator' in source:
+        body['file_locator'] = source['file_locator']
     return json.dumps(
         body,
         ensure_ascii=False,
@@ -287,6 +292,33 @@ def verify_persisted_source_receipt_seal(source: Mapping[str, Any]) -> bool:
         hashlib.sha256,
     ).hexdigest()
     return hmac.compare_digest(provided, expected)
+
+
+def valid_sent_window(source):
+    window, sent, excerpt = (source.get(key) for key in ('delivery_window', 'sent_window', 'excerpt'))
+    return bool(isinstance(window, list) and isinstance(sent, list) and len(window) == len(sent) == 2
+        and all(type(value) is int for value in (*window, *sent))
+        and 0 <= sent[0] <= window[0] < window[1] <= sent[1]
+        and isinstance(excerpt, str) and len(excerpt) == window[1] - window[0])
+
+
+def _file_locator(value, *, start, end, text):
+    error = 'host_receipt_file_location_invalid'
+    if not isinstance(value, Mapping) or set(value) != {
+        'file_id', 'file_sha256', 'material_revision', 'parser_revision', 'unit_key',
+        'ordinal', 'start', 'end', 'window_hash',
+    }:
+        raise ValueError(error)
+    if (not all(isinstance(value[k], str) and 0 < len(value[k]) <= 200
+            for k in ('file_id', 'parser_revision', 'unit_key'))
+            or not all(isinstance(value[k], str) and re.fullmatch(r'[0-9a-f]{64}', value[k])
+                for k in ('file_sha256', 'material_revision', 'window_hash'))
+            or type(value['ordinal']) is not int or value['ordinal'] < 1
+            or type(value['start']) is not int or type(value['end']) is not int
+            or start != value['start'] or end != value['end']
+            or value['window_hash'] != hashlib.sha256(text.encode()).hexdigest()):
+        raise ValueError(error)
+    return dict(value)
 
 
 def _normalize_exact_evidence_scope(
@@ -387,7 +419,7 @@ class SourceReceipt:
 
     source_ref: str
     registry_id: str
-    document_id: str
+    document_id: str | None
     document_name: str
     locator_kind: str
     usage: str
@@ -400,6 +432,8 @@ class SourceReceipt:
     origin_run_id: str | None = None
     channel: str = ""
     delivery_window: tuple[int, int] | None = None
+    file_locator: dict[str, Any] | None = None
+    sent_window: tuple[int, int] | None = None
 
     @property
     def retrieval_tier(self) -> str | None:
@@ -473,6 +507,10 @@ class SourceReceipt:
             )
         if self.delivery_window is not None:
             payload['delivery_window'] = list(self.delivery_window)
+        if self.file_locator is not None:
+            payload['file_locator'] = dict(self.file_locator)
+        if self.sent_window is not None:
+            payload['sent_window'] = list(self.sent_window)
         return seal_persisted_source_receipt(payload)
 
 
@@ -556,7 +594,7 @@ class HostReceiptRegistry:
     def mint(
         self,
         *,
-        document_id: str,
+        document_id: str | None,
         document_name: str,
         usage: str,
         runtime_owner: str,
@@ -571,6 +609,8 @@ class HostReceiptRegistry:
         origin_run_id: Any = None,
         channel: str = "",
         delivery_window: tuple[int, int] | None = None,
+        file_locator: Mapping[str, Any] | None = None,
+        window_role: str = 'reference',
     ) -> SourceReceipt:
         """Record one served source. Callers must pass host-owned values only.
 
@@ -578,8 +618,8 @@ class HostReceiptRegistry:
         same passage twice yields one receipt, so a `source_ref` identifies a
         served source rather than a retrieval hit.
         """
-        clean_document_id = _text(document_id, max_chars=200)
-        if not clean_document_id:
+        clean_document_id = _text(document_id, max_chars=200) or None
+        if not clean_document_id and locator_kind != LOCATOR_KIND_FILE_UNIT:
             raise ValueError("host_receipt_document_id_required")
         clean_name = _text(document_name, max_chars=200)
         if not clean_name:
@@ -600,7 +640,8 @@ class HostReceiptRegistry:
         if delivery_window is not None:
             start, end = delivery_window
             if (type(start) is not int or type(end) is not int or not 0 <= start < end
-                    or not isinstance(excerpt, str) or len(excerpt) != end - start):
+                    or not isinstance(excerpt, str) or len(excerpt) != end - start
+                    or window_role not in ('reference', 'object')):
                 raise ValueError('host_receipt_window_invalid')
             clean_excerpt = excerpt
         else:
@@ -611,7 +652,18 @@ class HostReceiptRegistry:
             exact_evidence_scope=exact_evidence_scope,
             parse_run_id=parse_run_id,
             projection_id=projection_id,
-        )
+        ) if clean_document_id else None
+
+        if clean_locator_kind == LOCATOR_KIND_FILE_UNIT:
+            if (any(value is not None for value in (clean_document_id, chunk_id, page_no, parse_run_id,
+                    projection_id, exact_evidence_scope)) or window_role != 'object'
+                    or not origin_run_id or origin_run_id != self.run_id or delivery_window is None):
+                raise ValueError('host_receipt_file_location_invalid')
+            file_locator = _file_locator(file_locator, start=start, end=end, text=clean_excerpt)
+            if clean_evidence_text_hash != file_locator['window_hash']:
+                raise ValueError('host_receipt_file_location_invalid')
+        elif file_locator is not None:
+            raise ValueError('host_receipt_file_location_invalid')
 
         if clean_locator_kind == LOCATOR_KIND_REFERENCE_FILE:
             # A reference file is a whole-document handle. It has no pinpoint, so
@@ -636,6 +688,8 @@ class HostReceiptRegistry:
         )
         if delivery_window is not None:
             identity += (delivery_window, hashlib.sha256(clean_excerpt.encode()).hexdigest())
+        if file_locator is not None:
+            identity += (json.dumps(file_locator, sort_keys=True),)
         existing_ref = self._identity_index.get(identity)
         if existing_ref is not None:
             return self._receipts[existing_ref]
@@ -657,12 +711,14 @@ class HostReceiptRegistry:
             origin_run_id=_text(origin_run_id, max_chars=120) or None,
             channel=_text(channel, max_chars=60),
             delivery_window=delivery_window,
+            file_locator=file_locator,
         )
         self._receipts[source_ref] = receipt
         self._identity_index[identity] = source_ref
         if delivery_window is not None:
             self.prepare_window(source_ref, start=start, end=end, text=clean_excerpt,
-                source={**receipt.to_public(), 'source_role':'reference', 'source_kind':'reference',
+                source={**receipt.to_public(), 'source_role':window_role,
+                        'source_kind':'file_unit' if file_locator is not None else 'reference',
                         'channel':receipt.channel})
         return receipt
 
@@ -760,9 +816,15 @@ class HostReceiptRegistry:
             "retrieval_tier", "lifecycle_identity", "lifecycle_hash",
         }
         window = payload.get('delivery_window')
-        payload_keys = frozenset(payload) - ({'delivery_window'} if window is not None else set())
+        file_locator = payload.get('file_locator')
+        sent = payload.get('sent_window')
+        extra = {key for key in ('delivery_window', 'file_locator', 'sent_window') if payload.get(key) is not None}
+        payload_keys = frozenset(payload) - extra
         if payload_keys not in {legacy_expected, typed_expected}:
             raise ValueError("host_receipt_restore_shape_invalid")
+        if sent is not None and (payload.get('locator_kind') != LOCATOR_KIND_CHUNK
+                                 or payload_keys != typed_expected or not valid_sent_window(payload)):
+            raise ValueError("host_receipt_restore_window_invalid")
         exact_evidence_scope = _persisted_exact_scope(payload)
         if payload_keys == typed_expected and exact_evidence_scope is None:
             raise ValueError("host_receipt_restore_exact_scope_invalid")
@@ -783,6 +845,8 @@ class HostReceiptRegistry:
             excerpt=payload.get("excerpt"), origin_run_id=payload.get("origin_run_id"),
             evidence_text_hash=payload.get("evidence_text_hash"),
             delivery_window=tuple(window) if window is not None else None,
+            file_locator=file_locator,
+            window_role='object' if file_locator is not None else 'reference',
         )
         identity = (
             normalized.document_id, normalized.locator_kind,
@@ -791,6 +855,10 @@ class HostReceiptRegistry:
         )
         if normalized.delivery_window is not None:
             identity += (normalized.delivery_window, hashlib.sha256(normalized.excerpt.encode()).hexdigest())
+        if normalized.file_locator is not None:
+            identity += (json.dumps(normalized.file_locator, sort_keys=True),)
+        if sent is not None:
+            identity += (tuple(sent),)
         existing_ref = self._identity_index.get(identity)
         if existing_ref is not None:
             existing = self._receipts[existing_ref]
@@ -821,6 +889,8 @@ class HostReceiptRegistry:
             evidence_text_hash=normalized.evidence_text_hash,
             origin_run_id=normalized.origin_run_id,
             delivery_window=normalized.delivery_window,
+            file_locator=normalized.file_locator,
+            sent_window=tuple(sent) if sent is not None else None,
         )
         self._receipts[source_ref] = receipt
         self._identity_index[identity] = source_ref
@@ -1112,7 +1182,8 @@ def _grounding_receipt(receipt: SourceReceipt, *, usage: str | None = None) -> d
     # Delivery/restore keeps the full receipt. The frozen display schema has no
     # transport window; seal the final display body after removing that field.
     public = receipt.to_public()
-    public.pop('delivery_window', None)
+    if receipt.file_locator is None:
+        public.pop('delivery_window', None)
     if usage is not None:
         public['usage'] = usage
     return seal_persisted_source_receipt(public)

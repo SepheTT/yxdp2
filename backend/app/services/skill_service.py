@@ -3614,6 +3614,9 @@ def rollback_skill(conn, skill_id: str, target_version: str, *, user_id: str = '
         if workspace_target or references.is_workspace_version(live or {}):
             raise ValueError('workspace_rollback_admin_required')
     references.require_workspace_publication(row)
+    from app.services.workspace_material_binding import validate_reactivation
+
+    validate_reactivation(conn, row, user_id=user_id)
     validate_skill_publish(
         conn,
         skill_id,

@@ -119,7 +119,7 @@ def document_columns(form: AuthoringFormInput) -> list[str]:
 
 
 def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_files: list, resources: list,
-                            inherited_bundle=False, author_text=None, confirmed_checklist=None) -> dict:
+                            inherited_bundle=False, author_text=None, confirmed_checklist=None, workspace_material=None) -> dict:
     if getattr(form, 'authoring_questions', None) is not None:
         raise ValueError('questionnaire_runtime_not_open')
     from app.services.authoring_writing import require_writing_form, is_writing_form, writing_declarations
@@ -216,6 +216,11 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
         spec['output_schema']['batch_report'] = form.batch_report.model_dump()
     if shape:
         spec['output_schema']['author_shape'] = shape.model_dump()
+    if workspace_material is not None:
+        from app.services.workspace_material_binding import provider
+
+        adapter, declaration = provider(None, saved_declaration=workspace_material)
+        adapter.compile_candidate(spec, declaration)
     candidate = dict(object_type='skill', display_name=form.name, description=form.purpose, skill_spec=spec,
                      resources=deepcopy(resources), environment_requirements=[], open_questions=[])
     compile_rules(form, candidate['skill_spec'])

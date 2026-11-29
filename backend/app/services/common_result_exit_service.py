@@ -86,6 +86,16 @@ def submission_input(version, fallback, *, conn, run_id):
     """Item reports bind the full frozen input, not the model's display text."""
     from app.services.document_section_organize import section_version
     from app.services.check_runner.contract import declaration as runner_declaration
+    from app.services.workspace_material_binding import declaration as workspace_declaration, KEY as MATERIAL_KEY
+    if workspace_declaration(version) is not None:
+        from contextlib import nullcontext
+        from app.core.database import get_conn, loads_json
+        from app.services.workspace_material_binding import saved_row
+
+        with nullcontext(conn) if conn is not None else get_conn() as host:
+            row = saved_row(host, run_id)
+        binding = (loads_json((row or {}).get('options_json'), {}) or {}).get(MATERIAL_KEY) or {}
+        return (binding.get('private') or {}).get('manifest')
     if (_item_marker(version) not in ('bound_document_items_v1', 'bound_document_items_per_object_v1', 'frozen_table_items_v1')
             and not section_version(version) and runner_declaration(version or {}) is None):
         return fallback
@@ -185,6 +195,10 @@ def submit_result(result, *, version=None, original_input=None, registry=None, r
                   sources=None, run_id='', rejected_claims=(), source_required=None, allow_source_markers=False, item_accumulator=None, item_stop_reason=None,
                   check_runner_binding=None, check_runner_object=None, decision_session=None, read_windows=()):
     """All early exits pass here before the final decision-bearing seal."""
+    from app.services.workspace_material_binding import provider
+
+    if claimed := provider(version):
+        return claimed[0].accept_runtime_result(result, version=version, run_id=run_id, original_input=original_input)
     from app.services.decision_rules_lifecycle import declaration, version_fingerprint
     rule = declaration(version or {})
     if rule is not None and decision_session is None:

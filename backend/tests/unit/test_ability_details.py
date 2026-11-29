@@ -80,9 +80,14 @@ class AbilityDetailsTests(unittest.TestCase):
             self.assertEqual(self.read()['groups'][1]['reason_code'], 'package_not_visible')
 
     def test_filters_present_in_both_count_and_page_sql_preserving_acl(self):
+        conn = MagicMock()
+        conn.execute.return_value.fetchall.return_value = []  # No workspace material or bound record candidates.
         with patch('app.services.skill_run_router_service.fetch_one', return_value={'total': 0}) as count, patch('app.services.skill_run_router_service.fetch_all', return_value=[]) as page:
-            list_skill_runs(None, skill_id='s', skill_version_id='v', page=3, page_size=10,
+            list_skill_runs(conn, skill_id='s', skill_version_id='v', page=3, page_size=10,
                            user_id='other', role='member', department=None, is_department_head=False)
+        material_query_params = [call.args[1] for call in conn.execute.call_args_list
+                                 if 'workspace_material' in call.args[0]]
+        self.assertEqual(material_query_params, [('other', False, '_workspace_material_binding')])
         # The page is the first list query; the ones after it only fill the filter choices.
         for call in (count.call_args, page.call_args_list[0]):
             self.assertRegex(call.args[1], r'gr\.skill_id\s*=\s*%s')

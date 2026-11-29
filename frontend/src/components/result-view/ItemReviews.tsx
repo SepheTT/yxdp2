@@ -8,6 +8,9 @@ import {displayFindingProse} from '@/components/skill-run/packet-result-model';
 export const reviewStatusLabels: Record<ItemReviewStatus, string> = {
   pending:'待处理', confirmed:'已确认问题', dismissed:'不是问题', resolved:'已处理',
 };
+export const scopeReviewStatusLabels: Record<ItemReviewStatus, string> = {
+  pending:'未复核', confirmed:'属于检查范围', dismissed:'不属于检查范围', resolved:'暂不确定',
+};
 type Context = {value: ItemReviewsValue | null; prefix: string; save: (item: ItemReview, status: ItemReviewStatus, note: string) => Promise<void>};
 const ReviewContext = createContext<Context | null>(null);
 
@@ -82,7 +85,13 @@ export function useHasItemReview(paths: string[]) {
   return !!context?.value?.items.some(item => paths.some(path => item.item_key === context.prefix + path));
 }
 
-/** The path is the original array index, before grouping, sorting, or display filtering. */
+export function useScopeItemReviews() {
+  const context = useContext(ReviewContext);
+  return (context?.value?.items || []).flatMap(item => item.scope && context
+    ? [{...item, scope:item.scope, path:item.item_key.slice(context.prefix.length)}] : []);
+}
+
+/** A path identifies the original finding or the frozen scope group. */
 export function ItemReviewControl({path, compact = false, label}: {path: string; compact?: boolean; label?: string}) {
   const context = useContext(ReviewContext);
   const item = context?.value?.items.find(i => i.item_key === context.prefix + path);
@@ -94,6 +103,7 @@ function ReviewEditor({item, context, compact = false, label}: {item: ItemReview
   const [note,setNote] = useState(item.note);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
+  const labels = item.scope ? scopeReviewStatusLabels : reviewStatusLabels;
   async function save() {
     setBusy(true); setError('');
     try { await context.save(item,status,note); }
@@ -106,17 +116,18 @@ function ReviewEditor({item, context, compact = false, label}: {item: ItemReview
       {context.value?.editable ? <>
         <label className="sr-only" htmlFor={`${id}-status`}>处理状态</label>
         <select id={`${id}-status`} disabled={busy} value={status} onChange={e => setStatus(e.target.value as ItemReviewStatus)} className={`${compact ? 'h-8' : 'h-9'} rounded-md border border-input bg-background px-2`}>
-          {Object.entries(reviewStatusLabels).map(([value,label]) => <option key={value} value={value}>{compact && value === 'confirmed' ? '确认是问题' : label}</option>)}
+          {Object.entries(labels).map(([value,label]) => <option key={value} value={value} disabled={!!item.scope && value === 'pending'}>{!item.scope && compact && value === 'confirmed' ? '确认是问题' : label}</option>)}
         </select>
         <label className="sr-only" htmlFor={`${id}-note`}>处理说明</label>
         <input id={`${id}-note`} value={note} disabled={busy} onChange={e => setNote(e.target.value)} maxLength={500} placeholder={compact ? '备注（可选）' : '说明（可选）'} className={`${compact ? 'h-8 min-w-32' : 'h-9 min-w-48'} flex-1 rounded-md border border-input bg-background px-3`}/>
-        <Button size="sm" variant="outline" disabled={busy || status === item.status && note.trim() === item.note} onClick={() => void save()}>{busy ? '正在保存…' : '保存处理'}</Button>
-      </> : <><span>{reviewStatusLabels[item.status]}</span>{item.note && <span className="whitespace-pre-wrap">{item.note}</span>}</>}
+        <Button size="sm" variant="outline" disabled={busy || !!item.scope && status === 'pending' || status === item.status && note.trim() === item.note} onClick={() => void save()}>{busy ? '正在保存…' : '保存处理'}</Button>
+      </> : <><span>{labels[item.status]}</span>{item.note && <span className="whitespace-pre-wrap">{item.note}</span>}</>}
     </div>
+    {item.review_notice && <p>{item.review_notice}</p>}
     {(!compact || !!item.updated_at) && <p role="status" className="text-xs text-muted-foreground">{item.updated_at ? `${item.user_label} · ${new Date(item.updated_at).toLocaleString('zh-CN',{hour12:false})} 已保存` : '尚未复核'}</p>}
     {error && <p role="alert" className="text-danger-fg">{error}</p>}
     {!!item.history.length && <details><summary className="cursor-pointer text-xs text-muted-foreground">处理记录（{item.history.length}）</summary>
-      {item.history.map((h,index) => <p key={index} className="mt-1 whitespace-pre-wrap text-xs">{h.user_label} · {new Date(h.updated_at).toLocaleString('zh-CN',{hour12:false})} · {reviewStatusLabels[h.status]}{h.note ? ` · ${h.note}` : ''}{!h.current_result ? '（原结果已变化，此记录未沿用）' : ''}</p>)}
+      {item.history.map((h,index) => <p key={index} className="mt-1 whitespace-pre-wrap text-xs">{h.user_label} · {new Date(h.updated_at).toLocaleString('zh-CN',{hour12:false})} · {labels[h.status]}{h.note ? ` · ${h.note}` : ''}{!h.current_result ? '（原结果已变化，此记录未沿用）' : ''}</p>)}
     </details>}
   </section>;
 }

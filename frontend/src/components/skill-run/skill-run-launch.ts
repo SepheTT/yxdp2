@@ -10,6 +10,7 @@ import { hydrateRunPreselection } from './run-preselection';
 import type { SelectedRecord } from './RecordPicker';
 import { supplementaryRequest, type SupplementarySelection } from './SupplementaryFilesControl';
 import { isWorkflowV2RunConfig, workflowV2DefaultValues, workflowV2RunFields, workflowV2RunInput, workflowV2UploadPlan, type WorkflowV2FileSelection } from './workflow-v2-run-form';
+import { libraryMaterialIssue } from '@/lib/library-material';
 
 export type MaterialFile = {
   fileId?: string; localFile?: File; name: string; sizeBytes?: number; slotKey?: string;
@@ -30,12 +31,13 @@ export type PreparedLaunch = (
   | { kind: 'table'; payload: TableReviewStartPayload }) & { refreshResults?: PatientRecordRefresh[]; requestedSkill?: { skill_id: string; skill_version_id: string } };
 export const resourceOnly = ({ encounter_id, version_id }: SelectedRecord) => ({ encounter_id, version_id });
 export function materialFields(config: SkillRunConfigV2): Record<string, unknown>[] {
+  if (config.material_policy?.required === false) return [];
   const raw = config.input_schema?.fields || [];
   return isWorkflowV2RunConfig(config) ? [...workflowV2RunFields(config), ...decisionUserFields(raw)] : raw;
 }
 export function fileSlots(config: SkillRunConfigV2) {
   const fields = materialFields(config).filter(f => f.type === 'file' || f.type === 'list<file>');
-  if (!fields.length && !isWorkflowV2RunConfig(config) && (config.launch_contract?.requires_upload || config.launch_contract?.accepts_file_types?.length))
+  if (!fields.length && !config.material_policy && !isWorkflowV2RunConfig(config) && (config.launch_contract?.requires_upload || config.launch_contract?.accepts_file_types?.length))
     return [{ key: '_attachments', label: '输入文件', type: 'list<file>', required: Boolean(config.launch_contract.requires_upload) }];
   return fields;
 }
@@ -116,8 +118,8 @@ export function validateSkillMaterials(config: SkillRunConfigV2, draft: SkillMat
       if (slot.required && !selected.length) missing.push(label);
       if (slot.type === 'file' && selected.length > 1) errors.push(`${label}只能放一个文件，请移除多余文件或更改用途`);
     }
-    if (!fields.length && !flow && !String(draft.values._text || '').trim() && !files.length) missing.push('运行内容或输入文件');
-    if (config.launch_contract?.requires_upload && !files.length) missing.push('输入文件');
+    if (!fields.length && !flow && !config.material_policy && !String(draft.values._text || '').trim() && !files.length) missing.push('运行内容或输入文件');
+    if (!config.material_policy && config.launch_contract?.requires_upload && !files.length) missing.push('输入文件');
     if (batch) {
       if (draft.supplementary.length || files.length || fields.some(f => !['encounter', 'list<encounter>'].includes(String(f.type)) && (f.key !== (draft.batchReadiness?.focus_field_key || 'focus') || f.required) && !f.decision_input && (f.required || String(draft.values[String(f.key)] ?? '').trim())))
         errors.push('多份病历只支持逐份使用病历本身的材料；请清空补充资料，或选择一份病历填写其它输入');
@@ -130,6 +132,13 @@ export function validateSkillMaterials(config: SkillRunConfigV2, draft: SkillMat
     if (['missing', 'failed'].includes(file.status)) errors.push(`${file.name}：${file.metadataError || '文件已丢失或不可用'}`);
     if (file.fileId && (!file.metadata || !Number.isFinite(file.sizeBytes))) errors.push(`${file.name}的元数据待核对`);
     if (!file.fileId && !file.localFile) errors.push(`${file.name}没有可用文件`);
+    if (config.material_policy) {
+      if (!file.fileId || !file.metadata) errors.push('请从资料库选择可读取的主资料');
+      else if (config.material_policy.required) {
+        const issue = libraryMaterialIssue(file.metadata, config.material_policy.extensions);
+        if (issue) errors.push(`${file.name}：${issue}`);
+      }
+    }
     const contract = config.launch_contract;
     const ext = file.name.split('.').pop()?.toLowerCase() || '';
     if (contract?.accepts_file_types?.length && !contract.accepts_file_types.some(t => t.replace(/^\./, '').toLowerCase() === ext)) errors.push(`${file.name}类型不符合要求，仅支持 ${contract.accepts_file_types.join('、')}`);
@@ -218,7 +227,7 @@ export async function prepareSkillLaunch(config: SkillRunConfigV2, draft: SkillM
   const refresh = await refreshRecords();
   return { kind: 'general', payload: { skill_id: config.skill_id, skill_version_id: config.selected_version_id || undefined,
     general_input: Object.keys(general).length ? general : undefined,
-    input_text: !fields.length && !flow ? String(checked.values._text || '').trim() || undefined : undefined,
+    input_text: !config.material_policy && !fields.length && !flow ? String(checked.values._text || '').trim() || undefined : undefined,
     input_files: inputFiles.length ? inputFiles : undefined,
     supplementary_files: fields.some(f => f.type === 'encounter') && !flow ? supplementaryRequest(checked.supplementary) : undefined,
     runtime_options: { safe_mode: false, options: {} } }, refreshResults: refresh };

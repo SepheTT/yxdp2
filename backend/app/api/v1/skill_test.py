@@ -371,11 +371,23 @@ def _project_saved_version_preview(
         payload["trace"] = agent_trace
     if workflow_trace is not None:
         payload["workflow_trace"] = workflow_trace
+    result_report = payload['output_object']
+    author_result = _loads('author_result_json', None)
+    from app.services.workspace_material_binding import result_readback
+
+    try:
+        readback = result_readback(conn, row, user_id=user_id)
+    except (HTTPException, ValueError, TypeError, KeyError, OSError) as exc:
+        raise HTTPException(404, 'Preview run not found') from exc
+    if readback is not None:
+        public_result, author_result = readback
+        grounding = public_result['knowledge_grounding']
+        result_report = public_result['output_object']
+        payload.update(output=public_result['output'], output_object=result_report)
     from app.services.runtime_limit_visibility import safe_for_saved_run as for_saved_run
     from app.services.patient_record_access import saved_writing_excerpt_reader
-    result_report = payload['output_object']
     read_excerpt = saved_writing_excerpt_reader(conn, user_id, result_report)
-    completion = for_saved_run(dict(row), error_target=payload,
+    completion = for_saved_run(dict(row, output_object=result_report), error_target=payload,
         **({'read_writing_excerpt': read_excerpt} if read_excerpt else {}))
     from app.services.workflow_result_completion import project_saved
     display = {**payload, 'inputs': _loads('inputs_json', {})}
@@ -385,7 +397,6 @@ def _project_saved_version_preview(
         payload['workflow_trace'] = display['workflow_trace']
     if completion:
         payload['result_completion'] = completion
-    author_result = _loads('author_result_json', None)
     from app.services.skill_result_view_service import (
         NO_KNOWLEDGE_DOCS, attention_text, result_view_source, result_reader_view,
         run_uses_files, run_without_knowledge_scope, with_run_warnings,
@@ -397,11 +408,12 @@ def _project_saved_version_preview(
         payload['item_review_report_hash'] = result_hash(saved_report)
     payload['result_view_source'] = result_view_source(row, author_result, conn)
     if isinstance(author_result, dict) and author_result.get('shape'):
-        # A trial is shown exactly as the published result will be; the trial runner may edit it.
+        # The author sees the same sealed text as in the published result.
         from app.services.author_result_edits import run_edits
         from app.services.skill_result_view_service import author_view, completion_view
         payload['result_view'] = completion_view(
-            author_view(author_result, run_edits(conn, run_id), editable=True,
+            author_view(author_result, () if readback is not None else run_edits(conn, run_id),
+                editable=readback is None,
                 run_id=run_id, version_id=row.get('skill_version_id'), read_writing_excerpt=read_excerpt),
             result_report, completion=completion)
         writing = result_report.get('record_writing') if isinstance(result_report, dict) else None
@@ -437,7 +449,8 @@ def _project_saved_version_preview(
     if validated is not None:
         payload["knowledge_grounding"] = validated
     from app.services.run_answer_projection import project_run_answer
-    project_run_answer(payload, {**row, 'output_object': result_report}, trace=agent_trace, technical_access=is_admin)
+    project_run_answer(payload, {**row, 'output': payload['output'], 'output_object': result_report},
+                       trace=agent_trace, technical_access=is_admin)
     # The technical preview API retains the saved diagnostic and its stage.
     # The browser still uses the same reader message as an ordinary member.
     if is_admin and (saved_error := row.get('error_text')) and payload['error_text'] != saved_error:
@@ -720,8 +733,9 @@ async def api_preview_saved_version(
 
 
 async def start_saved_version_preview(conn, skill_id, version_id, req, *, current_user, reserved_run_id=None,
-                                      expected_material_revision=None, table_object_binding=None):
+                                      expected_material_revision=None, workspace_material_binding=None):
     from app.services.skill_run_service import stream_skill_run, validate_inputs
+    from app.services.workspace_material_binding import public_payload
 
     skill = fetch_one(
         conn,
@@ -753,7 +767,8 @@ async def start_saved_version_preview(conn, skill_id, version_id, req, *, curren
             raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     # Studio-only host snapshot. Never trust a client-supplied historical identity.
     from app.services import decision_trial_authoring_service as decision_trials
-    options = dict(req.runtime_options or {})
+    req.inputs = public_payload(req.inputs)
+    options = public_payload(req.runtime_options or {})
     options.pop(decision_trials.SNAPSHOT_KEY, None)
     authoring_trial = options.pop('authoring_trial', None)
     if authoring_trial is not None:
@@ -792,7 +807,8 @@ async def start_saved_version_preview(conn, skill_id, version_id, req, *, curren
             run_purpose="studio_eval",
             **({"reserved_run_id": reserved_run_id, "expected_material_revision": expected_material_revision}
                if reserved_run_id else {}),
-            **({'table_object_binding': table_object_binding} if table_object_binding is not None else {}),
+            **({'workspace_material_binding': workspace_material_binding}
+               if workspace_material_binding is not None else {}),
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

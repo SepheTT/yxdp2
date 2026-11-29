@@ -355,7 +355,10 @@ class TestStreamSkillRun(unittest.TestCase):
                 version,
                 user_id="system",
                 is_admin=True,
-                inputs={"query": "hello"},
+                inputs={"query": "hello", "_workspace_material_binding": {"forged": True},
+                        "_table_object_binding": {"forged": True}},
+                runtime_options={"_workspace_material_binding": {"forged": True},
+                                 "options": {"_table_object_binding": {"forged": True}}},
                 source="skill_runs",
             )
 
@@ -370,6 +373,10 @@ class TestStreamSkillRun(unittest.TestCase):
             "collection_ids": [],
         })
         self.assertEqual(inputs_snapshot["options"]["kb_scope"], options["kb_scope"])
+        self.assertEqual(inputs_snapshot["general_input"], {"query": "hello"})
+        for key in ("_workspace_material_binding", "_table_object_binding"):
+            self.assertNotIn(key, insert_params[6])
+            self.assertNotIn(key, insert_params[9])
 
     @patch("app.services.skill_run_service.execute")
     @patch("app.services.skill_run_service.uuid.uuid4", return_value=_RunId("run-should-not-exist"))

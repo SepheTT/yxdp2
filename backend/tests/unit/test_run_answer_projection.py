@@ -149,7 +149,8 @@ class TestRunAnswerProjection(unittest.TestCase):
             stub('app.services.packet_v2_progress.read_progress')
             stub('app.api.v1.skill_test.fetch_one', row)
             stub('app.services.object_access_policy.check_object_read_access')
-            stub('app.api.v1.general_tasks.get_general_task').side_effect = lambda *args: deepcopy(detail)
+            compat_task = stub('app.api.v1.general_tasks.get_general_task')
+            compat_task.side_effect = lambda _conn, _run_id, *, reader_user_id: deepcopy(detail)
 
             def formal(role):
                 return runs.get_skill_run_detail(conn, 'r', user_id='u', role=role, department=None,
@@ -160,7 +161,9 @@ class TestRunAnswerProjection(unittest.TestCase):
 
             def compat(role):
                 user = CurrentUser('u', role, '合成用户', 'test')
-                return general_tasks.get_task_endpoint('r', Response(), conn, user)['data']
+                result = general_tasks.get_task_endpoint('r', Response(), conn, user)['data']
+                compat_task.assert_called_with(conn, 'r', reader_user_id=user.user_id)
+                return result
 
             for read in (formal, trial, compat):
                 for role in ('member', 'admin'):

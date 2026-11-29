@@ -40,6 +40,7 @@ const batchDetail = batchDetailFixture as SkillRunDetail;
 const batchSummary = batchDetail.analysis_result!.batch_check_summary as BatchSummary;
 let detail = batchDetail;
 let denyBatch = false;
+let wordView: SkillRunDetail["result_view"];
 const reads: Array<{ kind: string; runId: string }> = [];
 const exportsCalled: Array<{ kind: string; runId: string }> = [];
 const downloads: Array<{ blob: Blob; filename: string }> = [];
@@ -76,13 +77,19 @@ mock("@/lib/api", { ...realApi,
     return detail.analysis_result!.batch_check_summary as BatchSummary;
   },
   getResultViewItems: async (runId: string) => resultView(runId),
+  getResultView: async (runId: string) => {
+    reads.push({ kind: "word", runId });
+    if (!wordView) throw new Error("access revoked");
+    return wordView;
+  },
   getTableReviewSummary: async (runId: string) => { reads.push({ kind: "table", runId }); return {}; },
   // An older batch has no author export; the page falls back to the batch workbook.
   downloadResultView: async (runId: string) => { exportsCalled.push({ kind: "result-view", runId }); throw new Error("no author shape"); },
   downloadBatchCheck: async (runId: string) => { exportsCalled.push({ kind: "batch", runId }); return blob; },
   downloadTableReview: async (runId: string) => { exportsCalled.push({ kind: "table", runId }); return blob; },
 });
-mock("@/lib/artifact-export", { downloadBlob: (blob: Blob, filename: string) => downloads.push({ blob, filename }) });
+mock("@/lib/artifact-export", { ...require("@/lib/artifact-export"),
+  downloadBlob: (blob: Blob, filename: string) => downloads.push({ blob, filename }) });
 const { canExecuteOwnedRun } = require('@/lib/auth-context');
 const memberAuth = () => ({ user: { user_id: 'test-owner', role: 'member' } });
 mock('@/lib/auth-context', { useAuth: memberAuth, useOptionalAuth: memberAuth, canExecuteOwnedRun });
@@ -97,6 +104,32 @@ async function openRecord(row: Element) {
 async function closeRecord() {
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "关闭" }));
   await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
+}
+async function wordExportCase() {
+  const cached: NonNullable<SkillRunDetail["result_view"]> = {
+    schema: "result_view/v1", source: "author", kind: "sections", show: "all",
+    state: "done", state_label: "", reasons: [], notes: [], conclusion: null, fields: [],
+    sections: [{key: "body", title: "小标题", cited: true, text: "缓存正文", sources: ["s"], unverified: false}],
+    refs: {s: {quote: "缓存出处"}}, revision: 0, stale_edits: [], editable: false,
+  };
+  detail = {...batchDetail, status: "success", analysis_result: {output: "缓存正文"}, result_view: cached};
+  reads.length = 0;
+  downloads.length = 0;
+  const page = render(<SkillRunDetailPage runId={detail.run_id} />);
+  const button = await page.findByRole("button", {name: "导出 Word"});
+  assert.ok(within(page.getByTestId("author-result")).getByText("缓存正文"));
+  fireEvent.click(button);
+  await page.findByText("导出失败，请核对权限后重试。");
+  assert.equal(downloads.length, 0);
+  wordView = {...cached, sections: [{...cached.sections[0], text: "复核后正文", sources: []}], refs: {}};
+  fireEvent.click(button);
+  await waitFor(() => assert.equal(downloads.length, 1));
+  const html = await downloads[0].blob.text();
+  assert.match(html, /复核后正文/);
+  assert.doesNotMatch(html, /缓存正文|缓存出处/);
+  assert.deepEqual(reads, Array.from({length: 2}, () => ({kind: "word", runId: detail.run_id})));
+  cleanup();
+  console.log("PASS Word export uses authorized fresh result and refuses a revoked run");
 }
 async function batchCase() {
   detail = batchDetail;
@@ -310,6 +343,7 @@ void (async () => {
   await terminalBatchTimingCase();
   await queuedBatchCase();
   await ordinaryCase();
+  await wordExportCase();
   await batchProgressCase();
   await unarrangedCase();
   console.log("SkillRunDetailPage summary DOM: current general and batch scenarios passed");

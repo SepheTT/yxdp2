@@ -3,7 +3,9 @@
 import {useId, useMemo, useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {MarkedText} from '@/components/result-view/MarkedText';
-import {ItemReviewControl, useHasItemReview} from '@/components/result-view/ItemReviews';
+import {ItemReviewControl, useHasItemReview, useScopeItemReviews} from '@/components/result-view/ItemReviews';
+import {useOptionalAuth} from '@/lib/auth-context';
+import type {ItemReview} from '@/lib/api';
 import type {CheckItemsReportValue, TableSourceOwner} from './CheckItemsReport';
 import {buildPacketResultModel, reportSummary, type Finding, type ReportItem, type PacketResultSummary} from './packet-result-model';
 import {ItemDetail, reportItemExplanation} from './packet-result/ItemDetail';
@@ -114,25 +116,12 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
         {!!model.objects.length && <CoverageMatrix model={model} current={current} detailHeading={detailHeading} select={select} countNormal={countNormal}/>}
         <FindingSection title="存在问题" groups={model.issues} readOnly={readOnly} select={select} table={table}/>
         <FindingSection title="需人工确认" groups={model.manual} readOnly={readOnly} select={select} table={table}/>
-        {model.scopeUnconfirmed.length > 0 && <section aria-label="范围未能确认" className="space-y-2">
-          <h3 className="font-semibold">范围未能确认</h3>
-          <p className="text-sm text-muted-foreground">请人工核对下列 {model.scopeUnconfirmed.length} 条原始记录是否属于检查范围。</p>
-          <ul className="space-y-2 text-sm">
-            {model.scopeUnconfirmed.map(row => <li key={row.id} className="rounded-md border p-2">
-              <p className="font-medium">{[row.name, row.label].filter(Boolean).join(' · ')}</p>
-              {row.original && row.original !== row.name && <p className="whitespace-pre-wrap">{row.original}</p>}
-              <p>{row.reason}</p>
-              {row.sources.map((source, index) => {
-                const [target] = citationTargets(source);
-                const label = citationLocationLabel(source);
-                const encounter = report.encounter_ref?.encounter_id;
-                return <p key={index}>{target && encounter
-                  ? <a className="text-primary underline" href={citationHref(encounter, target)} target="_blank" rel="noreferrer">{label} · 查看原文</a>
-                  : label}</p>;
-              })}
-            </li>)}
-          </ul>
-        </section>}
+        {model.scopeUnconfirmed.length > 0 && <ScopeReviewSection rows={model.scopeUnconfirmed}
+          encounter={report.encounter_ref?.encounter_id} readOnly={readOnly}/>}
+        {report.preparation_coverage?.target_selection?.schema_version === 'target-selection/v1'
+          && !!report.preparation_coverage.target_selection.counts?.unknown && <p className="text-sm text-muted-foreground">
+            这份历史结果采用当时的检查范围口径，逐项结果按原记录显示。
+          </p>}
         {!table && model.unfinishedCount > 0 && <section aria-label="未完成的检查">
           <h3 className="mb-2 font-semibold">未完成的检查</h3>
           <ul className="space-y-2 text-sm">
@@ -155,6 +144,65 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
         headingId={detailHeading} tableSource={tableSource} expanded={!!selected} technicalAccess={technicalAccess}
         causeShownAbove={current?.category === 'not_checked' && causeShownAbove(reportItemExplanation(current, report))}/>
     </div>
+  </div>;
+}
+
+type ScopeRow = Model['scopeUnconfirmed'][number];
+
+function ScopeReviewSection({rows, encounter, readOnly}: {rows: ScopeRow[]; encounter?: string; readOnly: boolean}) {
+  const scopeReviews = useScopeItemReviews();
+  const role = useOptionalAuth()?.user?.role;
+  const remaining = new Map(rows.map(row => [row.id, row]));
+  const groups = (readOnly ? [] : scopeReviews).flatMap(review => {
+    const records = review.scope.rows.flatMap(id => {
+      const row = remaining.get(id);
+      remaining.delete(id);
+      return row ? [row] : [];
+    });
+    return records.length ? [{review, records}] : [];
+  });
+  return <section aria-label="范围未能确认" className="space-y-2">
+    <h3 className="font-semibold">范围未能确认</h3>
+    <p className="text-sm text-muted-foreground">请人工核对下列 {rows.length} 条原始记录是否属于检查范围。</p>
+    <ul className="space-y-2 text-sm">
+      {groups.map(({review, records}) => <li key={review.path} className="space-y-1 rounded-md border p-2">
+        <h4 className="font-medium">{review.title}</h4>
+        {records.length > 1 ? <>{review.reason && <p>{review.reason}</p>}<details>
+          <summary className="cursor-pointer text-muted-foreground">查看 {records.length} 条原始记录</summary>
+          <div className="space-y-2 pt-2">{records.map(row => <ScopeRecord key={row.id} row={row} encounter={encounter}/>)}</div>
+        </details></> : <ScopeRecord row={records[0]} encounter={encounter}/>}
+        <ScopeLibraryEntry scope={review.scope} role={role}/>
+        <ItemReviewControl compact path={review.path}/>
+      </li>)}
+      {[...remaining.values()].map(row => <li key={row.id} className="rounded-md border p-2">
+        <p className="font-medium">{row.name}</p><ScopeRecord row={row} encounter={encounter}/>
+      </li>)}
+    </ul>
+  </section>;
+}
+
+function ScopeLibraryEntry({scope, role}: {scope: NonNullable<ItemReview['scope']>; role?: string}) {
+  const {action, search} = scope;
+  if (!action || !search) return null;
+  const allowed = role === 'admin' || role === 'member' && action !== 'confirm';
+  if (!allowed) return <p className="text-muted-foreground">请联系管理员在说明书库处理</p>;
+  const query = new URLSearchParams({label_action:action, q:search});
+  const label = {upload:'上传说明书', confirm:'去确认对应说明书', search:'去说明书库核对'}[action];
+  return <a className="text-primary underline" href={`/library?${query}`} target="_blank" rel="noreferrer">{label}</a>;
+}
+
+function ScopeRecord({row, encounter}: {row: ScopeRow; encounter?: string}) {
+  return <div>
+    {row.label && <p>{row.label}</p>}
+    {row.original && row.original !== row.name && <p className="whitespace-pre-wrap">{row.original}</p>}
+    <p>{row.reason}</p>
+    {row.sources.map((source, index) => {
+      const [target] = citationTargets(source);
+      const label = citationLocationLabel(source);
+      return <p key={index}>{target && encounter
+        ? <a className="text-primary underline" href={citationHref(encounter, target)} target="_blank" rel="noreferrer">{label} · 查看原文</a>
+        : label}</p>;
+    })}
   </div>;
 }
 

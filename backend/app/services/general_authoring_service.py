@@ -583,6 +583,16 @@ def _input_schema(value: Any) -> dict[str, Any]:
     return {"source": "prompt_editor", "fields": list(value or [])}
 
 
+def _draft_input_schema(draft):
+    from app.services.workspace_material_binding import provider
+
+    schema = _input_schema((draft.get('skill_spec') or {}).get('input_schema') or {})
+    declared = (draft.get('form_source') or {}).get('workspace_material')
+    if claimed := provider(None, saved_declaration=declared):
+        return claimed[0].version_input_schema(schema, declared)
+    return schema
+
+
 def _output_schema(spec: dict[str, Any]) -> dict[str, Any]:
     from app.services.patient_record_result_contract import normalize_result_contract
 
@@ -888,7 +898,7 @@ def _apply_deep_agent_skill(conn, *, draft: dict[str, Any], user_id: str, is_adm
                 "runtime_mode": "deep_agent",
                 "execution_protocol": spec.get("execution_protocol") or "code_block_v1",
                 "agent_policy": _new_deep_agent_policy(spec),
-                "input_schema": _input_schema(spec.get("input_schema") or {}),
+                "input_schema": _draft_input_schema(draft),
                 "output_schema": _output_schema(spec),
                 "authoring_meta": _authoring_meta(draft),
                 "tool_runtime_tools": spec.get("tool_runtime_tools") or [],
@@ -911,7 +921,7 @@ def _apply_deep_agent_skill(conn, *, draft: dict[str, Any], user_id: str, is_adm
             WHERE skill_id = %s AND skill_version_id = %s
             """,
             (
-                dumps_json(_input_schema(spec.get("input_schema") or {})),
+                dumps_json(_draft_input_schema(draft)),
                 dumps_json(_output_schema(spec)),
                 dumps_json(_authoring_meta(draft)),
                 dumps_json(_normalized_draft_tools(spec)),
@@ -1339,7 +1349,7 @@ def _deep_agent_package_uploads(draft, *, declarations=None):
             text_files={f['path']: f['content'] for f in text_files},
             operations=restore_operations(draft['bundle_asset_state']) if draft.get('bundle_asset_state') else (),
             declarations=declarations if preserved else dict(execution_protocol=header['execution_protocol'], agent_policy=_new_deep_agent_policy(spec),
-                input_schema=_input_schema(spec.get('input_schema') or {}), output_schema=_output_schema(spec),
+                input_schema=_draft_input_schema(draft), output_schema=_output_schema(spec),
                 tool_runtime_tools=spec.get('tool_runtime_tools') or [], skill_config=_draft_skill_config(draft),
                 template=spec.get('template'), material_plan=spec.get('material_plan'), evidence_required=spec.get('evidence_required', False)))
         files = composed.files
@@ -1420,7 +1430,7 @@ def _revise_deep_agent_skill(
                 "version_label": "authoring-revise",
                 "clinical_intent": draft.get("description"),
                 "logic_notes": spec.get("system_prompt"),
-                "input_schema": _input_schema(spec.get("input_schema") or {}),
+                "input_schema": _draft_input_schema(draft),
                 "output_schema": _output_schema(spec),
                 "skill_config": _draft_skill_config(draft),
                 "authoring_meta": meta,

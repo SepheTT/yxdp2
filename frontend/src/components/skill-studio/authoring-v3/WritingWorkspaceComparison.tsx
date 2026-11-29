@@ -9,12 +9,16 @@ type Side = { runId: string; result: AuthorResultView; units: Map<string, Worksp
 
 function Paragraph({ unit, side }: { unit: WorkspaceResultUnit; side: Side }) {
   const [sources, setSources] = useState<string[]>([]);
-  const refs = Object.fromEntries(unit.source_ids.flatMap(id => side.result.refs[id] ? [[id, side.result.refs[id]]] : []));
+  const row = side.result.table_rows?.find(item => item.id === unit.unit_id);
+  const ids = side.result.table_rows ? row?.sources ?? [] : unit.source_ids;
+  const refs = Object.fromEntries(ids.flatMap(id => side.result.refs[id] ? [[id, side.result.refs[id]]] : []));
   const parts = unit.reader_parts as {text: string; reason?: string}[] | undefined;
-  const text = parts?.map(part => part.text + (part.reason ? `（待核：${part.reason}）` : "")).join("") ?? unit.text;
+  const text = side.result.table_rows ? row?.state === "done" ? Object.values(row.values).join("\n") : "待人工核对"
+    : parts?.length ? parts.map(part => part.text + (part.reason ? `（待核：${part.reason}）` : "")).join("") : unit.text;
   return <div className="min-w-0 space-y-2 break-words">
-    <AuthorResultBody text={text} refs={refs}
+    <AuthorResultBody text={text} refs={refs} fallbackSources={Object.keys(refs)}
       selected={sources.join(",")} onSelect={ids => setSources(ids.join(",") === sources.join(",") ? [] : ids)} writing />
+    {row?.coverage_note && <p className="text-muted-foreground">{row.coverage_note}</p>}
     {sources.length > 0 && <SourceGroupPanel key={sources.join(",")} ids={sources} refs={side.result.refs} runId={side.runId} />}
   </div>;
 }
