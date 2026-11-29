@@ -206,7 +206,11 @@ function FormEntryPage() {
     && !('authoring_questions' in form && form.authoring_questions);
   const showDescribe = !loading && (describing || form.mode!=='workflow'&&form.creation_intent?.kind==='clarify' || !!entry && (step === 1 || !entry.suggestion && entry.route === null));
   const workflowChild = typeof window !== 'undefined' && new URL(window.location.href).searchParams.has('workflow_context');
-  const availableProcessingOptions = processingOptions.filter(option => workflowChild || !["table", "document"].includes(option.key));
+  // Independent single-file drafts moved to the new workspace. A rule package,
+  // external operation or a draft waiting for a rule package keeps its material.
+  const keepsMaterial = form.mode !== "workflow" && (!!form.decision || !!form.operation || !!state.draft?.assist?.decision_package_wait);
+  const availableProcessingOptions = processingOptions.filter(option => workflowChild
+    || !["table", "document", "material"].includes(option.key) || option.key === "material" && keepsMaterial);
   const questionnaireSourceId = state.draft?.creation_notices?.questionnaire_source_draft_id;
   const newCreation = !workflowChild && (newEntrySession.current || !questionnaireSourceId && pendingOriginal);
   describeOpen.current = showDescribe;
@@ -249,7 +253,8 @@ function FormEntryPage() {
     const current = formRef.current;
     const entry = current.authoring_entry;
     if (!workflowChild && current.mode !== "workflow" && !result.multi_step && !result.batch_plan
-        && (result.processing === "document" || result.processing === "table" && result.task_intent?.kind === "checking")) {
+        && (result.processing === "document" || result.processing === "table" && result.task_intent?.kind === "checking"
+          || result.processing === "material" && !current.decision && !current.operation && !state.draft?.assist?.decision_package_wait)) {
       await transferWorkspace(text, result.name || current.name, current);
       return;
     }
@@ -883,13 +888,16 @@ function FormEntryPage() {
   // Do not mount a legacy editor before the persisted opt-in marker is known.
   // Its catalog/review effects would otherwise run during the first paint.
   if (state.draft?.workspace) return <NewAuthoringWorkspace initial={state.draft} key={state.draft.form_draft_id} />;
+  // An old draft written before the original-words entry keeps its seven columns.
+  const legacyOriginal = entry?.original_text || sections.filter(({ key }) => form[key].trim())
+    .map(({ key, title }) => `${title}\n${form[key].trim()}`).join("\n\n");
   if (state.draft?.legacy_authoring_read_only && form.mode === "ability") return <>
     <Header breadcrumbs={[{ label: "能力", href: returnTo }, { label: "旧草稿" }]} />
     <Main className="space-y-4">
       <h1 className="text-page-title">{form.name}</h1>
       <p>此草稿用的是旧方式，复制原要求可新建。</p>
-      <p className="whitespace-pre-wrap">{entry?.original_text || form.purpose}</p>
-      <Button disabled={transferring} onClick={() => void transferWorkspace(entry?.original_text || form.purpose, form.name, form)}>复制原要求去新建</Button>
+      <p className="whitespace-pre-wrap">{legacyOriginal}</p>
+      <Button disabled={transferring || !legacyOriginal.trim()} onClick={() => void transferWorkspace(legacyOriginal, form.name, form)}>复制原要求去新建</Button>
       {transferError && <p role="alert">{transferError}</p>}
     </Main>
   </>;
@@ -971,9 +979,6 @@ function FormEntryPage() {
     <Header breadcrumbs={[{ label: "能力", href: returnTo }, { label: revising ? '编辑能力' : "创建能力" }]} />
     <Main className="min-w-0">
       {creationNotices}
-      {params.get("transfer_material") === "choose" && <p role="status" className="mb-3 text-sm">
-        工作说明已带入。请在这里补选已解析的主资料。
-      </p>}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><h1 className="text-xl font-semibold">{workflow ? "把几个能力串成流程" : revising ? '编辑能力' : "创建能力"}</h1><p className="mt-1 text-sm text-muted-foreground">{revising ? '修改后重新核对、生成、试跑与发布；生成会创建新版本，已发布版本保持不变。' : '把你的工作方法写下来，随时保存、回来继续。'}</p></div>
         <div className="flex flex-wrap gap-2"><Button asChild variant="ghost"><Link href={returnTo}>返回</Link></Button><Button variant="outline" disabled={busy || loading || uploading || pending.length > 0 || publishing} onClick={() => setResumeOpen(true)}>继续填写</Button></div>

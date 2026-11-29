@@ -84,6 +84,60 @@ class DocumentWorkspacePG(unittest.TestCase):
             materials={'primary': dict(adapter_key=document.KEY, material_id=self.file_id, material_revision='current')})
         return root, draft
 
+    def test_every_independent_old_single_file_draft_is_retired_and_kept_kinds_stay_editable(self):
+        entry = {'original_text': '整理一份资料的要点。', 'route': 'material'}
+        retired = {
+            'chosen single-file route': {'authoring_entry': entry},
+            'seven columns before the entry': {'purpose': '整理一份资料的要点。'},
+            'route chosen with a one-file organization': {'authoring_entry': {**entry, 'suggestion': {
+                'processing': 'material', 'material_organization': {'kind': 'one_file'}}}},
+        }
+        kept = {
+            'blank form': ({}, None),
+            'original still waiting for its route': ({'authoring_entry': {**entry, 'route': None}}, None),
+            'original that describes several steps': ({'authoring_entry': {**entry, 'suggestion': {
+                'processing': 'material', 'multi_step': True}}}, None),
+            'original that describes a batch': ({'authoring_entry': {**entry, 'suggestion': {
+                'processing': 'material', 'batch_plan': {'object_kind': 'table'}}}}, None),
+            'rule package': ({'authoring_entry': entry, 'decision': {'schema_version': 'decision/v1'}}, None),
+            'waiting for a rule package': ({'authoring_entry': entry}, {'decision_package_wait': {'revision': 0}}),
+            'external operation': ({'authoring_entry': entry, 'operation': {'operation_id': 'synthetic'}}, None),
+            'imported body': ({'purpose': '原文', 'body': '保留的正文。'}, None),
+            'questionnaire': ({'purpose': '原文', 'authoring_questions': {'schema_version': 'authoring_questions/v3'}}, None),
+            'record draft': ({'processing': 'encounter', 'purpose': '原文'}, None),
+            'workflow draft': ({'mode': 'workflow', 'purpose': '原文'}, None),
+        }
+        for label, form in retired.items():
+            with self.subTest(label):
+                self.assertTrue(document.retires_form({'mode': 'ability', 'processing': 'material', **form}))
+        for label, (form, assist) in kept.items():
+            with self.subTest(label):
+                self.assertFalse(document.retires_form({'processing': 'material', **form}, assist=assist))
+
+    def test_old_single_file_version_reopens_read_only_and_the_general_entry_still_saves(self):
+        from app.services import authoring_form_service as forms
+
+        draft = fixture.FormCompilePGTests.create(self)
+        prepared = fixture.FormCompilePGTests.prepare(self, draft)
+        result = fixture.FormCompilePGTests.generate(self, draft, prepared)
+        with self.connection() as conn:
+            # The workflow that asked for this step is gone: the draft is an ordinary old single-file draft.
+            conn.execute("UPDATE authoring_form_drafts SET state='archived' WHERE owner_user_id=%s "
+                         "AND form_json->>'mode'='workflow'", (self.user,))
+            reopened = forms.reopen_version_form(conn, skill_id=result['skill_id'], version_id=result['version_id'],
+                create_request_id=str(uuid4()), user_id=self.user, is_admin=True)
+            self.assertTrue(reopened['legacy_authoring_read_only'])
+            self.assertEqual(reopened['form']['purpose'], draft['form']['purpose'])
+            loaded = forms.get_form(conn, form_draft_id=draft['form_draft_id'], user_id=self.user, is_admin=True)
+            self.assertTrue(loaded['legacy_authoring_read_only'])
+            with self.assertRaisesRegex(forms.AuthoringFormError, 'legacy_authoring_read_only'):
+                forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=loaded['revision'],
+                                  form=AuthoringFormInput(**loaded['form']), user_id=self.user, is_admin=True)
+            # "带上原话去创建" still opens the old entry for work the new workspace hands back.
+            pending = forms.create_form(conn, create_request_id=str(uuid4()), user_id=self.user, is_admin=True,
+                form=AuthoringFormInput(authoring_entry=AuthoringEntry(original_text='分三步处理。', route=None)))
+            self.assertNotIn('legacy_authoring_read_only', pending)
+
     def test_workspace_trial_binds_delivers_and_reads_exact_sources(self):
         async def start(conn, root, draft):
             response, run_id = await workspace.start_attempt(conn, root_id=root, actor=self.actor,

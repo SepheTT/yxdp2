@@ -181,7 +181,8 @@ class FormAnalysisPGTests(unittest.TestCase):
                 self.assertEqual(self.run_target(draft, state).status_code, 409)
 
     def test_blocked_legacy_table_transition_preserves_current_analysis(self):
-        draft = self.create()
+        # An independent draft (a workflow child may still choose a table).
+        draft = self.create('encounter')
         state = self.begin(draft)
         before = self.saved(draft)
         with self.assertRaises(forms.AuthoringFormError) as blocked:

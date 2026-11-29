@@ -29,9 +29,10 @@ class AssistStoreTests(unittest.TestCase):
         patcher = patch('app.services.patient_record_run_access.bound_run_read_access', return_value=(False, None))
         patcher.start()
         self.addCleanup(patcher.stop)
+        # An independent single-file draft is retired; the old assistant still serves kept forms.
         with get_conn() as conn:
             self.draft = forms.create_form(conn, create_request_id=str(uuid4()), user_id='u1',
-                                           form=AuthoringFormInput(name='激素点评', purpose='点评激素'))
+                                           form=AuthoringFormInput(name='激素点评', purpose='点评激素', processing='encounter'))
         self.id = self.draft['form_draft_id']
 
     def read(self):
@@ -90,7 +91,7 @@ class AssistStoreTests(unittest.TestCase):
         self.assertEqual((reread['assist']['review']['revision'], reread['assist']['review']['result']), (self.draft['revision'], REVIEW))
         with get_conn() as conn:
             saved = forms.update_form(conn, form_draft_id=self.id, expected_revision=reread['revision'], user_id='u1',
-                                      form=AuthoringFormInput(name='激素点评', purpose='点评糖皮质激素'))
+                                      form=AuthoringFormInput(name='激素点评', purpose='点评糖皮质激素', processing='encounter'))
             # A look started before the edit finishes after it: it must not pass for a look at the new text.
             store.save_review(conn, form_draft_id=self.id, user_id='u1', revision=self.draft['revision'],
                               review=dict(REVIEW, status='late'))
