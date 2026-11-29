@@ -47,6 +47,7 @@ import { DOCUMENT_TYPES, documentTypeLabel, type DocumentType } from "@/lib/docu
 import { ingestStageBadge, resolveAvailabilityState } from "@/lib/document-availability";
 
 type UploadDialogProps = {
+  initialDocType?: DocumentType;
   open: boolean;
   onClose: () => void;
   onUploadComplete: () => void;
@@ -168,9 +169,10 @@ export default function UploadDialog({
   targetScope,
   targetFolderId,
   libraryCategory,
+  initialDocType,
   canReviewIdentity = false,
 }: UploadDialogProps) {
-  const [docType, setDocType] = useState<DocumentType | null>(null);
+  const [docType, setDocType] = useState<DocumentType | null>(initialDocType ?? null);
   const [selection, setSelection] = useState<{ files: File[]; relativePaths?: string[] } | null>(null);
   const uploadInFlight = useRef(false);
   const [uploading, setUploading] = useState(false);
@@ -438,7 +440,7 @@ export default function UploadDialog({
   const handleClose = () => {
     if (!uploading) {
       resetBatch();
-      setDocType(null);
+      setDocType(initialDocType ?? null);
     }
     // Closing remains a UI action while the request continues in the mounted
     // component. Completion still refreshes the library in the background.

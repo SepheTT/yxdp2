@@ -11,6 +11,7 @@ from app.core.database import execute, fetch_one, get_conn, utc_now_iso
 from app.services import result_item_review_service as reviews
 from app.services.skill_result_view_service import ResultViewError, batch_view
 from tests.support.pg_temp_schema import set_up_temp_pg_schema, tear_down_temp_pg_schema
+from tests.unit.test_result_item_reviews import scope_report
 
 
 class ItemReviewPersistenceTests(unittest.TestCase):
@@ -137,6 +138,44 @@ class ItemReviewPersistenceTests(unittest.TestCase):
             value=batch_view(None,'parent',user_id='u',role='member',only_pending=True,limit=1)
         self.assertEqual(value['filtered'],2)
         self.assertEqual(value['rows'][0]['item_index'],51)
+
+    def test_scope_review_reuses_storage_acl_and_stale_history(self):
+        report = scope_report()
+        with get_conn() as conn:
+            execute(conn, 'UPDATE general_runs SET output_object_json=%s WHERE run_id=%s',
+                    (json.dumps(report, ensure_ascii=False), self.run_id))
+            execute(conn, '''INSERT INTO users(user_id,username,display_name,password_hash,created_at,updated_at)
+                VALUES ('review-owner','review-owner','合成复核人','unused',%s,%s)''', (utc_now_iso(), utc_now_iso()))
+            conn.commit()
+            first, second, third = self.read(conn)['items']
+            for params, status in ((dict(role='viewer'), 403), (dict(status='pending'), 422)):
+                with self.assertRaises(ResultViewError) as caught:
+                    self.save(conn, first, **params)
+                self.assertEqual(caught.exception.status, status)
+                conn.rollback()
+            self.save(conn, first)
+            self.save(conn, second, status='dismissed')
+            value = self.save(conn, third, status='resolved')
+            conn.commit()
+            self.assertEqual(reviews.scope_counts(value), dict(reviewed=3, unreviewed=0))
+            reviewed = value['items'][0]
+            self.assertEqual(reviewed['review_notice'], reviews.SCOPE_NOT_CHECKED)
+            self.assertEqual(reviewed['user_label'], '合成复核人')
+            self.assertTrue(reviewed['updated_at'])
+            self.assertEqual(json.loads(fetch_one(conn, 'SELECT output_object_json FROM general_runs WHERE run_id=%s',
+                                                   (self.run_id,))['output_object_json']), report)
+            with self.assertRaises(ResultViewError) as caught:
+                self.save(conn, first, status='dismissed')
+            self.assertEqual(caught.exception.status, 409)
+            conn.rollback()
+            report['coverage_snapshot']['objects'][0]['name'] = '合成药新名称'
+            execute(conn, 'UPDATE general_runs SET output_object_json=%s WHERE run_id=%s',
+                    (json.dumps(report, ensure_ascii=False), self.run_id))
+            conn.commit()
+            fresh = self.read(conn)['items'][0]
+            self.assertEqual(fresh['status'], 'pending')
+            self.assertNotIn('review_notice', fresh)
+            self.assertFalse(fresh['history'][0]['current_result'])
 
     def test_legacy_record_export_does_not_promote_unverified_facts(self):
         with get_conn() as conn:

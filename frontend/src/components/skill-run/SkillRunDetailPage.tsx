@@ -185,7 +185,7 @@ function SkillRunDetailContent({ runId }: SkillRunDetailPageProps): JSX.Element 
     if (!detail || exporting) return;
     setExporting(true); setExportError('');
     try {
-      if (format === "word") await exportSectionsWord(detail.run_id);
+      if (format === "word") await exportSectionsWord(detail.run_id, detail.item_review_report_hash ?? detail.result_view?.item_review_report_hash);
       else await exportRunExcel(detail.run_id, batchKind);
     }
     catch { setExportError('导出失败，请核对权限后重试。'); }

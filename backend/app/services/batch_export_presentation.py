@@ -176,7 +176,7 @@ def finish_workbook(book, *, last_sheet=None):
 
 
 def register_export(conn, run_id, data, *, user_id, role, filename='明细总表.xlsx', technical=False,
-                    mime_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'):
+                    mime_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', snapshot_hash=None):
     """Use the existing artifact validate/persist and run download gates.
 
     Export is a snapshot of the authorized UI projection, never a new verifier.
@@ -196,7 +196,11 @@ def register_export(conn, run_id, data, *, user_id, role, filename='明细总表
         raise ValueError('batch_export_format_invalid')
     if technical and role != 'admin':
         raise ValueError('ARTIFACT_ACCESS_DENIED')
-    relative = ('exports/batch-admin-' if technical else 'exports/batch-') + hashlib.sha256(data).hexdigest()[:24] + suffix
+    address = hashlib.sha256(data)
+    # Two child revisions can produce identical files before live reviews are overlaid.
+    if snapshot_hash is not None:
+        address.update(snapshot_hash.encode('ascii'))
+    relative = ('exports/batch-admin-' if technical else 'exports/batch-') + address.hexdigest()[:24] + suffix
     candidate = {'path': relative, 'name': filename, 'type': 'file',
                  'mime_type': mime_type}
     with TemporaryDirectory(prefix='batch-export-') as tmp:

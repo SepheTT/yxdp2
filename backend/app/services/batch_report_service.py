@@ -44,21 +44,45 @@ def report_identity(report, schema, *, kind=None):
                 requirement=_custom_requirement(schema) if kind == 'check_items' else report_requirement(schema))
 
 
-def _check_items_snapshot_matches(conn, row, contract, profile, *, user_id, row_count, snapshot_hash, lock_children=False):
+def _matching_check_items_snapshot(conn, row, contract, profile, *, user_id, row_count, snapshot_hash, lock_children=False):
     from app.services.check_items_batch_report import read_summary
 
     try:
         summary = read_summary(conn, row, contract, profile, user_id=user_id, lock_children=lock_children)
     except ResultViewError:
-        return False
-    return len(summary.objects) == row_count and summary.snapshot_hash == snapshot_hash
+        return None
+    return summary if len(summary.objects) == row_count and summary.snapshot_hash == snapshot_hash else None
 
 
-def _check_items_report_matches(conn, row, schema, profile, report, *, user_id, lock_children=False):
-    return (bool(report) and report['status'] == 'done' and _terminal(row)
-            and not _request_precedes_end(report, row, 'check_items')
-            and _check_items_snapshot_matches(conn, row, schema['result_contract'], profile, user_id=user_id,
-                row_count=report['row_count'], snapshot_hash=report['snapshot_hash'], lock_children=lock_children))
+def _matching_check_items_report(conn, row, schema, profile, report, *, user_id, lock_children=False):
+    if not report or report['status'] != 'done' or not _terminal(row) or _request_precedes_end(report, row, 'check_items'):
+        return None
+    return _matching_check_items_snapshot(conn, row, schema['result_contract'], profile, user_id=user_id,
+        row_count=report['row_count'], snapshot_hash=report['snapshot_hash'], lock_children=lock_children)
+
+
+def download_scope_reviews(conn, run_id, filename, path, *, user_id, role):
+    """Overlay reviews only on a snapshot bound to the child revisions being read."""
+    _, schema, profile = _parent(conn, run_id, user_id=user_id, role=role)
+    if _report_kind(schema, profile) != 'check_items':
+        return None
+    # Use the same lock order as report finalization. Hold the child revisions
+    # steady until the review projection has also been read.
+    parent = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR SHARE', (run_id,))
+    report = fetch_one(conn, 'SELECT * FROM batch_reports WHERE parent_run_id=%s FOR SHARE', (run_id,))
+    if not parent or not report or filename not in (report['docx_path'], report['xlsx_path']):
+        return None
+    if report.get('failure_code') == 'custom_sections_failed':
+        report = dict(report, status='done')
+    summary = _matching_check_items_report(conn, parent, schema, profile, report, user_id=user_id, lock_children=True)
+    if summary is None:
+        return None
+    verified_children = {version[0] for version in summary.child_versions if len(version) == 5 and version[4]}
+    if not verified_children:
+        return None
+
+    from app.services.result_item_review_service import batch_scope_export
+    return batch_scope_export(conn, run_id, path, user_id=user_id, role=role, verified_children=verified_children)
 
 
 def report_matches(conn, run_id, *, user_id, role, require_confirmation=True, lock=False):
@@ -71,7 +95,7 @@ def report_matches(conn, run_id, *, user_id, role, require_confirmation=True, lo
         row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR SHARE', (run_id,))
     report = fetch_one(conn, 'SELECT * FROM batch_reports WHERE parent_run_id=%s' + (' FOR SHARE' if lock else ''), (run_id,))
     if kind == 'check_items':
-        if not _check_items_report_matches(conn, row, schema, profile, report, user_id=user_id, lock_children=lock):
+        if not _matching_check_items_report(conn, row, schema, profile, report, user_id=user_id, lock_children=lock):
             return False
     else:
         if not report or report.get('status') != 'done' or not _terminal(row) or _request_precedes_end(report, row, kind):
@@ -106,7 +130,7 @@ def confirm_report(conn, run_id, *, user_id, role):
     # Serialize confirmation against regeneration and continuation.
     row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR UPDATE', (run_id,))
     report = fetch_one(conn, 'SELECT * FROM batch_reports WHERE parent_run_id=%s FOR UPDATE', (run_id,))
-    current = (_check_items_report_matches(conn, row, schema, profile, report, user_id=user_id, lock_children=True)
+    current = (_matching_check_items_report(conn, row, schema, profile, report, user_id=user_id, lock_children=True)
                if kind == 'check_items' else report_matches(conn, run_id, user_id=user_id, role=role, require_confirmation=False))
     if not current:
         raise ResultViewError('batch_report_review_stale', 409)
@@ -257,7 +281,7 @@ def get_report(conn, run_id, *, user_id, role, include_details=False):
     report = fetch_one(conn, 'SELECT * FROM batch_reports WHERE parent_run_id=%s', (run_id,))
     if kind == 'check_items' and report:
         if report['status'] == 'done' or report.get('failure_code') == 'custom_sections_failed':
-            if not _check_items_report_matches(conn, row, schema, profile, dict(report, status='done'), user_id=user_id):
+            if not _matching_check_items_report(conn, row, schema, profile, dict(report, status='done'), user_id=user_id):
                 report = dict(status='failed', reason=STALE_REPORT, failure_code='batch_report_stale')
         elif not _terminal(row) or report['status'] == 'not_supported' or _request_precedes_end(report, row, kind):
             report = None
@@ -589,8 +613,8 @@ def _finish_check_items_report(run_id, claimed, terminal_stamp, owner, contract,
     with get_conn() as conn:
         # The existing registration call commits each content-addressed file.
         docx = register_export(conn, run_id, report_doc, user_id=owner.user_id, role=owner.role,
-                               filename='汇总报告.docx', mime_type=DOCX_MIME)
-        xlsx = register_export(conn, run_id, data, user_id=owner.user_id, role=owner.role)
+                               filename='汇总报告.docx', mime_type=DOCX_MIME, snapshot_hash=digest)
+        xlsx = register_export(conn, run_id, data, user_id=owner.user_id, role=owner.role, snapshot_hash=digest)
     artifact_root = get_settings().storage_root / 'artifacts' / run_id
     with get_conn() as conn:
         parent = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR SHARE', (run_id,))
@@ -598,7 +622,7 @@ def _finish_check_items_report(run_id, claimed, terminal_stamp, owner, contract,
         if (not parent or not _terminal(parent) or _terminal_stamp(parent) != terminal_stamp
                 or not live or live['status'] != 'running' or live['started_at'] != claimed['started_at']):
             return
-        if not _check_items_snapshot_matches(conn, parent, contract, profile, user_id=owner.user_id,
+        if not _matching_check_items_snapshot(conn, parent, contract, profile, user_id=owner.user_id,
                 row_count=len(summary.objects), snapshot_hash=digest, lock_children=True):
             execute(conn, """UPDATE batch_reports SET status='failed',failure_code='batch_report_stale',
                 reason=%s,ended_at=%s WHERE parent_run_id=%s""", (STALE_REPORT, utc_now_iso(), run_id))
