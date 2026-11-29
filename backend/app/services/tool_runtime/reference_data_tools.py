@@ -36,7 +36,8 @@ SCHEMAS = {
         }, 'required': ['drugs'], 'additionalProperties': False}}},
     DRUG_LABEL_TOOL: {'type': 'function', 'function': {'name': DRUG_LABEL_TOOL,
         'description': ('查说明书：按药名（可加给药途径、规格、批准文号）先选本次运行可读的本院已确认说明书，无本院说明书时查说明书数据包。'
-                        '本院排除页影响的章节可用同批准文号的数据包文字补充。答复时保留排除页提示，使用补充文字时标明出自“说明书数据包”。'
+                        '本院有候选但产品未确定时，请先确认产品。本院排除页影响的章节可用同批准文号的数据包文字补充。'
+                        '答复时保留排除页提示，使用补充文字时标明出自“说明书数据包”。'
                         '可请求“分类路径”读取数据包收录的分类信息。'
                         '带 source_ref 与 content，可作依据引用；match_level 说明产品对上的程度，'
                         '“仅成分一致”不是同一产品。'
@@ -215,6 +216,7 @@ def package_sections(package, product, sections, registry, *, exact_approval=Fal
 def label_fallback(hospital, product, sections, registry):
     """Keep original windows; fill only pinned, OCR-affected hospital sections."""
     from app.services.label_library import section_aliases
+    from app.services.label_package_fallback import ocr_notices, package_query, PRODUCT_CONFIRMATION_NOTICE
 
     results = hospital['results']
     missing = [s for s in sections if not any(
@@ -223,36 +225,25 @@ def label_fallback(hospital, product, sections, registry):
     matched = hospital.get('matched_doc_ids') or []
     has_hospital = bool(matched or selected.get('selection_reason'))
     reasons = list(hospital['reason_codes'])
-    notices = {}
-    query_sections = missing
+    notices = ocr_notices(hospital, sections)
     if has_hospital:
         reasons.extend('label_section_missing:' + s for s in missing)
-        excluded = hospital.get('ocr_excluded_sections', {})
-        for section in missing:
-            pages = sorted({page for alias in section_aliases(section) for page in excluded.get(alias, [])})
-            if pages:
-                locations = '、'.join(map(str, pages))
-                notices[section] = f'本院说明书第 {locations} 页识别不可靠，影响「{section}」。请核对原件或上传清晰版。'
-        query_sections = []
-        if notices:
-            candidate = next((c['product'] for c in selected['candidates'] if c['doc_id'] in matched), {})
-            approval = candidate.get('approval_number')
-            if approval:
-                product = dict(name=candidate.get('generic_name'), approval_number=approval)
-                query_sections = list(notices)
     fallback, package = [], None
-    if query_sections:
+    query = package_query(hospital, product, sections, allow_unmatched=bool(missing))
+    if query:
+        query_product, query_sections, exact = query
         package, package_reasons = label_package()
         if package is not None:
-            fallback, package_reasons = package_sections(package, product, query_sections, registry,
-                                                         exact_approval=has_hospital)
+            fallback, package_reasons = package_sections(package, query_product, query_sections, registry,
+                                                         exact_approval=exact)
+        if exact:
             for hit in fallback:
-                if has_hospital:
-                    section = hit['section_name']
-                    hit['notice'] = notices[section] + '该节补充文字来自说明书数据包（批准文号一致）。'
-                    notices[section] = hit['notice']
+                section = hit['section_name']
+                hit['notice'] = notices[section] + '该节补充文字来自说明书数据包（批准文号一致）。'
+                notices[section] = hit['notice']
         reasons.extend(package_reasons)
     return dict(results=[*results, *fallback], reason_codes=list(dict.fromkeys(reasons)),
+                **({'notice': PRODUCT_CONFIRMATION_NOTICE} if 'needs_product_confirmation' in reasons else {}),
                 **({'package_version': package.version} if package is not None else {}),
                 **({'ocr_notices': list(notices.values())} if notices else {}))
 

@@ -4,10 +4,13 @@ import os
 import re
 import sqlite3
 
-from app.core.database import fetch_all
+from app.core.database import fetch_all, loads_json
 from app.retrieval.linearrag.medical_ner import extract_entities
 from app.retrieval.linearrag.drug_normalizer import normalize_query_drug_terms
 from app.services import label_library
+from app.services.label_package_fallback import (
+    ocr_location_limits, ocr_notices, package_query, PRODUCT_CONFIRMATION_NOTICE,
+)
 from app.services.material_blocks import label_catalog
 
 POLICY = 'label-qa-source/v1'
@@ -94,15 +97,20 @@ def recognize_names(question, package, *, limit_hits=None):
     return names[:MAX_DRUGS]
 
 
-def _hospital_sources(conn, delivered_units, sections):
+def _hospital_sources(conn, delivered_units):
+    from app.services.document_identity_extractor import live_sections
+    from app.services.document_ocr_quality import unreliable_pages
+
     ids = list(dict.fromkeys(u.get('doc_id') for u in delivered_units
                             if u.get('doc_id') and u.get('source_type') != SOURCE_TYPE))
     if not ids:
-        return set(), {}
-    rows = fetch_all(conn, '''SELECT d.*,f.file_sha256 FROM kb_documents d
+        return {}, {}
+    rows = fetch_all(conn, '''SELECT d.*,f.file_sha256,p.ocr_quality_json AS _active_ocr_quality
+        FROM kb_documents d
         LEFT JOIN files f ON f.file_id=d.source_file_id
+        LEFT JOIN document_parse_runs p ON p.source_document_id=d.doc_id AND p.parse_run_id=d.active_parse_run_id
         WHERE d.doc_id=ANY(%s) AND d.doc_type='drug_label' ''', (ids,))
-    names, unconfirmed = set(), {}
+    confirmed, unconfirmed = {}, {}
     for row in rows:
         if row.get('doc_type') != 'drug_label':
             continue
@@ -112,7 +120,8 @@ def _hospital_sources(conn, delivered_units, sections):
             continue
         reason = label_catalog.qualifies(row, conn)
         card = row.get('identity_card_json') or row.get('identity_card_draft_json') or {}
-        name = (card.get('product') or {}).get('generic_name')
+        product = card.get('product') or {}
+        name = product.get('generic_name')
         if not name:
             continue
         if reason is not None:
@@ -120,12 +129,30 @@ def _hospital_sources(conn, delivered_units, sections):
                 drug_name=name, hospital_doc_id=row['doc_id'], reason_code=reason,
                 hospital_title=delivered[0].get('doc_title') or row.get('doc_title') or name))
             continue
-        for unit in delivered:
-            if not any(section in str(unit.get('section_path') or '') or re.search(
-                    r'【' + re.escape(section) + r'】\s*\S', unit['text']) for section in sections):
-                continue
-            names.add(label_catalog.norm(name))
-    return names, unconfirmed
+        hospital = dict(selection=dict(selection_reason='confirmed_delivered_product',
+            candidates=[dict(doc_id=row['doc_id'], product=product)]),
+            title=delivered[0].get('doc_title') or row.get('doc_title') or name)
+        # Only the projection already read in this question can qualify for a
+        # supplement. Locate headings on the authorized projection's metadata.
+        pages = unreliable_pages(loads_json(row.get('_active_ocr_quality'), None))
+        if pages and any((u.get('parse_run_id'), u.get('projection_id')) ==
+                         (row['active_parse_run_id'], row['active_retrieval_projection_id']) for u in delivered):
+            affected, unattributed = ocr_location_limits(live_sections(conn, row), pages)
+            hospital.update(ocr_excluded_sections=affected, ocr_unattributed_pages=unattributed)
+        confirmed.setdefault(name, []).append(hospital)
+    return confirmed, unconfirmed
+
+
+def _matching_hospital_products(name, confirmed):
+    base, form, _ = label_catalog.name_form(name)
+    choices = []
+    for label_name, candidates in confirmed.items():
+        label_base, label_form, _ = label_catalog.name_form(label_name)
+        if base == label_base or base == label_catalog.name_family(label_base):
+            choices.extend(candidate for candidate in candidates if not form or form == (
+                label_catalog.canonical_form(candidate['selection']['candidates'][0]['product'].get('dosage_form'))
+                or label_form))
+    return choices
 
 
 def _parts(package, label_id, section):
@@ -153,6 +180,10 @@ def _unit(package, candidate, *, length):
     title = candidate['title']
     if candidate.get('hospital_pairings'):
         metadata.update(version_label=PACKAGE_VERSION_LABEL, answer_guidance=PAIRED_ANSWER_GUIDANCE)
+        title += f'（{PACKAGE_VERSION_LABEL}）'
+    if candidate.get('query_approval_number'):
+        metadata.update(version_label=PACKAGE_VERSION_LABEL,
+            answer_guidance='本节补充文字来自说明书数据包（批准文号一致）。' + candidate['hospital_ocr_notice'])
         title += f'（{PACKAGE_VERSION_LABEL}）'
     identity = f"label:{package.version}:{label_id}#{section}:{item_no}"
     return dict(source_type=SOURCE_TYPE, source_metadata=metadata, source_identity=metadata.copy(),
@@ -210,7 +241,7 @@ def _read_sources(conn, *, frozen, delivered_units, pair_hospital_versions=True)
         return [], trace
     sections = label_library.qa_sections(frozen['question'])
     try:
-        hospital, unconfirmed = _hospital_sources(conn, delivered_units, sections)
+        hospital, unconfirmed = _hospital_sources(conn, delivered_units)
     except Exception:
         # No unverified hospital identity may suppress or authorize an alternative.
         trace['reason_codes'].append('hospital_identity_unavailable')
@@ -218,29 +249,40 @@ def _read_sources(conn, *, frozen, delivered_units, pair_hospital_versions=True)
     candidates = []
     from app.services.runtime_limit_visibility import safe_prefix_hit as prefix_hit
     for target_index, name in enumerate(names):
-        found = package.find({'name': name}, sections)
+        choices = _matching_hospital_products(name, hospital)
+        if len(choices) > 1:
+            trace['reason_codes'].append('needs_product_confirmation')
+            trace.setdefault('product_notices', []).append(f'{name}。{PRODUCT_CONFIRMATION_NOTICE}')
+            continue
+        local = choices[0] if choices else {}
+        notices = ocr_notices(local, sections, document=f"本院说明书《{local['title']}》" if local else '本院说明书')
+        if notices:
+            trace.setdefault('ocr_notices', []).extend(notices.values())
+        query = package_query(local, {'name': name}, sections)
+        if not query:
+            trace['reason_codes'].append('hospital_confirmed_source_delivered')
+            continue
+        product, drug_sections, exact = query
+        found = package.find(product, drug_sections, **({'exact_approval': True} if exact else {}))
         # A delivered section that only points elsewhere ("请参见【用法用量】") brings that section along.
-        wanted = list(sections)
-        for result in found['results'][:MAX_SECTIONS]:
-            wanted += [ref for ref in label_library.section_references(result['text']) if ref not in wanted]
-        drug_sections = sections
-        if wanted != sections:
-            drug_sections = wanted
-            found = package.find({'name': name}, drug_sections)
+        if not exact:
+            wanted = list(sections)
+            for result in found['results'][:MAX_SECTIONS]:
+                wanted += [ref for ref in label_library.section_references(result['text']) if ref not in wanted]
+            if wanted != sections:
+                drug_sections = wanted
+                found = package.find(product, drug_sections)
         trace['reason_codes'].extend(found['reason_codes'])
         pairings = []
         if found['selection']:
-            product = package.conn.execute('SELECT generic_name FROM labels WHERE label_id=?',
+            chosen = package.conn.execute('SELECT generic_name FROM labels WHERE label_id=?',
                                             (found['selection']['label_id'],)).fetchone()
-            if product and label_catalog.norm(product['generic_name']) in hospital:
-                trace['reason_codes'].append('hospital_confirmed_source_delivered')
-                continue
-            if product and pair_hospital_versions:
-                pairings = unconfirmed.get(label_catalog.norm(product['generic_name']), [])
+            if chosen and pair_hospital_versions and not exact:
+                pairings = unconfirmed.get(label_catalog.norm(chosen['generic_name']), [])
         results = found['results']
         if sections == list(label_library.QA_DEFAULT_SECTIONS):
             results = sorted(results, key=lambda r: len(r['text']))
-        section_limit = MAX_SECTIONS + len(drug_sections) - len(sections)
+        section_limit = MAX_SECTIONS + max(0, len(drug_sections) - len(sections))
         trace['limit_hits'].extend(prefix_hit(key='reference.sections', original=len(results),
             delivered=min(len(results), section_limit), maximum=section_limit, unit='units',
             scope=dict(target_index=target_index)))
@@ -249,7 +291,9 @@ def _read_sources(conn, *, frozen, delivered_units, pair_hospital_versions=True)
                 if text.strip():
                     candidates.append(dict(label_id=result['locator']['label_id'], section=result['section'],
                         item_no=item_no, match_level=result['locator']['level'], title=result['title'],
-                        query_name=name, selected_sections=drug_sections,
+                        query_name=product['name'], selected_sections=drug_sections,
+                        **(dict(query_approval_number=product['approval_number'],
+                            hospital_ocr_notice=notices[result['section']]) if exact else {}),
                         **({'hospital_pairings': pairings} if pairings else {})))
     # The same text found through two names keeps its strongest match level, never the weaker one.
     rank = {level: n for n, level in enumerate(label_library.LEVEL_LABEL)}
@@ -309,7 +353,13 @@ def revalidate_source(unit, *, snapshot, actor):
             candidate['hospital_pairings'] = metadata['hospital_pairings']
         # Product titles and matching must resolve from this package, not from
         # a stored display title. No PDF identity is fabricated for these rows.
-        found = package.find({'name': candidate['query_name']}, candidate['selected_sections'])
+        product = {'name': candidate['query_name']}
+        if 'query_approval_number' in metadata:
+            candidate.update(query_approval_number=metadata['query_approval_number'],
+                             hospital_ocr_notice=metadata['hospital_ocr_notice'])
+            product['approval_number'] = candidate['query_approval_number']
+        found = package.find(product, candidate['selected_sections'],
+                             **({'exact_approval': True} if 'approval_number' in product else {}))
         matching = [r for r in found['results'] if r['locator']['label_id'] == candidate['label_id']
                     and r['section'] == candidate['section']]
         if (not matching or candidate['title'] != matching[0]['title'] or
@@ -325,7 +375,7 @@ def revalidate_source(unit, *, snapshot, actor):
 
 def public_metadata(unit):
     metadata = unit['source_metadata']
+    guidance = {k: metadata[k] for k in ('version_label', 'hospital_pairings', 'answer_guidance') if k in metadata}
     return dict(source_type=SOURCE_TYPE, match_label=metadata['match_label'],
-        **({'source_metadata': {k: metadata[k] for k in (
-            'version_label', 'hospital_pairings', 'answer_guidance')}} if metadata.get('hospital_pairings') else {}),
+        **({'source_metadata': guidance} if guidance else {}),
         package_version=metadata['package_version'], data_license=metadata['data_license'])

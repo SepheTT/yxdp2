@@ -200,6 +200,41 @@ class LookupTests(unittest.TestCase):
         self.assertEqual(answer, dict(results=[dict(title='资料一〔本院已确认说明书〕', section='用法用量',
             page_no=2, text='本院原文', source_ref='receipt1', locator=dict(provider='hospital', level='hospital', doc_id='doc1'))], reason_codes=[]))
 
+    def test_selected_product_ocr_supplement_requires_same_approval(self):
+        package = self.package(record())
+        original = dict(doc_title='本院原件', section_name='用法用量', page_no=1, content='本院原文',
+                        source_ref='original', doc_id='d')
+        for case, approval, local_sections, damaged in (
+                ('完整本院', 'H00000001', [dict(original, section_complete=True)], False),
+                ('普通缺章', 'H00000001', [], False),
+                ('受损同号', '国药准字H00000001', [], True),
+                ('受损异号', 'H00000099',
+                 [dict(original, section_complete=False, excluded_page_numbers=[2])], True)):
+            selection = dict(selection_reason='unique_exact_product',
+                candidates=[dict(doc_id='d', product=dict(generic_name='甲药片', approval_number=approval))])
+            local = dict(results=local_sections, reason_codes=[], matched_doc_ids=['d'], selection=selection,
+                         ocr_excluded_sections={'用法用量': [2]} if damaged else {})
+            with self.subTest(case=case):
+                result = labels.provider(hospital=Mock(return_value=local), package=package)(
+                    {'name': '甲药片'}, {'sections': ['用法用量']})
+                self.assertEqual([hit['locator']['level'] for hit in result['results']],
+                                 ['hospital'] * len(local_sections) + (['approval'] if case == '受损同号' else []))
+                self.assertEqual(bool(result.get('ocr_notices')), damaged)
+                if case == '受损异号':
+                    hit, = result['results']
+                    self.assertFalse(hit['section_complete'])
+                    self.assertEqual(hit['locator']['excluded_page_numbers'], [2])
+                    notice = result['ocr_notices'][0]
+                    warnings = []
+                    delivered, gaps = basis.collect(targets=[('c1', 'u1')],
+                        units=[Unit('u1', 'g1', '条目', {'药名': '甲药片'}, {})],
+                        groups=[Group('g1', '组', ('u1',))],
+                        check_items=[CheckItem('c1', '检查', '核对', 's1', ('drug_label',))],
+                        tool_bindings={'drug_label': {'name': '药名'}}, tool_options={},
+                        providers={'drug_label': lambda *_: result}, kb_search=lambda *_: [], warnings=warnings)
+                    self.assertEqual((gaps['source_notices'], warnings), ({'u1': [notice]}, [notice]))
+                    self.assertEqual(delivered[0].locator['excluded_page_numbers'], [2])
+
     def test_hospital_failure_falls_back_and_preserves_reasons(self):
         package = self.package(record())
         hospital = Mock(return_value=dict(results=[], reason_codes=['label_catalog_scope_unavailable']))

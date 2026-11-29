@@ -4,11 +4,12 @@ from dataclasses import asdict
 import json
 
 
-def read(conn, doc, sections, scope_now, *, section_locations=None, excluded_sections=None):
+def read(conn, doc, sections, scope_now, *, section_locations=None, ocr_limits=None):
     from app.core.database import loads_json
     from app.services.document_ocr_quality import unreliable_pages
     from app.services.material_blocks.label_sections import PRIORITY, DOSE, PEDIATRIC
     from app.services.label_library import section_aliases
+    from app.services.label_package_fallback import ocr_location_limits
     from app.services.material_blocks import label_catalog as cards
     from app.services.document_retrieval_gateway import fetch_evidence
     from app.services.document_retrieval_projection_service import chunk_text_hash
@@ -37,6 +38,7 @@ def read(conn, doc, sections, scope_now, *, section_locations=None, excluded_sec
         cache[key] = (live['identity_card_json'].get('sections',[]) if not excluded and projection_matches(
             live['identity_card_json'].get('source_snapshot'),live) else live_sections(conn,live))
     ordered = sorted(cache[key],key=lambda s: PRIORITY.index(s['section_name']) if s['section_name'] in PRIORITY else len(PRIORITY))
+    verified = []
     windows,reasons = [],[]
     for section in ordered:
         name = section['section_name']
@@ -82,8 +84,18 @@ def read(conn, doc, sections, scope_now, *, section_locations=None, excluded_sec
         else:
             if identity not in scope_now().canonical_scopes:
                 raise ValueError('label_access_denied')
-            if excluded_pages and excluded_sections is not None:
-                excluded_sections.setdefault(name, set()).update(excluded_pages)
+            if excluded_pages:
+                verified.append(section)
             if not section.get('heading_only'):
                 windows.extend(pending)
+    if excluded and ocr_limits is not None:
+        # Unrequested anchored sections account for their own pages. A failed
+        # verification of a requested anchor cannot establish its attribution.
+        other = [section for section in ordered if section['section_name'] not in wanted]
+        _, unattributed = ocr_location_limits([*verified, *other], excluded)
+        affected, _ = ocr_location_limits(verified, excluded)
+        if affected:
+            ocr_limits['ocr_excluded_sections'] = affected
+        if unattributed:
+            ocr_limits['ocr_unattributed_pages'] = unattributed
     return windows,reasons

@@ -25,6 +25,7 @@ def read(conn, actor, rows, declaration, *, check=lambda:None):
     from app.services.document_retrieval_gateway import AuthorizationContext, RequestedScope, resolve_retrieval_scope
     from app.services.tool_runtime import reference_data_tools as tools
     from app.services.label_library import section_aliases
+    from app.services.label_package_fallback import affected_sections, ocr_notices, package_query
     from app.services.material_blocks.transaction import bounded_lock_wait
     frozen = dict(fact_preparation=dict(classifications=[declaration],source_sets=[],value_sets={}),
         classification_request_contract=NAME_INFERENCE_CONTRACT)
@@ -51,6 +52,8 @@ def read(conn, actor, rows, declaration, *, check=lambda:None):
         if blocked.intersection(choice['reason_codes']):
             identity['gap_codes'] = list(choice['reason_codes']);continue
         selected = choice['candidates']
+        ocr_limits = {}
+        affected = {}
         if choice.get('selection_reason') and len(selected)==1:
             doc = next(d for d in documents if d['doc_id']==selected[0]['doc_id'])
             def scope_now():
@@ -58,11 +61,12 @@ def read(conn, actor, rows, declaration, *, check=lambda:None):
                 return resolve_retrieval_scope(conn,AuthorizationContext(kind='user_chat',actor_user_id=actor),
                     RequestedScope(requested_doc_ids=(doc['doc_id'],)))
             with bounded_lock_wait(conn):
-                windows,reasons = read_card(conn,doc,lookup['sections'],scope_now)
+                windows,reasons = read_card(conn,doc,lookup['sections'],scope_now,ocr_limits=ocr_limits)
             identity['sources'].extend(_window(w['text'],w['physical'],complete=w['section_complete'],
                 excluded_pages=w.get('excluded_page_numbers')) for w in windows)
             identity['gap_codes'].extend(reasons)
-            remaining = [s for s in lookup['sections'] if not any(
+            affected = affected_sections(ocr_limits, lookup['sections'])
+            remaining = [s for s in lookup['sections'] if s not in affected and not any(
                 w['provenance']['section_name'] in section_aliases(s) for w in identity['sources'])]
             if remaining and (cards.legacy_matching() or can_try_package(identity['gap_codes'])):
                 from app.services.packet_classification_reader import read_windows
@@ -73,14 +77,19 @@ def read(conn, actor, rows, declaration, *, check=lambda:None):
                     if section['state'] not in ('ready','missing') for code in section['reason_codes'])
         elif not cards.legacy_matching():
             identity['gap_codes'].extend(choice['reason_codes'])
-        missing = [s for s in lookup['sections'] if not any(
-            w['provenance']['section_name'] in section_aliases(s) for w in identity['sources'])]
-        if missing and (cards.legacy_matching() or can_try_package(identity['gap_codes'])):
+        notices = ocr_notices(ocr_limits, lookup['sections'])
+        if notices:
+            identity['ocr_notices'] = list(notices.values())
+        query = package_query(dict(selection=choice, reason_codes=identity['gap_codes'], **ocr_limits),
+            product, lookup['sections'], allow_unmatched=can_try_package(identity['gap_codes']))
+        if query:
+            query_product, query_sections, exact = query
             package,reasons = tools.label_package()
             if package is not None:
                 pin = dict(package_version=package.version,sqlite_sha256=package.sqlite_sha256,
                     manifest_hash=digest(json.loads(package._cache_key[1])))
-                found = package.find(product,missing)
+                found = package.find(query_product, query_sections,
+                                     **({'exact_approval': True} if exact else {}))
                 reasons = found['reason_codes']
                 for hit in found['results']:
                     check()
@@ -89,7 +98,8 @@ def read(conn, actor, rows, declaration, *, check=lambda:None):
                     label = hit['locator']['label_id']
                     physical = dict(document_id=f'label:{package.version}:{label}',chunk_id=f"{label}#{hit['section']}",
                         page_no=None,start=0,end=len(hit['text']),section_name=hit['section'],**pin)
-                    identity['sources'].append(_window(hit['text'],physical,provider='package',package=pin))
+                    identity['sources'].append(_window(hit['text'],physical,provider='package',package=pin,
+                        excluded_pages=affected.get(hit['section']) if exact else None))
             identity['gap_codes'].extend(reasons)
         if not identity['sources']:
             identity['gap_codes'].append('source_retrieval_no_hit')

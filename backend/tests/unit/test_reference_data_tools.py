@@ -230,6 +230,12 @@ class RecordReferenceFallbackTests(unittest.TestCase):
         hospital = dict(results=[dict(section_name='适应症', content='本院原文', source_ref='s1')], reason_codes=[], selection={})
         self.assertEqual(self.read(hospital)['results'], hospital['results'])
 
+    def test_unresolved_hospital_product_does_not_return_package(self):
+        result = self.read(dict(results=[], selection={'candidates': [{}, {}]},
+                                reason_codes=['needs_product_confirmation']))
+        self.assertEqual(result['results'], [])
+        self.assertIn('确认产品', result['notice'])
+
     def test_selected_hospital_missing_section_keeps_reason_when_package_unavailable(self):
         hospital = dict(results=[], matched_doc_ids=['d'], reason_codes=[],
             ocr_excluded_sections={'适应症': [2]}, selection={'candidates': [
@@ -263,6 +269,29 @@ class ConfirmedLabelToolTests(unittest.TestCase):
         load.assert_not_called()
         self.assertIn('label_section_missing:适应症', out['reason_codes'])
         self.assertFalse(out['results'])
+
+    def test_equivalent_approval_numbers_and_ambiguous_confirmed_products(self):
+        from tests.unit.test_label_catalog import document
+        doc = document(name='合成药片', text='【适应症】合成本院原文。')
+        doc[0]['card']['product']['approval_number'] = '国药准字H20000079'
+        from app.services.document_identity_extractor import digest
+        doc[0]['card_hash'] = digest(doc[0]['card'])
+        for approval in ('国药准字H20000079', 'H20000079'):
+            args = dict(name='合成药片', approval_number=approval, sections=['适应症'])
+            with self.subTest(approval=approval), self.hospital([doc], args) as reader:
+                [hit] = self.read(reader, args)['results']
+                self.assertEqual(hit['provider'], 'hospital')
+        args = dict(name='合成药片', approval_number='进口药品注册证号H20000079', sections=['适应症'])
+        with self.hospital([doc], args) as reader:
+            result = self.read(reader, args)
+        self.assertEqual(result['results'][0]['provider'], 'package')
+        self.assertIn('no_exact_product_label', result['reason_codes'])
+        args = dict(name='合成药片', sections=['适应症'])
+        with self.hospital([doc, document('other', name='合成药片', manufacturer='乙厂')], args) as reader:
+            result = self.read(reader, args)
+        self.assertEqual(len(result['selection']['candidates']), 2)
+        self.assertEqual(result['results'], [])
+        self.assertIn('确认产品', result['notice'])
     @contextmanager
     def hospital(self, docs, args):
         from tests.unit.test_label_catalog import reader_fixture
@@ -339,15 +368,17 @@ class ConfirmedLabelToolTests(unittest.TestCase):
         from app.services import document_retrieval_gateway as gateway
         from app.services.document_version_scope_service import CanonicalDocumentScope
 
-        for body, approval, excluded in (
-                ('本院可核部分。', '国药准字H00000001', True),
-                ('', '国药准字H00000001', True),
-                ('本院可核部分。', '国药准字H00000002', True),
-                ('本院可核部分。', None, True),
-                ('本院完整正文。', '国药准字H00000001', False)):
-            with self.subTest(body=body, approval=approval, excluded=excluded), fitz.open() as pdf:
-                for page_text in ('【用法用量】本院用法。\n【适应症】' + body,
-                                  '第二页合成内容。', '【禁忌】本院禁忌。'):
+        for body, approval, excluded, last_heading in (
+                ('本院可核部分。', '国药准字H00000001', True, '禁忌'),
+                ('', '国药准字H00000001', True, '禁忌'),
+                ('本院可核部分。', '国药准字H00000002', True, '禁忌'),
+                ('本院可核部分。', None, True, '禁忌'),
+                ('本院可核部分。', '国药准字H00000001', True, '适应症'),
+                ('本院完整正文。', '国药准字H00000001', False, '禁忌'),
+                (None, '国药准字H00000001', True, '用法用量')):
+            with self.subTest(body=body, approval=approval, excluded=excluded, last=last_heading), fitz.open() as pdf:
+                first_page = '【用法用量】本院用法。\n【适应症】' + body if body is not None else '无可核标题。'
+                for page_text in (first_page, '第二页合成内容。', f'【{last_heading}】第三页可核原文。'):
                     pdf.new_page().insert_text((30, 50), page_text, fontname='china-s')
                 with fitz.open(stream=pdf.tobytes(), filetype='pdf') as reopened:
                     ir = chapter_ir(*(page.get_text().strip() for page in reopened))
@@ -378,9 +409,14 @@ class ConfirmedLabelToolTests(unittest.TestCase):
                 if excluded:
                     self.assertNotIn('第二页合成内容', ''.join(h['content'] for h in originals))
                     self.assertIn('第 2 页', out['ocr_notices'][0])
-                if excluded and not body:
+                if excluded and body == '':
                     self.assertNotIn('适应症', [h['section_name'] for h in originals])
-                if excluded and approval == '国药准字H00000001':
+                if last_heading == '适应症':
+                    self.assertEqual({h['page_no'] for h in originals if h['section_name'] == '适应症'}, {1, 3})
+                if body is None:
+                    self.assertIn('章节尚未核实', out['ocr_notices'][0])
+                    self.assertNotIn('适应症', out['ocr_notices'][0])
+                if excluded and body is not None and approval == '国药准字H00000001':
                     [hit] = supplements
                     self.assertEqual((hit['section_name'], hit['content'], hit['source'], hit['match_level']),
                                      ('适应症', '合成适应症原文', '说明书数据包', '批准文号一致'))

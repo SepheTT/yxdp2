@@ -22,14 +22,17 @@ SECTION_FIELDS = (
 IDENTITY_FIELDS = ('通用名称', '商品名称', '英文名称', '企业名称', '持有人名称',
                    '剂型', '来源URL', '抓取时间', '核准日期', '说明书修订日期')
 CLASS_FIELDS = ('一级分类', '二级分类', '三级分类', '成分')
-EXCEL_APPROVAL = re.compile(
-    r'(?<![A-Z0-9])(?:(国药准字|进口药品注册证号|医药产品注册证号|分装批准文号)[：:\s]*)?'
-    r'([A-Z]{1,2}\s*[0-9]{8})(?![A-Z0-9])', re.I)
+BARE_APPROVAL_PREFIXES = frozenset({'H', 'Z', 'S', 'B', 'J', 'X', 'HC', 'HJ', 'SJ', 'ZJ', 'SC', 'ZC'})
+APPROVAL_LIST_SEPARATOR = re.compile(r'[\s,、/]*(?:[及和与]\s*)?(?:\(\d+\)\s*)?')
+OTHER_IDENTIFIER = r'注册标准|执行标准|标准号|标准编号|批号|批件号|备案号|受理号|许可证号|医疗器械注册'
 
 
 def _version(main):
+    merged_ids = main.get('合并来源记录ID')
+    if merged_ids is not None and not isinstance(merged_ids, str):
+        merged_ids = json.dumps(merged_ids, ensure_ascii=False)
     return (main.get('版本组'), {'是': 1, '否': 0}.get(main.get('是否主版本')),
-            main.get('合并来源记录ID'))
+            merged_ids)
 
 
 def _export_records(source, source_info):
@@ -73,13 +76,30 @@ def _cell(value):
 
 
 def _excel_approvals(text):
+    from app.services.label_approval import APPROVAL_PREFIX
+
+    tokens = re.compile(
+        rf'(?<![A-Z0-9])(?:(?P<kind>{APPROVAL_PREFIX})[\]】》\s:]*)?'
+        r'(?P<value>(?P<letters>[A-Z]{1,2})\s*[0-9]{8})(?![A-Z0-9])', re.I)
     seen = set()
-    for match in EXCEL_APPROVAL.finditer(unicodedata.normalize('NFKC', text or '')):
-        kind, value = match.groups()
-        normalized = _approval_number(value, kind)
-        if normalized not in seen:
-            seen.add(normalized)
-            yield len(seen), None, kind, value, (kind or '') + value
+    for clause in re.split(r'[;。]+', unicodedata.normalize('NFKC', text or '')):
+        end, approvals = 0, True
+        for match in tokens.finditer(clause):
+            kind, value, letters = match.group('kind', 'value', 'letters')
+            context = clause[end:match.start()]
+            end = match.end()
+            if kind:
+                approvals = not re.search(OTHER_IDENTIFIER, context)
+            elif not APPROVAL_LIST_SEPARATOR.fullmatch(context):
+                approvals = bool(re.fullmatch(r'[\s,、]*(?:【|\[)?(?:药品)?批准文号[】\]\s:]*', context))
+            if not kind and re.match(rf'\s*[(\[【](?:{OTHER_IDENTIFIER})', clause[end:]):
+                approvals = False
+            if not approvals or (not kind and letters.upper() not in BARE_APPROVAL_PREFIXES):
+                continue
+            normalized = _approval_number(value, kind)
+            if normalized not in seen:
+                seen.add(normalized)
+                yield len(seen), None, kind, value, (kind or '') + value
 
 
 def _excel_records(sources):

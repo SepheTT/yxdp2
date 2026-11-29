@@ -231,6 +231,74 @@ class PackageTest(unittest.TestCase):
                                  '--package-version', 'test-v1'], capture_output=True, text=True, check=True)
         self.assertEqual(json.loads(result.stdout), self.manifest()['counts'])
 
+    def test_json_and_jsonl_merged_ids_do_not_change_existing_export_fields(self):
+        record = self.records[0]
+        baseline = self.package()
+        record['主表']['合并来源记录ID'] = ['r1', 'r2']
+        for suffix in ('json', 'jsonl'):
+            with self.subTest(format=suffix):
+                source = self.root / f'merged.{suffix}'
+                source.write_text(json.dumps({'说明书': [record]} if suffix == 'json' else record))
+                out = self.root / suffix
+                build(source, out, package_version='merged-test')
+                with sqlite3.connect(out / 'labels.sqlite') as conn:
+                    merged, = conn.execute('SELECT merged_record_ids FROM labels').fetchone()
+                    self.assertEqual(json.loads(merged), ['r1', 'r2'])
+                    for table in ('labels', 'sections', 'items', 'approvals', 'specs',
+                                  'label_categories', 'label_ingredients'):
+                        actual = conn.execute(f'SELECT * FROM {table} WHERE label_id=?', ('site_a:1',)).fetchall()
+                        expected = [tuple(r) for r in baseline.conn.execute(
+                            f'SELECT * FROM {table} WHERE label_id=?', ('site_a:1',))]
+                        if table == 'labels':
+                            actual, expected = [r[:-1] for r in actual], [r[:-1] for r in expected]
+                        self.assertEqual(actual, expected)
+
+    def test_excel_indexes_only_approval_numbers_and_preserves_original_column(self):
+        from openpyxl import Workbook
+        source = self.root / 'approvals.xlsx'
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = '说明书'
+        sheet.append(('来源网站', '记录ID', '通用名称', '批准文号', '是否主版本', '版本组', 'QC状态', '用法用量'))
+        cases = [
+            ('磷酸氟达拉滨片', '进口药品注册标准 JX20090049', [], ['JX20090049']),
+            ('合成甲片', 'H20000079', ['H20000079'], []),
+            ('合成乙片', '国药准字Ｈ２０００００８０', ['H20000080'], []),
+            ('合成丙片', '国药准字H20000081；进口药品注册证号：H20000082、H20000083；'
+             '执行标准：\nH20000084、H20000085；批号：H20000086；医药产品注册证号 HC20000087；'
+             'H20000088（注册标准）',
+             ['H20000081', 'H20000082', 'H20000083', 'HC20000087'],
+             ['H20000084', 'H20000085', 'H20000086', 'H20000088']),
+        ]
+        for index, (name, original, _, _) in enumerate(cases):
+            sheet.append(('site_a', str(index), name, original, '是', str(index), '通过', '合成原文'))
+        workbook.save(source)
+        build(source, self.out, package_version='approvals-test')
+        package = labels.load(self.out)
+        self.addCleanup(package.close)
+        for index, (name, original, accepted, rejected) in enumerate(cases):
+            self.assertEqual(package.section(f'site_a:{index}', '批准文号'), original)
+            for number in [*accepted, *rejected]:
+                with self.subTest(number=number):
+                    found = package.find(dict(name=name, approval_number=number), ['用法用量'], exact_approval=True)
+                    self.assertEqual(found['selection'].get('level'), 'approval' if number in accepted else None)
+
+    def test_exact_approval_does_not_mix_distinct_printed_authorities(self):
+        self.records = [self.record(str(index), '合成甲片', '通过') for index in range(3)]
+        for record, kind in zip(self.records, ('', '国药准字', '进口药品注册证号')):
+            number = kind + 'H20100631'
+            record['批准文号列表'][0].update(批准文号=number, 文号类型=kind, 原文=number)
+        self.write_source()
+        package = self.package()
+        for approval, label_id in [('H20100631', None), ('国药准字H20100631', 'site_a:1'),
+                                   ('进口药品注册证号H20100631', 'site_a:2'),
+                                   ('医药产品注册证号H20100631', None)]:
+            with self.subTest(approval=approval):
+                result = package.find(dict(name='合成甲片', approval_number=approval), ['用法用量'], exact_approval=True)
+                self.assertEqual(result['selection'].get('label_id'), label_id)
+        unmatched = package.find(dict(name='合成甲片', approval_number='医药产品注册证号H20100631'), ['用法用量'])
+        self.assertEqual(unmatched['selection']['level'], 'name')
+
     def test_excel_build_reads_all_parts_and_prefers_primary_within_match_level(self):
         from openpyxl import Workbook
 

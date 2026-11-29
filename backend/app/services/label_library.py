@@ -7,6 +7,7 @@ import re
 import sqlite3
 from threading import RLock
 
+from app.services.label_approval import approval_authority, approval_number as normalize_approval_number
 from app.services.material_blocks.label_catalog import name_form, name_family, norm, route, route_matches_form
 from app.services.label_specification import specifications_match
 
@@ -46,11 +47,6 @@ def section_references(text):
 
 def qa_sections(question):
     return [section for words, section in QA_SECTION_RULES if any(w in question for w in words)] or list(QA_DEFAULT_SECTIONS)
-
-
-def _approval_number(value):
-    number = re.sub(r'\s+', '', value).upper()
-    return re.sub(r'^(国药准字|进口药品注册证号|医药产品注册证号|分装批准文号)[:：]?', '', number)
 
 
 def _table_rows(table):
@@ -154,7 +150,7 @@ class Package:
 
     def by_approval(self, approval_number) -> list[dict]:
         """Return candidates only; matching and selection belong to the caller."""
-        number = _approval_number(approval_number)
+        number = normalize_approval_number(approval_number)
         rows = self.conn.execute('SELECT DISTINCT l.* FROM labels l JOIN approvals a '
                                  'ON a.label_id=l.label_id WHERE a.approval_number=? ORDER BY l.label_id',
                                  (number,))
@@ -184,7 +180,7 @@ class Package:
         where, params = '', []
         if q:
             pattern = '%' + q.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
-            approval = _approval_number(re.sub(r'\s+', '', q))
+            approval = normalize_approval_number(q)
             approval_pattern = '%' + approval.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
             where = """ WHERE (l.generic_name LIKE ? ESCAPE '\\' OR l.trade_name LIKE ? ESCAPE '\\'
                 OR l.english_name LIKE ? ESCAPE '\\'
@@ -294,6 +290,22 @@ class Package:
         approval_ids = {p['label_id'] for p in self.by_approval(row['approval_number'])} if row.get('approval_number') else set()
         candidates = [p for p in exact if p['label_id'] in approval_ids]
         level = 'approval'
+        if candidates:
+            number = row['approval_number']
+            wanted = approval_authority(number)
+            matched = {p['label_id'] for p in candidates}
+            authorities = {}
+            for entry in self.conn.execute('SELECT label_id,approval_type,original FROM approvals WHERE approval_number=?',
+                                           (normalize_approval_number(number),)):
+                if entry['label_id'] in matched:
+                    kind = approval_authority(entry['approval_type']) or approval_authority(entry['original'])
+                    if kind:
+                        authorities.setdefault(entry['label_id'], set()).add(kind)
+            known = set().union(*authorities.values())
+            if wanted and known - {wanted}:
+                candidates = [p for p in candidates if wanted in authorities.get(p['label_id'], set())]
+            elif not wanted and len(known) > 1:
+                return dict(results=[], reason_codes=['needs_product_confirmation'], selection={})
         if exact_approval and not candidates:
             return empty
         if not candidates:
@@ -342,7 +354,7 @@ class Package:
         approvals = [dict(r) for r in self.conn.execute('SELECT * FROM approvals WHERE label_id=? ORDER BY ordinal', (label_id,))]
         # Prefer the supplied number's printed form; otherwise keep export order.
         if level == 'approval':
-            normalized = _approval_number(row['approval_number'])
+            normalized = normalize_approval_number(row['approval_number'])
             approvals.sort(key=lambda a: a['approval_number'] != normalized)
         printed = (approvals[0]['original'] or approvals[0]['approval_number']) if approvals else '无文号'
         title = format_title(f"{chosen['generic_name']}（{chosen['manufacturer'] or '未提供'}，{printed}）", level)

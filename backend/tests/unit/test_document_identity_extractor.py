@@ -44,8 +44,7 @@ class ExtractorTests(unittest.TestCase):
         for draft in (legacy, after):
             with patch.object(qa_labels, "fetch_all", return_value=[{**sample, "identity_card_draft_json": draft}]), \
                  patch.object(label_catalog, "qualifies", return_value="label_unconfirmed"):
-                self.assertEqual(qa_labels._hospital_sources(None, [{"doc_id": "d", "text": "原文"}], ["用法用量"]),
-                                 (set(), {}))
+                self.assertEqual(qa_labels._hospital_sources(None, [{"doc_id": "d", "text": "原文"}]), ({}, {}))
             self.assertTrue(label_catalog.identities_complete([{"product": draft["product"]}],
                                                                {"name": "头孞噻肟钠注射液"}))
 

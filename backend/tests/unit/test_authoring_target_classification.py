@@ -286,6 +286,79 @@ class TargetScopeOwnerLifecycle(unittest.TestCase):
                     self.assertIn(code,run['gap_codes'])
                     load.assert_not_called()
 
+    def test_preview_and_runtime_share_selected_product_ocr_policy(self):
+        from contextlib import ExitStack, nullcontext
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from types import SimpleNamespace
+        from tests.support.packet_classification import declarations, source_rows
+        from tests.unit.test_reference_data_tools import label_package, registry
+        from app.services import authoring_target_classification_sources as preview, label_library
+        from app.services import packet_classification_sources as runtime, packet_target_selection as ledger
+        from app.services.material_blocks import label_catalog as cards, confirmed_label_windows as originals
+        from app.services.material_blocks.label_sections import LabelReader
+        from app.services.tool_runtime import reference_data_tools as tools
+
+        declaration = declarations('合成类别')[0]
+        declaration.update(purpose='target', identity_fields=['drug_name'])
+        declaration['source_lookup'].update(field_bindings={'name': 'drug_name'}, sections=['用法用量'])
+        row = source_rows()[0]
+        row['raw_fields']['drug_name'] = '合成药片'
+        text = '本院可核原文'
+        physical = dict(document_id='d', chunk_id='d:1', page_no=1, start=0, end=len(text), section_name='用法用量')
+        with TemporaryDirectory() as root:
+            package = label_library.load(label_package(Path(root)))
+            self.addCleanup(package.close)
+            for case, approval, protected, damaged in (
+                    ('完整本院', 'H00000001', True, False),
+                    ('普通缺章', 'H00000001', False, False),
+                    ('受损同号', '国药准字H00000001', True, True),
+                    ('受损异号', 'H00000002', True, True)):
+                with self.subTest(case=case), ExitStack() as stack:
+                    choice = dict(selection_reason='unique_exact_product', reason_codes=[], candidates=[
+                        dict(doc_id='d', product=dict(generic_name='合成药片', approval_number=approval))])
+                    docs = [dict(doc_id='d')]
+                    reasons = (['source_section_ocr_pages_excluded'] if damaged else
+                               [] if protected else ['section_heading_missing'])
+                    meta = dict(excluded_page_numbers=[2]) if damaged else {}
+                    limits = dict(ocr_excluded_sections={'用法用量': [2]}) if damaged else {}
+                    windows = [dict(text=text, physical=physical, section_complete=not damaged, **meta)] if protected else []
+                    for owner, key, value in [(cards, 'inventory', docs), (cards, 'incomplete_identities', []),
+                        (cards, 'setting', {}), (cards, 'catalog_choice', choice.copy()), (tools, 'label_package', (package, []))]:
+                        stack.enter_context(patch.object(owner, key, return_value=value))
+                    stack.enter_context(patch('app.services.material_blocks.transaction.bounded_lock_wait',
+                                              return_value=nullcontext()))
+                    def read_card(*args, ocr_limits, **kwargs):
+                        ocr_limits.update(limits)
+                        return windows, reasons
+                    stack.enter_context(patch.object(originals, 'read', side_effect=read_card))
+                    stack.enter_context(patch('app.services.packet_classification_reader.read_windows',
+                        return_value=([], dict(sections=[dict(state='missing', section_name='用法用量')]))))
+                    stack.enter_context(patch('app.services.packet_classification_reader.read',
+                        return_value=([], dict(sections=[dict(state='missing', section_name='用法用量')]))))
+                    refs = registry()
+                    host = SimpleNamespace(run_id='run', item_input=SimpleNamespace(conn=None, registry=refs,
+                        context={'user_id': 'u'}))
+                    hit = tools._mint(refs, document_id='d', document_name='本院', chunk_id='d:1', text=text,
+                                     channel='confirmed_label')
+                    local = [dict(section_name='用法用量', source_ref=hit, content=text, section_complete=not damaged,
+                                  physical_source=physical, **meta)] if protected else []
+                    def read_product(reader, *args):
+                        reader.documents = docs
+                        return dict(results=local, selection=choice, matched_doc_ids=['d'], reason_codes=reasons, **limits)
+                    stack.enter_context(patch.object(LabelReader, 'read_product', autospec=True, side_effect=read_product))
+                    authoring, = preview.read(None, 'u', [row], declaration)
+                    run = runtime.read(host, dict(authoring, sources=[], gap_codes=[]), {'materials': []}, lambda: None)
+                    expected = ['hospital'] * protected + (['package'] if case == '受损同号' else [])
+                    for result in (authoring, run):
+                        self.assertEqual([w['provenance']['provider'] for w in result['sources']], expected)
+                        self.assertEqual(bool(result.get('ocr_notices')), damaged)
+                        if damaged:
+                            self.assertFalse(result['sources'][0]['complete'])
+                            self.assertIn('第 2 页', result['ocr_notices'][0])
+                    self.assertEqual([ledger.stable_window_key(w) for w in authoring['sources']],
+                                     [ledger.stable_window_key(w) for w in run['sources']])
+
     def assert_target_scope_lifecycle(self, *, has_guidelines, omit_first=False, infer_member=False):
         from contextlib import ExitStack
         import json
