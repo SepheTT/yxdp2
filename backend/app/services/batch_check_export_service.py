@@ -6,6 +6,7 @@ from app.services.batch_check_service import summary
 
 STATUS_LABELS = {'success': '成功', 'partial': '部分完成', 'not_completed': '未完成检查',
                  'not_applicable': '无相关用药/不适用（检查已完成）', 'failed': '失败', 'not_run': '未运行'}
+PREPARATION_LABELS = {'preparation_pending_objects': '计算待核对象', 'preparation_pending_pairs': '计算待核检查项'}
 
 
 from app.services.batch_export_presentation import (EXCEL_CELL_LIMIT, TRUNCATED_NOTE, text_cell,
@@ -31,10 +32,12 @@ def workbook_bytes(projection, *, technical=True):
     book.move_sheet(records, offset=-book.index(records))
     classified = any('result_classification' in item for item in projection['items'])
     packet_counts = any('checked_object_count' in item for item in projection['items'])
+    preparation_counts = any('preparation_pending_objects' in item for item in projection['items'])
     records.append(['序号', '就诊', '入院日期', '医院', '状态', '执行状态', '子报告链接',
         '问题提示数', '阻断问题数', '未检查数', '台账状态', '范围是否确定', '病历引用状态',
         '依据状态', '药师审核状态', '安全原因', '问题点', '触发条件', '推理链路', '建议动作', '不适用条目数', '未见可疑条目数', '需人工确认药物类别条目数', '摘要说明（不计问题）',
-        *(['结果分类'] if classified else []), *(['已检查的对象', '范围待确认'] if packet_counts else [])])
+        *(['结果分类'] if classified else []), *(['已检查的对象', '范围待确认'] if packet_counts else []),
+        *(PREPARATION_LABELS.values() if preparation_counts else [])])
     for item in projection['items']:
         def issue_text(key):
             return '\n\n'.join(f"{i['issue_id']} [{state_label(i['record_evidence_status'])} / {state_label(i['basis_status'])}]\n{i.get(key) or ''}"
@@ -52,10 +55,12 @@ def workbook_bytes(projection, *, technical=True):
             values.append(item.get('result_classification'))
         if packet_counts:
             values.extend([item.get('checked_object_count'), item.get('scope_unconfirmed_count')])
+        if preparation_counts:
+            values.extend(item.get(key) for key in PREPARATION_LABELS)
         append_row(records, values)
     totals = book.create_sheet('总体计数')
     totals.append(['统计项', '数量'])
-    labels = {**STATUS_LABELS, 'total': '提交份数', 'records_with_issues': '含问题提示的就诊数',
+    labels = {**STATUS_LABELS, **PREPARATION_LABELS, 'total': '提交份数', 'records_with_issues': '含问题提示的就诊数',
         'issue_count': '问题提示总数', 'blocked_issue_count': '阻断问题总数', 'not_checked_count': '已知未检查条目数',
         'not_applicable_count': '不适用条目数', 'checked_ok_count': '未见可疑条目数',
         'class_confirmation_count': '需人工确认药物类别条目数',

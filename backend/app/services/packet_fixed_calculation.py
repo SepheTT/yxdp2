@@ -4,8 +4,9 @@ from copy import deepcopy
 import json
 import re
 
+from app.core.database import loads_json
 from app.services.check_items_contract import ItemIdentityError, digest
-from app.services.fixed_calculation import CalculationPlan, execute
+from app.services.fixed_calculation import CalculationPlan, SumStep, execute
 from app.services.patient_record_his_mapping import LABELS, map_fields
 
 ORDER_TYPES = frozenset({'MEDICATION', 'TREATMENT'})
@@ -48,7 +49,47 @@ def validate_declaration(plan, preparation, source_rows, check_ids):
                              for mapping in slot.fields.values()))
         if not valid:
             raise ItemIdentityError('packet_fixed_calculation_field_invalid')
+    _validate_summary_scope(parsed, scopes)
     return parsed
+
+
+def validate_narrative_selectors(checks):
+    if any(selector.get('record_source') for check in checks
+           for selector in check['input_scope'].get('fields') or []):
+        raise ItemIdentityError('packet_fixed_calculation_narrative_unsupported')
+
+
+def requires_frozen_inputs(options):
+    return bool((options.get('_packet_execution') or {}).get('fact_preparation', {}).get('calculation_plan'))
+
+
+def validate_run_input(row, options):
+    if requires_frozen_inputs(options) and options.get('_packet_run_input_hash') != digest(
+            loads_json(row['inputs_json'], {})):
+        raise ItemIdentityError('packet_run_input_drift')
+
+
+def _validate_summary_scope(plan, scopes):
+    object_step = next(delivery.step_id for delivery in plan.deliveries if delivery.object_source)
+    steps = {step.id: step for step in plan.steps}
+    segment_steps = {step.id for step in plan.steps if step.op == 'group_segments'}
+    source_types = {slot.id: set(scopes[slot.source_scope_ref]['data_types']) for slot in plan.sources}
+
+    def member_types(step_id):
+        while step_id in steps:
+            # An interval's other input supplies an endpoint, not members.
+            step_id = steps[step_id].input_refs[0]
+        return source_types[step_id]
+
+    object_types = member_types(object_step)
+    for delivery in plan.deliveries:
+        step = steps[delivery.step_id]
+        if not isinstance(step, SumStep):
+            continue
+        refs = set(step.input_refs)
+        segments = refs & segment_steps
+        if (segments and refs != {object_step}) or any(not member_types(ref) & object_types for ref in refs):
+            raise ItemIdentityError('packet_fixed_calculation_summary_scope_invalid')
 
 
 def assert_catalog_access(conn, version, *, user_id, run_purpose):
@@ -196,6 +237,31 @@ def prepare(enumeration, snapshot, frozen, checkpoint):
     object_step = object_delivery.step_id
     objects, view_outputs, pair_reasons, blocked = {}, {}, defaultdict(dict), {}
     frozen_outputs = outputs[object_step]
+    by_member = defaultdict(list)
+    for segment in frozen_outputs:
+        checkpoint()
+        for member in segment['member_ids']:
+            by_member[member].append(segment)
+    summaries = defaultdict(list)
+    for delivery in plan.deliveries:
+        if delivery.projection != 'summary':
+            continue
+        for value in outputs[delivery.step_id]:
+            checkpoint()
+            if 'member_ids' not in value and value.get('segment_output_id'):
+                summaries[delivery.step_id, value['segment_output_id']].append(value)
+                continue
+            if not value.get('member_ids'):
+                continue
+            owners = []
+            for segment in by_member[value['member_ids'][0]]:
+                checkpoint()
+                if _owns_summary(value, segment):
+                    owners.append(segment['output_id'])
+                    if len(owners) > 1:
+                        break
+            if len(owners) == 1:
+                summaries[delivery.step_id, owners[0]].append(value)
     for output in frozen_outputs:
         checkpoint()
         oid = _object_key(proof, object_step, output)
@@ -216,7 +282,10 @@ def prepare(enumeration, snapshot, frozen, checkpoint):
                 blocked[oid, cid] = list(gaps)
         delivered = {}
         for delivery in plan.deliveries:
-            applicable = [value for value in outputs[delivery.step_id] if _applies(value, output, delivery)]
+            if delivery.projection == 'summary':
+                applicable = summaries[delivery.step_id, output['output_id']]
+            else:
+                applicable = [value for value in outputs[delivery.step_id] if _applies(value, output, delivery)]
             if not applicable:
                 for cid in delivery.check_ids:
                     blocked.setdefault((oid, cid), []).append('calculation_output_unavailable')
@@ -241,16 +310,21 @@ def prepare(enumeration, snapshot, frozen, checkpoint):
     return dict(objects=objects, source_rows=list(rows.values()), receipt=receipt, by_pair=dict(pair_reasons))
 
 
+def _owns_summary(value, segment):
+    members = set(value['member_ids'])
+    return (bool(members) and members <= set(segment['member_ids'])
+            and all(segment['group'][field] == group for field, group in value['group'].items()
+                    if field in segment['group'])
+            and all(set(rows) <= set(segment['daily_members'].get(day, ()))
+                    for day, rows in value['daily_members'].items()))
+
+
 def _applies(value, segment, delivery):
     if delivery.object_source:
         return value['output_id'] == segment['output_id']
-    if 'segment_output_id' in value:
-        return value['segment_output_id'] == segment['output_id']
     if 'row_id' in value:
         return value['row_id'] in segment['member_ids']
-    if 'member_ids' in value:
-        return bool(set(value.get('dates') or ()) & set(segment.get('dates') or ()))
-    return value.get('group') == segment['group'] and bool(set(value['row_ids']) & set(segment['member_ids']))
+    return bool(set(value.get('dates') or ()) & set(segment.get('dates') or ()))
 
 
 def _view_output(value, delivery):
@@ -259,7 +333,8 @@ def _view_output(value, delivery):
     keys = ('group', 'dates', 'start', 'end', 'occurrences', 'occurrences_by_date', 'daily_members',
             'discontinuities', 'items', 'comparisons', 'status')
     return dict(output_id=value['output_id'], step_id=delivery.step_id, check_ids=delivery.check_ids,
-                value={key: deepcopy(value[key]) for key in keys if key in value},
+                value={key: deepcopy(value[key]) for key in keys
+                       if key in value and (key != 'daily_members' or delivery.projection != 'summary')},
                 evidence=deepcopy(value['evidence']), gaps=deepcopy(value['gaps']))
 
 
@@ -361,6 +436,27 @@ def bind_material(material, mapping, receipt, pairs):
         evidence_refs=sorted({ref for refs in refs_by_row.values() for ref in refs})),
         ensure_ascii=False, separators=(',', ':'))
     return dict(material, text=text, text_hash=digest(text), fixed_pairs=bound_pairs, fixed_witnesses=witnesses)
+
+
+def witness_fragments(material, mapping):
+    """Project the exact slices after the caller has verified every witness."""
+    fragments = {}
+    for witness in material['fixed_witnesses']:
+        location = witness['location']
+        cursor = location['char_start']
+        for ref in witness['evidence_refs']:
+            original = mapping[ref]
+            source = original['source']
+            end = min(source['end'], location['char_end'])
+            quote = original['text'][cursor - source['start']:end - source['start']]
+            fragments.setdefault((ref, cursor, end), dict(
+                source_ref=source['source_ref'], wire_ref=ref, role='object_original', quote=quote,
+                document_name=source.get('document_name', ''), start=cursor, end=end,
+                **{key: deepcopy(source[key]) for key in (
+                    'page_no', 'unit_id', 'locator', 'record_document_id', 'row_no', 'representation',
+                    'source_kind', 'original_page_url', 'original_source_url') if key in source}))
+            cursor = end
+    return list(fragments.values())
 
 
 def validate_bound_material(material, mapping, pairs, receipt_hash, receipt=None):

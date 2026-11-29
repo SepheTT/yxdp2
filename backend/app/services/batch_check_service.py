@@ -1111,6 +1111,9 @@ def summary(conn, run_id, *, user_id):
     if any('checked_object_count' in item for item in projected):
         for key in ('checked_object_count', 'scope_unconfirmed_count'):
             counts[key] = sum(item.get(key, 0) for item in projected)
+    if any('preparation_pending_objects' in item for item in projected):
+        for key in ('preparation_pending_objects', 'preparation_pending_pairs'):
+            counts[key] = sum(item.get(key, 0) for item in projected)
     from app.services.decision_runtime_service import batch_projection
     from app.services.decision_result_presentation import batch_rules
     rules = batch_rules(conn, run_id, projected) if marker.get('decision_rules') else None

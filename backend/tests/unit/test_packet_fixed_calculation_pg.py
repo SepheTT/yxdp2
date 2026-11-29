@@ -190,6 +190,96 @@ class FixedPacketPG(unittest.TestCase):
             denied = self.preview(self.version_id)
         self.assertGreaterEqual(denied.status_code, 400)
 
+    def test_implicit_entire_input_narrative_rejected_at_declaration(self):
+        from app.services.per_check_packet_contract import validate_packet_declaration
+
+        self.configure_calculation()
+        checks = self.content['output_schema']['result_contract']['checks']
+        checks[0]['input_scope']['fields'] = [
+            dict(field_key='body', scope='context', record_source={'mode': 'entire_input'})]
+        with self.assertRaisesRegex(ValueError, 'packet_fixed_calculation_narrative_unsupported'):
+            validate_packet_declaration(self.content)
+
+    def test_summary_operands_are_visible_in_member_view_and_both_exports(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from app.services.batch_check_export_service import workbook_bytes
+        from app.services.batch_check_service import project_item
+        from app.services.skill_result_view_service import member_result_view, workspace_packet_view
+        from app.services.table_review_export_service import check_items_workbook_bytes
+
+        self.configure_calculation(dose='0.5 mg')
+        base_model = self.model
+
+        def provider(messages, tools, **kwargs):
+            base = base_model(messages, tools, **kwargs)
+            body = json.loads(messages[1]['content'])
+            answer = json.loads(base['content'])
+            summary_ref = next(m['ref'] for m in body['materials'] if m['kind'] == 'calculation'
+                               and 'items' in json.loads(m['text'])['result'])
+            for entry in answer['items']:
+                if entry['check_id'] == 'c2':
+                    entry['basis'].append(dict(ref=summary_ref, role='calculation', quote=''))
+            return dict(base, content=json.dumps(answer, ensure_ascii=False))
+
+        self.create_version()
+        with patch.object(self, 'model', side_effect=provider):
+            parent, report, _ = self.exercise()
+        expected = set()
+        for view in (member_result_view(report), workspace_packet_view({'output_object': report})):
+            item = next(i for i in view['items'] if i['check_id'] == 'c2')
+            calc = next(b for b in item['basis'] if b['role'] == 'calculation')
+            self.assertEqual(calc['calculation_result']['items']['dose']['value'], '2')
+            dose_pieces = [b for b in calc['calculation_witnesses'] if b['quote'] == '0.5']
+            self.assertEqual(len({b['unit_id'] for b in dose_pieces}), 2)
+            self.assertTrue(all(b['end'] - b['start'] == 3 for b in dose_pieces))
+            expected = {f"{b['unit_id']}:{b['start']}–{b['end']}" for b in dose_pieces}
+
+        projected = project_item(dict(item_index=0, child_run_id=parent['run_id'], status='success',
+            **report['encounter_ref']), parent, report)
+        batch = dict(items=[projected], counts={}, status='success', unfinished=False)
+        for content, prefix in ((check_items_workbook_bytes(report, technical=False), ''),
+                                (workbook_bytes(batch, technical=False), '1-')):
+            book = load_workbook(BytesIO(content))
+            self.assertIn(prefix + '计算结果', book.sheetnames)
+            rows = list(book[prefix + '原文依据'].values)
+            columns = {key: i for i, key in enumerate(rows[0])}
+            self.assertEqual({row[columns['来源位置']] for row in rows[1:] if row[columns['原文']] == '0.5'},
+                             expected)
+
+    def test_worker_rejects_drift_before_recording_start_and_keeps_bound_hash(self):
+        from app.services.check_items_contract import digest
+
+        self.configure_calculation()
+        self.create_version()
+        payload = dict(skill_id=self.sid, general_input=dict(encounter=dict(encounter_id=self.eid, version_id=self.vid)))
+        with self.connection() as conn, patch.object(tasks, '_assert_skill_active_published'), \
+                patch.object(tasks, 'resolve_runtime_policy',
+                             return_value=dict(can_run=True, skill=self.skill, version=self.version)), \
+                patch('app.services.runtime_capability_catalog_service.assert_packet_v2_catalog_selection',
+                      return_value=True):
+            queued = tasks._create_general_task_internal(conn, payload, user_id=self.owner, is_admin=True,
+                skill_version_id=self.version_id, defer_execution=True)
+            rid = queued['run_id']
+            row = conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (rid,)).fetchone()
+            bound_hash = json.loads(row['options_json'])['_packet_run_input_hash']
+            original = json.loads(row['inputs_json'])
+            self.assertEqual(bound_hash, digest(original))
+            conn.execute('UPDATE general_runs SET inputs_json=%s WHERE run_id=%s',
+                         (json.dumps(dict(original, input_text='已变化')), rid))
+            conn.commit()
+        with patch.object(tasks, '_call_llm_with_tools', side_effect=AssertionError('provider must not run')) as model:
+            tasks._run_task(rid, payload, self.version)
+        model.assert_not_called()
+        with self.connection() as conn:
+            row = conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (rid,)).fetchone()
+        self.assertEqual(row['status'], 'failed')
+        self.assertEqual(row['error_text'], 'packet_run_input_drift')
+        self.assertIsNone(row['started_at'])
+        options = json.loads(row['options_json'])
+        self.assertEqual(options['_packet_run_input_hash'], bound_hash)
+        self.assertNotIn('_packet_parent_started_at', options)
+
     def test_preflight_limit_stops_before_any_model_dispatch(self):
         self.configure_calculation()
         self.create_version()

@@ -147,6 +147,7 @@ function evidenceLabels(item: CheckItem, unfinished: boolean, report: CheckItems
     if (unfinished || basis.role !== 'object_original') number++;
     if (basis.role === 'object_original') return '本条原文';
     if (basis.role === 'local_rule_original') return isSkillRule(basis, report) ? '技能规则原文' : '本院规则原文';
+    if (basis.role === 'calculation' && basis.calculation_result) return '计算结果';
     const recordField = packetRecordFieldExcerpt(basis, report);
     if (recordField) return `病历原文第${number}条 · ${recordField.split('：', 1)[0]}`;
     const name = cleanSourceTitle(basis.document_name || "");
@@ -189,7 +190,8 @@ export function evidenceRefLabels(item: CheckItem): Map<string, string> {
   for (const basis of item.basis) {
     if (!basis.wire_ref || labels.has(basis.wire_ref)) continue;
     const n = listed.indexOf(basis) + 1;
-    labels.set(basis.wire_ref, basis.role === 'object_original' ? '本条记录原文'
+    labels.set(basis.wire_ref, basis.role === 'calculation' && basis.calculation_result ? '计算结果'
+      : basis.role === 'object_original' ? '本条记录原文'
       : basis.role === 'local_rule_original' ? '作者规则'
         : basis.role === 'reference_original' && basis.document_name?.trim() ? `依据资料《${basis.document_name.trim()}》`
           : n > 0 ? `依据原文第${n}条` : '其他材料');

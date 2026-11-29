@@ -716,6 +716,18 @@ def _sum_compare(params, outputs, contexts, member_indexes, complete, checkpoint
                       gaps=[gap for value in values for gap in value['gaps']])
         if segment_key is not None:
             result['segment_output_id'] = segment_key
+        if grain is None:
+            # Dependency rows include witnesses such as fallback dates. Only
+            # operands identify the members whose quantities or days were summed.
+            member_days = defaultdict(set)
+            for occurrences in buckets[key].values():
+                for row, days in occurrences:
+                    member_days[row['row_id']].update(days or ())
+            result['member_ids'] = sorted(member_days)
+            result['daily_members'] = {}
+            for member, days in member_days.items():
+                for day in sorted(days):
+                    result['daily_members'].setdefault(day, []).append(member)
         results.append(result)
     return results
 

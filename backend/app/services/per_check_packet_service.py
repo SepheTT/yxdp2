@@ -242,7 +242,10 @@ def authority(conn, host, resource, *, allow_terminal=False):
     if not allow_terminal and row['status'] not in ('running','queued'):
         raise RuntimeError('packet_parent_terminal')
     options=loads_json(row['options_json'],{})
-    if options.get('_packet_run_input_hash') and options['_packet_run_input_hash']!=digest(loads_json(row['inputs_json'],{})):
+    from app.services.packet_fixed_calculation import requires_frozen_inputs
+    frozen_input_hash = options.get('_packet_run_input_hash')
+    if ((frozen_input_hash or requires_frozen_inputs(options))
+            and frozen_input_hash != digest(loads_json(row['inputs_json'], {}))):
         raise ItemIdentityError('packet_run_input_drift')
     frozen=options.get(INTERNAL_KEY)
     if not frozen or frozen['snapshot_hash']!=resource['version_snapshot_hash']:
@@ -1501,6 +1504,7 @@ def _run_v2_owned(host, version, *, budget, call_model, kwargs, original_input, 
     from app.services.packet_v2_input import prepare
     from app.services.packet_layered_evidence import host_item
     from app.services.packet_capacity import fixed_preflight
+    from app.services.packet_fixed_calculation import requires_frozen_inputs, validate_run_input
     from app.services.runtime_limits import freeze_packet_pool
     from app.services.packet_v2_transport import check_stop
     conn, run_id, snapshot = host.item_input.conn, host.run_id, host.item_snapshot
@@ -1512,6 +1516,7 @@ def _run_v2_owned(host, version, *, budget, call_model, kwargs, original_input, 
         require_packet_executor(options)
         frozen = options[INTERNAL_KEY]
         validate_packet_snapshot(frozen, run_id=run_id, version_id=parent['skill_version_id'])
+        validate_run_input(parent, options)
         if frozen['checks'] != snapshot['checks'] or frozen['object_collection'] != snapshot['object_collection']:
             raise ItemIdentityError('packet_v2_frozen_checks_changed')
         parent_budget = PacketBudget(budget)
@@ -1525,7 +1530,17 @@ def _run_v2_owned(host, version, *, budget, call_model, kwargs, original_input, 
         if (any(d.get('purpose')=='target' for d in frozen['fact_preparation'].get('classifications') or [])
                 and options.get('_packet_run_input_hash') not in (None,digest(loads_json(parent['inputs_json'],{})))):
             raise ItemIdentityError('packet_run_input_drift')
-        if '_packet_parent_started_at' not in options:
+        if '_packet_parent_started_at' not in options and requires_frozen_inputs(options):
+            from app.services.general_run_persistence import fetch_one_run_write
+            stamped = fetch_one_run_write(conn, """UPDATE general_runs SET options_json=(options_json::jsonb ||
+                jsonb_build_object('_packet_parent_started_at',%s::text))::text
+                WHERE run_id=%s AND inputs_json IS NOT DISTINCT FROM %s
+                  AND options_json::jsonb->>'_packet_run_input_hash'=%s RETURNING run_id""",
+                (str(started), run_id, parent['inputs_json'], options['_packet_run_input_hash']))
+            if stamped is None:
+                raise ItemIdentityError('packet_run_input_drift')
+            conn.commit()
+        elif '_packet_parent_started_at' not in options:
             execute(conn, "UPDATE general_runs SET options_json=(options_json::jsonb || jsonb_build_object('_packet_parent_started_at',%s::text,'_packet_run_input_hash',%s::text))::text WHERE run_id=%s",
                 (str(started), digest(loads_json(parent['inputs_json'], {})), run_id))
             conn.commit()

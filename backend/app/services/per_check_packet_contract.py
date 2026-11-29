@@ -527,6 +527,9 @@ def validate_packet_snapshot(snapshot, *, run_id, version_id):
             or not isinstance(calculation, dict)
             or calculation.get('schema_version') != 'fixed_calculation/v1'):
         raise ValueError('packet_fixed_calculation_snapshot_invalid')
+    if calculation:
+        from app.services.packet_fixed_calculation import validate_narrative_selectors
+        validate_narrative_selectors(snapshot['checks'])
     if 'source_field_projection' in snapshot:
         from app.services.packet_source_fields import validate_projection
         validate_projection(snapshot['source_field_projection'])

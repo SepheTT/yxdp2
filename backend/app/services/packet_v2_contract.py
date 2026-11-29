@@ -259,10 +259,11 @@ def validate(version, contract):
         raise ValueError('packet_fixed_calculation_object_unit_mismatch')
     prep = FactPreparation.model_validate(declaration).model_dump()
     if has_fixed:
-        from app.services.packet_fixed_calculation import validate_declaration
+        from app.services.packet_fixed_calculation import validate_declaration, validate_narrative_selectors
         if (cfg.get('background_selection') or not prep.get('calculation_plan')
                 or sum(f.get('type') == 'encounter' for f in object_value(version, 'input_schema').get('fields', [])) != 1):
             raise ValueError('packet_fixed_calculation_mode_conflict')
+        validate_narrative_selectors(contract['checks'])
         validate_declaration(prep['calculation_plan'], prep, contract['source_rows'], checks)
     for entry in [*prep['calculations'], *prep['columns']]:
         if not set(entry['check_ids']) <= checks:

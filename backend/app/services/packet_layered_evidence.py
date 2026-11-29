@@ -146,7 +146,7 @@ def evidence(acc, raw, oid, cid, request):
                     continue
                 replay_calculation(material['calculation'])
             if kind == 'fixed_calculation':
-                from app.services.packet_fixed_calculation import validate_bound_material
+                from app.services.packet_fixed_calculation import validate_bound_material, witness_fragments
                 fixed = acc.item_input.fixed_calculation_receipt
                 try:
                     validate_bound_material(material, mapping, request['manifest']['target_pairs'],
@@ -174,9 +174,9 @@ def evidence(acc, raw, oid, cid, request):
                 warnings.append(dict(code='evidence_bound_to_other_check', ref=number,
                     check_id=cid, bound_check_ids=deepcopy(material['check_ids']),
                     notice='引用了绑定其他检查项的依据'))
-            if not quote:
+            if not quote and kind != 'fixed_calculation':
                 warnings.append(dict(code='quote_missing', ref=number))
-            elif not item_quote_supported(quote, material['text']):
+            elif quote and not item_quote_supported(quote, material['text']):
                 # Tiered policy: an unmatched literal is flagged, not treated as
                 # fabrication; identity, delivery, scope and ACL stay hard gates.
                 warnings.append(dict(code='literal_quote_unverified', ref=number))
@@ -191,6 +191,7 @@ def evidence(acc, raw, oid, cid, request):
                 result = json.loads(material['text'])
                 accepted['calculation_result'] = result['result']
                 accepted['calculation_sources'] = result['evidence_refs']
+                accepted['calculation_witnesses'] = witness_fragments(material, mapping)
                 accepted['quote'] = ''
             basis.append(accepted)
     return basis, rejected, warnings

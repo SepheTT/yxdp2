@@ -188,6 +188,10 @@ def append_check_items_sheets(book, report, *, prefix='', record_label='', techn
     append_row(sheet,['表格对象' if table else '就诊','对象 / 条目' if table else '药品 / 条目','分区','检查项','结论状态','结论','待核原判断','原因','建议动作','对象依据','规范依据','依据核对','缺口','药师审核'])
     public_sources=book.create_sheet(prefix+'原文依据')
     append_row(public_sources,['对象','检查项','文档','物理页','原文','原页'])
+    fixed_witnesses = any(basis.get('calculation_witnesses') for item in report['items']
+                          for basis in item['basis'])
+    if fixed_witnesses and not local:
+        public_sources.cell(1,7,'来源位置')
     calculation_sheet = None
     sources=book.create_sheet(prefix+'技术详情') if technical else None
     if sources is not None:
@@ -203,20 +207,28 @@ def append_check_items_sheets(book, report, *, prefix='', record_label='', techn
             item['conclusion'],item.get('proposed_conclusion'),item['reason'],item['recommendation'],
             state_label(item['basis_status']['object_original']),state_label(item['basis_status']['reference_original']),state_label(item['evidence_floor_verdict']),
             '\n'.join(item.get('review_reasons',item['gap_reasons'])),'待药师审核'] + ([item['basis_status'].get('local_rule_original','not_required')] if local else []))
+        originals = []
         for source in item['basis']:
             if source['role'] == 'calculation' and source.get('calculation_result') is not None:
                 if calculation_sheet is None:
                     calculation_sheet = book.create_sheet(prefix+'计算结果')
                     append_row(calculation_sheet, ['对象','检查项','项目','日期','计算值','单位'])
                 _append_calculation_rows(calculation_sheet, item, source['calculation_result'])
-                continue
+                originals.extend(source.get('calculation_witnesses') or ())
+            else:
+                originals.append(source)
+        for source in originals:
             rule_label = '技能规则原文' if source.get('rule_origin') == 'skill_check' else '本院规则原文'
             locator = source.get('source_locator') or {}
-            source_position = f"{locator['path']}:{locator['start']}–{locator['end']}" if locator else None
+            source_position = (f"{locator['path']}:{locator['start']}–{locator['end']}" if locator else
+                               f"{source['unit_id']}:{source['start']}–{source['end']}"
+                               if fixed_witnesses and source.get('unit_id') and
+                               source.get('start') is not None and source.get('end') is not None else None)
             for offset in range(0,max(1,len(source['quote'])),30000):
                 append_row(public_sources,[item['object_name'],item['check_label'],source.get('document_name'),source.get('page_no'),source['quote'][offset:offset+30000],source.get('original_page_url')]
                     + ([rule_label if source['role']=='local_rule_original' else '对象原文' if source['role']=='object_original' else '规范资料原文',
-                        source.get('rule_id'),source.get('skill_version_id'),source_position] if local else []))
+                        source.get('rule_id'),source.get('skill_version_id'),source_position] if local else
+                       [source_position] if fixed_witnesses else []))
                 if sources is None:
                     continue
                 append_row(sources,[record_label,item['object_name'],item['check_label'],

@@ -102,6 +102,40 @@ class PacketFixedCalculationTests(unittest.TestCase):
         views = result['receipt']['outputs'][object_id].values()
         self.assertTrue(all(w['row_id'] != 'rs_dep' for view in views for w in view['evidence']))
 
+    def test_row_summary_binds_by_contributors_without_requiring_segment_group(self):
+        spec = self.frozen['fact_preparation']['calculation_plan']
+        spec['steps'][-1] = summary(item('total', 'selected', value_field='dose', unit='mg'))
+        self.enumeration['all_rows'] = [self.rows[0], self.rows[-1]]
+        self.calculated = fixed.prepare(self.enumeration, self.native, self.frozen, lambda: None)
+        oid, = self.calculated['objects']
+        total, = [view for view in self.calculated['receipt']['outputs'][oid].values()
+                  if view['step_id'] == 'summed']
+        self.assertEqual(total['value']['group'], {})
+        self.assertEqual(total['value']['items']['total']['value'], '0.5')
+        self.assertEqual(self.calculated['receipt']['gaps'], [])
+        snapshot, prepared = self.as_packet()
+        request = inputs.request(self.frozen, snapshot, prepared, [(oid, 'c2')])
+        self.assertTrue(any(m['kind'] == 'fixed_calculation'
+                            for m in request['manifest']['host_map'].values()))
+
+    def test_row_summary_spanning_distinct_segments_is_not_delivered_to_either(self):
+        spec = self.frozen['fact_preparation']['calculation_plan']
+        spec['steps'][-1] = summary(item('total', 'selected', value_field='dose', unit='mg'))
+        original = self.records[1][1]['data_json'] | {'dose': '0.5 mg'}
+        second = material_row('b', self.original(original), original=original)
+        self.enumeration['all_rows'][1], self.native['payload'].data[1], self.native['units'][1] = second
+        calculated = fixed.prepare(self.enumeration, self.native, self.frozen, lambda: None)
+        self.assertEqual([gap['codes'] for gap in calculated['receipt']['gaps']],
+                         [['calculation_output_unavailable']] * 2)
+
+    def test_summary_from_a_different_segmentation_is_rejected_before_saving(self):
+        prep = self.frozen['fact_preparation']
+        spec = prep['calculation_plan']
+        spec['steps'].insert(-1, segment(group_by=['route']) | {'id': 'other_segments'})
+        spec['steps'][-1] = summary(item('total', 'other_segments', 'count_dates'))
+        with self.assertRaisesRegex(ValueError, 'packet_fixed_calculation_summary_scope_invalid'):
+            fixed.validate_declaration(prep['calculation_plan'], prep, self.frozen['source_rows'], ['c1', 'c2', 'c3'])
+
     def as_packet(self):
         snapshot = freeze(self.contract, self.calculated['objects'], complete=True, generation=self.enumeration['identity'],
             context=dict(general_run_id=self.frozen['run_id'], encounter_id='synthetic-encounter',

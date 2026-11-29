@@ -2060,6 +2060,8 @@ def run_skill_sync(
                 conn, runtime_file_ids, user_id, is_admin=is_admin)
         prev_artifact_dir = None
         _run_dept_id = frozen_row.get('department_id')
+        from app.services.packet_fixed_calculation import validate_run_input
+        validate_run_input(frozen_row, options_override)
         claimed = fetch_one(conn, """UPDATE general_runs SET status='running', started_at=%s
             WHERE run_id=%s AND status='queued' AND cancel_requested_at IS NULL RETURNING run_id""", (now, run_id))
         if not claimed:
@@ -6182,6 +6184,23 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
     try:
         with get_conn() as conn, run_heartbeat_sync(run_id):
             now = utc_now_iso()
+            from app.services.check_items_contract import ItemIdentityError
+            from app.services.packet_fixed_calculation import validate_run_input
+            fixed_input = fetch_one(conn, """SELECT inputs_json, options_json FROM general_runs
+                WHERE run_id=%s AND status='queued'
+                  AND options_json::jsonb #> '{_packet_execution,fact_preparation,calculation_plan}' IS NOT NULL
+                FOR UPDATE""", (run_id,))
+            if fixed_input:
+                try:
+                    validate_run_input(fixed_input, loads_json(fixed_input['options_json'], {}))
+                except ItemIdentityError as exc:
+                    execute(conn, """UPDATE general_runs SET status='failed', ended_at=%s, error_text=%s,
+                        error_stage='execution' WHERE run_id=%s AND status='queued'""", (now, str(exc), run_id))
+                    conn.commit()
+                    append_general_run_event(conn, run_id, event_type='failed', status='error',
+                                             label='运行输入已变化', detail=str(exc))
+                    conn.commit()
+                    return
             started = fetch_one(
                 conn,
                 """

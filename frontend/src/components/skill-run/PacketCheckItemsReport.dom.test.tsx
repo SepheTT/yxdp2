@@ -22,6 +22,22 @@ function value(items: CheckItem[]): CheckItemsReportValue {
     resolved_pairs:items.length - incomplete, uncompleted_pairs:incomplete, host_missing_pairs:0}};
 }
 
+test('opens the verified operand excerpt from the calculation result', () => {
+  const row = item(1, 'issue');
+  row.basis = [{...row.basis[0], role:'calculation', wire_ref:'E0099', quote:'',
+    calculation_result:{items:{dose:{value:'2', unit:'mg'}}},
+    calculation_witnesses:[{source_ref:'operand', quote:'0.5', source_kind:'mda_medcase', start:2, end:5,
+      locator:{kind:'snapshot_detail', version_id:'v', parse_run_id:'p', detail_id:'d', unit_id:'u',
+        detail_start:10, detail_end:18, segment_index:1, snapshot_sha256:'s', manifest_sha256:'m',
+        record_document_id:'doc', field:'data_content', start:0, end:8}}]}];
+  const report = {...value([row]), encounter_ref:{encounter_id:'e', version_id:'v'}};
+  render(<CheckItemsReport report={report}/>);
+  fireEvent.click(screen.getByRole('button',{name:'计算结果'}));
+  assert.match(detail().getByText(/合计 2/).textContent || '', /2 mg/);
+  assert.ok(detail().getByText('0.5'));
+  assert.ok(detail().getByRole('link',{name:'打开原文'}).getAttribute('href')?.includes('start=12&end=15'));
+});
+
 test('lists unconfirmed original rows separately from the check matrix and totals', () => {
   const v = value([item(1, 'no_concern')]);
   v.coverage_snapshot!.objects = [

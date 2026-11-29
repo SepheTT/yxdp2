@@ -28,6 +28,19 @@ def item(status='success'):
 
 
 class BatchSummaryContracts(unittest.TestCase):
+    def test_fixed_preparation_pending_counts_are_distinct_from_scope_uncertainty(self):
+        projected = project_item(item(), {'run_id': 'c', 'status': 'success'}, report())
+        projected.update(checked_object_count=0, scope_unconfirmed_count=0,
+                         preparation_pending_objects=1, preparation_pending_pairs=2)
+        counts = {key: projected[key] for key in ('preparation_pending_objects', 'preparation_pending_pairs')}
+        book = load_workbook(BytesIO(workbook_bytes(dict(items=[projected], counts=counts,
+                                                         status='success', unfinished=False))))
+        headers, values = list(book['逐份汇总'].values)[:2]
+        cells = dict(zip(headers, values))
+        self.assertEqual([cells[key] for key in ('范围待确认', '计算待核对象', '计算待核检查项')], [0, 1, 2])
+        totals = dict(book['总体计数'].values)
+        self.assertEqual([totals[key] for key in ('计算待核对象', '计算待核检查项')], [1, 2])
+
     def test_packet_v2_unknown_and_excluded_candidates_have_no_check_items(self):
         from app.services import packet_layered_evidence, packet_target_selection
         from tests.unit.test_packet_target_selection import fixture

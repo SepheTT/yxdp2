@@ -3,14 +3,33 @@ import {MarkedText} from '@/components/result-view/MarkedText';
 import {RecordExcerpt} from '@/components/result-view/RecordExcerpt';
 import {AdminTechnicalDetails} from '@/components/shared/AdminTechnicalDetails';
 import {PdfRowTable, TableRecord} from '@/components/result-view/SourcePanel';
-import {citationLocationLabel, hasPdfRowLocation} from '@/lib/patient-record-location';
+import {citationHref, citationLocationLabel, citationTargets, hasPdfRowLocation} from '@/lib/patient-record-location';
 import {downloadSupplementSource, getPatientRecordPageContent, getSupplementSource, type PatientRecordPageContent, type ResultSource} from '@/lib/api';
-import type {CheckItem, CheckItemsReportValue, TableSourceOwner} from '../CheckItemsReport';
+import type {CalculationValue, CheckItem, CheckItemsReportValue, TableSourceOwner} from '../CheckItemsReport';
 import {originalSourceLinks} from '../ReportSources';
 import {evidenceWarningText, isLayeredReport, isSkillRule, packetRecordFieldExcerpt, type ReportItem} from '../packet-result-model';
 import {unfinishedExplanation} from '../packet-result-presentation';
 
 type Basis = CheckItem['basis'][number];
+
+export function CalculationValues({value}: {value: CalculationValue}) {
+  return <>
+    {Object.values(value.items || {}).map((item, index) => item.value != null &&
+      <p key={index}>合计 {item.value} {item.unit}</p>)}
+    {Object.values(value.comparisons || {}).map((item, index) => item.difference != null &&
+      <p key={index}>差值 {item.difference}</p>)}
+    {!!value.dates?.length && <details>
+      <summary>逐日记录（{value.dates.length} 天）</summary>
+      <ul>{value.dates.map(day => <li key={day}>{day}
+        {value.occurrences_by_date?.[day] != null && ` · ${value.occurrences_by_date[day]} 次`}</li>)}</ul>
+    </details>}
+    {Object.values(value.items || {}).map((item, index) => item.by_day && <details key={index}>
+      <summary>逐日计算</summary>
+      <ul>{Object.entries(item.by_day).map(([day, amount]) =>
+        <li key={day}>{day} · {amount} {item.unit}</li>)}</ul>
+    </details>)}
+  </>;
+}
 
 function Supplement({source}: {source: Basis}) {
   const [error, setError] = useState('');
@@ -113,7 +132,21 @@ function SourceCard({entry, index, report, tableSource, technicalAccess, localNo
       <p className="text-xs text-muted-foreground">{pdfPage === undefined ? '正在读取原表…' : '这次没有能核对的表头或原句位置。'}</p>
       {pdfSource.quote && <RecordExcerpt text={pdfSource.quote} highlighted={false} format="record-fields"/>}
     </>)}
-    {!tableOpened && !pdfSource && (basis.quote ? <blockquote className="mt-1 whitespace-pre-wrap break-words rounded-md bg-secondary/50 px-3 py-2 text-sm">
+    {basis.calculation_result && <CalculationValues value={basis.calculation_result}/>}
+    {!!basis.calculation_witnesses?.length && <details className="space-y-2">
+      <summary className="cursor-pointer text-primary">计算依据（{basis.calculation_witnesses.length} 段）</summary>
+      {basis.calculation_witnesses.map((source, index) => {
+        const encounter = report.encounter_ref;
+        const [target] = citationTargets(source);
+        return <div key={index} className="border-t border-faint pt-1">
+          <p>{source.document_name || citationLocationLabel(source)}</p>
+          {encounter && target && target.version === encounter.version_id &&
+            <a href={citationHref(encounter.encounter_id, target)} className="text-primary underline">打开原文</a>}
+          <blockquote className="whitespace-pre-wrap break-words">{source.quote}</blockquote>
+        </div>;
+      })}
+    </details>}
+    {!basis.calculation_result && !tableOpened && !pdfSource && (basis.quote ? <blockquote className="mt-1 whitespace-pre-wrap break-words rounded-md bg-secondary/50 px-3 py-2 text-sm">
       {recordField || (/^[\s]*["[{#*-]/.test(basis.quote) ? <RecordExcerpt text={basis.quote} highlighted={false}
         format="record-fields" /> : basis.quote)}
     </blockquote>
