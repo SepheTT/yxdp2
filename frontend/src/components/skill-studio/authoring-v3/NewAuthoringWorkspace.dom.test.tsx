@@ -176,6 +176,32 @@ const { WritingWorkspaceComparison: WorkspaceComparison } = require("./WritingWo
 const { documentWorkspaceUi } = require("./document-workspace-ui") as typeof import("./document-workspace-ui");
 const { render, screen, fireEvent, cleanup, waitFor } = require("@testing-library/react");
 const button = (name: string) => screen.getByRole("button", { name });
+const { CalculationConfiguration } = require("./checking-calculation-ui") as typeof import("./checking-calculation-ui");
+
+test("更改计算口径后必须用同一份病历重新试算才能确认", async () => {
+  type Config = React.ComponentProps<typeof CalculationConfiguration>;
+  const options: Config["options"] = {
+    choices: { source_id: "orders", sample_version_id: "record", start: "same_day",
+      include: [{ name: "合成品种", group: "品种", form: "剂型", mode: "contains", route: "" }],
+      exclude: [], comparison: [], comparison_aspect: null, unmatched: "pending", temporary: "execution",
+      immediate_frequency: [], include_end: true, use_discharge: false, gap_days: 0, same_day: "count_each",
+      daily_dose: null, day_count_aspects: [] },
+    sources: [{ id: "orders", label: "原始医嘱" }],
+  };
+  const confirmed: unknown[] = [];
+  render(<CalculationConfiguration options={options} aspects={[]} labels={[]} disabled={false}
+    onChange={() => undefined} onPreview={async choices => ({
+      hash: choices.start, objects: [], input_rows: 2,
+    })} onConfirm={async (choices, hash) => { confirmed.push([choices.sample_version_id, hash]); }} />);
+  fireEvent.click(button("先试算"));
+  await screen.findByRole("button", { name: "确认计算口径和试用病历" });
+  fireEvent.change(screen.getByLabelText("长期医嘱从哪天算"), { target: { value: "next_day" } });
+  assert.equal(screen.queryByRole("button", { name: "确认计算口径和试用病历" }), null);
+  fireEvent.click(button("先试算"));
+  fireEvent.click(await screen.findByRole("button", { name: "确认计算口径和试用病历" }));
+  await waitFor(() => assert.deepEqual(confirmed, [["record", "next_day"]]));
+});
+
 afterEach(() => { cleanup(); saved = undefined; suggestion = undefined; revisionComplete = undefined;
   materialComplete = undefined; interruptRevision = false; selectedMaterial = material; resultViews = {}; requests.length = 0; previewReads.length = 0; });
 

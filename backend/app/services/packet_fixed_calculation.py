@@ -471,3 +471,22 @@ def validate_bound_material(material, mapping, pairs, receipt_hash, receipt=None
             raise ItemIdentityError('packet_fixed_calculation_witness_not_delivered')
     if receipt is not None and material != bind_material(material, mapping, receipt, pairs):
         raise ItemIdentityError('packet_fixed_calculation_receipt_mismatch')
+
+
+def reader_segments(receipt, objects):
+    """Allowlisted view of the calculation and its members, without host row handles."""
+    projected = []
+    for obj in objects:
+        oid = obj['object_id']
+        outputs = []
+        for part in receipt['outputs'][oid].values():
+            value = public_value(part, {})
+            value.pop('daily_sources', None)
+            if daily := part['value'].get('daily_members'):
+                value['daily_member_counts'] = {day: len(members) for day, members in daily.items()}
+            outputs.append(dict(step_id=part['step_id'], check_ids=part['check_ids'], value=value,
+                gaps=list(dict.fromkeys(gap['code'] for gap in part['gaps']))))
+        projected.append(dict(object_id=oid, name=obj['name'],
+            members=[digest(['calculation-member', row['row_id']]) for row in obj['members']],
+            member_count=len(obj['members']), outputs=outputs))
+    return projected

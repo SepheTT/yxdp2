@@ -294,6 +294,8 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None, work
             'processing=table、multi_step=false、batch_plan=null、task_intent=checking。'
             '只有每行需要选用或另建一项独立技能再汇总时，才填 batch_plan。'
             '一次住院逐项检查时，在 check_suggestions 附同次理解的候选，按下面的整理要求。'
+            '先计算并合成分段时，只在 preparations 摘出逐字原话，按范围 scope、时间 time、'
+            '合段 group、剂量 dose、对照 comparison、缺信息 missing 分别摘录。不要编写运算或选择字段。'
             '把同一病历的其他记录用作参考、读取已存在的日期，都仍可逐条检查。'
             '如果无法区分作者是要先计算、合并记录，还是要把相关记录作为参考，'
             '用 task_intent 的 clarify 提出一个具体的澄清问题。'
@@ -310,6 +312,11 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None, work
         else:
             sections, _ = place_sections(text, output['sections'])
             result = _result(output, sections, original_text=text, workspace=True)
+            preparations = [item for item in output.get('preparations') or []
+                            if item.get('quote') and item['quote'] in text
+                            and item.get('kind') in ('scope', 'time', 'group', 'dose', 'comparison', 'missing')]
+            if preparations:
+                result['preparations'] = preparations
             result['check_draft'] = project_draft(text, dict(name=output['name'],
                 suggestions=output.get('check_suggestions') or []))
         return result

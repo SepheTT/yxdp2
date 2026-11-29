@@ -926,7 +926,8 @@ def workspace_packet_view(preview):
         return None
     view = member_result_view(report)
     public = {k: view[k] for k in ('schema_version', 'encounter_ref', 'evidence_policy', 'display',
-        'overall_verdict', 'table_review_contract', 'table_ref', 'clinical_review_status') if k in view}
+        'overall_verdict', 'table_review_contract', 'table_ref', 'clinical_review_status',
+        'calculation_segments') if k in view}
     completion = view.get('completion') or {}
     public['completion'] = {k: completion[k] for k in ('status', 'expected_pairs', 'addressed_pairs',
         'resolved_pairs', 'uncompleted_pairs', 'model_pairs', 'host_pairs', 'model_submitted_pairs',

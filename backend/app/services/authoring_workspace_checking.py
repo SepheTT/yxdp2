@@ -13,6 +13,7 @@ from app.schemas.authoring_form import (
 from app.schemas.authoring_light import CoreAnswer, CoreKey
 from app.services import authoring_light as light, authoring_runtime_bridge as bridge
 from app.services import skill_reference_scope_service as reference_scope
+from app.services import authoring_workspace_calculation as calculation
 from app.services.authoring_form_service import AuthoringFormError
 from app.services.authoring_workspace_core import legacy_material_revision, result_units
 from app.services.result_display import ResultDisplay, item_status, object_label, reader_text
@@ -20,6 +21,8 @@ from app.services.skill_reference_scope_service import digest
 
 KEY = 'record-checking'
 SOURCE_OWNER = bridge.VERSION
+REIDENTIFY_AFTER_DESCRIPTION_EDIT = True
+READ_ACTIONS = {'preview_calculation'}
 PREPARATION_MESSAGE = '这份说明要求先算出逐日时间线，再合并记录检查。当前还不能完成这两步。已保存你的说明。'
 GROUPS = (
     ('检查哪些记录', ('C2',)),
@@ -76,7 +79,8 @@ def identify(form, suggestion):
     selected = editable_form(form.model_copy(update=dict(name=suggestion['name'] or form.name)))
     proposal = suggestion.get('check_draft') or {}
     return selected, dict(adapter_draft=dict(answers=proposal.get('answers', list(light.DEFAULTS.values())),
-        quotes=proposal.get('sources', {}), preparations=preparations))
+        quotes=proposal.get('sources', {}), preparations=preparations,
+        calculation_suggestions=suggestion.get('preparations') or []))
 
 
 def check_entry(*, is_admin):
@@ -94,6 +98,7 @@ class Requirements(Request):
     quotes: dict[CoreKey, str] = Field(default_factory=dict, max_length=10)
     file_ids: list[UUID] = Field(default_factory=list, max_length=100)
     independent: bool | None = None
+    calculation_quotes: dict[str, str] | None = Field(default=None, max_length=6)
     display_accepted: bool | None = None
     discard_output_samples: bool = Field(default=False, strict=True)
     retain_aspect_ids: list[str] = Field(default_factory=list, max_length=100)
@@ -199,7 +204,17 @@ def _save_requirements(conn, row, draft, payload, *, user_id, is_admin):
     errors = _prose_errors(answers, files, args['confirmed'])
     if set(chosen) != set(form['basis_file_ids']):
         errors['C3'].append(dict(field='file_ids', message='请说明每份所选资料的用途，或移除不用的资料。'))
-    if args['independent'] is not True:
+    calculation_quotes = args['calculation_quotes']
+    fixed = calculation_quotes is not None
+    if fixed:
+        if (not {'scope', 'time', 'group'} <= calculation_quotes.keys()
+                or not calculation_quotes.keys() <= {'scope', 'time', 'group', 'dose', 'comparison', 'missing'}
+                or any(not quote.strip() or len(quote) > 1000 or quote not in original
+                       for quote in calculation_quotes.values())):
+            errors['C8'].append(dict(field='calculation_quotes', message='请从原要求引用范围、日期和分段的原话。'))
+        if args['independent'] is True or answers['C8']['mode'] != 'combined':
+            errors['C8'].append(dict(field='mode', message='请确认先合成分段，再对每个分段分别判断。'))
+    elif args['independent'] is not True:
         errors['C8'].append(dict(field='independent', message='请确认每条原始记录独立出检查结果。'))
     elif answers['C8']['mode'] == 'combined':
         errors['C8'].append(dict(field='mode', message=bridge.C8_INDEPENDENT_CONFLICT))
@@ -213,8 +228,8 @@ def _save_requirements(conn, row, draft, payload, *, user_id, is_admin):
     preparations = required_preparations(original)
     draft.update(form=form, answers=list(answers.values()), quotes=args['quotes'],
         confirmed=args['confirmed'], errors=errors, independent=args['independent'],
-        display_accepted=args['display_accepted'], preparations=preparations)
-    if preparations or any(errors.values()):
+        display_accepted=args['display_accepted'], preparations=preparations, calculation_quotes=calculation_quotes)
+    if preparations and not fixed or any(errors.values()):
         draft.pop('checkpoint', None)
         draft.pop('bridge', None)
         return
@@ -235,8 +250,8 @@ def _save_requirements(conn, row, draft, payload, *, user_id, is_admin):
         checks='\n\n'.join(r['adopted_text'] for r in core if r['key'] not in ('C2', 'C10')),
         output=light.render(state, 'C10', files), notes=original)
     checkpoint = dict(checkpoint_id=str(uuid4()), body=prose, body_text=render_confirmed_draft(form['name'], prose),
-        original_digest=digest(original), declarations=dict(independent=True,
-            quotes=args['quotes']), metadata_hash=_question_metadata_hash(form),
+        original_digest=digest(original), declarations=dict(independent=not fixed, quotes=args['quotes'],
+            **(dict(object_unit='calculation_segment', calculation_quotes=calculation_quotes) if fixed else {})), metadata_hash=_question_metadata_hash(form),
         core_rules=core, reference_bindings=[files[file_id] for file_id in sorted(set(chosen))],
         platform_policy_binding=dict(version=light.POLICY_VERSION, statements=light.PLATFORM),
         general_policy_binding=_general_policy(answers),
@@ -271,11 +286,27 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
     if action == 'save_requirements':
         _save_requirements(conn, row, draft, payload, **actor)
         return (editable_form(AuthoringFormInput.model_validate(draft['form'])) if base is None else None), None
-    if notice := _form_preparation_notice(draft.get('form') or row['form_json']):
-        bridge.fail('workspace_preparation_unsupported', notice)
+    if not draft.get('calculation_quotes'):
+        if notice := _form_preparation_notice(draft.get('form') or row['form_json']):
+            bridge.fail('workspace_preparation_unsupported', notice)
     if not draft.get('checkpoint'):
         bridge.fail('workspace_requirements_unconfirmed', '请先核对四组要求。')
     context = BridgeDraft(conn, row, draft, **actor)
+    if calculation.requested(context.checkpoint):
+        if action == 'preview_calculation':
+            request = calculation.Preview.model_validate(_parse(calculation.Preview, payload))
+            return None, _preview_calculation(conn, row, ws, draft, context, request.choices,
+                base=base, comparison_material=request.comparison_material, **actor)[0]
+        if action == 'confirm_material':
+            return None, _confirm_calculation(conn, row, ws, draft, context,
+                                             _parse(calculation.Confirmation, payload), base=base,
+                                             request_id=request_id, **actor)
+        bridge.fail('workspace_action_unavailable', '请在计算口径卡选择并核对材料。')
+    if action == 'preview_calculation':
+        bridge.fail('workspace_calculation_confirmation_required', '请先确认按分段分别判断。', 422)
+    if (payload.get('confirmation') or {}).get('calculation_plan') or (
+            payload.get('confirmation') or {}).get('object_unit') == 'calculation_segment':
+        bridge.fail('workspace_calculation_confirmation_required', '请通过计算口径卡提交选择。', 422)
     draft['capabilities_hash'] = bridge.capabilities_hash(context.caps)
     target = dict(conn=conn, form_draft_id=ws['root_id'], context=context, **actor)
     if action == 'material_options':
@@ -372,7 +403,10 @@ def project_workspace(conn, row, ws, *, user_id, is_admin):
         file_ids=form.get('basis_file_ids', []),
         output_sample_count=sum(asset['role'] == 'output_sample' for asset in form.get('assets', [])),
         independent=draft.get('independent'), display_accepted=draft.get('display_accepted'),
-        unsupported=_form_preparation_notice(form))
+        unsupported=None,
+        calculation_quotes=draft.get('calculation_quotes'),
+        calculation_suggestions=draft.get('calculation_suggestions', []),
+        needs_calculation_confirmation=bool(_form_preparation_notice(form) or draft.get('preparations')))
     if public['file_ids']:
         files = light.method_sources(conn, dict(form_json={'basis_file_ids': public['file_ids']}),
                                      user_id=user_id, is_admin=is_admin, method_ids=[])
@@ -382,10 +416,13 @@ def project_workspace(conn, row, ws, *, user_id, is_admin):
     if draft.get('checkpoint') and not public['unsupported'] and not conflict:
         try:
             context = BridgeDraft(conn, row, draft, user_id=user_id, is_admin=is_admin)
-            public['material_options'] = bridge.get_bridge(conn, form_draft_id=ws['root_id'], context=context,
-                user_id=user_id, is_admin=is_admin)
-            public['ready'] = bool(bridge._state(context.row).get('workspace_confirmed')
-                                  and public['material_options']['confirmation_current'])
+            if calculation.requested(context.checkpoint):
+                public.update(_calculation_options(conn, ws, draft, context, user_id=user_id, is_admin=is_admin))
+            else:
+                public['material_options'] = bridge.get_bridge(conn, form_draft_id=ws['root_id'], context=context,
+                    user_id=user_id, is_admin=is_admin)
+                public['ready'] = bool(bridge._state(context.row).get('workspace_confirmed')
+                                      and public['material_options']['confirmation_current'])
         except AuthoringFormError as exc:
             public['material_notice'] = exc.detail.get('message') if isinstance(exc.detail, dict) else '请重新核对资料。'
     return public
@@ -396,8 +433,9 @@ def prepare_form(form, shape):
 
 
 def _freeze(conn, ws, form, material, draft, *, user_id, is_admin):
-    if notice := preparation_notice(required_preparations(form.authoring_entry.original_text)):
-        bridge.fail('workspace_preparation_unsupported', notice)
+    if not calculation.requested(draft.get('checkpoint') or {}):
+        if notice := preparation_notice(required_preparations(form.authoring_entry.original_text)):
+            bridge.fail('workspace_preparation_unsupported', notice)
     if form.assets or not draft.get('checkpoint') or not draft.get('bridge', {}).get('workspace_confirmed'):
         bridge.fail('workspace_requirements_unconfirmed', '请核对四组要求和试跑材料。')
     actor = dict(user_id=user_id, is_admin=is_admin)
@@ -412,7 +450,7 @@ def _freeze(conn, ws, form, material, draft, *, user_id, is_admin):
         complete=True, target_suggestion=state.get('target_suggestion'))
     resolved = bridge._resolve_confirmed_inputs(conn, checkpoint, caps, c, state, user_id=user_id, complete=True)
     bridge.validate_samples(conn, c, caps, prior=state['samples'], checkpoint=checkpoint,
-        target_suggestion=state['target_suggestion'], state=state, resolved_inputs=resolved, **actor)
+        target_suggestion=state.get('target_suggestion'), state=state, resolved_inputs=resolved, **actor)
     bridge._validate_references(conn, context.row, checkpoint, **actor)
     if not material or material['material_revision'] not in c['target']['sample_version_ids']:
         bridge.fail('bridge_preview_sample_required', '请把已核对的病历设为这次试跑材料。')
@@ -450,7 +488,10 @@ def _open_revision(conn, row, ws, base, *, user_id, is_admin):
     draft = dict(base=base, feedback_digest=digest(feedback), form=raw, answers=list(answers.values()),
         quotes={k: quote for k, quote in (checkpoint.get('declarations') or {}).get('quotes', {}).items() if quote in text},
         confirmed=[], base_aspect_ids=[a['id'] for a in answers['C1']['aspects']],
-        independent=True, display_accepted=True, preparations=required_preparations(text))
+        independent=not calculation.requested(checkpoint), display_accepted=True, preparations=required_preparations(text),
+        calculation_quotes={role: quote for role, quote in checkpoint['declarations'].get('calculation_quotes', {}).items()
+                            if quote in text} if calculation.requested(checkpoint) else None,
+        calculation_choices=(source['generation_json'].get('runtime_bridge') or {}).get('calculation_choices'))
     # Exact replay of an unchanged revision keeps its in-progress confirmations.
     existing = ws.get('adapter_draft') or {}
     if existing.get('base') != base or existing.get('feedback_digest') != draft['feedback_digest']:
@@ -549,6 +590,8 @@ def _result(preview):
 
 def project_preview(run_id, preview):
     report = _result(preview)
+    calculations = report.get('calculation_segments') or {}
+    segments = {section['object_id']: section for section in calculations.get('objects', [])}
     parts = []
     for item in report.get('items', []):
         status = item_status(item)
@@ -557,17 +600,31 @@ def project_preview(run_id, preview):
         conclusion = item.get('conclusion') or item.get('label') or ''
         reason = reader_text(item.get('reason')) if status in ('issue', 'manual_required', 'not_checked') else ''
         advice = reader_text(item.get('recommendation')) if reason and item.get('adoption_status') != 'rejected' else ''
-        basis = [citation for citation in item.get('basis') or [] if citation.get('excerpt') or citation.get('quote')]
+        basis = [source for citation in item.get('basis') or []
+                 for source in (citation, *(citation.get('calculation_witnesses') or ()))
+                 if source.get('excerpt') or source.get('quote')]
         source_ids = [digest({key: citation[key] for key in ('role', 'quote', 'excerpt', 'page', 'page_no',
-            'version_id', 'parse_run_id', 'document_id', 'doc_id', 'file_id', 'locator') if key in citation})
+            'version_id', 'parse_run_id', 'document_id', 'doc_id', 'file_id', 'locator', 'start', 'end')
+            if key in citation})
             for citation in basis]
         part = dict(name=name, label=label, status=status, conclusion=conclusion, reason=reason, advice=advice)
+        if segment := segments.get(item['object_id']):
+            outputs = [part for part in segment['outputs'] if item['check_id'] in part['check_ids']]
+            if outputs:
+                dates = next((output['value'].get('dates') for output in outputs
+                              if output['step_id'] == 'segments'), None)
+                part['calculation'] = dict(material=calculations['material'], members=segment['members'],
+                    dates=dates, outputs=outputs, check_id=item['check_id'])
         text = ' · '.join(str(value) for value in (name, label, conclusion, reason, advice) if value)
         parts.append((item['object_id'] + ':' + item['check_id'], text, source_ids, part))
     return result_units(run_id, parts)
 
 
 def compare_results(before, after):
+    from app.services.authoring_workspace_calculation import compare_segments
+
+    if any((item.get('reader_parts') or {}).get('calculation') for item in [*before, *after]):
+        return compare_segments(before, after)
     old, new = ({item['unit_id']: item for item in rows} for rows in (before, after))
     rows = []
     for key in dict.fromkeys([*new, *old]):
@@ -608,3 +665,88 @@ def assess_review(conn, skill_id, version_id, run_id):
     except (HTTPException, ValueError):
         return False
     return True
+
+
+def _calculation_options(conn, ws, draft, context, *, user_id, is_admin):
+    state = bridge._state(context.row)
+    confirmation = state.get('confirmation') or {}
+    choices = state.get('calculation_choices') or draft.get('calculation_choices')
+    ready = bool(state.get('workspace_confirmed') and confirmation.get('calculation_plan'))
+    public = dict(calculation=dict(choices=choices, label_categories=confirmation.get('label_categories'),
+        sources=[dict(id=s['id'], label=s['label']) for s in bridge.source_map(context.caps).values()
+                 if calculation.eligible(s)]), ready=ready)
+    if ready:
+        try:
+            bridge.validate_samples(conn, confirmation, context.caps, user_id=user_id, is_admin=is_admin,
+                                    prior=state['samples'], checkpoint=context.checkpoint)
+        except AuthoringFormError as exc:
+            public.update(ready=False, material_notice=exc.detail.get('message') if isinstance(exc.detail, dict)
+                          else '请重新核对试用材料。')
+    return public
+
+
+def _preview_calculation(conn, row, ws, draft, context, choices, *, base, comparison_material=None,
+                         user_id, is_admin, labels=None):
+    actor = dict(user_id=user_id, is_admin=is_admin)
+    checkpoint = context.checkpoint
+    answers = bridge.core_answers(checkpoint)
+    # Draft the calculation with provisional display labels. Neither selection
+    # nor arithmetic uses these; confirm_material validates the actual labels.
+    categories = labels if labels is not None else {
+        label['id']: label['word'] if label['word'] in bridge.CATEGORY_LABELS else 'manual_required'
+        for label in answers['C10']['labels']}
+    confirmation = calculation.make_confirmation(checkpoint, context.caps, choices, categories)
+    if checkpoint['reference_bindings']:
+        bridge.fail('workspace_calculation_references_unsupported', '目前这个计算入口还不能选择外部依据的范围。', 422)
+    result = calculation.material_preview(conn, checkpoint, context.caps, confirmation, **actor)
+    material = result['binding']
+    previous_result = None
+    if base:
+        from app.services import authoring_workspace_service as workspace
+        previous = workspace._attempt_for_run(ws, base['run_id'])
+        if previous['version_id'] != base['version_id'] or previous['material'] != material:
+            bridge.fail('workspace_material_changed', '修订时请使用上次试跑的同一份病历。')
+        previous_preview = workspace._preview(conn, previous, **actor)
+        if previous_preview is None:
+            bridge.fail('workspace_source_changed', '无法读回上一版的试跑，请重新打开结果。')
+        previous_result = (_result(previous_preview).get('calculation_segments') or {}).get('objects')
+    from app.services.packet_fixed_calculation import reader_segments
+
+    fixed = result['fixed']
+    public = dict(objects=reader_segments(fixed['receipt'], [dict(obj, object_id=oid) for oid, obj in fixed['objects'].items()]),
+        input_rows=sum(row['data_type'] != 'CASE_INFO' for row in fixed['source_rows']),
+        hash=digest([ws['root_id'], ws['workspace_revision'], base, bridge.effective_checkpoint_hash(checkpoint),
+                     choices.model_dump(mode='json'), result['identity'], fixed['receipt']['receipt_hash']]))
+    decisions = fixed['receipt']['core_receipt']['steps']['segments-rows']['decisions']
+    public['scope_counts'] = {decision: sum(row['decision'] == decision for row in decisions)
+                              for decision in ('include', 'exclude', 'pending')}
+    if previous_result is not None:
+        public['previous'] = previous_result
+    if comparison_material is not None:
+        material = resolve_material(conn, comparison_material, user_id=user_id)
+        other = calculation.material_preview(conn, checkpoint, context.caps, confirmation, material=material, **actor)
+        other_fixed = other['fixed']
+        public['comparison'] = reader_segments(other_fixed['receipt'],
+            [dict(obj, object_id=oid) for oid, obj in other_fixed['objects'].items()])
+    return public, confirmation, result['binding']
+
+
+def _confirm_calculation(conn, row, ws, draft, context, payload, *, base, request_id, user_id, is_admin):
+    args = calculation.Confirmation.model_validate(payload)
+    actor = dict(user_id=user_id, is_admin=is_admin)
+    result, confirmation, material = _preview_calculation(conn, row, ws, draft, context, args.choices,
+        base=base, labels=args.label_categories, **actor)
+    if result['hash'] != args.preview_hash:
+        bridge.fail('workspace_calculation_preview_changed', '选择或原始记录已经变化，请重新试算。')
+    bridge.validate_confirmation(context.checkpoint, confirmation, context.caps, complete=True)
+    bridge._validate_references(conn, context.row, context.checkpoint, **actor)
+    state = bridge._state(context.row)
+    bridge.save_bridge(conn, form_draft_id=ws['root_id'], context=context, payload=dict(confirmation=confirmation,
+        request_id=request_id, expected_revision=row['revision'], expected_bridge_revision=state['revision']), **actor)
+    saved = bridge._state(context.row)
+    saved.update(workspace_confirmed=True, calculation_choices=args.choices.model_dump(mode='json'))
+    draft['bridge'] = saved
+    draft['capabilities_hash'] = bridge.capabilities_hash(context.caps)
+    if base is None:
+        ws['materials']['primary'] = material
+    return result

@@ -17,6 +17,7 @@ import { LightCoreEditor } from "./LightCoreEditor";
 import { WorkspaceRecordPicker } from "./WorkspaceRecordPicker";
 import type { WorkspaceComparisonProps } from "./WorkspaceComparison";
 import type { WorkspaceConfigurationProps, WorkspaceUi } from "./workspace-ui";
+import { CalculationConfiguration, calculationQuoteLabels, type CalculationOptions, type CalculationQuote } from "./checking-calculation-ui";
 import { lightAuthoringStyles } from "./light-authoring-styles";
 import { bridgeStyles } from "./bridge-styles";
 
@@ -36,11 +37,20 @@ type CheckingDraft = {
   unsupported?: string;
   material_options?: AuthoringBridge;
   material_notice?: string;
+  calculation?: CalculationOptions;
+  calculation_quotes?: Partial<Record<CalculationQuote, string>> | null;
+  calculation_suggestions?: {kind: string; quote: string}[];
+  needs_calculation_confirmation?: boolean;
   ready?: boolean;
 };
 
 function view(workspace?: AuthoringWorkspace) {
   return workspace?.adapter_view as CheckingDraft | undefined;
+}
+
+function confirmedAspectIds(draft: CheckingDraft | undefined) {
+  const answer = draft?.groups.flatMap(group => group.questions).find(q => q.answer.key === "C1")?.answer;
+  return answer?.key === "C1" ? answer.aspects.map(aspect => aspect.id) : [];
 }
 
 function Configuration({ draft, disabled, onMaterial, setShape, action }: WorkspaceConfigurationProps) {
@@ -52,12 +62,14 @@ function Configuration({ draft, disabled, onMaterial, setShape, action }: Worksp
   const [references, setReferences] = useState<MethodReference[]>(saved?.references || []);
   const [fileIds, setFileIds] = useState(saved?.file_ids || []);
   const [pickFiles, setPickFiles] = useState(false);
-  const [retained, setRetained] = useState<string[]>([]);
+  const [retained, setRetained] = useState<string[]>(saved?.base && saved.calculation_quotes ? confirmedAspectIds(saved) : []);
   const [error, setError] = useState("");
   const [options, setOptions] = useState(saved?.material_options);
   const [choice, setChoice] = useState(saved?.material_options?.confirmation || saved?.material_options?.suggestions);
   const [attempted, setAttempted] = useState(false);
   const [operation, setOperation] = useState("");
+  const [calculate, setCalculate] = useState(!!saved?.calculation_quotes);
+  const [calculationQuotes, setCalculationQuotes] = useState(saved?.calculation_quotes || {});
 
   useEffect(() => {
     setGroups(saved?.groups || []);
@@ -65,7 +77,9 @@ function Configuration({ draft, disabled, onMaterial, setShape, action }: Worksp
     setFileIds(saved?.file_ids || []);
     setIndependent(saved?.independent === true);
     setDisplay(saved?.display_accepted === true);
-  }, [saved?.groups, saved?.references, saved?.file_ids, saved?.independent, saved?.display_accepted]);
+    setCalculate(!!saved?.calculation_quotes);
+    setCalculationQuotes(saved?.calculation_quotes || {});
+  }, [saved?.groups, saved?.references, saved?.file_ids, saved?.independent, saved?.display_accepted, saved?.calculation_quotes]);
 
   const description = saved?.material_options;
   useEffect(() => {
@@ -119,7 +133,9 @@ function Configuration({ draft, disabled, onMaterial, setShape, action }: Worksp
         ? { ...answer, standards: answer.standards.filter(rule => aspectIds.includes(rule.aspect_id)) } : answer),
       confirmed: scopeFields,
       quotes: Object.fromEntries(questions.flatMap(q => q.original_quote ? [[q.answer.key, q.original_quote]] : [])),
-      file_ids: fileIds, independent, display_accepted: display, retain_aspect_ids: retained.filter(id => aspectIds.includes(id)),
+      file_ids: fileIds, independent: calculate ? false : independent, display_accepted: display,
+      ...(calculate ? {calculation_quotes: Object.fromEntries(Object.entries(calculationQuotes).filter(([, quote]) => quote.trim()))} : {}),
+      retain_aspect_ids: retained.filter(id => aspectIds.includes(id)),
       discard_output_samples: discardOutputSamples,
     });
     setDiscardOutputSamples(false);
@@ -162,7 +178,7 @@ function Configuration({ draft, disabled, onMaterial, setShape, action }: Worksp
             {" "}这项按上面的要求执行
           </label>
         </section>)}
-        {index === 0 && <label className="mt-4 block text-sm">
+        {index === 0 && !calculate && <label className="mt-4 block text-sm">
           <input type="checkbox" checked={independent} onChange={event => { setIndependent(event.target.checked); setShape({ pending_confirmation: true }); }} />
           {" "}每条原始记录独立出结果，同一病历的其他记录可以作参考
         </label>}
@@ -182,6 +198,32 @@ function Configuration({ draft, disabled, onMaterial, setShape, action }: Worksp
           {" "}逐条列出问题、需人工和没查成的项目，正常项目只计数
         </label>}
       </details>)}
+      <details className="bl-card space-y-3 p-4" open={saved.needs_calculation_confirmation || calculate || undefined}>
+        <summary className="font-semibold">按时段合并后逐段检查</summary>
+        <label className="block text-sm">
+          <input type="checkbox" checked={calculate} onChange={event => {
+            const enabled = event.target.checked;
+            setCalculate(enabled);
+            setShape({pending_confirmation:true});
+            if (enabled) setCalculationQuotes(current => ({
+              ...Object.fromEntries((saved.calculation_suggestions || []).filter(s => s.kind in calculationQuoteLabels)
+                .map(s => [s.kind, s.quote])),
+              ...current,
+            }));
+          }}/> 先算时间线，再对每个分段分别判断
+        </label>
+        {calculate && <>
+          <p className="text-sm">在检查方式中确认合并口径，再从自己的说明中引用以下原话。</p>
+          {Object.entries(calculationQuoteLabels).map(([key, label]) => <label className="block text-sm" key={key}>
+            {label}
+            <textarea className="block w-full rounded-md border bg-background p-2" maxLength={1000}
+              value={calculationQuotes[key as CalculationQuote] || ''} onChange={event => {
+                setCalculationQuotes({...calculationQuotes, [key]: event.target.value});
+                setShape({pending_confirmation:true});
+              }}/>
+          </label>)}
+        </>}
+      </details>
       <Button type="button" variant="outline" onClick={() => void save().catch(() => undefined)}>保存核对要求</Button>
     </fieldset>
     {pickFiles && <EnhancedFilePicker open referenceDocumentsOnly authoringBindableOnly maxFiles={100}
@@ -195,6 +237,16 @@ function Configuration({ draft, disabled, onMaterial, setShape, action }: Worksp
       }} />}
     {saved.material_notice && <p role="status">{saved.material_notice}</p>}
     {error && <p role="alert" className="text-danger-fg">{error}</p>}
+    {saved.calculation && <CalculationConfiguration options={saved.calculation}
+      aspects={aspects?.key === 'C1' ? aspects.aspects : []}
+      labels={labels?.key === 'C10' ? labels.labels : []} disabled={disabled}
+      workspaceRevision={draft.workspace?.workspace_revision} base={saved.base}
+      onChange={() => setShape({pending_confirmation:true})}
+      onPreview={(choices) => request('preview_calculation', {choices})}
+      onConfirm={async (choices, preview_hash, label_categories) => {
+        await request('confirm_material', {choices, preview_hash, label_categories});
+        setShape(undefined);
+      }}/>}
     {options && choice && <section className="space-y-3" aria-label="核对试跑材料">
       <h3 className="text-lg font-semibold">需要查看哪些病历内容</h3>
       <BridgeGeneratePanel draftId={draft.form_draft_id} data={options} value={choice} disabled={disabled}
@@ -271,24 +323,32 @@ function Comparison({ comparison }: WorkspaceComparisonProps) {
       <div className="grid grid-cols-2 gap-4 font-semibold"><p>改前</p><p>改后</p></div>
       {!comparison.groups.some(group => group.rows.length) && <p>结论及出处没有变化。</p>}
       {comparison.groups.flatMap(group => group.rows.map(row => {
-        const ids = [row.before[0], row.after[0]], key = ids[1] || ids[0];
+        const ids = [row.before, row.after], key = row.after[0] || row.before[0];
         return <button type="button" className="grid w-full grid-cols-2 gap-4 rounded border p-3 text-left"
           key={key} onClick={() => setSelected(key)}>
-          {ids.map((id, index) => {
-            const entry = sides[index].items.get(id);
-            return <span key={index}>{entry ? `${entry.object.name} · ${entry.aspect.label} · ${entry.item.conclusion || entry.reason}` : "本次没有此项"}</span>;
-          })}
+          {ids.map((entries, index) => <span key={index}>
+            {!entries.length && "本次没有此项"}
+            {entries.map(id => {
+              const entry = sides[index].items.get(id);
+              return entry && <span className="block" key={id}>
+                {entry.object.name} · {entry.aspect.label} · {entry.item.conclusion || entry.reason}
+              </span>;
+            })}
+          </span>)}
         </button>;
       }))}
       {selectedRow && <div className="grid grid-cols-2 gap-4">
-        {[selectedRow.before[0], selectedRow.after[0]].map((id, index) => {
+        {[selectedRow.before, selectedRow.after].map((ids, index) => {
           const { report, items } = sides[index];
-          if (!id) return <p key={index}>本次没有此项。</p>;
-          const entry = items.get(id);
-          if (entry?.category === "no_concern" || entry?.category === "not_applicable") {
-            return <p key={index}>{entry.item.conclusion}</p>;
-          }
-          return <ItemDetail key={index} entry={entry} report={report} headingId={`${heading}-${index}`} expanded />;
+          return <div key={index}>{!ids.length && <p>本次没有此项。</p>}
+            {ids.map((id, position) => {
+              const entry = items.get(id);
+              if (entry?.category === "no_concern" || entry?.category === "not_applicable") {
+                return <p key={id}>{entry.object.name} · {entry.item.conclusion}</p>;
+              }
+              return <ItemDetail key={id} entry={entry} report={report} headingId={`${heading}-${index}-${position}`} expanded />;
+            })}
+          </div>;
         })}
       </div>}
     </>)}
@@ -304,8 +364,10 @@ export const checkingWorkspaceUi: WorkspaceUi = {
   savedShape: () => undefined,
   ready: (workspace, shape) => view(workspace)?.ready === true && !shape?.pending_confirmation,
   revision: workspace => view(workspace)?.base,
-  markable: unit => ["issue", "manual_required", "not_checked"].includes(
-    (unit.reader_parts as {status?: string} | undefined)?.status || ""),
+  markable: unit => {
+    const part = unit.reader_parts as {status?: string; calculation?: unknown} | undefined;
+    return !!part?.calculation || ["issue", "manual_required", "not_checked"].includes(part?.status || "");
+  },
   revisionAction: "open_revision",
   cancelRevisionAction: "cancel_revision",
   configOwnsMaterial: true,

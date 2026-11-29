@@ -9,6 +9,7 @@ import type {ItemReview} from '@/lib/api';
 import type {CheckItemsReportValue, TableSourceOwner} from './CheckItemsReport';
 import {buildPacketResultModel, reportSummary, type Finding, type ReportItem, type PacketResultSummary} from './packet-result-model';
 import {ItemDetail, reportItemExplanation} from './packet-result/ItemDetail';
+import {CalculationObjects} from './packet-result/CalculationObjects';
 import {packetLabels, tableCapacityAttention, tableCapacityStop} from './packet-result-presentation';
 import {NotesLine} from './packet-result/NotesLine';
 import {RuntimeLimitNotice} from './RuntimeLimitNotice';
@@ -113,6 +114,10 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
           </section>}
           {model.layered && <NotesLine report={report}/>}
         </section>
+        {report.calculation_segments && <details className="space-y-2">
+          <summary className="cursor-pointer font-medium">查看分段和逐日计算</summary>
+          <CalculationObjects objects={report.calculation_segments.objects}/>
+        </details>}
         {!!model.objects.length && <CoverageMatrix model={model} current={current} detailHeading={detailHeading} select={select} countNormal={countNormal}/>}
         <FindingSection title="存在问题" groups={model.issues} readOnly={readOnly} select={select} table={table}/>
         <FindingSection title="需人工确认" groups={model.manual} readOnly={readOnly} select={select} table={table}/>

@@ -1253,6 +1253,10 @@ def _v2_report(snapshot, preparation, ledger, qualified, findings, gaps, *, stop
             **pair_delivery_summary(required, background_deliveries))
     report, floor = build_check_items_report(snapshot, qualified, findings, gaps,
         dict(stop_reason=stopped, preparation_coverage=report_coverage))
+    if 'fixed_calculation_receipt' in preparation:
+        from app.services.packet_fixed_calculation import reader_segments
+        report['calculation_segments'] = dict(material=digest(receipt['source_identity']),
+            objects=reader_segments(receipt, snapshot['objects']))
     report['execution_mode'] = 'per_check_packet/v2'
     report['packet_execution'] = dict(mode='per_check_packet/v2', expected_packets=len(ledger),
         sealed_packets=sum(bool(loads_json(r['result_json'], {}).get('submission')) for r in ledger),

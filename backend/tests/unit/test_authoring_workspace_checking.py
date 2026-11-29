@@ -179,6 +179,24 @@ class CheckingWorkspaceTests(unittest.TestCase):
         self.assertEqual(checking.compare_results(units, checking.project_preview('two', preview)),
                          [dict(key='items', rows=[])])
 
+    def test_calculation_revision_pairs_shared_members_on_shared_dates(self):
+        def unit(key, members, dates, *, material='same'):
+            return dict(unit_id=key, source_ids=[], reader_parts=dict(calculation={
+                'material': material, 'members': members, 'dates': dates, 'check_id': 'check',
+                'outputs': [{'step_id': 'segments'}],
+            }))
+
+        old = [unit('before', ['a', 'b'], ['2026-01-01', '2026-01-02']),
+               unit('unknown', ['c'], None)]
+        revised = [unit('left', ['a'], ['2026-01-01']), unit('right', ['b'], ['2026-01-02']),
+                   unit('separate', ['a'], ['2026-01-07']), unit('localized', ['c'], ['2026-01-09'])]
+        rows = checking.compare_results(old, revised)[0]['rows']
+        self.assertIn(dict(before=['before'], after=['left', 'right'], changed=True, dates_unknown=False), rows)
+        self.assertIn(dict(before=[], after=['separate'], changed=True, dates_unknown=False), rows)
+        self.assertIn(dict(before=['unknown'], after=['localized'], changed=True, dates_unknown=True), rows)
+        other = [unit('left', ['a'], ['2026-01-01'], material='different')]
+        self.assertEqual(checking.compare_results(old, other)[0]['rows'][0]['relation'], 'different_material')
+
     def test_workspace_reader_keeps_adopted_labels_and_preparation_notices(self):
         fields = dict(normalized_label='issue', adoption_status='adopted', execution_status='completed',
                       basis_mode='model_general', policy_applied=True, policy_notice='通用标准',
