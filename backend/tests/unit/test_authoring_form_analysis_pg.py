@@ -167,7 +167,7 @@ class FormAnalysisPGTests(unittest.TestCase):
         self.assertIn('llml_test', result['targets'][0]['attempts_json'])
 
     def test_save_processing_and_all_file_material_changes_stale(self):
-        for changes in (dict(notes='修改'), dict(processing='table'), dict(record_variant='medication_review'),
+        for changes in (dict(notes='修改'), dict(processing='encounter'), dict(record_variant='medication_review'),
                         dict(assets=[dict(file_id=self.asset('sample.csv', b'age\n18'), role='input_sample')])):
             with self.subTest(changes=list(changes)):
                 draft = self.create()
@@ -179,6 +179,16 @@ class FormAnalysisPGTests(unittest.TestCase):
                 new = self.client.post(self.path(updated), json=dict(expected_revision=updated['revision'], request_id='new'))
                 self.assertEqual(new.status_code, 200, new.text)
                 self.assertEqual(self.run_target(draft, state).status_code, 409)
+
+    def test_blocked_legacy_table_transition_preserves_current_analysis(self):
+        draft = self.create()
+        state = self.begin(draft)
+        before = self.saved(draft)
+        with self.assertRaises(forms.AuthoringFormError) as blocked:
+            self.update(draft, processing='table')
+        self.assertEqual((blocked.exception.code, blocked.exception.status_code), ('legacy_authoring_read_only', 409))
+        self.assertEqual(self.saved(draft), before)
+        self.assertEqual(self.client.get(self.path(draft, state)).json()['data'], state)
 
     def test_pg_revision_protects_late_reply_with_redis_invalidation_unavailable(self):
         draft = self.create()

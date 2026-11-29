@@ -2,7 +2,7 @@
 import json
 import re
 from typing import Literal
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, model_serializer, model_validator
 
 Status = Literal['issue', 'manual_required', 'not_checked', 'no_concern', 'not_applicable', 'out_of_scope']
 DEFAULT_SHOWN = ('issue', 'manual_required', 'not_checked')
@@ -26,6 +26,13 @@ class ResultDisplay(BaseModel):
     counts: list[Status] = Field(default_factory=lambda: list(DEFAULT_COUNTS), description='只计数：默认正常、不适用、范围外；不展开理由，内部覆盖仍全量记录。')
     labels: dict[Status, str] | None = None
 
+    @model_serializer(mode='wrap')
+    def serialize(self, handler):
+        value = handler(self)
+        if value.get('labels') is None:
+            value.pop('labels', None)
+        return value
+
     @model_validator(mode='after')
     def partition(self):
         values = self.shown + self.counts
@@ -44,7 +51,7 @@ def is_check_contract(contract):
 
 
 def display_for(contract=None):
-    return ResultDisplay.model_validate((contract or {}).get('display') or {}).model_dump(exclude_none=True)
+    return ResultDisplay.model_validate((contract or {}).get('display') or {}).model_dump()
 
 
 def normalize_display(contract):

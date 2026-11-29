@@ -119,11 +119,13 @@ class OrganizeChecksTests(unittest.TestCase):
     def test_failure_logs_codes_without_source_and_prepare_preserves_detail(self):
         raw = '合成私有标记：核对名称'
         form = AuthoringFormInput(name='名称', purpose='用途', input='文字', output='结果', checks=raw, processing='table')
-        row = dict(revision=0, state='editing', form_json=form.model_dump(), generation_json={'generations': []})
+        row = dict(form_draft_id='form', owner_user_id='author', revision=0, state='editing',
+                   form_json=form.model_dump(), generation_json={'generations': []})
         model = MagicMock(); model.call_structured_exact.return_value = (self.reply('虚构原话'), {})
         def persist(conn, *, generation, **kwargs):
             row['generation_json']['generations'] = [deepcopy(generation)]
         with patch.object(compile.forms, '_owned', return_value=row), patch.object(compile, 'fetch_one', return_value=row), \
+             patch.object(compile.forms, 'fetch_one', return_value={'child_exists': 1}), \
              patch.object(compile.forms, 'validate_file_references'), patch.object(sessions, '_brief_catalog', return_value=catalog()), \
              patch.object(compile, '_persist', side_effect=persist), patch.object(compile.apply_owner, '_resolve_resources', return_value=[]), \
              patch.object(compile, 'read_assets', return_value=([], [], [])), patch.object(sessions, '_resolve_route'), \

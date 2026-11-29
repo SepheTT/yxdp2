@@ -244,6 +244,9 @@ class AuthoringQuestionsPGTests(unittest.TestCase):
         self.assertFalse(material['questionnaire']['requirements_complete'])
         self.assertTrue(all(q['status']=='stale' for q in material['questionnaire']['questions']))
         self.assertTrue(all(not value for value in material['questionnaire']['sections'].values()))
+        readback=self.client().get(self.path(material)).json()['data']
+        self.assertEqual(readback,material)
+        self.assertNotIn('legacy_authoring_read_only',readback)
 
     def source_fixture(self):
         file_id=self.file(formal=True)

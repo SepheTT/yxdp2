@@ -8,7 +8,7 @@ import {downloadSupplementSource, getPatientRecordPageContent, getSupplementSour
 import type {CheckItem, CheckItemsReportValue, TableSourceOwner} from '../CheckItemsReport';
 import {originalSourceLinks} from '../ReportSources';
 import {evidenceWarningText, isLayeredReport, isSkillRule, packetRecordFieldExcerpt, type ReportItem} from '../packet-result-model';
-import {packetAuthorWord, unfinishedExplanation} from '../packet-result-presentation';
+import {unfinishedExplanation} from '../packet-result-presentation';
 
 type Basis = CheckItem['basis'][number];
 
@@ -182,8 +182,6 @@ function DetailBody({entry, report, sourceIndex, selectedSource, tableSource, ex
   const notice = messages.length > 1 ? messages.map(text => text.replace(
     /，(?:请(?:打开原文|结合原文)核对|判断标准请自行核对)。$|。$/, '',
   )).join('，') + '，请对照原文核对。' : messages[0];
-  const word = report.display?.labels?.[item.conclusion_code]
-    || (layered && !unfinished ? packetAuthorWord(item, report).word : item.conclusion);
   const reasonInFindings = category === 'issue' || category === 'manual_required';
   return <div className="space-y-3 break-words rounded-md border border-faint p-3 text-sm">
     <div><h4 className="font-semibold">{entry.object.name} · {entry.aspect.label}</h4>
@@ -197,7 +195,7 @@ function DetailBody({entry, report, sourceIndex, selectedSource, tableSource, ex
       {raw && <details><summary className="cursor-pointer text-muted-foreground">原回答（未采用）</summary>
         <p className="whitespace-pre-wrap"><MarkedText text={raw}/></p></details>}
     </div> : <div className="space-y-1">
-      {word && <p><MarkedText text={word}/></p>}
+      {entry.conclusionWord && <p><MarkedText text={entry.conclusionWord}/></p>}
       {!reasonInFindings && <p className="whitespace-pre-wrap"><MarkedText text={entry.reason || '这项没有记录理由。'}/></p>}
       {!reasonInFindings && entry.recommendation && <p className="whitespace-pre-wrap"><strong>建议 </strong><MarkedText text={entry.recommendation}/></p>}
     </div>}

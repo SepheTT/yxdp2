@@ -3,7 +3,7 @@ import type {CheckItem, CheckItemsReportValue} from './CheckItemsReport';
 import {formatRecordFieldExcerpt, frozenRecordLabel} from '@/lib/record-field-labels';
 import {resultObjectLabel} from '@/lib/result-reader-labels';
 import {resultStatus, resultVisibility} from '@/lib/result-visibility';
-import {packetCategory, packetLabels, type PacketCategory} from './packet-result-presentation';
+import {packetAuthorWord, packetCategory, packetLabels, type PacketCategory} from './packet-result-presentation';
 
 export function isLayeredReport(report: CheckItemsReportValue) {
   return report.evidence_policy === 'layered_evidence/v1' || !!report.coverage_snapshot?.packet_v2;
@@ -20,6 +20,7 @@ type CheckObject = {id: string; name: string; label: string; rowLabel?: string};
 type Aspect = {id: string; label: string};
 export type ReportItem = {
   item: CheckItem; itemIndex: number; category: PacketCategory;
+  conclusionWord: string;
   object: CheckObject; aspect: Aspect; reason: string; recommendation: string; rawReason: string; sourceLabels: string[];
   reviewReasons: string[]; blockedOriginal: boolean;
 };
@@ -249,6 +250,8 @@ export function buildPacketResultModel(report: CheckItemsReportValue) {
   const layered = isLayeredReport(report), categoryOf = layered ? packetCategory : legacyCheckCategory;
   const entries = items.map((item, itemIndex): ReportItem => {
     const category = categoryOf(item);
+    const conclusionWord = report.display?.labels?.[item.conclusion_code]
+      || (layered && category !== 'not_checked' ? packetAuthorWord(item, report).word : item.conclusion);
     const excerpts = evidenceLabels(item, category === 'not_checked', report);
     const sourceLabels = excerpts.map(formatEvidenceLabel);
     const referenceLabels = layered ? reportEvidenceRefLabels(item, excerpts) : undefined;
@@ -263,7 +266,7 @@ export function buildPacketResultModel(report: CheckItemsReportValue) {
           && reason.trim().replace(/。$/, '') !== '该项分析仍需人工核查')
           .map(readerCitationNotice))] : [];
     const reason = showText(item.reason);
-    return {item, itemIndex, category, object: byId.get(item.object_id)!, aspect: aspectById.get(item.check_id)!,
+    return {item, itemIndex, category, conclusionWord, object: byId.get(item.object_id)!, aspect: aspectById.get(item.check_id)!,
       sourceLabels, reviewReasons, blockedOriginal,
       reason: category === 'manual_required' ? reason.replace(/^\s*【需人工】\s*/, '') : reason,
       rawReason: showText(raw), recommendation: showText(item.recommendation)};

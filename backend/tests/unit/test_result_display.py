@@ -23,6 +23,15 @@ class ResultDisplayTests(unittest.TestCase):
         parsed = ResultContract(kind='patient_record_report',description='检查',display=policy)
         self.assertEqual(parsed.model_dump()['display'],policy)
 
+    def test_optional_labels_roundtrip_in_nested_contract(self):
+        policy = display_for()
+        for saved, expected in ((dict(policy, labels=None), policy),
+                                (dict(policy, labels={'issue': '有差异'}), dict(policy, labels={'issue': '有差异'}))):
+            with self.subTest(labels=saved['labels']):
+                contract = ResultContract(kind='patient_record_report', description='检查', display=saved)
+                self.assertEqual(json.loads(contract.model_dump_json())['display'], expected)
+                self.assertEqual(display_for({'display': saved}), expected)
+
     def test_text_contract_and_saved_json_unchanged(self):
         c = {'kind':'text','description':'原样回答'}
         self.assertEqual(normalize_display(deepcopy(c)),c)
