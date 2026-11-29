@@ -40,6 +40,31 @@ def identify(form, suggestion):
         return editable_form(selected), dict(adapter_draft={'suggestion': data, 'sections': suggestion['sections']})
 
 
+def retires_form(form):
+    from app.schemas.author_shape import confirmed_shape
+
+    if (form.get('mode') != 'ability' or form.get('processing') != 'material' or form.get('authoring_questions')
+            or form.get('decision') or form.get('operation') or form.get('body') is not None or form.get('assets')):
+        return False
+    entry = form.get('authoring_entry') or {}
+    suggestion = entry.get('suggestion') or {}
+    data = suggestion.get('material_input') or {}
+    text = entry.get('original_text') or ''
+    quote = data.get('source_quote')
+    granularity = data.get('granularity_quote')
+    if (entry.get('route') != 'material' or suggestion.get('processing') != 'material'
+            or suggestion.get('multi_step') or suggestion.get('batch_plan') or data.get('source') != 'per_run'
+            or data.get('granularity') != 'whole' or not quote or text.count(quote) != 1
+            or quote not in (form.get('input') or '') or not granularity or text.count(granularity) != 1):
+        return False
+    try:
+        shape = confirmed_shape(form.get('author_shape'), form.get('author_shape_confirmation'), form.get('output') or '')
+    except (ValidationError, TypeError, ValueError):
+        return False
+    return bool(shape and not shape.conclusion and all(field.type != 'choice' for field in shape.fields)
+                and all(section.cited for section in shape.sections))
+
+
 def editable_form(form):
     if (not isinstance(form, AuthoringFormInput) or form.authoring_questions is not None
             or form.operation or form.decision or form.body is not None or not form.authoring_entry):

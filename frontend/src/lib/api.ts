@@ -993,6 +993,7 @@ export function preferredEntryShellFromLaunchContract(
 
 export type SkillTableColumn = { key?: string; label: string; required: boolean };
 export type SkillRunConfigV2 = {
+  material_policy?: {source: "library"; required: boolean; available: boolean; field?: string | null; extensions: string[]};
   table_columns?: SkillTableColumn[];
   batch_grouping?: "row" | "group" | null;
   table_input_policy?: import("@/components/skill-run/table-review-types").TableInputPolicy;
@@ -3649,6 +3650,8 @@ export type KnowledgeSourceMeta = {
   preview_supported: "pdf" | "download";
   etag: string;
   content_length?: number | null;
+  file_unit_ordinal?: number;
+  file_unit_excerpt?: string;
 };
 
 function chatMessageKnowledgeSourcePath(
@@ -12034,6 +12037,7 @@ export async function downloadSkillRunsExport(query: { skill_id: string; date_fr
 
 // One projection of a run's result for every page and export (backend skill_result_view_service).
 export type ResultSource = { source_kind?: string; source_ref?: string; document_name?: string; document_id?: string;
+  ordinal?: number; locator_kind?: string;
   source_date?: string | null;
   file_id?: string; page_no?: number | string; row?: number | string; row_no?: number | null; column_name?: string; unit_id?: string;
   chunk_id?: string; quote?: string; excerpt?: string; refs?: string[]; fact_id?: string; locator?: Record<string, unknown>;
@@ -12052,6 +12056,7 @@ export type ResultFieldView = { key: string; label: string; type: 'choice' | 'te
 export type ResultSectionView = { key: string; title: string; cited: boolean; text: string; sources: string[];
   unverified: boolean; edit?: ResultEditMark | null; reader_parts?: WritingReaderPart[] };
 export type AuthorResultView = {
+  table_rows?: {id: string; values: Record<string, string>; sources: string[]; state: "done" | "manual_required"}[];
   evidence_review?: {number: number; text: string; reasons: string[]}[];
   supplementary_notes?: string[];
   item_review_report_hash?: string; review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; supplementary_sections?: {key: string; title: string; text: string; sources: string[]}[]; attention?: { text: string; sources: string[]; group?: 'coverage' | 'manual'; originals?: string[]; targets?: string[] }[]; warning_messages?: string[]; attention_technical?: string[]; result_completion?: import('./check-result-completion').CheckCompletionValue; schema: 'result_view/v1'; source: 'author'; kind: 'row' | 'sections'; show: string;

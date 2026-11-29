@@ -111,7 +111,8 @@ export function sourceLabel(source: ResultSource | undefined, id: string, refs?:
     return identities.size > 1 && number ? `${label} · ${number}` : label;
   }
   if (source.source_kind === "table_object") return source.row ? `原表第${source.row}行${source.column_name && source.column_name !== '对象原文' ? ` · ${source.column_name}` : ''}` : "原表";
-  return `${cleanSourceTitle(source.document_name || (source.source_kind === 'skill_rule' ? '本院规则' : '资料出处'))}${page ? ` 第${page}页` : ''}`;
+  const location = page ? ` 第${page}页` : source.ordinal ? ` 第${source.ordinal}段` : '';
+  return `${cleanSourceTitle(source.document_name || (source.source_kind === 'skill_rule' ? '本院规则' : '资料出处'))}${location}`;
 }
 
 type TextRange = [number, number];
@@ -511,6 +512,24 @@ function KnowledgePage({source, runId}: {source: ResultSource; runId: string}) {
   </div>;
 }
 
+function FileOriginal({source, runId}: {source: ResultSource; runId: string}) {
+  const [unit, setUnit] = useState<{ordinal: number; text: string} | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setUnit(null);
+    setFailed(false);
+    void getSkillRunKnowledgeSourceMeta(runId, source.source_ref!).then(meta => {
+      if (!meta.file_unit_ordinal || !meta.file_unit_excerpt || meta.file_unit_ordinal !== source.ordinal) throw Error('source unavailable');
+      if (active) setUnit({ordinal: meta.file_unit_ordinal, text: meta.file_unit_excerpt});
+    }).catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [runId, source.source_ref, source.ordinal]);
+  return <div className="space-y-2">{unit ? <><p>原文第 {unit.ordinal} 段</p>
+    <p className="whitespace-pre-wrap break-words">{unit.text}</p></> :
+    <p role="status">{failed ? '这段原文暂不可用。' : '正在核对原文…'}</p>}</div>;
+}
+
 function SourceOriginal({source, runId}: {source: ResultSource; runId?: string}) {
   const locs = locations(source);
   const [supplement, setSupplement] = useState<SupplementSource | null>(null);
@@ -557,6 +576,7 @@ function SourceOriginal({source, runId}: {source: ResultSource; runId?: string})
     return <>{[...pages].map(([key, props]) => <RecordPage key={key} {...props} source={source} rowCitation={pdfRow} showExcerpt={pages.size === 1} />)}
       {pages.size > 1 && <Excerpt source={source} highlighted={false} />}</>;
   }
+  if (runId && source.source_ref && source.locator_kind === 'file_unit') return <FileOriginal source={source} runId={runId} />;
   if (!supplemental && source.source_kind !== 'skill_rule' && !source.rule_id && runId && source.source_ref && source.document_id)
     return <KnowledgePage source={source} runId={runId} />;
   return supplement ? <LocatedExcerpt text={supplement.excerpt} source={source}

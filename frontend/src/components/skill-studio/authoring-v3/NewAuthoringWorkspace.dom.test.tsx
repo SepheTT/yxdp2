@@ -55,7 +55,10 @@ mock("@/lib/api", {
   ApiRequestError: TestApiRequestError,
   listAuthoringForms: async () => ({ items: [], total: 0 }),
   getAuthoringForm: async () => saved,
-  getLibraryFile: async (id: string) => ({ original_name: id }),
+  getLibraryFile: async (id: string) => id === 'synthetic-doc'
+    ? {file_id: id, original_name: '已解析资料.pdf', doc_id: 'doc', active_parse_run_id: 'parse',
+      active_retrieval_projection_id: 'projection', is_searchable: true, availability_state: 'ready'}
+    : {original_name: id},
   uploadLibraryFiles: async ({ files }: {files: File[]}) => ({
     files: files.map(file => ({file_id: file.name, original_name: file.name})), skipped: [], failed: [],
   }),
@@ -173,6 +176,25 @@ const { render, screen, fireEvent, cleanup, waitFor } = require("@testing-librar
 const button = (name: string) => screen.getByRole("button", { name });
 afterEach(() => { cleanup(); saved = undefined; suggestion = undefined; revisionComplete = undefined;
   materialComplete = undefined; interruptRevision = false; selectedMaterial = material; resultViews = {}; requests.length = 0; previewReads.length = 0; });
+
+test('逐段需求只在确认后转交原工作说明和可读资料', async () => {
+  const text = '固定使用已选资料。先逐段整理，再汇总。栏目：原文、页码。';
+  saved = {...base(), form: {...base().form, processing: 'material', authoring_entry: {original_text: text}},
+    workspace: {...base().workspace, adapter_key: 'document-file', shape: null,
+      materials: {primary: {adapter_key: 'document-file', material_id: 'synthetic-doc', material_revision: 'rev'}},
+      adapter_view: {policy: 'fixed', suggestion: {granularity: 'parts_then_merge'}, sections: {output: '栏目：原文、页码。'}},
+      identification: {entry_hint: 'document', question: '需要用原来的文档整理入口。'}}};
+  render(<NewAuthoringWorkspace initial={saved} />);
+  const transfer = button('带上要求去整理');
+  assert.equal(screen.queryByRole('button', {name: '开始试跑'}), null);
+  fireEvent.click(transfer);
+  fireEvent.click(transfer);
+  await waitFor(() => assert.equal(requests.filter(r => r.legacy).length, 1));
+  const form = requests.find(r => r.legacy).legacy;
+  assert.deepEqual(form.authoring_entry, {original_text: text, route: 'document'});
+  assert.deepEqual(form.basis_file_ids, ['synthetic-doc']);
+  assert.equal(form.processing, 'document');
+});
 
 test("表格检查引用了已替换的行组规则时可按提示收窄并重新确认", async () => {
   const replaced = "每个物理行独立出结论，不合并同号行。";

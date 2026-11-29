@@ -332,7 +332,18 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
       <EditNote mark={view.conclusion?.edit} />
       {writing && view.result_completion?.scope_note ? <p className="text-sm text-muted-foreground">{view.result_completion.scope_note}</p> : null}
       {view.stale_edits.length ? <p role="status" className="text-sm text-warning-fg">原结果已重新生成，之前的 {view.stale_edits.length} 处修改没有带过来。</p> : null}
-      {view.fields.map(field => {
+      {view.table_rows?.length ? <div className="overflow-x-auto">
+        <table aria-label="整理结果" className="w-full border-collapse text-left text-sm">
+          <thead><tr>{view.fields.map(field => <th className="border-b p-2" key={field.key}>{field.label}</th>)}
+            <th className="border-b p-2">出处</th></tr></thead>
+          <tbody>{view.table_rows.map(row => <tr key={row.id} className="border-b align-top">
+            {view.fields.map(field => <td className="whitespace-pre-wrap break-words p-2" key={field.key}>{row.values[field.key]}</td>)}
+            <td className="p-2">{row.state === "manual_required" ? "待人工核对" :
+              <SourceChips ids={row.sources.filter(id => view.refs[id])} refs={view.refs} selected={selected} onSelect={setSelected} />}</td>
+          </tr>)}</tbody>
+        </table>
+      </div> : null}
+      {!view.table_rows && view.fields.map(field => {
         const path = `values.${field.key}`;
         const fieldValue = field.label === "问题类型" && !field.edit
           ? packetSummary?.tableIssueTypes ?? field.value : field.value;

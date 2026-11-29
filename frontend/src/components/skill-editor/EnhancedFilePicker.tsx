@@ -54,6 +54,8 @@ type EnhancedFilePickerProps = {
   maxFiles?: number;
   /** Preselect these authorized files, including files outside the current page. */
   initialFileIds?: string[];
+  selectAsInput?: boolean;
+  selectionIssue?: (file: LibraryFile) => string;
 };
 
 const DEFAULT_MAX_FILES = 8;
@@ -70,6 +72,8 @@ export default function EnhancedFilePicker({
   referenceDocumentsOnly = false,
   authoringBindableOnly = false,
   initialFileIds = [],
+  selectAsInput = false,
+  selectionIssue,
 }: EnhancedFilePickerProps) {
   // ── Selection state (persists across pages/folders) ──
   const [selectedFiles, setSelectedFiles] = useState<Map<string, SelectedFileWithRole>>(new Map());
@@ -253,6 +257,7 @@ export default function EnhancedFilePicker({
   }
 
   function toggleFile(file: LibraryFile) {
+    if (selectionIssue?.(file) && !selectedFiles.has(file.file_id)) return;
     if (seeding) return;
     setSelectedFiles((prev) => {
       const next = new Map(prev);
@@ -284,7 +289,8 @@ export default function EnhancedFilePicker({
   }
 
   function handleConfirm() {
-    onConfirm(Array.from(selectedFiles.values()));
+    const selection = Array.from(selectedFiles.values());
+    if (!selection.some(item => selectionIssue?.(item.file))) onConfirm(selection);
   }
 
   function handleUploadComplete() {
@@ -357,9 +363,10 @@ export default function EnhancedFilePicker({
 
   // ── Upload target ──
   const uploadScope = useMemo(() => {
+    if (selectAsInput) return "user";
     if (scope === "system" || scope === "user") return scope as "system" | "user";
     return "user";
-  }, [scope]);
+  }, [scope, selectAsInput]);
   const folderMode = category === "system_knowledge_base"
     ? "system_kb"
     : category === "my_files"
@@ -489,7 +496,8 @@ export default function EnhancedFilePicker({
                   {files.map((file, idx) => {
                     const isExcluded = excludeFileIds.has(file.file_id);
                     const isSelected = selectedFiles.has(file.file_id);
-                    const canSelect = !seeding && !isExcluded && (isSelected || !atLimit);
+                    const issue = selectionIssue?.(file);
+                    const canSelect = !seeding && !isExcluded && (isSelected || !atLimit && !issue);
                     const isFocused = idx === focusedIndex;
                     const availability = resolveAvailabilityState(file);
                     const notReady = !canQueryDocument(file);
@@ -538,10 +546,11 @@ export default function EnhancedFilePicker({
                             <Badge variant="outline" className="text-[10px] px-1.5 py-0">个人</Badge>
                           )}
                           {renderStatus(file)}
+                          {issue && <span className="text-xs text-muted-foreground">{issue}</span>}
                           {isExcluded && (
                             <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-success-fg border-success-border">已附加</Badge>
                           )}
-                          {isSelected && (
+                          {isSelected && !selectAsInput && (
                             <select
                               className="text-[11px] h-5 px-1 rounded border border-info-border bg-info-bg text-info-fg focus:outline-none cursor-pointer"
                               value={selectedFiles.get(file.file_id)?.role || "reference"}

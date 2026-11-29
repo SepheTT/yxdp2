@@ -12,6 +12,7 @@ import { RunInputSections, RunValueInput, decisionUserFields } from './GeneralIn
 import { RecordPicker, RecordSelectionSummary } from './RecordPicker';
 import SupplementaryFilesControl from './SupplementaryFilesControl';
 import { TableReviewPrepare } from './TableReviewPrepare';
+import { LibraryMaterialPicker } from '@/components/skill-editor/LibraryMaterialPicker';
 import { isWorkflowV2RunConfig } from './workflow-v2-run-form';
 import { assignMaterialFiles, batchRecords, fileSlots, materialFields, materialStatus, localMaterialFile, readMaterialFile, tableTarget, validateSkillMaterials, type SkillMaterialDraft } from './skill-run-launch';
 import type { TableMapping } from './table-review-types';
@@ -50,6 +51,7 @@ export function SkillRunMaterialForm({ config, draft, onChange, disabled = false
 }) {
   const [pickerField, setPickerField] = useState<string | null>(() => initiallyPickRecords ? String(materialFields(config).find(f => f.type === 'encounter')?.key || '') || null : null);
   const [pickMany, setPickMany] = useState(initiallyPickRecords);
+  const [libraryPicker, setLibraryPicker] = useState(false);
   const [readyWrapperKey, setReadyWrapperKey] = useState("");
   const [restore, setRestore] = useState<{ loading: boolean; mapping?: TableMapping; notice?: string }>({ loading: Boolean(fromRunId && preselectedFileId) });
   const table = tableTarget(config), flow = isWorkflowV2RunConfig(config), fields = materialFields(config), slots = fileSlots(config);
@@ -110,6 +112,8 @@ export function SkillRunMaterialForm({ config, draft, onChange, disabled = false
           onClear={() => setRecords(key, [])} disabled={disabled} compact={compact} />
           {supportsMany ? <Button type="button" variant="link" size="sm" disabled={disabled}
             onClick={() => { setPickMany(true); setPickerField(key); }}>选择多份病历</Button> : null}</>
+          : config.material_policy?.field === key ? <Button type="button" id={id} variant="outline" disabled={disabled}
+              onClick={() => setLibraryPicker(true)}>{files.length ? '更换资料' : '选择或上传资料'}</Button>
           : type === 'file' || type === 'list<file>' ? <Input id={id} aria-label={label} type="file" multiple={type === 'list<file>'} disabled={disabled}
             onChange={e => { const added = Array.from(e.target.files || []).map(file => ({ ...localMaterialFile(file), slotKey: key })); onChange(d => ({ ...d, files: [...d.files, ...added] })); e.target.value = ''; }} />
             : textType === 'textarea' ? <Textarea id={id} rows={4} aria-describedby={optionalHintId} placeholder={placeholder} maxLength={typeof field.maxLength === "number" ? field.maxLength : undefined} value={String(draft.values[key] ?? '')}
@@ -132,7 +136,8 @@ export function SkillRunMaterialForm({ config, draft, onChange, disabled = false
           files: value ? [...d.files.filter(f => f.fileId !== value.fileId && f.fileId !== preselectedFileId && f.fileId !== d.preparedTable?.fileId), { fileId: value.fileId, name: d.files.find(f => f.fileId === value.fileId)?.name || '审核表', status: 'readable', source: 'upload', ...d.files.find(f => f.fileId === value.fileId) }] : d.files }))} />}
     </> : <div data-testid={flow ? 'workflow-input-fields' : 'general-input-fields'} className="space-y-3">
       <RunInputSections fields={fields} renderField={renderField} enabled={decisionUserFields(fields).length > 0} />
-      {!fields.length && !flow ? <div><Label htmlFor="general-input-text">输入内容</Label><Textarea id="general-input-text" placeholder="请输入本次要处理的内容" disabled={disabled} value={String(draft.values._text || '')} onChange={e => setValue('_text', e.target.value)} />{text ? <Button type="button" variant="link" disabled={disabled} onClick={() => setValue('_text', text)}>将输入文字用于此项</Button> : null}</div> : null}
+      {!fields.length && !flow && !config.material_policy ? <div><Label htmlFor="general-input-text">输入内容</Label><Textarea id="general-input-text" placeholder="请输入本次要处理的内容" disabled={disabled} value={String(draft.values._text || '')} onChange={e => setValue('_text', e.target.value)} />{text ? <Button type="button" variant="link" disabled={disabled} onClick={() => setValue('_text', text)}>将输入文字用于此项</Button> : null}</div> : null}
+      {config.material_policy?.required === false && <p className="text-sm">本次使用能力固定的主资料。</p>}
       {slots.some(s => s.key === '_attachments') ? renderField({ ...slots[0], key: '_attachments', label: '输入文件', type: 'list<file>' }) : null}
       {records.length === 1 ? <SupplementaryFilesControl value={draft.supplementary} onChange={supplementary => onChange(d => ({ ...d, supplementary }))} onBusyChange={supplementaryBusy => onChange(d => ({ ...d, supplementaryBusy }))} disabled={disabled} /> : null}
       {!records.length && draft.supplementary.length ? <p className="text-xs text-muted-foreground">已保留 {draft.supplementary.length} 份补充资料，请选择一份病历并重新确认关联。<Button type="button" variant="link" disabled={disabled} onClick={() => onChange(d => ({ ...d, supplementary: [] }))}>清空补充资料</Button></p> : null}
@@ -152,5 +157,9 @@ export function SkillRunMaterialForm({ config, draft, onChange, disabled = false
       max={fields.find(f => f.key === pickerField)?.multiple === false || (fields.find(f => f.key === pickerField)?.type === 'encounter' && (!pickMany || !canPickMany))
         ? 1 : BATCH_OBJECT_MAX}
       onOpenChange={open => { if (!open) setPickerField(null); }} onConfirm={selected => setRecords(pickerField, selected)} /> : null}
+    {libraryPicker && config.material_policy?.field && <LibraryMaterialPicker open extensions={config.material_policy.extensions}
+      onClose={() => setLibraryPicker(false)} onSelect={file => onChange(d => ({...d, files: [{fileId: file.file_id,
+        name: file.original_name, sizeBytes: file.file_size_bytes, source: 'library', status: 'readable',
+        metadata: file, slotKey: config.material_policy?.field || undefined}]}))} />}
   </div>;
 }

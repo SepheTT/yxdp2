@@ -729,3 +729,27 @@ test("grouped check targets are escaped and exported alongside their reminder", 
   assert.deepEqual([...word.querySelectorAll("li > ul > li")].map(item=>item.textContent),["给药途径","<b>费用说明</b>"]);
   assert.equal(word.querySelector("li > ul > li > b"),null);
 });
+
+test("four organized rows preserve column order and open each row's exact excerpt", () => {
+  const labels = ["项目", "原文写法", "原文位置"];
+  const rows = ["文本甲", "文本乙", "文本丙", "文本丁"];
+  const refs = Object.fromEntries(rows.map((value, i) => [`s${i}`, {
+    source_kind: "receipt", source_ref: `ref-${i}`, document_name: "资料.pdf", page_no: i+1, quote: value + "摘句",
+  }]));
+  render(<AuthorResult runId="document-run" view={{
+    ...view(), show: "all", state: "done", state_label: "", reasons: [], attention: [], editable: false,
+    conclusion: null, refs,
+    fields: labels.map((label, i) => ({key: `c${i}`, label, type: "cited_text", options: [], multi: false, value: "", sources: [], unverified: false})),
+    table_rows: rows.map((value, i) => ({id: `row-${i}`, values: {c0: String(i+1), c1: value, c2: `第${i+1}页`},
+      sources: [`s${i}`], state: "done"})),
+  }} />);
+  const table = within(screen.getByRole("table", {name: "整理结果"}));
+  assert.deepEqual(table.getAllByRole("columnheader").map((cell: HTMLElement) => cell.textContent), [...labels, "出处"]);
+  assert.deepEqual(table.getAllByRole("row").slice(1).map((row: HTMLElement) =>
+    within(row).getAllByRole("cell")[1].textContent), rows);
+  rows.forEach((value, i) => {
+    const row = table.getAllByRole("row")[i+1];
+    fireEvent.click(within(row).getByRole("button", {name: `资料.pdf 第${i+1}页`}));
+    assert.ok(within(screen.getByRole("complementary", {name: "出处"})).getByText(value + "摘句"));
+  });
+});
