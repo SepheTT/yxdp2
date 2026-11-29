@@ -78,8 +78,9 @@ def _cell(value):
 def _excel_approvals(text):
     from app.services.label_approval import APPROVAL_PREFIX
 
+    # A printed prefix can follow a specification unit or the previous number directly.
     tokens = re.compile(
-        rf'(?<![A-Z0-9])(?:(?P<kind>{APPROVAL_PREFIX})[\]】》\s:]*)?'
+        rf'(?:(?P<kind>{APPROVAL_PREFIX})[\]】》\s:]*|(?<![A-Z0-9]))'
         r'(?P<value>(?P<letters>[A-Z]{1,2})\s*[0-9]{8})(?![A-Z0-9])', re.I)
     seen = set()
     for clause in re.split(r'[;。]+', unicodedata.normalize('NFKC', text or '')):

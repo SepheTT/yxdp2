@@ -145,8 +145,13 @@ def _hospital_sources(conn, delivered_units):
 
 def _matching_hospital_products(name, confirmed):
     base, form, _ = label_catalog.name_form(name)
+    full_name = label_catalog.norm(name)
     choices = []
     for label_name, candidates in confirmed.items():
+        # A confirmed full product name can be more specific than the card's dosage-form field.
+        if full_name == label_catalog.norm(label_name):
+            choices.extend(candidates)
+            continue
         label_base, label_form, _ = label_catalog.name_form(label_name)
         if base == label_base or base == label_catalog.name_family(label_base):
             choices.extend(candidate for candidate in candidates if not form or form == (

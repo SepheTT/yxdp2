@@ -443,6 +443,31 @@ class LabelQaSourceTests(unittest.TestCase):
             row['identity_card_json']['product']['generic_name'] = '甲药注射液'
             self.assertTrue(self.service().read_sources(None, frozen=frozen, delivered_units=[unit])[0])
 
+    def test_delivered_confirmed_generic_name_takes_precedence_over_coarse_form(self):
+        from app.services.document_identity_extractor import snapshot
+        name = '阿莫西林分散片'
+        record = package_fixture.PackageTest.record(self, '3', name, '通过')
+        record['批准文号列表'][0].update(批准文号='国药准字H20000493', 原文='国药准字H20000493')
+        self.source.write_text(json.dumps({'说明书': [record]}, ensure_ascii=False))
+        out = self.root / 'dispersible'
+        build(self.source, out, package_version='test-dispersible')
+        row = dict(doc_id='d', source_file_id='f', file_sha256='bytes', doc_type='drug_label',
+                   source_version_state='current', default_retrieval_excluded=False, identity_card_state='confirmed')
+        row['identity_card_json'] = dict(product=dict(generic_name=name, dosage_form='片',
+            approval_number='国药准字H20083475'), source_snapshot=snapshot(row))
+        with patch.dict(os.environ, {'LABEL_LIBRARY_PACKAGE': str(out)}):
+            frozen = self.frozen('阿莫西林分散片怎么吃')
+            self.assertTrue(self.read(frozen)[0])
+            package = label_library.load()
+            for section in ('用法用量', '注意事项'):
+                unit = dict(doc_id='d', text='已交付的本院合成原文', section_path=[section])
+                with self.subTest(section=section), patch.object(self.service(), 'fetch_all', return_value=[row]), \
+                        patch.object(package, 'find', wraps=package.find) as find:
+                    units, trace = self.service().read_sources(None, frozen=frozen, delivered_units=[unit])
+                    find.assert_not_called()
+                    self.assertEqual(units, [])
+                    self.assertIn('hospital_confirmed_source_delivered', trace['reason_codes'])
+
     def test_long_text_is_limited_and_exact_delivered_prefix_revalidated(self):
         source = json.loads(self.source.read_text())
         source['说明书'][0]['主表']['儿童用药'] = '合成正文' * 2000
