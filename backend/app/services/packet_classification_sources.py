@@ -10,17 +10,26 @@ PACKAGE_LOOKUP_GAPS = {
     'no_drug_label', 'no_exact_product_label', 'section_heading_missing',
     'source_section_unlocatable', 'source_section_boundary_incomplete', 'source_window_incomplete',
 }
+TARGET_LABEL_MATCHING_KEY = 'target_label_matching_policy'
+TARGET_LABEL_MATCHING_POLICY = 'classification-label-variants/v1'
+_TARGET_VARIANTS_ENABLED = ContextVar('target_label_variants_enabled', default=False)
 
 
 def can_try_package(gaps):
     return set(gaps) <= PACKAGE_LOOKUP_GAPS
 
 
+@contextmanager
 def matching_policy(frozen):
     from app.services.material_blocks import label_catalog
     from app.services.packet_classification_preparation import NAME_INFERENCE_CONTRACT
-    return (nullcontext() if frozen.get('classification_request_contract') == NAME_INFERENCE_CONTRACT
-        else label_catalog.replay_legacy_matching())
+    legacy = frozen.get('classification_request_contract') != NAME_INFERENCE_CONTRACT
+    token = _TARGET_VARIANTS_ENABLED.set(frozen.get(TARGET_LABEL_MATCHING_KEY) == TARGET_LABEL_MATCHING_POLICY)
+    try:
+        with (label_catalog.replay_legacy_matching() if legacy else nullcontext()):
+            yield
+    finally:
+        _TARGET_VARIANTS_ENABLED.reset(token)
 
 
 _FROZEN_VARIANT_IDENTITIES = ContextVar('frozen_label_variant_identities', default=None)
@@ -42,7 +51,7 @@ def target_variants(identity):
 
     ids = _FROZEN_VARIANT_IDENTITIES.get()
     return (identity.get('purpose') == 'target' and not legacy_matching()
-            and (ids is None or identity['identity_id'] in ids))
+            and (_TARGET_VARIANTS_ENABLED.get() if ids is None else identity['identity_id'] in ids))
 
 
 def variant_provenance(level):

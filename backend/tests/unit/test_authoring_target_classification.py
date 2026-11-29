@@ -501,7 +501,10 @@ class TargetScopeOwnerLifecycle(unittest.TestCase):
             stack.enter_context(patch.object(compile_owner,'project_generation',side_effect=lambda g:dict(prepared_hash=g['prepared_hash'],checks_review_hash=g['checks_review_hash'])))
             prepared=bridge.prepare_bridge(None,form_draft_id='form',expected_revision=7,user_id='u')
             g=deepcopy(row['generation_json']['generations'][-1])
-            self.assertEqual(g['target_scope_receipts'][ref['scope_key']]['receipt'],semantic)
+            saved_scope = g['target_scope_receipts'][ref['scope_key']]
+            self.assertEqual(saved_scope['receipt'],semantic)
+            self.assertEqual(saved_scope[sources.TARGET_LABEL_MATCHING_KEY],sources.TARGET_LABEL_MATCHING_POLICY)
+            self.assertTrue(all(i.get('label_variant_lookup') for i in semantic['classification_result']['identities']))
             stack.enter_context(patch.object(compile_owner,'_result',return_value=None))
             stack.enter_context(patch('app.services.authoring_bundle_asset_service.verify_upload_sources'))
             stack.enter_context(patch('app.services.authoring_bundle_asset_service.restore_bundle',return_value={}))

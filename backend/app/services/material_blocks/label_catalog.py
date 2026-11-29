@@ -128,6 +128,14 @@ def name_variants(base, form):
     """Ordered classification candidates. Never change the original identity."""
     stem = _LEADING_STRENGTH.sub('', base)
     if stem != base:
+        if stem.startswith('注射用'):
+            stem, inferred, _ = name_form(stem)
+            if form and norm(form) != norm(inferred):
+                return
+            yield 'name_variant', stem, inferred
+            if alternate := _INJECTION_VARIANTS.get(inferred):
+                yield 'form_variant', stem, alternate
+            return
         yield 'name_variant', stem, form
     if alternate := _INJECTION_VARIANTS.get(form):
         yield 'form_variant', base, alternate
@@ -158,6 +166,24 @@ def route_matches_form(form, requested_route):
         or not _LEGACY_MATCHING.get() and requested_route == 'inhalation' and norm(form) in INHALATION_FORMS)
 
 
+def variant_form_matches(level, form, candidate_form, requested_route):
+    if not candidate_form or (form and norm(form) != norm(candidate_form)):
+        return False
+    if requested_route == '肌肉注射':
+        requested_route = 'im'
+    if requested_route == '外用':
+        return norm(candidate_form) in {'乳膏', '软膏', '凝胶'}
+    if level == 'name_variant' and form and requested_route not in {'oral', 'iv', 'im', 'sc', 'inhalation'}:
+        # An opaque recorded use such as 泵入 cannot disprove the same form.
+        return True
+    return bool(form or requested_route) and route_matches_form(candidate_form, requested_route)
+
+
+def unresolved_name_notes(notes):
+    return [n for n in notes if not re.fullmatch(
+        r'\((?:国采|集采|省集采|省采|非集采|非国采)\)', normalize_width(n))]
+
+
 def product_input(row):
     # Keep every explicit field. A dose is NOT a product strength.
     # name is the host's parsed drug identity; name_raw is an evidence span and
@@ -168,7 +194,7 @@ def product_input(row):
         specifications=row.get('specifications') or row.get('specification') or row.get('specification_raw') or row.get('strength'),
         manufacturer=row.get('manufacturer'), marketing_authorization_holder=row.get('marketing_authorization_holder'),
         approval_number=row.get('approval_number'), ingredient_qualifier=row.get('ingredient_qualifier'),
-        notes=[n for n in notes if not re.fullmatch(r'\((?:国采|集采|省集采|省采|非集采|非国采)\)', normalize_width(n))])
+        notes=unresolved_name_notes(notes))
 
 
 def group_key(row):
@@ -204,36 +230,34 @@ def qualifies(row, conn=None):
 def select(row, documents, preferences=None, hospital_id=None, *, variant=None):
     """Select against one spelling; negative cards are diagnostic metadata, never evidence."""
     request = product_input(row)
-    same_named_form = False
     if variant:
         level, base, form = variant
         request.update(generic_name=base, dosage_form=form)
         named = [d for d in documents if name_form(d['card']['product'].get('generic_name'))[0] == base]
-        same_named_form = level == 'name_variant' and bool(form)
     else:
         named = [d for d in documents if related(row, d['card'])]
     reasons = []
     exact = []
     for d in named:
         p = d['card']['product']
-        _, card_form, _ = name_form(p.get('generic_name'))
+        card_name, card_form, notes = name_form(p.get('generic_name'))
         form = canonical_form(p.get('dosage_form') or card_form)
         if request['approval_number'] and not approval_numbers_match(request['approval_number'], p.get('approval_number')):
             continue
         if any(request.get(k) and norm(request[k]) != norm(p.get(k)) for k in
                ('manufacturer', 'marketing_authorization_holder', 'ingredient_qualifier')):
             continue
-        card_name = name_form(p.get('generic_name'))[0]
         if (request['generic_name'] != card_name and
                 (request['generic_name'] != name_family(request['generic_name'])
                  or request['generic_name'] != name_family(card_name))):
             continue  # Approval number never erases a contradictory drug name.
-        if request['dosage_form'] and norm(request['dosage_form']) != norm(form):
-            continue
-        # For same-form class lookup, the recorded use need not be a labeled route.
-        if request['route'] and not same_named_form:
-            if not route_matches_form(form, request['route']):
+        if variant:
+            if (unresolved_name_notes(notes)
+                    or not variant_form_matches(level, request['dosage_form'], form, request['route'])):
                 continue
+        elif ((request['dosage_form'] and norm(request['dosage_form']) != norm(form))
+              or (request['route'] and not route_matches_form(form, request['route']))):
+            continue
         specs = request['specifications']
         if not specifications_match(specs, p.get('specifications') or []):
             continue
@@ -374,19 +398,33 @@ def catalog_choice(row, docs, prefs, hospital, complete):
     return choice
 
 
-def classification_variant(row, docs, prefs, hospital):
+def classification_variant(row, docs, prefs, hospital, incomplete=()):
     request = product_input(row)
     _, named_form, _ = name_form(row.get('name') or row.get('name_raw'))
-    if (request['approval_number'] or
+    if (request['approval_number'] or request['notes'] or request['ingredient_qualifier'] or
             (named_form and norm(named_form) != norm(request['dosage_form']))):
         return None
     for variant in name_variants(request['generic_name'], request['dosage_form']):
         choice = select(row, docs, prefs, hospital, variant=variant)
-        if choice['candidates']:
-            choice['variant_level'] = variant[0]
-            if choice['selection_reason']:
-                choice['selection_reason'] = variant[0]
-            return choice
+        level, base, form = variant
+        if not choice['candidates']:
+            def related_variant(card):
+                product = card['product']
+                name, inferred, notes = name_form(product.get('generic_name'))
+                candidate_form = canonical_form(product.get('dosage_form') or inferred)
+                return name == base and not unresolved_name_notes(notes) and variant_form_matches(
+                    level, form, candidate_form or form, request['route'])
+
+            if any(d['reason'] == 'label_unconfirmed' and related_variant(d['card']) for d in docs):
+                choice['reason_codes'] = ['label_unconfirmed']
+            elif any(map(related_variant, incomplete)):
+                choice['reason_codes'] = ['label_catalog_identity_incomplete']
+            else:
+                continue
+        choice['variant_level'] = level
+        if choice['selection_reason']:
+            choice['selection_reason'] = level
+        return choice
     return None
 
 

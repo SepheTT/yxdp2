@@ -1472,6 +1472,10 @@ def generate_bridge(conn, *, form_draft_id, expected_revision, prepared_hash, ch
     existing=owner._result(conn,g,user_id=user_id,is_admin=is_admin)
     if existing:
         return trial_result(existing,conn=conn)
+    from app.services.packet_classification_sources import TARGET_LABEL_MATCHING_KEY, TARGET_LABEL_MATCHING_POLICY
+    if any(value.get(TARGET_LABEL_MATCHING_KEY) != TARGET_LABEL_MATCHING_POLICY
+           for value in (g.get('target_scope_receipts') or {}).values()):
+        fail('bridge_sample_changed','说明书核对规则已更新，请重新查看检查范围后生成。',422)
     if not g.get('bundle_asset_state'):
         fail('form_prepare_required','请先重新核对这一版。')
     from app.services.authoring_bundle_asset_service import verify_upload_sources,restore_bundle,_load_baseline

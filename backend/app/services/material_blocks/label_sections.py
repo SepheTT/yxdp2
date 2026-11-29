@@ -175,9 +175,11 @@ class LabelReader:
         except ValueError as exc:
             return dict(results=[], matched_doc_ids=[], reason_codes=[str(exc)], selection={})
         self.documents = self.scope['documents']
+        incomplete = self.scope.get('incomplete_identities', ())
         choice = classification_catalog_choice(row, self.documents, self.scope['preferences'],
-            self.scope['hospital_id'], cards.identities_complete(self.scope['incomplete_identities'], row)
-            if 'incomplete_identities' in self.scope else self.scope['catalog_complete'], allow_variants=allow_variants)
+            self.scope['hospital_id'], cards.identities_complete(incomplete, row)
+            if 'incomplete_identities' in self.scope else self.scope['catalog_complete'],
+            allow_variants=allow_variants, incomplete=incomplete)
         choice.pop('selected')
         # Draft identities are not exposed by the generic tool.
         if 'label_unconfirmed' in choice['reason_codes']:

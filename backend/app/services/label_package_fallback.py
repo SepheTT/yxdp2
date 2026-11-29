@@ -5,14 +5,14 @@ from app.services.label_library import section_aliases
 PRODUCT_CONFIRMATION_NOTICE = '本院有候选说明书，请先确认产品（剂型、规格、厂家或批准文号）。'
 
 
-def classification_catalog_choice(row, docs, prefs, hospital, complete, *, allow_variants=False):
+def classification_catalog_choice(row, docs, prefs, hospital, complete, *, allow_variants=False, incomplete=()):
     """Prefer the hospital within each tier, with original-name matches first."""
     from app.services.material_blocks import label_catalog as cards
 
     choice = cards.catalog_choice(row, docs, prefs, hospital, complete)
     if not allow_variants or choice['reason_codes'] not in (['no_drug_label'], ['no_exact_product_label']):
         return choice
-    variant = cards.classification_variant(row, docs, prefs, hospital)
+    variant = cards.classification_variant(row, docs, prefs, hospital, incomplete)
     if variant is None:
         return choice
     from app.services.tool_runtime.reference_data_tools import label_package

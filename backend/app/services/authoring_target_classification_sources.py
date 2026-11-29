@@ -52,7 +52,7 @@ def read(conn, actor, rows, declaration, *, check=lambda:None):
         if variants:
             identity['label_variant_lookup'] = True
         choice = classification_catalog_choice(product,documents,preferences,transition.get('hospital_id'),
-            cards.identities_complete(incomplete,product),allow_variants=variants)
+            cards.identities_complete(incomplete,product),allow_variants=variants,incomplete=incomplete)
         variant_level = choice.get('variant_level')
         sections = variant_sections(lookup['sections']) if variant_level else lookup['sections']
         choice.pop('selected',None)

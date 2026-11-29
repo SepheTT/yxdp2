@@ -313,6 +313,37 @@ class ConfirmedLabelToolTests(unittest.TestCase):
         self.assertIn('label_section_missing:适应症', out['reason_codes'])
         self.assertFalse(out['results'])
 
+    def test_hospital_variant_checks_route_and_pending_card_before_package(self):
+        from app.services.label_package_fallback import package_query
+        from app.services.material_blocks import label_catalog as cards
+        from app.services.packet_classification_sources import can_try_package
+        from tests.unit.test_label_catalog import document
+
+        confirmed = document(name='合成甲注射液', text='【成份】本院原文。')
+        product = dict(name='5%合成甲注射液', route='口服')
+        with self.hospital([confirmed], product) as reader, patch.object(tools, 'label_package') as load:
+            result = reader.read_product(product, ['成份'], allow_variants=True)
+            self.assertEqual(result['reason_codes'], ['no_drug_label'])
+            self.assertFalse(result['results'])
+            load.assert_not_called()
+
+        card = dict(product=dict(generic_name='合成甲注射液'))
+        draft = dict(doc_id='draft', reason='label_unconfirmed', card=card)
+        for name in ('合成甲注射液', '5%合成甲注射液'):
+            for docs, incomplete, expected in (([draft], [], 'label_unconfirmed'),
+                                               ([], [card], 'label_catalog_identity_incomplete')):
+                with self.subTest(name=name, expected=expected):
+                    product = dict(name=name, specification='10ml:0.5g')
+                    scope = dict(documents=docs, preferences={}, hospital_id=None,
+                                 incomplete_identities=incomplete, transition={}, preferences_revision=0)
+                    with self.hospital([], product) as reader, patch.object(cards, 'load_tool_scope', return_value=scope), \
+                            patch.object(tools, 'label_package', return_value=(None, [])):
+                        result = reader.read_product(product, ['成份'], allow_variants=True)
+                    self.assertEqual(result['reason_codes'], [expected])
+                    self.assertFalse(result['results'])
+                    self.assertIsNone(package_query(result, product, ['成份'],
+                        allow_unmatched=can_try_package(result['reason_codes'])))
+
     def test_equivalent_approval_numbers_and_ambiguous_confirmed_products(self):
         from tests.unit.test_label_catalog import document
         doc = document(name='合成药片', text='【适应症】合成本院原文。')

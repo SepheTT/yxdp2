@@ -10,6 +10,7 @@ from threading import RLock
 from app.services.label_approval import approval_authority, approval_number as normalize_approval_number
 from app.services.material_blocks.label_catalog import (
     canonical_form, name_family, name_form, name_variants, norm, route, route_matches_form,
+    unresolved_name_notes, variant_form_matches,
 )
 from app.services.label_specification import specifications_match
 
@@ -285,7 +286,7 @@ class Package:
     def find(self, row, sections, *, exact_approval=False, allow_variants=False) -> dict:
         """Choose one product at the first matching level, then deliver its sections."""
         sections = list(dict.fromkeys(sections))
-        base, form, _ = name_form(row.get('name'))
+        base, form, notes = name_form(row.get('name'))
         empty = dict(results=[], reason_codes=['no_drug_label'], selection={})
         if not base:
             return empty
@@ -330,13 +331,14 @@ class Package:
                 len({name_form(p['generic_name'])[0] for p in candidates}) > 1):
             return dict(results=[], reason_codes=['needs_product_confirmation'], selection={})
         explicit_form = canonical_form(row.get('dosage_form'))
-        if (not candidates and allow_variants and not (row.get('approval_number') or row.get('ingredient_qualifier'))
+        if (not candidates and allow_variants and not unresolved_name_notes(notes)
+                and not (row.get('approval_number') or row.get('ingredient_qualifier'))
                 and (not explicit_form or not form or norm(explicit_form) == norm(form))):
+            variant_route = route(row.get('route_raw') or row.get('route'))
             for variant_level, stem, variant_form in name_variants(base, form or explicit_form):
                 candidates = [p for p in self._names.get(stem, [])
-                              if (not variant_form or norm(p['_form']) == norm(variant_form))
-                              and ((variant_level == 'name_variant' and variant_form)
-                                   or route_matches_form(p['_form'], requested_route))]
+                              if not unresolved_name_notes(name_form(p['generic_name'])[2])
+                              and variant_form_matches(variant_level, variant_form, p['_form'], variant_route)]
                 if candidates:
                     level = variant_level
                     break
