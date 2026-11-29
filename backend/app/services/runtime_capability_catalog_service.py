@@ -197,6 +197,8 @@ def build_runtime_capability_catalog(conn=None, *, user_id=None, role='member', 
         'packet_v2_transport.py', 'packet_fact_preparation.py', 'packet_narrative_preparation.py',
         'packet_material_selection.py', 'packet_v2_required_sources.py', 'packet_v2_background.py',
         'packet_narrative_runtime.py', 'packet_layered_evidence.py', 'workflow_v2_iteration_store.py',
+        'fixed_calculation.py', 'packet_fixed_calculation.py', 'packet_required_storage.py',
+        'packet_shared_storage.py', 'packet_source_storage.py', 'packet_source_fields.py', 'packet_storage.py',
         'authoring_runtime_bridge.py',
         '../schemas/runtime_capability_catalog.py', 'tool_runtime/bound_record_reader.py',
         'tool_runtime/bound_document_input.py', 'material_blocks/skill_input.py',
@@ -464,8 +466,9 @@ def packet_v2_selection_requirements(config):
     prep = (config.get('material_plan') or {}).get('fact_preparation') or {}
     return [(identity, version, slot) for item, identity, version, _, slot, *_ in PACKET_V2_CAPABILITIES
             if item != 'original_pages'
-            if item not in ('fact_preparation/v1', 'background_source_rows') or
-            prep.get('columns' if item == 'fact_preparation/v1' else 'source_sets')]
+            if item not in ('fact_preparation/v1', 'background_source_rows', 'fixed_calculation/v1') or
+            prep.get({'fact_preparation/v1':'columns', 'background_source_rows':'source_sets',
+                      'fixed_calculation/v1':'calculation_plan'}[item])]
 
 
 def assert_packet_v2_catalog_selection(config, *, privileged=False):

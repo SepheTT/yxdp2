@@ -54,12 +54,22 @@ def version_fingerprint(version):
 
 
 def _packet_source_identity_matches(coverage, context):
-    return (context.get('object_collection') == 'record_source_rows'
+    matches = (context.get('object_collection') == 'record_source_rows'
         and context.get('source_kind') == 'mda_medcase'
         and coverage['object_generation'] == dict(kind='source_only',
             version_id=context['version_id'], parse_run_id=context['parse_run_id'],
             snapshot_sha256=context['file_sha256'], manifest_sha256=context['manifest_ref'],
             structure_id=context['structure_id']))
+    if not matches or 'fixed_calculation' not in coverage:
+        return matches
+    from app.services.check_items_contract import digest
+    fixed = coverage['fixed_calculation']
+    plan = coverage['packet_v2']['fact_preparation'].get('calculation_plan')
+    generation = {key: value for key, value in coverage['object_generation'].items() if key != 'structure_id'}
+    mapping = {obj['object_id']:[m['row_id'] for m in obj['members']] for obj in coverage['objects']}
+    return (plan is not None and fixed.get('plan_hash') == digest(plan)
+            and fixed.get('source_identity') == generation and fixed.get('object_mapping_hash') == digest(mapping)
+            and isinstance(fixed.get('receipt_hash'), str) and len(fixed['receipt_hash']) == 64)
 
 
 def trial_proof(conn, skill_id, version_id, run_id, *, lock=True):
@@ -253,10 +263,12 @@ def trial_proof(conn, skill_id, version_id, run_id, *, lock=True):
                 or report_gate.get('status') != 'success'
                 or report_gate.get('record_evidence_status') != report.get('record_evidence_status')):
             raise ValueError('encounter_trial_report_gate_required')
+    fixed = (report.get('coverage_snapshot') or {}).get('fixed_calculation') or {}
     return version, {'run_id': run_id, 'skill_id': skill_id, 'skill_version_id': version_id,
         'encounter_id': context['encounter_id'], 'record_version_id': context['version_id'],
         'content_hash': fingerprint,
-        'report_hash': hashlib.sha256(dumps_json(report).encode()).hexdigest()}
+        'report_hash': hashlib.sha256(dumps_json(report).encode()).hexdigest(),
+        **{key: fixed[key] for key in ('plan_hash', 'receipt_hash') if key in fixed}}
 
 
 def _timestamp(value):

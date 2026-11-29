@@ -167,9 +167,13 @@ def refs(value, host_map):
     return result if all(r in host_map for r in result) else None
 
 
-def host_role(material, object_id):
+def host_role(material, object_id, check_id=None):
     """The delivered identity owns the role; an answer cannot rename evidence."""
     kind = material['wire_kind']
+    if 'source_pairs' in material and [object_id, check_id] not in material['source_pairs']:
+        return None
+    if material.get('kind') == 'fixed_calculation':
+        return 'calculation' if [object_id, check_id] in material.get('fixed_pairs', ()) else None
     if kind == 'target_row':
         return 'object_original' if object_id in material['object_ids'] else 'background'
     if kind == 'calculation':

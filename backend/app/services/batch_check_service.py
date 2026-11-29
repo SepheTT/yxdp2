@@ -1384,6 +1384,10 @@ def project_check_items(result, item, child, report):
     rows=report['items']; c=report['completion']
     selection = (report.get('preparation_coverage') or {}).get('target_selection') or {}
     unconfirmed = sum(d['state'] == 'unknown' for d in selection.get('decisions', []))
+    if report['coverage_snapshot'].get('fixed_calculation'):
+        prepared = {obj['object_id'] for obj in report['coverage_snapshot']['objects']
+                    if obj.get('source_status') == 'unknown'}
+        unconfirmed = len(prepared & {row['object_id'] for row in rows if row['conclusion_code'] == 'not_checked'})
     scope=not unconfirmed and bool(rows) and all(r['conclusion_code'] in ('not_applicable','out_of_scope') for r in rows)
     result.update(status='not_applicable' if scope else {'complete':'success','partial':'partial','not_completed':'not_completed'}[c['status']],
         report_url='/skill-runs/'+child['run_id'],analysis_completion='completed' if c['status']=='complete' else c['status'],

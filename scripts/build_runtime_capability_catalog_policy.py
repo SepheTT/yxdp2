@@ -197,6 +197,7 @@ NEW_CODE_KEYS = {
     ('packet_v2', 'record_source_rows'): 'input.record_source_rows',
     ('packet_v2', 'per_check_packet/v2'): 'guarantee.per_check_packet',
     ('packet_v2', 'fact_preparation/v1'): 'material.record.fact_preparation',
+    ('packet_v2', 'fixed_calculation/v1'): 'material.record.fixed_calculation',
     ('packet_v2', 'background_source_rows'): 'material.record.background_source_rows',
     ('packet_v2', 'original_pages'): 'material.record.original_pages',
     ('workflow_v2', 'document_prepare'): 'workflow.document_prepare',
@@ -363,6 +364,7 @@ def compile_policy(snapshot: bytes):
             verdict='merged' if ref in {'input.encounter', 'material.record.original_pages'} else 'canonical', canonical_ref=ref,
             excluded_reason=None, binding_scope=scope,
             decision_ref=('tasks/b2-runtime/offline/C-ACCEPTANCE-PROTOCOL.md; user-authorized-I3-C-2026-11-10' if (source,item)==('packet_v2','original_pages') else
+                          '固定计算方案 v2 §3.5' if item == 'fixed_calculation/v1' else
                           'tasks/b2-runtime/offline/C-ACCEPTANCE-PROTOCOL.md; user-authorized-O2-C-2026-11-09' if source == 'packet_v2' else
                           'tasks/platform-capability/prompts/document-organize-route.report.md; user-confirmed-2026-10-07' if (source,item)==('tool_runtime','read_skill_kb_section') else
                           'tasks/patient-record-platform/his-source-plan-2026-10-08.md#7; user-authorized-batch1-continuation' if source == 'rag_dependencies' and item in {'artifact_paths.patient_record_snapshots', 'patient_record_snapshots.version'} else

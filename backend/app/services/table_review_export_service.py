@@ -188,6 +188,7 @@ def append_check_items_sheets(book, report, *, prefix='', record_label='', techn
     append_row(sheet,['表格对象' if table else '就诊','对象 / 条目' if table else '药品 / 条目','分区','检查项','结论状态','结论','待核原判断','原因','建议动作','对象依据','规范依据','依据核对','缺口','药师审核'])
     public_sources=book.create_sheet(prefix+'原文依据')
     append_row(public_sources,['对象','检查项','文档','物理页','原文','原页'])
+    calculation_sheet = None
     sources=book.create_sheet(prefix+'技术详情') if technical else None
     if sources is not None:
         append_row(sources,['表格对象' if table else '就诊','对象 / 条目' if table else '药品 / 条目','检查项','依据角色','文档','物理页','单元','起点','终点','原文','原页','识别质量'])
@@ -203,6 +204,12 @@ def append_check_items_sheets(book, report, *, prefix='', record_label='', techn
             state_label(item['basis_status']['object_original']),state_label(item['basis_status']['reference_original']),state_label(item['evidence_floor_verdict']),
             '\n'.join(item.get('review_reasons',item['gap_reasons'])),'待药师审核'] + ([item['basis_status'].get('local_rule_original','not_required')] if local else []))
         for source in item['basis']:
+            if source['role'] == 'calculation' and source.get('calculation_result') is not None:
+                if calculation_sheet is None:
+                    calculation_sheet = book.create_sheet(prefix+'计算结果')
+                    append_row(calculation_sheet, ['对象','检查项','项目','日期','计算值','单位'])
+                _append_calculation_rows(calculation_sheet, item, source['calculation_result'])
+                continue
             rule_label = '技能规则原文' if source.get('rule_origin') == 'skill_check' else '本院规则原文'
             locator = source.get('source_locator') or {}
             source_position = f"{locator['path']}:{locator['start']}–{locator['end']}" if locator else None
@@ -242,6 +249,19 @@ def append_check_items_sheets(book, report, *, prefix='', record_label='', techn
         completion_state = item.get('completion_state') or ('not_checked' if item['conclusion_code']=='not_checked' else 'manual_required' if item['conclusion_code']=='manual_required' else 'done')
         append_row(overview,[item['object_name'],item['check_label'],{'done':'已完成','manual_required':'需人工','not_checked':'未检查'}[completion_state],pending_reason(item) if completion_state!='done' else ''])
     append_row(state,[record_label,derived['label'] if derived else c.get('status'),*[c[k] for k in ('expected_pairs','addressed_pairs','resolved_pairs','model_submitted_pairs','host_missing_pairs','stop_reason')],'待药师审核'])
+
+
+def _append_calculation_rows(sheet, item, result):
+    label = [item['object_name'], item['check_label']]
+    for day in result.get('dates') or []:
+        occurrences = (result.get('occurrences_by_date') or {}).get(day)
+        append_row(sheet, [*label, '日期记录', day, occurrences, '次' if occurrences is not None else None])
+    for name, value in (result.get('items') or {}).items():
+        append_row(sheet, [*label, name, None, value.get('value'), value.get('unit')])
+        for day, amount in (value.get('by_day') or {}).items():
+            append_row(sheet, [*label, name, day, amount, value.get('unit')])
+    for name, comparison in (result.get('comparisons') or {}).items():
+        append_row(sheet, [*label, name, None, comparison.get('difference'), None])
 
 
 def check_items_workbook_bytes(report, *, technical=True):

@@ -700,6 +700,18 @@ def _real_trial_audits_v2(conn, parent, report, options, *, before_material_read
         return False
     if before_material_read is not None and not before_material_read(report):
         return False
+    fixed = coverage.get('fixed_calculation')
+    if fixed is not None:
+        from app.services.packet_fixed_calculation import verify_receipt
+        from app.services.packet_storage import load_preparation
+        prepared = load_preparation(conn, parent['run_id'], options['_packet_v2_preparation'])
+        fixed_receipt = prepared['preparation']['fixed_calculation_receipt']
+        verify_receipt(fixed, fixed_receipt)
+        if (fixed_receipt['run_id'] != parent['run_id']
+                or fixed_receipt['skill_version_id'] != parent['skill_version_id']
+                or fixed_receipt['source_identity'] != fixed['source_identity']
+                or fixed_receipt['plan_hash'] != digest(frozen['fact_preparation']['calculation_plan'])):
+            return False
     adopted = {(r['object_id'], r['check_id']): r for r in report['items'] if r['origin'] == 'model'}
     proven = set()
     for item, resource, saved in store.packet_proof_items(conn, parent['run_id']):
@@ -732,6 +744,17 @@ def _real_trial_audits_v2(conn, parent, report, options, *, before_material_read
                     or request['manifest']['manifest_hash'] != row['sent_manifest_hash']
                     or list(key) not in request['manifest']['target_pairs']):
                 return False
+            if fixed is not None:
+                from app.services.packet_fixed_calculation import validate_bound_material
+                from app.services.packet_v2_input import validate_manifest
+                manifest = request['manifest']
+                if manifest.get('fixed_calculation_receipt_hash') != fixed['receipt_hash']:
+                    return False
+                validate_manifest(manifest)
+                for material in manifest['host_map'].values():
+                    if material['kind'] == 'fixed_calculation' and list(key) in material['fixed_pairs']:
+                        validate_bound_material(material, manifest['host_map'], manifest['target_pairs'],
+                                                fixed['receipt_hash'], fixed_receipt)
         audit = fetch_one(conn, '''SELECT audit_call_id FROM llm_call_audit
             WHERE run_id=%s AND task_name=%s AND source_kind='general_run' AND source_id=%s
             AND model_name=%s AND model_id=%s AND provider_id=%s AND api_base_fingerprint=%s AND config_version=%s
@@ -760,6 +783,8 @@ def _v2_accumulator(conn, host, snapshot, resource, budget, *, delivery=None, re
         registry=registry, packet_sent_requests=set((requests or {}).keys()), packet_requests=deepcopy(requests or {}),
         packet_extra_answers={}, scope_annotations=deepcopy(resource['preparation']['scope']),
         pair_input_gaps=deepcopy(resource['preparation'].get('pair_input_gaps', [])))
+    if 'fixed_calculation' in snapshot:
+        acc.item_input.fixed_calculation_receipt = resource['preparation']['fixed_calculation_receipt']
     acc.item_revalidate = lambda: authority(conn, host, resource)
     return acc
 
@@ -1148,6 +1173,19 @@ def _adopt_v2(conn, host, snapshot, item, *, on_delivery=None):
     return acc.item_rows, acc.item_findings
 
 
+def _record_v2_delivery(request, delivered, *, fixed):
+    mapping = request['manifest']['host_map']
+    if fixed:
+        for material in mapping.values():
+            if material['kind'] == 'source_row':
+                for pair in material['source_pairs']:
+                    delivered.setdefault(tuple(pair), set()).add(material['row_id'])
+    else:
+        rows = {rid for material in mapping.values() if material['kind'] == 'source_row' for rid in material['object_ids']}
+        for oid in {pair[0] for pair in request['manifest']['target_pairs']}:
+            delivered.setdefault(oid, set()).update(rows)
+
+
 def _v2_report(snapshot, preparation, ledger, qualified, findings, gaps, *, stopped, blocked, background_deliveries,
         classification_deliveries=None):
     from app.services.packet_layered_evidence import report_preparation_coverage
@@ -1162,6 +1200,15 @@ def _v2_report(snapshot, preparation, ledger, qualified, findings, gaps, *, stop
         if 'decisions_summary' in snapshot.get('source_enumeration', {}):
             required = pack_required_sources(required)
         report_coverage['background_required_sources'] = deepcopy(required)
+    if 'fixed_calculation_receipt' in preparation:
+        from app.services.packet_material_selection import pair_delivery_summary
+        from app.services.packet_required_storage import pack_required_sources
+        receipt = preparation['fixed_calculation_receipt']
+        required = preparation['required_sources']
+        report_coverage['fixed_calculation'] = dict(
+            receipt_hash=receipt['receipt_hash'], plan_hash=receipt['plan_hash'],
+            gaps=deepcopy(receipt['gaps']), required_sources=deepcopy(pack_required_sources(required)),
+            **pair_delivery_summary(required, background_deliveries))
     report, floor = build_check_items_report(snapshot, qualified, findings, gaps,
         dict(stop_reason=stopped, preparation_coverage=report_coverage))
     report['execution_mode'] = 'per_check_packet/v2'
@@ -1243,7 +1290,8 @@ def project_terminal_v2_result(conn, row):
         read_scope.enter_context(reading_session(context))
         enumeration, _ = bound_source_rows(conn, context, frozen['source_rows'],
             inspected_scope=bool((meta(version).get('form_source') or {}).get('runtime_bridge')),
-            source_field_projection=frozen.get('source_field_projection'))
+            source_field_projection=frozen.get('source_field_projection'),
+            **(dict(fixed_snapshot=frozen) if frozen['fact_preparation'].get('calculation_plan') else {}))
         host = TableRowAccumulator(run_id=row['run_id'], item_contract=contract)
         host.bind_items(SimpleNamespace(conn=conn, context=context, registry=None,
             delivery=SimpleNamespace(expected=enumeration['objects'], expected_complete=enumeration['complete']),
@@ -1324,9 +1372,7 @@ def project_terminal_v2_result(conn, row):
         if [tuple(p) for resource in resources for p in resource['target_pairs']] != expected:
             raise ItemIdentityError('packet_v2_ledger_coverage_drift')
         def delivered(request):
-            sources = {rid for m in request['manifest']['host_map'].values() if m['kind']=='source_row' for rid in m['object_ids']}
-            for oid in {p[0] for p in request['manifest']['target_pairs']}:
-                background_deliveries.setdefault(oid, set()).update(sources)
+            _record_v2_delivery(request, background_deliveries, fixed='fixed_calculation' in snapshot)
             if request['manifest'].get('classification_binding'):
                 classification_deliveries[request['request_id']] = dict(result=request['manifest']['classification_binding']['result'],
                     row_ids=sorted({rid for m in request['manifest']['host_map'].values()
@@ -1610,9 +1656,7 @@ def _run_v2_owned(host, version, *, budget, call_model, kwargs, original_input, 
         background_deliveries = {}
         classification_deliveries = {}
         def delivered(request):
-            rows = {rid for m in request['manifest']['host_map'].values() if m['kind']=='source_row' for rid in m['object_ids']}
-            for oid in {p[0] for p in request['manifest']['target_pairs']}:
-                background_deliveries.setdefault(oid,set()).update(rows)
+            _record_v2_delivery(request, background_deliveries, fixed='fixed_calculation' in snapshot)
             if request['manifest'].get('classification_binding'):
                 classification_deliveries[request['request_id']] = dict(result=request['manifest']['classification_binding']['result'],
                     row_ids=sorted({rid for m in request['manifest']['host_map'].values()

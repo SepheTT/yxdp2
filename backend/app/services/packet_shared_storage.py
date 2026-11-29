@@ -5,11 +5,12 @@ from copy import deepcopy
 from uuid import UUID
 
 from app.core.database import dumps_json
-from app.services.packet_required_storage import pack_required_sources
+from app.services.packet_required_storage import PAIR_SCHEMA, pack_required_sources
 from app.services.packet_source_storage import BATCH_SIZE, MATERIAL_REF, RECORD_KIND
-from app.services.packet_v2_required_sources import VERSION as REQUIRED_VERSION
+from app.services.packet_v2_required_sources import PAIR_VERSION, VERSION as REQUIRED_VERSION
 
 FORMAT = 'packet-shared-ordinals/v1'
+PAIR_FORMAT = 'packet-shared-ordinals/v2'
 MIN_ROWS = 256
 LOCATION = '$packet_receipt_ordinal_v1'
 ROW_FIELDS = ('expected_source_rows', 'read_source_rows', 'missing_source_rows')
@@ -244,8 +245,37 @@ def _restore_materials(materials, windows, identities):
     return restored
 
 
+def _pack_pair_materials(materials, positions):
+    templates, indices, packed = [], {}, []
+    for material in materials:
+        source = material.get('source') or {}
+        rid = material.get('row_id')
+        if (material['kind'] != 'source_row' or MATERIAL_REF not in source or rid not in positions
+                or material['text'] is not None):
+            packed.append(material)
+            continue
+        template = {key: None if key in ('source', 'row_id') else value for key, value in material.items()}
+        index = _template(templates, indices, template)
+        packed.append([*source[MATERIAL_REF], positions[rid], index])
+    return dict(rows=packed, templates=templates)
+
+
+def _restore_pair_materials(materials, windows, identities):
+    restored = []
+    for material in materials['rows']:
+        if isinstance(material, dict):
+            restored.append(material)
+            continue
+        index, start, end, changes, row, template = material
+        _at(windows, index)
+        value = deepcopy(_at(materials['templates'], template))
+        value.update(source={MATERIAL_REF: [index, start, end, changes]}, row_id=_at(identities, row))
+        restored.append(value)
+    return restored
+
+
 def supports(required, physical):
-    return (isinstance(required, dict) and required.get('schema_version') == REQUIRED_VERSION
+    return (isinstance(required, dict) and required.get('schema_version') in (REQUIRED_VERSION, PAIR_VERSION)
             and len(required['rows']) >= MIN_ROWS and bool(physical))
 
 
@@ -257,7 +287,9 @@ def pack(preparation, windows, physical, *, check=None):
     if 'coverage' in preparation:
         preparation = {**preparation, 'coverage':_pack_coverage(preparation['coverage'], positions)}
     if 'materials' in preparation:
-        preparation = {**preparation, 'materials':_pack_materials(preparation['materials'], windows, positions)}
+        materials = (_pack_pair_materials(preparation['materials'], positions) if required['schema_version'] == PAIR_SCHEMA
+                     else _pack_materials(preparation['materials'], windows, positions))
+        preparation = {**preparation, 'materials':materials}
     required = {**required, 'rows':[locations for _, locations in required['rows']],
                 'row_identifiers':_pack_identifiers(identities, prefix='rs_')}
     return {**preparation, 'required_sources':required}
@@ -270,6 +302,8 @@ def unpack(preparation, windows):
     if 'coverage' in preparation:
         preparation = {**preparation, 'coverage':_restore_coverage(preparation['coverage'], identities)}
     if 'materials' in preparation:
-        preparation = {**preparation, 'materials':_restore_materials(preparation['materials'], windows, identities)}
+        materials = (_restore_pair_materials(preparation['materials'], windows, identities) if required['schema_version'] == PAIR_SCHEMA
+                     else _restore_materials(preparation['materials'], windows, identities))
+        preparation = {**preparation, 'materials':materials}
     required = {key: rows if key == 'rows' else value for key,value in required.items() if key != 'row_identifiers'}
     return {**preparation, 'required_sources':required}

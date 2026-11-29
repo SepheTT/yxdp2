@@ -97,15 +97,23 @@ def project(items, history, *, editable):
 
 def _read_run(conn, run_id, *, user_id, role, lock=False):
     from app.services.object_access_policy import check_object_read_access
-    error = check_object_read_access(conn, table_name='general_runs', id_column='run_id', id_value=run_id,
-                                     user_id=user_id, role=role, owner_column='user_id')
-    if error:
-        raise ResultViewError('result_not_found' if error == 'not_found' else 'access_denied',
-                              404 if error == 'not_found' else 403)
-    row = fetch_one(conn, 'SELECT run_id,user_id,status,output_object_json FROM general_runs WHERE run_id=%s'
+    from app.services.skill_run_router_service import is_workspace_trial, studio_run_read_error
+    row = fetch_one(conn, 'SELECT run_id,user_id,status,output_object_json,skill_id,skill_version_id,run_purpose,'
+                    'options_json,inputs_json,input_files_json,skill_version_snapshot_json FROM general_runs WHERE run_id=%s'
                     + (' FOR UPDATE' if lock else ''), (run_id,))
     if not row:
         raise ResultViewError('result_not_found', 404)
+    if row.get('run_purpose') == 'studio_eval':
+        from app.services.authoring_workspace_identity import preview_attempt
+        error = studio_run_read_error(conn, row, user_id=user_id, role=role)
+        if not error and is_workspace_trial(row) and preview_attempt(conn, row) is False:
+            error = 'not_found'
+    else:
+        error = check_object_read_access(conn, table_name='general_runs', id_column='run_id', id_value=run_id,
+                                         user_id=user_id, role=role, owner_column='user_id')
+    if error:
+        raise ResultViewError('result_not_found' if error == 'not_found' else 'access_denied',
+                              404 if error == 'not_found' else 403)
     return row
 
 

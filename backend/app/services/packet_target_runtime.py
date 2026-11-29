@@ -35,6 +35,13 @@ def stopped(frozen, snapshot, preparation, *, run_id, reason, receipt=None):
 
 
 def validate_cached(host, snapshot, preparation):
+    fixed = snapshot.get('fixed_calculation')
+    if fixed is not None:
+        from app.services.packet_fixed_calculation import verify_receipt
+        from app.services.packet_v2_required_sources import validate_pair_index
+        calculated = host.item_input.source_enumeration['fixed_calculation']['receipt']
+        verify_receipt(calculated, preparation.get('fixed_calculation_receipt'))
+        validate_pair_index(preparation['required_sources'])
     receipt=preparation.get('target_selection')
     if receipt is None:
         if ledger.target_declaration(snapshot['packet_v2']):
