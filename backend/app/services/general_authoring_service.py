@@ -861,11 +861,11 @@ def _normalized_draft_tools(spec):
 
 
 def _apply_deep_agent_skill(conn, *, draft: dict[str, Any], user_id: str, is_admin: bool) -> dict[str, str]:
+    from app.services.authoring_writing import require_writing_declaration
+    require_writing_declaration(draft.get('skill_spec') or {})
     if _authoring_meta(draft).get('document_batch_intent'):
         from app.services.document_section_organize import require_legacy_creation_slot
         require_legacy_creation_slot(conn, draft, user_id=user_id)
-    from app.services.authoring_writing import require_writing_declaration
-    require_writing_declaration(draft.get('skill_spec') or {})
     if (draft.get('form_source') or {}).get('runtime_bridge'):
         # v2 declarations reference frozen bundle originals. Stage the package
         # before calling the same version writer used by revisions, so its

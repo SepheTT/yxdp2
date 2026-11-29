@@ -17,7 +17,8 @@ class EntryAuditPermissionsTests(unittest.TestCase):
         self.addCleanup(self.conn.close)
         self.conn.execute('''CREATE TEMP TABLE skill_versions(
                 skill_version_id TEXT, skill_id TEXT, is_published INT, version_label TEXT,
-                created_at TEXT DEFAULT '2026-10-13', release_note TEXT, snapshot_digest TEXT);
+                created_at TEXT DEFAULT '2026-10-13', release_note TEXT, snapshot_digest TEXT,
+                authoring_meta_json TEXT);
             CREATE TEMP TABLE skill_installs(installed_skill_id TEXT, installed_version_id TEXT, user_id TEXT, status TEXT, installed_at TEXT);
             INSERT INTO skill_versions (skill_version_id, skill_id, is_published, version_label)
             VALUES ('installed','private',1,'installed'),('other','private',1,'other'),

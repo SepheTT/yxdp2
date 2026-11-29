@@ -104,6 +104,23 @@ class ManagedWorkflowPG(unittest.TestCase):
                            (self.skill,)).fetchone()
         return row['skill_version_id'] if row else None
 
+    def test_independent_version_save_rejects_managed_workflow_and_private_step(self):
+        # Only workspace-managed skills are guarded; an ordinary skill saves as before.
+        with self.connection() as conn:
+            _, child_id, _ = self.version(conn)
+            for label, skill_id in (('managed_workflow', self.skill), ('private_step', child_id)):
+                with self.subTest(case=label):
+                    with self.assertRaises(ValueError) as raised:
+                        skill_service.create_skill_version(conn, skill_id, dict(version_label=str(uuid4())),
+                                                           caller_is_admin=True)
+                    self.assertEqual(str(raised.exception), 'workspace_workflow_edit_in_workspace')
+            plain = _create_skill_record(conn, draft=dict(draft_id=str(uuid4()), display_name='普通技能'),
+                                         user_id=self.user, skill_kind='prompt')
+            saved = skill_service.create_skill_version(conn, plain, dict(version_label=str(uuid4())),
+                                                       caller_is_admin=True)
+            self.assertTrue(conn.execute('SELECT 1 FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
+                                         (plain, saved)).fetchone())
+
     def test_exact_approval_snapshot_and_pointer_failure_retry(self):
         with self.connection() as conn:
             version, child_id, child_version = self.version(conn)

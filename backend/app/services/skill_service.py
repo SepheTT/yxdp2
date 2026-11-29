@@ -1886,18 +1886,24 @@ def create_skill_version(
         payload["output_schema"] = normalized_output
     skill_row = fetch_one(
         conn,
-        """SELECT s.skill_id, s.execution_profile, s.skill_scope, s.capability_type,
-                  s.applicable_review_type, s.owner_user_id, s.updated_by, s.visibility_scope,
-                  EXISTS (SELECT 1 FROM skill_versions v WHERE v.skill_id=s.skill_id AND (
-                     NULLIF(v.authoring_meta_json,'')::jsonb ? 'workflow_step_source' OR (v.runtime_mode='workflow'
-                     AND NULLIF(v.authoring_meta_json,'')::jsonb #>> '{form_source,workspace_root_id}' IS NOT NULL)))
-                     AS workspace_workflow_managed
-           FROM skills s WHERE s.skill_id = %s FOR UPDATE OF s""",
+        """SELECT skill_id, execution_profile, skill_scope, capability_type,
+                  applicable_review_type, owner_user_id, updated_by, visibility_scope
+           FROM skills WHERE skill_id = %s FOR UPDATE""",
         (skill_id,),
     )
     if not skill_row:
         raise ValueError("skill not found")
-    if _workspace_source is None and skill_row.get('workspace_workflow_managed'):
+    # Checked under the skill row lock; a workspace-managed workflow or its
+    # private step is edited only through its workspace.
+    managed = fetch_one(
+        conn,
+        """SELECT 1 AS managed FROM skill_versions v WHERE v.skill_id=%s AND (
+               NULLIF(v.authoring_meta_json,'')::jsonb ? 'workflow_step_source' OR (v.runtime_mode='workflow'
+               AND NULLIF(v.authoring_meta_json,'')::jsonb #>> '{form_source,workspace_root_id}' IS NOT NULL))
+           LIMIT 1""",
+        (skill_id,),
+    )
+    if _workspace_source is None and managed:
         raise ValueError('workspace_workflow_edit_in_workspace')
 
     runtime_mode = payload.get("runtime_mode", "default")
