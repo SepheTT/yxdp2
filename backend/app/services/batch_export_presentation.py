@@ -200,6 +200,11 @@ def register_export(conn, run_id, data, *, user_id, role, filename='明细总表
     # Two child revisions can produce identical files before live reviews are overlaid.
     if snapshot_hash is not None:
         address.update(snapshot_hash.encode('ascii'))
+    from app.services.workspace_material_binding import artifact_basis
+    # The checked result these bytes came from; a later download must still read the same.
+    basis = artifact_basis(conn, run_id, user_id=user_id)
+    if basis is not None:
+        address.update(basis.encode('ascii'))
     relative = ('exports/batch-admin-' if technical else 'exports/batch-') + address.hexdigest()[:24] + suffix
     candidate = {'path': relative, 'name': filename, 'type': 'file',
                  'mime_type': mime_type}
@@ -211,6 +216,8 @@ def register_export(conn, run_id, data, *, user_id, role, filename='明细总表
     receipt = build_persist_receipt([candidate], artifacts)
     if not artifacts or receipt.get('persist_failures'):
         raise ValueError('batch_export_file_persist_failed')
+    if basis is not None:
+        artifacts = [dict(item, readback_basis=basis) for item in artifacts]
     row = fetch_one(conn, 'SELECT output_artifacts_json FROM general_runs WHERE run_id=%s FOR UPDATE', (run_id,))
     if not row:
         raise ValueError('ARTIFACT_RUN_NOT_FOUND')

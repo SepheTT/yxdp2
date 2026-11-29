@@ -69,14 +69,20 @@ CASES['document-file', None]['06']['shape'] = {
                                     {'key': 'second', 'title': '独立第二节', 'cited': True}],
 }
 
+CHAIN_FIRST = '先从合成资料整理出要点。'
+CHAIN_SECOND = '再据此写一段给读者的提示。'
+
 for mode, statement, shape, material, schema in (
     ('encounter_batch', '逐份读取登记内容。汇总检查覆盖。', {'kind': 'encounter_batch'},
      'record_selection', 'encounter_batch_summary_v1'),
     ('document_parts', '对同一份资料逐段整理。栏目：摘要、页码。', {
         'kind': 'document_parts', 'columns': ['摘要', '页码'],
     }, 'section_selection', 'document_sections/v1'),
+    ('step_chain', CHAIN_FIRST + CHAIN_SECOND, {'kind': 'step_chain', 'columns': ['要点']},
+     'chain_selection', 'step_chain/v1'),
 ):
-    text = '合成批量检查正文。' if mode == 'encounter_batch' else '合成逐段整理正文。'
+    text = {'encounter_batch': '合成批量检查正文。', 'document_parts': '合成逐段整理正文。',
+            'step_chain': '合成串联第二步正文。'}[mode]
     entry = {'original_text': statement}
     if mode == 'document_parts':
         retirement = {'form': {'processing': 'document', 'authoring_entry': entry},

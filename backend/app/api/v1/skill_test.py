@@ -466,8 +466,8 @@ def _project_saved_version_preview(
     payload['basis_material_unavailable'] = attention_text(NO_KNOWLEDGE_DOCS) in reader_warnings
     payload['basis_scope_empty'] = warning_options['empty_knowledge_scope']
     if readback is not None:
-        from app.services.workspace_workflow_result import mask_unavailable_record_metadata
-        mask_unavailable_record_metadata(payload, result_report)
+        from app.services.workspace_workflow_result import redact_reader_payload
+        redact_reader_payload(payload, result_report)
     reader_payload = result_reader_view(payload, role='admin' if is_admin else 'member')
     if workspace_attempt is not None:
         from app.services.skill_result_view_service import workspace_packet_view

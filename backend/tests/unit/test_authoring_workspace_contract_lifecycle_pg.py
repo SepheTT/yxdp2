@@ -25,6 +25,7 @@ from app.services import skill_service
 from app.services import authoring_workspace_workflow as workflow
 from app.services import workspace_material_binding as bindings
 from app.services import workflow_v2_iteration_store as ledger
+from app.services import workspace_workflow_material as materials
 from app.services.general_workflow_v2_service import WORKFLOW_V2_PROOF_REQUIRED
 from app.services.authoring_workspace_adapters import ADAPTERS
 from app.services.workflow_form_service import create_return_context
@@ -370,7 +371,9 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
         reviewed = workspace.update_workspace(conn, root_id=saved.root, **identity,
             expected_workspace_revision=state['workspace_revision'], review_run_id=saved.run)['workspace']
         self.assertEqual(reviewed['review_target'], base)
-        first = workflow.project_preview(saved.run, saved.preview)[0]
+        units = workflow.project_preview(saved.run, saved.preview)
+        # A chain reuses the first step when only the second step is marked.
+        first = units[1] if variant == materials.CHAIN else units[0]
         workspace.update_workspace(conn, root_id=saved.root, **identity,
             expected_workspace_revision=reviewed['workspace_revision'], feedback_run_id=saved.run,
             marks=[dict(mark_id=str(uuid4()), run_id=saved.run, unit_id=first['unit_id'],
@@ -382,15 +385,27 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
                     request_key=str(uuid4()), expected_impact_digest=impact['impact_digest'])
         attempt = workspace.reserve_attempt(conn, **args, **identity)
         self.assertEqual(attempt['execution_scope'], 'partial')
-        self.assertEqual(set(attempt['revision_plan']['reuse']), {saved.selection['objects'][1]['item_key']})
+        expected = ({materials.CHAIN_READER} if variant == materials.CHAIN
+                    else {saved.selection['objects'][1]['item_key']})
+        self.assertEqual(set(attempt['revision_plan']['reuse']), expected)
         response, run_id = asyncio.run(workspace.start_attempt(conn, actor=actor, **args))
         self.assertEqual((response.status_code, run_id), (200, attempt['run_id']))
         self.deliver_workflow(conn, run_id, facts['text'])
-        first, sibling = ledger.items(conn, run_id)
-        self.assertIsNotNone(first['child_run_id'])
-        self.assertIsNone(sibling['child_run_id'])
-        self.assertEqual(sibling['status'], 'success')
+        if variant == materials.CHAIN:
+            # Only the second step ran again; the first step's child stays with the base run.
+            children = conn.execute('SELECT options_json FROM general_runs WHERE parent_run_id=%s', (run_id,)).fetchall()
+            self.assertEqual([json.loads(row['options_json'])[bindings.STEP_KEY]['node_id'] for row in children],
+                             [materials.CHAIN_WRITER])
+        else:
+            first, sibling = ledger.items(conn, run_id)
+            self.assertIsNotNone(first['child_run_id'])
+            self.assertIsNone(sibling['child_run_id'])
+            self.assertEqual(sibling['status'], 'success')
         preview = skill_test._project_saved_version_preview(conn, run_id, user_id=self.user, is_admin=False)
+        if variant == materials.CHAIN:
+            first_step, second_step = preview['workspace_result']['report']['steps']
+            self.assertTrue(first_step['reused'])
+            self.assertEqual((first_step['state'], second_step['state']), ('complete', 'complete'))
         advanced = workspace._advance(conn, saved.root, args['request_key'], preview, **identity, reviewable=True)
         self.assertEqual(advanced['current']['run_id'], run_id)
         self.assertIsNone(advanced['review_target'])

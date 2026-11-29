@@ -400,6 +400,23 @@ test("带附件的逐段草稿确认主 PDF 和试跑范围后可以启动", asy
   await waitFor(() => assert.ok(requests.some(request => request.purpose === "initial")));
 });
 
+test("先后两步的草稿显示每一步原话，并确认第一步交出的栏目", async () => {
+  saved = {...base(), workspace: {...base().workspace, adapter_key: "fixed-workflow", materials: {}, shape: null,
+    adapter_view: {kind: "step_chain", steps: [{text: "先从说明书整理用法用量要点。"}, {text: "再据此写一段给患者的用药提示。"}]}}};
+  render(<NewAuthoringWorkspace initial={saved} />);
+  assert.ok(await screen.findByText("先从说明书整理用法用量要点。"));
+  assert.ok(screen.getByText("再据此写一段给患者的用药提示。"));
+  assert.ok(screen.getByText("只依据第一步整理出的内容来写，每段都要能对回第一步的原句。"));
+  fireEvent.change(screen.getByLabelText("第一步栏目 1"), {target: {value: "用法用量"}});
+  fireEvent.click(button("添加栏目"));
+  fireEvent.change(screen.getByLabelText("第一步栏目 2"), {target: {value: "用法用量"}});
+  assert.equal(button("确认两步和第一步栏目").hasAttribute("disabled"), true);
+  fireEvent.change(screen.getByLabelText("第一步栏目 2"), {target: {value: "特殊人群"}});
+  fireEvent.click(button("确认两步和第一步栏目"));
+  await waitFor(() => assert.equal(requests.at(-1)?.action, "confirm_workflow_requirements"));
+  assert.deepEqual(requests.at(-1).payload, {first_columns: ["用法用量", "特殊人群"]});
+});
+
 test("混合整份与对象标记时打开全部重跑范围", async () => {
   const shown = {run_id: "run-v1", version_id: "v1"};
   saved = {...base(), workspace: {...base().workspace, adapter_key: "fixed-workflow",

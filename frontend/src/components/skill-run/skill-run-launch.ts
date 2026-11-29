@@ -35,8 +35,18 @@ export function materialFields(config: SkillRunConfigV2): Record<string, unknown
   const raw = config.input_schema?.fields || [];
   return isWorkflowV2RunConfig(config) ? [...workflowV2RunFields(config), ...decisionUserFields(raw)] : raw;
 }
+/** The declared main-material slot; versions saved before their graph named it still get one. */
+export function policySlot(config: SkillRunConfigV2): Record<string, unknown> | null {
+  const field = config.material_policy?.required ? config.material_policy.field : undefined;
+  if (!field) return null;
+  const declared = materialFields(config).find(f => f.key === field);
+  return declared ? { ...declared, required: true } : { key: field, label: '主资料', type: 'file', required: true };
+}
 export function fileSlots(config: SkillRunConfigV2) {
-  const fields = materialFields(config).filter(f => f.type === 'file' || f.type === 'list<file>');
+  const policy = policySlot(config);
+  const fields = materialFields(config).filter(f => f.type === 'file' || f.type === 'list<file>')
+    .map(f => policy && f.key === policy.key ? policy : f);
+  if (policy && !fields.some(f => f.key === policy.key)) fields.push(policy);
   if (!fields.length && !config.material_policy && !isWorkflowV2RunConfig(config) && (config.launch_contract?.requires_upload || config.launch_contract?.accepts_file_types?.length))
     return [{ key: '_attachments', label: '输入文件', type: 'list<file>', required: Boolean(config.launch_contract.requires_upload) }];
   return fields;

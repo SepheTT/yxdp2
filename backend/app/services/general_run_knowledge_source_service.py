@@ -148,7 +148,18 @@ def resolve_general_run_knowledge_source(
     is_admin = role == "admin"
 
     _require_general_run_read_access(conn, run_id=clean_run_id, user_id=user_id, role=role)
-    source, managed = _find_grounding_source(conn, run_id=clean_run_id, source_ref=clean_ref)
+    try:
+        source, managed = _find_grounding_source(conn, run_id=clean_run_id, source_ref=clean_ref)
+    except ValueError as exc:
+        from app.services.workspace_material_binding import inherited_source_run
+
+        # A workspace result can show a step's source; it opens through that
+        # step's own run, receipt and material check.
+        child = (inherited_source_run(conn, clean_run_id, clean_ref, user_id=user_id)
+                 if isinstance(exc, _WorkspaceSourceNotFound) else None)
+        if not child or child == clean_run_id:
+            raise
+        return resolve_general_run_knowledge_source(conn, run_id=child, source_ref=clean_ref, user_id=user_id, role=role)
     _require_receipt_seal(source)
 
     # An inherited entry is only openable if the run it came from is also
@@ -330,6 +341,10 @@ def _require_receipt_seal(source: dict[str, Any]) -> None:
         raise ValueError(ERR_SOURCE_UNAVAILABLE)
 
 
+class _WorkspaceSourceNotFound(ValueError):
+    """Not in a workspace-bound run's own grounding; its adapter may name the owning step run."""
+
+
 def _find_grounding_source(conn, *, run_id: str, source_ref: str) -> tuple[dict[str, Any], bool]:
     """Return the one persisted grounding entry whose `source_ref` matches exactly.
 
@@ -339,12 +354,16 @@ def _find_grounding_source(conn, *, run_id: str, source_ref: str) -> tuple[dict[
     row = fetch_one(conn, "SELECT trace_json,skill_version_snapshot_json FROM general_runs WHERE run_id = %s", (run_id,))
     if not row:
         raise ValueError(ERR_RUN_NOT_FOUND)
+    from app.services.workspace_material_binding import KEY
+
+    snapshot = loads_json(row.get('skill_version_snapshot_json'), {}) or {}
+    missing = _WorkspaceSourceNotFound if isinstance(snapshot, dict) and KEY in snapshot else ValueError
     payload = loads_json(row.get("trace_json"), None)
     if not isinstance(payload, dict):
-        raise ValueError(ERR_SOURCE_NOT_FOUND)
+        raise missing(ERR_SOURCE_NOT_FOUND)
     grounding = payload.get("knowledge_grounding")
     if not isinstance(grounding, dict) or not isinstance(grounding.get("sources"), list):
-        raise ValueError(ERR_SOURCE_NOT_FOUND)
+        raise missing(ERR_SOURCE_NOT_FOUND)
     matches = [
         entry
         for entry in grounding["sources"]
@@ -353,10 +372,7 @@ def _find_grounding_source(conn, *, run_id: str, source_ref: str) -> tuple[dict[
     if len(matches) != 1 or validate_knowledge_grounding({**grounding, "sources": matches}) is None:
         # 0: not served by this run. >1: the pointer is ambiguous, and picking
         # one would mean the host chooses which document the answer cited.
-        raise ValueError(ERR_SOURCE_NOT_FOUND)
-    from app.services.workspace_material_binding import KEY
-
-    snapshot = loads_json(row.get('skill_version_snapshot_json'), {}) or {}
+        raise (missing if not matches else ValueError)(ERR_SOURCE_NOT_FOUND)
     return matches[0], KEY in snapshot
 
 

@@ -1822,11 +1822,31 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
         managed = 'workspace_step' in frozen
         if managed:
             from app.services.managed_workflow import parent_step
+            from app.services.workspace_material_binding import reused_step, step_handoff, step_input_files
+            step_files = step_input_files(ctx.workspace_binding or {}, ctx.workspace_material or {},
+                                          node_id=node_id, default=ctx.runtime_file_ids)
             try:
                 _, _, child_version = parent_step(conn, parent_run_id=ctx.parent_run_id,
                     node_id=node_id, user_id=ctx.user_id, starting=True)
+                reused = reused_step(conn, ctx.workspace_binding or {}, ctx.workspace_material or {},
+                                     node_id=node_id, user_id=ctx.user_id)
             except ValueError as exc:
                 raise NodeFailure('workflow_skill_unavailable', '该步骤的材料或版本发生变化') from exc
+            if reused is not None:
+                # The host verified this exact child against the partial plan;
+                # its sealed result stays with the earlier trial. What it hands
+                # on is rebuilt from that child's current checked readback.
+                try:
+                    handoff = step_handoff(conn, ctx.workspace_binding or {}, ctx.workspace_material or {},
+                                           node_id=node_id, child_run_id=reused['run_id'], user_id=ctx.user_id)
+                except ValueError as exc:
+                    raise NodeFailure('workflow_skill_source_invalid', '沿用的步骤结果无法核对') from exc
+                return NodeResult(outputs={'text': RuntimeValue(handoff['text'] if handoff else reused.get('output')),
+                    'object': RuntimeValue(handoff['object'] if handoff else
+                                           loads_json(reused.get('output_object_json'), None)),
+                    'artifacts': RuntimeValue([]), 'source_refs': RuntimeValue([])},
+                    trace={'child_run_id': reused['run_id'], 'reused': True, 'terminal_status': 'success',
+                           'source_ref_count': 0})
         else:
             child_version = _accessible_frozen_child(
                 conn,
@@ -1928,7 +1948,8 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
                     user_id=ctx.user_id,
                     is_admin=ctx.is_admin,
                     safe_mode=ctx.safe_mode,
-                    runtime_file_ids=[] if ctx.user_table_item is not None else list(ctx.runtime_file_ids),
+                    runtime_file_ids=([] if ctx.user_table_item is not None
+                                      else step_files if managed else list(ctx.runtime_file_ids)),
                     run_id_override=child_run_id,
                     parent_run_id=ctx.parent_run_id,
                     # The parent froze this exact version while it was published; a
@@ -2034,6 +2055,16 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
             }, trace={**child_summary, 'terminal_status': 'success', 'source_ref_count': 0,
                       **({'evidence_floor': adopted_floor(child)} if returned_trace.get('result_submission') or new_items else {})})
 
+        handoff = None
+        if managed:
+            # A managed step may hand on only what its adapter verifies from the
+            # saved child now; the raw child output never reaches the next step.
+            try:
+                handoff = step_handoff(conn, ctx.workspace_binding or {}, ctx.workspace_material or {},
+                                       node_id=node_id, child_run_id=child_run_id, user_id=ctx.user_id)
+            except ValueError as exc:
+                raise NodeFailure('workflow_skill_source_invalid', '该步骤的结果无法核对') from exc
+
         from app.services.general_workflow_runtime import _remint_child_grounding
 
         prior_trace = child.get('trace') or {}
@@ -2081,11 +2112,14 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
         raise NodeFailure('workflow_skill_source_invalid', '子运行提交结果无法验证') from exc
     artifacts = [item for item in (child.get('artifacts') or []) if isinstance(item, dict)]
     output_object = child.get('output_object') if isinstance(child.get('output_object'), dict) else None
+    output_text = child.get("output")
+    if handoff is not None:
+        output_text, output_object = handoff['text'], handoff['object']
     from app.services.runtime_limit_visibility import safe_for_saved_run
     completion = safe_for_saved_run({**child, 'skill_version_snapshot': child.get('skill_version_snapshot') or child_version})
     return NodeResult(
         outputs={
-            "text": RuntimeValue(value=child.get("output"), refs=refs),
+            "text": RuntimeValue(value=output_text, refs=refs),
             "object": RuntimeValue(value=output_object, refs=refs),
             "artifacts": RuntimeValue(value=artifacts),
             "source_refs": RuntimeValue(value=sorted(refs)),
@@ -2100,7 +2134,7 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
             **({"evidence_floor": child["trace"]["evidence_floor"]} if child.get("evidence_floor_active") else {}),
             "external_write_test_mode": ctx.external_write_test_mode,
             "artifact_names": [str(item.get("name") or "") for item in artifacts][:MAX_TRACE_ITEMS],
-            "output_preview": _summary_text(child.get("output")),
+            "output_preview": _summary_text(output_text),
         },
     )
 

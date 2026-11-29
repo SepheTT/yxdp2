@@ -3138,8 +3138,8 @@ def get_general_task(conn: Any, run_id: str, *, include_pinned_chat: bool = Fals
         readback = result_readback(conn, row, user_id=reader_user_id)
         if readback is not None:
             task.update(readback[0])
-            from app.services.workspace_workflow_result import mask_unavailable_record_metadata
-            mask_unavailable_record_metadata(task, readback[0]['output_object'])
+            from app.services.workspace_workflow_result import redact_reader_payload
+            redact_reader_payload(task, readback[0]['output_object'])
     return task
 
 

@@ -296,16 +296,17 @@ def resolve_public_run_target(
 
     runtime_mode = version.get("runtime_mode") or "default"
 
-    # Gate 7: bound files check (deep_agent)
-    if runtime_mode == "deep_agent":
-        from app.services.workspace_material_binding import public_policy
+    # Gate 7: the material a workspace adapter declared (any runtime), then
+    # bound files for an ordinary deep agent.
+    from app.services.workspace_material_binding import public_policy
 
-        material_policy = public_policy(conn, version, user_id=user_id)
-        if material_policy is not None:
-            result['material_policy'] = material_policy
-            if not material_policy['available']:
-                result.update(block_reason='workspace_material_unavailable', block_message='绑定的主资料暂不可用。')
-                return result
+    material_policy = public_policy(conn, version, user_id=user_id)
+    if material_policy is not None:
+        result['material_policy'] = material_policy
+        if not material_policy['available']:
+            result.update(block_reason='workspace_material_unavailable', block_message='绑定的主资料暂不可用。')
+            return result
+    if runtime_mode == "deep_agent":
         if material_policy is None and not _has_deep_agent_resources(conn, skill_id, version, user_id=user_id, is_admin=is_admin):
             result["block_reason"] = "no_bound_files"
             result["block_message"] = "该技能未绑定任何文件，无法执行"
@@ -328,6 +329,24 @@ def resolve_public_run_target(
         return result
     result["can_run"] = True
     return result
+
+
+def _stream_readback(run_id, user_id):
+    """The checked readback text of a material-bound run, or None when the run has no readback."""
+    from fastapi import HTTPException
+    from app.services.workspace_material_binding import requires_result_readback, result_readback, saved_row
+
+    with get_conn() as conn:
+        run = saved_row(conn, run_id)
+        if not run or not requires_result_readback(run):
+            return None
+        try:
+            # Readers receive the saved row (output included), as on the detail routes.
+            readback = result_readback(conn, {**fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (run_id,)),
+                                              **run}, user_id=user_id)
+        except (HTTPException, ValueError, TypeError, KeyError, OSError):
+            return ''
+        return ((readback or [{}])[0] or {}).get('output') or '' if readback is not None else None
 
 
 def _has_deep_agent_resources(
@@ -1115,6 +1134,10 @@ async def stream_skill_run(
                     _run_workflow_sync,
                 )
                 output = result.get("output", "")
+                readback = await asyncio.to_thread(_stream_readback, run_id, user_id)
+                if readback is not None:
+                    # A bound workflow streams what its readers get: the checked readback.
+                    output = readback
                 if output:
                     yield format_text_delta(output)
                 _update_run_success(run_id)

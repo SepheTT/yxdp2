@@ -51,9 +51,14 @@ class WorkspaceReadExportContract(pg.FrozenWorkspacePG, unittest.TestCase):
 
         exported = owner.get(path + '/result-view/export')
         self.assertEqual(exported.status_code, 200, exported.text)
-        artifact = 'exports/batch-' + sha256(exported.content).hexdigest()[:24] + '.xlsx'
         history = dict(skill_id=saved.skill, version_id=saved.version, user_id=self.user, role='member')
         with self.connection() as conn:
+            # The registered address also covers the checked result an adapter declares the bytes depend on.
+            artifact = json.loads(conn.execute('SELECT output_artifacts_json FROM general_runs WHERE run_id=%s',
+                                               (saved.run,)).fetchone()['output_artifacts_json'])[-1]['path']
+            self.assertTrue(artifact.startswith('exports/batch-') and artifact.endswith('.xlsx'), artifact)
+            if variant != materials.CHAIN:
+                self.assertEqual(artifact, 'exports/batch-' + sha256(exported.content).hexdigest()[:24] + '.xlsx')
             def artifact_bytes():
                 return resolve_accessible_artifact_path(conn, run_id=saved.run, artifact_path=artifact,
                     user_id=self.user, role='member').read_bytes()
@@ -71,6 +76,23 @@ class WorkspaceReadExportContract(pg.FrozenWorkspacePG, unittest.TestCase):
                     self.assertEqual(meta.json()['data']['source_id'], source['document_id'])
                     self.assertEqual(content.content, self.pdf)
                     source_routes += [route + '/meta', route + '/download']
+            if variant == materials.CHAIN:
+                # The first step's sources open the bound original through the child's own reader.
+                child = self.workflow_first_child(conn, saved.run)
+                trace = conn.execute('SELECT trace_json FROM general_runs WHERE run_id=%s', (child,)).fetchone()
+                sources = json.loads(trace['trace_json'])['knowledge_grounding']['sources']
+                self.assertTrue(sources)
+                route = f"/api/v1/skill-runs/{child}/knowledge-sources/{sources[0]['source_ref']}"
+                meta, content = owner.get(route + '/meta'), owner.get(route + '/download')
+                self.assertEqual((meta.status_code, content.status_code), (200, 200), (meta.text, content.status_code))
+                self.assertIn(sources[0]['excerpt'].encode(), content.content)
+                self.assertEqual(peer.get(route + '/meta').status_code, 404)
+                # The parent result shows the same source and opens it through the step's run.
+                inherited = f"{path}/knowledge-sources/{sources[0]['source_ref']}"
+                self.assertEqual(owner.get(inherited + '/meta').json()['data'], meta.json()['data'])
+                self.assertEqual(peer.get(inherited + '/meta').status_code, 404)
+                self.assertEqual(owner.get(f"{path}/knowledge-sources/src-unknown/meta").status_code, 404)
+                source_routes += [route + '/meta', route + '/download', inherited + '/meta']
             self.assertEqual([row['run_id'] for row in studio_history_rows(conn, **history)], [saved.run])
             if variant == materials.RECORDS:
                 self.revoke_workflow_material(conn, saved, index=0)

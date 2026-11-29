@@ -89,12 +89,19 @@ def resolve_accessible_artifact_path(
         # Generated batch snapshots inherit the live material ACL used by the
         # summary/export routes. Parent ownership alone cannot bypass revoked
         # encounter/table/child-source access on a later artifact download.
+        from app.services import workspace_material_binding as materials
+
         if marker.get('_batch_check'):
             from app.services.batch_check_service import batch_read_access
             _, error = batch_read_access(conn, run_id, user_id)
         elif marker.get('_table_review'):
             from app.services.table_review_service import read_access
             _, error = read_access(conn, run_id, user_id)
+        elif (saved := materials.saved_row(conn, run_id)) and materials.requires_result_readback(saved):
+            # A workspace-bound result is exported from its current readback.
+            error = materials.read_access(conn, saved, user_id=user_id)
+            if not error:
+                error = _stale_snapshot(conn, run_id, requested_rel.as_posix(), user_id=user_id)
         else:
             error = 'batch_export_source_missing'
         if error:
@@ -113,6 +120,23 @@ def resolve_accessible_artifact_path(
             and requested_rel.suffix == '.xlsx' and _legacy_workbook_has_diagnostics(file_path)):
         raise ValueError('ARTIFACT_ACCESS_DENIED')
     return file_path
+
+
+def _stale_snapshot(conn, run_id, relative, *, user_id):
+    """A saved export is served only while the checked result it was rendered from still reads the same."""
+    from fastapi import HTTPException
+    from app.services.workspace_material_binding import artifact_basis
+
+    try:
+        basis = artifact_basis(conn, run_id, user_id=user_id)
+    except (HTTPException, ValueError, TypeError, KeyError, OSError):
+        return 'snapshot_basis_unavailable'
+    if basis is None:
+        return None
+    row = fetch_one(conn, 'SELECT output_artifacts_json FROM general_runs WHERE run_id=%s', (run_id,))
+    entry = next((item for item in loads_json((row or {}).get('output_artifacts_json'), []) or []
+                  if isinstance(item, dict) and item.get('path') == relative), None)
+    return None if entry and entry.get('readback_basis') == basis else 'snapshot_basis_changed'
 
 
 def _safe_join(root: Path, relative: Path) -> Optional[Path]:
