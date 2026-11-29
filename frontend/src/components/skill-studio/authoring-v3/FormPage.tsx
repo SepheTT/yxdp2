@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import EnhancedFilePicker from "@/components/skill-editor/EnhancedFilePicker";
-import { createAuthoringWorkspace, getCapabilityEditor, getLibraryFile, uploadLibraryFiles, type AbilityAuthoringFormInput, type AuthoringFormCommonInput, type AuthoringFormSectionKey, type AuthoringFormTextDraft, type LibraryFile, type AuthoringBundleAsset, type AuthoringFormAssetRole, type SkillTableColumn } from "@/lib/api";
+import { createAuthoringWorkspace, getCapabilityEditor, getLibraryFile, uploadLibraryFiles, type AbilityAuthoringFormInput, type AuthoringFormCommonInput, type AuthoringFormSectionKey, type AuthoringFormTextDraft, type AuthoringFormDraft, type LibraryFile, type AuthoringBundleAsset, type AuthoringFormAssetRole, type SkillTableColumn } from "@/lib/api";
 import { availabilityBadge } from "@/lib/document-availability";
 import { AssetRoleDialog, type UploadedAsset } from "./AssetRoleDialog";
 import { AttachedMaterials } from "./AttachedMaterials";
@@ -336,6 +336,18 @@ function FormEntryPage() {
     if (saved) { setDescribing(false); setStep(2); }
   }
 
+  // The new workspace lives on this same route. A same-route navigation keeps this
+  // page mounted with its loaded draft, so show the created draft here directly:
+  // the page renders NewAuthoringWorkspace for any draft that carries a workspace.
+  function openWorkspaceDraft(next: AuthoringFormDraft) {
+    const url = new URL(window.location.href);
+    for (const key of ["entry", "skill_id", "version_id", "mode"]) url.searchParams.delete(key);
+    url.searchParams.set("draft_id", next.form_draft_id);
+    url.searchParams.set("returnTo", returnTo);
+    window.history.replaceState(window.history.state, "", url);
+    state.receiveSaved(next);
+  }
+
   async function transferWorkspace(text: string, name: string, current: AbilityAuthoringFormInput) {
     if (workspaceTransferActive.current) return;
     workspaceTransferActive.current = true;
@@ -346,7 +358,7 @@ function FormEntryPage() {
       const next = await createAuthoringWorkspace(workspaceTransferId.current.id, null, { ...emptyForm, name,
         assets: current.assets, basis_file_ids: current.basis_file_ids, processing: "material",
         authoring_entry: {original_text: text, route: null} });
-      router.push(`/skill-studio/create?draft_id=${encodeURIComponent(next.form_draft_id)}&returnTo=${encodeURIComponent(returnTo)}`);
+      openWorkspaceDraft(next);
     } catch {
       setTransferError("原话仍在，可以再次去新建技能。");
     } finally {
@@ -382,11 +394,7 @@ function FormEntryPage() {
     setTransferring(true);
     setTransferError("");
     try {
-      const next = await createAuthoringWorkspace(transferRequest.current.id, WRITING_WORKSPACE_KEY, form);
-      const query = new URLSearchParams({ draft_id: next.form_draft_id, returnTo });
-      const context = params.get("workflow_context");
-      if (context) query.set("workflow_context", context);
-      router.push(`/skill-studio/create?${query}`);
+      openWorkspaceDraft(await createAuthoringWorkspace(transferRequest.current.id, WRITING_WORKSPACE_KEY, form));
     } catch (reason) {
       setTransferError(formError(reason));
     } finally {
@@ -824,8 +832,8 @@ function FormEntryPage() {
       </div>}
       {writingTransfer && writingTransfer.text === entry?.original_text && <div className="space-y-2">
         <Button variant="outline" disabled={disabled || transferring} onClick={() => void transferWriting(writingTransfer.description)}>去新建报告</Button>
-        {transferError && <p role="alert">{transferError}</p>}
       </div>}
+      {transferError && <p role="alert">{transferError}</p>}
       {proposed && (writing || workflow && !form.batch_plan) && [{key: "name" as const, title: "名称"}, ...sections].map(({key, title}) => {
         const suggestion = suggestionFor(key);
         return suggestion && <section key={key}><p className="mb-1 text-sm font-medium">{title}</p>{suggestion}</section>;
@@ -871,17 +879,11 @@ function FormEntryPage() {
       if (state.recordAdopting) return;
       update({ assets: [...formRef.current.assets.filter(item => !assets.some(asset => asset.file_id === item.file_id)), ...assets] }); setPending([]);
     }} />
-    <ResumeFormsDialog open={resumeOpen} onClose={() => setResumeOpen(false)} onSelect={(id, workspace) => {
+    <ResumeFormsDialog open={resumeOpen} onClose={() => setResumeOpen(false)} onSelect={id => {
       if (state.recordAdopting) return;
       if (dirty && !window.confirm("载入另一份表单会替换未保存的内容。确定继续？")) return;
-      if (workspace) {
-        const query = new URLSearchParams({ draft_id: id, returnTo });
-        const context = params.get("workflow_context");
-        if (context) query.set("workflow_context", context);
-        router.push(`/skill-studio/create?${query}`);
-        return;
-      }
-      // A draft picked here opens where its work stands, like one opened by link.
+      // A draft picked here opens where its work stands, like one opened by link;
+      // a new-workspace draft renders NewAuthoringWorkspace once loaded.
       setResumeOpen(false); setFilled(null); setDescribing(false); startedBlank.current = false; newEntrySession.current = false; void state.load(id);
     }} />
   </>;
@@ -889,7 +891,7 @@ function FormEntryPage() {
   // Its catalog/review effects would otherwise run during the first paint.
   if (state.draft?.workspace) return <NewAuthoringWorkspace initial={state.draft} key={state.draft.form_draft_id} />;
   // An old draft written before the original-words entry keeps its seven columns.
-  const legacyOriginal = entry?.original_text || sections.filter(({ key }) => form[key].trim())
+  const legacyOriginal = entry?.original_text?.trim() ? entry.original_text : sections.filter(({ key }) => form[key].trim())
     .map(({ key, title }) => `${title}\n${form[key].trim()}`).join("\n\n");
   if (state.draft?.legacy_authoring_read_only && form.mode === "ability") return <>
     <Header breadcrumbs={[{ label: "能力", href: returnTo }, { label: "旧草稿" }]} />

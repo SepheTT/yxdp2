@@ -270,7 +270,9 @@ mock("@/lib/api", { ...api,
     if (describeDelay) await describeDelay; if (describeError) throw describeError; return clone(describeResult); },
   createAuthoringWorkspace: async (...args: any[]) => {
     calls.push({ name: "create-workspace", args });
-    return { ...draft(args[2]), form_draft_id: "new-workspace" };
+    // The server returns the whole draft with its workspace, as create_workspace does.
+    return { ...draft(args[2]), form_draft_id: "new-workspace",
+      workspace: { adapter_key: args[1], workspace_revision: 0, materials: {}, shape: null, attempts: [], current: null } };
   },
   createAuthoringForm: async (...args: any[]) => {
     calls.push({ name: "create", args: clone(args) });
@@ -2974,6 +2976,7 @@ for(const processing of ['table','material','document'] as const)test('describe 
     assert.equal(next?.args[2].authoring_entry.original_text, '合成工作要求，不丢原话。');
     assert.equal(next?.args[1], null);
     assert.equal(calls.some(call => call.name === 'generate'), false);
+    assertOpenedNewWorkspace();
     return;
   }
   assert.ok(stored.form.mode!=='workflow');assert.equal(stored.form.processing,processing);assert.equal(stored.form.authoring_questions,undefined);
@@ -3485,6 +3488,7 @@ test('c6 entry writing correction from a question form creates an ordinary draft
   assert.equal(sent[1], 'record-writing');
   assert.equal(sent[2].authoring_entry.original_text, writingOriginal);
   assert.deepEqual(sent[2].authoring_entry.suggestion.writing_sections, describeResult.writing_sections);
+  assertOpenedNewWorkspace();
   assert.equal(calls.filter(c=>c.name==='adopt-record').length,1);
   assert.equal(calls.filter(c=>c.name==='create').length,1);
   assert.deepEqual(calls.filter(c=>c.name==='creation-route').map(c=>[c.args[0],c.args[2]]),[[originalQuestionnaireId,'single']]);
@@ -3506,6 +3510,13 @@ test('entry writing keeps other original judgement and steps in the server-norma
   assert.equal((screen.getByLabelText('信息没找到时的写法与其他要求') as HTMLTextAreaElement).value,writingServerNotes);
   await click('保存草稿');assert.equal(stored.form.notes,writingServerNotes);
 });
+/** The created draft is shown in the new workspace on this page, without a same-route navigation. */
+function assertOpenedNewWorkspace() {
+  assert.ok(screen.getByRole('heading', { name: '新建技能' }));
+  assert.equal(new URL(window.location.href).searchParams.get('draft_id'), 'new-workspace');
+  assert.equal(calls.some(call => call.name === 'navigate'), false);
+  assert.equal(screen.queryByText('此草稿用的是旧方式，复制原要求可新建。'), null);
+}
 test('old single-file draft opens read-only and copies its original words to the new workspace', async () => {
   stored = { ...draft({ ...emptyForm, name: '旧单份整理', purpose: '整理成摘要',
     authoring_entry: { original_text: '每次给一份资料，读完整份，整理成摘要。', route: 'material' } }), legacy_authoring_read_only: true };
@@ -3518,6 +3529,7 @@ test('old single-file draft opens read-only and copies its original words to the
   assert.equal(sent[1], null);
   assert.equal(sent[2].authoring_entry.original_text, '每次给一份资料，读完整份，整理成摘要。');
   assert.equal(calls.some(call => ['update', 'prepare', 'generate'].includes(call.name)), false);
+  assertOpenedNewWorkspace();
 });
 test('an old seven-column single-file draft shows and copies every written column', async () => {
   stored = { ...draft({ ...emptyForm, purpose: '整理说明书', output: '列出用法用量' }), legacy_authoring_read_only: true };
@@ -3526,6 +3538,7 @@ test('an old seven-column single-file draft shows and copies every written colum
   assert.equal(document.querySelector('p.whitespace-pre-wrap')?.textContent, original);
   await click('复制原要求去新建');
   assert.equal(calls.find(call => call.name === 'create-workspace')!.args[2].authoring_entry.original_text, original);
+  assertOpenedNewWorkspace();
 });
 test('a refused single-file save says where to create it instead of a reason code', async () => {
   assert.match(require('./use-authoring-form').formError(new api.ApiRequestError(409, 'legacy_authoring_read_only')), /新建技能/);
