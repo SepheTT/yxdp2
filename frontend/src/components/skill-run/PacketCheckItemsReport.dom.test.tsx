@@ -38,6 +38,24 @@ test('opens the verified operand excerpt from the calculation result', () => {
   assert.ok(detail().getByRole('link',{name:'打开原文'}).getAttribute('href')?.includes('start=12&end=15'));
 });
 
+test('opens both dated member originals from the host segment and dose', () => {
+  const first = '/patient-records/e?version=v&parse=p&detail=d1&unit=u1';
+  const second = '/patient-records/e?version=v&parse=p&detail=d2&unit=u2';
+  const day = '2026-01-01';
+  const v = value([item(1, 'no_concern')]);
+  v.calculation_segments = {objects:[{object_id:'s', name:'合成分段', member_count:2, member_urls:[first, second],
+    outputs:[{step_id:'segments', value:{dates:[day], occurrences_by_date:{[day]:2},
+      daily_member_indices:{[day]:[0,1]}}, gaps:[]},
+    {step_id:'dose-by-day', value:{items:{dose:{value:'1', unit:'mg', by_day:{[day]:'1'}}},
+      daily_member_indices:{[day]:[0,1]}}, gaps:[]}]}]};
+  render(<CheckItemsReport report={v}/>);
+  for (const title of ['逐日记录（1 天）', '逐日计算']) {
+    const section = screen.getByText(title).closest('details')!;
+    assert.deepEqual(within(section).getAllByRole('link', {hidden:true}).map(link => link.getAttribute('href')),
+      [first, second]);
+  }
+});
+
 test('lists unconfirmed original rows separately from the check matrix and totals', () => {
   const v = value([item(1, 'no_concern')]);
   v.coverage_snapshot!.objects = [

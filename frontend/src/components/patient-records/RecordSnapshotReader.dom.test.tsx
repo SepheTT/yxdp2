@@ -25,9 +25,13 @@ require.cache[apiPath] = { id: apiPath, filename: apiPath, loaded: true, exports
       } : {}),
     }],
   }] }),
-  getPatientRecordDirectory: async (v: string) => { calls.push(`directory:${v}`); return { version_id: v, items: empty ? [] : [node], total: empty ? 0 : 1, document_structure: { status: "complete" } }; },
+  getPatientRecordDirectory: async (v: string, parse?: string) => {
+    calls.push(`directory:${v}${parse ? "@" + parse : ""}`);
+    return { version_id: v, parse_run_id: parse || "r", items: empty ? [] : [node],
+      total: empty ? 0 : 1, document_structure: { status: "complete" } };
+  },
   getPatientRecordDocument: async (v: string, id: string) => { calls.push(`document:${v}:${id}`); return { document: node }; },
-  getPatientRecordSnapshotDetail: async (v: string, id: string) => { calls.push(`detail:${v}:${id}`); return { version_id: v, parse_run_id: "r", detail_id: id,
+  getPatientRecordSnapshotDetail: async (v: string, id: string, parse?: string) => { calls.push(`detail:${v}:${id}${parse ? "@" + parse : ""}`); return { version_id: v, parse_run_id: parse || "r", detail_id: id,
     data_content: "前😀目标\n后", raw: { data_content: "前😀目标\n后", data_json: "{\"x\":1}" }, status: id === "empty:2" ? "empty" : "transcribed" }; },
   getPatientRecordUnitContent: async (v: string, u: string) => { calls.push(`unit:${v}:${u}`); return { units: [{ source: { locator: { detail_id: "detail:1" } } }] }; },
   downloadPatientRecordOriginal: async (v: string) => { calls.push(`download:${v}`); },
@@ -107,6 +111,16 @@ test("empty snapshot is explicit; stale detail URL does not jump to first detail
  cleanup();
 });
 
+test("bound original link reads both directory and detail from the named parse", async () => {
+ const { render, screen, waitFor, cleanup } = await import("@testing-library/react");
+ const { RecordSnapshotReader } = await import("./RecordSnapshotReader");
+ role = "member"; calls = [];
+ render(<RecordSnapshotReader versionId="v" parseRunId="frozen-parse" detailId="detail:1" />);
+ await waitFor(() => assert.equal(screen.getByLabelText("冻结原文").textContent, "前😀目标\n后"));
+ assert.deepEqual(calls, ["directory:v@frozen-parse", "detail:v:detail:1@frozen-parse"]);
+ cleanup();
+});
+
 
 test("legacy JSON-shaped text shows known fields and verifies a Unicode source highlight", async () => {
  const { render, screen, cleanup } = await import("@testing-library/react");
@@ -152,7 +166,7 @@ test("HIS medication facts load first and open a pinpointed source without readi
  fireEvent.click(origin);
  const dialog = await screen.findByRole("dialog");
  await within(dialog).findByLabelText("冻结原文");
- assert.deepEqual(calls, ["detail:v:detail:1"]);
+ assert.deepEqual(calls, ["detail:v:detail:1@r"]);
  assert.equal(dialog.querySelector("mark")?.textContent, "目标");
  assert.equal(within(dialog).queryByText("明细技术详情"), null);
  fireEvent.keyDown(dialog, { key: "Escape" });
@@ -176,7 +190,7 @@ test("a grouped field opens its original document title, date and exact excerpt"
    assert.ok(dialog.getByRole("heading",{name:"医嘱单（临时）"}));
    assert.ok(dialog.getByText("2026-02-23"));
    assert.equal((await dialog.findByLabelText("冻结原文")).querySelector("mark")?.textContent,"目标");
-   assert.deepEqual(calls,["detail:fact-details:detail:1"]);
+   assert.deepEqual(calls,["detail:fact-details:detail:1@r"]);
  } finally { cleanup(); }
 });
 

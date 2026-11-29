@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { CalculationObjects } from "@/components/skill-run/packet-result/CalculationObjects";
-import type { CalculationObject } from "@/components/skill-run/CheckItemsReport";
-import type { WorkspaceTarget } from "@/lib/api";
+import type { CalculationProjection } from "@/components/skill-run/CheckItemsReport";
+import type { WorkspaceMaterial, WorkspaceTarget } from "@/lib/api";
 import { WorkspaceRecordPicker } from "./WorkspaceRecordPicker";
 
 export const calculationQuoteLabels = {
@@ -27,10 +27,15 @@ type Choices = {
   include_end:boolean; use_discharge:boolean; gap_days:number; same_day:"count_each" | "one_per_date";
   daily_dose:{aspect:string; unit:string; frequencies:Record<string, string>} | null; day_count_aspects:string[];
 };
-type Preview = {hash:string; objects:CalculationObject[]; input_rows:number; previous?:CalculationObject[];
+type SubmittedChoices = Omit<Choices, "daily_dose"> & {
+  daily_dose: (Omit<NonNullable<Choices["daily_dose"]>, "frequencies"> & {frequencies:string}) | null;
+};
+type Preview = CalculationProjection & {hash:string; input_rows:number; previous?:CalculationProjection;
+  comparison?:CalculationProjection; comparison_material?:WorkspaceMaterial;
   scope_counts?:{include:number; exclude:number; pending:number}};
 export type CalculationOptions = {
   choices?:Choices | null; sources:{id:string; label:string}[]; label_categories?:LabelCategories | null;
+  background_gaps?: {label:string; text:string}[]; supported_facts?: string;
 };
 const initial: Choices = {
   source_id:"", sample_version_id:"", include:[], exclude:[], comparison:[], comparison_aspect:null,
@@ -76,16 +81,20 @@ function MatchRows<T extends Match>({title, rows, blank, onChange}: {
   </fieldset>;
 }
 
-export function CalculationConfiguration({options, aspects, labels, workspaceRevision, base, disabled, onChange, onPreview, onConfirm}: {
+export function CalculationConfiguration({options, aspects, labels, workspaceRevision, base, disabled, requirementsPending,
+  onChange, onNarrow, onPreview, onConfirm}: {
   options:CalculationOptions; aspects:{id:string; label:string}[]; labels:{id:string; word:string}[];
   workspaceRevision?:number; base?:WorkspaceTarget; disabled:boolean; onChange:()=>void;
-  onPreview:(choices:Choices) => Promise<Preview | null>;
-  onConfirm:(choices:Choices, hash:string, labels:LabelCategories) => Promise<void>;
+  requirementsPending:boolean;
+  onNarrow:(facts:string) => void;
+  onPreview:(choices:SubmittedChoices, comparison?:WorkspaceMaterial) => Promise<Preview | null>;
+  onConfirm:(choices:SubmittedChoices, hash:string, labels:LabelCategories, comparison?:WorkspaceMaterial) => Promise<void>;
 }) {
   const [choices, setChoices] = useState(options.choices || initial);
   const [labelCategories, setCategories] = useState<LabelCategories>(options.label_categories || {});
   const [pickedLabel, setPickedLabel] = useState("");
-  const [picker, setPicker] = useState(false);
+  const [picker, setPicker] = useState<"primary" | "comparison">();
+  const [comparison, setComparison] = useState<{material:WorkspaceMaterial; label:string}>();
   const [preview, setPreview] = useState<Preview>();
   const [frequencies, setFrequencies] = useState("");
   const [immediate, setImmediate] = useState("");
@@ -105,11 +114,9 @@ export function CalculationConfiguration({options, aspects, labels, workspaceRev
     setPreview(undefined);
     onChange();
   }
-  function changesWithFrequencies():Choices {
-    const pairs = split(frequencies).map(line => line.split(/[=＝]/).map(word => word.trim()));
+  function submittedChoices():SubmittedChoices {
     return {...choices, immediate_frequency:split(immediate),
-      daily_dose:choices.daily_dose && {...choices.daily_dose,
-        frequencies:Object.fromEntries(pairs.filter(parts => parts.length === 2 && parts.every(Boolean)))}};
+      daily_dose:choices.daily_dose && {...choices.daily_dose, frequencies}};
   }
   const scopeBlank:Match = {name:"", mode:"contains", route:""};
   const groupBlank:GroupedMatch = {...scopeBlank, group:"", form:""};
@@ -127,6 +134,15 @@ export function CalculationConfiguration({options, aspects, labels, workspaceRev
 
   return <section aria-label="核对计算口径" className="space-y-3">
     <h3 className="text-lg font-semibold">核对计算口径</h3>
+    {!!options.background_gaps?.length && <div role="status" className="space-y-2 rounded bg-warning-bg p-3 text-warning-fg">
+      <p>本次试算无法交付以下已确认的背景资料。</p>
+      <ul className="list-disc pl-5">{options.background_gaps.map(gap => <li key={gap.label}>
+        {gap.label}{gap.text && <blockquote>{gap.text}</blockquote>}
+      </li>)}</ul>
+      <p>请修改判断所用资料，并重新核对检查标准和时间要求后保存。</p>
+      {options.supported_facts && <Button type="button" variant="outline" disabled={disabled}
+        onClick={() => onNarrow(options.supported_facts!)}>改用本次可提供的资料</Button>}
+    </div>}
     {!options.sources.length ? <p>当前没有可逐行读取的院内原始医嘱类别。</p> : <fieldset disabled={disabled || busy} className="space-y-4">
       <ChoiceField title="读取哪类原始记录"><select className={inputStyle} value={choices.source_id}
         onChange={e => change({source_id:e.target.value})}>
@@ -134,8 +150,13 @@ export function CalculationConfiguration({options, aspects, labels, workspaceRev
         {options.sources.map(source => <option key={source.id} value={source.id}>{source.label}</option>)}
       </select></ChoiceField>
       <div className="flex items-center gap-2">
-        <Button type="button" variant="outline" onClick={() => setPicker(true)} disabled={!!base && !!choices.sample_version_id}>选择试用病历</Button>
+        <Button type="button" variant="outline" onClick={() => setPicker("primary")} disabled={!!base && !!choices.sample_version_id}>选择试用病历</Button>
         {choices.sample_version_id && <span className="text-sm">{pickedLabel || "已选试用病历"}</span>}
+      </div>
+      <div className="flex items-center gap-2">
+        <Button type="button" variant="outline" onClick={() => setPicker("comparison")}>{comparison ? "更换对照病历" : "选择对照病历（可选）"}</Button>
+        {comparison && <><span className="text-sm">{comparison.label}</span>
+          <Button type="button" variant="ghost" onClick={() => {setComparison(undefined); change({});}}>移除对照病历</Button></>}
       </div>
       <MatchRows title="纳入规则" rows={choices.include} blank={groupBlank} onChange={include => change({include})}/>
       <MatchRows title="排除规则" rows={choices.exclude} blank={scopeBlank} onChange={exclude => change({exclude})}/>
@@ -194,27 +215,36 @@ export function CalculationConfiguration({options, aspects, labels, workspaceRev
           {Object.entries(categories).map(([id, label]) => <option value={id} key={id}>{label}</option>)}
         </select>
       </ChoiceField>)}
-      <Button type="button" variant="outline" disabled={!ready} onClick={() => void run(async () => {
-        setPreview((await onPreview(changesWithFrequencies())) || undefined);
+      <Button type="button" variant="outline" disabled={!ready || requirementsPending || !!options.background_gaps?.length} onClick={() => void run(async () => {
+        setPreview(undefined);
+        setPreview((await onPreview(submittedChoices(), comparison?.material)) || undefined);
       })}>先试算</Button>
       {preview && <>
         <p role="status">读取 {preview.input_rows} 条原始记录，形成 {preview.objects.length} 个分段。</p>
-        {preview.scope_counts && <p className="text-sm">纳入 {preview.scope_counts.include} 条 ·
+        {preview.scope_counts && !preview.empty_scope && <p className="text-sm">纳入 {preview.scope_counts.include} 条 ·
           排除 {preview.scope_counts.exclude} 条 · 范围待核 {preview.scope_counts.pending} 条</p>}
         {preview.previous ? <div className="grid grid-cols-2 gap-4">
-          <div><p className="font-medium">上一版的计算</p><CalculationObjects objects={preview.previous}/></div>
-          <div><p className="font-medium">按本次口径重算</p><CalculationObjects objects={preview.objects}/></div>
-        </div> : <CalculationObjects objects={preview.objects}/>}
-        <Button type="button" disabled={!categoriesReady} onClick={() => void run(async () => {
-          await onConfirm(changesWithFrequencies(), preview.hash,
-            Object.fromEntries(labels.map(label => [label.id, categoryFor(label.id, label.word)!])));
+          <div><p className="font-medium">上一版的计算</p><CalculationObjects {...preview.previous}/></div>
+          <div><p className="font-medium">按本次口径重算</p><CalculationObjects {...preview}/></div>
+        </div> : <CalculationObjects {...preview}/>}
+        {preview.comparison && <div><p className="font-medium">对照病历按本次口径计算</p>
+          <CalculationObjects {...preview.comparison}/></div>}
+        <Button type="button" disabled={!categoriesReady || requirementsPending} onClick={() => void run(async () => {
+          await onConfirm(submittedChoices(), preview.hash,
+            Object.fromEntries(labels.map(label => [label.id, categoryFor(label.id, label.word)!])),
+            preview.comparison_material);
         })}>确认计算口径和试用病历</Button>
       </>}
     </fieldset>}
-    {picker && <WorkspaceRecordPicker open onClose={() => setPicker(false)} onSelect={choice => {
-      setPickedLabel(choice.label);
-      change({sample_version_id:choice.revision});
-      setPicker(false);
+    {picker && <WorkspaceRecordPicker open onClose={() => setPicker(undefined)} onSelect={choice => {
+      if (picker === "comparison") {
+        setComparison({material:{adapter_key:"record-checking", material_id:choice.id, material_revision:choice.revision}, label:choice.label});
+        change({});
+      } else {
+        setPickedLabel(choice.label);
+        change({sample_version_id:choice.revision});
+      }
+      setPicker(undefined);
     }}/>}
   </section>;
 }

@@ -116,7 +116,7 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
         </section>
         {report.calculation_segments && <details className="space-y-2">
           <summary className="cursor-pointer font-medium">查看分段和逐日计算</summary>
-          <CalculationObjects objects={report.calculation_segments.objects}/>
+          <CalculationObjects {...report.calculation_segments}/>
         </details>}
         {!!model.objects.length && <CoverageMatrix model={model} current={current} detailHeading={detailHeading} select={select} countNormal={countNormal}/>}
         <FindingSection title="存在问题" groups={model.issues} readOnly={readOnly} select={select} table={table}/>

@@ -307,6 +307,7 @@ export default function PatientRecordDetailPage() {
               canReadRaw={user?.role === "admin"}
               showEmptySourceMessage={!emptySource}
               detailId={params.get("detail")}
+              parseRunId={params.get("parse") || undefined}
               highlightStart={Number(params.get("start"))}
               highlightEnd={Number(params.get("end"))}
               onSnapshotLocation={(detail, unitId, start, end) => setQuery({version: version.version_id, detail, unit: unitId ?? null, start: start === undefined ? null : String(start), end: end === undefined ? null : String(end)})}
@@ -331,7 +332,7 @@ export default function PatientRecordDetailPage() {
           currentId={version.version_id} defaultId={encounter.default_readable_version_id}
           recordId={encounter.resolved_encounter_id || encounter.encounter_id}
           canWrite={canManage && !redirectId} switchingId={switchingId}
-          onView={(id) => { setPanelOpen(false); setQuery({ version: id, page: "1", unit: null, detail: null, start: null, end: null }); }}
+              onView={(id) => { setPanelOpen(false); setQuery({ version: id, parse: null, page: "1", unit: null, detail: null, start: null, end: null }); }}
           onAction={(kind, versionId) => { actionTrigger.current = versionTrigger.current; setAction({ kind, versionId }); }}
           returnFocus={versionTrigger.current}
         />

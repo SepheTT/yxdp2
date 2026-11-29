@@ -11,12 +11,23 @@ export type CalculationValue = {
   dates?: string[] | null;
   occurrences_by_date?: Record<string, number>;
   daily_member_counts?: Record<string, number>;
+  daily_member_indices?: Record<string, number[]>;
   items?: Record<string, {value?: string; unit?: string; by_day?: Record<string, string>}>;
   comparisons?: Record<string, {difference?: string; relation?: string}>;
 };
 export type CalculationWitness = Omit<OriginalSource, 'excerpt'> & {quote: string; wire_ref?: string};
 export type CalculationObject = {object_id:string; name:string; member_count:number;
+  member_urls?: string[];
   outputs:{step_id:string; value:CalculationValue; gaps:string[]}[]};
+export type CalculationEmptyScope = {
+  counts: {include:number; exclude:number; pending:number};
+  examples: {name:string; route?:string | null; decision:"exclude" | "pending"; matched:number[]}[];
+  quotes: string[];
+  rules: {number:number; decision:"include" | "exclude";
+    conditions:{field:string; op:"eq" | "contains" | "in"; value:string | string[]}[]}[];
+  unmatched:"exclude" | "pending";
+};
+export type CalculationProjection = {objects:CalculationObject[]; empty_scope?:CalculationEmptyScope | null};
 
 export type CheckItem = {
   object_id: string; check_id: string; object_name: string; object_source_role?: string; check_label: string;
@@ -43,7 +54,7 @@ export type CheckItemsReportValue = {
   schema_version: 'check_items/v1'; record_reading_contract?: 'bound_document_items_v1';
   table_review_contract?: 'frozen_table_items_v1'; table_ref?: {file_id: string; sheet: string; row_indices: number[]; source_type: string}; overall_verdict?: string;
   evidence_policy?: string;
-  calculation_segments?: {objects:CalculationObject[]};
+  calculation_segments?: CalculationProjection;
   coverage_snapshot?: {local_rule_snapshot?: {skill_rule_basis?: string}; object_ids?: string[]; check_ids?: string[];
     checks?: {check_id: string; label: string}[];
     objects?: {object_id: string; name?: string; raw_fields?: Record<string, unknown>;

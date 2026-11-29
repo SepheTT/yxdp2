@@ -176,6 +176,8 @@ def validate_confirmation(checkpoint, confirmation, capabilities, *, complete=Fa
         target = c['target']
         if combined and not plan:
             fail('workspace_calculation_confirmation_required', '请先试算并确认计算规则。', 422)
+        if combined:
+            calculation.require_supported_background(checkpoint)
         if not target['source_id'] or not target['mode'] or c['object_unit'] != (
                 'calculation_segment' if combined else 'source_row'):
             fail('bridge_target_required', '请选择检查哪些记录，并确认每条记录分别判断。', 422)

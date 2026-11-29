@@ -370,8 +370,8 @@ def batch_scope_export(conn, run_id, path, *, user_id, role, verified_children):
 
 def result_workbook(conn, run_id, *, user_id, role, rows):
     """Use the native report exporter for unshaped reports, preserving its source sheets."""
-    _read_run(conn, run_id, user_id=user_id, role=role)
-    run = fetch_one(conn, 'SELECT inputs_json,output_object_json FROM general_runs WHERE run_id=%s', (run_id,))
+    authorized = _read_run(conn, run_id, user_id=user_id, role=role)
+    run = fetch_one(conn, 'SELECT inputs_json,output_object_json,options_json FROM general_runs WHERE run_id=%s', (run_id,))
     inputs = loads_json(run.get('inputs_json'), {}) or {}
     from app.services.skill_result_view_service import BUCKET_LABELS, WRITING_BUCKET_LABELS
 
@@ -419,6 +419,10 @@ def result_workbook(conn, run_id, *, user_id, role, rows):
         value = {**value, 'items': list(selected_items(value['items']))}
         return workbook_bytes(value, technical=technical)
     report = loads_json(run.get('output_object_json'), {}) or {}
+    from app.services.per_check_packet_contract import INTERNAL_KEY
+    frozen = (loads_json(run.get('options_json'), {}) or {}).get(INTERNAL_KEY) or {}
+    if report.get('calculation_segments') is not None or (frozen.get('fact_preparation') or {}).get('calculation_plan'):
+        report = _calculation_report_for_export(conn, authorized, user_id=user_id, role=role)
     if report.get('schema_version') in ('check_items/v1', 'check_runner/v1'):
         from app.services.table_review_export_service import workbook_bytes
         return workbook_bytes(report, technical=technical)
@@ -440,4 +444,25 @@ def result_workbook(conn, run_id, *, user_id, role, rows):
             for ref in fact.get('record_refs') or []:
                 append_row(source, [fact.get('assertion'), ref.get('excerpt')])
         return finish_workbook(book)
+    raise ResultViewError('result_not_exportable', 409)
+
+
+def _calculation_report_for_export(conn, run, *, user_id, role):
+    from fastapi import HTTPException
+    from app.services.skill_run_router_service import SkillRunRouteError, get_skill_run_detail
+
+    try:
+        if run['run_purpose'] == 'studio_eval':
+            from app.api.v1.skill_test import _project_saved_version_preview
+
+            detail = _project_saved_version_preview(conn, run['run_id'], user_id=user_id, is_admin=role == 'admin')
+            report = detail.get('workspace_result') or detail.get('output_object')
+        else:
+            detail = get_skill_run_detail(conn, run['run_id'], user_id=user_id, role=role,
+                                          department=None, is_department_head=False)
+            report = detail['analysis_result'].get('patient_record_report_view')
+    except (HTTPException, SkillRunRouteError) as exc:
+        raise ResultViewError(exc.detail, exc.status_code) from exc
+    if (report or {}).get('calculation_segments') is not None:
+        return report
     raise ResultViewError('result_not_exportable', 409)

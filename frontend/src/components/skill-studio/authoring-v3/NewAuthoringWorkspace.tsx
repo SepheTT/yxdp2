@@ -408,13 +408,15 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
     revisionKey.current = undefined;
   }
 
-  async function revise() {
-    if (!draft || !workspace || !revisionBaseVersion || !shownRun) return;
-    const base = { run_id: shownRun, version_id: revisionBaseVersion };
+  async function revise(base?: WorkspaceTarget) {
+    if (!draft || !workspace) return;
+    base ??= revisionBaseVersion && shownRun ? { run_id: shownRun, version_id: revisionBaseVersion } : undefined;
+    if (!base) return;
     if (ui?.revisionAction) {
       if (pendingRevision?.run_id !== base.run_id || pendingRevision?.version_id !== base.version_id) {
         await requestAction(draft, ui.revisionAction, {}, base);
       }
+      setHistoryRun(undefined);
       setStep("materials");
       return;
     }
@@ -548,7 +550,9 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
         <h2 className="text-lg font-semibold">{isWorkingResult ? "试跑结果" : "之前的试跑结果"}</h2>
         {reservedInitial ? <p role="status">上次试跑还没开始，可以继续或回去换材料。</p>
           : preview?.run_id === shownRun && Result
-          ? <Result preview={preview} />
+          ? <Result preview={preview} onReviseCurrent={canWrite && !busy && ui?.revisionAction && currentRun && currentVersion
+            && followUps.some(attempt => attempt.run_id === shownRun)
+            ? () => void action(() => revise({run_id:currentRun, version_id:currentVersion})) : undefined} />
           : !shownAttempt?.reserved && RUNNING.has(shownAttempt?.status || "") ? <p role="status">正在处理试用材料。</p>
           : <p>{ui?.noResult || "这次没有可查看的结果。"}</p>}
         {reservedInitial && <Button disabled={busy || !canWrite || workspace?.writes_enabled === false} onClick={() => void action(async () => {

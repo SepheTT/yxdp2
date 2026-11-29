@@ -1,12 +1,18 @@
 """Author choices and their binding to the existing MDA calculation adapter."""
 import hashlib
+import re
+from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.services import authoring_runtime_bridge as bridge
+from app.services.fixed_calculation import NUMBER
 from app.services.packet_fixed_calculation import ORDER_TYPES
+
+
+SUPPORTED_FACTS = '所有检查仅使用已选原始医嘱、由它们算出的结果，以及计算口径明确允许使用的出院日期。'
 
 
 class Choice(BaseModel):
@@ -29,6 +35,31 @@ class DailyDose(Choice):
     unit: str = Field(min_length=1, max_length=32)
     frequencies: dict[str, str] = Field(min_length=1, max_length=30)
 
+    @field_validator('frequencies', mode='before')
+    @classmethod
+    def parse_frequencies(cls, value):
+        if not isinstance(value, str):
+            return value  # Existing saved choices use a mapping.
+        frequencies, first_line, errors = {}, {}, []
+        for index, line in enumerate(value.splitlines(), 1):
+            if not line.strip():
+                continue
+            parts = [part.strip() for part in re.split('[=＝]', line)]
+            if len(parts) != 2 or not parts[0] or not NUMBER.fullmatch(parts[1]) or Decimal(parts[1]) < 0:
+                errors.append(f'第 {index} 行应填写“频次=非负次数”')
+                continue
+            frequency, count = parts
+            if frequency in first_line:
+                errors.append(f'第 {index} 行与第 {first_line[frequency]} 行频次重复，请保留有效的一行')
+                continue
+            first_line[frequency] = index
+            frequencies[frequency] = count
+        if errors:
+            bridge.fail('workspace_calculation_frequency_invalid', '。'.join(errors) + '。', 422)
+        if not frequencies or len(frequencies) > 30:
+            bridge.fail('workspace_calculation_frequency_invalid', '请填写 1 到 30 行频次，每行填写“频次=次数”。', 422)
+        return frequencies
+
 
 class Choices(Choice):
     source_id: str
@@ -49,13 +80,20 @@ class Choices(Choice):
     day_count_aspects: list[str] = Field(default_factory=list, max_length=30)
 
 
+class ComparisonMaterial(Choice):
+    adapter_key: Literal['record-checking']
+    material_id: str
+    material_revision: str
+    source_revision: str | None = None
+    source_kind: Literal['mda_medcase'] | None = None
+
+
 class Preview(Choice):
     choices: Choices
-    comparison_material: dict | None = None
+    comparison_material: ComparisonMaterial | None = None
 
 
-class Confirmation(Choice):
-    choices: Choices
+class Confirmation(Preview):
     preview_hash: str = Field(pattern=r'^[0-9a-f]{64}$')
     label_categories: dict[str, Literal['no_concern', 'issue', 'manual_required']]
 
@@ -71,11 +109,28 @@ def requested(checkpoint):
     return (checkpoint.get('declarations') or {}).get('object_unit') == 'calculation_segment'
 
 
+def undelivered_background(checkpoint):
+    requirement = bridge.core_answers(checkpoint)['C4']
+    gaps = []
+    if requirement['facts'].strip() != SUPPORTED_FACTS:
+        gaps.append(dict(label='已确认使用的记录', text=requirement['facts']))
+    if requirement['overview'] != 'unused':
+        gaps.append(dict(label='已确认使用的概括性说明', text=requirement['limit']))
+    return gaps
+
+
+def require_supported_background(checkpoint):
+    if gaps := undelivered_background(checkpoint):
+        bridge.fail('workspace_calculation_background_unavailable',
+                    '本次无法交付这些已确认的背景资料。请修改并重新确认判断所用资料。', 422, requirements=gaps)
+
+
 def make_confirmation(checkpoint, caps, choices, labels):
     sources = bridge.source_map(caps)
     source = sources.get(choices.source_id)
     if not requested(checkpoint) or source is None or not eligible(source):
         bridge.fail('workspace_calculation_source_invalid', '请选择可逐行读取的院内原始医嘱。', 422)
+    require_supported_background(checkpoint)
     confirmation = bridge.propose(checkpoint, caps, source_id=choices.source_id)['confirmation']
     confirmation.update(object_unit='calculation_segment', background_source_ids=[], columns=[],
                         label_categories=labels)
@@ -133,10 +188,10 @@ def compile_choices(checkpoint, choices, name_field):
     exceptions = [dict(when=dict(field='order_kind', op='eq', value='TEMPORARY_ORDER'),
                        interval=dict(start=short, end=short, start_offset_days=0, include_end=True))]
     if choices.immediate_frequency and choices.start == 'next_day':
-        # A frequency can be shared by temporary and long-term rows. Conflicting
-        # interval rules are resolved as gaps by the core.
-        exceptions.append(dict(when=dict(field='frequency', op='in', value=choices.immediate_frequency),
-                               interval=dict(interval, start_offset_days=0)))
+        exceptions.append(dict(when=[
+            dict(field='order_kind', op='eq', value='LONGTERM_ORDER'),
+            dict(field='frequency', op='in', value=choices.immediate_frequency),
+        ], interval=dict(interval, start_offset_days=0)))
     steps, deliveries = [], []
 
     def step(id, op, inputs, params, quote_roles):
@@ -203,10 +258,16 @@ def material_preview(conn, checkpoint, caps, confirmation, *, material=None, use
     result = spec['output_schema']['result_contract']
     version_id = material['material_revision'] if material else confirmation['target']['sample_version_ids'][0]
     user = contexts.load_user(conn, user_id)
-    selected = access.version(conn, version_id, user, lock=True, shared_lock=True)
-    version, parse = contexts.authorized_version(conn, selected['encounter_id'], version_id, user, lock=True)
+    encounter_id = (material['material_id'] if material else
+                    access.version(conn, version_id, user, lock=True, shared_lock=True)['encounter_id'])
+    version, parse = contexts.authorized_version(conn, encounter_id, version_id, user, lock=True)
     if version['source_kind'] != 'mda_medcase' or not eligible(source):
         bridge.fail('workspace_calculation_source_invalid', '请选择可逐行读取的院内原始医嘱。', 422)
+    binding = dict(adapter_key='record-checking', material_id=str(encounter_id),
+                   material_revision=str(version_id), source_revision=str(parse['parse_run_id']),
+                   source_kind=version['source_kind'])
+    if material is not None and binding != material:
+        bridge.fail('workspace_calculation_preview_changed', '对照病历或解析版本已经变化，请重新试算。')
     snapshot, directory = snapshot_material(conn, version)
     validate_bridge_source_scope(snapshot, version)
     rows = enumerate_source_rows(snapshot, directory, result['source_rows'])
@@ -215,9 +276,6 @@ def material_preview(conn, checkpoint, caps, confirmation, *, material=None, use
     fixed = prepare(rows, snapshot, dict(fact_preparation=spec['material_plan']['fact_preparation'],
         source_rows=result['source_rows'], checks=result['checks'], run_id=None, skill_id=None,
         skill_version_id=None), lambda: None)
-    binding = dict(adapter_key='record-checking', material_id=str(version['encounter_id']),
-                   material_revision=str(version_id), source_revision=str(parse['parse_run_id']),
-                   source_kind=version['source_kind'])
     return dict(binding=binding, identity=rows['identity'], fixed=fixed)
 
 

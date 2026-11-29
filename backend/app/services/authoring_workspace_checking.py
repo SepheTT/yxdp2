@@ -154,6 +154,9 @@ def _parse(model, payload):
     try:
         return model.model_validate(payload).model_dump(mode='json')
     except ValidationError as exc:
+        for error in exc.errors():
+            if isinstance(reason := (error.get('ctx') or {}).get('error'), AuthoringFormError):
+                raise reason from exc
         raise AuthoringFormError('workspace_action_input_invalid', detail={
             'code': 'workspace_action_input_invalid', 'fields': ['.'.join(map(str, e['loc'])) for e in exc.errors()]}) from exc
 
@@ -294,9 +297,10 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
     context = BridgeDraft(conn, row, draft, **actor)
     if calculation.requested(context.checkpoint):
         if action == 'preview_calculation':
-            request = calculation.Preview.model_validate(_parse(calculation.Preview, payload))
-            return None, _preview_calculation(conn, row, ws, draft, context, request.choices,
-                base=base, comparison_material=request.comparison_material, **actor)[0]
+            request = _parse(calculation.Preview, payload)
+            return None, _preview_calculation(conn, row, ws, draft, context,
+                calculation.Choices.model_validate(request['choices']),
+                base=base, comparison_material=request['comparison_material'], **actor)[0]
         if action == 'confirm_material':
             return None, _confirm_calculation(conn, row, ws, draft, context,
                                              _parse(calculation.Confirmation, payload), base=base,
@@ -671,8 +675,10 @@ def _calculation_options(conn, ws, draft, context, *, user_id, is_admin):
     state = bridge._state(context.row)
     confirmation = state.get('confirmation') or {}
     choices = state.get('calculation_choices') or draft.get('calculation_choices')
-    ready = bool(state.get('workspace_confirmed') and confirmation.get('calculation_plan'))
+    background_gaps = calculation.undelivered_background(context.checkpoint)
+    ready = bool(not background_gaps and state.get('workspace_confirmed') and confirmation.get('calculation_plan'))
     public = dict(calculation=dict(choices=choices, label_categories=confirmation.get('label_categories'),
+        background_gaps=background_gaps, supported_facts=calculation.SUPPORTED_FACTS,
         sources=[dict(id=s['id'], label=s['label']) for s in bridge.source_map(context.caps).values()
                  if calculation.eligible(s)]), ready=ready)
     if ready:
@@ -709,25 +715,32 @@ def _preview_calculation(conn, row, ws, draft, context, choices, *, base, compar
         previous_preview = workspace._preview(conn, previous, **actor)
         if previous_preview is None:
             bridge.fail('workspace_source_changed', '无法读回上一版的试跑，请重新打开结果。')
-        previous_result = (_result(previous_preview).get('calculation_segments') or {}).get('objects')
-    from app.services.packet_fixed_calculation import reader_segments
+        previous_result = _result(previous_preview).get('calculation_segments')
+    from app.services.packet_fixed_calculation import reader_calculation
 
     fixed = result['fixed']
-    public = dict(objects=reader_segments(fixed['receipt'], [dict(obj, object_id=oid) for oid, obj in fixed['objects'].items()]),
-        input_rows=sum(row['data_type'] != 'CASE_INFO' for row in fixed['source_rows']),
-        hash=digest([ws['root_id'], ws['workspace_revision'], base, bridge.effective_checkpoint_hash(checkpoint),
-                     choices.model_dump(mode='json'), result['identity'], fixed['receipt']['receipt_hash']]))
+    def projection(preview):
+        fixed = preview['fixed']
+        return reader_calculation(fixed['receipt'], [dict(obj, object_id=oid) for oid, obj in fixed['objects'].items()],
+                                  preview['binding']['material_id'])
+
+    public = dict(projection(result), input_rows=sum(row['data_type'] != 'CASE_INFO' for row in fixed['source_rows']))
     decisions = fixed['receipt']['core_receipt']['steps']['segments-rows']['decisions']
     public['scope_counts'] = {decision: sum(row['decision'] == decision for row in decisions)
                               for decision in ('include', 'exclude', 'pending')}
     if previous_result is not None:
         public['previous'] = previous_result
+    comparison_identity = None
     if comparison_material is not None:
         material = resolve_material(conn, comparison_material, user_id=user_id)
         other = calculation.material_preview(conn, checkpoint, context.caps, confirmation, material=material, **actor)
         other_fixed = other['fixed']
-        public['comparison'] = reader_segments(other_fixed['receipt'],
-            [dict(obj, object_id=oid) for oid, obj in other_fixed['objects'].items()])
+        public['comparison_material'] = other['binding']
+        comparison_identity = [other['binding'], other['identity'], other_fixed['receipt']['receipt_hash']]
+        public['comparison'] = projection(other)
+    public['hash'] = digest([ws['root_id'], ws['workspace_revision'], base, bridge.effective_checkpoint_hash(checkpoint),
+        choices.model_dump(mode='json'), result['binding'], result['identity'], fixed['receipt']['receipt_hash'],
+        comparison_identity])
     return public, confirmation, result['binding']
 
 
@@ -735,7 +748,7 @@ def _confirm_calculation(conn, row, ws, draft, context, payload, *, base, reques
     args = calculation.Confirmation.model_validate(payload)
     actor = dict(user_id=user_id, is_admin=is_admin)
     result, confirmation, material = _preview_calculation(conn, row, ws, draft, context, args.choices,
-        base=base, labels=args.label_categories, **actor)
+        base=base, labels=args.label_categories, comparison_material=payload['comparison_material'], **actor)
     if result['hash'] != args.preview_hash:
         bridge.fail('workspace_calculation_preview_changed', '选择或原始记录已经变化，请重新试算。')
     bridge.validate_confirmation(context.checkpoint, confirmation, context.caps, complete=True)

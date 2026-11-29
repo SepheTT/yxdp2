@@ -30,6 +30,7 @@ let materialComplete: boolean | undefined;
 let interruptRevision = false;
 let selectedMaterial = material;
 let resultViews: Record<string, any> = {};
+let packetResults: Record<string, any> = {};
 const requests: any[] = [];
 const previewReads: string[] = [];
 mock("@/components/layout/header", { Header: () => null });
@@ -69,6 +70,11 @@ mock("@/lib/api", {
   },
   createAuthoringForm: async (request: any) => { requests.push({ legacy: request.form }); throw new Error('stop before navigation'); },
   runAuthoringWorkspaceAction: async (_: string, request: any) => {
+    if (saved.workspace.adapter_key === "record-checking" && request.action === "open_revision") {
+      requests.push(request);
+      saved = {...saved, workspace: {...saved.workspace, adapter_view: {base: request.base, groups: []}}};
+      return { draft: saved, result: null };
+    }
     if (saved.workspace.adapter_key === "table-checking" && request.action === "save_requirements") {
       requests.push(request);
       const [item] = request.payload.checks;
@@ -127,7 +133,7 @@ mock("@/lib/api", {
     previewReads.push(runId);
     if (runId === "reserved-run") throw new Error("no run row");
     return { run_id: runId, status: runId === "failed-run" ? "failed" : "success",
-      result_view: runId === "failed-run" ? null : resultViews[runId] || {} };
+      result_view: runId === "failed-run" ? null : resultViews[runId] || {}, workspace_result: packetResults[runId] };
   },
   startAuthoringWorkspaceRun: async (_: string, request: any) => {
     requests.push(request);
@@ -178,9 +184,8 @@ const { render, screen, fireEvent, cleanup, waitFor } = require("@testing-librar
 const button = (name: string) => screen.getByRole("button", { name });
 const { CalculationConfiguration } = require("./checking-calculation-ui") as typeof import("./checking-calculation-ui");
 
-test("更改计算口径后必须用同一份病历重新试算才能确认", async () => {
-  type Config = React.ComponentProps<typeof CalculationConfiguration>;
-  const options: Config["options"] = {
+function calculationOptions(): React.ComponentProps<typeof CalculationConfiguration>["options"] {
+  return {
     choices: { source_id: "orders", sample_version_id: "record", start: "same_day",
       include: [{ name: "合成品种", group: "品种", form: "剂型", mode: "contains", route: "" }],
       exclude: [], comparison: [], comparison_aspect: null, unmatched: "pending", temporary: "execution",
@@ -188,9 +193,13 @@ test("更改计算口径后必须用同一份病历重新试算才能确认", as
       daily_dose: null, day_count_aspects: [] },
     sources: [{ id: "orders", label: "原始医嘱" }],
   };
+}
+
+test("更改计算口径后必须用同一份病历重新试算才能确认", async () => {
+  const options = calculationOptions();
   const confirmed: unknown[] = [];
   render(<CalculationConfiguration options={options} aspects={[]} labels={[]} disabled={false}
-    onChange={() => undefined} onPreview={async choices => ({
+    requirementsPending={false} onChange={() => undefined} onNarrow={() => undefined} onPreview={async choices => ({
       hash: choices.start, objects: [], input_rows: 2,
     })} onConfirm={async (choices, hash) => { confirmed.push([choices.sample_version_id, hash]); }} />);
   fireEvent.click(button("先试算"));
@@ -202,8 +211,53 @@ test("更改计算口径后必须用同一份病历重新试算才能确认", as
   await waitFor(() => assert.deepEqual(confirmed, [["record", "next_day"]]));
 });
 
+test("频次原始行送审，对照病历使用试算返回的确切解析版本确认", async () => {
+  const options = calculationOptions();
+  options.choices!.daily_dose = {aspect:"dose", unit:"mg", frequencies:{QD:"1"}};
+  const submitted: unknown[] = [];
+  const confirmed: unknown[] = [];
+  const comparison = {adapter_key:"record-checking", material_id:"encounter", material_revision:"record",
+    source_revision:"exact-parse", source_kind:"mda_medcase"};
+  render(<CalculationConfiguration options={options} aspects={[{id:"dose", label:"剂量"}]} labels={[]}
+    disabled={false} requirementsPending={false} onChange={() => undefined} onNarrow={() => undefined}
+    onPreview={async (choices, selected) => {
+      submitted.push([choices.daily_dose?.frequencies, selected]);
+      if (submitted.length === 1) throw new Error("第 3 行与第 1 行频次重复");
+      return {hash:"confirmed", objects:[], input_rows:2, comparison:{objects:[]}, comparison_material:comparison};
+    }} onConfirm={async (_choices, hash, _labels, material) => { confirmed.push([hash, material]); }} />);
+  const frequency = screen.getByLabelText(/频次对应次数/);
+  fireEvent.change(frequency, {target:{value:"QD=1\n\nQD=2\nBID 2"}});
+  fireEvent.click(button("选择对照病历（可选）"));
+  fireEvent.click(await screen.findByRole("button", {name:"选病历"}));
+  fireEvent.click(button("先试算"));
+  await waitFor(() => assert.equal((button("先试算") as HTMLButtonElement).disabled, false));
+  assert.equal(screen.queryByRole("button", { name:"确认计算口径和试用病历" }), null);
+  assert.deepEqual(submitted[0], ["QD=1\n\nQD=2\nBID 2", {
+    adapter_key:"record-checking", material_id:"encounter", material_revision:"record"}]);
+  fireEvent.change(frequency, {target:{value:"QD=1\nBID=2"}});
+  fireEvent.click(button("先试算"));
+  await screen.findByText("对照病历按本次口径计算");
+  fireEvent.click(button("确认计算口径和试用病历"));
+  await waitFor(() => assert.deepEqual(confirmed, [["confirmed", comparison]]));
+});
+
+test("明确列出本次无法交付的背景，要求作者修改后才能试算", () => {
+  const options = {...calculationOptions(), supported_facts:"只使用本次可提供的材料",
+    background_gaps:[{label:"已确认使用的记录", text:"病程记录和检验结果"}]};
+  const adopted: string[] = [];
+  render(<CalculationConfiguration options={options} aspects={[]} labels={[]} disabled={false}
+    requirementsPending={false} onChange={() => undefined} onNarrow={facts => adopted.push(facts)}
+    onPreview={async () => null} onConfirm={async () => undefined}/>);
+  assert.ok(screen.getByText("病程记录和检验结果"));
+  assert.equal((button("先试算") as HTMLButtonElement).disabled, true);
+  fireEvent.click(button("改用本次可提供的资料"));
+  assert.deepEqual(adopted, [options.supported_facts]);
+  assert.equal((button("先试算") as HTMLButtonElement).disabled, true);
+});
+
 afterEach(() => { cleanup(); saved = undefined; suggestion = undefined; revisionComplete = undefined;
-  materialComplete = undefined; interruptRevision = false; selectedMaterial = material; resultViews = {}; requests.length = 0; previewReads.length = 0; });
+  materialComplete = undefined; interruptRevision = false; selectedMaterial = material; resultViews = {};
+  packetResults = {}; requests.length = 0; previewReads.length = 0; });
 
 test('逐段需求只在确认后转交原工作说明和可读资料', async () => {
   const text = '固定使用已选资料。先逐段整理，再汇总。栏目：原文、页码。';
@@ -490,6 +544,32 @@ test("最后检查可以指定当前版的补跑，保留尚未带入本版的�
   assert.equal(requests.at(-1).review_run_id, "second");
   assert.deepEqual(saved.workspace.current, current);
   assert.ok(!screen.queryByRole("button", { name: "发布这一版" }));
+});
+
+test("零段补跑可查看未命中的原文规则，并回到当前版本修改", async () => {
+  const {report} = require("./bridge-fixtures.test-support") as typeof import("./bridge-fixtures.test-support");
+  const current = {run_id:"run-v1", version_id:"v1"};
+  saved = base();
+  Object.assign(saved.workspace, {
+    adapter_key:"record-checking", adapter_view:{groups:[]}, current,
+    attempts:[{...current, request_key:"first", status:"success"}, {run_id:"second", version_id:"v1",
+      base_run_id:"run-v1", request_key:"second", purpose:"secondary", complete:true, status:"success"}],
+  });
+  const empty = report("success");
+  packetResults.second = {...empty, items:[], calculation_segments:{objects:[], empty_scope:{
+    counts:{include:0,exclude:1,pending:0}, quotes:["只纳入完全同名记录。"], unmatched:"exclude",
+    rules:[{number:1, decision:"include", conditions:[{field:"name", op:"eq", value:"合成"}]}],
+    examples:[{name:"合成品种", decision:"exclude", matched:[]}],
+  }}};
+  render(<NewAuthoringWorkspace initial={saved}/>);
+  fireEvent.click(button("最后检查"));
+  fireEvent.click(button("查看结果"));
+  await screen.findByText(/原文「合成品种」.*未命中上述范围规则/);
+  assert.ok(screen.getByText(/名称完全相同「合成」/));
+  fireEvent.click(button("回到当前版本修改计算口径"));
+  await waitFor(() => assert.deepEqual(requests.at(-1)?.base, current));
+  assert.equal(requests.at(-1)?.action, "open_revision");
+  assert.deepEqual(saved.workspace.current, current);
 });
 
 test("改前改后即使引用编号相同也分别打开自己的出处", async () => {

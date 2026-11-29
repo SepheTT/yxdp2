@@ -3,10 +3,11 @@ from collections import defaultdict
 from copy import deepcopy
 import json
 import re
+from urllib.parse import quote, urlencode
 
 from app.core.database import loads_json
 from app.services.check_items_contract import ItemIdentityError, digest
-from app.services.fixed_calculation import CalculationPlan, SumStep, execute
+from app.services.fixed_calculation import CalculationPlan, SelectStep, SumStep, execute
 from app.services.patient_record_his_mapping import LABELS, map_fields
 
 ORDER_TYPES = frozenset({'MEDICATION', 'TREATMENT'})
@@ -291,6 +292,9 @@ def prepare(enumeration, snapshot, frozen, checkpoint):
                     blocked.setdefault((oid, cid), []).append('calculation_output_unavailable')
             for value in applicable:
                 view = _view_output(value, delivery)
+                if value.get('segment_output_id') == output['output_id'] and any(
+                        'by_day' in item for item in view['value'].get('items', {}).values()):
+                    view['reader_segment'] = output['output_id']
                 delivered[view['output_id']] = view
                 for cid in delivery.check_ids:
                     binding = pair_reasons[oid, cid]
@@ -306,8 +310,51 @@ def prepare(enumeration, snapshot, frozen, checkpoint):
         object_mapping_hash=digest({oid:[row['row_id'] for row in obj['members']] for oid, obj in objects.items()}),
         gaps=[dict(object_id=oid, check_id=cid, codes=list(dict.fromkeys(codes)))
               for (oid, cid), codes in blocked.items()])
+    if not objects:
+        steps = {step.id: step for step in plan.steps}
+        upstream = steps[steps[object_step].input_refs[0]].input_refs[0]
+        if isinstance(selection := steps.get(upstream), SelectStep):
+            receipt['empty_scope'] = _empty_scope(selection, plan.author_rules, core_receipt, inputs, rows)
     receipt['receipt_hash'] = digest(receipt)
     return dict(objects=objects, source_rows=list(rows.values()), receipt=receipt, by_pair=dict(pair_reasons))
+
+
+def _empty_scope(selection, author_rules, receipt, inputs, rows):
+    decisions = receipt['steps'][selection.id]['decisions']
+    counts = {state: sum(item['decision'] == state for item in decisions)
+              for state in ('include', 'exclude', 'pending')}
+    rules = selection.params.rules
+    numbers = {rule.id: i for i, rule in enumerate(rules, 1)}
+    examples, seen = [], set()
+    declared_names = {term.value for rule in rules for term in rule.all_of
+                      if term.field == 'name' and isinstance(term.value, str)}
+    source = inputs.get(selection.input_refs[0], {})
+    fields_by_row = {row['row_id']: row['fields'] for row in source.get('rows', [])}
+    candidates = []
+    for item in decisions:
+        if item['decision'] == 'include':
+            continue
+        fields = fields_by_row.get(item['row_id'], {})
+        name, route = (fields.get(key, {}) for key in ('name', 'route'))
+        if not name.get('locations') or not isinstance(name.get('value'), str):
+            continue
+        name = name['value']
+        route = route.get('value') if route.get('locations') else None
+        related = any(text in name or name in text for text in declared_names)
+        candidates.append((not related, rows[item['row_id']]['source_order'], name, route, item))
+    for _, _, name, route, item in sorted(candidates, key=lambda candidate: candidate[:2]):
+        key = (name, route, item['decision'], tuple(item['matched_rules']))
+        if key in seen:
+            continue
+        seen.add(key)
+        examples.append(dict(name=name[:500], route=route[:200] if route else None,
+            decision=item['decision'], matched=[numbers[key] for key in item['matched_rules']]))
+        if len(examples) == 5:
+            break
+    return dict(counts=counts, examples=examples, unmatched=selection.params.unmatched,
+        quotes=[author_rules[key].quote for key in selection.author_rule_refs],
+        rules=[dict(number=numbers[rule.id], decision=rule.decision,
+                    conditions=[term.model_dump() for term in rule.all_of]) for rule in rules])
 
 
 def _owns_summary(value, segment):
@@ -473,20 +520,52 @@ def validate_bound_material(material, mapping, pairs, receipt_hash, receipt=None
         raise ItemIdentityError('packet_fixed_calculation_receipt_mismatch')
 
 
-def reader_segments(receipt, objects):
+def _reader_member_url(encounter_id, location, identity):
+    loc = location.get('locator') or {}
+    if (not encounter_id or not loc.get('detail_id') or not location.get('unit_id')
+            or not identity.get('parse_run_id') or not identity.get('version_id')
+            or any(loc.get(key) != identity.get(key) for key in ('version_id', 'parse_run_id'))):
+        return None
+    query = urlencode(dict(version=identity['version_id'], parse=identity['parse_run_id'],
+                            detail=loc['detail_id'], unit=location['unit_id']))
+    return '/patient-records/' + quote(encounter_id, safe='') + '?' + query
+
+
+def reader_calculation(receipt, objects, encounter_id):
     """Allowlisted view of the calculation and its members, without host row handles."""
     projected = []
     for obj in objects:
         oid = obj['object_id']
-        outputs = []
-        for part in receipt['outputs'][oid].values():
+        outputs, urls, source_indices = [], [], {}
+        members = {row['row_id']: row for row in obj['members']}
+        parts = receipt['outputs'][oid]
+        for part in parts.values():
             value = public_value(part, {})
             value.pop('daily_sources', None)
-            if daily := part['value'].get('daily_members'):
-                value['daily_member_counts'] = {day: len(members) for day, members in daily.items()}
+            original = parts[part['reader_segment']] if part.get('reader_segment') in parts else part
+            if daily := original['value'].get('daily_members'):
+                value['daily_member_counts'] = {day: len(rids) for day, rids in daily.items()}
+                locations = defaultdict(list)
+                for witness in part['evidence']:
+                    locations[witness['row_id']].append(witness['location'])
+                for rid, row in members.items():
+                    if row['verified']:
+                        locations[rid].extend(row['sources'])
+                indices = {}
+                for rid in dict.fromkeys(rid for member_ids in daily.values() for rid in member_ids):
+                    for location in locations.get(rid, []):
+                        url = _reader_member_url(encounter_id, location, receipt['source_identity'])
+                        if url:
+                            index = source_indices.setdefault(url, len(urls))
+                            if index == len(urls):
+                                urls.append(url)
+                            indices[rid] = index
+                            break
+                value['daily_member_indices'] = {
+                    day: [indices[rid] for rid in rids if rid in indices] for day, rids in daily.items()}
             outputs.append(dict(step_id=part['step_id'], check_ids=part['check_ids'], value=value,
                 gaps=list(dict.fromkeys(gap['code'] for gap in part['gaps']))))
         projected.append(dict(object_id=oid, name=obj['name'],
             members=[digest(['calculation-member', row['row_id']]) for row in obj['members']],
-            member_count=len(obj['members']), outputs=outputs))
-    return projected
+            member_count=len(obj['members']), member_urls=urls, outputs=outputs))
+    return dict(material=digest(receipt['source_identity']), objects=projected, empty_scope=receipt.get('empty_scope'))

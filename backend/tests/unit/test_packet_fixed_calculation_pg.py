@@ -62,6 +62,71 @@ class FixedPacketPG(unittest.TestCase):
         prep['calculation_plan'] = declaration
         self.content['skill_config']['packet_execution']['object_unit'] = 'calculation_segment'
 
+    def test_calculation_export_without_model_citation_and_live_record_revocation(self):
+        from io import BytesIO
+        from urllib.parse import parse_qs, urlparse
+        from openpyxl import load_workbook
+        from app.api.v1.skill_runs import router
+        from app.services.skill_result_view_service import member_result_view
+
+        self.configure_calculation(dose='0.5 mg')
+        self.create_version()
+        parent, report, _ = self.exercise()
+        self.assertFalse(any(basis['role'] == 'calculation' for item in report['items'] for basis in item['basis']))
+        calculation = member_result_view(report)['calculation_segments']
+        obj, = calculation['objects']
+        summary = next(output['value'] for output in obj['outputs'] if output['value'].get('items'))
+        original_urls = [obj['member_urls'][i] for i in summary['daily_member_indices']['2026-01-01']]
+        self.assertEqual(len(set(original_urls)), 2)
+        self.assertNotIn('rs_', json.dumps(calculation))
+        client = self.client(self.owner)
+        client.app.include_router(router, prefix='/api/v1')
+        run_url = '/api/v1/skill-runs/' + parent['run_id']
+        with self.connection() as conn:
+            conn.execute("UPDATE general_runs SET run_purpose='production_review' WHERE run_id=%s", (parent['run_id'],))
+            conn.execute("UPDATE users SET role='member' WHERE user_id=%s", (self.owner,))
+            conn.execute("UPDATE users SET department='fixture-shared' WHERE user_id IN (%s,%s)",
+                         (self.owner, self.other))
+            conn.execute("UPDATE encounter_versions SET uploaded_by=%s WHERE version_id=%s", (self.other, self.vid))
+        response = client.get(run_url)
+        self.assertEqual(response.status_code, 200, response.text if response.status_code != 200 else '')
+        self.assertEqual(response.json()['data']['analysis_result']['patient_record_report_view']['calculation_segments'],
+                         calculation)
+        exported = client.get(run_url + '/result-view/export')
+        self.assertEqual(exported.status_code, 200, exported.text if exported.status_code != 200 else '')
+        rows = list(load_workbook(BytesIO(exported.content))['计算结果'].values)
+        dose = next(row for row in rows if row[2:4] == ('逐日剂量', '2026-01-01'))
+        self.assertEqual(dose[4:6], ('1', 'mg'))
+        self.assertEqual(dose[6].splitlines(), original_urls)
+        self.assertNotIn('rs_', str(rows))
+        for url in original_urls:
+            loc = {key: values[0] for key, values in parse_qs(urlparse(url).query).items()}
+            detail = f"/api/v1/patient-records/versions/{loc['version']}/snapshot/details/{loc['detail']}"
+            self.assertEqual(client.get(detail, params={'parse_run_id': loc['parse']}).status_code, 200)
+        with self.connection() as conn:
+            conn.execute("UPDATE users SET department='fixture-revoked' WHERE user_id=%s", (self.owner,))
+        self.assertEqual(client.get(run_url).status_code, 403)
+        self.assertEqual(client.get(run_url + '/result-view/export').status_code, 403)
+        self.assertIn(client.get(detail, params={'parse_run_id':loc['parse']}).status_code, (403, 404))
+
+    def test_zero_segment_report_keeps_scoped_original_name_and_rule(self):
+        self.configure_calculation(dose='0.5 mg')
+        select_step = self.content['skill_config']['material_plan']['fact_preparation']['calculation_plan']['steps'][0]
+        select_step['params']['rules'][0]['all_of'] = [condition('name', 'eq', '合成')]
+        self.create_version()
+        _, report, ledger = self.exercise()
+        self.assertFalse(ledger)
+        from app.services.skill_result_view_service import member_result_view, workspace_packet_view
+        for view in (member_result_view(report), workspace_packet_view({'output_object': report})):
+            calculation = view['calculation_segments']
+            self.assertEqual(calculation['objects'], [])
+            scope = calculation['empty_scope']
+            self.assertEqual(scope['counts'], dict(include=0, exclude=2, pending=0))
+            self.assertEqual(scope['examples'][0]['name'], '合成品种')
+            self.assertEqual(scope['examples'][0]['matched'], [])
+            self.assertEqual(scope['rules'][0]['conditions'], [dict(field='name', op='eq', value='合成')])
+            self.assertNotIn('rs_', json.dumps(calculation))
+
     def test_read_prepare_adopt_recover(self):
         self.configure_calculation()
         original_model = self.model

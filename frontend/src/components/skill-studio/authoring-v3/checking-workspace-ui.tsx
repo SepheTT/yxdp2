@@ -68,6 +68,7 @@ function Configuration({ draft, disabled, onMaterial, setShape, action }: Worksp
   const [choice, setChoice] = useState(saved?.material_options?.confirmation || saved?.material_options?.suggestions);
   const [attempted, setAttempted] = useState(false);
   const [operation, setOperation] = useState("");
+  const [requirementsChanged, setRequirementsChanged] = useState(false);
   const [calculate, setCalculate] = useState(!!saved?.calculation_quotes);
   const [calculationQuotes, setCalculationQuotes] = useState(saved?.calculation_quotes || {});
 
@@ -96,8 +97,17 @@ function Configuration({ draft, disabled, onMaterial, setShape, action }: Worksp
   const scopeFields = questions.filter(q => q.confirmed).map(q => q.answer.key);
   const aspects = questions.find(q => q.answer.key === "C1")?.answer;
   const labels = questions.find(q => q.answer.key === "C10")?.answer;
+  const records = questions.find(q => q.answer.key === "C4")?.answer;
+
+  function goToQuestion(key: string) {
+    const target = document.getElementById(`workspace-question-${key}`);
+    const group = target?.closest("details");
+    if (group) group.open = true;
+    target?.scrollIntoView?.({ block: "start" });
+  }
 
   function changeQuestion(answer: CoreAnswer, confirmed: boolean) {
+    setRequirementsChanged(true);
     setShape({ pending_confirmation: true });
     setGroups(all => all.map(group => ({ ...group, questions: group.questions.map(q => q.answer.key === answer.key
       ? { ...q, answer, confirmed } : q) })));
@@ -139,6 +149,7 @@ function Configuration({ draft, disabled, onMaterial, setShape, action }: Worksp
       discard_output_samples: discardOutputSamples,
     });
     setDiscardOutputSamples(false);
+    setRequirementsChanged(false);
     setShape(undefined);
   }
 
@@ -158,12 +169,7 @@ function Configuration({ draft, disabled, onMaterial, setShape, action }: Worksp
           <LightCoreEditor answer={q.answer} onChange={answer => changeQuestion(answer, false)}
             aspects={aspects?.key === "C1" ? aspects.aspects : []} labels={labels?.key === "C10" ? labels.labels : []}
             files={references} confirmedScopes={scopeFields} onSources={() => setPickFiles(true)}
-            onGo={key => {
-              const target = document.getElementById(`workspace-question-${key}`);
-              const group = target?.closest("details");
-              if (group) group.open = true;
-              target?.scrollIntoView({ block: "start" });
-            }} onAdded={id => document.getElementById(id)?.focus()}
+            onGo={goToQuestion} onAdded={id => document.getElementById(id)?.focus()}
             errorId={`workspace-question-error-${q.answer.key}`} invalidFields={q.errors.map(e => e.field)} />
           {q.answer.key === "C1" && saved.base && q.answer.aspects.map(aspect => <label className="block text-sm" key={aspect.id}>
             <input type="checkbox" checked={retained.includes(aspect.id)}
@@ -241,10 +247,20 @@ function Configuration({ draft, disabled, onMaterial, setShape, action }: Worksp
       aspects={aspects?.key === 'C1' ? aspects.aspects : []}
       labels={labels?.key === 'C10' ? labels.labels : []} disabled={disabled}
       workspaceRevision={draft.workspace?.workspace_revision} base={saved.base}
+      requirementsPending={requirementsChanged || questions.some(question => !question.confirmed)}
       onChange={() => setShape({pending_confirmation:true})}
-      onPreview={(choices) => request('preview_calculation', {choices})}
-      onConfirm={async (choices, preview_hash, label_categories) => {
-        await request('confirm_material', {choices, preview_hash, label_categories});
+      onNarrow={facts => {
+        if (records?.key === "C4") {
+          changeQuestion({...records, facts, overview:"unused", limit:""}, false);
+          for (const q of questions) {
+            if (q.answer.key === "C3" || q.answer.key === "C7") changeQuestion(q.answer, false);
+          }
+        }
+        goToQuestion("C4");
+      }}
+      onPreview={(choices, comparison_material) => request('preview_calculation', {choices, comparison_material})}
+      onConfirm={async (choices, preview_hash, label_categories, comparison_material) => {
+        await request('confirm_material', {choices, preview_hash, label_categories, comparison_material});
         setShape(undefined);
       }}/>}
     {options && choice && <section className="space-y-3" aria-label="核对试跑材料">
@@ -373,9 +389,13 @@ export const checkingWorkspaceUi: WorkspaceUi = {
   configOwnsMaterial: true,
   Picker: WorkspaceRecordPicker,
   Configuration,
-  Result: ({ preview }) => {
+  Result: ({ preview, onReviseCurrent }) => {
     const report = packet(preview);
-    return report ? <PacketCheckItemsReport report={report} inProgress={preview.status === "running"} readOnly countNormal />
+    return report ? <>
+      <PacketCheckItemsReport report={report} inProgress={preview.status === "running"} readOnly countNormal />
+      {onReviseCurrent && report.calculation_segments?.objects.length === 0 &&
+        <Button variant="outline" onClick={onReviseCurrent}>回到当前版本修改计算口径</Button>}
+    </>
       : <p>这次没有可查看的逐项结果。</p>;
   },
   Comparison,

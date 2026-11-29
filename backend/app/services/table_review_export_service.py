@@ -192,7 +192,12 @@ def append_check_items_sheets(book, report, *, prefix='', record_label='', techn
                           for basis in item['basis'])
     if fixed_witnesses and not local:
         public_sources.cell(1,7,'来源位置')
+    calculation = report.get('calculation_segments')
     calculation_sheet = None
+    if calculation is not None:
+        calculation_sheet = book.create_sheet(prefix+'计算结果')
+        append_row(calculation_sheet, ['对象','检查项','项目','日期','计算值','单位','原文位置（系统内）'])
+        _append_host_calculation(calculation_sheet, calculation, (report.get('coverage_snapshot') or {}).get('checks', []))
     sources=book.create_sheet(prefix+'技术详情') if technical else None
     if sources is not None:
         append_row(sources,['表格对象' if table else '就诊','对象 / 条目' if table else '药品 / 条目','检查项','依据角色','文档','物理页','单元','起点','终点','原文','原页','识别质量'])
@@ -210,10 +215,11 @@ def append_check_items_sheets(book, report, *, prefix='', record_label='', techn
         originals = []
         for source in item['basis']:
             if source['role'] == 'calculation' and source.get('calculation_result') is not None:
-                if calculation_sheet is None:
-                    calculation_sheet = book.create_sheet(prefix+'计算结果')
-                    append_row(calculation_sheet, ['对象','检查项','项目','日期','计算值','单位'])
-                _append_calculation_rows(calculation_sheet, item, source['calculation_result'])
+                if calculation is None:
+                    if calculation_sheet is None:
+                        calculation_sheet = book.create_sheet(prefix+'计算结果')
+                        append_row(calculation_sheet, ['对象','检查项','项目','日期','计算值','单位'])
+                    _append_calculation_rows(calculation_sheet, item, source['calculation_result'])
                 originals.extend(source.get('calculation_witnesses') or ())
             else:
                 originals.append(source)
@@ -274,6 +280,37 @@ def _append_calculation_rows(sheet, item, result):
             append_row(sheet, [*label, name, day, amount, value.get('unit')])
     for name, comparison in (result.get('comparisons') or {}).items():
         append_row(sheet, [*label, name, None, comparison.get('difference'), None])
+
+
+def _append_host_calculation(sheet, calculation, checks):
+    check_labels = {check['check_id']: check['label'] for check in checks}
+    labels = {'segments':'分段', 'comparison':'对照分段', 'days':'天数', 'dose':'剂量'}
+    for obj in calculation['objects']:
+        urls = obj.get('member_urls', [])
+        for output in obj['outputs']:
+            check_names = '、'.join(check_labels[cid] for cid in output['check_ids'] if cid in check_labels)
+            label, result = [obj['name'], check_names], output['value']
+            positions_by_day = {day: '\n'.join(urls[i] for i in indices)
+                                for day, indices in result.get('daily_member_indices', {}).items()}
+            dates = result.get('dates') or []
+            if dates:
+                append_row(sheet, [*label, labels.get(output['step_id'], '分段'), f'{dates[0]} 至 {dates[-1]}',
+                                   len(dates), '天'])
+            for day in dates:
+                occurrences = result.get('occurrences_by_date', {}).get(day)
+                append_row(sheet, [*label, '日期记录', day, occurrences, '次' if occurrences is not None else None,
+                                   positions_by_day.get(day) or None])
+            for name, value in result.get('items', {}).items():
+                append_row(sheet, [*label, labels.get(name, '合计'), None, value.get('value'), value.get('unit')])
+                for day, amount in value.get('by_day', {}).items():
+                    append_row(sheet, [*label, '逐日' + labels.get(name, '计算'), day, amount, value.get('unit'),
+                                       positions_by_day.get(day) or None])
+            for value in result.get('comparisons', {}).values():
+                append_row(sheet, [*label, '差值', None, value.get('difference')])
+            if output['gaps']:
+                append_row(sheet, [*label, '本项有资料待人工核对'])
+    if not calculation['objects']:
+        append_row(sheet, ['这份材料没有形成可检查的分段。'])
 
 
 def check_items_workbook_bytes(report, *, technical=True):

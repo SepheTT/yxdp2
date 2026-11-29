@@ -107,8 +107,12 @@ class Interval(ContentModel):
 
 
 class IntervalException(ContentModel):
-    when: Condition
+    when: Condition | Annotated[list[Condition], Field(min_length=2, max_length=12)]
     interval: Interval
+
+    @property
+    def conditions(self):
+        return self.when if isinstance(self.when, list) else [self.when]
 
 
 class ExpandParams(Interval):
@@ -258,7 +262,7 @@ def _validate_step(step, shapes, source_ids):
             raise ValueError('fixed_calculation_derived_field_conflict')
         return output, {**fields, **derived}
     if isinstance(params, ExpandParams):
-        _fields(fields, [rule.when.field for rule in params.exceptions], {'text'})
+        _fields(fields, [term.field for rule in params.exceptions for term in rule.conditions], {'text'})
         alternatives = set()
         for interval in [params, *(rule.interval for rule in params.exceptions)]:
             _fields(fields, (interval.start, interval.end), {'date'})
@@ -404,8 +408,8 @@ def _condition(row, term, aliases=None):
     return any(type(value) is type(literal) and value == literal for literal in values), evidence
 
 
-def _match(row, rule, tables):
-    checks = [_condition(row, term, tables.get(term.field)) for term in rule.all_of]
+def _match(row, conditions, tables):
+    checks = [_condition(row, term, tables.get(term.field)) for term in conditions]
     flags = [value for value, _ in checks]
     matched = False if False in flags else None if None in flags else True
     return matched, _witnesses(*(evidence for _, evidence in checks))
@@ -421,14 +425,14 @@ def _select(rows, params, checkpoint):
              **{key: {**table, **params.equivalences.get(key, {})} for key, table in params.variant_hints.items()}}
     for row in rows:
         checkpoint()
-        tests = [(rule, *_match(row, rule, params.equivalences)) for rule in params.rules]
+        tests = [(rule, *_match(row, rule.all_of, params.equivalences)) for rule in params.rules]
         matched = [rule for rule, state, _ in tests if state is True]
         classifications = {digest([rule.decision, rule.values]) for rule in matched}
         unknown = any(state is None and digest([rule.decision, rule.values]) not in classifications
                       for rule, state, _ in tests)
         evidence = _witnesses(*(refs for _, _, refs in tests))
         variant = (not matched and bool(params.variant_hints)
-                   and any(_match(row, rule, hints)[0] is True for rule in params.rules))
+                   and any(_match(row, rule.all_of, hints)[0] is True for rule in params.rules))
         if len(classifications) > 1:
             reason = 'conflicting_selection_rules'
         elif unknown:
@@ -492,7 +496,7 @@ def _expand(rows, params, slots, frozen, compiled, remaining, checkpoint):
             matches = []
             can_resolve = True
             for exception in params.exceptions:
-                result, refs = _condition(row, exception.when)
+                result, refs = _match(row, exception.conditions, {})
                 evidence = _witnesses(evidence, refs)
                 can_resolve &= result is not None
                 if result is True:

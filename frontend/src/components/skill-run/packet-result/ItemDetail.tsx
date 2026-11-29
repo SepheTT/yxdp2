@@ -12,7 +12,14 @@ import {unfinishedExplanation} from '../packet-result-presentation';
 
 type Basis = CheckItem['basis'][number];
 
-export function CalculationValues({value}: {value: CalculationValue}) {
+export function CalculationValues({value, memberUrls}: {value: CalculationValue; memberUrls?: string[]}) {
+  function members(day: string) {
+    return value.daily_member_indices?.[day]?.map((index, number) => {
+      const url = memberUrls?.[index];
+      return url?.startsWith("/patient-records/") && <a key={index} href={url}
+        className="ml-2 text-primary underline">查看第 {number + 1} 条原文</a>;
+    });
+  }
   return <>
     {Object.values(value.items || {}).map((item, index) => item.value != null &&
       <p key={index}>合计 {item.value} {item.unit}</p>)}
@@ -21,12 +28,12 @@ export function CalculationValues({value}: {value: CalculationValue}) {
     {!!value.dates?.length && <details>
       <summary>逐日记录（{value.dates.length} 天）</summary>
       <ul>{value.dates.map(day => <li key={day}>{day}
-        {value.occurrences_by_date?.[day] != null && ` · ${value.occurrences_by_date[day]} 次`}</li>)}</ul>
+        {value.occurrences_by_date?.[day] != null && ` · ${value.occurrences_by_date[day]} 次`}{members(day)}</li>)}</ul>
     </details>}
     {Object.values(value.items || {}).map((item, index) => item.by_day && <details key={index}>
       <summary>逐日计算</summary>
       <ul>{Object.entries(item.by_day).map(([day, amount]) =>
-        <li key={day}>{day} · {amount} {item.unit}</li>)}</ul>
+        <li key={day}>{day} · {amount} {item.unit}{members(day)}</li>)}</ul>
     </details>)}
   </>;
 }

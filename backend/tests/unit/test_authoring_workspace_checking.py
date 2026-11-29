@@ -13,6 +13,76 @@ from app.services.skill_result_view_service import workspace_packet_view
 from backend.tests.unit.test_authoring_runtime_bridge import FIX, confirmation
 
 
+class CalculationClosureTests(unittest.TestCase):
+    def setUp(self):
+        from app.services import authoring_workspace_calculation as calc
+        self.calc = calc
+        self.quotes = dict(scope='合成品种', time='按确认日期计算', group='连续合并')
+        self.checkpoint = dict(body_text='\n'.join(self.quotes.values()),
+            declarations=dict(calculation_quotes=self.quotes))
+        self.answers = FIX['answers']('medication')
+        self.choices = dict(source_id='orders', sample_version_id=str(uuid4()),
+            include=[dict(name='合成品种', group='示例', form='A')],
+            unmatched='exclude', start='next_day', temporary='execution', immediate_frequency=['F'],
+            include_end=True, use_discharge=False, gap_days=0, same_day='count_each')
+
+    def test_temporary_execution_day_with_other_exception_or_blank_frequency(self):
+        from app.services.fixed_calculation import execute
+        from tests.unit.test_fixed_calculation import row
+
+        with patch.object(checking.bridge, 'core_answers', return_value=self.answers):
+            plan = self.calc.compile_choices(self.checkpoint, self.calc.Choices(**self.choices), 'drug_name')
+        for frequency in ('G', 'F', ''):
+            with self.subTest(frequency=frequency):
+                def order(name, kind, freq):
+                    raw = dict(name='合成品种', order_kind=kind, frequency=freq, start='2026-01-01',
+                               end='2026-01-02', execution='2026-01-03')
+                    return row(name, **{key: value for key, value in raw.items() if value})
+                outputs, _, _ = execute(plan, dict(orders=dict(version='sample', scope='calculation-orders',
+                    complete=True, rows=[order('temporary', 'TEMPORARY_ORDER', frequency),
+                                         order('long', 'LONGTERM_ORDER', 'F')])))
+                by_member = {part['row_id']: part for part in outputs['segments-days']}
+                self.assertEqual(by_member['temporary']['dates'], ['2026-01-03'])
+                self.assertEqual(by_member['long']['dates'], ['2026-01-01', '2026-01-02'])
+
+    def test_frequency_entry_reports_duplicate_and_invalid_line_numbers(self):
+        for text, lines in [('QD=1\n\nQD=2', ('1', '3')), ('QD=1\nBID 2', ('2',)), ('QD=-1', ('1',))]:
+            with self.subTest(text=text):
+                with self.assertRaises(AuthoringFormError) as caught:
+                    checking._parse(self.calc.DailyDose, dict(aspect='aspect:0', unit='mg', frequencies=text))
+                self.assertEqual(caught.exception.detail['code'], 'workspace_calculation_frequency_invalid')
+                for line in lines:
+                    self.assertIn(f'第 {line} 行', caught.exception.detail['message'])
+        self.assertEqual(self.calc.DailyDose(aspect='aspect:0', unit='mg', frequencies='QD=1\nBID＝2').frequencies,
+                         {'QD':'1', 'BID':'2'})
+
+    def test_comparison_binding_parse_and_receipt_each_change_preview_hash(self):
+        def material(encounter, source, receipt):
+            return dict(binding=dict(material_id=encounter, source_revision=source),
+                        identity={'parse_run_id': source},
+                        fixed=dict(objects={}, source_rows=[], receipt=dict(source_identity={'parse_run_id': source},
+                            receipt_hash=receipt, core_receipt={'steps': {'segments-rows': {'decisions': []}}})))
+
+        main = material('main', 'parse-1', 'main-proof')
+        comparison = {'material_id': 'other', 'material_revision': 'version-2'}
+        ws = dict(root_id='draft', workspace_revision=2)
+        context = SimpleNamespace(checkpoint={'reference_bindings': []}, caps={})
+        variants = [('other', 'parse-2', 'proof-2'), ('different', 'parse-2', 'proof-2'),
+                    ('other', 'parse-3', 'proof-2'), ('other', 'parse-2', 'proof-3')]
+        hashes = []
+        choices = self.calc.Choices(**self.choices)
+        with patch.object(checking.bridge, 'core_answers', return_value=self.answers), \
+                patch.object(checking.bridge, 'effective_checkpoint_hash', return_value='checkpoint'), \
+                patch.object(self.calc, 'make_confirmation', return_value={}), \
+                patch.object(checking, 'resolve_material', return_value=comparison):
+            for variant in variants:
+                with patch.object(self.calc, 'material_preview', side_effect=[main, material(*variant)]):
+                    result, _, _ = checking._preview_calculation(None, {}, ws, {}, context, choices,
+                        base=None, comparison_material=comparison, user_id='author', is_admin=False)
+                    hashes.append(result['hash'])
+        self.assertEqual(len(set(hashes)), len(variants))
+
+
 class CheckingWorkspaceTests(unittest.TestCase):
     def test_reference_only_daily_rows_do_not_require_preparation(self):
         quote = '每天展开的记录只作参考，不单独作答，也不能据此认定已给药。'

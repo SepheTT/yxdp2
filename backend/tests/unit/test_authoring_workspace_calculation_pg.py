@@ -75,9 +75,13 @@ class CalculationWorkspacePG(unittest.TestCase):
                         expected_workspace_revision=draft['workspace']['workspace_revision'],
                         base=None, payload=payload, **actor)
 
-                draft = action(draft, 'save_requirements', dict(answers=list(requirements.values()),
-                    confirmed=list(light.ORDER), calculation_quotes=quotes, independent=False,
-                    display_accepted=True))['draft']
+                def save_requirements(draft):
+                    return action(draft, 'save_requirements', dict(answers=list(requirements.values()),
+                        confirmed=list(light.ORDER), calculation_quotes=quotes, independent=False,
+                        display_accepted=True))['draft']
+
+                requirements['C4'].update(facts='原医嘱、病程记录和检验结果都要使用。')
+                draft = save_requirements(draft)
                 config = draft['workspace']['adapter_view']
                 self.assertIs(config.get('ready'), False, config)
                 self.assertTrue(config['calculation']['sources'])
@@ -93,20 +97,68 @@ class CalculationWorkspacePG(unittest.TestCase):
                     daily_dose=dict(aspect=aspects[0]['id'], unit='mg', frequencies={'QD':'1'}))
                 with patch.object(tasks, '_call_llm_with_tools',
                                   side_effect=AssertionError('calculation preview must stay model-free')):
+                    self.assertIn('病程记录和检验结果', config['calculation']['background_gaps'][0]['text'])
+                    label_categories = dict(ok='no_concern', issue='issue', manual='manual_required')
+                    for name, payload in [('preview_calculation', {}), ('confirm_material',
+                            dict(preview_hash='0'*64, label_categories=label_categories))]:
+                        with self.assertRaisesRegex(checking.AuthoringFormError, 'workspace_calculation_background_unavailable'):
+                            action(draft, name, dict(choices=options, **payload))
+                        conn.rollback()
+                    requirements['C4'].update(facts=calculation.SUPPORTED_FACTS, overview='unused', limit='')
+                    draft = save_requirements(draft)
+                    config = draft['workspace']['adapter_view']
+                    self.assertFalse(config['calculation']['background_gaps'])
+                    aspects = next(q['answer']['aspects'] for group in config['groups'] for q in group['questions']
+                                   if q['answer']['key'] == 'C1')
+                    options['daily_dose']['aspect'] = aspects[0]['id']
+                    options['day_count_aspects'] = [aspects[1]['id']]
+                    malformed = {**options, 'daily_dose': {**options['daily_dose'],
+                        'frequencies': 'QD=1\n\nQD=2\nBID 2'}}
+                    with patch.object(calculation, 'material_preview', side_effect=AssertionError('invalid rows reached trial')):
+                        with self.assertRaisesRegex(checking.AuthoringFormError, 'workspace_calculation_frequency_invalid') as caught:
+                            action(draft, 'preview_calculation', dict(choices=malformed))
+                    self.assertIn('第 3 行与第 1 行', caught.exception.detail['message'])
+                    self.assertIn('第 4 行', caught.exception.detail['message'])
+                    literal = {**options, 'include':[dict(name='合成', mode='eq', group='合成', form='合成剂型')]}
+                    zero = action(draft, 'preview_calculation', dict(choices=literal))['result']
+                    self.assertEqual(zero['objects'], [])
+                    self.assertEqual(zero['empty_scope']['counts']['exclude'], 2)
+                    self.assertEqual(zero['empty_scope']['examples'], [
+                        dict(name='合成品种', route='A', decision='exclude', matched=[])])
+                    self.assertEqual(zero['empty_scope']['rules'][0]['conditions'][0]['op'], 'eq')
+                    self.assertNotIn('rs_', json.dumps(zero, ensure_ascii=False))
                     trial = action(draft, 'preview_calculation', dict(choices=options))
                     self.assertEqual(trial['draft']['workspace']['workspace_revision'],
                                      draft['workspace']['workspace_revision'])
                     self.assertEqual(trial['draft']['workspace']['attempts'], [])
                     selected, = trial['result']['objects']
                     self.assertEqual(selected['member_count'], 2)
+                    self.assertEqual(len(selected['member_urls']), 2)
                     self.assertNotIn('rs_', json.dumps(selected))
                     self.assertEqual(trial['result']['scope_counts'], dict(include=2, exclude=0, pending=0))
-                    label_categories = dict(ok='no_concern', issue='issue', manual='manual_required')
+                    # The same native binding used as a comparison adds a second
+                    # receipt even when it happens to contain the same rows.
+                    comparison = dict(adapter_key=checking.KEY, material_id=self.eid, material_revision=self.vid)
+                    compared = action(draft, 'preview_calculation',
+                                      dict(choices=options, comparison_material=comparison))['result']
+                    self.assertNotEqual(trial['result']['hash'], compared['hash'])
+                    self.assertEqual(compared['comparison']['objects'], trial['result']['objects'])
+                    self.assertTrue(compared['comparison_material']['source_revision'])
+                    with self.assertRaisesRegex(checking.AuthoringFormError, 'workspace_calculation_preview_changed'):
+                        action(draft, 'confirm_material', dict(choices=options,
+                            preview_hash=compared['hash'], label_categories=label_categories))
+                    conn.rollback()
+                    with self.assertRaisesRegex(checking.AuthoringFormError, 'workspace_material_changed'):
+                        action(draft, 'confirm_material', dict(choices=options, comparison_material={
+                            **compared['comparison_material'], 'source_revision':str(uuid4())},
+                            preview_hash=compared['hash'], label_categories=label_categories))
+                    conn.rollback()
                     with self.assertRaisesRegex(checking.AuthoringFormError, 'workspace_calculation_preview_changed'):
                         action(draft, 'confirm_material', dict(choices={**options, 'include_end':False},
                             preview_hash=trial['result']['hash'], label_categories=label_categories))
                     draft = action(draft, 'confirm_material', dict(choices=options,
-                        preview_hash=trial['result']['hash'], label_categories=label_categories))['draft']
+                        comparison_material=compared['comparison_material'], preview_hash=compared['hash'],
+                        label_categories=label_categories))['draft']
                 self.assertTrue(draft['workspace']['adapter_view']['ready'])
                 response, run_id = await workspace.start_attempt(conn, root_id=root,
                     actor=SimpleNamespace(**actor, role='admin'), request_key=str(uuid4()), purpose='initial',
@@ -125,6 +177,7 @@ class CalculationWorkspacePG(unittest.TestCase):
                     'provider_requests': len(self.requests),
                 })
                 self.assertEqual(report['calculation_segments']['objects'][0]['members'], selected['members'])
+                self.assertEqual(report['calculation_segments']['objects'][0]['member_urls'], selected['member_urls'])
 
         def provider(*args, **kwargs):
             result = self.model(*args, **kwargs)

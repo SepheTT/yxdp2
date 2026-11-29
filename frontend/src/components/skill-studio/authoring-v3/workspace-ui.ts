@@ -50,6 +50,6 @@ export type WorkspaceUi = {
   };
   Picker: ComponentType<MaterialPickerProps>;
   Configuration: ComponentType<WorkspaceConfigurationProps>;
-  Result: ComponentType<{ preview: SavedVersionPreviewDetail }>;
+  Result: ComponentType<{ preview: SavedVersionPreviewDetail; onReviseCurrent?: () => void }>;
   Comparison: ComponentType<WorkspaceComparisonProps>;
 };
