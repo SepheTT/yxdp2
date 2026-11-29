@@ -400,7 +400,7 @@ def register_tools(mcp: FastMCP) -> None:
 
         acl_error = check_object_read_access(
             conn, table_name="general_runs", id_column="run_id", id_value=run_id,
-            user_id=identity.platform_user_id, role=identity.role, owner_column="user_id",
+            user_id=identity.platform_user_id, role=identity.role, owner_column="user_id", run_purpose="production_review",
         )
         if acl_error == "not_found":
             raise McpToolError("error", "NOT_FOUND", f"General task {run_id} not found")

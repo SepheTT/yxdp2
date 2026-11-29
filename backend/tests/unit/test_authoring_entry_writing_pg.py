@@ -10,6 +10,7 @@ from app.schemas.authoring_form import AuthoringFormInput, WorkflowFormInput
 from app.services import authoring_form_compile_service as compile
 from app.services import authoring_form_service as forms
 from app.services import authoring_assist_service as assist
+from app.services.authoring_workspace_writing import retires_form
 from tests.unit.test_authoring_entry_writing import writing_form
 from tests.unit import test_authoring_form_pg as fixture
 
@@ -36,7 +37,7 @@ class WritingDraftPGTests(unittest.TestCase):
     path = fixture.AuthoringFormPGTests.path
 
     def create(self, form=None, client=None, request_id=None):
-        if not forms.legacy_writing_form(form or {}):
+        if not retires_form(form or {}):
             return fixture.AuthoringFormPGTests.create(self, form, client, request_id)
         with self.connection() as conn:
             return create_workflow_writing_child(conn, form, user_id=self.owner)

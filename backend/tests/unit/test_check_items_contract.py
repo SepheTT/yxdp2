@@ -340,8 +340,14 @@ class CheckItemsTests(unittest.TestCase):
 
     def test_new_artifact_rechecks_bound_and_supplement_acl(self):
         from app.services import run_artifact_service as art
-        with patch('app.services.table_review_service.read_access',return_value=(False,None)),patch('app.services.batch_check_service.batch_parent_access',return_value=(False,None)),patch('app.services.patient_record_run_access.bound_run_read_access',return_value=(True,'access_denied')):
-            with self.assertRaisesRegex(ValueError,'ACCESS_DENIED'):art.ensure_run_read_access(None,run_id='run',user_id='actor',role='admin')
+        row = dict(run_id='run', user_id='actor', run_purpose='production_review')
+        with patch('app.services.workspace_material_binding.saved_row', return_value=row) as trusted, \
+                patch('app.services.table_review_service.read_access', return_value=(False, None)), \
+                patch('app.services.batch_check_service.batch_parent_access', return_value=(False, None)), \
+                patch('app.services.patient_record_run_access.bound_run_read_access', return_value=(True, 'access_denied')):
+            with self.assertRaisesRegex(ValueError, 'ACCESS_DENIED'):
+                art.ensure_run_read_access(None, run_id='run', user_id='actor', role='admin')
+            trusted.assert_called_once_with(None, 'run')
 
 
     def test_fatal_failed_submission_persists_audit_without_valid_report(self):

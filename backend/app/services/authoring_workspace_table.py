@@ -116,7 +116,7 @@ diagnostic_summary = ledger.diagnostic_summary
 validate_trial_basis = ledger.validate_trial_basis
 
 
-def retires_form(form):
+def retires_form(form, *, assist=None):
     # Questionnaire drafts have their own receipts and completion path.
     return (form.get('mode', 'ability') == 'ability' and form.get('processing') == 'table'
             and not form.get('authoring_questions'))
