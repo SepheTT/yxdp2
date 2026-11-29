@@ -88,11 +88,11 @@ for mode, statement, shape, material, schema in (
         retirement = {'form': {'processing': 'document', 'authoring_entry': entry},
                       'code': 'legacy_authoring_read_only', 'message': '此草稿用的是旧方式，复制原要求可新建。'}
     else:
-        # Existing workflow-card drafts remain editable, including batch drafts.
+        # Old workflow-card drafts, batch drafts included, are read-only since Batch 2.
         retirement = {'form': {'mode': 'workflow', 'authoring_entry': entry, 'cards': {
             'schema_version': 'workflow_cards/v1', 'form_revision': 0,
             'steps': [{'step_id': 'batch', 'description': statement}],
-        }}, 'code': 'editable_workflow', 'message': statement}
+        }}, 'code': 'legacy_authoring_read_only', 'message': '此草稿用的是旧方式，复制原要求可新建。'}
     CASES['fixed-workflow', mode] = {
         '01': {'text': text, 'material': material, 'status': 403, 'shape': shape},
         '02': {'text': text, 'shape': shape, 'report_schema': schema},

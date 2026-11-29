@@ -31,87 +31,6 @@ from app.services import authoring_form_service as forms
 EDITABLE = {'processing': 'encounter'}
 
 
-class AuthoringTransferSchemaTests(unittest.TestCase):
-    # Mark writable prose. IDs, generated suggestions/snapshots and the fixed
-    # batch's host-owned cards are outside the editable text surface.
-    non_prose = {'basis_file_ids', 'assets', 'suggestion', 'cards', 'confirmed_original_text',
-                 'child_skill_id', 'child_version_id', 'unsupported_reason'}
-
-    def marked(self, schema, marks):
-        definitions = schema.get('$defs', {})
-
-        def sample(node, path):
-            if '$ref' in node:
-                return sample(definitions[node['$ref'].split('/')[-1]], path)
-            if 'const' in node:
-                return node['const']
-            if 'enum' in node:
-                return node['enum'][0]
-            if 'anyOf' in node:
-                return sample(next(item for item in node['anyOf'] if item.get('type') != 'null'), path)
-            if 'properties' in node:
-                return {key: sample(value, (*path, key)) for key, value in node['properties'].items()
-                        if key not in self.non_prose}
-            if node.get('type') == 'array':
-                return [sample(node['items'], (*path, 'item'))]
-            if node.get('type') == 'string':
-                if node.get('pattern'):
-                    return 'sample'
-                marker = f'《字样{len(marks):03d}》'
-                marks[marker] = '.'.join(path)
-                return marker
-            return node.get('default', 0)
-
-        return sample(schema, ())
-
-    def assert_transfer(self, raw, route, markers):
-        from unittest.mock import Mock
-        from app.services import workflow_form_service as workflow
-
-        row = {'form_json': raw, 'state': 'editing', 'revision': 0}
-        with patch.object(forms, '_owned', return_value=row), patch.object(
-            forms, 'create_form', return_value={'form_draft_id': 'synthetic-child'}
-        ) as create:
-            if route == 'child':
-                with patch.object(workflow, 'fetch_one', return_value=row):
-                    workflow.create_return_context(Mock(), form_draft_id='synthetic', expected_revision=0,
-                        request_id='request', step_id='batch_single', user_id='member')
-            else:
-                forms.switch_creation_route(object(), form_draft_id='synthetic', expected_revision=0, route=route, user_id='member')
-        fields = create.call_args.kwargs
-        target = fields['form']
-        # Only visible author prose and notices count, never generated or
-        # structured metadata that the destination editor cannot show.
-        visible = str([target.name, target.authoring_entry.original_text,
-            *(getattr(target, key) for key in forms.COMMON_AUTHORING_SECTIONS), fields.get('_creation_notices')])
-        self.assertEqual({path: mark for mark, path in markers.items() if mark not in visible}, {})
-
-    def test_c4_batch_schema_text_markers_on_both_single_draft_entries(self):
-        from app.schemas.authoring_form import WorkflowFormInput
-        marks = {}
-        raw = self.marked(WorkflowFormInput.model_json_schema(), marks)
-        # original_text on the batch plan is used only for pre-entry drafts.
-        # The current input uses the entry instead of its historical snapshot.
-        legacy_original = raw['batch_plan']['original_text']
-        del marks[legacy_original]
-        raw['cards'] = {'schema_version': 'workflow_cards/v1', 'form_revision': 0,
-                        'steps': [{'step_id': 'batch_single', 'description': '旧卡片中的工作'}]}
-        for route in ('single', 'child'):
-            with self.subTest(route=route, entry='current'):
-                self.assert_transfer(raw, route, marks)
-        del marks[raw.pop('authoring_entry')['original_text']]
-        marks[legacy_original] = 'batch_plan.original_text'
-        for route in ('single', 'child'):
-            with self.subTest(route=route, entry='legacy'):
-                self.assert_transfer(raw, route, marks)
-
-        # A full target column still carries the extra text in the top notice.
-        raw['purpose'] = raw['purpose'] + '字' * (262144 - len(raw['purpose']))
-        for route in ('single', 'child'):
-            with self.subTest(route=route, entry='full_purpose'):
-                self.assert_transfer(raw, route, marks)
-
-
 class AuthoringFormPGTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -214,7 +133,7 @@ class AuthoringFormPGTests(unittest.TestCase):
         listing = self.client().get('/api/v1/general-authoring/forms').json()['data']
         self.assertEqual(listing['total'], 1)
 
-    def test_mistaken_batch_seeds_same_record_draft_and_switches_without_duplicates(self):
+    def test_mistaken_batch_seeds_same_record_draft_and_refuses_the_retired_batch_route(self):
         source = '检查一次住院病历。\n判断单位：一份合成记录。\n检查项：\n1.核对范围甲\n2.核对范围乙\n只列问题和需要人工的项。'
         details = {'purpose': '检查一次住院病历。', 'checks': '检查项：\n1.核对范围甲\n2.核对范围乙',
                    'output': '只列问题和需要人工的项。'}
@@ -238,122 +157,17 @@ class AuthoringFormPGTests(unittest.TestCase):
                          ['1.核对范围甲', '2.核对范围乙'])
         payload = {'expected_revision': row['revision'], 'route': 'batch'}
         self.assertEqual(self.client(self.other).post(path + '/creation-route', json=payload).status_code, 404)
-        batch = self.client().post(path + '/creation-route', json=payload)
-        self.assertEqual(batch.status_code, 200, batch.text)
-        child = batch.json()['data']
-        self.assertEqual(child['form']['batch_plan']['object_kind'], 'encounter')
-        self.assertFalse(any(child['form'][key] for key in forms.COMMON_AUTHORING_SECTIONS))
-        self.assertEqual(child['form']['batch_plan']['summary_requirement'], '')
-        self.assertEqual(child['form']['authoring_entry']['original_text'], source)
-        self.assertIsNone(child['form']['authoring_entry']['route'])
-        self.assertEqual(child['creation_notices']['questionnaire_source_draft_id'], draft['form_draft_id'])
-        source_before = self.client().get(path).json()['data']
-        confirmed = self.client().put(self.path(child), json={'expected_revision': child['revision'],
-            'form': {**child['form'], **details, 'authoring_entry': {**child['form']['authoring_entry'], 'route': 'batch'},
-                     'batch_plan': {**child['form']['batch_plan'], 'child_query': '核对范围甲',
-                         'summary_requirement': details['output'], 'confirmed': True}}})
-        self.assertEqual(confirmed.status_code, 200, confirmed.text)
-        child = confirmed.json()['data']
-        self.assertEqual(child['form']['batch_plan']['confirmed_original_text'], source)
-        new_original = '作者修订的原话'
-        edited = self.client().put(self.path(child), json={'expected_revision': child['revision'],
-            'form': {**child['form'], 'name': '往返后名称', 'basis': '作者补的依据文字', 'notes': '作者补的说明',
-                     'input': '编辑后的材料范围', 'output': '列出单份问题',
-                     'authoring_entry': {**child['form']['authoring_entry'], 'original_text': new_original}}})
-        self.assertEqual(edited.status_code, 200, edited.text)
-        child = edited.json()['data']
-        self.assertFalse(child['form']['batch_plan']['confirmed'])
-        self.assertEqual(child['form']['batch_plan']['confirmed_original_text'], source)
-        self.assertEqual(child['form']['batch_plan']['original_text'], source)
-        checked = self.client().put(self.path(child), json={'expected_revision': child['revision'],
-            'form': {**child['form'], 'batch_plan': {**child['form']['batch_plan'], 'confirmed': True}}})
-        self.assertEqual(checked.status_code, 200, checked.text)
-        child = checked.json()['data']
-        self.assertTrue(child['form']['batch_plan']['confirmed'])
-        self.assertEqual(child['form']['batch_plan']['confirmed_original_text'], new_original)
-        self.assertEqual(child['form']['batch_plan']['summary_requirement'], details['output'])
-        batch_before = self.client().get(self.path(child)).json()['data']
-        back = self.switch(child, 'single')
-        self.assertNotIn('authoring_questions', {k for k, v in back['form'].items() if v is not None})
-        self.assertEqual(back['form']['authoring_entry']['original_text'], new_original)
-        self.assertEqual(back['form']['basis'], '作者补的依据文字')
-        self.assertEqual(back['form']['notes'], '作者补的说明')
-        self.assertEqual(back['form']['input'], '编辑后的材料范围')
-        self.assertEqual(back['form']['output'], '列出单份问题')
-        self.assertTrue(back['creation_notices']['batch_summary_kept'])
-        self.assertEqual(self.client().get(path).json()['data'], source_before)
-        self.assertEqual(self.client().get(self.path(child)).json()['data'], batch_before)
+        # Batch drafts retired with the old flow editor (Batch 2); batch work starts in the new workspace.
+        refused = self.client().post(path + '/creation-route', json=payload)
+        self.assertEqual(refused.status_code, 409, refused.text)
+        self.assertEqual(refused.json()['detail']['code'], 'legacy_authoring_read_only')
+        self.assertEqual(self.client().get(path).json()['data']['revision'], row['revision'])
 
     def switch(self, draft, route):
         response = self.client().post(self.path(draft) + '/creation-route',
             json={'expected_revision': draft['revision'], 'route': route})
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()['data']
-
-    def test_route_always_creates_a_draft_without_modifying_either_existing_draft(self):
-        source = self.create({'name': '单份草稿', 'processing': 'encounter', 'checks': '共同检查'})
-        batch = self.switch(source, 'batch')
-        def edit(draft, checks):
-            response = self.client().put(self.path(draft), json={'expected_revision': draft['revision'],
-                'form': {**draft['form'], 'checks': checks}})
-            self.assertEqual(response.status_code, 200, response.text)
-            return response.json()['data']
-
-        source = edit(source, '共同检查\n单份增加甲')
-        batch = edit(batch, '共同检查\n批量增加乙')
-        saved = self.client().put(self.path(batch), json={'expected_revision': batch['revision'],
-            'form': {**batch['form'], 'output': '仅在每份结果中列出处页码'}})
-        self.assertEqual(saved.status_code, 200, saved.text)
-        batch = saved.json()['data']
-        with self.connection() as conn:
-            before = conn.execute('SELECT * FROM authoring_form_drafts WHERE form_draft_id IN (%s,%s) ORDER BY form_draft_id',
-                                  (source['form_draft_id'], batch['form_draft_id'])).fetchall()
-        derived = self.switch(batch, 'single')
-        self.assertNotIn(derived['form_draft_id'], {source['form_draft_id'], batch['form_draft_id']})
-        self.assertEqual(derived['form']['checks'], '共同检查\n批量增加乙')
-        edited = self.client().put(self.path(derived), json={'expected_revision': derived['revision'],
-            'form': {**derived['form'], 'notes': '只改这一份的备注'}})
-        self.assertEqual(edited.status_code, 200, edited.text)
-        again = self.switch(edited.json()['data'], 'batch')
-        self.assertNotIn(again['form_draft_id'], {source['form_draft_id'], batch['form_draft_id'], derived['form_draft_id']})
-        self.assertEqual((again['form']['checks'], again['form']['notes'], again['form']['output']),
-                         ('共同检查\n批量增加乙', '只改这一份的备注', '仅在每份结果中列出处页码'))
-        with self.connection() as conn:
-            self.assertEqual(conn.execute('SELECT * FROM authoring_form_drafts WHERE form_draft_id IN (%s,%s) ORDER BY form_draft_id',
-                                          (source['form_draft_id'], batch['form_draft_id'])).fetchall(), before)
-
-    def test_batch_child_keeps_canonical_text_and_name_without_summary_gate(self):
-        output = '每份列问题，整批汇总问题数。'
-        steps = '最后整批汇总问题数。'
-        original = output + '\n' + steps
-        source = self.create({'name': '单份草稿', 'processing': 'encounter', 'output': output, 'steps': steps,
-            'authoring_entry': {'original_text': original, 'route': 'encounter', 'suggestion': {
-                'processing': 'encounter', 'multi_step': True, 'batch_plan': {'object_kind': 'encounter',
-                    'child_query': '逐行核对甲', 'summary_requirement': '整批汇总问题数。'}}}})
-        batch = self.switch(source, 'batch')
-        path = self.path(batch)
-
-        def child(draft):
-            result = self.client().post(path + '/workflow-return-context', json={'expected_revision': draft['revision'],
-                'request_id': str(uuid4()), 'step_id': 'batch_single'})
-            self.assertEqual(result.status_code, 200, result.text)
-            return self.client().get('/api/v1/general-authoring/forms/' + result.json()['data']['child_form_draft_id']).json()['data']
-
-        first = child(batch)
-        revised = self.client().put(path, json={'expected_revision': batch['revision'], 'form': {
-            **batch['form'], 'batch_plan': {**batch['form']['batch_plan'],
-                'child_query': '逐行核对乙', 'summary_requirement': '仅父稿保存全局趋势。'}}})
-        self.assertEqual(revised.status_code, 200, revised.text)
-        second = child(revised.json()['data'])
-        self.assertEqual(second['form']['purpose'], '逐行核对乙')
-        self.assertEqual(first['form']['purpose'], '逐行核对甲')
-        for draft in (first, second):
-            self.assertEqual(draft['name'], '单份草稿')
-            self.assertEqual((draft['form']['steps'], draft['form']['output'], draft['form']['authoring_entry']['original_text']),
-                             (steps, output, original))
-        self.assertEqual(second['creation_notices']['batch_summary_candidate'], '仅父稿保存全局趋势。')
-        self.assertNotIn('仅父稿保存全局趋势。', second['form']['output'])
-        self.assertEqual(self.client().get(self.path(first)).json()['data'], first)
 
     def test_c5_questionnaire_transfer_copies_only_original_name_and_readable_references(self):
         from psycopg.types.json import Jsonb
@@ -384,7 +198,7 @@ class AuthoringFormPGTests(unittest.TestCase):
             conn.execute('UPDATE authoring_form_drafts SET form_json=%s WHERE form_draft_id=%s',
                          (Jsonb(row), draft['form_draft_id']))
             conn.execute("UPDATE files SET lifecycle_status='archived' WHERE file_id=%s", (revoked,))
-        for route in ('batch', 'single'):
+        for route in ('single',):  # the batch route retired with the old flow editor
             with self.subTest(route=route):
                 target = self.switch(draft, route)
                 reopened = self.client().get(self.path(target)).json()['data']
@@ -403,26 +217,6 @@ class AuthoringFormPGTests(unittest.TestCase):
             restored = conn.execute('SELECT form_json, revision FROM authoring_form_drafts WHERE form_draft_id=%s',
                                     (draft['form_draft_id'],)).fetchone()
         self.assertEqual((restored['form_json'], restored['revision']), (row, draft['revision']))
-
-    def test_c4_selected_work_survives_both_single_draft_entries_with_existing_purpose(self):
-        source = self.create({'name': '批量核对', 'processing': 'encounter', 'purpose': '保留作者原有用途'})
-        batch = self.switch(source, 'batch')
-        path = self.path(batch)
-        query = '逐份核对签字日期'
-        updated = self.client().put(path, json={'expected_revision': batch['revision'],
-            'form': {**batch['form'], 'batch_plan': {**batch['form']['batch_plan'], 'child_query': query}}})
-        self.assertEqual(updated.status_code, 200, updated.text)
-        batch = updated.json()['data']
-        single = self.switch(batch, 'single')
-        context = self.client().post(path + '/workflow-return-context', json={'expected_revision': batch['revision'],
-            'request_id': str(uuid4()), 'step_id': 'batch_single'})
-        self.assertEqual(context.status_code, 200, context.text)
-        child = self.client().get('/api/v1/general-authoring/forms/' + context.json()['data']['child_form_draft_id']).json()['data']
-        for target in (single, child):
-            with self.subTest(target=target['form_draft_id']):
-                self.assertIn('保留作者原有用途', target['form']['purpose'])
-                self.assertIn(query, target['form']['purpose'])
-        self.assertEqual(self.client().get(path).json()['data']['form']['purpose'], '保留作者原有用途')
 
     def test_record_adoption_leaves_unit_blank_and_rejects_oversized_scope(self):
         original = '按整份病历判断，不要逐一检查每次手术。'
@@ -463,7 +257,7 @@ class AuthoringFormPGTests(unittest.TestCase):
         with self.connection() as conn:
             conn.execute("UPDATE authoring_form_drafts SET form_json=jsonb_set(form_json, '{basis}', to_jsonb(%s::text)) WHERE form_draft_id=%s",
                          ('仅平台生成的资料标题', draft['form_draft_id']))
-        result = self.client().post(path + '/creation-route', json={'expected_revision': 1, 'route': 'batch'})
+        result = self.client().post(path + '/creation-route', json={'expected_revision': 1, 'route': 'single'})
         self.assertEqual(result.status_code, 200, result.text)
         self.assertEqual(result.json()['data']['form']['basis'], '')
         self.assertEqual(result.json()['data']['form']['basis_file_ids'], [file_id])
@@ -599,14 +393,17 @@ class AuthoringFormPGTests(unittest.TestCase):
         self.assertEqual(retry['revision'], 1)
 
     def test_unnamed_workflow_roundtrip_keeps_blank_input_and_list_display_name(self):
-        saved = self.create({'mode': 'workflow', 'name': '', 'cards': {
-            'schema_version': 'workflow_cards/v1', 'form_revision': 0,
-            'start_fields': [], 'steps': [], 'output_fields': []}})
-        self.assertEqual(saved['form']['name'], '')
-        self.assertEqual(saved['name'], '未命名流程')
+        # Old flows can no longer be created; a stored unnamed one is listed and opens read-only.
+        from tests.unit.legacy_workflow_fixture import insert_legacy_workflow, legacy_workflow_form
+        with self.connection() as conn:
+            row = insert_legacy_workflow(conn, owner=self.owner, form=legacy_workflow_form(name='', cards={
+                'schema_version': 'workflow_cards/v1', 'form_revision': 0,
+                'start_fields': [], 'steps': [], 'output_fields': []}))
         listed = self.client().get('/api/v1/general-authoring/forms').json()['data']['items']
         self.assertEqual(listed[0]['name'], '未命名流程')
-        self.assertEqual(self.client().get(self.path(saved)).json()['data']['form']['name'], '')
+        opened = self.client().get(self.path({'form_draft_id': str(row['form_draft_id'])})).json()['data']
+        self.assertEqual(opened['form']['name'], '')
+        self.assertTrue(opened['legacy_authoring_read_only'])
 
     def test_concurrent_create_same_request_is_unique(self):
         barrier = Barrier(2)

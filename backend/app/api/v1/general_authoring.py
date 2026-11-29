@@ -14,10 +14,6 @@ from app.api.deps import get_db, require_role
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
 from app.schemas.general_authoring import (
-    AuthoringApplyRequest,
-    AuthoringRevisionRequest,
-    AuthoringTurnRequest,
-    CreateAuthoringSessionRequest,
     ExperimentalAgentAuthoringDraftCreateRequest,
     ExperimentalAgentAuthoringRunCreateRequest,
     ExperimentalAgentAuthoringSessionCreateRequest,
@@ -38,20 +34,12 @@ from app.services.general_authoring_draft_store import (
     DraftNotFound,
     DraftStoreUnavailable,
 )
-from app.services.general_authoring_session_service import (
-    brief_options,
-    apply_session,
-    create_session,
-    discard_session,
-    get_session,
-    run_turn,
-)
 from app.services.general_workflow_v2_service import (
     build_workflow_v2_catalog,
     workflow_v2_enabled,
 )
 from app.schemas.authoring_form import (AdoptRecordQuestionnaireRequest, CreateAuthoringFormRequest, UpdateAuthoringFormRequest, ReopenAuthoringFormRequest,
-    PrepareAuthoringFormRequest, GenerateAuthoringFormRequest, WorkflowReturnContextRequest, CompleteWorkflowReturnRequest,
+    PrepareAuthoringFormRequest, GenerateAuthoringFormRequest,
     BeginAuthoringFormAnalysisRequest, AnalyzeAuthoringFormTargetRequest, DraftFormFromTextRequest, DraftLightFromTextRequest,
     SaveBridgeRequest, StartBridgeGenerationRequest, PreviewBridgeRequest, SuggestBridgeReferencesRequest, SuggestBridgeMaterialsRequest, SuggestBridgeTargetsRequest)
 from app.schemas.authoring_workspace import WorkspaceAction, WorkspaceCreate, WorkspaceDiagnosis, WorkspaceRun, WorkspaceUpdate
@@ -60,7 +48,6 @@ from app.services import authoring_form_compile_service as form_compile
 from app.services import authoring_form_describe_service as form_describe
 from app.services import authoring_assist_service as assist
 from app.services import authoring_form_service as forms
-from app.services import workflow_form_service as workflow_forms
 from app.schemas.authoring_questions import ConfirmQuestionRequest, CompleteQuestionnaireRequest, ConfirmQuestionGroupRequest
 
 _FORM_DRAFT_ID_ADAPTER = TypeAdapter(UUID)
@@ -275,12 +262,6 @@ def draft_form_from_text_endpoint(payload: DraftFormFromTextRequest, conn=Depend
     # Suggestion only, before any draft exists: no form id/revision; writes no form or
     # authoring draft (the platform model-call audit record is still kept).
     return _form_call(form_describe.draft_form_from_text, conn, current_user, text=payload.text)
-
-
-@router.get('/batch-flow/options')
-def batch_flow_options_endpoint(conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
-    from app.services.nl_batch_flow_service import options
-    return ok(options(conn, user_id=current_user.user_id, is_admin=current_user.role == 'admin'))
 
 
 @router.post('/forms/light-draft-from-text')
@@ -620,19 +601,6 @@ def generate_form_endpoint(form_draft_id: UUID, payload: GenerateAuthoringFormRe
                       is_admin=current_user.role == 'admin', **payload.model_dump())
 
 
-@router.post('/forms/{form_draft_id}/workflow-return-context')
-def workflow_return_context_endpoint(form_draft_id: UUID, payload: WorkflowReturnContextRequest,
-    conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
-    return _form_call(workflow_forms.create_return_context, conn, current_user, form_draft_id=str(form_draft_id),
-        is_admin=current_user.role == 'admin', **payload.model_dump())
-
-
-@router.post('/forms/{form_draft_id}/workflow-return-context/{context_id}/complete')
-def complete_workflow_return_endpoint(form_draft_id: UUID, context_id: UUID, payload: CompleteWorkflowReturnRequest,
-    conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
-    return _form_call(workflow_forms.complete_return_context, conn, current_user,
-        form_draft_id=str(form_draft_id), context_id=str(context_id), is_admin=current_user.role == 'admin', **payload.model_dump())
-
 def _analysis_call(method, conn, current_user, **kwargs):
     from app.services.authoring_form_analysis_service import AuthoringFormAnalysisService
     try:
@@ -899,106 +867,11 @@ def get_external_operation_catalog_endpoint(
 
 @router.get("/brief-options")
 def brief_options_endpoint(conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("member"))):
+    # Still read by the form's external-operation source picker (ExternalOperationSource).
+    from app.services.general_authoring_session_service import brief_options
     try:
         return ok(brief_options(conn, user_id=current_user.user_id, is_admin=current_user.role == "admin"))
     except Exception as exc:
-        _raise_session_error(exc)
-
-
-@router.post("/sessions")
-def create_session_endpoint(
-    payload: CreateAuthoringSessionRequest,
-    conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
-):
-    try:
-        return ok(
-            create_session(
-                conn,
-                payload=payload.model_dump(),
-                user_id=current_user.user_id,
-                is_admin=current_user.role == "admin",
-            )
-        )
-    except Exception as exc:  # noqa: BLE001
-        _raise_session_error(exc)
-
-
-@router.get("/sessions/{session_id}")
-def get_session_endpoint(
-    session_id: str,
-    conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
-):
-    try:
-        return ok(get_session(conn, session_id=session_id, user_id=current_user.user_id))
-    except Exception as exc:  # noqa: BLE001
-        _raise_session_error(exc)
-
-
-@router.post("/sessions/{session_id}/turns")
-def run_turn_endpoint(
-    session_id: str,
-    payload: AuthoringTurnRequest,
-    conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
-):
-    try:
-        return ok(
-            run_turn(
-                conn,
-                session_id=session_id,
-                turn_id=payload.turn_id,
-                expected_revision=payload.expected_revision,
-                message=payload.message,
-                user_id=current_user.user_id,
-                is_admin=current_user.role == "admin",
-            )
-        )
-    except Exception as exc:  # noqa: BLE001
-        _raise_session_error(exc)
-
-
-@router.post("/sessions/{session_id}/discard")
-def discard_session_endpoint(
-    session_id: str,
-    payload: AuthoringRevisionRequest,
-    conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
-):
-    try:
-        return ok(
-            discard_session(
-                conn,
-                session_id=session_id,
-                expected_revision=payload.expected_revision,
-                user_id=current_user.user_id,
-            )
-        )
-    except Exception as exc:  # noqa: BLE001
-        _raise_session_error(exc)
-
-
-@router.post("/sessions/{session_id}/apply")
-def apply_session_endpoint(
-    session_id: str,
-    payload: AuthoringApplyRequest,
-    conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
-):
-    try:
-        return ok(
-            apply_session(
-                conn,
-                session_id=session_id,
-                expected_revision=payload.expected_revision,
-                apply_request_id=payload.apply_request_id,
-                brief_review_hash=payload.brief_review_hash,
-                user_id=current_user.user_id,
-                is_admin=current_user.role == "admin",
-            )
-        )
-    except Exception as exc:  # noqa: BLE001
         _raise_session_error(exc)
 
 

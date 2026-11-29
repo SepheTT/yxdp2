@@ -1,6 +1,3 @@
-// Shared stylesheet for the workflow canvas routes in Skill Studio.
-import "@xyflow/react/dist/style.css";
-
 import { notFound } from "next/navigation";
 import { getFeatureFlagsServerSide } from "@/lib/api";
 

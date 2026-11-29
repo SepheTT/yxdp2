@@ -126,7 +126,8 @@ for (const message of allMessages) {
 
 const componentFiles = readdirSync(here)
   .filter((name) => (name.endsWith(".tsx") || name.endsWith(".ts")) && !name.includes(".test."));
-assert.ok(componentFiles.length >= 10, "the V2 surface is scanned");
+// The canvas editor retired with the old flow pages; the read-only history surface remains.
+assert.ok(componentFiles.length >= 5, "the V2 surface is scanned");
 const CHINESE_LITERAL = /["'`]([^"'`\n]*[一-龥][^"'`\n]*)["'`]/g;
 const ALLOWED_IN_LITERAL = new Set(["workflow-v2-copy.ts"]);
 for (const file of componentFiles) {

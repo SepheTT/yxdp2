@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Loader2, Lock } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -10,7 +11,8 @@ import { listSkillVersions, type SkillVersion } from "@/lib/api";
 import { READ_ONLY_HISTORY_COPY, readOnlyV2History } from "./workflow-v2-history";
 
 /**
- * What a published V2 Workflow looks like while the feature flag is off.
+ * What a published V2 Workflow looks like after the old flow canvas retired
+ * (`retired`), or while the feature flag is off.
  *
  * Everything here is read-only by construction: the page renders the stored
  * definition and nothing else. There is no editor, no test entry, no publish
@@ -18,7 +20,7 @@ import { READ_ONLY_HISTORY_COPY, readOnlyV2History } from "./workflow-v2-history
  * flag is off — so this cannot become a back door into the V2 runtime. It also
  * never falls back to the V1 editor: a V2 definition stays V2, unopened.
  */
-export function WorkflowV2ReadOnlyHistory({ skillId }: { skillId?: string }) {
+export function WorkflowV2ReadOnlyHistory({ skillId, retired = false }: { skillId?: string; retired?: boolean }) {
   const [versions, setVersions] = useState<SkillVersion[] | null>(null);
 
   useEffect(() => {
@@ -39,9 +41,13 @@ export function WorkflowV2ReadOnlyHistory({ skillId }: { skillId?: string }) {
         className="mx-auto max-w-3xl space-y-1 rounded-xl border border-warning-border bg-warning-bg p-5 text-sm text-warning-fg"
       >
         <p className="flex items-center gap-2 font-medium">
-          <Lock className="size-4" aria-hidden="true" />{READ_ONLY_HISTORY_COPY.unavailable}
+          <Lock className="size-4" aria-hidden="true" />{retired ? READ_ONLY_HISTORY_COPY.retired : READ_ONLY_HISTORY_COPY.unavailable}
         </p>
-        <p>{READ_ONLY_HISTORY_COPY.readable}</p>
+        <p>{retired ? READ_ONLY_HISTORY_COPY.retiredReadable : READ_ONLY_HISTORY_COPY.readable}</p>
+        {retired && <p className="flex flex-wrap gap-3">
+          <Link className="underline" href="/skill-studio/create">新建技能</Link>
+          {skillId && <Link className="underline" href={`/skills/${encodeURIComponent(skillId)}`}>查看技能详情</Link>}
+        </p>}
       </div>
 
       <section className="mx-auto max-w-3xl space-y-3" aria-label={READ_ONLY_HISTORY_COPY.title}>

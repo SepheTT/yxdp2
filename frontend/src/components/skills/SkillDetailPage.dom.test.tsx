@@ -289,7 +289,7 @@ test("professional edit is exact-version and route/role/flag aware", async () =>
   assert.equal(screen.getByRole('link', { name: '继续编辑' }).title, '创建能力表单');
   cleanup(); reset(); role = 'member'; await mount();
   assert.match(screen.getByRole('link', { name: '继续编辑' }).getAttribute('href'), /^\/skill-studio\/create\?skill_id=s&version_id=v1&returnTo=/);
-  cleanup(); reset(); role = "member"; detail.skill_category = "workflow"; await mount(); assert.ok(screen.getByRole("link", { name: "专业编辑" }));
+  cleanup(); reset(); role = "member"; detail.skill_category = "workflow"; await mount(); assert.ok(screen.getByRole("link", { name: "查看流程步骤" }), "an old flow opens its read-only steps");
   for (const [nextRole, flag] of [["viewer", true], ["admin", false]] as const) {
     cleanup(); reset(); role = nextRole; enabled = flag; await mount(); assert.equal(screen.queryByRole("link", { name: "继续编辑" }), null);
   }

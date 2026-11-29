@@ -3984,7 +3984,6 @@ export type BatchFlowSuggestion = { object_kind: 'table' | 'encounter'; grouping
 export type BatchFlowPlan = BatchFlowSuggestion & { original_text: string; confirmed_original_text?: string | null;
   child_skill_id?: string | null; child_version_id?: string | null; confirmed: boolean };
 export type BatchFlowOption = { skill_id: string; version_id: string; object_kind: 'table' | 'encounter'; name: string; version_label: string; description: string };
-export const getBatchFlowOptions = () => requestJson<BatchFlowOption[]>('/general-authoring/batch-flow/options');
 export type AuthoringFormInput = AbilityAuthoringFormInput | WorkflowAuthoringFormInput;
 export type AuthoringFormSummary = {
   workspace_entry?: string | null;
@@ -4753,66 +4752,13 @@ export type GeneralAuthoringCollection = {
   document_count?: number;
 };
 
-export async function createGeneralAuthoringSession(payload: {
-  brief_choices?: SkillBriefChoices;
-  request_id: string;
-  object_type: "skill" | "workflow";
-  operation: "create" | "revise";
-  description?: string;
-  resources?: GeneralAuthoringResource[];
-  /**
-   * 资料库 folders the author picked, by id only.
-   *
-   * The session owner runs the folder ACL and the readiness resolver over these
-   * and turns them into the model's `available_collections` — which is how a
-   * 知识检索 step ends up scoped to a whole library rather than to documents
-   * picked one at a time. Sending only the id is deliberate: nothing the browser
-   * says about a folder's contents is trusted.
-   */
-  collections?: Array<{ collection_id: string }>;
-  base?: { skill_id: string; version_id: string };
-}): Promise<GeneralAuthoringSession> {
-  return requestJson<GeneralAuthoringSession>("/general-authoring/sessions", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function getGeneralAuthoringSession(sessionId: string): Promise<GeneralAuthoringSession> {
-  return requestJson<GeneralAuthoringSession>(`/general-authoring/sessions/${encodeURIComponent(sessionId)}`);
-}
-
-export async function runGeneralAuthoringTurn(
-  sessionId: string,
-  payload: { turn_id: string; expected_revision: number; message: string },
-  signal?: AbortSignal,
-): Promise<GeneralAuthoringSession> {
-  return requestJson<GeneralAuthoringSession>(`/general-authoring/sessions/${encodeURIComponent(sessionId)}/turns`, {
-    method: "POST",
-    body: JSON.stringify(payload),
-    signal,
-  });
-}
 
 
 
 
-export async function discardGeneralAuthoringSession(sessionId: string, expectedRevision: number): Promise<GeneralAuthoringSession> {
-  return requestJson<GeneralAuthoringSession>(`/general-authoring/sessions/${encodeURIComponent(sessionId)}/discard`, {
-    method: "POST",
-    body: JSON.stringify({ expected_revision: expectedRevision }),
-  });
-}
 
-export async function applyGeneralAuthoringSession(
-  sessionId: string,
-  payload: { expected_revision: number; apply_request_id: string; brief_review_hash?: string },
-): Promise<GeneralAuthoringSession> {
-  return requestJson<GeneralAuthoringSession>(`/general-authoring/sessions/${encodeURIComponent(sessionId)}/apply`, {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}
+
+
 
 // --- managed external connections (信息中心) --------------------------------
 // Admin-only. The secret is write-only in both directions: it is sent on create
@@ -5071,11 +5017,6 @@ export type WorkflowV2CallContract = {
   result_contract?: Record<string, unknown> | null; contract_hash?: string;
 };
 
-export async function getWorkflowV2CallContract(skillId: string, versionId: string): Promise<WorkflowV2CallContract> {
-  return requestJson<WorkflowV2CallContract>(
-    `/workflow-v2/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/call-contract`,
-  );
-}
 
 export type WorkflowV2ResourceCatalog = {
   schema_version: number;
@@ -5085,9 +5026,6 @@ export type WorkflowV2ResourceCatalog = {
   capabilities: WorkflowV2CapabilityEntry[];
 };
 
-export async function getWorkflowV2ResourceCatalog(): Promise<WorkflowV2ResourceCatalog> {
-  return requestJson<WorkflowV2ResourceCatalog>("/workflow-v2/resource-catalog");
-}
 
 export type WorkflowV2DraftRead = {
   batch_plan?: BatchFlowPlan;
@@ -5111,14 +5049,6 @@ export type WorkflowV2DraftRead = {
  * The ETag is a host digest, so the editor cannot derive it: without this read
  * the first compare-and-swap would have nothing to compare against.
  */
-export async function getWorkflowV2Draft(
-  skillId: string,
-  versionId: string,
-): Promise<WorkflowV2DraftRead> {
-  return requestJson<WorkflowV2DraftRead>(
-    `/workflow-v2/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/draft`,
-  );
-}
 
 export type WorkflowV2AutosaveResult = {
   skill_id: string;
@@ -5137,16 +5067,6 @@ export type WorkflowV2AutosaveResult = {
  * A 409 means the stored draft moved on; the caller receives the current
  * definition instead of overwriting it.
  */
-export async function autosaveWorkflowV2Draft(
-  skillId: string,
-  versionId: string,
-  payload: { expected_draft_etag_hash: string; workflow_definition: Record<string, unknown> },
-): Promise<WorkflowV2AutosaveResult> {
-  return requestJson<WorkflowV2AutosaveResult>(
-    `/workflow-v2/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/draft`,
-    { method: "PUT", body: JSON.stringify(payload) },
-  );
-}
 
 export type WorkflowV2PublishReadiness = {
   test_run_id?: string | null;
@@ -5171,14 +5091,6 @@ export type WorkflowV2PublishReadiness = {
   blocking: Array<{ code: string; node_id?: string | null; field?: string | null }>;
 };
 
-export async function getWorkflowV2PublishReadiness(
-  skillId: string,
-  versionId: string,
-): Promise<WorkflowV2PublishReadiness> {
-  return requestJson<WorkflowV2PublishReadiness>(
-    `/workflow-v2/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/publish-readiness`,
-  );
-}
 
 // ─── Workflow V2 Studio test runs ────────────────────────────────────
 // The workbench holds no run state of its own: which run is current, what it
@@ -5266,19 +5178,6 @@ export type WorkflowV2ResumePlan = {
   reused_node_ids: string[];
 };
 
-export async function getWorkflowV2ResumePlan(
-  skillId: string,
-  versionId: string,
-  runId: string,
-  nodeId: string,
-): Promise<WorkflowV2ResumePlan> {
-  return requestJson<WorkflowV2ResumePlan>(
-    withQuery(
-      `/workflow-v2/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/resume-plan`,
-      { run_id: runId, node_id: nodeId },
-    ),
-  );
-}
 
 /**
  * The publish receipt. Every field is a persisted host fact; `null` means the
@@ -5310,14 +5209,6 @@ export type WorkflowV2PublishResult = {
   has_external_writes: boolean;
 };
 
-export async function getWorkflowV2PublishResult(
-  skillId: string,
-  versionId: string,
-): Promise<WorkflowV2PublishResult> {
-  return requestJson<WorkflowV2PublishResult>(
-    `/workflow-v2/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/publish-result`,
-  );
-}
 
 export async function listAvailableSkillsForWorkflow(
   scope: "system" | "user" = "user",
@@ -12275,22 +12166,10 @@ export type WorkflowReturnContext = {
   context_id: string; request_id: string; step_id: string; source_revision: number; step_hash: string;
   child_form_draft_id: string; state: 'pending' | 'completed' | 'cancelled'; skill_id?: string; version_id?: string;
 };
-export function createWorkflowReturnContext(formDraftId: string, payload: { expected_revision: number; request_id: string; step_id: string }): Promise<WorkflowReturnContext> {
-  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/workflow-return-context`, { method: 'POST', body: JSON.stringify(payload) });
-}
-export function completeWorkflowReturnContext(formDraftId: string, contextId: string, payload: { expected_revision: number; action: 'complete' | 'cancel'; version_id?: string }): Promise<{ context: WorkflowReturnContext; form: AuthoringFormDraft; preparation?: import('@/components/skill-studio/authoring/workflow-cards/workflow-card-types').WorkflowCardsPreparation }> {
-  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/workflow-return-context/${encodeURIComponent(contextId)}/complete`, { method: 'POST', body: JSON.stringify(payload) });
-}
 export type WorkflowCardsProjection = {
   draft_etag_hash: string; cards_hash: string;
 } & ({ reversible: true; cards: WorkflowCardsSidecar['cards']; step_node_map: WorkflowCardsSidecar['step_node_map']; execution_definition_hash: string }
   | { reversible: false; reason: string; message: string; nodes: Array<{ node_id: string; type: string; label: string; parent_node_id: string | null }> });
-export function getWorkflowVersionCards(skillId: string, versionId: string): Promise<WorkflowCardsProjection> {
-  return requestJson(`/workflow-v2/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/cards`, { cache: 'no-store' });
-}
-export function saveWorkflowVersionCards(skillId: string, versionId: string, payload: { expected_draft_etag_hash: string; expected_cards_hash: string; cards: WorkflowCardsSidecar['cards'] }): Promise<{ cards_hash: string; draft_etag_hash: string; cards: WorkflowCardsSidecar['cards']; step_node_map: WorkflowCardsSidecar['step_node_map'] }> {
-  return requestJson(`/workflow-v2/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/cards`, { method: 'PUT', body: JSON.stringify(payload) });
-}
 // Saved ability form analysis. Workflow cards are explicitly unavailable here.
 export type AuthoringAnalysisSection = "purpose" | "input" | "checks" | "steps" | "output" | "basis" | "notes";
 export type AuthoringAnalysisLocation = { section: AuthoringAnalysisSection; step_id: string | null; field_key: string };

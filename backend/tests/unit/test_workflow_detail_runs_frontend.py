@@ -17,6 +17,3 @@ class WorkflowDetailFrontendTests(unittest.TestCase):
 
     def test_fixed_workflow_input_guidance(self):
         self.run_dom('src/components/chat/ChatWelcome.dom.test.tsx')
-
-    def test_publish_local_time_and_automatic_toast_expiry(self):
-        self.run_dom('src/components/skill-editor/workflow-mode/v2/WorkflowPublishFeedback.dom.test.tsx')

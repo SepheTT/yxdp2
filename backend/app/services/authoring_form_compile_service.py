@@ -470,6 +470,13 @@ def _workspace_material(row, author_text):
     return material
 
 
+def _refuse_old_workflow(conn, row):
+    """Old multi-step/batch drafts are read-only; the new workspace owns this work."""
+    forms.require_independent_entry(conn, row, row['form_json'])
+    error = forms._legacy_form_error(None)
+    raise forms.AuthoringFormError(error['code'], 409, detail=error)
+
+
 def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=False,
                  retry_checks=False, no_concern_reference_check_ids=None, no_concern_requires_tools=None, scope_overrides=None, llm_client=None, _workspace=False):
     row = forms._owned(conn, form_draft_id, user_id)
@@ -479,9 +486,7 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
             raise forms.AuthoringFormError('bridge_legacy_options_forbidden', 422)
         return prepare_bridge(conn, form_draft_id=form_draft_id, expected_revision=expected_revision, user_id=user_id, is_admin=is_admin)
     if parse_form(row['form_json']).mode == 'workflow':
-        from app.services.workflow_form_service import prepare_workflow_form
-        return prepare_workflow_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision,
-            user_id=user_id, is_admin=is_admin)
+        _refuse_old_workflow(conn, row)
     row = forms._owned(conn, form_draft_id, user_id)
     if row['revision'] != expected_revision or row['state'] == 'archived':
         raise forms.AuthoringFormError('form_revision_conflict', 409)
@@ -693,10 +698,7 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
         return generate_bridge(conn, form_draft_id=form_draft_id, expected_revision=expected_revision, prepared_hash=prepared_hash,
             checks_review_hash=checks_review_hash, user_id=user_id, is_admin=is_admin, store=store)
     if parse_form(row['form_json']).mode == 'workflow':
-        from app.services.workflow_form_service import generate_workflow_form
-        return generate_workflow_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision,
-            prepared_hash=prepared_hash, checks_review_hash=checks_review_hash, user_id=user_id,
-            is_admin=is_admin, store=store)
+        _refuse_old_workflow(conn, row)
     store = store or GeneralAuthoringDraftStore()
     row = forms._owned(conn, form_draft_id, user_id)
     if row['revision'] != expected_revision or row['state'] == 'archived':

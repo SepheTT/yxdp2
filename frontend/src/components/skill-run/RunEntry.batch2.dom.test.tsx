@@ -274,14 +274,6 @@ test('run-page handoff keeps attached file and exact version; search helper pres
 });
 
 
-test('admin record-batch trial is available in the authoring surface and still uses trial=true',async()=>{
- actor='admin';const {RecordBatchTrialPanel}=require('@/components/skill-editor/workflow-mode/v2/RecordBatchTrialPanel');
- render(<RecordBatchTrialPanel childHref="/skills/s/run?skill_version_id=sv&batch=1" wrapperVersionId="wv"/>);
- fireEvent.click(screen.getByRole('button',{name:'管理员试跑病历批量流程'}));fireEvent.click(screen.getByRole('button',{name:'选择病历'}));
- await waitFor(()=>assert.ok(screen.getByLabelText('选择病案号 SYN-0')));fireEvent.click(screen.getByLabelText('选择病案号 SYN-0'));fireEvent.click(screen.getByRole('button',{name:'确定（1 份）'}));
- fireEvent.click(screen.getByRole('button',{name:'开始试跑'}));await waitFor(()=>assert.ok(pushes.includes('/skill-runs/many')));assert.equal(calls.find(c=>c.name==='batch')!.args[0].trial,true);reset();
-});
-
 test('run header and both record dropdowns use the server ordinal, never the technical label', async()=>{
  await openRun();
  assert.ok(screen.getByText(/^第 3 版$/));

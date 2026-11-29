@@ -337,7 +337,7 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
           <div className="min-w-0"><h1 className="break-words text-page-title">{skill.skill_name}</h1></div>
           <div className="flex flex-wrap items-start gap-2">
             {canOpenRun && <Button asChild><Link href={runHref}>运行已发布能力</Link></Button>}
-            {canEdit && editorContract?.editor_url && <Button asChild variant="outline"><Link title={capabilityEditorLabel(editorContract)} href={withStudioReturnTo(editorContract.editor_url, selfHref)}>{editorContract.editor_kind === 'form' ? '继续编辑' : '专业编辑'}</Link></Button>}
+            {canEdit && editorContract?.editor_url && <Button asChild variant="outline"><Link title={capabilityEditorLabel(editorContract)} href={withStudioReturnTo(editorContract.editor_url, selfHref)}>{editorContract.editor_kind === 'form' ? '继续编辑' : editorContract.editor_kind === 'workflow_v2' ? '查看流程步骤' : '专业编辑'}</Link></Button>}
           </div>
         </section>
         <Tabs value={tab} onValueChange={setTab}>

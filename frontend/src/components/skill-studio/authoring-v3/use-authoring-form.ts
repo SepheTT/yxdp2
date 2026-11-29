@@ -8,7 +8,6 @@ import type { QuestionnaireEdit, AuthoringQuestion, AuthorShapeValue, QuestionGr
 import type { AuthoringFormApplyResult, AuthoringFormDraft, AbilityAuthoringFormInput, AuthoringFormInput, AuthoringFormPrepared, PrepareAuthoringFormRequest } from "@/lib/api";
 import { capabilityEditorBlockedLabel } from "@/lib/capability-editor";
 import { emptyForm } from "./form-content";
-import { emptyWorkflowForm } from "./workflow-cards/workflow-form-model";
 
 // Legacy input shapes have equivalent optional defaults; JSON key order is not an edit.
 // Save acknowledgements adopt the server's complete canonical form below.
@@ -28,15 +27,6 @@ function same(a: AuthoringFormInput, b: AuthoringFormInput) {
 }
 function isAbility(form: AuthoringFormInput): form is AbilityAuthoringFormInput { return form.mode !== "workflow"; }
 
-/** A first workflow form opened from an ability form starts from the words the author already wrote there. */
-function workflowFrom(previous: AuthoringFormInput) {
-  const { input, checks, steps, output, basis, notes } = previous;
-  const purpose = previous.authoring_entry?.original_text || [previous.purpose, input, checks, steps, output, basis, notes]
-    .map(part => part.trim()).filter(Boolean).join("\n\n");
-  const common = { purpose, input, checks, steps, output, basis, notes };
-  return { ...emptyWorkflowForm(), ...common, name: previous.name, assets: previous.assets, basis_file_ids: previous.basis_file_ids,
-    ...(previous.authoring_entry ? {authoring_entry: {...previous.authoring_entry, route: 'workflow' as const}} : {}) };
-}
 /** The table check gate may arrive directly or inside a platform-issues response. */
 export function hasTableChecksIssue(value: unknown): boolean {
   if (value === "form_table_checks_required") return true;
@@ -55,7 +45,6 @@ export function formError(error: unknown) {
     const messages: Record<string, string> = {
       content_release_managed: capabilityEditorBlockedLabel("content_release_managed")!,
       assist_edit_changed: "这段正文已变化。请直接编辑原文，或请助手重新核对。",
-      workflow_return_batch_single_ineligible: "这个版本暂不能用于逐份汇总。请核对输入和结果样子，病历检查还需完成管理员批准。",
       form_version_source_unavailable: "这个版本的填写原稿无法恢复。",
       legacy_authoring_read_only: "这类能力已改到“新建技能”里创建，这里不能再保存。原文仍保留在本页，可复制后去新建技能。",
       form_preserved_body_required: "请填写正文。",
@@ -77,10 +66,6 @@ export function formError(error: unknown) {
       form_review_required: "检查项核对已失效，请重新核对后生成。",
       form_catalog_changed: "平台可用操作已变化，请重新核对填写内容后生成。",
       form_revision_conflict: "原流程的保存内容已变化，不能自动回填。新能力仍保留，请回原流程核对。",
-      workflow_return_step_changed: "原流程的这一步已修改，不能自动回填。新能力仍已保存，请回流程核对后选择。",
-      workflow_return_parent_changed: "原流程已修改，不能自动回填。新能力仍已保存，请回流程核对后选择。",
-      workflow_return_version_unrelated: "这个版本不属于本次新建能力，请回原流程重新核对。",
-      workflow_return_conflict: "返回记录已变化，请重新读取原流程；新能力仍已保存。",
       workflow_skill_unavailable: "能力尚未发布或当前不能用于流程，请发布后再返回。",
       form_source_changed: "填写内容或文件已变化，请重新生成并试跑。",
       form_preview_mismatch: "这次试跑与当前草稿版本不一致，请重新试跑。",
@@ -240,9 +225,7 @@ export function useAuthoringForm() {
   const initialized = useRef(false);
   const mounted = useRef(true);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
-  type Slot = { form: AuthoringFormInput; saved: AuthoringFormDraft | null; requestId?: string };
-  const slots = useRef<Partial<Record<'ability' | 'workflow', Slot>>>({});
-  const dirty = draft ? !same(form, draft.form) : !same(form, form.mode === 'workflow' ? emptyWorkflowForm() : emptyForm);
+  const dirty = draft ? !same(form, draft.form) : !same(form, emptyForm);
 
   const change = useCallback((next: AuthoringFormInput) => {
     if (recordAdoption.current) return;
@@ -295,10 +278,6 @@ export function useAuthoringForm() {
     const params = new URL(window.location.href).searchParams;
     if (params.get('skill_id') && params.get('version_id')) void load('version');
     else if (params.get('draft_id')) void load(params.get('draft_id')!);
-    else if (params.get('mode') === 'workflow') {
-      const initial = emptyWorkflowForm();
-      current.current = initial; setForm(initial);
-    }
   }, [load]);
 
   const failed = useCallback((err: unknown) => {
@@ -496,7 +475,7 @@ export function useAuthoringForm() {
     finally { operation.current = false; if (mounted.current) setBusy(false); }
   }
 
-  async function switchCreationRoute(route: "single" | "batch") {
+  async function switchCreationRoute(route: "single") {
     if (operation.current || conflict || currentLoadFailed) return false;
     const sourceEpoch = epoch.current;
     operation.current = true; setBusy(true); setError(null);
@@ -514,30 +493,6 @@ export function useAuthoringForm() {
     } catch (err) { failed(err); return false; }
     finally { operation.current = false; if (mounted.current) setBusy(false); }
   }
-
-  const switchMode = useCallback(async (mode: 'ability' | 'workflow') => {
-    if (operation.current || conflict || currentLoadFailed || (current.current.mode || 'ability') === mode) return;
-    operation.current = true; setBusy(true); setError(null); setTableChecksRequired(false); setPendingDeletes([]);
-    const sourceEpoch = epoch.current;
-    try {
-      const previous = current.current;
-      const next = await saveSnapshot(previous);
-      if (sourceEpoch !== epoch.current) return;
-      slots.current[previous.mode === 'workflow' ? 'workflow' : 'ability'] = { form: next.form, saved: next, requestId: requestId.current };
-      const slot = slots.current[mode] || { form: mode === 'workflow' ? workflowFrom(previous) : { ...emptyForm,
-        purpose: previous.authoring_entry?.original_text || previous.purpose, assets: previous.assets, basis_file_ids: previous.basis_file_ids,
-        ...(previous.authoring_entry ? {authoring_entry: {...previous.authoring_entry, route: 'material' as const}} : {}) }, saved: null };
-      saved.current = slot.saved; requestId.current = slot.requestId; current.current = slot.form; epoch.current += 1;
-      setForm(slot.form); setDraft(slot.saved);
-      const generation = slot.saved?.generation?.source_revision === slot.saved?.revision ? slot.saved?.generation : null;
-      setPrepared(generation || null); setReviewed(false); setGenerated(generation?.apply_result || null); setPreviewRunId(generation?.preview_run_id || null); setGenerationStale(false);
-      const url = new URL(window.location.href);
-      if (slot.saved) url.searchParams.set('draft_id', slot.saved.form_draft_id); else url.searchParams.delete('draft_id');
-      window.history.replaceState(window.history.state, '', url);
-      return true;
-    } catch (err) { failed(err); }
-    finally { operation.current = false; setBusy(false); }
-  }, [conflict, currentLoadFailed, saveSnapshot, failed]);
 
   const recordPreview = useCallback(async (runId: string) => {
     const next = saved.current;
@@ -630,7 +585,7 @@ export function useAuthoringForm() {
 
   useAuthoringLeaveGuard(dirty);
 
-  return { form, draft, prepared, reviewed, setReviewed, generated, generationAttempt, generationStale, previewRunId, generate, recordPreview, change, switchMode, switchCreationRoute, adoptAssistEdit, dirty, busy, loading, loadFailedId, loadErrorCode: loadFailure?.code, currentLoadFailed, error, tableChecksRequired, conflict, pendingDeletes, load, receiveSaved, save, prepare,
+  return { form, draft, prepared, reviewed, setReviewed, generated, generationAttempt, generationStale, previewRunId, generate, recordPreview, change, switchCreationRoute, adoptAssistEdit, dirty, busy, loading, loadFailedId, loadErrorCode: loadFailure?.code, currentLoadFailed, error, tableChecksRequired, conflict, pendingDeletes, load, receiveSaved, save, prepare,
     editQuestions, confirmQuestion, confirmQuestionGroup, confirmQuestionShape, completeQuestions, questionErrorIds, recordAdopting, startRecordForm, startDescriptionForm, confirmWritingShape,
     getEditEpoch: () => epoch.current };
 }

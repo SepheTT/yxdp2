@@ -50,18 +50,9 @@ class RouterSurfaceTests(unittest.TestCase):
         self.assertEqual(
             surface,
             sorted([
-                ("/workflow-v2/resource-catalog", "GET"),
-                ("/workflow-v2/skills/{skill_id}/versions/{version_id}/call-contract", "GET"),
-                ("/workflow-v2/skills/{skill_id}/versions/{version_id}/cards", "GET"),
-                ("/workflow-v2/skills/{skill_id}/versions/{version_id}/cards", "PUT"),
-                ("/workflow-v2/skills/{skill_id}/versions/{version_id}/draft", "GET"),
-                ("/workflow-v2/skills/{skill_id}/versions/{version_id}/draft", "PUT"),
+                # The old canvas routes retired (Batch 2); only the read-only test history stays.
                 ("/workflow-v2/skills/{skill_id}/versions/{version_id}/test-runs", "GET"),
                 ("/workflow-v2/test-runs/{run_id}/events", "GET"),
-                ("/workflow-v2/skills/{skill_id}/versions/{version_id}/resume-plan", "GET"),
-                ("/workflow-v2/skills/{skill_id}/versions/{version_id}/publish-readiness", "GET"),
-                ("/workflow-v2/skills/{skill_id}/versions/{version_id}/publish-result", "GET"),
-                ("/workflow-v2/skills/{skill_id}/upgrade-from-v1", "POST"),
             ]),
         )
 
@@ -75,16 +66,6 @@ class RouterSurfaceTests(unittest.TestCase):
                 api._require_enabled()
         self.assertEqual(caught.exception.status_code, 404)
         self.assertEqual(caught.exception.detail, "workflow_v2_disabled")
-
-    def test_autosave_request_rejects_unknown_fields(self):
-        from pydantic import ValidationError
-
-        with self.assertRaises(ValidationError):
-            api.WorkflowV2DraftAutosaveRequest(
-                expected_draft_etag_hash="abc",
-                workflow_definition={},
-                frozen_dependencies={"knowledge_scopes": {}},
-            )
 
 
 class ResourceCatalogTests(unittest.TestCase):

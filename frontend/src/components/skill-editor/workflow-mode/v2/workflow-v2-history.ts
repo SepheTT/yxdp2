@@ -1,5 +1,5 @@
 /**
- * Read-only projection of a published V2 Workflow while the feature flag is off.
+ * Read-only projection of a published V2 Workflow (old canvas retired, or feature flag off).
  *
  * The freeze is explicit: with the flag off, create / edit / test / publish /
  * run are all fail-closed, but an already published V2 stays *readable*, and a
@@ -98,6 +98,9 @@ export const READ_ONLY_HISTORY_COPY = {
   // Same sentence the dispatcher froze, so the two surfaces cannot drift.
   unavailable: WORKFLOW_V2_DISABLED_MESSAGE,
   readable: "已发布的版本仍可在这里查看。",
+  // The old flow canvas retired: published flows still run; their steps are view-only here.
+  retired: "旧的流程编辑页已停用，已发布的流程照常运行。",
+  retiredReadable: "这里只能查看各版本的步骤；要做新的批量、逐段或分步处理，请用新建技能。",
   noVersions: "这个流程还没有已发布的版本可以查看。",
   stepsTitle: "步骤",
   resourcesTitle: "本版本使用的资源",

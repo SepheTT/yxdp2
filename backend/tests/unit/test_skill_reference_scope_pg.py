@@ -82,14 +82,10 @@ class ReferenceScopePGTests(unittest.TestCase):
         # The fixture's single-file drafts are workflow children (independent ones are
         # retired); a revision fork stays on that still-editable path.
         with self.connection() as conn:
-            from psycopg.types.json import Jsonb
-            from app.schemas.authoring_form import WorkflowFormInput
-            parent = forms.create_form(conn, create_request_id=str(uuid4()), form=WorkflowFormInput(
-                mode='workflow', name='固定流程', cards={'schema_version': 'workflow_cards/v1', 'form_revision': 0,
-                'steps': [{'step_id': 'review', 'description': '检查'}]}), user_id=self.user, is_admin=True)
-            context = dict(state='pending', child_form_draft_id=draft['form_draft_id'])
-            conn.execute('UPDATE authoring_form_drafts SET generation_json=%s WHERE form_draft_id=%s',
-                         (Jsonb(dict(workflow_return_contexts={'review': context})), parent['form_draft_id']))
+            # Old flows are stored data only now (Batch 2); the pending context keeps the child editable.
+            from tests.unit.legacy_workflow_fixture import insert_legacy_workflow
+            insert_legacy_workflow(conn, owner=self.user, contexts={'review': dict(
+                state='pending', child_form_draft_id=draft['form_draft_id'])})
             return forms.get_form(conn, form_draft_id=draft['form_draft_id'], user_id=self.user, is_admin=True)
 
     def revise(self, result, ids):

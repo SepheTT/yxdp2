@@ -2,7 +2,7 @@ import type { CapabilityLibraryItem } from './api';
 
 export function capabilityEditorLabel(authoring: CapabilityLibraryItem['authoring']): string {
   return ({ form: '创建能力表单',
-    workflow_v2: '流程画布', package_report: '能力包管理', none: '无法编辑' })[authoring.editor_kind];
+    workflow_v2: '流程历史（只读）', package_report: '能力包管理', none: '无法编辑' })[authoring.editor_kind];
 }
 export function capabilityEditorBlockedLabel(reason?: string | null): string | null {
   return ({content_release_managed: '这个能力由「内容发布」统一管理。请在最初创建它的平台修改，再发布新版。',

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { FileText, X } from "lucide-react";
 import { Header } from "@/components/layout/header";
@@ -17,10 +17,7 @@ import { availabilityBadge } from "@/lib/document-availability";
 import { AssetRoleDialog, type UploadedAsset } from "./AssetRoleDialog";
 import { AttachedMaterials } from "./AttachedMaterials";
 import { DescribeFirst } from "./DescribeFirst";
-import { ApiRequestError } from "@/lib/api";
-import { BatchFlowCards, BatchSummaryHint } from "./BatchFlowCards";
-import { BatchFlowTrialPanel } from "./BatchFlowTrialPanel";
-import { emptyWorkflowForm } from "./workflow-cards/workflow-form-model";
+import { BatchSummaryHint } from "./BatchFlowCards";
 import { DirectoryPreview } from "./DirectoryPreview";
 import { NewAuthoringWorkspace } from "./NewAuthoringWorkspace";
 import { WRITING_WORKSPACE_KEY } from "./writing-workspace-ui";
@@ -31,13 +28,10 @@ import type { TrialReadback } from "./TrialResult";
 import { SectionFields } from "./SectionFields";
 import { assetName, mainAssetRoles, materialCopy, processingOptions, referenceAssetRole, sections, emptyForm } from "./form-content";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { normalizeStudioReturnHref, workflowChildFormHref, workflowParentFormHref, workflowCardEditingHref } from "@/lib/skill-studio-navigation";
-import { WorkflowCardForm } from "./workflow-cards/WorkflowCardForm";
-import { WorkflowCardDraftPreview } from "./workflow-cards/WorkflowCardDraftPreview";
+import { normalizeStudioReturnHref, workflowParentFormHref } from "@/lib/skill-studio-navigation";
 import { useWorkflowReturn } from "./workflow-cards/use-workflow-return";
 import { formError, hasTableChecksIssue, useAuthoringForm } from "./use-authoring-form";
 import { useAuthoringAnalysis } from "./use-authoring-analysis";
-import { AnalysisPanel } from "./AnalysisPanel";
 import { ShapeConfirm } from "./ShapeConfirm";
 import { DecisionSource } from "./DecisionSource";
 import { DecisionRules } from "./DecisionRules";
@@ -49,12 +43,10 @@ import { trialChecklist, TrialRounds } from "./TrialRounds";
 import type { StartedTrial } from "./TrialCompare";
 import type { AuthoringAssist, ReviewEdit } from "@/lib/api";
 
-import { WorkflowSavedCardPage } from "./workflow-cards/WorkflowSavedCardPage";
 import { QuestionnaireWorkspace } from "./QuestionnaireWorkspace";
 import { LightQuestionnaireWorkspace } from "./LightQuestionnaireWorkspace";
 import { CreationPlanCard } from "./CreationPlanCard";
 import { entrySuggestion } from "./authoring-entry-model";
-import { AuthoringResultPreview } from "./AuthoringResultPreview";
 import { getAuthoringBridgeAvailability, listSkillVersions } from "@/lib/api";
 import {WritingRequirementsWorkspace, writingKey, writingShape, writingSourcePriorities} from './WritingRequirementsWorkspace';
 
@@ -70,12 +62,11 @@ function recordCreationIntent(result: AuthoringFormTextDraft, text: string) {
   return intent.kind;
 }
 
-export function FormPage({ savedVersion }: { savedVersion?: { skillId: string; versionId: string } }) {
+export function FormPage() {
   const params = useSearchParams();
-  return savedVersion ? <WorkflowSavedCardPage key={`${savedVersion.skillId}:${savedVersion.versionId}`} {...savedVersion} /> : <FormEntryPage key={params.get('workflow_context') || 'root'} />;
+  return <FormEntryPage key={params.get('workflow_context') || 'root'} />;
 }
 function FormEntryPage() {
-  const router = useRouter();
   const state = useAuthoringForm();
   const params = useSearchParams();
   const restoreSkillId = params.get("skill_id");
@@ -122,28 +113,10 @@ function FormEntryPage() {
   const [reorganization, setReorganization] = useState<{ draftId?: string; text: string; result: AuthoringFormTextDraft } | null>(null);
   const [filled, setFilled] = useState<{ empty: string[]; fallback: AuthoringFormTextDraft["fallback_reason"]; multiStep: boolean; text: string } | null>(null);
   const [publishedVersion, setPublishedVersion] = useState<string | null>(null);
-  const childGenerated = state.generationStale || state.dirty ? null : state.generated;
-  const childSkillId = childGenerated?.skill_id;
-  const childVersionId = childGenerated?.version_id;
-  const isWorkflowChild = !!params.get('workflow_context');
-  const publicationRead = useRef(0);
   const updatePublication = useCallback((id: string, published: boolean) => {
-    publicationRead.current++;
     setPublishedVersion(current => published ? id : current === id ? null : current);
   }, []);
   const [step, setStep] = useState<AbilityStep>(1);
-  useEffect(() => {
-    if (!isWorkflowChild || !childSkillId || !childVersionId) return;
-    let live = true;
-    const read = ++publicationRead.current;
-    const report = (published: boolean) => {
-      if (live && read === publicationRead.current) updatePublication(childVersionId, published);
-    };
-    void listSkillVersions(childSkillId).then(versions => {
-      report(versions.some(v => v.skill_version_id === childVersionId && v.is_published));
-    }).catch(() => report(false));
-    return () => { live = false; };
-  }, [isWorkflowChild, childSkillId, childVersionId, step, updatePublication]);
   const [shapeTab, setShapeTab] = useState('rules');
   const [assist, setAssist] = useState<AuthoringAssist>({});
   const [needRecheck, setNeedRecheck] = useState(false);
@@ -161,7 +134,7 @@ function FormEntryPage() {
     startedBlank.current = !params.get("draft_id") && !(params.get("skill_id") && params.get("version_id"));
     newEntrySession.current = startedBlank.current;
   }, []);
-  const returning = useWorkflowReturn(state.draft, state.save, href => router.push(href), updatePublication);
+  const returning = useWorkflowReturn();
   const { form, prepared, busy, loading, dirty, conflict } = state;
   const analysis = useAuthoringAnalysis(form, state.draft, dirty);
   const [ruleFocus,setRuleFocus]=useState<{id:string;seq:number}|null>(null);
@@ -188,7 +161,7 @@ function FormEntryPage() {
   const trialRef = useRef<HTMLDivElement>(null);
   const uploadRef = useRef<HTMLInputElement>(null);
   const formRef = useRef(form); formRef.current = form;
-  const disabled = loading || conflict || !!state.loadFailedId || publishing || returning.busy || state.recordAdopting;
+  const disabled = loading || conflict || !!state.loadFailedId || publishing || state.recordAdopting;
   const workflow = form.mode === "workflow";
   const writing = !workflow && form.creation_intent?.kind === "writing";
   // A skill the form did not build (e.g. imported): one prose box, its runtime settings are kept.
@@ -272,12 +245,11 @@ function FormEntryPage() {
     }
     const resolvingClarification = current.mode !== "workflow" && current.creation_intent?.kind === "clarify";
     const firstTransfer = !!questionnaireSourceId && entry?.route === null && !entry.suggestion;
-    if (entry?.route || (current.mode === "workflow" && current.batch_plan && !firstTransfer) ||
-        (entry?.suggestion && !resolvingClarification)) {
+    if (entry?.route || (entry?.suggestion && !resolvingClarification)) {
       setReorganization({ draftId: state.draft?.form_draft_id, text, result });
       setRecordChoice(null); setFilled(null);
-      // The chapter and workflow-card editors do not have the ordinary seven-field review.
-      if (!writing && (current.mode !== "workflow" || current.batch_plan)) {
+      // The chapter editor does not have the ordinary seven-field review.
+      if (!writing) {
         setDescribing(false); setStep(2);
       }
       return;
@@ -315,21 +287,12 @@ function FormEntryPage() {
     }
     setRecordChoice(null);
     const authoring_entry = {original_text: text, route: null, suggestion: entrySuggestion(result)};
-    if (current.mode === 'workflow') {
-      const plan = current.batch_plan;
-      const suggestion = result.batch_plan?.object_kind === plan?.object_kind ? result.batch_plan : undefined;
-      state.change({...current, ...initialSections,
-        ...(result.name && (!current.name.trim() || current.name === "未命名流程") ? {name: result.name} : {}),
-        ...(plan && {batch_plan: {...plan, ...suggestion, original_text: text,
-          child_query: suggestion?.child_query || initialSections.purpose.slice(0, 4000)}}),
-        authoring_entry: {...authoring_entry, route: plan ? 'batch' : 'workflow'}});
-    } else {
-      const processing = firstTransfer ? current.processing ?? 'material'
-        : result.batch_plan?.object_kind === "encounter" ? "encounter" : result.processing;
-      state.change({...current, ...initialSections, processing,
-        ...(result.name && (!current.name.trim() || current.name === "未命名能力") ? {name: result.name} : {}),
-        authoring_entry: {...authoring_entry, route: processing}});
-    }
+    if (current.mode === 'workflow') return;
+    const processing = firstTransfer ? current.processing ?? 'material'
+      : result.batch_plan?.object_kind === "encounter" ? "encounter" : result.processing;
+    state.change({...current, ...initialSections, processing,
+      ...(result.name && (!current.name.trim() || current.name === "未命名能力") ? {name: result.name} : {}),
+      authoring_entry: {...authoring_entry, route: processing}});
     setFilled({empty: sections.filter(item => result.empty_sections.includes(item.key)).map(item => item.title),
       fallback: result.fallback ? result.fallback_reason || 'quote_unlocated' : null, multiStep: result.multi_step, text});
     const saved = await state.save();
@@ -348,7 +311,7 @@ function FormEntryPage() {
     state.receiveSaved(next);
   }
 
-  async function transferWorkspace(text: string, name: string, current: AbilityAuthoringFormInput) {
+  async function transferWorkspace(text: string, name: string, current: Pick<AuthoringFormCommonInput, "assets" | "basis_file_ids">) {
     if (workspaceTransferActive.current) return;
     workspaceTransferActive.current = true;
     setTransferring(true);
@@ -401,41 +364,38 @@ function FormEntryPage() {
       setTransferring(false);
     }
   }
-  async function changeCreationRoute(route: "single" | "batch") {
+  async function changeCreationRoute(route: "single") {
     if (await state.switchCreationRoute(route)) {
       newEntrySession.current=false;
       setRecordChoice(null); setFilled(null); setReorganization(null); setDescribing(false); setStep(2);
     }
   }
-  function routeSwitch(route: "single" | "batch") {
-    const label = route === "single" ? "单份" : "批量";
-    return <div className="flex flex-wrap items-center gap-2">
-      <Button variant="outline" size="sm" disabled={disabled || busy} onClick={() => void changeCreationRoute(route)}>改做{label}</Button>
-      <p className="text-sm text-muted-foreground">会另建一份{label}稿，当前稿保留在草稿列表。</p>
-    </div>;
+  // Batch work is created in the new workspace from the author's original words.
+  async function transferBatch() {
+    const current = formRef.current;
+    if (current.mode === "workflow") return;
+    const text = current.authoring_entry?.original_text || current.authoring_questions?.original_requirement || current.purpose;
+    if (text.trim()) await transferWorkspace(text, current.name, current);
   }
-  function suggestionFor(key: AuthoringFormSectionKey | "name" | "child_query" | "summary_requirement") {
+  const batchSwitch = <div className="flex flex-wrap items-center gap-2">
+    <Button variant="outline" size="sm" disabled={disabled || busy || transferring} onClick={() => void transferBatch()}>改做批量</Button>
+    <p className="text-sm text-muted-foreground">会在新建技能里另建一份批量稿，当前稿保留在草稿列表。</p>
+    {transferError && <p role="alert" className="w-full text-sm">{transferError}</p>}
+  </div>;
+  // Multi-step work moved from the retired flow mode to the new workspace.
+  const multiStepNote = <p role="note" className="rounded-md border p-4 text-sm">你的描述像是要分几步做，可以到新建技能里分步做（你写的描述会一起带过去）。
+    <button type="button" className="ml-1 underline" disabled={transferring} onClick={() => {
+      const current = formRef.current;
+      if (current.mode !== "workflow" && current.authoring_entry?.original_text.trim()) void transferWorkspace(current.authoring_entry.original_text, current.name, current);
+    }}>去新建技能分步做</button>{transferError && <span role="alert" className="ml-1">{transferError}</span>}</p>;
+  function suggestionFor(key: AuthoringFormSectionKey | "name") {
     if (!proposed) return null;
-    const batch = form.mode === "workflow" ? form.batch_plan : null;
-    const planField = key === "child_query" || key === "summary_requirement";
-    const text = planField
-      ? batch && proposed.batch_plan?.object_kind === batch.object_kind ? proposed.batch_plan[key] : undefined
-      : key === "name" ? proposed.name : proposed.sections[key];
-    if (!text?.trim() || text === (planField ? batch?.[key] : form[key])) return null;
+    const text = key === "name" ? proposed.name : proposed.sections[key];
+    if (!text?.trim() || text === form[key]) return null;
     return <div className="space-y-2 rounded-md bg-secondary p-3 text-sm">
       <p>按新原话整理的建议</p><p className="whitespace-pre-wrap break-words">{text}</p>
-      <Button type="button" size="sm" variant="outline" disabled={disabled || busy} onClick={() => {
-        const latest = formRef.current;
-        if (planField) {
-          if (latest.mode === "workflow" && latest.batch_plan) {
-            state.change({...latest, batch_plan: {...latest.batch_plan, [key]: text, confirmed: false}});
-          }
-        } else update({[key]: text});
-      }}>采用建议</Button>
+      <Button type="button" size="sm" variant="outline" disabled={disabled || busy} onClick={() => update({[key]: text})}>采用建议</Button>
     </div>;
-  }
-  function switchToWorkflow() {
-    void state.switchMode("workflow").then(changed => { if (changed) { setDescribing(false); setStep(2); } });
   }
   function update(next: Partial<AuthoringFormCommonInput> & Partial<Pick<AbilityAuthoringFormInput, "processing" | "record_variant" | "focus_scope_label" | "body" | "show_normal_items" | "batch_report" | "table_columns">>) {
     const merged = { ...formRef.current, ...next, ...(next.processing === "document" ? { operation: undefined } : {}),
@@ -532,9 +492,7 @@ function FormEntryPage() {
   const draftStepBlocked = busy || disabled || uploading || pending.length > 0 || missing.length > 0 || shapeMissing || decisionMissing || (readyToGenerate
     && (!!prepared?.issues.length || (!workflow && (analysis.mustFix || prepared?.checks_status !== "empty" && !state.reviewed))));
   function runDraftStep() {
-    return readyToGenerate ? state.generate().then(result => {
-      if (result && workflow) router.push(workflowCardEditingHref(result.skill_id, result.version_id));
-    }) : state.prepare();
+    return readyToGenerate ? state.generate() : state.prepare();
   }
 
   const referenceScope = state.draft?.reference_scope;
@@ -623,13 +581,12 @@ function FormEntryPage() {
     const nav = <StepNav step={showDescribe ? 1 : step} states={stepStates} notes={stepNotes} hasRules={hasRules}
       onOpen={target => { if (!state.recordAdopting && state.draft && (!showDescribe || entry?.suggestion || entry?.route)) { setDescribing(false); setStep(target); } }} />;
     if (showDescribe) return <>{nav}{describeCard()}</>;
-    if (step === 1) return <>{nav}{childReturn}{saveFailed}<DescribeSettings mode={modeTabs} name={nameCard} processing={processingCard} basis={basisField()} materials={materialsCard()} onNext={() => setStep(2)} /></>;
+    if (step === 1) return <>{nav}{childReturn}{saveFailed}<DescribeSettings mode={null} name={nameCard} processing={processingCard} basis={basisField()} materials={materialsCard()} onNext={() => setStep(2)} /></>;
     if (step === 2) return <>{nav}{childReturn}{saveFailed}{planCard}
       {form.mode !== "workflow" && !workflowChild && entry?.original_text && (form.processing === "encounter" || form.processing === "table") &&
-        routeSwitch("batch")}
-      {filled?.multiStep && !entry?.suggestion?.batch_plan && <p role="note" className="rounded-md border p-4 text-sm">你的描述像是要分几步做，可以改用流程模式（你写的描述会一起带过去）。
-        <button type="button" className="ml-1 underline" onClick={switchToWorkflow}>改用流程模式</button></p>}
-      <details className="rounded-md border p-3"><summary className="cursor-pointer text-sm">名称和材料类型</summary><div className="mt-3 space-y-4">{modeTabs}{nameCard}{processingCard}</div></details>
+        batchSwitch}
+      {filled?.multiStep && !entry?.suggestion?.batch_plan && multiStepNote}
+      <details className="rounded-md border p-3"><summary className="cursor-pointer text-sm">名称和材料类型</summary><div className="mt-3 space-y-4">{nameCard}{processingCard}</div></details>
       {abilityProcessing === "document" && <Card role="region" aria-label="要整理的文档">
         <CardHeader><CardTitle className="text-base">要整理的文档（必选）</CardTitle></CardHeader>
         <CardContent className="space-y-3">
@@ -699,14 +656,6 @@ function FormEntryPage() {
       <StepFooter back={{ label: "回到 ③ 看结果样子", onClick: () => setStep(3) }} /></>;
   }
 
-  const modeTabs = !preserved && <Tabs value={workflow ? "workflow" : "ability"} onValueChange={mode => {
-    void state.switchMode(mode as "ability" | "workflow").then(changed => { if (changed) setStep(mode === 'workflow' ? 2 : 1); });
-  }}>
-        <TabsList className="grid h-auto w-full grid-cols-2 sm:max-w-lg">
-          <TabsTrigger value="ability" disabled={busy || disabled || uploading || pending.length > 0}>能力 · 做一件事</TabsTrigger>
-          <TabsTrigger value="workflow" disabled={busy || disabled || uploading || pending.length > 0 || !!returning.childContext}>流程 · 串几个步骤</TabsTrigger>
-        </TabsList>
-      </Tabs>;
   const processingCard = !workflow && !preserved && <Card><CardHeader><CardTitle className="text-base">处理什么</CardTitle><p className="text-sm text-muted-foreground">先选这次工作面对的材料，原文由你填写。</p></CardHeader>
         <CardContent className="space-y-4">
           <div role="radiogroup" aria-label="处理什么" className="grid min-w-0 gap-3 md:grid-cols-4">
@@ -762,17 +711,12 @@ function FormEntryPage() {
         asset_operations: [...(current.asset_operations || []), { operation_id: crypto.randomUUID(), action: "add", file_id: fileId }] }); }}
       onOperations={asset_operations => { const current = formRef.current; if (current.mode !== "workflow") state.change({ ...current, asset_operations }); }} />;
   }
-  const directoryCard = workflow ? <WorkflowCardDraftPreview form={form} prepared={prepared} onFocus={(stepId, field) => {
-            setStep(2);
-            const control = field?.startsWith("inputs.") ? `input-${field.slice(7)}` : field === "skill_ref" ? "skill" : field;
-            const target = stepId ? document.getElementById(`step-${stepId}-${control || ""}`) || document.getElementById(`step-${stepId}`)?.querySelector<HTMLElement>("textarea,button") : document.getElementById(field === "output_fields" ? "workflow-output-primary" : field === "name" ? "ability-name" : `form-${field || "purpose"}`);
-            window.setTimeout(() => { target?.scrollIntoView({ block: "center", behavior: "smooth" }); target?.focus(); }, 0);
-          }} /> : <DirectoryPreview form={form} prepared={prepared} names={names} busy={busy} disabled={disabled} onPreview={openPreview} />;
+  const directoryCard = <DirectoryPreview form={form as AbilityAuthoringFormInput} prepared={prepared} names={names} busy={busy} disabled={disabled} onPreview={openPreview} />;
   const issuesCard = !!prepared?.issues.length && <Card><CardHeader><CardTitle className="text-base">需要核对</CardTitle></CardHeader><CardContent className="space-y-3 text-sm">
             {prepared.issues.map((issue, index) => <p key={index} className="break-words">{"message_template" in issue ? issue.message_template : "流程卡片需要调整，请检查后重新核对。"}</p>)}</CardContent></Card>;
   const canChooseTrialBasis = !disabled && !busy && !uploading && (!preserved || preserved.reference_editable);
   const renderTrialBlock = (localStale = false, chooseWritingBasis?: () => void) => !workflow && state.generated && <div ref={trialRef} id="authoring-trial" tabIndex={-1} className="scroll-mt-20 outline-none">{!writing && trialContract.current?.scoped ? <TrialPanel key={`${state.draft?.form_draft_id}:${state.generated.version_id}:${state.generationAttempt}`} version={state.generated} form={form} files={files}
-        revision={state.draft?.revision || 0} onNotesChange={notes => update({ notes })} stale={state.generationStale || dirty || pending.length > 0 || uploading} previewRunId={state.previewRunId} recordPreview={state.recordPreview} disabled={loading || conflict || !!state.loadFailedId || busy} onPublishingChange={setPublishing} onPublished={async id => { updatePublication(id, true); if (returning.childContext) await returning.finish("complete", id); }} /> : <TrialCompare formDraftId={state.draft?.form_draft_id} revision={state.draft?.revision} key={`${state.draft?.form_draft_id}:${state.generated.version_id}:${state.generationAttempt}`} version={state.generated} form={form} files={files}
+        revision={state.draft?.revision || 0} onNotesChange={notes => update({ notes })} stale={state.generationStale || dirty || pending.length > 0 || uploading} previewRunId={state.previewRunId} recordPreview={state.recordPreview} disabled={loading || conflict || !!state.loadFailedId || busy} onPublishingChange={setPublishing} onPublished={async id => { updatePublication(id, true); }} /> : <TrialCompare formDraftId={state.draft?.form_draft_id} revision={state.draft?.revision} key={`${state.draft?.form_draft_id}:${state.generated.version_id}:${state.generationAttempt}`} version={state.generated} form={form} files={files}
         stale={state.generationStale || dirty || pending.length > 0 || uploading || localStale}
         regenerate={ability ? { ready: true, blocked: busy || disabled || writing && (!shapeConfirmed || dirty || localStale || uploading || pending.length > 0), run: generateTrialVersion } : { ready: readyToGenerate, blocked: draftStepBlocked, run: runDraftStep }}
         onTrialStarted={ability ? trial => addTrial.current?.(trial) : undefined}
@@ -784,18 +728,17 @@ function FormEntryPage() {
         } : undefined}
         checklist={[...(shapeRequired ? [shapeConfirmed ? "✓ 结果样子已确认" : "! 请先到 ③ 确认结果样子"] : []), writing ? "✓ 本次病历事实保留原文出处" : form.basis_file_ids.length ? `✓ 依据资料已选 ${form.basis_file_ids.length} 份` : "",
           ...skippedItems.map(item => `! 第 ${item.no} 条建议你选了先不管：${item.skip || item.text}`),
-          ...(ability && !writing ? trialChecklist(assist, trialVersionId) : [])]} previewRunId={state.previewRunId} recordPreview={state.recordPreview} disabled={loading || conflict || !!state.loadFailedId || busy} onPublishingChange={setPublishing} onPublished={returning.childContext ? async id => { updatePublication(id, true); await returning.finish("complete", id); } : undefined}
-          onPublishedChange={isWorkflowChild ? undefined : value => updatePublication(state.generated!.version_id, value)} />}</div>;
+          ...(ability && !writing ? trialChecklist(assist, trialVersionId) : [])]} previewRunId={state.previewRunId} recordPreview={state.recordPreview} disabled={loading || conflict || !!state.loadFailedId || busy} onPublishingChange={setPublishing}
+          onPublishedChange={value => updatePublication(state.generated!.version_id, value)} />}</div>;
   const trialBlock = renderTrialBlock();
-  const childReturn = <>{returning.childContext && <Card><CardContent className="space-y-3 pt-6"><p className="text-sm">为原流程创建能力。生成后仍是未发布稿；发布成功后回填原来的那一步。</p>
-        <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy || disabled || uploading || pending.length > 0 || !returning.parent} onClick={() => void returning.finish("cancel")}>取消新建并返回流程</Button>
-          {childGenerated && publishedVersion === childGenerated.version_id && <Button variant="outline" disabled={busy || disabled || uploading || pending.length > 0 || dirty || !returning.parent} onClick={() => void returning.finish("complete", state.generated!.version_id)}>已发布，返回流程</Button>}
-          <Button variant="outline" asChild><a href={workflowParentFormHref(returning.childContext.parentId)}>回原流程查看</a></Button>
-          {!returning.parent && <Button variant="outline" disabled={returning.busy} onClick={returning.retry}>重新读取原流程</Button>}
-        </div></CardContent></Card>}
-      {returning.error && <p role="alert" className="rounded-md border p-4 text-sm">{returning.error}</p>}</>;
-  const nameCard = <Card><CardContent className="pt-6"><label htmlFor="ability-name" className="mb-2 block text-sm font-medium">{workflow ? "流程名称" : "能力名称"}</label>
-            <Input id="ability-name" readOnly={disabled || !!preserved} value={form.name === (workflow ? "未命名流程" : "未命名能力") ? "" : form.name} onChange={event => { if (!disabled) update({ name: event.target.value }); }} placeholder={workflow ? "未命名流程" : "未命名能力"} />
+  // The old flow this ability was started from is read-only now: the ability can
+  // still be generated and published on its own, but no longer fills that step.
+  const childReturn = returning.childContext && <Card><CardContent className="space-y-3 pt-6">
+        <p className="text-sm">原流程已改为只读，这个能力可以单独生成和发布，但不会再回填到原流程。</p>
+        <Button variant="outline" asChild><a href={workflowParentFormHref(returning.childContext.parentId)}>回原流程查看</a></Button>
+      </CardContent></Card>;
+  const nameCard = <Card><CardContent className="pt-6"><label htmlFor="ability-name" className="mb-2 block text-sm font-medium">能力名称</label>
+            <Input id="ability-name" readOnly={disabled || !!preserved} value={form.name === "未命名能力" ? "" : form.name} onChange={event => { if (!disabled) update({ name: event.target.value }); }} placeholder="未命名能力" />
             <p className="mt-2 text-xs text-muted-foreground">可以先保存原文，以后再补齐。</p>{suggestionFor("name")}</CardContent></Card>;
   // Autosave stops after a failed save; the four screens have no save button, so say so and offer one.
   const saveFailed = dirty && !busy && !!state.error && !conflict && <p role="status" className="flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm">
@@ -819,11 +762,11 @@ function FormEntryPage() {
         }
         const current = formRef.current;
         if (text.trim() && !current.authoring_entry?.route && !current.authoring_entry?.suggestion && !current.purpose) {
-          const route = current.mode === 'workflow' ? current.batch_plan ? 'batch' : 'workflow'
+          const route = current.mode === 'workflow' ? 'workflow'
             : questionnaireSourceId ? current.processing ?? 'material' : 'material';
           state.change({...current, purpose: text, authoring_entry: {original_text: text, route}});
         }
-        setDescribing(false); setStep(text.trim() || workflow ? 2 : 1); onContinue?.();
+        setDescribing(false); setStep(text.trim() ? 2 : 1); onContinue?.();
       }}
       skipDisabled={!!clarification && clarification.text === (formRef.current.authoring_entry?.original_text || '')}
       guidance={<>{clarification && clarification.text === entry?.original_text && <div className="space-y-3 rounded-md border p-4 text-sm">
@@ -834,11 +777,11 @@ function FormEntryPage() {
         <Button variant="outline" disabled={disabled || transferring} onClick={() => void transferWriting(writingTransfer.description)}>去新建报告</Button>
       </div>}
       {transferError && <p role="alert">{transferError}</p>}
-      {proposed && (writing || workflow && !form.batch_plan) && [{key: "name" as const, title: "名称"}, ...sections].map(({key, title}) => {
+      {proposed && writing && [{key: "name" as const, title: "名称"}, ...sections].map(({key, title}) => {
         const suggestion = suggestionFor(key);
         return suggestion && <section key={key}><p className="mb-1 text-sm font-medium">{title}</p>{suggestion}</section>;
       })}</>} />
-      {workflow && state.error && <p role="alert">{state.error}</p>}{uploadError && <p role="alert">{uploadError}</p>}</>;
+      {uploadError && <p role="alert">{uploadError}</p>}</>;
   }
   async function openRecordEntry(text?: string) {
     if (entryTransition.current || disabled) return;
@@ -890,10 +833,14 @@ function FormEntryPage() {
   // Do not mount a legacy editor before the persisted opt-in marker is known.
   // Its catalog/review effects would otherwise run during the first paint.
   if (state.draft?.workspace) return <NewAuthoringWorkspace initial={state.draft} key={state.draft.form_draft_id} />;
-  // An old draft written before the original-words entry keeps its seven columns.
-  const legacyOriginal = entry?.original_text?.trim() ? entry.original_text : sections.filter(({ key }) => form[key].trim())
-    .map(({ key, title }) => `${title}\n${form[key].trim()}`).join("\n\n");
-  if (state.draft?.legacy_authoring_read_only && form.mode === "ability") return <>
+  // An old draft written before the original-words entry keeps its seven columns;
+  // an old flow or batch draft also keeps its plan words and step descriptions.
+  const legacyColumns = sections.filter(({ key }) => form[key].trim()).map(({ key, title }) => `${title}\n${form[key].trim()}`);
+  const legacySteps = form.mode === "workflow" ? (form.cards?.steps || []).map(step => step.description.trim()).filter(Boolean) : [];
+  const legacyOriginal = entry?.original_text?.trim() ? entry.original_text
+    : form.mode === "workflow" && form.batch_plan?.original_text?.trim() ? form.batch_plan.original_text
+    : [...legacyColumns, ...(legacySteps.length ? [`步骤\n${legacySteps.map((text, index) => `${index + 1}. ${text}`).join("\n")}`] : [])].join("\n\n");
+  if (state.draft?.legacy_authoring_read_only) return <>
     <Header breadcrumbs={[{ label: "能力", href: returnTo }, { label: "旧草稿" }]} />
     <Main className="space-y-4">
       <h1 className="text-page-title">{form.name}</h1>
@@ -932,7 +879,7 @@ function FormEntryPage() {
   </>;
   if (!workflow && form.authoring_questions?.schema_version === 'authoring_questions/v3'&&!showDescribe) return <>
     <LightQuestionnaireWorkspace key={state.draft?.form_draft_id} state={state} returnTo={returnTo} recordOnly={recordEntry || form.processing === 'encounter'}
-      onReviseRequirement={reviseRequirement} onBatch={() => changeCreationRoute("batch")} onSingle={() => changeCreationRoute("single")}
+      onReviseRequirement={reviseRequirement} onBatch={transferBatch} onSingle={() => changeCreationRoute("single")}
       onLoad={id => {newEntrySession.current=false;setRecordEntry(false);setDescribing(false);void state.load(id);}} />
     {commonPortals}
   </>;
@@ -960,29 +907,12 @@ function FormEntryPage() {
     </details>}
     {notices.batch_summary_candidate && <BatchSummaryHint text={notices.batch_summary_candidate} />}
   </div>;
-  if (showDescribe && workflow) return <><Header breadcrumbs={[{label: '能力', href: returnTo}, {label: '新建能力'}]} /><Main className="space-y-4">
-    {creationNotices}<StepNav step={1} states={stepStates} notes={stepNotes} onOpen={setStep} />{describeCard()}{commonPortals}</Main></>;
-  if (workflow && form.batch_plan) return <><Header breadcrumbs={[{label: '能力', href: returnTo}, {label: '新建能力'}]} /><Main className="space-y-4">
-    <StepNav step={step} states={stepStates} notes={stepNotes} onOpen={setStep} />
-    {state.error && <p role="alert">{state.error}</p>}{saveFailed}{creationNotices}
-    {step === 1 ? describeCard() : step === 2 ? <>{planCard}{nameCard}{routeSwitch("single")}<BatchFlowCards form={form} disabled={disabled || busy} onChange={state.change}
-      suggestionFor={proposed ? suggestionFor : undefined} onCreateSingle={() => void returning.create('batch_single')} />
-      {returning.error && <p role="alert">{returning.error}</p>}<Button onClick={() => setStep(3)}>下一步：看结果样子</Button></>
-      : step === 3 ? <><AuthoringResultPreview batch /><p className="whitespace-pre-wrap">{form.batch_plan.summary_requirement}</p><Button onClick={() => setStep(4)}>下一步：试一试并发布</Button></>
-      : <>{prepared?.issues.map((issue, i) => <p role="alert" key={i}>{formError(new ApiRequestError(422, issue.code, issue.code))}</p>)}
-        <Button disabled={disabled || busy || !form.batch_plan.confirmed || !!form.batch_plan.unsupported_reason} onClick={() => void (async () => {
-          const fresh = await state.prepare(); if (fresh && !fresh.issues.length) await state.generate({prepared: fresh, reviewed: true});
-        })()}>{busy ? '正在准备…' : state.generated ? '按当前要求生成新试用版本' : '准备试用版本'}</Button>
-        {state.generated && !state.generationStale && <BatchFlowTrialPanel skillId={state.generated.skill_id} versionId={state.generated.version_id} plan={form.batch_plan} />}</>}
-    <Button variant="outline" disabled={disabled || busy} onClick={() => void state.save()}>保存，稍后继续</Button>{commonPortals}
-  </Main></>;
-
   return <>
     <Header breadcrumbs={[{ label: "能力", href: returnTo }, { label: revising ? '编辑能力' : "创建能力" }]} />
     <Main className="min-w-0">
       {creationNotices}
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><h1 className="text-xl font-semibold">{workflow ? "把几个能力串成流程" : revising ? '编辑能力' : "创建能力"}</h1><p className="mt-1 text-sm text-muted-foreground">{revising ? '修改后重新核对、生成、试跑与发布；生成会创建新版本，已发布版本保持不变。' : '把你的工作方法写下来，随时保存、回来继续。'}</p></div>
+        <div><h1 className="text-xl font-semibold">{revising ? '编辑能力' : "创建能力"}</h1><p className="mt-1 text-sm text-muted-foreground">{revising ? '修改后重新核对、生成、试跑与发布；生成会创建新版本，已发布版本保持不变。' : '把你的工作方法写下来，随时保存、回来继续。'}</p></div>
         <div className="flex flex-wrap gap-2"><Button asChild variant="ghost"><Link href={returnTo}>返回</Link></Button><Button variant="outline" disabled={busy || loading || uploading || pending.length > 0 || publishing} onClick={() => setResumeOpen(true)}>继续填写</Button></div>
       </div>
       {loading && <p role="status">正在加载保存的填写内容…</p>}
@@ -1011,38 +941,28 @@ function FormEntryPage() {
       <StepNav step={step} states={stepStates} notes={stepNotes} onOpen={setStep} />
       {step === 1 && entry ? describeCard() : null}
       {childReturn}
-      {workflow && state.draft && Object.values(state.draft.workflow_return_contexts || {}).filter(c => c.state === "pending" && form.cards.steps.some(s => s.step_id === c.step_id)).map(c => <Card key={c.context_id}><CardContent className="flex flex-wrap items-center gap-3 pt-6">
-        <p className="flex-1 text-sm">步骤 {form.cards.steps.findIndex(s => s.step_id === c.step_id) + 1} 的新能力尚未返回。</p>
-        <Button variant="outline" disabled={busy || disabled || dirty} onClick={() => router.push(workflowChildFormHref(state.draft!.form_draft_id, c.context_id, c.child_form_draft_id))}>继续创建这个能力</Button>
-      </CardContent></Card>)}
-      {filled && !workflow && <div role="note" aria-label="整理结果" className="flex flex-wrap items-start justify-between gap-3 rounded-md border p-4 text-sm">
+      {filled && <div role="note" aria-label="整理结果" className="flex flex-wrap items-start justify-between gap-3 rounded-md border p-4 text-sm">
         <div className="min-w-0 flex-1 space-y-1">
           <p>{filled.fallback === "model_failed" ? "暂时没能自动整理，原文已放进“用途”，请手动分到各栏。"
             : filled.fallback ? "没能自动分栏，原文已放进“用途”，请手动调整。" : `已按你的原话分到各栏，没有替你补写内容。${filled.empty.length ? `还没写到的栏目：${filled.empty.join("、")}。` : ""}`}</p>
-          {filled.multiStep && !entry?.suggestion?.batch_plan && <p>你的描述像是要分几步做，可以改用流程模式（你写的描述会一起带过去）。<button type="button" className="ml-1 underline" onClick={switchToWorkflow}>改用流程模式</button></p>}
         </div>
         <Button variant="ghost" size="sm" onClick={() => setFilled(null)}>知道了</Button>
       </div>}
-      {workflow && step === 2 && modeTabs}
-      <div style={workflow && step !== 2 ? {display:'none'} : undefined} className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-4">
           {nameCard}
           {preserved ? <PreservedBodyFields body={body} disabled={disabled} hasDirectory={preserved.runtime_mode === "deep_agent"}
             basis={preserved.reference_editable ? basisField() : undefined}
             basisNames={form.basis_file_ids.map(id => names[id] || "文件信息暂不可用")}
             onChange={body => update({ body })} /> : <SectionFields form={form} disabled={disabled} analysis={analysis}
-            stepsSlot={workflow ? <WorkflowCardForm analysis={analysis} cards={form.cards} disabled={disabled || busy || uploading || pending.length > 0} onChange={cards => state.change({ ...form, cards })} onCreateAbility={id => void returning.create(id)} /> : undefined} onChange={(key, value) => update({ [key]: value })}
+            onChange={(key, value) => update({ [key]: value })}
             checks={null} basis={basisField()} />}
-          {materialsCard({ note: workflow ? materialCopy.workflow : undefined, advanced: true })}
+          {materialsCard({ advanced: true })}
         </div>
         <aside className="min-w-0 space-y-4 lg:sticky lg:top-20">
-          {workflow && <AnalysisPanel state={analysis} disabled={busy || disabled || uploading || pending.length > 0} dirty={dirty} saved={!!state.draft} />}
-          {workflow ? step === 2 && directoryCard : <details className="rounded-md border p-4"><summary className="cursor-pointer text-sm">{materialCopy.generated}</summary><div className="mt-4">{directoryCard}</div></details>}
+          <details className="rounded-md border p-4"><summary className="cursor-pointer text-sm">{materialCopy.generated}</summary><div className="mt-4">{directoryCard}</div></details>
         </aside>
       </div>
-      {workflow && step === 2 && <>{planCard}<Button onClick={() => setStep(3)}>下一步：看结果样子</Button></>}
-      {workflow && step === 3 && <>{directoryCard}<Button onClick={() => setStep(4)}>下一步：试一试并发布</Button></>}
-      {workflow && step === 4 && directoryCard}
       {!workflow && state.generated && trialBlock}
       <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-md border bg-card p-4 shadow-sm">
         <div role="status" className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
@@ -1057,8 +977,7 @@ function FormEntryPage() {
           <Button onClick={() => { trialRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" }); trialRef.current?.focus(); }}>去试跑</Button>
         </>}
         <Button variant="outline" disabled={busy || disabled || uploading || pending.length > 0 || (!dirty && !!state.draft)} onClick={() => void state.save()}>保存草稿</Button>
-        {workflow && step === 4 && state.generated && !state.generationStale && <Button disabled={busy || disabled || dirty} onClick={() => router.push(workflowCardEditingHref(state.generated!.skill_id, state.generated!.version_id))}>打开已保存版本</Button>}
-        {generateNext && (!workflow || step === 4) && <Button disabled={draftStepBlocked} onClick={() => void runDraftStep()}>{readyToGenerate ? "生成草稿" : "核对并准备草稿"}</Button>}
+        {generateNext && <Button disabled={draftStepBlocked} onClick={() => void runDraftStep()}>{readyToGenerate ? "生成草稿" : "核对并准备草稿"}</Button>}
       </div>
       </>}
     </Main>

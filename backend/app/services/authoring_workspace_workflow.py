@@ -35,6 +35,10 @@ def retry_marked_feedback(feedback):
 
 
 def retires_form(form, *, assist=None):
+    # Old multi-step and batch drafts (mode='workflow', with or without a batch
+    # plan) are read-only: this adapter owns batch, per-part and chained work now.
+    if form.get('mode') == 'workflow':
+        return True
     return (form.get('mode') == 'ability' and form.get('processing') == 'document'
             and not (form.get('authoring_questions') or form.get('decision') or form.get('operation'))
             and form.get('body') is None)
