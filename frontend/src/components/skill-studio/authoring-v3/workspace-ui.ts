@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import type { ComponentType, ReactElement } from "react";
 import type {
   AbilityAuthoringFormInput, AuthoringFormDraft, AuthoringWorkspace, SavedVersionPreviewDetail,
   WorkspaceMaterial, WorkspaceResultUnit, WorkspaceTarget, WorkspaceUpdate,
@@ -51,6 +51,6 @@ export type WorkspaceUi = {
   };
   Picker: ComponentType<MaterialPickerProps>;
   Configuration: ComponentType<WorkspaceConfigurationProps>;
-  Result: ComponentType<{ preview: SavedVersionPreviewDetail }>;
+  renderResult: (preview: SavedVersionPreviewDetail) => ReactElement | null;
   Comparison: ComponentType<WorkspaceComparisonProps>;
 };

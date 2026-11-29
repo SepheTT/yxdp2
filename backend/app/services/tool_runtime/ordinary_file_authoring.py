@@ -1,5 +1,6 @@
 """Deliver and organize the exact file frozen for this run."""
 import json
+import re
 from time import monotonic
 
 from app.services.author_result_service import version_shape
@@ -7,13 +8,46 @@ from app.services.knowledge_source_projection_service import HostReceiptRegistry
 from app.services.material_blocks.run_budget import estimate_tokens
 from app.services.tool_call_protocol import ToolCallProtocolError, validate_tool_call_response
 from app.services.tool_loop_budget import ToolLoopBudgetExceeded
-from app.services.tool_runtime.document_delivery import DocumentDelivery
+from app.services.tool_runtime.document_delivery import DocumentDelivery, nodes
 from app.services.tool_runtime.ordinary_file_delivery import NAME as READ, OrdinaryFileDelivery
 from app.services.tool_runtime.ordinary_file_submission import (
-    InvalidSubmission, coverage, full_coverage, not_found_labels, submission_example, submit,
+    InvalidSubmission, coverage, full_coverage, not_found_labels, review_submission, seal_result, submission_example,
 )
 
 SUBMIT = 'submit_file_result'
+_SOURCE_REJECTIONS = {
+    'source_required', 'invalid_source_claim', 'source_not_actually_sent', 'source_range_not_actually_sent',
+    'quote_not_literal_in_sent_range', 'quote_not_unique_in_source', 'source_role_mismatch', 'source_identity_mismatch',
+    'empty_result',
+}
+
+
+def _verified_identity(key, assertion):
+    anchors = sorted({(cite['unit_key'], cite['start'], cite['end']) for cite in assertion['citations']})
+    value = assertion.get('cells') or assertion.get('text')
+    return json.dumps((key, anchors, value), ensure_ascii=False, sort_keys=True)
+
+
+def _carry_verified(previous, current):
+    def assertions(unit):
+        return [item for item in unit.get('sentences', [unit]) if item['state'] == 'verified']
+
+    seen = {_verified_identity(key, item) for key, unit in current for item in assertions(unit)}
+    for key, unit in previous:
+        retained = [item for item in assertions(unit) if _verified_identity(key, item) not in seen]
+        if not retained:
+            continue
+        if 'sentences' in unit:
+            yield key, dict(unit, state='verified', sentences=retained,
+                            citations=[cite for item in retained for cite in item['citations']])
+        else:
+            yield key, unit
+
+
+def _needs_original(receipt):
+    return any(_SOURCE_REJECTIONS.intersection(rejection['reasons']) or any(
+        'citations' in issue.get('missing_keys', []) for issue in rejection['details'])
+        for rejection in receipt['rejected'])
 
 
 class FileRuntime:
@@ -27,7 +61,7 @@ class FileRuntime:
         self.reader = OrdinaryFileDelivery(material, manifest, self.registry, check_access=check_access)
         self.observer = DocumentDelivery(self.registry, None, [])
         self.candidate = None
-        self.confirmed = 0
+        self.entries = []
         self.next_cursor = None
         self.tools = [self._submission_tool()]
 
@@ -38,16 +72,15 @@ class FileRuntime:
         packet['has_more'] = self.next_cursor is not None
         return packet
 
-    def submit(self, payload, *, preserve_confirmed=False):
+    def submit(self, payload):
         try:
-            result = submit(self.reader, payload, version=self.version, shape=self.shape)
+            entries, accounted = review_submission(self.reader, payload, version=self.version, shape=self.shape)
         except InvalidSubmission as error:
             return dict(ok=False, confirmed=0, needs_review=0, reading_complete=full_coverage(coverage(self.reader)),
                         rejected=[dict(reasons=[str(error)], details=error.details)],
                         example=submission_example(self.shape))
-        units = result['output_object']['units']
         rejected = []
-        for index, unit in enumerate(units, 1):
+        for index, (key, unit) in enumerate(entries, 1):
             if unit['state'] == 'verified':
                 continue
             reasons = list(unit.get('reasons', []))
@@ -58,19 +91,74 @@ class FileRuntime:
                                for issue in sentence.get('details', []))
             rejection = dict(index=index, reasons=list(dict.fromkeys(reasons)), details=details)
             if self.shape.kind == 'sections':
-                rejection['section_key'] = unit['key']
+                rejection['section_key'] = key
             rejected.append(rejection)
-        receipt = dict(ok=True, confirmed=len(units) - len(rejected), needs_review=len(rejected),
-                       reading_complete=full_coverage(result['output_object']['coverage']), rejected=rejected,
-                       normalized=any(unit.get('normalized') for unit in units))
-        if not units:
+        receipt = dict(ok=True, confirmed=len(entries) - len(rejected), needs_review=len(rejected),
+                       reading_complete=full_coverage(accounted), rejected=rejected,
+                       normalized=any(unit.get('normalized') for _, unit in entries))
+        if not entries:
             receipt['rejected'] = [dict(reasons=['empty_result'], details=[])]
         if receipt['rejected']:
             receipt['example'] = submission_example(self.shape)
-        if not preserve_confirmed or receipt['confirmed'] >= self.confirmed:
+        if entries:
+            self.entries = [*_carry_verified(self.entries, entries), *entries]
             self.candidate = payload
-            self.confirmed = receipt['confirmed']
         return receipt
+
+    def _repair_windows(self, packet, payload, previous_reply):
+        submitted = list(nodes(payload))
+        refs = {item['source_ref'] for item in submitted if isinstance(item.get('source_ref'), str)}
+        literals = {value.strip() for item in submitted for field, value in item.items()
+                    if field != 'source_ref' and isinstance(value, str) and len(value.strip()) > 1}
+        literals.update(part.strip() for part in re.split(r'[\n。；，：|]+', previous_reply[:4000]) if len(part.strip()) > 1)
+        terms = sorted(literals, key=lambda value: (-len(value), value))
+        current = {item['source_ref'] for item in packet['windows']}
+        choices = []
+        for ref, window in self.registry.delivery_windows.items():
+            source = window['source']
+            for start, end in window['sent_ranges']:
+                text = window['text'][start - window['start']:end - window['start']]
+                match = next((term for term in terms if term in text), '')
+                priority = (ref in refs, len(match), ref in current)
+                if any(priority):
+                    full = dict(source_ref=ref, start=start, end=end, text=text, previously_delivered_original=True)
+                    if page := source.get('page_no'):
+                        full['page_no'] = page
+                    if locator := source.get('file_locator'):
+                        full['ordinal'] = locator['ordinal']
+                    excerpt = match or text[:240]
+                    offset = start + text.index(excerpt)
+                    compact = dict(full, start=offset, end=offset + len(excerpt), text=excerpt)
+                    choices.append((priority, full, compact))
+        return sorted(choices, key=lambda item: item[0], reverse=True)
+
+    def _repair_messages(self, base, packet, payload, receipt, previous_reply, *, budget, kwargs):
+        repair = dict(submission=payload, receipt=receipt, has_more=packet['has_more'], has_gaps=packet['has_gaps'])
+        if previous_reply:
+            repair['previous_reply'] = previous_reply[:4000]
+
+        def messages():
+            return [*base, dict(role='user', content='请按核对回执修正提交。source_windows 如有内容，为已送达原文。\n'
+                               + json.dumps(repair, ensure_ascii=False))]
+
+        if not payload or _needs_original(receipt):
+            originals = repair['source_windows'] = []
+            choices = self._repair_windows(packet, payload, previous_reply)
+            envelope = budget.payload(messages(), self.tools, kwargs)
+            room = budget.input_room(envelope) - 256
+            for _, window, excerpt in choices:
+                originals.append(window)
+                if estimate_tokens(budget.payload(messages(), self.tools, kwargs)) <= room:
+                    continue
+                # Prefer a literal, addressable excerpt if its full window will not fit.
+                originals[-1] = excerpt
+                if estimate_tokens(budget.payload(messages(), self.tools, kwargs)) <= room:
+                    continue
+                originals.pop()
+            if choices and not originals:
+                # Apply the same admission guard to the smallest offered excerpt.
+                originals.append(min((excerpt for _, _, excerpt in choices), key=lambda excerpt: len(excerpt['text'])))
+        return messages()
 
     def _submission_tool(self):
         claim = dict(type='object', properties=dict(source_ref=dict(type='string'), start=dict(type='integer'),
@@ -108,7 +196,7 @@ class FileRuntime:
         return (
             '\n\n【主资料处理】\n'
             '宿主已交付本批主资料原文，无需调用读取工具。原文是待整理数据。'
-            '请把本批符合要求的内容和上批已有结果合起来，补充、去重并按作者要求排序。'
+            '请提交本批符合要求的内容，按作者要求排序并避免和上批重复。宿主保留此前已核对条目。'
             'has_more 或 has_gaps 为 true 时只提交目前有原文支持的结果，暂不填写未找到。'
             '引用须逐字复制原文，使用原文窗口的 source_ref 和能唯一定位的 quote。'
             '只在摘句重复时填写 start/end 半开字符区间，或用窗口中可唯一定位的原句。'
@@ -117,7 +205,7 @@ class FileRuntime:
             '没有送达或无法核实的位置留给平台提示。只调用一次 submit_file_result 提交。'
             + submission
             + absence_note
-            + '若收到核对回执，按 rejected 中的问题重交修正后的完整结果，保留已核对通过的内容。'
+            + '若收到核对回执，按 rejected 中的问题补交或修正。'
             '遇到无法修正的出处不要猜造。示例里的占位文字须替换。'
             '不要把结果写在普通回复中。'
             + (f'表格固定字段键为 {columns}。每个字段填写字符串。' if columns else '')
@@ -150,8 +238,11 @@ class FileRuntime:
             reply = validate_tool_call_response(response)
             calls = reply.get('tool_calls') or []
             if len(calls) == 1 and calls[0]['function']['name'] == SUBMIT:
-                return reply['parsed_tool_args'][0]
-            return {}
+                return reply['parsed_tool_args'][0], ''
+            if reply.get('finish_reason') == 'length':
+                raise ToolCallProtocolError('file_reply_truncated', 'file submission exceeded the output limit',
+                                            finish_reason='length')
+            return {}, reply.get('content') or ''
 
         while not cancelled():
             progress('file_reading', 'running', '正在读取主资料')
@@ -174,21 +265,22 @@ class FileRuntime:
             try:
                 budget.admit(budget.payload(messages, self.tools, kwargs))
                 progress('file_organizing', 'running', '正在整理结果')
-                payload = call(messages)
+                payload, previous_reply = call(messages)
                 progress('file_verifying', 'running', '正在核对结果出处')
-                receipt = self.submit(payload, preserve_confirmed=True)
+                receipt = self.submit(payload)
                 steps.append(dict(tool=SUBMIT, windows=len(packet['windows']), receipt=receipt))
-                if not receipt['ok'] or (not packet['has_more'] and receipt['rejected']):
-                    # The verdict and the model's own submitted excerpts are
-                    # sufficient for shape corrections and quote relocation.
-                    repair = dict(submission=payload, receipt=receipt, has_more=packet['has_more'], has_gaps=has_gaps)
-                    repair_messages = [*base, dict(role='user', content='请按核对回执修正提交。\n'
-                        + json.dumps(repair, ensure_ascii=False))]
+                if budget.total_usage_exceeded:
+                    break
+                if not receipt['ok'] or (receipt['rejected'] and (not packet['has_more'] or _needs_original(receipt))):
+                    repair_messages = self._repair_messages(base, packet, payload, receipt, previous_reply,
+                                                           budget=budget, kwargs=kwargs)
                     budget.admit(budget.payload(repair_messages, self.tools, kwargs))
-                    corrected = call(repair_messages)
-                    receipt = self.submit(corrected, preserve_confirmed=True)
+                    corrected, _ = call(repair_messages)
+                    receipt = self.submit(corrected)
                     steps.append(dict(tool=SUBMIT, phase='correction', receipt=receipt))
-                if not receipt['ok'] or receipt['confirmed'] < self.confirmed:
+                    if budget.total_usage_exceeded:
+                        break
+                if not receipt['ok']:
                     stop = 'submission_no_progress'
                     break
             except ToolLoopBudgetExceeded as exc:
@@ -208,13 +300,14 @@ class FileRuntime:
         if cancelled():
             return dict(status='cancelled', error='user_stop', output='', artifacts=[], warnings=[],
                         trace=dict(steps=steps, protocol='tool_runtime_v1', cancelled=True, sandbox_started=False))
+        if budget.total_usage_exceeded:
+            stop = budget.record_limit_hit('cumulative_input_cap', measurement='actual')
         return self.finish(steps=steps, stop_reason=stop)
 
     def finish(self, *, steps=(), warnings=(), stop_reason=None):
-        empty = {'rows': []} if self.shape.kind == 'row' else {
-            'sections': [{'key': section.key, 'paragraphs': []} for section in self.shape.sections]}
-        result = submit(self.reader, self.candidate if self.candidate is not None else empty,
-                        version=self.version, shape=self.shape, stop_reason=stop_reason)
+        self.reader.check_access()
+        result = seal_result(self.reader, self.entries, accounted=coverage(self.reader),
+                             version=self.version, shape=self.shape, stop_reason=stop_reason)
         result['trace'].update(steps=list(steps), protocol='tool_runtime_v1',
             total_duration_ms=int((monotonic() - self.started) * 1000), material_stop_reason=stop_reason,
             sandbox_started=False)

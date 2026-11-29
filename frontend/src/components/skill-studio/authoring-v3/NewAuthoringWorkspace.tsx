@@ -65,7 +65,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   const canWrite = workspace?.writes_enabled !== false;
   const pendingRevision = ui && workspace ? ui.revision(workspace) : undefined;
   const materialName = ui?.materialName || "材料";
-  const Configuration = ui?.Configuration, Result = ui?.Result, Picker = ui?.Picker;
+  const Configuration = ui?.Configuration, Picker = ui?.Picker;
   const active = workspace?.attempts.find(attempt => attempt.active) || workspace?.attempts[0];
   const versionRun = selectedVersion && workspace?.attempts.find(attempt => attempt.version_id === selectedVersion)?.run_id;
   const currentRun = workspace?.current?.run_id;
@@ -77,6 +77,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   const shownRun = historyRun || versionRun || defaultRun;
   const shownAttempt = workspace?.attempts.find(attempt => attempt.run_id === shownRun);
   const shownPreview = preview?.run_id === shownRun ? preview : undefined;
+  const shownResult = step === "result" && shownPreview ? ui?.renderResult(shownPreview) : null;
   const shownStatus = shownPreview?.status || shownAttempt?.status || "";
   const runInProgress = !shownAttempt?.reserved && RUNNING.has(shownStatus);
   const reservedInitial = shownAttempt?.active && shownAttempt.purpose === "initial" && shownAttempt.reserved
@@ -564,10 +565,9 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
       {shownRun && step === "result" && <Card className="space-y-3 p-5">
         <h2 className="text-lg font-semibold">{isWorkingResult ? "试跑结果" : "之前的试跑结果"}</h2>
         {reservedInitial ? <p role="status">上次试跑还没开始，可以继续或回去换材料。</p>
-          : runInProgress || startingRun && !shownStatus ? <p role="status">正在处理试用材料…</p>
-          : shownStatus === "cancelled" && !shownPreview?.result_view ? <p>已停止试跑。</p>
-          : shownPreview && Result ? <Result preview={shownPreview} />
-          : <p>{ui?.noResult || "这次没有可查看的结果。"}</p>}
+          : shownResult ?? (runInProgress || startingRun && !shownStatus ? <p role="status">正在处理试用材料…</p>
+          : shownStatus === "cancelled" ? <p>已停止试跑。</p>
+          : <p>{ui?.noResult || "这次没有可查看的结果。"}</p>)}
         {reservedInitial && <Button disabled={busy || !canWrite || workspace?.writes_enabled === false} onClick={() => void action(async () => {
           await refreshRun(draft!, { request_key: reservedInitial.request_key,
             expected_workspace_revision: reservedInitial.expected_workspace_revision, purpose: "initial" });

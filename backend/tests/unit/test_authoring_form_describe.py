@@ -26,6 +26,12 @@ def reply(processing='material', multi_step=False, name='出院小结核对', **
 
 
 class DescribeTests(unittest.TestCase):
+    def test_document_columns_stop_before_the_next_instruction(self):
+        from app.services.authoring_workspace_document import _row_shape
+
+        shape = _row_shape('每项一行，列为名称、规格，不要改写原文。')
+        self.assertEqual([field['label'] for field in shape['fields']], ['名称', '规格'])
+
     def test_file_prefills_only_explicit_input_policy_and_columns(self):
         from app.services.authoring_workspace_document import identify
 

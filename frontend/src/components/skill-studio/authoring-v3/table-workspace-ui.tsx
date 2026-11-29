@@ -235,11 +235,11 @@ export const tableWorkspaceUi: WorkspaceUi = {
         onSelected={(ref, rows) => {onSelect({id: ref.material_id, revision: ref.material_revision, label: `第 ${rows.join("、")} 行`}); onClose();}}/>}
     </DialogContent></Dialog>;
   },
-  Result: ({preview}) => {
+  renderResult: preview => {
     const report = preview.workspace_result as CheckItemsReportValue | undefined;
     return report?.schema_version === "check_items/v1" ? <CheckItemsReport report={report} readOnly
       tableSource={{runId: preview.run_id, itemIndex: "current"}} inProgress={preview.status === "running"} />
-      : <p>暂时没有可查看的逐项结果。</p>;
+      : null;
   },
   Comparison: ({comparison, views}) => {
     if (!comparison.groups.some(group => group.rows.length)) return <p>核对结果与上一次一致。</p>;

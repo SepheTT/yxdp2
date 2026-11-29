@@ -355,10 +355,24 @@ def _units(reader, shape, payload, absence_labels, fully_read):
 
 
 def submit(reader, payload, *, version, shape, stop_reason=None):
-    reader.check_access()
     shape = AuthorShape.model_validate(shape)
+    entries, accounted = review_submission(reader, payload, version=version, shape=shape)
+    return seal_result(reader, entries, accounted=accounted, version=version, shape=shape, stop_reason=stop_reason)
+
+
+def review_submission(reader, payload, *, version, shape):
+    reader.check_access()
     accounted = coverage(reader)
     entries = list(_units(reader, shape, payload, not_found_labels(version), full_coverage(accounted)))
+    return entries, accounted
+
+
+def seal_result(reader, entries, *, accounted, version, shape, stop_reason=None):
+    # Adopting citations narrows their public refs. Keep the reviewed entries
+    # intact, including the original refs and decision at submission time.
+    from copy import deepcopy
+
+    entries = deepcopy(entries)
     anchors = [(key, _anchor(unit['citations'])) for key, unit in entries]
     counts = Counter(anchors)
     units, adopted = [], {}

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import React from "react";
 import { JSDOM } from "jsdom";
+import { report } from "./bridge-fixtures.test-support";
 
 const dom = new JSDOM("<html><body></body></html>", { url: "http://localhost/skill-studio/create?entry=record-writing" });
 for (const key of ["window", "document", "navigator", "HTMLElement", "Element", "Node", "MutationObserver", "Event"] as const) {
@@ -31,6 +32,7 @@ let interruptRevision = false;
 let selectedMaterial = material;
 let resultViews: Record<string, any> = {};
 let documentStatus = "running";
+let workspaceResult: ReturnType<typeof report> | undefined;
 const requests: any[] = [];
 const previewReads: string[] = [];
 mock("@/components/layout/header", { Header: () => null });
@@ -135,7 +137,7 @@ mock("@/lib/api", {
   getSavedVersionPreview: async (runId: string) => {
     previewReads.push(runId);
     if (runId === "reserved-run") throw new Error("no run row");
-    if (runId === "document-run") return {run_id: runId, status: documentStatus, result_view: null};
+    if (runId === "document-run") return {run_id: runId, status: documentStatus, result_view: null, workspace_result: workspaceResult};
     return { run_id: runId, status: runId === "failed-run" ? "failed" : "success",
       result_view: runId === "failed-run" ? null : resultViews[runId] || {} };
   },
@@ -192,7 +194,7 @@ const { render, screen, fireEvent, cleanup, waitFor } = require("@testing-librar
 const button = (name: string) => screen.getByRole("button", { name });
 afterEach(() => { cleanup(); saved = undefined; suggestion = undefined; revisionComplete = undefined;
   materialComplete = undefined; interruptRevision = false; selectedMaterial = material; resultViews = {};
-  documentStatus = "running"; requests.length = 0; previewReads.length = 0; });
+  documentStatus = "running"; workspaceResult = undefined; requests.length = 0; previewReads.length = 0; });
 
 test("单文件确认页预填作者写明的三列和每次提供的主资料", async () => {
   const columns = ["项目", "原文写法", "原文位置"];
@@ -227,17 +229,37 @@ test("作者未说明主资料用途时在选文件后再问，并给空栏目�
 });
 
 test("单文件运行中只显示进行状态，停止且无结果时不显示标记", async () => {
+  workspaceResult = report("partial");
   saved = {...base(), workspace: {...base().workspace, adapter_key: "document-file",
     attempts: [{run_id: "document-run", status: "running", active: true, purpose: "initial"}],
     views: {"document-run": {units: [], result_digest: "empty"}}}};
   render(<NewAuthoringWorkspace initial={saved} />);
   await waitFor(() => assert.ok(previewReads.includes("document-run")));
   assert.ok(screen.getByText("正在处理试用材料…"));
+  assert.ok(!screen.queryByRole("table", {name: "本次检查的对象"}));
   assert.equal(screen.queryByText(/本次没有可查看/), null);
   fireEvent.click(button("停止试跑"));
   await screen.findByText("已停止试跑。", {}, {timeout: 4000});
   assert.equal(screen.queryByLabelText("修改意见"), null);
 });
+
+for (const adapter of ["record-checking", "table-checking"] as const) {
+  test(`${adapter} 运行和停止后都显示已有逐项结果`, async () => {
+    workspaceResult = adapter === "table-checking"
+      ? {...report("partial"), table_review_contract: "frozen_table_items_v1"}
+      : report("partial");
+    saved = {...base(), workspace: {...base().workspace, adapter_key: adapter,
+      attempts: [{run_id: "document-run", status: "running", active: true, purpose: "initial"}]}};
+    render(<NewAuthoringWorkspace initial={saved} />);
+    await screen.findByRole("table", {name: "本次检查的对象"});
+    assert.ok(screen.getAllByText(/检查中/).length);
+    assert.ok(!screen.queryByText("正在处理试用材料…"));
+    fireEvent.click(button("停止试跑"));
+    await waitFor(() => assert.ok(!screen.queryByRole("button", {name: "停止试跑"})), {timeout: 4000});
+    assert.ok(screen.getByRole("table", {name: "本次检查的对象"}));
+    assert.ok(!screen.queryByText("已停止试跑。"));
+  });
+}
 
 test('逐段需求只在确认后转交原工作说明和可读资料', async () => {
   const text = '固定使用已选资料。先逐段整理，再汇总。栏目：原文、页码。';

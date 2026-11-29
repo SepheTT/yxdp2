@@ -1983,7 +1983,7 @@ def _author_sheet(book, title, shape, rows, *, with_bucket=False, reader=True):
                 if notice and notice not in completion_text:
                     completion_text += ' ' + notice
         values = {f['key']: f for f in view['fields']} if view['fields'] else {s['key']: s for s in view['sections']}
-        if view.get('table_rows') is not None:
+        if view.get('table_rows'):
             for item in view['table_rows']:
                 refs = [{**values[key], 'sources': item['sources']} for key, _ in parts]
                 sources = _field_source_text(view, dict(zip(values, refs)), parts)
@@ -2001,7 +2001,8 @@ def _author_sheet(book, title, shape, rows, *, with_bucket=False, reader=True):
         conclusion = view.get('conclusion') or {}
         if conclusion.get('edit') and conclusion.get('value') != conclusion.get('display'):
             note += '；人工修改结论：' + str(conclusion.get('value') or '') + '（覆盖情况另列）'
-        append_row(sheet, [row['label'], row['display']] + cells + [note, sources, '、'.join(
+        display = c['label'] if view.get('table_rows') == [] and c else row['display']
+        append_row(sheet, [row['label'], display] + cells + [note, sources, '、'.join(
             '结论' if p == 'conclusion' else p for p in edited)] + ([completion_text] if with_completion else []) + bucket_cells + attribute_values)
     return sheet
 

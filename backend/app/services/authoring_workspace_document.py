@@ -24,14 +24,14 @@ _SENTENCE_START = r'(?:^|[。！？；\n])\s*'
 _PER_RUN = re.compile(_SENTENCE_START
     + r'(每次(?:运行)?(?:给(?:你)?|提供|上传|提交|从[^，,。！？；\n]{1,16}?选(?:择)?)一份[^，,。！？；\n]{1,40})')
 _WHOLE = re.compile(_SENTENCE_START + r'(?:请\s*)?((?:读完|阅读|读取)整[份篇](?:材料|文件|文档|原文)?)')
-_COLUMNS = re.compile(r'(?:^|[。！？；，,\n])\s*(?:列为|(?:表格)?栏目\s*[:：为是])\s*([^。！？；;\n]+)')
+_COLUMNS = re.compile(r'(?:^|[。！？；，,\n])\s*(?:列为|(?:表格)?栏目\s*[:：为是])\s*([^，,。！？；;\n]+)')
 
 
 def _row_shape(text):
     matches = list(_COLUMNS.finditer(text))
     if len(matches) != 1:
         return None
-    labels = [part.strip(' \t“”「」\"') for part in re.split(r'[、，,]', matches[0][1])]
+    labels = [part.strip(' \t“”「」\"') for part in matches[0][1].split('、')]
     if (not 2 <= len(labels) <= 20 or len(set(labels)) != len(labels)
             or any(not re.fullmatch(r'[\w（）() /／-]{1,40}', label) for label in labels)):
         return None

@@ -106,9 +106,9 @@ export const documentWorkspaceUi: WorkspaceUi = {
   Picker: ({ open, onClose, onSelect }) => <LibraryMaterialPicker open={open} onClose={onClose}
     onSelect={file => onSelect({id: file.file_id, revision: "current", label: file.original_name})} />,
   Configuration,
-  Result: ({ preview }) => preview.result_view
+  renderResult: preview => preview.result_view
     ? <AuthorResult runId={preview.run_id} view={{ ...preview.result_view, editable: false }} showExport={false} />
-    : <p>本次没有可查看的内容。可以更换原件后再试。</p>,
+    : null,
   Comparison: WritingWorkspaceComparison,
   legacyTransfer: {
     hint: "document",

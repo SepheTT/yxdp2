@@ -134,7 +134,7 @@ class ToolLoopBudget:
         if self.hit_observer is not None:
             self.hit_observer(entry)
 
-    def record_limit_hit(self, reason, *, payload=None, reserved=0):
+    def record_limit_hit(self, reason, *, payload=None, reserved=0, measurement=None):
         """Capture the actual guard, without changing accounting or admission."""
         if self._limit_probe_depth:
             return reason
@@ -152,7 +152,7 @@ class ToolLoopBudget:
                 attempted = self.request_charge(payload)
         provenance = self.limit_provenance.get(key, {})
         self.add_limit_hit(hit(reason, effective_value=value, used=used, attempted=attempted,
-            reserved=reserved, measurement='estimated' if unit == 'tokens' else 'actual',
+            reserved=reserved, measurement=measurement or ('estimated' if unit == 'tokens' else 'actual'),
             source=provenance.get('source', 'unknown'), origin=provenance.get('origin', 'unknown'),
             phase='submit' if self.finalizing else 'assess', constraints=provenance.get('constraints', []),
             unfinished=[dict(kind='unsubmitted', known=False, unknown_reason='remaining_scope_not_enumerated')]))
@@ -209,6 +209,10 @@ class ToolLoopBudget:
             charged = cumulative_prompt_tokens(usage, reserved)
         if reserved is not None and charged is not None:
             self.total_input += charged - reserved
+
+    @property
+    def total_usage_exceeded(self):
+        return self.total_token_budget and self.max_total_input is not None and self.total_input > self.max_total_input
 
     def input_sent(self, messages):
         if self.file_delivery_observer is not None:

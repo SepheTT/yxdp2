@@ -311,10 +311,10 @@ export const checkingWorkspaceUi: WorkspaceUi = {
   configOwnsMaterial: true,
   Picker: WorkspaceRecordPicker,
   Configuration,
-  Result: ({ preview }) => {
+  renderResult: preview => {
     const report = packet(preview);
     return report ? <PacketCheckItemsReport report={report} inProgress={preview.status === "running"} readOnly countNormal />
-      : <p>这次没有可查看的逐项结果。</p>;
+      : null;
   },
   Comparison,
 };
