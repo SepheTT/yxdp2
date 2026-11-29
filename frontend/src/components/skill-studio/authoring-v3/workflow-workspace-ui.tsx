@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { AuthorResult } from "@/components/result-view/AuthorResult";
 import { LibraryMaterialPicker } from "@/components/skill-editor/LibraryMaterialPicker";
 import { DocumentSectionResult } from "@/components/skill-run/DocumentSectionResult";
 import { RecordItemReport } from "@/components/skill-run/BatchCheckSummary";
@@ -23,18 +24,46 @@ type Material = {
   objects: { item_key?: string; position?: number; pages?: number[]; section_path?: string[] }[];
   page_gaps: { page_no: number; notice: string }[];
 };
+type ChainStep = { text: string; columns?: string[] };
 type WorkflowDetails = {
-  kind?: "document_parts" | "encounter_batch";
+  kind?: "document_parts" | "encounter_batch" | "step_chain";
+  steps?: ChainStep[];
   suggested_columns?: string[];
   confirmed_columns?: string[];
   focus?: string;
   summary?: string;
-  requirements?: { skill_id?: string; version_id?: string; columns?: string[] };
+  requirements?: { skill_id?: string; version_id?: string; columns?: string[]; steps?: ChainStep[] };
   materials?: Record<string, Material>;
 };
 
 const emptyRecords: SelectedRecord[] = [];
 const pdfExtensions = [".pdf"];
+const chainExtensions = [".pdf", ".docx", ".txt", ".md"];
+
+function ChainConfiguration({ data, confirm }: { data: WorkflowDetails; confirm: (value: Record<string, unknown>) => Promise<void> }) {
+  const steps = data.requirements?.steps || data.steps || [];
+  const [columns, setColumns] = useState(() => data.requirements?.steps?.[0]?.columns || ["要点"]);
+  const normalized = columns.map(column => column.trim()).filter(Boolean);
+  return <>
+    <ol className="list-decimal space-y-2 pl-5 text-sm">
+      <li><span className="font-medium">第一步　</span>{steps[0]?.text}
+        <p className="text-muted-foreground">读一份主资料，按下面的栏目逐条整理，每条带原文出处。</p></li>
+      <li><span className="font-medium">第二步　</span>{steps[1]?.text}
+        <p className="text-muted-foreground">只依据第一步整理出的内容来写，每段都要能对回第一步的原句。</p></li>
+    </ol>
+    <p className="text-sm font-medium">第一步交出的栏目</p>
+    {columns.map((column, index) => <div key={index} className="flex gap-2">
+      <Input aria-label={`第一步栏目 ${index + 1}`} value={column} maxLength={40}
+        onChange={event => setColumns(previous => previous.map((item, i) => i === index ? event.target.value : item))} />
+      {columns.length > 1 && <Button type="button" variant="ghost"
+        onClick={() => setColumns(previous => previous.filter((_, i) => i !== index))}>移除</Button>}
+    </div>)}
+    <Button type="button" variant="outline" disabled={columns.length >= 20}
+      onClick={() => setColumns(previous => [...previous, ""])}>添加栏目</Button>
+    <Button type="button" variant="outline" disabled={!normalized.length || new Set(normalized).size !== normalized.length}
+      onClick={() => void confirm({ first_columns: normalized })}>确认两步和第一步栏目</Button>
+  </>;
+}
 
 function details(workspace?: AuthoringWorkspace) {
   return (workspace?.adapter_view || {}) as WorkflowDetails;
@@ -56,8 +85,9 @@ function Configuration({ draft, action, disabled, locked }: WorkspaceConfigurati
   }
 
   return <fieldset className="space-y-3" disabled={disabled || locked}>
-    <legend className="font-medium">{data.kind === "document_parts" ? "确认整理结果的栏目" : "确认每份病历执行的技能"}</legend>
-    {data.kind === "document_parts" ? <>
+    <legend className="font-medium">{data.kind === "step_chain" ? "确认先后两步" : data.kind === "document_parts"
+      ? "确认整理结果的栏目" : "确认每份病历执行的技能"}</legend>
+    {data.kind === "step_chain" ? <ChainConfiguration data={data} confirm={confirm} /> : data.kind === "document_parts" ? <>
       {columns.map((column, index) => <div key={index} className="flex gap-2">
         <Input aria-label={`栏目 ${index + 1}`} value={column} maxLength={40}
           onChange={event => setColumns(previous => previous.map((item, i) => i === index ? event.target.value : item))} />
@@ -100,7 +130,7 @@ function Picker({ open, onClose, onSelect, draft, slot, action }: MaterialPicker
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [candidates, setCandidates] = useState<LibraryFile[]>([]);
   const form = draft?.form;
-  const attachmentKey = data.kind === "document_parts" && !draft?.workspace?.current
+  const attachmentKey = (data.kind === "document_parts" || data.kind === "step_chain") && !draft?.workspace?.current
     && slot === "primary" && form?.mode === "ability"
     ? [...new Set([...form.basis_file_ids, ...form.assets.map(asset => asset.file_id)])].join(",") : "";
 
@@ -169,9 +199,10 @@ function Picker({ open, onClose, onSelect, draft, slot, action }: MaterialPicker
             const key = object.item_key!;
             setSelectedKeys(previous => event.target.checked ? [...previous, key] : previous.filter(item => item !== key));
           }} />}{object.pages ? [object.section_path?.join(" / "), `第 ${object.pages.join("、")} 页`].filter(Boolean).join(" · ")
-          : `第 ${object.position || index + 1} 份病历`}</li>)}</ol>
+          : data.kind === "step_chain" ? `主资料：${inspected.label}` : `第 ${object.position || index + 1} 份病历`}</li>)}</ol>
       {inspected.selection.page_gaps.map(gap => <p className="text-sm" key={gap.page_no}>{gap.notice}</p>)}
-      {attachmentKey && <p className="text-sm">本次只用所选 PDF 作为主资料。其余参考资料和示例留在草稿中。</p>}
+      {attachmentKey && <p className="text-sm">{data.kind === "step_chain" ? "本次只用所选文件作为第一步的主资料。"
+        : "本次只用所选 PDF 作为主资料。"}其余参考资料和示例留在草稿中。</p>}
       <Button disabled={busy || data.kind === "document_parts" && inspected.selection.objects.length > 0 && !selectedKeys.length}
         onClick={() => void confirm()}>{attachmentKey ? "确认资料用途和试跑范围" : "确认清单"}</Button>
     </>}
@@ -179,6 +210,8 @@ function Picker({ open, onClose, onSelect, draft, slot, action }: MaterialPicker
     {error && <p role="alert">{error}</p>}
     <Button variant="ghost" disabled={busy} onClick={close}>返回</Button>
   </Card>;
+  if (data.kind === "step_chain") return <LibraryMaterialPicker open={open} onClose={close} extensions={chainExtensions}
+    closeOnSelect={false} onSelect={file => void inspect({ file_id: file.file_id }, file.original_name)} />;
   if (data.kind === "document_parts") {
     if (attachmentKey && !libraryOpen) return <Card className="space-y-2 p-4">
       <p>从随附资料或资料库选一份 PDF 作为主资料。</p>
@@ -200,12 +233,16 @@ function Picker({ open, onClose, onSelect, draft, slot, action }: MaterialPicker
 }
 
 type ResultPacket = { kind: "encounter_batch"; report: BatchSummary; complete: boolean }
-  | { kind: "document_parts"; report: unknown; complete: boolean };
+  | { kind: "document_parts"; report: unknown; complete: boolean }
+  | { kind: "step_chain"; report: unknown; complete: boolean };
 
 function Result({ preview }: { preview: SavedVersionPreviewDetail }) {
   const [error, setError] = useState("");
   const packet = (preview as unknown as { workspace_result?: ResultPacket }).workspace_result;
   if (!packet) return <p>当前还没有可查看的结果。</p>;
+  if (packet.kind === "step_chain") return preview.result_view
+    ? <AuthorResult runId={preview.run_id} view={{ ...preview.result_view, editable: false }} />
+    : <p>当前还没有可查看的结果。</p>;
   async function exportResult(format: "xlsx" | "docx") {
     setError("");
     try {
@@ -248,7 +285,7 @@ function Comparison({ comparison, views }: WorkspaceComparisonProps) {
 export const workflowWorkspaceUi: WorkspaceUi = {
   materialName: "试用资料",
   noResult: "当前还没有可查看的结果。",
-  markPlaceholder: "指出哪一份、哪一段或哪项结果需要调整。",
+  markPlaceholder: "指出哪一份、哪一段、哪一步或哪项结果需要调整。",
   step: () => "materials",
   editableShape: () => undefined,
   savedShape: () => undefined,

@@ -50,6 +50,18 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
             saved = self.freeze_workflow(conn, variant, facts, incomplete=True)
         path = f'/api/v1/skill-runs/{saved.run}'
         client = self.client()
+        if variant == materials.CHAIN:
+            preview = client.get(f'/api/v1/skill-editor/previews/{saved.run}')
+            self.assertEqual(preview.status_code, 200, preview.text)
+            report = preview.json()['workspace_result']['report']
+            self.assertEqual(len(report['steps']), facts['batch_size'])
+            self.assertEqual([step['state'] for step in report['steps']], ['complete', 'not_delivered'])
+            self.assertFalse(preview.json()['workspace_result']['complete'])
+            self.assertNotIn(facts['text'], preview.text)
+            units = workflow.project_preview(saved.run, preview.json())
+            self.assertEqual(len(units), facts['batch_size'])
+            self.assertIn('本次未交付', units[1]['text'])
+            return
         if variant == materials.SECTIONS:
             batch_route = client.get(path + '/batch-check')
             self.assertEqual((batch_route.status_code, batch_route.json()['detail']), (409, 'BATCH_REQUIRED'))
@@ -99,15 +111,20 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
                 self.assertNotIn('技术明细', book.sheetnames)
                 self.assertIn(facts['text'], str([row for sheet in book for row in sheet.values]))
         with self.connection() as conn:
-            row = store.items(conn, saved.run)[0]
-            conn.execute('UPDATE general_runs SET output_object_json=%s WHERE run_id=%s',
-                         ('{}', row['child_run_id']))
+            child = self.workflow_first_child(conn, saved.run)
+            conn.execute('UPDATE general_runs SET output_object_json=%s WHERE run_id=%s', ('{}', child))
             conn.commit()
         degraded = self.client().get(f'/api/v1/skill-editor/previews/{saved.run}')
         self.assertEqual(degraded.status_code, 200, degraded.text)
         self.assertFalse(degraded.json()['workspace_result']['complete'])
         self.assertNotIn(facts['text'], degraded.text)
-        self.assertIn('合成独立第二', degraded.text)
+        if variant == materials.CHAIN:
+            # The second step depends on the first; neither is delivered when the first cannot be verified.
+            self.assertEqual([step['state'] for step in degraded.json()['workspace_result']['report']['steps']],
+                             ['unavailable', 'incomplete'])
+            self.assertIn('第一步结果无法核对', degraded.text)
+        else:
+            self.assertIn('合成独立第二', degraded.text)
 
     def workflow_host_owned(self, variant, facts, submitted, clean, private):
         with self.connection() as conn:
@@ -127,12 +144,11 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
             self.assertEqual(host['run_id'], run_id)
             self.assertEqual(selection, saved.selection)
             formal = self.deliver_workflow(conn, run_id, facts['text'])
-            row = store.items(conn, run_id)[0]
-            child = bindings.saved_row(conn, row['child_run_id'])
+            child = bindings.saved_row(conn, self.workflow_first_child(conn, run_id))
             claim = bindings.read_child_claim(conn, child, user_id=self.user)
             self.assertEqual(claim['parent_run_id'], run_id)
             self.assertEqual(claim['node_id'], formal.node)
-            self.assertEqual(claim['object_key'], formal.selection['objects'][0]['item_key'])
+            self.assertEqual(claim['object_key'], formal.object_key)
             for changed in ({**child, 'parent_run_id': str(uuid4())}, {**child, 'run_id': str(uuid4())},
                             {**child, 'skill_version_id': str(uuid4())}, {**child, 'run_purpose': 'studio_eval'}):
                 with self.assertRaises(ValueError):

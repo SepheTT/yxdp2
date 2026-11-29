@@ -1,5 +1,6 @@
 """Author-confirmed fixed workflows on the existing V2 runtime."""
 from copy import deepcopy
+import json
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -14,7 +15,10 @@ from app.services.authoring_form_service import AuthoringFormError
 from app.services.authoring_workspace_core import IdentificationQuestion, result_units
 
 KEY = 'fixed-workflow'
-WORKSPACE_CONTRACT_VARIANTS = ('encounter_batch', 'document_parts')
+WORKSPACE_CONTRACT_VARIANTS = ('encounter_batch', 'document_parts', 'step_chain')
+CHAIN_PROFILE = 'step_chain/v1'
+CHAIN_STEPS = ('step_1', 'step_2')
+BASIS_SEPARATOR = '｜'
 REVIEW_ON_PUBLISH = True
 REIDENTIFY_AFTER_DESCRIPTION_EDIT = True
 ACTIONS = ('confirm_workflow_requirements', 'confirm_workflow_material')
@@ -43,9 +47,38 @@ def editable_form(form):
         authoring_entry=AuthoringEntry(original_text=form.authoring_entry.original_text))
 
 
+def _chain_steps(text, chain):
+    """Accept only verbatim, ordered and non-overlapping step quotes.
+
+    Each step then owns the author's words up to the next step, so a clause
+    the proposal left out of a quote is never dropped from the requirements.
+    """
+    starts, end = [], 0
+    for item in chain.get('steps') or []:
+        quote = (item or {}).get('quote') or ''
+        if not quote.strip() or text.count(quote) != 1 or text.index(quote) < end:
+            return None
+        starts.append(text.index(quote))
+        end = starts[-1] + len(quote)
+    bounds = [0, *starts[1:], len(text)]
+    return [text[left:right].strip() for left, right in zip(bounds, bounds[1:])]
+
+
 def identify(form, suggestion):
     organization = suggestion.get('material_organization') or {}
     plan = suggestion.get('batch_plan') or {}
+    chain = suggestion.get('step_chain') or {}
+    if chain and suggestion.get('multi_step') and not plan and organization.get('kind') != materials.SECTIONS:
+        if chain.get('unsupported_reason'):
+            return IdentificationQuestion('workflow-unsupported', chain['unsupported_reason'])
+        steps = _chain_steps(form.authoring_entry.original_text, chain)
+        if steps is None:
+            return IdentificationQuestion('chain-steps', '请按先后写清每一步：第一步读什么、交出什么，第二步拿这份结果做什么？')
+        if len(steps) != 2:
+            return IdentificationQuestion('workflow-unsupported',
+                '现在一次只能串联两步：第一步读一份资料并整理，第二步依据第一步的结果再写。请把要求合并成两步。')
+        draft = dict(kind=materials.CHAIN, steps=[dict(text=quote) for quote in steps])
+        return editable_form(form.model_copy(update={'name': suggestion.get('name') or form.name})), dict(adapter_draft=draft)
     if organization.get('kind') == materials.SECTIONS and not plan and not suggestion.get('multi_step'):
         text = form.authoring_entry.original_text
         if not organization.get('quote') or text.count(organization['quote']) != 1:
@@ -75,6 +108,8 @@ def _open(conn, kind, payload, user_id):
             return materials.section_selection(conn, payload['file_id'], user_id=user_id, **kwargs)
         if kind == materials.RECORDS and set(payload) == {'encounters'}:
             return materials.record_selection(conn, payload['encounters'], user_id=user_id)
+        if kind == materials.CHAIN and set(payload) == {'file_id'}:
+            return materials.chain_selection(conn, payload['file_id'], user_id=user_id)
     except (HTTPException, ValueError, OSError, TypeError, KeyError) as exc:
         raise AuthoringFormError('workspace_material_unavailable', 409) from exc
     raise AuthoringFormError('workspace_material_invalid', 422)
@@ -86,6 +121,8 @@ def _selection_view(selection):
         entries = [dict(item_key=obj['item_key'], pages=obj['pages'], section_path=obj['section_path'], gaps=obj['gaps'])
                    for obj in objects]
         gaps = [dict(page_no=gap['page_no'], notice=gap['notice']) for gap in selection.get('page_gaps', [])]
+    elif selection['kind'] == materials.CHAIN:
+        entries, gaps = [dict(position=1)], []
     else:
         entries = [dict(position=index) for index, _ in enumerate(objects, 1)]
         gaps = []
@@ -133,6 +170,15 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
             except ValueError as exc:
                 raise AuthoringFormError('workspace_shape_invalid', 422) from exc
             draft['requirements'] = dict(columns=columns)
+        elif kind == materials.CHAIN and set(payload) == {'first_columns'}:
+            labels = payload['first_columns']
+            if (not isinstance(labels, list) or not 1 <= len(labels) <= 20
+                    or any(not isinstance(label, str) or not label.strip() or len(label) > 40 for label in labels)
+                    or len({label.strip() for label in labels}) != len(labels)):
+                raise AuthoringFormError('workspace_shape_invalid', 422)
+            first, second = draft['steps']
+            draft['requirements'] = dict(steps=[dict(text=first['text'], columns=[label.strip() for label in labels]),
+                                                dict(text=second['text'])])
         elif kind == materials.RECORDS and set(payload) in (
                 {'skill_id', 'version_id', 'summary_kind'}, {'skill_id', 'version_id', 'summary_kind', 'use_saved_scope'}):
             if payload['summary_kind'] != 'coverage':
@@ -155,7 +201,7 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
     if (action != 'confirm_workflow_material' or slot not in ('primary', 'secondary')
             or view['selection_digest'] != payload.get('selection_digest')):
         raise AuthoringFormError('workspace_material_changed', 409)
-    if kind == materials.SECTIONS and slot == 'primary' and not ws.get('current'):
+    if kind in (materials.SECTIONS, materials.CHAIN) and slot == 'primary' and not ws.get('current'):
         from app.schemas.authoring_form import parse_form
 
         attachments = _attachments(parse_form(row['form_json']))
@@ -222,7 +268,7 @@ def prepare_initial(conn, ws, form, material, *, user_id, is_admin):
         raise AuthoringFormError('workspace_material_confirmation_required', 409)
     _selection(conn, ws, material, user_id)
     if attachments := _attachments(form):
-        if draft['kind'] != materials.SECTIONS:
+        if draft['kind'] not in (materials.SECTIONS, materials.CHAIN):
             raise AuthoringFormError('workspace_workflow_references_unsupported', 422)
         if draft.get('attachment_roles') != references.digest([attachments, material['material_revision']]):
             raise AuthoringFormError('workspace_workflow_attachment_roles_required', 409)
@@ -264,6 +310,8 @@ def prepare_revision(conn, ws, previous, form, text, file_ids, feedback, *, user
             raise AuthoringFormError('workspace_workflow_revision_needs_confirmation', 409)
         requirements['focus'] = apply_edits(requirements['focus'], [
             (left - start, right - start, after, mark) for left, right, after, mark in edits])
+    if kind == materials.CHAIN and not retry_marked:
+        requirements['steps'] = _amended_steps(original, text, requirements['steps'], feedback)
     source = _source(amended, kind, requirements)
     if retry_marked:
         units = {mark['unit_id'] for mark in feedback['marks']}
@@ -272,6 +320,34 @@ def prepare_revision(conn, ws, previous, form, text, file_ids, feedback, *, user
         else:
             source['retry_marked_units'] = sorted(units)
     return amended, requirements, source
+
+
+def _utf16(value):
+    return len(value.encode('utf-16-le')) // 2
+
+
+def _amended_steps(original, text, steps, feedback):
+    """Each adopted edit stays inside one confirmed step; the step keeps its handoff."""
+    from app.services.authoring_workspace_core import apply_edits, confirmed_edits
+
+    spans = []
+    for step in steps:
+        if original.count(step['text']) != 1:
+            raise AuthoringFormError('workspace_workflow_revision_needs_confirmation', 409)
+        start = _utf16(original[:original.index(step['text'])])
+        spans.append((start, start + _utf16(step['text'])))
+    grouped = [[] for _ in steps]
+    for edit in confirmed_edits(original, feedback['changes']):
+        left, right = edit[0], edit[1]
+        owner = next((i for i, (start, end) in enumerate(spans) if start <= left and right <= end), None)
+        if owner is None:
+            raise AuthoringFormError('workspace_workflow_revision_needs_confirmation', 409)
+        grouped[owner].append((left - spans[owner][0], right - spans[owner][0], *edit[2:]))
+    amended = [dict(step, text=apply_edits(step['text'], edits)) if edits else dict(step)
+               for step, edits in zip(steps, grouped)]
+    if any(not step['text'].strip() or text.count(step['text']) != 1 for step in amended):
+        raise AuthoringFormError('workspace_workflow_revision_needs_confirmation', 409)
+    return amended
 
 
 def source_context_hash(fields):
@@ -294,6 +370,131 @@ def _section_step(conn, *, parent_id, root_id, source_id, text, columns, user_id
     result = authoring._revise_deep_agent_skill(conn, draft=draft, base={'skill_id': skill_id}, user_id=user_id,
         is_admin=is_admin, _workspace_source={'workflow_step_source': dict(parent_skill_id=parent_id, root_id=root_id)})
     return sections.definition(skill_id, result['version_id'])
+
+
+def _chain_definition(steps):
+    def ref(node_id, key):
+        return dict(scope='node', node_id=node_id, output_key=key, path=[])
+
+    def node(node_id, kind, config):
+        return dict(id=node_id, type=kind, node_version=1, config=config, error_policy=dict(mode='stop', max_attempts=1))
+
+    reader, writer = steps
+    nodes = [
+        node('start', 'start_input', dict(fields=[dict(key='material', label='主资料', type='file', required=True)])),
+        node(CHAIN_STEPS[0], 'skill', dict(skill_id=reader['skill_id'], skill_version_id=reader['version_id'],
+            input_mapping={materials.CHAIN_FILE_FIELD: ref('start', 'material')})),
+        node(CHAIN_STEPS[1], 'skill', dict(skill_id=writer['skill_id'], skill_version_id=writer['version_id'],
+            input_mapping={materials.CHAIN_HANDOFF_FIELD: ref(CHAIN_STEPS[0], 'text')})),
+        node('output', 'output', dict(fields=[dict(key='second_step', label='第二步交付',
+            value_ref=ref(CHAIN_STEPS[1], 'text'), primary=True, nullable=False)])),
+    ]
+    order = ['start', *CHAIN_STEPS, 'output']
+    return dict(format='general_workflow_v2', schema_version=1, nodes=nodes,
+        edges=[dict(id=a + '_' + b, source=a, target=b, source_port='default', target_port='control')
+               for a, b in zip(order, order[1:])])
+
+
+def _chain_entries(graph):
+    configs = {node['id']: node['config'] for node in graph['nodes']}
+    return [dict(skill_id=configs[step]['skill_id'], version_id=configs[step]['skill_version_id'])
+            for step in CHAIN_STEPS]
+
+
+def chain_definition(graph):
+    """The exact composition this adapter builds; other graphs never use chain reuse."""
+    from app.services.general_workflow_v2_service import compute_execution_definition_hash
+    try:
+        expected = _chain_definition(_chain_entries(graph))
+        return compute_execution_definition_hash(graph) == compute_execution_definition_hash(expected)
+    except (KeyError, TypeError, IndexError, AttributeError, ValueError):
+        return False
+
+
+def chain_step_hash(graph, node_id=CHAIN_STEPS[0]):
+    node = next(item for item in graph['nodes'] if item['id'] == node_id)
+    start = next(item for item in graph['nodes'] if item['id'] == 'start')
+    return references.digest([start['config'], node['config'], graph['frozen_dependencies']['skills'][node_id]])
+
+
+def step_input_files(material, *, node_id):
+    return materials.chain_step_files(material, node_id) if material.get('kind') == materials.CHAIN else None
+
+
+def _private_step(conn, draft, *, parent_id, root_id, base_skill_id, user_id, is_admin, form_source=None):
+    from app.services import general_authoring_service as authoring
+
+    skill_id = base_skill_id or authoring._create_skill_record(conn, draft=draft, user_id=user_id, skill_kind='package')
+    source = {'workflow_step_source': dict(parent_skill_id=parent_id, root_id=root_id)}
+    if form_source is not None:
+        source['form_source'] = form_source
+    result = authoring._revise_deep_agent_skill(conn, draft=draft, base={'skill_id': skill_id}, user_id=user_id,
+                                                is_admin=is_admin, _workspace_source=source)
+    return dict(skill_id=skill_id, version_id=result['version_id'])
+
+
+def _reader_draft(source_id, name, step):
+    """The first step is a private single-file reader with the author's confirmed columns."""
+    from app.services import authoring_workspace_document as document
+    from app.services.authoring_form_assembler import assemble_form_candidate
+
+    shape = dict(kind='row', fields=[dict(key=f'field_{index}', label=label, type='cited_text')
+                                     for index, label in enumerate(step['columns'], 1)])
+    form = AuthoringFormInput(name=(name or '第一步')[:200], authoring_entry=AuthoringEntry(
+        original_text=step['text'], route='material'))
+    form, confirmed = document.prepare_form(form, shape)
+    declared = document._source(form, confirmed, 'per_run', None)['workspace_material']
+    try:
+        candidate = assemble_form_candidate(form, checks=[], resources=[],
+            bundle_files=[dict(path='references/method.md', content=step['text'])],
+            author_text=step['text'], workspace_material=declared)
+    except ValueError as exc:
+        raise AuthoringFormError('workspace_workflow_invalid', 422) from exc
+    draft = dict(candidate, draft_id=source_id + '_' + CHAIN_STEPS[0], request_id=source_id,
+                 form_source=dict(workspace_material=declared))
+    return draft, dict(workspace_material=declared)
+
+
+def _writer_draft(source_id, name, step):
+    """The second step reads only the first step's delivery and cites it verbatim."""
+    prompt = ('你在执行作者工作流的第二步。输入只有第一步已交付的内容（JSON，units 里 cells 或 sentences 的文字），'
+              '不要读取或编造其他资料，不补充第一步之外的事实或判断。\n'
+              '每段正文都在 basis 中逐字复制所依据的第一步文字，与第一步完全相同；依据有多条时用“' + BASIS_SEPARATOR
+              + '”隔开。第一步没有交付的内容不要写。\n'
+              '最终直接输出JSON：{"paragraphs":[{"text":"一段正文","basis":"逐字依据"}]}。\n'
+              '作者对第二步的要求：' + step['text'])
+    candidate = dict(object_type='skill', display_name=((name or '') + '·第二步')[:60] or '第二步',
+        description='依据第一步交付整理作者要求的结果。',
+        skill_spec=dict(runtime_mode='deep_agent', execution_protocol='tool_runtime_v1',
+            input_schema=dict(source='prompt_editor', fields=[dict(key=materials.CHAIN_HANDOFF_FIELD,
+                label='第一步交付', type='text', required=True)]),
+            output_schema=dict(source='prompt_editor', fields=[], result_contract=dict(kind='json',
+                description='依据第一步交付的段落，每段带逐字依据', required_keys=['paragraphs'])),
+            system_prompt=prompt, evidence_required=False, tool_runtime_tools=[],
+            bundle_files=[dict(path='references/method.md', content=step['text'])]),
+        resources=[], environment_requirements=[], open_questions=[])
+    return dict(candidate, draft_id=source_id + '_' + CHAIN_STEPS[1], request_id=source_id), None
+
+
+def _chain_graph(conn, *, parent_id, root_id, source_id, name, requirements, prior, user_id, is_admin):
+    old_entries, old_steps = [None, None], [None, None]
+    if prior:
+        previous = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (prior['version_id'],))
+        declared = bindings.declaration(previous) or {}
+        old = loads_json(previous['compiled_dsl_json'], {}) if declared.get('kind') == materials.CHAIN else {}
+        if old and chain_definition(old):
+            old_entries, old_steps = _chain_entries(old), declared['requirements']['steps']
+    entries = []
+    for index, (step, builder) in enumerate(zip(requirements['steps'], (_reader_draft, _writer_draft))):
+        if old_entries[index] and old_steps[index] == step:
+            # An unchanged step keeps its exact private version.
+            entries.append(old_entries[index])
+            continue
+        draft, form_source = builder(source_id, name, step)
+        entries.append(_private_step(conn, draft, parent_id=parent_id, root_id=root_id,
+            base_skill_id=(old_entries[index] or {}).get('skill_id'), user_id=user_id, is_admin=is_admin,
+            form_source=form_source))
+    return _chain_definition(entries)
 
 
 def prepare_version(conn, source, *, user_id, is_admin):
@@ -322,6 +523,9 @@ def prepare_version(conn, source, *, user_id, is_admin):
         graph, _ = managed_workflow.validate_frozen(conn, previous, user_id=user_id, lock=True)
     elif declared['kind'] == materials.RECORDS:
         _, graph, _ = _record_step(conn, requirements['skill_id'], requirements['version_id'], user_id)
+    elif declared['kind'] == materials.CHAIN:
+        graph = _chain_graph(conn, parent_id=parent_id, root_id=root_id, source_id=source_id, name=raw['name'],
+            requirements=requirements, prior=prior, user_id=user_id, is_admin=is_admin)
     else:
         graph = _section_step(conn, parent_id=parent_id, root_id=root_id, source_id=source_id,
             text=text, columns=requirements['columns'], user_id=user_id, is_admin=is_admin)
@@ -362,6 +566,9 @@ def validate_declaration(declared):
 
 def build_preview_request(version, material):
     declared = bindings.declaration(version)
+    if declared['kind'] == materials.CHAIN:
+        file_id = material['objects'][0]['file_id']
+        return dict(inputs={'material': file_id}, input_files=[file_id])
     return dict(inputs={}, input_files=[]) if declared['kind'] == materials.SECTIONS else dict(
         inputs={'encounters': [obj['resource'] for obj in material['objects']],
                 'focus': declared['requirements']['focus']}, input_files=[])
@@ -378,13 +585,30 @@ def preview_launch_kwargs(ws, attempt, material, *, user_id):
         actor_id=user_id, attempt_key=key, private=context))
 
 
+def _chain_files(selection):
+    return [selection['objects'][0]['file_id']] if selection['kind'] == materials.CHAIN else []
+
+
 def validate_preview_material_binding(conn, ws, attempt, binding, *, user_id, input_files, supplementary_files):
-    if input_files or supplementary_files:
-        raise ValueError('workspace_material_binding_invalid')
     selection = _selection(conn, ws, attempt['material'], user_id)
+    if list(input_files) != _chain_files(selection) or supplementary_files:
+        raise ValueError('workspace_material_binding_invalid')
     if binding['private']['selection'] != selection:
         raise ValueError('workspace_material_changed')
-    if attempt.get('execution_scope') == 'partial':
+    if attempt.get('execution_scope') == 'partial' and selection['kind'] == materials.CHAIN:
+        from app.services.workspace_workflow_result import reusable_chain_steps
+
+        plan = attempt['revision_plan']
+        version = fetch_one(conn, 'SELECT compiled_dsl_json FROM skill_versions WHERE skill_version_id=%s',
+                            (attempt['version_id'],))
+        graph = loads_json(version['compiled_dsl_json'], {})
+        available = reusable_chain_steps(conn, plan['base_run_id'], selection, user_id=user_id)
+        if (not chain_definition(graph) or attempt['base']['run_id'] != plan['base_run_id']
+                or set(plan['reuse']) != {CHAIN_STEPS[0]}
+                or available.get(CHAIN_STEPS[0]) != plan['reuse'][CHAIN_STEPS[0]]
+                or plan['reuse'][CHAIN_STEPS[0]]['step_hash'] != chain_step_hash(graph)):
+            raise ValueError('workspace_revision_scope_unavailable')
+    elif attempt.get('execution_scope') == 'partial':
         from app.services.workspace_workflow_result import reusable_objects
         from app.services.general_workflow_v2_service import workflow_v2_hashes
 
@@ -408,6 +632,9 @@ def validate_preview_material_binding(conn, ws, attempt, binding, *, user_id, in
 
 
 def public_material_policy(conn, declared, *, user_id):
+    if declared['kind'] == materials.CHAIN:
+        from app.services.ordinary_file_material import SUFFIXES
+        return dict(source='library', required=True, available=True, field='material', extensions=list(SUFFIXES))
     if declared['kind'] == materials.SECTIONS:
         return dict(source='library', required=True, available=True, field='material_file', extensions=['.pdf'])
     return None
@@ -420,6 +647,9 @@ def freeze_formal_material(conn, declared, *, user_id, input_files, supplementar
         selection = materials.record_selection(conn, inputs.get('encounters'), user_id=user_id)
     elif declared['kind'] == materials.SECTIONS and len(input_files) == 1:
         selection = materials.section_selection(conn, input_files[0], user_id=user_id)
+    elif (declared['kind'] == materials.CHAIN and len(input_files) == 1
+          and inputs.get('material') == input_files[0]):
+        selection = materials.chain_selection(conn, input_files[0], user_id=user_id)
     else:
         raise ValueError('workspace_material_input_invalid')
     return dict(selection=selection)
@@ -435,6 +665,8 @@ def verify_bound_material(conn, declared, binding, *, user_id):
 def workflow_inputs(declared, binding, material):
     if declared['kind'] == materials.SECTIONS:
         return {}
+    if declared['kind'] == materials.CHAIN:
+        return dict(material=material['objects'][0]['file_id'])
     if any(item is None for item in material['objects']):
         raise ValueError('workspace_material_changed')
     return dict(encounters=[obj['resource'] for obj in material['objects']],
@@ -446,6 +678,8 @@ verify_child_material = materials.verify_child_material
 
 
 def supports_partial_reuse(declared, definition, *, prepared_iteration):
+    if declared['kind'] == materials.CHAIN:
+        return chain_definition(definition)
     if declared['kind'] == materials.SECTIONS:
         return sections.qualified_definition(definition)
     return bool(declared['kind'] == materials.RECORDS and prepared_iteration
@@ -456,6 +690,8 @@ def plan_revision(conn, ws, previous, *, source_fields, user_id, is_admin):
     if source_fields is None:
         return dict(execution_scope='full', objects=[], steps=[], changed=False)
     selection = _selection(conn, ws, previous['material'], user_id)
+    if selection['kind'] == materials.CHAIN:
+        return _plan_chain(conn, previous, selection, source_fields, user_id=user_id)
     if selection['kind'] == materials.SECTIONS:
         steps = ['整理', '合并']
         unit = '段'
@@ -477,9 +713,39 @@ def plan_revision(conn, ws, previous, *, source_fields, user_id, is_admin):
     return dict(execution_scope='full', changed=True, unit=unit, steps=steps, objects=objects)
 
 
+def _plan_chain(conn, previous, selection, source_fields, *, user_id):
+    from app.services.workspace_workflow_result import chain_unit_id, reusable_chain_steps
+
+    first, second = CHAIN_STEPS
+    if marked := source_fields.get('retry_marked_units'):
+        known = {chain_unit_id(step) for step in CHAIN_STEPS}
+        if not set(marked) <= known:
+            raise AuthoringFormError('workspace_result_changed', 409)
+        keep_first = chain_unit_id(first) not in marked
+    elif source_fields.get('retry_all_objects'):
+        keep_first = False
+    else:
+        version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (previous['version_id'],))
+        before = bindings.declaration(version)['requirements']['steps'][0]
+        keep_first = source_fields['workspace_material']['requirements']['steps'][0] == before
+    reuse = {}
+    if keep_first:
+        available = reusable_chain_steps(conn, previous['run_id'], selection, user_id=user_id)
+        reuse = {first: available[first]} if first in available else {}
+    return dict(execution_scope='partial' if reuse else 'full', changed=True, unit='步', steps=['第一步', '第二步'],
+                marked=bool(marked), base_run_id=previous['run_id'], reuse=reuse,
+                objects=[dict(key=step, position=index) for index, step in enumerate(CHAIN_STEPS, 1)
+                         if step not in reuse])
+
+
 def project_revision_plan(plan):
     if not plan['changed']:
         return dict(message='要求没有变化，这次无需重跑。')
+    if plan.get('unit') == '步':
+        message = ('只重新执行第二步，沿用第一步已核对的结果。' if plan['reuse'] else
+                   '第一步的要求或结果需要重做，这次两步都重新执行。')
+        names = dict(zip(CHAIN_STEPS, plan['steps']))
+        return dict(message=message, object_positions=[], steps=[names[item['key']] for item in plan['objects']])
     count = len(plan['objects'])
     step, aggregate = plan['steps']
     if plan.get('marked'):
@@ -550,16 +816,68 @@ def read_bound_result(conn, run, binding, material, *, user_id):
 
 
 def author_result_from_readback(result):
-    return None
+    from app.services.workspace_workflow_result import chain_author_result
+    return chain_author_result(result.get('output_object'))
+
+
+def _second_step(value):
+    """Read the second step's JSON text; an unreadable answer keeps the first step deliverable."""
+    from app.services.material_blocks import report_json
+
+    if isinstance(value, str):
+        try:
+            value = report_json.parse(value, unwrap=False)
+        except (ValueError, TypeError, RecursionError):
+            try:
+                value = report_json.repair(value, unwrap=False)
+            except (ValueError, TypeError, RecursionError):
+                value = None
+    if not isinstance(value, dict) or not isinstance(value.get('paragraphs'), list):
+        return dict(paragraphs=[], format_error=True)
+    return dict(paragraphs=value['paragraphs'])
+
+
+def reused_step_result(conn, binding, material, *, node_id, user_id):
+    """Return the base run's verified step child when this partial run declared it reused."""
+    from app.services.workspace_workflow_result import read_reused_step, reuse_for
+
+    reuse = reuse_for(binding, node_id)
+    if not reuse or material.get('kind') != materials.CHAIN:
+        return None
+    version = fetch_one(conn, 'SELECT compiled_dsl_json FROM skill_versions WHERE skill_version_id=%s',
+                        (binding['version_id'],))
+    graph = loads_json((version or {}).get('compiled_dsl_json'), {})
+    child = read_reused_step(conn, binding, material, node_id, reuse, user_id=user_id)
+    if child is None or not chain_definition(graph) or reuse.get('step_hash') != chain_step_hash(graph, node_id):
+        raise ValueError('workspace_revision_scope_unavailable')
+    return child
+
+
+def source_origin_run(conn, run, binding, material, source_ref, *, user_id):
+    """Chain sources belong to the first step's reader run (fresh or verified reuse)."""
+    from app.services.workspace_workflow_result import _chain_child
+
+    if material.get('kind') != materials.CHAIN:
+        return None
+    child = _chain_child(conn, run['run_id'], binding, material, user_id=user_id)
+    return child['run_id'] if child else None
 
 
 def accept_runtime_result(result, *, version, run_id, original_input):
     from app.services.common_result_exit_service import seal_submission, terminal_status
 
+    declared = bindings.declaration(version)
     if terminal_status(result) != 'success':
         return result
-    declared = bindings.declaration(version)
     output = result.get('output_object') or {}
+    if declared['kind'] == materials.CHAIN:
+        result['output_object'] = dict(kind=CHAIN_PROFILE, second_step=_second_step(output.get('second_step')))
+        result['output'] = json.dumps(result['output_object'], ensure_ascii=False)
+        # Persist the sealed object; every reader verifies it again with the first step.
+        result['evidence_floor_active'] = True
+        result.setdefault('trace', {}).setdefault('evidence_floor', dict(
+            schema_version='evidence_floor/v1', findings=[], needs_manual=False))
+        return seal_submission(result, version=version, run_id=run_id, original_input=original_input)
     if declared['kind'] == materials.SECTIONS:
         valid = output.get('kind') == sections.PROFILE
     else:
@@ -570,5 +888,9 @@ def accept_runtime_result(result, *, version, run_id, original_input):
 
 
 def project_author_result(version, result):
-    # Every reader gets the ledger and reconciles current source grants.
-    return None
+    # Every reader gets the ledger and reconciles current source grants. The
+    # saved chain result only names its shape; its content is never stored here.
+    from app.services.workspace_workflow_result import chain_author_result
+
+    declared = bindings.declaration(version) or {}
+    return chain_author_result(dict(kind=CHAIN_PROFILE, steps=[])) if declared.get('kind') == materials.CHAIN else None

@@ -201,6 +201,19 @@ def bind_child_material(conn, version, options, *, run_id, user_id, run_purpose,
     return True
 
 
+def reused_step(conn, binding, material, *, node_id, user_id):
+    """Ask the bound adapter whether this partial trial reuses a verified step result."""
+    hook = getattr(_binding_adapter(binding), 'reused_step_result', None)
+    return hook(conn, binding, material, node_id=node_id, user_id=user_id) if hook else None
+
+
+def step_input_files(binding, material, *, node_id, default):
+    """Files a managed step child may receive; adapters without a rule keep the parent's files."""
+    hook = getattr(_binding_adapter(binding), 'step_input_files', None)
+    files = hook(material, node_id=node_id) if hook else None
+    return list(default) if files is None else files
+
+
 def read_child_claim(conn, run, *, user_id):
     from app.core.database import loads_json
     from app.services.managed_workflow import parent_step
@@ -304,6 +317,21 @@ def source_material(conn, run_id, source, *, user_id):
         return None
     adapter, _, _, material = live
     return adapter.verify_source(material, source, run_id=run_id)
+
+
+def inherited_source_run(conn, run_id, source_ref, *, user_id):
+    """The step run that owns a source shown in this run's adapter result, if any."""
+    from fastapi import HTTPException
+
+    run = saved_row(conn, run_id)
+    if not run or not requires_result_readback(run):
+        return None
+    try:
+        live = read_binding(conn, run, user_id=user_id)
+    except (ValueError, TypeError, KeyError, OSError, HTTPException):
+        return None
+    hook = getattr(live[0], 'source_origin_run', None) if live else None
+    return hook(conn, run, live[2], live[3], source_ref, user_id=user_id) if hook else None
 
 
 def result_readback(conn, run, *, user_id):

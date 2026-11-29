@@ -12,6 +12,11 @@ from app.services.workflow_v2_encounter_input import encounter_list
 
 RECORDS = 'encounter_batch'
 SECTIONS = 'document_parts'
+CHAIN = 'step_chain'
+CHAIN_READER = 'step_1'
+CHAIN_WRITER = 'step_2'
+CHAIN_FILE_FIELD = 'material_file'
+CHAIN_HANDOFF_FIELD = 'previous'
 
 
 def _record_identity(conn, resource, actor):
@@ -49,8 +54,26 @@ def section_selection(conn, file_id, *, user_id, item_keys=None):
             'original_object_count': len(selection['objects'])}
 
 
+def chain_selection(conn, file_id, *, user_id):
+    """One main file; the first step reads it through the single-file reader."""
+    from app.services.ordinary_file_material import open_material
+
+    if not isinstance(file_id, str) or not file_id:
+        raise ValueError('workspace_material_invalid')
+    manifest = open_material(conn, file_id=file_id, user_id=user_id).manifest()
+    item = dict(file_id=file_id, material_revision=manifest['material_revision'])
+    return dict(kind=CHAIN, objects=[dict(item, item_key=digest(item))])
+
+
 def read_selection(conn, saved, *, user_id):
     kind = saved.get('kind')
+    if kind == CHAIN:
+        if len(saved.get('objects') or []) != 1:
+            raise ValueError('workspace_material_binding_invalid')
+        current = chain_selection(conn, saved['objects'][0]['file_id'], user_id=user_id)
+        if current != saved:
+            raise ValueError('workspace_material_changed')
+        return current
     if kind == SECTIONS:
         kwargs = {'item_keys': saved['selected_item_keys']} if 'selected_item_keys' in saved else {}
         current = section_selection(conn, saved['manifest']['file_id'], user_id=user_id, **kwargs)
@@ -83,26 +106,52 @@ def launch_selection(conn, saved, *, user_id):
 
 
 def _child_item(material, node_id, object_key):
-    expected_node = 'check_record' if material['kind'] == RECORDS else 'organize'
-    if node_id != expected_node:
+    expected_nodes = {RECORDS: ('check_record',), SECTIONS: ('organize',),
+                      CHAIN: (CHAIN_READER, CHAIN_WRITER)}[material['kind']]
+    if node_id not in expected_nodes:
         return None
+    if material['kind'] == CHAIN:
+        # A step outside an iteration carries the runtime's root object key.
+        return material['objects'][0] if object_key == 'root' and material['objects'][0] else None
     return next((item for item in material['objects'] if item and item['item_key'] == object_key), None)
+
+
+def chain_step_files(material, node_id):
+    """Only the first step reads the bound file; later steps receive the handoff only."""
+    return [material['objects'][0]['file_id']] if node_id == CHAIN_READER else []
+
+
+def _child_selection(material, item, node_id):
+    files = chain_step_files(material, node_id) if material['kind'] == CHAIN else []
+    return dict(item_hash=digest(item), input_files=files, supplementary_files=[])
 
 
 def freeze_child_material(conn, declared, binding, material, *, node_id, object_key, inputs, input_files, user_id):
     item = _child_item(material, node_id, object_key)
-    if not item or input_files:
+    if not item:
+        raise ValueError('workspace_material_binding_invalid')
+    selection = _child_selection(material, item, node_id)
+    if material['kind'] == CHAIN:
+        # The reader receives exactly the bound file; the next step only the earlier step's text.
+        expected = ({CHAIN_FILE_FIELD: item['file_id']} if node_id == CHAIN_READER else None)
+        if (input_files != selection['input_files']
+                or (expected is not None and inputs != expected)
+                or (expected is None and (set(inputs) != {CHAIN_HANDOFF_FIELD}
+                                          or not isinstance(inputs[CHAIN_HANDOFF_FIELD], str)))):
+            raise ValueError('workspace_material_binding_invalid')
+        return selection
+    if input_files:
         raise ValueError('workspace_material_binding_invalid')
     if material['kind'] == RECORDS:
         from app.services.patient_record_skill_input import contains_encounter
         if [value for value in inputs.values() if contains_encounter(value)] != [item['resource']]:
             raise ValueError('workspace_material_binding_invalid')
-    return dict(item_hash=digest(item), input_files=[], supplementary_files=[])
+    return selection
 
 
 def verify_child_material(conn, declared, binding, material, claim, *, user_id):
     item = _child_item(material, claim['node_id'], claim['object_key'])
-    if item is None or claim['selection'] != dict(item_hash=digest(item), input_files=[], supplementary_files=[]):
+    if item is None or claim['selection'] != _child_selection(material, item, claim['node_id']):
         return False
     if material['kind'] == RECORDS:
         saved = fetch_one(conn, 'SELECT context_json FROM encounter_run_bindings WHERE run_id=%s', (claim['run_id'],))

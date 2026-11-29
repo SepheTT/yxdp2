@@ -171,6 +171,9 @@ class FrozenWorkspacePG:
     def workflow_material(self, conn, mode):
         if mode == materials.RECORDS:
             return {'encounters': [self.record(), self.record()]}
+        if mode == materials.CHAIN:
+            text = '合成第一条原文要点。\n\n合成第二条原文要点。'
+            return {'file_id': self.asset('chain-source.txt', (text + uuid4().hex[:4]).encode())}
         file_id = self.asset('section-source.pdf', self.pdf)
         doc_id = str(uuid4())
         conn.execute("INSERT INTO documents(document_id,owner_kind,created_at) VALUES(%s,'knowledge','test')", (doc_id,))
@@ -213,6 +216,12 @@ class FrozenWorkspacePG:
             proposal = dict(processing='encounter', batch_plan=dict(
                 object_kind='encounter', child_query=focus, summary_requirement=summary))
             requirements = self.workflow_record_step(conn)
+        elif mode == materials.CHAIN:
+            from tests.unit.authoring_workspace_contract_fixtures import CHAIN_FIRST, CHAIN_SECOND
+            original = CHAIN_FIRST + CHAIN_SECOND
+            proposal = dict(processing='material', multi_step=True, step_chain=dict(
+                steps=[dict(quote=CHAIN_FIRST), dict(quote=CHAIN_SECOND)]))
+            requirements = {'first_columns': facts['shape']['columns']}
         else:
             original = '对同一份资料逐段整理。栏目：摘要、页码。'
             proposal = dict(processing='document', material_organization=dict(kind=mode, quote='逐段整理'))
@@ -231,7 +240,7 @@ class FrozenWorkspacePG:
         self.assertEqual(identified['adapter_key'], workflow.KEY)
         action('confirm_workflow_requirements', 1, requirements)
         inspected = action('inspect_workflow_material', 2, material)['result']
-        self.assertEqual(len(inspected['objects']), 2)
+        self.assertEqual(len(inspected['objects']), 1 if mode == materials.CHAIN else 2)
         action('confirm_workflow_material', 2, dict(material, slot='primary', selection_digest=inspected['selection_digest']))
         request = dict(root_id=root, request_key=str(uuid4()), expected_workspace_revision=3, purpose='initial')
         if reserve_only:
@@ -257,6 +266,8 @@ class FrozenWorkspacePG:
         mode = declared['kind']
         self.assertEqual(mode, selection['kind'])
         graph, steps = managed_workflow.validate_frozen(conn, version, user_id=self.user)
+        if mode == materials.CHAIN:
+            return self.deliver_chain(conn, run, version, binding, selection, graph, steps, text, incomplete=incomplete)
         if mode == materials.SECTIONS:
             node = 'organize'
             ctx = SimpleNamespace(conn_factory=self.connection, parent_run_id=run_id, workspace_material=selection,
@@ -306,10 +317,85 @@ class FrozenWorkspacePG:
         conn.commit()
         return SimpleNamespace(run=run_id, skill=version['skill_id'], version=version['skill_version_id'],
             source=refs.meta(version)['form_source']['form_draft_id'], selection=selection, binding=binding,
-            graph=graph, step=step, node=node)
+            graph=graph, step=step, node=node, object_key=selection['objects'][0]['item_key'])
+
+    def deliver_chain(self, conn, run, version, binding, selection, graph, steps, text, *, incomplete=False):
+        """The first step is a sealed single-file reader child; the parent seals the second step."""
+        run_id, node = run['run_id'], materials.CHAIN_READER
+        step = steps[graph['frozen_dependencies']['skills'][node]['skill_version_id']]
+        reuse = ((binding['private'].get('revision_plan') or {}).get('reuse') or {}).get(node)
+        file_id = selection['objects'][0]['file_id']
+        if reuse:
+            child = reuse['child_run_id']
+        else:
+            child = str(uuid4())
+            options = {}
+            bindings.bind_child_material(conn, step, options, run_id=child, user_id=self.user,
+                run_purpose=run['run_purpose'], parent_run_id=run_id, node_id=node, object_key='root',
+                inputs={materials.CHAIN_FILE_FIELD: file_id}, input_files=[file_id])
+            opened = document.files.open_material(conn, file_id=file_id, user_id=self.user)
+            shape = json.loads(step['output_schema_json'])['author_shape']
+            sealed = self.document_output(conn, opened, run_id=child, version_id=step['skill_version_id'], shape=shape)
+            conn.execute("""INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,run_purpose,status,
+                input_text,created_at,parent_run_id,options_json,inputs_json,input_files_json,output,output_object_json,
+                trace_json,skill_version_snapshot_json)
+                VALUES(%s,%s,%s,%s,%s,'success','',%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                (child, step['skill_id'], step['skill_version_id'], self.user, run['run_purpose'], utc_now_iso(),
+                 run_id, dumps_json(options), dumps_json({materials.CHAIN_FILE_FIELD: file_id}), dumps_json([file_id]),
+                 sealed['output'], dumps_json(sealed['output_object']), dumps_json(sealed['trace']),
+                 dumps_json({bindings.KEY: bindings.declaration(step), '_runtime_limits': freeze_version(conn, step)})))
+        first = conn.execute('SELECT output,output_object_json FROM general_runs WHERE run_id=%s', (child,)).fetchone()
+        quote = next(iter(json.loads(first['output_object_json'])['units'][0]['cells'].values()))
+        nodes = [dict(node_id=node, type='skill', status='success', child_run_id=child, **({'reused': True} if reuse else {}))]
+        status = 'failed' if incomplete else 'success'
+        second = {'paragraphs': [{'text': text, 'basis': quote}]}
+        if not incomplete:
+            writer_entry = graph['frozen_dependencies']['skills'][materials.CHAIN_WRITER]
+            writer = steps[writer_entry['skill_version_id']]
+            second_child, options = str(uuid4()), {}
+            handoff = {materials.CHAIN_HANDOFF_FIELD: first['output']}
+            bindings.bind_child_material(conn, writer, options, run_id=second_child, user_id=self.user,
+                run_purpose=run['run_purpose'], parent_run_id=run_id, node_id=materials.CHAIN_WRITER,
+                object_key='root', inputs=handoff, input_files=[])
+            written = seal_submission(dict(output=json.dumps(second, ensure_ascii=False), output_object=second, trace={}),
+                                      run_id=second_child, version=writer, original_input=handoff)
+            conn.execute("""INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,run_purpose,status,
+                input_text,created_at,parent_run_id,options_json,inputs_json,output,output_object_json,trace_json,
+                skill_version_snapshot_json)
+                VALUES(%s,%s,%s,%s,%s,'success','',%s,%s,%s,%s,%s,%s,%s,%s)""",
+                (second_child, writer['skill_id'], writer['skill_version_id'], self.user, run['run_purpose'],
+                 utc_now_iso(), run_id, dumps_json(options), dumps_json(handoff), written['output'],
+                 dumps_json(second), dumps_json(written['trace']),
+                 dumps_json({'_runtime_limits': freeze_version(conn, writer)})))
+            nodes.append(dict(node_id=materials.CHAIN_WRITER, type='skill', status='success', child_run_id=second_child))
+        result = dict(status=status, output='', output_object={} if incomplete else {
+            'second_step': json.dumps(second, ensure_ascii=False)})
+        result = workflow.accept_runtime_result(result, version=version, run_id=run_id, original_input={})
+        author = workflow.project_author_result(version, result) if not incomplete else None
+        conn.execute("""UPDATE general_runs SET status=%s,ended_at=%s,output=%s,output_object_json=%s,trace_json=%s,
+            workflow_trace_json=%s,author_result_json=%s WHERE run_id=%s""",
+            (status, utc_now_iso(), result['output'], dumps_json(result['output_object']), dumps_json(result.get('trace') or {}),
+             dumps_json({'nodes': nodes}), dumps_json(author) if author else None, run_id))
+        if run['run_purpose'] == 'studio_eval':
+            record_workflow_v2_run_proof(conn, run_id=run_id, manifest=graph['frozen_dependencies'],
+                hashes=workflow_v2_hashes(graph), run_purpose='studio_eval', external_write_test_mode='real',
+                execution_scope=binding['private']['execution_scope'],
+                reused=list((binding['private'].get('revision_plan') or {}).get('reuse', {})))
+        conn.commit()
+        return SimpleNamespace(run=run_id, skill=version['skill_id'], version=version['skill_version_id'],
+            source=refs.meta(version)['form_source']['form_draft_id'], selection=selection, binding=binding,
+            graph=graph, step=step, node=node, object_key='root', child=child)
+
+    def workflow_first_child(self, conn, run_id):
+        rows = ledger.items(conn, run_id)
+        if rows:
+            return rows[0]['child_run_id']
+        trace = conn.execute('SELECT workflow_trace_json FROM general_runs WHERE run_id=%s', (run_id,)).fetchone()
+        return next(node['child_run_id'] for node in json.loads(trace['workflow_trace_json'])['nodes']
+                    if node['node_id'] == materials.CHAIN_READER)
 
     def revoke_workflow_material(self, conn, saved, *, index=None):
-        if saved.selection['kind'] == materials.SECTIONS:
+        if saved.selection['kind'] in (materials.SECTIONS, materials.CHAIN):
             conn.execute('UPDATE files SET owner_user_id=%s WHERE file_id=%s',
                          (self.other, saved.material['file_id']))
         else:
@@ -332,7 +418,8 @@ class FrozenWorkspacePG:
 
     def launch_workflow(self, saved, *, inputs=None, options=None):
         material = saved.material
-        selection = {} if 'file_id' in material else material
+        selection = ({'material': material['file_id']} if saved.selection['kind'] == materials.CHAIN
+                     else {} if 'file_id' in material else material)
         with patch.object(tasks, '_EXECUTOR') as executor:
             response = self.client().post('/api/v1/skill-runs', json={
                 'skill_id': saved.skill, 'skill_version_id': saved.version,

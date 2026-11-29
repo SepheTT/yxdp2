@@ -365,8 +365,16 @@ def export_result_view_endpoint(run_id: str, display: Optional[str] = None, prob
             view = run_view(conn, run_id, user_id=current_user.user_id, role=current_user.role)
             if view['source'] == 'author':
                 from app.core.database import fetch_one, loads_json
-                shape = loads_json(fetch_one(conn, 'SELECT author_result_json FROM general_runs WHERE run_id=%s',
-                                             (run_id,))['author_result_json'], {})['shape']
+                shape = (loads_json(fetch_one(conn, 'SELECT author_result_json FROM general_runs WHERE run_id=%s',
+                                              (run_id,))['author_result_json'], {}) or {}).get('shape')
+                if shape is None:
+                    # A workspace-bound run that stopped early has no saved arrangement;
+                    # its current readback already carries the author shape.
+                    from app.services.workspace_material_binding import result_readback, saved_row
+                    readback = result_readback(conn, saved_row(conn, run_id), user_id=current_user.user_id)
+                    shape = ((readback or (None, None))[1] or {}).get('shape')
+                if shape is None:
+                    raise ResultViewError('result_not_found', 404)
                 rows = [dict(label=run_id[:8], display=(view['conclusion'] or {}).get('display') or view['state_label'] or '完成',
                              state=view['state'], view=view, decision=view.get('decision'))]
             elif view.get('decision'):

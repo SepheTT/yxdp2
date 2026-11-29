@@ -1822,11 +1822,24 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
         managed = 'workspace_step' in frozen
         if managed:
             from app.services.managed_workflow import parent_step
+            from app.services.workspace_material_binding import reused_step, step_input_files
+            step_files = step_input_files(ctx.workspace_binding or {}, ctx.workspace_material or {},
+                                          node_id=node_id, default=ctx.runtime_file_ids)
             try:
                 _, _, child_version = parent_step(conn, parent_run_id=ctx.parent_run_id,
                     node_id=node_id, user_id=ctx.user_id, starting=True)
+                reused = reused_step(conn, ctx.workspace_binding or {}, ctx.workspace_material or {},
+                                     node_id=node_id, user_id=ctx.user_id)
             except ValueError as exc:
                 raise NodeFailure('workflow_skill_unavailable', '该步骤的材料或版本发生变化') from exc
+            if reused is not None:
+                # The host verified this exact child against the partial plan;
+                # its sealed result stays with the earlier trial.
+                return NodeResult(outputs={'text': RuntimeValue(reused.get('output')),
+                    'object': RuntimeValue(loads_json(reused.get('output_object_json'), None)),
+                    'artifacts': RuntimeValue([]), 'source_refs': RuntimeValue([])},
+                    trace={'child_run_id': reused['run_id'], 'reused': True, 'terminal_status': 'success',
+                           'source_ref_count': 0})
         else:
             child_version = _accessible_frozen_child(
                 conn,
@@ -1928,7 +1941,8 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
                     user_id=ctx.user_id,
                     is_admin=ctx.is_admin,
                     safe_mode=ctx.safe_mode,
-                    runtime_file_ids=[] if ctx.user_table_item is not None else list(ctx.runtime_file_ids),
+                    runtime_file_ids=([] if ctx.user_table_item is not None
+                                      else step_files if managed else list(ctx.runtime_file_ids)),
                     run_id_override=child_run_id,
                     parent_run_id=ctx.parent_run_id,
                     # The parent froze this exact version while it was published; a

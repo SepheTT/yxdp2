@@ -230,12 +230,14 @@ def _result(output: dict | None, sections: dict, *, fallback_reason: str | None 
     organization = output.get('material_organization') if workspace and fallback_reason is None else None
     if organization and original_text.count(organization['quote']) != 1:
         organization = None
+    chain = output.get('step_chain') if workspace and fallback_reason is None else None
     return dict(processing=output['processing'], multi_step=bool(output.get('multi_step')), name=name,
                 sections=sections, empty_sections=[k for k in SECTION_KEYS if not sections[k].strip()],
                 fallback=fallback_reason is not None, fallback_reason=fallback_reason, task_intent=intent,
                 writing_sections=writing_sections, **({'batch_plan': plan} if plan else {}),
                 **({'material_input': material_input} if material_input else {}),
-                **({'material_organization': organization} if organization else {}))
+                **({'material_organization': organization} if organization else {}),
+                **({'step_chain': deepcopy(chain)} if chain else {}))
 
 
 def _intent_suggestion(output: dict, raw: str, *, failed: bool, workspace=False) -> tuple[dict, list]:
@@ -304,6 +306,11 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None, work
             'files_separate每份独立处理再汇总，files_together多份文件共同写一份，ambiguous确实无法确定。'
             'quote逐字复制原话中证明这种组织方式的唯一连续片段，无法定位就留空。'
             '先后描述文章的内部顺序、明确说无需汇总或附了参考文件，不据此判断需要独立执行步骤、逐份或逐段处理。'
+            '作者明确要求先完成一步并交出中间结果、下一步再拿这份结果去做另一件事时，这是先后串联：'
+            'multi_step=true，并且必须同时填写step_chain.steps，按先后逐字复制每一步的完整原话（每步一段、互不重叠、按原文顺序）；'
+            'task_intent按最终交付填写。前面“先检查再另写一篇填clarify”的规则在新创建助手里由step_chain承接，不再改填clarify。'
+            '同一篇文章的段落顺序、一句话里的几个动作、只是“先看再写”的写作过程都不是串联，step_chain留空。'
+            '串联里有发消息、写回外部系统、嵌套调用别的流程、按条件走不同分支时，在step_chain.unsupported_reason用普通话写明哪一项做不到，不要删掉该要求。'
             '一次住院逐项检查时，在 check_suggestions 附同次理解的候选，按下面的整理要求。'
             '把同一病历的其他记录用作参考、读取已存在的日期，都仍可逐条检查。'
             '如果无法区分作者是要先计算、合并记录，还是要把相关记录作为参考，'

@@ -1,5 +1,6 @@
 """Read the saved fixed-workflow ledger through its current material grants."""
 import json
+import re
 
 from fastapi import HTTPException
 
@@ -227,10 +228,214 @@ def section_artifact_readable(conn, run_id, *, user_id):
         return False
 
 
+CHAIN_PROFILE = 'step_chain/v1'
+BASIS_SEPARATOR = '｜'
+CHAIN_READER = materials.CHAIN_READER
+_CHAIN_TITLES = dict(step_1='第一步', step_2='第二步')
+_SOURCE_PRIVATE = ('delivery_window', 'sent_window', 'receipt_seal', 'receipt_seal_version')
+
+
+def chain_unit_id(step):
+    return f'{step}:deliverable'
+
+
+def _chain_receipt(child, step_hash):
+    return dict(_receipt(child), step_hash=step_hash)
+
+
+def _run_graph(conn, version_id):
+    version = fetch_one(conn, 'SELECT compiled_dsl_json FROM skill_versions WHERE skill_version_id=%s', (version_id,))
+    return loads_json((version or {}).get('compiled_dsl_json'), {})
+
+
+def read_reused_step(conn, binding, material, node_id, reuse, *, user_id):
+    """A reused step child belongs to an earlier trial of the same workspace and material."""
+    if (not isinstance(reuse, dict) or reuse != reuse_for(binding, node_id)
+            or not reuse.get('parent_run_id') or reuse['parent_run_id'] == binding['run_id']):
+        return None
+    origin = bindings.saved_row(conn, reuse['parent_run_id'])
+    if (not origin or origin['user_id'] != user_id or origin['skill_id'] != binding['skill_id']
+            or origin['run_purpose'] != 'studio_eval'):
+        return None
+    try:
+        _, _, source_binding, selection = bindings.read_binding(conn, origin, user_id=user_id)
+        child = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (reuse.get('child_run_id'),))
+        if (source_binding['root_id'] != binding['root_id'] or selection != material or not child
+                or child['parent_run_id'] != origin['run_id'] or child['status'] != 'success'):
+            return None
+        claim = bindings.read_child_claim(conn, child, user_id=user_id)
+        if not claim or claim['node_id'] != node_id or _chain_receipt(child, reuse.get('step_hash')) != reuse:
+            return None
+        return child
+    except (HTTPException, ValueError, TypeError, KeyError, OSError):
+        return None
+
+
+def _chain_child(conn, run_id, binding, material, *, user_id):
+    reuse = reuse_for(binding, CHAIN_READER)
+    if reuse:
+        return read_reused_step(conn, binding, material, CHAIN_READER, reuse, user_id=user_id)
+    saved = fetch_one(conn, 'SELECT workflow_trace_json FROM general_runs WHERE run_id=%s', (run_id,))
+    nodes = (loads_json((saved or {}).get('workflow_trace_json'), {}) or {}).get('nodes') or []
+    child_id = next((node.get('child_run_id') for node in nodes
+                     if node.get('node_id') == CHAIN_READER and node.get('iteration_index') is None), None)
+    child = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (child_id,)) if child_id else None
+    if not child or child['parent_run_id'] != run_id or child['status'] != 'success':
+        return None
+    try:
+        claim = bindings.read_child_claim(conn, child, user_id=user_id)
+    except (HTTPException, ValueError, TypeError, KeyError, OSError):
+        return None
+    return child if claim and claim['node_id'] == CHAIN_READER else None
+
+
+def reusable_chain_steps(conn, run_id, selection, *, user_id):
+    from app.services.authoring_workspace_workflow import chain_definition, chain_step_hash
+    from app.services.runtime_limits import freeze_version
+
+    run = bindings.saved_row(conn, run_id)
+    if not run or run['user_id'] != user_id or run['run_purpose'] != 'studio_eval':
+        return {}
+    try:
+        _, _, binding, current = bindings.read_binding(conn, run, user_id=user_id)
+        graph = _run_graph(conn, run['skill_version_id'])
+        if current != selection or not chain_definition(graph):
+            return {}
+        child = _chain_child(conn, run_id, binding, current, user_id=user_id)
+        if not child or not (_chain_step_report(conn, child, user_id=user_id) or {}).get('output_object'):
+            return {}
+        version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (child['skill_version_id'],))
+        original = loads_json(child['skill_version_snapshot_json'], {}).get('_runtime_limits') or {}
+        current_limits = freeze_version(conn, version)
+        if not original or any(original.get(key) != current_limits.get(key) for key in (
+                'model_name', 'model_id', 'config_version', 'S', 'O', 'packet_capacity')):
+            return {}
+        return {CHAIN_READER: _chain_receipt(child, chain_step_hash(graph))}
+    except (HTTPException, ValueError, TypeError, KeyError, OSError, StopIteration):
+        return {}
+
+
+def _chain_step_report(conn, child, *, user_id):
+    """The first step is read by its own single-file reader with current grants."""
+    try:
+        readback = bindings.result_readback(conn, child, user_id=user_id)
+    except (HTTPException, ValueError, TypeError, KeyError, OSError):
+        return None
+    return readback[0] if readback else None
+
+
+def _normalized(text):
+    return re.sub(r'\s+', '', str(text or ''))
+
+
+def match_second_step(paragraphs, verified):
+    """Keep a paragraph only when every quoted basis is in a verified first-step unit."""
+    result = []
+    for item in paragraphs if isinstance(paragraphs, list) else []:
+        item = item if isinstance(item, dict) else {}
+        text, basis = item.get('text'), item.get('basis')
+        quotes = [quote for quote in basis.split(BASIS_SEPARATOR) if quote.strip()] if isinstance(basis, str) else []
+        refs, matched = [], isinstance(text, str) and bool(text.strip()) and bool(quotes)
+        for quote in quotes if matched else []:
+            needle = _normalized(quote)
+            found = next((unit_refs for pieces, unit_refs in verified
+                          if len(needle) >= 2 and any(needle in _normalized(piece) for piece in (
+                              [pieces] if isinstance(pieces, str) else pieces))), None)
+            if found is None:
+                matched = False
+                break
+            refs.extend(ref for ref in found if ref not in refs)
+        result.append(dict(text=text if matched else None, source_refs=refs if matched else [],
+            state='verified' if matched else 'manual_required',
+            reason=None if matched else '这段的依据没能在第一步已核对的内容里逐字找到，待人工核对。'))
+    return result
+
+
+def _chain_report(conn, run, binding, material, *, user_id):
+    row = fetch_one(conn, '''SELECT r.output,r.output_object_json,r.trace_json,r.status,r.skill_version_id,
+        v.authoring_meta_json FROM general_runs r JOIN skill_versions v USING (skill_id,skill_version_id)
+        WHERE r.run_id=%s''', (run['run_id'],))
+    steps = bindings.declaration(row)['requirements']['steps']
+    sources, verified, first_rows, gaps = {}, [], [], []
+    child = _chain_child(conn, run['run_id'], binding, material, user_id=user_id)
+    first = _chain_step_report(conn, child, user_id=user_id) if child else None
+    if first is None or not first.get('output_object'):
+        first_state = 'unavailable'
+        gaps.append('第一步结果无法核对，第二步不能据此交付。')
+    else:
+        report = first['output_object'] or {}
+        labels = {field['key']: field['label'] for field in (report.get('shape') or {}).get('fields') or []}
+        for source in (first.get('knowledge_grounding') or {}).get('sources') or []:
+            sources[source['source_ref']] = {key: value for key, value in source.items() if key not in _SOURCE_PRIVATE}
+        for unit in report.get('units') or []:
+            refs = [cite['source_ref'] for cite in unit.get('citations') or [] if cite['source_ref'] in sources]
+            cells = [[labels.get(key, key), value] for key, value in (unit.get('cells') or {}).items()]
+            done = unit.get('state') == 'verified' and bool(cells) and bool(refs)
+            first_rows.append(dict(cells=cells if done else [], source_refs=refs if done else [],
+                                   state='verified' if done else 'manual_required'))
+            if done:
+                # The unit's verified original quotes are part of what the first step delivered.
+                quotes = [cite.get('quote') or '' for cite in unit.get('citations') or [] if cite['source_ref'] in sources]
+                verified.append(([value for _, value in cells] + quotes, refs))
+        from app.services.tool_runtime.ordinary_file_submission import report_gaps
+        gaps.extend(report_gaps(report) if report.get('coverage') else [])
+        first_state = 'complete' if (report.get('completion') or {}).get('status') == 'complete' else 'incomplete'
+    from app.services.common_result_exit_service import verify_submission
+
+    saved = loads_json(row['output_object_json'], {}) or {}
+    second = saved.get('second_step') if saved.get('kind') == CHAIN_PROFILE else None
+    sealed = verify_submission(dict(output=row['output'], output_object=saved, trace=loads_json(row['trace_json'], {})),
+                               run_id=run['run_id'], version_id=row['skill_version_id'])
+    paragraphs = (match_second_step(second.get('paragraphs'), verified)
+                  if row['status'] == 'success' and sealed and isinstance(second, dict) else [])
+    if isinstance(second, dict) and second.get('format_error'):
+        gaps.append('第二步的结果格式无法读取，本次没有交付第二步。')
+    second_state = ('not_delivered' if not paragraphs else
+                    'complete' if all(item['state'] == 'verified' for item in paragraphs) else 'incomplete')
+    complete = first_state == 'complete' and second_state == 'complete'
+    return dict(kind=CHAIN_PROFILE, sources=sources, completion=dict(status='complete' if complete else 'incomplete'),
+        steps=[dict(key=CHAIN_READER, title=_CHAIN_TITLES[CHAIN_READER], requirement=steps[0]['text'],
+                    state=first_state, rows=first_rows, gaps=gaps, reused=bool(reuse_for(binding, CHAIN_READER))),
+               dict(key='step_2', title=_CHAIN_TITLES['step_2'], requirement=steps[1]['text'],
+                    state=second_state, paragraphs=paragraphs)])
+
+
+def _chain_entries(step):
+    if step['key'] == CHAIN_READER:
+        return [('；'.join(f'{label}：{value}' for label, value in row['cells']) + '。', row['source_refs'])
+                if row['state'] == 'verified' else ('待人工核对。', []) for row in step.get('rows') or []]
+    return [(item['text'], item['source_refs']) if item['state'] == 'verified'
+            else ('待人工核对：' + item['reason'], []) for item in step.get('paragraphs') or []]
+
+
+def chain_author_result(report):
+    """Present the two steps with the existing author result sections."""
+    from app.services.author_result_service import SCHEMA
+
+    if not isinstance(report, dict) or report.get('kind') != CHAIN_PROFILE:
+        return None
+    shape = dict(kind='sections', sections=[dict(key=key, title=title, cited=True) for key, title in _CHAIN_TITLES.items()])
+    refs = {ref: dict(source, quote=source.get('excerpt')) for ref, source in (report.get('sources') or {}).items()}
+    reader_parts, section_refs = {}, {}
+    for step in report['steps']:
+        parts = reader_parts.setdefault(step['key'], [])
+        for text, ids in _chain_entries(step):
+            parts.extend([dict(text=text, source_ids=ids), dict(text='\n\n', source_ids=[])])
+            section_refs.setdefault(step['key'], []).extend(ids)
+    texts = {key: ''.join(part['text'] for part in parts).strip() for key, parts in reader_parts.items()}
+    reasons = [gap for step in report['steps'] for gap in step.get('gaps') or []]
+    complete = (report.get('completion') or {}).get('status') == 'complete'
+    return dict(schema=SCHEMA, shape=shape, state='done' if complete else 'not_checked',
+                organized=True, refs=refs, values={}, sections=texts, reader_parts=reader_parts,
+                sources=section_refs, reasons=reasons, table_rows=None)
+
+
 def read_result(conn, run, binding, material, *, user_id):
     row = fetch_one(conn, 'SELECT inputs_json,status FROM general_runs WHERE run_id=%s', (run['run_id'],))
     run = {**run, **row}
-    if material['kind'] == materials.SECTIONS:
+    if material['kind'] == materials.CHAIN:
+        report = _chain_report(conn, run, binding, material, user_id=user_id)
+    elif material['kind'] == materials.SECTIONS:
         report = _sections_report(conn, run, binding, material, user_id=user_id)
     elif loads_json(row['inputs_json'], {}).get('_batch_check'):
         from app.services.batch_check_service import summary
@@ -270,6 +475,8 @@ def from_preview(preview):
     if report.get('kind') == sections.PROFILE:
         return dict(kind=materials.SECTIONS, report=report,
             complete=(report.get('completion') or {}).get('status') == 'complete')
+    if report.get('kind') == CHAIN_PROFILE:
+        return dict(kind=materials.CHAIN, report=report, complete=report['completion']['status'] == 'complete')
     if report.get('kind') == 'encounter_batch_summary_v1':
         items = report['items']
         complete = bool(items) and all(item['status'] in ('success', 'not_applicable')
@@ -342,9 +549,24 @@ def _record_units(report):
         yield unit_id(materials.RECORDS, item_key), '\n'.join(lines), source_ids
 
 
+def _chain_units(report):
+    sources = report.get('sources') or {}
+    labels = dict(complete='已完成', incomplete='部分完成', unavailable='无法核对', not_delivered='本次未交付')
+    for index, step in enumerate(report.get('steps') or [], 1):
+        lines = [f"第 {index} 步 · {labels.get(step['state'], step['state'])}" + (' · 沿用上次结果' if step.get('reused') else '')]
+        source_ids = []
+        for text, refs in _chain_entries(step):
+            lines.append(text)
+            _append_sources(lines, source_ids, [sources[ref] for ref in refs if ref in sources])
+        lines.extend(step.get('gaps') or [])
+        yield chain_unit_id(step['key']), '\n'.join(lines), source_ids
+
+
 def preview_units(preview):
     packet = preview.get('workspace_result') or {}
     report = packet.get('report') or {}
+    if packet.get('kind') == materials.CHAIN:
+        return list(_chain_units(report))
     if packet.get('kind') == materials.SECTIONS:
         return list(_section_units(report))
     if packet.get('kind') == materials.RECORDS:
