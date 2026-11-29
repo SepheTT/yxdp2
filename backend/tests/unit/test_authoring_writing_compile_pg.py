@@ -15,6 +15,7 @@ from app.services import authoring_form_service as forms
 from app.services import general_authoring_session_service as sessions
 from app.services.material_blocks.record_writing import declaration
 from tests.unit.test_authoring_entry_writing import writing_form
+from tests.unit.test_authoring_entry_writing_pg import create_workflow_writing_child
 from tests.unit import test_authoring_form_compile_pg as fixture
 
 
@@ -33,8 +34,7 @@ class WritingCompilePGTests(unittest.TestCase):
         if priorities is not None:
             raw['writing_section_source_priorities'] = priorities
         with self.connection() as conn:
-            draft = forms.create_form(conn, create_request_id=str(uuid4()),
-                form=AuthoringFormInput.model_validate(raw), user_id=self.user, is_admin=True)
+            draft = create_workflow_writing_child(conn, raw, user_id=self.user, is_admin=True)
             return assist.confirm_form_shape(conn, form_draft_id=draft['form_draft_id'],
                 expected_revision=draft['revision'], shape=draft['form']['author_shape'],
                 user_id=self.user, is_admin=True)

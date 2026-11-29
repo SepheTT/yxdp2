@@ -636,6 +636,7 @@ def confirm_form_shape(conn, *, form_draft_id, expected_revision, shape, user_id
     if forms.is_question_form(row):
         return forms.confirm_question_shape(conn, form_draft_id=form_draft_id, expected_revision=expected_revision,
             shape=shape, user_id=user_id, is_admin=is_admin, group_confirmation=group_confirmation)
+    forms.require_writing_entry(conn, row, row['form_json'], internal=_workspace)
     form = _current_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision, user_id=user_id)
     shape = AuthorShape.model_validate(shape)
     from app.services.authoring_writing import require_writing_form

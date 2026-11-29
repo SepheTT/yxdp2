@@ -29,6 +29,19 @@ def identify(form, suggestion):
     return editable_form(selected), dict(adapter_draft={'sections': sections})
 
 
+def creation_seed(form):
+    entry = form.authoring_entry
+    if not entry or not entry.suggestion:
+        return {}
+    details = entry.suggestion.model_dump()
+    details['task_intent'] = details.get('task_intent') or {}
+    details.setdefault('writing_sections', [])
+    sections = [section for section in details['writing_sections']
+        if all(locate_quote(entry.original_text, quote).status == 'unique' for quote in section['source_quotes'])]
+    candidate = identify(form, dict(details, processing=form.processing, writing_sections=sections))
+    return candidate[1] if candidate else {}
+
+
 def editable_form(form):
     if (not isinstance(form, AuthoringFormInput) or form.authoring_questions is not None or
             form.processing != 'encounter' or form.operation or form.decision or form.body is not None):

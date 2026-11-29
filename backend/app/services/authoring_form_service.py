@@ -84,6 +84,41 @@ def _owned(conn, form_draft_id: str, user_id: str, *, for_update: bool = False) 
     return row
 
 
+def legacy_writing_form(form):
+    return form.get('processing') == 'encounter' and (form.get('creation_intent') or {}).get('kind') == 'writing'
+
+
+def workflow_child_form(conn, row):
+    if row is None:
+        return False
+    return bool(fetch_one(conn, """SELECT 1 FROM authoring_form_drafts p,
+        jsonb_each(COALESCE(p.generation_json->'workflow_return_contexts','{}'::jsonb)) context
+        WHERE p.owner_user_id=%s AND p.state<>'archived' AND p.form_json->>'mode'='workflow'
+        AND context.value->>'state'='pending' AND context.value->>'child_form_draft_id'=%s LIMIT 1""",
+        (row['owner_user_id'], str(row['form_draft_id']))))
+
+
+def require_writing_entry(conn, row, form, *, internal=False):
+    if not any(legacy_writing_form(raw) for raw in (form, (row or {}).get('form_json') or {})):
+        return
+    if internal and row:
+        from app.services.authoring_workspace_adapters import ADAPTERS
+        from app.services.authoring_workspace_writing import KEY
+        identity = (row.get('assist_json') or {}).get('workspace_source')
+        if identity:
+            root = _owned(conn, identity['root_id'], row['owner_user_id'])
+            state = (root.get('assist_json') or {}).get('workspace') or {}
+            attempt = state.get('attempts', {}).get(identity['request_key']) or {}
+            if (state.get('adapter_key') == KEY and state['adapter_key'] in ADAPTERS
+                    and root['state'] != 'archived' and not attempt.get('cancelled')
+                    and attempt.get('source_draft_id') == str(row['form_draft_id'])):
+                return
+    if workflow_child_form(conn, row):
+        return
+    raise AuthoringFormError('legacy_writing_read_only', 409, detail=dict(code='legacy_writing_read_only',
+        message='旧写作草稿可查看。请复制原话去新建报告。'))
+
+
 def validate_file_references(conn, form: AuthoringForm, *, user_id: str, is_admin: bool) -> None:
     # Same department-aware ACL/private-source exclusion as the library. Save
     # needs a completed library row, not an indexed or physically mounted file.
@@ -124,6 +159,8 @@ def create_form(conn, *, create_request_id: str, form: AuthoringForm, user_id: s
         # First write wins; retries return the current saved input even after
         # edits, or loss of access to an old file. Never overwrite on POST retry.
         return question_project(conn, existing, user_id=user_id, is_admin=is_admin) if is_question_form(existing) else _project(existing)
+    if _workspace_source is None:
+        require_writing_entry(conn, None, form.model_dump())
     if authoring_flow or getattr(form, 'authoring_questions', None) is not None:
         if authoring_flow != 'questions_v1' or form.mode != 'ability' or form.authoring_questions is None:
             raise AuthoringFormError('questionnaire_flow_required')
@@ -356,6 +393,9 @@ def get_form(conn, *, form_draft_id: str, user_id: str, is_admin: bool = False) 
         if workspace['current'] != (row['assist_json']['workspace'].get('current')):
             result = _project(_owned(conn, form_draft_id, user_id))
         return dict(result, workspace=workspace)
+    if legacy_writing_form(row['form_json']) and not workflow_child_form(conn, row):
+        result.pop('writing_source_options', None)
+        return dict(result, legacy_writing_read_only=True)
     from app.services.skill_reference_scope_service import project_draft
     scope = project_draft(conn, row, user_id=user_id, is_admin=is_admin)
     if scope is not None:
@@ -445,6 +485,10 @@ def reopen_version_form(conn, *, skill_id: str, version_id: str, create_request_
                                  user_id=user_id, is_admin=is_admin)
     row, generation, exact = _resolve_saved_form_generation(
         conn, skill_id=skill_id, version=version, source=source, user_id=user_id, is_admin=is_admin, lock=True)
+    if legacy_writing_form(generation.get('source_form') or {}) and not workflow_child_form(conn, row):
+        result = _project(dict(row, form_json=generation['source_form']))
+        result.pop('writing_source_options', None)
+        return dict(result, legacy_writing_read_only=True)
     applied = [g for g in (row.get('generation_json') or {}).get('generations', []) if g.get('started') and not g.get('failed')]
     latest = max(applied, key=lambda g: g['source_revision']) if applied else generation
     latest_result = _result(conn, latest, user_id=row['owner_user_id'], is_admin=is_admin)
@@ -596,6 +640,7 @@ def update_form(conn, *, form_draft_id: str, expected_revision: int, form: Autho
     if (workspace.get('workspace') or (workspace.get('workspace_source') and
             (not _workspace or (current.get('generation_json') or {}).get('workspace_checkpoint')))):
         raise AuthoringFormError('workspace_source_read_only', 409)
+    require_writing_entry(conn, current, form.model_dump(), internal=_workspace)
     if is_question_form(current):
         return update_question_form(conn, current, expected_revision=expected_revision, form=form,
             user_id=user_id, is_admin=is_admin, request_id=request_id, edits=questionnaire_edits,

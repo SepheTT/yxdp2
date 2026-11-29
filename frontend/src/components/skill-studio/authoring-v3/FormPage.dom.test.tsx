@@ -268,6 +268,10 @@ mock("@/lib/api", { ...api,
     return clone(stored); },
   draftAuthoringFormFromText: async (...args: any[]) => { calls.push({ name: "describe", args: clone(args) });
     if (describeDelay) await describeDelay; if (describeError) throw describeError; return clone(describeResult); },
+  createAuthoringWorkspace: async (...args: any[]) => {
+    calls.push({ name: "create-workspace", args });
+    return { ...draft(args[2]), form_draft_id: "new-workspace" };
+  },
   createAuthoringForm: async (...args: any[]) => {
     calls.push({ name: "create", args: clone(args) });
     if (args[0].form.authoring_questions && args[0].authoring_flow !== 'questions_v1')
@@ -3232,7 +3236,7 @@ function writingDescription(text = writingOriginal, titles = ['基本信息','�
     writing_sections:titles.map(title=>({title,requirement:title,source_quotes:[title]}))};
 }
 test('entry writing adopts exact original chapters, confirms and uses existing record trial and publish controls', async () => {
-  fakeTimers(); describeResult = writingDescription(); await rootCreation();
+  fakeTimers(); describeResult = writingDescription(); await openNew();
   fireEvent.change(describeBox(), {target:{value:writingOriginal}}); await click('帮我整理');
   assert.equal((screen.getByLabelText('结果标题') as HTMLInputElement).value,'药历');
   assert.ok(screen.getByText(/1\s+写成什么样/));
@@ -3281,7 +3285,7 @@ test('entry writing adopts exact original chapters, confirms and uses existing r
   assert.equal(calls.filter(c=>c.name==='describe').length,1);
 });
 test("a writing trial opens its own second step and reference picker from a saved material warning", async () => {
-  fakeTimers(); describeResult = writingDescription(); await rootCreation();
+  fakeTimers(); describeResult = writingDescription(); await openNew();
   fireEvent.change(describeBox(), {target:{value:writingOriginal}}); await click("帮我整理");
   await click("下一步：看结果样子"); await click("样子对了，确认"); await goStep(4);
   await click("生成试跑版本");
@@ -3300,7 +3304,7 @@ test('writing adopts and confirms the author’s ordered source list, and keeps 
   response.writing_sections[1].priority_sources = ['c'];
   response.writing_sections.push({title:'不要采纳',requirement:'额外内容',source_quotes:['未出现在原话'],priority_sources:['a']});
   describeResult = response;
-  await rootCreation(); fireEvent.change(describeBox(), {target:{value:writingOriginal}}); await click('帮我整理');
+  await openNew(); fireEvent.change(describeBox(), {target:{value:writingOriginal}}); await click('帮我整理');
 
   const [one, two] = (stored.form as AbilityAuthoringFormInput).author_shape!.sections;
   const priorities = () => (stored.form as AbilityAuthoringFormInput).writing_section_source_priorities;
@@ -3334,7 +3338,7 @@ test('writing adopts and confirms the author’s ordered source list, and keeps 
 });
 test('entry writing unspecified chapters remain empty and cannot confirm a fabricated structure', async () => {
   fakeTimers(); const text='根据住院病历写一份出院小结'; describeResult=writingDescription(text,[]);
-  await rootCreation(); fireEvent.change(describeBox(),{target:{value:text}}); await click('帮我整理');
+  await openNew(); fireEvent.change(describeBox(),{target:{value:text}}); await click('帮我整理');
   assert.ok(screen.getByText(/你还没有指定章节/));
   assert.equal(screen.queryByLabelText('第1节标题'),null);
   await goStep(3);
@@ -3342,7 +3346,7 @@ test('entry writing unspecified chapters remain empty and cannot confirm a fabri
   assert.equal(calls.some(c=>c.name==='confirm-shape'),false);
 });
 test('entry writing an unsaved untitled chapter makes the previous trial stale and cannot regenerate or publish', async () => {
-  fakeTimers();describeResult=writingDescription();await rootCreation();fireEvent.change(describeBox(),{target:{value:writingOriginal}});await click('帮我整理');
+  fakeTimers();describeResult=writingDescription();await openNew();fireEvent.change(describeBox(),{target:{value:writingOriginal}});await click('帮我整理');
   await goStep(3);await click('样子对了，确认');await click('生成试跑版本');
   await click('选择固定病历');await click('开始试跑');await click('我已核对病历事实与出处，批准用于发布');
   assert.equal((button('发布能力') as HTMLButtonElement).disabled,false);
@@ -3357,7 +3361,7 @@ test('entry writing accepts grounded assistant chapters absent from the original
   describeResult={...writingDescription(text,[]),writing_sections:[
     {title:'住院经过',requirement:'按病历记载整理本次住院经过',source_quotes:[text]},
     {title:'出院安排',requirement:'整理病历已记载的出院安排，未找到时说明',source_quotes:[text]}]};
-  await rootCreation();fireEvent.change(describeBox(),{target:{value:text}});await click('帮我整理');
+  await openNew();fireEvent.change(describeBox(),{target:{value:text}});await click('帮我整理');
   assert.ok(screen.getByText('助手建议，待你确认'));
   assert.equal((screen.getByLabelText('第1节标题') as HTMLInputElement).value,'住院经过');
   assert.equal((stored.form as AbilityAuthoringFormInput).author_shape_confirmation,undefined);
@@ -3376,7 +3380,7 @@ test('entry writing accepts grounded assistant chapters absent from the original
 });
 
 test('opening writing original edits preserves the existing chapter fields and draft', async () => {
-  fakeTimers();describeResult=writingDescription();await rootCreation();fireEvent.change(describeBox(),{target:{value:writingOriginal}});await click('帮我整理');
+  fakeTimers();describeResult=writingDescription();await openNew();fireEvent.change(describeBox(),{target:{value:writingOriginal}});await click('帮我整理');
   fireEvent.change(screen.getByLabelText('第1节内容要求'),{target:{value:'作者已补充的逐节口径'}});await click('保存草稿');
   const previous=clone(stored.form);const creates=calls.filter(c=>c.name==='create').length;
   await click('修改我的要求');
@@ -3390,7 +3394,7 @@ test('opening writing original edits preserves the existing chapter fields and d
 
 test('entry writing reorganizes as advice without replacing the author’s saved chapters', async () => {
   fakeTimers(); describeResult=writingDescription(); creationAvailability=true;
-  await rootCreation(); fireEvent.change(describeBox(),{target:{value:writingOriginal}}); await click('帮我整理');
+  await openNew(); fireEvent.change(describeBox(),{target:{value:writingOriginal}}); await click('帮我整理');
   fireEvent.change(screen.getByLabelText('第1节内容要求'),{target:{value:'作者已补充的逐节口径'}});
   await click('保存草稿');
   await click('修改我的要求');
@@ -3417,7 +3421,7 @@ test('entry writing reorganizes as advice without replacing the author’s saved
 });
 
 test('entry writing adding and removing keeps one chapter table and blocks unsaved duplicate titles', async () => {
-  fakeTimers();describeResult=writingDescription();await rootCreation();fireEvent.change(describeBox(),{target:{value:writingOriginal}});await click('帮我整理');
+  fakeTimers();describeResult=writingDescription();await openNew();fireEvent.change(describeBox(),{target:{value:writingOriginal}});await click('帮我整理');
   await click('删除第1节');await click('保存草稿');
   assert.ok(stored.form.mode!=='workflow');
   assert.deepEqual(Object.keys((stored.form as any).writing_section_requirements),stored.form.author_shape!.sections.map(s=>s.key));
@@ -3440,12 +3444,16 @@ test('c6 entry writing correction from a question form creates an ordinary draft
   assert.equal(screen.getByRole('link',{name:'打开原问卷'}).getAttribute('href'),'/skill-studio/create?draft_id='+originalQuestionnaireId);
   assert.equal((stored.form as AbilityAuthoringFormInput).authoring_questions,undefined);
   fireEvent.change(describeBox(),{target:{value:writingOriginal}});describeResult=writingDescription();await click('帮我整理');
-  assert.ok(screen.getByTestId('writing-workspace'));
+  await click('去新建报告');
+  const sent = calls.find(call => call.name === 'create-workspace')!.args;
+  assert.equal(sent[1], 'record-writing');
+  assert.equal(sent[2].authoring_entry.original_text, writingOriginal);
+  assert.deepEqual(sent[2].authoring_entry.suggestion.writing_sections, describeResult.writing_sections);
   assert.equal(calls.filter(c=>c.name==='adopt-record').length,1);
   assert.equal(calls.filter(c=>c.name==='create').length,1);
   assert.deepEqual(calls.filter(c=>c.name==='creation-route').map(c=>[c.args[0],c.args[2]]),[[originalQuestionnaireId,'single']]);
   assert.equal(calls.some(c=>c.name==='create'&&c.args[0].form.authoring_questions),false);
-  assert.equal(calls.some(c=>c.name==='update'&&c.args[1].form?.authoring_questions?.schema_version!=='authoring_questions/v3'&&c.args[1].form?.creation_intent?.kind==='writing'),true);
+  assert.equal(calls.some(c=>c.name==='update'&&c.args[1].form?.authoring_questions?.schema_version!=='authoring_questions/v3'&&c.args[1].form?.creation_intent?.kind==='writing'),false);
 });
 test('entry writing maps unavailable execution to a plain message and does not prepare it', async () => {
   assert.equal(require('./use-authoring-form').formError(new api.ApiRequestError(422,'form_writing_runtime_not_ready')),'要求已保存，生成与试跑暂未开放。');
@@ -3456,7 +3464,7 @@ test('entry writing keeps other original judgement and steps in the server-norma
   const original=writingOriginal+'。'+checks+'。'+actions+'。'+note;
   const response=writingDescription(original);response.sections={...response.sections,checks,steps:actions,notes:note};describeResult=response;
   writingServerNotes=note+'\n\n'+checks+'\n\n'+actions;
-  await rootCreation();fireEvent.change(describeBox(),{target:{value:original}});await click('帮我整理');
+  await openNew();fireEvent.change(describeBox(),{target:{value:original}});await click('帮我整理');
   const submitted=calls.find(c=>c.name==='update'&&c.args[1].form?.creation_intent?.kind==='writing')!.args[1].form;
   assert.equal(submitted.checks,checks);assert.equal(submitted.steps,actions);assert.equal(submitted.notes,note);
   assert.equal((screen.getByLabelText('信息没找到时的写法与其他要求') as HTMLTextAreaElement).value,writingServerNotes);

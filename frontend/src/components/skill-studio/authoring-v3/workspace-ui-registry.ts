@@ -1,9 +1,9 @@
 import { checkingWorkspaceUi } from "./checking-workspace-ui";
-import { writingWorkspaceUi } from "./writing-workspace-ui";
+import { WRITING_WORKSPACE_KEY, writingWorkspaceUi } from "./writing-workspace-ui";
 import type { WorkspaceUi } from "./workspace-ui";
 
 const adapters: Record<string, WorkspaceUi> = {
-  "record-writing": writingWorkspaceUi,
+  [WRITING_WORKSPACE_KEY]: writingWorkspaceUi,
   "record-checking": checkingWorkspaceUi,
 };
 

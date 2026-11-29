@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import EnhancedFilePicker from "@/components/skill-editor/EnhancedFilePicker";
-import { getCapabilityEditor, getLibraryFile, uploadLibraryFiles, type AbilityAuthoringFormInput, type AuthoringFormCommonInput, type AuthoringFormSectionKey, type AuthoringFormTextDraft, type LibraryFile, type AuthoringBundleAsset, type AuthoringFormAssetRole, type SkillTableColumn } from "@/lib/api";
+import { createAuthoringWorkspace, getCapabilityEditor, getLibraryFile, uploadLibraryFiles, type AbilityAuthoringFormInput, type AuthoringFormCommonInput, type AuthoringFormSectionKey, type AuthoringFormTextDraft, type LibraryFile, type AuthoringBundleAsset, type AuthoringFormAssetRole, type SkillTableColumn } from "@/lib/api";
 import { availabilityBadge } from "@/lib/document-availability";
 import { AssetRoleDialog, type UploadedAsset } from "./AssetRoleDialog";
 import { AttachedMaterials } from "./AttachedMaterials";
@@ -23,6 +23,7 @@ import { BatchFlowTrialPanel } from "./BatchFlowTrialPanel";
 import { emptyWorkflowForm } from "./workflow-cards/workflow-form-model";
 import { DirectoryPreview } from "./DirectoryPreview";
 import { NewAuthoringWorkspace } from "./NewAuthoringWorkspace";
+import { WRITING_WORKSPACE_KEY } from "./writing-workspace-ui";
 import { ResumeFormsDialog } from "./ResumeFormsDialog";
 import { TrialPanel } from "./TrialPanel";
 import { TrialCompare } from "./TrialCompare";
@@ -101,6 +102,10 @@ function FormEntryPage() {
     return () => { live = false; };
   }, [restoreUnavailable, restoreSkillId, restoreVersionId]);
   const [returnTo, setReturnTo] = useState("/skill-studio");
+  const [writingTransfer, setWritingTransfer] = useState<{ text: string; description: AuthoringFormTextDraft }>();
+  const [transferError, setTransferError] = useState("");
+  const [transferring, setTransferring] = useState(false);
+  const transferRequest = useRef<{signature: string; id: string}>();
   const [recordEntry, setRecordEntry] = useState(false);
   const [recordChoice, setRecordChoice] = useState<{text: string; kind: 'clarify' | 'unavailable'; question?: string} | null>(null);
   const entryTransition = useRef(false);
@@ -241,6 +246,11 @@ function FormEntryPage() {
     if (!describeOpen.current || formRef.current.authoring_entry?.original_text !== text) return;
     const current = formRef.current;
     const entry = current.authoring_entry;
+    if (!workflowChild && current.mode !== "workflow" && recordCreationIntent(result, text) === "writing") {
+      setWritingTransfer({ text, description: result });
+      setTransferError("");
+      return;
+    }
     if (current.mode !== "workflow" && current.creation_intent?.kind === "checking" && entry?.route === null &&
         entry.suggestion?.task_intent?.kind === "checking" && recordCreationIntent(result, text) === "checking" &&
         entry.suggestion.task_intent.source_quotes.every(quote => text.includes(quote))) {
@@ -266,7 +276,9 @@ function FormEntryPage() {
         if (current[key]) initialSections[key] = current[key];
       }
     }
-    const recordIntent = !workflow && (newCreation || current.mode!=='workflow'&&!!current.creation_intent) ? recordCreationIntent(result, text) : null;
+    const recognizedIntent = recordCreationIntent(result, text);
+    const recordIntent = !workflow && (newCreation || workflowChild && recognizedIntent === 'writing'
+      || current.mode!=='workflow'&&!!current.creation_intent) ? recognizedIntent : null;
     if (recordIntent) {
       if(recordIntent==='writing'){
         const used=new Set<string>();
@@ -310,6 +322,45 @@ function FormEntryPage() {
       fallback: result.fallback ? result.fallback_reason || 'quote_unlocated' : null, multiStep: result.multi_step, text});
     const saved = await state.save();
     if (saved) { setDescribing(false); setStep(2); }
+  }
+
+  async function transferWriting(description?: AuthoringFormTextDraft) {
+    const current = formRef.current;
+    if (current.mode === "workflow" || transferring || !current.authoring_entry?.original_text.trim()) return;
+    const original = current.authoring_entry.original_text;
+    const suggestion = description ? entrySuggestion(description) : current.authoring_entry.suggestion;
+    const carried = !description && suggestion?.writing_sections ? {
+      ...suggestion,
+      writing_sections: suggestion.writing_sections.map(section => {
+        const saved = current.author_shape?.sections.find(item => item.title === section.title);
+        const order = saved && current.writing_section_source_priorities?.[saved.key];
+        return order?.length ? { ...section, priority_sources: order } : section;
+      }),
+    } : suggestion;
+    const form: AbilityAuthoringFormInput = {
+      ...emptyForm,
+      name: current.name === "未命名能力" ? description?.name || current.name : current.name,
+      processing: "encounter",
+      basis_file_ids: current.basis_file_ids,
+      assets: current.assets,
+      authoring_entry: { original_text: original, route: "encounter",
+        suggestion: carried },
+    };
+    const signature = JSON.stringify(form);
+    if (transferRequest.current?.signature !== signature) transferRequest.current = { signature, id: crypto.randomUUID() };
+    setTransferring(true);
+    setTransferError("");
+    try {
+      const next = await createAuthoringWorkspace(transferRequest.current.id, WRITING_WORKSPACE_KEY, form);
+      const query = new URLSearchParams({ draft_id: next.form_draft_id, returnTo });
+      const context = params.get("workflow_context");
+      if (context) query.set("workflow_context", context);
+      router.push(`/skill-studio/create?${query}`);
+    } catch (reason) {
+      setTransferError(formError(reason));
+    } finally {
+      setTransferring(false);
+    }
   }
   async function changeCreationRoute(route: "single" | "batch") {
     if (await state.switchCreationRoute(route)) {
@@ -740,6 +791,10 @@ function FormEntryPage() {
         {clarification.kind==='clarify'?<p>{clarification.question||'请说说这份结果要写哪些内容，或给一小段你想要的样子。'}</p>
           : <p role="alert">病历逐项检查暂时无法创建，原话已保留，请稍后重试。</p>}
       </div>}
+      {writingTransfer && writingTransfer.text === entry?.original_text && <div className="space-y-2">
+        <Button variant="outline" disabled={disabled || transferring} onClick={() => void transferWriting(writingTransfer.description)}>去新建报告</Button>
+        {transferError && <p role="alert">{transferError}</p>}
+      </div>}
       {proposed && (writing || workflow && !form.batch_plan) && [{key: "name" as const, title: "名称"}, ...sections].map(({key, title}) => {
         const suggestion = suggestionFor(key);
         return suggestion && <section key={key}><p className="mb-1 text-sm font-medium">{title}</p>{suggestion}</section>;
@@ -802,6 +857,16 @@ function FormEntryPage() {
   // Do not mount a legacy editor before the persisted opt-in marker is known.
   // Its catalog/review effects would otherwise run during the first paint.
   if (state.draft?.workspace) return <NewAuthoringWorkspace initial={state.draft} key={state.draft.form_draft_id} />;
+  if (state.draft?.legacy_writing_read_only) return <>
+    <Header breadcrumbs={[{ label: "能力", href: returnTo }, { label: "旧写作草稿" }]} />
+    <Main className="space-y-4">
+      <h1 className="text-page-title">{form.name}</h1>
+      <p>旧写作草稿可查看。请复制原话去新建报告。</p>
+      <p className="whitespace-pre-wrap">{entry?.original_text || form.purpose}</p>
+      <Button disabled={transferring} onClick={() => void transferWriting()}>复制原话去新建报告</Button>
+      {transferError && <p role="alert">{transferError}</p>}
+    </Main>
+  </>;
   const awaitingRestore = !state.draft && typeof window !== 'undefined'
     && (new URL(window.location.href).searchParams.has('draft_id')
       || new URL(window.location.href).searchParams.has('skill_id'));

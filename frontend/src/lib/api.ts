@@ -3979,6 +3979,7 @@ export const getBatchFlowOptions = () => requestJson<BatchFlowOption[]>('/genera
 export type AuthoringFormInput = AbilityAuthoringFormInput | WorkflowAuthoringFormInput;
 export type AuthoringFormSummary = {
   workspace_entry?: string | null;
+  legacy_writing_read_only?: boolean;
   entry_pending?: boolean;
   authoring_profile?:'b1_light/v1';
   questionnaire_progress?: {total:number;confirmed:number;pending?:number;stale?:number;resolved_count?:number;total_instances?:number};

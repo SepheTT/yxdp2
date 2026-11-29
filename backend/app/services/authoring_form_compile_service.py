@@ -469,6 +469,7 @@ def prepare_form(conn, *, form_draft_id, expected_revision, user_id, is_admin=Fa
         raise forms.AuthoringFormError('form_revision_conflict', 409)
     form = AuthoringFormInput.model_validate(row['form_json'])
     author_text = _workspace_author_text(row, form, _workspace)
+    forms.require_writing_entry(conn, row, row['form_json'], internal=_workspace)
     from app.services.authoring_writing import writing_form_issue
     code = writing_form_issue(form)
     if code:
@@ -675,6 +676,7 @@ def generate_form(conn, *, form_draft_id, expected_revision, prepared_hash, chec
         raise forms.AuthoringFormError('form_revision_conflict', 409)
     from app.services.authoring_writing import writing_entry_block_code, writing_form_issue
     _workspace_author_text(row, AuthoringFormInput.model_validate(row['form_json']), _workspace)
+    forms.require_writing_entry(conn, row, row['form_json'], internal=_workspace)
     blocked = writing_form_issue(AuthoringFormInput.model_validate(row['form_json']))
     if blocked:
         raise forms.AuthoringFormError(blocked, 409)

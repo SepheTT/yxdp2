@@ -74,11 +74,14 @@ def create_workspace(conn, *, create_request_id, adapter_key, form, user_id, is_
         raise forms.AuthoringFormError('workspace_entry_unsupported')
     if adapter:
         adapter.check_entry(is_admin=is_admin)
+    seed = getattr(adapter, 'creation_seed', None) if adapter else None
+    fields = seed(form) if seed else {}
     form = adapter.editable_form(form) if adapter else unbound_form(form)
+    form_hash = digest([form.model_dump(), fields]) if fields else digest(form.model_dump())
     root = forms.create_form(conn, create_request_id=create_request_id, form=form,
         user_id=user_id, is_admin=is_admin, _workspace=dict(adapter_key=adapter_key, create_adapter_key=adapter_key,
-            workspace_revision=0, create_digest=digest(form.model_dump()), materials={},
-            shape=None, attempts={}, active_attempt_key=None, current=None, review_target=None))
+            workspace_revision=0, create_digest=form_hash, materials={},
+            shape=None, attempts={}, active_attempt_key=None, current=None, review_target=None, **fields))
     return forms.get_form(conn, form_draft_id=root['form_draft_id'], user_id=user_id, is_admin=is_admin)
 
 
