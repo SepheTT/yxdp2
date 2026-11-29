@@ -15,6 +15,6 @@
   ],
   "smoke_modules": [
     "unit.test_forbidden_models", "unit.test_check_items_contract",
-    "unit.test_test_env_bootstrap"
+    "unit.test_test_env_bootstrap", "unit.test_authoring_workspace_registry_contract"
   ]
 }

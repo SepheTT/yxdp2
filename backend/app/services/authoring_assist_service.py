@@ -586,11 +586,11 @@ def propose_shape(conn, form, *, user_id, change_request=None, base=None, llm_cl
                 notes=notes)
 
 
-def _current_form(conn, *, form_draft_id, expected_revision, user_id):
+def _current_form(conn, *, form_draft_id, expected_revision, user_id, internal=False):
     from app.schemas.authoring_form import AuthoringFormInput, parse_form
     from app.services import authoring_form_service as forms
     current = forms._owned(conn, form_draft_id, user_id)
-    forms.require_independent_entry(conn, current, current['form_json'])
+    forms.require_independent_entry(conn, current, current['form_json'], internal=internal)
     if current['revision'] != expected_revision:
         raise forms.AuthoringFormError('form_revision_conflict', 409)
     form = parse_form(current['form_json'])
@@ -639,8 +639,8 @@ def confirm_form_shape(conn, *, form_draft_id, expected_revision, shape, user_id
     if forms.is_question_form(row):
         return forms.confirm_question_shape(conn, form_draft_id=form_draft_id, expected_revision=expected_revision,
             shape=shape, user_id=user_id, is_admin=is_admin, group_confirmation=group_confirmation)
-    forms.require_writing_entry(conn, row, row['form_json'], internal=_workspace)
-    form = _current_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision, user_id=user_id)
+    form = _current_form(conn, form_draft_id=form_draft_id, expected_revision=expected_revision,
+                         user_id=user_id, internal=_workspace)
     shape = AuthorShape.model_validate(shape)
     from app.services.authoring_writing import require_writing_form
     form = type(form).model_validate({**form.model_dump(), 'author_shape': shape.model_dump()})

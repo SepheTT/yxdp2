@@ -13,6 +13,8 @@ from app.services.authoring_workspace_core import apply_edits, legacy_material_r
 from app.services.material_blocks.templates import assert_template_selection
 
 KEY = 'record-writing'
+LEGACY_SOURCE_CAN_CHANGE_FORM = True
+LEGACY_FORM_ERROR = dict(code='legacy_writing_read_only', message='旧写作草稿可查看。请复制原话去新建报告。')
 PARAGRAPH_BREAK = re.compile(r'\n[ \t]*\n|\n(?=\s*(?:[-*+] |\d+[.)] ))')
 SOURCE_MARK = re.compile(r'【出处[：:][^】\n]*】')
 
@@ -40,6 +42,10 @@ def creation_seed(form):
         if all(locate_quote(entry.original_text, quote).status == 'unique' for quote in section['source_quotes'])]
     candidate = identify(form, dict(details, processing=form.processing, writing_sections=sections))
     return candidate[1] if candidate else {}
+
+
+def retires_form(form):
+    return form.get('processing') == 'encounter' and (form.get('creation_intent') or {}).get('kind') == 'writing'
 
 
 def editable_form(form):
