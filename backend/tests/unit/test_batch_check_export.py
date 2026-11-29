@@ -28,7 +28,7 @@ def item(status='success'):
 
 
 class BatchSummaryContracts(unittest.TestCase):
-    def test_packet_unknown_and_excluded_candidates_are_never_counted_as_checked(self):
+    def test_packet_v2_unknown_and_excluded_candidates_have_no_check_items(self):
         from app.services import packet_layered_evidence, packet_target_selection
         from tests.unit.test_packet_target_selection import fixture
 
@@ -46,6 +46,32 @@ class BatchSummaryContracts(unittest.TestCase):
         cells = dict(zip(headers, values))
         self.assertEqual([cells[k] for k in ('已检查的对象', '范围待确认', '范围是否确定',
                          '未见可疑条目数', '不适用条目数')], [0, 8, '范围未全确定', 0, 0])
+
+    def test_packet_v1_counts_completed_checks_on_scope_unknown_objects(self):
+        from types import SimpleNamespace
+        from app.services import packet_layered_evidence as layered, packet_target_selection as target, packet_v2_input
+        from tests.support import packet_v2 as sample
+        from tests.unit.test_packet_target_selection import fixture
+
+        snapshot, declaration, classified = fixture(states=('member', 'unknown', 'unknown', 'non_member'))
+        receipt = target.build_receipt(snapshot, declaration, classified, schema_version=target.LEGACY_SCHEMA)
+        rows = [obj['members'][0] for obj in snapshot['objects']]
+        checked_pairs = [('o2', 'c1'), ('o3', 'c1')]
+        preparation = dict(sample.preparation(rows), target_selection=receipt)
+        request = packet_v2_input.request(sample.frozen(sample.version(1)), snapshot, preparation, checked_pairs)
+        acc = SimpleNamespace(item_snapshot=snapshot,
+                              item_input=SimpleNamespace(packet_sent_requests={request['request_id']}))
+        qualified, findings = {}, {}
+        for pair, label, scope in zip(checked_pairs, ('正常', '不适用'), ('applicable', 'excluded')):
+            answer = sample.answer(*pair, label=label, scope=scope)
+            qualified[pair], findings[pair] = layered.qualify(acc, {'packet_v2_raw': answer}, request)
+        saved, _ = layered.report(snapshot, qualified, findings,
+                                  metadata={'preparation_coverage': {'target_selection': receipt}})
+        with patch('app.services.common_result_exit_service.verify_submission', return_value=True):
+            projected = project_item(dict(item(), **saved['encounter_ref']), {'run_id': 'c', 'status': 'success'}, saved)
+        self.assertEqual([projected[k] for k in ('checked_object_count', 'scope_unconfirmed_count',
+                         'checked_ok_count', 'not_applicable_count', 'not_checked_count', 'expected_complete')],
+                         [2, 2, 1, 1, 1, False])
 
     def test_role_reaches_packet_and_legacy_excel_cells(self):
         from app.services.table_review_export_service import workbook_bytes as table_workbook

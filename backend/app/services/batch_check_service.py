@@ -1383,7 +1383,6 @@ def project_check_items(result, item, child, report):
         return result
     rows=report['items']; c=report['completion']
     selection = (report.get('preparation_coverage') or {}).get('target_selection') or {}
-    outside_confirmed_scope = {d['object_id'] for d in selection.get('decisions', []) if d['state'] != 'included'}
     unconfirmed = sum(d['state'] == 'unknown' for d in selection.get('decisions', []))
     scope=not unconfirmed and bool(rows) and all(r['conclusion_code'] in ('not_applicable','out_of_scope') for r in rows)
     result.update(status='not_applicable' if scope else {'complete':'success','partial':'partial','not_completed':'not_completed'}[c['status']],
@@ -1408,12 +1407,12 @@ def project_check_items(result, item, child, report):
     groups = {}
     for row in rows:
         groups.setdefault(row['object_id'], []).append(row['conclusion_code'])
-    confirmed_groups = [codes for object_id, codes in groups.items() if object_id not in outside_confirmed_scope]
+    # The validated ledger can include completed checks on v1 scope-unknown objects.
     result['not_checked_count'] = sum('not_checked' in codes for codes in groups.values())
     result['not_applicable_count'] = sum(all(code in ('not_applicable', 'out_of_scope') for code in codes)
-                                         for codes in confirmed_groups)
-    result['checked_ok_count'] = sum(all(code == 'no_concern' for code in codes) for codes in confirmed_groups)
-    result['checked_object_count'] = sum(any(code != 'not_checked' for code in codes) for codes in confirmed_groups)
+                                         for codes in groups.values())
+    result['checked_ok_count'] = sum(all(code == 'no_concern' for code in codes) for codes in groups.values())
+    result['checked_object_count'] = sum(any(code != 'not_checked' for code in codes) for codes in groups.values())
     result['scope_unconfirmed_count'] = unconfirmed
     result['class_confirmation_count']=0
     result['unfinished_scope']=[r['object_name']+' · '+r['check_label']+'：'+r['reason'] for r in rows if r['conclusion_code'] in ('manual_required','not_checked')]
