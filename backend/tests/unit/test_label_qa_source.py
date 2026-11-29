@@ -107,19 +107,35 @@ class LabelQaSourceTests(unittest.TestCase):
         frozen = self.frozen()
         self.assertIn('label_package_hash_mismatch', self.read(frozen)[1]['reason_codes'])
 
-    def test_hospital_requires_confirmed_fresh_card_and_delivered_relevant_text(self):
+    def test_selected_hospital_determines_qa_supplement_and_publication_revalidation(self):
         frozen = self.frozen('甲药片怎么吃')
-        row = {'doc_id': 'd', 'doc_type': 'drug_label',
-               'identity_card_json': {'product': {'generic_name': '甲药片'}}}
-        unit = {'doc_id': 'd', 'text': '本院实际交付原文', 'section_path': ['用法用量']}
-        with patch('app.services.label_qa_source_service.fetch_all', return_value=[row]), \
-                patch('app.services.material_blocks.label_catalog.qualifies', return_value=None):
-            units, trace = self.service().read_sources(None, frozen=frozen, delivered_units=[unit])
-            self.assertEqual(units, [])
-            self.assertIn('hospital_confirmed_source_delivered', trace['reason_codes'])
-            self.assertEqual(trace['hospital_pairings'], [])
-            self.assertTrue(self.service().read_sources(None, frozen=frozen,
-                delivered_units=[{**unit, 'section_path': ['无关章节']}])[0])
+        from app.services import document_identity_extractor as identity
+        from tests.unit.test_document_ocr_partial_evidence import receipt
+        for case, section, approval, excluded in [
+                ('完整本院', '用法用量', 'H00000001', False),
+                ('普通缺章', '注意事项', 'H00000001', False),
+                ('受损同号', '用法用量', '国药准字H00000001', True),
+                ('受损异号', '用法用量', 'H00000002', True)]:
+            row = dict(doc_id='d', doc_type='drug_label', active_parse_run_id='p', active_retrieval_projection_id='r',
+                _active_ocr_quality=receipt() if excluded else None,
+                identity_card_json={'product': {'generic_name': '甲药片', 'approval_number': approval}})
+            unit = dict(doc_id='d', text='本院实际交付原文', section_path=[section], parse_run_id='p', projection_id='r')
+            affected = [dict(section_name=section, excluded_page_numbers=[2], fragments=[{'chunk_id': 'h'}])]
+            with self.subTest(case=case), patch.object(self.service(), 'fetch_all', return_value=[row]), \
+                    patch('app.services.material_blocks.label_catalog.qualifies', return_value=None), \
+                    patch.object(identity, 'live_sections', return_value=affected):
+                units, trace = self.service().read_sources(None, frozen=frozen, delivered_units=[unit])
+                self.assertEqual(bool(units), case == '受损同号')
+                self.assertEqual(bool(trace.get('ocr_notices')), excluded)
+                if units:
+                    self.assertTrue(all(u['source_metadata']['match_level'] == 'approval' for u in units))
+                    sources = {}
+                    qa.admit_units(frozen, sources, units)
+                    qa.revalidate(None, frozen, sources)
+                    bad = deepcopy(sources)
+                    bad['S1']['source_metadata']['query_approval_number'] = 'H00000002'
+                    with self.assertRaises(ValueError):
+                        qa.revalidate(None, frozen, bad)
 
     def test_unconfirmed_hospital_pairs_only_same_drug_and_keeps_package_evidence(self):
         from app.services.source_qa_model_view import compact_payload, VERSION as VIEW_VERSION
@@ -426,6 +442,31 @@ class LabelQaSourceTests(unittest.TestCase):
             self.assertTrue(self.service().read_sources(None, frozen=frozen, delivered_units=[unit])[0])
             row['identity_card_json']['product']['generic_name'] = '甲药注射液'
             self.assertTrue(self.service().read_sources(None, frozen=frozen, delivered_units=[unit])[0])
+
+    def test_delivered_confirmed_generic_name_takes_precedence_over_coarse_form(self):
+        from app.services.document_identity_extractor import snapshot
+        name = '阿莫西林分散片'
+        record = package_fixture.PackageTest.record(self, '3', name, '通过')
+        record['批准文号列表'][0].update(批准文号='国药准字H20000493', 原文='国药准字H20000493')
+        self.source.write_text(json.dumps({'说明书': [record]}, ensure_ascii=False))
+        out = self.root / 'dispersible'
+        build(self.source, out, package_version='test-dispersible')
+        row = dict(doc_id='d', source_file_id='f', file_sha256='bytes', doc_type='drug_label',
+                   source_version_state='current', default_retrieval_excluded=False, identity_card_state='confirmed')
+        row['identity_card_json'] = dict(product=dict(generic_name=name, dosage_form='片',
+            approval_number='国药准字H20083475'), source_snapshot=snapshot(row))
+        with patch.dict(os.environ, {'LABEL_LIBRARY_PACKAGE': str(out)}):
+            frozen = self.frozen('阿莫西林分散片怎么吃')
+            self.assertTrue(self.read(frozen)[0])
+            package = label_library.load()
+            for section in ('用法用量', '注意事项'):
+                unit = dict(doc_id='d', text='已交付的本院合成原文', section_path=[section])
+                with self.subTest(section=section), patch.object(self.service(), 'fetch_all', return_value=[row]), \
+                        patch.object(package, 'find', wraps=package.find) as find:
+                    units, trace = self.service().read_sources(None, frozen=frozen, delivered_units=[unit])
+                    find.assert_not_called()
+                    self.assertEqual(units, [])
+                    self.assertIn('hospital_confirmed_source_delivered', trace['reason_codes'])
 
     def test_long_text_is_limited_and_exact_delivered_prefix_revalidated(self):
         source = json.loads(self.source.read_text())

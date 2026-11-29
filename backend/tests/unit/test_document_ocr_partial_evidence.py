@@ -200,6 +200,8 @@ class OcrPartialEvidenceTests(unittest.TestCase):
                     patch.object(gateway, "fetch_evidence", side_effect=lambda conn, exact_chunk_ids, **kwargs:
                         [c for c in chunks if c["chunk_id"] in exact_chunk_ids]),
                     patch("app.services.material_blocks.transaction.bounded_lock_wait", return_value=nullcontext()),
+                    patch("app.services.tool_runtime.reference_data_tools.label_package",
+                          return_value=(None, ["label_package_unavailable"])),
                     patch.object(fallback, "read", side_effect=AssertionError("already located by confirmed card")),
                 ):
                     prepared = sources.read(host, identity, {"materials": []}, lambda: None)
@@ -213,8 +215,8 @@ class OcrPartialEvidenceTests(unittest.TestCase):
                 self.assertEqual({bool(closing)}, {w["complete"] for w in windows})
                 self.assertEqual([None if closing else [2]] * len(windows),
                                  [w["provenance"].get("excluded_page_numbers") for w in windows])
-                self.assertEqual([] if closing else ["source_section_ocr_pages_excluded", "source_window_incomplete"],
-                                 prepared["gap_codes"])
+                self.assertEqual([] if closing else ["source_section_ocr_pages_excluded",
+                    "label_package_unavailable", "source_window_incomplete"], prepared["gap_codes"])
 
     def test_freeze_and_render_use_exact_title_or_filename_with_identity_precedence(self):
         documents = [

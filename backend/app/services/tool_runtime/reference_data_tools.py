@@ -20,6 +20,7 @@ DRUG_LABEL_TOOL = 'read_drug_label'
 REFERENCE_DATA_TOOLS = frozenset({DRUG_INTERACTION_TOOL, DRUG_LABEL_TOOL})
 MAX_SECTION_CHARS = 4000
 MAX_SECTIONS = 10
+LABEL_PACKAGE_SOURCE = '说明书数据包'
 LEVEL_TEXT = {'Major': '严重', 'Moderate': '中度', 'Minor': '轻微', 'Unknown': '未分级'}
 
 SPECS = {name: ToolSpec(name, Realm.HOST_CONTEXT, 'read', False, True) for name in sorted(REFERENCE_DATA_TOOLS)}
@@ -34,7 +35,10 @@ SCHEMAS = {
                       'items': {'type': 'string', 'minLength': 1, 'maxLength': 100}},
         }, 'required': ['drugs'], 'additionalProperties': False}}},
     DRUG_LABEL_TOOL: {'type': 'function', 'function': {'name': DRUG_LABEL_TOOL,
-        'description': ('查说明书：按药名（可加给药途径、规格、批准文号）先选本次运行可读的本院已确认说明书，缺失章节再查数据包，返回指定章节原文及来源，'
+        'description': ('查说明书：按药名（可加给药途径、规格、批准文号）先选本次运行可读的本院已确认说明书，无本院说明书时查说明书数据包。'
+                        '本院有候选但产品未确定时，请先确认产品。本院排除页影响的章节可用同批准文号的数据包文字补充。'
+                        '答复时保留排除页提示，使用补充文字时标明出自“说明书数据包”。'
+                        '可请求“分类路径”读取数据包收录的分类信息。'
                         '带 source_ref 与 content，可作依据引用；match_level 说明产品对上的程度，'
                         '“仅成分一致”不是同一产品。'
                         '两种来源都无法提供时返回 reason_codes，不能据此判断说明书没有相关内容。'),
@@ -189,22 +193,59 @@ def label_package():
     return package, [] if package is not None else ['label_package_unavailable']
 
 
-def package_sections(package, product, sections, registry):
+def package_sections(package, product, sections, registry, *, exact_approval=False):
     """Package fallback shared by the generic tool and record reference reads."""
     from app.services import label_library
-    found = package.find(product, sections)
+    found = package.find(product, sections, **({'exact_approval': True} if exact_approval else {}))
     results = []
     for hit in found['results']:
         label_id = hit['locator']['label_id']
         text = hit['text'][:MAX_SECTION_CHARS]
-        results.append(dict(section_name=hit['section'], title=hit['title'], content=text,
+        title = f"{LABEL_PACKAGE_SOURCE} · {hit['title']}"
+        results.append(dict(section_name=hit['section'], title=title, content=text,
             truncated=len(hit['text']) > len(text), original_chars=len(hit['text']),delivered_chars=len(text),
-            tail_readable=False, page_no=None, provider='package',
+            tail_readable=False, page_no=None, provider='package', source=LABEL_PACKAGE_SOURCE,
+            locator=hit['locator'],
             match_level=label_library.LEVEL_LABEL[hit['locator']['level']],
             source_ref=_mint(registry, document_id=f'label:{package.version}:{label_id}',
-                document_name=hit['title'], chunk_id=f"{label_id}#{hit['section']}", text=text,
+                document_name=title, chunk_id=f"{label_id}#{hit['section']}", text=text,
                 channel=DRUG_LABEL_TOOL)))
     return results, list(found['reason_codes'])
+
+
+def label_fallback(hospital, product, sections, registry):
+    """Keep original windows; fill only pinned, OCR-affected hospital sections."""
+    from app.services.label_library import section_aliases
+    from app.services.label_package_fallback import ocr_notices, package_query, PRODUCT_CONFIRMATION_NOTICE
+
+    results = hospital['results']
+    missing = [s for s in sections if not any(
+        h['section_name'] in section_aliases(s) and h.get('section_complete', True) for h in results)]
+    selected = hospital['selection']
+    matched = hospital.get('matched_doc_ids') or []
+    has_hospital = bool(matched or selected.get('selection_reason'))
+    reasons = list(hospital['reason_codes'])
+    notices = ocr_notices(hospital, sections)
+    if has_hospital:
+        reasons.extend('label_section_missing:' + s for s in missing)
+    fallback, package = [], None
+    query = package_query(hospital, product, sections, allow_unmatched=bool(missing))
+    if query:
+        query_product, query_sections, exact = query
+        package, package_reasons = label_package()
+        if package is not None:
+            fallback, package_reasons = package_sections(package, query_product, query_sections, registry,
+                                                         exact_approval=exact)
+        if exact:
+            for hit in fallback:
+                section = hit['section_name']
+                hit['notice'] = notices[section] + '该节补充文字来自说明书数据包（批准文号一致）。'
+                notices[section] = hit['notice']
+        reasons.extend(package_reasons)
+    return dict(results=[*results, *fallback], reason_codes=list(dict.fromkeys(reasons)),
+                **({'notice': PRODUCT_CONFIRMATION_NOTICE} if 'needs_product_confirmation' in reasons else {}),
+                **({'package_version': package.version} if package is not None else {}),
+                **({'ocr_notices': list(notices.values())} if notices else {}))
 
 
 def label_sections(args, registry, *, conn=None, run_id=None, actor=None):
@@ -213,22 +254,12 @@ def label_sections(args, registry, *, conn=None, run_id=None, actor=None):
     sections = requested[:MAX_SECTIONS]
     product = dict(name=args['name'], route=args.get('route'), specification=args.get('spec'),
                    approval_number=args.get('approval_number'))
-    results, reasons, selection, hospital = [], [], {}, {}
+    hospital = dict(results=[], reason_codes=[], selection={})
     if conn is not None and hasattr(conn, 'execute') and run_id and actor:
         from app.services.material_blocks.label_sections import LabelReader
         hospital = LabelReader(conn, run_id, actor, registry).read_product(product, sections)
-        results = [dict(hit, provider='hospital', source='本院说明书') for hit in hospital['results']]
-        reasons, selection = hospital['reason_codes'], hospital['selection']
-    missing = [s for s in sections if not any(h['section_name'] in label_library.section_aliases(s) and h.get('section_complete', True) for h in results)]
-    if hospital.get('matched_doc_ids'):
-        reasons = [*reasons, *('label_section_missing:' + s for s in missing)]
-    package = None
-    if missing:
-        package, package_reasons = label_package()
-        if package is not None:
-            fallback, package_reasons = package_sections(package, product, missing, registry)
-            results.extend(dict(hit, source='数据包') for hit in fallback)
-        reasons = list(dict.fromkeys([*reasons, *package_reasons]))
+        hospital['results'] = [dict(hit, provider='hospital', source='本院说明书') for hit in hospital['results']]
+    answer = label_fallback(hospital, product, sections, registry)
     from app.services.runtime_limit_visibility import safe_hit as limit_hit
     entries=[]
     if len(requested)>len(sections):
@@ -237,7 +268,7 @@ def label_sections(args, registry, *, conn=None, run_id=None, actor=None):
             measurement='actual',source='platform_default',effect='unknown',unfinished=[dict(
                 kind='not_started',known=True,scope_ref=dict(section_names=requested[MAX_SECTIONS:]),
                 remaining=len(requested)-len(sections))]))
-    for result in results:
+    for result in answer['results']:
         if result.get('truncated') and type(result.get('original_chars')) is int:
             entries.append(limit_hit('read_window_cap',phase='read',limit_key='reference.section_chars',
                 effective_value=MAX_SECTION_CHARS,used=len(result.get('content') or ''),unit='chars',measurement='actual',
@@ -245,8 +276,7 @@ def label_sections(args, registry, *, conn=None, run_id=None, actor=None):
                     scope_ref=dict(source_ref=result['source_ref']),expected=result['original_chars'],
                     delivered=len(result.get('content') or ''),remaining=result['original_chars']-len(result.get('content') or ''),
                     tail_readable=False)]))
-    return dict(ok=True, **(dict(package_version=package.version) if package else {}), results=results,
-        reason_codes=reasons, selection=selection,limit_hits=entries)
+    return dict(ok=True, **answer, selection=hospital['selection'], limit_hits=entries)
 
 
 def receipt_current(receipt):

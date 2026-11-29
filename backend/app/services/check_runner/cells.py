@@ -240,6 +240,10 @@ def run_group(group, units, check_items, scopes, decisions, expected, basis, pai
               basis_gaps=None, warnings=None, result_scope='issues', display=None) -> dict[tuple, Cell]:
     from app.services.result_display import display_instruction
     rule_text += display_instruction(display)
+    if notices := (basis_gaps or {}).get('source_notices'):
+        rule_text += '\n\n参考资料核对提示\n' + '\n'.join(
+            f'{unit_id} | {notice}' for unit_id, values in notices.items() for notice in values)
+        rule_text += '\n请保留可核原文。受影响部分尚未核实，不能据此认定原文没有记载。'
     stats = dict(triggered_cells=0, added_basis=0, changed_cells=0, rejudge_failed_calls=0,
                  ref_followed=0, ref_added=0)
     if supplement_stats is not None:
