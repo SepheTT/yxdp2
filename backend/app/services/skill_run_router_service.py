@@ -1435,7 +1435,7 @@ def get_skill_run_detail(
             with_record_source_labels,
         )
         from app.services.runtime_limit_visibility import safe_for_saved_run as for_saved_run
-        normalized['result_view'] = completion_view(author_view(author_result, run_edits(conn, run_id),
+        normalized['result_view'] = completion_view(author_view(author_result, () if managed_material else run_edits(conn, run_id),
             editable=not managed_material and (role == 'admin' or author.get('user_id') == user_id),
             run_id=run_id, version_id=detail.get('skill_version_id'), read_writing_excerpt=read_excerpt),
             detail.get('output_object'), completion=for_saved_run({**detail, **author}, error_target=normalized,
@@ -1886,21 +1886,25 @@ def export_skill_runs(conn, *, skill_id, date_from=None, date_to=None, user_id, 
     runs = fetch_all(conn, """SELECT gr.run_id, gr.parent_run_id, gr.created_at, gr.skill_version_id, gr.author_result_json,
         gr.output_object_json, gr.status, gr.options_json, gr.skill_version_snapshot_json, gr.cancel_requested_at,
         gr.warnings_json, gr.trace_json, gr.agent_trace_json, gr.input_files_json, gr.output_artifacts_json, gr.output_file_id,
-        COALESCE(sv.version_label, gr.skill_version_id) AS version_label
-        FROM general_runs gr LEFT JOIN skill_versions sv ON sv.skill_version_id=gr.skill_version_id
+        COALESCE(sv.version_label, gr.skill_version_id) AS version_label,
+        NULLIF(sv.authoring_meta_json,'')::jsonb->'form_source'->'workspace_material' AS current_material_declaration
+        FROM general_runs gr LEFT JOIN skill_versions sv USING (skill_id,skill_version_id)
         WHERE (gr.run_id = ANY(%s) OR gr.parent_run_id = ANY(%s)) AND gr.author_result_json IS NOT NULL
         ORDER BY gr.created_at""", (ids, ids))
     runs = _batch_children_as_shown(conn, runs, user_id=user_id, role=role)
-    from app.services.workspace_material_binding import KEY
+    from app.services.workspace_material_binding import requires_result_readback
     from app.services.skill_result_view_service import ResultViewError, run_view
 
     filtered = []
     for run in runs:
-        if KEY in (loads_json(run.get('skill_version_snapshot_json'), {}) or {}):
+        if requires_result_readback(run):
             try:
-                run['reader_view'] = run_view(conn, run['run_id'], user_id=user_id, role=role)
+                view = run_view(conn, run['run_id'], user_id=user_id, role=role)
             except ResultViewError:
                 continue
+            if view.get('source') != 'author':
+                continue
+            run['reader_view'] = view
         filtered.append(run)
     runs = filtered
     if not runs:

@@ -333,9 +333,8 @@ def _require_receipt_seal(source: dict[str, Any]) -> None:
 def _find_grounding_source(conn, *, run_id: str, source_ref: str) -> tuple[dict[str, Any], bool]:
     """Return the one persisted grounding entry whose `source_ref` matches exactly.
 
-    The only accepted input is `general_runs.trace_json.knowledge_grounding`, and
-    only after it passes the frozen public schema validator — an entry from a
-    payload that cannot be displayed must not be openable either.
+    The selected entry must pass the frozen public schema. A malformed sibling
+    cannot invalidate an independent source, and duplicate target IDs fail closed.
     """
     row = fetch_one(conn, "SELECT trace_json,skill_version_snapshot_json FROM general_runs WHERE run_id = %s", (run_id,))
     if not row:
@@ -343,15 +342,15 @@ def _find_grounding_source(conn, *, run_id: str, source_ref: str) -> tuple[dict[
     payload = loads_json(row.get("trace_json"), None)
     if not isinstance(payload, dict):
         raise ValueError(ERR_SOURCE_NOT_FOUND)
-    grounding = validate_knowledge_grounding(payload.get("knowledge_grounding"))
-    if grounding is None:
+    grounding = payload.get("knowledge_grounding")
+    if not isinstance(grounding, dict) or not isinstance(grounding.get("sources"), list):
         raise ValueError(ERR_SOURCE_NOT_FOUND)
     matches = [
         entry
-        for entry in grounding.get("sources") or ()
+        for entry in grounding["sources"]
         if isinstance(entry, dict) and str(entry.get("source_ref") or "") == source_ref
     ]
-    if len(matches) != 1:
+    if len(matches) != 1 or validate_knowledge_grounding({**grounding, "sources": matches}) is None:
         # 0: not served by this run. >1: the pointer is ambiguous, and picking
         # one would mean the host chooses which document the answer cited.
         raise ValueError(ERR_SOURCE_NOT_FOUND)

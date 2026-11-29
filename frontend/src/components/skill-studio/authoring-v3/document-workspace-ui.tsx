@@ -107,15 +107,14 @@ export const documentWorkspaceUi: WorkspaceUi = {
     button: "带上要求去整理",
     async form(draft, material) {
       const current = draft.form as AbilityAuthoringFormInput;
-      const ids = [...new Set([...(material?.material_id ? [material.material_id] : []), ...current.basis_file_ids])];
-      const files = await Promise.all(ids.map(id => getLibraryFile(id).catch(() => undefined)));
-      const basis_file_ids = files.flatMap(file => file && file.doc_id && canQueryDocument(file)
-        && file.active_parse_run_id && file.active_retrieval_projection_id ? [file.file_id] : []);
+      const file = material ? await getLibraryFile(material.material_id).catch(() => undefined) : undefined;
+      const basis_file_ids = file && file.doc_id && canQueryDocument(file)
+        && file.active_parse_run_id && file.active_retrieval_projection_id ? [file.file_id] : [];
       const text = current.authoring_entry!.original_text;
       return {
         form: {...current, ...details(draft.workspace).sections, purpose: details(draft.workspace).sections?.purpose || text,
           processing: "document", basis_file_ids, authoring_entry: {original_text: text, route: "document"} },
-        notice: basis_file_ids.length ? undefined : "工作说明会一起带过去。请在原入口选择已解析的资料。",
+        notice: basis_file_ids.length ? undefined : "工作说明会一起带过去。请在原入口补选已解析的主资料。",
       };
     },
   },

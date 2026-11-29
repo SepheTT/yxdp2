@@ -35,8 +35,9 @@ const previewReads: string[] = [];
 mock("@/components/layout/header", { Header: () => null });
 mock("@/components/layout/main", { Main: ({ children }: React.PropsWithChildren) => <main>{children}</main> });
 mock("@/components/result-view/AuthorResult", { AuthorResult: ({ runId }: { runId: string }) => <div>报告正文 {runId}</div> });
-mock("@/components/result-view/AuthorResultBody", { AuthorResultBody: ({ text, refs, onSelect }: any) =>
-  <button data-refs={Object.keys(refs).join(",")} onClick={() => onSelect(["same"])}>{text}</button> });
+mock("@/components/result-view/AuthorResultBody", { AuthorResultBody: ({ text, refs, onSelect, fallbackSources }: any) =>
+  <button data-refs={Object.keys(refs).join(",")} data-fallback-sources={fallbackSources?.join(",")}
+    onClick={() => onSelect(["same"])}>{text}</button> });
 mock("@/components/result-view/SourcePanel", { SourceGroupPanel: ({ ids, refs, runId }: any) =>
   <p>{runId} · {refs[ids[0]].quote}</p> });
 mock("@/components/skill-editor/EnhancedFilePicker", { __esModule: true, default: ({open, onConfirm}: any) => open
@@ -55,7 +56,7 @@ mock("@/lib/api", {
   ApiRequestError: TestApiRequestError,
   listAuthoringForms: async () => ({ items: [], total: 0 }),
   getAuthoringForm: async () => saved,
-  getLibraryFile: async (id: string) => id === 'synthetic-doc'
+  getLibraryFile: async (id: string) => ['synthetic-doc', 'parsed-reference'].includes(id)
     ? {file_id: id, original_name: '已解析资料.pdf', doc_id: 'doc', active_parse_run_id: 'parse',
       active_retrieval_projection_id: 'projection', is_searchable: true, availability_state: 'ready'}
     : {original_name: id},
@@ -172,6 +173,7 @@ mock("@/lib/api", {
 
 const { NewAuthoringWorkspace } = require("./NewAuthoringWorkspace");
 const { WritingWorkspaceComparison: WorkspaceComparison } = require("./WritingWorkspaceComparison");
+const { documentWorkspaceUi } = require("./document-workspace-ui") as typeof import("./document-workspace-ui");
 const { render, screen, fireEvent, cleanup, waitFor } = require("@testing-library/react");
 const button = (name: string) => screen.getByRole("button", { name });
 afterEach(() => { cleanup(); saved = undefined; suggestion = undefined; revisionComplete = undefined;
@@ -179,7 +181,8 @@ afterEach(() => { cleanup(); saved = undefined; suggestion = undefined; revision
 
 test('逐段需求只在确认后转交原工作说明和可读资料', async () => {
   const text = '固定使用已选资料。先逐段整理，再汇总。栏目：原文、页码。';
-  saved = {...base(), form: {...base().form, processing: 'material', authoring_entry: {original_text: text}},
+  saved = {...base(), form: {...base().form, processing: 'material', basis_file_ids: ['parsed-reference'],
+      authoring_entry: {original_text: text}},
     workspace: {...base().workspace, adapter_key: 'document-file', shape: null,
       materials: {primary: {adapter_key: 'document-file', material_id: 'synthetic-doc', material_revision: 'rev'}},
       adapter_view: {policy: 'fixed', suggestion: {granularity: 'parts_then_merge'}, sections: {output: '栏目：原文、页码。'}},
@@ -194,6 +197,17 @@ test('逐段需求只在确认后转交原工作说明和可读资料', async ()
   assert.deepEqual(form.authoring_entry, {original_text: text, route: 'document'});
   assert.deepEqual(form.basis_file_ids, ['synthetic-doc']);
   assert.equal(form.processing, 'document');
+});
+
+test("逐段转交在主资料没准备好时不会用已解析的参考资料顶替", async () => {
+  const text = "先逐段整理，再汇总。";
+  const draft = {...base(), form: {...base().form, basis_file_ids: ["parsed-reference"],
+    authoring_entry: {original_text: text}}};
+  const material = {adapter_key: "document-file", material_id: "not-ready", material_revision: "rev"};
+  const transfer = await documentWorkspaceUi.legacyTransfer!.form(draft as never, material);
+  assert.deepEqual(transfer.form.basis_file_ids, []);
+  assert.equal(transfer.form.authoring_entry?.original_text, text);
+  assert.match(transfer.notice!, /补选已解析的主资料/);
 });
 
 test("表格检查引用了已替换的行组规则时可按提示收窄并重新确认", async () => {
@@ -467,6 +481,29 @@ test("改前改后即使引用编号相同也分别打开自己的出处", async
   fireEvent.click(button("改后正文"));
   assert.ok(screen.getByText("first · 旧出处"));
   assert.ok(screen.getByText("revised · 新出处"));
+});
+
+test("同材修订两侧的表格正文和出处随刚读回的行展示", async () => {
+  resultViews = {
+    first: {sections: [], refs: {same: {quote: "旧出处"}},
+      table_rows: [{id: "row", values: {body: "改前一行"}, sources: ["same"], state: "done"}]},
+    revised: {sections: [], refs: {same: {quote: "新出处"}},
+      table_rows: [{id: "row", values: {body: "改后一行"}, sources: ["same"], state: "done"}]},
+  };
+  const unit = {unit_id: "row", unit_digest: "value", text: "缓存文字", source_ids: ["same"], reader_parts: []};
+  const {container} = render(<WorkspaceComparison comparison={{before_run_id: "first", after_run_id: "revised",
+    groups: [{key: "body", rows: [{before: ["row"], after: ["row"], changed: true}]}]}}
+    views={{first: {result_digest: "v1", units: [{...unit, run_id: "first"}]},
+      revised: {result_digest: "v2", units: [{...unit, run_id: "revised"}]}}} />);
+  container.querySelector("details")!.open = true;
+  for (const text of ["改前一行", "改后一行"]) {
+    const source = await screen.findByRole("button", {name: text});
+    assert.equal(source.getAttribute("data-fallback-sources"), "same");
+    fireEvent.click(source);
+  }
+  assert.ok(screen.getByText("first · 旧出处"));
+  assert.ok(screen.getByText("revised · 新出处"));
+  assert.equal(screen.queryByText("缓存文字"), null);
 });
 
 test("刷新后用原预留键续办，未入库时可返回材料并停止", async () => {

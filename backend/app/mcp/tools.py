@@ -410,7 +410,7 @@ def register_tools(mcp: FastMCP) -> None:
         from fastapi import HTTPException
 
         try:
-            task = get_general_task(conn, run_id, reader_user_id=identity.user_id)
+            task = get_general_task(conn, run_id, reader_user_id=identity.platform_user_id)
         except (HTTPException, ValueError, TypeError, KeyError, OSError) as exc:
             raise McpToolError("error", "FORBIDDEN", "主资料不可用") from exc
         if task is None:

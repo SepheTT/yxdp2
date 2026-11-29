@@ -371,11 +371,23 @@ def _project_saved_version_preview(
         payload["trace"] = agent_trace
     if workflow_trace is not None:
         payload["workflow_trace"] = workflow_trace
+    result_report = payload['output_object']
+    author_result = _loads('author_result_json', None)
+    from app.services.workspace_material_binding import result_readback
+
+    try:
+        readback = result_readback(conn, row, user_id=user_id)
+    except (HTTPException, ValueError, TypeError, KeyError, OSError) as exc:
+        raise HTTPException(404, 'Preview run not found') from exc
+    if readback is not None:
+        public_result, author_result = readback
+        grounding = public_result['knowledge_grounding']
+        result_report = public_result['output_object']
+        payload.update(output=public_result['output'], output_object=result_report)
     from app.services.runtime_limit_visibility import safe_for_saved_run as for_saved_run
     from app.services.patient_record_access import saved_writing_excerpt_reader
-    result_report = payload['output_object']
     read_excerpt = saved_writing_excerpt_reader(conn, user_id, result_report)
-    completion = for_saved_run(dict(row), error_target=payload,
+    completion = for_saved_run(dict(row, output_object=result_report), error_target=payload,
         **({'read_writing_excerpt': read_excerpt} if read_excerpt else {}))
     from app.services.workflow_result_completion import project_saved
     display = {**payload, 'inputs': _loads('inputs_json', {})}
@@ -385,18 +397,6 @@ def _project_saved_version_preview(
         payload['workflow_trace'] = display['workflow_trace']
     if completion:
         payload['result_completion'] = completion
-    author_result = _loads('author_result_json', None)
-    from app.services.workspace_material_binding import KEY as MATERIAL_KEY, result_readback
-
-    managed_material = MATERIAL_KEY in (_loads('skill_version_snapshot_json', {}) or {})
-    if managed_material:
-        try:
-            public_result, author_result = result_readback(conn, row, user_id=user_id)
-            grounding = public_result['knowledge_grounding']
-            result_report = public_result['output_object']
-            payload.update(output=public_result['output'], output_object=result_report)
-        except (HTTPException, ValueError, TypeError, KeyError, OSError) as exc:
-            raise HTTPException(404, 'Preview run not found') from exc
     from app.services.skill_result_view_service import (
         NO_KNOWLEDGE_DOCS, attention_text, result_view_source, result_reader_view,
         run_uses_files, run_without_knowledge_scope, with_run_warnings,
@@ -408,11 +408,12 @@ def _project_saved_version_preview(
         payload['item_review_report_hash'] = result_hash(saved_report)
     payload['result_view_source'] = result_view_source(row, author_result, conn)
     if isinstance(author_result, dict) and author_result.get('shape'):
-        # A trial is shown exactly as the published result will be; the trial runner may edit it.
+        # The author sees the same sealed text as in the published result.
         from app.services.author_result_edits import run_edits
         from app.services.skill_result_view_service import author_view, completion_view
         payload['result_view'] = completion_view(
-            author_view(author_result, run_edits(conn, run_id), editable=not managed_material,
+            author_view(author_result, () if readback is not None else run_edits(conn, run_id),
+                editable=readback is None,
                 run_id=run_id, version_id=row.get('skill_version_id'), read_writing_excerpt=read_excerpt),
             result_report, completion=completion)
         writing = result_report.get('record_writing') if isinstance(result_report, dict) else None

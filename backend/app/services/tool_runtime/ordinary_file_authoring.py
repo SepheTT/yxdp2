@@ -5,7 +5,9 @@ from app.services.author_result_service import version_shape
 from app.services.knowledge_source_projection_service import HostReceiptRegistry
 from app.services.tool_runtime.document_delivery import DocumentDelivery
 from app.services.tool_runtime.ordinary_file_delivery import NAME as READ, OrdinaryFileDelivery
-from app.services.tool_runtime.ordinary_file_submission import InvalidSubmission, coverage, submission_example, submit
+from app.services.tool_runtime.ordinary_file_submission import (
+    InvalidSubmission, coverage, full_coverage, not_found_labels, submission_example, submit,
+)
 from app.services.tool_runtime.registry import Realm, ToolBuilder, ToolDispatchResult, ToolSpec
 
 SUBMIT = 'submit_file_result'
@@ -67,7 +69,7 @@ class FileRuntime:
         try:
             result = submit(self.reader, payload, version=self.version, shape=self.shape)
         except InvalidSubmission as error:
-            return dict(ok=False, confirmed=0, needs_review=0, reading_complete=self.exhausted,
+            return dict(ok=False, confirmed=0, needs_review=0, reading_complete=full_coverage(coverage(self.reader)),
                         rejected=[dict(reasons=[str(error)], details=error.details)],
                         example=submission_example(self.shape))
         self.candidate = payload
@@ -88,7 +90,7 @@ class FileRuntime:
                 rejection['section_key'] = unit['key']
             rejected.append(rejection)
         receipt = dict(ok=True, confirmed=len(units) - len(rejected), needs_review=len(rejected),
-                       reading_complete=self.exhausted, rejected=rejected,
+                       reading_complete=full_coverage(result['output_object']['coverage']), rejected=rejected,
                        normalized=any(unit.get('normalized') for unit in units))
         if not units:
             receipt['rejected'] = [dict(reasons=['empty_result'], details=[])]
@@ -106,7 +108,7 @@ class FileRuntime:
             row = dict(type='object', properties=dict(cells=dict(type='object', properties=columns,
                 required=list(columns), additionalProperties=False), citations=citations),
                 required=['cells', 'citations'], additionalProperties=False)
-            output = dict(rows=dict(type='array', items=row))
+            output = dict(rows=dict(type='array', items=row, description='每行分别填写，每个字段都需填写。'))
         else:
             sentence = dict(type='object', properties=dict(text=dict(type='string'), citations=citations),
                             required=['text', 'citations'], additionalProperties=False)
@@ -116,7 +118,7 @@ class FileRuntime:
                 key=dict(type='string', enum=[s.key for s in self.shape.sections]),
                 paragraphs=dict(type='array', items=paragraph)), required=['key', 'paragraphs'], additionalProperties=False)
             output = dict(sections=dict(type='array', items=section,
-                description='按顺序提交：' + '、'.join(f'{s.key}={s.title}' for s in self.shape.sections)))
+                description='按顺序提交，每节必须有正文：' + '、'.join(f'{s.key}={s.title}' for s in self.shape.sections)))
         tools = {}
         for name, access, description, props, required, execute in (
             (READ, 'read', '读取本次唯一主资料的下一批原文。无需参数。', {}, [], self.read_next),
@@ -141,6 +143,10 @@ class FileRuntime:
         submission = ('rows 中每条结果单独占一行。每行的 cells 用字段键对象，citations 填该行出处。'
                       if self.shape.kind == 'row'
                       else '用 sections 依序交各节，paragraphs 放段落，sentences 放句子，每句填 text 和 citations。')
+        absence = not_found_labels(self.version) if self.shape.kind == 'row' else ()
+        absence_note = ('原话明确允许的未找到写法为' + '、'.join(f'“{text}”' for text in sorted(absence))
+            + '。只有读完全部可核原文仍未找到时，该字段才填指定原词，该行 citations 留空。'
+            if absence else '')
         return (
             '\n\n【主资料处理】\n'
             '调用 read_uploaded_file 从头逐批读取主资料，每次都用空参数 {}，直到 has_more 为 false。'
@@ -148,6 +154,7 @@ class FileRuntime:
             '可直接用该窗口的完整 text 作 quote。摘句有重复时，再提供 start/end 的半开字符区间。'
             '没有送达或无法核实的位置留给平台提示。完成读取后只通过 submit_file_result 提交，'
             + submission
+            + absence_note
             + '若回执有 rejected，按 details 和 example 修正，再重交完整结果。示例里的占位文字须替换。'
             '不要把结果写在普通回复中。'
             + (f'表格固定字段键为 {columns}。每个字段填写字符串。' if columns else '')

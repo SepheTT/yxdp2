@@ -16,6 +16,7 @@ from app.services.skill_brief import digest
 KEY = 'document-file'
 SLOT = 'material_file'
 REVIEW_ON_PUBLISH = True
+REIDENTIFY_AFTER_DESCRIPTION_EDIT = True
 ACTIONS = ('confirm_document_input',)
 PROMPT = '按已确认要求处理本次主资料。'
 
@@ -278,10 +279,18 @@ def verify_bound_material(conn, declared, binding, *, user_id):
     return material
 
 
+def validate_reactivation(conn, declared, *, user_id):
+    if declared.get('fixed'):
+        try:
+            freeze_formal_material(conn, declared, user_id=user_id, input_files=[], supplementary_files=[], inputs={})
+        except (HTTPException, OSError, ValueError) as exc:
+            raise ValueError('workspace_rollback_material_unavailable') from exc
+
+
 def project_preview(run_id, preview):
     view = preview.get('result_view') or {}
     rows = view.get('table_rows') or []
-    parts = [(row['id'], '\n'.join(str(value) for value in row['values'].values()), row['sources'], [])
+    parts = [(row['id'], '\n'.join(str(value) for value in row['values'].values()), row['sources'])
              for row in rows if row['state'] == 'done']
     for section in view.get('sections') or []:
         if section.get('text'):
@@ -401,6 +410,9 @@ def project_author_result(version, result):
         if shape.kind == 'row':
             rows.append(dict(id=unit['unit_id'], values=unit.get('cells') or {}, sources=sources,
                 state='done' if unit['state'] == 'verified' else 'manual_required', pairable=unit['pairable']))
+            if unit.get('evidence_status') == 'not_found':
+                delivered, expected = (report['coverage'][field] for field in ('delivered', 'expected'))
+                rows[-1]['coverage_note'] = f'在本次已查范围内未找到。已读完全部可核原文（{delivered}/{expected}）。'
         else:
             parts = reader_parts.setdefault(key, [])
             spans = [part for part in unit.get('sentences', []) if part.get('text')]
@@ -422,6 +434,7 @@ def project_author_result(version, result):
 def read_material_result(run, binding, material):
     from copy import deepcopy
     from app.services.knowledge_source_projection_service import verify_persisted_source_receipt_seal
+    from app.services.tool_runtime.ordinary_file_submission import full_coverage, is_complete
 
     report = loads_json(run.get('output_object_json'), None)
     if not report:
@@ -441,8 +454,11 @@ def read_material_result(run, binding, material):
             continue
     by_ref = {source['source_ref']: source['excerpt'] for source in accepted}
     report = deepcopy(report)
+    fully_read = full_coverage(report['coverage'])
 
     def verified(assertion):
+        if assertion.get('evidence_status') == 'not_found':
+            return fully_read and not assertion['citations']
         return bool(assertion['citations']) and all(by_ref.get(cite['source_ref']) == cite['quote']
                                                       for cite in assertion['citations'])
 
@@ -458,8 +474,8 @@ def read_material_result(run, binding, material):
         elif unit.get('cells') and not verified(unit):
             unit.update(state='manual_required', citations=[])
             unit.pop('cells')
-    if any(unit['state'] != 'verified' for unit in report['units']):
-        report['completion'] = {'status': 'incomplete'}
+            unit.pop('evidence_status', None)
+    report['completion'] = {'status': 'complete' if is_complete(report) else 'incomplete'}
     return dict(output=json.dumps(report, ensure_ascii=False), output_object=report,
                 knowledge_grounding=dict(status='used' if accepted else 'not_used', scope='skill_kb', sources=accepted))
 

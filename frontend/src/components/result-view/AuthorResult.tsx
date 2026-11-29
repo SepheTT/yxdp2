@@ -5,7 +5,7 @@ import { resultAttention, attentionGroups, readerAttentionLines } from "./result
 import { resultExcerptMarkdown, resultTextList } from "@/lib/result-markdown";
 import { markdownExcerptText } from "@/lib/markdown-utils";
 import { ResultExcerptMarkdown } from "./ResultExcerptMarkdown";
-import { ApiRequestError, editResultView, type AuthorResultView, type ResultEditMark, type ResultSource } from "@/lib/api";
+import { ApiRequestError, editResultView, getResultView, type AuthorResultView, type ResultEditMark, type ResultSource } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -203,6 +203,12 @@ export function sectionsWordHtml(view: AuthorResultView): string {
   return parts.join("\n");
 }
 
+export async function exportSectionsWord(runId: string) {
+  const view = await getResultView(runId);
+  if (view.source !== "author" || view.kind !== "sections") throw new Error("结果当前不可导出");
+  downloadBlob(new Blob(["\ufeff" + wrapWordHtml(sectionsWordHtml(view))], { type: "application/msword" }), "结果.doc");
+}
+
 export function AuthorResult({ runId, view, onChange, showExport = true, warnings = [], technicalAccess, packetSummary, attentionId, headerStatus }: {
   warnings?: unknown[]; runId: string; view: AuthorResultView; onChange?: (view: AuthorResultView) => void; showExport?: boolean;
   technicalAccess?: boolean; packetSummary?: PacketResultSummary; attentionId?: string;
@@ -220,6 +226,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
     setHasSourceButtons(!!resultBody.current?.querySelector("[data-author-citation]"));
   }, [view, editing]);
   const [busy, setBusy] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState("");
   const firstUnverified = useRef<HTMLElement>(null);
   const edited = !!(view.conclusion?.edit || view.fields.some(f => f.edit) || view.sections.some(s => s.edit));
@@ -235,6 +242,14 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
     } catch (err) {
       setError(err instanceof ApiRequestError && err.status === 409 ? "结果刚被改过，请刷新后再改。" : "没能保存修改，请稍后重试。");
     } finally { setBusy(false); }
+  }
+
+  async function word() {
+    setExporting(true);
+    setError("");
+    try { await exportSectionsWord(runId); }
+    catch { setError("导出失败，请核对权限后重试。"); }
+    finally { setExporting(false); }
   }
 
   function editor(path: string, options?: string[], multi?: boolean) {
@@ -338,7 +353,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
             <th className="border-b p-2">出处</th></tr></thead>
           <tbody>{view.table_rows.map(row => <tr key={row.id} className="border-b align-top">
             {view.fields.map(field => <td className="whitespace-pre-wrap break-words p-2" key={field.key}>{row.values[field.key]}</td>)}
-            <td className="p-2">{row.state === "manual_required" ? "待人工核对" :
+            <td className="p-2">{row.state === "manual_required" ? "待人工核对" : row.coverage_note ||
               <SourceChips ids={row.sources.filter(id => view.refs[id])} refs={view.refs} selected={selected} onSelect={setSelected} />}</td>
           </tr>)}</tbody>
         </table>
@@ -405,8 +420,8 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
       {view.show === "problems_only" && view.kind === "row" ? <p className="border-t border-faint pt-3 text-xs text-muted-foreground">按作者设定只写有问题的方面。</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       {edited ? <p className="text-xs text-muted-foreground">有人工修改；导出和计数都用改后的内容。</p> : null}
-      {showExport && view.kind === "sections" ? <Button size="sm" variant="outline" onClick={() => downloadBlob(
-        new Blob(["\ufeff" + wrapWordHtml(sectionsWordHtml(view))], { type: "application/msword" }), "结果.doc")}>导出 Word</Button> : null}
+      {showExport && view.kind === "sections" ? <Button size="sm" variant="outline" disabled={exporting}
+        onClick={() => void word()}>导出 Word</Button> : null}
     </div>
     {(hasSourceButtons || group.length > 0) && <aside key={writing ? group.join(",") : undefined}
       className={`sticky top-4 max-h-[calc(100vh-2rem)] min-w-0 self-start overflow-y-auto rounded-md border border-faint p-4 ${writing ? "flex-[1_1_280px]" : "flex-[2_1_420px]"}`} aria-label="出处">

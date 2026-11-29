@@ -72,6 +72,9 @@ class WorkspaceTableTests(unittest.TestCase):
                     with self.subTest(field=field), self.assertRaises(ValueError):
                         bindings.validate_trial_launch(None, {**package, field: 'changed'}, **launch)
                 run['options_json'][bindings.KEY] = package
+                self.assertIsNone(bindings.read_binding(None, run, user_id='author'))
+                with self.assertRaisesRegex(ValueError, 'workspace_material_binding_invalid'):
+                    bindings.read_binding(None, {**run, 'options_json': {bindings.KEY: package}}, user_id='author')
                 self.assertIsNone(router.studio_run_read_error(None, run, user_id='author', role='member'))
                 run['options_json'][bindings.KEY] = {**package, 'selection_digest': 'bad'}
                 self.assertEqual(router.studio_run_read_error(None, run, user_id='author', role='member'), 'not_found')

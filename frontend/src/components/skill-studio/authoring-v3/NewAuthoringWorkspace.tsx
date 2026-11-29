@@ -204,7 +204,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
       setForm(response.draft.form as AbilityAuthoringFormInput);
     }
     const updatedMaterials = response.draft.workspace?.materials;
-    if (updatedMaterials) setMaterials(current => ({ ...current, ...updatedMaterials }));
+    if (updatedMaterials) setMaterials(current => name === "identify" ? updatedMaterials : { ...current, ...updatedMaterials });
     return response;
   }
 

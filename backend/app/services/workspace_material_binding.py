@@ -73,13 +73,27 @@ def provider(version, *, saved_declaration=None):
     declared = saved_declaration if saved_declaration is not None else declaration(version)
     if declared is None:
         return None
-    from app.services.authoring_workspace_adapters import ADAPTERS
-
-    adapter = ADAPTERS.get(declared.get('adapter')) if isinstance(declared, dict) else None
+    adapter = _binding_adapter(declared)
     if adapter is None or not hasattr(adapter, 'freeze_formal_material'):
         raise ValueError('workspace_material_binding_invalid')
     adapter.validate_declaration(declared)
     return adapter, declared
+
+
+def _binding_adapter(binding):
+    from app.services.authoring_workspace_adapters import ADAPTERS
+
+    key = binding.get('adapter') if isinstance(binding, dict) else None
+    return ADAPTERS.get(key) if isinstance(key, str) else None
+
+
+def validate_reactivation(conn, version, *, user_id):
+    claimed = provider(version)
+    if claimed:
+        adapter, declared = claimed
+        validate = getattr(adapter, 'validate_reactivation', None)
+        if validate:
+            validate(conn, declared, user_id=user_id)
 
 
 def public_policy(conn, version, *, user_id):
@@ -112,6 +126,14 @@ def saved_row(conn, run_id):
         FROM general_runs r LEFT JOIN skill_versions v USING (skill_id,skill_version_id) WHERE r.run_id=%s''', (run_id,))
 
 
+def requires_result_readback(run):
+    from app.core.database import loads_json
+
+    return (KEY in (loads_json(run.get('skill_version_snapshot_json'), {}) or {})
+            or KEY in (loads_json(run.get('options_json'), {}) or {})
+            or run.get('current_material_declaration') is not None)
+
+
 def read_binding(conn, run, *, user_id, version=None):
     from app.core.database import loads_json
 
@@ -120,8 +142,13 @@ def read_binding(conn, run, *, user_id, version=None):
     declared = declaration(version) if version is not None else run.get('current_material_declaration')
     if declared is not None and frozen != declared:
         raise ValueError('workspace_material_binding_invalid')
-    if frozen is None and (binding is None or isinstance(binding, dict) and binding.get('adapter') == 'table-checking'):
-        return None
+    if frozen is None:
+        if binding is None and not requires_result_readback(run):
+            return None
+        legacy = getattr(_binding_adapter(binding), 'uses_legacy_material_readback', None)
+        if legacy and legacy(run):
+            return None
+        raise ValueError('workspace_material_binding_invalid')
     claimed = provider(version, saved_declaration=frozen)
     if claimed is None:
         raise ValueError('workspace_material_binding_invalid')
@@ -170,20 +197,17 @@ def source_material(conn, run_id, source, *, user_id):
 
 
 def result_readback(conn, run, *, user_id):
-    from app.core.database import loads_json
-
-    snapshot = loads_json(run.get('skill_version_snapshot_json'), {}) or {}
-    if KEY not in snapshot:
+    if not requires_result_readback(run):
         return None
     frozen = saved_row(conn, run['run_id'])
-    adapter, _, binding, material = read_binding(conn, frozen, user_id=user_id)
+    if not frozen:
+        raise ValueError('workspace_material_binding_invalid')
+    live = read_binding(conn, frozen, user_id=user_id)
+    if live is None:
+        return None
+    adapter, _, binding, material = live
     result = adapter.read_material_result(run, binding, material)
     return result, adapter.author_result_from_readback(result)
-
-
-def author_readback(conn, run, *, user_id, author_result):
-    readback = result_readback(conn, run, user_id=user_id)
-    return readback[1] if readback is not None else author_result
 
 
 def denied_list_runs(conn, *, user_id, role, department, archived):

@@ -14,9 +14,16 @@ for (const [key, value] of Object.entries({ window: dom.window, self: dom.window
   cancelAnimationFrame: (id: number) => dom.window.clearTimeout(id), getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
   IS_REACT_ACT_ENVIRONMENT: true, React })) Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
 const edits: any[] = [];
+let exportView: any;
+const reads: string[] = [];
 const realApi = require("@/lib/api");
 const resolved = require.resolve("@/lib/api");
 require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, exports: { ...realApi,
+  getResultView: async (runId: string) => {
+    reads.push(runId);
+    if (!exportView) throw new Error("access denied");
+    return exportView;
+  },
   editResultView: async (runId: string, body: any) => { edits.push({ runId, body }); return { ...view(), state: "done", state_label: "",
     revision: 1, conclusion: { ...view().conclusion, value: body.value, display: body.value } }; },
 } } as never;
@@ -39,7 +46,7 @@ function view(): any {
     fields: [], sections: [], refs: {}, revision: 0, stale_edits: [], editable: true,
     attention: [{text: '部分内容未能找到对应的已核实原文，请人工核对。', sources: ['reasons'], group: 'manual'}] };
 }
-afterEach(() => { cleanup(); edits.length = 0; downloads.length = 0; role = "member"; });
+afterEach(() => { cleanup(); edits.length = 0; downloads.length = 0; reads.length = 0; exportView = undefined; role = "member"; });
 
 test("all-manual result shows an explicit undecided conclusion and its reason on screen and Word", () => {
   const result = { ...view(), kind: "sections", reasons: ["请逐条核对列出的问题。"],
@@ -102,7 +109,8 @@ test("writing deduplicates each paragraph and keeps its originals in the panel a
   fireEvent.click(panel.getAllByRole("button", {name: "查看完整原文"})[47]);
   assert.equal(panel.getByRole("button", {name: "收起完整原文"}).getAttribute("aria-expanded"), "true");
   assert.ok(within(section).getByText(/未找到原文中的数量/));
-  fireEvent.click(screen.getByRole("button", {name: "导出 Word"}));
+  exportView = result;
+  await act(async () => { fireEvent.click(screen.getByRole("button", {name: "导出 Word"})); });
   const word = new JSDOM(await downloads[0].blob.text()).window.document;
   const link = word.querySelector<HTMLAnchorElement>("p a")!;
   assert.equal(link.textContent, "（病历·48）");
@@ -114,8 +122,9 @@ test("writing deduplicates each paragraph and keeps its originals in the panel a
 });
 
 test("a written result exports as a Word document of what is shown", async () => {
+  exportView = written();
   render(<AuthorResult runId="run-1" view={written()} />);
-  fireEvent.click(screen.getByRole("button", { name: "导出 Word" }));
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "导出 Word" })); });
   assert.deepEqual(downloads.map(d => [d.name, d.blob.type]), [["结果.doc", "application/msword"]]);
   const html = await downloads[0].blob.text();
   assert.match(html, /<b>申诉结论：<\/b>成立/);
@@ -127,13 +136,31 @@ test("a written result exports as a Word document of what is shown", async () =>
   record.sections[0].sources = ["F1"];
   record.refs = { F1: { source_kind: "record_fact", quote: "入院后行胃镜检查", refs: ["R1"] },
     R1: { source_kind: "record", quote: "2026-10-01 胃镜：慢性非萎缩性胃炎" } };
+  exportView = record;
   render(<AuthorResult runId="run-1" view={record} />);
-  fireEvent.click(screen.getByRole("button", { name: "导出 Word" }));
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "导出 Word" })); });
   const recordHtml = await downloads[0].blob.text();
   assert.match(recordHtml, /出处：病历事实：入院后行胃镜检查（病历原文：2026-10-01 胃镜：慢性非萎缩性胃炎）/);
   cleanup();
   render(<AuthorResult runId="run-1" view={view()} />);
   assert.equal(screen.queryByRole("button", { name: "导出 Word" }), null, "a table result exports as Excel elsewhere");
+});
+
+test("in-result Word export refuses a cached body after live read access is revoked", async () => {
+  render(<AuthorResult runId="visible-run" view={written()} />);
+  await act(async () => { fireEvent.click(screen.getByRole("button", {name: "导出 Word"})); });
+  assert.deepEqual(reads, ["visible-run"]);
+  assert.equal(downloads.length, 0);
+  assert.ok(screen.getByRole("alert").textContent.includes("导出失败"));
+});
+
+test("an author-declared not-found row displays coverage as its source", () => {
+  const result = {...view(), fields: [{key: "value", label: "原文"}],
+    table_rows: [{id: "row", values: {value: "未标注"}, sources: [], state: "done",
+      coverage_note: "在本次已查范围内未找到。已读完全部可核原文（3/3）。"}]};
+  render(<AuthorResult runId="visible-run" view={result} />);
+  assert.ok(screen.getByText("未标注"));
+  assert.ok(screen.getByText(result.table_rows[0].coverage_note));
 });
 
 test("a manual result shows the platform state once and keeps the arranged conclusion beside it", () => {

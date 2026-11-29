@@ -538,6 +538,11 @@ def validate_preview_material_binding(conn, ws, attempt, binding, *, user_id, in
     return True, {bindings.LEGACY_KEY: binding['private']}
 
 
+def uses_legacy_material_readback(run):
+    options = loads_json(run.get('options_json'), {}) or {}
+    return run.get('run_purpose') == 'studio_eval' and isinstance(options.get(bindings.LEGACY_KEY), dict)
+
+
 def frozen_run_source(conn, run_id, binding, *, user_id=None, is_admin=False):
     from app.services.authoring_workspace_identity import version_root
 

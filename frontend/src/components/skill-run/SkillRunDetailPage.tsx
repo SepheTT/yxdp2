@@ -3,8 +3,7 @@
 import Link from "next/link";
 import {isPartialWritingCompletion} from '@/lib/check-result-completion';
 import { Button } from "@/components/ui/button";
-import { downloadBlob, wrapWordHtml } from "@/lib/artifact-export";
-import { sectionsWordHtml } from "@/components/result-view/AuthorResult";
+import { exportSectionsWord } from "@/components/result-view/AuthorResult";
 import { batchResultKind, runAgainHref, prepareRunAgain, exportRunExcel } from "./runResultActions";
 import { pairProcessCalls, runDuration } from "./runProcess";
 import {serviceInterrupted} from "@/lib/run-interruption";
@@ -182,10 +181,13 @@ function SkillRunDetailContent({ runId }: SkillRunDetailPageProps): JSX.Element 
   const title = getSkillRunDetailTitle(detail);
   const interrupted = serviceInterrupted(String(detail.status),detail.error);
   const href = interrupted ? null : runAgainHref(detail);
-  async function excel() {
+  async function exportResult(format: "excel" | "word") {
     if (!detail || exporting) return;
     setExporting(true); setExportError('');
-    try { await exportRunExcel(detail.run_id, batchKind); }
+    try {
+      if (format === "word") await exportSectionsWord(detail.run_id);
+      else await exportRunExcel(detail.run_id, batchKind);
+    }
     catch { setExportError('导出失败，请核对权限后重试。'); }
     finally { setExporting(false); }
   }
@@ -202,8 +204,9 @@ function SkillRunDetailContent({ runId }: SkillRunDetailPageProps): JSX.Element 
         operatorLabel={detail.operator_display_name} durationLabel={runDuration(elapsed)} active={active}
         statusSummary={batchKind ? '正在逐份处理材料' : runStages.packet_progress?.label || runStages.business_stages?.find(stage => stage.state === 'running')?.label || (current ? `正在${current.phase}` : '正在准备材料')}
         actions={<>
-          {(detail.result_view || batchKind) ? <Button variant="outline" disabled={exporting || !!batchKind && !batchReady} onClick={() => void excel()}>导出 Excel</Button> : null}
-          {detail.result_view?.kind === 'sections' ? <Button variant="outline" onClick={() => downloadBlob(new Blob(['\ufeff' + wrapWordHtml(sectionsWordHtml(detail.result_view!))], {type: 'application/msword'}), '结果.doc')}>导出 Word</Button> : null}
+          {(detail.result_view || batchKind) ? <Button variant="outline" disabled={exporting || !!batchKind && !batchReady} onClick={() => void exportResult("excel")}>导出 Excel</Button> : null}
+          {detail.result_view?.kind === 'sections' ? <Button variant="outline" disabled={exporting}
+            onClick={() => void exportResult("word")}>导出 Word</Button> : null}
           {href ? <Button asChild variant="outline"><Link href={href} onClick={event => {
             try { prepareRunAgain(detail); }
             catch { event.preventDefault(); setExportError('无法保存选择清单，请在能力运行页重新选择病历。'); }

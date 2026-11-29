@@ -4,12 +4,23 @@ from dataclasses import replace
 import hashlib
 import json
 import math
+import re
 
 from app.schemas.author_shape import AuthorShape
 from app.services.common_result_exit_service import seal_submission
 from app.services.skill_brief import digest
 
 SCHEMA = 'ordinary_file_result/v1'
+# Like record findings, not_found means an item was looked for in a known
+# scope. Frozen author instructions can explicitly designate its exact label.
+_ABSENCE_DIRECTIVE = re.compile(
+    r'(?:^|[。！？；\n])\s*(?:原文确实未标时|原文未标注时|未找到时)写[“「"]([^”」"\n]{1,40})[”」"]'
+    r'(?=[，。！？；、\n,;]|$)'
+)
+
+
+def not_found_labels(version):
+    return frozenset(_ABSENCE_DIRECTIVE.findall(version.get('logic_notes') or ''))
 
 
 class InvalidSubmission(ValueError):
@@ -143,8 +154,8 @@ def submission_example(shape):
     if shape.kind == 'row':
         return dict(rows=[dict(cells={field.key: '<字段文本>' for field in shape.fields},
                                citations=sentence['citations'])])
-    return dict(sections=[dict(key=section.key, paragraphs=[dict(sentences=[sentence])] if index == 0 else [])
-                          for index, section in enumerate(shape.sections)])
+    return dict(sections=[dict(key=section.key, paragraphs=[dict(sentences=[sentence])])
+                          for section in shape.sections])
 
 
 def _keys(value, expected, field):
@@ -192,7 +203,26 @@ def _split_cells(cells, width):
     return None
 
 
-def _row(reader, raw, columns, labels, split):
+def _split_citations(rows, claims):
+    allocated = [[] for _ in rows]
+    if not isinstance(claims, list) or len(claims) > 15:
+        return allocated
+    for claim in claims:
+        quote = claim.get('quote') if isinstance(claim, dict) else None
+        if not isinstance(quote, str):
+            continue
+        matched = []
+        for index, cells in enumerate(rows):
+            values = cells.values() if isinstance(cells, dict) else cells
+            if any(isinstance((value := _as_text(cell)), str) and value.strip() and value.strip() in quote
+                   for cell in values):
+                matched.append(index)
+        if len(matched) == 1:
+            allocated[matched[0]].append(claim)
+    return allocated
+
+
+def _row(reader, raw, columns, labels, split, absence_labels, fully_read):
     normalized = split
     cells = raw['cells']
     if isinstance(cells, dict) and cells.keys() == labels.keys() and cells.keys() != set(columns):
@@ -213,11 +243,27 @@ def _row(reader, raw, columns, labels, split):
     values = {key: _as_text(cells[key]) for key in columns}
     normalized = normalized or any(values[key] is not cells[key] for key in columns)
     details = [issue for key, value in values.items() if (issue := _text_issue(value, key))]
-    if not details and not any(value.strip() for value in values.values()):
-        details = [dict(code='empty_row', field='cells', expected='至少一个字段含非空文本')]
+    if not details:
+        empty = [key for key, value in values.items() if not value.strip()]
+        if empty:
+            details = [dict(code='empty_row' if len(empty) == len(columns) else 'empty_fields',
+                            field='cells', missing_keys=empty, expected='每个已确认字段都需填写')]
     if details:
         return _blocked('invalid_result_row', details, normalized=normalized)
-    result = _claim(reader, dict(raw, cells=values), 'cells')
+    if any(value.strip() in absence_labels for value in values.values()):
+        if not fully_read:
+            result = dict(state='manual_required', reasons=['coverage_incomplete'], citations=[])
+        elif raw['citations'] != []:
+            return _blocked('not_found_requires_coverage', [dict(code='not_found_requires_coverage',
+                field='citations', expected='本行是已查未见，按本次阅读范围说明。请将本行 citations 留空。')],
+                normalized=normalized)
+        else:
+            result = dict(state='verified', evidence_status='not_found', citations=[], cells=values)
+    else:
+        result = _claim(reader, dict(raw, cells=values), 'cells')
+        if split and raw['citations'] == []:
+            result['details'] = [dict(code='row_source_not_matched', field='citations',
+                expected='合写的出处无法唯一对应本行。请把每行分别放进 rows，并在该行 citations 填逐字原句。')]
     if normalized:
         result['normalized'] = True
     return result
@@ -239,7 +285,7 @@ def _sentence(reader, sentence):
     return result
 
 
-def _units(reader, shape, payload):
+def _units(reader, shape, payload, absence_labels, fully_read):
     container = 'rows' if shape.kind == 'row' else 'sections'
     details = _keys(payload, {container}, 'submission')
     if details:
@@ -262,8 +308,11 @@ def _units(reader, shape, payload):
             if details:
                 yield 'row', _blocked('invalid_result_unit', details)
                 continue
-            for cells in split or [raw['cells']]:
-                yield 'row', _row(reader, dict(raw, cells=cells), columns, labels, split is not None)
+            rows = split or [raw['cells']]
+            claims = _split_citations(split, raw['citations']) if split else [raw['citations']]
+            for cells, citations in zip(rows, claims):
+                yield 'row', _row(reader, dict(cells=cells, citations=citations), columns, labels,
+                                  split is not None, absence_labels, fully_read)
         return
     sections = payload['sections']
     keys = [section.key for section in shape.sections]
@@ -281,6 +330,9 @@ def _units(reader, shape, payload):
         if len(paragraphs) > 60:
             raise InvalidSubmission(dict(code='too_many_paragraphs', field='paragraphs',
                                          section_key=section['key'], max_items=60))
+        if not paragraphs:
+            yield section['key'], _blocked('empty_section',
+                [dict(code='empty_section', field='paragraphs', expected='每个已确认小标题都需有正文')])
         for index, paragraph in enumerate(paragraphs, 1):
             details = _keys(paragraph, {'sentences'}, 'paragraph')
             if not details:
@@ -305,7 +357,8 @@ def _units(reader, shape, payload):
 def submit(reader, payload, *, version, shape):
     reader.check_access()
     shape = AuthorShape.model_validate(shape)
-    entries = list(_units(reader, shape, payload))
+    accounted = coverage(reader)
+    entries = list(_units(reader, shape, payload, not_found_labels(version), full_coverage(accounted)))
     anchors = [(key, _anchor(unit['citations'])) for key, unit in entries]
     counts = Counter(anchors)
     units, adopted = [], {}
@@ -316,11 +369,9 @@ def submit(reader, payload, *, version, shape):
         for citation in unit['citations']:
             receipt = _adopt_citation(reader, citation)
             adopted[receipt['source_ref']] = receipt
-    accounted = coverage(reader)
-    complete = bool(units and all(unit['state'] == 'verified' for unit in units)
-        and accounted['expected'] and accounted['delivered'] == accounted['expected'])
-    report = dict(schema_version=SCHEMA, shape=shape.model_dump(), units=units, coverage=accounted,
-        completion=dict(status='complete' if complete else 'incomplete'))
+    report = dict(schema_version=SCHEMA, shape=shape.model_dump(), units=units, coverage=accounted)
+    complete = is_complete(report)
+    report['completion'] = dict(status='complete' if complete else 'incomplete')
     result = dict(status='success', output=json.dumps(report, ensure_ascii=False), output_object=report,
         evidence_floor_active=True,
         knowledge_grounding=dict(status='used' if adopted else 'not_used', scope='skill_kb', sources=list(adopted.values())),
@@ -328,12 +379,24 @@ def submit(reader, payload, *, version, shape):
     return seal_submission(result, version=version, run_id=reader.registry.run_id, original_input=reader.manifest)
 
 
+def full_coverage(accounted):
+    units = accounted.get('units') or []
+    return bool(units and len(units) == accounted.get('delivered') == accounted.get('expected')
+                and not accounted.get('gaps') and all(unit['state'] == 'delivered' for unit in units))
+
+
 def is_complete(report):
-    coverage = report.get('coverage') or {}
     units = report.get('units') or []
-    expected = coverage.get('expected')
-    return bool(type(expected) is int and expected > 0 and coverage.get('delivered') == expected
-        and not coverage.get('gaps') and units and all(unit['state'] == 'verified' for unit in units))
+    if not (full_coverage(report.get('coverage') or {}) and units
+            and all(unit['state'] == 'verified' for unit in units)):
+        return False
+    shape = AuthorShape.model_validate(report['shape'])
+    if shape.kind == 'sections':
+        return {section.key for section in shape.sections} == {unit['key'] for unit in units
+            if any(sentence.get('text', '').strip() for sentence in unit.get('sentences') or [])}
+    keys = {field.key for field in shape.fields}
+    return bool(keys) and all((cells := unit.get('cells') or {}).keys() == keys
+                              and all(value.strip() for value in cells.values()) for unit in units)
 
 
 def report_gaps(report):

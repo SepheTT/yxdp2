@@ -12061,7 +12061,7 @@ export type ResultFieldView = { key: string; label: string; type: 'choice' | 'te
 export type ResultSectionView = { key: string; title: string; cited: boolean; text: string; sources: string[];
   unverified: boolean; edit?: ResultEditMark | null; reader_parts?: WritingReaderPart[] };
 export type AuthorResultView = {
-  table_rows?: {id: string; values: Record<string, string>; sources: string[]; state: "done" | "manual_required"}[];
+  table_rows?: {id: string; values: Record<string, string>; sources: string[]; state: "done" | "manual_required"; coverage_note?: string}[];
   evidence_review?: {number: number; text: string; reasons: string[]}[];
   supplementary_notes?: string[];
   item_review_report_hash?: string; review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; supplementary_sections?: {key: string; title: string; text: string; sources: string[]}[]; attention?: { text: string; sources: string[]; group?: 'coverage' | 'manual'; originals?: string[]; targets?: string[] }[]; warning_messages?: string[]; attention_technical?: string[]; result_completion?: import('./check-result-completion').CheckCompletionValue; schema: 'result_view/v1'; source: 'author'; kind: 'row' | 'sections'; show: string;

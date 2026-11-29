@@ -1050,20 +1050,22 @@ def run_view(conn, run_id, *, user_id, role) -> dict:
     header = dict(run_id=run['run_id'], skill_id=run['skill_id'], skill_version_id=run['skill_version_id'],
                   user_id=run['user_id'], status=run['status'], created_at=run['created_at'], ended_at=run['ended_at'])
     author_result = loads_json(run.get('author_result_json'), None)
-    from app.services.workspace_material_binding import author_readback
+    from app.services.workspace_material_binding import result_readback
 
     try:
-        author_result = author_readback(conn, run, user_id=user_id, author_result=author_result)
+        readback = result_readback(conn, run, user_id=user_id)
     except (HTTPException, ValueError, TypeError, KeyError, OSError) as exc:
         raise ResultViewError('access_denied', 403) from exc
+    if readback is not None:
+        public_result, author_result = readback
+        run['output_object'] = public_result['output_object']
     if isinstance(author_result, dict) and author_result.get('shape'):
         from app.services.patient_record_access import saved_writing_excerpt_reader
-        report = loads_json(run.get('output_object_json'), {})
+        report = run.get('output_object') if readback is not None else loads_json(run.get('output_object_json'), {})
         read_excerpt = saved_writing_excerpt_reader(conn, user_id, report)
-        editable = role == 'admin' or run['user_id'] == user_id
-        if (report or {}).get('schema_version') == 'ordinary_file_result/v1':
-            editable = False
-        view = completion_view(author_view(author_result, run_edits(conn, run_id), editable=editable,
+        editable = readback is None and (role == 'admin' or run['user_id'] == user_id)
+        edits = run_edits(conn, run_id) if readback is None else ()
+        view = completion_view(author_view(author_result, edits, editable=editable,
             run_id=run_id, version_id=run['skill_version_id'], read_writing_excerpt=read_excerpt),
             report, completion=for_saved_run(run, read_writing_excerpt=read_excerpt))
         view = with_record_source_labels(conn, view, user_id=user_id, role=role)
@@ -1981,8 +1983,10 @@ def _author_sheet(book, title, shape, rows, *, with_bucket=False, reader=True):
             for item in view['table_rows']:
                 refs = [{**values[key], 'sources': item['sources']} for key, _ in parts]
                 sources = _field_source_text(view, dict(zip(values, refs)), parts)
-                append_row(sheet, [row['label'], '已核对' if item['state'] == 'done' else '待人工核对',
-                    *[_cell(item['values'].get(key)) for key, _ in parts], '', sources, '']
+                coverage_note = item.get('coverage_note') or ''
+                state = '已查未见' if coverage_note else '已核对' if item['state'] == 'done' else '待人工核对'
+                append_row(sheet, [row['label'], state,
+                    *[_cell(item['values'].get(key)) for key, _ in parts], coverage_note, sources, '']
                     + ([completion_text] if with_completion else []) + bucket_cells + attribute_values)
             continue
         cells = [_cell(values[key].get('value', values[key].get('text'))) for key, _ in parts]

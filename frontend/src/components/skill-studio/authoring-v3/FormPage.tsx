@@ -972,7 +972,7 @@ function FormEntryPage() {
     <Main className="min-w-0">
       {creationNotices}
       {params.get("transfer_material") === "choose" && <p role="status" className="mb-3 text-sm">
-        工作说明已带入。请在这里选择已解析的资料。
+        工作说明已带入。请在这里补选已解析的主资料。
       </p>}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><h1 className="text-xl font-semibold">{workflow ? "把几个能力串成流程" : revising ? '编辑能力' : "创建能力"}</h1><p className="mt-1 text-sm text-muted-foreground">{revising ? '修改后重新核对、生成、试跑与发布；生成会创建新版本，已发布版本保持不变。' : '把你的工作方法写下来，随时保存、回来继续。'}</p></div>

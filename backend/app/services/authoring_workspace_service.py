@@ -145,9 +145,15 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
         # The server resolves the revision when first selected and rechecks it on later writes.
         ws['materials'] = {key: _resolve_material(conn, ws, adapter, value, user_id=user_id)
                            for key, value in materials.items() if value is not None}
-    if shape is not None:
+    identified_by_description = getattr(adapter, 'REIDENTIFY_AFTER_DESCRIPTION_EDIT', False)
+    reidentify = (identified_by_description
+                  and editable.authoring_entry.original_text != saved_form.authoring_entry.original_text)
+    if reidentify:
+        editable = unbound_form(editable)
+        ws['adapter_key'] = None
+    if shape is not None and not reidentify:
         _, ws['shape'] = adapter.prepare_form(editable, shape)
-    elif editable.model_dump() != saved_form.model_dump():
+    elif reidentify or (not identified_by_description and editable.model_dump() != saved_form.model_dump()):
         ws['shape'] = None
         ws.pop('identification', None)
         ws.pop('adapter_draft', None)

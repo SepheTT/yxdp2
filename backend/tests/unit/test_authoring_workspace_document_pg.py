@@ -3,23 +3,31 @@ from tests.support import test_env  # noqa: F401
 
 import asyncio
 from dataclasses import replace
+from io import BytesIO
 import json
+from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
+from fastapi import HTTPException, Response
+from openpyxl import load_workbook
+
+from app.api.v1 import skill_runs as run_api
+from app.api.v1.skills import rollback_skill_version
 from app.api.v1.skill_test import _project_saved_version_preview
 from app.core.config import get_settings
 from app.core.database import loads_json
 from app.schemas.authoring_form import AuthoringEntry, AuthoringFormInput
+from app.schemas.skills import RollbackSkillRequest
 from app.services import authoring_workspace_actions as actions
 from app.services import authoring_workspace_document as document
 from app.services import authoring_workspace_service as workspace
 from app.services import general_task_service as tasks
 from app.services import skill_run_router_service as router
 from app.services import skill_run_service as runner
-from app.services import skill_service
+from app.services import skill_result_view_service as result_views, skill_service
 from app.services import workspace_material_binding as bindings
 from app.services.general_run_knowledge_source_service import resolve_general_run_knowledge_source
 from app.services.object_access_policy import check_object_read_access
@@ -60,8 +68,7 @@ class DocumentWorkspacePG(unittest.TestCase):
         return dict(content='', tool_calls=[dict(id='offline-' + name, type='function',
             function=dict(name=name, arguments=json.dumps(args, ensure_ascii=False)))])
 
-    def build_draft(self, conn, policy):
-        text = '每次给一份资料。读完整份，整理原文。'
+    def build_draft(self, conn, policy, *, text='每次给一份资料。读完整份，整理原文。', shape=None):
         form = AuthoringFormInput(name='整篇资料整理', authoring_entry=AuthoringEntry(original_text=text))
         draft = workspace.create_workspace(conn, create_request_id=str(uuid4()), adapter_key=None,
                                            form=form, user_id=self.user, is_admin=True)
@@ -76,7 +83,7 @@ class DocumentWorkspacePG(unittest.TestCase):
         actions.execute_action(conn, root_id=root, action='confirm_document_input', request_id=str(uuid4()),
             expected_workspace_revision=1, base=None, payload={'policy': policy}, user_id=self.user, is_admin=True)
         draft = workspace.update_workspace(conn, root_id=root, user_id=self.user, is_admin=True,
-            expected_workspace_revision=2, shape=dict(kind='row', fields=[dict(key='value', label='原文', type='cited_text')]),
+            expected_workspace_revision=2, shape=shape or dict(kind='row', fields=[dict(key='value', label='原文', type='cited_text')]),
             materials={'primary': dict(adapter_key=document.KEY, material_id=self.file_id, material_revision='current')})
         return root, draft
 
@@ -119,6 +126,21 @@ class DocumentWorkspacePG(unittest.TestCase):
                 self.assertNotIn('第一条原文', public['output'])
                 self.assertIn('第二条原文', public['output'])
                 self.assertEqual(len(public['knowledge_grounding']['sources']), 1)
+            self.assertEqual(readbacks[0]['result_completion']['state'], 'incomplete')
+            self.assertEqual(readbacks[0]['result_view']['result_completion']['state'], 'incomplete')
+            self.assertEqual(readbacks[0]['result_view']['table_rows'][0]['state'], 'manual_required')
+            self.assertFalse(document.assess_review(conn, preview['skill_id'], preview['skill_version_id'], run_id))
+            meta = run_api.get_general_skill_run_knowledge_source_meta_endpoint(
+                run_id, ref, Response(), conn=conn, current_user=self.actor)
+            self.assertEqual(meta['data']['file_unit_ordinal'], 2)
+            download = run_api.download_general_skill_run_knowledge_source_endpoint(
+                run_id, ref, conn=conn, current_user=self.actor)
+            self.assertEqual(Path(download.path).read_bytes(),
+                             '第一条原文。\n\n第二条原文。'.encode())
+            bad_ref = trace['knowledge_grounding']['sources'][0]['source_ref']
+            with self.assertRaises(HTTPException):
+                run_api.download_general_skill_run_knowledge_source_endpoint(
+                    run_id, bad_ref, conn=conn, current_user=self.actor)
             run = bindings.saved_row(conn, run_id)
             self.assertEqual(loads_json(run['options_json'], {})[bindings.KEY]['private']['manifest']['file_id'], self.file_id)
             opened = document.files.open_material(conn, file_id=self.file_id, user_id=self.user)
@@ -178,6 +200,146 @@ class DocumentWorkspacePG(unittest.TestCase):
                 self.assertEqual(loads_json(row['options_json'], {})[bindings.KEY]['private']['manifest']['file_id'], self.file_id)
             with self.assertRaisesRegex(ValueError, 'workspace_material_input_invalid'):
                 tasks.run_skill_sync(conn, **sync, supplementary_files=[{'file_id': self.file_id}])
+            export = dict(skill_id=skill_id, user_id=self.user, role='admin', department=None)
+            book = load_workbook(BytesIO(router.export_skill_runs(conn, **export)), read_only=True)
+            self.addCleanup(book.close)
+            self.assertTrue(any('第二条原文。' in line for line in book.active.values))
+            for run_id in launched:
+                snapshot = loads_json(bindings.saved_row(conn, run_id)['skill_version_snapshot_json'], {})
+                snapshot.pop(bindings.KEY)
+                conn.execute('UPDATE general_runs SET skill_version_snapshot_json=%s WHERE run_id=%s',
+                             (json.dumps(snapshot), run_id))
+            with self.assertRaises(result_views.ResultViewError):
+                result_views.run_view(conn, launched[0], user_id=self.user, role='admin')
+            with self.assertRaisesRegex(router.SkillRunRouteError, 'no_author_results_to_export'):
+                router.export_skill_runs(conn, **export)
+
+            # A published version that takes its own input remains runnable
+            # after the historical fixed version's file changes.
+            new_version = skill_service.create_skill_version(conn, skill_id, dict(version_label='standalone-v1',
+                runtime_mode='default', clinical_intent='整理本次输入。', logic_notes='整理本次输入。',
+                authoring_meta={}), caller_is_admin=True, caller_user_id=self.user)
+            skill_service.publish_version(conn, skill_id, new_version, '离线回退验收', user_id=self.user, is_admin=True)
+            opened = document.files.open_material(conn, file_id=self.file_id, user_id=self.user)
+            opened.path.write_bytes(b'replaced')
+            with self.assertRaises(HTTPException) as rejected:
+                rollback_skill_version(skill_id, RollbackSkillRequest(target_version=version_id),
+                                       conn=conn, current_user=self.actor)
+            self.assertEqual(rejected.exception.status_code, 409)
+            self.assertIn('这版固定使用的主资料已变更或无法读取', rejected.exception.detail)
+            active = conn.execute('SELECT skill_version_id FROM skill_versions WHERE skill_id=%s AND is_published=1',
+                                  (skill_id,)).fetchall()
+            self.assertEqual([row['skill_version_id'] for row in active], [new_version])
+
+    def test_section_submission_requires_every_heading_and_protects_sealed_text(self):
+        shape = dict(kind='sections', sections=[dict(key='first', title='前段'), dict(key='second', title='后段')])
+
+        async def run(complete):
+            def respond(messages, tools, **kwargs):
+                response = self.receipts(messages, tools, **kwargs)
+                call = response['tool_calls'][0]['function']
+                if call['name'] == 'submit_file_result':
+                    rows = json.loads(call['arguments'])['rows']
+                    paragraphs = [dict(sentences=[dict(text=row['cells']['value'], citations=row['citations'])])
+                                  for row in rows]
+                    call['arguments'] = json.dumps(dict(sections=[
+                        dict(key='first', paragraphs=paragraphs),
+                        dict(key='second', paragraphs=paragraphs[:1] if complete else []),
+                    ]))
+                return response
+
+            root, draft = self.build_draft(conn, 'per_run', shape=shape)
+            with patch.object(tasks, '_call_llm_with_tools', side_effect=respond):
+                response, run_id = await workspace.start_attempt(conn, root_id=root, actor=self.actor,
+                    request_key=str(uuid4()), expected_workspace_revision=draft['workspace']['workspace_revision'],
+                    purpose='initial')
+                async for _ in response.body_iterator:
+                    pass
+            return run_id
+
+        with self.connection() as conn:
+            incomplete = asyncio.run(run(False))
+            preview = _project_saved_version_preview(conn, incomplete, user_id=self.user, is_admin=True)
+            self.assertEqual(preview['result_completion']['state'], 'incomplete')
+            self.assertEqual(preview['result_view']['sections'][1]['text'], '待人工核对。')
+            self.assertFalse(document.assess_review(conn, preview['skill_id'], preview['skill_version_id'], incomplete))
+            complete = asyncio.run(run(True))
+            old = result_views.run_view(conn, complete, user_id=self.user, role='admin')
+            self.assertFalse(old['editable'])
+            self.assertEqual(len(old['sections'][0]['sources']), 2)
+            with self.assertRaises(HTTPException) as rejected:
+                run_api.edit_result_view_endpoint(complete, run_api.ResultEditRequest(path='sections.first',
+                    value='替换正文', expected_revision=0, request_id=str(uuid4())), conn=conn, current_user=self.actor)
+            self.assertEqual((rejected.exception.status_code, rejected.exception.detail), (409, 'result_not_editable'))
+            self.assertEqual(result_views.run_view(conn, complete, user_id=self.user, role='admin')['sections'],
+                             old['sections'])
+
+    def test_editing_first_description_reidentifies_and_can_confirm_input_again(self):
+        with self.connection() as conn:
+            root, draft = self.build_draft(conn, 'fixed')
+            renamed = AuthoringFormInput.model_validate({**draft['form'], 'name': '新的能力名称'})
+            draft = workspace.update_workspace(conn, root_id=root, user_id=self.user, is_admin=True,
+                expected_workspace_revision=draft['workspace']['workspace_revision'], form=renamed)
+            self.assertEqual(draft['workspace']['adapter_view']['policy'], 'fixed')
+            text = '每次给一份资料。读完整份，按小标题整理。'
+            form = AuthoringFormInput(name='整篇资料整理', authoring_entry=AuthoringEntry(original_text=text))
+            saved = workspace.update_workspace(conn, root_id=root, user_id=self.user, is_admin=True,
+                expected_workspace_revision=draft['workspace']['workspace_revision'], form=form)['workspace']
+            self.assertIsNone(saved['adapter_key'])
+            self.assertIsNone(saved['shape'])
+            suggestion = dict(processing='material', name=form.name, multi_step=False, sections={'purpose': text},
+                task_intent={'kind': 'writing'},
+                material_input=dict(source='per_run', granularity='whole', granularity_quote='读完整份'))
+            with patch('app.services.authoring_form_describe_service.draft_form_from_text', return_value=suggestion) as identify:
+                identified = actions.execute_action(conn, root_id=root, action='identify', request_id=str(uuid4()),
+                    expected_workspace_revision=saved['workspace_revision'], base=None, payload={},
+                    user_id=self.user, is_admin=True)['draft']['workspace']
+            self.assertEqual(identify.call_args.kwargs['text'], text)
+            self.assertEqual(identified['adapter_key'], document.KEY)
+            self.assertEqual(identified['materials']['primary']['material_id'], self.file_id)
+            confirmed = actions.execute_action(conn, root_id=root, action='confirm_document_input', request_id=str(uuid4()),
+                expected_workspace_revision=identified['workspace_revision'], base=None, payload={'policy': 'per_run'},
+                user_id=self.user, is_admin=True)['draft']['workspace']
+            self.assertEqual(confirmed['adapter_view']['policy'], 'per_run')
+
+    def test_v1_four_rows_without_a_quote_for_the_author_declared_not_found(self):
+        shape = dict(kind='row', fields=[dict(key=key, label=key, type='cited_text')
+                                         for key in ('item', 'literal', 'location')])
+        self.file_id = self.asset('synthetic-v1.txt', '第一项原值。\n\n第三项原值。\n\n第四项原值。'.encode())
+        text = '每次给一份资料。读完整份，整理原文。原文确实未标时写“未标注”，有缺口写清位置。'
+
+        def respond(messages, tools, **kwargs):
+            response = self.receipts(messages, tools, **kwargs)
+            call = response['tool_calls'][0]['function']
+            if call['name'] == 'submit_file_result':
+                rows = json.loads(call['arguments'])['rows']
+                positive = [dict(cells=dict(item=f'项目 {i}', literal=row['cells']['value'], location='正文段'),
+                                 citations=row['citations']) for i, row in enumerate(rows, 1)]
+                positive.insert(1, dict(cells=dict(item='缺项', literal='未标注', location='未找到明确标注'),
+                                        citations=[]))
+                self.assertEqual([len(row['citations']) for row in positive], [1, 0, 1, 1])
+                call['arguments'] = json.dumps({'rows': positive})
+            return response
+
+        async def launch():
+            response, run_id = await workspace.start_attempt(conn, root_id=root, actor=self.actor,
+                request_key=str(uuid4()), expected_workspace_revision=draft['workspace']['workspace_revision'],
+                purpose='initial')
+            async for _ in response.body_iterator:
+                pass
+            return run_id
+
+        with self.connection() as conn, patch.object(tasks, '_call_llm_with_tools', side_effect=respond):
+            root, draft = self.build_draft(conn, 'per_run', text=text, shape=shape)
+            run_id = asyncio.run(launch())
+            preview = _project_saved_version_preview(conn, run_id, user_id=self.user, is_admin=True)
+            self.assertEqual(preview['result_completion']['state'], 'complete')
+            rows = preview['result_view']['table_rows']
+            self.assertEqual([len(row['sources']) for row in rows], [1, 0, 1, 1])
+            self.assertEqual(rows[1]['values']['literal'], '未标注')
+            self.assertIn('已读完全部可核原文（3/3）', rows[1]['coverage_note'])
+            self.assertEqual(preview['output_object']['units'][1]['evidence_status'], 'not_found')
+            self.assertTrue(document.assess_review(conn, preview['skill_id'], preview['skill_version_id'], run_id))
 
     def test_seven_identical_read_calls_advance_and_force_the_host_submission(self):
         self.file_id = self.asset('longer.txt', '\n\n'.join(f'第 {i} 段原文。' for i in range(52)).encode())

@@ -1,6 +1,7 @@
 from copy import deepcopy
 import hashlib
 import json
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -16,7 +17,7 @@ from app.services.knowledge_source_projection_service import HostReceiptRegistry
 from app.services.tool_runtime.document_delivery import DocumentDelivery
 from app.services.tool_runtime.ordinary_file_authoring import FileRuntime
 from app.services.tool_runtime.ordinary_file_delivery import NAME, OrdinaryFileDelivery
-from app.services.tool_runtime.ordinary_file_submission import coverage, submit
+from app.services.tool_runtime.ordinary_file_submission import coverage, not_found_labels, submit
 from app.services.workspace_material_binding import KEY
 
 
@@ -226,27 +227,82 @@ class FileTransportTests(unittest.TestCase):
         runtime, citation = self.runtime(self.shape)
         invalid_citation = dict(citation, quote='无法核对')
         receipt = runtime.submit({'rows': [
-            dict(cells=[['第一行'], ['第二行']], citations=[citation]),
-            dict(cells=[{'item': '第三行'}, {'item': '第四行'}], citations=[invalid_citation]),
+            dict(cells=[['首段原文'], ['第二行']], citations=[citation]),
+            dict(cells=[{'item': '无法核对'}, {'item': '第四行'}], citations=[invalid_citation]),
         ]})
-        self.assertEqual((receipt['confirmed'], receipt['needs_review'], receipt['normalized']), (2, 2, True))
-        self.assertEqual([item['index'] for item in receipt['rejected']], [3, 4])
+        self.assertEqual((receipt['confirmed'], receipt['needs_review'], receipt['normalized']), (1, 3, True))
+        self.assertEqual([item['index'] for item in receipt['rejected']], [2, 3, 4])
+        self.assertEqual(receipt['rejected'][0]['details'][0]['code'], 'row_source_not_matched')
+        self.assertEqual(receipt['example']['rows'][0]['cells'], {'item': '<字段文本>'})
         units = runtime.finish()['output_object']['units']
-        self.assertEqual([row['cells']['item'] for row in units if 'cells' in row], ['第一行', '第二行'])
+        self.assertEqual([row['cells']['item'] for row in units if 'cells' in row], ['首段原文'])
         self.assertTrue(all(row['normalized'] for row in units))
+
+    def test_four_nested_rows_use_only_uniquely_matching_quotes(self):
+        shape = dict(kind='row', fields=[dict(key=key, label=key, type='cited_text')
+                                         for key in ('item', 'literal', 'location')])
+        runtime, first = self.runtime(shape)
+        last = next(dict(source_ref=ref, quote=window['text'])
+                    for ref, window in runtime.registry.delivery_windows.items() if window['text'] == '末段原文。')
+        ambiguous = dict(first, quote='原文', start=2, end=4)
+        cells = [dict(item=label, literal=value, location='资料正文') for label, value in (
+            ('第一项', '首段原文'), ('第二项', '未标注'), ('第三项', '末段原文'), ('第四项', '原文。'))]
+        receipt = runtime.submit({'rows': [dict(cells=cells, citations=[first, ambiguous, last])]})
+        # Both full quotes include the fourth row's generic value.
+        self.assertEqual(receipt['confirmed'], 0)
+        cells[-1]['literal'] = '另一值'
+        receipt = runtime.submit({'rows': [dict(cells=cells, citations=[first, ambiguous, last])]})
+        self.assertEqual((receipt['confirmed'], receipt['needs_review']), (2, 2))
+        units = runtime.finish()['output_object']['units']
+        self.assertEqual([[cite['quote'] for cite in row['citations']] for row in units],
+                         [[first['quote']], [], [last['quote']], []])
+
+    def test_not_found_is_author_declared_and_needs_all_delivered_text_with_no_gaps(self):
+        version = dict(self.version, logic_notes='读完整份。原文确实未标时写“未标注”，有缺口注明。')
+        absence = {'rows': [dict(cells={'item': '未标注'}, citations=[])]}
+        self.assertEqual(not_found_labels(version), {'未标注'})
+        self.assertFalse(not_found_labels({'logic_notes': '不要在原文确实未标时写“未标注”。'}))
+        for gap, send in ((None, False), ({'kind': 'unmapped_original_unit', 'page_no': 1}, True),
+                          ({'kind': 'ocr_page_unreliable', 'page_no': 2}, True), (None, True)):
+            with self.subTest(gap=gap, send=send):
+                material = replace(self.material, gaps=(gap,) if gap else ())
+                registry = HostReceiptRegistry(request_id='request', run_id='run')
+                reader = OrdinaryFileDelivery(material, material.manifest(), registry, check_access=lambda: None)
+                delivery = DocumentDelivery(registry, None, [])
+                packet = reader.read({})
+                delivery.returned(NAME, packet)
+                if send:
+                    delivery.input_sent([{'role': 'tool', 'content': json.dumps(packet)}])
+                report = submit(reader, absence, version=version, shape=self.shape)['output_object']
+                cited_absence = {'rows': [dict(cells={'item': '未标注'},
+                                               citations=[self.cite(packet['windows'][0])])]}
+                cited = submit(reader, cited_absence, version=version, shape=self.shape)['output_object']['units'][0]
+                if gap or not send:
+                    self.assertEqual(report['units'][0]['reasons'], ['coverage_incomplete'])
+                    self.assertEqual(cited['reasons'], ['coverage_incomplete'])
+                    self.assertNotIn('cells', report['units'][0])
+                    self.assertEqual(report['completion']['status'], 'incomplete')
+                else:
+                    self.assertEqual(report['units'][0]['evidence_status'], 'not_found')
+                    self.assertEqual(cited['reasons'], ['not_found_requires_coverage'])
+                    self.assertEqual(report['completion']['status'], 'complete')
+                    undeclared = submit(reader, absence, version=self.version, shape=self.shape)['output_object']
+                    self.assertEqual(undeclared['units'][0]['reasons'], ['source_required'])
 
     def test_scalar_and_string_list_normalization_leaves_empty_rows_blocked(self):
         shape = dict(self.shape, fields=[*self.shape['fields'],
             dict(key='count', label='数量', type='text'), dict(key='memo', label='备注', type='text')])
         runtime, citation = self.runtime(shape)
         receipt = runtime.submit({'rows': [dict(cells=cells, citations=[citation]) for cells in (
-            {'item': ['甲', '乙'], 'count': 1.5, 'memo': None},
+            {'item': ['甲', '乙'], 'count': 1.5, 'memo': '已交代'},
+            {'item': '部分字段缺失', 'count': 1.5, 'memo': None},
             {'item': ' ', 'count': None, 'memo': []},
             [['一', '二', '三'], ['甲', '乙', '丙'], ['壹', '贰', '叁']],
         )]})
-        self.assertEqual([row['details'][0]['code'] for row in receipt['rejected']], ['empty_row', 'nested_cells'])
+        self.assertEqual([row['details'][0]['code'] for row in receipt['rejected']], ['empty_fields', 'empty_row', 'nested_cells'])
+        self.assertEqual(receipt['rejected'][0]['details'][0]['missing_keys'], ['memo'])
         first = runtime.finish()['output_object']['units'][0]
-        self.assertEqual(first['cells'], {'item': '甲、乙', 'count': '1.5', 'memo': ''})
+        self.assertEqual(first['cells'], {'item': '甲、乙', 'count': '1.5', 'memo': '已交代'})
         self.assertTrue(first['normalized'])
 
     def test_rows_limit_applies_after_splitting_and_bad_envelope_preserves_candidate(self):
@@ -272,13 +328,14 @@ class FileTransportTests(unittest.TestCase):
             ])]),
             dict(key='notes', paragraphs=[]),
         ]})
-        paragraph, sentences = receipt['rejected']
+        paragraph, sentences, empty = receipt['rejected']
         self.assertEqual((paragraph['section_key'], paragraph['details'][0]['paragraph_index']), ('body', 1))
         self.assertEqual([(issue['sentence_index'], issue['code']) for issue in sentences['details']],
                          [(2, 'empty_text'), (3, 'expected_string'), (4, 'unexpected_keys')])
         self.assertEqual(sentences['details'][1]['received_type'], 'bool')
         self.assertEqual(sentences['details'][2]['missing_keys'], ['citations'])
         self.assertEqual(sentences['details'][2]['extra_keys'], ['extra'])
+        self.assertEqual((empty['section_key'], empty['reasons']), ('notes', ['empty_section']))
         self.assertEqual([section['key'] for section in receipt['example']['sections']], ['body', 'notes'])
         sentence = runtime.finish()['output_object']['units'][1]['sentences'][0]
         self.assertEqual((sentence['text'], sentence['state'], sentence['normalized']), ('甲、乙', 'verified', True))
