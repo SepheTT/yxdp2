@@ -407,7 +407,12 @@ def register_tools(mcp: FastMCP) -> None:
         if acl_error:
             raise McpToolError("forbidden", "FORBIDDEN", "You can only view your own tasks")
 
-        task = get_general_task(conn, run_id)
+        from fastapi import HTTPException
+
+        try:
+            task = get_general_task(conn, run_id, reader_user_id=identity.user_id)
+        except (HTTPException, ValueError, TypeError, KeyError, OSError) as exc:
+            raise McpToolError("error", "FORBIDDEN", "主资料不可用") from exc
         if task is None:
             raise McpToolError("error", "NOT_FOUND", f"General task {run_id} not found")
 

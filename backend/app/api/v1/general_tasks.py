@@ -80,7 +80,10 @@ def get_task_endpoint(
     if acl_error:
         raise HTTPException(status_code=403, detail="access denied")
 
-    result = get_general_task(conn, run_id)
+    try:
+        result = get_general_task(conn, run_id, reader_user_id=current_user.user_id)
+    except (HTTPException, ValueError, TypeError, KeyError, OSError) as exc:
+        raise HTTPException(status_code=403, detail='主资料不可用') from exc
     if not result:
         raise HTTPException(status_code=404, detail="general task not found")
     from app.services.patient_record_report_presentation import report_view

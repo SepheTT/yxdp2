@@ -322,6 +322,7 @@ def project_workspace(conn, row, *, user_id, is_admin, advance=True):
     project_adapter = getattr(adapter, 'project_workspace', None)
     return dict(adapter_key=ws['adapter_key'], workspace_revision=ws['workspace_revision'], materials=materials,
         pending_input_file_ids=ws.get('pending_input_file_ids', []),
+        identification=ws.get('identification'),
         writes_enabled=writes_enabled,
         adapter_view=project_adapter(conn, row, ws, user_id=user_id, is_admin=is_admin) if project_adapter else None,
         shape=ws['shape'], current=ws['current'], review_target=ws['review_target'], review_eligible=bool(ws.get('review_eligible')), attempts=attempts,

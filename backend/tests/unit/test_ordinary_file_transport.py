@@ -125,30 +125,34 @@ class FileTransportTests(unittest.TestCase):
         receipt, = grounding['sources']
         recovered = HostReceiptRegistry(request_id='restore', run_id='run').restore_public(receipt)
         self.assertEqual(recovered.to_public(), receipt)
-        binding = dict(schema_version='workspace_material_binding/v1', actor_id='author', run_id='run',
+        from app.services import workspace_material_binding as bindings
+
+        declaration = dict(adapter='document-file', policy='per_run', author_hash='a' * 64, shape_hash='b' * 64)
+        binding = dict(schema_version='workspace_material_binding/v1', adapter='document-file', actor_id='author', run_id='run',
             skill_id='skill', version_id='v1', purpose='studio_eval', private={'manifest': self.manifest})
         run = dict(run_id='run', user_id='author', skill_id='skill', skill_version_id='v1', run_purpose='studio_eval',
-                   options_json={KEY: binding})
+                   options_json={KEY: binding}, skill_version_snapshot_json={KEY: declaration})
         args = dict(run_id='run', source_ref=citation['source_ref'], user_id='author', role='member')
         with patch.object(saved_sources, 'check_object_read_access', return_value=None) as acl, \
              patch.object(saved_sources, 'fetch_one', return_value={'trace_json': {'knowledge_grounding': grounding}}), \
-             patch.object(materials, 'fetch_one', return_value=run), \
+             patch.object(bindings, 'saved_row', return_value=run), \
              patch.object(materials, 'open_material', return_value=self.material) as reopen:
-            resolved = saved_sources.resolve_general_run_knowledge_source(None, **args)
+            conn = object()
+            resolved = saved_sources.resolve_general_run_knowledge_source(conn, **args)
             self.assertEqual(resolved.file_path, self.material.path)
             self.assertEqual(resolved.to_meta()['file_unit_ordinal'], 1)
-            reopen.assert_called_once_with(None, file_id='file', user_id='author')
+            reopen.assert_called_once_with(conn, file_id='file', user_id='author')
             acl.return_value = 'not_found'
             with self.assertRaisesRegex(ValueError, saved_sources.ERR_RUN_NOT_FOUND):
-                saved_sources.resolve_general_run_knowledge_source(None, **args)
+                saved_sources.resolve_general_run_knowledge_source(conn, **args)
             acl.return_value = None
             reopen.side_effect = HTTPException(403, 'file_forbidden')
             with self.assertRaisesRegex(ValueError, saved_sources.ERR_SOURCE_ACCESS_DENIED):
-                saved_sources.resolve_general_run_knowledge_source(None, **args)
+                saved_sources.resolve_general_run_knowledge_source(conn, **args)
             reopen.side_effect = None
             receipt['file_locator']['ordinal'] = 2
             with self.assertRaisesRegex(ValueError, saved_sources.ERR_SOURCE_UNAVAILABLE):
-                saved_sources.resolve_general_run_knowledge_source(None, **args)
+                saved_sources.resolve_general_run_knowledge_source(conn, **args)
 
     def test_pdf_keeps_both_literal_excerpts_from_one_delivered_window(self):
         text = '第一条用于测试。第二条也是原文。'
@@ -175,3 +179,21 @@ class FileTransportTests(unittest.TestCase):
         registry = HostReceiptRegistry(request_id='restore', run_id='run')
         for receipt in receipts:
             self.assertEqual(registry.restore_public(receipt).to_public(), receipt)
+
+    def test_row_labels_and_positions_are_normalized_without_weakening_source_checks(self):
+        packet = self.reader.read({})
+        self.delivery.returned(NAME, packet)
+        self.observe(packet)
+        first, second, *_ = packet['windows']
+        shape = dict(kind='row', fields=[dict(key='item', label='整理项', type='cited_text'),
+                                        dict(key='position', label='位置', type='text')])
+        claim = dict(source_ref=first['source_ref'], quote=first['text'])
+        result = submit(self.reader, {'rows': [
+            dict(cells={'整理项': '取原文', '位置': 1}, citations=[claim]),
+            dict(cells=['取该段', '第二段'], citations=[dict(source_ref=second['source_ref'], quote='正文完整窗。')]),
+            dict(cells={'整理项': '未知字段', '错误列': '第1段'}, citations=[claim]),
+        ]}, version=self.version, shape=shape)
+        rows = result['output_object']['units']
+        self.assertEqual([row['state'] for row in rows], ['verified', 'manual_required', 'blocked'])
+        self.assertEqual(rows[0]['cells'], {'item': '取原文', 'position': '1'})
+        self.assertEqual(rows[1]['reasons'], ['quote_not_unique_in_source'])

@@ -1,0 +1,449 @@
+"""Single-file authoring on the existing tool runtime."""
+
+import json
+
+from fastapi import HTTPException
+from pydantic import ValidationError
+
+from app.core.database import fetch_one, loads_json
+from app.schemas.author_shape import AuthorShape
+from app.schemas.authoring_form import AuthoringEntry, AuthoringFormInput
+from app.services import ordinary_file_material as files, workspace_material_binding as bindings
+from app.services.authoring_form_service import AuthoringFormError
+from app.services.authoring_workspace_core import result_units
+from app.services.skill_brief import digest
+
+KEY = 'document-file'
+SLOT = 'material_file'
+REVIEW_ON_PUBLISH = True
+ACTIONS = ('confirm_document_input',)
+PROMPT = '按已确认要求处理本次主资料。'
+
+
+def _suggestion(form, suggestion):
+    data = suggestion.get('material_input') or {}
+    text = form.authoring_entry.original_text
+    if suggestion.get('multi_step') or suggestion.get('batch_plan'):
+        return None
+    if suggestion.get('processing') not in ('material', 'document'):
+        return None
+    quote = data.get('granularity_quote')
+    if data.get('granularity') not in ('whole', 'parts_then_merge') or not quote or text.count(quote) != 1:
+        return None
+    return data
+
+
+def identify(form, suggestion):
+    data = _suggestion(form, suggestion)
+    if data:
+        selected = form.model_copy(update={'name': suggestion.get('name') or form.name})
+        return editable_form(selected), dict(adapter_draft={'suggestion': data, 'sections': suggestion['sections']})
+
+
+def editable_form(form):
+    if (not isinstance(form, AuthoringFormInput) or form.authoring_questions is not None
+            or form.operation or form.decision or form.body is not None or not form.authoring_entry):
+        raise AuthoringFormError('workspace_entry_unsupported')
+    return AuthoringFormInput(processing='material', name=form.name, basis_file_ids=form.basis_file_ids,
+        authoring_entry=AuthoringEntry(original_text=form.authoring_entry.original_text, route='material'))
+
+
+def check_entry(*, is_admin):
+    return None
+
+
+def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id, is_admin):
+    draft = ws.get('adapter_draft') or {}
+    suggestion = draft.get('suggestion') or {}
+    policy = payload.get('policy')
+    if (ws.get('current') or set(payload) != {'policy'} or policy not in ('fixed', 'per_run')
+            or suggestion.get('granularity') not in ('whole', 'parts_then_merge')):
+        raise AuthoringFormError('workspace_material_invalid', 422)
+    draft['policy'] = policy
+    ws['adapter_draft'] = draft
+    if suggestion['granularity'] == 'parts_then_merge':
+        ws['identification'] = dict(key='document-parts', entry_hint='document',
+            source_quotes=[suggestion['granularity_quote']],
+            question='你要求先逐段处理，再汇总结果。这种做法需要用原来的文档整理入口，工作说明和已选资料会一起带过去。')
+    return None, None
+
+
+def project_workspace(conn, row, ws, **actor):
+    return ws.get('adapter_draft')
+
+
+def _open(conn, file_id, user_id):
+    try:
+        return files.open_material(conn, file_id=file_id, user_id=user_id)
+    except (HTTPException, OSError, ValueError) as exc:
+        raise AuthoringFormError('workspace_material_unavailable', 409, detail=str(getattr(exc, 'detail', exc))) from exc
+
+
+def resolve_material(conn, material, *, user_id):
+    if material.get('adapter_key') != KEY or material.get('source_kind') not in (None, 'file'):
+        raise AuthoringFormError('workspace_material_invalid', 422)
+    opened = _open(conn, material['material_id'], user_id)
+    revision = opened.manifest()['material_revision']
+    if material.get('material_revision') not in ('current', revision):
+        raise AuthoringFormError('workspace_material_changed', 409)
+    return dict(adapter_key=KEY, material_id=opened.file_id, material_revision=revision, source_kind='file')
+
+
+def prepare_form(form, shape):
+    from app.schemas.author_shape import ShapeConfirmation, output_hash, shape_hash
+
+    try:
+        shape = AuthorShape.model_validate({**(shape or {}), 'show': 'all'})
+    except ValidationError as exc:
+        raise AuthoringFormError('workspace_shape_invalid', 422) from exc
+    if (shape.conclusion or any(field.type == 'choice' for field in shape.fields)
+            or any(not section.cited for section in shape.sections)):
+        raise AuthoringFormError('workspace_shape_invalid', 422)
+    text = form.authoring_entry.original_text
+    output = '、'.join([field.label for field in shape.fields] or [section.title for section in shape.sections])
+    confirmation = ShapeConfirmation(shape_hash=shape_hash(shape), output_hash=output_hash(output))
+    updated = form.model_copy(update=dict(purpose=text, input='一份主资料', output=output,
+        author_shape=shape, author_shape_confirmation=confirmation))
+    return updated, shape.model_dump()
+
+
+def _source(form, shape, policy, fixed):
+    material = dict(adapter=KEY, policy=policy, shape_hash=digest(shape), author_hash=digest(form.authoring_entry.original_text))
+    if fixed:
+        material['fixed'] = fixed
+    return dict(generations=[], workspace_material=material)
+
+
+def prepare_initial(conn, ws, form, material, *, user_id, is_admin):
+    draft = ws.get('adapter_draft') or {}
+    if draft.get('policy') is None or (draft.get('suggestion') or {}).get('granularity') != 'whole' or not material:
+        raise AuthoringFormError('workspace_material_confirmation_required', 409)
+    prepared, shape = prepare_form(form, ws['shape'])
+    fixed = resolve_material(conn, material, user_id=user_id) if draft['policy'] == 'fixed' else None
+    return prepared, shape, _source(prepared, shape, draft['policy'], fixed)
+
+
+def prepare_revision(conn, ws, previous, form, text, file_ids, feedback, *, user_id, is_admin):
+    if text == form.authoring_entry.original_text and set(file_ids) == set(form.basis_file_ids):
+        return None, None, None
+    version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
+        (previous['skill_id'], previous['version_id']))
+    policy = bindings.declaration(version)
+    if not policy:
+        raise AuthoringFormError('workspace_source_changed', 409)
+    amended = form.model_copy(update=dict(basis_file_ids=file_ids, authoring_entry=AuthoringEntry(original_text=text, route='material')))
+    prepared, shape = prepare_form(amended, previous['shape'])
+    return prepared, shape, _source(prepared, shape, policy['policy'], policy.get('fixed'))
+
+
+def source_context_hash(fields):
+    return digest(fields['workspace_material'])
+
+
+def prepare_version(conn, source, *, user_id, is_admin):
+    from app.services import authoring_form_compile_service as compile_form
+    from app.services.authoring_assist_service import confirm_form_shape
+
+    form = AuthoringFormInput.model_validate(source['form_json'])
+    actor = dict(form_draft_id=str(source['form_draft_id']), expected_revision=source['revision'],
+        user_id=user_id, is_admin=is_admin, _workspace=True)
+    if not form.author_shape_confirmation:
+        confirmed = confirm_form_shape(conn, shape=form.author_shape, **actor)
+        actor['expected_revision'] = confirmed['revision']
+    prepared = compile_form.prepare_form(conn, **actor)
+    if not prepared.get('prepared_hash') or prepared.get('issues'):
+        raise AuthoringFormError('workspace_prepare_failed', detail=prepared.get('issues'))
+    return compile_form.generate_form(conn, prepared_hash=prepared['prepared_hash'],
+        checks_review_hash=prepared['checks_review_hash'], **actor)
+
+
+def verify_version_source(version, source, row, generation, form):
+    declared = bindings.declaration(version)
+    shape = form.author_shape
+    return (bool(declared and shape)
+        and declared == (row.get('generation_json') or {}).get('workspace_material')
+        and declared['author_hash'] == digest(form.authoring_entry.original_text)
+        and declared['shape_hash'] == digest(shape.model_dump())
+        and version.get('logic_notes') == form.authoring_entry.original_text)
+
+
+def validate_declaration(declared):
+    required = {'adapter', 'policy', 'author_hash', 'shape_hash'}
+    if (declared.get('policy') not in ('fixed', 'per_run')
+            or set(declared) != required | ({'fixed'} if declared.get('policy') == 'fixed' else set())
+            or any(not isinstance(declared[key], str) or len(declared[key]) != 64 for key in ('author_hash', 'shape_hash'))):
+        raise ValueError('workspace_material_binding_invalid')
+    if 'fixed' in declared:
+        fixed = declared['fixed']
+        if (not isinstance(fixed, dict) or fixed.get('adapter_key') != KEY or not fixed.get('material_id')
+                or not isinstance(fixed.get('material_revision'), str) or len(fixed['material_revision']) != 64):
+            raise ValueError('workspace_material_binding_invalid')
+
+
+def compile_candidate(spec, declared):
+    validate_declaration(declared)
+    spec['tool_runtime_tools'] = []
+
+
+def version_input_schema(schema, declared):
+    fields = [dict(key=SLOT, label='本次资料', type='file', required=True)] if declared['policy'] == 'per_run' else schema['fields']
+    return {**schema, 'fields': fields}
+
+
+def build_preview_request(version, material):
+    policy = bindings.declaration(version)
+    return dict(inputs={SLOT: material['material_id']} if policy.get('policy') == 'per_run' else {'input': PROMPT},
+        input_files=[])
+
+
+def preview_launch_kwargs(ws, attempt, material, *, user_id):
+    key = next(key for key, value in ws['attempts'].items() if value['run_id'] == attempt['run_id'])
+    return dict(workspace_material_binding=bindings.trial_binding(ws, attempt, material, actor_id=user_id,
+        attempt_key=key, private=dict(material=material)))
+
+
+def validate_preview_material_binding(conn, ws, attempt, binding, *, user_id, input_files, supplementary_files):
+    stored = attempt['material']
+    expected = preview_launch_kwargs(ws, attempt, stored, user_id=user_id)['workspace_material_binding']
+    if expected != binding or input_files or supplementary_files:
+        raise ValueError('workspace_material_binding_invalid')
+    material = files.open_material(conn, file_id=stored['material_id'], user_id=user_id)
+    manifest = material.manifest()
+    if stored['material_revision'] != manifest['material_revision']:
+        raise ValueError('workspace_material_changed')
+    return True, {bindings.KEY: dict(binding, private=dict(manifest=manifest))}
+
+
+def public_material_policy(conn, declared, *, user_id):
+    fixed = declared.get('fixed')
+    available = True
+    if fixed:
+        try:
+            resolve_material(conn, fixed, user_id=user_id)
+        except AuthoringFormError:
+            available = False
+    return dict(source='library', required=not fixed, available=available, field=SLOT if not fixed else None,
+                extensions=list(files.SUFFIXES))
+
+
+def freeze_formal_material(conn, declared, *, user_id, input_files, supplementary_files, inputs):
+    fixed = declared.get('fixed')
+    selected = inputs.get(SLOT)
+    if (supplementary_files or (fixed and (input_files or selected))
+            or (not fixed and (len(input_files) != 1 or selected != input_files[0]))):
+        raise ValueError('workspace_material_input_invalid')
+    file_id = fixed['material_id'] if fixed else input_files[0]
+    material = files.open_material(conn, file_id=file_id, user_id=user_id)
+    manifest = material.manifest()
+    if fixed and fixed['material_revision'] != manifest['material_revision']:
+        raise ValueError('workspace_material_changed')
+    return dict(manifest=manifest)
+
+
+def verify_bound_material(conn, declared, binding, *, user_id):
+    manifest = (binding.get('private') or {}).get('manifest') or {}
+    if not manifest.get('file_id'):
+        raise ValueError('workspace_material_binding_invalid')
+    material = files.open_material(conn, file_id=manifest['file_id'], user_id=user_id)
+    if material.manifest() != manifest:
+        raise ValueError('workspace_material_changed')
+    if binding['purpose'] == 'production_review' and (fixed := declared.get('fixed')):
+        if (material.file_id, manifest['material_revision']) != (fixed['material_id'], fixed['material_revision']):
+            raise ValueError('workspace_material_changed')
+    return material
+
+
+def project_preview(run_id, preview):
+    view = preview.get('result_view') or {}
+    rows = view.get('table_rows') or []
+    parts = [(row['id'], '\n'.join(str(value) for value in row['values'].values()), row['sources'], [])
+             for row in rows if row['state'] == 'done']
+    for section in view.get('sections') or []:
+        if section.get('text'):
+            parts.append((section['key'], section['text'], section['sources'], section.get('reader_parts') or []))
+    return result_units(run_id, parts)
+
+
+def compare_results(before, after):
+    left = {unit['unit_id']: unit for unit in before}
+    right = {unit['unit_id']: unit for unit in after}
+    rows = [dict(before=[key] if key in left else [], after=[key] if key in right else [],
+        changed=(left.get(key) or {}).get('text') != (right.get(key) or {}).get('text'))
+        for key in dict.fromkeys([*right, *left])]
+    return [dict(key='body', rows=rows)]
+
+
+def assess_run(preview):
+    view = preview.get('result_view') or {}
+    return (preview.get('status') == 'success' and view.get('state') == 'done'
+            and (preview.get('result_completion') or {}).get('state') == 'complete')
+
+
+def assess_revision_base(conn, preview):
+    return bool(project_preview(preview['run_id'], preview))
+
+
+def assess_review(conn, skill_id, version_id, run_id):
+    from app.services.common_result_exit_service import verify_submission
+    from app.services.tool_runtime.ordinary_file_submission import is_complete
+
+    run = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (run_id,))
+    if (not run or run['skill_id'] != skill_id or run['skill_version_id'] != version_id
+            or run['status'] != 'success' or run['run_purpose'] != 'studio_eval'):
+        return False
+    try:
+        _, _, binding, material = bindings.read_binding(conn, run, user_id=run['user_id'])
+        report = loads_json(run['output_object_json'], {})
+        result = dict(output=run['output'], output_object=report, trace=loads_json(run['trace_json'], {}))
+        return (is_complete(report) and verify_submission(result, run_id=run_id, version_id=version_id,
+            original_input=binding['private']['manifest'], check_input=True)
+            and read_author_result(run, binding, material)['state'] == 'done')
+    except (HTTPException, TypeError, KeyError, ValueError, OSError):
+        return False
+
+
+def create_runtime(conn, version, run, declared, binding, material):
+    from app.services.tool_runtime.ordinary_file_authoring import FileRuntime
+
+    return FileRuntime(material, binding['private']['manifest'], version=version, run_id=run['run_id'],
+        check_access=lambda: verify_bound_material(conn, declared, binding, user_id=run['user_id']))
+
+
+def verify_source(material, source, *, run_id):
+    from app.services.knowledge_source_projection_service import valid_sent_window
+
+    if source.get('origin_run_id') != run_id:
+        raise ValueError('ordinary_file_saved_source_unavailable')
+    manifest = material.manifest()
+    if source.get('locator_kind') == 'file_unit':
+        locator = source['file_locator']
+        if (any(locator[k] != manifest[k] for k in ('file_id', 'file_sha256', 'material_revision', 'parser_revision'))
+                or not 1 <= locator['ordinal'] <= len(material.units)):
+            raise ValueError('ordinary_file_saved_source_unavailable')
+        unit = material.units[locator['ordinal'] - 1]
+        start, end = locator['start'], locator['end']
+        belongs = unit.key == locator['unit_key']
+    else:
+        exact = material.identity.get('exact') or {}
+        if (not exact or source.get('locator_kind') != 'chunk' or not valid_sent_window(source)
+                or (source['document_id'], source['parse_run_id'], source['projection_id']) != (
+                    exact['doc_id'], exact['active_parse_run_id'], exact['active_projection_id'])):
+            raise ValueError('ordinary_file_saved_source_unavailable')
+        unit = next((unit for unit in material.units if unit.key == source['chunk_id']), None)
+        start, end = source['delivery_window']
+        belongs = (unit is not None and unit.locator['page_no'] == source['page_no']
+                   and unit.locator['evidence_text_hash'] == source['evidence_text_hash']
+                   and source['sent_window'][1] <= len(unit.text))
+    if not belongs or not 0 <= start < end <= len(unit.text) or unit.text[start:end] != source['excerpt']:
+        raise ValueError('ordinary_file_saved_source_unavailable')
+    return material
+
+
+def accept_runtime_result(result, *, version, run_id, original_input):
+    from app.services.common_result_exit_service import terminal_status, verify_submission
+    from app.services.tool_runtime.ordinary_file_submission import SCHEMA
+
+    if terminal_status(result) != 'success' and not result.get('output_object'):
+        return result
+    report = result.get('output_object') or {}
+    if (not isinstance(original_input, dict) or report.get('schema_version') != SCHEMA
+            or not verify_submission(result, run_id=run_id, version_id=version['skill_version_id'],
+                original_input=original_input, check_input=True)):
+        raise ValueError('ordinary_file_host_submission_required')
+    return result
+
+
+def project_author_result(version, result):
+    from app.services.author_result_service import SCHEMA, version_shape
+    from app.services.tool_runtime.ordinary_file_submission import is_complete, report_gaps
+
+    report = result.get('output_object') or {}
+    if not report:
+        return None
+    shape = version_shape(version)
+    grounding = (result.get('knowledge_grounding') or {}).get('sources') or []
+    refs = {source['source_ref']: dict(source, quote=source['excerpt']) for source in grounding}
+    for source in refs.values():
+        if locator := source.pop('file_locator', None):
+            source['ordinal'] = locator['ordinal']
+        for key in ('delivery_window', 'sent_window', 'receipt_seal', 'receipt_seal_version'):
+            source.pop(key, None)
+    units = report.get('units') or []
+    rows, reader_parts, section_refs, texts = [], {}, {}, {}
+    for unit in units:
+        key = unit['key']
+        sources = list(dict.fromkeys(cite['source_ref'] for cite in unit['citations'] if cite['source_ref'] in refs))
+        if shape.kind == 'row':
+            rows.append(dict(id=unit['unit_id'], values=unit.get('cells') or {}, sources=sources,
+                state='done' if unit['state'] == 'verified' else 'manual_required', pairable=unit['pairable']))
+        else:
+            parts = reader_parts.setdefault(key, [])
+            spans = [part for part in unit.get('sentences', []) if part.get('text')]
+            for span in spans:
+                ids = [cite['source_ref'] for cite in span['citations'] if cite['source_ref'] in refs]
+                parts.append(dict(text=span['text'], source_ids=ids))
+            if spans:
+                parts.append(dict(text='\n\n', source_ids=[]))
+            if unit['state'] != 'verified':
+                parts.append(dict(text='待人工核对。\n\n', source_ids=[]))
+            section_refs.setdefault(key, []).extend(sources)
+    if shape.kind == 'sections':
+        texts = {key: ''.join(part['text'] for part in parts).strip() for key, parts in reader_parts.items()}
+    return dict(schema=SCHEMA, shape=shape.model_dump(), state='done' if is_complete(report) else 'not_checked',
+        organized=True, refs=refs, values={}, sections=texts, reader_parts=reader_parts, sources=section_refs,
+        reasons=report_gaps(report), table_rows=rows if shape.kind == 'row' else None)
+
+
+def read_material_result(run, binding, material):
+    from copy import deepcopy
+    from app.services.knowledge_source_projection_service import verify_persisted_source_receipt_seal
+
+    report = loads_json(run.get('output_object_json'), None)
+    if not report:
+        return dict(output=None, output_object=None, knowledge_grounding=None)
+    trace = loads_json(run.get('trace_json'), {}) or {}
+    result = dict(output=run.get('output'), output_object=report, trace=trace, status=run['status'])
+    version = {'skill_version_id': run['skill_version_id'], 'output_schema': {'author_shape': report.get('shape')}}
+    accept_runtime_result(result, version=version, run_id=run['run_id'],
+        original_input=binding['private']['manifest'])
+    accepted = []
+    for source in (trace.get('knowledge_grounding') or {}).get('sources') or []:
+        try:
+            if verify_persisted_source_receipt_seal(source):
+                verify_source(material, source, run_id=run['run_id'])
+                accepted.append(source)
+        except (ValueError, TypeError, KeyError, OSError):
+            continue
+    by_ref = {source['source_ref']: source['excerpt'] for source in accepted}
+    report = deepcopy(report)
+
+    def verified(assertion):
+        return bool(assertion['citations']) and all(by_ref.get(cite['source_ref']) == cite['quote']
+                                                      for cite in assertion['citations'])
+
+    for unit in report['units']:
+        if 'sentences' in unit:
+            for sentence in unit['sentences']:
+                if sentence.get('text') and not verified(sentence):
+                    sentence.update(state='manual_required', citations=[])
+                    sentence.pop('text')
+            unit['citations'] = [cite for sentence in unit['sentences'] for cite in sentence['citations']]
+            if any(sentence['state'] != 'verified' for sentence in unit['sentences']):
+                unit['state'] = 'manual_required'
+        elif unit.get('cells') and not verified(unit):
+            unit.update(state='manual_required', citations=[])
+            unit.pop('cells')
+    if any(unit['state'] != 'verified' for unit in report['units']):
+        report['completion'] = {'status': 'incomplete'}
+    return dict(output=json.dumps(report, ensure_ascii=False), output_object=report,
+                knowledge_grounding=dict(status='used' if accepted else 'not_used', scope='skill_kb', sources=accepted))
+
+
+def read_author_result(run, binding, material):
+    result = read_material_result(run, binding, material)
+    return author_result_from_readback(result)
+
+
+def author_result_from_readback(result):
+    report = result['output_object']
+    return project_author_result({'output_schema': {'author_shape': report['shape']}}, result) if report else None

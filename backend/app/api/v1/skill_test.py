@@ -386,6 +386,17 @@ def _project_saved_version_preview(
     if completion:
         payload['result_completion'] = completion
     author_result = _loads('author_result_json', None)
+    from app.services.workspace_material_binding import KEY as MATERIAL_KEY, result_readback
+
+    managed_material = MATERIAL_KEY in (_loads('skill_version_snapshot_json', {}) or {})
+    if managed_material:
+        try:
+            public_result, author_result = result_readback(conn, row, user_id=user_id)
+            grounding = public_result['knowledge_grounding']
+            result_report = public_result['output_object']
+            payload.update(output=public_result['output'], output_object=result_report)
+        except (HTTPException, ValueError, TypeError, KeyError, OSError) as exc:
+            raise HTTPException(404, 'Preview run not found') from exc
     from app.services.skill_result_view_service import (
         NO_KNOWLEDGE_DOCS, attention_text, result_view_source, result_reader_view,
         run_uses_files, run_without_knowledge_scope, with_run_warnings,
@@ -401,7 +412,7 @@ def _project_saved_version_preview(
         from app.services.author_result_edits import run_edits
         from app.services.skill_result_view_service import author_view, completion_view
         payload['result_view'] = completion_view(
-            author_view(author_result, run_edits(conn, run_id), editable=True,
+            author_view(author_result, run_edits(conn, run_id), editable=not managed_material,
                 run_id=run_id, version_id=row.get('skill_version_id'), read_writing_excerpt=read_excerpt),
             result_report, completion=completion)
         writing = result_report.get('record_writing') if isinstance(result_report, dict) else None
@@ -437,7 +448,8 @@ def _project_saved_version_preview(
     if validated is not None:
         payload["knowledge_grounding"] = validated
     from app.services.run_answer_projection import project_run_answer
-    project_run_answer(payload, {**row, 'output_object': result_report}, trace=agent_trace, technical_access=is_admin)
+    project_run_answer(payload, {**row, 'output': payload['output'], 'output_object': result_report},
+                       trace=agent_trace, technical_access=is_admin)
     # The technical preview API retains the saved diagnostic and its stage.
     # The browser still uses the same reader message as an ordinary member.
     if is_admin and (saved_error := row.get('error_text')) and payload['error_text'] != saved_error:

@@ -46,11 +46,23 @@ def coverage(reader):
 
 
 def _source(reader, claim):
-    if not isinstance(claim, dict) or set(claim) != {'source_ref', 'start', 'end', 'quote'}:
+    if not isinstance(claim, dict) or set(claim) not in ({'source_ref', 'quote'}, {'source_ref', 'start', 'end', 'quote'}):
         return None, 'invalid_source_claim'
-    ref, start, end, quote = (claim[key] for key in ('source_ref', 'start', 'end', 'quote'))
-    if (not isinstance(ref, str) or type(start) is not int or type(end) is not int
-            or not isinstance(quote, str) or not quote.strip() or end - start != len(quote)):
+    ref, quote = claim['source_ref'], claim['quote']
+    if not isinstance(ref, str) or not isinstance(quote, str) or not quote.strip():
+        return None, 'invalid_source_claim'
+    start, end = claim.get('start'), claim.get('end')
+    if 'start' not in claim:
+        window = reader.registry.delivery_windows.get(ref)
+        if not window:
+            return None, 'source_not_actually_sent'
+        text = window['text']
+        offset = text.find(quote)
+        if offset < 0 or text.find(quote, offset + 1) >= 0:
+            return None, 'quote_not_unique_in_source'
+        start = window['start'] + offset
+        end = start + len(quote)
+    if type(start) is not int or type(end) is not int or end - start != len(quote):
         return None, 'invalid_source_claim'
     host, error = reader.registry.resolve_window(ref, start=start, end=end, quote=quote, role='object')
     if not host:
@@ -125,17 +137,24 @@ def _units(reader, shape, payload):
         raise ValueError('ordinary_file_submission_invalid')
     if shape.kind == 'row':
         columns = [field.key for field in shape.fields]
+        labels = {field.label: field.key for field in shape.fields}
         rows = payload.get('rows')
         if set(payload) != {'rows'} or not isinstance(rows, list) or len(rows) > 100 or not columns:
             raise ValueError('ordinary_file_submission_invalid')
         for raw in rows:
             cells = raw.get('cells') if isinstance(raw, dict) else None
+            if isinstance(cells, dict) and set(cells) == labels.keys() and set(cells) != set(columns):
+                cells = {labels[label]: value for label, value in cells.items()}
+            if isinstance(cells, list) and len(cells) == len(columns):
+                cells = dict(zip(columns, cells))
+            if isinstance(cells, dict):
+                cells = {key: str(value) if type(value) is int else value for key, value in cells.items()}
             if (not isinstance(cells, dict) or set(cells) != set(columns)
                     or any(not isinstance(value, str) or len(value) > 4000 for value in cells.values())
                     or not any(value.strip() for value in cells.values())):
                 yield 'row', dict(state='blocked', reasons=['invalid_result_row'], citations=[])
             else:
-                row = _claim(reader, raw, 'cells')
+                row = _claim(reader, {**raw, 'cells': cells}, 'cells')
                 if 'cells' in row:
                     row['cells'] = {key: cells[key] for key in columns}
                 yield 'row', row
@@ -188,6 +207,42 @@ def submit(reader, payload, *, version, shape):
     report = dict(schema_version=SCHEMA, shape=shape.model_dump(), units=units, coverage=accounted,
         completion=dict(status='complete' if complete else 'incomplete'))
     result = dict(status='success', output=json.dumps(report, ensure_ascii=False), output_object=report,
+        evidence_floor_active=True,
         knowledge_grounding=dict(status='used' if adopted else 'not_used', scope='skill_kb', sources=list(adopted.values())),
-        trace=dict(evidence_floor=dict(needs_manual=not complete, findings=[])))
+        trace=dict(evidence_floor=dict(schema_version='evidence_floor/v1', needs_manual=not complete, findings=[])))
     return seal_submission(result, version=version, run_id=reader.registry.run_id, original_input=reader.manifest)
+
+
+def is_complete(report):
+    coverage = report.get('coverage') or {}
+    units = report.get('units') or []
+    expected = coverage.get('expected')
+    return bool(type(expected) is int and expected > 0 and coverage.get('delivered') == expected
+        and not coverage.get('gaps') and units and all(unit['state'] == 'verified' for unit in units))
+
+
+def report_gaps(report):
+    accounted = report.get('coverage') or {}
+    notices = []
+    for gap in accounted.get('gaps') or []:
+        page = gap.get('page_no')
+        location = f'原文第 {page} 页' if page else f"原文第 {gap['block']} 处" if gap.get('block') else '原文'
+        kind = gap.get('kind') or gap.get('reason')
+        if kind == 'ocr_page_unreliable':
+            notices.append(f'{location}有内容未能读取，请换清晰原件后再试。')
+        elif kind == 'unmapped_original_unit':
+            notices.append(f'{location}有内容未纳入可核对原文，请重新解析或更换原件。')
+        else:
+            notices.append(f'{location}有内容暂不能核对，请更换可读取的原件。')
+    for unit in accounted.get('units') or []:
+        if unit['state'] != 'delivered':
+            location = f"原文第 {unit['page_no']} 页" if unit.get('page_no') else f"原文第 {unit['ordinal']} 段"
+            notices.append(f'{location}有内容未读完，请重新试跑。')
+    units = report.get('units') or []
+    if not units:
+        notices.append('本次没有可交付的整理结果。')
+    elif any(unit['state'] != 'verified' for unit in units):
+        notices.append('部分结果还需核对原文。')
+    if not is_complete(report):
+        notices.append('此结果暂不能用于发布。')
+    return list(dict.fromkeys(notices))

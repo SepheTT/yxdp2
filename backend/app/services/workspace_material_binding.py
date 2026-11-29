@@ -61,3 +61,142 @@ def validate_trial_launch(conn, binding, *, skill_id, version, run_id, user_id,
         raise ValueError(error)
     return validate(conn, workspace, attempt, binding, user_id=user_id, input_files=input_files,
                     supplementary_files=supplementary_files)
+
+
+def declaration(version):
+    from app.services.skill_reference_scope_service import meta
+
+    return (version or {}).get(KEY) or (meta(version or {}).get('form_source') or {}).get('workspace_material')
+
+
+def provider(version, *, saved_declaration=None):
+    declared = saved_declaration if saved_declaration is not None else declaration(version)
+    if declared is None:
+        return None
+    from app.services.authoring_workspace_adapters import ADAPTERS
+
+    adapter = ADAPTERS.get(declared.get('adapter')) if isinstance(declared, dict) else None
+    if adapter is None or not hasattr(adapter, 'freeze_formal_material'):
+        raise ValueError('workspace_material_binding_invalid')
+    adapter.validate_declaration(declared)
+    return adapter, declared
+
+
+def public_policy(conn, version, *, user_id):
+    claimed = provider(version)
+    return claimed[0].public_material_policy(conn, claimed[1], user_id=user_id) if claimed else None
+
+
+def bind_formal_material(conn, version, options, *, run_id, user_id, run_purpose, input_files,
+                         supplementary_files, parent_run_id=None, inputs=None):
+    claimed = provider(version)
+    if claimed is None:
+        return False
+    adapter, declared = claimed
+    if run_purpose != 'production_review' or parent_run_id:
+        raise ValueError('workspace_material_binding_invalid')
+    private = adapter.freeze_formal_material(conn, declared, user_id=user_id, input_files=input_files,
+        supplementary_files=supplementary_files, inputs=inputs or {})
+    options[KEY] = dict(schema_version='workspace_material_binding/v1', adapter=adapter.KEY, purpose=run_purpose,
+        run_id=run_id, actor_id=user_id, skill_id=version['skill_id'], version_id=version['skill_version_id'],
+        private=private)
+    return True
+
+
+def saved_row(conn, run_id):
+    from app.core.database import fetch_one
+
+    return fetch_one(conn, '''SELECT r.run_id,r.user_id,r.skill_id,r.skill_version_id,r.run_purpose,r.parent_run_id,
+        r.options_json,r.inputs_json,r.skill_version_snapshot_json,
+        NULLIF(v.authoring_meta_json,'')::jsonb->'form_source'->'workspace_material' AS current_material_declaration
+        FROM general_runs r LEFT JOIN skill_versions v USING (skill_id,skill_version_id) WHERE r.run_id=%s''', (run_id,))
+
+
+def read_binding(conn, run, *, user_id, version=None):
+    from app.core.database import loads_json
+
+    frozen = (loads_json(run.get('skill_version_snapshot_json'), {}) or {}).get(KEY)
+    binding = (loads_json(run.get('options_json'), {}) or {}).get(KEY)
+    declared = declaration(version) if version is not None else run.get('current_material_declaration')
+    if declared is not None and frozen != declared:
+        raise ValueError('workspace_material_binding_invalid')
+    if frozen is None and (binding is None or isinstance(binding, dict) and binding.get('adapter') == 'table-checking'):
+        return None
+    claimed = provider(version, saved_declaration=frozen)
+    if claimed is None:
+        raise ValueError('workspace_material_binding_invalid')
+    adapter, declared = claimed
+    if (not isinstance(binding, dict) or binding.get('schema_version') != 'workspace_material_binding/v1'
+            or binding.get('adapter') != adapter.KEY or run.get('parent_run_id')
+            or binding.get('purpose') != run.get('run_purpose') or binding.get('purpose') not in ('studio_eval', 'production_review')
+            or any(binding.get(key) != run.get(column) for key, column in (
+                ('run_id', 'run_id'), ('actor_id', 'user_id'), ('skill_id', 'skill_id'), ('version_id', 'skill_version_id')))):
+        raise ValueError('workspace_material_binding_invalid')
+    material = adapter.verify_bound_material(conn, declared, binding, user_id=user_id)
+    return adapter, declared, binding, material
+
+
+def read_access(conn, run_id, *, user_id):
+    from fastapi import HTTPException
+
+    run = saved_row(conn, run_id) if conn is not None else None
+    if run:
+        try:
+            read_binding(conn, run, user_id=user_id)
+        except (ValueError, TypeError, KeyError, OSError, HTTPException):
+            return 'access_denied'
+    return None
+
+
+def execution_runtime(conn, version, run_id, *, user_id):
+    if declaration(version) is None:
+        return None
+    run = saved_row(conn, run_id)
+    if not run or run['user_id'] != user_id:
+        raise ValueError('workspace_material_binding_invalid')
+    if (run['skill_id'], run['skill_version_id']) != (version['skill_id'], version['skill_version_id']):
+        raise ValueError('workspace_material_binding_invalid')
+    adapter, declared, binding, material = read_binding(conn, run, user_id=user_id, version=version)
+    return adapter.create_runtime(conn, version, run, declared, binding, material)
+
+
+def source_material(conn, run_id, source, *, user_id):
+    run = saved_row(conn, run_id)
+    live = read_binding(conn, run, user_id=user_id) if run else None
+    if live is None:
+        return None
+    adapter, _, _, material = live
+    return adapter.verify_source(material, source, run_id=run_id)
+
+
+def result_readback(conn, run, *, user_id):
+    from app.core.database import loads_json
+
+    snapshot = loads_json(run.get('skill_version_snapshot_json'), {}) or {}
+    if KEY not in snapshot:
+        return None
+    frozen = saved_row(conn, run['run_id'])
+    adapter, _, binding, material = read_binding(conn, frozen, user_id=user_id)
+    result = adapter.read_material_result(run, binding, material)
+    return result, adapter.author_result_from_readback(result)
+
+
+def author_readback(conn, run, *, user_id, author_result):
+    readback = result_readback(conn, run, user_id=user_id)
+    return readback[1] if readback is not None else author_result
+
+
+def denied_list_runs(conn, *, user_id, role, department, archived):
+    from app.core.database import fetch_all
+    from app.services.object_access_policy import build_object_read_where
+
+    acl, params = build_object_read_where(user_id=user_id, role=role, department=department,
+        table_alias='r', owner_column='user_id')
+    rows = fetch_all(conn, f"""SELECT r.run_id FROM general_runs r WHERE {acl}
+        AND r.run_purpose='production_review' AND r.parent_run_id IS NULL AND r.external_run_id IS NULL
+        AND (r.archived_at IS NOT NULL)=%s
+        AND (NULLIF(r.skill_version_snapshot_json,'')::jsonb ? %s OR EXISTS (
+          SELECT 1 FROM skill_versions v WHERE v.skill_id=r.skill_id AND v.skill_version_id=r.skill_version_id
+          AND NULLIF(v.authoring_meta_json,'')::jsonb->'form_source'->'workspace_material' IS NOT NULL))""",
+        (*params, archived, KEY))
+    return {row['run_id'] for row in rows if read_access(conn, row['run_id'], user_id=user_id)}

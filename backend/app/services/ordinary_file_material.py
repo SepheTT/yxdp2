@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 from zipfile import BadZipFile, ZipFile
 
-from app.core.database import fetch_all, fetch_one, loads_json
+from app.core.database import fetch_all
 from app.services import document_material_quality as quality
 from app.services.skill_brief import digest
 
@@ -241,27 +241,3 @@ def open_material(conn, *, file_id, user_id):
     if not units and not gaps:
         gaps = [dict(kind='no_readable_units')]
     return Material(file_id, file['file_sha256'], name, path, identity, tuple(units), tuple(gaps))
-
-
-def read_persisted_file_unit(conn, *, run_id, user_id, source):
-    from app.services.workspace_material_binding import KEY
-
-    row = fetch_one(conn, '''SELECT run_id, user_id, skill_id, skill_version_id, run_purpose, options_json
-                           FROM general_runs WHERE run_id=%s''', (run_id,))
-    locator = source['file_locator']
-    binding = (loads_json((row or {}).get('options_json'), {}) or {}).get(KEY) or {}
-    expected = (binding.get('private') or {}).get('manifest') or {}
-    if (not row or source['origin_run_id'] != run_id or binding.get('schema_version') != 'workspace_material_binding/v1'
-            or binding.get('run_id') != row['run_id'] or binding.get('actor_id') != row['user_id']
-            or binding.get('skill_id') != row['skill_id'] or binding.get('version_id') != row['skill_version_id']
-            or binding.get('purpose') != row['run_purpose']
-            or any(expected.get(k) != locator[k] for k in ('file_id', 'file_sha256', 'material_revision', 'parser_revision'))):
-        raise ValueError('ordinary_file_saved_source_unavailable')
-    material = open_material(conn, file_id=locator['file_id'], user_id=user_id)
-    if material.manifest() != expected or not 1 <= locator['ordinal'] <= len(material.units):
-        raise ValueError('ordinary_file_saved_source_unavailable')
-    unit = material.units[locator['ordinal'] - 1]
-    if (locator['unit_key'] != unit.key or not 0 <= locator['start'] < locator['end'] <= len(unit.text)
-            or source['excerpt'] != unit.text[locator['start']:locator['end']]):
-        raise ValueError('ordinary_file_saved_source_unavailable')
-    return material

@@ -814,6 +814,7 @@ def author_view(author_result, edits=(), *, editable=False, run_id=None, version
                 reasons=list(view.get('reasons') or []),
                 notes=list(view.get('notes') or []), conclusion=conclusion, supplementary_sections=supplementary,
                 fields=fields, sections=sections, refs=refs, revision=view['revision'],
+                **({'table_rows': view['table_rows']} if view.get('table_rows') is not None else {}),
                 stale_edits=view['stale_edits'], editable=editable, organized=view.get('organized') is not False))
 
 
@@ -1026,10 +1027,11 @@ def with_record_source_labels(conn, view, *, user_id, role):
 
 def run_view(conn, run_id, *, user_id, role) -> dict:
     """Read access is the run's own; edit rights are the runner's or an admin's."""
+    from fastapi import HTTPException
     from app.services.object_access_policy import check_object_read_access
     from app.services.skill_run_router_service import is_workspace_trial, studio_run_read_error
     run = fetch_one(conn, '''SELECT run_id, skill_id, skill_version_id, user_id, status, created_at, ended_at,
-        author_result_json,output_object_json,inputs_json,trace_json,agent_trace_json,options_json,skill_version_snapshot_json,warnings_json,
+        author_result_json,output,output_object_json,inputs_json,trace_json,agent_trace_json,options_json,skill_version_snapshot_json,warnings_json,
         input_files_json,output_artifacts_json,output_file_id,cancel_requested_at,run_purpose FROM general_runs WHERE run_id=%s''', (run_id,))
     if not run:
         raise ResultViewError('result_not_found', 404)
@@ -1048,11 +1050,19 @@ def run_view(conn, run_id, *, user_id, role) -> dict:
     header = dict(run_id=run['run_id'], skill_id=run['skill_id'], skill_version_id=run['skill_version_id'],
                   user_id=run['user_id'], status=run['status'], created_at=run['created_at'], ended_at=run['ended_at'])
     author_result = loads_json(run.get('author_result_json'), None)
+    from app.services.workspace_material_binding import author_readback
+
+    try:
+        author_result = author_readback(conn, run, user_id=user_id, author_result=author_result)
+    except (HTTPException, ValueError, TypeError, KeyError, OSError) as exc:
+        raise ResultViewError('access_denied', 403) from exc
     if isinstance(author_result, dict) and author_result.get('shape'):
         from app.services.patient_record_access import saved_writing_excerpt_reader
         report = loads_json(run.get('output_object_json'), {})
         read_excerpt = saved_writing_excerpt_reader(conn, user_id, report)
         editable = role == 'admin' or run['user_id'] == user_id
+        if (report or {}).get('schema_version') == 'ordinary_file_result/v1':
+            editable = False
         view = completion_view(author_view(author_result, run_edits(conn, run_id), editable=editable,
             run_id=run_id, version_id=run['skill_version_id'], read_writing_excerpt=read_excerpt),
             report, completion=for_saved_run(run, read_writing_excerpt=read_excerpt))
@@ -1967,6 +1977,14 @@ def _author_sheet(book, title, shape, rows, *, with_bucket=False, reader=True):
                 if notice and notice not in completion_text:
                     completion_text += ' ' + notice
         values = {f['key']: f for f in view['fields']} if view['fields'] else {s['key']: s for s in view['sections']}
+        if view.get('table_rows') is not None:
+            for item in view['table_rows']:
+                refs = [{**values[key], 'sources': item['sources']} for key, _ in parts]
+                sources = _field_source_text(view, dict(zip(values, refs)), parts)
+                append_row(sheet, [row['label'], '已核对' if item['state'] == 'done' else '待人工核对',
+                    *[_cell(item['values'].get(key)) for key, _ in parts], '', sources, '']
+                    + ([completion_text] if with_completion else []) + bucket_cells + attribute_values)
+            continue
         cells = [_cell(values[key].get('value', values[key].get('text'))) for key, _ in parts]
         sources = _field_source_text(view, values, parts)
         edited = [p for p, e in ((('conclusion', (view['conclusion'] or {}).get('edit')),) + tuple(

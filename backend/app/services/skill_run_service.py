@@ -298,7 +298,15 @@ def resolve_public_run_target(
 
     # Gate 7: bound files check (deep_agent)
     if runtime_mode == "deep_agent":
-        if not _has_deep_agent_resources(conn, skill_id, version, user_id=user_id, is_admin=is_admin):
+        from app.services.workspace_material_binding import public_policy
+
+        material_policy = public_policy(conn, version, user_id=user_id)
+        if material_policy is not None:
+            result['material_policy'] = material_policy
+            if not material_policy['available']:
+                result.update(block_reason='workspace_material_unavailable', block_message='绑定的主资料暂不可用。')
+                return result
+        if material_policy is None and not _has_deep_agent_resources(conn, skill_id, version, user_id=user_id, is_admin=is_admin):
             result["block_reason"] = "no_bound_files"
             result["block_message"] = "该技能未绑定任何文件，无法执行"
             return result
@@ -328,6 +336,10 @@ def _has_deep_agent_resources(
     """Check if deep_agent has enough resources to run (aligned with general_task_service gate 8)."""
     from app.services.general_agent_runtime_service import resolve_bound_files
     from app.services.general_task_service import _build_file_role_context
+    from app.services.workspace_material_binding import declaration, public_policy
+
+    if declaration(version) is not None:
+        return public_policy(conn, version, user_id=user_id)['available']
 
     has_bundle = bool(version.get("bundle_root_path"))
     if has_bundle:
@@ -433,6 +445,7 @@ def build_run_config(target: dict) -> dict:
         "is_owner": target["is_owner"],
         "is_installed": target["is_installed"],
         "effective_install_source": target["effective_install_source"],
+        **({'material_policy': target['material_policy']} if 'material_policy' in target else {}),
     }
     return config
 
@@ -664,6 +677,7 @@ def get_run_config_v2(
         or (loads_json(version.get("output_schema_json"), {}) if version else {}),
         "preferred_entry_shell": preferred_entry_shell,
         "launch_contract": launch_contract,
+        **({'material_policy': run_target['material_policy']} if 'material_policy' in run_target else {}),
         **package_summary,
     }
 
@@ -817,7 +831,11 @@ async def stream_skill_run(
             user_id=user_id, run_purpose=run_purpose, reserved_run_id=reserved_run_id,
             input_files=runtime_file_ids, supplementary_files=supplementary_files)
         runtime_payload.update(projection)
-        runtime_payload[material_bindings.KEY] = workspace_material_binding
+        runtime_payload.setdefault(material_bindings.KEY, workspace_material_binding)
+    elif material_bindings.declaration(version) is not None:
+        has_material = material_bindings.bind_formal_material(conn, version, runtime_payload, run_id=run_id,
+            user_id=user_id, run_purpose=run_purpose, input_files=runtime_file_ids,
+            supplementary_files=supplementary_files, inputs=inputs)
     from app.services.per_check_packet_contract import reject_external_packet_options
     reject_external_packet_options(runtime_payload)
     skill_run_context = runtime_payload.get("skill_run_context") if isinstance(runtime_payload.get("skill_run_context"), dict) else {}
@@ -1081,6 +1099,7 @@ async def stream_skill_run(
                             is_admin=is_admin,
                             safe_mode=safe_mode,
                             runtime_file_ids=runtime_file_ids,
+                            supplementary_files=supplementary_files,
                             run_id_override=run_id,
                             lifecycle_enforcement=lifecycle_enforcement,
                             run_purpose=run_purpose,

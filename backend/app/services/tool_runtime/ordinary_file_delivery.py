@@ -45,7 +45,7 @@ class OrdinaryFileDelivery:
         self.check_access()
         if not self.material.units:
             return dict(tool=NAME, ok=True, windows=[], next_cursor=None, material_gaps=list(self.material.gaps))
-        position = self._position(args['cursor']) if 'cursor' in args else (1, 0)
+        position = (1, 0) if args.get('cursor', '') == '' else self._position(args['cursor'])
         windows, delivered = [], 0
         while position and len(windows) < MAX_CALL_WINDOWS:
             unit, start, end, following = self.material.slice(*position)
