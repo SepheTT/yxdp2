@@ -139,13 +139,9 @@ class WorkspaceReadExportContract(pg.FrozenWorkspacePG, unittest.TestCase):
         self.assertIn('no-store', body.headers['cache-control'])
         self.assertEqual(reviews.json()['data']['total'], 0)
         self.assertEqual(reviews.json()['data']['report_hash'], result_hash(report) if report else None)
-        # A managed file with no saved report has no exportable author projection.
-        if data.get('kind') == 'sections':
-            self.assertEqual(data['item_review_report_hash'], reviews.json()['data']['report_hash'])
-            self.assertIn(facts['text'], body.text)
-        else:
-            self.assertIsNone(report)
-            self.assertFalse(data['editable'])
+        self.assertEqual((data['source'], data['kind']), ('author', 'sections'))
+        self.assertEqual(data['item_review_report_hash'], reviews.json()['data']['report_hash'])
+        self.assertIn(facts['text'], body.text)
 
     def immutable_body(self, key, variant, facts):
         with self.connection() as conn:
