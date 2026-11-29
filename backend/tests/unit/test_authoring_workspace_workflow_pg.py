@@ -384,3 +384,55 @@ class FixedWorkflowWorkspacePG(TestCase):
         pending = {'workspace_result': {'kind': materials.RECORDS, 'report': {'items': [
             dict(encounter_id='record', version_id='version', item_index=0, issue_count=None, safe_reason=None)]}}}
         self.assertIn('问题数未知', workflow.project_preview('pending', pending)[0]['text'])
+
+    def test_revision_impact_requires_both_column_lists_to_match_confirmed_columns(self):
+        previous = dict(run_id='saved', version_id='saved-version', material={})
+        base = {key: previous[key] for key in ('run_id', 'version_id')}
+        ws = dict(workspace_revision=1, attempts={'saved': previous})
+        actor = dict(user_id=self.user, is_admin=False)
+        title = '逐段整理。'
+        cases = (
+            ('分行栏目被替换', ['摘要', '页码'], '栏目：\n摘要\n页码', '栏目：\n摘要\n处置', False),
+            ('正文栏目与手工确认不符', ['摘要', '页码'], '栏目：摘要、处置。', '精简。栏目：摘要、处置。', False),
+            ('从界面手工补栏', ['摘要', '页码'], '', '精简。', False),
+            ('单列后另起一行加列', ['摘要'], '栏目：摘要', '栏目：摘要\n处置', False),
+            ('同一列清单换分隔符', ['摘要', '页码'], '栏目：摘要、页码。', '列名：摘要，\n页码。', True),
+            ('栏目顺序调整', ['摘要', '页码'], '栏目：摘要、页码。', '栏目：页码、摘要。', False),
+        )
+        selection = dict(kind=materials.SECTIONS, objects=[dict(item_key='first')])
+        with patch.object(workflow, 'fetch_one'), patch.object(workflow, '_selection', return_value=selection):
+            for label, columns, original, changed, allowed in cases:
+                form = AuthoringFormInput(name='整理', authoring_entry=AuthoringEntry(original_text=title + original))
+                declared = dict(kind=materials.SECTIONS, requirements=dict(columns=columns))
+                with self.subTest(label=label), patch.object(workflow.bindings, 'declaration', return_value=declared), \
+                        patch.object(workspace, 'revision_inputs', return_value=(form, title + changed, [], [], [], {})):
+                    if allowed:
+                        impact = workspace.revision_impact(None, ws, workflow, base, **actor)
+                        self.assertEqual(impact['plan']['object_positions'], [1])
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'workspace_workflow_columns_need_confirmation'):
+                            workspace.revision_impact(None, ws, workflow, base, **actor)
+
+    def test_comparison_detects_changed_record_source_link_targets(self):
+        def projection(source):
+            return workflow.project_preview('preview', {'workspace_result': {'kind': materials.RECORDS, 'report': {
+                'items': [dict(encounter_id='record', version_id='version', item_index=0, issue_count=1,
+                               issues=[dict(problem='合成问题', original_sources=[source])])],
+            }}})
+
+        locator = dict(version_id='version', detail_id='first-detail', unit_id='first-unit',
+                       detail_start=0, detail_end=12)
+        for field, located in (
+            ('locator', lambda target: {'locator': target}),
+            ('locators', lambda target: {'locators': [target]}),
+            ('original_locations', lambda target: {'original_locations': [dict(locator=target, start=0, end=4)]}),
+        ):
+            source = dict(source_kind='mda_medcase', excerpt='合成出处', start=0, end=4, source_ref='before')
+            before = projection(dict(source, **located(locator)))
+            identical = projection(dict(source, source_ref='after', **located(locator)))
+            self.assertFalse(workflow.compare_results(before, identical)[0]['rows'][0]['changed'])
+            for changed in (dict(locator, detail_id='second-detail'), dict(locator, unit_id='second-unit')):
+                with self.subTest(field=field, changed=changed):
+                    after = projection(dict(source, **located(changed)))
+                    self.assertEqual(before[0]['text'], after[0]['text'])
+                    self.assertTrue(workflow.compare_results(before, after)[0]['rows'][0]['changed'])

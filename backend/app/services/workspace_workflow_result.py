@@ -274,7 +274,9 @@ def _append_sources(lines, source_ids, sources):
             lines.append(f'出处：{location}')
         source_ids.append(digest({key: source[key] for key in (
             'document_id', 'file_id', 'source_kind', 'chunk_id', 'page_no',
-            'start', 'end', 'quote', 'excerpt', 'record_evidence_status') if key in source}))
+            'start', 'end', 'quote', 'excerpt', 'record_evidence_status',
+            'version_id', 'unit_id', 'row_no', 'representation',
+            'locator', 'locators', 'original_locations', 'original_page_url') if key in source}))
 
 
 def _section_units(report):

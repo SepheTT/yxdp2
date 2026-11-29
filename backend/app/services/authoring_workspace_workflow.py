@@ -241,9 +241,16 @@ def prepare_revision(conn, ws, previous, form, text, file_ids, feedback, *, user
     declared = bindings.declaration(prior)
     kind, requirements = declared['kind'], deepcopy(declared['requirements'])
     amended = form.model_copy(update={'authoring_entry': AuthoringEntry(original_text=text)})
-    if kind == materials.SECTIONS and not retry_marked and (
-            sections.column_declarations(original) != sections.column_declarations(text)):
-        raise AuthoringFormError('workspace_workflow_columns_need_confirmation', 409)
+    if kind == materials.SECTIONS and not retry_marked:
+        try:
+            columns_match = all(
+                sections.columns_from_text(candidate, require_complete=True) == requirements['columns']
+                for candidate in (original, text)
+            )
+        except ValueError:
+            columns_match = False
+        if not columns_match:
+            raise AuthoringFormError('workspace_workflow_columns_need_confirmation', 409)
     if kind == materials.RECORDS and not retry_marked:
         from app.services.authoring_workspace_core import apply_edits, confirmed_edits
         if not requirements['focus']:
