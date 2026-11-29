@@ -60,10 +60,11 @@ class AcceptanceToolTests(unittest.TestCase):
     def test_admin_evidence_opens_only_member_validation_after_review_receipt(self):
         self.assertEqual(tool.validate_evidence(self.evidence, self.snapshot, root=self.root), [])
         pending = tool.pending_records(self.snapshot)
-        self.assertEqual(len(pending), 5)
+        # Six packet v2 bindings, including material.record.fixed_calculation.
+        self.assertEqual(len(pending), 6)
         self.assertTrue(all(r['status']=='pending' and r['approved_by'] is None for r in pending))
         records = self.approve()
-        self.assertEqual(len(records), 5)
+        self.assertEqual(len(records), 6)
         self.assertTrue(all(r['status']=='passed' and r['approval_scope']==self.scope for r in records))
         record = AcceptanceRef.model_validate(records[0])
         self.assertEqual(record.status, 'passed')
@@ -152,8 +153,8 @@ class AcceptanceToolTests(unittest.TestCase):
         _,_,_,business = self.business_approval()
         index = dict(schema_version='runtime_capability_acceptance_v1',records=isolated)
         combined = tool.merge_records(index,business)
-        self.assertEqual(len(combined['records']),10)
-        self.assertEqual(combined['records'][:5],isolated)
+        self.assertEqual(len(combined['records']),12)
+        self.assertEqual(combined['records'][:6],isolated)
         self.assertEqual(tool.merge_records(combined,business),combined)
         AcceptanceIndex.model_validate(combined)
         with self.assertRaisesRegex(ValueError,'duplicate acceptance record'):
@@ -201,11 +202,11 @@ class LocalApprovalCatalogTests(unittest.TestCase):
     proofs = fixtures.CatalogAcceptanceTests.proofs
     build = fixtures.CatalogAcceptanceTests.build
 
-    def test_snapshot_contains_five_v2_and_two_unchanged_shared_bindings(self):
+    def test_snapshot_contains_six_v2_and_two_unchanged_shared_bindings(self):
         snapshot = tool.collect_snapshot()
         records = tool.pending_records(snapshot)
-        self.assertEqual(len(snapshot['bindings']), 7)
-        self.assertEqual(len(records), 5)
+        self.assertEqual(len(snapshot['bindings']), 8)
+        self.assertEqual(len(records), 6)
         self.assertEqual({r['binding_ref'] for r in records}, {c[1]+':per_check_packet/v2' for c in PACKET_V2_CAPABILITIES})
         old = deepcopy(snapshot)
         old['bindings'] = [b for b in old['bindings'] if b['binding_ref'] != 'material.record.original_pages:per_check_packet/v2']

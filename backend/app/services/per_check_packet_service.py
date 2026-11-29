@@ -649,7 +649,7 @@ def real_trial_audits(conn, parent, *, before_material_read=None, report=None, o
             or (isinstance(frozen, dict) and frozen.get('mode') == V2)):
         try:
             return _real_trial_audits_v2(conn, parent, report, options, before_material_read=before_material_read)
-        except (ValueError, KeyError, TypeError, IndexError, AttributeError, HTTPException):
+        except (ValueError, KeyError, TypeError, IndexError, AttributeError):
             return False
     from app.services.patient_record_models import SKILL_RUN_TASK
     expected_model = (loads_json(parent.get('skill_version_snapshot_json'), {}) or {}).get('_runtime_limits', {}).get('model_name')

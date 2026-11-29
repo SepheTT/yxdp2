@@ -6186,31 +6186,31 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             now = utc_now_iso()
             from app.services.check_items_contract import ItemIdentityError
             from app.services.packet_fixed_calculation import validate_run_input
-            fixed_input = fetch_one(conn, """SELECT inputs_json, options_json FROM general_runs
-                WHERE run_id=%s AND status='queued'
-                  AND options_json::jsonb #> '{_packet_execution,fact_preparation,calculation_plan}' IS NOT NULL
-                FOR UPDATE""", (run_id,))
-            if fixed_input:
-                try:
-                    validate_run_input(fixed_input, loads_json(fixed_input['options_json'], {}))
-                except ItemIdentityError as exc:
-                    execute(conn, """UPDATE general_runs SET status='failed', ended_at=%s, error_text=%s,
-                        error_stage='execution' WHERE run_id=%s AND status='queued'""", (now, str(exc), run_id))
-                    conn.commit()
-                    append_general_run_event(conn, run_id, event_type='failed', status='error',
-                                             label='运行输入已变化', detail=str(exc))
-                    conn.commit()
-                    return
+            # The claim itself returns the frozen inputs and options, so the
+            # bound-hash check runs under the claim's row lock; a drifted run is
+            # rewritten to failed in the same transaction, so its started_at is
+            # never committed. Runs without a calculation plan skip the check.
             started = fetch_one(
                 conn,
                 """
                 UPDATE general_runs
                 SET status = 'running', started_at = %s
                 WHERE run_id = %s AND status = 'queued'
-                RETURNING run_id
+                RETURNING run_id, inputs_json, options_json
                 """,
                 (now, run_id),
             )
+            if started:
+                try:
+                    validate_run_input(started, loads_json(started.get('options_json'), {}))
+                except ItemIdentityError as exc:
+                    execute(conn, """UPDATE general_runs SET status='failed', started_at=NULL, ended_at=%s,
+                        error_text=%s, error_stage='execution' WHERE run_id=%s""", (now, str(exc), run_id))
+                    conn.commit()
+                    append_general_run_event(conn, run_id, event_type='failed', status='error',
+                                             label='运行输入已变化', detail=str(exc))
+                    conn.commit()
+                    return
             conn.commit()
             if not started:
                 logger.info(
