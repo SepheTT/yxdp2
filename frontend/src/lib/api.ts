@@ -4434,6 +4434,8 @@ export function reopenAuthoringForm(payload: { skill_id: string; version_id: str
 export type AuthoringFormTextDraft = {
   task_intent?: {kind: 'checking' | 'writing' | 'clarify'; source_quotes: string[]; clarification_question: string};
   writing_sections?: {title: string; requirement: string; source_quotes: string[]; priority_sources?: string[]}[];
+  material_input?: {source?: 'selected' | 'per_run' | 'undecided'; source_quote?: string;
+    granularity?: 'parts_then_merge' | 'whole' | 'undecided'; granularity_quote?: string};
   batch_plan?: BatchFlowSuggestion;
   processing: "material" | "table" | "encounter" | "document"; multi_step: boolean; name: string;
   sections: Record<"purpose" | "input" | "checks" | "steps" | "output" | "basis" | "notes", string>;

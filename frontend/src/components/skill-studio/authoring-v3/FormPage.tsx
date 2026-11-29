@@ -62,10 +62,9 @@ import {WritingRequirementsWorkspace, writingKey, writingShape, writingSourcePri
 // suggestion can select writing; unknown/failed suggestions ask about content.
 function recordCreationIntent(result: AuthoringFormTextDraft, text: string) {
   const intent=result.task_intent;
+  if(result.processing!=='encounter'&&result.batch_plan?.object_kind!=='encounter')return null;
   if (!intent && result.batch_plan?.object_kind === 'encounter') return null;
   if(intent?.kind==='clarify')return 'clarify';
-  if(result.fallback&&(result.processing==='encounter'||intent?.kind==='writing'))return 'clarify';
-  if(result.processing!=='encounter'&&result.batch_plan?.object_kind!=='encounter'&&intent?.kind!=='writing')return null;
   if(result.fallback||!intent||!intent.source_quotes.length||intent.source_quotes.some(q=>!q.trim()||!text.includes(q)))return 'clarify';
   if(intent.kind==='writing'&&result.processing!=='encounter')return 'clarify';
   return intent.kind;

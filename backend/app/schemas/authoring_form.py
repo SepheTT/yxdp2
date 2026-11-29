@@ -298,6 +298,20 @@ class BatchFlowPlan(BatchFlowSuggestion):
             return {key: item for key, item in value.items() if key not in {'summary_scope', 'single_section_edits'}}
         return value
 
+
+class MaterialInputSuggestion(BaseModel):
+    """Optional evidence of how the author wants to provide one main input."""
+    model_config = {'extra': 'forbid'}
+    source: Literal['selected', 'per_run', 'undecided'] | None = None
+    source_quote: str | None = Field(default=None, min_length=1, max_length=4000)
+    granularity: Literal['parts_then_merge', 'whole', 'undecided'] | None = None
+    granularity_quote: str | None = Field(default=None, min_length=1, max_length=4000)
+
+    @model_serializer(mode='wrap')
+    def omit_unspecified(self, handler):
+        return {key: value for key, value in handler(self).items() if value is not None}
+
+
 class EntrySuggestion(BaseModel):
     """Saved UI suggestion, never an execution or confirmation declaration."""
     model_config = {'extra': 'forbid'}
@@ -310,14 +324,17 @@ class EntrySuggestion(BaseModel):
     fallback_reason: Literal['quote_unlocated', 'model_failed'] | None = None
     task_intent: TaskIntentSuggestion | None = None
     writing_sections: list[WritingSectionSuggestion] = Field(default_factory=list, max_length=20)
+    material_input: MaterialInputSuggestion | None = None
 
     @model_serializer(mode='wrap')
-    def omit_absent_writing_suggestions(self, handler):
+    def omit_absent_suggestions(self, handler):
         data = handler(self)
         if self.task_intent is None:
             data.pop('task_intent', None)
         if not self.writing_sections:
             data.pop('writing_sections', None)
+        if self.material_input is None:
+            data.pop('material_input', None)
         return data
 
 
@@ -734,6 +751,7 @@ class FormDescribeOutput(BaseModel):
     batch_plan: BatchFlowSuggestion | None = None
     task_intent: TaskIntentSuggestion | None = None
     writing_sections: list[WritingSectionSuggestion] = Field(default_factory=list, max_length=20)
+    material_input: MaterialInputSuggestion | None = None
 
 
 class WorkspaceDescribeOutput(FormDescribeOutput):
