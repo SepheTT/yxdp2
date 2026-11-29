@@ -1,6 +1,7 @@
 """Single-file authoring on the existing tool runtime."""
 
 import json
+import re
 
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -19,15 +20,41 @@ REVIEW_ON_PUBLISH = True
 REIDENTIFY_AFTER_DESCRIPTION_EDIT = True
 ACTIONS = ('confirm_document_input',)
 PROMPT = '按已确认要求处理本次主资料。'
+_SENTENCE_START = r'(?:^|[。！？；\n])\s*'
+_PER_RUN = re.compile(_SENTENCE_START
+    + r'(每次(?:运行)?(?:给(?:你)?|提供|上传|提交|从[^，,。！？；\n]{1,16}?选(?:择)?)一份[^，,。！？；\n]{1,40})')
+_WHOLE = re.compile(_SENTENCE_START + r'(?:请\s*)?((?:读完|阅读|读取)整[份篇](?:材料|文件|文档|原文)?)')
+_COLUMNS = re.compile(r'(?:^|[。！？；，,\n])\s*(?:列为|(?:表格)?栏目\s*[:：为是])\s*([^，,。！？；;\n]+)')
+
+
+def _row_shape(text):
+    matches = list(_COLUMNS.finditer(text))
+    if len(matches) != 1:
+        return None
+    labels = [part.strip(' \t“”「」\"') for part in matches[0][1].split('、')]
+    if (not 2 <= len(labels) <= 20 or len(set(labels)) != len(labels)
+            or any(not re.fullmatch(r'[\w（）() /／-]{1,40}', label) for label in labels)):
+        return None
+    return dict(kind='row', fields=[dict(key=f'field_{i}', label=label, type='cited_text')
+                                   for i, label in enumerate(labels, 1)])
 
 
 def _suggestion(form, suggestion):
-    data = suggestion.get('material_input') or {}
+    data = dict(suggestion.get('material_input') or {})
     text = form.authoring_entry.original_text
     if suggestion.get('multi_step') or suggestion.get('batch_plan'):
         return None
     if suggestion.get('processing') not in ('material', 'document'):
         return None
+    source = data.get('source_quote') or ''
+    if data.get('source') != 'selected' or _PER_RUN.fullmatch(source):
+        matches = [match[1] for match in _PER_RUN.finditer(text) if text.count(match[1]) == 1]
+        if matches:
+            data.update(source='per_run', source_quote=source if source in matches else matches[0])
+    if data.get('granularity') in (None, 'undecided'):
+        matches = list(_WHOLE.finditer(text))
+        if len(matches) == 1 and text.count(matches[0][1]) == 1:
+            data.update(granularity='whole', granularity_quote=matches[0][1])
     quote = data.get('granularity_quote')
     if data.get('granularity') not in ('whole', 'parts_then_merge') or not quote or text.count(quote) != 1:
         return None
@@ -38,7 +65,19 @@ def identify(form, suggestion):
     data = _suggestion(form, suggestion)
     if data:
         selected = form.model_copy(update={'name': suggestion.get('name') or form.name})
-        return editable_form(selected), dict(adapter_draft={'suggestion': data, 'sections': suggestion['sections']})
+        text = form.authoring_entry.original_text
+        sections = suggestion['sections']
+        draft = dict(suggestion=data, sections=sections)
+        state = dict(adapter_draft=draft)
+        if data['granularity'] == 'parts_then_merge':
+            state['identification'] = _parts_handoff(data)
+        else:
+            source = data.get('source_quote')
+            if data.get('source') == 'per_run' and source and _PER_RUN.fullmatch(source) and text.count(source) == 1:
+                draft['policy'] = 'per_run'
+            if shape := _row_shape(text):
+                draft['suggested_shape'] = shape
+        return editable_form(selected), state
 
 
 def retires_form(form, *, assist=None):
@@ -78,6 +117,11 @@ def check_entry(*, is_admin):
     return None
 
 
+def _parts_handoff(suggestion):
+    return dict(key='document-parts', entry_hint='document', source_quotes=[suggestion['granularity_quote']],
+        question='你要求先逐段处理，再汇总结果。这种做法需要用原来的文档整理入口，工作说明和已选资料会一起带过去。')
+
+
 def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id, is_admin):
     draft = ws.get('adapter_draft') or {}
     suggestion = draft.get('suggestion') or {}
@@ -88,9 +132,7 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
     draft['policy'] = policy
     ws['adapter_draft'] = draft
     if suggestion['granularity'] == 'parts_then_merge':
-        ws['identification'] = dict(key='document-parts', entry_hint='document',
-            source_quotes=[suggestion['granularity_quote']],
-            question='你要求先逐段处理，再汇总结果。这种做法需要用原来的文档整理入口，工作说明和已选资料会一起带过去。')
+        ws['identification'] = _parts_handoff(suggestion)
     return None, None
 
 
@@ -293,7 +335,7 @@ def project_preview(run_id, preview):
     parts = [(row['id'], '\n'.join(str(value) for value in row['values'].values()), row['sources'])
              for row in rows if row['state'] == 'done']
     for section in view.get('sections') or []:
-        if section.get('text'):
+        if section.get('text') and section.get('sources'):
             parts.append((section['key'], section['text'], section['sources'], section.get('reader_parts') or []))
     return result_units(run_id, parts)
 
@@ -475,7 +517,7 @@ def read_material_result(run, binding, material):
             unit.update(state='manual_required', citations=[])
             unit.pop('cells')
             unit.pop('evidence_status', None)
-    report['completion'] = {'status': 'complete' if is_complete(report) else 'incomplete'}
+    report.setdefault('completion', {})['status'] = 'complete' if is_complete(report) else 'incomplete'
     return dict(output=json.dumps(report, ensure_ascii=False), output_object=report,
                 knowledge_grounding=dict(status='used' if accepted else 'not_used', scope='skill_kb', sources=accepted))
 

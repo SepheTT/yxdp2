@@ -2509,11 +2509,6 @@ def _build_tool_runtime_tool_set(
     validation_tools_enabled: bool = False,
     sandbox_available: bool = True,
 ):
-    material_runtime = getattr(dispatch_ctx, 'workspace_material_runtime', None)
-    if material_runtime is not None:
-        return build_runtime_tool_set([spec for spec, _ in material_runtime.tools.values()],
-            {name: builder for name, (_, builder) in material_runtime.tools.items()},
-            run_ctx=run_ctx, dispatch_ctx=dispatch_ctx)
     specs = _sandbox_tool_specs()
     catalog = _build_sandbox_tool_catalog()
     from app.services.decision_rules_lifecycle import declaration as decision_declaration
@@ -3912,13 +3907,6 @@ def run_tool_runtime_agent(
 
     material_runtime = execution_runtime(host_conn, version_meta, run_id,
         user_id=run_tool_context.user_id if run_tool_context else None)
-    if material_runtime is not None:
-        bound_files, runtime_files = [], []
-        user_input = material_runtime.model_input
-        # Its reader operates on the exact host binding, never staged copies.
-        host_conn.commit()
-        if material_runtime.exhausted:
-            return material_runtime.finish(stop_reason='material_unreadable')
     from app.services.check_runner.contract import declaration as runner_declaration
     if runner_declaration(version_meta) is not None:
         from app.services.check_runner import run_table_object, run_trial, resolve_trial, _host_object
@@ -3956,7 +3944,43 @@ def run_tool_runtime_agent(
                           mime_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')]
         result['artifacts'] = _persist_artifacts(run_id, output_dir, artifacts)
         return result
+    def emit(event_type: str, status: str, label: str, *, detail: str = "", payload: dict | None = None) -> None:
+        if progress_callback is None:
+            return
+        try:
+            progress_callback(
+                {
+                    "event_type": event_type,
+                    "status": status,
+                    "label": label,
+                    "detail": detail,
+                    "payload": payload or {},
+                }
+            )
+        except Exception:
+            logger.exception("tool runtime progress callback failed for run %s", run_id)
+
     settings = get_settings()
+    if material_runtime is not None:
+        from app.services.general_task_service import _call_llm_with_tools
+        from app.services.runtime_limits import apply_budget, single_file_limits
+        from app.services.tool_loop_budget import ToolLoopBudget
+
+        # The signed binding is the only source. This path needs no sandbox or
+        # model reads; the outer run still owns persistence and result sealing.
+        host_conn.commit()
+        budget = ToolLoopBudget(settings)
+        frozen = single_file_limits(version_meta.get('_runtime_limits') or {})
+        if not apply_budget(budget, frozen):
+            budget.total_token_budget, budget.max_total_input = True, frozen['C']
+        steps = []
+        budget.hit_observer = lambda entry: steps.append(dict(tool='runtime_limit_hit', limit_hits=[entry]))
+        config = llm_config or {}
+        return material_runtime.run(prompt=system_prompt, budget=budget, call_model=_call_llm_with_tools,
+            steps=steps, cancelled=lambda: _general_run_cancel_requested(host_conn, run_id), progress=emit,
+            kwargs=dict(model=config.get('model') or '', temperature=config.get('temperature'),
+                max_tokens=config.get('max_tokens') or _TOOL_RUNTIME_DEFAULT_MAX_TOKENS,
+                source_context=dict(source_kind='general_run', source_id=run_id, general_run_id=run_id, run_id=run_id)))
     image = agent_policy.get("sandbox_image") or settings.sandbox_image
     timeout = settings.sandbox_timeout_seconds
     max_steps = _resolve_tool_runtime_max_steps(agent_policy)
@@ -4068,22 +4092,6 @@ def run_tool_runtime_agent(
     if run_tool_context and run_tool_context.encounter_context:
         llm_kwargs["patient_record_run_id"] = run_tool_context.run_id
         llm_kwargs["max_tokens"] = max(int(llm_kwargs.get("max_tokens") or 0), _PATIENT_RECORD_REPORT_MAX_TOKENS)
-
-    def emit(event_type: str, status: str, label: str, *, detail: str = "", payload: dict | None = None) -> None:
-        if progress_callback is None:
-            return
-        try:
-            progress_callback(
-                {
-                    "event_type": event_type,
-                    "status": status,
-                    "label": label,
-                    "detail": detail,
-                    "payload": payload or {},
-                }
-            )
-        except Exception:
-            logger.exception("tool runtime progress callback failed for run %s", run_id)
 
     def close_table(output, reason=None):
         # Qualification was performed row by row at append time. Preserve those
@@ -4327,7 +4335,6 @@ def run_tool_runtime_agent(
                 warnings=warnings,
             )
             dispatch_ctx.network_tools_enabled = network_tools_enabled
-            dispatch_ctx.workspace_material_runtime = material_runtime
             runtime_tool_set = _build_tool_runtime_tool_set(
                 run_ctx=run_tool_context,
                 dispatch_ctx=dispatch_ctx,
@@ -4350,9 +4357,6 @@ def run_tool_runtime_agent(
                     dispatch_ctx.knowledge_receipt_registry, loop_budget, [])
                 # No record-history compactor: ordinary text retains all originals.
                 loop_budget.input_observer = dispatch_ctx.general_text_delivery.input_sent
-            if material_runtime is not None:
-                dispatch_ctx.ordinary_text_policy = loop_budget.ordinary_text_policy = False
-                loop_budget.input_observer = material_runtime.observer.input_sent
             counters = dispatch_ctx.counters
             tool_schemas = runtime_tool_set.schemas
             prompt = _build_tool_runtime_prompt(
@@ -4385,8 +4389,6 @@ def run_tool_runtime_agent(
             )
             prompt = _append_decision_fact_prompt(prompt, dispatch_ctx=dispatch_ctx,
                                                   patient_report_bound=patient_report_bound)
-            if material_runtime is not None:
-                prompt = system_prompt + material_runtime.prompt()
             from app.services.result_display import display_instruction, display_from_version, is_check_contract
             result_schema = _load_version_meta_object(version_meta, "output_schema") or {}
             if is_check_contract(result_schema.get('result_contract') or {}) and (not patient_report_bound or record_skill_loop):
@@ -5158,9 +5160,6 @@ def run_tool_runtime_agent(
                             empty_tool_repeats.clear()
                         if not budget_stop_reason and decision_session.needs_submission() and not decision_collection.current:
                             budget_stop_reason = 'decision_collection_stalled'
-                    if material_runtime is not None:
-                        round_tool_schemas = material_runtime.next_tools(round_tool_schemas)
-                        effective_llm_kwargs['force_tool'] = True
                     if not budget_stop_reason:
                         budget_stop_reason = loop_budget.stop_reason(messages, round_tool_schemas, effective_llm_kwargs)
                     if not budget_stop_reason and round_tool_schemas and counters.tool_calls_executed >= max_steps:
@@ -5964,8 +5963,7 @@ def run_tool_runtime_agent(
                     current_tool = tool_calls[0].get('function', {})
                     _tc_sig = json.dumps(
                         {"n": current_tool.get("name"),
-                         "a": (response.get("parsed_tool_args") or [current_tool.get("arguments")])[0],
-                         **({'position': material_runtime.tool_position(current_tool.get('name'))} if material_runtime else {})},
+                         "a": (response.get("parsed_tool_args") or [current_tool.get("arguments")])[0]},
                         sort_keys=True,
                     )
                     if _tc_sig == counters._last_tc_sig:
@@ -6348,8 +6346,6 @@ def run_tool_runtime_agent(
                         )
                     if getattr(dispatch_ctx, 'general_text_delivery', None) is not None:
                         dispatch_ctx.general_text_delivery.returned(tool_name, tool_payload, tool_args)
-                    if material_runtime is not None:
-                        material_runtime.returned(tool_name, tool_payload, tool_args)
                     model_payload = _model_tool_payload(runtime_tool_set, tool_name, tool_payload)
                     if (tool_name == 'append_table_rows' and tool_payload.get('ok')
                             and not (items_contract is not None and items_contract['object_collection'] == 'table_objects')):
@@ -6514,8 +6510,6 @@ def run_tool_runtime_agent(
                         }
                     )
 
-                if material_runtime is not None and material_runtime.finished:
-                    break
                 if decision_state.enabled and decision_state.terminal:
                     continue
 
@@ -6613,20 +6607,6 @@ def run_tool_runtime_agent(
                 if not patient_report_bound or record_skill_loop:
                     budget_stop_reason = "model_attempt_cap" if section_active else "max_rounds"
 
-            if material_runtime is not None:
-                if _general_run_cancel_requested(host_conn, run_id):
-                    return _cancelled_result()
-                if material_runtime.candidate is None and material_runtime.observer.sources():
-                    closing = loop_budget.finalize(messages, call_model=_call_llm_with_tools,
-                        kwargs={**llm_kwargs, 'source_context': llm_source_context},
-                        reason=budget_stop_reason or 'submission_missing', preserve_partial_output=True,
-                        submission_tools=material_runtime.submission_tools(tool_schemas),
-                        submit_tool=lambda args: material_runtime.submit(args), max_submission_rounds=1,
-                        submission_instruction='只调用 submit_file_result，提交已有原文支持的结果。')
-                    trace_steps.append({'tool': 'tool_loop_finalize', **closing['audit']})
-                result = material_runtime.finish(steps=trace_steps, warnings=warnings, stop_reason=budget_stop_reason)
-                emit('completed', 'done', '已核对结果出处')
-                return result
             if section_active and budget_stop_reason:
                 table_output_stop_reason = table_output_stop_reason or budget_stop_reason
             decision_closing = decision_session is not None and decision_session.needs_submission()
