@@ -723,9 +723,9 @@ async def start_attempt(conn, *, root_id, actor, **payload):
         validate(conn, basis, attempt, user_id=user_id, is_admin=is_admin)
     material = _resolve_material(conn, ws, adapter, attempt['material'], user_id=user_id)
     launch = getattr(adapter, 'preview_launch_kwargs', None)
-    launch_kwargs = launch(ws, attempt, material) if launch else {
+    launch_kwargs = launch(ws, attempt, material, user_id=user_id) if launch else {
         'expected_material_revision': material.get('source_revision')}
-    if set(launch_kwargs) - {'expected_material_revision', 'table_object_binding'}:
+    if set(launch_kwargs) - {'expected_material_revision', 'workspace_material_binding'}:
         raise forms.AuthoringFormError('workspace_material_invalid', 422)
     author_text = source.authoring_entry.original_text
     if effective_text := getattr(adapter, 'effective_author_text', None):

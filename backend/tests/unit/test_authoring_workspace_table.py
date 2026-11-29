@@ -31,6 +31,7 @@ class WorkspaceTableTests(unittest.TestCase):
 
     def test_common_studio_read_checks_the_private_table_receipt(self):
         from app.services import authoring_workspace_identity as identity, skill_run_router_service as router
+        from app.services import workspace_material_binding as bindings
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory, 'rows.xlsx')
@@ -44,19 +45,37 @@ class WorkspaceTableTests(unittest.TestCase):
             ws = dict(root_id='root', adapter_key=table.KEY, attempts={}, materials={})
             material = table._save_selection(ws, dict(file_id=file_id, file_hash=prepared['file_hash'], mapping=mapping,
                 rows=frozen['row_indices'], object_hash=table.digest(frozen), policy_hash=table.digest(policy)), 'primary')
-            attempt = dict(purpose='initial', source_draft_id='private', run_id='run', version_id='v1',
+            attempt = dict(purpose='initial', source_draft_id='private', run_id='run', version_id='v1', skill_id='skill',
                            material=material, shape={'policy': policy})
             ws['attempts']['reserved'] = attempt
-            binding = table.preview_launch_kwargs(ws, attempt, material)['table_object_binding']
+            binding = table._legacy_trial_binding(ws, attempt, material)
+            package = table.preview_launch_kwargs(ws, attempt, material, user_id='author')['workspace_material_binding']
             run = dict(run_id='run', skill_id='skill', skill_version_id='v1', user_id='author', run_purpose='studio_eval',
                        skill_version_snapshot_json={'_workspace_root_id': 'root'}, options_json={'_table_object_binding': binding})
-            root = dict(owner_user_id='author', workspace=ws, attempts=[attempt])
+            root = dict(owner_user_id='author', state='applied', workspace=ws, attempts=[attempt])
             with patch.object(router, 'check_object_read_access', return_value=None), \
                     patch('app.services.skill_reference_scope_service.assert_workspace_trial_file_access'), \
                     patch.object(identity, 'fetch_one', return_value={**run}), patch.object(identity, 'version_root', return_value=root), \
                     patch.object(table, 'fetch_one', return_value=run), patch.object(table, '_read', return_value=prepared) as read:
                 self.assertIsNone(router.studio_run_read_error(None, run, user_id='author', role='member'))
                 read.assert_called_once_with(None, file_id, mapping, 'author')
+                launch = dict(skill_id='skill', version={'skill_version_id': 'v1'}, run_id='run',
+                    user_id='author', run_purpose='studio_eval', reserved_run_id='run', input_files=[],
+                    supplementary_files=[])
+                self.assertEqual(bindings.validate_trial_launch(None, package, **launch), (True, {bindings.LEGACY_KEY: binding}))
+                for changed in ({'input_files': ['other']}, {'supplementary_files': ['other']},
+                                {'reserved_run_id': None}, {'run_purpose': 'production_review'}, {'user_id': 'other'}):
+                    with self.subTest(changed=changed), self.assertRaises(ValueError):
+                        bindings.validate_trial_launch(None, package, **{**launch, **changed})
+                for field in ('adapter', 'purpose', 'run_id', 'actor_id', 'skill_id', 'version_id', 'root_id',
+                              'source_id', 'attempt_key', 'selection_digest', 'private'):
+                    with self.subTest(field=field), self.assertRaises(ValueError):
+                        bindings.validate_trial_launch(None, {**package, field: 'changed'}, **launch)
+                run['options_json'][bindings.KEY] = package
+                self.assertIsNone(router.studio_run_read_error(None, run, user_id='author', role='member'))
+                run['options_json'][bindings.KEY] = {**package, 'selection_digest': 'bad'}
+                self.assertEqual(router.studio_run_read_error(None, run, user_id='author', role='member'), 'not_found')
+                run['options_json'][bindings.KEY] = package
                 read.side_effect = AuthoringFormError('FILE_NOT_FOUND')
                 self.assertEqual(router.studio_run_read_error(None, run, user_id='author', role='member'), 'not_found')
                 self.assertIsNone(router._run_reader_error(None, {**run, 'run_purpose': 'production_review'},

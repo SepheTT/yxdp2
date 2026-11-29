@@ -892,6 +892,9 @@ def _audience_result_view(value, *, technical, reader):
 
 
 def result_reader_view(value, *, role, reader=True):
+    from app.services.workspace_material_binding import public_payload
+
+    value = public_payload(value)
     if reader:
         value = reader_explanations(value)
     technical = role == 'admin'

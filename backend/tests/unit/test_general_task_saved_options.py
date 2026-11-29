@@ -78,6 +78,20 @@ class SavedOptionsDispatch(unittest.TestCase):
         restored['_table_object_binding']['item_key'] = 'changed'
         self.assertEqual(row['options_json']['_table_object_binding']['item_key'], 'original')
 
+    def test_host_material_keys_are_private_and_resume_only_from_storage(self):
+        from app.services.skill_result_view_service import result_reader_view
+        from app.services.workspace_material_binding import KEY, LEGACY_KEY
+
+        request = {KEY: 'injected', LEGACY_KEY: 'injected', 'options': [
+            {KEY: 'injected', LEGACY_KEY: 'injected', 'public_value': 'retained'}]}
+        public = {'options': [{'public_value': 'retained'}]}
+        self.assertEqual(tasks.build_inputs_snapshot(options=request)['options'], public)
+        self.assertEqual(result_reader_view({'trace': request}, role='admin', reader=False), {'trace': public})
+        restored = tasks._load_saved_run_options(dict(options_json={KEY: {'saved': True}}),
+            run_id='r', version_id='v', runtime_options=request)
+        self.assertEqual(restored, {**public, KEY: {'saved': True}})
+        self.assertEqual(request[KEY], 'injected')
+
 
 class AsyncSavedOptionsPG(unittest.TestCase):
     setUpClass = classmethod(fixture.PacketV2PG.setUpClass.__func__)
@@ -119,8 +133,11 @@ class AsyncSavedOptionsPG(unittest.TestCase):
                          can_run=True, skill=self.skill, version=self.version)), \
                      patch.object(tasks._EXECUTOR, 'submit') as submit:
                     launched = tasks._create_general_task_internal(conn, dict(
-                        skill_id=self.sid, options=dict(_table_object_binding={'forged': True}),
-                        general_input=dict(encounter=dict(encounter_id=self.eid, version_id=self.vid))),
+                        skill_id=self.sid, options=dict(_table_object_binding={'forged': True},
+                            _workspace_material_binding={'forged': True},
+                            options={'_workspace_material_binding': {'forged': True}}),
+                        general_input=dict(encounter=dict(encounter_id=self.eid, version_id=self.vid),
+                            _workspace_material_binding={'forged': True})),
                         user_id=self.owner, is_admin=True, skill_version_id=self.version_id)
                 fn, run_id, payload, version = submit.call_args.args
                 self.assertEqual(run_id, launched['run_id'])
@@ -133,6 +150,8 @@ class AsyncSavedOptionsPG(unittest.TestCase):
                     row = conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (run_id,)).fetchone()
                 self.assertEqual(row['status'], 'success', row['error_text'])
                 self.assertNotIn('_table_object_binding', json.loads(row['options_json']))
+                self.assertNotIn('_workspace_material_binding', row['options_json'])
+                self.assertNotIn('_workspace_material_binding', row['inputs_json'])
                 self.assertGreater(len(self.requests), 0)
                 ordinary_route.assert_not_called()
                 report = json.loads(row['output_object_json'])

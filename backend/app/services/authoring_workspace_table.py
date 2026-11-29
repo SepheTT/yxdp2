@@ -16,6 +16,7 @@ from app.services.authoring_annotation_service import locate_quote
 from app.services.authoring_form_service import AuthoringFormError
 from app.services.check_items_contract import ItemIdentityError, normalize_required_reference_tools
 from app.services.skill_reference_scope_service import digest
+from app.services import workspace_material_binding as bindings
 
 KEY = 'table-checking'
 POLICY_KEY = 'table_input_policy'
@@ -509,14 +510,32 @@ def build_preview_request(version, material):
     return dict(inputs={fields[0]['key']: '按已确认的原表行组执行本次检查。'}, input_files=[])
 
 
-def preview_launch_kwargs(ws, attempt, material):
+def _legacy_trial_binding(ws, attempt, material):
     receipt = ws['adapter_materials'][material['material_id']]
     if receipt['policy_hash'] != digest(attempt['shape']['policy']):
         raise AuthoringFormError('workspace_material_mapping_changed', 409)
     key = next(key for key, reserved in ws['attempts'].items() if reserved['run_id'] == attempt['run_id'])
-    return dict(table_object_binding=dict(kind='workspace_trial', root_id=ws['root_id'], attempt_key=key,
+    return dict(kind='workspace_trial', root_id=ws['root_id'], attempt_key=key,
         source_id=attempt['source_draft_id'], run_id=attempt['run_id'], version_id=attempt['version_id'],
-        selection_id=material['material_id'], object_hash=receipt['object_hash']))
+        selection_id=material['material_id'], object_hash=receipt['object_hash'])
+
+
+def preview_launch_kwargs(ws, attempt, material, *, user_id):
+    legacy = _legacy_trial_binding(ws, attempt, material)
+    return dict(workspace_material_binding=bindings.trial_binding(
+        ws, attempt, material, actor_id=user_id, attempt_key=legacy['attempt_key'], private=legacy))
+
+
+def validate_preview_material_binding(conn, ws, attempt, binding, *, user_id, input_files, supplementary_files):
+    if input_files or supplementary_files:
+        raise ValueError('check_items_table_binding_invalid')
+    try:
+        material, _, _, _ = _selection(conn, ws, attempt['material'], user_id)
+        if preview_launch_kwargs(ws, attempt, material, user_id=user_id)['workspace_material_binding'] != binding:
+            raise ValueError('binding')
+    except (KeyError, TypeError, ValueError, HTTPException, AuthoringFormError) as exc:
+        raise ValueError('check_items_table_binding_invalid') from exc
+    return True, {bindings.LEGACY_KEY: binding['private']}
 
 
 def frozen_run_source(conn, run_id, binding, *, user_id=None, is_admin=False):
@@ -524,8 +543,9 @@ def frozen_run_source(conn, run_id, binding, *, user_id=None, is_admin=False):
 
     run = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (run_id,))
     try:
+        options = loads_json((run or {}).get('options_json'), {}) or {}
         if (not isinstance(binding, dict) or not run or run['run_purpose'] != 'studio_eval' or run.get('parent_run_id')
-                or binding != (loads_json(run['options_json'], {}) or {}).get('_table_object_binding')
+                or binding != options.get(bindings.LEGACY_KEY)
                 or user_id is not None and user_id != run['user_id'] and not is_admin):
             raise ValueError('run')
         version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
@@ -540,7 +560,10 @@ def frozen_run_source(conn, run_id, binding, *, user_id=None, is_admin=False):
         material, receipt, inputs, obj = _selection(conn, ws, attempt['material'], run['user_id'])
         if user_id and user_id != run['user_id'] and 'file_id' in receipt:
             _read(conn, receipt['file_id'], receipt['mapping'], user_id)
-        if preview_launch_kwargs(ws, attempt, material)['table_object_binding'] != binding:
+        if _legacy_trial_binding(ws, attempt, material) != binding:
+            raise ValueError('binding')
+        if bindings.KEY in options and options[bindings.KEY] != preview_launch_kwargs(
+                ws, attempt, material, user_id=run['user_id'])['workspace_material_binding']:
             raise ValueError('binding')
         return dict(inputs=inputs), obj
     except (KeyError, TypeError, ValueError, HTTPException, AuthoringFormError) as exc:

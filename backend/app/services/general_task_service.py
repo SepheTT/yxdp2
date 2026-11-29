@@ -548,10 +548,11 @@ def _load_saved_run_options(row, *, run_id, version_id, runtime_options=None):
     from app.services.material_blocks.record_writing import (
         GENERATION_MODE_OPTION, OPTIONAL_MISSING_CHECK_OPTION, SEMANTIC_REVIEW_OPTION,
     )
+    from app.services.workspace_material_binding import public_payload
     # Continuations add workflow inputs/resume flags only to their internal
     # dispatch payload. Frozen run state must still come exclusively from DB.
-    options = deepcopy(runtime_options) if isinstance(runtime_options, dict) else {}
-    for key in ('_packet_execution', '_object_scope', '_table_object_binding',
+    options = deepcopy(public_payload(runtime_options)) if isinstance(runtime_options, dict) else {}
+    for key in ('_packet_execution', '_object_scope',
                 '_runtime_input_pool', '_workflow_runtime_limits', '_resume_attempts',
                 GENERATION_MODE_OPTION, OPTIONAL_MISSING_CHECK_OPTION, SEMANTIC_REVIEW_OPTION):
         options.pop(key, None)
@@ -576,6 +577,8 @@ def build_inputs_snapshot(
     inputs that were captured, even after input_text truncation or option
     sanitization at INSERT time.
     """
+    from app.services.workspace_material_binding import public_payload
+
     snapshot: dict[str, Any] = {
         "input_text": input_text or "",
         "input_files": list(input_files) if isinstance(input_files, (list, tuple)) else [],
@@ -583,7 +586,7 @@ def build_inputs_snapshot(
     }
     if extras:
         snapshot.update(extras)
-    return snapshot
+    return public_payload(snapshot)
 
 
 def _output_artifact_contract_from_version(version: dict[str, Any]) -> dict[str, Any] | None:
@@ -1170,6 +1173,8 @@ def _create_general_task_internal(
 
     resource_workflow = False
     batch_marker = None
+    from app.services.workspace_material_binding import public_payload
+    payload = public_payload(payload)
     raw_inputs = payload.get("general_input") or {}
     text_inputs, encounter_input = parse_input(
         conn, version, raw_inputs, user_id=user_id,
@@ -1311,10 +1316,8 @@ def _create_general_task_internal(
         from app.services.skill_reference_scope_service import reject_external
         reject_external(task_options)
         # Host-owned run state/bindings never seed another run from a request.
-        for key in ('_runtime_input_pool','_workflow_runtime_limits','_resume_attempts','_table_object_binding'):
+        for key in ('_runtime_input_pool','_workflow_runtime_limits','_resume_attempts'):
             task_options.pop(key,None)
-        if isinstance(task_options.get('options'), dict):
-            task_options['options'] = {k: v for k, v in task_options['options'].items() if k != '_table_object_binding'}
         task_options.pop("label_catalog_scope", None)
         task_options["_match_method"] = skill_match_method
         from app.services.skill_reference_scope_service import freeze as freeze_references
@@ -1889,6 +1892,8 @@ def run_skill_sync(
     _ensure_skill_runs_create_accept()
     frozen_row = None
     from app.services.per_check_packet_contract import reject_external_packet_options
+    from app.services.workspace_material_binding import HOST_KEYS, LEGACY_KEY, public_payload
+    general_input = public_payload(general_input)
     if not frozen_encounter_run_id and not frozen_record_object_run_id:
         # Existing queued runs carry host-owned options from the launch API.
         persisted = fetch_one(conn, 'SELECT options_json FROM general_runs WHERE run_id=%s', (run_id_override,)) if run_id_override and any(k in (options_override or {}) for k in ('_packet_execution','_object_scope')) else None
@@ -2025,7 +2030,18 @@ def run_skill_sync(
         has_bundle = bool(version.get("bundle_root_path"))
         bound_files_snapshot = None
         from app.services.skill_reference_scope_service import freeze as freeze_references
-        options_override = dict(options_override or {})
+        child_binding = (options_override or {}).get(LEGACY_KEY)
+        options_override = public_payload(options_override or {})
+        if (parent_run_id and isinstance(child_binding, dict)
+                and child_binding.get('parent_run_id') == parent_run_id and child_binding.get('item_key')):
+            from app.services.user_table_review import PROFILE
+
+            if fetch_one(conn, '''SELECT 1 FROM workflow_v2_iteration_items AS item
+                JOIN general_runs AS parent ON parent.run_id = item.parent_run_id
+                WHERE item.parent_run_id=%s AND item.item_key=%s AND item.child_run_id=%s
+                  AND item.profile=%s AND parent.user_id=%s''',
+                (parent_run_id, child_binding['item_key'], run_id, PROFILE, user_id)):
+                options_override[LEGACY_KEY] = child_binding
         frozen_kb_doc_ids, reference_doc_ids = freeze_references(conn, skill_id=skill_id, version=version,
             user_id=user_id, is_admin=is_admin, run_purpose=effective_run_purpose, options=options_override,
             run_id=run_id, requested_scope=explicit_kb_scope)
@@ -2131,7 +2147,7 @@ def run_skill_sync(
         if existing:
             saved_options = _load_saved_run_options(existing,
                 run_id=run_id, version_id=version.get('skill_version_id'))
-            for key in ('_object_scope', '_packet_execution', '_table_object_binding'):
+            for key in ('_object_scope', '_packet_execution', *HOST_KEYS):
                 if key in saved_options:
                     options_override[key] = saved_options[key]
         else:

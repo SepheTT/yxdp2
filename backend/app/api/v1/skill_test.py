@@ -720,8 +720,9 @@ async def api_preview_saved_version(
 
 
 async def start_saved_version_preview(conn, skill_id, version_id, req, *, current_user, reserved_run_id=None,
-                                      expected_material_revision=None, table_object_binding=None):
+                                      expected_material_revision=None, workspace_material_binding=None):
     from app.services.skill_run_service import stream_skill_run, validate_inputs
+    from app.services.workspace_material_binding import public_payload
 
     skill = fetch_one(
         conn,
@@ -753,7 +754,8 @@ async def start_saved_version_preview(conn, skill_id, version_id, req, *, curren
             raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     # Studio-only host snapshot. Never trust a client-supplied historical identity.
     from app.services import decision_trial_authoring_service as decision_trials
-    options = dict(req.runtime_options or {})
+    req.inputs = public_payload(req.inputs)
+    options = public_payload(req.runtime_options or {})
     options.pop(decision_trials.SNAPSHOT_KEY, None)
     authoring_trial = options.pop('authoring_trial', None)
     if authoring_trial is not None:
@@ -792,7 +794,8 @@ async def start_saved_version_preview(conn, skill_id, version_id, req, *, curren
             run_purpose="studio_eval",
             **({"reserved_run_id": reserved_run_id, "expected_material_revision": expected_material_revision}
                if reserved_run_id else {}),
-            **({'table_object_binding': table_object_binding} if table_object_binding is not None else {}),
+            **({'workspace_material_binding': workspace_material_binding}
+               if workspace_material_binding is not None else {}),
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
