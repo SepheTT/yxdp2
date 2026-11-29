@@ -334,11 +334,11 @@ class Package:
         if (not candidates and allow_variants and not unresolved_name_notes(notes)
                 and not (row.get('approval_number') or row.get('ingredient_qualifier'))
                 and (not explicit_form or not form or norm(explicit_form) == norm(form))):
-            variant_route = route(row.get('route_raw') or row.get('route'))
+            variant_route = row.get('route_raw') or row.get('route')
             for variant_level, stem, variant_form in name_variants(base, form or explicit_form):
                 candidates = [p for p in self._names.get(stem, [])
                               if not unresolved_name_notes(name_form(p['generic_name'])[2])
-                              and variant_form_matches(variant_level, variant_form, p['_form'], variant_route)]
+                              and variant_form_matches(variant_form, p['_form'], variant_route)]
                 if candidates:
                     level = variant_level
                     break

@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
+from functools import lru_cache
 import json
 import re
 
@@ -11,6 +12,7 @@ from app.services.document_identity_extractor import digest, snapshot
 from app.services.document_file_identity_service import confirmation_state, file_matches_sql, automatic_review_sql
 from app.services.label_specification import specifications_match
 from app.services.patient_record_medication_vocabulary import strip_name_notes, normalize_width
+from app.services.terminology_vocabulary import load_seed, match_key, match_term
 
 _PURPOSE = ContextVar('host_confirmed_label_read', default=None)
 _LEGACY_MATCHING = ContextVar('legacy_label_matching', default=False)
@@ -60,6 +62,7 @@ INHALATION_FORMS = {
 }
 INHALATION_SUFFIXES = tuple(sorted(INHALATION_FORMS, key=len, reverse=True))
 INHALATION_ROUTE = {'吸入', '吸入给药', '经口吸入', '雾化', '雾化吸入', '吸入用', 'inhalation', 'nebulization'}
+_INJECTABLE_FORMS = {'注射用', '注射液', '注射剂', '注射用浓溶液'}
 
 
 @contextmanager
@@ -160,23 +163,33 @@ def route(value):
 
 def route_matches_form(form, requested_route):
     oral = form in {'片', '胶囊', '颗粒', '口服溶液', '口服液', '肠溶片', '肠溶胶囊', '缓释片', '分散片', '咀嚼片', '干混悬剂', '混悬液', '散剂', '散'}
-    injectable = form in {'注射用', '注射液', '注射剂', '注射用浓溶液'}
     return (not requested_route or requested_route == 'oral' and oral
-        or requested_route in {'iv', 'im', 'sc'} and injectable
+        or requested_route in {'iv', 'im', 'sc'} and form in _INJECTABLE_FORMS
         or not _LEGACY_MATCHING.get() and requested_route == 'inhalation' and norm(form) in INHALATION_FORMS)
 
 
-def variant_form_matches(level, form, candidate_form, requested_route):
-    if not candidate_form or (form and norm(form) != norm(candidate_form)):
+@lru_cache(maxsize=1)
+def _variant_route_seed():
+    return load_seed()
+
+
+def variant_form_matches(form, candidate_form, requested_route):
+    candidate_form = norm(candidate_form)
+    if not requested_route or not candidate_form or (form and norm(form) != candidate_form):
         return False
-    if requested_route == '肌肉注射':
-        requested_route = 'im'
-    if requested_route == '外用':
-        return norm(candidate_form) in {'乳膏', '软膏', '凝胶'}
-    if level == 'name_variant' and form and requested_route not in {'oral', 'iv', 'im', 'sc', 'inhalation'}:
-        # An opaque recorded use such as 泵入 cannot disprove the same form.
-        return True
-    return bool(form or requested_route) and route_matches_form(candidate_form, requested_route)
+    key = match_key(str(requested_route))
+    term = match_term(requested_route, 'route', _variant_route_seed())
+    if candidate_form in _INJECTABLE_FORMS:
+        # Both meanings of iv are compatible. Legacy record values outside the
+        # seed permit injectable classification without claiming an IV route.
+        return (term['status'] == 'matched' and term.get('is_injection', False)
+                or term['status'] == 'ambiguous' and set(term.get('candidates', ())) == {'iv_drip', 'iv_injection'}
+                or key in {'肌注', '皮下', '泵入', '封管', '管路冲洗'})
+    if key in {'外用', '涂患处'}:
+        return candidate_form in {'乳膏', '软膏', '凝胶'}
+    if key in INHALATION_ROUTE:
+        return candidate_form in INHALATION_FORMS
+    return term['status'] == 'matched' and route_matches_form(candidate_form, term['concept_id'])
 
 
 def unresolved_name_notes(notes):
@@ -231,7 +244,8 @@ def select(row, documents, preferences=None, hospital_id=None, *, variant=None):
     """Select against one spelling; negative cards are diagnostic metadata, never evidence."""
     request = product_input(row)
     if variant:
-        level, base, form = variant
+        _, base, form = variant
+        raw_route = row.get('route_raw') or row.get('route')
         request.update(generic_name=base, dosage_form=form)
         named = [d for d in documents if name_form(d['card']['product'].get('generic_name'))[0] == base]
     else:
@@ -253,7 +267,7 @@ def select(row, documents, preferences=None, hospital_id=None, *, variant=None):
             continue  # Approval number never erases a contradictory drug name.
         if variant:
             if (unresolved_name_notes(notes)
-                    or not variant_form_matches(level, request['dosage_form'], form, request['route'])):
+                    or not variant_form_matches(request['dosage_form'], form, raw_route)):
                 continue
         elif ((request['dosage_form'] and norm(request['dosage_form']) != norm(form))
               or (request['route'] and not route_matches_form(form, request['route']))):
@@ -404,28 +418,38 @@ def classification_variant(row, docs, prefs, hospital, incomplete=()):
     if (request['approval_number'] or request['notes'] or request['ingredient_qualifier'] or
             (named_form and norm(named_form) != norm(request['dosage_form']))):
         return None
-    for variant in name_variants(request['generic_name'], request['dosage_form']):
-        choice = select(row, docs, prefs, hospital, variant=variant)
-        level, base, form = variant
-        if not choice['candidates']:
-            def related_variant(card):
-                product = card['product']
-                name, inferred, notes = name_form(product.get('generic_name'))
-                candidate_form = canonical_form(product.get('dosage_form') or inferred)
-                return name == base and not unresolved_name_notes(notes) and variant_form_matches(
-                    level, form, candidate_form or form, request['route'])
+    variants = tuple(name_variants(request['generic_name'], request['dosage_form']))
+    if not variants:
+        return None
 
-            if any(d['reason'] == 'label_unconfirmed' and related_variant(d['card']) for d in docs):
-                choice['reason_codes'] = ['label_unconfirmed']
-            elif any(map(related_variant, incomplete)):
-                choice['reason_codes'] = ['label_catalog_identity_incomplete']
-            else:
-                continue
+    for variant in variants:
+        choice = select(row, docs, prefs, hospital, variant=variant)
+        if not choice['candidates']:
+            continue
+        level, _, _ = variant
         choice['variant_level'] = level
         if choice['selection_reason']:
             choice['selection_reason'] = level
         return choice
-    return None
+
+    bases = {name_family(base) for _, base, _ in variants}
+
+    def related_variant(card):
+        name, _, _ = name_form(card['product'].get('generic_name'))
+        stem = _LEADING_STRENGTH.sub('', name)
+        if stem != name:
+            stem, _, _ = name_form(stem)
+        return name_family(stem) in bases
+
+    # With no hospital card selected, an incomplete product need only establish
+    # the drug family to block package fallback.
+    if any(d['reason'] == 'label_unconfirmed' and related_variant(d['card']) for d in docs):
+        reason = 'label_unconfirmed'
+    elif any(related_variant(card) for card in incomplete):
+        reason = 'label_catalog_identity_incomplete'
+    else:
+        return None
+    return dict(selected=None, candidates=[], reason_codes=[reason], selection_reason=None)
 
 
 def freeze(conn, run_id, actor, rows):

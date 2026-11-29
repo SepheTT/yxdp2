@@ -174,21 +174,35 @@ class PackageTest(unittest.TestCase):
         self.write_source()
         package = self.package()
         for row in (
-                dict(name='5%合成甲注射液（含氯化钠）'),
-                dict(name='5%合成甲注射液（不含防腐剂）'),
-                dict(name='5%合成乙注射液'),
-                dict(name='10mg合成甲'),
-                dict(name='5%合成甲注射液', route='口服'),
-                dict(name='5%合成甲注射液', route='外用'),
-                dict(name='5%合成甲注射液', route='静滴', route_raw='口服')):
+                dict(name='5%合成甲注射液（含氯化钠）', route='静滴'),
+                dict(name='5%合成甲注射液（不含防腐剂）', route='静滴'),
+                dict(name='5%合成乙注射液', route='静滴'),
+                dict(name='10mg合成甲')):
             with self.subTest(row=row):
                 self.assertEqual(package.find(row, ['禁忌'], allow_variants=True),
                                  package.find(row, ['禁忌']))
         for row in (dict(name='10mg合成甲', route='静滴'),
-                    dict(name='5%合成甲注射液（集采）', route='肌肉注射'),
-                    dict(name='5%合成甲注射液', route='泵入')):
+                    dict(name='5%合成甲注射液（集采）', route='肌肉注射')):
             with self.subTest(row=row):
                 self.assertEqual(package.find(row, [], allow_variants=True)['selection']['level'], 'name_variant')
+
+    def test_variants_require_a_positively_compatible_route(self):
+        self.records = [self.record('1', '合成甲注射液', '通过'),
+                        self.record('2', '注射用合成乙', '通过')]
+        self.write_source()
+        package = self.package()
+        for name, level in (('5%合成甲注射液', 'name_variant'), ('5%合成乙注射液', 'form_variant')):
+            for route in ('静脉滴注', '静滴', '静注', 'iv', '肌注', '肌肉注射', '皮下', '泵入', '封管'):
+                with self.subTest(name=name, route=route):
+                    found = package.find(dict(name=name, route=route), [], allow_variants=True)
+                    self.assertEqual(found['selection'].get('level'), level)
+            for route in (None, '外用', '涂患处', '口服', '静滴后口服', '未知途径'):
+                with self.subTest(name=name, route=route):
+                    found = package.find(dict(name=name, route=route), ['成份'], allow_variants=True)
+                    self.assertEqual(found['reason_codes'], ['no_drug_label'])
+                    self.assertFalse(found['results'])
+        row = dict(name='5%合成甲注射液', route='静滴', route_raw='涂患处')
+        self.assertEqual(package.find(row, ['成份'], allow_variants=True), package.find(row, ['成份']))
 
     def test_missing_and_empty_qc_are_excluded(self):
         del self.records[0]['质检']
