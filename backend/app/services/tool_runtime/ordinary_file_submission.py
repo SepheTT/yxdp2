@@ -3,12 +3,19 @@ from collections import Counter, defaultdict
 from dataclasses import replace
 import hashlib
 import json
+import math
 
 from app.schemas.author_shape import AuthorShape
 from app.services.common_result_exit_service import seal_submission
 from app.services.skill_brief import digest
 
 SCHEMA = 'ordinary_file_result/v1'
+
+
+class InvalidSubmission(ValueError):
+    def __init__(self, *details):
+        super().__init__('ordinary_file_submission_invalid')
+        self.details = list(details)
 
 
 def _target(source, manifest):
@@ -75,8 +82,6 @@ def _source(reader, claim):
 
 def _claim(reader, value, field):
     reasons, citations = [], []
-    if not isinstance(value, dict) or set(value) != {field, 'citations'}:
-        return dict(state='blocked', reasons=['invalid_result_unit'], citations=[])
     submitted = value['citations']
     if isinstance(submitted, list) and 1 <= len(submitted) <= 15:
         for claim in submitted:
@@ -132,59 +137,169 @@ def _merged_ranges(ranges):
     return merged
 
 
+def submission_example(shape):
+    sentence = dict(text='<逐字可核的整理内容>',
+                    citations=[dict(source_ref='<本次已读的 source_ref>', quote='<逐字原句>')])
+    if shape.kind == 'row':
+        return dict(rows=[dict(cells={field.key: '<字段文本>' for field in shape.fields},
+                               citations=sentence['citations'])])
+    return dict(sections=[dict(key=section.key, paragraphs=[dict(sentences=[sentence])] if index == 0 else [])
+                          for index, section in enumerate(shape.sections)])
+
+
+def _keys(value, expected, field):
+    if not isinstance(value, dict):
+        return [dict(code='expected_object', field=field, received_type=type(value).__name__)]
+    missing, extra = sorted(expected - value.keys()), sorted(value.keys() - expected)
+    if missing or extra:
+        return [dict(code='unexpected_keys', field=field, missing_keys=missing, extra_keys=extra)]
+    return []
+
+
+def _blocked(reason, details, *, normalized=False):
+    result = dict(state='blocked', reasons=[reason], details=details, citations=[])
+    if normalized:
+        result['normalized'] = True
+    return result
+
+
+def _as_text(value):
+    if value is None:
+        return ''
+    if type(value) is int or (type(value) is float and math.isfinite(value)):
+        return str(value)
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return '、'.join(value)
+    return value
+
+
+def _text_issue(value, field):
+    if not isinstance(value, str):
+        return dict(code='expected_string', field=field, received_type=type(value).__name__)
+    if len(value) > 4000:
+        return dict(code='string_too_long', field=field, max_length=4000)
+    return None
+
+
+def _split_cells(cells, width):
+    if isinstance(cells, list) and cells:
+        if all(isinstance(item, dict) for item in cells):
+            return cells
+        if all(isinstance(item, list) and len(item) == width for item in cells):
+            # A square array can also be one positional row of string lists.
+            if len(cells) != width or any(not isinstance(item, str) for row in cells for item in row):
+                return cells
+    return None
+
+
+def _row(reader, raw, columns, labels, split):
+    normalized = split
+    cells = raw['cells']
+    if isinstance(cells, dict) and cells.keys() == labels.keys() and cells.keys() != set(columns):
+        cells = {labels[label]: value for label, value in cells.items()}
+        normalized = True
+    elif isinstance(cells, list):
+        if not split and cells and all(isinstance(item, list) and len(item) == len(columns) for item in cells):
+            return _blocked('invalid_result_row', [dict(code='nested_cells', field='cells',
+                received_type='list', expected='每行使用一个字段键对象，多行分别放入 rows')])
+        if len(cells) == len(columns):
+            cells = dict(zip(columns, cells))
+            normalized = True
+    details = _keys(cells, set(columns), 'cells')
+    if details:
+        if isinstance(cells, list):
+            details[0].update(expected='每行使用一个字段键对象，多行分别放入 rows')
+        return _blocked('invalid_result_row', details, normalized=normalized)
+    values = {key: _as_text(cells[key]) for key in columns}
+    normalized = normalized or any(values[key] is not cells[key] for key in columns)
+    details = [issue for key, value in values.items() if (issue := _text_issue(value, key))]
+    if not details and not any(value.strip() for value in values.values()):
+        details = [dict(code='empty_row', field='cells', expected='至少一个字段含非空文本')]
+    if details:
+        return _blocked('invalid_result_row', details, normalized=normalized)
+    result = _claim(reader, dict(raw, cells=values), 'cells')
+    if normalized:
+        result['normalized'] = True
+    return result
+
+
+def _sentence(reader, sentence):
+    details = _keys(sentence, {'text', 'citations'}, 'sentence')
+    if details:
+        return _blocked('invalid_result_sentence', details)
+    value = _as_text(sentence['text'])
+    normalized = value is not sentence['text']
+    issue = _text_issue(value, 'text')
+    if issue or not value.strip():
+        return _blocked('invalid_result_sentence', [issue or dict(code='empty_text', field='text')],
+                        normalized=normalized)
+    result = _claim(reader, dict(sentence, text=value), 'text')
+    if normalized:
+        result['normalized'] = True
+    return result
+
+
 def _units(reader, shape, payload):
-    if not isinstance(payload, dict):
-        raise ValueError('ordinary_file_submission_invalid')
+    container = 'rows' if shape.kind == 'row' else 'sections'
+    details = _keys(payload, {container}, 'submission')
+    if details:
+        raise InvalidSubmission(*details)
+    if not isinstance(payload[container], list):
+        raise InvalidSubmission(dict(code='expected_array', field=container,
+                                     received_type=type(payload[container]).__name__))
     if shape.kind == 'row':
         columns = [field.key for field in shape.fields]
+        if not columns:
+            raise InvalidSubmission(dict(code='row_shape_has_no_fields', field='cells'))
         labels = {field.label: field.key for field in shape.fields}
-        rows = payload.get('rows')
-        if set(payload) != {'rows'} or not isinstance(rows, list) or len(rows) > 100 or not columns:
-            raise ValueError('ordinary_file_submission_invalid')
-        for raw in rows:
-            cells = raw.get('cells') if isinstance(raw, dict) else None
-            if isinstance(cells, dict) and set(cells) == labels.keys() and set(cells) != set(columns):
-                cells = {labels[label]: value for label, value in cells.items()}
-            if isinstance(cells, list) and len(cells) == len(columns):
-                cells = dict(zip(columns, cells))
-            if isinstance(cells, dict):
-                cells = {key: str(value) if type(value) is int else value for key, value in cells.items()}
-            if (not isinstance(cells, dict) or set(cells) != set(columns)
-                    or any(not isinstance(value, str) or len(value) > 4000 for value in cells.values())
-                    or not any(value.strip() for value in cells.values())):
-                yield 'row', dict(state='blocked', reasons=['invalid_result_row'], citations=[])
-            else:
-                row = _claim(reader, {**raw, 'cells': cells}, 'cells')
-                if 'cells' in row:
-                    row['cells'] = {key: cells[key] for key in columns}
-                yield 'row', row
+        count = 0
+        for raw in payload['rows']:
+            details = _keys(raw, {'cells', 'citations'}, 'row')
+            split = None if details else _split_cells(raw['cells'], len(columns))
+            count += len(split) if split else 1
+            if count > 100:
+                raise InvalidSubmission(dict(code='too_many_rows', field='rows', max_items=100))
+            if details:
+                yield 'row', _blocked('invalid_result_unit', details)
+                continue
+            for cells in split or [raw['cells']]:
+                yield 'row', _row(reader, dict(raw, cells=cells), columns, labels, split is not None)
         return
-    sections = payload.get('sections')
+    sections = payload['sections']
     keys = [section.key for section in shape.sections]
-    if (set(payload) != {'sections'} or not isinstance(sections, list)
-            or any(not isinstance(section, dict) or set(section) != {'key', 'paragraphs'} for section in sections)
-            or [section['key'] for section in sections] != keys):
-        raise ValueError('ordinary_file_submission_invalid')
+    for index, section in enumerate(sections, 1):
+        details = _keys(section, {'key', 'paragraphs'}, 'section')
+        if details:
+            raise InvalidSubmission(*(dict(issue, section_index=index) for issue in details))
+    if [section['key'] for section in sections] != keys:
+        raise InvalidSubmission(dict(code='unexpected_section_keys', field='sections', expected_keys=keys))
     for section in sections:
         paragraphs = section['paragraphs']
-        if not isinstance(paragraphs, list) or len(paragraphs) > 60:
-            raise ValueError('ordinary_file_submission_invalid')
-        for paragraph in paragraphs:
-            sentences = paragraph.get('sentences') if isinstance(paragraph, dict) else None
-            if (not isinstance(sentences, list) or not 1 <= len(sentences) <= 40
-                    or set(paragraph) != {'sentences'}):
-                yield section['key'], dict(state='blocked', reasons=['invalid_result_paragraph'], citations=[])
+        if not isinstance(paragraphs, list):
+            raise InvalidSubmission(dict(code='expected_array', field='paragraphs',
+                section_key=section['key'], received_type=type(paragraphs).__name__))
+        if len(paragraphs) > 60:
+            raise InvalidSubmission(dict(code='too_many_paragraphs', field='paragraphs',
+                                         section_key=section['key'], max_items=60))
+        for index, paragraph in enumerate(paragraphs, 1):
+            details = _keys(paragraph, {'sentences'}, 'paragraph')
+            if not details:
+                sentences = paragraph['sentences']
+                if not isinstance(sentences, list):
+                    details = [dict(code='expected_array', field='sentences', received_type=type(sentences).__name__)]
+                elif not 1 <= len(sentences) <= 40:
+                    details = [dict(code='invalid_sentence_count', field='sentences', min_items=1, max_items=40)]
+            if details:
+                yield section['key'], _blocked('invalid_result_paragraph',
+                                               [dict(issue, paragraph_index=index) for issue in details])
                 continue
-            content = []
-            for sentence in sentences:
-                text = sentence.get('text') if isinstance(sentence, dict) else None
-                if not isinstance(text, str) or not text.strip() or len(text) > 4000:
-                    content.append(dict(state='blocked', reasons=['invalid_result_sentence'], citations=[]))
-                else:
-                    content.append(_claim(reader, sentence, 'text'))
+            content = [_sentence(reader, sentence) for sentence in sentences]
             citations = [item for sentence in content for item in sentence['citations']]
-            yield section['key'], dict(state='verified' if all(s['state'] == 'verified' for s in content) else 'manual_required',
-                sentences=content, citations=citations)
+            result = dict(state='verified' if all(s['state'] == 'verified' for s in content) else 'manual_required',
+                          sentences=content, citations=citations)
+            if any(sentence.get('normalized') for sentence in content):
+                result['normalized'] = True
+            yield section['key'], result
 
 
 def submit(reader, payload, *, version, shape):

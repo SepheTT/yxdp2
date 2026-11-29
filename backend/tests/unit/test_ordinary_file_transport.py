@@ -14,6 +14,7 @@ from app.services.chat_artifact_service import validate_knowledge_grounding
 from app.services.common_result_exit_service import verify_submission
 from app.services.knowledge_source_projection_service import HostReceiptRegistry
 from app.services.tool_runtime.document_delivery import DocumentDelivery
+from app.services.tool_runtime.ordinary_file_authoring import FileRuntime
 from app.services.tool_runtime.ordinary_file_delivery import NAME, OrdinaryFileDelivery
 from app.services.tool_runtime.ordinary_file_submission import coverage, submit
 from app.services.workspace_material_binding import KEY
@@ -197,3 +198,87 @@ class FileTransportTests(unittest.TestCase):
         self.assertEqual([row['state'] for row in rows], ['verified', 'manual_required', 'blocked'])
         self.assertEqual(rows[0]['cells'], {'item': '取原文', 'position': '1'})
         self.assertEqual(rows[1]['reasons'], ['quote_not_unique_in_source'])
+
+    def runtime(self, shape):
+        version = dict(self.version, output_schema={'author_shape': shape})
+        runtime = FileRuntime(self.material, self.manifest, version=version, run_id='run', check_access=lambda: None)
+        packet = runtime.read_next({})
+        runtime.returned(NAME, packet, {})
+        runtime.observer.input_sent([{'role': 'tool', 'content': json.dumps(packet)}])
+        return runtime, self.cite(packet['windows'][0])
+
+    def test_result_receipt_names_missing_extra_and_invalid_field_types(self):
+        runtime, citation = self.runtime(self.shape)
+        receipt = runtime.submit({'rows': [dict(cells=cells, citations=[citation]) for cells in (
+            {'unexpected': '值'}, {'item': {'nested': '值'}}, ['错误宽度', '多余值'], {'item': [True]})]})
+        first, second, third, fourth = [item['details'][0] for item in receipt['rejected']]
+        self.assertEqual((first['missing_keys'], first['extra_keys']), (['item'], ['unexpected']))
+        self.assertEqual((second['field'], second['received_type']), ('item', 'dict'))
+        self.assertEqual((third['received_type'], third['expected']), ('list', '每行使用一个字段键对象，多行分别放入 rows'))
+        self.assertEqual((fourth['field'], fourth['received_type']), ('item', 'list'))
+        example = receipt['example']['rows'][0]
+        self.assertEqual(example['cells'], {'item': '<字段文本>'})
+        self.assertNotIn(citation['quote'], json.dumps(receipt, ensure_ascii=False))
+        self.assertTrue(runtime.submit({'rows': [dict(cells={'item': '修正'}, citations=[citation])]})['confirmed'])
+        self.assertNotIn('example', runtime.submit({'rows': [dict(cells={'item': '修正'}, citations=[citation])]}))
+
+    def test_nested_rows_are_split_in_order_and_sources_remain_required(self):
+        runtime, citation = self.runtime(self.shape)
+        invalid_citation = dict(citation, quote='无法核对')
+        receipt = runtime.submit({'rows': [
+            dict(cells=[['第一行'], ['第二行']], citations=[citation]),
+            dict(cells=[{'item': '第三行'}, {'item': '第四行'}], citations=[invalid_citation]),
+        ]})
+        self.assertEqual((receipt['confirmed'], receipt['needs_review'], receipt['normalized']), (2, 2, True))
+        self.assertEqual([item['index'] for item in receipt['rejected']], [3, 4])
+        units = runtime.finish()['output_object']['units']
+        self.assertEqual([row['cells']['item'] for row in units if 'cells' in row], ['第一行', '第二行'])
+        self.assertTrue(all(row['normalized'] for row in units))
+
+    def test_scalar_and_string_list_normalization_leaves_empty_rows_blocked(self):
+        shape = dict(self.shape, fields=[*self.shape['fields'],
+            dict(key='count', label='数量', type='text'), dict(key='memo', label='备注', type='text')])
+        runtime, citation = self.runtime(shape)
+        receipt = runtime.submit({'rows': [dict(cells=cells, citations=[citation]) for cells in (
+            {'item': ['甲', '乙'], 'count': 1.5, 'memo': None},
+            {'item': ' ', 'count': None, 'memo': []},
+            [['一', '二', '三'], ['甲', '乙', '丙'], ['壹', '贰', '叁']],
+        )]})
+        self.assertEqual([row['details'][0]['code'] for row in receipt['rejected']], ['empty_row', 'nested_cells'])
+        first = runtime.finish()['output_object']['units'][0]
+        self.assertEqual(first['cells'], {'item': '甲、乙', 'count': '1.5', 'memo': ''})
+        self.assertTrue(first['normalized'])
+
+    def test_rows_limit_applies_after_splitting_and_bad_envelope_preserves_candidate(self):
+        runtime, citation = self.runtime(self.shape)
+        row = dict(cells={'item': '原候选'}, citations=[citation])
+        self.assertEqual(runtime.submit({'rows': [row]})['confirmed'], 1)
+        receipt = runtime.submit({'rows': [dict(cells=[['文本']] * 101, citations=[citation])]})
+        self.assertFalse(receipt['ok'])
+        self.assertEqual(receipt['rejected'][0]['details'][0]['code'], 'too_many_rows')
+        self.assertEqual(runtime.finish()['output_object']['units'][0]['cells'], row['cells'])
+
+    def test_section_receipt_pinpoints_sections_paragraphs_and_sentences(self):
+        shape = dict(kind='sections', sections=[dict(key='body', title='正文'), dict(key='notes', title='备注')])
+        runtime, citation = self.runtime(shape)
+        wrong_order = runtime.submit({'sections': [{'key': 'notes', 'paragraphs': []}]})
+        self.assertEqual(wrong_order['rejected'][0]['details'][0]['expected_keys'], ['body', 'notes'])
+        receipt = runtime.submit({'sections': [
+            dict(key='body', paragraphs=[dict(sentences='嵌套出错'), dict(sentences=[
+                dict(text=['甲', '乙'], citations=[citation]),
+                dict(text=None, citations=[citation]),
+                dict(text=False, citations=[citation]),
+                {'text': '缺少出处', 'extra': True},
+            ])]),
+            dict(key='notes', paragraphs=[]),
+        ]})
+        paragraph, sentences = receipt['rejected']
+        self.assertEqual((paragraph['section_key'], paragraph['details'][0]['paragraph_index']), ('body', 1))
+        self.assertEqual([(issue['sentence_index'], issue['code']) for issue in sentences['details']],
+                         [(2, 'empty_text'), (3, 'expected_string'), (4, 'unexpected_keys')])
+        self.assertEqual(sentences['details'][1]['received_type'], 'bool')
+        self.assertEqual(sentences['details'][2]['missing_keys'], ['citations'])
+        self.assertEqual(sentences['details'][2]['extra_keys'], ['extra'])
+        self.assertEqual([section['key'] for section in receipt['example']['sections']], ['body', 'notes'])
+        sentence = runtime.finish()['output_object']['units'][1]['sentences'][0]
+        self.assertEqual((sentence['text'], sentence['state'], sentence['normalized']), ('甲、乙', 'verified', True))
