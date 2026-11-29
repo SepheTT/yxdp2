@@ -1087,6 +1087,7 @@ def _create_general_task_internal(
     batch_trial: bool = False,
     refresh_source: bool | None = None,
     defer_batch_prepare: bool = False,
+    workflow_child: tuple[str, str] | None = None,
 ) -> dict:
     """Validate, persist queued run, and submit background execution.
 
@@ -1101,6 +1102,8 @@ def _create_general_task_internal(
     8. bound files check (deep_agent must have bound files)
     """
     _ensure_skill_runs_create_accept()
+    from app.services import managed_workflow, workspace_material_binding as materials
+    payload = materials.public_payload(payload)
     from app.services.per_check_packet_contract import reject_external_packet_options
     reject_external_packet_options(payload.get('options'))
     skill_id = payload.get("skill_id")
@@ -1123,7 +1126,16 @@ def _create_general_task_internal(
         raise ValueError(f"skill not found: {skill_id}")
 
     # Gate 3: active published
-    if batch_trial:
+    child_purpose = None
+    if workflow_child:
+        if not parent_run_id or not defer_execution or batch_trial or external_run_id:
+            raise ValueError('workspace_material_binding_invalid')
+        parent, _, version = managed_workflow.parent_step(conn, parent_run_id=parent_run_id,
+            node_id=workflow_child[0], user_id=user_id, lock=True, starting=True)
+        if (version['skill_id'], version['skill_version_id']) != (skill_id, skill_version_id):
+            raise ValueError('workspace_material_binding_invalid')
+        child_purpose = parent['run_purpose']
+    elif batch_trial:
         _assert_batch_trial_access(conn, skill, user_id, skill_version_id)
     else:
         _assert_skill_active_published(skill)
@@ -1141,8 +1153,8 @@ def _create_general_task_internal(
         prefetched_skill=skill,
         fetch_one_fn=fetch_one,
         fetch_all_fn=fetch_all,
-    ) if not batch_trial else {'can_run': True, 'skill': skill, 'version': fetch_one(conn,
-        'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s', (skill_id, skill_version_id))}
+    ) if not (batch_trial or workflow_child) else {'can_run': True, 'skill': skill, 'version': version if workflow_child else fetch_one(
+        conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s', (skill_id, skill_version_id))}
     if not policy.get("can_run"):
         reason = str(policy.get("reason") or "")
         if reason == "install_required":
@@ -1164,6 +1176,8 @@ def _create_general_task_internal(
     version = policy.get("version")
     if not version:
         raise ValueError("skill has no published version")
+    if not workflow_child:
+        managed_workflow.reject_independent_step(version)
 
     if batch_trial:
         from app.services.batch_check_service import fixed_batch_child
@@ -1185,8 +1199,6 @@ def _create_general_task_internal(
 
     resource_workflow = False
     batch_marker = None
-    from app.services.workspace_material_binding import public_payload
-    payload = public_payload(payload)
     raw_inputs = payload.get("general_input") or {}
     text_inputs, encounter_input = parse_input(
         conn, version, raw_inputs, user_id=user_id,
@@ -1309,6 +1321,8 @@ def _create_general_task_internal(
         if bound_files:
             bound_files_snapshot = freeze_bound_files_snapshot(bound_files)
 
+    actual_purpose = child_purpose or ('studio_eval' if batch_trial else 'production_review')
+
     def persist_queued_run():
         nonlocal batch_marker
         # Persist queued run
@@ -1331,18 +1345,21 @@ def _create_general_task_internal(
             task_options.pop(key,None)
         task_options.pop("label_catalog_scope", None)
         task_options["_match_method"] = skill_match_method
-        from app.services.workspace_material_binding import bind_formal_material
-
-        has_material = bind_formal_material(conn, version, task_options, run_id=run_id, user_id=user_id,
-            run_purpose='studio_eval' if batch_trial else 'production_review', input_files=payload.get('input_files') or [],
-            supplementary_files=payload.get('supplementary_files') or [], parent_run_id=parent_run_id, inputs=raw_inputs)
+        if workflow_child:
+            has_material = materials.bind_child_material(conn, version, task_options, run_id=run_id, user_id=user_id,
+                run_purpose=actual_purpose, input_files=payload.get('input_files') or [], parent_run_id=parent_run_id,
+                inputs=raw_inputs, node_id=workflow_child[0], object_key=workflow_child[1])
+        else:
+            has_material = materials.bind_formal_material(conn, version, task_options, run_id=run_id, user_id=user_id,
+                run_purpose=actual_purpose, input_files=payload.get('input_files') or [],
+                supplementary_files=payload.get('supplementary_files') or [], parent_run_id=parent_run_id, inputs=raw_inputs)
         if (runtime_mode == 'deep_agent' and not encounter_input and not has_material and not bound_files
                 and not runtime_files and not has_bundle and not frc.get('has_visible_samples') and not has_data_tables):
             raise ValueError('NO_BOUND_FILES')
         from app.services.skill_reference_scope_service import freeze as freeze_references
         frozen_kb_doc_ids, _ = freeze_references(conn, skill_id=skill_id, version=version,
-            user_id=user_id, is_admin=is_admin, run_purpose='studio_eval' if batch_trial else 'production_review', options=task_options,
-            run_id=run_id, requested_scope=explicit_kb_scope, candidate_trial=False)
+            user_id=user_id, is_admin=is_admin, run_purpose=actual_purpose, options=task_options,
+            run_id=run_id, requested_scope=explicit_kb_scope, candidate_trial=bool(workflow_child))
         task_options["kb_scope"] = {
             "doc_ids": list(dict.fromkeys(frozen_kb_doc_ids)),
             "collection_ids": [],
@@ -1376,7 +1393,7 @@ def _create_general_task_internal(
 
         from app.services.encounter_skill_run_launch import freeze_run
         with freeze_run(conn, run_id, encounter_input, version=version,
-                        expected_content_hash=expected_content_hash) if encounter_input else (
+                        expected_content_hash=expected_content_hash, workspace_child=bool(workflow_child)) if encounter_input else (
                             conn.transaction() if resource_workflow else nullcontext()):
             from app.services.launch_contract_service import freeze_encounter_supplements
             frozen_supplements = freeze_encounter_supplements(conn, version, payload.get("supplementary_files"),
@@ -1408,7 +1425,7 @@ def _create_general_task_internal(
                 file_role_context_snapshot=file_role_context_snapshot,
                 department_id=_dept_id,
                 visibility_scope="user",
-                run_purpose="studio_eval" if batch_trial else "production_review",
+                run_purpose=actual_purpose,
                 external_run_id=external_run_id,
                 runtime_origin=runtime_origin,
                 created_at=now,
@@ -1904,6 +1921,7 @@ def run_skill_sync(
     frozen_encounter_run_id: str | None = None,
     frozen_record_object_run_id: str | None = None,
     execution_check: Any | None = None,
+    workflow_child: tuple[str, str] | None = None,
 ) -> dict:
     """Synchronous skill execution with mandatory audit record.
 
@@ -1919,6 +1937,7 @@ def run_skill_sync(
     from app.services.per_check_packet_contract import reject_external_packet_options
     from app.services import workspace_material_binding as materials
     from app.services.workspace_material_binding import HOST_KEYS, LEGACY_KEY, public_payload
+    from app.services import managed_workflow
     general_input = public_payload(general_input)
     if not frozen_encounter_run_id and not frozen_record_object_run_id:
         # Existing queued runs carry host-owned options from the launch API.
@@ -1949,10 +1968,19 @@ def run_skill_sync(
         runtime_file_ids = loads_json(frozen_row.get('input_files_json'), []) or []
         run_id_override, parent_run_id = frozen_row['run_id'], frozen_row['parent_run_id']
         run_purpose = frozen_row['run_purpose']
-        lifecycle_enforcement = 'allow_non_active' if frozen_record_object_run_id and run_purpose == 'studio_eval' else 'active_published'
+        managed_frozen_child = materials.STEP_KEY in options_override
+        lifecycle_enforcement = 'allow_non_active' if managed_frozen_child or (
+            frozen_record_object_run_id and run_purpose == 'studio_eval') else 'active_published'
+    else:
+        managed_frozen_child = False
     effective_run_purpose = str(run_purpose or "").strip()
     if not effective_run_purpose:
         raise ValueError("run_purpose_required")
+    if workflow_child is None and not managed_frozen_child:
+        managed_workflow.reject_independent_step(version)
+    elif workflow_child is not None and (not parent_run_id or not run_id_override or frozen_row
+                                         or supplementary_files or host_artifact_input):
+        raise ValueError('workspace_material_binding_invalid')
     if lifecycle_enforcement == "active_published":
         skill_row = fetch_one(conn, "SELECT status, archived_at FROM skills WHERE skill_id = %s", (skill_id,))
         _assert_skill_active_published(skill_row)
@@ -1988,8 +2016,8 @@ def run_skill_sync(
     execution_protocol = _resolve_execution_protocol(version)
     now = utc_now_iso()
     run_id = run_id_override or str(uuid.uuid4())
-    managed = materials.declaration(version) is not None
-    material_run = materials.saved_row(conn, run_id) if managed and run_id_override else None
+    managed = materials.declaration(version) is not None or managed_workflow.definition(version) is not None
+    material_run = materials.saved_row(conn, run_id) if managed and run_id_override and not workflow_child else None
     if material_run:
         if ((material_run['user_id'], material_run['skill_id'], material_run['skill_version_id'], material_run['run_purpose'],
                 material_run.get('parent_run_id')) != (user_id, skill_id, version.get('skill_version_id'), effective_run_purpose, parent_run_id)
@@ -2069,7 +2097,7 @@ def run_skill_sync(
     else:
         has_bundle = bool(version.get("bundle_root_path"))
         bound_files_snapshot = None
-        from app.services.skill_reference_scope_service import freeze as freeze_references
+        from app.services import skill_reference_scope_service as references
         child_binding = (options_override or {}).get(LEGACY_KEY)
         options_override = public_payload(options_override or {})
         if (parent_run_id and isinstance(child_binding, dict)
@@ -2086,7 +2114,12 @@ def run_skill_sync(
                   AND (item.child_run_id IS NULL OR item.child_run_id=%s)''',
                 (parent_run_id, child_binding['item_key'], PROFILE, user_id, run_id, run_id)):
                 options_override[LEGACY_KEY] = child_binding
-        if material_run:
+        if workflow_child:
+            node_id, object_key = workflow_child
+            has_material = materials.bind_child_material(conn, version, options_override, run_id=run_id,
+                user_id=user_id, run_purpose=effective_run_purpose, parent_run_id=parent_run_id,
+                node_id=node_id, object_key=object_key, inputs=general_input or {}, input_files=runtime_file_ids or [])
+        elif material_run:
             saved = _load_saved_run_options(material_run, run_id=run_id, version_id=version.get('skill_version_id'))
             has_material = materials.read_binding(conn, material_run, user_id=user_id, version=version) is not None
             if not has_material:
@@ -2096,9 +2129,14 @@ def run_skill_sync(
             has_material = materials.bind_formal_material(conn, version, options_override, run_id=run_id,
                 user_id=user_id, run_purpose=effective_run_purpose, input_files=runtime_file_ids or [],
                 supplementary_files=supplementary_files or [], parent_run_id=parent_run_id, inputs=general_input)
-        frozen_kb_doc_ids, reference_doc_ids = freeze_references(conn, skill_id=skill_id, version=version,
-            user_id=user_id, is_admin=is_admin, run_purpose=effective_run_purpose, options=options_override,
-            run_id=run_id, requested_scope=explicit_kb_scope)
+        frozen_references = references.resume_trial(conn, run_id=run_id, skill_id=skill_id, version=version,
+            user_id=user_id, is_admin=is_admin, run_purpose=effective_run_purpose, parent_run_id=parent_run_id,
+            options=options_override) if run_id_override else None
+        if frozen_references is None:
+            frozen_references = references.freeze(conn, skill_id=skill_id, version=version,
+                user_id=user_id, is_admin=is_admin, run_purpose=effective_run_purpose, options=options_override,
+                run_id=run_id, requested_scope=explicit_kb_scope)
+        frozen_kb_doc_ids, reference_doc_ids = frozen_references
         if runtime_mode == "deep_agent":
             from app.services.general_agent_runtime_service import (
                 freeze_bound_files_snapshot,
@@ -2214,6 +2252,8 @@ def run_skill_sync(
         if existing:
             saved_snapshot = loads_json(existing.get('skill_version_snapshot_json'), {}) or {}
             version_snapshot['_unavailable_references'] = saved_snapshot.get('_unavailable_references', [])
+            if material_run is not None and saved_snapshot.get('_workspace_root_id'):
+                version_snapshot['_workspace_root_id'] = saved_snapshot['_workspace_root_id']
             from app.services.skill_rule_basis_service import BOUND_REFERENCES_KEY
             if BOUND_REFERENCES_KEY in saved_snapshot:
                 version_snapshot[BOUND_REFERENCES_KEY] = saved_snapshot[BOUND_REFERENCES_KEY]
@@ -3098,6 +3138,8 @@ def get_general_task(conn: Any, run_id: str, *, include_pinned_chat: bool = Fals
         readback = result_readback(conn, row, user_id=reader_user_id)
         if readback is not None:
             task.update(readback[0])
+            from app.services.workspace_workflow_result import mask_unavailable_record_metadata
+            mask_unavailable_record_metadata(task, readback[0]['output_object'])
     return task
 
 
@@ -5154,6 +5196,7 @@ def _call_llm_with_tools(
         loop_budget.admit(payload)
         if loop_budget.finalizing:
             attempts = 1
+    from app.services.runtime_limits import reserve_workspace_trial_attempt, settle_workspace_trial_attempt
     generation_params['max_tokens'] = payload.get('max_tokens')
     req_hash = request_hash(payload)
     material_budget = ACTIVE.get() if patient_record_run_id else None
@@ -5225,6 +5268,7 @@ def _call_llm_with_tools(
             resp = None
             started = time.monotonic()
             status_code: int | None = None
+            workspace_reservation = reserve_workspace_trial_attempt(target, payload, f'{logical_call_id}:{attempt}')
             try:
                 resp = guarded_post(client,
                     target.url, settings=settings, resolved=getattr(target, "resolved", None), api_base=getattr(target, "api_base", target.url),
@@ -5258,6 +5302,7 @@ def _call_llm_with_tools(
                             strip_think=settings.llm_reasoning_split,
                         )
                 except ToolCallProtocolError as exc:
+                    settle_workspace_trial_attempt(workspace_reservation, exc.usage)
                     record_chat_completion_attempt(
                         target,
                         logical_call_id=logical_call_id,
@@ -5302,6 +5347,7 @@ def _call_llm_with_tools(
                         ),
                     )
                     raise protocol_error from exc
+                settle_workspace_trial_attempt(workspace_reservation, parsed_response.get('usage'))
                 record_chat_completion_attempt(
                     target,
                     logical_call_id=logical_call_id,
@@ -7445,7 +7491,9 @@ def _call_packet_v2_json(messages, frozen, *, source_context, deadline, should_s
     from app.services.packet_v2_capacity import count_request, validate_count, payload_for, response_thinking_metadata
     from app.services.packet_v2_transport import fatal_reason, latch_stop, PacketRunStopped
     from app.services.packet_capacity import transport_slot
-    from app.services.runtime_limits import reserve_packet_attempt, settle_packet_attempt
+    from app.services.runtime_limits import (
+        reserve_packet_attempt, settle_packet_attempt, reserve_workspace_trial_attempt, settle_workspace_trial_attempt,
+    )
     from app.llm.provider_quota import ProviderQuotaExhausted
     from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET, ToolLoopBudgetExceeded
     from app.services.per_check_packet_contract import validate_packet_snapshot
@@ -7505,6 +7553,8 @@ def _call_packet_v2_json(messages, frozen, *, source_context, deadline, should_s
                         # Each attempt is a new input charge; no retry_reserved reuse.
                         loop.reserve_attempt(payload)
                     observe('opened')
+                    workspace_reservation = reserve_workspace_trial_attempt(target, payload, attempt_id,
+                        packet_count=receipt)
                     reservation = reserve_packet_attempt(target, payload, attempt_id, count_receipt=receipt)
                     try:
                         observe('reserved',reservation=reservation)
@@ -7527,6 +7577,7 @@ def _call_packet_v2_json(messages, frozen, *, source_context, deadline, should_s
                             loop.input_sent(payload['messages'])
                         body = response.json()
                         usage = body.get('usage', {}) if isinstance(body, dict) else {}
+                        settle_workspace_trial_attempt(workspace_reservation, usage)
                         if retrying_page:
                             admit()
                             if time.monotonic() >= hard_deadline:

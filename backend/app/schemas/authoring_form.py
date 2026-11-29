@@ -758,7 +758,14 @@ class FormDescribeOutput(BaseModel):
     material_input: MaterialInputSuggestion | None = None
 
 
+class WorkspaceMaterialOrganization(BaseModel):
+    model_config = {'extra': 'forbid'}
+    kind: Literal['one_file', 'document_parts', 'files_separate', 'files_together', 'ambiguous']
+    quote: str = Field(min_length=1, max_length=4000)
+
+
 class WorkspaceDescribeOutput(FormDescribeOutput):
     """The same understanding call can also suggest source-bound rule fields."""
     check_suggestions: list[CoreSuggestion] = Field(default_factory=list, max_length=10)
     preparations: list[FormPreparationSuggestion] = Field(default_factory=list, max_length=10)
+    material_organization: WorkspaceMaterialOrganization | None = None

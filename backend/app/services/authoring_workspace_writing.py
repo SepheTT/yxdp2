@@ -20,6 +20,8 @@ SOURCE_MARK = re.compile(r'【出处[：:][^】\n]*】')
 
 
 def identify(form, suggestion):
+    if (suggestion.get('batch_plan') or {}).get('object_kind') == 'encounter':
+        return None
     intent = suggestion.get('task_intent') or {}
     if (suggestion['processing'] != 'encounter' or suggestion['multi_step']
             or intent.get('kind') != 'writing'):

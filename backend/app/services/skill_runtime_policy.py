@@ -377,6 +377,10 @@ def resolve_runtime_policy(
     if not version:
         decision["reason"] = "no_published_version"
         return decision
+    from app.services.managed_workflow import private_step
+    if private_step(version) is not None:
+        decision['reason'] = 'no_published_version'
+        return decision
     if str(version.get("bundle_status") or "ready") != "ready" and not _verify_legacy_content_workflow(conn, version):
         decision["reason"] = "no_published_version"
         return decision

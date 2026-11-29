@@ -502,12 +502,19 @@ def catalog_requires_resources(candidate):
         for n in workflow.get('nodes', []) if isinstance(n, dict)))
 
 
-def assert_new_catalog_declarations(conn, payload, *, user_id=None, privileged=False, parent_skill_id=None):
+def assert_new_catalog_declarations(conn, payload, *, user_id=None, privileged=False, parent_skill_id=None,
+                                    workspace_version=None):
     """Write-side gate only. Never called when loading or running old versions."""
     dynamic = catalog_requires_resources(payload)
     catalog = build_runtime_capability_catalog(conn, user_id=user_id,
         role='admin' if privileged else 'member', include_resources=dynamic)
     errors = validate_catalog_selection(payload, catalog)
+    if workspace_version is not None:
+        from app.services.managed_workflow import validate_frozen
+
+        _, steps = validate_frozen(conn, workspace_version, user_id=user_id, lock=True)
+        exact_skills = {'workflow_skill_unavailable:' + step['skill_id'] for step in steps.values()}
+        errors = [error for error in errors if error not in exact_skills]
     from app.services.document_section_organize import qualified_definition, linked_child
     graph=payload.get('workflow_definition') or {}
     if parent_skill_id and qualified_definition(graph):

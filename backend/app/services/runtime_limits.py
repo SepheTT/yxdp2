@@ -8,11 +8,13 @@ are independent; a larger context does not multiply the cumulative allowance.
 from app.services.general_run_persistence import execute_run_write as execute
 
 from copy import deepcopy
+from contextvars import ContextVar
 import json
 import math
 
 QWEN_CAPACITY = dict(accepted_input_tokens=191239, effective_input_tokens=100000,
                      output_tokens=16384, source='runtime-limits-audit:2026-10-09:5.1; L7 56643 pass/113242 fail')
+ACTIVE_WORKFLOW_STEP = ContextVar('active_workflow_step', default=None)
 SINGLE_FILE_RUN_TOKEN_LIMIT = 260000
 STOP_LABELS = dict(input_cap='资料太多，超出一次能处理的量',
     findings_complete='已转为提交报告，检查覆盖范围仍需核对',
@@ -30,6 +32,7 @@ STOP_LABELS = dict(input_cap='资料太多，超出一次能处理的量',
     max_steps='本次检查已达到处理次数上限', max_rounds='本次检查已达到处理次数上限',
     model_attempt_cap='本次检查已达到处理次数上限', cancelled='本次检查已停止',
     user_cancelled='用户已停止本次检查', system_time_budget='系统因检查时间已用完而停止',
+    budget_exhausted='本次试跑已达到使用限额',
     finalize_output_truncated='收尾答复过长，未能完整保存',
     finalize_empty_output='本次未返回可保存的答复',
     provider_error='检查服务中途出错，未能继续检查',
@@ -205,6 +208,138 @@ def record_pool_usage(reservation, usage):
             '{_runtime_input_pool,actual_attempts}',to_jsonb((options_json::jsonb #>> '{_runtime_input_pool,actual_attempts}')::bigint+1))::text WHERE run_id=%s''',
             (charged,reservation['run_id']))
         conn.commit()
+
+
+def new_workspace_trial_budget():
+    return dict(max_run=120000, charges={}, stopped=False)
+
+
+def _workspace_budget_owner(conn, run_id):
+    from app.core.database import fetch_all, loads_json
+    from app.services.record_per_object_fanout import NODE, PROFILE
+    from app.services.workspace_material_binding import STEP_KEY, TRIAL_BUDGET_KEY
+
+    rows = fetch_all(conn, """
+        WITH RECURSIVE lineage AS (
+            SELECT run_id,parent_run_id,run_purpose,user_id,skill_id,skill_version_id,options_json
+            FROM general_runs WHERE run_id=%s AND run_purpose='studio_eval'
+            UNION
+            SELECT p.run_id,p.parent_run_id,p.run_purpose,p.user_id,p.skill_id,p.skill_version_id,p.options_json
+            FROM general_runs p JOIN lineage c ON p.run_id=c.parent_run_id
+        )
+        SELECT l.*, EXISTS (
+            SELECT 1 FROM workflow_v2_iteration_items item
+            WHERE item.child_run_id=l.run_id AND item.parent_run_id=l.parent_run_id
+              AND item.profile=%s AND item.iteration_node_id=%s
+        ) AS record_object
+        FROM lineage l
+        """, (run_id, PROFILE, NODE))
+    by_id = {row['run_id']: row for row in rows}
+    options = {row['run_id']: loads_json(row['options_json'], {}) or {} for row in rows}
+    roots = [row for row in rows if TRIAL_BUDGET_KEY in options[row['run_id']]]
+    if not roots and not any(STEP_KEY in value for value in options.values()):
+        return None
+    if len(roots) != 1 or roots[0]['parent_run_id']:
+        raise ValueError('workspace_budget_lineage_invalid')
+    root = roots[0]
+    if root['run_id'] == run_id:
+        return run_id, None
+    row = by_id[run_id]
+    direct = by_id.get(row['parent_run_id']) if row['record_object'] else row
+    if (len(rows) != (3 if row['record_object'] else 2)
+            or not direct or direct['parent_run_id'] != root['run_id']
+            or any(r['user_id'] != root['user_id'] or r['run_purpose'] != 'studio_eval' for r in rows)
+            or (row is not direct and any(row[k] != direct[k] for k in ('skill_id', 'skill_version_id')))):
+        raise ValueError('workspace_budget_lineage_invalid')
+    claim = options[direct['run_id']].get(STEP_KEY) or {}
+    if (claim.get('parent_run_id') != root['run_id'] or claim.get('run_id') != direct['run_id']
+            or not claim.get('node_id') or not claim.get('object_key')
+            or (row is not direct and options[run_id].get(STEP_KEY) != claim)):
+        raise ValueError('workspace_budget_lineage_invalid')
+    return root['run_id'], (claim['node_id'], claim['object_key'])
+
+
+def reserve_workspace_trial_attempt(target, payload, attempt_id, *, input_tokens=None, packet_count=None):
+    """Charge the admitted payload, or the Packet transport's validated count receipt."""
+    from app.core.database import dumps_json, fetch_one, get_conn, loads_json
+    from app.services.material_blocks.run_budget import estimate_tokens
+    from app.services.tool_loop_budget import ToolLoopBudgetExceeded
+    from app.services.workspace_material_binding import TRIAL_BUDGET_KEY
+
+    source = getattr(target, 'source_context', None) or {}
+    run_id = source.get('general_run_id')
+    if not run_id:
+        return None
+    with get_conn() as conn:
+        owner = _workspace_budget_owner(conn, run_id)
+        if not owner:
+            return None
+        parent_id, step = owner
+        row = fetch_one(conn, 'SELECT options_json FROM general_runs WHERE run_id=%s FOR NO KEY UPDATE', (parent_id,))
+        options = loads_json(row['options_json'], {})
+        pool = options[TRIAL_BUDGET_KEY]
+        if pool['stopped']:
+            raise ToolLoopBudgetExceeded('budget_exhausted')
+        step = step or ACTIVE_WORKFLOW_STEP.get() or (
+            source.get('workflow_node_id') or 'batch_summary', source.get('workflow_item_key') or 'root')
+        charges = pool['charges']
+        if attempt_id in charges:
+            raise ValueError('workspace_budget_attempt_already_reserved')
+        requested_input = (packet_count['input_upper_tokens'] if packet_count is not None
+                           else max(input_tokens or 0, estimate_tokens(payload)))
+        requested_output = (packet_count['output_reserve_tokens'] if packet_count is not None
+                            else payload.get('max_tokens'))
+        if (type(requested_input) is not int or requested_input < 0
+                or type(requested_output) is not int or requested_output <= 0):
+            raise ValueError('workspace_workflow_step_budget_unsupported')
+        reserved = requested_input + requested_output
+        if packet_count is not None and (packet_count['reserved_tokens'] != reserved
+                or type(payload.get('max_tokens')) is not int or not 0 < payload['max_tokens'] <= requested_output):
+            raise ValueError('workspace_workflow_step_budget_unsupported')
+        total = sum(charge['charged'] for charge in charges.values())
+        rejected = total + reserved > pool['max_run']
+        if rejected:
+            pool['stopped'] = True
+        else:
+            charges[attempt_id] = dict(step=step, run_id=run_id, charged=reserved, actual=False)
+        execute(conn, 'UPDATE general_runs SET options_json=%s WHERE run_id=%s', (dumps_json(options), parent_id))
+        conn.commit()
+    if rejected:
+        raise ToolLoopBudgetExceeded('budget_exhausted')
+    return parent_id, attempt_id
+
+
+def settle_workspace_trial_attempt(reservation, usage):
+    if not reservation or not isinstance(usage, dict):
+        return
+    prompt, completion = usage.get('prompt_tokens'), usage.get('completion_tokens')
+    if type(prompt) is not int or type(completion) is not int or prompt <= 0 or completion < 0:
+        return
+    from app.core.database import dumps_json, fetch_one, get_conn, loads_json
+    from app.services.workspace_material_binding import TRIAL_BUDGET_KEY
+
+    parent_id, attempt_id = reservation
+    with get_conn() as conn:
+        row = fetch_one(conn, 'SELECT options_json FROM general_runs WHERE run_id=%s FOR NO KEY UPDATE', (parent_id,))
+        options = loads_json(row['options_json'], {})
+        pool = options[TRIAL_BUDGET_KEY]
+        charge = pool['charges'][attempt_id]
+        if not charge['actual']:
+            charge.update(charged=prompt + completion, actual=True)
+            charges = pool['charges'].values()
+            if sum(item['charged'] for item in charges) > pool['max_run']:
+                pool['stopped'] = True
+            execute(conn, 'UPDATE general_runs SET options_json=%s WHERE run_id=%s', (dumps_json(options), parent_id))
+            conn.commit()
+
+
+def workspace_trial_budget_stopped(conn, run_id):
+    from app.core.database import fetch_one, loads_json
+    from app.services.workspace_material_binding import TRIAL_BUDGET_KEY
+
+    row = fetch_one(conn, 'SELECT options_json FROM general_runs WHERE run_id=%s', (run_id,))
+    options = loads_json((row or {}).get('options_json'), {}) or {}
+    return (options.get(TRIAL_BUDGET_KEY) or {}).get('stopped') is True
 
 
 def declared_checks(version):
@@ -516,6 +651,8 @@ def retry_block_reason(report, error_code=None):
     """A new attempt keeps the same materials; it cannot cure a size rejection."""
     report = report or {}
     codes = {error_code, (report.get('completion') or {}).get('stop_reason')}
+    if 'budget_exhausted' in codes:
+        return stop_label('budget_exhausted')
     for item in report.get('items') or []:
         if item.get('conclusion_code') == 'not_checked' or item.get('completion_state') == 'not_checked':
             codes.update(item_failure_codes(item))

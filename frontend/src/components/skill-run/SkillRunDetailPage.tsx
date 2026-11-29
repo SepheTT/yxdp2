@@ -4,6 +4,7 @@ import Link from "next/link";
 import {isPartialWritingCompletion} from '@/lib/check-result-completion';
 import { Button } from "@/components/ui/button";
 import { exportSectionsWord } from "@/components/result-view/AuthorResult";
+import { downloadBlob } from "@/lib/artifact-export";
 import { batchResultKind, runAgainHref, prepareRunAgain, exportRunExcel } from "./runResultActions";
 import { pairProcessCalls, runDuration } from "./runProcess";
 import {serviceInterrupted} from "@/lib/run-interruption";
@@ -19,6 +20,7 @@ import { normalizeRunReturnHref } from "@/lib/skill-studio-navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiRequestError,
+  downloadTableReview,
   type SkillRunDetail,
   type SkillRunProgressEvent,
   getUnifiedSkillRunDetail,
@@ -162,6 +164,7 @@ function SkillRunDetailContent({ runId }: SkillRunDetailPageProps): JSX.Element 
   }
 
   const batchKind = batchResultKind(detail);
+  const documentSections = (detail.analysis_result?.output_object as { kind?: string } | undefined)?.kind === "document_sections/v1";
   const resultFacts = detail.result_status_facts;
   const resultStatus = getRunResultStatus(detail);
   const active = resultStatus?.label === "进行中";
@@ -185,7 +188,10 @@ function SkillRunDetailContent({ runId }: SkillRunDetailPageProps): JSX.Element 
     if (!detail || exporting) return;
     setExporting(true); setExportError('');
     try {
-      if (format === "word") await exportSectionsWord(detail.run_id);
+      if (format === "word" && documentSections) {
+        const file = await downloadTableReview(detail.run_id, "docx");
+        downloadBlob(file, file.downloadFilename || "整理结果.docx");
+      } else if (format === "word") await exportSectionsWord(detail.run_id);
       else await exportRunExcel(detail.run_id, batchKind);
     }
     catch { setExportError('导出失败，请核对权限后重试。'); }
@@ -204,8 +210,8 @@ function SkillRunDetailContent({ runId }: SkillRunDetailPageProps): JSX.Element 
         operatorLabel={detail.operator_display_name} durationLabel={runDuration(elapsed)} active={active}
         statusSummary={batchKind ? '正在逐份处理材料' : runStages.packet_progress?.label || runStages.business_stages?.find(stage => stage.state === 'running')?.label || (current ? `正在${current.phase}` : '正在准备材料')}
         actions={<>
-          {(detail.result_view || batchKind) ? <Button variant="outline" disabled={exporting || !!batchKind && !batchReady} onClick={() => void exportResult("excel")}>导出 Excel</Button> : null}
-          {detail.result_view?.kind === 'sections' ? <Button variant="outline" disabled={exporting}
+          {(detail.result_view || batchKind || documentSections) ? <Button variant="outline" disabled={exporting || !!batchKind && !batchReady} onClick={() => void exportResult("excel")}>导出 Excel</Button> : null}
+          {detail.result_view?.kind === 'sections' || documentSections ? <Button variant="outline" disabled={exporting}
             onClick={() => void exportResult("word")}>导出 Word</Button> : null}
           {href ? <Button asChild variant="outline"><Link href={href} onClick={event => {
             try { prepareRunAgain(detail); }

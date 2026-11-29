@@ -1,8 +1,10 @@
 """Workspace lifecycle contracts through the production authoring endpoints."""
 from tests.support import test_env  # noqa: F401
 
+import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+import json
 from threading import Barrier
 import unittest
 from unittest.mock import patch
@@ -10,13 +12,20 @@ from uuid import uuid4
 
 from psycopg.types.json import Jsonb
 
+from app.api.v1 import skill_test
 from app.schemas.author_shape import AuthorShape, output_hash, shape_hash
+from app.schemas.auth import CurrentUser
 from app.schemas.authoring_form import AuthoringFormInput, WorkflowFormInput
 from app.services import authoring_form_service as forms
 from app.services import authoring_runtime_bridge as bridge
+from app.services import authoring_workspace_actions as actions
 from app.services import authoring_workspace_identity as identity
 from app.services import authoring_workspace_service as workspace
 from app.services import skill_service
+from app.services import authoring_workspace_workflow as workflow
+from app.services import workspace_material_binding as bindings
+from app.services import workflow_v2_iteration_store as ledger
+from app.services.general_workflow_v2_service import WORKFLOW_V2_PROOF_REQUIRED
 from app.services.authoring_workspace_adapters import ADAPTERS
 from app.services.workflow_form_service import create_return_context
 from tests.unit.authoring_workspace_contract_fixtures import CASES
@@ -36,6 +45,22 @@ class WorkspaceLifecycleContract(unittest.TestCase):
 
     def retirement(self, facts):
         raw = deepcopy(facts['form'])
+        if facts['code'] == 'editable_workflow':
+            form = WorkflowFormInput.model_validate(raw).model_dump(mode='json')
+            client = self.client()
+            created = client.post('/api/v1/general-authoring/forms', json={
+                'create_request_id': str(uuid4()), 'form': form})
+            self.assertEqual(created.status_code, 200, created.text)
+            saved = created.json()['data']
+            path = self.path(saved)
+            loaded = client.get(path).json()['data']
+            self.assertNotIn('legacy_authoring_read_only', loaded)
+            self.assertEqual(loaded['form']['authoring_entry']['original_text'], facts['message'])
+            updated = client.put(path, json={'expected_revision': loaded['revision'],
+                                            'form': {**form, 'name': '继续编辑的批量草稿'}})
+            self.assertEqual(updated.status_code, 200, updated.text)
+            self.assertEqual(client.get(path).json()['data']['form']['name'], '继续编辑的批量草稿')
+            return
         if 'author_shape' in raw:
             raw['author_shape_confirmation'] = {
                 'shape_hash': shape_hash(AuthorShape.model_validate(raw['author_shape'])),
@@ -191,14 +216,21 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
 
     def frozen_source(self, key, variant, facts):
         with self.connection() as conn:
-            saved = self.freeze(conn, key, variant=variant, text=facts['text'], shape=facts['shape'], reference=True)
+            saved = (self.freeze_workflow(conn, variant, facts, reserve_only=True) if key == workflow.KEY
+                     else self.freeze(conn, key, variant=variant, text=facts['text'], shape=facts['shape'], reference=True))
             version = self.version_row(conn, saved)
             root = identity.version_root(conn, version)
             attempt = root['attempts'][0]
             original, basis = workspace._exact_source(conn, root['workspace'], attempt,
                                                       user_id=self.user, is_admin=False)
-            self.assertEqual(original.authoring_entry.original_text, facts['text'])
-            self.assertEqual([member['file_id'] for member in basis['members']], [saved.reference])
+            if key == workflow.KEY:
+                self.assertEqual(original.authoring_entry.original_text, saved.original)
+                self.assertEqual(version['logic_notes'], saved.original)
+                self.assertEqual(bindings.declaration(version)['kind'], variant)
+                self.assertEqual(basis['members'], [])
+            else:
+                self.assertEqual(original.authoring_entry.original_text, facts['text'])
+                self.assertEqual([member['file_id'] for member in basis['members']], [saved.reference])
             conn.execute("""UPDATE authoring_form_drafts
                 SET form_json=jsonb_set(form_json,'{authoring_entry,original_text}',to_jsonb(%s::text))
                 WHERE form_draft_id=%s""", ('合成修改后的要求。', saved.root))
@@ -214,7 +246,8 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
 
     def release_anchor(self, key, variant, facts):
         with self.connection() as conn:
-            saved = self.freeze(conn, key, variant=variant, text=facts['text'], shape=facts['shape'])
+            saved = (self.freeze_workflow(conn, variant, facts) if key == workflow.KEY else
+                     self.freeze(conn, key, variant=variant, text=facts['text'], shape=facts['shape']))
             basis = self.version_row(conn, saved)
             row = forms._owned(conn, saved.root, self.user, for_update=True)
             ws = row['assist_json']['workspace']
@@ -236,10 +269,49 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
             if key == 'document-file':
                 self.assertTrue(ADAPTERS[key].assess_review(conn, saved.skill, saved.version, saved.run))
                 self.assertFalse(ADAPTERS[key].assess_review(conn, saved.skill, saved.version, unrelated))
+            if key == workflow.KEY:
+                self.assertTrue(workflow.assess_review(conn, saved.skill, saved.version, saved.run), saved.preview)
+                self.assertFalse(workflow.assess_review(conn, saved.skill, saved.version, unrelated))
+                self.workflow_release(conn, saved, basis)
+
+    def workflow_release(self, conn, saved, before):
+        row, state, _ = workspace._owned(conn, saved.root, self.user)
+        partial = deepcopy(state)
+        partial['attempts'][saved.request['request_key']]['execution_scope'] = 'partial'
+        workspace._write(conn, row, partial)
+        self.assertFalse(identity.allowed_review(conn, before, run_id=saved.run)[0])
+        conn.rollback()
+        snapshot = conn.execute('SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s',
+                                (saved.run,)).fetchone()['skill_version_snapshot_json']
+        for invalid in ({'execution_scope': 'partial'}, {'reused': ['synthetic-neighbour']}):
+            changed = json.loads(snapshot)
+            changed['workflow_v2_proof'].update(invalid)
+            conn.execute('UPDATE general_runs SET skill_version_snapshot_json=%s WHERE run_id=%s',
+                         (json.dumps(changed), saved.run))
+            with self.assertRaisesRegex(ValueError, WORKFLOW_V2_PROOF_REQUIRED.split(' — ', 1)[0]):
+                skill_service.publish_version(conn, saved.skill, saved.version, '合成发布',
+                    user_id=self.admin, is_admin=True, workspace_review_run_id=saved.run)
+            conn.rollback()
+            self.assertEqual(self.version_row(conn, saved), before)
+        self.publish_workflow(conn, saved)
+        published = self.version_row(conn, saved)
+        self.assertEqual(published['is_published'], 1)
+        skill_service.rollback_skill(conn, saved.skill, saved.version, user_id=self.admin, is_admin=True)
+        conn.commit()
+        self.assertEqual(self.version_row(conn, saved)['is_published'], 1)
+        changed = deepcopy(saved.graph)
+        changed['frozen_dependencies']['skills'][saved.node]['content_hash'] = 'changed'
+        conn.execute('UPDATE skill_versions SET compiled_dsl_json=%s WHERE skill_version_id=%s',
+                     (json.dumps(changed), saved.version))
+        with self.assertRaisesRegex(ValueError, 'workspace_workflow_step_drift'):
+            skill_service.rollback_skill(conn, saved.skill, saved.version, user_id=self.admin, is_admin=True)
+        conn.rollback()
+        self.assertEqual(self.version_row(conn, saved), published)
 
     def resume_reservation(self, key, variant, facts):
         with self.connection() as conn:
-            saved = self.freeze(conn, key, variant=variant, text=facts['text'], shape=facts['shape'])
+            saved = (self.freeze_workflow(conn, variant, facts, reserve_only=True) if key == workflow.KEY else
+                     self.freeze(conn, key, variant=variant, text=facts['text'], shape=facts['shape']))
             row = forms._owned(conn, saved.root, self.user, for_update=True)
             ws = row['assist_json']['workspace']
             ws['current'] = None
@@ -250,10 +322,12 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
             self.assertEqual(before['attempts'][0]['status'], facts['resume_status'])
             self.assertTrue(before['attempts'][0]['reserved'])
             self.assertTrue(before['attempts'][0]['active'])
-            self.assertEqual(before['attempts'][0]['request_key'], saved.request_key)
+            self.assertEqual(before['attempts'][0]['request_key'],
+                             saved.request['request_key'] if key == workflow.KEY else saved.request_key)
 
-        args = dict(root_id=saved.root, user_id=self.user, is_admin=False, request_key=saved.request_key,
-                    expected_workspace_revision=0, purpose='initial')
+        request = saved.request if key == workflow.KEY else dict(
+            root_id=saved.root, request_key=saved.request_key, expected_workspace_revision=0, purpose='initial')
+        args = dict(request, user_id=self.user, is_admin=False)
         both = Barrier(2)
 
         def resume():
@@ -271,19 +345,77 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
             after = forms.get_form(conn, form_draft_id=saved.root, user_id=self.user)['workspace']
             self.assertEqual(after, before)
             with self.assertRaisesRegex(forms.AuthoringFormError, 'workspace_request_conflict'):
-                workspace.reserve_attempt(conn, **{**args, 'expected_workspace_revision': 1})
+                workspace.reserve_attempt(conn, **{**args, 'expected_workspace_revision': args['expected_workspace_revision'] + 1})
             conn.rollback()
             cancelled = workspace.update_workspace(conn, root_id=saved.root, user_id=self.user,
-                expected_workspace_revision=after['workspace_revision'], cancel_reserved_key=saved.request_key)['workspace']
+                expected_workspace_revision=after['workspace_revision'], cancel_reserved_key=request['request_key'])['workspace']
             self.assertEqual(cancelled['attempts'][0]['status'], 'cancelled')
             self.assertFalse(cancelled['attempts'][0]['active'])
             self.assertIsNone(cancelled['current'])
             with self.assertRaisesRegex(forms.AuthoringFormError, 'workspace_attempt_superseded'):
                 workspace.reserve_attempt(conn, **args)
             conn.rollback()
-            late = workspace._advance(conn, saved.root, saved.request_key, {}, user_id=self.user, is_admin=False)
+            late = workspace._advance(conn, saved.root, request['request_key'], {}, user_id=self.user, is_admin=False)
             self.assertIsNone(late['current'])
             self.assertEqual(len(late['attempts']), 1)
+            if key == workflow.KEY:
+                self.workflow_partial_reservation(conn, variant, facts)
+
+    def workflow_partial_reservation(self, conn, variant, facts):
+        saved = self.freeze_workflow(conn, variant, facts)
+        actor = CurrentUser(self.user, 'member', '合成作者', 'offline')
+        identity = dict(user_id=self.user, is_admin=False)
+        base = dict(run_id=saved.run, version_id=saved.version)
+        _, state, _ = workspace._owned(conn, saved.root, self.user)
+        reviewed = workspace.update_workspace(conn, root_id=saved.root, **identity,
+            expected_workspace_revision=state['workspace_revision'], review_run_id=saved.run)['workspace']
+        self.assertEqual(reviewed['review_target'], base)
+        first = workflow.project_preview(saved.run, saved.preview)[0]
+        workspace.update_workspace(conn, root_id=saved.root, **identity,
+            expected_workspace_revision=reviewed['workspace_revision'], feedback_run_id=saved.run,
+            marks=[dict(mark_id=str(uuid4()), run_id=saved.run, unit_id=first['unit_id'],
+                        unit_digest=first['unit_digest'], text='只重跑这一项')])
+        _, state, _ = workspace._owned(conn, saved.root, self.user)
+        impact = workspace.revision_impact(conn, state, workflow, base, **identity)
+        args = dict(root_id=saved.root, base_version_id=saved.version, base_run_id=saved.run,
+                    expected_workspace_revision=state['workspace_revision'], purpose='revision',
+                    request_key=str(uuid4()), expected_impact_digest=impact['impact_digest'])
+        attempt = workspace.reserve_attempt(conn, **args, **identity)
+        self.assertEqual(attempt['execution_scope'], 'partial')
+        self.assertEqual(set(attempt['revision_plan']['reuse']), {saved.selection['objects'][1]['item_key']})
+        response, run_id = asyncio.run(workspace.start_attempt(conn, actor=actor, **args))
+        self.assertEqual((response.status_code, run_id), (200, attempt['run_id']))
+        self.deliver_workflow(conn, run_id, facts['text'])
+        first, sibling = ledger.items(conn, run_id)
+        self.assertIsNotNone(first['child_run_id'])
+        self.assertIsNone(sibling['child_run_id'])
+        self.assertEqual(sibling['status'], 'success')
+        preview = skill_test._project_saved_version_preview(conn, run_id, user_id=self.user, is_admin=False)
+        advanced = workspace._advance(conn, saved.root, args['request_key'], preview, **identity, reviewable=True)
+        self.assertEqual(advanced['current']['run_id'], run_id)
+        self.assertIsNone(advanced['review_target'])
+        self.assertFalse(advanced['review_eligible'])
+        conn.commit()
+        with self.assertRaisesRegex(forms.AuthoringFormError, 'workspace_review_target_changed'):
+            workspace.update_workspace(conn, root_id=saved.root, **identity,
+                expected_workspace_revision=advanced['workspace_revision'], review_run_id=run_id)
+        conn.rollback()
+        retry = workspace.reserve_attempt(conn, root_id=saved.root, **identity,
+            expected_workspace_revision=advanced['workspace_revision'], purpose='repeat', request_key=str(uuid4()),
+            base_run_id=run_id, base_version_id=advanced['current']['version_id'])
+        self.assertEqual(retry['execution_scope'], 'full')
+        replacement = self.workflow_material(conn, variant)
+        _, state, _ = workspace._owned(conn, saved.root, self.user)
+        action = dict(root_id=saved.root, base=None, expected_workspace_revision=state['workspace_revision'], **identity)
+        found = actions.execute_action(conn, action='inspect_workflow_material', request_id=str(uuid4()),
+                                       payload=replacement, **action)['result']
+        confirmed = actions.execute_action(conn, action='confirm_workflow_material', request_id=str(uuid4()),
+            payload=dict(replacement, slot='primary', selection_digest=found['selection_digest']), **action)['draft']['workspace']
+        swapped = workspace.reserve_attempt(conn, root_id=saved.root, **identity,
+            expected_workspace_revision=confirmed['workspace_revision'], purpose='material', request_key=str(uuid4()),
+            base_run_id=run_id, base_version_id=advanced['current']['version_id'])
+        self.assertEqual(swapped['execution_scope'], 'full')
+        self.assertNotEqual(swapped['material'], retry['material'])
 
 
 pg.install_cases(WorkspaceFrozenLifecycleContract, ADAPTERS, CASES, {

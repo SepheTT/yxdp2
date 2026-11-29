@@ -961,6 +961,11 @@ def project_baseline_snapshot(conn, *, skill_id: str, version_id: str, user_id: 
     owner = str(row.get("owner_user_id") or row.get("updated_by") or "")
     if not (is_admin or owner == user_id):
         raise AuthoringError("resource_access_denied", "baseline is not owned by the caller")
+    from app.services.managed_workflow import reject_independent_edit
+    try:
+        reject_independent_edit(row)
+    except ValueError as exc:
+        raise AuthoringError('workspace_workflow_edit_in_workspace', '请在创建助手中修改此流程') from exc
 
     runtime_mode = str(row.get("runtime_mode") or "default")
     input_schema = loads_json(row.get("input_schema_json"), {}) or {}

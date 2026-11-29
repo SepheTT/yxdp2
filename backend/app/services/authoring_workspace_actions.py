@@ -51,6 +51,15 @@ def _action_available(ws, adapter, action):
 def execute_action(conn, *, root_id, action, request_id, expected_workspace_revision, base, payload,
                    user_id, is_admin):
     workspace.require_workspace_writes()
+    if action == 'revision_impact':
+        row, ws, adapter = workspace._owned(conn, root_id, user_id)
+        workspace._expect(ws, expected_workspace_revision)
+        if (not base or payload or (ws['current'] and ws['current'] != base)
+                or not hasattr(adapter, 'plan_revision')):
+            raise forms.AuthoringFormError('workspace_action_unavailable', 409)
+        result = workspace.revision_impact(conn, ws, adapter, base, user_id=user_id, is_admin=is_admin)
+        return dict(draft=forms.get_form(conn, form_draft_id=root_id, user_id=user_id, is_admin=is_admin,
+                                        advance_workspace=False), result=result)
     if any(action in getattr(adapter, 'READ_ACTIONS', ()) for adapter in ADAPTERS.values()):
         row, ws, adapter = workspace._owned(conn, root_id, user_id)
         if action not in getattr(adapter, 'READ_ACTIONS', ()):

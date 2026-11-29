@@ -206,7 +206,7 @@ function FormEntryPage() {
     && !('authoring_questions' in form && form.authoring_questions);
   const showDescribe = !loading && (describing || form.mode!=='workflow'&&form.creation_intent?.kind==='clarify' || !!entry && (step === 1 || !entry.suggestion && entry.route === null));
   const workflowChild = typeof window !== 'undefined' && new URL(window.location.href).searchParams.has('workflow_context');
-  const availableProcessingOptions = processingOptions.filter(option => workflowChild || option.key !== "table");
+  const availableProcessingOptions = processingOptions.filter(option => workflowChild || !["table", "document"].includes(option.key));
   const questionnaireSourceId = state.draft?.creation_notices?.questionnaire_source_draft_id;
   const newCreation = !workflowChild && (newEntrySession.current || !questionnaireSourceId && pendingOriginal);
   describeOpen.current = showDescribe;
@@ -248,8 +248,8 @@ function FormEntryPage() {
     if (!describeOpen.current || formRef.current.authoring_entry?.original_text !== text) return;
     const current = formRef.current;
     const entry = current.authoring_entry;
-    if (!workflowChild && current.mode !== "workflow" && result.processing === "table" && !result.multi_step
-        && !result.batch_plan && result.task_intent?.kind === "checking") {
+    if (!workflowChild && current.mode !== "workflow" && !result.multi_step && !result.batch_plan
+        && (result.processing === "document" || result.processing === "table" && result.task_intent?.kind === "checking")) {
       await transferWorkspace(text, result.name || current.name, current);
       return;
     }

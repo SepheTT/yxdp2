@@ -2,10 +2,12 @@
 from tests.support import test_env  # noqa: F401
 
 from io import BytesIO
+from hashlib import sha256
 import json
 from pathlib import Path
 import unittest
 from uuid import uuid4
+from zipfile import ZipFile
 
 from openpyxl import load_workbook
 from psycopg.types.json import Jsonb
@@ -13,6 +15,9 @@ from psycopg.types.json import Jsonb
 from app.core.config import get_settings
 from app.services.author_result_edits import result_hash
 from app.services.authoring_workspace_adapters import ADAPTERS
+from app.services import authoring_workspace_workflow as workflow
+from app.services import workspace_workflow_material as materials
+from app.services import workflow_v2_iteration_store as ledger
 from app.services.object_access_policy import check_object_read_access
 from app.services.run_artifact_service import resolve_accessible_artifact_path
 from app.services.skill_run_router_service import studio_history_rows
@@ -21,7 +26,131 @@ from tests.unit import authoring_workspace_contract_pg as pg
 
 
 class WorkspaceReadExportContract(pg.FrozenWorkspacePG, unittest.TestCase):
+    def workflow_read(self, variant, facts):
+        with self.connection() as conn:
+            saved = self.freeze_workflow(conn, variant, facts)
+        path = f'/api/v1/skill-runs/{saved.run}'
+        preview = f'/api/v1/skill-editor/previews/{saved.run}'
+        compat = f'/api/v1/general-tasks/{saved.run}'
+        workspace_path = f'/api/v1/general-authoring/forms/{saved.root}'
+        owner, admin, peer = self.client(), self.client(self.admin, 'admin'), self.client(self.other)
+        for route in (path, path + '/item-reviews', path + '/result-view', preview):
+            for client in (owner, admin):
+                response = client.get(route)
+                self.assertEqual(response.status_code, 200, (route, response.text))
+            self.assertEqual(peer.get(route).status_code, 404, route)
+        self.assertIn(facts['text'], owner.get(path).text)
+        self.assertIn(facts['text'], owner.get(preview).text)
+        self.assertNotIn('不可直接使用的合成父正文', owner.get(path).text)
+        self.assertEqual(owner.get(compat).status_code, 404)
+        self.assertEqual(admin.get(compat + '/events').status_code, 200)
+        self.assertEqual(owner.get(compat + '/events').status_code, 403)
+        self.assertEqual(admin.get(path + '/events').status_code, 200)
+        self.assertEqual(owner.get(path + '/events').status_code, 403)
+        self.assertEqual(peer.get(path + '/events').status_code, 404)
+
+        exported = owner.get(path + '/result-view/export')
+        self.assertEqual(exported.status_code, 200, exported.text)
+        artifact = 'exports/batch-' + sha256(exported.content).hexdigest()[:24] + '.xlsx'
+        history = dict(skill_id=saved.skill, version_id=saved.version, user_id=self.user, role='member')
+        with self.connection() as conn:
+            def artifact_bytes():
+                return resolve_accessible_artifact_path(conn, run_id=saved.run, artifact_path=artifact,
+                    user_id=self.user, role='member').read_bytes()
+
+            self.assertEqual(artifact_bytes(), exported.content)
+            source_routes = []
+            if variant == materials.SECTIONS:
+                child = ledger.items(conn, saved.run)[0]['child_run_id']
+                trace = conn.execute('SELECT trace_json FROM general_runs WHERE run_id=%s', (child,)).fetchone()
+                source, = json.loads(trace['trace_json'])['knowledge_grounding']['sources']
+                for prefix in ('skill-runs', 'general-tasks'):
+                    route = f"/api/v1/{prefix}/{child}/knowledge-sources/{source['source_ref']}"
+                    meta, content = owner.get(route + '/meta'), owner.get(route + '/download')
+                    self.assertEqual((meta.status_code, content.status_code), (200, 200), (meta.text, content.status_code))
+                    self.assertEqual(meta.json()['data']['source_id'], source['document_id'])
+                    self.assertEqual(content.content, self.pdf)
+                    source_routes += [route + '/meta', route + '/download']
+            self.assertEqual([row['run_id'] for row in studio_history_rows(conn, **history)], [saved.run])
+            if variant == materials.RECORDS:
+                self.revoke_workflow_material(conn, saved, index=0)
+                response = owner.get(path + '/batch-check')
+                self.assertEqual(response.status_code, 200, response.text)
+                first, second = response.json()['data']['items']
+                self.assertIsNone(first['encounter_id'])
+                self.assertIsNone(first['child_run_id'])
+                self.assertEqual(second['encounter_id'], saved.material['encounters'][1]['encounter_id'])
+                for route in (path, preview, path + '/batch-check', path + '/result-view/items', workspace_path):
+                    filtered = owner.get(route)
+                    self.assertEqual(filtered.status_code, 200, (route, filtered.text))
+                    self.assertNotIn(facts['text'], filtered.text)
+                    self.assertNotIn(saved.material['encounters'][0]['encounter_id'], filtered.text)
+                self.assertIn('合成独立第二份。', owner.get(path).text)
+                current_export = owner.get(path + '/result-view/export')
+                self.assertEqual(current_export.status_code, 200, current_export.text)
+                book = load_workbook(BytesIO(current_export.content), read_only=True)
+                try:
+                    content = str([row for sheet in book for row in sheet.values])
+                    self.assertIn('合成独立第二份。', content)
+                    self.assertNotIn(facts['text'], content)
+                finally:
+                    book.close()
+                with self.assertRaisesRegex(ValueError, 'ARTIFACT_ACCESS_DENIED'):
+                    artifact_bytes()
+            self.revoke_workflow_material(conn, saved)
+            self.assertFalse(studio_history_rows(conn, **history))
+            with self.assertRaisesRegex(ValueError, 'ARTIFACT_(RUN_NOT_FOUND|ACCESS_DENIED)'):
+                artifact_bytes()
+        for route in source_routes:
+            self.assertEqual(owner.get(route).status_code, facts['status'])
+        if variant == materials.RECORDS:
+            self.assertEqual(owner.get(path + '/batch-check').status_code, facts['status'])
+        for suffix in ('', '/item-reviews', '/result-view', '/result-view/export'):
+            response = owner.get(path + suffix)
+            self.assertEqual(response.status_code, facts['status'], (suffix, response.text))
+            self.assertNotIn(facts['text'], response.text)
+        self.assertEqual(owner.get(preview).status_code, 404)
+        denied = owner.patch(path + '/item-reviews', json={'item_key': 'items/0', 'item_hash': '0' * 64,
+            'expected_revision': 0, 'status': 'confirmed', 'note': '不得写入'})
+        self.assertEqual(denied.status_code, facts['status'], denied.text)
+        with self.connection() as conn:
+            self.assertEqual(conn.execute('SELECT count(*) AS count FROM result_item_reviews WHERE run_id=%s',
+                (saved.run,)).fetchone()['count'], 0)
+
+    def workflow_export_identity(self, variant, facts):
+        with self.connection() as conn:
+            saved = self.freeze_workflow(conn, variant, facts)
+        client = self.client()
+        path = f'/api/v1/skill-runs/{saved.run}'
+        body = client.get(path + '/result-view')
+        self.assertEqual(body.status_code, 200, body.text)
+        self.assertIn('no-store', body.headers['cache-control'])
+        self.assertFalse(body.json()['data']['editable'])
+        reviews = client.get(path + '/item-reviews')
+        self.assertEqual(reviews.status_code, 200, reviews.text)
+        self.assertEqual(reviews.json()['data']['total'], 0)
+        self.assertIsNone(reviews.json()['data']['report_hash'])
+        detail = client.get(path)
+        self.assertEqual(detail.status_code, 200, detail.text)
+        self.assertIn(facts['report_schema'], detail.text)
+        exported = client.get(path + '/result-view/export')
+        self.assertEqual(exported.status_code, 200, exported.text)
+        with BytesIO(exported.content) as stream:
+            book = load_workbook(stream)
+            self.addCleanup(book.close)
+            cells = str([row for sheet in book for row in sheet.values])
+            self.assertIn(facts['text'], cells)
+            self.assertNotIn('不可直接使用的合成父正文', cells)
+        if variant == materials.SECTIONS:
+            word = client.get(path + '/table-review/export', params={'format': 'docx'})
+            self.assertEqual(word.status_code, 200, word.text)
+            with ZipFile(BytesIO(word.content)) as archive:
+                self.assertIn(facts['text'], archive.read('word/document.xml').decode())
+
     def current_read(self, key, variant, facts):
+        if key == workflow.KEY:
+            self.workflow_read(variant, facts)
+            return
         with self.connection() as conn:
             saved = self.freeze(conn, key, variant=variant, text=facts['text'], reference=facts['material'] == 'reference',
                                 shape=facts['shape'])
@@ -127,6 +256,9 @@ class WorkspaceReadExportContract(pg.FrozenWorkspacePG, unittest.TestCase):
                 self.assertIn('primary', row['assist_json']['workspace']['materials'])
 
     def export_identity(self, key, variant, facts):
+        if key == workflow.KEY:
+            self.workflow_export_identity(variant, facts)
+            return
         report = None if facts['report_schema'] == 'no_reviews' else {'schema_version': facts['report_schema'], 'items': []}
         with self.connection() as conn:
             saved = self.freeze(conn, key, variant=variant, text=facts['text'], report=report, shape=facts['shape'])
@@ -145,8 +277,9 @@ class WorkspaceReadExportContract(pg.FrozenWorkspacePG, unittest.TestCase):
 
     def immutable_body(self, key, variant, facts):
         with self.connection() as conn:
-            saved = self.freeze(conn, key, variant=variant, text=facts['text'],
-                                shape=facts['shape'] if facts['edit_status'] == 200 or key == 'document-file' else None)
+            saved = (self.freeze_workflow(conn, variant, facts) if key == workflow.KEY else
+                     self.freeze(conn, key, variant=variant, text=facts['text'],
+                                 shape=facts['shape'] if facts['edit_status'] == 200 or key == 'document-file' else None))
             before = conn.execute('SELECT author_result_json,output_object_json,options_json FROM general_runs WHERE run_id=%s',
                                   (saved.run,)).fetchone()
         client = self.client()
@@ -176,11 +309,32 @@ class WorkspaceReadExportContract(pg.FrozenWorkspacePG, unittest.TestCase):
             self.assertEqual(response.json()['data']['sections'][0]['text'], '仅修改呈现层')
         else:
             self.assertEqual(response.json()['detail'], 'result_not_editable')
+        if key == workflow.KEY:
+            with self.connection() as conn:
+                conn.execute('''INSERT INTO result_edits(edit_id,run_id,path,before_json,after_json,result_hash,
+                    revision,user_id,request_id,created_at) VALUES(%s,%s,'sections.body',%s,%s,%s,1,%s,%s,%s)''',
+                    (str(uuid4()), saved.run, json.dumps(facts['text']), json.dumps('遗留的伪正文'),
+                     result_hash({}), self.user, str(uuid4()), '2026-01-01'))
+                conn.commit()
+            projected = client.get(endpoint)
+            self.assertEqual(projected.status_code, 200, projected.text)
+            self.assertFalse(projected.json()['data']['editable'])
+            self.assertNotIn('遗留的伪正文', projected.text)
+            export = client.get(endpoint + '/export')
+            self.assertEqual(export.status_code, 200, export.text)
+            with BytesIO(export.content) as stream:
+                book = load_workbook(stream, read_only=True)
+                try:
+                    cells = str([row for sheet in book for row in sheet.values])
+                    self.assertIn(facts['text'], cells)
+                    self.assertNotIn('遗留的伪正文', cells)
+                finally:
+                    book.close()
         with self.connection() as conn:
             self.assertEqual(conn.execute('SELECT author_result_json,output_object_json,options_json FROM general_runs WHERE run_id=%s',
                 (saved.run,)).fetchone(), before)
             self.assertEqual(conn.execute('SELECT count(*) AS count FROM result_edits WHERE run_id=%s',
-                (saved.run,)).fetchone()['count'], int(facts['edit_status'] == 200 or key == 'document-file'))
+                (saved.run,)).fetchone()['count'], int(facts['edit_status'] == 200 or key in ('document-file', workflow.KEY)))
 
 
 pg.install_cases(WorkspaceReadExportContract, ADAPTERS, CASES, {

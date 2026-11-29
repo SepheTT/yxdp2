@@ -39,6 +39,22 @@ def items(conn, parent_run_id):
         WHERE parent_run_id=%s ORDER BY item_index''', (parent_run_id,))
 
 
+def stop_unstarted_for_budget(conn, parent_run_id):
+    from app.services.general_run_persistence import execute_run_write
+
+    now = utc_now_iso()
+    stopped = [row['child_run_id'] for row in fetch_all(conn, '''
+        UPDATE workflow_v2_iteration_items SET status='failed', error_code='budget_exhausted',
+               safe_reason='预算到限，未执行', updated_at=%s
+        WHERE parent_run_id=%s AND status='pending' RETURNING child_run_id''', (now, parent_run_id))
+        if row['child_run_id']]
+    if stopped:
+        # Child status is a completion input: write it through the projection boundary.
+        execute_run_write(conn, '''UPDATE general_runs SET status='failed', error_text='budget_exhausted', ended_at=%s
+            WHERE run_id = ANY(%s) AND status='queued' ''', (now, stopped))
+    conn.commit()
+
+
 def profile_items(conn, parent_run_id, *, profile, node):
     return fetch_all(conn, '''SELECT * FROM workflow_v2_iteration_items
         WHERE parent_run_id=%s AND profile=%s AND iteration_node_id=%s ORDER BY item_index''',
@@ -60,17 +76,18 @@ def save_profile_response(conn, item, response, *, correction):
     conn.commit()
 
 
-def insert(conn, parent_run_id, index, resource, child_run_id=None, error_code=None):
+def insert(conn, parent_run_id, index, resource, child_run_id=None, error_code=None, *, reuse=None):
     now = utc_now_iso()
     history = ([{'attempt': 1, 'child_run_id': child_run_id, 'status': 'pending'}]
                if child_run_id else [])
     execute(conn, '''INSERT INTO workflow_v2_iteration_items
         (parent_run_id,iteration_node_id,item_index,encounter_id,version_id,child_run_id,
-         status,attempt,attempts_json,error_code,safe_reason,created_at,updated_at)
-        VALUES(%s,'check_records',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)''',
+         status,attempt,attempts_json,error_code,safe_reason,created_at,updated_at,result_json)
+        VALUES(%s,'check_records',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)''',
         (parent_run_id, index, resource['encounter_id'], resource['version_id'], child_run_id,
-         'failed' if error_code else 'pending', 1 if child_run_id else 0,
-         dumps_json(history), error_code, '该就诊或冻结能力当前不可用' if error_code else None, now, now))
+         'success' if reuse else 'failed' if error_code else 'pending', 1 if child_run_id else 0,
+         dumps_json(history), error_code, '该就诊或冻结能力当前不可用' if error_code else None, now, now,
+         dumps_json({'reuse': reuse}) if reuse else None))
 
 
 def update(conn, item, *, status, child_run_id=None, error_code=None, retry=False, commit=True):
@@ -106,15 +123,16 @@ def index_projection(conn, parent_run_id):
                 if row['error_code'] else {})} for row in rows]
 
 
-def insert_table(conn, parent_run_id, index, prescription, *, profile, iteration_node_id):
+def insert_table(conn, parent_run_id, index, prescription, *, profile, iteration_node_id, reuse=None):
     now = utc_now_iso()
     if profile == "per_check_packet/v2" and packet_storage.load_shared(conn, parent_run_id):
         prescription = packet_storage.freeze_resource(prescription)
     execute(conn, '''INSERT INTO workflow_v2_iteration_items
         (parent_run_id,iteration_node_id,item_index,profile,item_key,frozen_input_json,
-         status,attempt,attempts_json,created_at,updated_at)
-        VALUES(%s,%s,%s,%s,%s,%s,'pending',0,'[]',%s,%s)''',
-        (parent_run_id, iteration_node_id, index, profile, prescription['item_key'], dumps_json(prescription), now, now))
+         status,attempt,attempts_json,created_at,updated_at,result_json)
+        VALUES(%s,%s,%s,%s,%s,%s,%s,0,'[]',%s,%s,%s)''',
+        (parent_run_id, iteration_node_id, index, profile, prescription['item_key'], dumps_json(prescription),
+         'success' if reuse else 'pending', now, now, dumps_json({'reuse': reuse}) if reuse else None))
 
 
 def update_table(conn, item, *, status, retry=False, quota_pause=False, result=None, cost=None, error_code=None,

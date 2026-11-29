@@ -462,6 +462,11 @@ def _general_rows(conn: Any, selection: Mapping[str, Any]) -> tuple[dict, dict]:
     if not row:
         raise ContentReleaseError("skill_version_not_found")
     skill, version = row["skill"], row["version"]
+    from app.services.managed_workflow import reject_export
+    try:
+        reject_export(version)
+    except ValueError as exc:
+        raise ContentReleaseError(str(exc)) from exc
     if not version.get("is_published"):
         raise ContentReleaseError("skill_version_not_published")
     return skill, version

@@ -224,6 +224,12 @@ def version_prerequisite(version, *, conn=None, record_version_ids=None, user_id
     return None
 
 
+def material_structure_id(directory, generation):
+    if generation:
+        return generation['structure_id']
+    return directory.get('structure_id') or next((item['document_id'].split(':')[0] for item in directory['items']), None)
+
+
 def bind_run(conn, run_id, encounter_id, version_id):
     """Internal only; caller owns the same transaction as general_runs creation."""
     user=host_user(conn,run_id)
@@ -243,8 +249,7 @@ def bind_run(conn, run_id, encounter_id, version_id):
         paused=not facts.facts_enabled()
         raise HTTPException(409, {'code':FACTS_PAUSED if paused else FACTS_NOT_READY,
             'message':availability.get('notice') or (FACTS_PAUSED_MESSAGE if paused else FACTS_NOT_READY_MESSAGE)})
-    structure_id=(generation['structure_id'] if generation else directory.get('structure_id') or
-                  next((d['document_id'].split(':')[0] for d in directory['items']),None))
+    structure_id = material_structure_id(directory, generation)
     if (directory.get('document_structure',{}).get('status')!='complete'
             or not structure_id
             or directory.get('structure_id',structure_id)!=structure_id

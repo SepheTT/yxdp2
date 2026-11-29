@@ -3,6 +3,7 @@ from tests.support import test_env  # noqa: F401
 
 import asyncio
 import contextlib
+from contextlib import closing
 from copy import deepcopy
 from io import BytesIO
 import json
@@ -17,6 +18,8 @@ from app.mcp import tools as mcp_tools
 from app.mcp.identity import McpIdentity
 from app.services import authoring_form_service as forms
 from app.services import authoring_workspace_table as table
+from app.services import authoring_workspace_workflow as workflow
+from app.services import workspace_workflow_material as materials
 from app.services import patient_record_run_context as record_context
 from app.services import workflow_v2_iteration_store as store
 from app.services import general_task_service as tasks
@@ -43,7 +46,184 @@ def check_report(text):
 
 
 class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
+    def workflow_coverage(self, variant, facts):
+        with self.connection() as conn:
+            saved = self.freeze_workflow(conn, variant, facts, incomplete=True)
+        path = f'/api/v1/skill-runs/{saved.run}'
+        client = self.client()
+        if variant == materials.SECTIONS:
+            batch_route = client.get(path + '/batch-check')
+            self.assertEqual((batch_route.status_code, batch_route.json()['detail']), (409, 'BATCH_REQUIRED'))
+            preview = client.get(f'/api/v1/skill-editor/previews/{saved.run}')
+            self.assertEqual(preview.status_code, 200, preview.text)
+            report = preview.json()['workspace_result']['report']
+            self.assertEqual(len(report['sections']), facts['batch_size'])
+            self.assertEqual([section['row_count'] for section in report['sections']], [1, 0])
+            self.assertNotEqual(report['completion']['status'], 'complete')
+            exported = client.get(path + '/result-view/export')
+            self.assertEqual(exported.status_code, 200, exported.text)
+            with closing(load_workbook(BytesIO(exported.content), read_only=True)) as book:
+                self.assertEqual(len(list(book['逐段完成'].values)), facts['batch_size'] + 1)
+            return
+        summary = client.get(path + '/batch-check')
+        self.assertEqual(summary.status_code, 200, summary.text)
+        report = summary.json()['data']
+        self.assertEqual(report['counts']['total'], facts['batch_size'])
+        self.assertEqual(report['counts']['success'], 1)
+        self.assertEqual(report['counts']['failed'], 1)
+        view = client.get(path + '/result-view/items')
+        self.assertEqual(view.status_code, 200, view.text)
+        rows = view.json()['data']['rows']
+        self.assertEqual([row['item_index'] for row in rows], [0, 1])
+        self.assertFalse(rows[1]['result_completion']['can_claim_clear'])
+        for query, expected in (({}, rows), ({'display': 'not_finished'}, rows[1:])):
+            exported = client.get(path + '/result-view/export', params=query)
+            self.assertEqual(exported.status_code, 200, exported.text)
+            with closing(load_workbook(BytesIO(exported.content), read_only=True)) as book:
+                header, *objects = list(book['逐份汇总'].values)
+                self.assertEqual(header[:2], ('序号', '就诊'))
+                self.assertEqual([row[:2] for row in objects],
+                                 [(row['item_index'] + 1, row['label']) for row in expected])
+
+    def workflow_delivered(self, variant, facts):
+        with self.connection() as conn:
+            saved = self.freeze_workflow(conn, variant, facts)
+        path = f'/api/v1/skill-runs/{saved.run}'
+        report = saved.preview['workspace_result']['report']
+        self.assertEqual(report['kind'], facts['report_schema'])
+        self.assertTrue(saved.preview['workspace_result']['complete'])
+        self.assertEqual(len(workflow.project_preview(saved.run, saved.preview)), 2)
+        for client in (self.client(), self.client(self.admin, 'admin')):
+            exported = client.get(path + '/result-view/export')
+            self.assertEqual(exported.status_code, 200, exported.text)
+            with closing(load_workbook(BytesIO(exported.content), read_only=True)) as book:
+                self.assertNotIn('技术明细', book.sheetnames)
+                self.assertIn(facts['text'], str([row for sheet in book for row in sheet.values]))
+        with self.connection() as conn:
+            row = store.items(conn, saved.run)[0]
+            conn.execute('UPDATE general_runs SET output_object_json=%s WHERE run_id=%s',
+                         ('{}', row['child_run_id']))
+            conn.commit()
+        degraded = self.client().get(f'/api/v1/skill-editor/previews/{saved.run}')
+        self.assertEqual(degraded.status_code, 200, degraded.text)
+        self.assertFalse(degraded.json()['workspace_result']['complete'])
+        self.assertNotIn(facts['text'], degraded.text)
+        self.assertIn('合成独立第二', degraded.text)
+
+    def workflow_host_owned(self, variant, facts, submitted, clean, private):
+        with self.connection() as conn:
+            saved = self.freeze_workflow(conn, variant, facts)
+            self.publish_workflow(conn, saved)
+        run_id = self.launch_workflow(saved, inputs=submitted, options={'nested': [{'keep': facts['public_text'], **private}], **private})
+        with self.connection() as conn:
+            run = bindings.saved_row(conn, run_id)
+            self.assertEqual(run['skill_version_id'], saved.version)
+            self.assertEqual(run['run_purpose'], 'production_review')
+            options = json.loads(run['options_json'])
+            self.assertEqual(options['nested'], [{'keep': facts['public_text']}])
+            self.assertNotIn(bindings.LEGACY_KEY, options)
+            self.assertNotIn('主机私有字段', json.dumps(options, ensure_ascii=False))
+            _, declaration, host, selection = bindings.read_binding(conn, run, user_id=self.user)
+            self.assertEqual(declaration['kind'], variant)
+            self.assertEqual(host['run_id'], run_id)
+            self.assertEqual(selection, saved.selection)
+            formal = self.deliver_workflow(conn, run_id, facts['text'])
+            row = store.items(conn, run_id)[0]
+            child = bindings.saved_row(conn, row['child_run_id'])
+            claim = bindings.read_child_claim(conn, child, user_id=self.user)
+            self.assertEqual(claim['parent_run_id'], run_id)
+            self.assertEqual(claim['node_id'], formal.node)
+            self.assertEqual(claim['object_key'], formal.selection['objects'][0]['item_key'])
+            for changed in ({**child, 'parent_run_id': str(uuid4())}, {**child, 'run_id': str(uuid4())},
+                            {**child, 'skill_version_id': str(uuid4())}, {**child, 'run_purpose': 'studio_eval'}):
+                with self.assertRaises(ValueError):
+                    bindings.read_child_claim(conn, changed, user_id=self.user)
+            launch = dict(run_id=str(uuid4()), user_id=self.user, run_purpose='production_review',
+                          parent_run_id=run_id, node_id=formal.node, object_key=claim['object_key'],
+                          inputs={'encounter': formal.selection['objects'][0]['resource']} if variant == materials.RECORDS else {},
+                          input_files=[])
+            for invalid in ({'object_key': 'foreign'}, {'node_id': 'unfrozen-step'},
+                            {'input_files': [str(uuid4())]}):
+                with self.assertRaisesRegex(ValueError, 'workspace_(material_binding_invalid|workflow_step_not_frozen)'):
+                    bindings.bind_child_material(conn, formal.step, {}, **{**launch, **invalid})
+            with self.assertRaisesRegex(ValueError, 'workspace_material_binding_invalid'):
+                bindings.bind_formal_material(conn, self.version_for_run(conn, run), {}, run_id=str(uuid4()), user_id=self.user,
+                    run_purpose='production_review', parent_run_id=run_id, input_files=[], supplementary_files=[])
+        for client in (self.client(), self.client(self.admin, 'admin')):
+            detail = client.get(f'/api/v1/skill-runs/{run_id}')
+            self.assertEqual(detail.status_code, 200, detail.text)
+            visible = detail.json()['data']['inputs']
+            self.assertEqual(visible['general_input']['payload'], clean['payload'])
+            self.assertEqual(visible['options']['nested'], [{'keep': facts['public_text']}])
+            for name in bindings.HOST_KEYS:
+                self.assertNotIn(name, detail.text)
+            self.assertNotIn('主机私有字段', detail.text)
+
+    def version_for_run(self, conn, run):
+        return conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',
+                            (run['skill_version_id'],)).fetchone()
+
+    def workflow_route_identity(self, variant, facts, form_path):
+        client = self.client()
+        with self.connection() as conn:
+            saved = self.freeze_workflow(conn, variant, facts)
+            self.publish_workflow(conn, saved)
+        self.assertEqual(client.get(form_path + '/' + saved.root).status_code, 200)
+        self.assertEqual(self.client(self.other).get(form_path + '/' + saved.root).status_code, 404)
+        run_id = self.launch_workflow(saved)
+        with self.connection() as conn:
+            self.deliver_workflow(conn, run_id, facts['text'])
+            history = '/api/v1/skill-runs'
+            listed = client.get(history, params={'skill_id': saved.skill})
+            self.assertEqual(listed.status_code, 200, listed.text)
+            self.assertIn(run_id, listed.text)
+            path = '/api/v1/general-tasks/' + run_id
+            formal = client.get(path)
+            self.assertEqual(formal.status_code, 200, formal.text)
+            self.assertIn(facts['text'], formal.text)
+            tool = _FakeMCP()
+            mcp_tools.register_tools(tool)
+            actor = McpIdentity('binding', 'feishu', 'synthetic-external', self.user, 'member', None, 'feishu:synthetic')
+            with patch.object(mcp_tools, '_get_conn', return_value=conn), \
+                    patch.object(mcp_tools, 'resolve_identity', return_value=actor), \
+                    patch.object(mcp_tools, 'check_tool_gate', return_value=None), \
+                    patch.object(mcp_tools, 'write_audit_log_safe'), patch('app.core.database.get_pool'):
+                token = mcp_tools.mcp_meta_var.set({'im_platform': 'feishu', 'im_user_id': 'synthetic-external',
+                    'source_skill': 'general-task', 'tool_name': 'get_general_task_status'})
+                try:
+                    status = tool.tools['get_general_task_status']
+                    self.assertIn(facts['text'], asyncio.run(status(run_id=run_id))['output'])
+                    with self.assertRaises(ValueError) as exc:
+                        asyncio.run(status(run_id=saved.run))
+                    self.assertEqual(json.loads(str(exc.exception))['error_code'], 'NOT_FOUND')
+                    if variant == materials.RECORDS:
+                        self.revoke_workflow_material(conn, saved, index=0)
+                        forbidden = saved.material['encounters'][0]
+                        partial = client.get(path)
+                        self.assertEqual(partial.status_code, 200, partial.text)
+                        mcp_result = json.dumps(asyncio.run(status(run_id=run_id)), ensure_ascii=False)
+                        for projected in (partial.text, mcp_result):
+                            self.assertNotIn(forbidden['encounter_id'], projected)
+                            self.assertNotIn(facts['text'], projected)
+                            self.assertIn('合成独立第二份。', projected)
+                    self.revoke_workflow_material(conn, saved)
+                    listed = client.get(history, params={'skill_id': saved.skill})
+                    self.assertEqual(listed.status_code, 200, listed.text)
+                    self.assertNotIn(facts['text'], listed.text)
+                    row, = [row for row in listed.json()['data']['items'] if row['run_id'] == run_id]
+                    self.assertEqual(row['display_subtitle'], '主资料不可用')
+                    self.assertFalse(row['final_outcome'])
+                    self.assertEqual(client.get(path).status_code, 403)
+                    with self.assertRaises(ValueError) as exc:
+                        asyncio.run(status(run_id=run_id))
+                    self.assertEqual(json.loads(str(exc.exception))['error_code'], 'FORBIDDEN')
+                finally:
+                    mcp_tools.mcp_meta_var.reset(token)
+
     def coverage_batch(self, key, variant, facts):
+        if key == workflow.KEY:
+            self.workflow_coverage(variant, facts)
+            return
         client = self.client()
         with self.connection() as conn:
             saved = self.freeze(conn, key, variant=variant, text=facts['text'], shape=facts['shape'],
@@ -164,6 +344,9 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
         return '/table-review/summary', [{'item_key': obj['item_key']} for obj in objects], labels
 
     def delivered_units(self, key, variant, facts):
+        if key == workflow.KEY:
+            self.workflow_delivered(variant, facts)
+            return
         complete_report = check_report(facts['text']) if facts['report_schema'] == 'check_items/v1' else None
         with self.connection() as conn:
             saved = self.freeze(conn, key, variant=variant, text=facts['text'], shape=facts['shape'], report=complete_report,
@@ -221,6 +404,9 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
         submitted = {'payload': [{'text': public_text, **private}], **private}
         clean = {'payload': [{'text': public_text}]}
         input_files = []
+        if key == workflow.KEY:
+            self.workflow_host_owned(variant, facts, submitted, clean, private)
+            return
         with self.connection() as conn:
             saved = self.freeze(conn, key, variant=variant, text=facts['text'], shape=facts['shape'])
             conn.execute('UPDATE skill_versions SET is_published=1 WHERE skill_version_id=%s', (saved.version,))
@@ -307,6 +493,9 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
             lookup.assert_not_called()
         self.assertEqual(client.get(form_path + '/' + str(uuid4())).status_code, 404)
         legacy_id = 'legacy-' + uuid4().hex
+        if key == workflow.KEY:
+            self.workflow_route_identity(variant, facts, form_path)
+            return
         with self.connection() as conn:
             saved = self.freeze(conn, key, variant=variant, text=facts['text'], shape=facts['shape'],
                                 purpose='production_review', run_identifier=legacy_id)

@@ -76,3 +76,36 @@ CASES['document-file', None]['06']['shape'] = {
     'kind': 'sections', 'sections': [*_SECTION_SHAPE['sections'],
                                     {'key': 'second', 'title': '独立第二节', 'cited': True}],
 }
+
+for mode, statement, shape, material, schema in (
+    ('encounter_batch', '逐份读取登记内容。汇总检查覆盖。', {'kind': 'encounter_batch'},
+     'record_selection', 'encounter_batch_summary_v1'),
+    ('document_parts', '对同一份资料逐段整理。栏目：摘要、页码。', {
+        'kind': 'document_parts', 'columns': ['摘要', '页码'],
+    }, 'section_selection', 'document_sections/v1'),
+):
+    text = '合成批量检查正文。' if mode == 'encounter_batch' else '合成逐段整理正文。'
+    entry = {'original_text': statement}
+    if mode == 'document_parts':
+        retirement = {'form': {'processing': 'document', 'authoring_entry': entry},
+                      'code': 'legacy_authoring_read_only', 'message': '此草稿用的是旧方式，复制原要求可新建。'}
+    else:
+        # Existing workflow-card drafts remain editable, including batch drafts.
+        retirement = {'form': {'mode': 'workflow', 'authoring_entry': entry, 'cards': {
+            'schema_version': 'workflow_cards/v1', 'form_revision': 0,
+            'steps': [{'step_id': 'batch', 'description': statement}],
+        }}, 'code': 'editable_workflow', 'message': statement}
+    CASES['fixed-workflow', mode] = {
+        '01': {'text': text, 'material': material, 'status': 403, 'shape': shape},
+        '02': {'text': text, 'shape': shape, 'report_schema': schema},
+        '03': {'text': text, 'shape': shape, 'batch_size': 2},
+        '04': {'text': text, 'shape': shape, 'error': 'workspace_source_changed'},
+        '05': {'text': text, 'shape': shape, 'publish_error': 'workspace_review_target_changed',
+               'rollback_error': 'workspace_rollback_requires_publication'},
+        '06': {'text': text, 'shape': shape, 'report_schema': schema},
+        '07': {'text': text, 'shape': shape, 'edit_status': 409},
+        '08': {'text': text, 'shape': shape, 'resume_status': 'pending'},
+        '09': retirement,
+        '10': {'text': text, 'shape': shape, 'public_text': '保留普通业务输入'},
+        '11': {'text': text, 'shape': shape, 'invalid_ids': ['invalid', 'trailing!']},
+    }

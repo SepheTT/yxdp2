@@ -36,6 +36,15 @@ def export_table(conn, run_id, *, user_id, item_indices=None):
     return workbook_bytes(summary(conn, run_id, user_id=user_id), technical=load_user(conn, user_id).role == 'admin')
 
 
+def _section_state(segment):
+    labels = {'complete': '有行完成', 'no_entries_declared': '无条目（模型声明）',
+              'partial': '部分完成', 'failed': '失败', 'pending': '待处理', 'running': '处理中'}
+    state = labels.get(segment['status'], segment['status'])
+    if segment.get('entry_status') == 'no_entries_declared' and segment['status'] != 'no_entries_declared':
+        state = '无条目（可读范围；模型声明）'
+    return state + ('；需人工核对' if segment.get('needs_manual') else '')
+
+
 def structured_workbook_bytes(table):
     """Only host-qualified rows; preserve requested Chinese column order."""
     book = Workbook()
@@ -50,7 +59,7 @@ def structured_workbook_bytes(table):
         completion = table['completion']
         status = book.create_sheet('整理状态')
         append_row(status, ['整理状态', '已保存行数', '最后已核对依据页', '说明'])
-        if table.get('sections'):
+        if 'sections' in table:
             # Sectioned document results are checks with a section denominator.
             from app.services.runtime_limit_visibility import safe_derive as derive
             from app.services.skill_result_view_service import completion_explanation
@@ -64,23 +73,25 @@ def structured_workbook_bytes(table):
         segments=book.create_sheet('逐段完成')
         append_row(segments,['来源段','章节','页段','状态','行数','原因与缺口','子运行','尝试','修复原子运行','补读交付','按投影策略排除的单元','来源文档'])
         for segment in table['sections']:
-            labels = {'complete': '有行完成', 'no_entries_declared': '无条目（模型声明）',
-                'partial': '部分完成', 'failed': '失败', 'pending': '待处理', 'running': '处理中'}
-            state = labels.get(segment['status'], segment['status'])
-            if segment.get('entry_status') == 'no_entries_declared' and segment['status'] != 'no_entries_declared':
-                state = '无条目（可读范围；模型声明）'
-            if segment.get('needs_manual'):
-                state += '；需人工核对'
             gaps = '\n'.join(f"{u.get('unit_id') or u.get('chunk_id') or '未知单元'}（第{u.get('page_no') or '?'}页）："
                 + (u.get('excerpt') or '原文片段不可用，须打开原文核对') for u in segment.get('gap_units', []))
             append_row(segments,[f"第{segment.get('section_index', '?')}段 · {segment.get('document_name') or segment.get('document_id') or ''} · {segment['item_key']}",' / '.join(segment['section_path']),str(segment['pages']),
-                state,segment['row_count'],str(segment.get('notice') or segment.get('reason') or '')+' '+','.join(segment['gaps'])
+                _section_state(segment),segment['row_count'],str(segment.get('notice') or segment.get('reason') or '')+' '+','.join(segment['gaps'])
                 + ('；无条目说明：'+segment['no_entries_reason'] if segment.get('no_entries_reason') else '')
                 + ('；需人工核对单元：\n'+gaps if gaps else ''),
                 segment.get('child_run_id'),segment.get('attempt'),(segment.get('repair_of') or {}).get('child_run_id'),
                 json.dumps(segment.get('supplemental_deliveries',[]),ensure_ascii=False),
                 json.dumps(segment.get('excluded_units',[]),ensure_ascii=False),
                 segment.get('document_name') or segment.get('document_id') or ''])
+    if selection := table.get('selection_coverage'):
+        coverage = book.create_sheet('试跑选段')
+        append_row(coverage, ['本次选段', '材料全部段数'])
+        append_row(coverage, [selection['selected'], selection['available']])
+    if table.get('page_gaps'):
+        uncovered = book.create_sheet('不可读原文')
+        append_row(uncovered, ['资料', '物理页', '说明'])
+        for gap in table['page_gaps']:
+            append_row(uncovered, [gap['document_name'], gap['page_no'], gap['notice']])
     if table.get('reading_progress'):
         coverage = book.create_sheet('阅读范围')
         append_row(coverage, ['资料', '起始页', '最后交付页', '下一页', '阅读状态'])
@@ -88,6 +99,46 @@ def structured_workbook_bytes(table):
             append_row(coverage, [progress['document_name'], progress['start_page_no'],
                 progress['last_delivered_page_no'], progress['next_page_no'], progress['notice']])
     return finish_workbook(book)
+
+
+def document_section_word_bytes(table):
+    from docx import Document
+
+    doc = Document()
+    doc.add_heading('整理结果', 0)
+    if selection := table.get('selection_coverage'):
+        doc.add_paragraph(f"本次试跑选了 {selection['selected']} 段，材料共 {selection['available']} 段。")
+    for index, row in enumerate(table['rows'], 1):
+        doc.add_heading(f'第 {index} 行', level=2)
+        for column in table['columns']:
+            value = row['cells'].get(column)
+            doc.add_paragraph(f"{column}：{'' if value is None else value}")
+        if row['basis']:
+            doc.add_paragraph(_basis_text(row['basis']))
+        doc.add_paragraph('依据核对：' + row['status'])
+        for reason in row['review_reasons']:
+            doc.add_paragraph(reason)
+    doc.add_heading('逐段完成清单', level=1)
+    for segment in table['sections']:
+        location = ' / '.join(segment['section_path']) or '页段'
+        pages = '、'.join(map(str, segment['pages']))
+        name = segment.get('document_name') or segment.get('document_id')
+        heading = ' · '.join(filter(None, (f"第 {segment['section_index']} 段", name, location, pages)))
+        doc.add_heading(heading, level=2)
+        doc.add_paragraph(f"{_section_state(segment)} · 已保存 {segment['row_count']} 行")
+        for key in ('notice', 'no_entries_reason'):
+            if segment.get(key):
+                doc.add_paragraph(segment[key])
+        for unit in segment.get('gap_units', []):
+            doc.add_paragraph(f"第 {unit.get('page_no') or '?'} 页 · "
+                + (unit.get('excerpt') or '原文片段不可用，须打开原文核对'))
+    for gap in table.get('page_gaps', []):
+        doc.add_paragraph(gap['notice'])
+    if completion := table.get('completion'):
+        doc.add_paragraph(completion['notice'])
+    stream = BytesIO()
+    doc.save(stream)
+    return stream.getvalue()
 
 
 USER_STATUS_LABELS = {'total': '总数', 'technical_failures': '失败', 'pending': '待处理',
