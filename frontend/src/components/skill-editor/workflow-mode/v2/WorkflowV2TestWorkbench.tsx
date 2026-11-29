@@ -21,11 +21,13 @@ import TestRunner from "@/components/skill-editor/TestRunner";
 import {
   cancelSavedVersionPreview,
   getSavedVersionPreview,
+  getWorkflowV2Draft,
   getWorkflowV2ResumePlan,
   getWorkflowV2RunEvents,
   listWorkflowV2TestRuns,
   type SavedVersionPreviewDetail,
   type WorkflowV2ResumePlan,
+  type WorkflowV2DraftRead,
   type WorkflowV2TestRunSummary,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -216,6 +218,22 @@ export function WorkflowV2TestWorkbench({
   const fields = useMemo(() => startFields(definition), [definition]);
   const [inputs, setInputs] = useState<Record<string, string>>({});
   const genericTable=definition.nodes.some(n=>n.type==='table_prepare' && n.config.mode==='user_table_review/v1');
+  const [tableDraft, setTableDraft] = useState<WorkflowV2DraftRead>();
+  const [tableDraftError, setTableDraftError] = useState(false);
+  const tablePreparation = tableDraft?.skill_id === skillId && tableDraft.version_id === versionId
+    ? tableDraft.table_preparation : undefined;
+  useEffect(() => {
+    if (!genericTable) return;
+    let live = true;
+    setTableDraftError(false);
+    void getWorkflowV2Draft(skillId, versionId).then(value => {
+      if (!live) return;
+      if (value.skill_id !== skillId || value.version_id !== versionId || !value.table_preparation) {
+        setTableDraftError(true);
+      } else setTableDraft(value);
+    }).catch(() => { if (live) setTableDraftError(true); });
+    return () => { live = false; };
+  }, [genericTable, skillId, versionId]);
   const [tableInput,setTableInput]=useState<{fileId:string;materialHash:string} | null>(null);
   const [inputErrors, setInputErrors] = useState<Record<string, string>>({});
   const [files, setFiles] = useState<SelectedFileWithRole[]>([]);
@@ -464,6 +482,7 @@ export function WorkflowV2TestWorkbench({
 
   function startTest() {
     setMockError(null);
+    if (genericTable && (!tablePreparation || !tableInput)) return;
     // Required and basic-type problems are named on the field itself, before a
     // run is created — a run that fails on an empty required box teaches the
     // user nothing the form already knew.
@@ -691,7 +710,10 @@ export function WorkflowV2TestWorkbench({
         <section className="space-y-3 rounded-lg border border-border bg-card p-4" aria-label="测试输入">
           <h3 className="text-sm font-semibold">测试输入</h3>
           {fields.length === 0 ? <p className="text-sm text-muted-foreground">这个流程不需要填写内容。</p> : null}
-          {genericTable ? <TableReviewPrepare generic skillId={skillId} versionId={versionId} canRun={!running} onPrepared={value=>{setTableInput(value); setInputs(value ? {file:value.fileId,mapping:JSON.stringify(value.mapping)} : {});}} /> : null}
+          {genericTable && (tablePreparation ? <TableReviewPrepare skillId={skillId} versionId={versionId} canRun={!running}
+            declaredColumns={tablePreparation.table_columns} requiredGrouping={tablePreparation.batch_grouping} inputPolicy={tablePreparation.table_input_policy}
+            onPrepared={value => { setTableInput(value); setInputs(value ? {file:value.fileId,mapping:JSON.stringify(value.mapping)} : {}); }} />
+            : <p role={tableDraftError ? 'alert' : 'status'}>{tableDraftError ? '无法读取当前版本的表格要求，请刷新重试。' : '正在读取当前版本的表格要求…'}</p>)}
           {(genericTable ? [] : fields).map((field) => (
             <div key={field.key} className="space-y-1.5">
               <Label htmlFor={`test-input-${field.key}`}>

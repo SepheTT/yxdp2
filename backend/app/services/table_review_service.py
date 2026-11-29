@@ -138,7 +138,7 @@ def summary_view(full):
         result = item.get('result') or {}
         child = item.get('child_run') or {}
         return {**{k: item.get(k) for k in HEADER_FIELDS},
-                **{k:item[k] for k in ('retry_available','retry_block_reason') if k in item},
+                **{k:item[k] for k in ('retry_available','retry_block_reason','coverage_flags','group_unknown') if k in item},
                 **({'runtime_limits_error': item['runtime_limits_error']} if item.get('runtime_limits_error') else {}),
                 **({'result_completion': list_summary(item['result_completion'])} if item.get('result_completion') else {}),
                 'verdict': result.get('verdict') or (result.get('check_items_report') or {}).get('overall_verdict'),

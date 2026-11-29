@@ -96,6 +96,59 @@ class TableItems(unittest.TestCase):
         self.assertEqual(report['overall_verdict'],'需人工')
         self.assertEqual(report['completion']['resolved_pairs'],2)
 
+    def test_first_formula_run_persists_independent_check_and_local_gap(self):
+        from contextlib import nullcontext
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from app.core.database import dumps_json, loads_json
+        from app.services import workflow_v2_iteration_store as store
+        from app.services.table_prescription_material import prepare_table_prescriptions
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory, 'two-fields.csv')
+            path.write_text('数量,计算值\n2,=1+1\n', encoding='utf-8')
+            frozen, = prepare_table_prescriptions(path, file_id='file', sheet='CSV', header_rows=[1],
+                data_start_row=2, column_mapping={'数量': 'A', '计算值': 'B'},
+                mapping_version='user-table-coordinates/v1', allow_partial=True)['objects']
+        frozen['check_fields'] = {'c0': ['数量'], 'c1': ['计算值']}
+        self.version = version(2)
+        self.acc = TableRowAccumulator(run_id='run', item_contract=declaration(self.version))
+        self.budget = ToolLoopBudget(SimpleNamespace())
+        bound = bind_table_input(self.acc, frozen, conn=None, user_id='actor', budget=self.budget,
+            steps=[], version_id='sv', revalidate=lambda: frozen)
+        self.budget.input_sent([bound])
+        self.registry = self.acc.registry
+        self.refs = list(self.registry.delivery_windows)
+        persisted = dict(item_index=0, item_key=frozen['item_key'], status='pending', attempt=0,
+                         result_json=None, frozen_input_json=dumps_json(frozen))
+        transitions = []
+
+        def update(_conn, row, *, status, result=None, retry=False, **fields):
+            persisted.update(status=status, attempt=row['attempt'] + int(retry),
+                             result_json=dumps_json(result) if result else None, **fields)
+            transitions.append((status, persisted['attempt']))
+            return dict(persisted)
+
+        def callback(index, _ctx):
+            ledger_rows = [self.row(check, object_id=frozen['item_key']) for check in ('c0', 'c1')]
+            self.append(ledger_rows)
+            sealed = self.finish()
+            return index, dict(item_key=frozen['item_key'], check_items_report=sealed['output_object']), frozenset(), {}
+
+        ctx = SimpleNamespace(parent_run_id='batch', conn_factory=lambda: nullcontext(None), cancel_probe=None,
+            check_budget=lambda: None, llm_invoke_factory=None, table_journal_drain=None, document_section_definition=None,
+            user_table_definition={'nodes': [{'id': table.ITERATION_ID, 'config': {'max_concurrency': 1}}]})
+        with patch.object(store, 'items', side_effect=lambda *_: [dict(persisted)]), \
+                patch.object(store, 'update_table', side_effect=update), patch('app.services.batch_check_service.heartbeat'):
+            result, = table.execute_items(ctx, callback)
+        self.assertEqual(transitions, [('running', 1), ('success', 1)])
+        self.assertEqual(result['status'], persisted['status'])
+        items = loads_json(persisted['result_json'], {})['result']['check_items_report']['items']
+        self.assertEqual([item['conclusion_code'] for item in items], ['no_concern', 'manual_required'])
+        self.assertNotIn('input_gap', items[0]['gap_reasons'])
+        self.assertIn('input_gap', items[1]['gap_reasons'])
+        self.assertIn('公式值未核对', table.table_retry_block_reason(persisted))
+
     def test_keyword_independence_and_missing_pairs(self):
         self.append([self.row(conclusion='ABCDE')]);r=self.finish()['output_object']
         self.assertEqual(r['items'][0]['conclusion_code'],'no_concern')

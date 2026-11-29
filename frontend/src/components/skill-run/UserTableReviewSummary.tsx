@@ -2,7 +2,7 @@
 import {AdminTechnicalDetails} from "@/components/shared/AdminTechnicalDetails";
 import {ItemReviewControl,ItemReviewProvider} from "@/components/result-view/ItemReviews";
 import { resultVisibility, resultVisibilityNotice, type ResultDisplay } from "@/lib/result-visibility";
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth, canExecuteOwnedRun } from '@/lib/auth-context';
 import { isCancellableSkillRunStatus, isTerminalSkillRunStatus } from './skillRunStatus';
 import { BatchReportCard } from "./BatchReportCard";
@@ -19,7 +19,7 @@ type Basis = { kind: 'record'; row: number; column_name: string; value: string; 
 type Finding = { verdict: string; reason: string; basis?: Basis[]; [key: string]: unknown };
 type Item = { item_review_report_hash?: string; retry_available?: boolean; retry_block_reason?: string | null; verdict?: string | null; item_index: number; group_key: string | null; row_indices: number[]; status: string; execution_status?: string; attempt?: number; error_code?: string; unchecked_checks?: {label: string; reason: string}[]; cell_refs?: Record<string,{file_id:string; file_hash:string; sheet:string; coordinate:string}>; result?: { display?: ResultDisplay; verdict?: string; findings: Finding[]; check_items_report?: CheckItemsReportValue; check_runner_report?: CheckRunnerReportValue }; child_run?: { run_id: string; skill_id: string; skill_version_id: string; source_refs?: unknown[] } | null; tool_calls?: unknown[]; deliveries?: unknown[] };
 type Summary = { can_continue?: boolean; completion_counts?: import("@/lib/check-result-completion").CheckCompletionCounts; owner_user_id?: string; completion?: {notice:string}; check_runner_summary?: CheckRunnerSummaryValue; status: string; counts: Record<string, number>; items: Item[];
-  ledger_counts?: Record<string, number>; coverage_notice?: string };
+  ledger_counts?: Record<string, number>; ledger_labels?: ResultDisplay['labels']; coverage_notice?: string };
 export function tableReviewDownloadName(date = new Date()) {
   const pad = (n: number) => String(n).padStart(2,'0');
   return `明细总表-${date.getFullYear()}${pad(date.getMonth()+1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}.xlsx`;
@@ -31,6 +31,9 @@ export function UserTableReviewSummary({ runId, runStatus, embedded = false, tec
   const stopInFlight = useRef(false);
   const [actionError,setActionError]=useState('');
   const [summary,setSummary]=useState<Summary | null>(null);
+  const labels = summary?.ledger_labels;
+  const statusLabels = useMemo(() => labels && ({problem: labels.issue, manual: labels.manual_required,
+    not_finished: labels.not_checked, clear: labels.no_concern}), [labels]);
   useEffect(() => { onSummaryChange?.(summary); }, [summary, onSummaryChange]);
   const [updatedAt,setUpdatedAt]=useState<Date | null>(null);
   const [refreshes,setRefreshes]=useState(0);
@@ -111,8 +114,10 @@ export function UserTableReviewSummary({ runId, runStatus, embedded = false, tec
     {summary?.coverage_notice && <p role="status">{summary.coverage_notice}</p>}
     {summary?.ledger_counts && <div className="space-y-1 text-sm">
       <p>共 {summary.counts.total} 组，原表 {summary.ledger_counts.physical_rows || 0} 行。</p>
-      <p>有问题 {summary.ledger_counts.issue || 0} 组 · 需人工 {summary.ledger_counts.manual || 0} 组 ·
-        未完成 {summary.ledger_counts.unfinished || 0} 组 · 未见问题 {summary.ledger_counts.clear || 0} 组</p>
+      <p>{summary.ledger_labels?.issue || '有问题'} {summary.ledger_counts.issue || 0} 组 ·
+        {summary.ledger_labels?.manual_required || '需人工'} {summary.ledger_counts.manual || 0} 组 ·
+        {summary.ledger_labels?.not_checked || '未完成'} {summary.ledger_counts.unfinished || 0} 组 ·
+        {summary.ledger_labels?.no_concern || '未见问题'} {summary.ledger_counts.clear || 0} 组</p>
       <p>应查 {summary.ledger_counts.expected_checks || 0} 项 · 自动判定 {summary.ledger_counts.automatic_checks || 0} 项 ·
         归属待核对 {summary.ledger_counts.scope_unconfirmed || 0} 组</p>
     </div>}
@@ -123,7 +128,7 @@ export function UserTableReviewSummary({ runId, runStatus, embedded = false, tec
     {active && <p className="text-sm" role="status">自动刷新中 · {updatedAt ? `上次更新 ${updatedAt.toLocaleTimeString('zh-CN',{hour12:false})}` : '正在读取首个结果'}</p>}
     {summary?.check_runner_summary && <details><summary className="cursor-pointer text-sm text-muted-foreground">检查明细汇总</summary><CheckRunnerSummary summary={summary.check_runner_summary}/></details>}
     {/* The table reads its rows at once, alongside the summary; later summary refreshes reload it. */}
-    {summary && <BatchResultTable runId={runId} legacyDetailAvailable onOverviewChange={onOverviewChange} refreshKey={refreshes > 1 ? refreshes : 0}
+    {summary && <BatchResultTable runId={runId} legacyDetailAvailable onOverviewChange={onOverviewChange} statusLabels={statusLabels} refreshKey={refreshes > 1 ? refreshes : 0}
       legacyDetail={row => { const item = summary?.items.find(i => i.item_index === row.item_index);
         return item ? <TableObjectReport runId={runId} item={item} technicalAccess={technicalAccess === true} /> : <p role="status">{summary ? "这一份还没有结果。" : "正在读取…"}</p>; }} />}
   </section>;

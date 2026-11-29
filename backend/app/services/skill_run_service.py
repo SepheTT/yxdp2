@@ -489,6 +489,15 @@ def _table_declared_columns(conn, version, table_profile, table_batch_entry):
     return result
 
 
+def table_preparation_config(conn, version, *, table_profile=None, table_batch_entry=None, show_columns=True):
+    from app.services.authoring_workspace_table import policy_for
+    from app.services.fixed_batch_authoring import table_grouping
+
+    policy = policy_for(version or {}) if table_profile or table_batch_entry else None
+    return dict(table_columns=_table_declared_columns(conn, version, table_profile, table_batch_entry) if show_columns else [],
+                batch_grouping=table_grouping(version or {}), **({'table_input_policy': policy} if policy else {}))
+
+
 def get_run_config_v2(
     conn: Any,
     skill_id: str,
@@ -576,7 +585,6 @@ def get_run_config_v2(
 
     table_profile = None
     from app.services.user_table_review import qualified_definition as user_table_definition, PROFILE as USER_TABLE_PROFILE
-    from app.services.fixed_batch_authoring import table_grouping
     if version and user_table_definition(loads_json(version.get('compiled_dsl_json'),{})):
         table_profile=USER_TABLE_PROFILE
     # Authored to review one table object (its "·表格批量" entry reviews whole tables).
@@ -603,14 +611,13 @@ def get_run_config_v2(
                 alternatives.append(dict(version_id=candidate['skill_version_id'], label=candidate.get('version_label') or '其他已发布版本'))
     from app.services.published_version_display import published_version_numbers
     version_numbers = published_version_numbers(conn, [skill_id]) if version else {}
-    from app.services.authoring_workspace_table import policy_for
-    table_policy = policy_for(version or {}) if table_profile or table_batch_entry else None
     return {
         "selected_version_number": version_numbers.get((version or {}).get("skill_version_id")),
         "description": skill.get("description") or skill.get("clinical_intent") or (version or {}).get("clinical_intent"),
         "selected_version_published": bool((version or {}).get("is_published")),
         "table_batch_entry": table_batch_entry,
-        "table_columns": _table_declared_columns(conn, version, table_profile, table_batch_entry) if can_run else [],
+        **table_preparation_config(conn, version, table_profile=table_profile,
+                                   table_batch_entry=table_batch_entry, show_columns=can_run),
         "skill_id": skill["skill_id"],
         "skill_name": skill.get("skill_name"),
         "skill_code": skill.get("skill_code"),
@@ -640,8 +647,6 @@ def get_run_config_v2(
         "output_object_types": skill.get("output_object_types"),
         "workflow_format": workflow_format,
         "table_review_profile": table_profile,
-        "batch_grouping": table_grouping(version or {}),
-        **({'table_input_policy': table_policy} if table_policy else {}),
         "table_object_skill": table_object_skill,
         "input_schema": _parse_input_schema(version, conn=conn) if version else None,
         "can_run": can_run,

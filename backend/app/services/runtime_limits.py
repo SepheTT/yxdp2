@@ -650,9 +650,16 @@ def table_completion(projection, marker):
     frozen = marker.get('runtime_limits') or {}
     checks = [c for b in frozen.values() for c in b.get('checks', [])]
     rows = []
+    pending_scope = dict(objects=0, rows=0)
+    material_incomplete = 0
+    from app.services.check_result_completion import material_gap_notes, table_material_coverage
     for item in projection['items']:
-        if item.get('group_unknown'):
+        coverage = table_material_coverage(item)
+        if coverage['scope_unknown']:
+            pending_scope['objects'] += 1
+            pending_scope['rows'] += len(item.get('row_indices') or [])
             continue
+        material_incomplete += bool(material_gap_notes(coverage['gaps']))
         result = item.get('result') or {}
         nested = result.get('check_items_report')
         if nested:
@@ -677,9 +684,15 @@ def table_completion(projection, marker):
             rows.append(dict(object_id=str(item['item_index']),check_id=check['check_id'],label=check['label'],status=state,reason=reason))
     resolved=sum(r['status']=='done' for r in rows)
     submitted=sum(r['status']!='not_checked' for r in rows)
+    notice = conclusion_notice(rows)
+    if pending_scope['objects']:
+        notice += f'。归属待核对 {pending_scope["objects"]} 组、{pending_scope["rows"]} 行，未纳入应查项数'
+    if material_incomplete:
+        notice += f'。另有 {material_incomplete} 组存在原表缺口'
     return dict(expected=len(rows),submitted=submitted,resolved=resolved,missing=len(rows)-submitted,
-        status='complete' if submitted==len(rows) else 'partial' if submitted else 'not_completed',items=rows,
-        notice=conclusion_notice(rows))
+        status='complete' if submitted==len(rows) and not (pending_scope['objects'] or material_incomplete)
+            else 'partial' if submitted else 'not_completed', items=rows, notice=notice,
+        **({'pending_scope': pending_scope} if pending_scope['objects'] else {}))
 
 
 def freeze_packet_pool(conn, run_id, runtime):

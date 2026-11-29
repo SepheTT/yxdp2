@@ -1406,3 +1406,12 @@ class BatchReportTests(unittest.TestCase):
                 snapshots.append([(sheet.title, list(sheet.values)) for sheet in book])
                 book.close()
         self.assertEqual(snapshots[0], snapshots[1])
+        filtered = client.get(f'/skill-runs/{self.parent}/result-view/export', params={'display_bucket': 'running'})
+        self.assertEqual(filtered.status_code, 200)
+        with BytesIO(filtered.content) as stream:
+            book = load_workbook(stream, read_only=True)
+            try:
+                state = next(sheet for sheet in book if '逐份' in sheet.title)
+                self.assertEqual(len(list(state.values)), 1)
+            finally:
+                book.close()

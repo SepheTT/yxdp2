@@ -60,6 +60,7 @@ mock("@/lib/api", {
     requests.push({ key, form }); saved = { ...base(), form, workspace: { ...base().workspace, adapter_key: key, shape: null, materials: {} } };
     return saved;
   },
+  createAuthoringForm: async (request: any) => { requests.push({ legacy: request.form }); throw new Error('stop before navigation'); },
   runAuthoringWorkspaceAction: async (_: string, request: any) => {
     const writing = !suggestion || suggestion.task_intent?.kind === "writing";
     const checking = suggestion?.task_intent?.kind === "checking" && suggestion.processing === "encounter";
@@ -72,9 +73,9 @@ mock("@/lib/api", {
       adapter_view: writing ? { sections } : checking ? {groups: [], file_ids: saved.form.basis_file_ids,
         references: saved.form.basis_file_ids.map((file_id: string) => ({file_id, name: file_id})),
         output_sample_count: saved.form.assets.length} : undefined,
-      identification: writing || checking ? undefined : { question: suggestion.batch_plan
+      identification: writing || checking ? undefined : { question: suggestion.batch_plan || suggestion.multi_step
         ? "这类工作暂时请用原来的创建方式" : "每组照规则检查，还是调用已有能力？",
-        ...(suggestion.batch_plan && { entry_hint: "workflow" }) },
+        ...((suggestion.batch_plan || suggestion.multi_step) && { entry_hint: "workflow" }) },
       workspace_revision: request.expected_workspace_revision + 1,
     } };
     return { draft: saved, result: null };
@@ -165,7 +166,7 @@ test("误放到参考资料的工作簿由作者移为试跑材料，保存后�
   const initial = render(<NewAuthoringWorkspace />);
   fireEvent.change(screen.getByLabelText("工作说明"), {target: {value: original}});
   fireEvent.change(screen.getByLabelText("参考资料"), {target: {files: [new dom.window.File([], "试跑.xlsx")]}});
-  fireEvent.click(await screen.findByRole("button", {name: "把这份表放到试跑材料"}));
+  fireEvent.click(await screen.findByRole("button", {name: "放到试跑材料"}));
   fireEvent.click(button("保存待试跑"));
   await waitFor(() => assert.deepEqual(saved.form.assets, [{file_id: "试跑.xlsx", role: "input_sample"}]));
   assert.deepEqual(saved.form.basis_file_ids, []);
@@ -336,16 +337,33 @@ for (const complete of [true, false]) {
   });
 }
 
-test("同一个新建入口在试跑前把已明确的逐行调用流程引回原入口", async () => {
-  suggestion = { task_intent: { kind: "checking" }, processing: "table", multi_step: true, batch_plan: {} };
+test("多步任务没有现成计划也可带着原话转交旧入口", async () => {
+  suggestion = { task_intent: { kind: "checking" }, processing: "table", multi_step: true };
   render(<NewAuthoringWorkspace />);
   assert.ok(screen.getByRole("heading", { name: "新建技能" }));
   fireEvent.change(screen.getByLabelText("工作说明"), { target: { value: original } });
   fireEvent.click(button("去试一试"));
   await waitFor(() => screen.getByText("这类工作暂时请用原来的创建方式"));
-  assert.ok(button("带上原话去创建"));
+  fireEvent.click(button("带上原话去创建"));
+  await waitFor(() => assert.equal(requests.at(-1).legacy.authoring_entry.original_text, original));
   assert.equal(requests[0].form.authoring_entry.original_text, original);
   assert.ok(requests.every(request => !request.purpose));
+});
+
+test("待确认用途的表格附件保存后刷新可继续确认", async () => {
+  const page = render(<NewAuthoringWorkspace />);
+  fireEvent.change(screen.getByLabelText("工作说明"), { target: { value: original } });
+  fireEvent.change(screen.getByLabelText("参考资料"), { target: { files: [new dom.window.File(['编号,数值'], '合成.xlsx')] } });
+  await screen.findByRole("button", { name: "放到试跑材料" });
+  fireEvent.click(button("保存待试跑"));
+  await waitFor(() => assert.deepEqual(saved.workspace.pending_input_file_ids, ['合成.xlsx']));
+  assert.deepEqual(saved.form.basis_file_ids, []);
+  assert.deepEqual(saved.form.assets, []);
+  page.unmount();
+  render(<NewAuthoringWorkspace initial={saved}/>);
+  await screen.findByText("合成.xlsx 可用于试跑。");
+  fireEvent.click(button("放到试跑材料"));
+  await screen.findByText("已选 1 份试跑材料");
 });
 
 test("最后检查可以指定当前版的补跑，保留尚未带入本版的修改提示", async () => {

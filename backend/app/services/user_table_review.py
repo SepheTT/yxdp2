@@ -648,12 +648,16 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
         if row['status'] == 'success':
             return {'item_index': row['item_index'], 'status': 'success', **loads_json(row['result_json'], {})}
         frozen = loads_json(row.get('frozen_input_json'), {})
-        if frozen.get('group_unknown') and row['status'] != 'failed':
-            with ctx.conn_factory() as conn:
-                row = store.update_table(conn, row, status='failed', error_code='table_group_unknown',
-                                         safe_reason='原表行的归属需要核对，请确认编号再运行。')
-        if blocked := table_retry_block_reason(row):
-            return {'item_index':row['item_index'],'status':'failed','safe_reason':blocked,**loads_json(row.get('result_json'),{})}
+        # A local cell gap limits the affected checks, not the first execution.
+        # An unassigned row has no confirmed object to execute, even on its first attempt.
+        blocked = table_retry_block_reason(row) if frozen.get('group_unknown') or row['attempt'] else None
+        if blocked:
+            code = 'table_group_unknown' if frozen.get('group_unknown') else row.get('error_code')
+            if row['status'] != 'failed':
+                with ctx.conn_factory() as conn:
+                    store.update_table(conn, row, status='failed', error_code=code, safe_reason=blocked)
+            return {'item_index': row['item_index'], 'status': 'failed', 'error_code': code,
+                    'safe_reason': blocked, **loads_json(row.get('result_json'), {})}
         if row['attempt'] >= MAX_ITEM_ATTEMPTS:
             if row['status'] != 'failed':
                 # Persist the end state; otherwise the object reads as queued forever.
@@ -818,10 +822,10 @@ def table_retry_block_reason(item):
     from app.services.runtime_limits import retry_block_reason
     saved = loads_json(item.get('result_json'), {}) or {}
     result = saved.get('result') or item.get('result') or {}
-    if item.get('error_code') == 'table_group_unknown' or item.get('group_unknown'):
+    frozen = loads_json(item.get('frozen_input_json'), {}) or {}
+    if item.get('error_code') == 'table_group_unknown' or item.get('group_unknown') or frozen.get('group_unknown'):
         return '原表行的归属需要核对，请确认编号再运行。'
-    if any(gap.get('coordinate') for gap in item.get('gaps') or
-           (loads_json(item.get('frozen_input_json'), {}) or {}).get('gaps', [])):
+    if any(gap.get('coordinate') for gap in item.get('gaps') or frozen.get('gaps', [])):
         return '公式值未核对，请核对原表或上传已核实的值。'
     return retry_block_reason(result.get('check_items_report') or result.get('check_runner_report'), item.get('error_code'))
 
@@ -916,6 +920,8 @@ def summary(conn,run_id,*,user_id):
             projection['coverage_notice'] = '这批结果的统计凭证暂时无法核对。'
         else:
             projection['ledger_counts'] = dict(facts.counts)
+            if facts.labels:
+                projection['ledger_labels'] = facts.labels
             for item, flags in zip(items, facts.object_flags or ()):
                 item['coverage_flags'] = flags
     from app.services.runtime_limit_visibility import safe_table_projection as table_projection

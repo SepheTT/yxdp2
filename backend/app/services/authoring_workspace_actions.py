@@ -33,7 +33,8 @@ def _identify(conn, row, ws, *, user_id, is_admin):
     question = (IdentificationQuestion('conflicting-intent', '这次你想先完成哪一件事？') if len(candidates) > 1
                 else questions[0] if questions else IdentificationQuestion(
                     'understand-work', intent.get('clarification_question') or '要处理哪份材料，希望得到什么结果？',
-                    tuple(intent.get('source_quotes') or ()), 'workflow' if suggestion.get('batch_plan') else None))
+                    tuple(intent.get('source_quotes') or ()),
+                    'workflow' if suggestion.get('batch_plan') or suggestion.get('multi_step') else None))
     ws['identification'] = dict(key=question.key, question=question.question,
                                 source_quotes=list(question.source_quotes), entry_hint=question.entry_hint)
     return None, None
@@ -48,6 +49,17 @@ def _action_available(ws, adapter, action):
 def execute_action(conn, *, root_id, action, request_id, expected_workspace_revision, base, payload,
                    user_id, is_admin):
     workspace.require_workspace_writes()
+    if any(action in getattr(adapter, 'READ_ACTIONS', ()) for adapter in ADAPTERS.values()):
+        row, ws, adapter = workspace._owned(conn, root_id, user_id)
+        if action not in getattr(adapter, 'READ_ACTIONS', ()):
+            raise forms.AuthoringFormError('workspace_action_unavailable', 409)
+        workspace._expect(ws, expected_workspace_revision)
+        if base and (ws['current'] or base) != base:
+            raise forms.AuthoringFormError('workspace_attempt_invalid', 409)
+        _, result = adapter.perform_action(conn, row, ws, action, payload, base=base,
+            request_id=request_id, user_id=user_id, is_admin=is_admin)
+        return dict(draft=forms.get_form(conn, form_draft_id=root_id, user_id=user_id, is_admin=is_admin,
+                                        advance_workspace=False), result=result)
     row, ws, adapter = workspace._owned(conn, root_id, user_id, lock=True)
     request_hash = digest([action, expected_workspace_revision, base, payload])
     receipts = ws.setdefault('action_receipts', {})

@@ -209,6 +209,66 @@ class GenericTablePG(TestCase):
         self.assertEqual(model.call_count,2)
         self.assertEqual(len(result['output_object']['reports']),2)
 
+    def test_aliased_real_headers_reach_a_matching_full_workflow_proof(self):
+        from app.core.database import dumps_json
+        from app.services.authoring_workspace_table import InputPolicy
+        from app.services.fixed_batch_authoring import table_execution_settings
+        from app.services.general_workflow_v2_service import match_workflow_v2_proof_runs, workflow_v2_hashes
+        from app.services.general_workflow_v2_studio_projection import read_workflow_v2_draft
+        from app.services.table_review_entry_service import inspect_table, preview
+        from tests.support.workflow_v2_graphs import workflow_v2_harness, run
+
+        self.path.write_text('业务号,实际列\n甲,2\n甲,3\n', encoding='utf-8')
+        policy = InputPolicy(grouping='group', group_key_field='组号', group_continuation='previous',
+                             check_fields={'quantity': ['应查数量']}).model_dump(mode='json', exclude_none=True)
+        schema = dict(table_input_policy=policy, batch_report={'requirement': ''})
+        frozen = dict(batch_execution_settings=table_execution_settings({'output_schema': schema}),
+                      batch_grouping='group', batch_report=schema['batch_report'])
+        graph = table.definition('核对数量')
+        write = 'app.services.general_workflow_v2_service'
+        inspected = inspect_table(self.path)['mapping']
+        mapping = {**inspected, 'column_mapping': {'组号': 'A', '应查数量': 'B'},
+                   'group_key_field': '组号', 'group_continuation': 'previous'}
+        inputs = {'file': 'file', 'mapping': json.dumps(mapping)}
+        with self.connection() as conn:
+            conn.execute('UPDATE skills SET owner_user_id=%s WHERE skill_id=%s', (self.user, self.sid))
+            conn.execute('UPDATE skill_versions SET compiled_dsl_json=%s,output_schema_json=%s WHERE skill_version_id=%s',
+                         (dumps_json(graph), dumps_json(schema), self.sid))
+            conn.execute('UPDATE general_runs SET skill_version_snapshot_json=%s WHERE run_id=%s',
+                         (dumps_json(frozen), self.run_id))
+            with patch(f'{write}.workflow_v2_enabled', return_value=True):
+                draft = read_workflow_v2_draft(conn, skill_id=self.sid, version_id=self.sid, user_id=self.user, is_admin=False)
+            self.assertEqual(draft['table_preparation']['table_input_policy'], policy)
+            with self.assertRaisesRegex(ValueError, 'workspace_material_mapping_changed'):
+                preview(conn, file_id='file', mapping=inspected, user_id=self.user, policy=policy)
+            prepared = preview(conn, file_id='file', mapping=mapping, user_id=self.user, policy=policy)
+        self.assertTrue(prepared['ready'])
+        model_snapshot = {'mode': 'mock'}
+        with workflow_v2_harness(model_snapshot=model_snapshot, run_snapshot=frozen) as harness, \
+                patch(f'{write}.prepare_workflow_v2_run', return_value=(graph, {}, workflow_v2_hashes(graph))), \
+                patch('app.services.general_task_service._call_llm_raw', return_value=json.dumps(response('合理'))):
+            finished = run(harness, graph, parent_skill_id=self.sid, parent_run_id=self.run_id, user_id=self.user,
+                skill_version_id=self.sid, workflow_inputs=inputs, conn_factory=self.connection, runtime_file_ids=['file'],
+                runtime_files=[{'file_id': 'file', 'stored_path': str(self.path)}],
+                runtime_options={'table_material_hash': prepared['material_hash']})
+        self.assertIsNone(finished['error'])
+        self.assertEqual(len(finished['output_object']['reports']), 1)
+        proof_snapshot, = harness['record'].snapshot_writes
+        from app.services.workflow_v2_iteration_store import items
+        from app.core.database import loads_json
+        with self.connection() as conn:
+            row, = items(conn, self.run_id)
+            frozen_object = loads_json(row['frozen_input_json'], {})
+            self.assertEqual(frozen_object['row_indices'], [2, 3])
+            self.assertEqual(frozen_object['rows'][0]['fields'], {'组号': '甲', '应查数量': '2'})
+            self.assertEqual(row['status'], 'success')
+            conn.execute("UPDATE general_runs SET status='success',run_purpose='studio_eval',skill_version_snapshot_json=%s WHERE run_id=%s",
+                         (dumps_json(proof_snapshot), self.run_id))
+            with patch(f'{write}.resolve_workflow_v2_model', return_value=(None, model_snapshot)):
+                proof = match_workflow_v2_proof_runs(conn, skill_id=self.sid, version_id=self.sid,
+                    workflow_definition=graph, owner_user_id=self.user)
+        self.assertEqual(proof['matched_runs'], [self.run_id])
+
 
     def test_timeout_releases_slot_but_preserves_live_item_for_recovery(self):
         import threading

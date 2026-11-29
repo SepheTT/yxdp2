@@ -686,6 +686,12 @@ def material_gap_notes(gaps, *, scope_unknown=False):
     return notes
 
 
+def table_material_coverage(item):
+    """Material facts frozen by the partial-table parser."""
+    return dict(scope_unknown=bool(item.get('group_unknown')),
+                gaps=(item.get('gaps') or []) if 'unreadable_cells' in item else [])
+
+
 def derive(report=None, *, status=None, trace=None, reason=None, version=None, run_id=None, version_id=None,
            read_writing_excerpt=None, material_coverage=None):
     """Return a display contract, not a new persisted lifecycle state.
@@ -872,6 +878,8 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None, r
     # Not an unchecked item: a statement about what the platform can prove.
     scope_note = ('此技能无逐项清单，覆盖范围由技能自述' if question else None if known else
         '没有可核对的逐项结果，查了哪些还需确认。')
+    if coverage.get('scope_unknown'):
+        scope_note = '原表行的归属待核对，未纳入应查项数。'
     from app.services.packet_target_selection import SCHEMA as TARGET_SCOPE_SCHEMA
     selection = (report.get('preparation_coverage') or {}).get('target_selection') or {}
     scope_unknown = (selection.get('counts') or {}).get('unknown', 0) if selection.get('schema_version') == TARGET_SCOPE_SCHEMA else 0
@@ -932,8 +940,9 @@ def table_item_completion(item, *, parent_status=None, fallback_report=None, tra
     reason = item.get('safe_reason')
     if any(g.get('reason') == 'group_key_missing' for g in item.get('gaps') or []):
         reason = '原表行缺少分组号，检查范围未判定'
-    return derive(report, status=state, trace=trace,
-        reason=reason or (None if report or result else '尚未取得可核验报告'))
+    coverage = table_material_coverage(item)
+    return derive(None if coverage['scope_unknown'] else report, status=state, trace=trace, material_coverage=coverage,
+        reason=None if coverage['scope_unknown'] else reason or (None if report or result else '尚未取得可核验报告'))
 
 
 def table_projection(projection):

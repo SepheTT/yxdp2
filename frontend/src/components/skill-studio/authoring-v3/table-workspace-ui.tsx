@@ -14,7 +14,9 @@ import type { WorkspaceConfigurationProps, WorkspaceUi } from "./workspace-ui";
 const words = { issue: "有问题", manual_required: "需人工核对", no_concern: "未见问题", not_checked: "未完成" };
 type Check = {check_id: string; label: string; instruction: string; source_quote: string;
   no_concern_basis_roles?: string[]; no_concern_requires_tools?: string[]};
-type Settings = {policy: TableInputPolicy; checks: Check[]; labels: typeof words; batch_report: {requirement: string}};
+type GroupingAnswer = "row" | "group" | "unspecified";
+type Settings = {policy: TableInputPolicy; checks: Check[]; labels: typeof words; batch_report: {requirement: string};
+  original_grouping?: GroupingAnswer; replace_grouping_quote?: string};
 type TableWorkspace = {settings?: Settings; checks?: Check[]; check_text?: string; file_ids: string[];
   output_sample_count: number; ready: boolean; requirements_confirmed: boolean; base?: WorkspaceTarget; revision_text?: string;
   selected_rows?: Record<string, number[]>; selected_files?: Record<string, string>; input_sample_id?: string};
@@ -70,6 +72,10 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
   const [fields, setFields] = useState(() => Object.fromEntries(Object.entries(saved.settings?.policy.check_fields || {})
     .map(([key, values]) => [key, values.join("、")])));
   const [grouping, setGrouping] = useState<"row" | "group" | "">(saved.settings?.policy.grouping || "");
+  const [originalGrouping, setOriginalGrouping] = useState<GroupingAnswer | "">(
+    saved.requirements_confirmed ? saved.settings?.original_grouping || "" : "");
+  const [useNewGrouping, setUseNewGrouping] = useState(Boolean(saved.requirements_confirmed && saved.settings?.replace_grouping_quote));
+  const [groupingQuote, setGroupingQuote] = useState(saved.requirements_confirmed ? saved.settings?.replace_grouping_quote || "" : "");
   const [groupKey, setGroupKey] = useState(saved.settings?.policy.group_key_field || "");
   const [continuation, setContinuation] = useState<"previous" | "unconfirmed" | "">(saved.settings?.policy.group_continuation || "");
   const [labels, setLabels] = useState(saved.settings?.labels || words);
@@ -81,6 +87,7 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
   const [checkText, setCheckText] = useState(saved.check_text || "");
   const sampleFile = saved.selected_files?.primary || saved.input_sample_id;
   const savedPolicy = saved.settings?.policy;
+  const groupingConflict = originalGrouping && originalGrouping !== "unspecified" && grouping && originalGrouping !== grouping;
   const policy = grouping && {grouping, ...(grouping === "group" && {group_key_field: groupKey.trim(),
     group_continuation: continuation || undefined}), check_fields: Object.fromEntries(checks.map(check => [
       check.check_id, (fields[check.check_id] || "").split(/[、,，]/).map(value => value.trim()).filter(Boolean)]))};
@@ -99,8 +106,15 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
       <details><summary>查看原要求</summary><p className="mt-2 whitespace-pre-wrap text-sm">{text}</p></details>
       <fieldset className="space-y-3" disabled={disabled} onChange={markEdited}>
         <legend className="font-semibold">一次查哪几行</legend>
+        <label className="block">原要求说一次查哪几行？
+          <select className="block rounded border p-2" value={originalGrouping}
+            onChange={event => { setOriginalGrouping(event.target.value as GroupingAnswer | ""); setUseNewGrouping(false); setGroupingQuote(""); }}>
+            <option value="">请对照原要求选择</option><option value="row">每行各给结论</option>
+            <option value="group">同一编号的几行合给结论</option><option value="unspecified">原要求没有写</option>
+          </select>
+        </label>
         <select aria-label="一次查哪几行" className="rounded border p-2" value={grouping}
-          onChange={event => setGrouping(event.target.value as typeof grouping)}>
+          onChange={event => { setGrouping(event.target.value as typeof grouping); setUseNewGrouping(false); setGroupingQuote(""); }}>
           <option value="">请选择</option><option value="row">每行各给结论</option><option value="group">同一编号的几行合给结论</option>
         </select>
         {grouping === "group" && <div className="flex gap-3">
@@ -109,6 +123,17 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
             onChange={event => setContinuation(event.target.value as typeof continuation)}>
             <option value="">请选择</option><option value="previous">接到上一组</option><option value="unconfirmed">留待核对</option>
           </select></label>
+        </div>}
+        {groupingConflict && <div className="space-y-2" role="group" aria-label="确认采用哪条行组规则">
+          <p>原要求与本次选择不同。请确认采用哪条。</p>
+          <Button variant="outline" onClick={() => {
+            if (originalGrouping === "row" || originalGrouping === "group") setGrouping(originalGrouping);
+            setUseNewGrouping(false); setGroupingQuote(""); markEdited();
+          }}>按原要求</Button>
+          <label className="flex gap-2"><input type="checkbox" checked={useNewGrouping}
+            onChange={event => setUseNewGrouping(event.target.checked)}/>按本次选择，替换原要求中的行组规则</label>
+          {useNewGrouping && <label>粘贴要替换的完整原句<Textarea value={groupingQuote}
+            onChange={event => setGroupingQuote(event.target.value)} /></label>}
         </div>}
       </fieldset>
       <fieldset className="space-y-3" disabled={disabled} onChange={markEdited}>
@@ -154,9 +179,11 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
           setConfirmed(event.target.checked); setShape({pending_confirmation: true});
         }}/>
           我已核对行组、检查项、依据和结果用语</label>
-        <Button variant="outline" disabled={!policy || !checks.length || !confirmed || Boolean(saved.output_sample_count && !discard)}
+        <Button variant="outline" disabled={!policy || !originalGrouping || Boolean(groupingConflict && (!useNewGrouping || !groupingQuote.trim()))
+          || !checks.length || !confirmed || Boolean(saved.output_sample_count && !discard)}
           onClick={() => void apply(async () => {
-            await action("save_requirements", {policy, checks, labels, file_ids: saved.file_ids,
+            await action("save_requirements", {policy, checks, labels, file_ids: saved.file_ids, original_grouping: originalGrouping,
+              ...(groupingConflict && useNewGrouping && {replace_grouping_quote: groupingQuote.trim()}),
               batch_report: {requirement}, discard_output_samples: discard, confirmed: true}, saved.base);
             setShape(undefined);
           })}>确认检查要求</Button>
@@ -173,6 +200,7 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
 
 export const tableWorkspaceUi: WorkspaceUi = {
   materialName: "行组",
+  isInputSample: name => /\.(xlsx|xls|csv|tsv)$/i.test(name),
   noResult: "这次没有可查看的逐项结果。",
   markPlaceholder: "例：请核对这一项的原格，并说明为什么需要人工。",
   step: () => "materials",

@@ -12,3 +12,7 @@ const adapters: Record<string, WorkspaceUi> = {
 export function workspaceUi(key?: string | null) {
   return key ? adapters[key] : undefined;
 }
+
+export function needsInputSampleConfirmation(name: string) {
+  return Object.values(adapters).some(adapter => adapter.isInputSample?.(name));
+}

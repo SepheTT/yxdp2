@@ -344,7 +344,15 @@ def export_result_view_endpoint(run_id: str, display: Optional[str] = None, prob
     inputs = loads_json((saved or {}).get('inputs_json'), {}) or {}
     is_batch = '_batch_check' in inputs or '_table_review' in inputs
     if (inputs.get('_table_review') or {}).get('batch_execution_settings'):
-        return export_table_review_endpoint(run_id, conn=conn, current_user=current_user)
+        if not (display or problem or only_pending or display_bucket):
+            return _export_table_ledger(conn, run_id, current_user)
+        try:
+            rows, _ = batch_rows(conn, run_id, user_id=current_user.user_id, role=current_user.role)
+            selected = filter_batch_rows(rows, display=display, problem=problem, only_pending=only_pending,
+                                         display_bucket=display_bucket)
+        except ResultViewError as exc:
+            raise HTTPException(status_code=exc.status, detail=exc.code) from exc
+        return _export_table_ledger(conn, run_id, current_user, item_indices={row['item_index'] for row in selected})
     if (loads_json((saved or {}).get('inputs_json'), {}) or {}).get('_batch_check'):
         from app.services.batch_check_service import authorized_parent, require_preparation_ready
         _, marker = authorized_parent(conn, run_id, current_user.user_id, lock=False)
@@ -845,6 +853,21 @@ def reuse_table_review_mapping_endpoint(run_id: str, conn=Depends(get_db),
     return ok(reuse_mapping(conn, run_id, current_user.user_id))
 
 
+def _export_table_ledger(conn, run_id, user, *, item_indices=None):
+    from app.services.batch_export_presentation import register_export
+    from app.services.skill_result_view_service import ResultViewError
+    from app.services.table_review_export_service import export_table
+
+    try:
+        data = export_table(conn, run_id, user_id=user.user_id, item_indices=item_indices)
+    except ResultViewError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.code) from exc
+    path = register_export(conn, run_id, data, user_id=user.user_id, role=user.role)
+    filename = '明细总表.xlsx' if item_indices is None else '筛选明细.xlsx'
+    return FileResponse(path, media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Cache-Control': 'private, no-store', 'Content-Disposition': _build_download_disposition(filename)})
+
+
 @router.get("/{run_id}/table-review/export")
 def export_table_review_endpoint(run_id: str, conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role('viewer'))):
@@ -855,16 +878,7 @@ def export_table_review_endpoint(run_id: str, conn=Depends(get_db),
     saved = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,)) if conn is not None else None
     inputs = loads_json((saved or {}).get('inputs_json'), {}) or {}
     if (inputs.get('_table_review') or {}).get('batch_execution_settings'):
-        from app.services.skill_result_view_service import ResultViewError
-        from app.services.table_review_export_service import export_table
-
-        try:
-            data = export_table(conn, run_id, user_id=current_user.user_id)
-        except ResultViewError as exc:
-            raise HTTPException(status_code=exc.status, detail=exc.code) from exc
-        path = register_export(conn, run_id, data, user_id=current_user.user_id, role=current_user.role)
-        return FileResponse(path, media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            headers={'Cache-Control': 'private, no-store', 'Content-Disposition': _build_download_disposition('明细总表.xlsx')})
+        return _export_table_ledger(conn, run_id, current_user)
     projection = summary(conn, run_id, user_id=current_user.user_id)
     data = workbook_bytes(projection, technical=current_user.role == 'admin')
     if conn is not None:

@@ -155,7 +155,13 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
             raise ValueError('candidate_invalid: ' + '; '.join(blocking))
         return candidate
     use_checker = confirmed_checklist is None and form.processing == 'table' and authoring_enabled()
-    spec = dict(runtime_mode='deep_agent', execution_protocol='tool_runtime_v1', system_prompt=assemble_body(form, author_text=author_text),
+    body_text = author_text
+    execution_checks = checks
+    if confirmed_checklist is not None:
+        from app.services.authoring_workspace_table import effective_author_text, effective_checks
+        body_text = effective_author_text(author_text, confirmed_checklist)
+        execution_checks = effective_checks(checks, confirmed_checklist)
+    spec = dict(runtime_mode='deep_agent', execution_protocol='tool_runtime_v1', system_prompt=assemble_body(form, author_text=body_text),
                 evidence_required=True, bundle_files=deepcopy(bundle_files), tool_runtime_tools=['search_skill_kb'])
     spec['input_schema'] = form_input_schema(form)
     if form.operation:
@@ -171,7 +177,7 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
             contract = check_runner_declaration(checks, source_text=form.checks)
         else:
             from app.services.check_items_contract import table_declaration
-            contract = table_declaration(checks, description=form.output.strip() or '逐项检查结果')
+            contract = table_declaration(execution_checks, description=form.output.strip() or '逐项检查结果')
             # Explicit version opt-in; saved/preserved versions never acquire it
             # merely by being loaded after this release.
             if not form.basis_file_ids and not resources and not any(a.role == 'reference' for a in form.assets):

@@ -413,7 +413,7 @@ def _creation_sections(row, *, notices, single_from_batch=False):
     return sections
 
 
-def get_form(conn, *, form_draft_id: str, user_id: str, is_admin: bool = False) -> dict:
+def get_form(conn, *, form_draft_id: str, user_id: str, is_admin: bool = False, advance_workspace=True) -> dict:
     row = _owned(conn, form_draft_id, user_id)
     if (row.get('assist_json') or {}).get('workspace_source'):
         raise AuthoringFormError('form_not_found', 404)
@@ -424,7 +424,7 @@ def get_form(conn, *, form_draft_id: str, user_id: str, is_admin: bool = False) 
     result = _project(row)
     if 'workspace_entry' in result:
         from app.services.authoring_workspace_service import project_workspace
-        workspace = project_workspace(conn, row, user_id=user_id, is_admin=is_admin)
+        workspace = project_workspace(conn, row, user_id=user_id, is_admin=is_admin, advance=advance_workspace)
         if workspace['current'] != (row['assist_json']['workspace'].get('current')):
             result = _project(_owned(conn, form_draft_id, user_id))
         return dict(result, workspace=workspace)

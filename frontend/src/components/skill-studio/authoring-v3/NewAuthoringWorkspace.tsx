@@ -18,7 +18,7 @@ import {
 } from "@/lib/api";
 import { ResumeFormsDialog } from "./ResumeFormsDialog";
 import { WorkspaceComparison } from "./WorkspaceComparison";
-import { workspaceUi } from "./workspace-ui-registry";
+import { needsInputSampleConfirmation, workspaceUi } from "./workspace-ui-registry";
 import type { MaterialChoice } from "./workspace-ui";
 
 const RUNNING = new Set(["running", "pending", "queued"]);
@@ -41,7 +41,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   const [resume, setResume] = useState(false);
   const [referencePicker, setReferencePicker] = useState(false);
   const [referenceNames, setReferenceNames] = useState<Record<string, string>>({});
-  const [tableAttachments, setTableAttachments] = useState<Record<string, string>>({});
+  const [pendingInputIds, setPendingInputIds] = useState(initial?.workspace?.pending_input_file_ids || []);
   const [needsGeneralEntry, setNeedsGeneralEntry] = useState(Boolean(initial?.workspace?.identification?.entry_hint));
   const [clarification, setClarification] = useState("");
   const [busy, setBusy] = useState(false);
@@ -96,7 +96,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   const delta = feedback?.reference_delta || { add_file_ids: [], remove_file_ids: [] };
   const referenceIds = [...new Set([...(step === "result" && shownAttempt?.reference_file_ids
     ? shownAttempt.reference_file_ids : form.basis_file_ids), ...delta.add_file_ids])];
-  const referenceListKey = referenceIds.join(',');
+  const referenceListKey = [...new Set([...referenceIds, ...pendingInputIds])].join(',');
   const returnTo = typeof window !== "undefined" && new URL(window.location.href).searchParams.get("returnTo") === "/my-skills"
     ? "/my-skills" : "/skill-studio";
 
@@ -125,6 +125,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
     if (!draft) return;
     setForm(draft.form as AbilityAuthoringFormInput);
     setText(draft.form.authoring_entry?.original_text || "");
+    setPendingInputIds(draft.workspace?.pending_input_file_ids || []);
     setShape(ui?.editableShape(draft.workspace));
     // A new working version carries its saved configuration.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -173,11 +174,13 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
       && JSON.stringify(saved.form.basis_file_ids) === JSON.stringify(form.basis_file_ids);
     const sameShape = shapeInput === undefined || JSON.stringify(shapeInput) === JSON.stringify(saved.workspace?.shape);
     const sameMaterials = !saveMaterials || JSON.stringify(materials) === JSON.stringify(saved.workspace?.materials);
-    if (!unchanged || !sameShape || !sameMaterials) {
+    const samePendingFiles = JSON.stringify(pendingInputIds) === JSON.stringify(saved.workspace?.pending_input_file_ids || []);
+    if (!unchanged || !sameShape || !sameMaterials || !samePendingFiles) {
       saved = await updateAuthoringWorkspace(saved.form_draft_id, {
         expected_workspace_revision: saved.workspace!.workspace_revision,
         ...(!unchanged && { form: input }), ...(shapeInput !== undefined && { shape: shapeInput }),
         ...(saveMaterials && { materials }),
+        ...(!samePendingFiles && { pending_input_file_ids: pendingInputIds }),
       });
       setDraft(saved);
       if (shapeInput !== undefined) setShape(ui?.editableShape(saved.workspace));
@@ -248,9 +251,12 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
       visibility_scope: "user", upload_origin: "authoring_form" });
     const attachments = [...uploaded.files, ...uploaded.skipped.flatMap(file => file.existing_file_id
       ? [{ file_id: file.existing_file_id, original_name: file.original_name }] : [])];
-    const misplaced = role === "reference" ? attachments.filter(file => /\.(xlsx|xls|csv|tsv)$/i.test(file.original_name)) : [];
-    if (misplaced.length) setTableAttachments(current => ({ ...current,
+    const misplaced = role === "reference" ? attachments.filter(file => needsInputSampleConfirmation(file.original_name)) : [];
+    if (misplaced.length) {
+      setPendingInputIds(current => [...new Set([...current, ...misplaced.map(file => file.file_id)])]);
+      setReferenceNames(current => ({ ...current,
       ...Object.fromEntries(misplaced.map(file => [file.file_id, file.original_name])) }));
+    }
     const ids = attachments.filter(file => !misplaced.includes(file)).map(file => file.file_id);
     setForm(current => role === "reference"
       ? { ...current, basis_file_ids: [...new Set([...current.basis_file_ids, ...ids])] }
@@ -258,10 +264,10 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
     if (uploaded.failed.length) setError("部分文件未上传。可以重新选择文件。");
   }
 
-  function useTableAsSample(fileId: string) {
+  function useAsInputSample(fileId: string) {
     setForm(current => ({ ...current, basis_file_ids: current.basis_file_ids.filter(id => id !== fileId),
       assets: [...current.assets.filter(asset => asset.file_id !== fileId), { file_id: fileId, role: "input_sample" }] }));
-    setTableAttachments(current => Object.fromEntries(Object.entries(current).filter(([id]) => id !== fileId)));
+    setPendingInputIds(current => current.filter(id => id !== fileId));
   }
 
   async function refreshRun(saved: AuthoringFormDraft, payload: WorkspaceRun) {
@@ -456,9 +462,10 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
             已选 {form.assets.filter(asset => asset.role === "output_sample").length} 份结果示例
           </p>}
         </div>
-        {Object.entries(tableAttachments).map(([id, name]) => <div key={id} className="flex items-center gap-3">
-          <span>{name} 可用于试跑。</span>
-          <Button variant="outline" disabled={busy || !canWrite} onClick={() => useTableAsSample(id)}>把这份表放到试跑材料</Button>
+        {pendingInputIds.map(id => <div key={id} className="flex items-center gap-3">
+          <span>{referenceNames[id] || "待确认附件"} 可用于试跑。</span>
+          <Button variant="outline" disabled={busy || !canWrite} onClick={() => useAsInputSample(id)}>放到试跑材料</Button>
+          <Button variant="ghost" disabled={busy || !canWrite} onClick={() => setPendingInputIds(items => items.filter(item => item !== id))}>移除</Button>
         </div>)}
         {form.assets.some(asset => asset.role === "input_sample") && <p className="text-sm">
           已选 {form.assets.filter(asset => asset.role === "input_sample").length} 份试跑材料
@@ -477,7 +484,8 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
           <Button variant="outline" disabled={busy || !canWrite || !text.trim()} onClick={() => void action(async () => { await save(undefined); })}>保存待试跑</Button>
           <Button disabled={busy || !canWrite || !text.trim()} onClick={() => void action(prepare)}>去试一试</Button>
         </div>
-        <Link className="inline-block text-sm text-muted-foreground underline" href={`/skill-studio/create?entry=legacy&returnTo=${encodeURIComponent(returnTo)}`}>用原来的方式创建</Link>
+        {!needsGeneralEntry && (text.trim() ? <Button variant="link" disabled={busy || !canWrite} onClick={() => void action(openGeneralEntry)}>用原来的方式创建</Button>
+          : <Link className="inline-block text-sm text-muted-foreground underline" href={`/skill-studio/create?entry=legacy&returnTo=${encodeURIComponent(returnTo)}`}>用原来的方式创建</Link>)}
       </Card>}
       {workspace?.adapter_key && !ui && <p>这种草稿暂时无法在这里试跑，原话已保存。</p>}
       {step === "materials" && Configuration && draft && workspace && ui && <Card className="space-y-4 p-5">

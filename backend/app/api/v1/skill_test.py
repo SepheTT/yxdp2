@@ -319,8 +319,6 @@ def _project_saved_version_preview(
         raise HTTPException(404, 'Preview run not found')
     from app.services.authoring_workspace_adapters import ADAPTERS
     adapter = ADAPTERS.get(workspace_attempt.pop('adapter_key', None)) if workspace_attempt else None
-    if validate_read := getattr(adapter, 'validate_preview_read', None):
-        validate_read(conn, row, user_id=user_id, is_admin=is_admin)
     from app.services.packet_result_recovery_service import schedule_terminal_packet_recovery, recovery_notice, project_target_terminal_read
     from app.services.author_result_edits import result_hash
     saved_report = loads_json(row.get('output_object_json'), None)

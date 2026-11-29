@@ -26,13 +26,13 @@ def workbook_bytes(projection, *, technical=True):
     raise ValueError('table_review_projection_invalid')
 
 
-def export_table(conn, run_id, *, user_id):
+def export_table(conn, run_id, *, user_id, item_indices=None):
     from app.services.patient_record_run_context import load_user
     from app.services.table_review_service import authorize
     _, marker = authorize(conn, run_id, user_id)
     if marker.get('batch_execution_settings'):
         from app.services.check_items_batch_report import table_summary, workbook
-        return workbook(table_summary(conn, run_id, user_id=user_id))
+        return workbook(table_summary(conn, run_id, user_id=user_id, item_indices=item_indices))
     return workbook_bytes(summary(conn, run_id, user_id=user_id), technical=load_user(conn, user_id).role == 'admin')
 
 

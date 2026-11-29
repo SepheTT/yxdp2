@@ -108,5 +108,19 @@ def preview_attempt(conn, row, *, include_adapter=False):
         return False
     attempt = next((a for a in root['attempts'] if a['run_id'] == row['run_id']), None)
     current = (root['workspace'].get('current') or {}).get('run_id') == row['run_id']
-    return dict(current=current, purpose=attempt['purpose'],
-                **({'adapter_key': root['workspace']['adapter_key']} if include_adapter else {})) if attempt else {}
+    result = dict(current=current, purpose=attempt['purpose']) if attempt else {}
+    if include_adapter:
+        result['adapter_key'] = root['workspace']['adapter_key']
+    return result
+
+
+def validate_trial_material_read(conn, run, *, user_id, is_admin):
+    """Recheck private adapter material in addition to the common file ACL."""
+    from app.services.authoring_workspace_adapters import ADAPTERS
+
+    attempt = preview_attempt(conn, run, include_adapter=True)
+    if attempt is False:
+        raise ValueError('workspace_trial_not_found')
+    adapter = ADAPTERS.get(attempt.get('adapter_key')) if attempt else None
+    if validate := getattr(adapter, 'validate_material_read', None):
+        validate(conn, run, user_id=user_id, is_admin=is_admin)

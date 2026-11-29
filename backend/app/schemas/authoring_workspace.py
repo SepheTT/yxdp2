@@ -74,6 +74,7 @@ class WorkspaceAction(WorkspaceRequest):
 class WorkspaceUpdate(WorkspaceRequest):
     expected_workspace_revision: int = Field(ge=0, strict=True)
     form: WritableAuthoringFormInput | None = None
+    pending_input_file_ids: list[UUID] | None = Field(default=None, max_length=100)
     shape: dict[str, object] | None = None
     materials: dict[Literal['primary', 'secondary'], WorkspaceMaterial | None] | None = None
     marks: list[WorkspaceMark] | None = Field(default=None, max_length=30)

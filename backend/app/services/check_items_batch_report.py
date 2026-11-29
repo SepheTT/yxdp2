@@ -39,6 +39,7 @@ class Summary:
     whole_missing: int
     child_versions: list[tuple]
     object_flags: list[tuple[str, ...]] | None = None
+    labels: dict[str, str] | None = None
 
     @property
     def snapshot_hash(self):
@@ -286,7 +287,7 @@ def _preallocated_table_child(item, saved):
             and (saved.get('child_run') or {}).get('status') == 'running')
 
 
-def read_summary(conn, parent, contract, profile, *, user_id, lock_children=False):
+def read_summary(conn, parent, contract, profile, *, user_id, lock_children=False, item_indices=None):
     run_id = parent['run_id']
     inputs = loads_json(parent['inputs_json'], {}) or {}
     is_table = profile == 'user_table_review/v1'
@@ -338,10 +339,13 @@ def read_summary(conn, parent, contract, profile, *, user_id, lock_children=Fals
         raise ResultViewError('access_denied', 403)
 
     children = {cid: with_decoded_trace(child) for cid, child in children.items()}
-    return _summarize(contract, zip(items, saved, ids, (children.get(cid) for cid in ids)))
+    entries = zip(items, saved, ids, (children.get(cid) for cid in ids))
+    if item_indices is not None:
+        entries = (entry for entry in entries if entry[0]['item_index'] in item_indices)
+    return _summarize(contract, entries, table_material=bool(marker.get('batch_execution_settings')) and is_table)
 
 
-def table_summary(conn, run_id, *, user_id):
+def table_summary(conn, run_id, *, user_id, item_indices=None):
     from app.services.batch_report_service import _parent, _report_kind
     from app.services.patient_record_run_context import load_user
 
@@ -349,10 +353,10 @@ def table_summary(conn, run_id, *, user_id):
     parent, schema, profile = _parent(conn, run_id, user_id=user_id, role=actor.role)
     if profile != 'user_table_review/v1' or _report_kind(schema, profile) != 'check_items':
         raise ResultViewError('batch_report_ledger_invalid', 409)
-    return read_summary(conn, parent, schema['result_contract'], profile, user_id=user_id)
+    return read_summary(conn, parent, schema['result_contract'], profile, user_id=user_id, item_indices=item_indices)
 
 
-def _summarize(contract, entries):
+def _summarize(contract, entries, *, table_material=False):
     aspects = {check['check_id']: [_readable(check['label']), 0, 0, 0, 0] for check in contract.get('checks') or []}
     details = {status: [] for status, _ in DETAILS}
     counts = Counter()
@@ -360,7 +364,8 @@ def _summarize(contract, entries):
     child_versions = []
     whole_missing = 0
     coverage_flags = []
-    use_material_facts = False
+    use_material_facts = table_material
+    labels = (contract.get('display') or {}).get('labels') if table_material else None
     check_ids = set(aspects)
     for number, (item, saved, cid, child) in enumerate(entries, 1):
         obj = loads_json(item['frozen_input_json'], {}) or {}
@@ -368,7 +373,8 @@ def _summarize(contract, entries):
         gaps = obj.get('gaps') or []
         new_material = 'unreadable_cells' in obj
         use_material_facts |= new_material
-        scope_unknown = new_material and obj.get('group_unknown')
+        material = completion.table_material_coverage(obj)
+        scope_unknown = material['scope_unknown']
         if new_material:
             counts['physical_rows'] += len(obj['row_indices'])
             if scope_unknown:
@@ -376,7 +382,7 @@ def _summarize(contract, entries):
                 counts['scope_unconfirmed_rows'] += len(obj['row_indices'])
             else:
                 counts['expected_checks'] += len(check_ids)
-        report, why = _verified_report(item, child, obj, adopted, check_ids)
+        report, why = (None, GROUP_GAP) if scope_unknown else _verified_report(item, child, obj, adopted, check_ids)
         if child:
             trace = child['trace_json']
             receipt = (trace.get('agent_trace') or trace).get('result_submission') if report else None
@@ -386,13 +392,14 @@ def _summarize(contract, entries):
         composition = (adopted.get('composition_gaps') or []) if report is not None else []
         group_gap = 'group_key_missing' in composition or any(g.get('reason') == 'group_key_missing' for g in gaps)
         composition_gap = bool(gaps or composition)
+        number = item.get('item_index', number - 1) + 1
         label = f'第 {number} 份'
         flags = []
         limits = []
         if composition_gap:
             flags.append('manual')
         if report is None:
-            whole_missing += 1
+            whole_missing += not scope_unknown
             flags.append('unfinished')
             limits.append(why)
             if group_gap:
@@ -445,20 +452,23 @@ def _summarize(contract, entries):
                 flags.append('out_of_scope')
             elif not flags and states['no_concern']:
                 flags.append('clear')
-        if new_material and (gaps or scope_unknown):
-            limits.extend(completion.material_gap_notes(gaps, scope_unknown=scope_unknown))
+        if notes := completion.material_gap_notes(material['gaps'], scope_unknown=scope_unknown):
+            limits.extend(notes)
             flags = list(dict.fromkeys([*flags, 'manual', 'unfinished']))
         coverage_flags.append(tuple(flags))
         counts.update(flags)
         objects.append((label, '、'.join(OBJECT_LABELS[f] for f in flags), '；'.join(dict.fromkeys(map(_readable, limits)))))
     return Summary(objects, list(aspects.values()), details, counts, whole_missing, child_versions,
-                   coverage_flags if use_material_facts else None)
+                   coverage_flags if use_material_facts else None, labels)
 
 
 def _headline(summary):
     c = summary.counts
-    headline = (f'共 {len(summary.objects)} 份资料。有问题 {c["issue"]} 份，需人工确认 {c["manual"]} 份，'
-            f'未完成或覆盖待核对 {c["unfinished"]} 份，检查完成且未发现问题 {c["clear"]} 份'
+    labels = summary.labels or {}
+    headline = (f'共 {len(summary.objects)} 份资料。{labels.get("issue", "有问题")} {c["issue"]} 份，'
+            f'{labels.get("manual_required", "需人工确认")} {c["manual"]} 份，'
+            f'{labels.get("not_checked", "未完成或覆盖待核对")} {c["unfinished"]} 份，'
+            f'{labels.get("no_concern", "检查完成且未发现问题")} {c["clear"]} 份'
             f'（另计无适用对象 {c["empty"]} 份、全部不涉及 {c["out_of_scope"]} 份）。'
             '同一份资料可能涉及多项情况。')
     if summary.object_flags is not None:
@@ -504,8 +514,8 @@ def document(summary, *, sections=(), notice=None):
     for title, indices in sections:
         doc.add_heading(title, 1)
         for index in indices:
-            name, objects, issues, manual, unfinished = summary.aspects[index - 1]
-            doc.add_paragraph(f'{name}。涉及 {objects} 份，问题 {issues} 项，需人工 {manual} 项，未完成 {unfinished} 项。')
+            name, problem_objects, issues, manual, unfinished = summary.aspects[index - 1]
+            doc.add_paragraph(f'{name}。有问题 {problem_objects} 份，问题 {issues} 项，需人工 {manual} 项，未完成 {unfinished} 项。')
     doc.add_heading('按方面汇总', 1)
     table = doc.add_table(rows=1, cols=len(ASPECT_HEADERS))
     table.style = 'Table Grid'

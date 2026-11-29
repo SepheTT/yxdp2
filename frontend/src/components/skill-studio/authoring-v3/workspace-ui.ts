@@ -30,6 +30,7 @@ export type WorkspaceUi = {
   materialName: string;
   noResult: string;
   markPlaceholder: string;
+  isInputSample?: (name: string) => boolean;
   step: (workspace: AuthoringWorkspace) => "request" | "materials" | "result";
   editableShape: (workspace?: AuthoringWorkspace) => WorkspaceUpdate["shape"];
   savedShape: (shape: WorkspaceUpdate["shape"]) => WorkspaceUpdate["shape"];

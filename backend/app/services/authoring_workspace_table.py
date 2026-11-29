@@ -19,8 +19,9 @@ from app.services.skill_reference_scope_service import digest
 
 KEY = 'table-checking'
 POLICY_KEY = 'table_input_policy'
-ACTIONS = {'organize_checks', 'save_requirements', 'inspect_material', 'preview_material',
-           'confirm_material', 'confirm_text', 'open_revision', 'cancel_revision'}
+READ_ACTIONS = {'inspect_material', 'preview_material'}
+ACTIONS = READ_ACTIONS | {'organize_checks', 'save_requirements', 'confirm_material', 'confirm_text',
+                          'open_revision', 'cancel_revision'}
 LABELS = {'issue': '有问题', 'manual_required': '需人工核对', 'no_concern': '未见问题',
           'not_checked': '未完成'}
 REVIEW_ON_PUBLISH = True
@@ -72,6 +73,8 @@ class Requirements(Request):
     file_ids: list[UUID] = Field(default_factory=list, max_length=100)
     discard_output_samples: bool = Field(default=False, strict=True)
     confirmed: bool = Field(strict=True)
+    original_grouping: Literal['row', 'group', 'unspecified'] | None = None
+    replace_grouping_quote: str | None = Field(default=None, min_length=1, max_length=4000)
 
 
 class Inspect(Request):
@@ -157,6 +160,13 @@ def _settings(form, args, previous):
     if (not args['confirmed'] or ids != policy['check_fields'].keys() or len(ids) != len(checks)
             or labels.keys() != LABELS.keys() or any(not text.strip() or len(text) > 80 for text in labels.values())):
         raise AuthoringFormError('workspace_requirements_unconfirmed', 422)
+    original = args.get('original_grouping')
+    replacement = args.get('replace_grouping_quote')
+    conflicts = original in ('row', 'group') and original != policy['grouping']
+    if not original or bool(replacement) != conflicts:
+        raise AuthoringFormError('workspace_table_grouping_confirmation_required', 422)
+    if replacement and (locate_quote(text, replacement).status != 'unique' or text.count(replacement) != 1):
+        raise AuthoringFormError('workspace_table_grouping_quote_invalid', 422)
     old = {check['source_quote']: check['check_id'] for check in previous}
     for check in checks:
         quotes = [check['source_quote'], *check.get('supplemental_source_quotes', [])]
@@ -171,7 +181,8 @@ def _settings(form, args, previous):
         if not check.get('supplemental_source_quotes'):
             check.pop('supplemental_source_quotes', None)
     return dict(author_hash=digest(text), checks=checks, policy=policy, labels=labels,
-                batch_report=args['batch_report'])
+                original_grouping=original, batch_report=args['batch_report'],
+                **({'replace_grouping_quote': replacement} if replacement else {}))
 
 
 def _form(form, settings):
@@ -333,9 +344,6 @@ def replay_action(conn, row, ws, action, payload, *, user_id, is_admin):
         return ws['materials'].get(payload.get('slot', 'primary'))
     if action == 'organize_checks':
         return {'checks': (ws.get('adapter_draft') or {}).get('checks', [])}
-    if action in ('inspect_material', 'preview_material'):
-        return perform_action(conn, row, ws, action, payload, base=None, request_id=None,
-                              user_id=user_id, is_admin=is_admin)[1]
     return None
 
 
@@ -444,12 +452,35 @@ def verify_version_source(version, source, row, generation, form):
     return (sealed.get('author_hash') == digest(form.authoring_entry.original_text)
         and source.get('confirmed_checklist_hash') == digest(sealed)
         and generation['checks'] == sealed.get('checks')
-        and version.get('logic_notes') == form.authoring_entry.original_text
+        and version.get('logic_notes') == effective_author_text(form.authoring_entry.original_text, sealed)
         and policy_for(version) == sealed.get('policy'))
 
 
 def matches_preview_source(version, author_text):
     return policy_for(version) is not None and version.get('logic_notes') == author_text
+
+
+def effective_author_text(author_text, settings):
+    if replacement := settings.get('replace_grouping_quote'):
+        return author_text.replace(replacement, _grouping_text(settings['policy']), 1)
+    if settings.get('original_grouping') == 'unspecified':
+        return author_text + '\n\n' + _grouping_text(settings['policy'])
+    return author_text
+
+
+def effective_checks(checks, settings):
+    replacement = settings.get('replace_grouping_quote')
+    if not replacement:
+        return checks
+    grouping = _grouping_text(settings['policy'])
+    return [dict(check, instruction=check['instruction'].replace(replacement, grouping)) for check in checks]
+
+
+def _grouping_text(policy):
+    if policy['grouping'] == 'row':
+        return '每个物理行分别给出结论。'
+    continuation = '空编号接到上一组。' if policy['group_continuation'] == 'previous' else '空编号的归属留待核对。'
+    return f'按「{policy["group_key_field"]}」将同一编号的行合为一组给出结论。' + continuation
 
 
 def build_preview_request(version, material):
@@ -511,17 +542,26 @@ def reader_presenter(preview):
     return None
 
 
-def validate_preview_read(conn, run, *, user_id, is_admin):
+def validate_material_read(conn, run, *, user_id, is_admin):
     binding = (loads_json(run['options_json'], {}) or {}).get('_table_object_binding')
-    try:
-        frozen_run_source(conn, run['run_id'], binding, user_id=user_id, is_admin=is_admin)
-    except ItemIdentityError as exc:
-        raise HTTPException(404, 'Preview run not found') from exc
+    frozen_run_source(conn, run['run_id'], binding, user_id=user_id, is_admin=is_admin)
 
 
 def assess_run(preview):
     result = preview.get('workspace_result') or {}
     return ledger.assess_run(preview) and not (result.get('coverage_snapshot') or {}).get('material_gaps')
+
+
+def _execution_audit(conn, run):
+    snapshot = loads_json(run.get('skill_version_snapshot_json'), {}) or {}
+    model = (snapshot.get('_runtime_limits') or {}).get('model_name')
+    if not model:
+        return None
+    return fetch_one(conn, '''SELECT audit_call_id FROM llm_call_audit
+        WHERE run_id=%s AND task_name='general_task' AND model_name=%s
+          AND source_kind='general_run' AND source_id=%s
+          AND status_code BETWEEN 200 AND 299 AND error_kind IS NULL AND request_hash IS NOT NULL
+        ORDER BY created_at DESC LIMIT 1''', (run['run_id'], model, run['run_id']))
 
 
 def assess_review(conn, skill_id, version_id, run_id):
@@ -551,7 +591,7 @@ def assess_review(conn, skill_id, version_id, run_id):
         root = version_root(conn, run_version)
         attempt = next(a for a in root['attempts'] if a['run_id'] == run_id)
         validate_trial_basis(conn, _trial_basis(run_version), attempt, user_id=run['user_id'], is_admin=False)
-        actual_model = fetch_one(conn, 'SELECT 1 AS present FROM llm_call_audit WHERE run_id=%s LIMIT 1', (run_id,))
+        actual_model = _execution_audit(conn, run)
         return bool(actual_model and snapshot['skill_version_id'] == version_id and snapshot['run_id'] == run_id
             and report['table_ref'] == {key: frozen[key] for key in
                                        ('file_id', 'file_hash', 'sheet', 'item_key', 'row_indices', 'source_type')}
