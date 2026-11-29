@@ -1,10 +1,13 @@
 """Common read, export and edit contracts through current PG-backed endpoints."""
 from tests.support import test_env  # noqa: F401
 
+from io import BytesIO
 import json
 from pathlib import Path
 import unittest
 from uuid import uuid4
+
+from openpyxl import load_workbook
 
 from app.core.config import get_settings
 from app.services.author_result_edits import result_hash
@@ -118,6 +121,24 @@ class WorkspaceReadExportContract(pg.FrozenWorkspacePG, unittest.TestCase):
         response = client.patch(endpoint + '/edits', json={'path': 'sections.body', 'value': '仅修改呈现层',
             'expected_revision': 0, 'request_id': str(uuid4())})
         self.assertEqual(response.status_code, facts['edit_status'], response.text)
+        if key == 'document-file':
+            with self.connection() as conn:
+                conn.execute('''INSERT INTO result_edits(edit_id,run_id,path,before_json,after_json,result_hash,
+                    revision,user_id,request_id,created_at) VALUES(%s,%s,'sections.body',%s,%s,%s,1,%s,%s,%s)''',
+                    (str(uuid4()), saved.run, json.dumps(facts['text']), json.dumps('遗留的伪正文'),
+                     result_hash(json.loads(before['author_result_json'])), self.user, str(uuid4()), '2026-01-01'))
+                conn.commit()
+            projected = client.get(endpoint).json()['data']
+            self.assertEqual(projected['sections'][0]['text'], facts['text'])
+            self.assertFalse(projected['editable'])
+            export = client.get(endpoint + '/export')
+            self.assertEqual(export.status_code, 200)
+            with BytesIO(export.content) as stream:
+                book = load_workbook(stream)
+                content = str(list(book.active.values))
+                self.assertIn(facts['text'], content)
+                self.assertNotIn('遗留的伪正文', content)
+                book.close()
         if facts['edit_status'] == 200:
             self.assertEqual(response.json()['data']['sections'][0]['text'], '仅修改呈现层')
         else:
@@ -126,7 +147,7 @@ class WorkspaceReadExportContract(pg.FrozenWorkspacePG, unittest.TestCase):
             self.assertEqual(conn.execute('SELECT author_result_json,output_object_json,options_json FROM general_runs WHERE run_id=%s',
                 (saved.run,)).fetchone(), before)
             self.assertEqual(conn.execute('SELECT count(*) AS count FROM result_edits WHERE run_id=%s',
-                (saved.run,)).fetchone()['count'], int(facts['edit_status'] == 200))
+                (saved.run,)).fetchone()['count'], int(facts['edit_status'] == 200 or key == 'document-file'))
 
 
 pg.install_cases(WorkspaceReadExportContract, ADAPTERS, CASES, {

@@ -49,3 +49,22 @@ for pair, (text, material, status, report_schema, editable) in _READBACKS.items(
         '02': {'text': text, 'shape': _SECTION_SHAPE, 'report_schema': report_schema or 'no_reviews'},
         '07': {'text': text, 'shape': _SECTION_SHAPE, 'edit_status': 200 if editable else 409},
     })
+
+for pair, (text, _, _, schema, _) in _READBACKS.items():
+    CASES[pair].update({
+        '03': {'text': text, 'shape': _SECTION_SHAPE, 'batch_size': 4},
+        '04': {'text': text, 'shape': _SECTION_SHAPE, 'error': 'workspace_source_changed'},
+        '05': {'text': text, 'shape': _SECTION_SHAPE, 'publish_error': 'workspace_review_target_changed',
+               'rollback_error': 'workspace_rollback_requires_publication'},
+        '06': {'text': text, 'shape': _SECTION_SHAPE, 'report_schema': schema or 'author_sections'},
+        '08': {'text': text, 'shape': _SECTION_SHAPE, 'resume_status': 'pending'},
+        '10': {'text': text, 'shape': _SECTION_SHAPE, 'public_text': '保留普通业务输入'},
+        '11': {'text': text, 'shape': _SECTION_SHAPE, 'invalid_ids': ['invalid', 'trailing!']},
+    })
+
+
+# Each section's cited text belongs to a different persisted source receipt.
+CASES['document-file', None]['06']['shape'] = {
+    'kind': 'sections', 'sections': [*_SECTION_SHAPE['sections'],
+                                    {'key': 'second', 'title': '独立第二节', 'cited': True}],
+}

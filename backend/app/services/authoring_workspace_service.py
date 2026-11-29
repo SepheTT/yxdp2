@@ -349,7 +349,7 @@ def _editable_partial_source(conn, ws, adapter, attempt, *, user_id, is_admin, p
     try:
         preview = (preview_for(attempt) if preview_for else
                    _preview(conn, attempt, user_id=user_id, is_admin=is_admin))
-        if adapter.assess_revision_base(conn, preview):
+        if preview is not None and adapter.assess_revision_base(conn, preview):
             form, _ = _exact_source(conn, ws, attempt, user_id=user_id, is_admin=is_admin)
             return form
     except (HTTPException, forms.AuthoringFormError):

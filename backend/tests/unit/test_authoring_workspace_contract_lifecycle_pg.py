@@ -1,7 +1,9 @@
 """Workspace lifecycle contracts through the production authoring endpoints."""
 from tests.support import test_env  # noqa: F401
 
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from threading import Barrier
 import unittest
 from uuid import uuid4
 
@@ -9,9 +11,14 @@ from psycopg.types.json import Jsonb
 
 from app.schemas.author_shape import AuthorShape, output_hash, shape_hash
 from app.schemas.authoring_form import AuthoringFormInput, WorkflowFormInput
+from app.services import authoring_form_service as forms
+from app.services import authoring_workspace_identity as identity
+from app.services import authoring_workspace_service as workspace
+from app.services import skill_service
 from app.services.authoring_workspace_adapters import ADAPTERS
 from app.services.workflow_form_service import create_return_context
 from tests.unit.authoring_workspace_contract_fixtures import CASES
+from tests.unit import authoring_workspace_contract_pg as pg
 from tests.unit import test_authoring_form_pg as fixture
 
 
@@ -102,6 +109,114 @@ for key, adapter in ADAPTERS.items():
     for variant in getattr(adapter, 'WORKSPACE_CONTRACT_VARIANTS', (None,)):
         setattr(WorkspaceLifecycleContract, f'test_09_{key}/{variant or "default"}',
                 retirement_case(CASES[key, variant]['09']))
+
+
+class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
+    def version_row(self, conn, saved):
+        return conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (saved.version,)).fetchone()
+
+    def frozen_source(self, key, facts):
+        with self.connection() as conn:
+            saved = self.freeze(conn, key, text=facts['text'], shape=facts['shape'], reference=True)
+            version = self.version_row(conn, saved)
+            root = identity.version_root(conn, version)
+            attempt = root['attempts'][0]
+            original, basis = workspace._exact_source(conn, root['workspace'], attempt,
+                                                      user_id=self.user, is_admin=False)
+            self.assertEqual(original.authoring_entry.original_text, facts['text'])
+            self.assertEqual([member['file_id'] for member in basis['members']], [saved.reference])
+            conn.execute("""UPDATE authoring_form_drafts
+                SET form_json=jsonb_set(form_json,'{authoring_entry,original_text}',to_jsonb(%s::text))
+                WHERE form_draft_id=%s""", ('合成修改后的要求。', saved.root))
+            self.assertEqual(workspace._exact_source(conn, root['workspace'], attempt,
+                             user_id=self.user, is_admin=False), (original, basis))
+            conn.execute("""UPDATE authoring_form_drafts
+                SET form_json=jsonb_set(form_json,'{authoring_entry,original_text}',to_jsonb(%s::text))
+                WHERE form_draft_id=%s""", ('合成篡改的冻结来源。', saved.source))
+            with self.assertRaisesRegex(forms.AuthoringFormError, facts['error']):
+                workspace._exact_source(conn, root['workspace'], attempt, user_id=self.user, is_admin=False)
+            self.assertEqual(self.version_row(conn, saved), version)
+            self.assertEqual(identity.version_root(conn, version), {})
+
+    def release_anchor(self, key, facts):
+        with self.connection() as conn:
+            saved = self.freeze(conn, key, text=facts['text'], shape=facts['shape'])
+            basis = self.version_row(conn, saved)
+            row = forms._owned(conn, saved.root, self.user, for_update=True)
+            ws = row['assist_json']['workspace']
+            ws['review_target'] = {'run_id': saved.run, 'version_id': saved.version}
+            workspace._write(conn, row, ws)
+            conn.commit()
+            self.assertEqual(identity.allowed_review(conn, basis, run_id=saved.run), (True, saved.run))
+            unrelated = str(uuid4())
+            self.assertFalse(identity.allowed_review(conn, basis, run_id=unrelated)[0])
+            with self.assertRaisesRegex(ValueError, facts['publish_error']):
+                skill_service.publish_version(conn, saved.skill, saved.version, '合成发布',
+                    user_id=self.admin, is_admin=True, workspace_review_run_id=unrelated)
+            conn.rollback()
+            self.assertEqual(self.version_row(conn, saved), basis)
+            with self.assertRaisesRegex(ValueError, facts['rollback_error']):
+                skill_service.rollback_skill(conn, saved.skill, saved.version, user_id=self.admin, is_admin=True)
+            conn.rollback()
+            self.assertEqual(self.version_row(conn, saved), basis)
+            if key == 'document-file':
+                self.assertTrue(ADAPTERS[key].assess_review(conn, saved.skill, saved.version, saved.run))
+                self.assertFalse(ADAPTERS[key].assess_review(conn, saved.skill, saved.version, unrelated))
+
+    def resume_reservation(self, key, facts):
+        with self.connection() as conn:
+            saved = self.freeze(conn, key, text=facts['text'], shape=facts['shape'])
+            row = forms._owned(conn, saved.root, self.user, for_update=True)
+            ws = row['assist_json']['workspace']
+            ws['current'] = None
+            workspace._write(conn, row, ws)
+            conn.execute('DELETE FROM general_runs WHERE run_id=%s', (saved.run,))
+            conn.commit()
+            before = forms.get_form(conn, form_draft_id=saved.root, user_id=self.user)['workspace']
+            self.assertEqual(before['attempts'][0]['status'], facts['resume_status'])
+            self.assertTrue(before['attempts'][0]['reserved'])
+            self.assertTrue(before['attempts'][0]['active'])
+            self.assertEqual(before['attempts'][0]['request_key'], saved.request_key)
+
+        args = dict(root_id=saved.root, user_id=self.user, is_admin=False, request_key=saved.request_key,
+                    expected_workspace_revision=0, purpose='initial')
+        both = Barrier(2)
+
+        def resume():
+            with self.connection() as conn:
+                both.wait(timeout=10)
+                return workspace.reserve_attempt(conn, **args)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(resume) for _ in range(2)]
+            first, second = [future.result(timeout=15) for future in futures]
+        self.assertEqual(first, second)
+        self.assertEqual((first['source_draft_id'], first['version_id'], first['run_id']),
+                         (saved.source, saved.version, saved.run))
+        with self.connection() as conn:
+            after = forms.get_form(conn, form_draft_id=saved.root, user_id=self.user)['workspace']
+            self.assertEqual(after, before)
+            with self.assertRaisesRegex(forms.AuthoringFormError, 'workspace_request_conflict'):
+                workspace.reserve_attempt(conn, **{**args, 'expected_workspace_revision': 1})
+            conn.rollback()
+            cancelled = workspace.update_workspace(conn, root_id=saved.root, user_id=self.user,
+                expected_workspace_revision=after['workspace_revision'], cancel_reserved_key=saved.request_key)['workspace']
+            self.assertEqual(cancelled['attempts'][0]['status'], 'cancelled')
+            self.assertFalse(cancelled['attempts'][0]['active'])
+            self.assertIsNone(cancelled['current'])
+            with self.assertRaisesRegex(forms.AuthoringFormError, 'workspace_attempt_superseded'):
+                workspace.reserve_attempt(conn, **args)
+            conn.rollback()
+            late = workspace._advance(conn, saved.root, saved.request_key, {}, user_id=self.user, is_admin=False)
+            self.assertIsNone(late['current'])
+            self.assertEqual(len(late['attempts']), 1)
+
+
+pg.install_cases(WorkspaceFrozenLifecycleContract, ADAPTERS, CASES, {
+    '04': WorkspaceFrozenLifecycleContract.frozen_source,
+    '05': WorkspaceFrozenLifecycleContract.release_anchor,
+    '08': WorkspaceFrozenLifecycleContract.resume_reservation,
+})
 
 
 if __name__ == '__main__':

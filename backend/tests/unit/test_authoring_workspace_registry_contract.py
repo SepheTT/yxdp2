@@ -16,14 +16,26 @@ SHARED_KEYS = ROOT / 'frontend/src/components/skill-studio/authoring-v3/workspac
 REQUIRED_FACTS = {
     '01': {'text', 'material', 'status', 'shape'},
     '02': {'text', 'shape', 'report_schema'},
+    '03': {'text', 'shape', 'batch_size'},
+    '04': {'text', 'shape', 'error'},
+    '05': {'text', 'shape', 'publish_error', 'rollback_error'},
+    '06': {'text', 'shape', 'report_schema'},
     '07': {'text', 'shape', 'edit_status'},
+    '08': {'text', 'shape', 'resume_status'},
     '09': {'form', 'code', 'message'},
+    '10': {'text', 'shape', 'public_text'},
+    '11': {'text', 'shape', 'invalid_ids'},
 }
 
 
 def assignments(tree, name):
-    return [node.value for node in tree.body if isinstance(node, ast.Assign)
-            and any(isinstance(target, ast.Name) and target.id == name for target in node.targets)]
+    static = [node for node in tree.body if isinstance(node, ast.Assign)
+              and any(isinstance(target, ast.Name) and target.id == name for target in node.targets)]
+    stores = [node for node in ast.walk(tree) if isinstance(node, ast.Name) and node.id == name
+              and isinstance(node.ctx, (ast.Store, ast.Del))]
+    if len(stores) != len(static):
+        raise AssertionError(f'{name} must use a static top-level assignment')
+    return [node.value for node in static]
 
 
 class WorkspaceRegistryContract(unittest.TestCase):
@@ -32,6 +44,8 @@ class WorkspaceRegistryContract(unittest.TestCase):
         expected = ast.parse('{adapter.KEY: adapter for adapter in (modules,)}', mode='eval').body
         values = assignments(tree, 'ADAPTERS')
         self.assertEqual(len(values), 1, 'ADAPTERS must have one static composition')
+        self.assertFalse(any(isinstance(node, ast.Name) and node.id == 'ADAPTERS' and isinstance(node.ctx, ast.Load)
+                             for node in ast.walk(tree)), 'unrecognized ADAPTERS mutation or alias')
         actual = values[0]
         self.assertIsInstance(actual, ast.DictComp)
         self.assertEqual(len(actual.generators), 1)

@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from psycopg.types.json import Jsonb
 
 from app.api.deps import get_current_user, get_db
-from app.api.v1 import general_tasks, skill_runs, skill_test
+from app.api.v1 import general_authoring, general_tasks, skill_runs, skill_test
 from app.core.config import get_settings
 from app.schemas.auth import CurrentUser
 from app.schemas.authoring_form import AuthoringFormInput
@@ -74,7 +74,7 @@ class FrozenWorkspacePG:
 
     def client(self, user_id=None, role='member'):
         app = FastAPI()
-        for router in (skill_runs.router, general_tasks.router, skill_test.router):
+        for router in (general_authoring.router, skill_runs.router, general_tasks.router, skill_test.router):
             app.include_router(router, prefix='/api/v1')
         app.dependency_overrides[get_current_user] = lambda: CurrentUser(
             user_id or self.user, role, 'Workspace contract', 'offline', 'standard')
@@ -134,16 +134,18 @@ class FrozenWorkspacePG:
         result['trace']['knowledge_grounding'] = result['knowledge_grounding']
         return result
 
-    def freeze(self, conn, key, *, text, report=None, shape=None, reference=False, purpose='studio_eval'):
+    def freeze(self, conn, key, *, text, report=None, shape=None, reference=False, purpose='studio_eval', run_identifier=None):
         """Install the saved JSON written by the hosts; all subsequent reads use real owners."""
         root_id, source_id, request_key, session_id, skill_id, version_id, run_id = [str(uuid4()) for _ in range(7)]
+        run_id = run_identifier or run_id
         source_file = self.reference_file(conn) if reference else None
         form = AuthoringFormInput(name='合成合同', basis_file_ids=[source_file[0]] if reference else [],
                                   authoring_entry={'original_text': text, 'route': 'material'})
         attempt = dict(purpose='initial', source_draft_id=source_id, skill_id=skill_id, version_id=version_id,
-                       run_id=run_id, sequence=0, shape={})
+                       run_id=run_id, sequence=0, shape={}, expected_workspace_revision=0,
+                       request_digest=refs.digest([0, 'initial', None, None]))
         ws = dict(root_id=root_id, adapter_key=key, skill_id=skill_id, attempts={request_key: attempt},
-                  workspace_revision=1, materials={}, feedback={}, active_attempt_key=request_key,
+                  workspace_revision=1, materials={}, feedback={}, active_attempt_key=request_key, shape=shape, review_target=None,
                   current={'run_id': run_id, 'version_id': version_id})
         source_metadata = {}
         version_columns = {'logic_notes': text, 'output_schema_json': '{}'}
@@ -193,7 +195,8 @@ class FrozenWorkspacePG:
                            rows=obj['row_indices'], object_hash=table.digest(obj), policy_hash=table.digest(policy))
             selection = table._save_selection(ws, receipt, 'primary')
             attempt.update(material=selection, shape={'policy': policy})
-            run_options[bindings.LEGACY_KEY] = table._legacy_trial_binding(ws, attempt, selection)
+            if purpose == 'studio_eval':
+                run_options[bindings.LEGACY_KEY] = table._legacy_trial_binding(ws, attempt, selection)
             checklist = dict(author_hash=refs.digest(text), checks=[], policy=policy)
             source_metadata['confirmed_checklist'] = checklist
             version_columns.update(output_schema_json=json.dumps({table.POLICY_KEY: policy}),
@@ -260,4 +263,4 @@ class FrozenWorkspacePG:
              json.dumps(author_result) if author_result is not None else None, json.dumps(run_options), json.dumps(snapshot), json.dumps(input_files), self.department, json.dumps(trace)))
         conn.commit()
         return SimpleNamespace(run=run_id, skill=skill_id, version=version_id, root=root_id, source=source_id,
-                               reference=source_file[0] if reference else None, primary=primary_id, options=run_options, trace=trace, report=report, shape=shape)
+                               reference=source_file[0] if reference else None, primary=primary_id, options=run_options, trace=trace, report=report, shape=shape, request_key=request_key)
