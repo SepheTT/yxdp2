@@ -45,15 +45,18 @@ def sentence_anchors(text):
     """Keep exact source slices and bind each identifier to the original snapshot."""
     prefix = digest(text)[:32]
     anchors = {}
-    start = 0
+    start = start_utf16 = 0
     boundaries = [(m.start(), m.end(), m.group()) for m in re.finditer(r'[。！？]+|\r\n|[\r\n]', text)]
     boundaries.append((len(text), len(text), ''))
     for index, (boundary, next_start, delimiter) in enumerate(boundaries, 1):
+        start_index = start
         end = boundary if delimiter.startswith(('\r', '\n')) else next_start
         quote = text[start:end]
-        position = (utf16_length(text[:start]), utf16_length(text[:end]))
+        end_utf16 = start_utf16 + utf16_length(quote)
+        position = (start_utf16, end_utf16)
+        start_utf16 = end_utf16 + utf16_length(text[end:next_start])
         start = next_start
-        if not quote.strip():
+        if not quote.strip() or text.find(quote) != start_index or text.find(quote, start_index + 1) != -1:
             continue
         anchor = locate_quote(text, quote)
         if anchor.status == 'unique' and position == (anchor.start_utf16, anchor.end_utf16):
@@ -153,8 +156,9 @@ def preview_call(*, skill_id, version_id, version, material, adapter, author_tex
     from app.api.v1.skill_test import SavedVersionPreviewRequest
     from app.services.skill_run_service import validate_inputs
 
+    matches = getattr(adapter, 'matches_preview_source', None)
     if (str(version['skill_id']) != skill_id or str(version['skill_version_id']) != version_id
-            or version.get('logic_notes') != author_text):
+            or not (matches(version, author_text) if matches else version.get('logic_notes') == author_text)):
         raise AuthoringFormError('workspace_version_source_changed', 409)
     req = SavedVersionPreviewRequest.model_validate(adapter.build_preview_request(version, deepcopy(material)))
     if validate_inputs(version, req.inputs):

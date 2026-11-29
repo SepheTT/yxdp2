@@ -153,7 +153,8 @@ def load_generation_receipt(conn, version, context, snapshot):
     for ref in references:
         value = saved.get(ref['scope_key'])
         if (value is None or value.get('hash')!=digest({k:v for k,v in value.items() if k!='hash'})
-                or value.get('form_draft_id')!=str(row['form_draft_id']) or value.get('actor')!=str(row['owner_user_id']) or value.get('scope_key')!=ref['scope_key']
+                or value.get('form_draft_id')!=str(source.get('workspace_root_id') or row['form_draft_id'])
+                or value.get('actor')!=str(row['owner_user_id']) or value.get('scope_key')!=ref['scope_key']
                 or value.get('hash')!=ref['hash'] or value.get('receipt_hash')!=ref['receipt_hash']
                 or value.get('receipt_hash')!=value.get('receipt',{}).get('receipt_hash')):
             raise ItemIdentityError('target_scope_generation_receipt_changed')

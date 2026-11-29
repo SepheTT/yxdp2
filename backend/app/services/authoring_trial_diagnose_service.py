@@ -173,7 +173,8 @@ def diagnose(conn, *, form_draft_id, user_id, is_admin, run_id, feedback_kind, f
                 edit=edit, action=action, revision=draft['revision'])
 
 
-def diagnose_workspace(conn, *, user_id, is_admin, run_id, original_text, marks, units, llm_client=None):
+def diagnose_workspace(conn, *, user_id, is_admin, run_id, original_text, marks, units, llm_client=None,
+                       authorized_digest=None):
     """One grounded suggestion per author mark, using the existing authoring route."""
     from app.services.authoring_assist_service import _call
     from app.services.authoring_form_service import AuthoringFormError
@@ -185,7 +186,7 @@ def diagnose_workspace(conn, *, user_id, is_admin, run_id, original_text, marks,
         author_sentences=[dict(sentence_id=key, text=value[0])
                           for key, value in sentence_anchors(original_text).items()],
         result=_clip([dict(mark_id=m['mark_id'], unit=targets.get(m['unit_id'])) for m in marks], 12000),
-        run_digest=fit_digest(run_digest(row)), author_feedback=marks,
+        run_digest=fit_digest(run_digest(row) if authorized_digest is None else authorized_digest), author_feedback=marks,
         instruction=('对每条标记分别给建议，保留 mark_id。改工作说明时，从 author_sentences 选 sentence_id，'
             '用 replacement 给完整替换句。没有合适原句时给理由，留给作者改。'
             '作者明确说材料没有记载才建议换材料，并标 author。缺参考资料建议 reference。'

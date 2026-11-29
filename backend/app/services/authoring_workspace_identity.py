@@ -24,6 +24,14 @@ def version_root(conn, version, *, lock=False):
     attempts = [attempt for attempt in ws.get('attempts', {}).values()
         if attempt.get('skill_id') == version['skill_id'] and attempt.get('version_id') == version['skill_version_id']
         and attempt.get('source_draft_id') == source['form_draft_id']]
+    if not attempts:
+        return {}
+    from app.services.authoring_form_service import AuthoringFormError
+    from app.services.authoring_workspace_service import _exact_source
+    try:
+        _exact_source(conn, ws, attempts[0], user_id=root['owner_user_id'], is_admin=False)
+    except (AuthoringFormError, KeyError, TypeError, ValueError):
+        return {}
     return dict(root, workspace=ws, attempts=attempts)
 
 

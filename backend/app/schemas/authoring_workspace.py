@@ -12,7 +12,7 @@ class WorkspaceRequest(BaseModel):
 
 class WorkspaceCreate(WorkspaceRequest):
     create_request_id: UUID
-    adapter_key: str = Field(min_length=1, max_length=64)
+    adapter_key: str | None = Field(default=None, min_length=1, max_length=64)
     form: WritableAuthoringFormInput
 
 
@@ -20,6 +20,7 @@ class WorkspaceSection(WorkspaceRequest):
     key: str | None = Field(default=None, pattern=r'^[A-Za-z][A-Za-z0-9_]{0,39}$')
     title: str = Field(min_length=1, max_length=40)
     source_quotes: list[str] = Field(min_length=1, max_length=20)
+    priority_sources: list[str] = Field(default_factory=list, max_length=30)
 
 
 class WorkspaceMaterial(WorkspaceRequest):
@@ -27,6 +28,7 @@ class WorkspaceMaterial(WorkspaceRequest):
     material_id: UUID
     material_revision: UUID
     source_revision: UUID | None = None
+    source_kind: str | None = Field(default=None, max_length=64)
 
 
 class WorkspaceMark(WorkspaceRequest):
@@ -54,6 +56,19 @@ class WorkspaceDiagnosis(WorkspaceRequest):
     expected_workspace_revision: int = Field(ge=0, strict=True)
     run_id: UUID
     mark_ids: list[UUID] = Field(min_length=1, max_length=30)
+
+
+class WorkspaceBase(WorkspaceRequest):
+    version_id: UUID
+    run_id: UUID
+
+
+class WorkspaceAction(WorkspaceRequest):
+    action: str = Field(min_length=1, max_length=64)
+    request_id: UUID
+    expected_workspace_revision: int = Field(ge=0, strict=True)
+    base: WorkspaceBase | None = None
+    payload: dict[str, object] = Field(default_factory=dict)
 
 
 class WorkspaceUpdate(WorkspaceRequest):

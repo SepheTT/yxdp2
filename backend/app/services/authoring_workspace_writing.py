@@ -17,6 +17,18 @@ PARAGRAPH_BREAK = re.compile(r'\n[ \t]*\n|\n(?=\s*(?:[-*+] |\d+[.)] ))')
 SOURCE_MARK = re.compile(r'【出处[：:][^】\n]*】')
 
 
+def identify(form, suggestion):
+    intent = suggestion.get('task_intent') or {}
+    if (suggestion['processing'] != 'encounter' or suggestion['multi_step']
+            or intent.get('kind') != 'writing'):
+        return None
+    selected = form.model_copy(update=dict(processing='encounter', name=suggestion['name'] or form.name))
+    sections = [{key: value for key, value in section.items()
+        if key in ('title', 'source_quotes', 'priority_sources') and value is not None}
+        for section in suggestion['writing_sections']]
+    return editable_form(selected), dict(adapter_draft={'sections': sections})
+
+
 def editable_form(form):
     if (not isinstance(form, AuthoringFormInput) or form.authoring_questions is not None or
             form.processing != 'encounter' or form.operation or form.decision or form.body is not None):
@@ -34,6 +46,37 @@ def check_entry(*, is_admin):
     assert_template_selection({'template': {
         'id': 'check_one_record', 'version': 1, 'variant': 'general_record_check',
     }}, privileged=is_admin)
+
+
+def project_workspace(conn, row, ws, **actor):
+    return ws.get('adapter_draft')
+
+
+def prepare_version(conn, source, *, user_id, is_admin):
+    from app.services import authoring_form_compile_service as compile_form
+    from app.services.authoring_assist_service import confirm_form_shape
+
+    form = AuthoringFormInput.model_validate(source['form_json'])
+    source_id = str(source['form_draft_id'])
+    revision = source['revision']
+    if not form.author_shape_confirmation:
+        confirmed = confirm_form_shape(conn, form_draft_id=source_id, expected_revision=revision,
+            shape=form.author_shape, user_id=user_id, is_admin=is_admin, _workspace=True)
+        revision = confirmed['revision']
+    actor = dict(form_draft_id=source_id, expected_revision=revision, user_id=user_id, is_admin=is_admin, _workspace=True)
+    prepared = compile_form.prepare_form(conn, **actor)
+    if prepared.get('issues') or not prepared.get('prepared_hash'):
+        raise AuthoringFormError('workspace_prepare_failed', detail=prepared.get('issues') or 'workspace_prepare_failed')
+    return compile_form.generate_form(conn, prepared_hash=prepared['prepared_hash'],
+        checks_review_hash=prepared['checks_review_hash'], **actor)
+
+
+def verify_version_source(version, source, row, generation, form):
+    return version.get('logic_notes') == form.authoring_entry.original_text
+
+
+def project_preview(run_id, preview):
+    return project_result(run_id, preview.get('result_view') or {})
 
 
 def prepare_form(form, shape):
@@ -67,7 +110,11 @@ def prepare_form(form, shape):
     data = form.model_dump()
     data.update(authoring_entry=AuthoringEntry(original_text=original, route='encounter').model_dump(),
         author_shape=shape.model_dump(), creation_intent=dict(kind='writing'),
-        purpose=original, writing_section_requirements=requirements, author_shape_confirmation=None)
+        purpose=original, writing_section_requirements=requirements, author_shape_confirmation=None,
+        writing_section_source_priorities={s['key']: s['priority_sources'] for s in sections if s['priority_sources']})
+    for section in sections:
+        if not section['priority_sources']:
+            section.pop('priority_sources')
     return AuthoringFormInput.model_validate(data), {'sections': sections}
 
 

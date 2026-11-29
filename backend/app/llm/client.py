@@ -793,7 +793,7 @@ class LLMClient:
                 MaterialSuggestionOutput, OutputDefinitionDraft, ReferenceSuggestionOutput,
                 RequirementReviewOutput, TrialDiagnosisOutput, WorkspaceDiagnosisOutput,
             )
-            from app.schemas.authoring_form import FormDescribeOutput
+            from app.schemas.authoring_form import FormDescribeOutput, WorkspaceDescribeOutput
             from app.schemas.general_authoring import GeneralAuthoringModelDraft, TableChecksOrganizeOutput, CheckLabelsOutput
             from app.services.authoring_target_scope import TargetScopeOutput
             from app.services.authoring_target_scope_receipts import ClassificationOutput
@@ -816,7 +816,7 @@ class LLMClient:
                 definitions = response_json_schema.get("$defs") if isinstance(response_json_schema.get("$defs"), dict) else {}
                 response_json_schema = _expand_local_json_schema_refs(response_json_schema, definitions=definitions)
                 response_json_schema.pop("$defs", None)
-            elif output_model is FormDescribeOutput:
+            elif output_model in (FormDescribeOutput, WorkspaceDescribeOutput):
                 # Form "describe first": verbatim spans per section under its own
                 # tool name, so the model is not told to submit a whole draft.
                 definitions = response_json_schema.get("$defs") if isinstance(response_json_schema.get("$defs"), dict) else {}

@@ -36,7 +36,7 @@ def _project(row: dict, *, detail: bool = True) -> dict:
     if data.get('authoring_entry') is not None:
         result['entry_pending'] = data['authoring_entry'].get('route') is None
     assist = row.get('assist_json') or {}
-    if workspace := assist.get('workspace'):
+    if (workspace := assist.get('workspace')) is not None:
         result['workspace_entry'] = workspace['adapter_key']
     waiting = assist.get('decision_package_wait')
     result['waiting_for_rule_package'] = bool(waiting)
@@ -156,7 +156,8 @@ def create_form(conn, *, create_request_id: str, form: AuthoringForm, user_id: s
 def _check_workspace_creation(row, workspace, source):
     assist = row.get('assist_json') or {}
     existing = assist.get('workspace')
-    if ((existing or {}).get('adapter_key') != (workspace or {}).get('adapter_key')
+    if ((existing is None) != (workspace is None)
+            or (existing or {}).get('create_adapter_key', (existing or {}).get('adapter_key')) != (workspace or {}).get('adapter_key')
             or (existing or {}).get('create_digest') != (workspace or {}).get('create_digest')
             or assist.get('workspace_source') != source):
         raise AuthoringFormError('workspace_create_conflict', 409)
@@ -344,10 +345,12 @@ def _creation_sections(row, *, notices, single_from_batch=False):
 
 def get_form(conn, *, form_draft_id: str, user_id: str, is_admin: bool = False) -> dict:
     row = _owned(conn, form_draft_id, user_id)
+    if (row.get('assist_json') or {}).get('workspace_source'):
+        raise AuthoringFormError('form_not_found', 404)
     if is_question_form(row):
         return question_project(conn, row, user_id=user_id, is_admin=is_admin)
     result = _project(row)
-    if result.get('workspace_entry'):
+    if 'workspace_entry' in result:
         from app.services.authoring_workspace_service import project_workspace
         workspace = project_workspace(conn, row, user_id=user_id, is_admin=is_admin)
         if workspace['current'] != (row['assist_json']['workspace'].get('current')):
@@ -590,7 +593,8 @@ def update_form(conn, *, form_draft_id: str, expected_revision: int, form: Autho
     if current['state'] == 'archived':
         raise AuthoringFormError('form_archived', 409)
     workspace = current.get('assist_json') or {}
-    if workspace.get('workspace') or (workspace.get('workspace_source') and not _workspace):
+    if (workspace.get('workspace') or (workspace.get('workspace_source') and
+            (not _workspace or (current.get('generation_json') or {}).get('workspace_checkpoint')))):
         raise AuthoringFormError('workspace_source_read_only', 409)
     if is_question_form(current):
         return update_question_form(conn, current, expected_revision=expected_revision, form=form,
@@ -836,23 +840,26 @@ def reject_question_form(row):
             detail='这份创建草稿尚未开放生成运行版本，请继续逐题核对并保存完整草稿。')
 
 
-def reject_question_source(conn, source, user_id, *, is_admin=False):
+def reject_question_source(conn, source, user_id, *, is_admin=False, candidate=None):
     if not source:
         return
     if source.get('runtime_bridge'):
         from app.services.authoring_runtime_bridge import validate_bridge_source
-        validate_bridge_source(conn, source, user_id, is_admin=is_admin)
+        validate_bridge_source(conn, source, user_id, is_admin=is_admin, candidate=candidate)
         return
     if source.get('authoring_flow') == 'questions_v1' or source.get('authoring_questions'):
         raise AuthoringFormError('questionnaire_runtime_not_open', 409)
     if source.get('form_draft_id'):
         # Old sessions keep their existing ACL/validation path. Only the
         # persisted opt-in flow is rejected, including a stripped source marker.
-        row = fetch_one(conn, "SELECT owner_user_id,form_json FROM authoring_form_drafts WHERE form_draft_id::text=%s AND form_json ? 'authoring_questions'",
+        row = fetch_one(conn, """SELECT owner_user_id,form_json,generation_json FROM authoring_form_drafts
+            WHERE form_draft_id::text=%s AND (form_json ? 'authoring_questions' OR generation_json ? 'workspace_checkpoint')""",
                         (str(source['form_draft_id']),))
         if row:
             if row['owner_user_id'] != user_id:
                 raise AuthoringFormError('form_not_found', 404)
+            if (row.get('generation_json') or {}).get('workspace_checkpoint'):
+                raise AuthoringFormError('workspace_source_changed', 409)
             reject_question_form(row)
 
 

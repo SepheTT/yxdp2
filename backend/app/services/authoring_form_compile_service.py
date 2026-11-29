@@ -444,6 +444,8 @@ def deterministic_form_checks(form, catalog, resources, *, bundle, asset_errors,
 
 
 def _workspace_author_text(row, form, internal):
+    if (row.get('generation_json') or {}).get('workspace_checkpoint'):
+        raise forms.AuthoringFormError('workspace_source_changed', 409)
     assist = row.get('assist_json') or {}
     if assist.get('workspace') or bool(assist.get('workspace_source')) != internal:
         raise forms.AuthoringFormError('workspace_source_read_only', 409)

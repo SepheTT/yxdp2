@@ -1589,7 +1589,8 @@ def _revise_preserved_skill(
 
 def apply_session_candidate(conn, *, session, user_id, is_admin):
     from app.services.authoring_form_service import reject_question_source
-    reject_question_source(conn, session.get('form_source'), user_id, is_admin=is_admin)
+    reject_question_source(conn, session.get('form_source'), user_id, is_admin=is_admin,
+                           candidate=session.get('current_valid_snapshot'))
     draft = _session_draft_payload(session)
     try:
         with conn.transaction():

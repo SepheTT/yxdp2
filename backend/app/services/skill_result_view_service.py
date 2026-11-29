@@ -901,6 +901,35 @@ def member_result_view(value):
     return _audience_result_view(value, technical=False, reader=True)
 
 
+def workspace_packet_view(preview):
+    """Authorized preview with just the fields used by the reader and its sources."""
+    report = preview.get('output_object')
+    if not isinstance(report, dict) or report.get('schema_version') != 'check_items/v1':
+        return None
+    view = member_result_view(report)
+    public = {k: view[k] for k in ('schema_version', 'encounter_ref', 'evidence_policy', 'display',
+        'overall_verdict', 'table_review_contract', 'table_ref', 'clinical_review_status') if k in view}
+    completion = view.get('completion') or {}
+    public['completion'] = {k: completion[k] for k in ('status', 'expected_pairs', 'addressed_pairs',
+        'resolved_pairs', 'uncompleted_pairs', 'model_pairs', 'host_pairs', 'model_submitted_pairs',
+        'host_missing_pairs', 'assessed_pairs', 'scope_checked_pairs', 'stop_reason', 'counts') if k in completion}
+    items = ('object_id', 'object_name', 'check_id', 'check_label', 'conclusion', 'conclusion_code',
+        'verdict', 'completion_state', 'adoption_status', 'origin', 'reason', 'recommendation', 'basis',
+        'hard_failures', 'evidence_warnings', 'rejected_citations', 'review_reasons',
+        'basis_status', 'clinical_review_status', 'execution_status', 'gap_reasons', 'evidence_floor_verdict')
+    public['items'] = [{**{k: item[k] for k in items if k in item}, 'basis': item.get('basis') or []}
+        for item in view.get('items', [])]
+    coverage = view.get('coverage_snapshot') or {}
+    public['coverage_snapshot'] = {k: coverage[k] for k in ('object_ids', 'check_ids', 'checks') if k in coverage}
+    if packet := coverage.get('packet_v2'):
+        public['coverage_snapshot']['packet_v2'] = {k: packet[k] for k in ('answer_contract',) if k in packet}
+    public['coverage_snapshot']['objects'] = [
+        {k: item[k] for k in ('object_id', 'name') if k in item}
+        for item in coverage.get('objects', []) if isinstance(item, dict)
+    ]
+    return public
+
+
 def without_rejected_packet_answers(value):
     """Apply the hard-citation prose gate without changing the export's columns or permissions."""
     return _audience_result_view(value, technical=True, reader=True)

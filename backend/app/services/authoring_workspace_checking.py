@@ -1,0 +1,582 @@
+"""Single-record checking adapter for the authoring workspace."""
+from copy import deepcopy
+import re
+from uuid import UUID, uuid4
+
+from pydantic import BaseModel, Field, ValidationError
+
+from app.core.database import loads_json
+from app.schemas.authoring_form import (
+    AuthoringEntry, AuthoringFormInput, PreviewBridgeRequest, SaveBridgeRequest,
+    SuggestBridgeMaterialsRequest, SuggestBridgeReferencesRequest, SuggestBridgeTargetsRequest,
+)
+from app.schemas.authoring_light import CoreAnswer, CoreKey
+from app.services import authoring_light as light, authoring_runtime_bridge as bridge
+from app.services import skill_reference_scope_service as reference_scope
+from app.services.authoring_form_service import AuthoringFormError
+from app.services.authoring_workspace_core import result_units
+from app.services.result_display import ResultDisplay, item_status, object_label, reader_text
+from app.services.skill_reference_scope_service import digest
+
+KEY = 'record-checking'
+SOURCE_OWNER = bridge.VERSION
+PREPARATION_MESSAGE = '这份说明要求先算出逐日时间线，再合并记录检查。当前还不能完成这两步。已保存你的说明。'
+GROUPS = (
+    ('检查哪些记录', ('C2',)),
+    ('逐条核对什么', ('C1', 'C3', 'C5', 'C6', 'C7', 'C8', 'C9')),
+    ('判断用哪些资料', ('C4',)),
+    ('结果怎么说', ('C10',)),
+)
+PREPARATION_PATTERNS = {
+    'daily_timeline': re.compile(r'(?:据此把[^。！？\r\n]{1,80}|必须|需要|先)(?:换算|构建|算出|计算)[^。！？\r\n]{0,32}逐日[^。！？\r\n]{0,12}时间线'),
+    'cross_record_grouping': re.compile(r'对每[条项][^。！？\r\n]{0,60}[（(]按[^。！？\r\n]{1,24}×[^。！？\r\n]{1,40}聚合[）)][^。！？\r\n]{0,60}(?:判定|判断|检查)'),
+}
+
+
+def required_preparations(text, suggestions=()):
+    found = {s['kind']: s['quote'] for s in suggestions if s['quote'].strip() and s['quote'] in text}
+    for kind, pattern in PREPARATION_PATTERNS.items():
+        if (kind not in found and (match := pattern.search(text))
+                and not re.search(r'(不|无需|免于)$', text[max(0, match.start() - 2):match.start()])):
+            found[kind] = match.group()
+    return [dict(kind=kind, quote=quote) for kind, quote in found.items()]
+
+
+def preparation_notice(requirements):
+    kinds = {item['kind'] for item in requirements}
+    if {'daily_timeline', 'cross_record_grouping'} <= kinds:
+        return PREPARATION_MESSAGE
+    if kinds:
+        return '这份说明要求先计算或合并记录。当前还不能按这个要求试跑。已保存你的说明。'
+    return None
+
+
+def editable_form(form):
+    if (not isinstance(form, AuthoringFormInput) or form.authoring_questions is not None
+            or form.operation or form.decision or form.body is not None or form.assets):
+        raise AuthoringFormError('workspace_entry_unsupported')
+    if not form.authoring_entry or not form.authoring_entry.original_text.strip():
+        raise AuthoringFormError('form_describe_text_empty')
+    return AuthoringFormInput(name=form.name, processing='encounter', basis_file_ids=form.basis_file_ids,
+        authoring_entry=AuthoringEntry(original_text=form.authoring_entry.original_text, route='encounter'))
+
+
+def identify(form, suggestion):
+    intent = suggestion.get('task_intent') or {}
+    preparations = suggestion.get('preparations') or []
+    if not preparations and (suggestion['processing'] != 'encounter' or suggestion['multi_step']
+                             or intent.get('kind') != 'checking'):
+        return None
+    selected = editable_form(form.model_copy(update=dict(name=suggestion['name'] or form.name)))
+    proposal = suggestion.get('check_draft') or {}
+    return selected, dict(adapter_draft=dict(answers=proposal.get('answers', list(light.DEFAULTS.values())),
+        quotes=proposal.get('sources', {}), preparations=preparations))
+
+
+def check_entry(*, is_admin):
+    # Scope catalog and the approved run configuration are verified by the Bridge.
+    pass
+
+
+class Request(BaseModel):
+    model_config = {'extra': 'forbid'}
+
+
+class Requirements(Request):
+    answers: list[CoreAnswer] = Field(max_length=10)
+    confirmed: list[CoreKey] = Field(default_factory=list, max_length=10)
+    quotes: dict[CoreKey, str] = Field(default_factory=dict, max_length=10)
+    file_ids: list[UUID] = Field(default_factory=list, max_length=100)
+    independent: bool | None = None
+    display_accepted: bool | None = None
+    retain_aspect_ids: list[str] = Field(default_factory=list, max_length=100)
+
+
+class SourceChoice(Request):
+    source_id: str | None = Field(default=None, max_length=200)
+
+
+class Candidates(Request):
+    source_id: str = Field(min_length=1, max_length=200)
+    version_id: UUID
+    search: str = Field(default='', max_length=1000)
+    page: int = Field(default=1, ge=1)
+    page_size: int = Field(default=50, ge=1, le=100)
+
+
+class BridgeDraft:
+    """The Bridge owners operate on an isolated workspace snapshot."""
+    def __init__(self, conn, row, draft, *, user_id, is_admin):
+        self.caps = bridge.load_capabilities(conn, user_id=user_id, is_admin=is_admin)
+        self.checkpoint = draft['checkpoint']
+        self.row = dict(row, form_json=draft['form'], generation_json={
+            'runtime_bridge': deepcopy(draft.get('bridge', {'revision': 0, 'receipts': {}}))})
+
+    def load(self, conn, form_id, *, expected_revision=None, **actor):
+        if expected_revision not in (None, self.row['revision']):
+            bridge.fail('form_revision_conflict', '说明已修改，请重新查看。')
+        return self.row, self.checkpoint, self.caps
+
+    def save(self, data):
+        self.row['generation_json'] = data
+
+
+BRIDGE_ACTIONS = {
+    'suggest_scope': (SuggestBridgeTargetsRequest, bridge.suggest_bridge_targets),
+    'suggest_references': (SuggestBridgeReferencesRequest, bridge.suggest_bridge_references),
+    'suggest_materials': (SuggestBridgeMaterialsRequest, bridge.suggest_bridge_materials),
+    'preview_scope': (PreviewBridgeRequest, bridge.preview),
+    'confirm_material': (SaveBridgeRequest, bridge.save_bridge),
+    'choose_source': (SaveBridgeRequest, bridge.save_bridge),
+}
+ACTIONS = {'save_requirements', 'open_revision', 'cancel_revision', 'material_options', 'sample_names', *BRIDGE_ACTIONS}
+
+
+def _parse(model, payload):
+    try:
+        return model.model_validate(payload).model_dump(mode='json')
+    except ValidationError as exc:
+        raise AuthoringFormError('workspace_action_input_invalid', detail={
+            'code': 'workspace_action_input_invalid', 'fields': ['.'.join(map(str, e['loc'])) for e in exc.errors()]}) from exc
+
+
+def _prose_state(answers):
+    return dict(core_answers=answers)
+
+
+def _prose_errors(answers, files, confirmed):
+    state = _prose_state(answers)
+    confirmed = set(confirmed)
+    return {key: (light.errors(state, key, files, {k: k in confirmed for k in light.ORDER})
+        + ([] if key in confirmed else [dict(field='confirmed', message='待你确认这一项。')]))
+        for key in light.ORDER}
+
+
+def _bind_aspects(answers, previous_ids, retained):
+    if not set(retained) <= set(previous_ids):
+        raise AuthoringFormError('workspace_aspect_changed', 409)
+    ids = {item['id']: item['id'] if item['id'] in retained else 'aspect-' + uuid4().hex
+           for item in answers['C1']['aspects']}
+    for item in answers['C1']['aspects']:
+        item['id'] = ids[item['id']]
+    for standard in answers['C3']['standards']:
+        standard['aspect_id'] = ids.get(standard['aspect_id'], standard['aspect_id'])
+    for item in (answers['C5'], answers['C9'], *answers['C9']['diffs']):
+        if 'aspect_ids' in item:
+            item['aspect_ids'] = [ids.get(value, value) for value in item['aspect_ids']]
+
+
+def _save_requirements(conn, row, draft, payload, *, user_id, is_admin):
+    args = _parse(Requirements, payload)
+    draft.pop('capabilities_hash', None)
+    answers = {answer['key']: answer for answer in args['answers']}
+    if len(answers) != len(args['answers']):
+        raise AuthoringFormError('workspace_action_input_invalid')
+    answers = {**deepcopy(light.DEFAULTS), **answers}
+    form = deepcopy(draft.get('form') or row['form_json'])
+    original = form['authoring_entry']['original_text']
+    if any(not quote.strip() or quote not in original for quote in args['quotes'].values()):
+        raise AuthoringFormError('workspace_requirement_quote_changed', 409)
+    if any(answer.get('advanced_question_ids') for answer in answers.values()):
+        raise AuthoringFormError('workspace_action_input_invalid')
+    form['basis_file_ids'] = list(dict.fromkeys(args['file_ids']))
+    state = _prose_state(answers)
+    chosen = light.used_files(light.effective_answer(state, 'C3'))
+    files = light.method_sources(conn, dict(form_json=form), user_id=user_id, is_admin=is_admin, method_ids=chosen)
+    errors = _prose_errors(answers, files, args['confirmed'])
+    if set(chosen) != set(form['basis_file_ids']):
+        errors['C3'].append(dict(field='file_ids', message='请说明每份所选资料的用途，或移除不用的资料。'))
+    if args['independent'] is not True:
+        errors['C8'].append(dict(field='independent', message='请确认每条原始记录独立出检查结果。'))
+    if args['display_accepted'] is not True:
+        errors['C10'].append(dict(field='display', message='请确认正常项只计数，逐条列出问题、需人工和没查成的项目。'))
+    preparations = required_preparations(original, draft.get('preparations') or [])
+    draft.update(form=form, answers=list(answers.values()), quotes=args['quotes'],
+        confirmed=args['confirmed'], errors=errors, independent=args['independent'],
+        display_accepted=args['display_accepted'], preparations=preparations)
+    if preparations or any(errors.values()):
+        draft.pop('checkpoint', None)
+        draft.pop('bridge', None)
+        return
+
+    from app.services.authoring_form_assembler import render_confirmed_draft
+    from app.services.authoring_form_service import _question_metadata_hash, _question_now
+
+    prior = draft.get('checkpoint')
+    previous_ids = draft.get('base_aspect_ids', [])
+    if prior:
+        previous_ids = [*previous_ids, *[a['id'] for a in bridge.core_answers(prior)['C1']['aspects']]]
+    _bind_aspects(answers, previous_ids, args['retain_aspect_ids'])
+    core = [dict(key=key, core_answer=answers[key], effective_answer=light.effective_answer(state, key),
+                 adopted_text=light.render(state, key, files), confirmed_by=user_id, confirmed_at=_question_now(),
+                 source_quote=args['quotes'].get(key)) for key in light.ORDER]
+    prose = {name: '' for name in ('purpose', 'input', 'checks', 'steps', 'output', 'basis', 'notes')}
+    prose.update(purpose=form['name'], input=light.render(state, 'C2', files),
+        checks='\n\n'.join(r['adopted_text'] for r in core if r['key'] not in ('C2', 'C10')),
+        output=light.render(state, 'C10', files), notes=original)
+    checkpoint = dict(checkpoint_id=str(uuid4()), body=prose, body_text=render_confirmed_draft(form['name'], prose),
+        original_digest=digest(original), declarations=dict(independent=True,
+            quotes=args['quotes']), metadata_hash=_question_metadata_hash(form),
+        core_rules=core, reference_bindings=[files[file_id] for file_id in sorted(set(chosen))],
+        platform_policy_binding=dict(version=light.POLICY_VERSION, statements=light.PLATFORM),
+        general_policy_binding=dict(version=light.GENERAL_VERSION, notice=light.GENERAL_NOTICE),
+        display=ResultDisplay().model_dump())
+    if prior and bridge.effective_checkpoint_hash(prior) == bridge.effective_checkpoint_hash(checkpoint):
+        checkpoint = prior
+    else:
+        draft.pop('bridge', None)
+    draft.update(checkpoint=checkpoint, answers=list(answers.values()))
+
+
+def _draft_for_action(ws, base):
+    draft = ws.setdefault('adapter_draft', {})
+    if draft.get('base') != base or (ws['current'] and base is None):
+        raise AuthoringFormError('workspace_revision_confirmation_required', 409)
+    return draft
+
+
+def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id, is_admin):
+    actor = dict(user_id=user_id, is_admin=is_admin)
+    if action in ('open_revision', 'cancel_revision'):
+        _parse(Request, payload)
+        if not base:
+            raise AuthoringFormError('workspace_revision_confirmation_required', 409)
+        if action == 'cancel_revision':
+            _draft_for_action(ws, base)
+            ws.pop('adapter_draft', None)
+        else:
+            _open_revision(conn, row, ws, base, **actor)
+        return None, None
+    draft = _draft_for_action(ws, base)
+    if action == 'save_requirements':
+        _save_requirements(conn, row, draft, payload, **actor)
+        return None, None
+    if draft.get('preparations'):
+        bridge.fail('workspace_preparation_unsupported', preparation_notice(draft['preparations']))
+    if not draft.get('checkpoint'):
+        bridge.fail('workspace_requirements_unconfirmed', '请先核对四组要求。')
+    context = BridgeDraft(conn, row, draft, **actor)
+    draft['capabilities_hash'] = bridge.capabilities_hash(context.caps)
+    target = dict(conn=conn, form_draft_id=ws['root_id'], context=context, **actor)
+    if action == 'material_options':
+        return None, bridge.get_bridge(**target, **_parse(SourceChoice, payload))
+    if action == 'sample_names':
+        return None, bridge.candidates(**target, **_parse(Candidates, payload))
+    model, handler = BRIDGE_ACTIONS[action]
+    state = bridge._state(context.row)
+    clean = _parse(model, {**payload, 'expected_revision': row['revision'],
+        **({} if action == 'preview_scope' else dict(request_id=request_id, expected_bridge_revision=state['revision']))})
+    if action == 'confirm_material':
+        c = bridge.validate_confirmation(context.checkpoint, clean['confirmation'], context.caps,
+            complete=True, target_suggestion=state.get('target_suggestion'))
+        if c['target']['mode'] != 'author_scope':
+            bridge.fail('bridge_target_scope_required', '请先查看并确认检查范围。', 422)
+        if context.checkpoint['reference_bindings'] and c.get('reference_scope') is None:
+            bridge.fail('bridge_reference_scope_required', '请逐项确认使用哪份资料、哪个范围。', 422)
+        seen = state.get('workspace_sample_reviews', {})
+        if len(c['target']['sample_version_ids']) != 1 or any(
+                seen.get(vid, {}).get('scope') != _sample_scope(c) for vid in c['target']['sample_version_ids']):
+            bridge.fail('bridge_preview_sample_required', '请先查看这份样例会检查哪些记录。', 422)
+        bridge._validate_references(conn, context.row, context.checkpoint, **actor)
+    result = handler(**target, payload=clean)
+    saved = bridge._state(context.row)
+    if action == 'confirm_material':
+        sample = saved['samples'][0]
+        if seen[sample['version_id']]['identity'] != sample['identity']:
+            bridge.fail('bridge_sample_changed', '样例已经变化，请重新查看。')
+        material = resolve_material(conn, dict(adapter_key=KEY, material_id=sample['sample']['encounter_id'],
+            material_revision=sample['version_id']), user_id=user_id)
+        if base:
+            from app.services.authoring_workspace_service import _attempt_for_run
+            if material != _attempt_for_run(ws, base['run_id'])['material']:
+                bridge.fail('workspace_material_changed', '修改这一版时，请先用上次同一份病历。')
+        else:
+            ws['materials']['primary'] = material
+        saved['workspace_confirmed'] = True
+    elif action == 'preview_scope':
+        vid = clean.get('sample_version_id') or clean['confirmation']['target']['sample_version_ids'][0]
+        saved.setdefault('workspace_sample_reviews', {})[vid] = dict(scope=_sample_scope(clean['confirmation']),
+            identity=result['identity'])
+        saved.pop('workspace_confirmed', None)
+    elif saved != draft.get('bridge'):
+        saved.pop('workspace_confirmed', None)
+    draft['bridge'] = saved
+    return None, result
+
+
+def _sample_scope(confirmation):
+    target = confirmation['target']
+    return digest([confirmation['checkpoint_id'], target['source_id'], target.get('scope_proposal_hash'),
+                   confirmation.get('reference_scope'), confirmation.get('material_selection')])
+
+
+def validate_action(conn, ws, *, user_id, is_admin):
+    draft = ws.get('adapter_draft') or {}
+    caps_hash = draft.get('capabilities_hash')
+    if caps_hash and caps_hash != bridge.capabilities_hash(bridge.load_capabilities(conn,
+            user_id=user_id, is_admin=is_admin)):
+        bridge.fail('bridge_source_changed', '资料类别或可用能力已变化，请重新查看。')
+
+
+def replay_action(conn, row, ws, action, payload, *, user_id, is_admin):
+    draft = ws.get('adapter_draft') or {}
+    if not draft.get('checkpoint'):
+        return None
+    actor = dict(user_id=user_id, is_admin=is_admin)
+    context = BridgeDraft(conn, row, draft, **actor)
+    target = dict(conn=conn, form_draft_id=ws['root_id'], context=context, **actor)
+    if action == 'sample_names':
+        return bridge.candidates(**target, **_parse(Candidates, payload))
+    if action == 'preview_scope':
+        # Bridge revalidates the exact sample and reuses the issued scope receipt.
+        clean = _parse(PreviewBridgeRequest, {**payload, 'expected_revision': row['revision']})
+        return bridge.preview(**target, payload=clean)
+    return bridge.get_bridge(**target)
+
+
+def project_workspace(conn, row, ws, *, user_id, is_admin):
+    draft = ws.get('adapter_draft') or {}
+    answers = {item['key']: item for item in draft.get('answers') or light.DEFAULTS.values()}
+    public = dict(base=draft.get('base'), groups=[
+        dict(title=title, questions=[dict(title=light.TITLES[key], prompt=light.PROMPTS[key],
+            answer=answers[key], original_quote=(draft.get('quotes') or {}).get(key), no_special_rule=light.NA.get(key),
+            confirmed=key in draft.get('confirmed', []), errors=(draft.get('errors') or {}).get(key, []))
+            for key in keys]) for title, keys in GROUPS],
+        file_ids=(draft.get('form') or row['form_json']).get('basis_file_ids', []),
+        independent=draft.get('independent'), display_accepted=draft.get('display_accepted'),
+        unsupported=preparation_notice(draft.get('preparations') or []))
+    if public['file_ids']:
+        files = light.method_sources(conn, dict(form_json={'basis_file_ids': public['file_ids']}),
+                                     user_id=user_id, is_admin=is_admin, method_ids=[])
+        public['references'] = [file for file in files.values() if file]
+    if draft.get('base'):
+        public['revision_text'] = draft['form']['authoring_entry']['original_text']
+    if draft.get('checkpoint') and not public['unsupported']:
+        try:
+            context = BridgeDraft(conn, row, draft, user_id=user_id, is_admin=is_admin)
+            public['material_options'] = bridge.get_bridge(conn, form_draft_id=ws['root_id'], context=context,
+                user_id=user_id, is_admin=is_admin)
+            public['ready'] = bool(bridge._state(context.row).get('workspace_confirmed')
+                                  and public['material_options']['confirmation_current'])
+        except AuthoringFormError as exc:
+            public['material_notice'] = exc.detail.get('message') if isinstance(exc.detail, dict) else '请重新核对资料。'
+    return public
+
+
+def prepare_form(form, shape):
+    bridge.fail('workspace_requirements_unconfirmed', '请先核对检查要求及选材。')
+
+
+def _freeze(conn, ws, form, material, draft, *, user_id, is_admin):
+    if notice := preparation_notice(draft.get('preparations') or required_preparations(form.authoring_entry.original_text)):
+        bridge.fail('workspace_preparation_unsupported', notice)
+    if not draft.get('checkpoint') or not draft.get('bridge', {}).get('workspace_confirmed'):
+        bridge.fail('workspace_requirements_unconfirmed', '请核对四组要求和试跑材料。')
+    actor = dict(user_id=user_id, is_admin=is_admin)
+    context = BridgeDraft(conn, dict(form_draft_id=ws['root_id'], revision=0), draft, **actor)
+    state = bridge._state(context.row)
+    checkpoint, caps = context.checkpoint, context.caps
+    if (checkpoint['original_digest'] != digest(form.authoring_entry.original_text)
+            or state.get('checkpoint_hash') != bridge.effective_checkpoint_hash(checkpoint)
+            or state.get('confirmation_hash') != digest(bridge.effective_confirmation(state['confirmation'], checkpoint))):
+        bridge.fail('workspace_source_changed', '说明或选材已修改，请重新确认。')
+    c = bridge.validate_confirmation(checkpoint, state['confirmation'], caps,
+        complete=True, target_suggestion=state.get('target_suggestion'))
+    resolved = bridge._resolve_confirmed_inputs(conn, checkpoint, caps, c, state, user_id=user_id, complete=True)
+    bridge.validate_samples(conn, c, caps, prior=state['samples'], checkpoint=checkpoint,
+        target_suggestion=state['target_suggestion'], state=state, resolved_inputs=resolved, **actor)
+    bridge._validate_references(conn, context.row, checkpoint, **actor)
+    if not material or material['material_revision'] not in c['target']['sample_version_ids']:
+        bridge.fail('bridge_preview_sample_required', '请把已核对的病历设为这次试跑材料。')
+    frozen_form = editable_form(AuthoringFormInput.model_validate(draft['form']))
+    return frozen_form, dict(checkpoint_hash=state['checkpoint_hash'], confirmation_hash=state['confirmation_hash']), dict(
+        generations=[], workspace_checkpoint=deepcopy(checkpoint), runtime_bridge=deepcopy(state))
+
+
+def prepare_initial(conn, ws, form, material, **actor):
+    return _freeze(conn, ws, form, material, ws.get('adapter_draft') or {}, **actor)
+
+
+def source_context_hash(fields):
+    return digest([fields['workspace_checkpoint'], fields['runtime_bridge']])
+
+
+def _open_revision(conn, row, ws, base, *, user_id, is_admin):
+    from app.services import authoring_form_service as forms, authoring_workspace_service as workspace
+    import sys
+
+    attempt = workspace._attempt_for_run(ws, base['run_id'])
+    if (attempt['version_id'] != base['version_id'] or not ws['current'] and
+            not workspace._editable_partial_source(conn, ws, sys.modules[__name__], attempt,
+                user_id=user_id, is_admin=is_admin)):
+        raise AuthoringFormError('workspace_attempt_invalid', 409)
+    form, text, _, file_ids, _, feedback = workspace.revision_inputs(
+        conn, ws, sys.modules[__name__], attempt, user_id=user_id, is_admin=is_admin)
+    source = forms._owned(conn, attempt['source_draft_id'], user_id)
+    checkpoint = source['generation_json']['workspace_checkpoint']
+    answers = bridge.core_answers(checkpoint)
+    for standard in answers['C3']['standards']:
+        standard['file_ids'] = [file_id for file_id in standard['file_ids'] if file_id in file_ids]
+    raw = form.model_copy(update=dict(authoring_entry=AuthoringEntry(original_text=text, route='encounter'),
+                                      basis_file_ids=file_ids)).model_dump()
+    draft = dict(base=base, feedback_digest=digest(feedback), form=raw, answers=list(answers.values()),
+        quotes={k: quote for k, quote in (checkpoint.get('declarations') or {}).get('quotes', {}).items() if quote in text},
+        confirmed=[], base_aspect_ids=[a['id'] for a in answers['C1']['aspects']],
+        independent=True, display_accepted=True, preparations=required_preparations(text))
+    # Exact replay of an unchanged revision keeps its in-progress confirmations.
+    existing = ws.get('adapter_draft') or {}
+    if existing.get('base') != base or existing.get('feedback_digest') != draft['feedback_digest']:
+        ws['adapter_draft'] = draft
+
+
+def prepare_revision(conn, ws, previous, form, text, file_ids, feedback, **actor):
+    base = dict(version_id=previous['version_id'], run_id=previous['run_id'])
+    draft = _draft_for_action(ws, base)
+    if (draft['feedback_digest'] != digest(feedback) or draft['form']['authoring_entry']['original_text'] != text
+            or set(draft['form']['basis_file_ids']) != set(file_ids)):
+        raise AuthoringFormError('workspace_revision_confirmation_required', 409)
+    amended = form.model_copy(update=dict(authoring_entry=AuthoringEntry(original_text=text, route='encounter')))
+    prepared, shape, fields = _freeze(conn, ws, amended, previous['material'], draft, **actor)
+    if shape == previous['shape']:
+        return None, None, None
+    return prepared, shape, fields
+
+
+def finish_attempt(ws, attempt):
+    ws.pop('adapter_draft', None)
+
+
+def prepare_version(conn, source, *, user_id, is_admin):
+    actor = dict(form_draft_id=str(source['form_draft_id']), expected_revision=source['revision'],
+                 user_id=user_id, is_admin=is_admin, workspace_source=True)
+    prepared = bridge.prepare_bridge(conn, **actor)
+    return bridge.generate_bridge(conn, prepared_hash=prepared['prepared_hash'],
+        checks_review_hash=prepared['checks_review_hash'], **actor)
+
+
+def verify_version_source(version, source, row, generation, form):
+    try:
+        exact = reference_scope._exact_bridge_generation(row, source)
+        checkpoint = row['generation_json']['workspace_checkpoint']
+        spec = exact['candidate']['skill_spec']
+        marker = source['runtime_bridge']
+        return (exact == generation and checkpoint['original_digest'] == digest(form.authoring_entry.original_text)
+            and bridge.effective_checkpoint_hash(checkpoint) == marker['checkpoint_hash']
+            and version['logic_notes'] == spec['system_prompt']
+            and any(part['path'] == bridge.RULES_PATH and part['content'] == version['logic_notes']
+                    for part in spec['bundle_files']))
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def matches_preview_source(version, author_text):
+    return bool((reference_scope.meta(version).get('form_source') or {}).get('runtime_bridge'))
+
+
+def validate_trial_basis(conn, basis, attempt, *, user_id, is_admin):
+    try:
+        reference_scope.validate_source(conn, basis)
+        members = basis['members']
+        if (reference_scope.validate_members(conn, members, user_id=user_id, is_admin=is_admin)
+                or reference_scope.readiness_identity(conn, members) != attempt['reference_readiness']):
+            raise ValueError('workspace_reference_changed')
+    except ValueError:
+        bridge.fail('workspace_reference_changed', '所选资料已经变化，请重新核对试跑材料。')
+
+
+def resolve_material(conn, material, *, user_id):
+    from app.services.patient_record_run_context import authorized_version, load_user
+
+    if material.get('adapter_key') != KEY:
+        raise AuthoringFormError('workspace_material_invalid')
+    version, parse = authorized_version(conn, material['material_id'], material['material_revision'], load_user(conn, user_id))
+    parse_id = str(parse['parse_run_id'])
+    if material.get('source_revision') not in (None, parse_id):
+        raise AuthoringFormError('workspace_material_changed', 409)
+    return dict(adapter_key=KEY, material_id=material['material_id'], material_revision=str(version['version_id']),
+                source_revision=parse_id, source_kind=version.get('source_kind'))
+
+
+def build_preview_request(version, material):
+    from app.services.patient_record_skill_input import schema_fields
+
+    schema = loads_json(version.get('output_schema_json'), {}) or {}
+    selections = (schema.get('result_contract') or {}).get('source_rows', {}).get('selections', [])
+    expected = 'pdf' if selections and selections[0].get('raw_projection') else 'mda_medcase'
+    if material.get('source_kind') != expected:
+        bridge.fail('workspace_material_source_changed', '这份病历的来源跟这项检查要求的不一样，请选同一来源的病历。')
+    fields = [field for field in schema_fields(version) if field.get('type') == 'encounter']
+    if len(fields) != 1:
+        raise AuthoringFormError('workspace_material_invalid')
+    return dict(inputs={fields[0]['key']: dict(encounter_id=material['material_id'],
+        version_id=material['material_revision'])})
+
+
+def _result(preview):
+    if not preview:
+        return {}
+    report = preview.get('workspace_result')
+    return report if isinstance(report, dict) and report.get('schema_version') == 'check_items/v1' else {}
+
+
+def project_preview(run_id, preview):
+    report = _result(preview)
+    parts = []
+    for item in report.get('items', []):
+        status = item_status(item)
+        name = object_label(item.get('object_name'))
+        label = item.get('check_label') or item.get('title') or '检查项'
+        conclusion = item.get('conclusion') or item.get('label') or ''
+        reason = reader_text(item.get('reason')) if status in ('issue', 'manual_required', 'not_checked') else ''
+        advice = reader_text(item.get('recommendation')) if reason and item.get('adoption_status') != 'rejected' else ''
+        basis = [citation for citation in item.get('basis') or [] if citation.get('excerpt') or citation.get('quote')]
+        source_ids = [digest({key: citation[key] for key in ('role', 'quote', 'excerpt', 'page', 'page_no',
+            'version_id', 'parse_run_id', 'document_id', 'doc_id', 'file_id', 'locator') if key in citation})
+            for citation in basis]
+        part = dict(name=name, label=label, status=status, conclusion=conclusion, reason=reason, advice=advice)
+        text = ' · '.join(str(value) for value in (name, label, conclusion, reason, advice) if value)
+        parts.append((item['object_id'] + ':' + item['check_id'], text, source_ids, part))
+    return result_units(run_id, parts)
+
+
+def compare_results(before, after):
+    old, new = ({item['unit_id']: item for item in rows} for rows in (before, after))
+    rows = []
+    for key in dict.fromkeys([*new, *old]):
+        left, right = old.get(key), new.get(key)
+        if (left and right and left['reader_parts'] == right['reader_parts'] and left['source_ids'] == right['source_ids']):
+            continue
+        rows.append(dict(before=[key] if left else [], after=[key] if right else [], changed=True))
+    return [dict(key='items', rows=rows)]
+
+
+def assess_run(preview):
+    completion = preview.get('result_completion') or {}
+    report = _result(preview)
+    keys = {(item['object_id'], item['check_id']) for item in report.get('items', [])}
+    return (preview['status'] == 'success' and completion.get('state') == 'complete'
+        and completion.get('coverage_known') is True and bool(keys)
+        and len(keys) == len(report['items']) == report['completion'].get('expected_pairs'))
+
+
+def assess_revision_base(conn, preview):
+    return bool(preview and preview['status'] == 'success' and not preview.get('cancel_requested_at')
+        and any(item_status(item) != 'not_checked' or item.get('basis') for item in _result(preview).get('items', [])))
+
+
+def diagnostic_summary(preview):
+    result = _result(preview)
+    completion = result.get('completion') or {}
+    return dict(coverage={key: completion[key] for key in ('expected_pairs', 'addressed_pairs',
+        'assessed_pairs', 'scope_checked_pairs', 'host_missing_pairs') if isinstance(completion.get(key), int)})
+
+
+def assess_review(conn, skill_id, version_id, run_id):
+    from fastapi import HTTPException
+    from app.services.patient_record_publish_service import trial_proof
+
+    try:
+        trial_proof(conn, skill_id, version_id, run_id, lock=False)
+    except (HTTPException, ValueError):
+        return False
+    return True
