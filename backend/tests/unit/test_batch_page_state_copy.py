@@ -100,6 +100,9 @@ class BatchPageStateCopyTests(unittest.TestCase):
                      patch('app.services.patient_record_run_context.load_user'), \
                      patch.object(batch.store, 'items', return_value=[timeout_item()]), \
                      patch.object(batch, 'fetch_one', return_value=child), \
+                     patch('app.services.workspace_material_binding.saved_row', return_value=dict(
+                         run_id='p', options_json='{}', skill_version_snapshot_json='{}',
+                         current_material_declaration=None)), \
                      patch.object(batch, 'item_record_readable', return_value=True), \
                      patch('app.services.patient_record_report_presentation.record_identity', return_value=dict(label='合成资料')):
                     projected = batch.summary(None, 'p', user_id='u')

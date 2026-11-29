@@ -44,7 +44,9 @@ def _suggestion(form, suggestion):
     text = form.authoring_entry.original_text
     if suggestion.get('multi_step') or suggestion.get('batch_plan'):
         return None
-    if suggestion.get('processing') not in ('material', 'document'):
+    if (suggestion.get('material_organization') or {}).get('kind') not in (None, 'one_file'):
+        return None
+    if suggestion.get('processing') != 'material':
         return None
     source = data.get('source_quote') or ''
     if data.get('source') != 'selected' or _PER_RUN.fullmatch(source):
@@ -56,7 +58,7 @@ def _suggestion(form, suggestion):
         if len(matches) == 1 and text.count(matches[0][1]) == 1:
             data.update(granularity='whole', granularity_quote=matches[0][1])
     quote = data.get('granularity_quote')
-    if data.get('granularity') not in ('whole', 'parts_then_merge') or not quote or text.count(quote) != 1:
+    if data.get('granularity') != 'whole' or not quote or text.count(quote) != 1:
         return None
     return data
 
@@ -69,14 +71,11 @@ def identify(form, suggestion):
         sections = suggestion['sections']
         draft = dict(suggestion=data, sections=sections)
         state = dict(adapter_draft=draft)
-        if data['granularity'] == 'parts_then_merge':
-            state['identification'] = _parts_handoff(data)
-        else:
-            source = data.get('source_quote')
-            if data.get('source') == 'per_run' and source and _PER_RUN.fullmatch(source) and text.count(source) == 1:
-                draft['policy'] = 'per_run'
-            if shape := _row_shape(text):
-                draft['suggested_shape'] = shape
+        source = data.get('source_quote')
+        if data.get('source') == 'per_run' and source and _PER_RUN.fullmatch(source) and text.count(source) == 1:
+            draft['policy'] = 'per_run'
+        if shape := _row_shape(text):
+            draft['suggested_shape'] = shape
         return editable_form(selected), state
 
 
@@ -117,22 +116,15 @@ def check_entry(*, is_admin):
     return None
 
 
-def _parts_handoff(suggestion):
-    return dict(key='document-parts', entry_hint='document', source_quotes=[suggestion['granularity_quote']],
-        question='你要求先逐段处理，再汇总结果。这种做法需要用原来的文档整理入口，工作说明和已选资料会一起带过去。')
-
-
 def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id, is_admin):
     draft = ws.get('adapter_draft') or {}
     suggestion = draft.get('suggestion') or {}
     policy = payload.get('policy')
     if (ws.get('current') or set(payload) != {'policy'} or policy not in ('fixed', 'per_run')
-            or suggestion.get('granularity') not in ('whole', 'parts_then_merge')):
+            or suggestion.get('granularity') != 'whole'):
         raise AuthoringFormError('workspace_material_invalid', 422)
     draft['policy'] = policy
     ws['adapter_draft'] = draft
-    if suggestion['granularity'] == 'parts_then_merge':
-        ws['identification'] = _parts_handoff(suggestion)
     return None, None
 
 
@@ -343,9 +335,11 @@ def project_preview(run_id, preview):
 def compare_results(before, after):
     left = {unit['unit_id']: unit for unit in before}
     right = {unit['unit_id']: unit for unit in after}
-    rows = [dict(before=[key] if key in left else [], after=[key] if key in right else [],
-        changed=(left.get(key) or {}).get('text') != (right.get(key) or {}).get('text'))
-        for key in dict.fromkeys([*right, *left])]
+    rows = []
+    for key in dict.fromkeys([*right, *left]):
+        a, b = left.get(key, {}), right.get(key, {})
+        rows.append(dict(before=[key] if a else [], after=[key] if b else [],
+            changed=any(a.get(field) != b.get(field) for field in ('text', 'source_ids'))))
     return [dict(key='body', rows=rows)]
 
 

@@ -4,7 +4,9 @@ from app.services.skill_reference_scope_service import digest
 
 KEY = '_workspace_material_binding'
 LEGACY_KEY = '_table_object_binding'
-HOST_KEYS = frozenset((KEY, LEGACY_KEY))
+STEP_KEY = '_workspace_workflow_step'
+TRIAL_BUDGET_KEY = '_workspace_trial_budget'
+HOST_KEYS = frozenset((KEY, LEGACY_KEY, STEP_KEY, TRIAL_BUDGET_KEY))
 
 
 def public_payload(value):
@@ -17,6 +19,9 @@ def public_payload(value):
 
 
 def trial_binding(workspace, attempt, material, *, actor_id, attempt_key, private):
+    if 'execution_scope' in attempt:
+        private = {**private, 'execution_scope': attempt['execution_scope'],
+                   'revision_plan': attempt.get('revision_plan')}
     return {
         'schema_version': 'workspace_material_binding/v1',
         'adapter': workspace['adapter_key'],
@@ -56,11 +61,40 @@ def validate_trial_launch(conn, binding, *, skill_id, version, run_id, user_id,
             or attempt['run_id'] != run_id or attempt['source_draft_id'] != binding.get('source_id')):
         raise ValueError(error)
     adapter = ADAPTERS.get(workspace['adapter_key'])
+    private = binding.get('private')
+    if 'execution_scope' in attempt and (not isinstance(private, dict)
+            or private.get('execution_scope') != attempt['execution_scope']
+            or private.get('revision_plan') != attempt.get('revision_plan')):
+        raise ValueError(error)
     validate = getattr(adapter, 'validate_preview_material_binding', None)
     if validate is None:
         raise ValueError(error)
-    return validate(conn, workspace, attempt, binding, user_id=user_id, input_files=input_files,
-                    supplementary_files=supplementary_files)
+    from app.services import managed_workflow
+    workflow_hashes = None
+    if managed_workflow.definition(version) is not None:
+        from app.services.general_workflow_v2_service import workflow_v2_hashes
+
+        if (not isinstance(private, dict) or private.get('execution_scope') not in ('full', 'partial')
+                or binding.get('selection_digest') != digest(attempt['material'])):
+            raise ValueError(error)
+        graph, steps = managed_workflow.validate_frozen(conn, version, user_id=user_id, lock=True)
+        from app.services.general_task_service import _resolve_execution_protocol
+
+        if any(step['runtime_mode'] == 'deep_agent' and _resolve_execution_protocol(step) != 'tool_runtime_v1'
+               for step in steps.values()):
+            raise ValueError('workspace_workflow_step_budget_unsupported')
+        workflow_hashes = workflow_v2_hashes(graph)
+    bound, projection = validate(conn, workspace, attempt, binding, user_id=user_id, input_files=input_files,
+                                 supplementary_files=supplementary_files)
+    if workflow_hashes is None:
+        return bound, projection
+    if not bound:
+        raise ValueError(error)
+    accepted = projection.get(KEY, binding)
+    accepted = {**accepted, 'workflow_hashes': workflow_hashes, 'private': {**accepted['private'],
+        'execution_scope': private['execution_scope'], 'revision_plan': private.get('revision_plan')}}
+    from app.services.runtime_limits import new_workspace_trial_budget
+    return True, {**projection, KEY: accepted, TRIAL_BUDGET_KEY: new_workspace_trial_budget()}
 
 
 def declaration(version):
@@ -103,18 +137,91 @@ def public_policy(conn, version, *, user_id):
 
 def bind_formal_material(conn, version, options, *, run_id, user_id, run_purpose, input_files,
                          supplementary_files, parent_run_id=None, inputs=None):
+    from app.services import managed_workflow
+
+    managed_workflow.reject_independent_step(version)
+    managed = managed_workflow.definition(version) is not None
     claimed = provider(version)
     if claimed is None:
+        if managed:
+            raise ValueError('workspace_material_binding_invalid')
         return False
     adapter, declared = claimed
-    if run_purpose != 'production_review' or parent_run_id:
+    if run_purpose not in getattr(adapter, 'FORMAL_PURPOSES', ('production_review',)) or parent_run_id:
         raise ValueError('workspace_material_binding_invalid')
+    if managed:
+        from app.services.general_workflow_v2_service import workflow_v2_hashes
+        from app.services import skill_reference_scope_service as references
+
+        if not version.get('is_published'):
+            raise ValueError('workspace_workflow_publication_required')
+        references.require_workspace_publication(version)
+        basis = references.published_basis(version)
+        if (not references.matches_current(conn, version['skill_id'], basis)
+                or references.validate_members(conn, basis['members'], user_id=user_id, is_admin=False)):
+            raise ValueError('workspace_workflow_reference_unavailable')
+        graph, _ = managed_workflow.validate_frozen(conn, version, user_id=user_id, lock=True)
     private = adapter.freeze_formal_material(conn, declared, user_id=user_id, input_files=input_files,
         supplementary_files=supplementary_files, inputs=inputs or {})
     options[KEY] = dict(schema_version='workspace_material_binding/v1', adapter=adapter.KEY, purpose=run_purpose,
         run_id=run_id, actor_id=user_id, skill_id=version['skill_id'], version_id=version['skill_version_id'],
         private=private)
+    if managed:
+        options[KEY]['workflow_hashes'] = workflow_v2_hashes(graph)
     return True
+
+
+def bind_child_material(conn, version, options, *, run_id, user_id, run_purpose, parent_run_id,
+                        node_id, object_key, inputs, input_files):
+    from app.services.managed_workflow import parent_step
+
+    parent, live, step = parent_step(conn, parent_run_id=parent_run_id, node_id=node_id,
+        user_id=user_id, lock=True, starting=True)
+    if (parent['run_purpose'] != run_purpose
+            or (step['skill_id'], step['skill_version_id']) != (version['skill_id'], version['skill_version_id'])):
+        raise ValueError('workspace_material_binding_invalid')
+    adapter, declared, binding, material = live
+    select = getattr(adapter, 'freeze_child_material', None)
+    selection = select(conn, declared, binding, material, node_id=node_id, object_key=object_key,
+                       inputs=inputs, input_files=input_files, user_id=user_id) if select else None
+    if not isinstance(selection, dict) or set(input_files) - set(selection.get('input_files') or []):
+        raise ValueError('workspace_material_binding_invalid')
+    identity = dict(parent_run_id=parent_run_id, parent_binding_digest=digest(binding), run_id=run_id,
+        actor_id=user_id, skill_id=step['skill_id'], version_id=step['skill_version_id'], purpose=run_purpose,
+        node_id=node_id, object_key=object_key, selection=selection)
+    options[STEP_KEY] = identity
+    if provider(step) is None:
+        return False
+    child_adapter, child_declared = provider(step)
+    private = child_adapter.freeze_formal_material(conn, child_declared, user_id=user_id,
+        input_files=selection['input_files'], supplementary_files=selection['supplementary_files'], inputs=inputs)
+    options[KEY] = dict(schema_version='workspace_material_binding/v1', adapter=child_adapter.KEY, purpose=run_purpose,
+        run_id=run_id, actor_id=user_id, skill_id=step['skill_id'], version_id=step['skill_version_id'], private=private,
+        parent_step_digest=digest(identity))
+    return True
+
+
+def read_child_claim(conn, run, *, user_id):
+    from app.core.database import loads_json
+    from app.services.managed_workflow import parent_step
+
+    claim = (loads_json(run['options_json'], {}) or {}).get(STEP_KEY)
+    if claim is None:
+        return None
+    if not isinstance(claim, dict) or not run['parent_run_id'] or any(
+            claim.get(key) != run.get(column) for key, column in (
+                ('run_id', 'run_id'), ('actor_id', 'user_id'), ('skill_id', 'skill_id'), ('version_id', 'skill_version_id'),
+                ('parent_run_id', 'parent_run_id'), ('purpose', 'run_purpose'))):
+        raise ValueError('workspace_material_binding_invalid')
+    parent, live, step = parent_step(conn, parent_run_id=run['parent_run_id'], node_id=claim['node_id'], user_id=user_id)
+    if ((step['skill_id'], step['skill_version_id']) != (run['skill_id'], run['skill_version_id'])
+            or (parent['user_id'], parent['run_purpose']) != (run['user_id'], run['run_purpose'])
+            or digest(live[2]) != claim['parent_binding_digest']):
+        raise ValueError('workspace_material_binding_invalid')
+    verify = getattr(live[0], 'verify_child_material', None)
+    if verify is None or not verify(conn, live[1], live[2], live[3], claim, user_id=user_id):
+        raise ValueError('workspace_material_binding_invalid')
+    return claim
 
 
 def saved_row(conn, run_id):
@@ -131,6 +238,7 @@ def requires_result_readback(run):
 
     return (KEY in (loads_json(run.get('skill_version_snapshot_json'), {}) or {})
             or KEY in (loads_json(run.get('options_json'), {}) or {})
+            or STEP_KEY in (loads_json(run.get('options_json'), {}) or {})
             or run.get('current_material_declaration') is not None)
 
 
@@ -139,10 +247,13 @@ def read_binding(conn, run, *, user_id, version=None):
 
     frozen = (loads_json(run.get('skill_version_snapshot_json'), {}) or {}).get(KEY)
     binding = (loads_json(run.get('options_json'), {}) or {}).get(KEY)
+    child = read_child_claim(conn, run, user_id=user_id) if run.get('parent_run_id') else None
     declared = declaration(version) if version is not None else run.get('current_material_declaration')
     if declared is not None and frozen != declared:
         raise ValueError('workspace_material_binding_invalid')
     if frozen is None:
+        if child is not None and binding is None:
+            return None
         if binding is None and not requires_result_readback(run):
             return None
         legacy = getattr(_binding_adapter(binding), 'uses_legacy_material_readback', None)
@@ -154,8 +265,10 @@ def read_binding(conn, run, *, user_id, version=None):
         raise ValueError('workspace_material_binding_invalid')
     adapter, declared = claimed
     if (not isinstance(binding, dict) or binding.get('schema_version') != 'workspace_material_binding/v1'
-            or binding.get('adapter') != adapter.KEY or run.get('parent_run_id')
-            or binding.get('purpose') != run.get('run_purpose') or binding.get('purpose') not in ('studio_eval', 'production_review')
+            or binding.get('adapter') != adapter.KEY
+            or (run.get('parent_run_id') and (child is None or binding.get('parent_step_digest') != digest(child)))
+            or binding.get('purpose') != run.get('run_purpose')
+            or binding.get('purpose') not in ('studio_eval', *getattr(adapter, 'FORMAL_PURPOSES', ('production_review',)))
             or any(binding.get(key) != run.get(column) for key, column in (
                 ('run_id', 'run_id'), ('actor_id', 'user_id'), ('skill_id', 'skill_id'), ('version_id', 'skill_version_id')))):
         raise ValueError('workspace_material_binding_invalid')
@@ -203,7 +316,9 @@ def result_readback(conn, run, *, user_id):
     if live is None:
         return None
     adapter, _, binding, material = live
-    result = adapter.read_material_result(run, binding, material)
+    reader = getattr(adapter, 'read_bound_result', None)
+    result = (reader(conn, run, binding, material, user_id=user_id) if reader
+              else adapter.read_material_result(run, binding, material))
     return result, adapter.author_result_from_readback(result)
 
 
@@ -220,4 +335,5 @@ def denied_list_runs(conn, *, user_id, role, department, archived):
           SELECT 1 FROM skill_versions v WHERE v.skill_id=r.skill_id AND v.skill_version_id=r.skill_version_id
           AND NULLIF(v.authoring_meta_json,'')::jsonb->'form_source'->'workspace_material' IS NOT NULL))""",
         (*params, archived, KEY))
-    return {row['run_id'] for row in rows if read_access(conn, row['run_id'], user_id=user_id)}
+    return {row['run_id'] for row in rows
+            if (run := saved_row(conn, row['run_id'])) and read_access(conn, run, user_id=user_id)}

@@ -1,4 +1,5 @@
 """PG persistence and HTTP helpers for synthetic frozen workspace runs."""
+import asyncio
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -15,6 +16,7 @@ from psycopg.types.json import Jsonb
 from app.api.deps import get_current_user, get_db
 from app.api.v1 import general_authoring, general_tasks, skill_runs, skill_test
 from app.core.config import get_settings
+from app.core.database import dumps_json, fetch_one, loads_json, utc_now_iso
 from app.schemas.auth import CurrentUser
 from app.schemas.authoring_form import AuthoringFormInput
 from app.services import authoring_form_service as forms
@@ -23,18 +25,32 @@ from app.services import authoring_workspace_checking as checking
 from app.services import authoring_workspace_document as document
 from app.services import authoring_workspace_service as workspace
 from app.services import authoring_workspace_table as table
+from app.services import authoring_workspace_actions as actions
+from app.services import authoring_workspace_workflow as workflow
+from app.services import batch_check_service as batch
 from app.services import general_authoring_service as apply_owner
+from app.services import general_task_service as tasks
 from app.services import packet_v2_contract as packet_v2
 from app.services.patient_record_snapshots import authoring_bridge_sources
 from app.services import skill_reference_scope_service as refs
 from app.services import skill_run_router_service as run_router
 from app.services import workspace_material_binding as bindings
+from app.services import managed_workflow, skill_service, skill_snapshot_service as snapshots
+from app.services import workflow_v2_iteration_store as ledger
+from app.services import workspace_workflow_material as materials
+from app.services.common_result_exit_service import seal_submission
+from app.services.general_workflow_v2_service import record_workflow_v2_run_proof, workflow_v2_hashes
+from app.services.knowledge_source_projection_service import (
+    CitationValidation, HostReceiptRegistry, project_knowledge_grounding,
+)
+from app.services.runtime_limits import freeze_version
 from app.services.authoring_form_assembler import form_candidate_hash
 from app.services.authoring_light import DEFAULTS
 from app.services.per_check_packet_contract import validate_packet_declaration
 from app.services.tool_runtime.ordinary_file_authoring import FileRuntime, READ
 from tests.support.b2_configuration import CAPACITY
 from tests.unit import test_authoring_form_compile_pg as fixture
+from tests.unit import test_document_organize_route as legacy_sections
 from tests.unit import test_patient_record_api as record_api
 from tests.unit import test_patient_record_p2m1_pg as record_fixture
 from tests.unit.test_authoring_runtime_bridge import checkpoint, confirmation
@@ -151,6 +167,219 @@ class FrozenWorkspacePG:
         result = runtime.finish()
         result['trace']['knowledge_grounding'] = result['knowledge_grounding']
         return result
+
+    def workflow_material(self, conn, mode):
+        if mode == materials.RECORDS:
+            return {'encounters': [self.record(), self.record()]}
+        file_id = self.asset('section-source.pdf', self.pdf)
+        doc_id = str(uuid4())
+        conn.execute("INSERT INTO documents(document_id,owner_kind,created_at) VALUES(%s,'knowledge','test')", (doc_id,))
+        conn.execute("""INSERT INTO kb_documents(doc_id,source_file_id,doc_title,doc_type,source_channel,
+            owner_user_id,kb_tier,index_status,is_searchable,created_at,upload_status,parse_status)
+            VALUES(%s,%s,'合成主资料','guideline','library_upload',%s,'personal','success',true,'test','success','success')""",
+            (doc_id, file_id, self.user))
+        # Separate the two pages into two segments and keep each page's raw excerpt.
+        legacy_sections.canonical_pages(conn, file_id, doc_id, user_id=self.user,
+                                        texts=['合成第一段原文。' * 500, '合成第二段原文。' * 500], page_start=1)
+        return {'file_id': file_id}
+
+    def workflow_record_step(self, conn):
+        skill = apply_owner._create_skill_record(conn, draft=dict(draft_id=str(uuid4()), display_name='合成登记检查'),
+                                                 user_id=self.user, skill_kind='prompt')
+        bundle = Path(get_settings().storage_root) / 'bundles' / skill
+        bundle.mkdir(parents=True)
+        (bundle / 'SKILL.md').write_text('逐份检查登记内容。', encoding='utf-8')
+        version = skill_service.create_skill_version(conn, skill, dict(version_label='冻结检查步骤',
+            runtime_mode='deep_agent', execution_protocol='tool_runtime_v1', bundle_root_path=str(bundle),
+            authoring_meta={'evidence_required': True},
+            skill_config={'template': {'id': 'check_one_record', 'version': 1, 'variant': 'general_record_check'}},
+            input_schema={'fields': [{'key': 'encounter', 'label': '登记资料', 'type': 'encounter', 'required': True}]}),
+            caller_is_admin=True, caller_user_id=self.user)
+        conn.execute("UPDATE skills SET status='published' WHERE skill_id=%s", (skill,))
+        conn.execute("UPDATE skill_versions SET is_published=1,runtime_status='ready' WHERE skill_version_id=%s", (version,))
+        snapshots.create_version_snapshot(conn, skill, version)
+        return {'skill_id': skill, 'version_id': version, 'summary_kind': 'coverage', 'use_saved_scope': True}
+
+    def freeze_workflow(self, conn, mode, facts, *, reserve_only=False, incomplete=False):
+        actor = CurrentUser(self.user, 'member', '合成作者', 'offline')
+        identity = dict(user_id=self.user, is_admin=False)
+        material = self.workflow_material(conn, mode)
+        if mode == materials.RECORDS:
+            self.enterContext(patch('app.services.patient_record_models.resolve_skill_run_model',
+                return_value=SimpleNamespace(model_name='synthetic-approved-runtime', model_id='offline',
+                                             config_version=1, model_capacity=CAPACITY)))
+            focus, summary = '逐份读取登记内容。', '汇总检查覆盖。'
+            original = focus + summary
+            proposal = dict(processing='encounter', batch_plan=dict(
+                object_kind='encounter', child_query=focus, summary_requirement=summary))
+            requirements = self.workflow_record_step(conn)
+        else:
+            original = '对同一份资料逐段整理。栏目：摘要、页码。'
+            proposal = dict(processing='document', material_organization=dict(kind=mode, quote='逐段整理'))
+            requirements = {'columns': facts['shape']['columns']}
+        form = AuthoringFormInput(name='合成工作流', authoring_entry={'original_text': original})
+        draft = workspace.create_workspace(conn, create_request_id=str(uuid4()), adapter_key=None, form=form, **identity)
+        root = draft['form_draft_id']
+        conn.commit()
+
+        def action(name, revision, payload):
+            return actions.execute_action(conn, root_id=root, action=name, request_id=str(uuid4()),
+                expected_workspace_revision=revision, base=None, payload=payload, **identity)
+
+        with patch('app.services.authoring_form_describe_service.draft_form_from_text', return_value=proposal):
+            identified = action('identify', 0, {})['draft']['workspace']
+        self.assertEqual(identified['adapter_key'], workflow.KEY)
+        action('confirm_workflow_requirements', 1, requirements)
+        inspected = action('inspect_workflow_material', 2, material)['result']
+        self.assertEqual(len(inspected['objects']), 2)
+        action('confirm_workflow_material', 2, dict(material, slot='primary', selection_digest=inspected['selection_digest']))
+        request = dict(root_id=root, request_key=str(uuid4()), expected_workspace_revision=3, purpose='initial')
+        if reserve_only:
+            attempt = workspace.reserve_attempt(conn, **request, **identity)
+            attempt = workspace._prepare_version(conn, root, request['request_key'], attempt, **identity)
+            return SimpleNamespace(root=root, run=attempt['run_id'], skill=attempt['skill_id'],
+                version=attempt['version_id'], source=attempt['source_draft_id'], request=request, original=original)
+
+        response, run_id = asyncio.run(workspace.start_attempt(conn, actor=actor, **request))
+        self.assertEqual(response.status_code, 200)
+        result = self.deliver_workflow(conn, run_id, facts['text'], incomplete=incomplete)
+        self.assertEqual(result.selection['kind'], mode)
+        preview = skill_test._project_saved_version_preview(conn, run_id, user_id=self.user, is_admin=False)
+        workspace._advance(conn, root, request['request_key'], preview, **identity, reviewable=not incomplete)
+        conn.commit()
+        return SimpleNamespace(**vars(result), root=root, request=request, original=original, material=material,
+                               text=facts['text'], preview=preview)
+
+    def deliver_workflow(self, conn, run_id, text, *, incomplete=False):
+        run = bindings.saved_row(conn, run_id)
+        version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (run['skill_version_id'],))
+        _, declared, binding, selection = bindings.read_binding(conn, run, user_id=self.user, version=version)
+        mode = declared['kind']
+        self.assertEqual(mode, selection['kind'])
+        graph, steps = managed_workflow.validate_frozen(conn, version, user_id=self.user)
+        if mode == materials.SECTIONS:
+            node = 'organize'
+            ctx = SimpleNamespace(conn_factory=self.connection, parent_run_id=run_id, workspace_material=selection,
+                workspace_binding=binding, workflow_inputs={}, manifest=graph['frozen_dependencies'],
+                deadline=float('inf'), user_id=self.user)
+            conn.commit()
+            materials.sections.prepare(ctx)
+        else:
+            node = 'check_record'
+            batch.prepare_submitted_batch(conn, run_id)
+        step = steps[graph['frozen_dependencies']['skills'][node]['skill_version_id']]
+        nodes = []
+        for index, row in enumerate(ledger.items(conn, run_id)):
+            item = selection['objects'][index]
+            if loads_json(row['result_json'], {}).get('reuse'):
+                self.assertEqual(row['status'], 'success')
+                self.assertIsNone(row['child_run_id'])
+            elif incomplete and index == 1:
+                ledger.update(conn, row, status='failed', commit=False)
+                if row['child_run_id']:
+                    conn.execute("UPDATE general_runs SET status='failed' WHERE run_id=%s", (row['child_run_id'],))
+            elif mode == materials.SECTIONS:
+                child = self.freeze_section_result(conn, run, step, row, item, text, index)
+                nodes.append(dict(node_id=node, type='skill', iteration_index=index, status='success', child_run_id=child))
+            else:
+                child = row['child_run_id']
+                self.assertIsNotNone(child, row.get('error_code'))
+                body = text if index == 0 else '合成独立第二份。'
+                report = dict(analysis_completion='completed', ledger_status='not_applicable',
+                              issues=[dict(issue_id='synthetic', problem=body)], encounter_ref=item['resource'])
+                child_row = bindings.saved_row(conn, child)
+                submitted = seal_submission(dict(output=body, output_object=report, trace={}),
+                    run_id=child, version=step, original_input=loads_json(child_row['inputs_json'], {}))
+                conn.execute("""UPDATE general_runs SET status='success',output=%s,output_object_json=%s,trace_json=%s
+                    WHERE run_id=%s""", (body, dumps_json(report), dumps_json(submitted['trace']), child))
+                ledger.update(conn, row, status='success', commit=False)
+
+        if mode == materials.RECORDS:
+            nodes.append(dict(node_id='check_records', type='iteration', status='success', item_count=len(selection['objects'])))
+        conn.execute("""UPDATE general_runs SET status='success',ended_at=%s,output=%s,workflow_trace_json=%s
+            WHERE run_id=%s""", (utc_now_iso(), '不可直接使用的合成父正文', dumps_json({'nodes': nodes}), run_id))
+        if run['run_purpose'] == 'studio_eval':
+            record_workflow_v2_run_proof(conn, run_id=run_id, manifest=graph['frozen_dependencies'],
+                hashes=workflow_v2_hashes(graph), run_purpose='studio_eval', external_write_test_mode='real',
+                execution_scope=binding['private']['execution_scope'],
+                reused=list((binding['private'].get('revision_plan') or {}).get('reuse', {})))
+        conn.commit()
+        return SimpleNamespace(run=run_id, skill=version['skill_id'], version=version['skill_version_id'],
+            source=refs.meta(version)['form_source']['form_draft_id'], selection=selection, binding=binding,
+            graph=graph, step=step, node=node)
+
+    def revoke_workflow_material(self, conn, saved, *, index=None):
+        if saved.selection['kind'] == materials.SECTIONS:
+            conn.execute('UPDATE files SET owner_user_id=%s WHERE file_id=%s',
+                         (self.other, saved.material['file_id']))
+        else:
+            conn.execute("UPDATE users SET department='独立合成部门' WHERE user_id=%s", (self.other,))
+            records = saved.material['encounters'] if index is None else [saved.material['encounters'][index]]
+            for record in records:
+                conn.execute('UPDATE encounters SET uploaded_by=%s WHERE encounter_id=%s',
+                             (self.other, record['encounter_id']))
+                conn.execute('UPDATE encounter_versions SET uploaded_by=%s WHERE version_id=%s',
+                             (self.other, record['version_id']))
+        conn.commit()
+
+    def publish_workflow(self, conn, saved):
+        _, ws, _ = workspace._owned(conn, saved.root, self.user)
+        workspace.update_workspace(conn, root_id=saved.root, user_id=self.user,
+            expected_workspace_revision=ws['workspace_revision'], review_run_id=saved.run)
+        skill_service.publish_version(conn, saved.skill, saved.version, '合成离线发布',
+                                     user_id=self.admin, is_admin=True, workspace_review_run_id=saved.run)
+        conn.commit()
+
+    def launch_workflow(self, saved, *, inputs=None, options=None):
+        material = saved.material
+        selection = {} if 'file_id' in material else material
+        with patch.object(tasks, '_EXECUTOR') as executor:
+            response = self.client().post('/api/v1/skill-runs', json={
+                'skill_id': saved.skill, 'skill_version_id': saved.version,
+                'general_input': {**selection, **(inputs or {})},
+                'input_files': [material['file_id']] if 'file_id' in material else [],
+                'runtime_options': {'options': options or {}},
+            })
+        self.assertEqual(response.status_code, 200, response.text)
+        run_id = response.json()['data']['run_id']
+        executor.submit.assert_called_once()
+        self.assertEqual(executor.submit.call_args.args[1], run_id)
+        return run_id
+
+    def freeze_section_result(self, conn, parent, step, row, item, text, index):
+        child = str(uuid4())
+        options = {'_document_section': item}
+        purpose = parent['run_purpose']
+        bindings.bind_child_material(conn, step, options, run_id=child, user_id=self.user, run_purpose=purpose,
+            parent_run_id=parent['run_id'], node_id='organize', object_key=item['item_key'], inputs={}, input_files=[])
+        span = item['primary'][0]
+        canonical = fetch_one(conn, 'SELECT * FROM kb_chunks WHERE kb_chunk_id=%s', (span['chunk_id'],))
+        receipts = HostReceiptRegistry(request_id=child, scope='skill_kb', run_id=child)
+        receipt = receipts.mint(document_id=canonical['doc_id'], document_name=item['document_name'],
+            chunk_id=canonical['kb_chunk_id'], page_no=canonical['page_no'], parse_run_id=canonical['parse_run_id'],
+            projection_id=canonical['projection_id'], evidence_text_hash=canonical['evidence_text_hash'],
+            excerpt=canonical['evidence_text'][span['start']:span['start'] + 8], usage='citation',
+            runtime_owner='tool_runtime', origin_run_id=child)
+        grounding = project_knowledge_grounding(receipts, CitationValidation(accepted=(receipt,)))
+        source, = grounding['sources']
+        table = dict(columns=['摘要', '页码'], rows=[dict(cells={'摘要': text if index == 0 else '合成独立第二段。',
+            '页码': str(item['pages'][0])}, status='已核对依据', review_reasons=[],
+            basis=[{**source, 'quote': source['excerpt']}])],
+            section=dict(item_key=item['item_key']), completion=dict(status='complete'))
+        trace = {'knowledge_grounding': grounding}
+        result = seal_submission(dict(output=text, output_object=table, trace=trace), run_id=child,
+                                 version=step, original_input={})
+        conn.execute("""INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,run_purpose,status,
+            input_text,created_at,parent_run_id,options_json,inputs_json,output,output_object_json,trace_json,
+            skill_version_snapshot_json)
+            VALUES(%s,%s,%s,%s,%s,'success','',%s,%s,%s,'{}',%s,%s,%s,%s)""",
+            (child, step['skill_id'], step['skill_version_id'], self.user, purpose, utc_now_iso(), parent['run_id'],
+             dumps_json(options), result['output'], dumps_json(result['output_object']), dumps_json(result['trace']),
+             dumps_json({'_runtime_limits': freeze_version(conn, step)})))
+        ledger.update_table(conn, row, status='success', result={'child_run': {'run_id': child}}, commit=False)
+        conn.execute('UPDATE workflow_v2_iteration_items SET child_run_id=%s WHERE parent_run_id=%s AND item_index=%s',
+                     (child, parent['run_id'], row['item_index']))
+        return child
 
     def freeze(self, conn, key, *, text, variant, report=None, shape=None, reference=False, purpose='studio_eval', run_identifier=None):
         """Install the saved JSON written by the hosts; all subsequent reads use real owners."""

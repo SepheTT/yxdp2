@@ -211,6 +211,9 @@ def evaluate_default_agent_auto_select(
 
     skill = skill or {}
     version = version or {}
+    from app.services.managed_workflow import private_step
+    if private_step(version) is not None:
+        return {'eligible': False, 'reason': 'launch_unavailable'}
     normalized_role = str(role or "viewer").strip().lower()
     if str(skill.get("skill_id") or "") == DEFAULT_AGENT_SKILL_ID:
         return {"eligible": False, "reason": "hidden_default_agent"}

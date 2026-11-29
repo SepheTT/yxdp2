@@ -8,6 +8,7 @@ export type BatchIssue = {
   record_evidence_status: string; basis_status: string; clinical_review_status: string;
 };
 export type BatchItem = BatchResource & {
+  reused?: boolean;
   retry_available?: boolean; retry_block_reason?: string | null; started_at?: string | null; ended_at?: string | null; duration_ms?: number | null;
   stop_requested?: boolean;
   result_completion?: import("@/lib/check-result-completion").CheckCompletionValue;

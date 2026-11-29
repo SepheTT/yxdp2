@@ -785,7 +785,12 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None, r
                 pending.append(_pending(checks.get(pair.get('check_id')) or '配对检查', '核对资料服务暂不可用，本项未能执行'))
     elif 'sections' in report and 'rows' in report:
         sections = report.get('sections') or []
-        known, expected = bool(sections), len(sections)
+        page_gaps = report.get('page_gaps') or []
+        known, expected = bool(sections or page_gaps), len(sections) + len(page_gaps)
+        if not known:
+            pending.append(_pending('原文阅读', '本次没有可核对的分段结果'))
+        for gap in page_gaps:
+            pending.append(_pending('原文阅读', gap['notice'], manual=True))
         for s in sections:
             label = '第' + str(s.get('section_index', '?')) + '段'
             codes = [s.get('reason'), *(s.get('gaps') or [])]

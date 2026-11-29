@@ -10,7 +10,7 @@ from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
 from app.core.config import get_settings
-from app.core.database import fetch_one
+from app.core.database import fetch_one, loads_json
 from app.services.object_access_policy import check_object_read_access
 
 _LOCAL_REF_SCHEME_RE = re.compile(r"^(?:[a-z][a-z0-9+.\-]*:|//|#|data:|blob:)", re.IGNORECASE)
@@ -77,13 +77,18 @@ def resolve_accessible_artifact_path(
     if requested_rel.as_posix().startswith('exports/batch-admin-') and role != 'admin':
         raise ValueError('ARTIFACT_ACCESS_DENIED')
 
-    if requested_rel.as_posix().startswith('exports/batch-'):
+    batch_export = requested_rel.as_posix().startswith('exports/batch-')
+    row = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,))
+    marker = loads_json((row or {}).get('inputs_json'), {}) or {}
+    if marker.get('_document_sections'):
+        from app.services.workspace_workflow_result import section_artifact_readable
+
+        if not section_artifact_readable(conn, run_id, user_id=user_id):
+            raise ValueError('ARTIFACT_ACCESS_DENIED')
+    elif batch_export:
         # Generated batch snapshots inherit the live material ACL used by the
         # summary/export routes. Parent ownership alone cannot bypass revoked
         # encounter/table/child-source access on a later artifact download.
-        from app.core.database import loads_json
-        row = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,))
-        marker = loads_json((row or {}).get('inputs_json'), {}) or {}
         if marker.get('_batch_check'):
             from app.services.batch_check_service import batch_read_access
             _, error = batch_read_access(conn, run_id, user_id)
@@ -104,7 +109,7 @@ def resolve_accessible_artifact_path(
         raise ValueError("INVALID_ARTIFACT_PATH")
     if not file_path.is_file():
         raise ValueError("ARTIFACT_NOT_FOUND")
-    if (role != 'admin' and requested_rel.as_posix().startswith('exports/batch-')
+    if (role != 'admin' and batch_export
             and requested_rel.suffix == '.xlsx' and _legacy_workbook_has_diagnostics(file_path)):
         raise ValueError('ARTIFACT_ACCESS_DENIED')
     return file_path

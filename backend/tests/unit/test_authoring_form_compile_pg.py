@@ -65,7 +65,7 @@ class FormCompilePGTests(unittest.TestCase):
 
     def create_input(self, form):
         with self.connection() as conn:
-            if form.processing != 'table':
+            if form.processing not in ('table', 'document'):
                 return forms.create_form(conn, create_request_id=str(uuid4()), form=form, user_id=self.user, is_admin=True)
             from app.schemas.authoring_form import WorkflowFormInput
             from psycopg.types.json import Jsonb
@@ -1105,7 +1105,9 @@ class FormCompilePGTests(unittest.TestCase):
                 (str(uuid4()), fid, self.user))
             f = AuthoringFormInput(name='文档整理', purpose='逐段摘录', input='下方绑定文档',
                 output='栏目：条目、内容、出处。', processing='document', basis_file_ids=[fid])
-            draft = forms.create_form(conn, create_request_id=str(uuid4()), form=f, user_id=self.user, is_admin=True)
+            with self.assertRaisesRegex(forms.AuthoringFormError, 'legacy_authoring_read_only'):
+                forms.create_form(conn, create_request_id=str(uuid4()), form=f, user_id=self.user, is_admin=True)
+        draft = self.create_input(f)
         prepared = self.prepare(draft)
         self.assertFalse(prepared['issues'])
         first = self.generate(draft, prepared)

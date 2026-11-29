@@ -12,16 +12,18 @@ from app.services import patient_record_run_context as contexts
 
 
 @contextmanager
-def freeze_run(conn, run_id, encounter, *, version=None, expected_content_hash=None, expected_material_revision=None):
+def freeze_run(conn, run_id, encounter, *, version=None, expected_content_hash=None, expected_material_revision=None,
+               workspace_child=False):
     """The caller's INSERT and the binding succeed or roll back together."""
     with conn.transaction():
         if expected_content_hash:
             from app.services.patient_record_publish_service import version_fingerprint
+            from app.services.managed_workflow import step_fingerprint
             live = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s FOR SHARE',
                              (version['skill_id'], version['skill_version_id']))
-            if (not live or int(live.get('is_published') or 0) != 1
-                    or version_fingerprint(live) != expected_content_hash
-                    or version_fingerprint(version) != expected_content_hash):
+            fingerprint = step_fingerprint if workspace_child else version_fingerprint
+            if (not live or (not workspace_child and int(live.get('is_published') or 0) != 1)
+                    or fingerprint(live) != expected_content_hash or fingerprint(version) != expected_content_hash):
                 raise ValueError('workflow_skill_version_drift')
         yield
         context = contexts.bind_run(conn, run_id, **encounter)
@@ -31,18 +33,24 @@ def freeze_run(conn, run_id, encounter, *, version=None, expected_content_hash=N
         freeze_bound_record_limits(conn, run_id, context)
 
 
-def eligible_child(conn, *, skill_id, version_id, user_id, require_published=True):
+def eligible_child(conn, *, skill_id, version_id, user_id, require_published=True, workspace_parent=None):
     from app.services.skill_runtime_policy import resolve_runtime_policy, enforce_runtime_policy
     from app.services.patient_record_publish_service import has_encounter_input
     from app.services.general_workflow_v2_service import child_external_binding_snapshot
     actor = contexts.load_user(conn, user_id)
-    policy = resolve_runtime_policy(conn, skill_id, user_id=actor.user_id,
-        is_admin=actor.role == 'admin', purpose='production_review',
-        explicit_version_id=version_id, require_published_version=require_published)
-    enforce_runtime_policy(policy)
-    version = policy['version']
+    if workspace_parent:
+        from app.services.managed_workflow import parent_step
+
+        _, _, version = parent_step(conn, parent_run_id=workspace_parent[0], node_id=workspace_parent[1],
+                                     user_id=user_id, lock=True, starting=True)
+    else:
+        policy = resolve_runtime_policy(conn, skill_id, user_id=actor.user_id,
+            is_admin=actor.role == 'admin', purpose='production_review',
+            explicit_version_id=version_id, require_published_version=require_published)
+        enforce_runtime_policy(policy)
+        version = policy['version']
     if (version.get('skill_id') != skill_id or version.get('skill_version_id') != version_id
-            or (require_published and int(version.get('is_published') or 0) != 1)
+            or (require_published and not workspace_parent and int(version.get('is_published') or 0) != 1)
             or version.get('runtime_mode') != 'deep_agent'
             or version.get('runtime_status') != 'ready' or not has_encounter_input(version)):
         raise ValueError('workflow_encounter_child_ineligible')
@@ -52,11 +60,14 @@ def eligible_child(conn, *, skill_id, version_id, user_id, require_published=Tru
 
 
 def create_child(conn, *, skill_id, version_id, inputs, user_id, parent_run_id,
-                 content_hash, options=None, safe_mode=False, commit_launch=True):
+                 content_hash, options=None, safe_mode=False, commit_launch=True, workflow_child=None):
     from app.services.patient_record_publish_service import version_fingerprint
+    from app.services.managed_workflow import step_fingerprint
     from app.services.general_task_service import _create_general_task_internal
-    version = eligible_child(conn, skill_id=skill_id, version_id=version_id, user_id=user_id)
-    if not content_hash or version_fingerprint(version) != content_hash:
+    version = eligible_child(conn, skill_id=skill_id, version_id=version_id, user_id=user_id,
+        **({'workspace_parent': (parent_run_id, workflow_child[0])} if workflow_child else {}))
+    fingerprint = step_fingerprint if workflow_child else version_fingerprint
+    if not content_hash or fingerprint(version) != content_hash:
         raise ValueError('workflow_skill_version_drift')
     from app.services.patient_record_skill_input import schema_fields
     resource_keys = [f['key'] for f in schema_fields(version) if f.get('type') == 'encounter']
@@ -67,7 +78,7 @@ def create_child(conn, *, skill_id, version_id, inputs, user_id, parent_run_id,
         'safe_mode': safe_mode, 'options': dict(options or {})}, user_id=actor.user_id,
         is_admin=actor.role == 'admin', skill_version_id=version_id,
         defer_execution=True, parent_run_id=parent_run_id, expected_content_hash=content_hash,
-        commit_launch=commit_launch)
+        commit_launch=commit_launch, **({'workflow_child': workflow_child} if workflow_child else {}))
 
 
 def load_frozen_child(conn, run_id):
@@ -75,16 +86,19 @@ def load_frozen_child(conn, run_id):
     row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR UPDATE', (run_id,))
     if not row or row.get('status') != 'queued' or not row.get('parent_run_id'):
         raise ValueError('workflow_encounter_child_not_queued')
-    if row.get('cancel_requested_at') or row.get('run_purpose') != 'production_review':
+    from app.services.workspace_material_binding import read_child_claim
+    claim = read_child_claim(conn, row, user_id=row['user_id'])
+    if row.get('cancel_requested_at') or (not claim and row.get('run_purpose') != 'production_review'):
         raise ValueError('workflow_encounter_child_not_queued')
     contexts.start_run_context(conn, run_id, lock=True)
     snapshot = loads_json(row.get('skill_version_snapshot_json'), {}) or {}
-    if snapshot.get('encounter_published_at_launch') is not True:
+    if not claim and snapshot.get('encounter_published_at_launch') is not True:
         raise ValueError('workflow_encounter_child_ineligible')
     fetch_one(conn, 'SELECT skill_version_id FROM skill_versions WHERE skill_version_id=%s FOR SHARE',
               (row['skill_version_id'],))
     version = eligible_child(conn, skill_id=row['skill_id'], version_id=row['skill_version_id'],
-                             user_id=row['user_id'], require_published=False)
+                             user_id=row['user_id'], require_published=False,
+                             **({'workspace_parent': (row['parent_run_id'], claim['node_id'])} if claim else {}))
     from app.services.patient_record_publish_service import version_fingerprint
     if (snapshot.get('skill_id') != row['skill_id']
             or snapshot.get('skill_version_id') != row['skill_version_id']
@@ -125,8 +139,11 @@ def _retry_child(conn, run_id, *, allow_incomplete=False):
             and not (incomplete and incomplete['state'] == 'incomplete')):
         raise ValueError('workflow_encounter_child_not_terminal')
     context, _, _ = contexts.start_run_context(conn, run_id, lock=True)
+    from app.services.workspace_material_binding import KEY, STEP_KEY, read_child_claim
+    claim = read_child_claim(conn, row, user_id=row['user_id'])
     version = eligible_child(conn, skill_id=row['skill_id'], version_id=row['skill_version_id'],
-                             user_id=row['user_id'], require_published=False)
+                             user_id=row['user_id'], require_published=False,
+                             **({'workspace_parent': (row['parent_run_id'], claim['node_id'])} if claim else {}))
     from app.services.patient_record_publish_service import version_fingerprint
     snapshot = loads_json(row['skill_version_snapshot_json'], {})
     if snapshot.get('encounter_trial_content_hash') != version_fingerprint(version):
@@ -142,6 +159,18 @@ def _retry_child(conn, run_id, *, allow_incomplete=False):
         (identity, utc_now_iso(), run_id))
     # Stop provenance belongs to the old attempt, just like its timestamp.
     execute(conn, "UPDATE general_runs SET options_json=(COALESCE(options_json,'{}')::jsonb - '_cancel_source')::text WHERE run_id=%s", (identity,))
+    if claim:
+        from app.services.skill_reference_scope_service import digest, RUN_KEY
+
+        options = loads_json(row['options_json'], {})
+        options.pop('_cancel_source', None)
+        claim['run_id'] = identity
+        options[STEP_KEY] = claim
+        if KEY in options:
+            options[KEY].update(run_id=identity, parent_step_digest=digest(claim))
+        if RUN_KEY in options:
+            options[RUN_KEY]['run_id'] = identity
+        execute(conn, 'UPDATE general_runs SET options_json=%s WHERE run_id=%s', (dumps_json(options), identity))
     context['general_run_id'] = identity
     execute(conn, '''INSERT INTO encounter_run_bindings(run_id,encounter_id,version_id,context_json,created_at)
         VALUES(%s,%s,%s,%s,%s)''', (identity, context['encounter_id'], context['version_id'],

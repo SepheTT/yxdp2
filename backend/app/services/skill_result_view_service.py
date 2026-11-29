@@ -8,6 +8,8 @@ from __future__ import annotations
 import re
 import json
 
+from fastapi import HTTPException
+
 from app.core.database import fetch_one, loads_json
 from app.schemas.author_shape import AuthorShape, NOT_CHECKED, PENDING
 from app.services.author_result_edits import author_result_editable, effective, run_edits
@@ -1311,14 +1313,37 @@ def batch_rows(conn, parent_run_id, *, user_id, role, reader=True, status_only=F
         WHERE parent_run_id=%s AND profile = ANY(%s) ORDER BY item_index""",
         (parent_run_id, list(BATCH_PROFILES)))
     conflicted = set()
+    from app.services.batch_check_service import batch_result_binding, record_result_access
+    from app.services.patient_record_run_context import load_user
+    has_records = any(item['profile'] == 'encounter_batch_v1' for item in items)
+    record_binding = batch_result_binding(conn, parent_run_id, user_id) if has_records else None
+    actor = load_user(conn, user_id) if has_records else None
+    record_readable = {}
+    reuse_parents = {}
     for item in items:
         try:
-            item['child_id'] = _child_id(item, loads_json(item['result_json'], {}))
+            saved = loads_json(item['result_json'], {})
+            item['child_id'] = _child_id(item, saved)
+            if item['profile'] == 'encounter_batch_v1':
+                index = item['item_index']
+                access_item = dict(item, child_run_id=item['child_id']) if record_binding is None else item
+                readable, reused = record_result_access(conn, access_item, record_binding, actor, user_id)
+                record_readable[index] = readable
+                if not readable:
+                    item['child_id'] = None
+                elif reused:
+                    item['child_id'] = reused['run_id']
+                    reuse_parents[index] = reused['parent_run_id']
+                elif record_binding is not None:
+                    item['child_id'] = item['child_run_id']
         except ResultViewError:
             if not reader:
                 raise
             conflicted.add(item['item_index'])
             item['child_id'] = None
+            if item['profile'] == 'encounter_batch_v1' and record_binding is None:
+                record_readable[item['item_index']] = record_result_access(
+                    conn, dict(item, child_run_id=None), None, actor, user_id)[0]
     ids = [i['child_id'] for i in items if i['child_id']]
     children = {r['run_id']: r for r in fetch_all(conn, """SELECT run_id, parent_run_id, status,
         skill_version_id, skill_version_snapshot_json, output_object_json, output, trace_json, inputs_json, started_at,
@@ -1344,7 +1369,6 @@ def batch_rows(conn, parent_run_id, *, user_id, role, reader=True, status_only=F
     for edit in (fetch_all(conn, 'SELECT * FROM result_edits WHERE run_id = ANY(%s) ORDER BY revision', (ids,))
                  if ids else []):
         edits.setdefault(edit['run_id'], []).append(edit)
-    actor = None
     rows, shape = [], None
     parent_row = fetch_one(conn, 'SELECT status,inputs_json FROM general_runs WHERE run_id=%s', (parent_run_id,)) or {}
     parent_status = parent_row.get('status')
@@ -1356,7 +1380,6 @@ def batch_rows(conn, parent_run_id, *, user_id, role, reader=True, status_only=F
     table_inputs = table_marker.get('inputs') if reader and table_readable else None
     table_mapping = loads_json(table_inputs.get('mapping'), {}) if isinstance(table_inputs, dict) else None
     table_tool_inputs = table_mapping.get('tool_inputs') if isinstance(table_mapping, dict) else None
-    has_records = bool(items and items[0]['profile'] == 'encounter_batch_v1')
     frozen = _frozen_child_versions(conn, parent_run_id) if children or has_records else {}
     record_version = frozen.get('encounter_batch_v1') if has_records and not decision_batch else None
     from app.services.material_blocks.record_writing import enabled
@@ -1372,15 +1395,13 @@ def batch_rows(conn, parent_run_id, *, user_id, role, reader=True, status_only=F
         child = children.get(item['child_id'])
         if child:
             binding = bound.get(child['run_id'], {})
-            if (not _child_matches(item, child, binding.get('version_id'), parent_run_id, frozen.get(item['profile']))
+            original_parent = reuse_parents.get(item['item_index'], parent_run_id)
+            if (not _child_matches(item, child, binding.get('version_id'), original_parent, frozen.get(item['profile']))
                     or item['profile'] == 'encounter_batch_v1' and binding.get('encounter_id') != item['encounter_id']):
                 raise ResultViewError('batch_child_identity_invalid', 409)
         if item['profile'] == 'encounter_batch_v1':
-            from app.services.batch_check_service import item_record_readable
-            from app.services.patient_record_run_context import load_user
             from app.services.patient_record_report_presentation import record_identity
-            actor = actor or load_user(conn, user_id)
-            readable = item_record_readable(conn, dict(item, child_run_id=item['child_id']), actor, user_id)
+            readable = record_readable.get(item['item_index'], False)
             identity = record_identity(conn, item['version_id']) if readable and not status_only else {}
             label = identity.get('label', '病历不可查看')
         else:

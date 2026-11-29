@@ -1,6 +1,6 @@
 import type { ComponentType, ReactElement } from "react";
 import type {
-  AbilityAuthoringFormInput, AuthoringFormDraft, AuthoringWorkspace, SavedVersionPreviewDetail,
+  AuthoringFormDraft, AuthoringWorkspace, SavedVersionPreviewDetail,
   WorkspaceMaterial, WorkspaceResultUnit, WorkspaceTarget, WorkspaceUpdate,
 } from "@/lib/api";
 import type { WorkspaceComparisonProps } from "./WorkspaceComparison";
@@ -36,19 +36,16 @@ export type WorkspaceUi = {
   savedShape: (shape: WorkspaceUpdate["shape"]) => WorkspaceUpdate["shape"];
   ready: (workspace: AuthoringWorkspace, shape: WorkspaceUpdate["shape"]) => boolean;
   revision: (workspace: AuthoringWorkspace) => WorkspaceTarget | undefined;
+  shouldCopyToNew?: (workspace: AuthoringWorkspace) => boolean;
   markable?: (unit: WorkspaceResultUnit) => boolean;
   requireResultUnits?: boolean;
   revisionAction?: string;
+  showRevisionImpact?: boolean;
+  showRevisionReferences?: boolean;
+  retryMarked?: boolean;
   cancelRevisionAction?: string;
   configOwnsMaterial?: boolean;
   configOwnsSwap?: boolean;
-  legacyTransfer?: {
-    hint: string;
-    button: string;
-    form: (draft: AuthoringFormDraft, material?: WorkspaceMaterial | null) => Promise<{
-      form: AbilityAuthoringFormInput; notice?: string;
-    }>;
-  };
   Picker: ComponentType<MaterialPickerProps>;
   Configuration: ComponentType<WorkspaceConfigurationProps>;
   renderResult: (preview: SavedVersionPreviewDetail) => ReactElement | null;

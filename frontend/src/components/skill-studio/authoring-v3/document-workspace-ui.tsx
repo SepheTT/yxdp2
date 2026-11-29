@@ -3,8 +3,7 @@ import { AuthorResult } from "@/components/result-view/AuthorResult";
 import { LibraryMaterialPicker } from "@/components/skill-editor/LibraryMaterialPicker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { canQueryDocument } from "@/lib/document-availability";
-import { getLibraryFile, type AbilityAuthoringFormInput, type AuthoringWorkspace, type WorkspaceUpdate } from "@/lib/api";
+import type { AuthoringWorkspace, WorkspaceUpdate } from "@/lib/api";
 import { WritingWorkspaceComparison } from "./WritingWorkspaceComparison";
 import type { WorkspaceConfigurationProps, WorkspaceUi } from "./workspace-ui";
 
@@ -103,6 +102,7 @@ export const documentWorkspaceUi: WorkspaceUi = {
   ready: (workspace, shape) => details(workspace).suggestion?.granularity === "whole"
     && Boolean(details(workspace).policy) && shapeReady(shape),
   revision: () => undefined,
+  shouldCopyToNew: workspace => details(workspace).suggestion?.granularity === "parts_then_merge",
   Picker: ({ open, onClose, onSelect }) => <LibraryMaterialPicker open={open} onClose={onClose}
     onSelect={file => onSelect({id: file.file_id, revision: "current", label: file.original_name})} />,
   Configuration,
@@ -110,20 +110,4 @@ export const documentWorkspaceUi: WorkspaceUi = {
     ? <AuthorResult runId={preview.run_id} view={{ ...preview.result_view, editable: false }} showExport={false} />
     : null,
   Comparison: WritingWorkspaceComparison,
-  legacyTransfer: {
-    hint: "document",
-    button: "带上要求去整理",
-    async form(draft, material) {
-      const current = draft.form as AbilityAuthoringFormInput;
-      const file = material ? await getLibraryFile(material.material_id).catch(() => undefined) : undefined;
-      const basis_file_ids = file && file.doc_id && canQueryDocument(file)
-        && file.active_parse_run_id && file.active_retrieval_projection_id ? [file.file_id] : [];
-      const text = current.authoring_entry!.original_text;
-      return {
-        form: {...current, ...details(draft.workspace).sections, purpose: details(draft.workspace).sections?.purpose || text,
-          processing: "document", basis_file_ids, authoring_entry: {original_text: text, route: "document"} },
-        notice: basis_file_ids.length ? undefined : "工作说明会一起带过去。请在原入口补选已解析的主资料。",
-      };
-    },
-  },
 };

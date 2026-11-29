@@ -1461,6 +1461,9 @@ def get_skill_run_detail(
     if normalized.get('result_view'):
         normalized['result_view'] = with_run_warnings(normalized['result_view'], normalized.get('warnings'),
             admin=role == 'admin', uses_files=run_uses_files(author), empty_knowledge_scope=run_without_knowledge_scope(author))
+    if readback is not None:
+        from app.services.workspace_workflow_result import mask_unavailable_record_metadata
+        mask_unavailable_record_metadata(normalized, readback[0]['output_object'])
     return result_reader_view(normalized, role=role)
 
 

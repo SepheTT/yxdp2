@@ -80,6 +80,7 @@ class DocumentFormContracts(unittest.TestCase):
         row = dict(form_draft_id='form-one', owner_user_id='user', revision=0, state='editing',
                    form_json=f.model_dump(), generation_json=dict(generations=[generation]))
         conn = MagicMock()
+        conn.execute.return_value.fetchone.return_value = {'present': 1}
         with ExitStack() as stack:
             for target, value in [
                 ('app.services.authoring_form_service._owned', row),
@@ -112,21 +113,26 @@ class DocumentFormContracts(unittest.TestCase):
     def test_wrapper_derivation_and_reload_keep_single_section_editable(self):
         child = dict(skill_id='single', version_id='single-v')
         meta = dict(document_batch_intent=dict(columns=['条目']))
-        draft = dict(draft_id='draft', request_id='request', form_source=dict(processing='document'), resources=[dict(file_id='file-one')])
+        draft = dict(draft_id='draft', request_id='request',
+                     form_source=dict(processing='document', form_draft_id='form-one'), resources=[dict(file_id='file-one')])
+        conn = MagicMock()
+        conn.execute.return_value.fetchone.return_value = {'present': 1}
         with ExitStack() as stack:
-            stack.enter_context(patch.object(org, 'fetch_one', return_value=dict(authoring_meta_json=meta)))
+            stack.enter_context(patch.object(org, 'fetch_one', side_effect=lambda _, sql, __:
+                dict(form_draft_id='form-one', owner_user_id='user') if 'FROM authoring_form_drafts' in sql
+                else dict(authoring_meta_json=meta)))
             stack.enter_context(patch.object(org, 'execute'))
             stack.enter_context(patch.object(owner, '_create_skill_record', return_value='parent'))
             freeze = stack.enter_context(patch.object(owner, '_freeze_v2_definition', side_effect=lambda *a, **k: k['definition']))
             stack.enter_context(patch.object(owner, '_v2_version_payload', return_value={}))
             stack.enter_context(patch('app.services.skill_service.create_skill_version', return_value='parent-v'))
             bindings = stack.enter_context(patch.object(owner, '_bind_resources'))
-            result = org.materialize_wrapper(None, child=child, draft=draft, user_id='user', is_admin=False)
+            result = org.materialize_wrapper(conn, child=child, draft=draft, user_id='user', is_admin=False)
             self.assertEqual(result['skill_id'], 'single')
             self.assertEqual(result['document_batch_entry']['skill_id'], 'parent')
             self.assertTrue(org.qualified_definition(freeze.call_args.kwargs['definition']))
             self.assertEqual(bindings.call_args.kwargs['draft']['resources'], draft['resources'])
-            self.assertEqual(org.materialize_wrapper(None, child=child, draft=draft, user_id='user', is_admin=False), result)
+            self.assertEqual(org.materialize_wrapper(conn, child=child, draft=draft, user_id='user', is_admin=False), result)
         with patch.object(compile, '_existing', return_value=child), patch.object(compile, 'fetch_one', return_value=dict(authoring_meta_json=meta)):
             reloaded = compile._result(None, dict(source_form=dict(processing='document')), user_id='user', is_admin=False)
         self.assertEqual(reloaded['document_batch_entry'], result['document_batch_entry'])

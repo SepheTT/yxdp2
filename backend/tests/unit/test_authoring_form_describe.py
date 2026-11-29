@@ -26,6 +26,26 @@ def reply(processing='material', multi_step=False, name='出院小结核对', **
 
 
 class DescribeTests(unittest.TestCase):
+    def test_workspace_material_organization_requires_unique_original_words(self):
+        cases = {
+            'one_file': '读完整份说明书，列出原文位置',
+            'document_parts': '按这份文档各章分别整理，最后合并',
+            'files_separate': '每份文件单独整理，最后汇总',
+            'files_together': '把这些文件合在一起写一份说明',
+            'ambiguous': '把这几份材料整理一下',
+        }
+        for kind, raw in cases.items():
+            with self.subTest(kind=kind):
+                output = reply(purpose=[raw])
+                output['material_organization'] = dict(kind=kind, quote=raw)
+                result, calls = self.run_describe(raw, [output], workspace=True)
+                self.assertEqual(result['material_organization'], output['material_organization'])
+                self.assertEqual(len(calls), 1)
+                rejected, _ = self.run_describe(raw + '。' + raw, [output], workspace=True)
+                self.assertNotIn('material_organization', rejected)
+                legacy, _ = self.run_describe(raw, [output])
+                self.assertNotIn('material_organization', legacy)
+
     def test_document_columns_stop_before_the_next_instruction(self):
         from app.services.authoring_workspace_document import _row_shape
 

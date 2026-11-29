@@ -137,14 +137,24 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                 metadata=fetch_one(conn,'SELECT doc_title FROM kb_documents WHERE doc_id=%s',(section_item['identity']['exact']['doc_id'],))
                 args={**args,'document_name':metadata['doc_title']}
             from app.services.skill_reference_scope_service import candidate, resolve_run_doc_ids
-            if candidate(dispatch.version_meta) is not None:
+            from app.services.workspace_material_binding import read_child_claim, saved_row
+            saved = saved_row(conn, run_ctx.run_id) if section_item else None
+            claim = read_child_claim(conn, saved, user_id=run_ctx.user_id) if saved else None
+            if claim:
+                # The persisted child claim has already rechecked the enclosing
+                # author's file and the exact section object. The range reader
+                # below still intersects every request with its frozen windows.
+                docs = [section_item['identity']['exact']['doc_id']]
+                auth = AuthorizationContext(kind='user_chat', actor_user_id=run_ctx.user_id)
+            elif candidate(dispatch.version_meta) is not None:
                 docs = resolve_run_doc_ids(conn, run_id=run_ctx.run_id, skill_id=dispatch.version_meta['skill_id'],
                     user_id=run_ctx.user_id, is_admin=run_ctx.is_admin, kb_scope=run_ctx.kb_scope, version=dispatch.version_meta)
             else:
                 docs = _resolve_bound_doc_ids(conn, skill_id=dispatch.version_meta['skill_id'],
                     user_id=run_ctx.user_id, is_admin=run_ctx.is_admin, kb_scope=run_ctx.kb_scope)
-            scope = resolve_retrieval_scope(conn, AuthorizationContext(kind='skill_run', actor_user_id=run_ctx.user_id,
-                persisted_run_id=run_ctx.run_id), RequestedScope(requested_doc_ids=tuple(docs)))
+            if not claim:
+                auth = AuthorizationContext(kind='skill_run', actor_user_id=run_ctx.user_id, persisted_run_id=run_ctx.run_id)
+            scope = resolve_retrieval_scope(conn, auth, RequestedScope(requested_doc_ids=tuple(docs)))
             if record_reader is not None and args.get('operation') == 'directory':
                 level = args.get('level', 'documents')
                 items = []
@@ -307,6 +317,8 @@ def build_read_skill_kb_section_tool(conn, *, receipt_minter, record_reader=None
                     primary_ids={p['chunk_id'] for p in primary}
                     supplemental_ids={p['chunk_id'] for p in supplemental}
                     if requested and requested not in primary_ids|supplemental_ids:
+                        if claim:
+                            raise ValueError('document_section_scope_mismatch')
                         policy=section_item['supplement_policy']
                         if requested not in supplemental_admitted and len(supplemental_admitted)>=policy['max_chunks']:
                             raise ValueError('document_section_supplement_budget_exhausted')

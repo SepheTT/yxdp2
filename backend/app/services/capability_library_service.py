@@ -139,6 +139,8 @@ def _candidate_rows(
     subject: dict[str, Any],
     lifecycle: str = "active",
 ) -> list[dict[str, Any]]:
+    from app.services.managed_workflow import exclude_private_steps_sql
+
     role = str(subject.get("role") or "viewer")
     user_id = str(subject.get("user_id") or "")
     params: list[Any] = []
@@ -193,6 +195,7 @@ def _candidate_rows(
              WHERE {status_sql}
                AND NULLIF(BTRIM(COALESCE(s.replaced_by_skill_id, '')), '') IS NULL
                AND {default_agent_substrate_exclusion_sql(skill_alias='s', version_alias='sv_capability_hidden')}
+               AND {exclude_private_steps_sql('s.skill_id')}
                AND {entitlement_sql}
              ORDER BY s.updated_at DESC, s.skill_id ASC""",
         tuple(params),
@@ -424,6 +427,9 @@ def get_capability_editor(conn: Any, *, skill_id: str, version_id: str | None, s
         version = fetch_one(conn, '''SELECT * FROM skill_versions WHERE skill_id=%s
             ORDER BY created_at DESC, skill_version_id DESC LIMIT 1''', (skill_id,))
     if not version:
+        raise ValueError('version_not_found')
+    from app.services.managed_workflow import private_step
+    if private_step(version) is not None:
         raise ValueError('version_not_found')
     from app.services.authoring_workspace_identity import editor
     if role != 'viewer' and not skill.get('content_edit_managed'):

@@ -816,7 +816,9 @@ async def stream_skill_run(
     runtime_file_ids = list(input_files or [])
     from app.services.patient_record_skill_input import parse_input
     from app.services import workspace_material_binding as material_bindings
+    from app.services import managed_workflow
 
+    managed_workflow.reject_independent_step(version)
     inputs = material_bindings.public_payload(inputs)
     text_inputs, encounter_input = parse_input(
         conn, version, inputs, user_id=user_id, input_files=runtime_file_ids,
@@ -832,7 +834,7 @@ async def stream_skill_run(
             input_files=runtime_file_ids, supplementary_files=supplementary_files)
         runtime_payload.update(projection)
         runtime_payload.setdefault(material_bindings.KEY, workspace_material_binding)
-    elif material_bindings.declaration(version) is not None:
+    elif material_bindings.declaration(version) is not None or managed_workflow.definition(version) is not None:
         has_material = material_bindings.bind_formal_material(conn, version, runtime_payload, run_id=run_id,
             user_id=user_id, run_purpose=run_purpose, input_files=runtime_file_ids,
             supplementary_files=supplementary_files, inputs=inputs)

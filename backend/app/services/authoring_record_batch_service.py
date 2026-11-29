@@ -97,6 +97,9 @@ def materialize_record_batch_after_publish(conn, *, skill_id, version_id, publis
         FOR UPDATE OF sv''', (skill_id, version_id))
     if not row or not has_encounter_input(row) or not row.get('is_published'):
         return None
+    from app.services.managed_workflow import private_step
+    if private_step(row) is not None:
+        return None
     meta = loads_json(row.get('authoring_meta_json'), {}) or {}
     # A matching published shell (including a manual one) wins over a stale or
     # missing backlink. Imported system skills need a system-distributed shell.

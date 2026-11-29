@@ -15,6 +15,12 @@ def _row(conn, skill_id, version_id, user_id, is_admin, *, lock=False):
         raise v2.WorkflowV2Error('version_not_found', '流程版本不存在')
     if not (is_admin or str(row.get('owner_user_id') or row.get('updated_by') or '') == user_id):
         raise v2.WorkflowV2Error('resource_access_denied', '只有所有者可以查看或编辑卡片草稿')
+    if lock:
+        from app.services.managed_workflow import reject_independent_edit
+        try:
+            reject_independent_edit(row)
+        except ValueError as exc:
+            raise v2.WorkflowV2Error('workspace_workflow_edit_in_workspace', '请在创建助手中修改此流程') from exc
     if row['is_published']:
         raise v2.WorkflowV2Error('version_immutable', '已发布版本不能编辑，请创建改稿')
     definition = loads_json(row.get('compiled_dsl_json'), {})

@@ -2,5 +2,6 @@
   "record-writing",
   "record-checking",
   "table-checking",
-  "document-file"
+  "document-file",
+  "fixed-workflow"
 ]

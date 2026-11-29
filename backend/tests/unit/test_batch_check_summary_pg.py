@@ -5,6 +5,7 @@ import copy
 import unittest
 from io import BytesIO
 from unittest.mock import patch
+from uuid import uuid4
 from fastapi import HTTPException
 from openpyxl import load_workbook
 from app.services import batch_check_service as batch, workflow_v2_iteration_store as store
@@ -90,8 +91,8 @@ class BatchSummaryPG(unittest.TestCase):
             children = conn.execute('SELECT status,error_text,error_stage FROM general_runs WHERE parent_run_id=%s',(rid,)).fetchall()
             self.assertEqual([r['status'] for r in store.items(conn,rid)],['success','success'],children)
 
-    def save_reports(self):
-        self.freeze()
+    def save_reports(self, count=3):
+        self.freeze(count=count)
         with self.connection() as conn:
             rows = store.items(conn, self.parent)
             for index, row in enumerate(rows):
@@ -100,6 +101,221 @@ class BatchSummaryPG(unittest.TestCase):
                 conn.execute("UPDATE general_runs SET status='success',output_object_json=%s WHERE run_id=%s", (json.dumps(saved), row['child_run_id']))
                 store.update(conn, row, status='success')
         return rows
+
+    def _hosted_batch(self, conn, rows):
+        from app.services import managed_workflow, workspace_material_binding as bindings
+        from app.services import workspace_workflow_material as materials
+        from app.services.authoring_workspace_workflow import KEY
+        from app.services.general_workflow_v2_service import workflow_v2_hashes
+        from app.services.skill_reference_scope_service import digest
+
+        resources = [{key: row[key] for key in ('encounter_id', 'version_id')} for row in rows]
+        selection = materials.record_selection(conn, resources, user_id=self.owner)
+        declaration = dict(adapter=KEY, kind=materials.RECORDS, requirements={'focus': ''}, author_hash='fixture')
+        root_id = str(uuid4())
+        conn.execute('UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s',
+                     (json.dumps({'form_source': {'workspace_root_id': root_id, 'workspace_material': declaration}}),
+                      self.wrapper_id))
+        binding = dict(schema_version='workspace_material_binding/v1', adapter=KEY, purpose='studio_eval',
+            run_id=self.parent, actor_id=self.owner, skill_id=self.sid, version_id=self.wrapper_id, root_id=root_id,
+            private={'selection': selection}, workflow_hashes=workflow_v2_hashes(self.definition))
+        conn.execute("""UPDATE general_runs SET status='success',run_purpose='studio_eval',runtime_mode='workflow',
+            options_json=%s,skill_version_snapshot_json=%s WHERE run_id=%s""",
+            (json.dumps({bindings.KEY: binding}), json.dumps({bindings.KEY: declaration}), self.parent))
+        for row, item in zip(rows, selection['objects']):
+            claim = dict(run_id=row['child_run_id'], parent_run_id=self.parent, actor_id=self.owner,
+                skill_id=self.sid, version_id=self.svid, purpose='studio_eval', node_id='check_record',
+                object_key=item['item_key'], parent_binding_digest=digest(binding),
+                selection=dict(item_hash=digest(item), input_files=[], supplementary_files=[]))
+            child = conn.execute('SELECT options_json FROM general_runs WHERE run_id=%s', (row['child_run_id'],)).fetchone()
+            options = {**json.loads(child['options_json'] or '{}'), bindings.STEP_KEY: claim}
+            conn.execute("UPDATE general_runs SET options_json=%s,run_purpose='studio_eval' WHERE run_id=%s",
+                         (json.dumps(options), row['child_run_id']))
+        # The fixture's legacy child Version has no workspace publication
+        # metadata. Exercise the real parent, object, context and seal checks.
+        self.enterContext(patch.object(managed_workflow, 'load_step', return_value=self.version))
+        return selection, binding
+
+    def test_record_source_drift_is_masked_in_batch_detail_result_items_and_xlsx(self):
+        from app.services import workspace_workflow_material as materials
+        from app.services.patient_record_run_context import load_user
+
+        rows = self.save_reports(count=2)
+        labels = ('仍有效的合成问题', '旧解析的合成问题')
+        with self.connection() as conn:
+            selection, _ = self._hosted_batch(conn, rows)
+            for row, label in zip(rows, labels):
+                saved = report()
+                saved.update(encounter_ref={key: row[key] for key in ('encounter_id', 'version_id')},
+                    ledger_missing_entries=[], ledger=[{'entry_id': 'checked', 'verdict': 'no_concern'}],
+                    material_coverage={'expected_complete': True, 'expected_count': 1,
+                                       'delivered_count': 1, 'pending_count': 0})
+                saved['issues'][0]['problem'] = label
+                conn.execute('UPDATE general_runs SET output_object_json=%s WHERE run_id=%s',
+                             (json.dumps(saved), row['child_run_id']))
+        base = f'/api/v1/skill-runs/{self.parent}'
+        with self.client() as client:
+            prior = client.get(base + '/result-view/items')
+            self.assertEqual(prior.status_code, 200, prior.text)
+            self.assertTrue(all(label in prior.text for label in labels), prior.text)
+        with self.connection() as conn:
+            item = selection['objects'][1]
+            prior_parse, new_parse = item['identity']['parse_run_id'], str(uuid4())
+            conn.execute('''INSERT INTO document_parse_runs(parse_run_id,source_document_id,source_file_id,
+                source_file_sha256,parse_strategy,parse_status,created_by,created_at,updated_at)
+                SELECT %s,source_document_id,source_file_id,source_file_sha256,parse_strategy,parse_status,
+                       created_by,created_at,updated_at FROM document_parse_runs WHERE parse_run_id=%s''',
+                (new_parse, prior_parse))
+            conn.execute('''INSERT INTO document_parse_pages(parse_run_id,page_no,status,artifact_path,artifact_sha256,
+                raw_response_sha256,updated_at) SELECT %s,page_no,status,artifact_path,artifact_sha256,
+                'new-parse-output',updated_at FROM document_parse_pages WHERE parse_run_id=%s''', (new_parse, prior_parse))
+            conn.execute('UPDATE encounter_versions SET parse_run_id=%s WHERE version_id=%s',
+                         (new_parse, rows[1]['version_id']))
+            actor = load_user(conn, self.owner)
+            live = materials._record_identity(conn, item['resource'], actor)
+            self.assertEqual(live['parse_run_id'], new_parse)
+            self.assertNotEqual(live['structure_id'], item['identity']['structure_id'])
+            self.assertNotEqual(live['page_manifest_hash'], item['identity']['page_manifest_hash'])
+            self.assertEqual(live['version_revision'], item['identity']['version_revision'])
+            self.assertTrue(batch.item_record_readable(conn, rows[1], actor, self.owner))
+        with self.client() as client, patch('app.services.skill_run_router_service._ensure_general_engine_enabled'):
+            for path in ('', '/batch-check', '/result-view/items', '/result-view/export', '/batch-check/export'):
+                response = client.get(base + path)
+                self.assertEqual(response.status_code, 200, (path, response.text[:500]))
+                exported = path.endswith('/export')
+                if exported:
+                    book = load_workbook(BytesIO(response.content))
+                    rendered = str([list(sheet.values) for sheet in book])
+                else:
+                    rendered = response.text
+                self.assertIn(labels[0], rendered, path)
+                self.assertNotIn(labels[1], rendered, path)
+                self.assertNotIn(rows[1]['child_run_id'], rendered, path)
+                self.assertIn('病历不可查看', rendered, path)
+
+    def test_saved_record_excel_requires_original_atomic_reuse_receipt(self):
+        from app.services.skill_reference_scope_service import digest
+        from app.services.batch_export_presentation import register_export
+        from app.services.common_result_exit_service import seal_submission
+        from app.services.patient_record_run_context import load_user
+        from app.services.run_artifact_service import resolve_accessible_artifact_path
+        from app.services import workspace_material_binding as bindings, workspace_workflow_result as results
+
+        rows = self.save_reports(count=2)
+        with self.connection() as conn:
+            selection, binding = self._hosted_batch(conn, rows)
+            row = rows[0]
+            child = conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (row['child_run_id'],)).fetchone()
+            output = report()
+            output.update(encounter_ref=selection['objects'][0]['resource'], ledger_missing_entries=[],
+                ledger=[{'entry_id': 'fixture', 'verdict': 'checked_ok'}],
+                material_coverage={'expected_complete': True}, issues=[])
+            output['summary_notes'] = [{'text': '沿用的唯一内容'}]
+            sealed = seal_submission(dict(output='原始原子结果', output_object=output, trace={}), run_id=child['run_id'],
+                version=self.version, original_input=json.loads(child['inputs_json']))
+            conn.execute('UPDATE general_runs SET output=%s, output_object_json=%s,trace_json=%s WHERE run_id=%s',
+                         (sealed['output'], json.dumps(output), json.dumps(sealed['trace']), child['run_id']))
+            child = conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (child['run_id'],)).fetchone()
+            receipt = results._receipt(child)
+            current = str(uuid4())
+            partial = dict(binding, run_id=current, private=dict(binding['private'], execution_scope='partial',
+                revision_plan={'reuse': {selection['objects'][0]['item_key']: receipt}}))
+            conn.execute("""INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,input_text,status,created_at,
+                runtime_mode,run_purpose,options_json,inputs_json,skill_version_snapshot_json)
+                SELECT %s,skill_id,skill_version_id,user_id,input_text,status,created_at,runtime_mode,run_purpose,
+                    %s,inputs_json,skill_version_snapshot_json FROM general_runs WHERE run_id=%s""",
+                (current, json.dumps({bindings.KEY: partial}), self.parent))
+            store.insert(conn, current, 0, selection['objects'][0]['resource'], reuse=receipt)
+            fresh, source_id = str(uuid4()), rows[1]['child_run_id']
+            fresh_item = selection['objects'][1]
+            child_options = conn.execute('SELECT options_json FROM general_runs WHERE run_id=%s', (source_id,)).fetchone()
+            options = json.loads(child_options['options_json'])
+            options[bindings.STEP_KEY].update(run_id=fresh, parent_run_id=current, parent_binding_digest=digest(partial))
+            conn.execute('''INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,input_text,status,created_at,
+                runtime_mode,run_purpose,options_json,inputs_json,output_object_json,skill_version_snapshot_json,parent_run_id)
+                SELECT %s,skill_id,skill_version_id,user_id,input_text,status,created_at,runtime_mode,run_purpose,
+                    %s,inputs_json,output_object_json,skill_version_snapshot_json,%s FROM general_runs WHERE run_id=%s''',
+                (fresh, json.dumps(options), current, source_id))
+            frozen = conn.execute('SELECT context_json FROM encounter_run_bindings WHERE run_id=%s',
+                                  (source_id,)).fetchone()
+            conn.execute('''INSERT INTO encounter_run_bindings(run_id,encounter_id,version_id,context_json,created_at)
+                SELECT %s,encounter_id,version_id,%s,created_at FROM encounter_run_bindings WHERE run_id=%s''',
+                (fresh, json.dumps(dict(json.loads(frozen['context_json']), general_run_id=fresh)), source_id))
+            store.insert(conn, current, 1, fresh_item['resource'], child_run_id=fresh)
+            store.update(conn, store.items(conn, current)[1], status='success')
+            conn.execute("UPDATE users SET role='admin' WHERE user_id=%s", (self.other,))
+            projection = batch.summary(conn, current, user_id=self.owner)
+            self.assertTrue(projection['items'][0].get('reused'), projection['items'][0])
+            data = export_batch(conn, current, user_id=self.owner, role='member')
+            path = register_export(conn, current, data, user_id=self.owner, role='member')
+            rel = f"exports/{path.name}"
+            workbook = str(list(load_workbook(BytesIO(data))['逐份汇总'].values))
+            self.assertIn(child['run_id'], workbook)
+            self.assertIn('沿用的唯一内容', workbook)
+            self.assertEqual(batch.batch_parent_access(conn, current, self.other), (True, None))
+            other_actor = load_user(conn, self.other)
+            self.assertTrue(all(batch.item_record_readable(conn, item, other_actor, self.other)
+                                for item in store.items(conn, current)))
+            for reader, role in ((self.other, 'admin'), (self.owner, 'member')):
+                download = lambda: resolve_accessible_artifact_path(conn, run_id=current, artifact_path=rel,
+                                                                     user_id=reader, role=role)
+                if reader == self.owner:
+                    self.assertEqual(download().read_bytes(), data)
+                    conn.execute("UPDATE general_runs SET output='changed' WHERE run_id=%s", (child['run_id'],))
+                with self.assertRaisesRegex(ValueError, 'ARTIFACT_ACCESS_DENIED'):
+                    download()
+
+    def test_partial_record_revocation_removes_only_feedback_with_unavailable_context(self):
+        from psycopg.types.json import Jsonb
+        from app.services import authoring_workspace_service as workspace, authoring_workspace_workflow as workflow
+        from app.services.workspace_workflow_result import from_preview
+
+        rows = self.save_reports(count=2)
+        with self.connection() as conn:
+            _, binding = self._hosted_batch(conn, rows)
+
+            def preview(*_, **__):
+                report = batch.summary(conn, self.parent, user_id=self.owner)
+                return dict(run_id=self.parent, status='success', workspace_result=from_preview({'output_object': report}))
+
+            units = workflow.project_preview(self.parent, preview())
+            a, b = (dict(mark_id=str(index), run_id=self.parent, unit_id=unit['unit_id'],
+                         unit_digest=unit['unit_digest'], text=text)
+                    for index, (unit, text) in enumerate(zip(units, ('保留的合成标记', '撤权的合成标记'))))
+            global_mark = dict(mark_id='whole', run_id=self.parent, unit_id=None,
+                unit_digest=workspace.result_digest(self.parent, units), text='整份合成引用')
+            refs = []
+            for key, marks in (('allowed', [a]), ('hidden', [b]), ('mixed', [a, b]), ('whole', [global_mark])):
+                source = f"general_authoring:trial_diagnosis:{binding['root_id']}:{key}"
+                conn.execute('''INSERT INTO llm_call_audit(audit_call_id,logical_call_id,source_kind,source_id,user_id,run_id,
+                    task_name,capability,provider_id,provider_name,api_base_fingerprint,model_id,model_alias,model_name,
+                    config_version,generation_params_json)
+                    VALUES(%s,%s,'sandbox',%s,%s,%s,'trial_diagnosis','chat','fixture','fixture','fixture',
+                           'fixture','fixture','fixture',1,%s)''',
+                    (str(uuid4()), key, source, self.owner, self.parent,
+                     Jsonb({'workspace_diagnosis_response': {'text': f'audit-{key}'}})))
+                refs.append(dict(source_id=source, mark_ids=[mark['mark_id'] for mark in marks],
+                                 base_version_id=self.wrapper_id,
+                                 **({'object_scoped': True} if key != 'allowed' else {})))
+            ws = dict(root_id=binding['root_id'], adapter_key=workflow.KEY, workspace_revision=1,
+                current=None, active_attempt_key=None, shape=None, review_target=None, materials={},
+                attempts={'saved': dict(run_id=self.parent, version_id=self.wrapper_id, skill_id=self.sid,
+                                        sequence=1, purpose='initial')},
+                feedback={self.parent: dict(marks=[a, b, global_mark],
+                    changes=[dict(mark_id=b['mark_id'], after='撤权的合成建议')], diagnosis_audit_refs=refs)})
+            row = {'form_json': {'assets': []}, 'assist_json': {'workspace': ws}}
+            with patch.object(workspace, '_preview', side_effect=preview), \
+                    patch.object(workspace, '_partial_revision_bases', return_value={}):
+                before, _ = workspace.project_workspace(conn, row, user_id=self.owner, is_admin=False, advance=False)
+                self.assertEqual(len(before['feedback'][self.parent]['diagnoses']), 4)
+                conn.execute('UPDATE encounters SET uploaded_by=%s WHERE encounter_id=%s',
+                             (self.other, rows[1]['encounter_id']))
+                after, _ = workspace.project_workspace(conn, row, user_id=self.owner, is_admin=False, advance=False)
+            shown = after['feedback'][self.parent]
+            self.assertEqual(shown['marks'], [a])
+            self.assertEqual(shown['changes'], [])
+            self.assertEqual([call['raw_response'] for call in shown['diagnoses']], [{'text': 'audit-allowed'}])
+            self.assertEqual(len(after['views'][self.parent]['units']), 1)
 
     def test_export_uses_registered_validated_file_and_existing_download_gate(self):
         from app.services.batch_export_presentation import register_export
