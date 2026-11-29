@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 
 from app.services import label_library as labels
-from scripts.labels.build_label_package import build
+from scripts.labels.build_label_package import _JSONStream, build
 
 
 class PackageTest(unittest.TestCase):
@@ -287,6 +287,97 @@ class PackageTest(unittest.TestCase):
                 with self.subTest(number=number):
                     found = package.find(dict(name=name, approval_number=number), ['用法用量'], exact_approval=True)
                     self.assertEqual(found['selection'].get('level'), 'approval' if number in accepted else None)
+
+    def test_flat_export_preserves_versions_sections_and_verified_approvals(self):
+        main = dict(self.records[0]['主表'], 是否主版本=True, 版本组='group-a',
+                    规格='（1）0.25g；（2）0.5g',
+                    批准文号='0.25g国药准字H20030907国药准字H20030908；进口药品注册标准 JX20090049')
+        older = dict(main, 记录ID='2', 是否主版本=False, 用法用量='旧版原文',
+                     批准文号='进口药品注册证号H20030909')
+        first = dict(main, 质检={'结论': '已修正'},
+                     规格列表=[{'序号': 1, '规格': '25g'}, {'序号': 2, '规格': '0.5g'}],
+                     批准文号列表=[
+                         {'序号': index, '批准文号': number, '文号类型': '国药准字', '规格': '0.25g'}
+                         for index, number in enumerate(('H20030907', 'JX20090049', 'H20030910'), 1)
+                     ], 章节条目=[
+                         {'字段名': '用法用量', '条目序号': 0, '内容': '更短的旧文字', '表格JSON': None},
+                         {'字段名': '用法用量', '条目序号': 0, '内容': '重复的旧文字', '表格JSON': None},
+                         {'字段名': '警告', '条目序号': 0, '内容': '表格原文', '表格JSON': [['项', '值']]},
+                         {'字段名': '警告', '条目序号': 1, '内容': '同名章节的另一条'},
+                     ])
+        second = dict(older, 质检={'结论': '通过'}, versionStatus='current', defaultSearchable=True)
+        self.source.write_text(json.dumps({'meta': {'导出时间': '2026-11-23', '说明书数': 2},
+                                           '说明书': [first, second]}, ensure_ascii=False), encoding='utf-8')
+        with patch.object(_JSONStream, 'chunk_size', 13):
+            package = self.package()
+        manifest = self.manifest()
+        self.assertEqual(manifest['source']['exported_at'], '2026-11-23')
+        self.assertEqual(manifest['input_sha256'], hashlib.sha256(self.source.read_bytes()).hexdigest())
+        self.assertEqual(manifest['counts']['primary_labels'], 1)
+        product = dict(name=main['通用名称'])
+        self.assertEqual(package.find(product, ['用法用量'])['results'][0]['text'], main['用法用量'])
+        self.assertEqual(package.section('site_a:1', '批准文号'), main['批准文号'])
+        self.assertEqual([item['content'] for item in package.section('site_a:1', '警告')],
+                         ['表格原文', '同名章节的另一条'])
+        self.assertEqual(package.browse_detail('site_a:1')['specs'], [main['规格'], '0.5g'])
+        for number, label_id in [('H20030907', 'site_a:1'), ('H20030908', 'site_a:1'),
+                                 ('H20030909', 'site_a:2'), ('JX20090049', None), ('H20030910', None)]:
+            with self.subTest(approval=number):
+                found = package.find(dict(product, approval_number=number), ['用法用量'], exact_approval=True)
+                self.assertEqual(found['selection'].get('label_id'), label_id)
+        self.assertEqual(package.conn.execute('SELECT specification FROM approvals WHERE approval_number=?',
+                                              ('H20030907',)).fetchone()[0], '0.25g')
+
+    def test_flat_categories_prefer_record_paths_and_reject_unverified_site_categories(self):
+        tree = [{'分类名称': '大类', '子分类': [
+            {'分类名称': '小类', '子分类': [
+                {'分类名称': '甲类', '成分': [{'成分名称': '甲药'}]},
+                {'分类名称': '乙类', '成分': [{'成分名称': '碰撞药'}]},
+                {'分类名称': '丙类', '成分': [{'成分名称': '碰撞药'}]},
+            ]}
+        ]}]
+        records = []
+        for number, name, printed in [(1, '甲药片', '大类 > 小类 > 乙类'),
+                                      (2, '乙药片', '大类 > 小类 > 乙类'),
+                                      (3, '甲药片', '药品说明书查询'),
+                                      (4, '碰撞药片', '药品说明书查询')]:
+            records.append(dict(self.records[0]['主表'], 记录ID=str(number), 通用名称=name,
+                                是否主版本=True, 分类=printed, 质检={'结论': '通过'}))
+        records[0]['分类路径'] = [
+            {'一级分类': '大类', '二级分类': '小类', '三级分类': '实录类',
+             '成分ID': 'explicit-1', '成分': '甲药', '更深层级': ['甲子类']},
+            {'一级分类': '大类', '三级分类': '另一实录类', '成分ID': 'explicit-1', '成分': '甲药'},
+        ]
+        self.source.write_text(json.dumps({'分类树': tree, '说明书': records}), encoding='utf-8')
+        package = self.package()
+        path = lambda i: package.section(f'site_a:{i}', '分类路径')
+        self.assertIn('分类来源：导出分类路径', path(1))
+        self.assertIn('更深层级：甲子类', path(1))
+        self.assertIn('三级分类：另一实录类', path(1))
+        self.assertNotIn('三级分类：乙类', path(1))
+        self.assertIn('分类来源：导出分类字段', path(2))
+        self.assertIn('三级分类：乙类', path(2))
+        self.assertIsNone(path(3))
+        hint = package.section('site_a:3', '分类树参考')
+        self.assertIn('该索引未核实本产品分类', hint)
+        self.assertIn('三级分类：甲类', hint)
+        self.assertIsNone(path(4))
+        self.assertIsNone(package.section('site_a:4', '分类树参考'))
+        self.assertEqual(package.browse_detail('site_a:3')['ingredients'], [])
+        self.assertEqual(self.manifest()['counts']['classified_labels'], 2)
+
+    def test_truncated_flat_export_and_wrong_count_never_publish(self):
+        row = dict(self.records[0]['主表'], 是否主版本=True, 质检={'结论': '通过'})
+        data = json.dumps({'meta': {'说明书数': 2}, '说明书': [row]}, ensure_ascii=False)
+        for bad_data, error in [(data[:-1], 'label_json_invalid_envelope'),
+                                (data + ' x', 'label_json_invalid_envelope'),
+                                (data, 'label_json_record_count_mismatch')]:
+            with self.subTest(error=error):
+                self.source.write_text(bad_data, encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, error):
+                    build(self.source, self.out, package_version='flat-test')
+                self.assertFalse(self.out.exists())
+                self.assertFalse(list(self.root.glob('.label-build-*')))
 
     def test_exact_approval_does_not_mix_distinct_printed_authorities(self):
         self.records = [self.record(str(index), '合成甲片', '通过') for index in range(3)]
