@@ -22,30 +22,253 @@ SECTION_FIELDS = (
 IDENTITY_FIELDS = ('通用名称', '商品名称', '英文名称', '企业名称', '持有人名称',
                    '剂型', '来源URL', '抓取时间', '核准日期', '说明书修订日期')
 CLASS_FIELDS = ('一级分类', '二级分类', '三级分类', '成分')
+FLAT_SECTION_FIELDS = (*SECTION_FIELDS, '批准文号', '药品说明书收载的安全性信息', '批准信息')
 BARE_APPROVAL_PREFIXES = frozenset({'H', 'Z', 'S', 'B', 'J', 'X', 'HC', 'HJ', 'SJ', 'ZJ', 'SC', 'ZC'})
 APPROVAL_LIST_SEPARATOR = re.compile(r'[\s,、/]*(?:[及和与]\s*)?(?:\(\d+\)\s*)?')
 OTHER_IDENTIFIER = r'注册标准|执行标准|标准号|标准编号|批号|批件号|备案号|受理号|许可证号|医疗器械注册'
+
+
+class _JSONStream:
+    """Decode an export envelope one value at a time, including each array record."""
+
+    chunk_size = 256 * 1024
+    max_value_size = 16 * 1024 * 1024
+    whitespace = re.compile(r'[ \t\r\n]*')
+
+    def __init__(self, stream):
+        self.stream = stream
+        self.decoder = json.JSONDecoder()
+        self.buffer = ''
+        self.offset = 0
+
+    def peek(self):
+        while True:
+            self.offset = self.whitespace.match(self.buffer, self.offset).end()
+            if self.offset < len(self.buffer):
+                return self.buffer[self.offset]
+            self.buffer = self.stream.read(self.chunk_size)
+            self.offset = 0
+            if not self.buffer:
+                return ''
+
+    def consume(self, token):
+        if self.peek() != token:
+            raise ValueError('label_json_invalid_envelope')
+        self.offset += 1
+
+    def value(self):
+        self.peek()
+        size = self.chunk_size
+        while True:
+            try:
+                value, end = self.decoder.raw_decode(self.buffer, self.offset)
+            except json.JSONDecodeError:
+                pass
+            else:
+                if end < len(self.buffer) and self.buffer[end] in ' \t\r\n,]}:':
+                    self.offset = end
+                    return value
+            remaining = self.buffer[self.offset:]
+            if len(remaining) >= self.max_value_size:
+                raise ValueError('label_json_value_too_large')
+            chunk = self.stream.read(min(size, self.max_value_size - len(remaining)))
+            if not chunk:
+                value, self.offset = self.decoder.raw_decode(self.buffer, self.offset)
+                return value
+            self.buffer = remaining + chunk
+            self.offset = 0
+            size *= 2
+
+    def array(self):
+        self.consume('[')
+        if self.peek() != ']':
+            while True:
+                yield self.value()
+                if self.peek() == ']':
+                    break
+                self.consume(',')
+        self.consume(']')
+
+
+def _json_records(stream, envelope):
+    reader = _JSONStream(stream)
+    reader.consume('{')
+    fields = set()
+    count = 0
+    if reader.peek() != '}':
+        while True:
+            if reader.peek() != '"':
+                raise ValueError('label_json_invalid_envelope')
+            key = reader.value()
+            if key in ('说明书', 'meta', '分类树'):
+                if key in fields:
+                    raise ValueError('label_json_duplicate_envelope_field')
+                fields.add(key)
+            reader.consume(':')
+            if key == '说明书':
+                for record in reader.array():
+                    count += 1
+                    yield record
+            elif key in ('meta', '分类树'):
+                envelope[key] = reader.value()
+            else:
+                reader.value()
+            if reader.peek() == '}':
+                break
+            reader.consume(',')
+    reader.consume('}')
+    if reader.peek() or '说明书' not in fields:
+        raise ValueError('label_json_invalid_envelope')
+    expected = (envelope.get('meta') or {}).get('说明书数')
+    if expected is not None and (type(expected) is not int or expected != count):
+        raise ValueError('label_json_record_count_mismatch')
 
 
 def _version(main):
     merged_ids = main.get('合并来源记录ID')
     if merged_ids is not None and not isinstance(merged_ids, str):
         merged_ids = json.dumps(merged_ids, ensure_ascii=False)
-    return (main.get('版本组'), {'是': 1, '否': 0}.get(main.get('是否主版本')),
+    return (main.get('版本组'), {'是': 1, '否': 0, True: 1, False: 0}.get(main.get('是否主版本')),
             merged_ids)
 
 
-def _export_records(source, source_info):
-    """Read the existing nested export without interpreting its source text."""
+def _classification_tree(nodes):
+    ingredients = {}
+
+    def visit(node, parent):
+        path = (*parent, node['分类名称'])
+        for component in node.get('成分', []):
+            ingredients.setdefault(component['成分名称'], set()).add(path)
+        for child in node.get('子分类', []):
+            visit(child, path)
+
+    for node in nodes:
+        visit(node, ())
+    return ingredients
+
+
+def _category_text(levels, ingredient):
+    lines = [(key, value) for key, value in zip(CLASS_FIELDS[:3], levels) if value]
+    if deeper := [value for value in levels[3:] if value]:
+        lines.append(('更深层级', ' > '.join(deeper)))
+    if ingredient:
+        lines.append(('成分', ingredient))
+    return '\n'.join(f'{key}：{value}' for key, value in lines)
+
+
+def _flat_categories(record):
+    categories, ingredients, lines = [], [], []
+    for path in record.get('分类路径') or ():
+        ingredient_id = path.get('成分ID')
+        ingredient = path.get('成分名称') or path.get('成分')
+        if ingredient_id and ingredient:
+            ingredients.append((ingredient_id, ingredient, path.get('英文名称')))
+        levels = [path.get(key) for key in CLASS_FIELDS[:3]]
+        if any(levels):
+            categories.append((*levels, ingredient_id))
+            lines.append(_category_text([*levels, *(path.get('更深层级') or ())], ingredient))
+
+    text = ('分类来源：导出分类路径\n' + '\n\n'.join(dict.fromkeys(lines))) if lines else None
+    return list(dict.fromkeys(categories)), ingredients, [('分类路径', text)] if text else []
+
+
+def _tree_references(conn, nodes):
+    from app.services.material_blocks.label_catalog import name_form
+
+    components = _classification_tree(nodes)
+    if not components:
+        return
+    unclassified = conn.execute(
+        "SELECT label_id,generic_name FROM labels WHERE NOT EXISTS "
+        "(SELECT 1 FROM sections WHERE sections.label_id=labels.label_id AND section='分类路径') "
+        "ORDER BY labels.rowid")
+    for label_id, name in unclassified:
+        stem = name_form(name)[0]
+        reverse = components.get(stem, ())
+        if len(reverse) == 1:
+            text = ('来源：导出分类树，按说明书通用名去剂型后匹配。该索引未核实本产品分类。\n'
+                    + _category_text(next(iter(reverse)), stem))
+            yield label_id, text
+
+
+def _flat_approvals(record):
+    # Structured values can include registration standards and truncated identifiers.
+    # Only retain number/type pairs recovered from the shared approved-text parser.
+    specs = {}
+    for entry in record.get('批准文号列表') or ():
+        if not entry.get('批准文号') or not entry.get('规格'):
+            continue
+        kind = entry.get('文号类型') or None
+        number = _approval_number(entry['批准文号'], kind)
+        specs.setdefault((kind, number), set()).add(entry['规格'])
+    for ordinal, _, kind, number, original in _excel_approvals(record.get('批准文号')):
+        matched = specs.get((kind, _approval_number(number, kind)), ())
+        yield ordinal, next(iter(matched)) if len(matched) == 1 else None, kind, number, original
+
+
+def _flat_specification_variants(record, raw):
+    if not raw:
+        return []
+    # Display only. Some splits lose decimal prefixes or refer to a kit component.
+    printed = re.sub(r'\s+', '', unicodedata.normalize('NFKC', raw)).casefold()
+    variants = []
+    for spec in record.get('规格列表') or ():
+        value = _cell(spec.get('规格'))
+        if value and value != raw and value not in variants:
+            part = re.sub(r'\s+', '', unicodedata.normalize('NFKC', value)).casefold()
+            if re.search(r'(?<![0-9.])' + re.escape(part) + r'(?![a-z0-9.%/:])', printed):
+                variants.append(value)
+    return variants
+
+
+def _flat_record(record):
+    from app.services.material_blocks.label_catalog import name_form
+
+    website, record_id, name = (_cell(record.get(key)) for key in ('来源网站', '记录ID', '通用名称'))
+    primary = record.get('是否主版本')
+    if not all((website, record_id, name)) or not (type(primary) is bool or primary in ('是', '否')):
+        raise ValueError('label_source_invalid')
+    _, form, _ = name_form(name)
+    version = _version(record)
+    identity = [_cell(record.get(key)) or (form if key == '剂型' else None) for key in IDENTITY_FIELDS]
+    categories, ingredients, category_sections = _flat_categories(record)
+    sections = [(key, record[key]) for key in FLAT_SECTION_FIELDS
+                if isinstance(record.get(key), str) and record[key].strip()]
+    sections.extend(category_sections)
+    conclusion = (record.get('质检') or {}).get('结论') or '未提供'
+    # The existing reader gives items priority. Keep the reviewed whole section
+    # authoritative, and read structured items only where there is no whole section.
+    whole = {key for key, _ in sections}
+    items = [(item['字段名'], item['条目序号'], item.get('内容'), item.get('表格JSON'))
+             for item in record.get('章节条目') or ()
+             if item['字段名'] in FLAT_SECTION_FIELDS and item['字段名'] not in whole]
+    raw_spec = _cell(record.get('规格'))
+    return dict(website=website, label_id=f'{website}:{record_id}', record_id=record_id,
+                qc_result=conclusion, identity=identity, version=version, sections=sections,
+                items=items, specs=[(1, raw_spec)] if raw_spec else [], approvals=_flat_approvals(record),
+                source_category=_cell(record.get('分类')),
+                specification_variants=_flat_specification_variants(record, raw_spec),
+                ingredients=ingredients, categories=categories)
+
+
+def _export_records(source, source_info, envelope):
+    """Read either the nested export or the flat reviewed export."""
+    flat = None
     with source.open(encoding='utf-8-sig') as stream:
         if source.suffix.lower() == '.jsonl':
             # Per-record JSONL has no export envelope, so its database name remains unknown.
             records = (json.loads(line) for line in stream if line.strip())
         else:
-            export = json.load(stream)
-            source_info['database'] = export.get('meta', {}).get('db')
-            records = export['说明书']
+            records = _json_records(stream, envelope)
         for record in records:
+            is_flat = '主表' not in record
+            if flat is None:
+                flat = is_flat
+            elif is_flat != flat:
+                raise ValueError('label_json_mixed_record_formats')
+            if flat:
+                yield _flat_record(record)
+                continue
             main = record['主表']
             website, record_id = main['来源网站'], str(main['记录ID'])
             if not website or not record_id:
@@ -69,6 +292,12 @@ def _export_records(source, source_info):
                 categories=[(path.get('一级分类'), path.get('二级分类'), path.get('三级分类'),
                              path.get('成分ID')) for path in categories],
             )
+    meta = envelope.get('meta') or {}
+    source_info['database'] = meta.get('db')
+    if flat:
+        source_info.update(format='flat_jsonl' if source.suffix.lower() == '.jsonl' else 'flat_json',
+                           files=[{'name': source.name}], exported_at=meta.get('导出时间'),
+                           declared_labels=meta.get('说明书数'))
 
 
 def _cell(value):
@@ -173,11 +402,11 @@ def build(source, out, *, package_version):
     if not excel and len(sources) != 1:
         raise ValueError('label_input_requires_json_jsonl_or_xlsx')
     out = Path(out)
-    out.mkdir(parents=True, exist_ok=True)
-    database = out / 'labels.sqlite'
-    if database.exists():
-        raise FileExistsError(database)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if out.is_symlink() or out.exists() and (not out.is_dir() or any(out.iterdir())):
+        raise FileExistsError(out)
     source_info = dict(database=None, websites=[])
+    envelope = {}
     if excel:
         input_files = [{'name': p.name, 'sha256': _sha256(p)} for p in sources]
         source_info.update(format='xlsx', files=input_files,
@@ -188,11 +417,12 @@ def build(source, out, *, package_version):
         records = _excel_records(sources)
     else:
         input_sha256 = _sha256(sources[0])
-        records = _export_records(sources[0], source_info)
+        records = _export_records(sources[0], source_info, envelope)
     skipped, websites, seen = Counter(), set(), set()
-    # Stage on the same filesystem. No partial package survives a failed build.
-    with tempfile.TemporaryDirectory(prefix='.label-build-', dir=out) as staging:
-        staging = Path(staging)
+    # Publish the manifest and database together with one same-filesystem rename.
+    with tempfile.TemporaryDirectory(prefix='.label-build-', dir=out.parent) as workspace:
+        staging = Path(workspace) / 'package'
+        staging.mkdir()
         conn = sqlite3.connect(staging / 'labels.sqlite')
         try:
             with conn:
@@ -218,6 +448,9 @@ def build(source, out, *, package_version):
                                                     PRIMARY KEY(label_id,ingredient_id));
                     CREATE TABLE label_categories (label_id TEXT, level_one TEXT, level_two TEXT,
                                                    level_three TEXT, ingredient_id TEXT);
+                    CREATE TABLE label_source_metadata (
+                        label_id TEXT PRIMARY KEY, source_category TEXT,
+                        classification_tree_reference TEXT, specification_variants_json TEXT);
                     CREATE INDEX labels_name ON labels(generic_name);
                     CREATE INDEX approvals_number ON approvals(approval_number);
                 ''')
@@ -255,9 +488,23 @@ def build(source, out, *, package_version):
                                      (label_id, ingredient_id))
                     conn.executemany('INSERT INTO label_categories VALUES (?,?,?,?,?)',
                                      [(label_id, *category) for category in record['categories']])
+                    source_category = record.get('source_category')
+                    variants = record.get('specification_variants')
+                    if source_category or variants:
+                        conn.execute('INSERT INTO label_source_metadata '
+                                     '(label_id,source_category,specification_variants_json) VALUES (?,?,?)',
+                                     (label_id, source_category, json.dumps(variants, ensure_ascii=False) if variants else None))
+                flat = source_info.get('format', '').startswith('flat_json')
+                if flat:
+                    # Read the tree only after the envelope is consumed, regardless of key order.
+                    conn.executemany('INSERT INTO label_source_metadata '
+                                     '(label_id,classification_tree_reference) VALUES (?,?) '
+                                     'ON CONFLICT(label_id) DO UPDATE SET '
+                                     'classification_tree_reference=excluded.classification_tree_reference',
+                                     _tree_references(conn, envelope.get('分类树') or ()))
                 counts = {table: conn.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]
                           for table in ('labels', 'sections', 'items', 'approvals', 'ingredients')}
-                if excel:
+                if excel or flat:
                     counts.update(
                         primary_labels=conn.execute('SELECT COUNT(*) FROM labels WHERE is_primary=1').fetchone()[0],
                         approval_numbers=conn.execute('SELECT COUNT(DISTINCT approval_number) FROM approvals').fetchone()[0],
@@ -266,6 +513,15 @@ def build(source, out, *, package_version):
                             'WHERE COALESCE(level_one,level_two,level_three) IS NOT NULL').fetchone()[0],
                         nonempty_sections=dict(conn.execute('SELECT section,COUNT(*) FROM sections GROUP BY section')),
                     )
+                if flat:
+                    source_categories, tree_references = conn.execute(
+                        'SELECT COUNT(source_category),COUNT(classification_tree_reference) FROM label_source_metadata'
+                    ).fetchone()
+                    source_info['classification'] = {
+                        '导出分类路径': counts['classified_labels'],
+                        '来源网站分类（详情）': source_categories,
+                        '分类树参考（详情）': tree_references,
+                    }
         finally:
             conn.close()
         source_info['websites'] = sorted(websites)
@@ -276,10 +532,7 @@ def build(source, out, *, package_version):
                         sqlite_sha256=_sha256(staging / 'labels.sqlite'), counts=counts)
         (staging / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n',
                                               encoding='utf-8')
-        if database.exists():
-            raise FileExistsError(database)
-        os.rename(staging / 'labels.sqlite', database)
-        os.replace(staging / 'manifest.json', out / 'manifest.json')
+        os.rename(staging, out)
     return manifest
 
 
