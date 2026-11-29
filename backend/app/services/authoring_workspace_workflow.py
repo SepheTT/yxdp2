@@ -14,6 +14,7 @@ from app.services.authoring_form_service import AuthoringFormError
 from app.services.authoring_workspace_core import IdentificationQuestion, result_units
 
 KEY = 'fixed-workflow'
+WORKSPACE_CONTRACT_VARIANTS = ('encounter_batch', 'document_parts')
 REVIEW_ON_PUBLISH = True
 REIDENTIFY_AFTER_DESCRIPTION_EDIT = True
 ACTIONS = ('confirm_workflow_requirements', 'confirm_workflow_material')
@@ -28,7 +29,7 @@ def retry_marked_feedback(feedback):
     return bool(feedback.get('marks') and not feedback.get('changes') and not feedback.get('reference_delta'))
 
 
-def retires_form(form):
+def retires_form(form, *, assist=None):
     return (form.get('mode') == 'ability' and form.get('processing') == 'document'
             and not (form.get('authoring_questions') or form.get('decision') or form.get('operation'))
             and form.get('body') is None)
@@ -354,7 +355,7 @@ def verify_version_source(version, source, row, generation, form):
 
 
 def validate_declaration(declared):
-    if (declared.get('adapter') != KEY or declared.get('kind') not in (materials.SECTIONS, materials.RECORDS)
+    if (declared.get('adapter') != KEY or declared.get('kind') not in WORKSPACE_CONTRACT_VARIANTS
             or not isinstance(declared.get('requirements'), dict) or not declared.get('author_hash')):
         raise ValueError('workspace_material_binding_invalid')
 

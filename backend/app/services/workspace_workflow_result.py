@@ -241,6 +241,30 @@ def read_result(conn, run, binding, material, *, user_id):
                 output_object=report, knowledge_grounding=None)
 
 
+def mask_unavailable_record_metadata(payload, report):
+    if not report or report.get('kind') != 'encounter_batch_summary_v1':
+        return
+    items = report['items']
+    if not any(item['encounter_id'] is None for item in items):
+        return
+    allowed = [{key: item[key] for key in ('encounter_id', 'version_id')}
+               for item in items if item['encounter_id'] is not None]
+    if 'material_encounters' in payload:
+        payload['material_encounters'] = allowed
+    if 'object_display_name' in payload:
+        payload['object_display_name'] = '部分病历不可查看'
+    if isinstance(payload.get('inputs'), dict):
+        inputs = {key: value for key, value in payload['inputs'].items() if key not in ('_batch_check', 'input_text')}
+        if isinstance(inputs.get('general_input'), dict):
+            inputs['general_input'] = {**inputs['general_input'], 'encounters': allowed}
+        if isinstance(inputs.get('options'), dict):
+            inputs['options'] = {key: value for key, value in inputs['options'].items() if key != '_workflow_inputs'}
+        payload['inputs'] = inputs
+    # Aggregate diagnostics and persisted exports may still cover the hidden object.
+    for key in ('trace', 'workflow_trace', 'events', 'artifacts', 'output_file'):
+        payload.pop(key, None)
+
+
 def from_preview(preview):
     report = preview.get('output_object') or {}
     if report.get('kind') == sections.PROFILE:

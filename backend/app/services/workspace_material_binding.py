@@ -335,4 +335,5 @@ def denied_list_runs(conn, *, user_id, role, department, archived):
           SELECT 1 FROM skill_versions v WHERE v.skill_id=r.skill_id AND v.skill_version_id=r.skill_version_id
           AND NULLIF(v.authoring_meta_json,'')::jsonb->'form_source'->'workspace_material' IS NOT NULL))""",
         (*params, archived, KEY))
-    return {row['run_id'] for row in rows if read_access(conn, row['run_id'], user_id=user_id)}
+    return {row['run_id'] for row in rows
+            if (run := saved_row(conn, row['run_id'])) and read_access(conn, run, user_id=user_id)}

@@ -1167,6 +1167,8 @@ def summary(conn, run_id, *, user_id):
     if len(items) != len(marker['inputs']['encounters']):
         raise HTTPException(409, 'BATCH_LEDGER_INCOMPLETE')
     live = batch_result_binding(conn, run_id, user_id)
+    if live == ():
+        raise HTTPException(403, 'BATCH_RECORD_ACCESS_DENIED')
     hosted = live is not None
     if live and len(live[3]['objects']) != len(items):
         raise HTTPException(409, 'BATCH_LEDGER_INCOMPLETE')

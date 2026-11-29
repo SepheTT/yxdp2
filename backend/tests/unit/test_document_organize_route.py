@@ -30,6 +30,36 @@ TEXTS = ['儿科相关用药：合成药甲，年龄超说明书，推荐用法�
          '其他章节：合成成人用药，不在儿科章节。']
 
 
+def canonical_pages(conn, fid, did, *, user_id, texts, page_start):
+    parse, projection = [uuid.uuid4().hex for _ in range(2)]
+    conn.execute('''INSERT INTO document_parse_runs(parse_run_id,source_document_id,source_file_id,
+        source_file_sha256,parse_strategy,parse_status,created_by,created_at,updated_at)
+        VALUES(%s,%s,%s,'synthetic','fast','success',%s,'test','test')''', (parse,did,fid,user_id))
+    conn.execute('''INSERT INTO document_structure_annotations(annotation_id,source_document_id,parse_run_id,
+        document_ir_hash,schema_version,ruleset_version,annotation_identity_hash,status,created_at,updated_at)
+        VALUES(%s,%s,%s,'synthetic','v3','synthetic',%s,'verified','test','test')''', (projection,did,parse,projection))
+    conn.execute('''INSERT INTO document_retrieval_projections(projection_id,source_document_id,parse_run_id,
+        structure_annotation_id,schema_version,projection_identity_hash,status,write_token,created_at,updated_at)
+        VALUES(%s,%s,%s,%s,'v3','synthetic','active','synthetic','test','test')''', (projection,did,parse,projection))
+    conn.execute("UPDATE kb_documents SET active_parse_run_id=%s,active_retrieval_projection_id=%s,retrieval_tier='canonical' WHERE doc_id=%s", (parse,projection,did))
+    ids = []
+    # Hash/id and chunk-order deliberately disagree with IR order.
+    for i, text in enumerate(texts):
+        bid, chunk = uuid.uuid4().hex, uuid.uuid4().hex
+        ids.append(chunk)
+        ref = json.dumps({'unit_kind':'block','block_id':bid},ensure_ascii=False)
+        conn.execute('''INSERT INTO document_blocks(document_block_id,parse_run_id,block_id,page_no,
+            order_index,block_kind,text_hash,block_hash) VALUES(%s,%s,%s,%s,%s,'paragraph','synthetic','synthetic')''',
+            (bid,parse,bid,i+page_start,i+1))
+        conn.execute('''INSERT INTO kb_chunks(kb_chunk_id,doc_id,chunk_order,page_no,paragraph_id,chunk_text,
+            evidence_text,created_at,parse_run_id,projection_id,source_ref_json,section_path_json,retrieval_tier)
+            VALUES(%s,%s,%s,%s,%s,%s,%s,'test',%s,%s,%s,%s,'canonical')''',
+            (chunk,did,10-i,i+page_start,bid,text,text,parse,projection,ref,json.dumps(['儿科'] if i<2 else ['其他'])))
+        conn.execute('''INSERT INTO retrieval_chunks(chunk_id,source_scope,doc_id,doc_title,file_id,page_no,
+            chunk_text,chunk_tsv,created_at,updated_at,source_ref_json) VALUES(%s,'kb',%s,%s,%s,%s,%s,to_tsvector('simple','synthetic'),now(),now(),%s)''',
+            (chunk,did,TITLE,fid,i+page_start,text,ref))
+    return ids
+
 class DocumentOrganizePG(unittest.TestCase):
     setUpClass = classmethod(authoring_fixture.AuthoringGapsPG.setUpClass.__func__)
     tearDownClass = classmethod(authoring_fixture.AuthoringGapsPG.tearDownClass.__func__)
@@ -73,33 +103,8 @@ class DocumentOrganizePG(unittest.TestCase):
         return fid, did, version
 
     def assets(self, conn, fid, did, version, *, texts=TEXTS, page_start=5):
-        parse, projection, run = [uuid.uuid4().hex for _ in range(3)]
-        conn.execute('''INSERT INTO document_parse_runs(parse_run_id,source_document_id,source_file_id,
-            source_file_sha256,parse_strategy,parse_status,created_by,created_at,updated_at)
-            VALUES(%s,%s,%s,'synthetic','fast','success',%s,'test','test')''', (parse,did,fid,self.user))
-        conn.execute('''INSERT INTO document_structure_annotations(annotation_id,source_document_id,parse_run_id,
-            document_ir_hash,schema_version,ruleset_version,annotation_identity_hash,status,created_at,updated_at)
-            VALUES(%s,%s,%s,'synthetic','v3','synthetic',%s,'verified','test','test')''', (projection,did,parse,projection))
-        conn.execute('''INSERT INTO document_retrieval_projections(projection_id,source_document_id,parse_run_id,
-            structure_annotation_id,schema_version,projection_identity_hash,status,write_token,created_at,updated_at)
-            VALUES(%s,%s,%s,%s,'v3','synthetic','active','synthetic','test','test')''', (projection,did,parse,projection))
-        conn.execute("UPDATE kb_documents SET active_parse_run_id=%s,active_retrieval_projection_id=%s,retrieval_tier='canonical' WHERE doc_id=%s", (parse,projection,did))
-        ids = []
-        # Hash/id and chunk-order deliberately disagree with IR order.
-        for i, text in enumerate(texts):
-            bid, chunk = uuid.uuid4().hex, uuid.uuid4().hex
-            ids.append(chunk)
-            ref = json.dumps({'unit_kind':'block','block_id':bid},ensure_ascii=False)
-            conn.execute('''INSERT INTO document_blocks(document_block_id,parse_run_id,block_id,page_no,
-                order_index,block_kind,text_hash,block_hash) VALUES(%s,%s,%s,%s,%s,'paragraph','synthetic','synthetic')''',
-                (bid,parse,bid,i+page_start,i+1))
-            conn.execute('''INSERT INTO kb_chunks(kb_chunk_id,doc_id,chunk_order,page_no,paragraph_id,chunk_text,
-                evidence_text,created_at,parse_run_id,projection_id,source_ref_json,section_path_json,retrieval_tier)
-                VALUES(%s,%s,%s,%s,%s,%s,%s,'test',%s,%s,%s,%s,'canonical')''',
-                (chunk,did,10-i,i+page_start,bid,text,text,parse,projection,ref,json.dumps(['儿科'] if i<2 else ['其他'])))
-            conn.execute('''INSERT INTO retrieval_chunks(chunk_id,source_scope,doc_id,doc_title,file_id,page_no,
-                chunk_text,chunk_tsv,created_at,updated_at,source_ref_json) VALUES(%s,'kb',%s,%s,%s,%s,%s,to_tsvector('simple','synthetic'),now(),now(),%s)''',
-                (chunk,did,TITLE,fid,i+page_start,text,ref))
+        ids = canonical_pages(conn, fid, did, user_id=self.user, texts=texts, page_start=page_start)
+        run = uuid.uuid4().hex
         conn.execute('''INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,input_text,
             status,options_json,created_at,run_purpose) VALUES(%s,%s,%s,%s,'','running',%s,'test','studio_eval')''',
             (run,version['skill_id'],version['skill_version_id'],self.user,json.dumps({'kb_scope':{'doc_ids':[did]}})))

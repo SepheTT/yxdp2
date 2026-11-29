@@ -303,14 +303,14 @@ class BatchSummaryPG(unittest.TestCase):
                                         sequence=1, purpose='initial')},
                 feedback={self.parent: dict(marks=[a, b, global_mark],
                     changes=[dict(mark_id=b['mark_id'], after='撤权的合成建议')], diagnosis_audit_refs=refs)})
-            row = {'assist_json': {'workspace': ws}}
+            row = {'form_json': {'assets': []}, 'assist_json': {'workspace': ws}}
             with patch.object(workspace, '_preview', side_effect=preview), \
                     patch.object(workspace, '_partial_revision_bases', return_value={}):
-                before = workspace.project_workspace(conn, row, user_id=self.owner, is_admin=False, advance=False)
+                before, _ = workspace.project_workspace(conn, row, user_id=self.owner, is_admin=False, advance=False)
                 self.assertEqual(len(before['feedback'][self.parent]['diagnoses']), 4)
                 conn.execute('UPDATE encounters SET uploaded_by=%s WHERE encounter_id=%s',
                              (self.other, rows[1]['encounter_id']))
-                after = workspace.project_workspace(conn, row, user_id=self.owner, is_admin=False, advance=False)
+                after, _ = workspace.project_workspace(conn, row, user_id=self.owner, is_admin=False, advance=False)
             shown = after['feedback'][self.parent]
             self.assertEqual(shown['marks'], [a])
             self.assertEqual(shown['changes'], [])
