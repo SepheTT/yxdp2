@@ -3284,9 +3284,7 @@ def publish_version(
                     raise ValueError('workspace_workflow_reference_unavailable')
                 assert_workflow_v2_publish_proof(conn, skill_id=skill_id, version_id=version_id,
                     owner_user_id=author_id, workflow_definition=managed_graph, workspace_review_run_id=workspace_review_run_id)
-                from app.services.skill_snapshot_service import create_strict_snapshot
-
-                step_snapshots = {key: create_strict_snapshot(conn, step['skill_id'], key)['content_digest']
+                step_snapshots = {key: managed_workflow.seal_step_snapshot(conn, step)['content_digest']
                                   for key, step in managed_steps.items()}
                 approval = managed_workflow.approval(conn, version, workspace_review_run_id,
                     author_id=author_id, approver_id=actor_user_id, graph=managed_graph, step_snapshots=step_snapshots)

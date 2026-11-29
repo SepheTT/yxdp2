@@ -3597,7 +3597,9 @@ def match_workflow_v2_proof_runs(
         (skill_id, version_id, workspace_review_run_id, owner_user_id) if exact else (skill_id, version_id),
     )
     from app.services.batch_check_service import fixed_batch_child
-    fixed_batch = fixed_batch_child(conn, workflow_definition) is not None
+    fixed_child = fixed_batch_child(conn, workflow_definition)
+    fixed_batch = fixed_child is not None
+    managed_batch = exact and fixed_batch and 'workspace_step' in fixed_child
     from app.services.user_table_review import qualified_definition
     required_report = None
     required_grouping = None
@@ -3618,7 +3620,7 @@ def match_workflow_v2_proof_runs(
             if (not actor or actor.get('role') not in ('admin', 'member') or actor.get('is_active') is not True
                     or actor.get('access_profile') == 'chat_first'):
                 continue
-            if actor.get('role') != 'admin':
+            if actor.get('role') != 'admin' and not managed_batch:
                 if actor_id not in allowed_users:
                     continue
                 from app.services.fixed_batch_authoring import assert_record_version_author
@@ -3648,7 +3650,9 @@ def match_workflow_v2_proof_runs(
             continue
         run_id = str(row.get("run_id") or "")
         if exact and (proof.get('execution_scope') != 'full' or proof.get('reused') != []
-                      or not _workspace_workflow_has_fresh_lineage(conn, run_id)):
+                      or not _workspace_workflow_has_fresh_lineage(
+                          conn, run_id, workflow_definition, actor_id,
+                          fixed_child=fixed_child if managed_batch else None)):
             continue
         if required_execution is not None and (snapshot.get('batch_execution_settings') != required_execution
                 or snapshot.get('batch_grouping') != required_grouping or snapshot.get('batch_report') != required_report):
@@ -3687,19 +3691,70 @@ def match_workflow_v2_proof_runs(
     }
 
 
-def _workspace_workflow_has_fresh_lineage(conn, run_id):
-    """Reject node seeds and iteration receipts whose child belongs to another run."""
+def _workspace_workflow_has_fresh_lineage(conn, run_id, definition, author_id, *, fixed_child=None):
+    """Verify executed skill steps against their direct, host-bound child runs."""
+    from app.services.workspace_material_binding import STEP_KEY
+    from app.services.skill_reference_scope_service import digest
+
     parent = fetch_one(conn, 'SELECT workflow_trace_json FROM general_runs WHERE run_id=%s', (run_id,))
-    trace = loads_json((parent or {}).get('workflow_trace_json'), {}) or {}
-    if not trace.get('nodes') or any(node.get('reused') is True for node in trace['nodes']):
+    trace = (loads_json((parent or {}).get('workflow_trace_json'), {}) or {}).get('nodes') or []
+    if not trace or any(node.get('reused') or node.get('reuse_source') for node in trace):
         return False
-    rows = fetch_all(conn, '''SELECT i.child_run_id, i.status, i.attempts_json, c.parent_run_id, c.run_purpose
-        FROM workflow_v2_iteration_items i LEFT JOIN general_runs c ON c.run_id=i.child_run_id
-        WHERE i.parent_run_id=%s''', (run_id,))
-    return all(row['status'] == 'success'
-               and (not row['child_run_id'] or (row['parent_run_id'], row['run_purpose']) == (run_id, 'studio_eval'))
-               and not any(item.get('reused') or item.get('reuse_source') for item in loads_json(row['attempts_json'], []))
-               for row in rows)
+    nodes = {node['node_id']: node for node in trace if node.get('iteration_index') is None}
+    entries = definition['frozen_dependencies'].get('skills') or {}
+    if any(node['type'] == 'skill' and node['id'] not in nodes for node in definition['nodes']):
+        return False
+    children = {row['run_id']: row for row in fetch_all(conn, """
+        SELECT run_id,skill_id,skill_version_id,user_id,run_purpose,status,options_json
+        FROM general_runs WHERE parent_run_id=%s AND status='success'
+        """, (run_id,))}
+    seen = set()
+
+    def matches_child(child_id, node_id, *, object_key=None):
+        row = children.get(child_id)
+        frozen = entries.get(node_id)
+        if not row or not frozen or child_id in seen or (
+                row['user_id'], row['run_purpose'], row['skill_id'], row['skill_version_id']) != (
+                author_id, 'studio_eval', frozen['skill_id'], frozen['skill_version_id']):
+            return False
+        claim = (loads_json(row['options_json'], {}) or {}).get(STEP_KEY) or {}
+        if any(claim.get(key) != expected for key, expected in (
+                ('parent_run_id', run_id), ('node_id', node_id), ('run_id', child_id), ('actor_id', author_id),
+                ('skill_id', row['skill_id']), ('version_id', row['skill_version_id']), ('purpose', 'studio_eval'))):
+            return False
+        if not claim.get('object_key') or (object_key is not None and claim['object_key'] != object_key):
+            return False
+        seen.add(child_id)
+        return True
+
+    for node in trace:
+        node_id = node.get('node_id')
+        if node_id not in entries and node.get('type') != 'skill':
+            continue
+        if node.get('status') == 'skipped':
+            if node.get('child_run_id'):
+                return False
+            continue
+        if node.get('status') != 'success' or not matches_child(node.get('child_run_id'), node_id):
+            return False
+
+    from app.services.workflow_v2_iteration_store import items
+    rows = items(conn, run_id)
+    for row in rows:
+        if row['status'] != 'success' or any(item.get('reused') or item.get('reuse_source')
+                                             for item in loads_json(row['attempts_json'], [])):
+            return False
+        if row['child_run_id'] and row['child_run_id'] not in seen:
+            if not fixed_child or row['iteration_node_id'] != 'check_records' or not matches_child(
+                    row['child_run_id'], 'check_record', object_key=digest(
+                        {key: row[key] for key in ('encounter_id', 'version_id')})):
+                return False
+    if fixed_child:
+        loop = nodes.get('check_records') or {}
+        return bool(rows) and loop.get('status') == 'success' and loop.get('item_count') == len(rows) and all(
+            row['iteration_node_id'] == 'check_records' and row['child_run_id'] in seen
+            and row['item_index'] == index for index, row in enumerate(rows))
+    return True
 
 
 def _first_table_shell_source(conn: Any, workflow_definition: Any, *, single_version_id: str) -> dict[str, Any] | None:

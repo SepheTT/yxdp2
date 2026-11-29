@@ -2095,7 +2095,7 @@ def run_skill_sync(
     else:
         has_bundle = bool(version.get("bundle_root_path"))
         bound_files_snapshot = None
-        from app.services.skill_reference_scope_service import freeze as freeze_references
+        from app.services import skill_reference_scope_service as references
         child_binding = (options_override or {}).get(LEGACY_KEY)
         options_override = public_payload(options_override or {})
         if (parent_run_id and isinstance(child_binding, dict)
@@ -2123,9 +2123,14 @@ def run_skill_sync(
             has_material = materials.bind_formal_material(conn, version, options_override, run_id=run_id,
                 user_id=user_id, run_purpose=effective_run_purpose, input_files=runtime_file_ids or [],
                 supplementary_files=supplementary_files or [], parent_run_id=parent_run_id, inputs=general_input)
-        frozen_kb_doc_ids, reference_doc_ids = freeze_references(conn, skill_id=skill_id, version=version,
-            user_id=user_id, is_admin=is_admin, run_purpose=effective_run_purpose, options=options_override,
-            run_id=run_id, requested_scope=explicit_kb_scope)
+        frozen_references = references.resume_trial(conn, run_id=run_id, skill_id=skill_id, version=version,
+            user_id=user_id, is_admin=is_admin, run_purpose=effective_run_purpose, parent_run_id=parent_run_id,
+            options=options_override) if run_id_override else None
+        if frozen_references is None:
+            frozen_references = references.freeze(conn, skill_id=skill_id, version=version,
+                user_id=user_id, is_admin=is_admin, run_purpose=effective_run_purpose, options=options_override,
+                run_id=run_id, requested_scope=explicit_kb_scope)
+        frozen_kb_doc_ids, reference_doc_ids = frozen_references
         if runtime_mode == "deep_agent":
             from app.services.general_agent_runtime_service import (
                 freeze_bound_files_snapshot,
@@ -2241,6 +2246,8 @@ def run_skill_sync(
         if existing:
             saved_snapshot = loads_json(existing.get('skill_version_snapshot_json'), {}) or {}
             version_snapshot['_unavailable_references'] = saved_snapshot.get('_unavailable_references', [])
+            if material_run is not None and saved_snapshot.get('_workspace_root_id'):
+                version_snapshot['_workspace_root_id'] = saved_snapshot['_workspace_root_id']
             from app.services.skill_rule_basis_service import BOUND_REFERENCES_KEY
             if BOUND_REFERENCES_KEY in saved_snapshot:
                 version_snapshot[BOUND_REFERENCES_KEY] = saved_snapshot[BOUND_REFERENCES_KEY]
@@ -7525,7 +7532,7 @@ def _call_packet_v2_json(messages, frozen, *, source_context, deadline, should_s
                         loop.reserve_attempt(payload)
                     observe('opened')
                     workspace_reservation = reserve_workspace_trial_attempt(target, payload, attempt_id,
-                        input_tokens=receipt['reserved_tokens'] - payload['max_tokens'])
+                        input_tokens=receipt['input_upper_tokens'], output_reserve_tokens=receipt['output_reserve_tokens'])
                     reservation = reserve_packet_attempt(target, payload, attempt_id, count_receipt=receipt)
                     try:
                         observe('reserved',reservation=reservation)

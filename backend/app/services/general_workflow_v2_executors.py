@@ -1851,7 +1851,9 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
 
         from app.services.patient_record_publish_service import has_encounter_input
         encounter_child = has_encounter_input(child_version)
-        workspace_child = (node_id, ctx.user_table_item['item_key'] if ctx.user_table_item else 'root')
+        from app.services.runtime_limits import ACTIVE_WORKFLOW_STEP
+
+        workspace_child = ACTIVE_WORKFLOW_STEP.get() or (node_id, 'root')
         if encounter_child:
             from app.services.encounter_skill_run_launch import create_child, execute_child
             try:

@@ -758,8 +758,7 @@ async def start_saved_version_preview(conn, skill_id, version_id, req, *, curren
     if not version:
         raise HTTPException(status_code=404, detail="Skill version not found")
     from app.services import managed_workflow
-    if managed_workflow.private_step(version) is not None:
-        raise HTTPException(status_code=404, detail='Skill version not found')
+    _reject_private_workflow_step(version)
     if managed_workflow.definition(version) is not None and not (reserved_run_id and workspace_material_binding):
         raise HTTPException(status_code=409, detail='workspace_workflow_trial_in_workspace')
     from app.services.skill_reference_scope_service import is_workspace_version
@@ -926,6 +925,16 @@ def api_external_write_publish_readiness(
     )
 
 
+
+def _reject_private_workflow_step(version):
+    from app.services.managed_workflow import reject_independent_step
+
+    try:
+        reject_independent_step(version)
+    except ValueError as exc:
+        raise HTTPException(404, 'Skill version not found') from exc
+
+
 @router.post("/test-prompt")
 async def api_test_prompt(
     req: TestPromptRequest,
@@ -992,6 +1001,11 @@ async def api_test_prompt(
                     if not version_row:
                         _release_test_slot(user_id)
                         raise HTTPException(404, "Skill 版本不存在")
+                    try:
+                        _reject_private_workflow_step(version_row)
+                    except HTTPException:
+                        _release_test_slot(user_id)
+                        raise
                     version_meta = dict(version_row)
                     # Extract required_capabilities for run_deep_agent Node.js detection
                     compat_raw = version_meta.pop("compatibility_report_json", None)

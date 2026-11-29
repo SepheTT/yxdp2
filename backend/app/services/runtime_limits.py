@@ -215,25 +215,48 @@ def new_workspace_trial_budget():
 
 
 def _workspace_budget_owner(conn, run_id):
-    from app.core.database import fetch_one, loads_json
+    from app.core.database import fetch_all, loads_json
+    from app.services.record_per_object_fanout import NODE, PROFILE
     from app.services.workspace_material_binding import STEP_KEY, TRIAL_BUDGET_KEY
 
-    row = fetch_one(conn, '''SELECT r.run_id,r.parent_run_id,r.run_purpose,r.user_id,r.options_json,
-        p.user_id AS parent_user_id,p.run_purpose AS parent_purpose, p.options_json AS parent_options
-        FROM general_runs r LEFT JOIN general_runs p ON p.run_id=r.parent_run_id
-        WHERE r.run_id=%s AND r.run_purpose='studio_eval' ''', (run_id,))
-    if not row:
+    rows = fetch_all(conn, """
+        WITH RECURSIVE lineage AS (
+            SELECT run_id,parent_run_id,run_purpose,user_id,skill_id,skill_version_id,options_json
+            FROM general_runs WHERE run_id=%s AND run_purpose='studio_eval'
+            UNION
+            SELECT p.run_id,p.parent_run_id,p.run_purpose,p.user_id,p.skill_id,p.skill_version_id,p.options_json
+            FROM general_runs p JOIN lineage c ON p.run_id=c.parent_run_id
+        )
+        SELECT l.*, EXISTS (
+            SELECT 1 FROM workflow_v2_iteration_items item
+            WHERE item.child_run_id=l.run_id AND item.parent_run_id=l.parent_run_id
+              AND item.profile=%s AND item.iteration_node_id=%s
+        ) AS record_object
+        FROM lineage l
+        """, (run_id, PROFILE, NODE))
+    by_id = {row['run_id']: row for row in rows}
+    options = {row['run_id']: loads_json(row['options_json'], {}) or {} for row in rows}
+    roots = [row for row in rows if TRIAL_BUDGET_KEY in options[row['run_id']]]
+    if not roots and not any(STEP_KEY in value for value in options.values()):
         return None
-    if not row['parent_run_id']:
-        return (run_id, None) if TRIAL_BUDGET_KEY in loads_json(row['options_json'], {}) else None
-    if TRIAL_BUDGET_KEY not in loads_json(row['parent_options'], {}):
-        return None
-    claim = loads_json(row['options_json'], {}).get(STEP_KEY) or {}
-    if (row['user_id'] != row['parent_user_id'] or row['parent_purpose'] != row['run_purpose']
-            or claim.get('parent_run_id') != row['parent_run_id'] or claim.get('run_id') != run_id
-            or not claim.get('node_id') or not claim.get('object_key')):
+    if len(roots) != 1 or roots[0]['parent_run_id']:
         raise ValueError('workspace_budget_lineage_invalid')
-    return row['parent_run_id'], (claim['node_id'], claim['object_key'])
+    root = roots[0]
+    if root['run_id'] == run_id:
+        return run_id, None
+    row = by_id[run_id]
+    direct = by_id.get(row['parent_run_id']) if row['record_object'] else row
+    if (len(rows) != (3 if row['record_object'] else 2)
+            or not direct or direct['parent_run_id'] != root['run_id']
+            or any(r['user_id'] != root['user_id'] or r['run_purpose'] != 'studio_eval' for r in rows)
+            or (row is not direct and any(row[k] != direct[k] for k in ('skill_id', 'skill_version_id')))):
+        raise ValueError('workspace_budget_lineage_invalid')
+    claim = options[direct['run_id']].get(STEP_KEY) or {}
+    if (claim.get('parent_run_id') != root['run_id'] or claim.get('run_id') != direct['run_id']
+            or not claim.get('node_id') or not claim.get('object_key')
+            or (row is not direct and options[run_id].get(STEP_KEY) != claim)):
+        raise ValueError('workspace_budget_lineage_invalid')
+    return root['run_id'], (claim['node_id'], claim['object_key'])
 
 
 def clamp_workspace_trial_payload(target, payload):
@@ -249,7 +272,7 @@ def clamp_workspace_trial_payload(target, payload):
         payload['max_tokens'] = min(payload.get('max_tokens') or 3000, 3000)
 
 
-def reserve_workspace_trial_attempt(target, payload, attempt_id, *, input_tokens=None):
+def reserve_workspace_trial_attempt(target, payload, attempt_id, *, input_tokens=None, output_reserve_tokens=None):
     from app.core.database import dumps_json, fetch_one, get_conn, loads_json
     from app.services.material_blocks.run_budget import estimate_tokens
     from app.services.tool_loop_budget import ToolLoopBudgetExceeded
@@ -274,8 +297,9 @@ def reserve_workspace_trial_attempt(target, payload, attempt_id, *, input_tokens
         charges = pool['charges']
         if attempt_id in charges:
             raise ValueError('workspace_budget_attempt_already_reserved')
-        requested_input = max(input_tokens or 0, estimate_tokens(payload))
-        requested_output = payload['max_tokens']
+        requested_input = (input_tokens if output_reserve_tokens is not None
+                           else max(input_tokens or 0, estimate_tokens(payload)))
+        requested_output = payload['max_tokens'] if output_reserve_tokens is None else output_reserve_tokens
         reserved = requested_input + requested_output
         total = sum(charge['charged'] for charge in charges.values())
         step_total = sum(charge['charged'] for charge in charges.values() if tuple(charge['step']) == step)

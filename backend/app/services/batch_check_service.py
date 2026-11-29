@@ -351,6 +351,8 @@ def freeze_batch_if_eligible(conn, run_id, definition, inputs, *, user_id, safe_
               'wrapper_published_at_launch': bool(wrapper and int(wrapper.get('is_published') or 0) == 1)}
     if admit_only:
         marker.update(preparation_state='pending', refresh_done=False, child=deepcopy(frozen))
+        if hosted:
+            marker['workspace_parent'] = [run_id, 'check_record']
     from app.services.decision_rules_lifecycle import declaration as decision_declaration
     if decision_declaration(child) is not None:
         marker['decision_rules'] = decision_declaration(child)
@@ -464,7 +466,17 @@ def prepare_submitted_batch(conn, run_id):
     mapping = next(n for n in definition['nodes'] if n['id'] == 'check_records')['config']['body']['nodes'][0]['config']['input_mapping']
     inputs = marker['inputs']
     from app.services.patient_record_run_context import source_requirement
-    child_version = launch.eligible_child(conn, skill_id=frozen['skill_id'], version_id=frozen['skill_version_id'], user_id=user.user_id)
+    from app.services import managed_workflow, workspace_material_binding
+    hosted = workspace_material_binding.KEY in loads_json(row.get('options_json'), {}) and 'workspace_step' in frozen
+    workspace_parent = (run_id, 'check_record') if hosted else None
+    if marker.get('workspace_parent', list(workspace_parent) if hosted else None) != (
+            list(workspace_parent) if hosted else None):
+        raise ValueError('workflow_batch_freeze_drift')
+    child_version = launch.eligible_child(conn, skill_id=frozen['skill_id'], version_id=frozen['skill_version_id'],
+        user_id=user.user_id, workspace_parent=workspace_parent)
+    fingerprint = managed_workflow.step_fingerprint if hosted else version_fingerprint
+    if fingerprint(child_version) != frozen['content_hash']:
+        raise ValueError('workflow_skill_version_drift')
     blocked = source_requirement(conn, child_version,
                                  [item['version_id'] for item in store.items(conn, run_id) if not item['error_code']],
                                  user_id=user.user_id, refreshable=False)
@@ -487,7 +499,9 @@ def prepare_submitted_batch(conn, run_id):
             with conn.transaction():
                 child = launch.create_child(conn, skill_id=frozen['skill_id'], version_id=frozen['skill_version_id'],
                     inputs=child_inputs, user_id=user.user_id, parent_run_id=run_id,
-                    content_hash=frozen['content_hash'], commit_launch=False)['run_id']
+                    content_hash=frozen['content_hash'], commit_launch=False,
+                    **({'workflow_child': (workspace_parent[1], managed_workflow.references.digest(
+                        {key: item[key] for key in ('encounter_id', 'version_id')}))} if hosted else {}))['run_id']
                 store.update(conn, item, status='pending', child_run_id=child, retry=True, commit=False)
                 # This short lock serializes commit with Stop, after all large
                 # reads. A stop committed during preparation rolls this item back.
@@ -511,7 +525,7 @@ def prepare_submitted_batch(conn, run_id):
     if (version_fingerprint(current) != marker['wrapper_content_hash']
             or workflow_v2_hashes(loads_json(current['compiled_dsl_json'], {})) != marker['hashes']
             or fixed_batch_child(conn, loads_json(current['compiled_dsl_json'], {})) != frozen
-            or not current_child or version_fingerprint(current_child) != frozen['content_hash']):
+            or not current_child or fingerprint(current_child) != frozen['content_hash']):
         raise ValueError('workflow_batch_freeze_drift')
     conn.commit()
     save(preparation_state='ready')

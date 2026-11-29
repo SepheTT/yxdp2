@@ -77,7 +77,12 @@ def validate_trial_launch(conn, binding, *, skill_id, version, run_id, user_id,
         if (not isinstance(private, dict) or private.get('execution_scope') not in ('full', 'partial')
                 or binding.get('selection_digest') != digest(attempt['material'])):
             raise ValueError(error)
-        graph, _ = managed_workflow.validate_frozen(conn, version, user_id=user_id, lock=True)
+        graph, steps = managed_workflow.validate_frozen(conn, version, user_id=user_id, lock=True)
+        from app.services.general_task_service import _resolve_execution_protocol
+
+        if any(step['runtime_mode'] == 'deep_agent' and _resolve_execution_protocol(step) != 'tool_runtime_v1'
+               for step in steps.values()):
+            raise ValueError('workspace_workflow_step_budget_unsupported')
         workflow_hashes = workflow_v2_hashes(graph)
     bound, projection = validate(conn, workspace, attempt, binding, user_id=user_id, input_files=input_files,
                                  supplementary_files=supplementary_files)

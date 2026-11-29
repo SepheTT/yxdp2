@@ -154,6 +154,38 @@ def parent_step(conn, *, parent_run_id, node_id, user_id, lock=False, starting=F
     return parent, live, step
 
 
+def seal_step_snapshot(conn, version):
+    from app.services.skill_snapshot_service import (
+        _version_snapshot_dir, create_strict_snapshot, verify_strict_snapshot,
+    )
+
+    skill_id, version_id = version['skill_id'], version['skill_version_id']
+    if private_step(version) is not None:
+        return create_strict_snapshot(conn, skill_id, version_id)
+    snapshot_digest = version.get('snapshot_digest')
+    if not snapshot_digest:
+        raise ValueError('workspace_workflow_step_snapshot_missing')
+    manifest = verify_strict_snapshot(skill_id, version_id, digest=snapshot_digest)
+    root = _version_snapshot_dir(skill_id, version_id)
+    archived = {**version, 'bundle_root_path': manifest['bundle_root_path']}
+    for directory, fields in (
+        ('source', ('clinical_intent', 'logic_notes', 'input_schema_json', 'output_schema_json',
+                    'skill_config_json', 'authoring_meta_json')),
+        ('compiled', ('launch_contract_json', 'compiled_dsl_json', 'runtime_bundle_json', 'authoring_bundle_json')),
+    ):
+        for field in fields:
+            filename = f'{field[:-5]}.json' if field.endswith('_json') else f'{field}.txt'
+            path = root / directory / filename
+            archived[field] = (json.loads(path.read_bytes()) if field.endswith('_json') else
+                               path.read_text(encoding='utf-8')) if path.exists() else None
+    if (step_fingerprint(archived) != step_fingerprint(version)
+            or archived['clinical_intent'] != (version.get('clinical_intent') or None)
+            or any(archived[field] != loads_json(version.get(field), None) for field in (
+                'compiled_dsl_json', 'runtime_bundle_json', 'authoring_bundle_json'))):
+        raise ValueError('workspace_workflow_step_snapshot_changed')
+    return manifest
+
+
 def approval(conn, version, run_id, *, author_id, approver_id, graph, step_snapshots):
     from app.services.general_workflow_v2_service import workflow_v2_hashes
     from app.services.skill_snapshot_service import strict_snapshot_metadata

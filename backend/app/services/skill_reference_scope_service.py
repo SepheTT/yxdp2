@@ -453,6 +453,32 @@ def _frozen_trial_basis(conn, run):
     return basis
 
 
+def resume_trial(conn, *, run_id, skill_id, version, user_id, is_admin, run_purpose, parent_run_id, options):
+    """A sync handoff may use only the exact reference receipt persisted by its launcher."""
+    run = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (run_id,))
+    saved = loads_json((run or {}).get('options_json'), {}) or {}
+    supplied = options.get(RUN_KEY)
+    if RUN_KEY not in saved:
+        reject_external(options)
+        return None
+    if (tuple(run.get(key) for key in ('skill_id', 'skill_version_id', 'user_id', 'run_purpose', 'parent_run_id'))
+            != (skill_id, version.get('skill_version_id'), user_id, run_purpose, parent_run_id)
+            or (RUN_KEY in options and supplied != saved[RUN_KEY])):
+        raise ValueError('reference_trial_identity_mismatch')
+    options.pop(RUN_KEY, None)
+    reject_external(options)
+    basis = _frozen_trial_basis(conn, run)
+    if basis is None:
+        raise ValueError('reference_trial_identity_mismatch')
+    version['_unavailable_references'] = validate_members(conn, basis['members'], user_id=user_id, is_admin=is_admin)
+    options[RUN_KEY] = saved[RUN_KEY]
+    docs = [member['doc_id'] for member in basis['members'] if member['enabled']]
+    from app.services.skill_rule_basis_service import skill_rule_contract, BOUND_REFERENCES_KEY
+    if skill_rule_contract(version):
+        version[BOUND_REFERENCES_KEY] = bool(docs)
+    return docs, docs
+
+
 def assert_workspace_trial_file_access(conn, run, *, user_id, is_admin):
     from app.services.library_file_service import get_file_or_raise
 
