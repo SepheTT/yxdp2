@@ -36,9 +36,11 @@ export type WorkspaceUi = {
   savedShape: (shape: WorkspaceUpdate["shape"]) => WorkspaceUpdate["shape"];
   ready: (workspace: AuthoringWorkspace, shape: WorkspaceUpdate["shape"]) => boolean;
   revision: (workspace: AuthoringWorkspace) => WorkspaceTarget | undefined;
+  shouldCopyToNew?: (workspace: AuthoringWorkspace) => boolean;
   markable?: (unit: WorkspaceResultUnit) => boolean;
   revisionAction?: string;
   showRevisionImpact?: boolean;
+  showRevisionReferences?: boolean;
   retryMarked?: boolean;
   cancelRevisionAction?: string;
   configOwnsMaterial?: boolean;

@@ -94,6 +94,7 @@ export const documentWorkspaceUi: WorkspaceUi = {
   ready: (workspace, shape) => details(workspace).suggestion?.granularity === "whole"
     && Boolean(details(workspace).policy) && shapeReady(shape),
   revision: () => undefined,
+  shouldCopyToNew: workspace => details(workspace).suggestion?.granularity === "parts_then_merge",
   Picker: ({ open, onClose, onSelect }) => <LibraryMaterialPicker open={open} onClose={onClose}
     onSelect={file => onSelect({id: file.file_id, revision: "current", label: file.original_name})} />,
   Configuration,

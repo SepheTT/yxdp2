@@ -1442,7 +1442,9 @@ def execute_general_workflow_v2(
     if managed and run_purpose == 'studio_eval' and private_binding.get('execution_scope') == 'partial':
         revision = private_binding.get('revision_plan') or {}
         reused_objects = sorted(revision.get('reuse') or {})
-        if not reused_objects or not (document_active or batch_marker):
+        supports_reuse = getattr(live[0], 'supports_partial_reuse', None)
+        if not reused_objects or not supports_reuse or not supports_reuse(
+                live[1], definition, prepared_iteration=batch_marker):
             raise WorkflowV2Error('workspace_revision_scope_unavailable', '无法核对需要沿用的结果，请完整试跑')
 
     if ((user_table_active or document_active)) and scope_plan.test_scope != 'full_workflow':

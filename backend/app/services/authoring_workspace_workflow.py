@@ -35,10 +35,10 @@ def retires_form(form):
 
 
 def editable_form(form):
-    if (not isinstance(form, AuthoringFormInput) or not form.authoring_entry or form.assets
+    if (not isinstance(form, AuthoringFormInput) or not form.authoring_entry
             or form.authoring_questions or form.operation or form.decision or form.body is not None):
         raise AuthoringFormError('workspace_entry_unsupported')
-    return AuthoringFormInput(name=form.name, basis_file_ids=form.basis_file_ids,
+    return AuthoringFormInput(name=form.name, basis_file_ids=form.basis_file_ids, assets=form.assets,
         authoring_entry=AuthoringEntry(original_text=form.authoring_entry.original_text))
 
 
@@ -144,7 +144,8 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
         else:
             raise AuthoringFormError('workspace_shape_invalid', 422)
         return None, None
-    selection_args = {key: value for key, value in payload.items() if key not in ('slot', 'selection_digest')}
+    selection_args = {key: value for key, value in payload.items()
+                      if key not in ('slot', 'selection_digest', 'confirm_attachment_roles')}
     selection = _open(conn, kind, selection_args, user_id)
     view = _selection_view(selection)
     if action == 'inspect_workflow_material':
@@ -153,6 +154,15 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
     if (action != 'confirm_workflow_material' or slot not in ('primary', 'secondary')
             or view['selection_digest'] != payload.get('selection_digest')):
         raise AuthoringFormError('workspace_material_changed', 409)
+    if kind == materials.SECTIONS and slot == 'primary' and not ws.get('current'):
+        from app.schemas.authoring_form import parse_form
+
+        attachments = _attachments(parse_form(row['form_json']))
+        if attachments:
+            if payload.get('confirm_attachment_roles') is not True:
+                raise AuthoringFormError('workspace_workflow_attachment_roles_required', 409)
+            # One main PDF is delivered. The remaining originals stay in the draft.
+            draft['attachment_roles'] = references.digest([attachments, view['selection_digest']])
     saved = ws.setdefault('adapter_materials', {})
     selection_id = next((key for key, value in saved.items() if selection == value), request_id)
     ref = dict(adapter_key=KEY, material_id=selection_id, material_revision=view['selection_digest'])
@@ -195,14 +205,27 @@ def _source(form, kind, requirements):
         requirements=requirements, author_hash=references.digest(form.authoring_entry.original_text)))
 
 
+def _attachments(form):
+    return [[asset.file_id, asset.role] for asset in form.assets] + [
+        [file_id, 'reference'] for file_id in form.basis_file_ids]
+
+
+def restore_draft_attachments(form, previous):
+    return form.model_copy(update={'assets': previous.assets, 'basis_file_ids': previous.basis_file_ids})
+
+
 def prepare_initial(conn, ws, form, material, *, user_id, is_admin):
     draft = ws.get('adapter_draft') or {}
     requirements = draft.get('requirements')
     if not material or not requirements:
         raise AuthoringFormError('workspace_material_confirmation_required', 409)
     _selection(conn, ws, material, user_id)
-    if form.basis_file_ids:
-        raise AuthoringFormError('workspace_workflow_references_unsupported', 422)
+    if attachments := _attachments(form):
+        if draft['kind'] != materials.SECTIONS:
+            raise AuthoringFormError('workspace_workflow_references_unsupported', 422)
+        if draft.get('attachment_roles') != references.digest([attachments, material['material_revision']]):
+            raise AuthoringFormError('workspace_workflow_attachment_roles_required', 409)
+        form = form.model_copy(update={'assets': [], 'basis_file_ids': []})
     source = _source(form, draft['kind'], requirements)
     return form, requirements, source
 
@@ -218,6 +241,9 @@ def prepare_revision(conn, ws, previous, form, text, file_ids, feedback, *, user
     declared = bindings.declaration(prior)
     kind, requirements = declared['kind'], deepcopy(declared['requirements'])
     amended = form.model_copy(update={'authoring_entry': AuthoringEntry(original_text=text)})
+    if kind == materials.SECTIONS and not retry_marked and (
+            sections.column_declarations(original) != sections.column_declarations(text)):
+        raise AuthoringFormError('workspace_workflow_columns_need_confirmation', 409)
     if kind == materials.RECORDS and not retry_marked:
         from app.services.authoring_workspace_core import apply_edits, confirmed_edits
         if not requirements['focus']:
@@ -232,7 +258,11 @@ def prepare_revision(conn, ws, previous, form, text, file_ids, feedback, *, user
             (left - start, right - start, after, mark) for left, right, after, mark in edits])
     source = _source(amended, kind, requirements)
     if retry_marked:
-        source['retry_marked_units'] = sorted({mark['unit_id'] for mark in feedback['marks']})
+        units = {mark['unit_id'] for mark in feedback['marks']}
+        if None in units:
+            source['retry_all_objects'] = True
+        else:
+            source['retry_marked_units'] = sorted(units)
     return amended, requirements, source
 
 
@@ -276,7 +306,7 @@ def prepare_version(conn, source, *, user_id, is_admin):
         draft=dict(draft_id=source_id, display_name=raw['name'] or '批量处理'),
         user_id=user_id, skill_kind='workflow')
     requirements = declared['requirements']
-    if generation.get('retry_marked_units') and prior:
+    if (generation.get('retry_marked_units') or generation.get('retry_all_objects')) and prior:
         previous = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (prior['version_id'],))
         if bindings.declaration(previous) != declared or previous['logic_notes'] != text:
             raise AuthoringFormError('workspace_source_changed', 409)
@@ -407,6 +437,13 @@ freeze_child_material = materials.freeze_child_material
 verify_child_material = materials.verify_child_material
 
 
+def supports_partial_reuse(declared, definition, *, prepared_iteration):
+    if declared['kind'] == materials.SECTIONS:
+        return sections.qualified_definition(definition)
+    return bool(declared['kind'] == materials.RECORDS and prepared_iteration
+                and prepared_iteration.get('kind') == 'encounter_batch_v1')
+
+
 def plan_revision(conn, ws, previous, *, source_fields, user_id, is_admin):
     if source_fields is None:
         return dict(execution_scope='full', objects=[], steps=[], changed=False)
@@ -422,7 +459,7 @@ def plan_revision(conn, ws, previous, *, source_fields, user_id, is_admin):
         from app.services.workspace_workflow_result import reusable_objects, unit_id
 
         selected = {item['key'] for item in objects if unit_id(selection['kind'], item['key']) in marked}
-        if not selected:
+        if len(selected) != len(set(marked)):
             raise AuthoringFormError('workspace_result_changed', 409)
         available = reusable_objects(conn, previous['run_id'], selection, user_id=user_id)
         reuse = {key: value for key, value in available.items() if key not in selected}
@@ -448,6 +485,21 @@ def project_revision_plan(plan):
 def project_preview(run_id, preview):
     from app.services.workspace_workflow_result import preview_units
     return result_units(run_id, preview_units(preview))
+
+
+def feedback_scope(preview, units):
+    from app.services.workspace_workflow_result import has_unavailable_objects
+
+    visible = {unit['unit_id'] for unit in units}
+    if not has_unavailable_objects(preview):
+        visible.add(None)
+    return visible
+
+
+def diagnostic_summary(preview):
+    # Diagnosis already receives each marked unit. The saved parent trace may
+    # contain evidence from an object outside the requested marks.
+    return {}
 
 
 def compare_results(before, after):

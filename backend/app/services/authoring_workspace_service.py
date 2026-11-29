@@ -159,11 +159,17 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
         ws.pop('identification', None)
         ws.pop('adapter_draft', None)
     if marks is not None or choices is not None or reference_delta is not None:
-        attempt, _, units = _feedback_context(conn, ws, adapter, feedback_run_id, user_id=user_id, is_admin=is_admin)
+        attempt, preview, units = _feedback_context(conn, ws, adapter, feedback_run_id, user_id=user_id, is_admin=is_admin)
         feedback = ws.setdefault('feedback', {}).setdefault(attempt['run_id'], {'marks': [], 'changes': []})
         stale = _stale_feedback(attempt['run_id'], units, feedback)
         if marks is not None:
-            _save_marks(attempt['run_id'], units, feedback, marks, stale)
+            scope = getattr(adapter, 'feedback_scope', None)
+            if scope:
+                visible = scope(preview, units)
+                hidden = {mark['mark_id'] for mark in feedback['marks'] if mark['unit_id'] not in visible}
+                if any(mark['mark_id'] in hidden or mark['unit_id'] not in visible for mark in marks):
+                    raise forms.AuthoringFormError('workspace_result_changed', 409)
+            _save_marks(attempt['run_id'], units, feedback, marks, stale, object_scoped=bool(scope))
             stale = _stale_feedback(attempt['run_id'], units, feedback)
         if len(feedback['marks']) > 30 or any(not mark['text'].strip() for mark in feedback['marks']):
             raise forms.AuthoringFormError('workspace_mark_invalid')
@@ -227,7 +233,10 @@ def _advance(conn, root_id, key, preview, *, user_id, is_admin, reviewable=False
     if finish := getattr(adapter, 'finish_attempt', None):
         finish(ws, attempt)
     source = forms._owned(conn, attempt['source_draft_id'], user_id)
-    _write(conn, row, ws, form=adapter.editable_form(forms.parse_form(source['form_json'])))
+    form = adapter.editable_form(forms.parse_form(source['form_json']))
+    if restore := getattr(adapter, 'restore_draft_attachments', None):
+        form = restore(form, forms.parse_form(row['form_json']))
+    _write(conn, row, ws, form=form)
     conn.commit()
     return ws
 
@@ -307,7 +316,9 @@ def project_workspace(conn, row, *, user_id, is_admin, advance=True):
         if run_id not in views:
             feedback[run_id] = {'unavailable': True}
             continue
-        stale = _stale_feedback(run_id, views[run_id]['units'], saved)
+        units = views[run_id]['units']
+        saved = _readable_feedback(conn, adapter, authorized_previews[run_id], units, saved, run_id=run_id)
+        stale = _stale_feedback(run_id, units, saved)
         feedback[run_id] = dict(saved, stale_mark_ids=sorted(stale), changes=[
             change if change['mark_id'] not in stale else
             dict(mark_id=change['mark_id'], choice='skip' if change.get('choice') == 'skip' else None)
@@ -348,6 +359,32 @@ def project_workspace(conn, row, *, user_id, is_admin, advance=True):
         shape=ws['shape'], current=ws['current'], review_target=ws['review_target'], review_eligible=bool(ws.get('review_eligible')), attempts=attempts,
         feedback=feedback, views=views, comparison=comparison, current_published=published,
         current_previously_published=previously_published)
+
+
+def _readable_feedback(conn, adapter, preview, units, saved, *, run_id):
+    scope = getattr(adapter, 'feedback_scope', None)
+    if not scope:
+        return saved
+    visible = scope(preview, units)
+    marks = [mark for mark in saved.get('marks', []) if mark['unit_id'] in visible]
+    mark_ids = {mark['mark_id'] for mark in marks}
+    refs = saved.get('diagnosis_audit_refs', [])
+    if None not in visible and any(not ref.get('object_scoped') for ref in refs):
+        # Older diagnostic calls also received the parent trace. A mixed
+        # response can only be reused when that extra context was empty.
+        from app.services.authoring_trial_diagnose_service import run_digest
+
+        row = fetch_one(conn, 'SELECT agent_trace_json,trace_json,process_cleared_at FROM general_runs WHERE run_id=%s',
+                        (run_id,))
+        legacy_readable = bool(row is not None and not row['process_cleared_at'] and not run_digest(row))
+    else:
+        legacy_readable = True
+    authorized = [ref for ref in refs if set(ref['mark_ids']) <= mark_ids
+                  and (ref.get('object_scoped') or legacy_readable)]
+    withheld = {key for ref in refs if ref not in authorized for key in ref['mark_ids']}
+    return dict(saved, marks=marks, diagnosis_audit_refs=authorized,
+        changes=[change for change in saved.get('changes', [])
+                 if change['mark_id'] in mark_ids - withheld])
 
 
 def _attempt_for_run(ws, run_id):
@@ -410,7 +447,7 @@ def _stale_feedback(run_id, units, feedback):
     return stale
 
 
-def _save_marks(run_id, units, feedback, additions, stale):
+def _save_marks(run_id, units, feedback, additions, stale, *, object_scoped=False):
     rebound = {mark['mark_id'] for mark in additions} & stale
     previous = {mark['mark_id']: mark for mark in feedback['marks']}
     if any(mark['text'] != previous[mark['mark_id']]['text'] for mark in additions if mark['mark_id'] in rebound):
@@ -418,7 +455,12 @@ def _save_marks(run_id, units, feedback, additions, stale):
     updated = checked_marks(run_id, units, [mark for key, mark in previous.items() if key not in rebound], additions)
     by_id = {mark['mark_id']: mark for mark in updated}
     feedback['marks'] = [by_id.pop(key) for key in previous] + list(by_id.values())
-    feedback['changes'] = [change for change in feedback['changes'] if change['mark_id'] not in rebound]
+    discarded = set(rebound)
+    if object_scoped and rebound and 'diagnosis_audit_refs' in feedback:
+        refs = feedback['diagnosis_audit_refs']
+        feedback['diagnosis_audit_refs'] = [ref for ref in refs if rebound.isdisjoint(ref['mark_ids'])]
+        discarded.update(key for ref in refs if not rebound.isdisjoint(ref['mark_ids']) for key in ref['mark_ids'])
+    feedback['changes'] = [change for change in feedback['changes'] if change['mark_id'] not in discarded]
 
 
 def _set_choices(feedback, choices, *, stale=()):
@@ -456,6 +498,11 @@ def diagnose_feedback(conn, *, root_id, user_id, is_admin, expected_workspace_re
     selected = [m for m in feedback.get('marks', []) if m['mark_id'] in mark_ids]
     if len(selected) != len(set(mark_ids)) or len(mark_ids) != len(selected):
         raise forms.AuthoringFormError('workspace_mark_not_found', 409)
+    scope = getattr(adapter, 'feedback_scope', None)
+    if scope:
+        visible = scope(preview, units)
+        if any(mark['unit_id'] not in visible for mark in selected):
+            raise forms.AuthoringFormError('workspace_result_changed', 409)
     checked_marks(run_id, units, [], selected)
     existing = {change['mark_id'] for change in feedback['changes']}
     selected = [mark for mark in selected if mark['mark_id'] not in existing]
@@ -470,9 +517,10 @@ def diagnose_feedback(conn, *, root_id, user_id, is_admin, expected_workspace_re
     conn.commit()
     audit_source_id = f'general_authoring:trial_diagnosis:{root_id}:{uuid4().hex}'
     digest_preview = getattr(adapter, 'diagnostic_summary', None)
+    authorized_digest = digest_preview(preview) if digest_preview else None
     suggestions = diagnose_workspace(conn, user_id=user_id, run_id=run_id, is_admin=is_admin, original_text=text,
                                     marks=selected, units=units, audit_source_id=audit_source_id,
-                                    **({'authorized_digest': digest_preview(preview)} if digest_preview else {}))
+                                    **({'authorized_digest': authorized_digest} if digest_preview else {}))
     row, ws, adapter = _owned(conn, root_id, user_id, lock=True)
     _expect(ws, expected_workspace_revision)
     _, _, live_units = _feedback_context(conn, ws, adapter, run_id, user_id=user_id, is_admin=is_admin)
@@ -485,7 +533,8 @@ def diagnose_feedback(conn, *, root_id, user_id, is_admin, expected_workspace_re
         validate_edit_span=(lambda original, start, end: validator(original, base['shape'], start, end))
         if validator else None)
     feedback.setdefault('diagnosis_audit_refs', []).append(dict(source_id=audit_source_id,
-        base_version_id=base['version_id'], mark_ids=[mark['mark_id'] for mark in selected]))
+        base_version_id=base['version_id'], mark_ids=[mark['mark_id'] for mark in selected],
+        **({'object_scoped': True} if scope and authorized_digest == {} else {})))
     feedback['base_version_id'] = base['version_id']
     ws['active_attempt_key'] = None
     ws['workspace_revision'] += 1

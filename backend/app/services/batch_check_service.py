@@ -913,9 +913,68 @@ def batch_read_access(conn, run_id, user_id):
         return True, 'BATCH_PREPARATION_INCOMPLETE'
     from app.services.patient_record_run_context import load_user
     actor = load_user(conn, user_id)
-    if not all(item_record_readable(conn, item, actor, user_id) for item in store.items(conn, run_id)):
+    items = store.items(conn, run_id)
+    live = batch_result_binding(conn, run_id, user_id)
+    if ((live is not None and len(items) != len(marker['inputs']['encounters']))
+            or not all(record_result_access(conn, item, live, actor, user_id)[0] for item in items)):
         return True, 'BATCH_RECORD_ACCESS_DENIED'
     return True, None
+
+
+def batch_result_binding(conn, run_id, user_id):
+    """None is legacy; an empty binding is a hosted run with no readable source."""
+    from app.services import workspace_material_binding as bindings
+
+    run = bindings.saved_row(conn, run_id)
+    if not run or not bindings.requires_result_readback(run):
+        return None
+    try:
+        live = bindings.read_binding(conn, run, user_id=user_id)
+        if live and isinstance(live[3], dict) and isinstance(live[3].get('objects'), list):
+            return live
+    except (HTTPException, ValueError, OSError, TypeError, KeyError):
+        pass
+    return ()
+
+
+def record_result_access(conn, item, live, actor, user_id):
+    """Authorize one ledger object and resolve its original child on reuse."""
+    if live is None:
+        return item_record_readable(conn, item, actor, user_id), None
+    from app.services import workspace_material_binding as bindings
+    from app.services.workspace_workflow_result import read_reused_child, reuse_for
+
+    objects = live[3]['objects'] if live else []
+    index = item['item_index']
+    selected = objects[index] if 0 <= index < len(objects) else None
+    if not selected or selected['resource'] != {key: item[key] for key in ('encounter_id', 'version_id')}:
+        return False, None
+    try:
+        saved = loads_json(item.get('result_json'), {})
+        if not isinstance(saved, dict):
+            return False, None
+        reuse = saved.get('reuse')
+        child_id = item['child_run_id']
+        if reuse != reuse_for(live[2], selected['item_key']):
+            return False, None
+        if reuse:
+            if child_id or item['status'] != 'success':
+                return False, None
+            child = read_reused_child(conn, live[2], selected, reuse, user_id=user_id)
+            return bool(child and item_record_readable(conn, {**item, 'child_run_id': child['run_id']},
+                                                       actor, user_id)), child
+        if not child_id and item['status'] == 'success':
+            return False, None
+        if child_id:
+            child = bindings.saved_row(conn, child_id)
+            if not child or child['parent_run_id'] != live[2]['run_id']:
+                return False, None
+            claim = bindings.read_child_claim(conn, child, user_id=user_id)
+            if not claim or claim['object_key'] != selected['item_key']:
+                return False, None
+        return item_record_readable(conn, item, actor, user_id), None
+    except (HTTPException, ValueError, OSError, TypeError, KeyError):
+        return False, None
 
 
 def all_medications_not_applicable(report):
@@ -1107,38 +1166,13 @@ def summary(conn, run_id, *, user_id):
     items = store.items(conn, run_id)
     if len(items) != len(marker['inputs']['encounters']):
         raise HTTPException(409, 'BATCH_LEDGER_INCOMPLETE')
-    from app.services import workspace_material_binding as workspace_material
-    hosted = workspace_material.KEY in loads_json(row.get('options_json'), {})
-    authorized_objects = None
-    if hosted:
-        root = workspace_material.saved_row(conn, run_id)
-        live = workspace_material.read_binding(conn, root, user_id=user_id)
-        authorized_objects = live[3]['objects']
-        if len(authorized_objects) != len(items):
-            raise HTTPException(409, 'BATCH_LEDGER_INCOMPLETE')
-    from app.services.workspace_workflow_result import read_reused_child
+    live = batch_result_binding(conn, run_id, user_id)
+    hosted = live is not None
+    if live and len(live[3]['objects']) != len(items):
+        raise HTTPException(409, 'BATCH_LEDGER_INCOMPLETE')
     for item in items:
-        child = fetch_one(conn, 'SELECT run_id,parent_run_id,status,output,output_object_json,trace_json,skill_version_id,skill_version_snapshot_json,inputs_json,started_at,ended_at,duration_ms,author_result_json,options_json,cancel_requested_at FROM general_runs WHERE run_id=%s',
-                          (item['child_run_id'],)) if item['child_run_id'] else None
-        if child and child['parent_run_id'] != run_id:
-            raise HTTPException(409, 'BATCH_CHILD_IDENTITY_INVALID')
-        selected = authorized_objects[item['item_index']] if authorized_objects is not None else None
-        source_valid = not hosted or bool(selected and selected['resource'] == {
-            key: item[key] for key in ('encounter_id', 'version_id')})
-        reuse = loads_json(item.get('result_json'), {}).get('reuse') if hosted else None
-        if source_valid and reuse:
-            child = read_reused_child(conn, live[2], selected, reuse, user_id=user_id)
-            source_valid = child is not None
-            if child:
-                item = dict(item, child_run_id=child['run_id'])
-        elif hosted and source_valid and child:
-            child_row = workspace_material.saved_row(conn, child['run_id'])
-            try:
-                claim = workspace_material.read_child_claim(conn, child_row, user_id=user_id)
-                source_valid = claim and claim['object_key'] == selected['item_key']
-            except (HTTPException, ValueError, OSError, TypeError, KeyError):
-                source_valid = False
-        if not source_valid or not item_record_readable(conn, item, actor, user_id):
+        readable, reused_child = record_result_access(conn, item, live, actor, user_id)
+        if not readable:
             # Listed, never skipped; no child report, label or identity of that record.
             hidden = project_item({**item, 'status': 'failed'}, None, None, record_label='病历不可查看')
             hidden.update(execution_status=item['status'], error_code=RECORD_UNAVAILABLE_CODE,
@@ -1147,11 +1181,17 @@ def summary(conn, run_id, *, user_id):
                 hidden.update(encounter_id=None, version_id=None, child_run_id=None)
             projected.append(hidden)
             continue
+        if reused_child:
+            item = {**item, 'child_run_id': reused_child['run_id']}
+        child = reused_child or (fetch_one(conn, 'SELECT run_id,parent_run_id,status,output,output_object_json,trace_json,skill_version_id,skill_version_snapshot_json,inputs_json,started_at,ended_at,duration_ms,author_result_json,options_json,cancel_requested_at FROM general_runs WHERE run_id=%s',
+                          (item['child_run_id'],)) if item['child_run_id'] else None)
+        if child and not reused_child and child['parent_run_id'] != run_id:
+            raise HTTPException(409, 'BATCH_CHILD_IDENTITY_INVALID')
         identity = record_identity(conn, item['version_id'])
         projected.append(project_item(item, child, loads_json((child or {}).get('output_object_json'), None),
                                       record_label=identity['label']))
         projected[-1]['record_identity'] = identity
-        if reuse:
+        if reused_child:
             projected[-1].update(reused=True, retry_available=False)
         if projected[-1].get('decision'):
             from app.services.author_result_edits import run_edits

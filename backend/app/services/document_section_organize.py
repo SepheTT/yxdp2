@@ -284,11 +284,16 @@ def freeze_sections(conn, scope, *, page_gaps=None):
     return objects
 
 
+def column_declarations(text):
+    matches = re.findall(r'(?:栏目|列名|表头)\s*[：:]\s*([^。；;\n]+)', text)
+    return [[column.strip() for column in re.split(r'[、，,|｜]', value.strip().strip('[]【】'))]
+            for value in matches]
+
+
 def columns_from_text(text):
     """One explicit column declaration; reject ambiguous or malformed lists."""
-    matches = re.findall(r'(?:栏目|列名|表头)\s*[：:]\s*([^。；;\n]+)', text)
-    lists = [re.split(r'[、，,|｜]', value.strip().strip('[]【】')) for value in matches]
-    columns = [c.strip() for c in lists[0]] if len(lists) == 1 else None
+    lists = column_declarations(text)
+    columns = lists[0] if len(lists) == 1 else None
     return declared_columns({'authoring_meta_json': {'document_batch_intent': {'columns': columns}}})
 
 

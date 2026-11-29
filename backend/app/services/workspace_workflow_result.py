@@ -127,7 +127,14 @@ def reusable_objects(conn, run_id, selection, *, user_id):
 
 def _read_section(conn, row, *, parent_run_id, binding, item, user_id):
     saved = loads_json(row.get('result_json'), {}) or {}
-    if reuse := saved.get('reuse'):
+    if not isinstance(saved, dict):
+        return {}
+    reuse = saved.get('reuse')
+    if reuse != reuse_for(binding, item['item_key']):
+        return {}
+    if reuse:
+        if row['status'] != 'success' or row['child_run_id']:
+            return {}
         child = read_reused_child(conn, binding, item, reuse, user_id=user_id)
         if not child:
             return {}
@@ -174,16 +181,50 @@ def _sections_report(conn, run, binding, material, *, user_id):
             continue
         if row['item_key'] != item['item_key']:
             values.append(dict(item_index=index, status='failed', attempt=row['attempt'],
-                               safe_reason='本段结果无法核对'))
+                               safe_reason='本段结果无法核对', unavailable=True))
             continue
         captured = _read_section(conn, row, parent_run_id=run['run_id'], binding=binding, item=item, user_id=user_id)
-        status = 'failed' if row['status'] == 'success' and not captured else row['status']
+        unavailable = row['status'] == 'success' and not captured
+        status = 'failed' if unavailable else row['status']
         values.append(dict(**captured, item_index=row['item_index'], status=status, attempt=row['attempt'],
-            safe_reason='本段结果无法核对' if status == 'failed' else None))
+            safe_reason='本段结果无法核对' if status == 'failed' else None, unavailable=unavailable))
     report = sections.merge_results(objects, values, frozen_columns=marker['columns'], page_gaps=gaps)
+    for item, value in zip(report['sections'], values):
+        if value.get('unavailable'):
+            item['result_unavailable'] = True
     if 'original_object_count' in material:
         report['selection_coverage'] = dict(selected=len(objects), available=material['original_object_count'])
     return report
+
+
+def section_artifact_readable(conn, run_id, *, user_id):
+    """Saved bytes can contain every original result, including reused sections."""
+    run = bindings.saved_row(conn, run_id)
+    if not run:
+        return False
+    if not bindings.requires_result_readback(run):
+        return True  # The legacy section ACL has already been checked.
+    try:
+        _, _, binding, material = bindings.read_binding(conn, run, user_id=user_id)
+        objects = material['objects']
+        rows = ledger.profile_items(conn, run_id, profile=sections.PROFILE, node=sections.ITERATION_ID)
+        for row in rows:
+            index = row['item_index']
+            if not 0 <= index < len(objects):
+                return False
+            item = objects[index]
+            if row['item_key'] != item['item_key']:
+                return False
+            saved = loads_json(row.get('result_json'), {})
+            if not isinstance(saved, dict):
+                return False
+            if (row['status'] == 'success' or reuse_for(binding, item['item_key']) or saved.get('reuse')) and not _read_section(
+                    conn, row, parent_run_id=run_id, binding=binding, item=item, user_id=user_id):
+                return False
+        # A removed row must not grant access to a snapshot made before removal.
+        return len(rows) == len(objects)
+    except (HTTPException, ValueError, TypeError, KeyError, OSError):
+        return False
 
 
 def read_result(conn, run, binding, material, *, user_id):
@@ -213,17 +254,73 @@ def from_preview(preview):
     return None
 
 
+def has_unavailable_objects(preview):
+    packet = preview.get('workspace_result') or {}
+    report = packet.get('report') or {}
+    if packet.get('kind') == materials.SECTIONS:
+        return any(item.get('result_unavailable') for item in report.get('sections', []))
+    if packet.get('kind') == materials.RECORDS:
+        return any(not item.get('encounter_id') for item in report.get('items', []))
+    return False
+
+
+def _append_sources(lines, source_ids, sources):
+    for source in sources:
+        name = source.get('document_name') or source.get('document_id') or source.get('source_kind')
+        page = source.get('page_no')
+        quote = source.get('excerpt') or source.get('quote')
+        location = ' · '.join(str(part) for part in (name, f'第 {page} 页' if page else None, quote) if part)
+        if location:
+            lines.append(f'出处：{location}')
+        source_ids.append(digest({key: source[key] for key in (
+            'document_id', 'file_id', 'source_kind', 'chunk_id', 'page_no',
+            'start', 'end', 'quote', 'excerpt', 'record_evidence_status') if key in source}))
+
+
+def _section_units(report):
+    rows = {}
+    for row in report.get('rows', []):
+        for key in dict.fromkeys(origin['item_key'] for origin in row.get('origins', [])):
+            rows.setdefault(key, []).append(row)
+    for item in report.get('sections', []):
+        if item.get('result_unavailable'):
+            continue
+        lines = [f"第 {item['section_index']} 段 · 整理 · {item['row_count']} 行"]
+        lines.extend(text for text in (item.get('notice'), item.get('no_entries_reason')) if text)
+        source_ids = []
+        for row in rows.get(item['item_key'], []):
+            lines.append(' · '.join(f"{column}：{row['cells'].get(column, '')}" for column in report['columns']))
+            lines.extend(row.get('review_reasons') or [])
+            _append_sources(lines, source_ids, row.get('basis') or [])
+        yield unit_id(materials.SECTIONS, item['item_key']), '\n'.join(lines), source_ids
+
+
+def _record_units(report):
+    for item in report.get('items', []):
+        if not item.get('encounter_id'):
+            continue
+        count = item.get('issue_count')
+        lines = [f"第 {item['item_index'] + 1} 份 · 检查 · "
+                 + (item.get('safe_reason') or ('问题数未知' if count is None else f'{count} 个问题'))]
+        source_ids = []
+        conclusion = item.get('effective_conclusion') or (item.get('decision') or {}).get('conclusion') or {}
+        lines.extend(text for text in [conclusion.get('label'), *item.get('summary_notes', [])] if text)
+        for issue in item.get('issues', []):
+            lines.extend(issue[key] for key in ('problem', 'trigger', 'reasoning', 'recommendation') if issue.get(key))
+            _append_sources(lines, source_ids, issue.get('original_sources') or [])
+        for check in item.get('check_items', []):
+            if check.get('conclusion_code') in ('manual_required', 'not_checked'):
+                lines.extend(check[key] for key in ('check_label', 'conclusion', 'reason') if check.get(key))
+                _append_sources(lines, source_ids, check.get('basis') or [])
+        item_key = digest({key: item[key] for key in ('encounter_id', 'version_id')})
+        yield unit_id(materials.RECORDS, item_key), '\n'.join(lines), source_ids
+
+
 def preview_units(preview):
     packet = preview.get('workspace_result') or {}
     report = packet.get('report') or {}
     if packet.get('kind') == materials.SECTIONS:
-        return [(unit_id(materials.SECTIONS, item['item_key']),
-                 f"第 {item['section_index']} 段 · 整理 · {item['row_count']} 行"
-                 + (f" · {item['notice']}" if item.get('notice') else ''), [])
-                for item in report.get('sections', [])]
+        return list(_section_units(report))
     if packet.get('kind') == materials.RECORDS:
-        return [(unit_id(materials.RECORDS, digest({'encounter_id': item['encounter_id'], 'version_id': item['version_id']})),
-                 f"第 {item['item_index'] + 1} 份 · 检查 · "
-                 + (item.get('safe_reason') or f"{item.get('issue_count') or 0} 个问题"), [])
-                for item in report.get('items', []) if item.get('encounter_id')]
+        return list(_record_units(report))
     return []

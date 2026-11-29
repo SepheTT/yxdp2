@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { LibraryMaterialPicker } from "@/components/skill-editor/LibraryMaterialPicker";
 import { DocumentSectionResult } from "@/components/skill-run/DocumentSectionResult";
 import { RecordItemReport } from "@/components/skill-run/BatchCheckSummary";
@@ -9,8 +9,10 @@ import { RecordPicker, type SelectedRecord } from "@/components/skill-run/Record
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { downloadBatchCheck, downloadTableReview, type AuthoringWorkspace, type SavedVersionPreviewDetail } from "@/lib/api";
+import { downloadBatchCheck, downloadTableReview, getLibraryFile,
+  type AuthoringWorkspace, type LibraryFile, type SavedVersionPreviewDetail } from "@/lib/api";
 import { downloadBlob } from "@/lib/artifact-export";
+import { libraryMaterialIssue } from "@/lib/library-material";
 import type { WorkspaceUi, WorkspaceConfigurationProps, MaterialPickerProps } from "./workspace-ui";
 import type { WorkspaceComparisonProps } from "./WorkspaceComparison";
 
@@ -32,6 +34,7 @@ type WorkflowDetails = {
 };
 
 const emptyRecords: SelectedRecord[] = [];
+const pdfExtensions = [".pdf"];
 
 function details(workspace?: AuthoringWorkspace) {
   return (workspace?.adapter_view || {}) as WorkflowDetails;
@@ -94,11 +97,28 @@ function Picker({ open, onClose, onSelect, draft, slot, action }: MaterialPicker
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [candidates, setCandidates] = useState<LibraryFile[]>([]);
+  const form = draft?.form;
+  const attachmentKey = data.kind === "document_parts" && !draft?.workspace?.current
+    && slot === "primary" && form?.mode === "ability"
+    ? [...new Set([...form.basis_file_ids, ...form.assets.map(asset => asset.file_id)])].join(",") : "";
+
+  useEffect(() => {
+    if (!open || !attachmentKey) return;
+    let active = true;
+    setCandidates([]);
+    void Promise.all(attachmentKey.split(",").map(id => getLibraryFile(id).catch(() => null))).then(files => {
+      if (active) setCandidates(files.filter((file): file is LibraryFile => !!file && !libraryMaterialIssue(file, pdfExtensions)));
+    });
+    return () => { active = false; };
+  }, [open, attachmentKey]);
 
   function close() {
     setInspected(undefined);
     setSelectedKeys([]);
     setError("");
+    setLibraryOpen(false);
     onClose();
   }
 
@@ -127,7 +147,8 @@ function Picker({ open, onClose, onSelect, draft, slot, action }: MaterialPicker
         ? await action<Material>("inspect_workflow_material", args) : inspected.selection;
       if (!selection) throw new Error("missing material");
       const value = await action<{ material_id: string; material_revision: string }>("confirm_workflow_material",
-        { ...args, selection_digest: selection.selection_digest, slot });
+        { ...args, selection_digest: selection.selection_digest, slot,
+          ...(attachmentKey ? { confirm_attachment_roles: true } : {}) });
       if (value) onSelect({ id: value.material_id, revision: value.material_revision, label: inspected.label });
       close();
     } catch { setError("资料发生变化，请重新选择。"); }
@@ -150,15 +171,25 @@ function Picker({ open, onClose, onSelect, draft, slot, action }: MaterialPicker
           }} />}{object.pages ? [object.section_path?.join(" / "), `第 ${object.pages.join("、")} 页`].filter(Boolean).join(" · ")
           : `第 ${object.position || index + 1} 份病历`}</li>)}</ol>
       {inspected.selection.page_gaps.map(gap => <p className="text-sm" key={gap.page_no}>{gap.notice}</p>)}
+      {attachmentKey && <p className="text-sm">本次只用所选 PDF 作为主资料。其余参考资料和示例留在草稿中。</p>}
       <Button disabled={busy || data.kind === "document_parts" && inspected.selection.objects.length > 0 && !selectedKeys.length}
-        onClick={() => void confirm()}>确认清单</Button>
+        onClick={() => void confirm()}>{attachmentKey ? "确认资料用途和试跑范围" : "确认清单"}</Button>
     </>}
     {busy && <p role="status">正在核对试用资料…</p>}
     {error && <p role="alert">{error}</p>}
     <Button variant="ghost" disabled={busy} onClick={close}>返回</Button>
   </Card>;
-  if (data.kind === "document_parts") return <LibraryMaterialPicker open={open} onClose={close}
-    onSelect={file => void inspect({ file_id: file.file_id }, file.original_name)} />;
+  if (data.kind === "document_parts") {
+    if (attachmentKey && !libraryOpen) return <Card className="space-y-2 p-4">
+      <p>从随附资料或资料库选一份 PDF 作为主资料。</p>
+      {candidates.map(file => <Button key={file.file_id} variant="outline"
+        onClick={() => void inspect({ file_id: file.file_id }, file.original_name)}>{file.original_name}</Button>)}
+      <Button variant="outline" onClick={() => setLibraryOpen(true)}>从资料库选 PDF</Button>
+      <Button variant="ghost" onClick={close}>返回</Button>
+    </Card>;
+    return <LibraryMaterialPicker open={open} onClose={close} extensions={pdfExtensions} closeOnSelect={false}
+      onSelect={file => void inspect({ file_id: file.file_id }, file.original_name)} />;
+  }
   if (!data.requirements?.skill_id) return <Card className="space-y-2 p-4">
     <p>先确认每份病历执行的技能，再选病历。</p><Button variant="ghost" onClick={close}>返回</Button>
   </Card>;
@@ -207,7 +238,8 @@ function Comparison({ comparison, views }: WorkspaceComparisonProps) {
     <div className="grid grid-cols-2 gap-3 pt-3">
       <strong>改前</strong><strong>改后</strong>
       {[...new Set([...before.keys(), ...after.keys()])].map(key => <div className="contents" key={key}>
-        <p>{before.get(key) || "当时未交付"}</p><p>{after.get(key) || "本次未交付"}</p>
+        <p className="whitespace-pre-wrap break-words">{before.get(key) || "当时未交付"}</p>
+        <p className="whitespace-pre-wrap break-words">{after.get(key) || "本次未交付"}</p>
       </div>)}
     </div>
   </details>;
@@ -223,6 +255,7 @@ export const workflowWorkspaceUi: WorkspaceUi = {
   ready: workspace => Boolean(details(workspace).requirements),
   revision: () => undefined,
   showRevisionImpact: true,
+  showRevisionReferences: false,
   retryMarked: true,
   Picker,
   Configuration,

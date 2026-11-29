@@ -299,9 +299,11 @@ def project_preview(run_id, preview):
 def compare_results(before, after):
     left = {unit['unit_id']: unit for unit in before}
     right = {unit['unit_id']: unit for unit in after}
-    rows = [dict(before=[key] if key in left else [], after=[key] if key in right else [],
-        changed=(left.get(key) or {}).get('text') != (right.get(key) or {}).get('text'))
-        for key in dict.fromkeys([*right, *left])]
+    rows = []
+    for key in dict.fromkeys([*right, *left]):
+        a, b = left.get(key, {}), right.get(key, {})
+        rows.append(dict(before=[key] if a else [], after=[key] if b else [],
+            changed=any(a.get(field) != b.get(field) for field in ('text', 'source_ids'))))
     return [dict(key='body', rows=rows)]
 
 

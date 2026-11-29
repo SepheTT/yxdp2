@@ -152,6 +152,8 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
       const messages: Record<string, string> = {
         workspace_diagnosis_unavailable: "暂时没能给出修改建议。标记已保存，可再次查看建议。",
         workspace_result_changed: "试跑结果有变化。请重新确认受影响的位置，其他已选改动仍然保留。",
+        workspace_workflow_columns_need_confirmation: "这次改动涉及结果栏目。请保留已确认的栏目，或用新栏目新建工作说明并确认后试跑。",
+        workspace_workflow_attachment_roles_required: "请重新选择主 PDF，并确认随附资料的用途。",
         workspace_writes_disabled: "新建方式暂时暂停。已保存的试跑结果仍可查看。",
       };
       const detail = reason instanceof ApiRequestError && reason.raw_detail;
@@ -241,11 +243,10 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
     window.location.assign(`/skill-studio/create?entry=legacy&draft_id=${encodeURIComponent(generalDraft.form_draft_id)}&returnTo=${encodeURIComponent(returnTo)}`);
   }
 
-  const oldSectionDraft = workspace?.adapter_key === "document-file" &&
-    (workspace.adapter_view as { suggestion?: { granularity?: string } })?.suggestion?.granularity === "parts_then_merge";
-  const sectionDraftRequest = useRef<string>();
-  async function reopenSectionDraft() {
-    const next = await createAuthoringWorkspace(sectionDraftRequest.current ??= crypto.randomUUID(), null,
+  const copyToNew = workspace && ui?.shouldCopyToNew?.(workspace);
+  const copyDraftRequest = useRef<string>();
+  async function copyDraft() {
+    const next = await createAuthoringWorkspace(copyDraftRequest.current ??= crypto.randomUUID(), null,
       { ...blank, name: form.name, assets: form.assets, basis_file_ids: form.basis_file_ids,
         authoring_entry: { original_text: text, route: null } });
     window.location.assign(`/skill-studio/create?draft_id=${encodeURIComponent(next.form_draft_id)}&returnTo=${encodeURIComponent(returnTo)}`);
@@ -521,11 +522,11 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
           : <Link className="inline-block text-sm text-muted-foreground underline" href={`/skill-studio/create?entry=legacy&returnTo=${encodeURIComponent(returnTo)}`}>用原来的方式创建</Link>)}
       </Card>}
       {workspace?.adapter_key && !ui && <p>这种草稿暂时无法在这里试跑，原话已保存。</p>}
-      {oldSectionDraft && <Card className="space-y-3 p-5">
+      {copyToNew && <Card className="space-y-3 p-5">
         <p className="whitespace-pre-wrap">{text}</p>
-        <Button disabled={busy || !canWrite} onClick={() => void action(reopenSectionDraft)}>复制工作说明去新建</Button>
+        <Button disabled={busy || !canWrite} onClick={() => void action(copyDraft)}>复制工作说明去新建</Button>
       </Card>}
-      {!oldSectionDraft && step === "materials" && Configuration && draft && workspace && ui && <Card className="space-y-4 p-5">
+      {!copyToNew && step === "materials" && Configuration && draft && workspace && ui && <Card className="space-y-4 p-5">
         <h2 className="text-lg font-semibold">{pendingRevision ? "核对这批改动" : "这次拿什么试"}</h2>
         {(!ui.configOwnsMaterial || materialVersion && !ui.configOwnsSwap) && !pendingRevision && <div className="flex items-center gap-2">
           <Button variant="outline" disabled={busy || !canWrite} onClick={() => setPicker("primary")}>
@@ -614,17 +615,20 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
               </details>)}
           </div> : null}
           {revisionBaseVersion && <>
-            <label className="block text-sm">补参考资料 <input aria-label="补参考资料" type="file" multiple disabled={busy || !canWrite}
-              onChange={event => void action(() => addReference(event.target.files))} /></label>
-            <Button variant="outline" disabled={busy || !canWrite} onClick={() => setReferencePicker(true)}>从资料库补充</Button>
-            {referenceList}
-            {!!(feedback?.reference_delta?.add_file_ids.length || feedback?.reference_delta?.remove_file_ids.length) &&
-              <p className="text-sm">本次参考资料改动已保存。</p>}
+            {ui?.showRevisionReferences !== false && <>
+              <label className="block text-sm">补参考资料 <input aria-label="补参考资料" type="file" multiple disabled={busy || !canWrite}
+                onChange={event => void action(() => addReference(event.target.files))} /></label>
+              <Button variant="outline" disabled={busy || !canWrite} onClick={() => setReferencePicker(true)}>从资料库补充</Button>
+              {referenceList}
+              {!!(feedback?.reference_delta?.add_file_ids.length || feedback?.reference_delta?.remove_file_ids.length) &&
+                <p className="text-sm">本次参考资料改动已保存。</p>}
+            </>}
             {revisionImpact?.runId === shownRun && revisionImpact?.revision === workspace?.workspace_revision &&
               <p role="status" className="text-sm">{revisionImpact.message}</p>}
             {ui?.retryMarked && feedback?.marks?.length && !feedback.changes?.length && !feedback.reference_delta ?
               <Button disabled={busy || !canWrite || Boolean(feedback.stale_mark_ids?.length)}
-                onClick={() => void action(revise)}>{revisionImpact?.revision === workspace?.workspace_revision ? "确认重跑" : "核对标记项重跑范围"}</Button> :
+                onClick={() => void action(revise)}>{revisionImpact?.revision === workspace?.workspace_revision ? "确认重跑"
+                  : feedback.marks.some(mark => mark.unit_id === null) ? "核对全部重跑范围" : "核对标记项重跑范围"}</Button> :
               <Button disabled={busy || !canWrite || (!feedback?.reference_delta && !feedback?.changes?.some(change => change.choice && change.choice !== "skip"))
                 || Boolean(feedback?.marks?.some(mark => !feedback.changes?.find(change => change.mark_id === mark.mark_id)?.choice))}
                 onClick={() => void action(revise)}>{ui?.revisionAction || ui?.showRevisionImpact && revisionImpact?.revision !== workspace?.workspace_revision ? "核对这批改动" : "确认这批改动，再试一次"}</Button>}
