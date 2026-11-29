@@ -51,6 +51,7 @@ export default function SkillTrialPage({ params: { skillId, runId } }: { params:
   const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState<{
     identity: string; attempt: number; report: SavedVersionPreviewDetail | null; recordTrial?: boolean;
+    isPublished?: boolean; wasPublished?: boolean;
   } | null>(null);
 
   useEffect(() => {
@@ -64,7 +65,8 @@ export default function SkillTrialPage({ params: { skillId, runId } }: { params:
           && report.skill_version_id === versionId && report.run_purpose === "studio_eval";
         const fields = version?.input_schema?.fields;
         const recordTrial = Array.isArray(fields) && fields.some(field => field?.type === "encounter");
-        setLoaded({ identity, attempt, report: matches ? report : null, recordTrial });
+        setLoaded({ identity, attempt, report: matches ? report : null, recordTrial,
+          isPublished: Boolean(version?.is_published), wasPublished: Boolean(version?.published_version_number) });
       })
       .catch(() => {
         if (!abort.signal.aborted) setLoaded({ identity, attempt, report: null });
@@ -99,7 +101,9 @@ export default function SkillTrialPage({ params: { skillId, runId } }: { params:
       </>}
       {!loading && versionId && (fromQueue || (report && current?.recordTrial)) && <EncounterTrialReview
         key={identity} skillId={skillId} versionId={versionId} runId={runId}
-        exactReport={report ?? null} disabled={readOnly || user?.role !== "admin"} />}
+        exactReport={report ?? null} disabled={readOnly || user?.role !== "admin"}
+        workspacePublish={Boolean(report?.workspace_attempt) && (!current?.wasPublished || current.isPublished)}
+        isPublished={current?.isPublished} />}
     </Main>
   </>;
 }

@@ -32,6 +32,28 @@ class WritingCompileContracts(unittest.TestCase):
                 self.assertEqual([s.title for s in writing.declaration(version, complete=True).sections], list(titles))
                 self.assertEqual(config['writing_section_requirements'], spec['writing_section_requirements'])
 
+    def test_writing_catalog_does_not_require_the_unused_admin_trial_block(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        from app.core.config import get_settings
+        from app.services.material_blocks.contracts import validate_plan
+        from app.services.material_blocks.templates import ADMISSION_ORIGINAL
+        from app.services import runtime_capability_catalog_service as capability
+
+        candidate = self.candidate(('写作说明',))
+        spec = candidate['skill_spec']
+        self.assertEqual(spec['material_plan']['blocks'], [])
+        settings = replace(get_settings(), feature_general_engine=True, deep_agent_tool_runtime_enabled=True)
+        with patch.object(capability, 'get_settings', return_value=settings):
+            catalog = capability.build_runtime_capability_catalog(role='member', include_resources=False)
+        self.assertEqual(capability.validate_catalog_selection(candidate, catalog), [])
+        plan = spec['material_plan']
+        without_scope = {key: value for key, value in plan.items() if key != 'reading_scope'}
+        with self.assertRaisesRegex(ValueError, 'material_plan_invalid:blocks'):
+            validate_plan(without_scope, spec['input_schema'])
+        plan['blocks'].append(deepcopy(ADMISSION_ORIGINAL))
+        self.assertIn('material_block_unavailable:record.original_pages', capability.validate_catalog_selection(candidate, catalog))
+
     def test_runtime_owner_rejects_incomplete_or_check_shaped_writing(self):
         spec = entry.writing_declarations(confirmed(writing_form()))
         config = {key: deepcopy(spec[key]) for key in entry.WRITING_FIELDS if key in spec}

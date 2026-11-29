@@ -301,6 +301,7 @@ class Settings:
     im_report_strict_mode: bool
     # Skill Studio
     feature_skill_studio: bool
+    feature_authoring_workspace_writes: bool
     studio_token_secret: str
     studio_file_limit: bool  # enforce max file count per AI Create request
     studio_file_role_gate: bool  # enforce confirmed file_roles match current file_ids
@@ -971,6 +972,7 @@ def _get_settings_cached() -> Settings:
         skill_market_github_sources=os.getenv("SKILL_MARKET_GITHUB_SOURCES", "").strip(),
         github_token=os.getenv("GITHUB_TOKEN", "").strip(),
         feature_skill_studio=os.getenv("FEATURE_SKILL_STUDIO", "false").lower() in {"1", "true", "yes", "on"},
+        feature_authoring_workspace_writes=os.getenv("FEATURE_AUTHORING_WORKSPACE_WRITES", "true").lower() in {"1", "true", "yes", "on"},
         studio_token_secret=os.getenv("STUDIO_TOKEN_SECRET", "").strip() or os.getenv("MCP_HMAC_SECRET", "").strip(),
         studio_file_limit=os.getenv("STUDIO_FILE_LIMIT", "false").lower() in {"1", "true", "yes", "on"},
         studio_file_role_gate=os.getenv("STUDIO_FILE_ROLE_GATE", "false").lower() in {"1", "true", "yes", "on"},

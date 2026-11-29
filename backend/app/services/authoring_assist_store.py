@@ -28,6 +28,10 @@ def item_key(*parts) -> str:
     return hashlib.sha256(json.dumps(exact, ensure_ascii=False).encode()).hexdigest()[:16]
 
 
+def public_assist(assist):
+    return {key: value for key, value in assist.items() if key not in ('workspace', 'workspace_source')}
+
+
 def _update(conn, form_draft_id: str, user_id: str, change) -> dict:
     from app.services import authoring_form_service as forms
     row = forms._owned(conn, form_draft_id, user_id, for_update=True)
@@ -39,7 +43,7 @@ def _update(conn, form_draft_id: str, user_id: str, change) -> dict:
     saved = fetch_one(conn, '''UPDATE authoring_form_drafts SET assist_json=%s, updated_at=now()
         WHERE form_draft_id=%s RETURNING assist_json''', (Jsonb(assist), form_draft_id))
     conn.commit()
-    return saved['assist_json']
+    return public_assist(saved['assist_json'])
 
 
 def save_review(conn, *, form_draft_id, user_id, revision, review) -> dict | None:

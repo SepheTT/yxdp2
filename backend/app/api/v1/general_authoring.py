@@ -54,6 +54,7 @@ from app.schemas.authoring_form import (AdoptRecordQuestionnaireRequest, CreateA
     PrepareAuthoringFormRequest, GenerateAuthoringFormRequest, WorkflowReturnContextRequest, CompleteWorkflowReturnRequest,
     BeginAuthoringFormAnalysisRequest, AnalyzeAuthoringFormTargetRequest, DraftFormFromTextRequest, DraftLightFromTextRequest,
     SaveBridgeRequest, StartBridgeGenerationRequest, PreviewBridgeRequest, SuggestBridgeReferencesRequest, SuggestBridgeMaterialsRequest, SuggestBridgeTargetsRequest)
+from app.schemas.authoring_workspace import WorkspaceCreate, WorkspaceDiagnosis, WorkspaceRun, WorkspaceUpdate
 from app.schemas.authoring_writing import INVALID_WRITING_SOURCE_PRIORITIES
 from app.services import authoring_form_compile_service as form_compile
 from app.services import authoring_form_describe_service as form_describe
@@ -198,6 +199,42 @@ def create_form_endpoint(payload: CreateAuthoringFormRequest, conn=Depends(get_d
                       create_request_id=str(payload.create_request_id), form=payload.form,
                       authoring_flow=payload.authoring_flow,
                       is_admin=current_user.role == "admin")
+
+
+@router.post('/forms/workspaces')
+def create_workspace_endpoint(payload: WorkspaceCreate, conn=Depends(get_db),
+                              current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.authoring_workspace_service import create_workspace
+    return _form_call(create_workspace, conn, current_user, create_request_id=str(payload.create_request_id),
+                      adapter_key=payload.adapter_key, form=payload.form, is_admin=current_user.is_admin)
+
+
+@router.put('/forms/{form_draft_id}/workspace')
+def update_workspace_endpoint(form_draft_id: UUID, payload: WorkspaceUpdate, conn=Depends(get_db),
+                              current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.authoring_workspace_service import update_workspace
+    args = payload.model_dump(mode='json', exclude={'form'}, exclude_unset=True)
+    return _form_call(update_workspace, conn, current_user, root_id=str(form_draft_id),
+                      form=payload.form, is_admin=current_user.is_admin, **args)
+
+
+@router.post('/forms/{form_draft_id}/workspace/runs')
+async def run_workspace_endpoint(form_draft_id: UUID, payload: WorkspaceRun, conn=Depends(get_db),
+                                 current_user: CurrentUser = Depends(require_role('member'))):
+    from app.api.v1.skill_test import _require_saved_version_preview, _saved_version_preview_headers
+    from app.services.authoring_workspace_service import start_attempt
+    _require_saved_version_preview()
+    try:
+        response, run_id = await start_attempt(conn, root_id=str(form_draft_id), actor=current_user,
+                                               **payload.model_dump(mode='json'))
+    except forms.AuthoringFormError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        _raise_session_error(exc)
+    return response if response is not None else JSONResponse(ok({'run_id': run_id}),
+                                                    headers=_saved_version_preview_headers(run_id))
 
 
 @router.get("/forms")
@@ -401,8 +438,12 @@ class TrialDiagnoseRequest(BaseModel):
 
 
 @router.post('/forms/{form_draft_id}/trial-diagnose')
-def trial_diagnose_endpoint(form_draft_id: UUID, payload: TrialDiagnoseRequest, conn=Depends(get_db),
+def trial_diagnose_endpoint(form_draft_id: UUID, payload: TrialDiagnoseRequest | WorkspaceDiagnosis, conn=Depends(get_db),
                             current_user: CurrentUser = Depends(require_role('member'))):
+    if isinstance(payload, WorkspaceDiagnosis):
+        from app.services.authoring_workspace_service import diagnose_feedback
+        return _form_call(diagnose_feedback, conn, current_user, root_id=str(form_draft_id),
+                          is_admin=current_user.is_admin, **payload.model_dump(mode='json'))
     # Advice only: names a likely cause and a change; the author decides and reruns.
     from app.services import authoring_trial_diagnose_service as diagnosis
     return _form_call(diagnosis.diagnose, conn, current_user, form_draft_id=str(form_draft_id), run_id=payload.run_id,

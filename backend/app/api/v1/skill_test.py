@@ -313,6 +313,10 @@ def _project_saved_version_preview(
         if str(error).startswith('SUPPLEMENT_'):
             raise HTTPException(403, error)
         raise HTTPException(404, 'Preview run not found')
+    from app.services.authoring_workspace_identity import preview_attempt
+    workspace_attempt = preview_attempt(conn, row)
+    if workspace_attempt is False:
+        raise HTTPException(404, 'Preview run not found')
     from app.services.packet_result_recovery_service import schedule_terminal_packet_recovery, recovery_notice, project_target_terminal_read
     from app.services.author_result_edits import result_hash
     saved_report = loads_json(row.get('output_object_json'), None)
@@ -350,6 +354,8 @@ def _project_saved_version_preview(
         "cancel_requested_at": row.get("cancel_requested_at"),
         "trace_version": trace_version,
     }
+    if workspace_attempt is not None:
+        payload['workspace_attempt'] = workspace_attempt
     if notice := recovery_notice(row):
         payload['warnings'].append(notice)
     from app.services.packet_v2_progress import read_progress
@@ -702,6 +708,10 @@ async def api_preview_saved_version(
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("member")),
 ):
+    return await start_saved_version_preview(conn, skill_id, version_id, req, current_user=current_user)
+
+
+async def start_saved_version_preview(conn, skill_id, version_id, req, *, current_user, reserved_run_id=None, expected_material_revision=None):
     from app.services.skill_run_service import stream_skill_run, validate_inputs
 
     skill = fetch_one(
@@ -724,6 +734,14 @@ async def api_preview_saved_version(
     )
     if not version:
         raise HTTPException(status_code=404, detail="Skill version not found")
+    from app.services.skill_reference_scope_service import is_workspace_version
+    if is_workspace_version(version):
+        from app.services.authoring_form_service import AuthoringFormError
+        from app.services.authoring_workspace_service import require_workspace_writes
+        try:
+            require_workspace_writes()
+        except AuthoringFormError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     # Studio-only host snapshot. Never trust a client-supplied historical identity.
     from app.services import decision_trial_authoring_service as decision_trials
     options = dict(req.runtime_options or {})
@@ -763,6 +781,8 @@ async def api_preview_saved_version(
             runtime_options=req.runtime_options,
             lifecycle_enforcement="allow_non_active",
             run_purpose="studio_eval",
+            **({"reserved_run_id": reserved_run_id, "expected_material_revision": expected_material_revision}
+               if reserved_run_id else {}),
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

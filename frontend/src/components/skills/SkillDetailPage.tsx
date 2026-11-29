@@ -44,6 +44,8 @@ const message = (error: unknown) => error instanceof ApiRequestError
   ? error.message
   : "暂时无法加载，请稍后重试。";
 const versionState = (version: SkillVersion) => version.is_published ? "当前发布" : (version.published_version_number || version.snapshot_digest || version.published_at) ? "历史发布" : "草稿";
+const workspaceVersion = (version?: SkillVersion | null) =>
+  Boolean((version?.authoring_meta?.form_source as { workspace_root_id?: string } | undefined)?.workspace_root_id);
 const date = (value: string) => new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" });
 
 function versionDisplay(item: SkillVersion, config?: SkillRunConfigV2 | null) {
@@ -402,7 +404,8 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
               {version.is_published && <label className="flex items-center gap-2"><input type="checkbox" aria-label="对话自动选用" checked={Boolean(version.default_agent_auto_select_enabled)}
                 disabled={user?.role !== "admin" || releaseBusy || (!version.default_agent_auto_select_enabled && !version.default_agent_auto_select_eligible)}
                 onChange={event => void changeRelease("auto", event.target.checked)} />对话自动选用</label>}
-              {!version.is_published && version.snapshot_digest && <div className="flex flex-wrap items-center gap-2">
+              {!version.is_published && version.snapshot_digest
+                && (isAdmin || !(workspaceVersion(version) || workspaceVersion(publishedVersion))) && <div className="flex flex-wrap items-center gap-2">
                 <input aria-label="回滚原因" placeholder="回滚原因（选填）" className="rounded border p-2 text-sm" value={rollbackReason} onChange={event => setRollbackReason(event.target.value)} />
                 <p className="text-xs text-muted-foreground">回滚会同时恢复该版的依据资料。无可验证资料快照的旧版需创建草稿、确认资料并重新试跑发布。</p>
                 <Button variant="outline" disabled={releaseBusy} onClick={() => { if (window.confirm(`确定回滚到${versionDisplay(version, usageConfig) ?? "该历史版本"}并恢复该版依据资料？`)) void changeRelease("rollback"); }}>回滚到此版本</Button>

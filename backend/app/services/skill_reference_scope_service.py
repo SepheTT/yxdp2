@@ -203,10 +203,22 @@ def validate_members(conn, members, *, user_id, is_admin):
     return unavailable
 
 
-def build_candidate(conn, *, skill_id, file_ids, source, user_id, is_admin, base=None):
+def readiness_identity(conn, members):
+    """Track whether an already selected reference has a different read generation."""
+    identity = {}
+    for item in members:
+        if item['enabled']:
+            row = _document(conn, item['doc_id'])
+            identity[item['file_id']] = digest([row.get(key) for key in (
+                'active_parse_run_id', 'active_retrieval_projection_id', 'active_projection_hash',
+                'is_searchable', 'index_status')])
+    return identity
+
+
+def build_candidate(conn, *, skill_id, file_ids, source, user_id, is_admin, base=None, inherited_members=None):
     from app.services.general_authoring_service import _resolve_resources
     base = deepcopy(base or baseline(conn, skill_id))
-    old = {m['file_id']: m for m in base['members']}
+    old = {m['file_id']: m for m in (base['members'] if inherited_members is None else inherited_members)}
     if any(m['enabled'] and not m['file_id'] for m in base['members']):
         raise ValueError('reference_file_mapping_unavailable')
     resolved = _resolve_resources(conn, resources=[dict(file_id=f, role='reference') for f in dict.fromkeys(file_ids)],
@@ -218,10 +230,17 @@ def build_candidate(conn, *, skill_id, file_ids, source, user_id, is_admin, base
         if conflict:
             raise ValueError('basis_bound_with_other_role')
         prior = old.get(r['file_id']) or {}
-        members.append(member(conn, r['doc_id'], binding_scope=prior.get('binding_scope', 'specific_skill'),
-            priority=prior.get('priority', 0)))
+        if inherited_members is not None and prior:
+            if str(r['doc_id']) != prior['doc_id']:
+                raise ValueError('workspace_reference_changed')
+            members.append(prior)
+        else:
+            members.append(member(conn, r['doc_id'], binding_scope=prior.get('binding_scope', 'specific_skill'),
+                priority=prior.get('priority', 0)))
     members = canonical(members)
-    validate_members(conn, members, user_id=user_id, is_admin=is_admin)
+    gaps = validate_members(conn, members, user_id=user_id, is_admin=is_admin)
+    if inherited_members is not None and gaps:
+        raise ValueError('workspace_reference_changed')
     return dict(schema_version=SCHEMA, members=members, hash=scope_hash(members),
         baseline=base, source=deepcopy(source))
 
@@ -243,6 +262,22 @@ def published_basis(version):
             or value.get('hash') != scope_hash(value.get('members', []))):
         raise ValueError('reference_basis_malformed')
     return value
+
+
+def is_workspace_version(version):
+    return bool((meta(version).get('form_source') or {}).get('workspace_root_id'))
+
+
+def require_workspace_publication(version):
+    if not is_workspace_version(version):
+        return
+    from app.services.skill_snapshot_service import get_version_publication_date
+
+    # A copied draft can inherit metadata, and a failed publish can leave a
+    # manifest on disk. Require both the committed row and the exact manifest.
+    if (published_basis(version) is None or not version.get('snapshot_path') or not version.get('snapshot_digest')
+            or not get_version_publication_date(version['skill_id'], version['skill_version_id'])):
+        raise ValueError('workspace_rollback_requires_publication')
 
 
 def _trial_basis(version):
@@ -395,32 +430,52 @@ def freeze(conn, *, skill_id, version, user_id, is_admin, run_purpose, options, 
     return docs, None
 
 
+def _frozen_trial_basis(conn, run):
+    options = loads_json(run.get('options_json'), {}) or {}
+    descriptor = options.get(RUN_KEY)
+    if descriptor is None and run.get('run_purpose') != 'studio_eval':
+        return None
+    version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s',
+                        (run['skill_version_id'],))
+    basis = _trial_basis(version or {})
+    if descriptor is None:
+        if run.get('run_purpose') == 'studio_eval' and basis is not None:
+            raise ValueError('reference_trial_snapshot_required')
+        return None
+    expected = dict(schema_version=SCHEMA, run_id=str(run['run_id']), skill_id=run['skill_id'],
+        version_id=run['skill_version_id'], user_id=run['user_id'], basis_hash=(basis or {}).get('hash'), source=(basis or {}).get('source'))
+    docs = [m['doc_id'] for m in (basis or {}).get('members', []) if m['enabled']]
+    if (not basis or descriptor != expected or run.get('run_purpose') != 'studio_eval'
+            or (options.get('kb_scope') or {}).get('doc_ids') != docs):
+        raise ValueError('reference_trial_identity_mismatch')
+    return basis
+
+
+def assert_workspace_trial_file_access(conn, run, *, user_id, is_admin):
+    from app.services.library_file_service import get_file_or_raise
+
+    basis = _frozen_trial_basis(conn, run)
+    if basis is None:
+        raise ValueError('reference_trial_snapshot_required')
+    for member in basis['members']:
+        if member['enabled']:
+            get_file_or_raise(conn, file_id=member['file_id'], user_id=user_id, is_admin=is_admin)
+
+
 def trial_doc_ids(conn, *, run_id, user_id, skill_id=None, version_id=None):
     run = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (run_id,))
     if not run:
         return None
-    options = loads_json(run.get('options_json'), {}) or {}
-    descriptor = options.get(RUN_KEY)
-    if descriptor is None:
-        if run.get('run_purpose') == 'studio_eval':
-            version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (run['skill_version_id'],))
-            if candidate(version or {}) is not None:
-                raise ValueError('reference_trial_snapshot_required')
+    basis = _frozen_trial_basis(conn, run)
+    if basis is None:
         return None
-    version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (run['skill_version_id'],))
-    basis = _trial_basis(version or {})
-    expected = dict(schema_version=SCHEMA, run_id=str(run_id), skill_id=run['skill_id'],
-        version_id=run['skill_version_id'], user_id=run['user_id'], basis_hash=(basis or {}).get('hash'), source=(basis or {}).get('source'))
-    docs = [m['doc_id'] for m in (basis or {}).get('members', []) if m['enabled']]
-    if (not basis or descriptor != expected or run.get('run_purpose') != 'studio_eval'
-            or run['user_id'] != user_id or (skill_id and skill_id != run['skill_id'])
-            or (version_id and version_id != run['skill_version_id'])
-            or (options.get('kb_scope') or {}).get('doc_ids') != docs):
+    if (run['user_id'] != user_id or (skill_id and skill_id != run['skill_id'])
+            or (version_id and version_id != run['skill_version_id'])):
         raise ValueError('reference_trial_identity_mismatch')
     from app.services.patient_record_run_context import load_user
     actor = load_user(conn, user_id)
     validate_members(conn, basis['members'], user_id=user_id, is_admin=actor.role == 'admin')
-    return docs
+    return [m['doc_id'] for m in basis['members'] if m['enabled']]
 
 
 def resolve_run_doc_ids(conn, *, run_id=None, skill_id, user_id, is_admin, kb_scope=None, version=None):
@@ -498,6 +553,7 @@ def verify_published_snapshot(skill_id, version_id, basis, manifest):
 
 
 def _legacy_scope_unchanged(conn, *, skill_id, version):
+    require_workspace_publication(version)
     from app.services.skill_snapshot_service import get_version_snapshot
 
     def published_at(row):

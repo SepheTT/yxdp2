@@ -311,3 +311,18 @@ class TrialDiagnosisOutput(Tolerant):
     missing: str = Field(default='', description='证据不足时：还缺什么证据才能判断；否则留空')
     edit: ReviewEdit | None = Field(default=None, description='规则没写清时的改法；其他原因留空')
     action: str = Field(default='', description='不是规则问题时的下一步：select_basis / edit_shape / rerun / check_material；否则留空')
+
+
+class WorkspaceDiagnosisSuggestion(BaseModel):
+    model_config = {'extra': 'forbid'}
+    mark_id: str = Field(max_length=64)
+    before: str | None = Field(default=None, max_length=4000)
+    after: str | None = Field(default=None, max_length=8000)
+    disposition: Literal['edit', 'material', 'reference', 'clarify']
+    reason_source: Literal['author', 'run', 'version']
+    evidence: str = Field(max_length=500)
+    question: str | None = Field(default=None, max_length=300)
+
+
+class WorkspaceDiagnosisOutput(BaseModel):
+    suggestions: list[WorkspaceDiagnosisSuggestion] = Field(max_length=30)

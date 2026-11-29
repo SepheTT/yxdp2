@@ -408,7 +408,7 @@ def derive_editor_contract(
     }
 
 
-def get_capability_editor(conn: Any, *, skill_id: str, version_id: str, subject: dict[str, Any]) -> dict[str, Any]:
+def get_capability_editor(conn: Any, *, skill_id: str, version_id: str | None, subject: dict[str, Any]) -> dict[str, Any]:
     """Exact-version detail entry uses the same projection as the library cards."""
     skill = fetch_one(conn, f"SELECT s.*, {content_edit_managed_sql('s.skill_id')} AS content_edit_managed FROM skills s WHERE s.skill_id=%s", (skill_id,))
     if not skill:
@@ -418,9 +418,17 @@ def get_capability_editor(conn: Any, *, skill_id: str, version_id: str, subject:
     # Nonowners must not get private version/editor information.
     if not owner and role != 'admin':
         return {'editor_kind': 'none', 'editor_url': None, 'blocked_reason': 'not_owner'}
-    version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s', (skill_id, version_id))
+    if version_id:
+        version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s', (skill_id, version_id))
+    else:
+        version = fetch_one(conn, '''SELECT * FROM skill_versions WHERE skill_id=%s
+            ORDER BY created_at DESC, skill_version_id DESC LIMIT 1''', (skill_id,))
     if not version:
         raise ValueError('version_not_found')
+    from app.services.authoring_workspace_identity import editor
+    if role != 'viewer' and not skill.get('content_edit_managed'):
+        if contract := editor(conn, version, user_id=subject.get('user_id'), explicit=bool(version_id)):
+            return contract
     kind = derive_ability_kind(skill, editable_version=version, runnable_version=None)
     return derive_editor_contract(skill, ability_kind=kind, editable_version=version, role=role,
                                   can_manage=role != 'viewer')
@@ -653,6 +661,9 @@ def list_capability_library(
             # admins can still edit its exact version through the detail page.
             runnable_version=(runnable_version or None) if relations['created_by_me'] or ability_kind == 'workflow' else None,
         )
+        if can_manage and not skill.get('content_edit_managed') and (editable_version or runnable_version):
+            from app.services.authoring_workspace_identity import editor
+            authoring = editor(conn, editable_version or runnable_version, user_id=user_id, explicit=False) or authoring
         lifecycle_status = (
             "archived"
             if str(skill.get("status") or "") == "archived" or skill.get("archived_at")
@@ -783,6 +794,8 @@ def list_capability_library(
         skill_id = item["skill_id"]
         editable_version = editable_versions[skill_id]
         source = form_version_source(editable_version)
+        if (source or {}).get('workspace_root_id'):
+            continue
         if not source or can_restore_saved_form_version(
             conn, skill_id=skill_id, version=editable_version, source=source,
             user_id=user_id, is_admin=role == "admin",

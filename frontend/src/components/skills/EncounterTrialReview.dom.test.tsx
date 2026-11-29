@@ -12,11 +12,17 @@ const api=require('@/lib/api') as typeof import('@/lib/api');
 let trialView:any=null;
 let admin=true, approved=false, valid=true, previewFails=false, queueFails=false;
 let approvals:unknown[][]=[];
+let publicationTarget: string | null = null;
+let currentReview=true;
+let publications: unknown[][]=[];
 mock('@/lib/api',{...api,
   getEncounterTrialReadiness:async()=>({run_id:'run',trial_valid:valid,approved,can_approve:admin&&valid,
+    workspace_review_current: publicationTarget === null ? undefined : currentReview,
+    approval: publicationTarget ? {run_id:publicationTarget} : null,
     reason:valid?null:'encounter_trial_version_changed',message_zh:valid?null:'试跑后内容已修改，请重新试跑。',
     publish_reason:'encounter_trial_run_required',publish_message_zh:'等待管理员核对批准。'}),
   approveEncounterTrial:async(...args:unknown[])=>{approvals.push(args);approved=true;},
+  publishSkillVersion:async(...args:unknown[])=>{publications.push(args);},
   getSavedVersionPreview:async()=>{if(previewFails)throw new Error('unavailable');return {result_view:trialView,result_view_source:trialView?'author':null,skill_id:'s',skill_version_id:'v',run_id:'run',run_purpose:'studio_eval',status:'success',output:'合成试跑报告',artifacts:[]};},
   listPendingEncounterTrials:async()=>{if(queueFails)throw new Error('unavailable');return {items:[{skill_id:'s',version_id:'v',run_id:'run',skill_name:'合成能力',version_label:'authoring-revise-internal',readiness_state:'needs_check',
     trial_created_at:'2026-11-25T01:22:00Z',object_display_name:'病案号 1234***'}]};},
@@ -26,7 +32,7 @@ const {render,screen,fireEvent,cleanup}=require('@testing-library/react') as typ
 const {EncounterTrialReview}=require('./EncounterTrialReview') as typeof import('./EncounterTrialReview');
 const {PendingEncounterTrials}=require('./PendingEncounterTrials') as typeof import('./PendingEncounterTrials');
 const settle=async()=>{await React.act(async()=>{await Promise.resolve();await Promise.resolve();});};
-afterEach(()=>{cleanup();trialView=null;admin=true;approved=false;valid=true;previewFails=false;queueFails=false;approvals=[];});
+afterEach(()=>{cleanup();trialView=null;admin=true;approved=false;valid=true;previewFails=false;queueFails=false;approvals=[];publicationTarget=null;currentReview=true;publications=[];});
 test('admin reads trial, adds note, approves exact version and sees refreshed status',async()=>{
   let ready=false;
   render(<EncounterTrialReview skillId="s" versionId="v" showResult onChange={value=>{ready=!!value?.approved;}}/>);await settle();
@@ -73,4 +79,27 @@ test('management queue links to the exact version and offers retry on failure',a
 test('encounter review forwards the saved author view to the unified renderer',async()=>{
  trialView={fields:[{value:'病历试跑作者视图'}]};render(<EncounterTrialReview skillId="s" versionId="v" showResult/>);await settle();
  assert.ok(screen.getByText('统一作者结果：病历试跑作者视图'));
+});
+
+test('publishes only the approved version and exact report selected for workspace review',async()=>{
+  approved=true;
+  publicationTarget='run';
+  currentReview=false;
+  const report={run_id:'run',skill_id:'s',skill_version_id:'v',run_purpose:'studio_eval'} as import('@/lib/api').SavedVersionPreviewDetail;
+  render(<EncounterTrialReview skillId="s" versionId="v" runId="run" exactReport={report} workspacePublish />);
+  await settle();
+  assert.ok(screen.getByText('这份试跑可作为历史核对记录查看。'));
+  assert.equal(screen.queryByRole('button',{name:'发布这一版'}),null);
+  currentReview=true;
+  publicationTarget='different-run';
+  fireEvent.click(screen.getByRole('button',{name:'刷新核对状态'}));
+  await settle();
+  assert.equal(screen.queryByRole('button',{name:'发布这一版'}),null);
+  publicationTarget='run';
+  fireEvent.click(screen.getByRole('button',{name:'刷新核对状态'}));
+  await settle();
+  fireEvent.click(screen.getByRole('button',{name:'发布这一版'}));
+  await settle();
+  assert.deepEqual(publications,[['s','v']]);
+  assert.ok(screen.getByText('这一版已发布。'));
 });

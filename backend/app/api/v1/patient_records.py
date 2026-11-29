@@ -392,6 +392,7 @@ def list_encounters(
     status: Literal["active", "voided"] = "active", uploaded_by: str | None = None,
     limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
     q: str = Query('', max_length=200),
+    number_type: Literal['medical_record_no'] | None = None,
     encounter_time_from: date | None = None, encounter_time_to: date | None = None,
     ready_only: bool = False, skill_id: str | None = None,
     ran: Literal['yes', 'no'] | None = None, ids_only: bool = False,
@@ -420,8 +421,13 @@ def list_encounters(
             WITH RECURSIVE family(encounter_id) AS (SELECT e.encounter_id UNION
                 SELECT m.source_encounter_id FROM encounter_merges m JOIN family f ON m.target_encounter_id=f.encounter_id)
             SELECT 1 FROM encounter_identifiers i WHERE i.encounter_id IN (SELECT encounter_id FROM family)
-            AND i.raw_value ILIKE %s AND i.identifier_type IN ('medical_record_no','inpatient_no','outpatient_no'))"""
+            AND i.raw_value ILIKE %s AND """
         params.append(literal)
+        if number_type:
+            condition += 'i.identifier_type=%s)'
+            params.append(number_type)
+        else:
+            condition += "i.identifier_type IN ('medical_record_no','inpatient_no','outpatient_no'))"
     filter_by_visit_date = bool(skill_id and (encounter_time_from or encounter_time_to))
     if (encounter_time_from or encounter_time_to) and not filter_by_visit_date:
         # Text dates include ISO dates and historical Chinese dates. Validate the

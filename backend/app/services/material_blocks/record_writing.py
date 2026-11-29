@@ -14,7 +14,7 @@ import httpx
 
 from app.core.database import fetch_one
 from app.services.general_run_persistence import execute_run_write as execute
-from app.services.material_blocks import report_json
+from app.services.material_blocks import full_read, report_json
 from app.services.material_blocks.skill_input import config
 from app.services.material_blocks.run_budget import estimate_tokens
 from app.services.tool_loop_budget import ToolLoopBudgetExceeded
@@ -238,8 +238,15 @@ def proof_projection(body, originals, aliases, manifest_id):
 
 
 def render_author(author):
-    return '\n\n'.join([*(s['title']+'\n'+author['sections'].get(s['key'], '')
-        for s in author['shape']['sections']), *author.get('notes', [])])
+    completion = author.get('result_completion') or {}
+    reading = (completion.get('record_writing') or {}).get('reading') or {}
+    from app.services.check_result_completion import writing_table_gap_notice
+    notice = writing_table_gap_notice(reading)
+    sections = [s['title'] + '\n' + author['sections'].get(s['key'], '') for s in author['shape']['sections']
+        if not notice or author['sections'].get(s['key'], '').strip()]
+    if notice and not sections:
+        return notice
+    return '\n\n'.join([*([notice] if notice else []), *sections, *author.get('notes', [])])
 
 
 def unique_object(raw, *, audit=None):
@@ -1041,6 +1048,10 @@ WINDOW_SECTION_INSTRUCTION = (
     '不能根据这个片段断言整份病历没有记载。不能核实的内容按章节要求标注尚未核实。'
     '即使这是章节的一部分，也按指定标题输出。'
 )
+SOURCE_TABLE_GAP_INSTRUCTION = (
+    'source_table_gaps由宿主给出本次无法读取的页号与缺口类型，仅说明阅读范围，不能作为出处。'
+    '有可靠章节归属时在对应项旁写“此项尚未核实”；归属未知时不猜测表格内容或所属章节。'
+    '不能以缺口断言原文未记载；原文明示的否定可带出处照写。')
 
 SECTION_SHAPE_ERROR = 'writing_section_prose_invalid'
 SECTION_SHAPE_MESSAGE = '模型返回的章节格式仍不正确'
@@ -1079,6 +1090,18 @@ def _section_title_line(line, titles):
     return label if label in titles else None
 
 
+def _step_label(line):
+    """Fold explicit heading decoration without rewriting the label itself."""
+    label = re.sub(r'^#{1,6}[ \t]+', '', line.strip())
+    label = re.sub(r'^[0-9一二三四五六七八九十]{1,4}[.、）)][ \t]*', '', label)
+    label = label.removesuffix('：').removesuffix(':').rstrip()
+    wrapper = re.fullmatch(r'\*\*([^*]+)\*\*|__([^_]+)__|【([^】]+)】', label)
+    if wrapper:
+        label = next(value for value in wrapper.groups() if value is not None).strip()
+        label = label.removesuffix('：').removesuffix(':').rstrip()
+    return label
+
+
 def writing_stop_code(exc):
     if isinstance(exc, ToolLoopBudgetExceeded):
         return exc.reason
@@ -1088,7 +1111,6 @@ def writing_stop_code(exc):
 class RecordWriting:
     def __init__(self, *, conn, run_ctx, version, tool_set, registry, budget, prompt,
                  user_input, call_model, kwargs, cancelled, max_steps, progress=None):
-        from app.services.material_blocks import full_read
         from app.services.tool_runtime.bound_record_reader import BoundRecordReader
         from app.services.tool_runtime.document_delivery import DocumentDelivery
         self.conn, self.run_ctx, self.context = conn, run_ctx, run_ctx.encounter_context
@@ -1225,24 +1247,29 @@ class RecordWriting:
 
     def generation_messages(self, section=None, *, batch=None):
         system = GENERATION
-        if not self.optional_missing_check:
+        batch = self.generation_batch(section) if batch is None else batch
+        source_gaps = batch['body'].get('source_table_gaps')
+        if not self.optional_missing_check or source_gaps:
             system = system.replace(MISSING_GENERATION_INSTRUCTION,
                 '本次不发起可选查缺，缺项只能写尚未核实该项。')
         if section is not None:
             system = system.replace('完成整篇写作', '完成本次指定章节写作')
             system += ('本次仅撰写sections指定的一个章节，严格使用该标题与requirement；'
+                '首行写指定标题，之后用正文段落或列表；不要再写Markdown标题或其它章节的标题。'
                 'task_context保留完整作者背景，其它章节要求只作背景，本次不输出其它章节。')
-        batch = self.generation_batch(section) if batch is None else batch
-        if 'drafts' in batch['body']:
+        if 'drafts' in batch['body'] or source_gaps:
             system = system.replace('materials是完整原文数据', 'materials是本次成文的原文数据')
+        if 'drafts' in batch['body']:
             system += WINDOW_SECTION_INSTRUCTION
+        if source_gaps:
+            system += SOURCE_TABLE_GAP_INSTRUCTION
         return [dict(role='system', content=system), dict(role='user', content=encoded(batch['body']))]
 
     def generation_tools(self):
         from app.services.tool_runtime.reference_data_tools import REFERENCE_DATA_TOOLS
         allowed = {'search_skill_kb', 'read_skill_kb_section', 'read_skill_rules'} | REFERENCE_DATA_TOOLS
         schemas = [s for s in self.tools.schemas if s['function']['name'] in allowed]
-        if not self.optional_missing_check:
+        if not self.optional_missing_check or not self.manifest['manifest_complete'] or self.manifest['gaps']:
             return schemas
         return schemas + [dict(
             type='function', function=dict(name=MISSING_TOOL,
@@ -1295,11 +1322,11 @@ class RecordWriting:
 
     def prepare(self):
         """Read the frozen full physical scope through the existing authorized reader."""
-        from app.services.material_blocks.full_read import verify_originals
         from app.services.patient_record_bound_snapshot import active
         from app.services.tool_runtime.bound_record_reader import required_unit_window
         units = self.manifest['units']
-        if not self.manifest['manifest_complete'] or self.manifest['gaps']:
+        if not self.manifest['manifest_complete'] or (self.manifest['gaps']
+                and not full_read.table_original_gaps(self.manifest)):
             raise ValueError('writing_source_manifest_incomplete')
         if self.context.get('source_kind') == 'mda_medcase':
             unit_ids = [unit['unit_id'] for unit in units if unit['chars']]
@@ -1318,7 +1345,7 @@ class RecordWriting:
             for number in sorted({unit['page_no'] for unit in units}):
                 self.acquire_originals(dict(page_no=number))
         self.check_control()
-        verify_originals(self.manifest, self.originals)
+        full_read.verify_originals(self.manifest, self.originals)
         self.prepare_rows()
         navigation = {u['unit_id'] for u in units if u.get('navigation_only')}
         full = self.batch(self.originals, navigation)
@@ -1436,6 +1463,8 @@ class RecordWriting:
     @staticmethod
     def draft_messages(batch, *, correction=False):
         system = DRAFT_GENERATION + ('\n' + DRAFT_FORMAT_CORRECTION if correction else '')
+        if batch['body'].get('source_table_gaps'):
+            system += SOURCE_TABLE_GAP_INSTRUCTION
         return [dict(role='system', content=system), dict(role='user', content=encoded(batch['body']))]
 
     def prepare_rows(self):
@@ -1493,10 +1522,13 @@ class RecordWriting:
             self.source_claims[ref] = dict(source_kind='record', source_ref=source['source_ref'],
                 subrange=dict(start=source['start'], end=source['end']),
                 navigation_only=bool(row.get('navigation_only')))
-        return dict(originals=originals, mapping=mapping, rows={row['ref']:row for row in rows},
-            prepared_rows=prepared, sent=False, body=dict(
+        body = dict(
             task_context=self.prompt, user_request=self.user_input,
-            sections=[dict(key=s.key, title=s.title) for s in self.shape.sections], materials=rows))
+            sections=[dict(key=s.key, title=s.title) for s in self.shape.sections], materials=rows)
+        if gaps := full_read.table_original_gaps(self.manifest):
+            body['source_table_gaps'] = gaps
+        return dict(originals=originals, mapping=mapping, rows={row['ref']:row for row in rows},
+            prepared_rows=prepared, sent=False, body=body)
 
     def object(self, response, phase):
         audit = {}
@@ -1507,6 +1539,8 @@ class RecordWriting:
                 self.steps.append(dict(step='record_writing_json', phase=phase, **audit))
 
     def targeted_check(self, request):
+        if not self.manifest['manifest_complete'] or self.manifest['gaps']:
+            raise ValueError('writing_missing_unchecked')
         if (not isinstance(request, dict) or set(request) != {'target', 'search_terms'}
                 or not isinstance(request['target'], str) or not 1 <= len(request['target']) <= 120
                 or not isinstance(request['search_terms'], list) or not request['search_terms']
@@ -1748,7 +1782,7 @@ class RecordWriting:
             raw = self.model_prose(messages, schemas, section=key is not None)
             if key is not None:
                 try:
-                    raw = self.require_section_prose(raw, key)
+                    raw = self.section_prose(raw, key)
                 except SectionShapeError as exc:
                     part['response_attempts'][-1]['shape_error'] = exc.reason
                     if any(p['section_key'] == key and p.get('shape_retry') for p in self.generation_parts):
@@ -1759,7 +1793,7 @@ class RecordWriting:
                     correction = '上次答复格式不符合本章要求。' + exc.reason + '。请用指定标题直接给出本章正文。'
                     messages[0] = dict(messages[0], content=messages[0]['content'] + '\n' + correction)
                     try:
-                        raw = self.require_section_prose(
+                        raw = self.section_prose(
                             self.model_prose(messages, schemas, section=True, correction=True), key)
                     except SectionShapeError as retry_error:
                         part['response_attempts'][-1]['shape_error'] = retry_error.reason
@@ -1848,6 +1882,45 @@ class RecordWriting:
         except (ToolLoopBudgetExceeded, ValueError, RuntimeError, TimeoutError, httpx.HTTPError):
             self.prose, self.segments, self.sections, self.diagnostics = previous
             raise
+
+    def repair_section_title(self, prose, key):
+        from app.services.patient_record_sourceqa_enhanced import writing_heading
+
+        lines = prose.splitlines(keepends=True)
+        index = next((i for i, line in enumerate(lines) if line.strip()), None)
+        if index is None:
+            return prose
+        requirements = self.section_requirements
+        if not requirements:
+            return prose
+        first = {k: next((line.strip() for line in requirement.splitlines() if line.strip()), '')
+            for k, requirement in requirements.items()}
+        steps = {k: _step_label(line) for k, line in first.items()}
+        label = steps.get(key)
+        titles = [section.title for section in self.shape.sections]
+        normalized_titles = {_step_label(title) for title in titles}
+        if (not label or _step_label(lines[index]) != label
+                or sum(step == label for step in steps.values()) != 1 or label in normalized_titles
+                or not writing_heading(first[key]) or not re.fullmatch(r'[\u3400-\u9fffA-Za-z ·—–\-]+', label)):
+            return prose
+        if any(_section_title_line(line, titles) or _step_label(CITATION_TOKEN.sub('', line)) in normalized_titles
+                for line in lines):
+            return prose
+        if any(_step_label(CITATION_TOKEN.sub('', line)) in steps.values() for line in lines[index+1:] if line.strip()):
+            return prose
+        if not any(char.isalnum() for char in CITATION_TOKEN.sub('', ''.join(lines[index+1:]))):
+            return prose
+        title = next(section.title for section in self.shape.sections if section.key == key)
+        ending = lines[index][len(lines[index].rstrip('\r\n')):]
+        lines[index] = '## ' + title + ending
+        return ''.join(lines)
+
+    def section_prose(self, prose, key):
+        repaired = self.repair_section_title(prose, key)
+        checked = self.require_section_prose(repaired, key)
+        if repaired != prose:
+            self.active_generation_part['response_attempts'][-1]['section_title_repaired'] = True
+        return checked
 
     def require_section_prose(self, prose, key):
         from app.services.patient_record_sourceqa_enhanced import writing_segments
@@ -1948,7 +2021,8 @@ class RecordWriting:
     def proof(self, check_id):
         check = self.checks.get(check_id)
         claim = self.source_claims.get(check_id) or {}
-        if (claim.get('source_kind') != 'proof' or claim.get('check_id') != check_id
+        if (not self.manifest['manifest_complete'] or self.manifest['gaps']
+                or claim.get('source_kind') != 'proof' or claim.get('check_id') != check_id
                 or not check or check_id not in self.sent_checks
                 or check['body']['reading_scope'] != self.manifest['manifest_id']
                 or check['body']['target'] != check['target'] or check['body']['check_id'] != check_id
@@ -2460,12 +2534,17 @@ class RecordWriting:
         else:
             report['record_writing'].update({k:deepcopy(v) for k,v in self.source_audit_state().items()
                 if k not in ('prose','prose_hash','sources','missing_checks','review') and k not in self.windowed_state()})
-        if (not complete and self.draft_batches and self.stop_reason in WINDOW_PARTIAL_STOPS
-                and self.semantic_review is False and self.prose.strip() and not result['audit']['rejections']):
-            from app.services.check_result_completion import record_writing_parts, writing_has_audited_body
+        from app.services.check_result_completion import (
+            record_writing_parts, writing_has_audited_body, writing_partial_scope,
+        )
 
-            if writing_has_audited_body(record_writing_parts(report, self.version)):
-                partial = True
+        writing = report['record_writing']
+        if reading.get('source_table_gaps'):
+            partial = False  # A section shape alone cannot establish usable body.
+        if (not complete and writing_partial_scope(writing, reading)
+                and self.prose.strip() and not result['audit']['rejections']):
+            partial = writing_has_audited_body(record_writing_parts(report, self.version))
+            if partial:
                 report['record_writing']['partial_delivery'] = True
                 if compact:
                     self.seal_checkpoint(report['record_writing'])

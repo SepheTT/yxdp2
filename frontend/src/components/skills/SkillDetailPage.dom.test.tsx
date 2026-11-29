@@ -551,8 +551,9 @@ test("direct edit of a content-managed ability shows the shared message without 
 });
 test("studio has one new ability entry, secondary import and no separate workflow card", async () => {
   reset(); render(<Studio />); await act(async () => {});
-  assert.equal(screen.getAllByRole("link", { name: /新建能力/ }).length, 1);
-  assert.equal(screen.getByRole("link", { name: /新建能力/ }).getAttribute("href"), "/skill-studio/create?returnTo=%2Fskill-studio");
+  assert.equal(screen.getAllByRole("link", { name: /新建技能/ }).length, 1);
+  assert.equal(screen.getByRole("link", { name: /新建技能/ }).getAttribute("href"), "/skill-studio/create?returnTo=%2Fskill-studio");
+  assert.equal(screen.getByRole("link", { name: "用原来的方式创建" }).getAttribute("href"), "/skill-studio/create?entry=legacy");
   assert.equal(screen.queryByRole("link", { name: "专业模式" }), null);
   assert.equal(screen.queryByRole("link", { name: /创建流程/ }), null);
   assert.equal(screen.getByRole("link", { name: "导入已有能力" }).getAttribute("href"), "/skill-studio/import");

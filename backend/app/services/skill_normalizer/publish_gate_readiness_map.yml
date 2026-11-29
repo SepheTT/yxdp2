@@ -71,6 +71,9 @@ codes:
     message_zh: "病历试跑的报告、出处或覆盖检查未通过，请核对结果并重新试跑。"
     fix_hint_zh: "病历试跑的报告、出处或覆盖检查未通过，请核对结果并重新试跑。"
 
+  workspace_review_target_changed:
+    message_zh: 这次试跑不属于当前待核对的结果。
+    fix_hint_zh: 从待核对列表打开作者提交的结果。
   encounter_trial_fact_check_required:
     severity: error
     message_zh: "等待管理员核对病历事实与出处并批准用于发布。"
