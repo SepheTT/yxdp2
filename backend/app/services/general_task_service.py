@@ -20,6 +20,7 @@ from app.services.document_figure_text_access import exclude_figure_text_sql
 
 import json as _json
 import logging
+import os
 import re
 import re as _re
 import time
@@ -29,6 +30,7 @@ from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 from typing import Any, Callable, Literal, Optional
 
@@ -4875,6 +4877,7 @@ def _parse_stream_tool_response(
     response_text,
     *,
     strip_think: bool,
+    capture_tool_calls: Callable[[list[dict[str, Any]]], None] | None = None,
 ) -> dict[str, Any]:
     """Assemble one complete streaming response before protocol validation."""
 
@@ -4999,6 +5002,8 @@ def _parse_stream_tool_response(
             entry = tool_calls_map[index]
             entry["function"]["arguments"] = "".join(entry.pop("_arg_parts"))
             assembled_tools.append(entry)
+        if capture_tool_calls is not None:
+            capture_tool_calls(assembled_tools)
 
     return validate_tool_call_response(
         {
@@ -5010,6 +5015,25 @@ def _parse_stream_tool_response(
             "usage": usage,
         }
     )
+
+
+def _capture_streamed_file_result(
+    calls: list[dict[str, Any]], *, tool_name: str, logical_call_id: str, attempt: int, task_name: str,
+) -> None:
+    from app.llm.registry_runtime import _write_evaluation_capture
+
+    result_calls = [call for call in calls if call["function"]["name"] == tool_name]
+    if not result_calls:
+        return
+    try:
+        _write_evaluation_capture(
+            logical_call_id=logical_call_id,
+            attempt=attempt,
+            request_payload={"task_name": task_name, "capture_kind": "streamed_tool_arguments"},
+            response_payload={"tool_calls": result_calls},
+        )
+    except OSError:
+        logger.warning("could not write file result evaluation capture")
 
 
 def _call_llm_with_tools(
@@ -5134,6 +5158,12 @@ def _call_llm_with_tools(
     idle_seconds = stream_content_idle_seconds() if payload.get('stream') else None
     tool_idle_seconds = stream_tool_args_idle_seconds() if payload.get('stream') else None
     reuse_input_reservation = False
+    capture_tool_name = None
+    if os.environ.get("LLM_EVALUATION_CAPTURE_DIR", "").strip():
+        from app.services.tool_runtime.ordinary_file_authoring import SUBMIT
+
+        if any((tool.get("function") or {}).get("name") == SUBMIT for tool in tools):
+            capture_tool_name = SUBMIT
 
     def check_cancelled():
         if should_stop is not None and should_stop():
@@ -5204,11 +5234,17 @@ def _call_llm_with_tools(
                     loop_budget.input_sent(payload['messages'])
                 try:
                     if payload.get("stream"):
+                        capture_options = {}
+                        if capture_tool_name:
+                            capture_options["capture_tool_calls"] = partial(
+                                _capture_streamed_file_result, tool_name=capture_tool_name,
+                                logical_call_id=logical_call_id, attempt=attempt, task_name=task_name,
+                            )
                         with closing(content_lines(resp, idle_seconds=idle_seconds,
                                                    tool_idle_seconds=tool_idle_seconds,
                                                    started=started, metrics=stream_metrics, deadline=deadline)) as lines:
                             parsed_response = _parse_stream_tool_response(
-                                lines, strip_think=settings.llm_reasoning_split,
+                                lines, strip_think=settings.llm_reasoning_split, **capture_options,
                             )
                     else:
                         parsed_response = _parse_non_stream_tool_response(
