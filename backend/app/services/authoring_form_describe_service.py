@@ -290,6 +290,9 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None, work
     if workspace:
         from app.services.authoring_light import _DRAFT_INSTRUCTION, project_draft
         context['instruction'] += (
+            '作者明确每次提供一份材料并阅读整份，再按项目整理或列表交付时，'
+            'processing=material、multi_step=false，material_input 分别填写每次提供和整份处理的逐字原话。'
+            '无需再问材料和交付方式，结果栏目及所需内容分到 output。'
             '在新创建助手里，作者已经说明表内检查规则、按每行或同号多行检查，整表只汇总同一套结论时，'
             'processing=table、multi_step=false、batch_plan=null、task_intent=checking。'
             '只有每行需要选用或另建一项独立技能再汇总时，才填 batch_plan。'

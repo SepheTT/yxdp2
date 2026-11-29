@@ -354,7 +354,7 @@ def _units(reader, shape, payload, absence_labels, fully_read):
             yield section['key'], result
 
 
-def submit(reader, payload, *, version, shape):
+def submit(reader, payload, *, version, shape, stop_reason=None):
     reader.check_access()
     shape = AuthorShape.model_validate(shape)
     accounted = coverage(reader)
@@ -370,8 +370,10 @@ def submit(reader, payload, *, version, shape):
             receipt = _adopt_citation(reader, citation)
             adopted[receipt['source_ref']] = receipt
     report = dict(schema_version=SCHEMA, shape=shape.model_dump(), units=units, coverage=accounted)
+    if stop_reason:
+        report['completion'] = dict(stop_reason=stop_reason)
     complete = is_complete(report)
-    report['completion'] = dict(status='complete' if complete else 'incomplete')
+    report.setdefault('completion', {})['status'] = 'complete' if complete else 'incomplete'
     result = dict(status='success', output=json.dumps(report, ensure_ascii=False), output_object=report,
         evidence_floor_active=True,
         knowledge_grounding=dict(status='used' if adopted else 'not_used', scope='skill_kb', sources=list(adopted.values())),
@@ -387,7 +389,7 @@ def full_coverage(accounted):
 
 def is_complete(report):
     units = report.get('units') or []
-    if not (full_coverage(report.get('coverage') or {}) and units
+    if (report.get('completion') or {}).get('stop_reason') or not (full_coverage(report.get('coverage') or {}) and units
             and all(unit['state'] == 'verified' for unit in units)):
         return False
     shape = AuthorShape.model_validate(report['shape'])
@@ -401,7 +403,8 @@ def is_complete(report):
 
 def report_gaps(report):
     accounted = report.get('coverage') or {}
-    notices = []
+    stop = (report.get('completion') or {}).get('stop_reason')
+    notices = ['未完成：用量上限'] if stop == 'cumulative_input_cap' else []
     for gap in accounted.get('gaps') or []:
         page = gap.get('page_no')
         location = f'原文第 {page} 页' if page else f"原文第 {gap['block']} 处" if gap.get('block') else '原文'

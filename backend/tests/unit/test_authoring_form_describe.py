@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from app.api.deps import get_current_user, get_db
 from app.api.v1.general_authoring import router
 from app.schemas.auth import CurrentUser
-from app.schemas.authoring_form import FormDescribeOutput, WorkspaceDescribeOutput
+from app.schemas.authoring_form import AuthoringEntry, AuthoringFormInput, FormDescribeOutput, WorkspaceDescribeOutput
 from app.services import authoring_form_describe_service as describe
 from app.services import general_authoring_session_service as sessions
 from app.services.authoring_form_service import AuthoringFormError
@@ -26,6 +26,27 @@ def reply(processing='material', multi_step=False, name='出院小结核对', **
 
 
 class DescribeTests(unittest.TestCase):
+    def test_file_prefills_only_explicit_input_policy_and_columns(self):
+        from app.services.authoring_workspace_document import identify
+
+        explicit = '每次从资料库选一份说明书。请读完整份材料。每项一行，列为项目、原文写法、原文位置。'
+        ambiguous = '处理一份说明书。请读完整份材料。不要列为甲、乙。'
+        for text in (explicit, ambiguous):
+            with self.subTest(text=text):
+                form = AuthoringFormInput(authoring_entry=AuthoringEntry(original_text=text))
+                suggestion = dict(processing='material', sections={}, material_input={
+                    'source': 'selected' if text == explicit else 'per_run',
+                    'source_quote': '每次从资料库选一份说明书' if text == explicit else '处理一份说明书'})
+                _, state = identify(form, suggestion)
+                config = state['adapter_draft']
+                if text == explicit:
+                    self.assertEqual(config['policy'], 'per_run')
+                    self.assertEqual([field['label'] for field in config['suggested_shape']['fields']],
+                                     ['项目', '原文写法', '原文位置'])
+                else:
+                    self.assertNotIn('policy', config)
+                    self.assertNotIn('suggested_shape', config)
+
     def test_batch_plan_cannot_silently_drop_a_trailing_requested_action(self):
         raw = '这张表每行按已发布技能查一遍，最后按科室汇总，再给医生发消息'
         output = dict(processing='table',multi_step=True,name='逐行检查',sections=dict(purpose=[raw]),

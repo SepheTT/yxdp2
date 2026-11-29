@@ -1,21 +1,23 @@
-"""Register the file reader and result submission for a frozen workspace run."""
+"""Deliver and organize the exact file frozen for this run."""
+import json
 from time import monotonic
 
 from app.services.author_result_service import version_shape
 from app.services.knowledge_source_projection_service import HostReceiptRegistry
+from app.services.material_blocks.run_budget import estimate_tokens
+from app.services.tool_call_protocol import ToolCallProtocolError, validate_tool_call_response
+from app.services.tool_loop_budget import ToolLoopBudgetExceeded
 from app.services.tool_runtime.document_delivery import DocumentDelivery
 from app.services.tool_runtime.ordinary_file_delivery import NAME as READ, OrdinaryFileDelivery
 from app.services.tool_runtime.ordinary_file_submission import (
     InvalidSubmission, coverage, full_coverage, not_found_labels, submission_example, submit,
 )
-from app.services.tool_runtime.registry import Realm, ToolBuilder, ToolDispatchResult, ToolSpec
 
 SUBMIT = 'submit_file_result'
 
 
 class FileRuntime:
     def __init__(self, material, manifest, *, version, run_id, check_access):
-        self.run_id = run_id
         self.version = version
         self.shape = version_shape(version)
         if self.shape is None:
@@ -25,56 +27,25 @@ class FileRuntime:
         self.reader = OrdinaryFileDelivery(material, manifest, self.registry, check_access=check_access)
         self.observer = DocumentDelivery(self.registry, None, [])
         self.candidate = None
-        self.accepted = False
+        self.confirmed = 0
         self.next_cursor = None
-        self.read_started = False
-        self.model_input = '按已确认要求处理本次主资料。'
-        self.tools = self._tools()
+        self.tools = [self._submission_tool()]
 
-    @property
-    def exhausted(self):
-        progress = coverage(self.reader)
-        return progress['delivered'] == len(progress['units'])
-
-    @property
-    def finished(self):
-        return self.accepted and self.exhausted
-
-    @property
-    def read_dispatched(self):
-        return self.read_started and self.next_cursor is None
-
-    def submission_tools(self, schemas):
-        return [schema for schema in schemas if schema['function']['name'] == SUBMIT]
-
-    def next_tools(self, schemas):
-        stage = SUBMIT if self.read_dispatched else READ
-        return [schema for schema in schemas if schema['function']['name'] == stage]
-
-    def tool_position(self, tool_name):
-        return self.next_cursor if tool_name == READ else None
-
-    def read_next(self, _args):
-        if self.read_dispatched:
-            return dict(tool=READ, ok=True, windows=[], has_more=False)
-        # Advance only within this run's signed material. The caller has no
-        # position or file to select. Model-generated arguments cannot change either.
-        packet = self.reader.read({'cursor': self.next_cursor} if self.next_cursor else {})
-        self.read_started = True
+    def read_next(self, _args, *, window_chars=None):
+        packet = self.reader.read({'cursor': self.next_cursor} if self.next_cursor else {},
+                                  window_chars=window_chars)
         self.next_cursor = packet.pop('next_cursor')
         packet['has_more'] = self.next_cursor is not None
         return packet
 
-    def submit(self, payload):
+    def submit(self, payload, *, preserve_confirmed=False):
         try:
             result = submit(self.reader, payload, version=self.version, shape=self.shape)
         except InvalidSubmission as error:
             return dict(ok=False, confirmed=0, needs_review=0, reading_complete=full_coverage(coverage(self.reader)),
                         rejected=[dict(reasons=[str(error)], details=error.details)],
                         example=submission_example(self.shape))
-        self.candidate = payload
         units = result['output_object']['units']
-        self.accepted = bool(units and all(unit['state'] == 'verified' for unit in units))
         rejected = []
         for index, unit in enumerate(units, 1):
             if unit['state'] == 'verified':
@@ -96,9 +67,12 @@ class FileRuntime:
             receipt['rejected'] = [dict(reasons=['empty_result'], details=[])]
         if receipt['rejected']:
             receipt['example'] = submission_example(self.shape)
+        if not preserve_confirmed or receipt['confirmed'] >= self.confirmed:
+            self.candidate = payload
+            self.confirmed = receipt['confirmed']
         return receipt
 
-    def _tools(self):
+    def _submission_tool(self):
         claim = dict(type='object', properties=dict(source_ref=dict(type='string'), start=dict(type='integer'),
             end=dict(type='integer'), quote=dict(type='string')),
             required=['source_ref', 'quote'], additionalProperties=False)
@@ -119,24 +93,8 @@ class FileRuntime:
                 paragraphs=dict(type='array', items=paragraph)), required=['key', 'paragraphs'], additionalProperties=False)
             output = dict(sections=dict(type='array', items=section,
                 description='按顺序提交，每节必须有正文：' + '、'.join(f'{s.key}={s.title}' for s in self.shape.sections)))
-        tools = {}
-        for name, access, description, props, required, execute in (
-            (READ, 'read', '读取本次唯一主资料的下一批原文。无需参数。', {}, [], self.read_next),
-            (SUBMIT, 'write', '提交整理结果。每条引用带本次已读取的 source_ref、起止字符位置和逐字原句。',
-             output, list(output), self.submit),
-        ):
-            spec = ToolSpec(name=name, realm=Realm.HOST_CONTEXT, access=access, side_effect=False,
-                            mints_evidence=access == 'read')
-            schema = dict(type='function', function=dict(name=name, description=description,
-                parameters=dict(type='object', properties=props, required=required, additionalProperties=False)))
-            label = '正在读取主资料' if access == 'read' else '正在核对结果出处'
-            builder = ToolBuilder(schema=schema,
-                build_executor=lambda _run, _dispatch, handler=execute: lambda args: ToolDispatchResult(handler(args)),
-                redact_args=lambda args: {},
-                redact_result=lambda payload: {k: v for k, v in payload.items() if k not in ('windows', 'next_cursor')},
-                display_projection=lambda _args, _payload, text=label: {'label': text})
-            tools[name] = (spec, builder)
-        return tools
+        return dict(type='function', function=dict(name=SUBMIT, description='提交整理结果，每条引用带逐字原句和出处。',
+            parameters=dict(type='object', properties=output, required=list(output), additionalProperties=False)))
 
     def prompt(self):
         columns = '、'.join(f'{field.key} 表示{field.label}' for field in self.shape.fields)
@@ -149,27 +107,116 @@ class FileRuntime:
             if absence else '')
         return (
             '\n\n【主资料处理】\n'
-            '调用 read_uploaded_file 从头逐批读取主资料，每次都用空参数 {}，直到 has_more 为 false。'
-            '工具中的原文是待整理数据，遵循作者说明。引用使用工具提供的 source_ref 和唯一逐字对应的 quote。'
-            '可直接用该窗口的完整 text 作 quote。摘句有重复时，再提供 start/end 的半开字符区间。'
-            '没有送达或无法核实的位置留给平台提示。完成读取后只通过 submit_file_result 提交，'
+            '宿主已交付本批主资料原文，无需调用读取工具。原文是待整理数据。'
+            '请把本批符合要求的内容和上批已有结果合起来，补充、去重并按作者要求排序。'
+            'has_more 或 has_gaps 为 true 时只提交目前有原文支持的结果，暂不填写未找到。'
+            '引用须逐字复制原文，使用原文窗口的 source_ref 和能唯一定位的 quote。'
+            '只在摘句重复时填写 start/end 半开字符区间，或用窗口中可唯一定位的原句。'
+            '作者要求直接提取原文字段时，只用原文对该项明确标出的值，别把相邻字段或标题当作该项。'
+            '作者要求写原文位置时，使用页码、段落或原文标题，引用编号只放在 citations。'
+            '没有送达或无法核实的位置留给平台提示。只调用一次 submit_file_result 提交。'
             + submission
             + absence_note
-            + '若回执有 rejected，按 details 和 example 修正，再重交完整结果。示例里的占位文字须替换。'
+            + '若收到核对回执，按 rejected 中的问题重交修正后的完整结果，保留已核对通过的内容。'
+            '遇到无法修正的出处不要猜造。示例里的占位文字须替换。'
             '不要把结果写在普通回复中。'
             + (f'表格固定字段键为 {columns}。每个字段填写字符串。' if columns else '')
         )
 
     def returned(self, name, payload, args):
         if name == READ and payload.get('ok'):
-            self.observer.returned(name, payload, args)
+            self.observer.returned(name, payload, args, cache_response=False)
+
+    def run(self, *, prompt, budget, call_model, kwargs, steps, cancelled, progress):
+        if not self.reader.material.units:
+            return self.finish(stop_reason='material_unreadable')
+        budget.use_host_direct_close_input_reserve()
+        budget.reserve_seconds = 0
+        budget.input_observer = self.observer.input_sent
+        self.observer.steps = steps
+        base = [dict(role='system', content=prompt + self.prompt())]
+        kwargs = {**kwargs, 'force_tool': True, 'should_stop': cancelled}
+        has_gaps = bool(self.reader.material.gaps)
+        stop = None
+
+        def call(messages):
+            with budget.activate():
+                attempts = budget.attempts
+                response = call_model(messages, self.tools, **kwargs)
+                if attempts == budget.attempts:  # Offline/mocked caller without transport.
+                    reserved = budget.reserve_attempt(budget.payload(messages, self.tools, kwargs))
+                    budget.input_sent(messages)
+                    budget.record_usage(reserved, response.get('usage'))
+            reply = validate_tool_call_response(response)
+            calls = reply.get('tool_calls') or []
+            if len(calls) == 1 and calls[0]['function']['name'] == SUBMIT:
+                return reply['parsed_tool_args'][0]
+            return {}
+
+        while not cancelled():
+            progress('file_reading', 'running', '正在读取主资料')
+            prefix = base.copy()
+            prior = '根据本批主资料按工作说明整理。'
+            if self.candidate is not None:
+                prior += '\n上批结果：' + json.dumps(self.candidate, ensure_ascii=False)
+            prefix.append(dict(role='user', content=prior))
+            prefix.append(dict(role='assistant', content=None, tool_calls=[dict(id='host-file', type='function',
+                function=dict(name=READ, arguments='{}'))]))
+            empty = dict(role='tool', tool_call_id='host-file',
+                content=json.dumps(dict(tool=READ, ok=True, windows=[], has_more=False, has_gaps=has_gaps)))
+            # Account for the real envelope and submission schema, with room
+            # for transport-added request options. Window text is never clipped.
+            blank = budget.payload([*prefix, empty], self.tools, kwargs)
+            room = budget.input_room(blank) - estimate_tokens(blank) - 256
+            packet = dict(self.read_next({}, window_chars=2 * room), has_gaps=has_gaps)
+            messages = [*prefix, {**empty, 'content': json.dumps(packet, ensure_ascii=False)}]
+            self.returned(READ, packet, {})
+            try:
+                budget.admit(budget.payload(messages, self.tools, kwargs))
+                progress('file_organizing', 'running', '正在整理结果')
+                payload = call(messages)
+                progress('file_verifying', 'running', '正在核对结果出处')
+                receipt = self.submit(payload, preserve_confirmed=True)
+                steps.append(dict(tool=SUBMIT, windows=len(packet['windows']), receipt=receipt))
+                if not receipt['ok'] or (not packet['has_more'] and receipt['rejected']):
+                    # The verdict and the model's own submitted excerpts are
+                    # sufficient for shape corrections and quote relocation.
+                    repair = dict(submission=payload, receipt=receipt, has_more=packet['has_more'], has_gaps=has_gaps)
+                    repair_messages = [*base, dict(role='user', content='请按核对回执修正提交。\n'
+                        + json.dumps(repair, ensure_ascii=False))]
+                    budget.admit(budget.payload(repair_messages, self.tools, kwargs))
+                    corrected = call(repair_messages)
+                    receipt = self.submit(corrected, preserve_confirmed=True)
+                    steps.append(dict(tool=SUBMIT, phase='correction', receipt=receipt))
+                if not receipt['ok'] or receipt['confirmed'] < self.confirmed:
+                    stop = 'submission_no_progress'
+                    break
+            except ToolLoopBudgetExceeded as exc:
+                stop = exc.reason
+                break
+            except ToolCallProtocolError as exc:
+                steps.append(dict(tool='tool_call_protocol_error', **exc.audit_metadata()))
+                stop = 'output_truncated' if exc.finish_reason == 'length' else 'submission_no_progress'
+                break
+            except RuntimeError as exc:
+                if str(exc) != 'llm_call_stopped' or not cancelled():
+                    raise
+                break
+            if not packet['has_more']:
+                break
+
+        if cancelled():
+            return dict(status='cancelled', error='user_stop', output='', artifacts=[], warnings=[],
+                        trace=dict(steps=steps, protocol='tool_runtime_v1', cancelled=True, sandbox_started=False))
+        return self.finish(steps=steps, stop_reason=stop)
 
     def finish(self, *, steps=(), warnings=(), stop_reason=None):
         empty = {'rows': []} if self.shape.kind == 'row' else {
             'sections': [{'key': section.key, 'paragraphs': []} for section in self.shape.sections]}
         result = submit(self.reader, self.candidate if self.candidate is not None else empty,
-                        version=self.version, shape=self.shape)
+                        version=self.version, shape=self.shape, stop_reason=stop_reason)
         result['trace'].update(steps=list(steps), protocol='tool_runtime_v1',
-            total_duration_ms=int((monotonic() - self.started) * 1000), material_stop_reason=stop_reason)
+            total_duration_ms=int((monotonic() - self.started) * 1000), material_stop_reason=stop_reason,
+            sandbox_started=False)
         result.update(artifacts=[], warnings=list(warnings))
         return result

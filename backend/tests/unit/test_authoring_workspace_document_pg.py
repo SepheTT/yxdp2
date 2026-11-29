@@ -52,21 +52,18 @@ class DocumentWorkspacePG(unittest.TestCase):
         self.actor = SimpleNamespace(user_id=self.user, role='admin', is_admin=True)
 
     def receipts(self, messages, tools, **kwargs):
-        names = [tool['function']['name'] for tool in tools]
+        self.assertEqual([tool['function']['name'] for tool in tools], ['submit_file_result'])
+        self.assertIs(kwargs.get('force_tool'), True)
         received = [json.loads(message['content']) for message in messages if message['role'] == 'tool']
         if received:
-            self.assertEqual(names, ['submit_file_result'])
-            self.assertIs(kwargs.get('force_tool'), True)
             windows = received[0]['windows']
-            name = 'submit_file_result'
             args = dict(rows=[dict(cells={'value': item['text']}, citations=[dict(source_ref=item['source_ref'],
                 start=item['start'], end=item['end'], quote=item['text'])]) for item in windows])
         else:
-            self.assertEqual(names, ['read_uploaded_file'])
-            self.assertIs(kwargs.get('force_tool'), True)
-            name, args = 'read_uploaded_file', {'cursor': 'untrusted first call cursor'}
-        return dict(content='', tool_calls=[dict(id='offline-' + name, type='function',
-            function=dict(name=name, arguments=json.dumps(args, ensure_ascii=False)))])
+            repair = json.loads(messages[-1]['content'].split('\n', 1)[1])
+            args = repair['submission']
+        return dict(content='', tool_calls=[dict(id='offline-submit', type='function',
+            function=dict(name='submit_file_result', arguments=json.dumps(args, ensure_ascii=False)))])
 
     def build_draft(self, conn, policy, *, text='每次给一份资料。读完整份，整理原文。', shape=None):
         form = AuthoringFormInput(name='整篇资料整理', authoring_entry=AuthoringEntry(original_text=text))
@@ -113,7 +110,9 @@ class DocumentWorkspacePG(unittest.TestCase):
             detail = router.get_skill_run_detail(conn, run_id, user_id=self.user, role='admin',
                                                  department=None, is_department_head=False)
             self.assertEqual(len(detail['result_view']['table_rows']), 2)
-            stored_trace = conn.execute('SELECT trace_json FROM general_runs WHERE run_id=%s', (run_id,)).fetchone()
+            stored_trace = conn.execute('SELECT trace_json,skill_version_snapshot_json FROM general_runs WHERE run_id=%s', (run_id,)).fetchone()
+            limits = loads_json(stored_trace['skill_version_snapshot_json'], {})['_runtime_limits']
+            self.assertEqual((limits['C'], limits['cumulative_usage']), (260000, 'total_tokens'))
             trace = loads_json(stored_trace['trace_json'], {})
             trace['knowledge_grounding']['sources'][0]['receipt_seal'] = 'invalid'
             conn.execute('UPDATE general_runs SET trace_json=%s WHERE run_id=%s', (json.dumps(trace), run_id))
@@ -198,6 +197,8 @@ class DocumentWorkspacePG(unittest.TestCase):
                 row = conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (run_id,)).fetchone()
                 self.assertEqual(row['status'], 'success', row['error_text'])
                 self.assertEqual(loads_json(row['options_json'], {})[bindings.KEY]['private']['manifest']['file_id'], self.file_id)
+                limits = loads_json(row['skill_version_snapshot_json'], {})['_runtime_limits']
+                self.assertEqual((limits['C'], limits['cumulative_usage']), (260000, 'total_tokens'))
             with self.assertRaisesRegex(ValueError, 'workspace_material_input_invalid'):
                 tasks.run_skill_sync(conn, **sync, supplementary_files=[{'file_id': self.file_id}])
             export = dict(skill_id=skill_id, user_id=self.user, role='admin', department=None)
@@ -238,8 +239,7 @@ class DocumentWorkspacePG(unittest.TestCase):
             def respond(messages, tools, **kwargs):
                 response = self.receipts(messages, tools, **kwargs)
                 call = response['tool_calls'][0]['function']
-                if call['name'] == 'submit_file_result':
-                    rows = json.loads(call['arguments'])['rows']
+                if rows := json.loads(call['arguments']).get('rows'):
                     paragraphs = [dict(sentences=[dict(text=row['cells']['value'], citations=row['citations'])])
                                   for row in rows]
                     call['arguments'] = json.dumps(dict(sections=[
@@ -341,7 +341,7 @@ class DocumentWorkspacePG(unittest.TestCase):
             self.assertEqual(preview['output_object']['units'][1]['evidence_status'], 'not_found')
             self.assertTrue(document.assess_review(conn, preview['skill_id'], preview['skill_version_id'], run_id))
 
-    def test_seven_identical_read_calls_advance_and_force_the_host_submission(self):
+    def test_host_sends_many_windows_in_first_submission_request(self):
         self.file_id = self.asset('longer.txt', '\n\n'.join(f'第 {i} 段原文。' for i in range(52)).encode())
         calls = []
 
@@ -372,7 +372,7 @@ class DocumentWorkspacePG(unittest.TestCase):
             run_id = asyncio.run(launch(conn, draft, root))
             preview = _project_saved_version_preview(conn, run_id, user_id=self.user, is_admin=True)
             self.assertEqual(preview['result_completion']['state'], 'complete')
-            self.assertEqual(calls, ['read_uploaded_file'] * 7 + ['submit_file_result'])
+        self.assertEqual(calls, ['submit_file_result'])
 
     def test_same_file_revision_swap_and_exact_publication_rollback(self):
         from app.services.authoring_form_service import get_form

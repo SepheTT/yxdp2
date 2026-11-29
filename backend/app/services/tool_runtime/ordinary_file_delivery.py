@@ -1,14 +1,13 @@
 """Serve bounded windows for the exact ordinary file authorized by the host."""
 import hashlib
 import hmac
+import json
 
 from app.services.knowledge_source_projection_service import (
     LOCATOR_KIND_FILE_UNIT, RUNTIME_OWNER_TOOL_RUNTIME, USAGE_CITATION, _receipt_seal_secret,
 )
 
 NAME = 'read_uploaded_file'
-MAX_CALL_CHARS = 16000
-MAX_CALL_WINDOWS = 8
 
 
 class OrdinaryFileDelivery:
@@ -39,7 +38,7 @@ class OrdinaryFileDelivery:
             raise ValueError('ordinary_file_cursor_invalid')
         return position
 
-    def read(self, args):
+    def read(self, args, *, window_chars=None):
         if not isinstance(args, dict) or args.keys() - {'cursor'}:
             raise ValueError('ordinary_file_reader_args_invalid')
         self.check_access()
@@ -47,15 +46,21 @@ class OrdinaryFileDelivery:
             return dict(tool=NAME, ok=True, windows=[], next_cursor=None, material_gaps=list(self.material.gaps))
         position = (1, 0) if args.get('cursor', '') == '' else self._position(args['cursor'])
         windows, delivered = [], 0
-        while position and len(windows) < MAX_CALL_WINDOWS:
+        while position:
             unit, start, end, following = self.material.slice(*position)
-            if delivered + end - start > MAX_CALL_CHARS:
-                break
             text = unit.text[start:end]
             source = self._mint(unit, start, end, text)
-            windows.append(dict(unit_key=unit.key, ordinal=unit.ordinal, page_no=source.page_no,
-                start=start, end=end, source_ref=source.source_ref, text=text))
-            delivered += end - start
+            window = dict(unit_key=unit.key, ordinal=unit.ordinal, page_no=source.page_no,
+                start=start, end=end, source_ref=source.source_ref, text=text)
+            if window_chars is not None:
+                # The window JSON sits inside the outer request's tool-message string.
+                size = len(json.dumps(json.dumps(window, ensure_ascii=False), ensure_ascii=False)) - 2
+                size += 2 if windows else 0  # JSON list separator
+                if windows and delivered + size > window_chars:
+                    break
+                # Let transport admission report the real limit for a single oversized window.
+                delivered += size
+            windows.append(window)
             position = following
         return dict(tool=NAME, ok=True, windows=windows, next_cursor=self._cursor(*position) if position else None)
 

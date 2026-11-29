@@ -4,6 +4,7 @@ import json
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -17,7 +18,8 @@ from app.services.knowledge_source_projection_service import HostReceiptRegistry
 from app.services.tool_runtime.document_delivery import DocumentDelivery
 from app.services.tool_runtime.ordinary_file_authoring import FileRuntime
 from app.services.tool_runtime.ordinary_file_delivery import NAME, OrdinaryFileDelivery
-from app.services.tool_runtime.ordinary_file_submission import coverage, not_found_labels, submit
+from app.services.tool_runtime.ordinary_file_submission import coverage, not_found_labels, report_gaps, submit
+from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET, ToolLoopBudget
 from app.services.workspace_material_binding import KEY
 
 
@@ -92,7 +94,7 @@ class FileTransportTests(unittest.TestCase):
         material = materials.Material(self.material.file_id, self.material.file_sha256, self.material.name, self.material.path,
             self.material.identity, units, ())
         reader = OrdinaryFileDelivery(material, material.manifest(), self.registry, check_access=lambda: None)
-        packet = reader.read({})
+        packet = reader.read({}, window_chars=16500)
         self.assertLessEqual(sum(len(item['text']) for item in packet['windows']), 16000)
         self.assertEqual(len(packet['windows']), 5)
         continuation = reader.read({'cursor': packet['next_cursor']})
@@ -207,6 +209,81 @@ class FileTransportTests(unittest.TestCase):
         runtime.returned(NAME, packet, {})
         runtime.observer.input_sent([{'role': 'tool', 'content': json.dumps(packet)}])
         return runtime, self.cite(packet['windows'][0])
+
+    def run_file(self, handler, *, capacity, total):
+        runtime = FileRuntime(self.material, self.manifest, version={**self.version, 'output_schema': {'author_shape': self.shape}},
+                              run_id='run', check_access=lambda: None)
+        budget = ToolLoopBudget(SimpleNamespace())
+        budget.total_token_budget, budget.max_input, budget.max_total_input = True, capacity, total
+        calls = []
+
+        def model(messages, tools, **kwargs):
+            self.assertIs(ACTIVE_TOOL_LOOP_BUDGET.get(), budget)
+            calls.append(messages)
+            packets = [json.loads(message['content']) for message in messages if message['role'] == 'tool']
+            args = handler(packets, messages)
+            return {'tool_calls': [dict(id='submit', type='function', function=dict(name='submit_file_result',
+                arguments=json.dumps(args, ensure_ascii=False)))]}
+
+        result = runtime.run(prompt='整理主资料。', budget=budget, call_model=model, kwargs={'max_tokens': 128},
+                             steps=[], cancelled=lambda: False, progress=lambda *args: None)
+        return result['output_object'], calls
+
+    def test_budget_stops_before_next_send_and_keeps_verified_result(self):
+        def respond(packets, _messages):
+            packet, = packets
+            self.assertTrue(packet['has_more'])
+            return {'rows': [dict(cells={'item': '首段'}, citations=[self.cite(packet['windows'][0])])]}
+
+        result, calls = self.run_file(respond, capacity=4000, total=4000)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(result['completion'], dict(status='incomplete', stop_reason='cumulative_input_cap'))
+        self.assertIn('未完成：用量上限', report_gaps(result))
+        self.assertEqual(result['units'][0]['cells'], {'item': '首段'})
+        self.assertEqual(result['coverage']['units'][-1]['state'], 'not_delivered')
+
+    def test_retry_contains_only_submission_and_receipt(self):
+        good = None
+        def respond(packets, messages):
+            nonlocal good
+            if packets:
+                packet, = packets
+                self.assertFalse(packet['has_more'])
+                citation = self.cite(packet['windows'][0])
+                good = {'rows': [dict(cells={'item': '首段'}, citations=[citation])]}
+                return {'rows': [dict(cells={'unknown': '首段'}, citations=[citation])]}
+            repair = json.loads(messages[-1]['content'].split('\n', 1)[1])
+            self.assertIn('submission', repair)
+            self.assertEqual(repair['receipt']['needs_review'], 1)
+            self.assertNotIn(self.material.units[1].text, json.dumps(messages, ensure_ascii=False))
+            return good
+
+        result, calls = self.run_file(respond, capacity=30000, total=40000)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(result['completion']['status'], 'complete')
+        self.assertEqual(result['coverage']['delivered'], 3)
+
+    def test_large_material_passes_only_the_new_windows_and_previous_result(self):
+        previous, windows = [], []
+
+        def respond(packets, messages):
+            packet, = packets
+            batch = packet['windows']
+            keys = [(item['unit_key'], item['start']) for item in batch]
+            self.assertFalse(set(keys) & set(windows))
+            if windows:
+                carry = json.loads(messages[1]['content'].split('\n上批结果：', 1)[1])
+                self.assertEqual(carry, {'rows': previous})
+            windows.extend(keys)
+            item = batch[0]
+            previous.append(dict(cells={'item': f'结果 {len(windows)}'}, citations=[self.cite(item, 6)]))
+            return {'rows': previous}
+
+        result, calls = self.run_file(respond, capacity=4000, total=30000)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(windows, [('p1', 0), ('p2', 0), ('p2', 4000), ('p3', 0)])
+        self.assertEqual(result['completion']['status'], 'complete')
+        self.assertEqual(len(result['units']), 2)
 
     def test_result_receipt_names_missing_extra_and_invalid_field_types(self):
         runtime, citation = self.runtime(self.shape)

@@ -45,6 +45,8 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   const [needsGeneralEntry, setNeedsGeneralEntry] = useState(Boolean(initial?.workspace?.identification?.entry_hint));
   const [clarification, setClarification] = useState("");
   const [busy, setBusy] = useState(false);
+  const [identifying, setIdentifying] = useState(false);
+  const [startingRun, setStartingRun] = useState(false);
   const [error, setError] = useState("");
   const [preview, setPreview] = useState<SavedVersionPreviewDetail>();
   const [historyRun, setHistoryRun] = useState<string>();
@@ -74,6 +76,9 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   const defaultRun = currentRun || (active && RUNNING.has(active.status) ? active.run_id : partialBase?.run_id || active?.run_id);
   const shownRun = historyRun || versionRun || defaultRun;
   const shownAttempt = workspace?.attempts.find(attempt => attempt.run_id === shownRun);
+  const shownPreview = preview?.run_id === shownRun ? preview : undefined;
+  const shownStatus = shownPreview?.status || shownAttempt?.status || "";
+  const runInProgress = !shownAttempt?.reserved && RUNNING.has(shownStatus);
   const reservedInitial = shownAttempt?.active && shownAttempt.purpose === "initial" && shownAttempt.reserved
     ? shownAttempt : undefined;
   const revisionBaseVersion = currentRun ? (shownRun === currentRun ? currentVersion : undefined)
@@ -204,7 +209,9 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
       setForm(response.draft.form as AbilityAuthoringFormInput);
     }
     const updatedMaterials = response.draft.workspace?.materials;
-    if (updatedMaterials) setMaterials(current => name === "identify" ? updatedMaterials : { ...current, ...updatedMaterials });
+    if (updatedMaterials && name !== "confirm_document_input") {
+      setMaterials(current => name === "identify" ? updatedMaterials : { ...current, ...updatedMaterials });
+    }
     return response;
   }
 
@@ -217,19 +224,24 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
 
   async function prepare(answer?: string) {
     const description = answer ? `${text}\n\n${answer}` : text;
-    let saved = await save(undefined, false, description);
-    if (answer) { setText(description); setClarification(""); }
-    if (saved.workspace?.writes_enabled === false) throw new ApiRequestError(503, "workspace_writes_disabled");
-    setNeedsGeneralEntry(false);
-    if (!saved.workspace?.adapter_key) saved = (await requestAction(saved, "identify")).draft;
-    const registered = workspaceUi(saved.workspace?.adapter_key);
-    if (!registered || !saved.workspace) {
-      setNeedsGeneralEntry(Boolean(saved.workspace?.identification?.entry_hint));
-      return;
+    setIdentifying(true);
+    try {
+      let saved = await save(undefined, false, description);
+      if (answer) { setText(description); setClarification(""); }
+      if (saved.workspace?.writes_enabled === false) throw new ApiRequestError(503, "workspace_writes_disabled");
+      setNeedsGeneralEntry(false);
+      if (!saved.workspace?.adapter_key) saved = (await requestAction(saved, "identify")).draft;
+      const registered = workspaceUi(saved.workspace?.adapter_key);
+      if (!registered || !saved.workspace) {
+        setNeedsGeneralEntry(Boolean(saved.workspace?.identification?.entry_hint));
+        return;
+      }
+      setForm(saved.form as AbilityAuthoringFormInput);
+      setShape(registered.editableShape(saved.workspace));
+      setStep("materials");
+    } finally {
+      setIdentifying(false);
     }
-    setForm(saved.form as AbilityAuthoringFormInput);
-    setShape(registered.editableShape(saved.workspace));
-    setStep("materials");
   }
 
   async function openGeneralEntry() {
@@ -294,6 +306,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
 
   async function refreshRun(saved: AuthoringFormDraft, payload: WorkspaceRun) {
     const followUp = payload.purpose === "secondary" || payload.purpose === "repeat";
+    setStartingRun(true);
     try {
       const response = await startAuthoringWorkspaceRun(saved.form_draft_id, payload);
       if (!followUp) setHistoryRun(response.headers.get("X-Run-Id") || undefined);
@@ -310,6 +323,8 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
           attempt => attempt.request_key === payload.request_key && attempt.active)) setStep("result");
       }
       throw reason;
+    } finally {
+      setStartingRun(false);
     }
   }
 
@@ -493,7 +508,8 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
           已选 {form.assets.filter(asset => asset.role === "input_sample").length} 份试跑材料
         </p>}
         {referenceList}
-        {workspace?.identification && <div className="space-y-2">
+        {identifying && <p role="status">正在理解工作说明…</p>}
+        {!identifying && workspace?.identification && <div className="space-y-2">
           <p>{workspace.identification.question}</p>
           <Textarea aria-label="补充回答" value={clarification} disabled={busy || !canWrite}
             onChange={event => setClarification(event.target.value)} />
@@ -512,6 +528,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
       {workspace?.adapter_key && !ui && <p>这种草稿暂时无法在这里试跑，原话已保存。</p>}
       {step === "materials" && Configuration && draft && workspace && ui && <Card className="space-y-4 p-5">
         <h2 className="text-lg font-semibold">{pendingRevision ? "核对这批改动" : "这次拿什么试"}</h2>
+        {startingRun && <p role="status">正在准备试跑…</p>}
         {(!ui.configOwnsMaterial || materialVersion && !ui.configOwnsSwap) && !pendingRevision && <div className="flex items-center gap-2">
           <Button variant="outline" disabled={busy || !canWrite} onClick={() => setPicker("primary")}>
             {materials.primary ? `更换${materialName}` : `选择${materialName}`}
@@ -547,17 +564,16 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
       {shownRun && step === "result" && <Card className="space-y-3 p-5">
         <h2 className="text-lg font-semibold">{isWorkingResult ? "试跑结果" : "之前的试跑结果"}</h2>
         {reservedInitial ? <p role="status">上次试跑还没开始，可以继续或回去换材料。</p>
-          : preview?.run_id === shownRun && Result
-          ? <Result preview={preview} />
-          : !shownAttempt?.reserved && RUNNING.has(shownAttempt?.status || "") ? <p role="status">正在处理试用材料。</p>
+          : runInProgress || startingRun && !shownStatus ? <p role="status">正在处理试用材料…</p>
+          : shownStatus === "cancelled" && !shownPreview?.result_view ? <p>已停止试跑。</p>
+          : shownPreview && Result ? <Result preview={shownPreview} />
           : <p>{ui?.noResult || "这次没有可查看的结果。"}</p>}
         {reservedInitial && <Button disabled={busy || !canWrite || workspace?.writes_enabled === false} onClick={() => void action(async () => {
           await refreshRun(draft!, { request_key: reservedInitial.request_key,
             expected_workspace_revision: reservedInitial.expected_workspace_revision, purpose: "initial" });
           pending.current = undefined;
         })}>继续这次试跑</Button>}
-        {(reservedInitial || !shownAttempt?.reserved && RUNNING.has(
-          (preview?.run_id === shownRun ? preview.status : shownAttempt?.status) || "")) &&
+        {(reservedInitial || runInProgress) &&
           <Button variant="outline" disabled={!!reservedInitial && busy} onClick={() => void action(cancel)}>停止试跑</Button>}
         {currentRun && !busy && <Button variant="outline" onClick={() => setStep("check")}>最后检查</Button>}
         {shownRun === currentRun && workspace?.comparison && ui && <WorkspaceComparison
@@ -568,7 +584,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
           setStep("materials");
         }}>{currentRun || revisionBaseVersion ? `换一份${materialName}` : "回到试用材料"}</Button>}
         {feedback?.unavailable && <p>这份材料当前无法查看，之前的修改意见暂不可用。</p>}
-        {view && !RUNNING.has(preview?.status || "") && <div className="space-y-3 border-t pt-4">
+        {view && !runInProgress && (!ui?.requireResultUnits || view.units.length > 0) && <div className="space-y-3 border-t pt-4">
           <h3 className="font-semibold">哪里需要改</h3>
           <label className="block text-sm">指出位置
             <select className="ml-2 max-w-md rounded border bg-background p-1" value={unitId}

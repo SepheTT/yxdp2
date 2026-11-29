@@ -30,6 +30,7 @@ let materialComplete: boolean | undefined;
 let interruptRevision = false;
 let selectedMaterial = material;
 let resultViews: Record<string, any> = {};
+let documentStatus = "running";
 const requests: any[] = [];
 const previewReads: string[] = [];
 mock("@/components/layout/header", { Header: () => null });
@@ -42,6 +43,9 @@ mock("@/components/result-view/SourcePanel", { SourceGroupPanel: ({ ids, refs, r
   <p>{runId} · {refs[ids[0]].quote}</p> });
 mock("@/components/skill-editor/EnhancedFilePicker", { __esModule: true, default: ({open, onConfirm}: any) => open
   ? <button onClick={() => onConfirm([{file: {file_id: "合成参考.pdf", original_name: "合成参考.pdf"}}])}>选合成资料</button>
+  : null });
+mock("@/components/skill-editor/LibraryMaterialPicker", { LibraryMaterialPicker: ({open, onSelect}: any) => open
+  ? <button onClick={() => onSelect({file_id: "synthetic-doc", original_name: "已解析资料.pdf"})}>选试跑文件</button>
   : null });
 mock("@/components/chat/PatientRecordPicker", {
   PatientRecordPicker: ({ open, onClose, onSelect }: any) => open
@@ -69,6 +73,11 @@ mock("@/lib/api", {
   },
   createAuthoringForm: async (request: any) => { requests.push({ legacy: request.form }); throw new Error('stop before navigation'); },
   runAuthoringWorkspaceAction: async (_: string, request: any) => {
+    if (suggestion?.document && request.action === "identify") {
+      saved = {...saved, workspace: {...saved.workspace, adapter_key: "document-file",
+        adapter_view: suggestion.document, workspace_revision: request.expected_workspace_revision + 1} };
+      return {draft: saved, result: null};
+    }
     if (saved.workspace.adapter_key === "table-checking" && request.action === "save_requirements") {
       requests.push(request);
       const [item] = request.payload.checks;
@@ -126,8 +135,13 @@ mock("@/lib/api", {
   getSavedVersionPreview: async (runId: string) => {
     previewReads.push(runId);
     if (runId === "reserved-run") throw new Error("no run row");
+    if (runId === "document-run") return {run_id: runId, status: documentStatus, result_view: null};
     return { run_id: runId, status: runId === "failed-run" ? "failed" : "success",
       result_view: runId === "failed-run" ? null : resultViews[runId] || {} };
+  },
+  cancelSavedVersionPreview: async (runId: string) => {
+    assert.equal(runId, "document-run");
+    documentStatus = "cancelled";
   },
   startAuthoringWorkspaceRun: async (_: string, request: any) => {
     requests.push(request);
@@ -177,7 +191,53 @@ const { documentWorkspaceUi } = require("./document-workspace-ui") as typeof imp
 const { render, screen, fireEvent, cleanup, waitFor } = require("@testing-library/react");
 const button = (name: string) => screen.getByRole("button", { name });
 afterEach(() => { cleanup(); saved = undefined; suggestion = undefined; revisionComplete = undefined;
-  materialComplete = undefined; interruptRevision = false; selectedMaterial = material; resultViews = {}; requests.length = 0; previewReads.length = 0; });
+  materialComplete = undefined; interruptRevision = false; selectedMaterial = material; resultViews = {};
+  documentStatus = "running"; requests.length = 0; previewReads.length = 0; });
+
+test("单文件确认页预填作者写明的三列和每次提供的主资料", async () => {
+  const columns = ["项目", "原文写法", "原文位置"];
+  const source = "每次给你一份说明书";
+  const output = "整理通用名称、剂型、规格和贮藏条件。";
+  suggestion = {document: {policy: "per_run", sections: {output}, suggestion: {
+    source: "per_run", source_quote: source, granularity: "whole"}, suggested_shape: {kind: "row",
+    fields: columns.map((label, index) => ({key: `field_${index + 1}`, type: "cited_text", label}))}}};
+  render(<NewAuthoringWorkspace />);
+  fireEvent.change(screen.getByLabelText("工作说明"), {target: {value: `${source}。请读完整份材料，${output}每项一行，列为${columns.join("、")}。`}});
+  fireEvent.click(button("去试一试"));
+  assert.ok(screen.getByText("正在理解工作说明…"));
+  await screen.findByText(output);
+  assert.deepEqual(columns.map((_, index) => screen.getByLabelText(`栏目 ${index + 1}`).value), columns);
+  assert.equal(screen.queryByLabelText("补充回答"), null);
+  assert.equal(screen.queryByText("这份文件是本次要处理的主资料吗？"), null);
+  fireEvent.click(button("选择主资料"));
+  fireEvent.click(button("选试跑文件"));
+  assert.equal(screen.queryByText("这份文件是本次要处理的主资料吗？"), null);
+  assert.equal(button("开始试跑").disabled, false);
+});
+
+test("作者未说明主资料用途时在选文件后再问，并给空栏目提示", () => {
+  saved = {...base(), workspace: {...base().workspace, adapter_key: "document-file", materials: {}, shape: null,
+    adapter_view: {suggestion: {granularity: "whole"}}}};
+  render(<NewAuthoringWorkspace initial={saved} />);
+  assert.equal(screen.queryByText("这份文件是本次要处理的主资料吗？"), null);
+  assert.ok(screen.getByPlaceholderText("填写栏目名称"));
+  fireEvent.click(button("选择主资料"));
+  fireEvent.click(button("选试跑文件"));
+  assert.ok(screen.getByText("这份文件是本次要处理的主资料吗？"));
+});
+
+test("单文件运行中只显示进行状态，停止且无结果时不显示标记", async () => {
+  saved = {...base(), workspace: {...base().workspace, adapter_key: "document-file",
+    attempts: [{run_id: "document-run", status: "running", active: true, purpose: "initial"}],
+    views: {"document-run": {units: [], result_digest: "empty"}}}};
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await waitFor(() => assert.ok(previewReads.includes("document-run")));
+  assert.ok(screen.getByText("正在处理试用材料…"));
+  assert.equal(screen.queryByText(/本次没有可查看/), null);
+  fireEvent.click(button("停止试跑"));
+  await screen.findByText("已停止试跑。", {}, {timeout: 4000});
+  assert.equal(screen.queryByLabelText("修改意见"), null);
+});
 
 test('逐段需求只在确认后转交原工作说明和可读资料', async () => {
   const text = '固定使用已选资料。先逐段整理，再汇总。栏目：原文、页码。';

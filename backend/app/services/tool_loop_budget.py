@@ -13,6 +13,9 @@ from app.llm.usage import billable_prompt_tokens, cumulative_prompt_tokens
 from app.services.material_blocks.run_budget import estimate_tokens
 
 ACTIVE_TOOL_LOOP_BUDGET = ContextVar("native_tool_loop_budget", default=None)
+# The long projected-file replay measured about 8% more input than the local
+# estimator. Keep headroom in total-token admission before provider usage arrives.
+_TOTAL_TOKEN_INPUT_MARGIN = 115
 _TEXT_FIELDS = frozenset({"content", "text", "snippet", "excerpt", "quote_text", "parent_context",
                           "stdout", "stderr", "output", "result", "body"})
 _FINAL_INSTRUCTION = (
@@ -107,6 +110,7 @@ class ToolLoopBudget:
         self.file_delivery_observer = None
         self.message_compactor = self.output_observer = None
         self.max_total_input = self.max_attempts = None
+        self.total_token_budget = False
         # Cumulative input mixes measured uncached usage and estimates: admitted
         # estimates are replaced by provider usage minus prefix-cache hits, or
         # kept when the provider omits its cache measurement.
@@ -145,7 +149,7 @@ class ToolLoopBudget:
             if reason == 'input_cap':
                 used = attempted = estimate_tokens(payload)
             elif reason == 'cumulative_input_cap':
-                attempted = estimate_tokens(payload)
+                attempted = self.request_charge(payload)
         provenance = self.limit_provenance.get(key, {})
         self.add_limit_hit(hit(reason, effective_value=value, used=used, attempted=attempted,
             reserved=reserved, measurement='estimated' if unit == 'tokens' else 'actual',
@@ -159,16 +163,35 @@ class ToolLoopBudget:
 
     def admission_tokens(self, payload):
         """What this request adds to the cumulative input before its usage is known."""
+        if self.total_token_budget:
+            return self.request_charge(payload)
         return request_growth(self.last_request, payload)[0]
 
+    def request_charge(self, payload):
+        size = estimate_tokens(payload)
+        if not self.total_token_budget:
+            return size
+        return (size * _TOTAL_TOKEN_INPUT_MARGIN + 99) // 100 + self._output_reserve(payload)
+
+    def input_room(self, payload):
+        """Estimated prompt size the next request can admit on the total-token policy."""
+        remaining = self.max_total_input - self.total_input - self._output_reserve(payload)
+        return min(self.max_input, remaining * 100 // _TOTAL_TOKEN_INPUT_MARGIN)
+
+    def _output_reserve(self, payload):
+        return self.output_limit(payload.get('max_tokens') or self.final_output_tokens)
+
     def reserve_attempt(self, payload, *, retry_reserved=None):
-        if retry_reserved is not None:
+        if retry_reserved is not None and not self.total_token_budget:
             self.admit(payload, input_reserved=True)
             self.attempts += 1
             return retry_reserved
         self.admit(payload)
         self.attempts += 1
-        tokens, self.last_request = request_growth(self.last_request, payload)
+        if self.total_token_budget:
+            tokens = self.request_charge(payload)
+        else:
+            tokens, self.last_request = request_growth(self.last_request, payload)
         self.total_input += tokens
         return tokens
 
@@ -179,7 +202,11 @@ class ToolLoopBudget:
         cached = cached_prompt_tokens(usage)
         self.last_cache_hit_ratio = (cached / (billable + cached)
             if cached is not None and billable is not None and billable + cached > 0 else None)
-        charged = cumulative_prompt_tokens(usage, reserved)
+        if self.total_token_budget:
+            prompt, completion = ((usage or {}).get(key) for key in ('prompt_tokens', 'completion_tokens'))
+            charged = prompt + completion if all(type(n) is int and n >= 0 for n in (prompt, completion)) else reserved
+        else:
+            charged = cumulative_prompt_tokens(usage, reserved)
         if reserved is not None and charged is not None:
             self.total_input += charged - reserved
 
@@ -234,7 +261,7 @@ class ToolLoopBudget:
             reserve = self._closing_reserve()
             # Cache hits are reconciled after a response, never promised before
             # it. An uncached round must not consume the final request's room.
-            if self.total_input + size + reserve > self.max_total_input:
+            if self.total_input + self.request_charge(payload) + reserve > self.max_total_input:
                 return record('cumulative_input_cap', payload=payload,
                     reserved=reserve)
         if self.remaining() <= self.reserve_seconds:
@@ -277,7 +304,7 @@ class ToolLoopBudget:
             raise ToolLoopBudgetExceeded('model_attempt_cap')
         if not input_reserved and self.max_total_input is not None:
             reserve = 0 if self.finalizing else self._closing_reserve()
-            if self.total_input + estimate_tokens(payload) + reserve > self.max_total_input:
+            if self.total_input + self.request_charge(payload) + reserve > self.max_total_input:
                 self.record_limit_hit('cumulative_input_cap', payload=payload, reserved=reserve)
                 raise ToolLoopBudgetExceeded('cumulative_input_cap')
 

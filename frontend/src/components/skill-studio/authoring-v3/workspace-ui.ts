@@ -37,6 +37,7 @@ export type WorkspaceUi = {
   ready: (workspace: AuthoringWorkspace, shape: WorkspaceUpdate["shape"]) => boolean;
   revision: (workspace: AuthoringWorkspace) => WorkspaceTarget | undefined;
   markable?: (unit: WorkspaceResultUnit) => boolean;
+  requireResultUnits?: boolean;
   revisionAction?: string;
   cancelRevisionAction?: string;
   configOwnsMaterial?: boolean;
