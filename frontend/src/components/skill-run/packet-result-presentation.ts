@@ -23,7 +23,9 @@ export function packetAuthorWord(item: CheckItem, report: CheckItemsReportValue)
 /** The saved basis_mode is derived from adopted citation roles; a cited author rule or bound reference is not "general". Saved results without the field keep the old rule. */
 export function usesGeneralPolicy(item: CheckItem) {
   const category=packetCategory(item);
-  return category!=='not_checked' && category!=='not_applicable' && item.policy_applied === true && !!item.policy_notice
+  // Only a conclusion (problem or normal) is "judged by the usual method"; a
+  // needs-manual item reached no conclusion and states its own missing basis.
+  return (category==='issue' || category==='no_concern') && item.policy_applied === true && !!item.policy_notice
     && (item.basis_mode === undefined || item.basis_mode === 'model_general');
 }
 const discardedNoticePattern = /^整理时有 (\d+) 条要点找不回原文或归属无效，已丢弃；不能据此认定原文没有相关记载。/;

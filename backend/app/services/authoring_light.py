@@ -119,6 +119,33 @@ quote 必须逐字摘录对应原话；没有写明的字段留空，不添加�
 _NAME_CLAUSE_BREAK = re.compile(r'[,，。;；!?！？:：\r\n]|(?<![0-9])\.|\.(?![0-9])')
 
 
+_CLAUSE_END = re.compile(r'[，,。；;：:！!？?\r\n]')
+_LAST_JOINER = re.compile(r'(?:以及|和|及|与)')
+
+
+def distributed_label(label, quote):
+    """Whether label is one item of an enumerated list plus the predicate the list shares.
+
+    "逐条看甲、乙、丙是否符合要求" witnesses "乙是否符合要求": the item and
+    the shared tail are both verbatim
+    and adjacent through the list only. A list needs at least one "、"; a joint
+    phrase such as "项目以及金额" alone is never split.
+    """
+    if not label or label in quote:
+        return False
+    for cut in range(1, len(label) - 1):
+        head, tail = label[:cut], label[cut:]
+        start = quote.find(tail)
+        while start > 0:
+            items = _CLAUSE_END.split(quote[:start])[-1].split('、')
+            if len(items) >= 2:
+                items[-1:] = _LAST_JOINER.split(items[-1])
+                if all(items) and (head in items[1:] or items[0].endswith(head)):
+                    return True
+            start = quote.find(tail, start + 1)
+    return False
+
+
 def _fallback_draft_name(text):
     original = text.strip()
     clauses = map(str.strip, _NAME_CLAUSE_BREAK.split(original))
@@ -156,6 +183,7 @@ def project_draft(text, out, *, failure=False, suggest_standard_sources=False):
     text_fields = {'label', 'range', 'unit', 'note', 'method', 'facts', 'limit', 'evidence',
                    'enough', 'rule', 'word', 'meaning', 'gap', 'condition'}
     choices = {'mode', 'overview', 'kind', 'ref', 'label_id'}
+    distributed = set()
     def clean(value, proof, path=''):
         if isinstance(value, list):
             return [clean(v, proof, f'{path}.{i}') for i, v in enumerate(value)]
@@ -167,7 +195,8 @@ def project_draft(text, out, *, failure=False, suggest_standard_sources=False):
             witnessed = bool(proof.get(p, '').strip() and proof[p] in text)
             if field in {'advanced_question_ids', 'file_ids'}:
                 v = []
-            elif field in text_fields and isinstance(v, str) and v and v not in text:
+            elif field in text_fields and isinstance(v, str) and v and v not in text and not (
+                    field == 'label' and v in distributed):
                 v = ''
             elif field in choices and v and not witnessed:
                 v = ''
@@ -187,7 +216,11 @@ def project_draft(text, out, *, failure=False, suggest_standard_sources=False):
         if key == 'C1':
             for i, aspect in enumerate(a['aspects']):
                 original = suggestion['evidence'].get(f'aspects.{i}.label', '')
-                if aspect['label'] and aspect['label'] not in text and original.strip() and original in quote:
+                if distributed_label(aspect['label'], quote):
+                    # One listed item with the predicate the list shares, e.g.
+                    # "甲、乙、丙是否…" -> "乙是否…"; both parts verbatim.
+                    distributed.add(aspect['label'])
+                elif aspect['label'] and aspect['label'] not in text and original.strip() and original in quote:
                     # Use the witnessed question itself, never the model's
                     # paraphrase or a topic-wide quote as an inferred aspect.
                     aspect['label'] = original

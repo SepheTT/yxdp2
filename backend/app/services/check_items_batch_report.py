@@ -28,6 +28,8 @@ MANUAL_PLACEHOLDERS = {'需要人工核对，原因见该项', '模型判为需�
 # Match the evidence-number boundaries and ranges in packet-result-model.ts.
 EVIDENCE_RANGE = re.compile(r'(?<![A-Za-z0-9_])E[0-9]{3,6}\s*(?:-|~|～|—|–|至|到)\s*E?[0-9]{3,6}(?![0-9])')
 EVIDENCE_REF = re.compile(r'(?<![A-Za-z0-9_])E[0-9]{3,6}(?![0-9])')
+# "依据规则E0172及E0173": rule handles named in prose but not cited as basis.
+RULE_REFS = re.compile(r'规则\s*E[0-9]{3,6}(?![0-9])(?:\s*(?:及|和|与|、|，|,)\s*E[0-9]{3,6}(?![0-9]))*')
 
 
 @dataclass
@@ -194,7 +196,10 @@ def _evidence_labels(item, skill_rules):
 
 
 def _display_prose(text, labels):
-    return EVIDENCE_REF.sub(lambda match: labels.get(match[0], '其他材料'), EVIDENCE_RANGE.sub('多条材料', text))
+    text = EVIDENCE_RANGE.sub('多条材料', text)
+    text = RULE_REFS.sub(lambda run: run[0] if any(ref in labels for ref in EVIDENCE_REF.findall(run[0]))
+                         else '技能规则', text)
+    return EVIDENCE_REF.sub(lambda match: labels.get(match[0], '其他材料'), text)
 
 
 def _manual_reason(item, reason):

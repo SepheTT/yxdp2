@@ -139,7 +139,7 @@ test('zero objects, all excluded and missing cells never claim all clear', () =>
     assert.ok(view.getByRole('heading',{name:title}));
     assert.equal(view.queryByRole('heading',{name:'未发现问题'}),null);
     assert.doesNotMatch(view.container.textContent || '',/全部已检查/);
-    if (fixture===gap) assert.ok(matrix().getByText('—'));
+    if (fixture===gap) assert.ok(matrix().getByText('没有结果'));
     cleanup();
   }
 });
@@ -756,4 +756,15 @@ test('one reference in prose points to all its excerpts; the second chip selects
   assert.equal(second.dataset.sourceSelected, 'true');
   assert.ok(within(second).getByText('第二段摘录', {selector:'blockquote'}));
   assert.equal(within(second).queryByText('第一段摘录', {selector:'blockquote'}), null);
+});
+test('walkthrough F7: counted cells say their status and hidden all-clear objects are counted under the table', () => {
+  const {PacketCheckItemsReport}=require('./PacketCheckItemsReport') as typeof import('./PacketCheckItemsReport');
+  const counted = {...item(3,'not_applicable'), object_id:'object-1', object_name:'记录1', check_id:'check-b', check_label:'方面乙'};
+  const quiet = [item(2,'not_applicable'), {...item(4,'no_concern'), object_id:'object-2', object_name:'记录2', check_id:'check-b', check_label:'方面乙'}];
+  render(<PacketCheckItemsReport report={value([item(1,'issue'), counted, ...quiet])} readOnly countNormal/>);
+  assert.equal(matrix().getAllByRole('row').length, 2);  // header + the one object with a finding
+  assert.ok(matrix().getByText('不涉及'));
+  assert.equal(matrix().queryByText('—'), null);
+  assert.ok(screen.getByText('另有 1 个对象各方面都是未见问题或不涉及，只计数，没有列在表中。'));
+  assert.match(screen.getByText(/检查范围/).parentElement?.textContent || '', /2 个对象/);
 });

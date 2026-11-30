@@ -272,6 +272,33 @@ class LightDraftTests(unittest.TestCase):
                 result, _ = self.draft(reply, raw=raw)
                 self.assertEqual([a['label'] for a in result['answers'][0]['aspects']], fragments)
 
+    def test_listed_items_sharing_one_predicate_each_become_an_aspect(self):
+        # Walkthrough 11-30 (B4): "途径、剂量、频次是否在说明书范围内" kept only the
+        # last item, the one label that happens to be a verbatim substring.
+        for scope, items, tail in (
+            ('每一种药', ['给药途径', '单次剂量', '给药频次'], '是否在说明书范围内'),
+            ('每一条收费', ['收费项目', '数量', '单价'], '是否与收费目录一致'),
+            ('每一项检验', ['检验项目', '结果', '参考范围'], '是否写明'),
+            ('每一项检验', ['采样时间', '报告时间和复核人'], '是否写明'),
+        ):
+            with self.subTest(scope=scope):
+                listed = '、'.join(items)
+                raw = f'检查住院病历里{scope}：逐条看{listed}{tail}。只列出有问题的。'
+                quote = f'逐条看{listed}{tail}'
+                expected = [item + tail for item in items]
+                reply = dict(suggestions=[dict(answer=dict(key='C1', aspects=[
+                    dict(id=f'a{i}', label=v) for i, v in enumerate(expected)]), quote=quote,
+                    evidence={f'aspects.{i}.label': v for i, v in enumerate(expected)})])
+                result, _ = self.draft(reply, raw=raw)
+                self.assertEqual([a['label'] for a in result['answers'][0]['aspects']], expected)
+
+    def test_shared_predicate_witness_never_splits_a_joint_phrase_or_invents_items(self):
+        quote = '逐条看给药途径、单次剂量、给药频次是否在说明书范围内'
+        for label in ('疗程是否在说明书范围内', '给药途径是否超过说明书', '是否同时写明项目'):
+            self.assertFalse(light.distributed_label(label, quote), label)
+        self.assertFalse(light.distributed_label('项目是否写明', '核对收费记录项目以及金额是否写明'))
+        self.assertFalse(light.distributed_label('给药频次是否在说明书范围内', quote))  # verbatim: ordinary path
+
     def test_no_basis_or_material_binding_is_guessed(self):
         reply = dict(name='不存在的名称', suggestions=[dict(answer=dict(key='C1', aspects=[dict(id='a1', label='检查用药')]), quote='检查用药')])
         result, _ = self.draft(reply, raw='检查用药')

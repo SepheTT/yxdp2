@@ -117,6 +117,8 @@ export function replaceObjectHandles(text: string, labels: Map<string, string>):
 
 const EVIDENCE_RANGE = /(?<![A-Za-z0-9_])E\d{3,6}\s*(?:-|~|～|—|–|至|到)\s*E?\d{3,6}(?!\d)/g;
 const EVIDENCE_REF = /(?<![A-Za-z0-9_])E\d{3,6}(?!\d)/g;
+// "依据规则E0172及E0173": rule handles the answer named in prose but did not cite.
+const RULE_REFS = /规则\s*E\d{3,6}(?!\d)(?:\s*(?:及|和|与|、|，|,)\s*E\d{3,6}(?!\d))*/g;
 const LABEL_CODE = /\b(issue|no_concern|manual_required|not_applicable|out_of_scope|not_checked)\b/g;
 const CODE_CATEGORY: Record<string, PacketCategory> = {issue: 'issue', no_concern: 'no_concern', manual_required: 'manual_required',
   not_applicable: 'not_applicable', out_of_scope: 'not_applicable', not_checked: 'not_checked'};
@@ -206,6 +208,7 @@ export function displayProse(text: string, item: CheckItem, report: CheckItemsRe
   const aliases = report.coverage_snapshot?.packet_v2?.answer_contract?.label_aliases || {};
   return displayFindingProse(replaceObjectHandles(text, handleLabels))
     .replace(EVIDENCE_RANGE, '多条材料')
+    .replace(RULE_REFS, run => [...run.matchAll(EVIDENCE_REF)].some(match => refs.has(match[0])) ? run : '技能规则')
     .replace(EVIDENCE_REF, ref => refs.get(ref) ?? '其他材料')
     .replace(/背景资料\s*(?:依据|病历)原文第(\d+)条/g, '背景资料第$1条')
     .replace(/规则\s*((?:本院|技能)规则原文)/g, '$1')

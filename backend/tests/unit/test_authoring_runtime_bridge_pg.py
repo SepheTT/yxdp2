@@ -109,6 +109,9 @@ class BridgePGTests(unittest.TestCase):
                 expected_bridge_revision=data['bridge_revision'],request_id=str(uuid4())))
             self.assertEqual(response.status_code,200,response.text)
         data=response.json()['data'];c=data['suggestions']
+        # Course-note columns are added by the author when standards are their own rules.
+        c['columns']=c['columns'] or [dict(id=bridge.stable_id('column',a['id']),title=a['label']+'相关记载',
+            purpose='整理与'+a['label']+'有关的记载、时间和更正。',aspect_ids=[a['id']]) for a in data['aspects']]
         vid=str(uuid4());self.synthetic_sample_ids.add(vid)
         c['target']['sample_version_ids']=[vid]
         c.update(background_source_ids=[s['id'] for s in data['sources'] if s['id'] in ('orders','results')],
