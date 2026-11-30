@@ -522,7 +522,9 @@ def from_preview(preview):
         items = report['items']
         complete = bool(items) and all(item['status'] in ('success', 'not_applicable')
             and (item.get('result_completion') or {}).get('state') == 'complete' for item in items)
-        return dict(kind=materials.RECORDS, report=report, complete=complete)
+        # The report's own items carry raw completion fields; readers get the plain-language causes.
+        from app.services.skill_result_view_service import reader_explanations
+        return dict(kind=materials.RECORDS, report=reader_explanations(report), complete=complete)
     return None
 
 

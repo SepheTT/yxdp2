@@ -143,9 +143,13 @@ def identify(form, suggestion):
             return question
         draft = dict(kind=materials.CHAIN, steps=[dict(text=quote) for quote in steps])
         return editable_form(form.model_copy(update={'name': suggestion.get('name') or form.name})), dict(adapter_draft=draft)
-    if organization.get('kind') == materials.SECTIONS and not plan and not suggestion.get('multi_step'):
+    # The "按文档逐段整理" processing choice is itself the per-part organization; a
+    # one_file label beside it only says there is one document, not "read it whole".
+    by_processing = (suggestion.get('processing') == 'document'
+                     and organization.get('kind') in (None, 'one_file'))
+    if (organization.get('kind') == materials.SECTIONS or by_processing) and not plan and not suggestion.get('multi_step'):
         text = form.authoring_entry.original_text
-        if not organization.get('quote') or text.count(organization['quote']) != 1:
+        if not by_processing and (not organization.get('quote') or text.count(organization['quote']) != 1):
             return None
         try:
             columns = sections.columns_from_text(text)
