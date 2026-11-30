@@ -38,7 +38,7 @@ export type ReferenceLookupCoverage = {id: string; adapter: string; check_ids?: 
 export type CheckItem = {
   object_id: string; check_id: string; object_name: string; object_source_role?: string; check_label: string;
   conclusion_code: 'issue' | 'no_concern' | 'manual_required' | 'not_checked' | 'not_applicable' | 'out_of_scope';
-  origin?: 'model' | 'host_missing' | 'host_scope';
+  origin?: 'model' | 'host_missing' | 'host_scope' | 'host_reference';
   completion_state?: 'done' | 'manual_required' | 'not_checked';
   conclusion: string; proposed_conclusion?: string; proposed_conclusion_code?: string; reason: string; recommendation: string;
   basis: (OriginalSource & { quote: string; wire_ref?: string; role: 'object_original' | 'reference_original' | 'local_rule_original' | 'background' | 'calculation'; source_role?: string; rule_id?: string; rule_origin?: string; skill_version_id?: string; general_run_id?: string; channel?: string; row?: number;

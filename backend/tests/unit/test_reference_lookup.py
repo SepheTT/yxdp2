@@ -93,8 +93,8 @@ RANGES = SyntheticAdapter('lab-range', '检验参考范围', {
 })
 
 
-def with_lookup(adapter_key, sections, standalone=('c1',), check_ids=('c1',), bindings=None):
-    v = version()
+def with_lookup(adapter_key, sections, standalone=('c1',), check_ids=('c1',), bindings=None, *, check_count=3):
+    v = version(check_count=check_count)
     declared = [dict(id='lookup-1', adapter=adapter_key, matching_policy='exact/v1', field_bindings=bindings or {'name': 'name'},
         sections=list(sections), check_ids=list(check_ids), standalone_check_ids=list(standalone), source_locator=LOC)]
     v['skill_config']['material_plan']['fact_preparation']['reference_lookups'] = declared
@@ -106,9 +106,9 @@ def with_lookup(adapter_key, sections, standalone=('c1',), check_ids=('c1',), bi
 
 
 class Harness:
-    def build(self, names, adapter_key, sections, *, standalone=('c1',), projected=False):
+    def build(self, names, adapter_key, sections, *, standalone=('c1',), projected=False, check_count=3):
         rows = [row(i, name=name) for i, name in enumerate(names, 1)]
-        self.v = with_lookup(adapter_key, sections, standalone=standalone)
+        self.v = with_lookup(adapter_key, sections, standalone=standalone, check_count=check_count)
         self.f = frozen(self.v, projected=projected)
         self.s = snapshot(rows, self.v)
         for key in ('input_projection', 'citation_role_policy'):
@@ -265,7 +265,7 @@ class ReferenceLookupTests(Harness, unittest.TestCase):
             cases.append(('drug-label', ['注射用奥美拉唑钠', '0.9%氯化钠注射液'], ['用法用量'], None))
         for key, names, sections, quote in cases:
             with self.subTest(adapter=key), patch.dict(os.environ, {'LABEL_LIBRARY_PACKAGE': str(PACKAGE)}):
-                self.build(names, key, sections)
+                self.build(names, key, sections, check_count=1)
                 self.assertEqual([m['object_ids'] for m in self.materials], [['o1']])
                 self.assertEqual([g['pair'] for g in self.gaps], [['o2', 'c1']])
                 req, acc = self.page([('o1', 'c1')])
@@ -276,11 +276,31 @@ class ReferenceLookupTests(Harness, unittest.TestCase):
                     dict(ref=ref, role='reference_original', quote=quote or text[:20])]))
                 self.assertEqual(item['adoption_status'], 'adopted')
                 self.assertEqual(item['basis'][1]['reference_lookup']['adapter'], key)
-                report, _ = build_check_items_report(self.s, acc.item_rows, acc.item_findings)
+                blocked = dict(object_id='o2', check_id='c1', code=lookup.UNAVAILABLE, gaps=self.gaps)
+                report, _ = build_check_items_report(self.s, acc.item_rows, acc.item_findings,
+                    {('o2', 'c1'): lookup.UNAVAILABLE}, dict(blocked_pairs=[blocked]))
+                report['blocked_pairs'] = [blocked]
                 validate_saved(report)
+                self.assertEqual(report['completion']['status'], 'complete')
+                self.assertEqual([item['conclusion_code'] for item in report['items']], ['issue', 'manual_required'])
         core = Path(lookup.__file__).read_text(encoding='utf-8')
         for word in ('药', '说明书', '收费', '检验'):
             self.assertNotIn(word, core)
+
+    def test_reference_gap_does_not_cover_an_unread_original_or_incomplete_section(self):
+        self.build(['血钾', '血糖'], RANGES.key, ['参考范围'], check_count=1)
+        gap, = self.gaps
+        for extra_gaps in ([dict(gap, sections_incomplete=['参考范围'])],
+                           [dict(gap, code=lookup.UNBOUND), dict(code='packet_source_original_missing')]):
+            with self.subTest(codes=[g['code'] for g in extra_gaps]):
+                self.p['pair_input_gaps'] = [dict(object_id='o2', check_id='c1', gaps=extra_gaps)]
+                plan = inputs.pages(self.f, self.s, self.p, input_cap=180000)
+                blocked, = plan['blocked_pairs']
+                self.assertIsNone(lookup.manual_review_gap(blocked))
+                report, _ = build_check_items_report(self.s, {}, {},
+                    {('o2', 'c1'): blocked['code']}, plan)
+                self.assertEqual(report['items'][1]['conclusion_code'], 'not_checked')
+                self.assertEqual(report['completion']['host_missing_pairs'], 2)
 
     def test_saved_report_reads_back_after_the_package_is_gone(self):
         # R41: history reads its own frozen basis, never the current package.

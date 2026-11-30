@@ -699,8 +699,13 @@ def _real_trial_audits_v2(conn, parent, report, options, *, before_material_read
     if (parent['status'] != 'success' or report.get('execution_mode') != MODE or frozen['mode'] != MODE
             or coverage['packet_v2'] != bound_content(frozen)
             or completion['status'] != 'complete' or completion['uncompleted_pairs'] != 0
-            or not completion['model_pairs']):
+            or completion.get('stop_reason') or not completion['model_pairs']):
         return False
+    if any(item['origin'] == 'host_reference' for item in report['items']):
+        blocked = options.get('_packet_v2_blocked')
+        if (not blocked or report.get('blocked_pairs') != blocked
+                or (options.get('_packet_v2_plan') or {}).get('blocked_hash') != digest(blocked)):
+            return False
     route = frozen['route_identity']
     if not route['model_name'].strip() or route['model_name'] != frozen['runtime_config']['model']:
         return False
@@ -1252,7 +1257,7 @@ def _v2_report(snapshot, preparation, ledger, qualified, findings, gaps, *, stop
             gaps=deepcopy(receipt['gaps']), required_sources=deepcopy(pack_required_sources(required)),
             **pair_delivery_summary(required, background_deliveries))
     report, floor = build_check_items_report(snapshot, qualified, findings, gaps,
-        dict(stop_reason=stopped, preparation_coverage=report_coverage))
+        dict(stop_reason=stopped, preparation_coverage=report_coverage, blocked_pairs=blocked))
     if 'fixed_calculation_receipt' in preparation:
         from app.services.packet_fixed_calculation import reader_calculation
         report['calculation_segments'] = reader_calculation(

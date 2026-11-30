@@ -823,6 +823,24 @@ test('an unsupported record type tells the author to change the standard for tha
   assert.equal(detail().getAllByText(/所选记录不能按名称查这个数据包/).length, 1);
 });
 
+test('a completed lookup without a standard shows manual review and its source link', () => {
+  const manual: CheckItem = {...item(2, 'manual_required'), origin:'host_reference', execution_status:'host_completed',
+    reason:'没有取得可作标准的参考原文，未判断', recommendation:'请核对记录里的名称及对应的参考资料。',
+    gap_reasons:['reference_lookup_unavailable'], basis:[]};
+  const report = {...value([item(1, 'issue'), manual]), preparation_coverage:{reference_lookups:[{
+    id:'lookup', adapter:'synthetic', check_ids:['check-a'], sections:['标准'], identities:[{object_ids:['object-2'],
+      state:'unavailable' as const, sections_missing:['标准'], notice:'参考表里没有找到这一项。',
+      review_entry:{label:'去参考表核对', href:'/synthetic?q=x'}}],
+  }]}};
+  render(<CheckItemsReport report={report}/>);
+  assert.ok(screen.getByText('存在问题'));
+  assert.ok(screen.getByText('需人工确认'));
+  assert.match(screen.getByText(/检查范围/).parentElement?.textContent || '', /全部已检查/);
+  pick(/记录2.*需人工/);
+  assert.ok(detail().getByText('参考表里没有找到这一项。'));
+  assert.equal(detail().getByRole('link', {name:'去参考表核对'}).getAttribute('href'), '/synthetic?q=x');
+});
+
 test('a partially delivered lookup shows each missing section and its review link on the matching item', () => {
   const report = {...value([item(1, 'issue'), item(2, 'issue')]), preparation_coverage:{reference_lookups:[{
     id:'l', adapter:'drug-label', check_ids:['check-a'], sections:['适应症', '用法用量', '禁忌'], identities:[{
