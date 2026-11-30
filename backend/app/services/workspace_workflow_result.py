@@ -348,8 +348,14 @@ def _first_step_view(first, *, prefix=''):
     report = first['output_object'] or {}
     labels = {field['key']: field['label'] for field in (report.get('shape') or {}).get('fields') or []}
     section_titles = {part['key']: part['title'] for part in (report.get('shape') or {}).get('sections') or []}
-    sources = {prefix + source['source_ref']: {key: value for key, value in source.items() if key not in _SOURCE_PRIVATE}
-               for source in (first.get('knowledge_grounding') or {}).get('sources') or []}
+    sources = {}
+    for source in (first.get('knowledge_grounding') or {}).get('sources') or []:
+        ref = prefix + source['source_ref']
+        display = {key: value for key, value in source.items() if key not in _SOURCE_PRIVATE}
+        display['source_ref'] = ref
+        if locator := source.get('file_locator'):
+            display['ordinal'] = locator['ordinal']
+        sources[ref] = display
     rows, verified, handoff = [], [], []
 
     def add(assertion, cells):

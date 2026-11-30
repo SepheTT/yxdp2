@@ -89,9 +89,13 @@ _HANDOFF = re.compile(r'据此|依此|以此|由此|基于此|在此基础上|�
 # One main file is read by the first step; several materials are a different job.
 _DOCS = r'(?:资料|材料|文件|文档|说明书|病历|报告|PDF|pdf)'
 _SEVERAL = re.compile(r'(?:[两二三四五六七八九十几多数]|[2-9]|\d{2,})\s*(?:份|[个篇本]' + _DOCS + r')|逐份|每份|各份|这些' + _DOCS)
+# A source-selection clause ends at the material noun phrase. A trailing
+# instruction stays eligible for step confirmation or an omission question.
 _MATERIAL_ANSWER = re.compile(
-    r'(?:(?:这次)?(?:就)?(?:用|使用|选)|(?:主)?(?:材料|资料|文件)(?:就)?(?:是|为))'
-    r'(?:刚才|上面|前面|之前|已经)?(?:已选|已上传|选中|选|上传)?的?(?:这|那)?一?[份篇本个]?' + _DOCS
+    r'(?:(?:请)?(?:这次)?(?:就)?(?:用|使用|选)|(?:主)?(?:材料|资料|文件|来源)(?:就)?(?:是|为))'
+    r'\s*(?:(?:我(?:们)?|你(?:们)?|您)的?)?'
+    r'(?:刚才|上面|前面|之前)?(?:已经|已)?(?:选中|选|上传)?的?'
+    r'(?:这|那)?一?[份篇本个]?' + _DOCS
 )
 
 

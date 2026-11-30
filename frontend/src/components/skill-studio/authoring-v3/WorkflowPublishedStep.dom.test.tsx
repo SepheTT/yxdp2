@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import {afterEach,test} from 'node:test';
 import React from 'react';
 import {JSDOM} from 'jsdom';
+import type {AuthorResultView, SavedVersionPreviewDetail} from '@/lib/api';
 const dom=new JSDOM('<!doctype html><html><body></body></html>',{url:'http://localhost/skill-studio/create',pretendToBeVisual:true});
-for(const key of ['window','document','navigator','HTMLElement','HTMLInputElement','HTMLSelectElement','HTMLTextAreaElement','Element','Node','Event','MouseEvent'] as const)Object.defineProperty(globalThis,key,{value:dom.window[key],configurable:true});
+for(const key of ['window','document','navigator','HTMLElement','HTMLInputElement','HTMLSelectElement','HTMLTextAreaElement','Element','Node','Event','MouseEvent','localStorage'] as const)Object.defineProperty(globalThis,key,{value:dom.window[key],configurable:true});
 Object.assign(globalThis,{React,IS_REACT_ACT_ENVIRONMENT:true,getComputedStyle:dom.window.getComputedStyle.bind(dom.window)});
 function mock(path:string,exports:unknown){const id=require.resolve(path);require.cache[id]={id,filename:id,loaded:true,exports} as never;}
 mock('@/components/skill-run/UserTableReviewSummary',{UserTableReviewSummary:()=>React.createElement('p',null,'逐组结果')});
@@ -107,4 +108,34 @@ test('a three-step chain offers private steps and confirms every step', async()=
   await click(button(host,'确认三步和第一步栏目'));
   assert.deepEqual(calls,[['confirm_workflow_requirements',{steps:[{source:'private',columns:['要点']},
     {source:'private'},{source:'private'}]}]]);
+});
+
+test('the last step opens the first step file excerpt through the chain result page', async t => {
+  const {workflowWorkspaceUi} = require('./workflow-workspace-ui') as typeof import('./workflow-workspace-ui');
+  const ref = 'step_1:file-r';
+  const excerpt = '首步文件中的合成原文。';
+  const fetchSource = t.mock.method(globalThis, 'fetch', async (_input: RequestInfo | URL) => Response.json({
+    success: true, data: {file_unit_ordinal: 1, file_unit_excerpt: excerpt},
+  }));
+  const resultView: AuthorResultView = {
+    schema: 'result_view/v1', source: 'author', kind: 'sections', show: 'all', state: 'done', state_label: '',
+    reasons: [], notes: [], conclusion: null, fields: [], revision: 0, stale_edits: [], editable: false,
+    sections: ['第一步', '第二步', '第三步'].map((title, index) => ({
+      key: `step_${index + 1}`, title, cited: true, text: `${title}结果。`, sources: [ref], unverified: false,
+    })),
+    refs: {[ref]: {source_ref: ref, locator_kind: 'file_unit', ordinal: 1, document_name: '原始文件.txt'}},
+  };
+  const preview = {run_id: 'chain-run', workspace_result: {kind: 'step_chain', complete: true}, result_view: resultView};
+  const page = workflowWorkspaceUi.renderResult(preview as unknown as SavedVersionPreviewDetail);
+  assert.ok(React.isValidElement(page));
+  const host = await render(page);
+  const lastStep = [...host.querySelectorAll('section')].find(section => section.querySelector('h3')?.textContent === '第三步');
+  const citation = lastStep?.querySelector<HTMLButtonElement>('button[data-author-citation]');
+  assert.ok(citation);
+  await click(citation);
+  assert.equal(fetchSource.mock.callCount(), 1);
+  assert.match(String(fetchSource.mock.calls[0].arguments[0]), /\/skill-runs\/chain-run\/knowledge-sources\/step_1%3Afile-r\/meta$/);
+  const sourcePanel = host.querySelector('aside[aria-label="出处"]');
+  assert.ok(sourcePanel?.textContent?.includes('原文第 1 段'));
+  assert.ok(sourcePanel?.textContent?.includes(excerpt));
 });

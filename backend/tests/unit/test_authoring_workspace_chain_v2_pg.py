@@ -205,24 +205,33 @@ class ChainV2Behaviour(ChainV2PG):
             self.assertEqual(nodes, ['step_1', 'step_2', 'step_3'])
             step3 = json.loads(self.received[-1][1][chains.HANDOFF_FIELD])
             self.assertEqual([item['text'] for item in step3['paragraphs']], ['step_2 合成段落。'])
-            report = self.preview(conn, run_id)['workspace_result']['report']
+            preview = self.preview(conn, run_id)
+            report = preview['workspace_result']['report']
             self.assertEqual(report['kind'], chains.PROFILE_V2)
             self.assertEqual([step['state'] for step in report['steps']], ['complete', 'complete', 'complete'])
-            source_ref, = report['steps'][-1]['paragraphs'][0]['source_refs']
             original_ref, = report['steps'][0]['rows'][0]['source_refs']
-            source = report['sources'][original_ref]
+            view = preview['result_view']
+            last_step = view['sections'][-1]
+            self.assertEqual(last_step['key'], 'step_3')
+            clickable_ref, = last_step['sources']
+            source = view['refs'][clickable_ref]
             with self.subTest(projection=True):
-                self.assertEqual(source_ref, original_ref)
-                self.assertTrue(source_ref.startswith('step_1:'))
-        path = f'/api/v1/skill-runs/{run_id}/knowledge-sources/{source_ref}'
+                self.assertEqual(clickable_ref, original_ref)
+                self.assertTrue(clickable_ref.startswith('step_1:'))
+                self.assertEqual(source['source_ref'], clickable_ref)
+            with self.subTest(file_ordinal=True):
+                self.assertEqual(source.get('ordinal'), 1)
+        path = f"/api/v1/skill-runs/{run_id}/knowledge-sources/{source['source_ref']}"
         client = self.client()
         with self.subTest(opening=True):
             meta = client.get(path + '/meta')
             self.assertEqual(meta.status_code, 200, meta.text)
-            self.assertIn(source['excerpt'], meta.text)
+            data = meta.json()['data']
+            self.assertEqual(data['file_unit_ordinal'], source['ordinal'])
+            self.assertEqual(data['file_unit_excerpt'], '合成第一条原文要点。')
             original = client.get(path + '/download')
             self.assertEqual(original.status_code, 200, original.text)
-            self.assertIn(source['excerpt'], original.content.decode())
+            self.assertTrue(original.content.decode().startswith('合成第一条原文要点。'))
 
     def test_section_reader_hands_on_verified_sentences_only(self):
         from app.services import authoring_workspace_document as document
@@ -512,15 +521,19 @@ class ChainClarification(base.ChainExecutionPG):
     def test_appended_material_and_new_action_are_treated_separately(self):
         first = '先从合成资料整理出要点。再据此写一段给读者的提示。'
         original = ['先从合成资料整理出要点。', '再据此写一段给读者的提示。']
-        material_and_action = '用刚才的文件。另外，据此整理成清单。'
-        action_with_material = '用刚才的文件另写一份报告。'
+        material_answer = '用我刚才上传的文件。'
+        action_quote = '据此整理成清单。'
+        new_action = '另外，' + action_quote
+        action_with_material = '用我刚才上传的文件另写一份报告。'
         identity = dict(user_id=self.user, is_admin=False)
-        for answer, new_action, included in (
-            (material_and_action, '另外，据此整理成清单。', True),
-            (material_and_action, '另外，据此整理成清单。', False),
-            (action_with_material, action_with_material, False),
+        for answer, proposed, count, missing in (
+            (material_answer, [], 2, None),
+            (material_answer, [material_answer], 2, None),
+            (material_answer + new_action, [material_answer, action_quote], 3, None),
+            (material_answer + new_action, [], None, new_action),
+            (action_with_material, [], None, action_with_material),
         ):
-            with self.subTest(answer=answer, included=included), self.connection() as conn:
+            with self.subTest(answer=answer, proposed=proposed), self.connection() as conn:
                 form = AuthoringFormInput(name='合成串联', authoring_entry={'original_text': first})
                 root = workspace.create_workspace(conn, create_request_id=str(uuid4()), adapter_key=None, form=form,
                                                   **identity)['form_draft_id']
@@ -540,15 +553,16 @@ class ChainClarification(base.ChainExecutionPG):
                     form=AuthoringFormInput(name='合成串联', authoring_entry={'original_text': first + '\n\n' + answer}),
                     **identity)
                 conn.commit()
-                quotes = [*original, '据此整理成清单。'] if included else original
+                quotes = [*original, *proposed]
                 done = identify(dict(steps=[dict(quote=quote) for quote in quotes]))
-                if included:
-                    self.assertEqual(done['adapter_key'], workflow.KEY, done.get('identification'))
-                    steps = done['adapter_view']['steps']
-                    self.assertEqual(len(steps), 3)
-                    self.assertIn(quotes[-1], steps[-1]['text'])
+                if missing:
+                    self.assertIn(missing, done['identification']['question'])
                 else:
-                    self.assertIn(new_action, done['identification']['question'])
+                    self.assertEqual(done['adapter_key'], workflow.KEY, done.get('identification'))
+                    self.assertIsNone(done.get('identification'))
+                    steps = done['adapter_view']['steps']
+                    self.assertEqual(len(steps), count)
+                    self.assertIn(material_answer if count == 2 else action_quote, steps[-1]['text'])
 
     def test_an_appended_answer_is_not_an_uncovered_action(self):
         first = '先从这份说明书整理出用法要点。再据此写一段给患者的提示。'
