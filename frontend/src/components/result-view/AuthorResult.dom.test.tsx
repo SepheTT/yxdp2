@@ -202,6 +202,29 @@ test("an author-declared not-found row displays coverage as its source", () => {
   assert.ok(screen.getByText(result.table_rows[0].coverage_note));
 });
 
+test("a file result keeps its values and all citations beside the original-location note", () => {
+  const sources = Array.from({length: 19}, (_, i) => `src${i + 1}-file`);
+  const refs = Object.fromEntries(sources.map((id, i) => [id, {document_name: "原件", page_no: i + 1}]));
+  const note = "所引原句在原文多处出现，出处定位到本次读到的第一处。请对照所标位置核对上下文。";
+  const rejected = "第二栏：所引原句未在本次读到的原文中逐字找到，请重新试跑核对出处。";
+  render(<AuthorResult runId="visible-run" view={{...view(), refs,
+    fields: [{key: "a", label: "第一栏"}, {key: "b", label: "第二栏"}, {key: "c", label: "第三栏"}],
+    table_rows: [
+      {id: "complete", values: {a: "第一项", b: "第二项", c: "第三项"}, sources, state: "done", citation_notes: [note]},
+      {id: "partial", values: {a: "保留第一项", c: "保留第三项"}, sources: sources.slice(0, 2),
+        state: "manual_required", citation_notes: [rejected]},
+    ]}} />);
+  const table = screen.getByRole("table", {name: "整理结果"});
+  const [, complete, partial] = within(table).getAllByRole("row");
+  for (const text of ["第一项", "第二项", "第三项", note]) assert.ok(within(complete).getByText(text));
+  const details = within(complete).getByText("查看其余 4 条出处").closest("details")!;
+  assert.equal(details.open, false);
+  assert.equal(complete.querySelectorAll("[data-author-citation]").length, 19);
+  assert.equal(details.querySelectorAll("[data-author-citation]").length, 4);
+  for (const text of ["保留第一项", "保留第三项", "待人工核对", rejected]) assert.ok(within(partial).getByText(text));
+  assert.equal(partial.querySelectorAll("[data-author-citation]").length, 2);
+});
+
 test("a manual result shows the platform state once and keeps the arranged conclusion beside it", () => {
   render(<AuthorResult runId="run-1" view={view()} />);
   const box = screen.getByTestId("author-result");
