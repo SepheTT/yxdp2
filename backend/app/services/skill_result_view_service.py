@@ -247,6 +247,7 @@ _STOP_COPY = {
                     '本次可处理的次数已用完，部分内容没查完，请人工核对。'),
     'prefetch_time_cap': '资料准备时间已用完，部分资料还没读到，请人工核对。',
     'tool_call_repeated': '重复读取同一份资料，已停止继续处理。',
+    'budget_exhausted': '试跑用量已用完，这一份没查完。下一步：缩小要查的范围，或换一份内容少些的资料再试。',
 }
 _OPEN_GAP_TEXT = '部分内容没查完，请人工核对。'
 _OLD_GAP = '存在未交付原文、未完成检查或预算收尾，需人工复核'
@@ -467,6 +468,12 @@ def attention_messages(view, *, reader=True):
                 if reason.startswith(_OLD_GAP):
                     cause = next(iter(identified_stops), None)
                     add(cause or _OPEN_GAP_TEXT, 'coverage_gap', 'coverage', originals, cause=cause)
+                    continue
+                # Once the run is known to have stopped early, the missing report and the
+                # unread record are its consequences: one cause, one next step.
+                if identified_stops and ('停止原因：' in reason
+                                         or reason.rstrip('。').endswith(_NO_VERIFIABLE_RESULT)):
+                    add(identified_stops[0], 'coverage_gap', 'coverage', originals, cause=identified_stops[0])
                     continue
             cause = None
             if reader and category == 'pending':

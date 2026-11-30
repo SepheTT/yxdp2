@@ -104,7 +104,6 @@ export function RecordItemReport({ item }: { item: BatchItem }) {
           {item.checked_object_count === undefined ? ` · 需人工确认药物类别：${item.class_confirmation_count ?? '未知'}`
             : ` · 已检查的对象 ${item.checked_object_count} · 范围待确认 ${item.scope_unconfirmed_count}`}</p>
         {item.expected_complete === false ? <p>范围未全确定</p> : null}
-        {item.report_url ? <p className="text-xs text-muted-foreground">台账：{verificationLabel(item.ledger_status)} · 病历引用：{verificationLabel(item.record_evidence_status)} · 依据：{verificationLabel(item.basis_status)} · {verificationLabel(item.clinical_review_status)}</p> : null}
         {resultVisibility(item.issues, undefined, issue => issue.evidence_floor_verdict === '需人工' || issue.record_evidence_status === 'blocked' ? 'manual_required' : 'issue').shown.map((issue) => <div key={issue.issue_id} className="space-y-1 border-t border-border pt-3 text-sm">
           <p className="font-medium">{issue.evidence_floor_verdict === "需人工" ? "需人工 · " : ""}问题 {item.issues.indexOf(issue) + 1} · {verificationLabel(issue.record_evidence_status)} · 依据 {verificationLabel(issue.basis_status)}</p>
           {issue.record_evidence_status === 'blocked' ? <p className="text-muted-foreground">此项已阻断，以下为保存的未通过核实的提示。</p> : null}
