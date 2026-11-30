@@ -217,7 +217,8 @@ class ReadGateClosurePG(fixes.TableBatchReviewFixesPG):
             for response in (client.post(form + '/examples', json={'run_id': run_id, 'label': '例', 'input': {'a': 1}}),
                              client.post(form + '/trial-diagnose', json={'run_id': run_id, 'kind': 'conclusion', 'text': '结论不对'})):
                 with self.subTest(url=str(response.url)):
-                    self.assertIn(response.status_code, (404, 409), response.text[:200])
+                    # The examples route and the old diagnosis body retired with the old form (batch 3).
+                    self.assertIn(response.status_code, (404, 409, 422), response.text[:200])
                     self.assertNotIn(REVIEW_TEXT, response.text)
 
     def test_list_export_of_formal_runs_skips_withdrawn_batches_and_never_500s(self):

@@ -1113,9 +1113,6 @@ export type CheckRunnerTrialStatus = {
   list_run: {run_id: string; stage: "list"; created_at: string; output_object: CheckRunnerTrialReport; mapping?: CheckRunnerTrialOptions["mapping"] | null} | null;
   fill_run: {run_id: string; stage: "fill"; created_at: string; output_object: CheckRunnerTrialReport; mapping?: CheckRunnerTrialOptions["mapping"] | null} | null;
 };
-export function getCheckRunnerTrialStatus(skillId: string, versionId: string) {
-  return requestJson<CheckRunnerTrialStatus>(`/skill-editor/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/trial-status`);
-}
 export function inspectCheckRunnerTrial(payload: {skill_id: string; skill_version_id: string; file_id: string; sheet?: string}) {
   return requestJson<CheckRunnerTrialInspection>(`/skill-editor/${encodeURIComponent(payload.skill_id)}/versions/${encodeURIComponent(payload.skill_version_id)}/trial-inspect`, {method:'POST', body:JSON.stringify({file_id:payload.file_id, sheet:payload.sheet})});
 }
@@ -1130,13 +1127,6 @@ export type SavedVersionPreviewPayload = {
   runtime_options?: Record<string, unknown> & {check_runner_trial?: CheckRunnerTrialOptions};
 };
 
-export function requestSavedVersionPreviewStream(skillId: string, versionId: string,
-  payload: SavedVersionPreviewPayload, signal?: AbortSignal): Promise<Response> {
-  return fetch(`${API_BASE}/skill-editor/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/preview-stream`, {
-    method: "POST", headers: { ...userHeaders(), "Content-Type": "application/json" },
-    body: JSON.stringify(payload), signal,
-  });
-}
 
 export type ChatRunOrigin = {
   session_id: string; client_request_id: string; user_text: string; selection_source_turn_id?: string;
@@ -4074,12 +4064,6 @@ export type PrepareAuthoringFormRequest = {
 export type GenerateAuthoringFormRequest = {
   expected_revision: number; prepared_hash: string; checks_review_hash: string; review_mode?: "organized" | "raw_only";
 };
-export function prepareAuthoringForm(formDraftId: string, payload: PrepareAuthoringFormRequest): Promise<AuthoringFormPrepared> {
-  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/prepare`, { method: "POST", body: JSON.stringify(payload) });
-}
-export function generateAuthoringForm(formDraftId: string, payload: GenerateAuthoringFormRequest): Promise<AuthoringFormApplyResult> {
-  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/generate`, { method: "POST", body: JSON.stringify(payload) });
-}
 /** Author choices only. Runtime routing, source structure and receipts remain server owned. */
 export type BridgeCategory = 'no_concern' | 'issue' | 'manual_required';
 export type BridgeColumn = {id: string; title: string; purpose: string; aspect_ids: string[]; document_types?: string[]};
@@ -4193,50 +4177,21 @@ export type BridgePreview = {
   objects: {object_id: string; name: string; sources: {page_no: number | null; unit_id: string; char_start: number; char_end: number;
     locator?: SnapshotLocator; detail_id?: string; source_date?: string | null; citation_eligible: boolean}[]; issues: unknown[]; background_count?: number}[];
 };
-export function getAuthoringBridgeAvailability(): Promise<{ available: boolean; reason?: string }> {
-  return requestJson('/general-authoring/forms/bridge-availability', { cache: 'no-store' });
-}
 
-export function getAuthoringBridge(formDraftId: string, sourceId?: string): Promise<AuthoringBridge> {
-  return requestJson(withQuery(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge`, {source_id: sourceId}));
-}
-export function saveAuthoringBridge(formDraftId: string, payload: SaveAuthoringBridgeRequest): Promise<AuthoringBridge> {
-  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge`, {method: 'PUT', body: JSON.stringify(payload)});
-}
 export type StartBridgeGenerationRequest = {expected_revision: number; expected_bridge_revision: number};
 export type BridgeGenerationStatus = {source_revision?: number} & (
   | {status: 'queued' | 'running'; phase?: 'preparing' | 'saving'}
   | {status: 'succeeded'; apply_result: AuthoringFormApplyResult}
   | {status: 'failed'; error_code?: string; message?: string});
-export function getAuthoringBridgeGeneration(formDraftId: string): Promise<BridgeGenerationStatus | null> {
-  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge/generation`, {cache: 'no-store'});
-}
-export function startAuthoringBridgeGeneration(formDraftId: string, payload: StartBridgeGenerationRequest): Promise<BridgeGenerationStatus> {
-  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge/generation`, {method: 'POST', body: JSON.stringify(payload)});
-}
 export type SuggestAuthoringBridgeTargetRequest = {
   expected_revision: number; expected_bridge_revision: number; request_id: string;
   source_id?: string;
   manual_scope?: BridgeManualTargetScope;
 };
-export function suggestAuthoringBridgeTarget(formDraftId: string, payload: SuggestAuthoringBridgeTargetRequest): Promise<AuthoringBridge> {
-  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge/target-suggestions`,{method:'POST',body:JSON.stringify(payload)});
-}
-export function suggestAuthoringBridgeReferences(formDraftId: string, payload: {expected_revision:number;expected_bridge_revision:number;request_id:string}): Promise<AuthoringBridge> {
-  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge/reference-suggestions`,{method:'POST',body:JSON.stringify(payload)});
-}
 export type SuggestAuthoringBridgeMaterialsRequest = {
   expected_revision: number; expected_bridge_revision: number; request_id: string; confirmation: BridgeConfirmation;
   manual_item?: BridgeManualMaterialItem;
 };
-export function suggestAuthoringBridgeMaterials(formDraftId: string, payload: SuggestAuthoringBridgeMaterialsRequest): Promise<AuthoringBridge> {
-  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge/material-suggestions`,{method:'POST',body:JSON.stringify(payload)});
-}
-export function listAuthoringBridgeCandidates(formDraftId: string, query: {
-  source_id: string; version_id: string; search?: string; page?: number; page_size?: number;
-}): Promise<BridgeCandidates> {
-  return requestJson(withQuery(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge/candidates`, query));
-}
 export function previewAuthoringBridge(formDraftId: string, payload: {expected_revision: number; confirmation: BridgeConfirmation; sample_version_id?: string}): Promise<BridgePreview> {
   return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/bridge/preview`, {method: 'POST', body: JSON.stringify(payload)});
 }
@@ -4320,15 +4275,6 @@ export type QuestionnaireEdit = {action: 'add_item' | 'rename_item' | 'request_r
 export type ConfirmQuestionRequest = {expected_revision: number; request_id: string;
   disposition: QuestionAnswer['requested_disposition'] | 'scope_change'; answer_hash: string; readback_hash: string;
   source_hash: string; target_before_hash: string};
-export function confirmAuthoringQuestion(id: string, questionId: string, payload: ConfirmQuestionRequest): Promise<AuthoringFormDraft> {
-  return requestJson(formPath(id, `questions/${encodeURIComponent(questionId)}/confirm`), {method: 'POST', body: JSON.stringify(payload)});
-}
-export function confirmAuthoringQuestionGroup(id: string, groupId: string, payload: ConfirmQuestionGroupRequest): Promise<AuthoringFormDraft> {
-  return requestJson(formPath(id, `question-groups/${encodeURIComponent(groupId)}/confirm`), {method: 'POST', body: JSON.stringify(payload)});
-}
-export function completeAuthoringQuestionnaire(id: string, payload: {expected_revision: number; request_id: string; readback_hash: string}): Promise<AuthoringFormDraft> {
-  return requestJson(formPath(id, 'complete'), {method: 'POST', body: JSON.stringify(payload)});
-}
 
 export type WorkspaceMaterial = { adapter_key: string; material_id: string; material_revision: string; source_revision?: string | null; source_kind?: string };
 export type WorkspaceSections = { key?: string | null; title: string; source_quotes: string[]; priority_sources?: string[] }[];
@@ -4415,24 +4361,11 @@ export async function startAuthoringWorkspaceRun(id: string, payload: WorkspaceR
   return response;
 }
 
-export function createAuthoringForm(payload: CreateAuthoringFormRequest): Promise<AuthoringFormDraft> {
-  return requestJson("/general-authoring/forms", { method: "POST", body: JSON.stringify(payload) });
-}
 export function listAuthoringForms(params: { page?: number; page_size?: number } = {}): Promise<AuthoringFormList> {
   return requestJson(withQuery("/general-authoring/forms", params), { cache: "no-store" });
 }
 export function getAuthoringForm(formDraftId: string): Promise<AuthoringFormDraft> {
   return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}`, { cache: "no-store" });
-}
-export function adoptRecordQuestionnaire(formDraftId: string, expectedRevision: number): Promise<AuthoringFormDraft> {
-  return requestJson(formPath(formDraftId, 'record-questionnaire'), {
-    method: 'POST', body: JSON.stringify({ expected_revision: expectedRevision }),
-  });
-}
-export function switchAuthoringCreationRoute(formDraftId: string, expectedRevision: number, route: "single" | "batch"): Promise<AuthoringFormDraft> {
-  return requestJson(formPath(formDraftId, "creation-route"), {
-    method: "POST", body: JSON.stringify({ expected_revision: expectedRevision, route }),
-  });
 }
 export function reopenAuthoringForm(payload: { skill_id: string; version_id: string; create_request_id: string }): Promise<AuthoringFormDraft> {
   return requestJson('/general-authoring/forms/reopen', { method: 'POST', body: JSON.stringify(payload) });
@@ -4450,19 +4383,12 @@ export type AuthoringFormTextDraft = {
   /** Why everything went into purpose: spans could not be located, or the model gave no usable result. */
   fallback_reason: "quote_unlocated" | "model_failed" | null;
 };
-export function draftAuthoringFormFromText(text: string): Promise<AuthoringFormTextDraft> {
-  return requestJson('/general-authoring/forms/draft-from-text', { method: 'POST', body: JSON.stringify({ text }) });
-}
 /** Editable suggestions only; persisted and confirmed through the existing questionnaire actions. */
 export type AuthoringLightDraft = {
   original_text: string; name: string; answers: import('@/lib/authoring-light').CoreAnswer[];
   sources: Partial<Record<import('@/lib/authoring-light').CoreKey,string>>;
   missing: Record<import('@/lib/authoring-light').CoreKey,{field:string;message:string}[]>; fallback: boolean;
 };
-export function draftAuthoringLightFromText(text:string,suggestStandardSources=false):Promise<AuthoringLightDraft> {
-  return requestJson('/general-authoring/forms/light-draft-from-text',{method:'POST',
-    body:JSON.stringify(suggestStandardSources?{text,suggest_standard_sources:true}:{text})});
-}
 // The creation assistant (backend authoring_assist_service): advice on the saved form, never a write.
 export type ReviewWritten = { status: string; quote: string; verified: boolean };
 /** A change the author can take as shown: the platform checked that `find` occurs exactly once in that section. */
@@ -4531,84 +4457,13 @@ export type DecisionFact = { status: 'value' | 'absent' | 'incomplete' | 'unread
 export type DecisionCalculation = { conclusion: { id: string; label: string; reasons: string[] }; explanation: string;
   scores: { label: string; value: number | null | unknown[] }[] };
 export type DecisionPublishGate = { ready: boolean; items: { code: string; passed: boolean; message: string; blocking?: boolean }[]; mismatched_example_ids?: string[] };
-export function importDecisionPackage(id: string, revision: number, rulePackage: Record<string, unknown>, confirmedReplace = false): Promise<AuthoringFormDraft> {
-  return requestJson(formPath(id, 'decision/import'), { method: 'POST', body: JSON.stringify({ expected_revision: revision, package: rulePackage, confirmed_replace: confirmedReplace }) });
-}
-export function waitForDecisionPackage(id: string, revision: number): Promise<AuthoringFormDraft> {
-  return requestJson(formPath(id, 'decision/wait'), { method: 'POST', body: JSON.stringify({ expected_revision: revision }) });
-}
-export function setDecisionQuestionAnswer(id: string, revision: number, questionId: string, answer: string): Promise<AuthoringFormDraft> {
-  return requestJson(formPath(id, `decision/questions/${encodeURIComponent(questionId)}`), { method: 'PUT', body: JSON.stringify({ expected_revision: revision, status: 'answered', answer }) });
-}
-export function skipDecisionQuestion(id: string, revision: number, questionId: string): Promise<AuthoringFormDraft> {
-  return requestJson(formPath(id, `decision/questions/${encodeURIComponent(questionId)}`), { method: 'PUT', body: JSON.stringify({ expected_revision: revision, status: 'skipped' }) });
-}
-export function saveDecisionRules(id: string, revision: number, decision: DecisionRules, questions: DecisionQuestion[]): Promise<AuthoringFormDraft> {
-  return requestJson(formPath(id, 'decision'), { method: 'PUT', body: JSON.stringify({ expected_revision: revision, decision, questions }) });
-}
-export function confirmDecisionRules(id: string, revision: number, rulesHash: string): Promise<AuthoringFormDraft> {
-  return requestJson(formPath(id, 'decision/confirm'), { method: 'POST', body: JSON.stringify({ expected_revision: revision, rules_hash: rulesHash }) });
-}
-export function reviewDecisionChapter(id: string, revision: number, chapterId: string, contentHash: string, reviewed: boolean): Promise<AuthoringFormDraft> {
-  return requestJson(formPath(id, 'decision/chapter-review'), { method: 'PUT', body: JSON.stringify({ expected_revision: revision, chapter_id: chapterId, content_hash: contentHash, reviewed }) });
-}
-export function calculateDecisionRules(id: string, revision: number, decision: DecisionRules, facts: Record<string, DecisionFact>): Promise<DecisionCalculation> {
-  return requestJson(formPath(id, 'decision/calculate'), { method: 'POST', body: JSON.stringify({ expected_revision: revision, decision, facts }) });
-}
-export function getDecisionPublishGate(skillId: string, versionId: string): Promise<DecisionPublishGate> {
-  return requestJson(`/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/decision/publish-gate`, { cache: 'no-store' });
-}
-/** reviewAt names the look the choice answers; a newer look in between refuses it. */
-export function setAssistChoice(formDraftId: string, key: string, choice: AssistChoice | null, reviewAt: string, expectedRevision: number): Promise<{ assist: AuthoringAssist }> {
-  return requestJson(formPath(formDraftId, 'assist/choice'), { method: 'PUT', body: JSON.stringify({ key, choice, review_at: reviewAt, expected_revision: expectedRevision }) });
-}
-export function saveAuthoringAssistEdit(formDraftId: string, key: string, choice: "apply" | null,
-  reviewAt: string, expectedRevision: number, text?: string): Promise<{ draft: AuthoringFormDraft; assist: AuthoringAssist }> {
-  return requestJson(formPath(formDraftId, 'assist/choice'), { method: 'PUT',
-    body: JSON.stringify({ key, choice, review_at: reviewAt, expected_revision: expectedRevision, text, ...(choice === null ? { revert_text: true } : {}) }) });
-}
-/** The platform records its own checklist hash for this revision as what the author confirmed. */
-export function confirmAssistUnderstanding(formDraftId: string, expectedRevision: number): Promise<{ assist: AuthoringAssist }> {
-  return requestJson(formPath(formDraftId, 'assist/understanding'), { method: 'PUT', body: JSON.stringify({ expected_revision: expectedRevision }) });
-}
-export function saveTrialRounds(formDraftId: string, rounds: TrialRound[]): Promise<{ assist: AuthoringAssist }> {
-  return requestJson(formPath(formDraftId, 'assist/trial-rounds'), { method: 'PUT', body: JSON.stringify({ rounds }) });
-}
 export type TrialDiagnosis = { status: "done" | "failed"; reason?: string; run_id?: string;
   cause?: "rule_gap" | "missing_basis" | "material_gap" | "shape" | "flaky" | "not_enough_evidence"; cause_label?: string;
   evidence?: string; missing?: string; edit?: ReviewEdit | null; action?: "" | "select_basis" | "edit_shape" | "rerun" | "check_material"; revision?: number };
-export function diagnoseTrial(formDraftId: string, payload: { run_id: string; kind: TrialFeedbackKind; text: string }): Promise<TrialDiagnosis> {
-  return requestJson(formPath(formDraftId, 'trial-diagnose'), { method: 'POST', body: JSON.stringify(payload) });
-}
 export type AuthoringExample = { example_id: string; skill_id: string; label: string; input: Record<string, unknown>;
   expected: { conclusion: string; note: string; calculations?: Record<string, unknown>; decision_facts?: unknown }; source_run_id?: string | null; created_at: string };
-export function listAuthoringExamples(formDraftId: string): Promise<{ skill_id: string; examples: AuthoringExample[] }> {
-  return requestJson(formPath(formDraftId, 'examples'), { cache: 'no-store' });
-}
-export function saveAuthoringExample(formDraftId: string, payload: { run_id: string; label: string; input: Record<string, unknown>; conclusion: string; note?: string }): Promise<AuthoringExample> {
-  return requestJson(formPath(formDraftId, 'examples'), { method: 'POST', body: JSON.stringify(payload) });
-}
-export function archiveAuthoringExample(formDraftId: string, exampleId: string): Promise<{ example_id: string; archived: boolean }> {
-  return requestJson(formPath(formDraftId, `examples/${encodeURIComponent(exampleId)}`), { method: 'DELETE' });
-}
-export function reviewAuthoringRequirement(formDraftId: string, expectedRevision: number): Promise<RequirementReview & { assist?: AuthoringAssist }> {
-  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/requirement-review`,
-    { method: 'POST', body: JSON.stringify({ expected_revision: expectedRevision }) });
-}
-export function proposeAuthoringShape(formDraftId: string, expectedRevision: number,
-  change?: { request: string; shape?: AuthorShapeValue | null }): Promise<ShapeProposal> {
-  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/shape-proposal`, { method: 'POST',
-    body: JSON.stringify({ expected_revision: expectedRevision, ...(change ? { change_request: change.request, shape: change.shape || null } : {}) }) });
-}
-export function confirmAuthoringShape(formDraftId: string, expectedRevision: number, shape: AuthorShapeValue, groupConfirmation?: ConfirmQuestionGroupRequest): Promise<AuthoringFormDraft> {
-  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/shape-confirm`,
-    { method: 'POST', body: JSON.stringify({ expected_revision: expectedRevision, shape, ...(groupConfirmation ? {group_confirmation: groupConfirmation} : {}) }) });
-}
 export function getCapabilityEditor(skillId: string, versionId?: string): Promise<CapabilityLibraryItem['authoring']> {
   return requestJson(withQuery(`/capability-library/${encodeURIComponent(skillId)}/editor`, { version_id: versionId }), { cache: 'no-store' });
-}
-export function updateAuthoringForm(formDraftId: string, payload: UpdateAuthoringFormRequest): Promise<AuthoringFormDraft> {
-  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}`, { method: "PUT", body: JSON.stringify(payload) });
 }
 
 export type GeneralAuthoringResource = {
@@ -4690,9 +4545,6 @@ export type SkillBriefOptions = {
   workflow_available: boolean;
   operations: Array<{ connection_id: string; operation_id: string; label: string }>;
 };
-export function getSkillBriefOptions(): Promise<SkillBriefOptions> {
-  return requestJson("/general-authoring/brief-options");
-}
 
 export type GeneralAuthoringSession = {
   bundle_assets?: AuthoringBundleAssets;
@@ -4936,9 +4788,6 @@ export type ExternalOperationCatalog = {
   connections: ExternalOperationCatalogConnection[];
 };
 
-export async function getExternalOperationCatalog(): Promise<ExternalOperationCatalog> {
-  return requestJson<ExternalOperationCatalog>("/general-authoring/external-operation-catalog");
-}
 
 // --- workflow v2 studio ----------------------------------------------------
 // The backend node registry is the capability fact source. The frontend keeps
@@ -4980,9 +4829,6 @@ export type WorkflowV2NodeCatalog = {
   nodes: WorkflowV2NodeCatalogEntry[];
 };
 
-export async function getWorkflowV2NodeCatalog(): Promise<WorkflowV2NodeCatalog> {
-  return requestJson<WorkflowV2NodeCatalog>("/general-authoring/workflow-v2/catalog");
-}
 
 export type WorkflowV2KnowledgeDocument = CatalogSliceMetadata & {
   id: string;
@@ -5461,6 +5307,14 @@ export type ContentValidationOptions = {
   signal?: AbortSignal;
   timeoutMs?: number;
 };
+
+export function requestSavedVersionPreviewStream(skillId: string, versionId: string,
+  payload: SavedVersionPreviewPayload, signal?: AbortSignal): Promise<Response> {
+  return fetch(`${API_BASE}/skill-editor/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/preview-stream`, {
+    method: "POST", headers: { ...userHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(payload), signal,
+  });
+}
 
 export async function runContentGeneralValidation(skillId: string, versionId: string,
   inputs: Record<string, unknown>, options: ContentValidationOptions = {}): Promise<string> {
@@ -12252,18 +12106,6 @@ export type BeginAuthoringFormAnalysisRequest = {
   expected_revision: number; request_id: string; targets?: string[]; mode?: "ability" | "workflow";
 };
 export type AnalyzeAuthoringFormTargetRequest = { target_id: string; attempt_id: string };
-export function beginAuthoringFormAnalysis(formDraftId: string, payload: BeginAuthoringFormAnalysisRequest): Promise<AuthoringFormAnalysis> {
-  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/analyses`, { method: "POST", body: JSON.stringify(payload) });
-}
-export function analyzeAuthoringFormTarget(formDraftId: string, analysisId: string, payload: AnalyzeAuthoringFormTargetRequest): Promise<AuthoringFormAnalysis> {
-  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/analyses/${encodeURIComponent(analysisId)}/targets`, { method: "POST", body: JSON.stringify(payload) });
-}
-export function getAuthoringFormAnalysis(formDraftId: string, analysisId: string): Promise<AuthoringFormAnalysis> {
-  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/analyses/${encodeURIComponent(analysisId)}`, { cache: "no-store" });
-}
-export function cancelAuthoringFormAnalysis(formDraftId: string, analysisId: string): Promise<AuthoringFormAnalysis> {
-  return requestJson(`/general-authoring/forms/${encodeURIComponent(formDraftId)}/analyses/${encodeURIComponent(analysisId)}/cancel`, { method: "POST" });
-}
 
 
 export type BatchDocumentTypeResult = {
@@ -12362,27 +12204,11 @@ export const markDecisionReview = (runId: string, itemIndex: number, stage: 'ope
 // Rule trials: host facts and deterministic comparisons, bound to the form revision and trial version.
 export type DecisionTrialContext = { expected_revision: number; version_id: string };
 export type TrialConditions = {identity: string; matches: {run_id: string; status: string; label: string}[]; unknown: string[]};
-export function getTrialConditions(id: string, payload: DecisionTrialContext & {inputs: Record<string, unknown>; input_files: string[]}): Promise<TrialConditions> {
-  return requestJson(formPath(id, 'decision/trial-conditions'), {method:'POST', body:JSON.stringify(payload)});
-}
 export type TrialComparison = {status: string; message?: string; before_run_id?: string;
   facts?: {id:string;label:string;before:unknown;after:unknown}[]; scores?: {id:string;label:string;before:unknown;after:unknown}[];
   conclusion_changed?:boolean; before_conclusion?:string; after_conclusion?:string};
-export function compareDecisionTrial(id: string, runId: string, context: DecisionTrialContext): Promise<TrialComparison> {
-  return requestJson(formPath(id, `decision/trials/${encodeURIComponent(runId)}/comparison`), {method:'POST', body:JSON.stringify(context)});
-}
 export type RequestPackageFile = {name:'requirements.txt'|'author-notes.txt'|'standard-items.txt';content:string};
 export type RequestPackagePreview = {revision:number;files:RequestPackageFile[];standards:{file_id:string;title:string;sha256:string}[]};
-export function previewRuleRequest(id:string, expected_revision:number):Promise<RequestPackagePreview> {
-  return requestJson(formPath(id, 'decision/request-package/preview'), {method:'POST',body:JSON.stringify({expected_revision})});
-}
-export async function downloadRuleRequest(id:string, payload:{expected_revision:number;files:RequestPackageFile[];
-  standards:{file_id:string;sha256:string;public_source:string}[];privacy_confirmed:true}):Promise<void> {
-  const response=await fetch(`${API_BASE}${formPath(id, 'decision/request-package/download')}`, {
-    method:'POST',headers:{...userHeaders(),'Content-Type':'application/json'},body:JSON.stringify(payload)});
-  if(!response.ok){const error=await response.json().catch(()=>({}));throw new ApiRequestError(response.status,'下载未完成',undefined,typeof error.detail==='string'?error.detail:undefined);}
-  const url=URL.createObjectURL(await response.blob());const a=document.createElement('a');a.href=url;a.download='rule-request.zip';a.click();URL.revokeObjectURL(url);
-}
 export type DecisionItemFeedback = { rule_id: string; kind: 'source' | 'standard' | 'missed' | 'other'; text: string; at?: string };
 export type DecisionExampleComparison = { status: 'needs_trial' | 'recomputed'; message?: string; changed?: boolean;
   conclusion_changed?: boolean; calculations_changed?: boolean; previous_conclusion?: string;
@@ -12390,22 +12216,6 @@ export type DecisionExampleComparison = { status: 'needs_trial' | 'recomputed'; 
   result?: {conclusion: {id: string; label: string}; calculations: Record<string, unknown>} };
 export type DecisionExamples = {revision: number; version_id: string; rules_hash: string;
   examples: (AuthoringExample & {trial_input?: Record<string,unknown> | null; comparison: DecisionExampleComparison})[]};
-export function getDecisionTrialData(id: string, context: DecisionTrialContext): Promise<{revision: number; version_id: string; rules_hash: string;
-  trial: {run_id: string; label: string; facts: Record<string, DecisionFact>} | null}> {
-  return requestJson(formPath(id, 'decision/trial-data'), {method:'POST', body:JSON.stringify(context)});
-}
-export function reviewDecisionTrial(id: string, runId: string, payload: DecisionTrialContext & ({action:'complete'} | ({action:'feedback'} & DecisionItemFeedback))): Promise<{assist: AuthoringAssist}> {
-  return requestJson(formPath(id, `decision/trials/${encodeURIComponent(runId)}/review`), {method:'POST', body:JSON.stringify(payload)});
-}
-export function saveDecisionExample(id: string, runId: string, payload: DecisionTrialContext & {label: string; conclusion: string; calculations?: Record<string, number | null>; note?: string}): Promise<AuthoringExample> {
-  return requestJson(formPath(id, `decision/trials/${encodeURIComponent(runId)}/example`), {method:'POST', body:JSON.stringify(payload)});
-}
-export function recomputeDecisionExamples(id: string, context: DecisionTrialContext): Promise<DecisionExamples> {
-  return requestJson(formPath(id, 'decision/examples/recompute'), {method:'POST', body:JSON.stringify(context)});
-}
-export function acceptDecisionExample(id: string, exampleId: string, payload: DecisionTrialContext & {expected_rules_hash: string}): Promise<AuthoringExample> {
-  return requestJson(formPath(id, `decision/examples/${encodeURIComponent(exampleId)}/accept`), {method:'POST', body:JSON.stringify(payload)});
-}
 
 export type TextSupplementState =
   | "pending"

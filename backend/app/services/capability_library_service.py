@@ -396,11 +396,17 @@ def derive_editor_contract(
     if not can_manage:
         return {"editor_kind": "none", "editor_url": None, "blocked_reason": "not_owner"}
     form_version = editable_version or runnable_version
-    if form_version_source(form_version) or preserved_form_version(skill, form_version):
+    source = form_version_source(form_version)
+    if (source or {}).get('workspace_root_id'):
         return {'editor_kind': 'form', 'editor_url': '/skill-studio/create'
                 f"?skill_id={quote(str(skill.get('skill_id') or ''), safe='')}"
                 f"&version_id={quote(str(form_version.get('skill_version_id') or ''), safe='')}",
                 'blocked_reason': None}
+    # Versions made the old way, or imported, run as published but are no longer edited in a form.
+    if source:
+        return {'editor_kind': 'none', 'editor_url': None, 'blocked_reason': 'legacy_authoring_read_only'}
+    if preserved_form_version(skill, form_version):
+        return {'editor_kind': 'none', 'editor_url': None, 'blocked_reason': 'imported_read_only'}
     if not editable_version:
         return {"editor_kind": "none", "editor_url": None, "blocked_reason": "no_editable_draft"}
 
@@ -791,38 +797,8 @@ def list_capability_library(
     start = (page - 1) * page_size
     page_items = filtered[start:start + page_size]
 
-    from app.services.authoring_form_service import can_restore_saved_form_version
     for item in page_items:
         item.pop("_search_terms", None)
-        if (item["authoring"]["editor_kind"] != "form" or item["lifecycle"]["status"] == "archived"
-                or not item["lifecycle"]["has_unpublished_changes"]):
-            continue
-        skill_id = item["skill_id"]
-        editable_version = editable_versions[skill_id]
-        source = form_version_source(editable_version)
-        if (source or {}).get('workspace_root_id'):
-            continue
-        if not source or can_restore_saved_form_version(
-            conn, skill_id=skill_id, version=editable_version, source=source,
-            user_id=user_id, is_admin=role == "admin",
-        ):
-            continue
-        skill = skill_map[skill_id]
-        published = (runtime_map.get(skill_id) or {}).get("version") or {}
-        published_source = form_version_source(published)
-        if (published.get("is_published") and (published_source or preserved_form_version(skill, published))
-                and can_restore_saved_form_version(
-                    conn, skill_id=skill_id, version=published, source=published_source,
-                    user_id=user_id, is_admin=role == "admin",
-                )):
-            item["authoring"] = derive_editor_contract(
-                skill, ability_kind=item["ability_kind"], editable_version=None,
-                role=role, can_manage=True, runnable_version=published,
-            )
-            item["authoring"]["recovery_action"] = "published"
-        else:
-            item["authoring"] = {"editor_kind": "form", "editor_url": "/skill-studio/create",
-                                "recovery_action": "new", "blocked_reason": None}
 
     return {
         "items": page_items,

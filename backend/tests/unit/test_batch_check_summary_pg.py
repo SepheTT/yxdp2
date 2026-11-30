@@ -384,7 +384,6 @@ class BatchSummaryPG(unittest.TestCase):
 
     def test_missing_kb_warning_checks_reviewers_and_publish_requires_admin(self):
         from app.services import skill_service as skills
-        from app.services.general_workflow_v2_studio_projection import build_workflow_v2_publish_readiness
         with self.connection() as conn:
             self.assertTrue(skills._should_warn_missing_kb_bindings(self.skill, self.wrapper, conn=conn))
             changed = copy.deepcopy(self.definition)
@@ -397,15 +396,6 @@ class BatchSummaryPG(unittest.TestCase):
                 {**self.version, 'runtime_mode': 'deep_agent', 'tool_runtime_tools_json': json.dumps({'enabled_tools': ['search_skill_kb']})}, conn=conn))
             with self.assertRaisesRegex(ValueError, 'batch_flow_owner_required'):
                 skills.publish_version(conn, self.sid, self.wrapper_id, None, user_id=self.owner, is_admin=False)
-            from app.services import general_workflow_v2_service as v2
-            with patch.object(v2, 'require_workflow_v2_enabled'), patch.object(v2, 'assert_workflow_v2_publish_proof'):
-                conn.execute('UPDATE skill_versions SET is_published=0 WHERE skill_version_id=%s', (self.wrapper_id,))
-                member = build_workflow_v2_publish_readiness(conn, skill_id=self.sid, version_id=self.wrapper_id, user_id=self.owner, is_admin=False)
-                admin = build_workflow_v2_publish_readiness(conn, skill_id=self.sid, version_id=self.wrapper_id, user_id=self.owner, is_admin=True)
-            self.assertFalse(member['publishable'])
-            self.assertIn({'code': 'batch_flow_owner_required'}, member['blocking'])
-            self.assertTrue(admin['publishable'], admin)
-
 
     def test_revoked_one_record_is_shown_unavailable_without_its_content(self):
         rows = self.save_reports()

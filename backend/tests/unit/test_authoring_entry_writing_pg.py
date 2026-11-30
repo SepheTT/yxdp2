@@ -1,5 +1,6 @@
 """Saved synthetic writing drafts and confirmation freshness in isolated PostgreSQL."""
 from tests.support import test_env  # noqa: F401
+from tests.support.old_form_freeze import keep_old_form_freeze
 
 from copy import deepcopy
 import unittest
@@ -42,6 +43,7 @@ class WritingDraftPGTests(unittest.TestCase):
             return create_workflow_writing_child(conn, form, user_id=self.owner)
 
     def test_ordinary_writing_create_is_read_only(self):
+        keep_old_form_freeze(self)
         response = self.client().post('/api/v1/general-authoring/forms',
             json={'create_request_id': str(uuid4()), 'form': writing_form().model_dump()})
         self.assertEqual(response.status_code, 409)

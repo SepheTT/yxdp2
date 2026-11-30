@@ -34,7 +34,7 @@ def insert_legacy_workflow(conn, *, owner, form=None, contexts=None, state='edit
 def pending_child(conn, *, owner, form, is_admin=True, step_id='review', parent_form=None):
     """An ability draft whose return to an old flow step is still pending."""
     child = forms.create_form(conn, create_request_id=str(uuid4()), form=form, user_id=owner,
-                              is_admin=is_admin, _workflow_child=True)
+                              is_admin=is_admin, _historical=True)
     parent = insert_legacy_workflow(conn, owner=owner, form=parent_form, contexts={step_id: dict(
         context_id=step_id, request_id=str(uuid4()), step_id=step_id, source_revision=0, step_hash='legacy',
         state='pending', child_form_draft_id=child['form_draft_id'])})

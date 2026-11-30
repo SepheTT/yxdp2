@@ -28,10 +28,15 @@ class TestGeneralAuthoringApiErrors(unittest.TestCase):
             ('POST', '/sessions/{session_id}/discard'), ('POST', '/sessions/{session_id}/apply'),
             ('GET', '/batch-flow/options'), ('POST', '/forms/{form_draft_id}/workflow-return-context'),
             ('POST', '/forms/{form_draft_id}/workflow-return-context/{context_id}/complete'),
+            # Retirement batch 3: old-form assistant, examples, analyses, rule-package authoring and catalogs.
+            ('GET', '/brief-options'), ('GET', '/external-operation-catalog'), ('GET', '/workflow-v2/catalog'),
+            ('POST', '/forms/{form_draft_id}/requirement-review'), ('POST', '/forms/{form_draft_id}/shape-proposal'),
+            ('PUT', '/forms/{form_draft_id}/assist/choice'), ('POST', '/forms/{form_draft_id}/analyses'),
+            ('POST', '/forms/{form_draft_id}/examples'), ('POST', '/forms/{form_draft_id}/decision/import'),
         ]
         for method, path in retired:
             self.assertTrue((method, '/general-authoring' + path) not in routes, path)
-        for method, path in [('GET', '/brief-options'), ('POST', '/forms'), ('POST', '/forms/{form_draft_id}/prepare'),
+        for method, path in [('POST', '/forms/workspaces'), ('POST', '/forms'), ('POST', '/forms/{form_draft_id}/prepare'),
                 ('POST', '/forms/{form_draft_id}/generate')]:
             self.assertTrue((method, '/general-authoring' + path) in routes, path)
 

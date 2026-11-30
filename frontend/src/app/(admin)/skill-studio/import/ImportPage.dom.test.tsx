@@ -1,5 +1,5 @@
 /**
- * 导入完成页："继续编辑"打开表单编辑这一版（运行方式沿用导入时的设置），流程仍进画布.
+ * 导入完成页：导入的正文只读，"查看导入的能力"打开这一版的技能详情，流程进只读历史.
  * Run with: npx tsx "src/app/(admin)/skill-studio/import/ImportPage.dom.test.tsx"
  */
 import assert from "node:assert/strict";
@@ -38,14 +38,15 @@ afterEach(() => { cleanup(); packFormat = "prompt_md"; });
 async function importToCompletion() {
   render(<ImportPage />); await settle();
   await click("填入网址"); await click("检测能力包"); await click("确认并创建个人草稿");
-  return screen.getByRole("link", { name: "继续编辑" }).getAttribute("href");
+  return screen.getByRole("link", { name: "查看导入的能力" }).getAttribute("href");
 }
 
-test("imported skill continues in the form on its exact version", async () => {
-  assert.equal(await importToCompletion(), "/skill-studio/create?skill_id=skill+one&version_id=version%2F1");
+test("imported skill opens its read-only detail on its exact version", async () => {
+  assert.equal(await importToCompletion(), "/skills/skill%20one?version_id=version%2F1");
+  assert.ok(screen.getByText(/导入的正文只读，要修改请重新导入新包/));
 });
 
-test("imported workflow still opens the canvas", async () => {
+test("imported workflow opens the read-only flow history", async () => {
   packFormat = "general_workflow_v2";
   assert.equal(await importToCompletion(), "/skill-studio/flow/skill one?format=general_workflow_v2&version_id=version/1");
 });

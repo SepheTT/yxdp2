@@ -10,7 +10,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  ApiRequestError, cancelSavedVersionPreview, createAuthoringForm, createAuthoringWorkspace, diagnoseAuthoringWorkspace, getAuthoringForm, getLibraryFile, runAuthoringWorkspaceAction,
+  ApiRequestError, cancelSavedVersionPreview, createAuthoringWorkspace, diagnoseAuthoringWorkspace, getAuthoringForm, getLibraryFile, runAuthoringWorkspaceAction,
   getSavedVersionPreview, startAuthoringWorkspaceRun, updateAuthoringWorkspace, uploadLibraryFiles,
   type AbilityAuthoringFormInput, type AuthoringFormDraft, type SavedVersionPreviewDetail,
   type WorkspaceChange, type WorkspaceMark, type WorkspaceMaterial, type WorkspaceResultUnit,
@@ -27,7 +27,8 @@ const RUNNING = new Set(["running", "pending", "queued"]);
 const blank: AbilityAuthoringFormInput = { mode: "ability", processing: "material", name: "未命名技能",
   purpose: "", input: "", checks: "", steps: "", output: "", basis: "", notes: "", assets: [], basis_file_ids: [] };
 
-export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraft }) {
+/** The one place to create a skill; `notice` explains a retired entry the author arrived from. */
+export function NewAuthoringWorkspace({ initial, notice }: { initial?: AuthoringFormDraft; notice?: string }) {
   const [draft, setDraft] = useState(initial);
   const [form, setForm] = useState<AbilityAuthoringFormInput>((initial?.form as AbilityAuthoringFormInput) || blank);
   const [text, setText] = useState(initial?.form.authoring_entry?.original_text || "");
@@ -44,7 +45,6 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   const [referencePicker, setReferencePicker] = useState(false);
   const [referenceNames, setReferenceNames] = useState<Record<string, string>>({});
   const [pendingInputIds, setPendingInputIds] = useState(initial?.workspace?.pending_input_file_ids || []);
-  const [needsGeneralEntry, setNeedsGeneralEntry] = useState(Boolean(initial?.workspace?.identification?.entry_hint));
   const [clarification, setClarification] = useState("");
   const [busy, setBusy] = useState(false);
   const [identifying, setIdentifying] = useState(false);
@@ -253,25 +253,15 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
       let saved = await save(undefined, false, description);
       if (answer) { setText(description); setClarification(""); }
       if (saved.workspace?.writes_enabled === false) throw new ApiRequestError(503, "workspace_writes_disabled");
-      setNeedsGeneralEntry(false);
       if (!saved.workspace?.adapter_key) saved = (await requestAction(saved, "identify")).draft;
       const registered = workspaceUi(saved.workspace?.adapter_key);
-      if (!registered || !saved.workspace) {
-        setNeedsGeneralEntry(Boolean(saved.workspace?.identification?.entry_hint));
-        return;
-      }
+      if (!registered || !saved.workspace) return;
       setForm(saved.form as AbilityAuthoringFormInput);
       setShape(registered.editableShape(saved.workspace));
       setStep("materials");
     } finally {
       setIdentifying(false);
     }
-  }
-
-  async function openGeneralEntry() {
-    const generalDraft = await createAuthoringForm({ create_request_id: crypto.randomUUID(),
-      form: { ...form, processing: "material", authoring_entry: { original_text: text, route: null } } });
-    window.location.assign(`/skill-studio/create?entry=legacy&draft_id=${encodeURIComponent(generalDraft.form_draft_id)}&returnTo=${encodeURIComponent(returnTo)}`);
   }
 
   const copyToNew = workspace && ui?.shouldCopyToNew?.(workspace);
@@ -520,11 +510,12 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
         <h1 className="text-page-title">新建技能</h1>
         <Button variant="outline" onClick={() => setResume(true)}>继续上次的创建</Button>
       </div>
+      {notice && <p role="note" className="text-sm text-muted-foreground">{notice}</p>}
       {error && <p role="alert" className="text-sm text-danger-fg">{error}</p>}
       {step === "request" && <Card className="space-y-4 p-5">
         <h2 className="text-lg font-semibold">工作说明</h2>
         <Textarea rows={12} aria-label="工作说明" placeholder="像交代同事一样，写下要做什么、希望得到什么结果。" value={text}
-          disabled={busy || !canWrite} onChange={event => { setText(event.target.value); setNeedsGeneralEntry(false); setError("");
+          disabled={busy || !canWrite} onChange={event => { setText(event.target.value); setError("");
             // Rewriting the work statement drops an earlier explicit route (e.g. 改做批量); answering a question keeps it.
             setForm(current => current.authoring_entry?.route ? { ...current, authoring_entry: { ...current.authoring_entry, route: null } } : current); }} />
         <div className="flex gap-4">
@@ -553,12 +544,9 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
         </div>}
         <div className="flex gap-2">
           <Button variant="outline" disabled={busy || !canWrite} onClick={() => setReferencePicker(true)}>从资料库选择</Button>
-          {needsGeneralEntry && <Button variant="outline" disabled={busy || !canWrite} onClick={() => void action(openGeneralEntry)}>带上原话去创建</Button>}
           <Button variant="outline" disabled={busy || !canWrite || !text.trim()} onClick={() => void action(async () => { await save(undefined); })}>保存待试跑</Button>
           <Button disabled={busy || !canWrite || !text.trim()} onClick={() => void action(prepare)}>去试一试</Button>
         </div>
-        {!needsGeneralEntry && (text.trim() ? <Button variant="link" disabled={busy || !canWrite} onClick={() => void action(openGeneralEntry)}>用原来的方式创建</Button>
-          : <Link className="inline-block text-sm text-muted-foreground underline" href={`/skill-studio/create?entry=legacy&returnTo=${encodeURIComponent(returnTo)}`}>用原来的方式创建</Link>)}
       </Card>}
       {workspace?.adapter_key && !ui && <p>这种草稿暂时无法在这里试跑，原话已保存。</p>}
       {copyToNew && <Card className="space-y-3 p-5">
@@ -733,13 +721,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
         slot={picker} action={configurationAction}
         onSelect={selection => { if (picker) choose(picker, selection); }} />}
       <ResumeFormsDialog open={resume} onClose={() => setResume(false)}
-        onSelect={(id, isWorkspace) => {
-          const query = new URLSearchParams({ draft_id: id, returnTo });
-          const context = new URL(window.location.href).searchParams.get("workflow_context");
-          if (context) query.set("workflow_context", context);
-          if (!isWorkspace) query.set("entry", "legacy");
-          window.location.assign(`/skill-studio/create?${query}`);
-        }} />
+        onSelect={id => window.location.assign(`/skill-studio/create?${new URLSearchParams({ draft_id: id, returnTo })}`)} />
     </Main>
   </>;
 }

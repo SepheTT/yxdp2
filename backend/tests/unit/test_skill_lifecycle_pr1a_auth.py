@@ -135,12 +135,6 @@ class SkillLifecyclePr1ARouteAuthTests(unittest.TestCase):
             ),
             (
                 "post",
-                "/api/v1/skills/skill-1/versions/save-and-publish",
-                {},
-                ["app.api.v1.skills.create_skill_version", "app.api.v1.skills.publish_version"],
-            ),
-            (
-                "post",
                 "/api/v1/skills/skill-1/compile",
                 {"version_id": "version-1"},
                 ["app.api.v1.skills.compile_version"],
@@ -199,33 +193,6 @@ class SkillLifecyclePr1ARouteAuthTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["data"]["version_id"], "version-1")
         mock_create_version.assert_called_once()
-
-    @patch("app.api.v1.skills.publish_version", return_value=["warning"])
-    @patch("app.api.v1.skills.create_skill_version", return_value="version-1")
-    @patch("app.api.v1.skills.fetch_one")
-    def test_owner_save_and_publish_passes_actor_to_publish(
-        self,
-        mock_fetch_one,
-        mock_create_version,
-        mock_publish_version,
-    ):
-        mock_fetch_one.return_value = {
-            "skill_id": "skill-1",
-            "owner_user_id": "member-1",
-            "updated_by": "member-1",
-        }
-
-        response = self.client.post("/api/v1/skills/skill-1/versions/save-and-publish", json={})
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["data"]["version_id"], "version-1")
-        mock_create_version.assert_called_once()
-        mock_publish_version.assert_called_once()
-        call = mock_publish_version.call_args
-        self.assertEqual(call.args[:3], (self.mock_conn, "skill-1", "version-1"))
-        self.assertEqual(call.kwargs["user_id"], "member-1")
-        self.assertFalse(call.kwargs["is_admin"])
-        self.assertEqual(call.kwargs["caller"], "skills_save_and_publish")
 
     @patch("app.api.v1.skills.publish_version", return_value=[])
     @patch("app.api.v1.skills.fetch_one")

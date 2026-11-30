@@ -1,6 +1,7 @@
 """Bound-document form composition, coverage and parent delivery; no model calls."""
 from tests.support import test_env  # noqa: F401
 from tests.support.shape_gate import lift_shape_gate
+from tests.support.old_form_freeze import lift_old_form_freeze
 from copy import deepcopy
 from contextlib import ExitStack
 from io import BytesIO
@@ -32,6 +33,7 @@ def form(**extra):
 class DocumentFormContracts(unittest.TestCase):
     def setUp(self):
         lift_shape_gate(self)
+        lift_old_form_freeze(self)
 
     def test_shared_pure_candidate_is_equivalent_to_confirmed_brief_builder(self):
         ch = assembler.form_choices(form())
@@ -110,33 +112,6 @@ class DocumentFormContracts(unittest.TestCase):
             meta = owner._authoring_meta(dict(draft_id='draft-one', request_id='request', object_type='skill', form_source=source))
             self.assertEqual(org.declared_columns({'authoring_meta_json': meta}), source['declared_columns'])
 
-    def test_wrapper_derivation_and_reload_keep_single_section_editable(self):
-        child = dict(skill_id='single', version_id='single-v')
-        meta = dict(document_batch_intent=dict(columns=['条目']))
-        draft = dict(draft_id='draft', request_id='request',
-                     form_source=dict(processing='document', form_draft_id='form-one'), resources=[dict(file_id='file-one')])
-        conn = MagicMock()
-        conn.execute.return_value.fetchone.return_value = {'present': 1}
-        with ExitStack() as stack:
-            stack.enter_context(patch.object(org, 'fetch_one', side_effect=lambda _, sql, __:
-                dict(form_draft_id='form-one', owner_user_id='user') if 'FROM authoring_form_drafts' in sql
-                else dict(authoring_meta_json=meta)))
-            stack.enter_context(patch.object(org, 'execute'))
-            stack.enter_context(patch.object(owner, '_create_skill_record', return_value='parent'))
-            freeze = stack.enter_context(patch.object(owner, '_freeze_v2_definition', side_effect=lambda *a, **k: k['definition']))
-            stack.enter_context(patch.object(owner, '_v2_version_payload', return_value={}))
-            stack.enter_context(patch('app.services.skill_service.create_skill_version', return_value='parent-v'))
-            bindings = stack.enter_context(patch.object(owner, '_bind_resources'))
-            result = org.materialize_wrapper(conn, child=child, draft=draft, user_id='user', is_admin=False)
-            self.assertEqual(result['skill_id'], 'single')
-            self.assertEqual(result['document_batch_entry']['skill_id'], 'parent')
-            self.assertTrue(org.qualified_definition(freeze.call_args.kwargs['definition']))
-            self.assertEqual(bindings.call_args.kwargs['draft']['resources'], draft['resources'])
-            self.assertEqual(org.materialize_wrapper(conn, child=child, draft=draft, user_id='user', is_admin=False), result)
-        with patch.object(compile, '_existing', return_value=child), patch.object(compile, 'fetch_one', return_value=dict(authoring_meta_json=meta)):
-            reloaded = compile._result(None, dict(source_form=dict(processing='document')), user_id='user', is_admin=False)
-        self.assertEqual(reloaded['document_batch_entry'], result['document_batch_entry'])
-        self.assertEqual(reloaded['version_id'], 'single-v')
 
     def test_describe_first_can_suggest_document_without_custom_workflow(self):
         from app.services.authoring_form_describe_service import _PROCESSING_OPTIONS, _INSTRUCTION
@@ -252,18 +227,6 @@ class DocumentFormRecoveryContracts(unittest.TestCase):
                     with self.assertRaisesRegex(forms.AuthoringFormError, 'form_preview_mismatch'):
                         forms._attach_preview(conn, row, form=f, run_id='run', user_id='user', expected_revision=0)
 
-    def test_analysis_reports_document_gaps_in_existing_seven_fields(self):
-        from app.services.authoring_form_analysis_service import AuthoringFormAnalysisService
-        service = AuthoringFormAnalysisService()
-        f = form(basis_file_ids=[], output='整理成表格')
-        row = dict(form_draft_id='form', revision=0, form_json=f.model_dump(), generation_json={})
-        with patch.object(service, '_files', return_value=[]), \
-             patch.object(compile.sessions, '_brief_catalog', return_value=catalog()), \
-             patch.object(owner, '_resolve_resources', return_value=[]), \
-             patch.object(compile, 'read_assets', return_value=([], [], [])):
-            snapshot = service._snapshot(None, row, user_id='user', is_admin=False)[0]
-        self.assertEqual(snapshot.processing_kind, 'document')
-        self.assertIn('form_document_basis_required', [c.code for c in snapshot.platform_snapshot.checks])
 
 
 class ReportedRunShapeContracts(unittest.TestCase):

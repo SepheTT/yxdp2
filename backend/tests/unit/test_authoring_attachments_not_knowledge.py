@@ -1,5 +1,6 @@
 """Raw form attachments: isolated PostgreSQL transport, ACL and DOM regression."""
 from tests.support import test_env  # noqa: F401
+from tests.support.old_form_freeze import lift_old_form_freeze
 from contextlib import ExitStack
 import os
 from pathlib import Path
@@ -28,6 +29,7 @@ class AuthoringAttachmentPGTests(unittest.TestCase):
     connection = form_pg_fixture.AuthoringFormPGTests.connection
 
     def setUp(self):
+        lift_old_form_freeze(self)
         self.owner = 'attachment-' + uuid4().hex
         with self.connection() as conn:
             conn.execute("INSERT INTO users(user_id,username,password_hash,role,created_at,updated_at) VALUES(%s,%s,'test','member','test','test')", (self.owner, self.owner))

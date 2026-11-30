@@ -98,12 +98,13 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
         from app.schemas.capability_library import CapabilityAuthoring
 
         cases = [
-            # A general version the form did not build (e.g. imported) is edited in the form, runtime kept.
-            ('admin', 'skill', {}, {}, 'form', '/skill-studio/create?skill_id=a%2Fb&version_id=v%2F1'),
-            ('member', 'skill', {}, {}, 'form', '/skill-studio/create?skill_id=a%2Fb&version_id=v%2F1'),
-            ('admin', 'skill', {}, {'runtime_mode': 'deep_agent'}, 'form', '/skill-studio/create?skill_id=a%2Fb&version_id=v%2F1'),
-            ('admin', 'skill', {}, {'authoring_meta_json': '{"schema_version":"general_authoring_apply_v1","form_source":{"form_draft_id":"f"}}'}, 'form', '/skill-studio/create?skill_id=a%2Fb&version_id=v%2F1'),
-            ('member', 'skill', {}, {'authoring_meta_json': '{"schema_version":"general_authoring_apply_v1","form_source":{"form_draft_id":"f"}}'}, 'form', '/skill-studio/create?skill_id=a%2Fb&version_id=v%2F1'),
+            # Retirement batch 3: an imported body and an old-way form version run as published but
+            # are not edited online; only a version made in 新建技能 reopens its draft.
+            ('admin', 'skill', {}, {}, 'none', None),
+            ('member', 'skill', {}, {}, 'none', None),
+            ('admin', 'skill', {}, {'runtime_mode': 'deep_agent'}, 'none', None),
+            ('admin', 'skill', {}, {'authoring_meta_json': '{"schema_version":"general_authoring_apply_v1","form_source":{"form_draft_id":"f"}}'}, 'none', None),
+            ('member', 'skill', {}, {'authoring_meta_json': '{"schema_version":"general_authoring_apply_v1","form_source":{"form_draft_id":"f","workspace_root_id":"r"}}'}, 'form', '/skill-studio/create?skill_id=a%2Fb&version_id=v%2F1'),
             ('admin', 'skill', {'skill_scope': 'case', 'execution_profile': 'medical_strict'}, {'runtime_adapter': 'clinical_case'}, 'none', None),
             ('member', 'skill', {'skill_scope': 'case', 'execution_profile': 'medical_strict'}, {'runtime_adapter': 'clinical_case'}, 'none', None),
             ('admin', 'workflow', {}, {'compiled_dsl_json': '{"format":"general_workflow_v2","nodes":[]}'}, 'workflow_v2', '/skill-studio/flow/a%2Fb?format=general_workflow_v2&version_id=v%2F1'),
@@ -207,36 +208,13 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
         self.assertEqual(item["lifecycle"]["editable_version_id"], "draft-dual")
         self.assertEqual(item["lifecycle"]["runnable_version_id"], "version-dual")
         self.assertEqual(item["resolved_version_id"], "version-dual")
-        self.assertIn("version_id=draft-dual", item["authoring"]["editor_url"])
+        # An imported body is not edited online (retirement batch 3).
+        self.assertEqual(item["authoring"]["blocked_reason"], "imported_read_only")
         self.assertEqual(item["updated_at"], "2026-07-21T00:00:00Z")
 
-    def test_unrecoverable_card_offers_a_real_published_form_or_a_new_capability(self):
-        row = skill("recover", scope="user", owner="member-1")
-        editable = draft_version("recover")
-        editable["authoring_meta"] = {"schema_version": "general_authoring_apply_v1",
-                                     "form_source": {"form_draft_id": "missing"}}
-        policy = runtime("recover", relationship="owner")
-        policy["version"]["authoring_meta"] = {"schema_version": "general_authoring_apply_v1",
-                                              "form_source": {"form_draft_id": "published"}}
-        for draft_ok, published_ok, action, suffix in (
-            (True, False, None, "version_id=draft-recover"),
-            (False, True, "published", "version_id=version-recover"),
-            (False, False, "new", "/skill-studio/create"),
-        ):
-            with self.subTest(action=action), patch(
-                "app.services.authoring_form_service.can_restore_saved_form_version",
-                side_effect=[draft_ok, published_ok],
-            ) as can_restore:
-                result, _, _ = self.call(candidates=[row], runtimes={"recover": policy},
-                                         editables={"recover": editable})
-                self.assertEqual(can_restore.call_count, 1 if draft_ok else 2)
-            contract = result["items"][0]["authoring"]
-            self.assertEqual(contract.get("recovery_action"), action)
-            self.assertTrue(contract["editor_url"].endswith(suffix), contract)
 
-    def test_published_without_post_publish_draft_revises_published_version_in_form(self):
-        # Like a form-built version, a published general version without a later
-        # draft is revised from that exact version; the form keeps its runtime.
+    def test_published_without_post_publish_draft_is_not_revised_in_a_form(self):
+        # Retirement batch 3: a published imported body is changed by importing a new package.
         row = skill("published-only", scope="user", owner="member-1")
         result, _, _ = self.call(
             candidates=[row],
@@ -247,8 +225,7 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
         item = result["items"][0]
         self.assertFalse(item["lifecycle"]["has_unpublished_changes"])
         self.assertIsNone(item["lifecycle"]["editable_version_id"])
-        self.assertEqual(item["authoring"]["editor_kind"], "form")
-        self.assertEqual(item["authoring"]["editor_url"], "/skill-studio/create?skill_id=published-only&version_id=version-published-only")
+        self.assertEqual(item["authoring"], {"editor_kind": "none", "editor_url": None, "blocked_reason": "imported_read_only"})
         self.assertEqual(item["updated_at"], row["updated_at"])
 
     def test_published_workflow_without_draft_opens_exact_published_version(self):

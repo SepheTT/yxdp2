@@ -920,13 +920,9 @@ def _bindable_resources(conn, resources):
 
 
 def require_legacy_creation_slot(conn, draft, *, user_id):
-    from app.services.authoring_form_service import workflow_child_form
-
-    source = draft.get('form_source') or {}
-    form = fetch_one(conn, '''SELECT form_draft_id,owner_user_id FROM authoring_form_drafts
-        WHERE form_draft_id::text=%s AND owner_user_id=%s''', (str(source.get('form_draft_id') or ''), user_id))
-    if not workflow_child_form(conn, form):
-        raise ValueError('legacy_authoring_read_only')
+    """The old per-section entry came only from a child form of a retired multi-step flow;
+    those child forms are read-only now, so no new section entry is derived from them."""
+    raise ValueError('legacy_authoring_read_only')
 
 
 def materialize_wrapper(conn, *, child, draft, user_id, is_admin, base=None):

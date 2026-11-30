@@ -1,9 +1,6 @@
 """Safe response classifications plus persisted target/attempt/API projection."""
 import json
 import unittest
-import os
-from pathlib import Path
-import subprocess
 from unittest.mock import patch
 
 from tests.unit import test_authoring_analysis as fixtures
@@ -71,13 +68,3 @@ class PersistedDiagnosticsTests(unittest.TestCase):
             state = self.run_target(state)
         self.assertEqual(state.targets[0].reason_code, 'analysis_envelope_error')
         self.assertNotIn('PRIVATE-PAYLOAD', state.model_dump_json())
-
-
-class FrontendFailureMessageTests(unittest.TestCase):
-    def test_safe_plain_language_failure_component(self):
-        frontend = Path(__file__).resolve().parents[3] / 'frontend'
-        result = subprocess.run([str(frontend / 'node_modules/.bin/tsx'),
-            'src/components/skill-studio/authoring-v3/AnalysisFailureMessage.test.tsx'],
-            cwd=frontend, env=dict(os.environ), capture_output=True, text=True, timeout=60)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn('pass 3', result.stdout)

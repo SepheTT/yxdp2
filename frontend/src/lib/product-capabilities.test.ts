@@ -178,4 +178,4 @@ assert.equal(canAccessProductCapability(matchProductCapability("/skills/s")!, vi
 assert.equal(canAccessProductCapability(matchProductCapability("/skills/s/edit")!, viewer), false);
 assert.equal(canAccessProductCapability(matchProductCapability("/skill-studio/create")!, viewer), false);
 assert.equal(PRODUCT_CAPABILITIES.some(entry => entry.id === "agent_admin.ai_create"), false);
-assert.equal(matchProductCapability("/skill-studio/create")!.label, "创建能力");
+assert.equal(matchProductCapability("/skill-studio/create")!.label, "新建技能");

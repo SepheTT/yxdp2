@@ -213,7 +213,8 @@ class AuthoringQuestionGroupsPGTests(unittest.TestCase):
             ('requirement-review',dict(expected_revision=draft['revision'])),('shape-proposal',dict(expected_revision=draft['revision'])),
             ('trial-diagnose',dict(run_id='synthetic',kind='other',text='示意')),
             ('analyses',dict(expected_revision=draft['revision'],request_id='synthetic',mode='ability'))]:
-            self.assertEqual(self.client().post(self.path(draft)+'/'+endpoint,json=payload).status_code,409)
+            # requirement-review, shape-proposal, the old diagnosis body and analyses retired with the old form (batch 3).
+            self.assertIn(self.client().post(self.path(draft)+'/'+endpoint,json=payload).status_code,(404,409,422))
         self.assertEqual(self.client(role='viewer').post(self.path(draft)+'/complete',json=dict(expected_revision=draft['revision'],request_id='guest',readback_hash=draft['questionnaire']['readback_hash'])).status_code,403)
         for spy in self.model_spies:spy.assert_not_called()
 

@@ -7,7 +7,9 @@ export function capabilityEditorLabel(authoring: CapabilityLibraryItem['authorin
 export function capabilityEditorBlockedLabel(reason?: string | null): string | null {
   return ({content_release_managed: '这个能力由「内容发布」统一管理。请在最初创建它的平台修改，再发布新版。',
     non_form_authoring_unsupported: '这个能力不是用创建页做的，暂不支持在线编辑',
-     workflow_format_unsupported: '这个流程版本已停用，请从创建页新建工作流。'} as Record<string,string>)[reason || ''] || null;
+     workflow_format_unsupported: '这个流程版本已停用，请从创建页新建工作流。',
+     legacy_authoring_read_only: '这个版本是用旧方式创建的，已不能在线修改；已发布的照常运行。要调整，请在新建技能里重新创建。',
+     imported_read_only: '导入的技能正文只读；要修改，请重新导入新包。'} as Record<string,string>)[reason || ''] || null;
 }
 
 export function getCapabilityCardEdit(item: CapabilityLibraryItem) {

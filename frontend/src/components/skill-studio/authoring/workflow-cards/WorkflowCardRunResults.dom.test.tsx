@@ -14,7 +14,6 @@ mock('@/lib/api',{ getUnifiedSkillRunDetail:async(id:string)=>{calls.push('ordin
   getLibraryFile:async(id:string)=>({file_id:id,original_name:'样例.txt',inline_context:'仅设计参考'}) });
 mock('@/components/skill-run/RunResultRenderer',{RunResultRenderer:({detail}:any)=><div>子运行原结果：{detail.analysis_result.output}{detail.result_view && <p>统一作者结果：{detail.result_view.fields[0].value}</p>}</div>});
 mock('@/components/knowledge-sources/AnswerSourcesWithPreview',{AnswerSourcesWithPreview:({grounding}:any)=><div data-sources>{grounding.sources.map((s:any)=>s.title).join(',')}</div>});
-mock('@/components/skill-studio/authoring-v3/TrialCompare',{OutputSample:({file}:any)=><div>参考样例内容：{file?.inline_context}</div>});
 const {render,screen,fireEvent,cleanup,waitFor,within}=require('@testing-library/react');
 const {WorkflowCardRunResults}=require('./WorkflowCardRunResults');
 const {WorkflowCardDetail}=require('./WorkflowCardDetail');

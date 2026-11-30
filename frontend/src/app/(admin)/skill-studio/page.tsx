@@ -80,7 +80,6 @@ export default function SkillStudioPage(): JSX.Element {
               </Link>
           </div>
           <div className="flex gap-4 text-sm">
-            <Link className="text-muted-foreground underline" href="/skill-studio/create?entry=legacy">用原来的方式创建</Link>
             <Link className="text-primary underline" href="/skill-studio/import">导入已有能力</Link>
           </div>
         </section>

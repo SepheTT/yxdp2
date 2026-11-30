@@ -182,7 +182,7 @@ class AuthoringCheckScopeTests(unittest.TestCase):
         def persist(conn, *, generation, **kwargs):
             row['generation_json']['generations'] = [json.loads(json.dumps(generation))]
         with patch.object(compile.forms, '_owned', return_value=row), patch.object(compile, 'fetch_one', return_value=row), \
-             patch.object(compile.forms, 'workflow_child_form', return_value=True), \
+             patch.object(compile.forms, '_retired_adapter', return_value=None), \
              patch.object(compile.forms, 'validate_file_references'), patch.object(compile.sessions, '_brief_catalog', return_value=catalog()), \
              patch.object(compile, '_persist', side_effect=persist), patch.object(compile.apply_owner, '_resolve_resources', return_value=[]), \
              patch.object(compile, 'read_assets', return_value=([], [], [])), patch.object(compile.sessions, '_resolve_route'), \

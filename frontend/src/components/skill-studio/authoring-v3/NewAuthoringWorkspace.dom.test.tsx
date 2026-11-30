@@ -138,7 +138,7 @@ mock("@/lib/api", {
         references: saved.form.basis_file_ids.map((file_id: string) => ({file_id, name: file_id})),
         output_sample_count: saved.form.assets.length} : undefined,
       identification: writing || checking ? undefined : { question: suggestion.batch_plan || suggestion.multi_step
-        ? "这类工作暂时请用原来的创建方式" : "每组照规则检查，还是调用已有能力？",
+        ? "要分几步做，每一步各写什么？" : "每组照规则检查，还是调用已有能力？",
         ...((suggestion.batch_plan || suggestion.multi_step) && { entry_hint: "workflow" }) },
       workspace_revision: request.expected_workspace_revision + 1,
     } };
@@ -658,17 +658,27 @@ for (const complete of [true, false]) {
   });
 }
 
-test("多步任务没有现成计划也可带着原话转交旧入口", async () => {
+test("多步任务没有现成计划时只在新建技能里追问，不再转交旧入口", async () => {
   suggestion = { task_intent: { kind: "checking" }, processing: "table", multi_step: true };
   render(<NewAuthoringWorkspace />);
   assert.ok(screen.getByRole("heading", { name: "新建技能" }));
   fireEvent.change(screen.getByLabelText("工作说明"), { target: { value: original } });
   fireEvent.click(button("去试一试"));
-  await waitFor(() => screen.getByText("这类工作暂时请用原来的创建方式"));
-  fireEvent.click(button("带上原话去创建"));
-  await waitFor(() => assert.equal(requests.at(-1).legacy.authoring_entry.original_text, original));
+  await waitFor(() => screen.getByText("要分几步做，每一步各写什么？"));
+  assert.equal(screen.queryByRole("button", { name: "带上原话去创建" }), null);
+  assert.equal(screen.queryByText("用原来的方式创建"), null);
+  assert.ok(screen.getByLabelText("补充回答"));
+  assert.ok(requests.every(request => !request.legacy));
   assert.equal(requests[0].form.authoring_entry.original_text, original);
-  assert.ok(requests.every(request => !request.purpose));
+});
+
+test("新建技能页没有旧创建入口；从旧入口来的书签给一句说明", () => {
+  const page = render(<NewAuthoringWorkspace notice="旧创建入口已下线，已为你打开新的技能创建工作台。" />);
+  assert.ok(screen.getByRole("note").textContent?.includes("旧创建入口已下线"));
+  assert.equal(screen.queryByText("用原来的方式创建"), null);
+  page.unmount();
+  render(<NewAuthoringWorkspace />);
+  assert.equal(screen.queryByRole("note"), null);
 });
 
 test("待确认用途的表格附件保存后刷新可继续确认", async () => {

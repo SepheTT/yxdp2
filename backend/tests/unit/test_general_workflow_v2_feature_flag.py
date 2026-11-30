@@ -71,35 +71,6 @@ class TestFeatureProjection(unittest.TestCase):
         _assert_audited_feature_payload(payload)
 
 
-class TestCatalogEndpointGate(unittest.TestCase):
-    def test_catalog_is_absent_while_the_flag_is_off(self) -> None:
-        from fastapi import HTTPException
-
-        from app.api.v1.general_authoring import get_workflow_v2_catalog_endpoint
-
-        with patch("app.api.v1.general_authoring.workflow_v2_enabled", return_value=False):
-            with self.assertRaises(HTTPException) as error:
-                get_workflow_v2_catalog_endpoint(_current_user=MagicMock())
-        self.assertEqual(error.exception.status_code, 404)
-        self.assertEqual(error.exception.detail, "workflow_v2_disabled")
-
-    def test_catalog_is_served_while_the_flag_is_on(self) -> None:
-        from app.api.v1.general_authoring import get_workflow_v2_catalog_endpoint
-
-        with patch("app.api.v1.general_authoring.workflow_v2_enabled", return_value=True):
-            # Plan 4: this endpoint now receives an injected DB and live actor.
-            from app.schemas.auth import CurrentUser
-            actor = CurrentUser('catalog-test', 'member', 'Catalog Test', 'jwt')
-            with patch('app.services.runtime_capability_catalog_service.fetch_one', return_value={
-                    'role': 'member', 'access_profile': 'standard', 'is_active': True}), \
-                 patch('app.services.runtime_capability_catalog_sources.read_resource_definitions', return_value=[]):
-                payload = get_workflow_v2_catalog_endpoint(conn=MagicMock(), _current_user=actor)
-        catalog = payload["data"] if "data" in payload else payload
-        from app.services.general_workflow_v2_registry import NODE_SPECS
-        self.assertEqual(len(catalog['nodes']), len(NODE_SPECS))
-        self.assertEqual({node['type'] for node in catalog['nodes']}, set(NODE_SPECS))
-
-
 class TestCompileGate(unittest.TestCase):
     def test_create_and_publish_compilation_is_blocked_while_the_flag_is_off(self) -> None:
         from app.services.general_workflow_v2_service import (

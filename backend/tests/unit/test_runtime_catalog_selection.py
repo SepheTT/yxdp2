@@ -210,15 +210,12 @@ class CatalogSelectionRegression(unittest.TestCase):
 
     def test_catalog_api_and_node_resource_wrappers_are_slices(self):
         from app.api.v1.skills import runtime_capability_catalog
-        from app.api.v1.general_authoring import get_workflow_v2_catalog_endpoint, get_external_operation_catalog_endpoint
         from app.services.general_workflow_v2_studio_projection import build_workflow_v2_resource_catalog
         result=catalog.build_runtime_capability_catalog(role='admin')
         actor=MagicMock(user_id='actor',role='admin',access_profile='standard')
         with patch.object(catalog,'build_runtime_capability_catalog',return_value=result), \
-             patch('app.api.v1.general_authoring.workflow_v2_enabled',return_value=True):
+             patch('app.services.general_workflow_v2_service.workflow_v2_enabled',return_value=True):
             self.assertEqual(runtime_capability_catalog(conn=MagicMock(),current_user=actor)['data'],result)
-            self.assertEqual(get_workflow_v2_catalog_endpoint(conn=MagicMock(),_current_user=actor)['data']['nodes'],result['nodes'])
-            self.assertEqual(get_external_operation_catalog_endpoint(conn=MagicMock(),_current_user=actor)['data'],result['operations'])
             self.assertEqual(build_workflow_v2_resource_catalog(MagicMock(),user_id='actor',is_admin=True),result['resources'])
 
 
@@ -238,7 +235,7 @@ class CatalogPermissionRegression(unittest.TestCase):
         from app.api.v1 import skills as api
         from app.schemas.auth import CurrentUser
         from app.schemas.skills import CreateSkillVersionRequest
-        for endpoint in (api.create_skill_version_item, api.save_and_publish_version):
+        for endpoint in (api.create_skill_version_item,):
             for role in ('admin', 'dev', 'member'):
                 actor = CurrentUser('actor', role, 'Actor', 'jwt')
                 with self.subTest(endpoint=endpoint.__name__, role=role), \
@@ -256,7 +253,7 @@ class CatalogPermissionRegression(unittest.TestCase):
         from app.schemas.auth import CurrentUser
         from app.schemas.skills import CreateSkillVersionRequest
         actor = CurrentUser('actor', 'dev', 'Actor', 'jwt')
-        for endpoint in (api.create_skill_version_item, api.save_and_publish_version):
+        for endpoint in (api.create_skill_version_item,):
             with self.subTest(endpoint=endpoint.__name__), \
                  patch.object(api, '_require_skill_authoring_access'), \
                  patch.object(skills, 'fetch_one', side_effect=self.skill_row), \

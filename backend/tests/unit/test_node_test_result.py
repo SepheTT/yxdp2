@@ -11,15 +11,12 @@ from unittest.mock import patch
 
 
 WRAPPERS = (
-    ('test_workflow_form_page_frontend', 'WorkflowFormPageFrontendTests', 'test_shared_workflow_form_dom'),
     ('test_workflow_cards_runs_frontend', 'CardsRunsFrontendTests', 'test_projection_and_results_dom_zero_skips'),
     ('test_workflow_detail_runs_frontend', 'WorkflowDetailFrontendTests', 'test_fixed_workflow_input_guidance'),
-    ('test_workflow_detail_runs_frontend', 'WorkflowDetailFrontendTests', 'test_publish_local_time_and_automatic_toast_expiry'),
     ('test_deep_retrieval_post_explain_failure', 'PostExplainDispatchTests', 'test_post_explain_transport_regressions'),
     ('test_authoring_walkthrough_ux', 'AuthoringWalkthroughFrontendTests', 'test_handling_model_and_professional_input_projection_zero_skips'),
-    ('test_authoring_form_frontend', 'AuthoringFormFrontendTests', 'test_authoring_form_dom'),
+    ('test_authoring_form_frontend', 'AuthoringFormFrontendTests', 'test_authoring_create_page_dom'),
     ('test_ability_details', 'AbilityDetailsFrontendTests', 'test_details_and_entry_dom'),
-    ('test_authoring_annotation_user_facing', 'UserFacingAnnotationDOMTests', 'test_annotation_list_dom'),
     ('test_deep_retrieval_tool_deadline_closeout', 'DeadlineNodeAcceptanceTests', 'test_compiled_host_closeout_without_model_retry'),
     ('test_middle_retest_defects', 'RecognitionPolicyContractTests', 'test_node_consumer_contract_for_table_paragraph_and_heading'),
 )

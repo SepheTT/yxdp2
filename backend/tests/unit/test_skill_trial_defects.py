@@ -1,18 +1,15 @@
 """Generic platform regressions; synthetic data only, no external model calls."""
 from tests.support import test_env  # noqa: F401
 import asyncio
-from contextlib import nullcontext
-import json
 import os
-from types import SimpleNamespace
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 from uuid import uuid4
 
 import psycopg
 from psycopg.rows import dict_row
 from fastapi import HTTPException
-from app.api.v1 import skill_test, skills, chat
+from app.api.v1 import skills, chat
 from app.schemas.auth import CurrentUser
 from app.schemas.chat import SendMessageRequest
 from app.schemas.authoring_form import AuthoringFormInput
@@ -73,38 +70,10 @@ class TrialLifecycleAndContentTests(unittest.TestCase):
                 self.assertTrue(lifecycle.guarded_delete_skill(self.conn, 'ordinary', force=force)['deleted'])
                 delete.assert_called_once_with(self.conn, 'ordinary')
 
-    def edit(self, **fields):
-        with patch.object(skill_test, 'get_conn', return_value=nullcontext(self.conn)):
-            return skill_test.api_update_skill('ordinary', skill_test.UpdateSkillRequest(**fields), 'owner', self.user)
 
-    def test_content_install_metadata_rejects_content_fields(self):
-        self.conn.execute('UPDATE skill_versions SET authoring_meta_json=%s', (json.dumps({'content_release': {'schema_version': 'content_release_general_install/v1'}}),))
-        self.conn.commit()
-        for field, value in [('skill_name', '新名'), ('skill_category', '新分类'), ('skill_scope', 'general'), ('capability_type', 'learn'), ('skill_kind', 'prompt'), ('domain_engine', 'general'), ('capability_family', 'learn'), ('domain_profile', {}), ('default_launch_contract', {})]:
-            with self.subTest(field=field), self.assertRaises(HTTPException) as raised:
-                self.edit(**{field: value})
-            self.assertEqual(raised.exception.status_code, 409)
-            self.assertEqual(raised.exception.detail, '该能力由内容发布管理，请在来源环境修改后重新发布')
-        self.assertEqual(self.conn.execute('SELECT skill_name FROM skills').fetchone()['skill_name'], '原名')
 
-    def test_managed_asset_alone_rejects_rename_for_skill_and_workflow(self):
-        for kind in ('skill', 'workflow'):
-            self.conn.execute('DELETE FROM content_managed_assets')
-            self.conn.execute('INSERT INTO content_managed_assets VALUES(%s,%s)', (kind, json.dumps({'skill_id': 'ordinary'})))
-            self.conn.commit()
-            with self.assertRaises(HTTPException) as raised: self.edit(skill_name='新名')
-            self.assertEqual(raised.exception.status_code, 409)
-            self.assertEqual(self.conn.execute('SELECT skill_name FROM skills').fetchone()['skill_name'], '原名')
 
-    def test_ordinary_rename_and_unrelated_managed_asset_are_unchanged(self):
-        self.conn.execute("INSERT INTO content_managed_assets VALUES('skill',%s)", (json.dumps({'skill_id': 'other'}),))
-        self.assertTrue(self.edit(skill_name=' 新名 ')['updated'])
-        self.assertEqual(self.conn.execute('SELECT skill_name FROM skills').fetchone()['skill_name'], '新名')
 
-    def test_ownership_still_precedes_content_management_check(self):
-        self.user = CurrentUser('another', 'member', 'test actor', 'test')
-        with self.assertRaises(HTTPException) as raised: self.edit(skill_name='新名')
-        self.assertEqual(raised.exception.status_code, 403)
 
 
 class TrialSourceQaTests(unittest.TestCase):

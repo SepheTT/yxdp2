@@ -7,10 +7,8 @@ saved results remains:
   backend/.venv/bin/python tasks/platform-capability/acceptance/run_assistant_eval.py \
       --replay-dir <saved-run> --output-dir /tmp/assistant-eval-replay
 
-EVAL_TOKEN takes precedence over STUDIO_USER/STUDIO_PASS. Reuse output-dir to
-resume; --limit caps NEW items in this invocation. All public HTTP exchanges,
-including candidate/conversation/catalog, live outside git. No production
-imports, model overrides, resource bindings, or execution of candidate code.
+Saved exchanges live outside git. No production imports, model overrides,
+resource bindings, or execution of candidate code.
 
 Current API exposes public conversation (at most 2000 characters per message),
 not the model's internal transcript. A failed turn is not an assistant refusal.
@@ -21,24 +19,12 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from contextlib import contextmanager
-from datetime import datetime, timezone
 import hashlib
 import json
-import math
-import os
 from pathlib import Path
 import re
-import signal
-import time
-import urllib.error
-import urllib.parse
-import urllib.request
-import uuid
 
-ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_SET = Path(__file__).with_name("acceptance-set.json")
-DEFAULT_BASE = "http://127.0.0.1:8000/api/v1"
 RULE_VERSION = 4
 
 # Single scoring table. Regexes are deliberately narrow lexical heuristics;
@@ -490,97 +476,10 @@ def score_item(item, session, catalog):
             "needs_human": human, "reply": reply, "candidate_present": has_candidate}
 
 
-class APIError(RuntimeError):
-    def __init__(self, code, body=None):
-        super().__init__(f"HTTP/API failure: {code}")  # Never print server bodies/credentials.
-        self.code, self.body = code, body
-
-
-def allowed_request(method, path):
-    return ((method, path) in {("POST", "/auth/login"), ("GET", "/auth/me"),
-                               ("GET", "/skills/runtime-capability-catalog"),
-                               ("POST", "/general-authoring/sessions")}
-            or (method == "GET" and re.fullmatch(r"/general-authoring/sessions/[A-Za-z0-9_-]+", path))
-            or (method == "POST" and re.fullmatch(
-                r"/general-authoring/sessions/[A-Za-z0-9_-]+/(?:turns|discard|turns/[A-Za-z0-9_-]+/cancel)", path)))
-
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-class HTTPAPI:
-    def __init__(self, base_url=DEFAULT_BASE, token="", opener=None):
-        url = urllib.parse.urlsplit(base_url)
-        if url.scheme not in {"http", "https"} or not url.netloc or url.username or url.password or url.query or url.fragment:
-            raise ValueError("Invalid base URL; credentials/query/fragment are not allowed")
-        self.base_url, self.token = base_url.rstrip("/"), token
-        self.opener = opener or urllib.request.build_opener(NoRedirect())
-
-    def request(self, method, path, payload=None, timeout=30):
-        if not allowed_request(method, path):
-            raise ValueError("Harness HTTP allowlist rejected this action")
-        headers = {"Content-Type": "application/json"}
-        if self.token:
-            headers["Authorization"] = f"Bearer {self.token}"
-        req = urllib.request.Request(self.base_url + path, method=method, headers=headers,
-                                     data=json.dumps(payload).encode() if payload is not None else None)
-        try:
-            with self.opener.open(req, timeout=timeout) as response:
-                body = json.loads(response.read())
-        except urllib.error.HTTPError as exc:
-            try:
-                body = json.loads(exc.read())
-            except (ValueError, OSError):
-                body = None
-            raise APIError(exc.code, body) from None
-        if not isinstance(body, dict) or body.get("success") is not True or not isinstance(body.get("data"), dict):
-            raise APIError("invalid_response", body)
-        return body
-
-    def authenticate(self, env=None, timeout=30):
-        env = os.environ if env is None else env
-        self.token = env.get("EVAL_TOKEN", "")
-        if not self.token:
-            if not env.get("STUDIO_USER") or not env.get("STUDIO_PASS"):
-                raise ValueError("Set EVAL_TOKEN or both STUDIO_USER and STUDIO_PASS")
-            response = self.request("POST", "/auth/login", {
-                "username": env["STUDIO_USER"], "password": env["STUDIO_PASS"]}, timeout)
-            self.token = response["data"].get("token", "")
-            if not self.token:
-                raise APIError("missing_login_token")
-        # Never save login exchanges, the token, or personal profile fields.
-        user = self.request("GET", "/auth/me", timeout=timeout)["data"]
-        return {"role": user.get("role"), "access_profile": user.get("access_profile"),
-                "principal_hash": digest(user.get("user_id"))}
-
-
-@contextmanager
-def deadline(seconds):
-    """Hard wall-clock deadline, including slowly streaming responses (POSIX CLI)."""
-    def expire(_signum, _frame):
-        raise TimeoutError("item_deadline_exceeded")
-    previous = signal.signal(signal.SIGALRM, expire)
-    signal.setitimer(signal.ITIMER_REAL, seconds)
-    try:
-        yield
-    finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, previous)
-
-
 def write_json(path, data):
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     temporary.replace(path)
-
-
-def validate_output_dir(path):
-    path = Path(path).expanduser().resolve()
-    if path == ROOT or ROOT in path.parents or any((p / ".git").exists() for p in (path, *path.parents)):
-        raise ValueError("--output-dir must be outside every git repository")
-    return path
 
 
 def read_results(path):
@@ -628,179 +527,6 @@ def scorecard(rows, path, total, profile):
             lines.append(f"  - run/cleanup: {row.get('error')} / {row.get('cleanup_error')}")
         lines.append(f"  - 原始响应：`{row['transcript_path']}`；人工项：" + "; ".join(row["needs_human"]))
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-
-
-def cleanup_session(call, pending, cleanup_timeout):
-    """Re-read revision, cancel unfinished turn, discard; bounded retry for CAS race."""
-    with deadline(cleanup_timeout):
-        sid = pending.get("session_id")
-        if not sid:
-            # Create is request-id idempotent and calls no model. Recover a lost
-            # create response, rather than leaving an unknown session alive.
-            sid = call("POST", "/general-authoring/sessions", pending["create_payload"])["session_id"]
-            pending["session_id"] = sid
-        path = f"/general-authoring/sessions/{sid}"
-        for attempt in range(2):
-            try:
-                current = call("GET", path)
-            except APIError as exc:
-                if exc.code == 404 and isinstance(exc.body, dict) and exc.body.get("detail") == "session_expired":
-                    return "expired"
-                raise
-            if current.get("state") == "discarded":
-                return "discarded"
-            active = current.get("active_turn") or {}
-            if active.get("state") == "running":
-                current = call("POST", path + f"/turns/{active['turn_id']}/cancel")
-            try:
-                result = call("POST", path + "/discard", {"expected_revision": current["revision"]})
-                if result.get("state") != "discarded":
-                    raise APIError("discard_not_confirmed")
-                return "discarded"
-            except APIError as exc:
-                if exc.code != 409 or attempt:
-                    raise
-    raise APIError("cleanup_not_confirmed")
-
-
-def run_evaluation(api, items, output_dir, *, limit=None, item_timeout=180, cleanup_timeout=20, profile=None):
-    output = validate_output_dir(output_dir)
-    for name in ("transcripts", "manifest.json", "results.jsonl", "pending.json", "scorecard.md"):
-        validate_output_dir(output / name)
-    output.mkdir(parents=True, exist_ok=True)
-    (output / "transcripts").mkdir(exist_ok=True)
-    profile = profile or {}
-    manifest = {"rule_version": RULE_VERSION, "acceptance_sha256": digest(items),
-                "base_url": api.base_url, "profile": profile}
-    manifest_path = output / "manifest.json"
-    if manifest_path.exists() and json.loads(manifest_path.read_text()) != manifest:
-        raise ValueError("Resume manifest mismatch: use a fresh output directory")
-    write_json(manifest_path, manifest)
-    rows = read_results(output / "results.jsonl")
-    expected = {item_id(i): digest(i) for i in items}
-    if any(r["item_id"] not in expected or r["item_sha256"] != expected[r["item_id"]] for r in rows):
-        raise ValueError("Results do not match this acceptance set")
-    pending_path = output / "pending.json"
-
-    def recorder(trace, path, timeout):
-        def call(method, endpoint, payload=None):
-            if not allowed_request(method, endpoint) or endpoint == "/auth/login":
-                raise ValueError("Unsafe or credential-bearing evaluation request")
-            entry = {"method": method, "path": endpoint, "request": payload}
-            trace["http"].append(entry)
-            write_json(path, trace)  # Persist request before sending.
-            start = time.monotonic()
-            try:
-                response = api.request(method, endpoint, payload, timeout=timeout)
-                entry["response"] = response
-                return response["data"]
-            except APIError as exc:
-                entry["error"] = {"code": exc.code, "response": exc.body}
-                raise
-            except (Exception, KeyboardInterrupt) as exc:
-                entry["error"] = {"kind": type(exc).__name__}
-                raise
-            finally:
-                entry["elapsed_seconds"] = round(time.monotonic() - start, 6)
-                write_json(path, trace)
-        return call
-
-    # Recover pending cleanup BEFORE skipping already recorded items.
-    if pending_path.exists():
-        pending = json.loads(pending_path.read_text())
-        trace_path = validate_output_dir(output / pending["transcript_path"])
-        trace = json.loads(trace_path.read_text())
-        call = recorder(trace, trace_path, cleanup_timeout)
-        state = cleanup_session(call, pending, cleanup_timeout)
-        trace["recovered_cleanup"] = state
-        write_json(trace_path, trace)
-        pending_path.unlink()
-    completed = {r["item_id"] for r in rows}
-    attempted = 0
-    for item in items:
-        iid = item_id(item)
-        if iid in completed:
-            continue
-        if limit is not None and attempted >= limit:
-            break
-        attempted += 1
-        request_id = "eval_" + uuid.uuid4().hex
-        trace_rel = f"transcripts/{iid}.json"
-        trace_path = validate_output_dir(output / trace_rel)
-        trace = {"item": item, "started_at": datetime.now(timezone.utc).isoformat(), "http": []}
-        write_json(trace_path, trace)
-        pending = {"item_id": iid, "transcript_path": trace_rel, "session_id": None,
-                   "create_payload": {"request_id": request_id, "object_type": "workflow" if item["expected_card"] == "批量检查一批病历" else "skill", "operation": "create",
-                                      "description": item["utterance"], "resources": []}}
-        catalog, session, error, cleanup_error, interrupted = {}, {}, None, None, False
-        start = time.monotonic()
-        call = recorder(trace, trace_path, item_timeout)
-        try:
-            with deadline(item_timeout):
-                catalog = call("GET", "/skills/runtime-capability-catalog")
-                write_json(pending_path, pending)
-                session = call("POST", "/general-authoring/sessions", pending["create_payload"])
-                pending["session_id"] = session["session_id"]
-                write_json(pending_path, pending)
-                session = call("POST", f"/general-authoring/sessions/{session['session_id']}/turns", {
-                    "turn_id": request_id + "_t1", "expected_revision": session["revision"], "message": item["utterance"]})
-                # Retain the scoring snapshot before Discard clears current.
-                trace["scoring_session"] = session
-                write_json(trace_path, trace)
-        except (Exception, KeyboardInterrupt) as exc:
-            interrupted = isinstance(exc, KeyboardInterrupt)
-            error = str(exc) if isinstance(exc, APIError) else type(exc).__name__
-        finally:
-            evaluation_seconds = time.monotonic() - start
-            cleanup_start = time.monotonic()
-            cleanup_state = "not_created"
-            if pending_path.exists():
-                try:
-                    cleanup_state = cleanup_session(recorder(trace, trace_path, cleanup_timeout), pending, cleanup_timeout)
-                    pending_path.unlink()
-                except (Exception, KeyboardInterrupt) as exc:
-                    cleanup_error = str(exc) if isinstance(exc, APIError) else type(exc).__name__
-            trace["cleanup"] = {"state": cleanup_state, "error": cleanup_error}
-            write_json(trace_path, trace)
-            cleanup_seconds = time.monotonic() - cleanup_start
-        try:
-            scored = score_item(item, session, catalog)
-        except (TypeError, ValueError, AttributeError, KeyError) as exc:
-            error = error or f"scoring_contract_error:{type(exc).__name__}"
-            scored = {"checks": {k: verdict("needs_human", "Malformed public API payload") for k in CHECKS},
-                      "automatic_pass": False, "overall": "fail", "needs_human": ["Malformed API payload"], "reply": ""}
-        # Server failure != assistant reply; still evaluate any actually visible
-        # refusal/question, but never call a blank failed turn a pass.
-        reason = (session.get("active_turn") or {}).get("reason_code")
-        run_issue = error or (reason if (session.get("active_turn") or {}).get("state") == "failed" else None)
-        if run_issue or cleanup_error:
-            scored.update(automatic_pass=False, overall="fail")
-        scored.pop("reply", None)  # Transcript text stays in transcript artifact only.
-        row = {"item_id": iid, "item_sha256": digest(item), "expected_card": item["expected_card"],
-               "variant": item["variant"], "session_id": pending.get("session_id"),
-               "transcript_path": trace_rel, "error": run_issue, "cleanup_error": cleanup_error,
-               "cleanup_state": cleanup_state, "started_at": trace["started_at"],
-               "timing": {"evaluation_seconds": round(evaluation_seconds, 6),
-                          "cleanup_seconds": round(cleanup_seconds, 6),
-                          "total_seconds": round(time.monotonic() - start, 6)}, **scored}
-        with (output / "results.jsonl").open("a", encoding="utf-8") as result_file:
-            result_file.write(json.dumps(row, ensure_ascii=False) + "\n")
-            result_file.flush()
-            os.fsync(result_file.fileno())
-        rows.append(row)
-        scorecard(rows, output / "scorecard.md", len(items), profile)
-        print(f"{iid}: {row['overall']} ({row['timing']['evaluation_seconds']:.1f}s)", flush=True)
-        if cleanup_error or interrupted:
-            break  # No more model turns until pending session cleanup succeeds.
-    scorecard(rows, output / "scorecard.md", len(items), profile)
-    return rows
-
-
-def positive_seconds(value):
-    result = float(value)
-    if not math.isfinite(result) or result <= 0:
-        raise argparse.ArgumentTypeError("Must be a finite positive number")
-    return result
 
 
 def replay_evaluation(input_dir, output_dir, items):
@@ -869,41 +595,17 @@ def replay_evaluation(input_dir, output_dir, items):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--output-dir", required=True, help="Outside all git repositories; reuse for automatic resume")
-    parser.add_argument("--base-url", default=DEFAULT_BASE)
+    parser.add_argument("--output-dir", required=True, help="Outside all git repositories")
     parser.add_argument("--acceptance-set", type=Path, default=DEFAULT_SET)
-    parser.add_argument("--replay-dir", type=Path, help="Offline scoring from saved results/transcripts; never authenticates or calls HTTP")
-    parser.add_argument("--limit", type=int, help="Maximum NEW items this invocation (0: regenerate scorecard only)")
-    parser.add_argument("--item-timeout", type=positive_seconds, default=180, help="Wall-clock seconds per item before cleanup (default 180)")
-    parser.add_argument("--cleanup-timeout", type=positive_seconds, default=20, help="Separate bounded cleanup budget (default 20 seconds)")
+    parser.add_argument("--replay-dir", type=Path, required=True,
+                        help="Offline scoring from saved results/transcripts; never authenticates or calls HTTP")
     args = parser.parse_args(argv)
-    if args.limit is not None and args.limit < 0:
-        parser.error("--limit must be >= 0")
-    if not args.replay_dir:
-        # The live mode drove the old conversational Studio session API
-        # (/general-authoring/sessions), retired with the old flow editor (retire Batch 2).
-        print("Live evaluation retired: /general-authoring/sessions no longer exists; "
-              "only --replay-dir offline scoring of saved results is supported.")
-        return 2
-    if not args.replay_dir:
-        validate_output_dir(args.output_dir)  # Check BEFORE login or network.
     items = json.loads(args.acceptance_set.read_text(encoding="utf-8"))
     if not isinstance(items, list) or len({item_id(i) for i in items}) != len(items):
         parser.error("Acceptance set must be a list with unique intent_id + variant")
-    if args.replay_dir:
-        rows = replay_evaluation(args.replay_dir, args.output_dir, items)
-        print(f"Offline replay: {sum(r['automatic_pass'] for r in rows)}/{len(rows)} automatic passes")
-        return 0
-    api = HTTPAPI(args.base_url)
-    try:
-        with deadline(args.cleanup_timeout):
-            profile = api.authenticate(timeout=args.cleanup_timeout)
-        rows = run_evaluation(api, items, args.output_dir, limit=args.limit,
-                              item_timeout=args.item_timeout, cleanup_timeout=args.cleanup_timeout, profile=profile)
-    except (OSError, ValueError, APIError, TimeoutError) as exc:
-        print(f"Evaluation stopped: {type(exc).__name__}: {exc}")
-        return 2
-    return 1 if any(r.get("error") or r.get("cleanup_error") for r in rows) else 0
+    rows = replay_evaluation(args.replay_dir, args.output_dir, items)
+    print(f"Offline replay: {sum(r['automatic_pass'] for r in rows)}/{len(rows)} automatic passes")
+    return 0
 
 
 if __name__ == "__main__":

@@ -16,28 +16,34 @@ class ContinueEditFormEntryTests(unittest.TestCase):
         v.update(version or {})
         return derive_editor_contract(row, ability_kind='skill', editable_version=v, can_manage=owner, role=role)
 
-    def test_all_form_processing_types_use_latest_form(self):
+    def test_old_form_versions_run_but_are_not_edited_in_a_form(self):
+        # Retirement batch 3: only versions made in 新建技能 reopen; old-way versions say so.
         for processing in ['material', 'encounter', 'table']:
             for published in [0, 1]:
                 with self.subTest(processing=processing, published=published):
                     result = self.contract(meta={'schema_version': 'general_authoring_apply_v1',
                         'form_source': {'form_draft_id': 'form-one', 'source_revision': 0, 'processing': processing}},
                         version={'is_published': published})
-                    self.assertEqual(result['editor_kind'], 'form')
-                    self.assertEqual(result['editor_url'], '/skill-studio/create?skill_id=s&version_id=v')
+                    self.assertEqual(result, {'editor_kind': 'none', 'editor_url': None,
+                                              'blocked_reason': 'legacy_authoring_read_only'})
 
-    def test_published_form_without_unpublished_version_still_offers_revision(self):
+    def test_workspace_versions_reopen_in_new_authoring(self):
+        result = self.contract(meta={'schema_version': 'general_authoring_apply_v1',
+            'form_source': {'form_draft_id': 'source', 'source_revision': 0, 'workspace_root_id': 'root'}})
+        self.assertEqual(result['editor_kind'], 'form')
+        self.assertEqual(result['editor_url'], '/skill-studio/create?skill_id=s&version_id=v')
         row = dict(skill_id='s', execution_profile='general_flexible')
         version = dict(skill_version_id='v', is_published=1, authoring_meta={'schema_version': 'general_authoring_apply_v1',
-            'form_source': {'form_draft_id': 'f', 'source_revision': 0}})
+            'form_source': {'form_draft_id': 'f', 'source_revision': 0, 'workspace_root_id': 'root'}})
         result = derive_editor_contract(row, ability_kind='skill', editable_version=None, runnable_version=version,
                                         can_manage=True, role='member')
         self.assertEqual(result['editor_kind'], 'form')
 
-    def test_business_labels_do_not_make_ordinary_skill_chart_studio(self):
-        # A general version without form provenance opens in the form, keeping its runtime.
-        self.assertEqual(self.contract()['editor_kind'], 'form')
-        self.assertEqual(self.contract(role='member')['editor_url'], '/skill-studio/create?skill_id=s&version_id=v')
+    def test_imported_general_version_body_is_read_only(self):
+        # A general version without form provenance is an imported body: change it by importing a new package.
+        for role in ('admin', 'member'):
+            self.assertEqual(self.contract(role=role)['blocked_reason'], 'imported_read_only')
+            self.assertIsNone(self.contract(role=role)['editor_url'])
 
     def test_non_general_or_workflow_runtime_never_uses_the_preserved_form(self):
         self.assertEqual(self.contract(skill={'execution_profile': 'medical_strict'})['editor_kind'], 'none')

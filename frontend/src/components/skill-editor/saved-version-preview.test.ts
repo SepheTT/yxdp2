@@ -13,51 +13,12 @@ function test(name: string, fn: () => void) {
   console.log(`  ✓ ${name}`);
 }
 
-const testRunnerSource = readFileSync(new URL("./TestRunner.tsx", import.meta.url), "utf8");
 const apiSource = readFileSync(new URL("../../lib/api.ts", import.meta.url), "utf8");
-
-test("saved-version preview is an explicit opt-in prop, never derived from ids", () => {
-  // Deriving it from `skillId && skillVersionId` silently turns every existing
-  // editor's "test the unsaved draft" button into "run the last saved version",
-  // and the route is general_flexible-only, so medical_strict would 404.
-  assert.match(testRunnerSource, /savedVersionPreview\?: boolean;/);
-  assert.match(
-    testRunnerSource,
-    /savedVersionPreview: savedVersionPreviewEnabled = false,/,
-  );
-  assert.match(
-    testRunnerSource,
-    /const savedVersionPreview = savedVersionPreviewEnabled && Boolean\(skillId && skillVersionId\);/,
-  );
-  assert.doesNotMatch(
-    testRunnerSource,
-    /const savedVersionPreview = Boolean\(skillId && skillVersionId\);/,
-  );
-});
-
-test("saved-version preview polling never uses the production general-tasks endpoint", () => {
-  // /general-tasks reads production_skill_runs_view (run_purpose=production_review),
-  // so a studio_eval preview always 404s there.
-  assert.doesNotMatch(testRunnerSource, /getGeneralTask\(/);
-  const polls = testRunnerSource.match(/await getSavedVersionPreview\(/g) ?? [];
-  assert.equal(polls.length, 3, "all three preview polls must use the studio endpoint");
-});
-
-test("cancel keeps using the existing preview endpoint", () => {
-  assert.match(testRunnerSource, /cancelSavedVersionPreview\(/);
-  assert.match(apiSource, /\/skill-editor\/previews\/\$\{encodeURIComponent\(runId\)\}\/cancel/);
-});
 
 test("the client targets the owner-scoped studio preview route", () => {
   assert.match(apiSource, /export async function getSavedVersionPreview/);
   assert.match(apiSource, /`\/skill-editor\/previews\/\$\{encodeURIComponent\(runId\)\}`/);
   assert.match(apiSource, /run_purpose: "studio_eval"/);
-});
-
-test("a terminal failed preview shows the stable error code, not 'unavailable'", () => {
-  assert.match(testRunnerSource, /if \(detail\.status === "failed"\)\s*\{\s*setError\(savedVersionPreviewErrorMessage\(detail\.error_text\)\);/);
-  const calls = testRunnerSource.match(/showSavedPreviewDetail\((detail|latestDetail)\);/g) ?? [];
-  assert.equal(calls.length, 3, "polling, stream completion and recovery must surface the failure reason");
 });
 
 test("known authoring result codes map to actionable Chinese copy", () => {

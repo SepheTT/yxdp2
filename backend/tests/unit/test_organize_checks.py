@@ -117,6 +117,7 @@ class OrganizeChecksTests(unittest.TestCase):
                     self.assertIn('第 1 项', caught.exception.detail)
 
     def test_failure_logs_codes_without_source_and_prepare_preserves_detail(self):
+        from tests.support.old_form_freeze import lift_old_form_freeze; lift_old_form_freeze(self)
         raw = '合成私有标记：核对名称'
         form = AuthoringFormInput(name='名称', purpose='用途', input='文字', output='结果', checks=raw, processing='table')
         row = dict(form_draft_id='form', owner_user_id='author', revision=0, state='editing',
