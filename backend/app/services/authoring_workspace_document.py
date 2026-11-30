@@ -302,7 +302,9 @@ def verify_bound_material(conn, declared, binding, *, user_id):
     manifest = (binding.get('private') or {}).get('manifest') or {}
     if not manifest.get('file_id'):
         raise ValueError('workspace_material_binding_invalid')
-    material = files.open_material(conn, file_id=manifest['file_id'], user_id=user_id)
+    from app.services.workspace_workflow_material import cached
+    material = cached(('file', user_id, manifest['file_id']),
+                      lambda: files.open_material(conn, file_id=manifest['file_id'], user_id=user_id))
     if material.manifest() != manifest:
         raise ValueError('workspace_material_changed')
     if binding['purpose'] == 'production_review' and (fixed := declared.get('fixed')):

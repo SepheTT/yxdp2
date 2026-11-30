@@ -5,9 +5,9 @@ from pathlib import Path
 import unittest
 
 if __package__:
-    from .authoring_workspace_contract_fixtures import CASES
+    from .authoring_workspace_contract_fixtures import CASES, CHAIN_V2_CASES
 else:
-    from authoring_workspace_contract_fixtures import CASES
+    from authoring_workspace_contract_fixtures import CASES, CHAIN_V2_CASES
 
 ROOT = Path(__file__).resolve().parents[3]
 SERVICES = ROOT / 'backend/app/services'
@@ -89,6 +89,12 @@ class WorkspaceRegistryContract(unittest.TestCase):
                 for group, required in REQUIRED_FACTS.items():
                     self.assertEqual(CASES[pair][group].keys(), required, f'incomplete check {group}')
                     self.assertTrue(all(CASES[pair][group].values()), f'empty fact for check {group}')
+
+    def test_private_chain_v2_covers_the_runtime_fixture_groups(self):
+        self.assertEqual(CHAIN_V2_CASES.keys(), REQUIRED_FACTS.keys() - {'09'})
+        for group, facts in CHAIN_V2_CASES.items():
+            self.assertEqual(facts.keys(), REQUIRED_FACTS[group], group)
+            self.assertEqual(len(facts['shape']['step_quotes']), 3, group)
 
 
 if __name__ == '__main__':

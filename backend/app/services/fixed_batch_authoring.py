@@ -28,6 +28,9 @@ def table_grouping(version):
     if policy := policy_for(version):
         return policy['grouping']
     meta = version.get('authoring_meta') or loads_json(version.get('authoring_meta_json'), {}) or {}
+    declared = (meta.get('form_source') or {}).get('workspace_material') or {}
+    if declared.get('kind') == 'table_batch' and (declared.get('requirements') or {}).get('grouping') in ('row', 'group'):
+        return declared['requirements']['grouping']
     plan = ((meta.get('form_source') or {}).get('batch_form') or {}).get('batch_plan') or {}
     return plan.get('grouping') if plan.get('object_kind') == 'table' and plan.get('grouping') in ('row', 'group') else None
 

@@ -753,7 +753,9 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
             # from the UPDATE above still stop the table rather than fake success.
             from app.services.general_workflow_v2_executors import RunCancelled
             if isinstance(exc, RunCancelled): raise
-            if item_ctx.document_section_definition is not None and getattr(exc,'code',None) in ('workflow_skill_source_invalid','document_section_identity_drift','workflow_skill_unavailable'):
+            # A managed step that lost its grant or source stops the whole run, never one row.
+            if ((item_ctx.document_section_definition is not None or getattr(item_ctx, 'workspace_binding', None) is not None)
+                    and getattr(exc,'code',None) in ('workflow_skill_source_invalid','document_section_identity_drift','workflow_skill_unavailable')):
                 raise
             return {'item_index':row['item_index'],'status':'pending' if unfinished else 'failed',
                     **({'result':partial_result} if partial_result is not None else {}),
@@ -844,15 +846,29 @@ def unfinished_saved_item(item):
     return (completion or {}).get('state') == 'incomplete'
 
 
-def summary(conn,run_id,*,user_id):
+def summary(conn,run_id,*,user_id,projection=False):
     from app.services.table_review_service import authorize, read_access
     from app.services import workflow_v2_iteration_store as store
     row,marker=authorize(conn,run_id,user_id)
-    _,error=read_access(conn,run_id,user_id)
+    _,error=read_access(conn,run_id,user_id,projection=projection)
     if error: raise HTTPException(403,error)
+    withheld = set()
+    from app.services import workspace_material_binding as bindings
+    if projection and bindings.requires_result_readback(row):
+        # Only the workspace's own projection reads a run with unverified groups (raw exits are refused at
+        # the read gate). Those groups are withheld before anything is counted, summarised or explained.
+        from app.services.workspace_workflow_result import TABLE_UNAVAILABLE, unverified_item_keys
+        withheld = unverified_item_keys(conn, run_id, user_id=user_id)
     items=[]; counts=Counter()
     for r in store.items(conn,run_id):
         obj=loads_json(r['frozen_input_json'],{}); saved=loads_json(r['result_json'],{}) or {}
+        if r['item_key'] in withheld:
+            counts['total']+=1; counts['unavailable']+=1
+            items.append(dict(item_index=r['item_index'],item_key=r['item_key'],group_key=None,gaps=[],
+                              row_indices=obj['row_indices'],status='unavailable',execution_status='unavailable',
+                              attempt=r['attempt'],result=None,error_code=None,safe_reason=TABLE_UNAVAILABLE,
+                              result_unavailable=True))
+            continue
         if row['status']=='failed' and r['status'] in ('pending','running'):
             # A failed run executes nothing further; its unfinished objects must not read as queued or in progress.
             r={**r,'status':'failed','error_code':r['error_code'] or 'workflow_table_run_interrupted',
@@ -909,7 +925,9 @@ def summary(conn,run_id,*,user_id):
                 item['result']['check_runner_report']['basis_gap_details'] = basis_gap_details(value)
     from app.services.runtime_limits import table_completion
     projection['completion']=table_completion(projection,marker)
-    if marker.get('batch_execution_settings') and terminal and not live_children:
+    if withheld:
+        projection['coverage_notice'] = '部分组的检查结果已隐去，这批结果的统计暂不显示。'
+    elif marker.get('batch_execution_settings') and terminal and not live_children:
         from app.services.check_items_batch_report import table_summary
         from app.services.skill_result_view_service import ResultViewError
         try:

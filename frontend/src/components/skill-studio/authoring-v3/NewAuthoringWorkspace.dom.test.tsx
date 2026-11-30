@@ -484,7 +484,7 @@ test("先后两步的草稿显示每一步原话，并确认第一步交出的�
   render(<NewAuthoringWorkspace initial={saved} />);
   assert.ok(await screen.findByText("先从说明书整理用法用量要点。"));
   assert.ok(screen.getByText("再据此写一段给患者的用药提示。"));
-  assert.ok(screen.getByText("只依据第一步整理出的内容来写，每段都要能对回第一步的原句。"));
+  assert.ok(screen.getByText("只依据第一步核对过的内容来做。"));
   fireEvent.change(screen.getByLabelText("第一步栏目 1"), {target: {value: "用法用量"}});
   fireEvent.click(button("添加栏目"));
   fireEvent.change(screen.getByLabelText("第一步栏目 2"), {target: {value: "用法用量"}});
@@ -1093,4 +1093,3 @@ test("走查 E3：运行中有一次结果读取失败，也会继续读到结�
     await waitFor(() => assert.equal(screen.queryByRole("button", {name: "停止试跑"}), null));
   } finally { failDocumentRead = false; documentStatus = "running"; }
 });
-

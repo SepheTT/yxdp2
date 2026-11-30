@@ -3740,6 +3740,21 @@ def _workspace_workflow_has_fresh_lineage(conn, run_id, definition, author_id, *
 
     from app.services.workflow_v2_iteration_store import items
     rows = items(conn, run_id)
+    from app.services.user_table_review import ITERATION_ID, qualified_definition as table_definition
+    if table_definition(definition):
+        # Every table group was checked by its own fresh child: compare each row explicitly,
+        # never through the short-circuit below that skips rows without a column value.
+        loop = nodes.get(ITERATION_ID) or {}
+        if not rows or loop.get('status') != 'success' or loop.get('item_count') != len(rows):
+            return False
+        for index, row in enumerate(rows):
+            child_id = ((loads_json(row.get('result_json'), {}) or {}).get('child_run') or {}).get('run_id')
+            claim = (loads_json((children.get(child_id) or {}).get('options_json'), {}) or {}).get(STEP_KEY) or {}
+            if (row['status'] != 'success' or row['iteration_node_id'] != ITERATION_ID or row['item_index'] != index
+                    or not child_id or child_id not in seen or claim.get('node_id') != 'judge'
+                    or claim.get('object_key') != row['item_key']):
+                return False
+        return True
     for row in rows:
         if row['status'] != 'success' or any(item.get('reused') or item.get('reuse_source')
                                              for item in loads_json(row['attempts_json'], [])):

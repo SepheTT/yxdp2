@@ -115,10 +115,10 @@ def _studio_material_error(conn, run, *, user_id, role):
     return None
 
 
-def _bound_run_access(conn, run, *, user_id):
+def _bound_run_access(conn, run, *, user_id, projection=False):
     from app.services.workspace_material_binding import read_access as material_access
 
-    if error := material_access(conn, run, user_id=user_id):
+    if error := material_access(conn, run, user_id=user_id, projection=projection):
         return True, error
     from app.services.document_section_organize import read_access as document_access
     from app.services.table_review_service import read_access as table_access
@@ -126,7 +126,8 @@ def _bound_run_access(conn, run, *, user_id):
     from app.services.patient_record_run_access import bound_run_read_access
 
     for access in (document_access, table_access, batch_parent_access, bound_run_read_access):
-        bound, error = access(conn, run['run_id'], user_id)
+        bound, error = (table_access(conn, run['run_id'], user_id, projection=projection) if access is table_access
+                        else access(conn, run['run_id'], user_id))
         if bound:
             return True, error
     return False, None
@@ -142,6 +143,7 @@ def check_object_read_access(
     role: str,
     owner_column: str = "owner_user_id",
     run_purpose: str | None = None,
+    projection: bool = False,
 ) -> Optional[str]:
     """Check if user can read a specific object.
 
@@ -157,7 +159,7 @@ def check_object_read_access(
         studio = row['run_purpose'] == 'studio_eval'
         if studio and role != 'admin' and row['user_id'] != user_id:
             return 'not_found'
-        bound, error = _bound_run_access(conn, row, user_id=user_id)
+        bound, error = _bound_run_access(conn, row, user_id=user_id, projection=projection)
         if error:
             return error
         if studio:

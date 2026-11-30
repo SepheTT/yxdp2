@@ -164,7 +164,8 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
             self.assertEqual(preview.status_code, 200, preview.text)
             report = preview.json()['workspace_result']['report']
             self.assertEqual(len(report['steps']), facts['batch_size'])
-            self.assertEqual([step['state'] for step in report['steps']], ['complete', 'not_delivered'])
+            self.assertEqual([step['state'] for step in report['steps']],
+                             ['complete'] + ['not_delivered'] * (facts['batch_size'] - 1))
             self.assertFalse(preview.json()['workspace_result']['complete'])
             self.assertNotIn(facts['text'], preview.text)
             units = workflow.project_preview(saved.run, preview.json())
@@ -184,6 +185,18 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
             self.assertEqual(exported.status_code, 200, exported.text)
             with closing(load_workbook(BytesIO(exported.content), read_only=True)) as book:
                 self.assertEqual(len(list(book['逐段完成'].values)), facts['batch_size'] + 1)
+            return
+        if variant == materials.TABLE:
+            table = client.get(path + '/table-review/summary')
+            self.assertEqual(table.status_code, 200, table.text)
+            report = table.json()['data']
+            self.assertEqual(report['counts']['total'], facts['batch_size'])
+            self.assertEqual(report['counts']['technical_failures'], 1)
+            preview = client.get(f'/api/v1/skill-editor/previews/{saved.run}')
+            self.assertFalse(preview.json()['workspace_result']['complete'])
+            rows = client.get(path + '/result-view/items').json()['data']['rows']
+            self.assertEqual([row['item_index'] for row in rows], [0, 1])
+            self.assertFalse(rows[1]['result_completion']['can_claim_clear'])
             return
         summary = client.get(path + '/batch-check')
         self.assertEqual(summary.status_code, 200, summary.text)
@@ -212,7 +225,8 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
         report = saved.preview['workspace_result']['report']
         self.assertEqual(report['kind'], facts['report_schema'])
         self.assertTrue(saved.preview['workspace_result']['complete'])
-        self.assertEqual(len(workflow.project_preview(saved.run, saved.preview)), 2)
+        count = len(facts['shape'].get('step_quotes') or (None, None))
+        self.assertEqual(len(workflow.project_preview(saved.run, saved.preview)), count)
         for client in (self.client(), self.client(self.admin, 'admin')):
             exported = client.get(path + '/result-view/export')
             self.assertEqual(exported.status_code, 200, exported.text)
@@ -222,15 +236,18 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
         with self.connection() as conn:
             child = self.workflow_first_child(conn, saved.run)
             conn.execute('UPDATE general_runs SET output_object_json=%s WHERE run_id=%s', ('{}', child))
+            if variant == materials.TABLE:
+                # The table ledger is host-owned; a group whose bound child no longer verifies is withheld.
+                conn.execute("UPDATE general_runs SET status='failed' WHERE run_id=%s", (child,))
             conn.commit()
         degraded = self.client().get(f'/api/v1/skill-editor/previews/{saved.run}')
         self.assertEqual(degraded.status_code, 200, degraded.text)
         self.assertFalse(degraded.json()['workspace_result']['complete'])
         self.assertNotIn(facts['text'], degraded.text)
         if variant == materials.CHAIN:
-            # The second step depends on the first; neither is delivered when the first cannot be verified.
+            # Later steps depend on the first and cannot be delivered without it.
             self.assertEqual([step['state'] for step in degraded.json()['workspace_result']['report']['steps']],
-                             ['unavailable', 'incomplete'])
+                             ['unavailable'] + ['not_delivered'] * (count - 1))
             self.assertIn('第一步结果无法核对', degraded.text)
         else:
             self.assertIn('合成独立第二', degraded.text)

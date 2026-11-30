@@ -455,6 +455,8 @@ export function SkillRunsBoardPage(): JSX.Element {
       const failure = error instanceof ApiRequestError ? error : null;
       if (failure?.error_code === "no_author_results_to_export") {
         toast.error("这个能力的结果暂不支持按能力汇总导出，请在每次运行的结果页导出 Excel");
+      } else if (failure?.error_code === "export_runs_not_readable") {
+        toast.error("这些运行引用的技能已不可用，结果暂不能导出；请重新运行后再导出");
       } else {
         toast.error(failure?.status === 404 ? "这个能力在所选时间内没有可导出的结果" : "导出失败，请稍后重试");
       }
