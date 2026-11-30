@@ -12,11 +12,13 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 
 from app.mcp import tools as mcp_tools
 from app.mcp.identity import McpIdentity
 from app.services import authoring_form_service as forms
+from app.services import authoring_workspace_actions as actions
+from app.services import authoring_workspace_service as workspace
 from app.services import authoring_workspace_table as table
 from app.services import authoring_workspace_workflow as workflow
 from app.services import workspace_workflow_material as materials
@@ -46,6 +48,70 @@ def check_report(text):
 
 
 class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
+    def test_table_inspects_chosen_sheet_before_requirements_confirmation(self):
+        from app.schemas.authoring_form import AuthoringEntry, AuthoringFormInput
+
+        book = Workbook()
+        book.active.title = '封面'
+        data_sheet = book.create_sheet('登记表')
+        data_sheet.append(['编号', '测量值'])
+        data_sheet.append(['A1', 7])
+        data = BytesIO()
+        book.save(data)
+        file_id = self.asset('sheets.xlsx', data.getvalue())
+        identity = dict(user_id=self.user, is_admin=False)
+        form = AuthoringFormInput(name='合成表格检查', authoring_entry=AuthoringEntry(original_text='逐行核对测量值。'))
+        with self.connection() as conn:
+            draft = workspace.create_workspace(conn, create_request_id=str(uuid4()), adapter_key=None, form=form, **identity)
+            root = draft['form_draft_id']
+
+            def action(name, revision, payload):
+                return actions.execute_action(conn, root_id=root, action=name, request_id=str(uuid4()),
+                    expected_workspace_revision=revision, base=None, payload=payload, **identity)
+
+            with patch('app.services.authoring_form_describe_service.draft_form_from_text',
+                       return_value=dict(processing='table', task_intent={'kind': 'checking'}, sections={})):
+                identified = action('identify', 0, {})['draft']['workspace']
+            self.assertEqual(identified['adapter_key'], table.KEY)
+            cover = action('inspect_material', 1, {'file_id': file_id})['result']
+            self.assertEqual(cover['sheets'], ['封面', '登记表'])
+            self.assertEqual(cover['columns'], [])
+            selected = action('inspect_material', 1, {'file_id': file_id, 'sheet': '登记表'})['result']
+            self.assertEqual(selected['mapping']['sheet'], '登记表')
+            self.assertEqual([column['label'] for column in selected['columns']], ['编号', '测量值'])
+
+    def test_record_trial_combined_cap_uses_frozen_children(self):
+        from app.services import runtime_limits
+        from app.services.tool_loop_budget import ToolLoopBudgetExceeded
+
+        def records(conn, mode):
+            selection = pg.FrozenWorkspacePG.workflow_material(self, conn, mode)
+            for record in selection['encounters']:
+                conn.execute("""INSERT INTO document_content_units(unit_id,parse_run_id,page_no,order_index,unit_type,full_text,
+                    quality_json,usage_restrictions_json,source_json,content_json)
+                    SELECT %s,parse_run_id,1,0,'paragraph',repeat('甲',150000),'{}','[]',
+                    '{"collection":"blocks","method":"text_layer","index":0}','{}'
+                    FROM encounter_versions WHERE version_id=%s""",
+                    (str(uuid4()), record['version_id']))
+            conn.commit()
+            return selection
+
+        with patch.object(self, 'workflow_material', side_effect=records), self.connection() as conn:
+            run = self.freeze_workflow(conn, materials.RECORDS, CASES['fixed-workflow', materials.RECORDS]['02']).run
+            children = [row['child_run_id'] for row in store.items(conn, run)]
+            self.assertEqual([runtime_limits._workspace_step_allowance(conn, child) for child in children], [600000, 600000])
+        payload = dict(messages=[dict(role='user', content='synthetic')], max_tokens=1000)
+        first, second = [SimpleNamespace(source_context={'general_run_id': child}) for child in children]
+        with patch('app.core.database.get_conn', self.connection):
+            runtime_limits.reserve_workspace_trial_attempt(first, payload, 'first', input_tokens=499000)
+            with self.assertRaisesRegex(ToolLoopBudgetExceeded, 'budget_exhausted'):
+                runtime_limits.reserve_workspace_trial_attempt(first, payload, 'object-over', input_tokens=499000)
+            runtime_limits.reserve_workspace_trial_attempt(second, payload, 'second', input_tokens=459000)
+            with self.assertRaisesRegex(ToolLoopBudgetExceeded, 'budget_exhausted'):
+                runtime_limits.reserve_workspace_trial_attempt(second, payload, 'over', input_tokens=1000)
+        with self.connection() as conn:
+            self.assertTrue(runtime_limits.workspace_trial_budget_stopped(conn, run))
+
     def workflow_coverage(self, variant, facts):
         with self.connection() as conn:
             saved = self.freeze_workflow(conn, variant, facts, incomplete=True)

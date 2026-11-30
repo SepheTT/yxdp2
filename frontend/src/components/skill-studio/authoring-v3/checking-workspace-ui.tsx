@@ -106,11 +106,13 @@ function Configuration({ draft, disabled, onMaterial, setShape, action }: Worksp
     target?.scrollIntoView?.({ block: "start" });
   }
 
-  function changeQuestion(answer: CoreAnswer, confirmed: boolean) {
+  // Editing an item is the author's own wording: it keeps the item's confirmation
+  // (and never clears other items). Only the checkbox changes the confirmation.
+  function changeQuestion(answer: CoreAnswer, confirmed?: boolean) {
     setRequirementsChanged(true);
     setShape({ pending_confirmation: true });
     setGroups(all => all.map(group => ({ ...group, questions: group.questions.map(q => q.answer.key === answer.key
-      ? { ...q, answer, confirmed } : q) })));
+      ? { ...q, answer, confirmed: confirmed ?? q.confirmed } : q) })));
   }
 
   function changeChoice(next: BridgeConfirmation) {
@@ -166,7 +168,7 @@ function Configuration({ draft, disabled, onMaterial, setShape, action }: Worksp
         {group.questions.map(q => <section key={q.answer.key} id={`workspace-question-${q.answer.key}`} className="mt-4 space-y-2">
           <h3 className="font-medium">{q.prompt}</h3>
           {q.original_quote && <blockquote className="b2-source-quote whitespace-pre-wrap">{q.original_quote}</blockquote>}
-          <LightCoreEditor answer={q.answer} onChange={answer => changeQuestion(answer, false)}
+          <LightCoreEditor answer={q.answer} onChange={answer => changeQuestion(answer)}
             aspects={aspects?.key === "C1" ? aspects.aspects : []} labels={labels?.key === "C10" ? labels.labels : []}
             files={references} confirmedScopes={scopeFields} onSources={() => setPickFiles(true)}
             onGo={goToQuestion} onAdded={id => document.getElementById(id)?.focus()}
@@ -181,7 +183,7 @@ function Configuration({ draft, disabled, onMaterial, setShape, action }: Worksp
           </ul>}
           <label className="block text-sm">
             <input type="checkbox" checked={q.confirmed} onChange={event => changeQuestion(q.answer, event.target.checked)} />
-            {" "}这项按上面的要求执行
+            {" "}我看过了，这一项就按上面这样检查
           </label>
         </section>)}
         {index === 0 && !calculate && <label className="mt-4 block text-sm">

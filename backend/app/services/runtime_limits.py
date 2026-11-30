@@ -210,8 +210,52 @@ def record_pool_usage(reservation, usage):
         conn.commit()
 
 
-def new_workspace_trial_budget():
-    return dict(max_run=120000, charges={}, stopped=False)
+# Calls of the trial run itself (outside any object's step) share this allowance.
+# Each object's step gets the allowance its own frozen run limits already grant
+# (the same as trialling that step alone), so one heavy object can neither starve
+# the next nor stop objects that already finished.
+WORKSPACE_TRIAL_ROOT_TOKENS = 120000
+WORKSPACE_TRIAL_STEP_DEFAULT_TOKENS = 360000
+WORKSPACE_TRIAL_BATCH_CHILD_TOKENS = 840_000  # 11-30 主会话代定
+
+
+def new_workspace_trial_budget(*, encounter_batch=False):
+    pool = dict(max_run=WORKSPACE_TRIAL_ROOT_TOKENS, charges={}, stopped=False)
+    if encounter_batch:
+        pool['encounter_batch'] = True
+    return pool
+
+
+def _batch_trial_limit(conn, parent_id, parent_allowance):
+    from app.core.database import fetch_all, loads_json
+
+    rows = fetch_all(conn, """
+        SELECT r.skill_version_snapshot_json
+        FROM workflow_v2_iteration_items i
+        JOIN general_runs r ON r.run_id=COALESCE(i.child_run_id, i.result_json::jsonb #>> '{reuse,child_run_id}')
+        WHERE i.parent_run_id=%s AND i.iteration_node_id='check_records' AND i.profile='encounter_batch_v1'
+        """, (parent_id,))
+    frozen = sum(_snapshot_step_allowance(loads_json(row['skill_version_snapshot_json'], {})) for row in rows)
+    return parent_allowance + min(frozen, WORKSPACE_TRIAL_BATCH_CHILD_TOKENS)
+
+
+def _snapshot_step_allowance(snapshot):
+    allowance = ((snapshot or {}).get('_runtime_limits') or {}).get('C')
+    return allowance if type(allowance) is int and allowance > 0 else WORKSPACE_TRIAL_STEP_DEFAULT_TOKENS
+
+
+def _workspace_step_allowance(conn, run_id):
+    from app.core.database import fetch_one, loads_json
+    row = fetch_one(conn, 'SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s', (run_id,))
+    return _snapshot_step_allowance(loads_json((row or {}).get('skill_version_snapshot_json'), {}))
+
+
+def _step_total(pool, step):
+    return sum(charge['charged'] for charge in pool['charges'].values() if list(charge['step']) == list(step))
+
+
+def _root_total(pool, parent_id):
+    return sum(charge['charged'] for charge in pool['charges'].values() if charge['run_id'] == parent_id)
 
 
 def _workspace_budget_owner(conn, run_id):
@@ -243,7 +287,7 @@ def _workspace_budget_owner(conn, run_id):
         raise ValueError('workspace_budget_lineage_invalid')
     root = roots[0]
     if root['run_id'] == run_id:
-        return run_id, None
+        return run_id, None, None
     row = by_id[run_id]
     direct = by_id.get(row['parent_run_id']) if row['record_object'] else row
     if (len(rows) != (3 if row['record_object'] else 2)
@@ -256,7 +300,7 @@ def _workspace_budget_owner(conn, run_id):
             or not claim.get('node_id') or not claim.get('object_key')
             or (row is not direct and options[run_id].get(STEP_KEY) != claim)):
         raise ValueError('workspace_budget_lineage_invalid')
-    return root['run_id'], (claim['node_id'], claim['object_key'])
+    return root['run_id'], (claim['node_id'], claim['object_key']), direct['run_id']
 
 
 def reserve_workspace_trial_attempt(target, payload, attempt_id, *, input_tokens=None, packet_count=None):
@@ -274,12 +318,17 @@ def reserve_workspace_trial_attempt(target, payload, attempt_id, *, input_tokens
         owner = _workspace_budget_owner(conn, run_id)
         if not owner:
             return None
-        parent_id, step = owner
+        parent_id, step, direct_id = owner
         row = fetch_one(conn, 'SELECT options_json FROM general_runs WHERE run_id=%s FOR NO KEY UPDATE', (parent_id,))
         options = loads_json(row['options_json'], {})
         pool = options[TRIAL_BUDGET_KEY]
         if pool['stopped']:
             raise ToolLoopBudgetExceeded('budget_exhausted')
+        record_batch = pool.get('encounter_batch') is True
+        if record_batch and 'max_total' not in pool:
+            # Batch preparation freezes the selected children before a model call.
+            pool['max_total'] = _batch_trial_limit(conn, parent_id, pool['max_run'])
+        allowance = _workspace_step_allowance(conn, direct_id) if record_batch and direct_id else None
         step = step or ACTIVE_WORKFLOW_STEP.get() or (
             source.get('workflow_node_id') or 'batch_summary', source.get('workflow_item_key') or 'root')
         charges = pool['charges']
@@ -296,11 +345,20 @@ def reserve_workspace_trial_attempt(target, payload, attempt_id, *, input_tokens
         if packet_count is not None and (packet_count['reserved_tokens'] != reserved
                 or type(payload.get('max_tokens')) is not int or not 0 < payload['max_tokens'] <= requested_output):
             raise ValueError('workspace_workflow_step_budget_unsupported')
-        total = sum(charge['charged'] for charge in charges.values())
-        rejected = total + reserved > pool['max_run']
-        if rejected:
+        limit = pool.get('max_total', pool['max_run'])
+        total_rejected = sum(charge['charged'] for charge in charges.values()) + reserved > limit
+        root_rejected = (record_batch and direct_id is None
+                         and _root_total(pool, parent_id) + reserved > pool['max_run'])
+        step_rejected = allowance is not None and _step_total(pool, step) + reserved > allowance
+        rejected = step_rejected or total_rejected or root_rejected
+        if step_rejected:
+            # A single object exhausting its allowance leaves other objects eligible.
+            exhausted = pool.setdefault('exhausted_steps', [])
+            if list(step) not in exhausted:
+                exhausted.append(list(step))
+        elif rejected:
             pool['stopped'] = True
-        else:
+        if not rejected:
             charges[attempt_id] = dict(step=step, run_id=run_id, charged=reserved, actual=False)
         execute(conn, 'UPDATE general_runs SET options_json=%s WHERE run_id=%s', (dumps_json(options), parent_id))
         conn.commit()
@@ -326,8 +384,10 @@ def settle_workspace_trial_attempt(reservation, usage):
         charge = pool['charges'][attempt_id]
         if not charge['actual']:
             charge.update(charged=prompt + completion, actual=True)
-            charges = pool['charges'].values()
-            if sum(item['charged'] for item in charges) > pool['max_run']:
+            # An object's step overrun is caught by its own next reservation.
+            total = sum(item['charged'] for item in pool['charges'].values())
+            if (total > pool.get('max_total', pool['max_run'])
+                    or (pool.get('encounter_batch') and _root_total(pool, parent_id) > pool['max_run'])):
                 pool['stopped'] = True
             execute(conn, 'UPDATE general_runs SET options_json=%s WHERE run_id=%s', (dumps_json(options), parent_id))
             conn.commit()

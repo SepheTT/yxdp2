@@ -2,6 +2,7 @@
 from tests.support import test_env  # noqa: F401
 
 import asyncio
+from io import BytesIO
 import json
 from types import SimpleNamespace
 import unittest
@@ -34,6 +35,7 @@ class ChainV2PG(base.ChainExecutionPG):
         super().setUp()
         self.manual_unit = False
         self.bad_second = False
+        self.coverage_claims = False
         self.charge_step = None
 
     def document_output(self, *args, **kwargs):
@@ -68,6 +70,11 @@ class ChainV2PG(base.ChainExecutionPG):
         if node == chains.node(1) and self.bad_second:
             basis = '上一步没有交出的编造依据'
         written = {'paragraphs': [{'text': f'{node} 合成段落。', 'basis': basis}]}
+        if self.coverage_claims:
+            written['paragraphs'].extend([
+                dict(text='合成整体判断。', basis=basis, conclusion_type='whole_document'),
+                dict(text='未见其他记录。', basis=basis),
+            ])
         sealed = submit_result(dict(output=json.dumps(written, ensure_ascii=False), output_object=written),
             version=version, original_input=general_input, sources=[], run_id=child)
         conn.execute("""INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,run_purpose,status,
@@ -232,6 +239,42 @@ class ChainV2Behaviour(ChainV2PG):
             original = client.get(path + '/download')
             self.assertEqual(original.status_code, 200, original.text)
             self.assertTrue(original.content.decode().startswith('合成第一条原文要点。'))
+
+    def test_every_writer_inherits_source_gaps_and_hands_on_only_verified_paragraphs(self):
+        from docx import Document
+        from docx.oxml import OxmlElement
+
+        source = Document()
+        source.add_paragraph('第一条可核对原文。')
+        source.add_paragraph().add_run()._element.append(OxmlElement('w:drawing'))
+        data = BytesIO()
+        source.save(data)
+        file_id = self.asset('mixed-chain-v2.docx', data.getvalue())
+        self.coverage_claims = True
+        with self.connection() as conn, patch.object(self, 'workflow_material', return_value={'file_id': file_id}):
+            root, _ = self.freeze_v2(conn, (*STEPS, '再据此形成一份简短清单。'))
+            _, run_id = self.trial(conn, root)
+            self.deliver_workflow(conn, run_id, '')
+            report = self.preview(conn, run_id)['workspace_result']['report']
+
+        self.assertEqual(report['completion']['status'], 'complete')
+        original_ref, = report['steps'][0]['rows'][0]['source_refs']
+        self.assertTrue(original_ref.startswith('step_1:'))
+        for index, step in enumerate(report['steps'][1:], start=1):
+            with self.subTest(step=step['key']):
+                node, inputs, files = self.received[index]
+                self.assertEqual((node, files), (step['key'], []))
+                handoff = json.loads(inputs[chains.HANDOFF_FIELD])
+                self.assertEqual(handoff['known_gaps'], ['原文第 2 处'])
+                if index > 1:
+                    self.assertEqual([item['text'] for item in handoff['paragraphs']],
+                                     [f'{chains.node(index - 1)} 合成段落。'])
+                local, overall, absence = step['paragraphs']
+                self.assertEqual((local['state'], local['source_refs']), ('verified', [original_ref]))
+                for item in (overall, absence):
+                    self.assertEqual((item['state'], item['text'], item['source_refs']), ('manual_required', None, []))
+                    self.assertIn(chains.title(index - 1), item['reason'])
+                    self.assertIn('原文第 2 处', item['reason'])
 
     def test_section_reader_hands_on_verified_sentences_only(self):
         from app.services import authoring_workspace_document as document

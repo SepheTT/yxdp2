@@ -326,7 +326,7 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
         from app.services.table_review_entry_service import file_path, inspect_table
         args = _parse(Inspect, payload)
         try:
-            inspected = inspect_table(Path(file_path(conn, args['file_id'], user_id, is_admin)), args.get('sheet'))
+            inspected = inspect_table(Path(file_path(conn, args['file_id'], user_id, is_admin)), args.get('sheet'), allow_empty_sheet=True)
         except (OSError, ValueError) as exc:
             raise AuthoringFormError('workspace_material_unreadable', 422) from exc
         return None, inspected
@@ -397,6 +397,8 @@ def project_workspace(conn, row, ws, **actor):
                                for k, ref in ws['materials'].items()},
                 selected_files={k: ws['adapter_materials'][ref['material_id']].get('file_id')
                                 for k, ref in ws['materials'].items()},
+                selected_sheets={k: ws['adapter_materials'][ref['material_id']].get('mapping', {}).get('sheet')
+                                 for k, ref in ws['materials'].items()},
                 requirements_confirmed=bool(draft.get('settings') or not draft.get('base') and ws.get('shape')),
                 ready=bool((draft.get('settings') or not draft.get('base') and ws.get('shape'))
                            and ws['materials'].get('primary')))

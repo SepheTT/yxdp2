@@ -1590,9 +1590,10 @@ def execute_general_workflow_v2(
         if workspace_trial_budget_stopped(conn, parent_run_id):
             from app.services.workflow_v2_iteration_store import stop_unstarted_for_budget
 
-            stop_unstarted_for_budget(conn, parent_run_id)
+            unstarted = stop_unstarted_for_budget(conn, parent_run_id)
             return dict(status='failed', output='', output_object={}, error_code='budget_exhausted',
-                error='预算到限，未执行的对象仍可在结果清单查看', workflow_trace=_trace_payload(state),
+                error=('本次试跑的用量已用完' + (f'，还有 {unstarted} 份没有开始' if unstarted else '')
+                       + '。已完成的部分照常保留，可以少选一份再试。'), workflow_trace=_trace_payload(state),
                 artifacts=[], warnings=[])
     if failure is not None:
         raise WorkflowV2RunError(

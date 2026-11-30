@@ -269,6 +269,18 @@ def _crosses_quote(start, end, quote_start, quote_end):
     return start < quote_end and end > quote_start and (start < quote_start or end > quote_end)
 
 
+def edit_cuts(original, shape):
+    """Section quotes are kept apart from the surrounding sentence, so a suggested
+    edit can land inside exactly one of them."""
+    cuts = []
+    for section in shape.get('sections') or []:
+        for quote in section.get('source_quotes') or []:
+            start = original.find(quote) if quote else -1
+            if start >= 0 and original.find(quote, start + 1) < 0:
+                cuts += [start, start + len(quote)]
+    return cuts
+
+
 def validate_edit_span(original, shape, start, end):
     try:
         return not any(_crosses_quote(start, end, *_section_quote_span(original, quote))

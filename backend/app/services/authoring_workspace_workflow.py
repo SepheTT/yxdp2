@@ -189,9 +189,13 @@ def identify(form, suggestion):
             return question
         draft = dict(kind=materials.CHAIN, steps=[dict(text=quote) for quote in steps])
         return editable_form(form.model_copy(update={'name': suggestion.get('name') or form.name})), dict(adapter_draft=draft)
-    if organization.get('kind') == materials.SECTIONS and not plan and not suggestion.get('multi_step'):
+    # The "按文档逐段整理" processing choice is itself the per-part organization; a
+    # one_file label beside it only says there is one document, not "read it whole".
+    by_processing = (suggestion.get('processing') == 'document'
+                     and organization.get('kind') in (None, 'one_file'))
+    if (organization.get('kind') == materials.SECTIONS or by_processing) and not plan and not suggestion.get('multi_step'):
         text = form.authoring_entry.original_text
-        if not organization.get('quote') or text.count(organization['quote']) != 1:
+        if not by_processing and (not organization.get('quote') or text.count(organization['quote']) != 1):
             return None
         try:
             columns = sections.columns_from_text(text)
@@ -794,7 +798,9 @@ def _writer_draft(source_id, name, step, *, index=1, previous=chains.READER):
               f'不要读取或编造其他资料，不补充{before}之外的事实或判断。\n'
               f'每段正文都在 basis 中逐字复制所依据的{before}文字，与{before}完全相同；依据有多条时用“' + BASIS_SEPARATOR
               + f'”隔开。{before}没有交付的内容不要写。\n'
-              '最终直接输出JSON：{"paragraphs":[{"text":"一段正文","basis":"逐字依据"}]}。\n'
+              'known_gaps 列出上游无法核对的位置。有缺口时，只写可由已交付内容支持的结论。'
+              '若段落涉及全文或整体未见，分别标为 whole_document 或 absence；其他段落标为 local。\n'
+              '最终直接输出JSON：{"paragraphs":[{"text":"一段正文","basis":"逐字依据","conclusion_type":"local"}]}。\n'
               f'作者对{here}的要求：' + step['text'])
     candidate = dict(object_type='skill', display_name=((name or '') + '·' + here)[:60] or here,
         description=f'依据{before}交付整理作者要求的结果。',

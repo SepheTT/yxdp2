@@ -175,32 +175,24 @@ class ManagedWorkflowPG(unittest.TestCase):
             skill_service.rollback_skill(conn, self.skill, first['skill_version_id'], **args)
             self.assertEqual(self.pointer(conn), first['skill_version_id'])
 
-    def test_reservation_counts_child_attempts_and_latches_parent(self):
+    def test_other_workspaces_keep_one_shared_parent_limit(self):
         from app.services.tool_loop_budget import ToolLoopBudgetExceeded
 
         with self.connection() as conn:
             version, child_id, child_version = self.version(conn)
-            parent = self.run_row(conn, version, max_run=45000)
-            child = str(uuid4())
-            options = {STEP_KEY: dict(parent_run_id=parent, run_id=child, node_id='review', object_key='object')}
-            conn.execute('''INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,run_purpose,
-                status,created_at,input_text,parent_run_id,options_json) VALUES(%s,%s,%s,%s,'studio_eval','running',%s,'测试材料',%s,%s)''',
-                (child, child_id, child_version, self.user, utc_now_iso(), parent, dumps_json(options)))
+            parent = self.run_row(conn, version, attach_child=False, max_run=45000)
+            child = self.child_row(conn, parent, child_id, child_version)
         target = SimpleNamespace(source_context={'general_run_id': child})
+        parent_target = SimpleNamespace(source_context={'general_run_id': parent})
         payload = dict(messages=[dict(role='user', content='synthetic')], max_tokens=3000)
         with patch('app.core.database.get_conn', self.connection):
-            first = runtime_limits.reserve_workspace_trial_attempt(target, payload, 'first', input_tokens=22000)
-            runtime_limits.settle_workspace_trial_attempt(first, dict(prompt_tokens=21000, completion_tokens=1000))
+            charge = runtime_limits.reserve_workspace_trial_attempt(target, payload, 'child', input_tokens=20000)
+            runtime_limits.settle_workspace_trial_attempt(charge, dict(prompt_tokens=21000, completion_tokens=1000))
+            runtime_limits.reserve_workspace_trial_attempt(parent_target, payload, 'summary', input_tokens=20000)
             with self.assertRaisesRegex(ToolLoopBudgetExceeded, 'budget_exhausted'):
-                runtime_limits.reserve_workspace_trial_attempt(target, payload, 'blocked', input_tokens=22000)
-            parent_target = SimpleNamespace(source_context={'general_run_id': parent})
-            with self.assertRaisesRegex(ToolLoopBudgetExceeded, 'budget_exhausted'):
-                runtime_limits.reserve_workspace_trial_attempt(parent_target, payload, 'summary')
+                runtime_limits.reserve_workspace_trial_attempt(target, payload, 'over', input_tokens=1000)
         with self.connection() as conn:
-            row = conn.execute('SELECT options_json FROM general_runs WHERE run_id=%s', (parent,)).fetchone()
-            pool = json.loads(row['options_json'])[TRIAL_BUDGET_KEY]
-            self.assertTrue(pool['stopped'])
-            self.assertEqual({key: value['charged'] for key, value in pool['charges'].items()}, {'first': 22000})
+            self.assertTrue(runtime_limits.workspace_trial_budget_stopped(conn, parent))
 
     def test_direct_v2_transport_stops_before_second_send(self):
         import httpx

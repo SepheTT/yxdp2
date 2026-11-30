@@ -730,12 +730,16 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None, r
             interrupted = True
             pending.append(_pending('本次检查', stop_label(code)))
     if schema == 'ordinary_file_result/v1':
-        from app.services.tool_runtime.ordinary_file_submission import report_gaps
+        from app.services.tool_runtime.ordinary_file_submission import is_complete, report_gaps
 
         accounted = report.get('coverage') or {}
         expected, done = accounted.get('expected'), accounted.get('delivered') or 0
         known = type(expected) is int and expected > 0
-        pending.extend(_pending('主资料', notice) for notice in report_gaps(report))
+        # A complete result may still name unreadable spots: they are checked by
+        # a person in place and do not make the whole result unfinished.
+        local = is_complete(report)
+        (manual if local else pending).extend(
+            _pending('主资料', notice, manual=local) for notice in report_gaps(report))
     elif schema == 'check_items/v1':
         items = report.get('items') or []
         c = report.get('completion') or {}

@@ -379,6 +379,12 @@ def _first_step_view(first, *, prefix=''):
     return report, sources, rows, verified, handoff
 
 
+def _known_gap_locations(report):
+    from app.services.tool_runtime.ordinary_file_submission import gap_location
+
+    return list(dict.fromkeys(gap_location(gap) for gap in (report.get('coverage') or {}).get('gaps') or []))
+
+
 def _normalized(text):
     """Collapse each whitespace run to one space; characters on either side stay apart."""
     return re.sub(r'\s+', ' ', str(text or '')).strip()
@@ -390,7 +396,26 @@ def _quoted_in(needle, piece):
     return bool(needle) and (needle == piece if len(needle) < 2 else needle in piece)
 
 
-def match_second_step(paragraphs, verified, *, before='第一步'):
+_WHOLE_DOCUMENT = re.compile(r'全篇|全文|全(?:份|文档)|整(?:篇|份|个文档)|通篇|从头到尾|除此以外|仅此一项')
+_ABSENCE = re.compile(r'未见|没有|未(?:发现|记载|提及|出现|找到|记录)|并无|均无|不存在')
+_LOCAL_SCOPE = re.compile(
+    r'(?:第\s*[0-9一二三四五六七八九十百]+\s*(?:页|段|节|条|行)|(?:本|该|这[一两]?)\s*(?:页|段|节|行))'
+    r'\s*[中内]?[，、, ]*$')
+
+
+def _requires_coverage(item, text):
+    if item.get('conclusion_type') in ('whole_document', 'absence'):
+        return True
+    for clause in re.split(r'[。；！？\n]', text):
+        if _WHOLE_DOCUMENT.search(clause):
+            return True
+        for absence in _ABSENCE.finditer(clause):
+            if not _LOCAL_SCOPE.search(clause[:absence.start()]):
+                return True
+    return False
+
+
+def match_second_step(paragraphs, verified, *, before='第一步', known_gaps=()):
     """Keep a paragraph only when every quoted basis is in a verified unit of the previous step."""
     result = []
     for item in paragraphs if isinstance(paragraphs, list) else []:
@@ -407,10 +432,19 @@ def match_second_step(paragraphs, verified, *, before='第一步'):
                 matched = False
                 break
             refs.extend(ref for ref in found if ref not in refs)
-        result.append(dict(text=text if matched else None, source_refs=refs if matched else [],
-            basis=quotes if matched else [], state='verified' if matched else 'manual_required',
-            reason=None if matched else f'这段的依据没能在{before}已核对的内容里逐字找到，待人工核对。'))
+        if matched and known_gaps and _requires_coverage(item, text):
+            result.append(dict(text=None, source_refs=[], basis=[], state='manual_required', coverage_incomplete=True,
+                reason=f'{before}交接注明{"、".join(known_gaps)}有未能核对的内容，这段涉及完整范围的结论待人工核对。'))
+        else:
+            result.append(dict(text=text if matched else None, source_refs=refs if matched else [],
+                basis=quotes if matched else [], state='verified' if matched else 'manual_required',
+                reason=None if matched else f'这段的依据没能在{before}已核对的内容里逐字找到，待人工核对。'))
     return result
+
+
+def _second_step_complete(paragraphs):
+    return (any(item['state'] == 'verified' for item in paragraphs)
+            and all(item['state'] == 'verified' or item.get('coverage_incomplete') for item in paragraphs))
 
 
 def _writer_paragraphs(value):
@@ -472,9 +506,10 @@ def _chain_views(conn, run, binding, material, requirements, *, user_id, until=N
                 if not first or not first.get('output_object'):
                     raise ValueError('ordinary_file_host_submission_required')
                 prefix = f'{node_id}:' if chains.is_v2(requirements) else ''
-                report, sources, rows, verified, handoff = _first_step_view(first, prefix=prefix)
+                report, sources, rows, verified, units = _first_step_view(first, prefix=prefix)
+                known_gaps = _known_gap_locations(report)
                 view.update(rows=rows, sources=sources, verified=verified,
-                            handoff=dict(units=handoff) if verified else None)
+                            handoff=dict(units=units) if verified else None)
                 view['gaps'].extend(report_gaps(report) if report.get('coverage') else [])
                 view['state'] = 'complete' if (report.get('completion') or {}).get('status') == 'complete' else 'incomplete'
                 if not verified:
@@ -492,7 +527,9 @@ def _chain_views(conn, run, binding, material, requirements, *, user_id, until=N
                         saved.get('kind') == CHAIN_PROFILE else None
                     raw = raw if isinstance(raw, dict) else None
                 written = _writer_paragraphs(raw) if raw is not None else dict(paragraphs=[])
-                paragraphs = match_second_step(written['paragraphs'], previous['verified'], before=previous['title'])
+                known_gaps = previous['handoff'].get('known_gaps', [])
+                paragraphs = match_second_step(written['paragraphs'], previous['verified'],
+                    before=previous['title'], known_gaps=known_gaps)
                 if written.get('format_error'):
                     view['gaps'].append(f'{view["title"]}的结果格式无法读取，本次没有交付{view["title"]}。可标记这一步后重新试跑。')
                 verified = [([item['text'], *item['basis']], item['source_refs'])
@@ -501,7 +538,9 @@ def _chain_views(conn, run, binding, material, requirements, *, user_id, until=N
                             handoff=dict(paragraphs=[dict(text=item['text'], basis=BASIS_SEPARATOR.join(item['basis']))
                                                      for item in paragraphs if item['state'] == 'verified']) if verified else None)
                 view['state'] = ('not_delivered' if not paragraphs else
-                                 'complete' if all(item['state'] == 'verified' for item in paragraphs) else 'incomplete')
+                                 'complete' if _second_step_complete(paragraphs) else 'incomplete')
+            if view['handoff'] is not None and known_gaps:
+                view['handoff']['known_gaps'] = known_gaps
         except ValueError as exc:
             view.update(state='unavailable', handoff=None, verified=[])
             view['gaps'].append(f'{view["title"]}结果无法核对：' + _reason(exc))
@@ -528,7 +567,10 @@ def chain_handoff(conn, child, *, user_id):
     first = _chain_step_report(conn, child, user_id=user_id) if child else None
     if first is None or not first.get('output_object'):
         raise ValueError('workspace_chain_first_step_unverified')
-    value = dict(units=_first_step_view(first)[4])
+    report, _, _, _, units = _first_step_view(first)
+    value = dict(units=units)
+    if gaps := _known_gap_locations(report):
+        value['known_gaps'] = gaps
     return dict(text=json.dumps(value, ensure_ascii=False), object=value)
 
 
@@ -688,7 +730,9 @@ def from_preview(preview):
         items = report['items']
         complete = bool(items) and all(item['status'] in ('success', 'not_applicable')
             and (item.get('result_completion') or {}).get('state') == 'complete' for item in items)
-        return dict(kind=materials.RECORDS, report=report, complete=complete)
+        # The report's own items carry raw completion fields; readers get the plain-language causes.
+        from app.services.skill_result_view_service import reader_explanations
+        return dict(kind=materials.RECORDS, report=reader_explanations(report), complete=complete)
     return None
 
 

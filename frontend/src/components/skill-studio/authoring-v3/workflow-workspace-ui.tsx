@@ -268,7 +268,7 @@ function Result({ preview, options }: { preview: SavedVersionPreviewDetail; opti
   if (packet.kind === "table_batch") return <TableBatchResult preview={preview} action={options?.action}
     current={options?.current} data={data} />;
   if (packet.kind === "step_chain") return preview.result_view
-    ? <AuthorResult runId={preview.run_id} view={{ ...preview.result_view, editable: false }} />
+    ? <AuthorResult runId={preview.run_id} view={preview.result_view} readOnly />
     : <p>当前还没有可查看的结果。</p>;
   async function exportResult(format: "xlsx" | "docx") {
     setError("");
