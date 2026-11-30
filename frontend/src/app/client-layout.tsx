@@ -1,9 +1,6 @@
 "use client";
 
-// Must load before any component that generates ids: crypto.randomUUID does not
-// exist on plain-http intranet deployments (non-secure context).
 import "@/lib/secure-context-polyfill";
-
 import { usePathname } from "next/navigation";
 import { ToastProvider } from "@/components/Toast";
 import { Toaster } from "@/components/ui/sonner";
