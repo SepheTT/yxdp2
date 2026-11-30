@@ -7,6 +7,7 @@ import type { DecisionRules } from "@/components/decision-rules/types";
 import { getDecisionRules, getWorkspaceReviewReadiness, publishSkillVersion } from "@/lib/api";
 import Link from "next/link";
 import { EncounterTrialReview } from "./EncounterTrialReview";
+import { ImportedSkillTrial } from "./ImportedSkillTrial";
 import { RecordBatchDraft, RecordBatchStatus } from "./RecordBatchDraft";
 import { useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
@@ -139,17 +140,22 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
   const [runAttempt, setRunAttempt] = useState(0);
   const [preview, setPreview] = useState<{ title: string; content: string } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [importPublication, setImportPublication] = useState<{ skillId: string; versionId: string; notice: string }>();
   const [downloading, setDownloading] = useState(false);
   const [releaseBusy, setReleaseBusy] = useState(false);
   const [rollbackReason, setRollbackReason] = useState("");
   const [compareId, setCompareId] = useState("");
   const [diff, setDiff] = useState<SnapshotDiff | null>(null);
   const epoch = useRef(0);
+  const currentSkillId = useRef(skillId);
+  currentSkillId.current = skillId;
   const version = versions.find(item => item.skill_version_id === versionId);
   const isWorkflow = skill?.skill_kind === 'workflow' || skill?.skill_category === 'workflow'
     || version?.runtime_mode === 'workflow' || version?.compiled_dsl?.format === 'general_workflow_v2';
   const canAuthor = !!skill && (user?.role === "admin" || (user?.role === "member" && (skill.owner_user_id || skill.updated_by) === user.user_id));
   const editorContract = editor?.versionId === versionId ? editor.contract : null;
+  const canTrialImport = !readOnly && canAuthor && studioEnabled && version && versionState(version) === "草稿"
+    && editorContract?.trial_import_version_id === versionId;
   const editorEntry = editorContract?.editor_url ? matchProductCapability(editorContract.editor_url.split('?')[0]) : undefined;
   const canEdit = !readOnly && canAuthor && studioEnabled && !!editorEntry && !!user && canAccessProductCapability(editorEntry, { role: user.role === "admin" ? "admin" : "member", accessProfile: user.access_profile, featureFlags: { skill_studio: studioEnabled } });
   const canExport = !!skill && (user?.role === "admin" || (skill.owner_user_id || skill.updated_by) === user?.user_id);
@@ -349,7 +355,25 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
             <TabsTrigger className="flex-1" value="runs">运行记录</TabsTrigger>
           </TabsList>
           {user?.role === "viewer" && <p role="status" className="mt-3 text-sm">当前账号只能查看，不能运行能力。</p>}
-          {tab !== "versions" && canAuthor && initialDraft && <EncounterTrialReview
+          {importPublication?.skillId === skillId && importPublication.versionId === versionId
+            && <p role="status" className="mt-3 text-sm">{importPublication.notice}</p>}
+          {canTrialImport && <ImportedSkillTrial key={`${user?.user_id}:${user?.role}:${versionId}`} config={{
+            skill_id: skillId, skill_name: skill.skill_name, skill_code: skill.skill_code,
+            skill_category: skill.skill_category, skill_scope: version.skill_scope ?? "general",
+            selected_version_id: versionId, input_schema: { fields: inputFields(version) },
+            skill_config_json: version.skill_config ?? {}, output_schema_json: version.output_schema,
+            launch_contract: version.launch_contract,
+          }} reportHref={runId => trialHref(runId)}
+          onPublished={notice => {
+            setImportPublication({ skillId, versionId, notice });
+            void Promise.all([getSkillDetail(skillId), listSkillVersions(skillId)]).then(([updated, items]) => {
+              if (currentSkillId.current !== skillId) return;
+              setSkill(updated);
+              setVersions(items);
+              setUsageAttempt(value => value + 1);
+            }).catch(() => { if (currentSkillId.current === skillId) setRetry(value => value + 1); });
+          }} />}
+          {tab !== "versions" && canAuthor && initialDraft && !canTrialImport && <EncounterTrialReview
             key={`${user?.user_id}:${initialDraft.skill_version_id}`} skillId={skillId} versionId={initialDraft.skill_version_id}
             summaryOnly pendingOnly reportHref={runId => trialHref(runId, initialDraft.skill_version_id)} />}
           <TabsContent value="usage"><Card className="space-y-3 p-4">
@@ -442,7 +466,7 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
               {version.is_published && hasEncounterInput && <RecordBatchDraft key={`${skillId}:${versionId}`} skillId={skillId} versionId={versionId}
                 entry={version.authoring_meta?.record_batch_entry as import("@/lib/api").RecordBatchEntry | undefined} />}
             </Card>}
-            {canAuthor && hasEncounterInput && <EncounterTrialReview
+            {canAuthor && hasEncounterInput && !canTrialImport && <EncounterTrialReview
               key={`${user?.user_id}:${versionId}`} skillId={skillId} versionId={versionId} summaryOnly reportHref={runId => trialHref(runId)} />}
             {!readOnly && isAdmin && version && !version.is_published && !version.snapshot_digest && workspaceVersion(version) && !hasEncounterInput &&
               <WorkspaceApproval key={versionId} skillId={skillId} versionId={versionId} reportHref={trialHref}

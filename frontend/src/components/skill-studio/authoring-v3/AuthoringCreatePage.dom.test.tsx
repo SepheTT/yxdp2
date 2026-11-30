@@ -156,6 +156,7 @@ test("a version made in 新建技能 reopens its draft; an old version opens its
   reopenResult = new TestApiRequestError(409, "imported_read_only");
   open("?skill_id=s3&version_id=v3");
   await waitFor(() => screen.getByText(/导入的技能正文只读；要修改，请重新导入新包/));
+  assert.equal(screen.getByRole("link", { name: "前往技能详情试跑并发布" }).getAttribute("href"), "/skills/s3?version_id=v3#imported-trial");
 });
 
 test("a draft that cannot be read says so and can be reloaded", async () => {

@@ -162,7 +162,7 @@ export default function SkillStudioImportPage(): JSX.Element {
                   {staged.abilityKind === "workflow" ? "Workflow" : "Skill"} 已进入你的能力库，仍未发布，不会被其他成员看到或运行。导入的正文只读，要修改请重新导入新包。
                 </p>
                 <div className="mt-6 flex flex-wrap justify-center gap-2">
-                  <Button asChild><Link href={finalEditorHref}>查看导入的能力<ArrowRight className="size-4" /></Link></Button>
+                  <Button asChild><Link href={finalEditorHref}>{staged.abilityKind === "workflow" ? "查看导入的能力" : "前往试跑并发布"}<ArrowRight className="size-4" /></Link></Button>
                   <Button variant="ghost" asChild><Link href="/my-skills">返回能力</Link></Button>
                 </div>
               </div>

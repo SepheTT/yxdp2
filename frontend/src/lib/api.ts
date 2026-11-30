@@ -909,6 +909,7 @@ export type CapabilityLibraryItem = {
     can_uninstall: boolean;
   };
   authoring: {
+    trial_import_version_id?: string;
     editor_kind: "form" | "workflow_v2" | "package_report" | "none";
     recovery_action?: "published" | "new" | null;
     editor_url?: string | null;
@@ -5813,6 +5814,11 @@ export function getWorkspaceReviewReadiness(skillId: string, versionId: string) 
     `/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/workspace-review-readiness`);
 }
 
+export function getDecisionPublishGate(skillId: string, versionId: string) {
+  return requestJson<{ready: boolean; items: Array<{code: string; passed: boolean; message: string; blocking?: boolean}>}>(
+    `/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/decision/publish-gate`);
+}
+
 export async function updateDefaultAgentAutoSelect(
   skillId: string,
   versionId: string,
@@ -7171,6 +7177,7 @@ export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/P
   runtime_mode: GeneralTaskDetail["runtime_mode"];
   execution_protocol?: string | null;
   run_purpose: "studio_eval";
+  archived_at?: string | null;
   output?: string | null;
   /** Reader-facing failure message. Authorized diagnostics are separate. */
   error_text?: string | null;

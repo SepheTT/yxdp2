@@ -442,8 +442,20 @@ def get_capability_editor(conn: Any, *, skill_id: str, version_id: str | None, s
         if contract := editor(conn, version, user_id=subject.get('user_id'), explicit=bool(version_id)):
             return contract
     kind = derive_ability_kind(skill, editable_version=version, runnable_version=None)
-    return derive_editor_contract(skill, ability_kind=kind, editable_version=version, role=role,
-                                  can_manage=role != 'viewer')
+    contract = derive_editor_contract(skill, ability_kind=kind, editable_version=version, role=role,
+                                      can_manage=role != 'viewer')
+    if (contract['blocked_reason'] == 'imported_read_only' and version.get('package_id')
+            and not version.get('is_published') and not version.get('snapshot_digest')
+            and not version.get('published_at') and not version.get('published_version_number')
+            and not version.get('origin_listing_id') and not skill.get('archived_at')
+            and skill.get('status') != 'archived'):
+        imported = fetch_one(conn, """SELECT 1 FROM skill_packages
+            WHERE package_id=%s AND materialized_skill_id=%s AND materialized_version_id=%s
+              AND source_type IN ('local_upload', 'remote_personal', 'upload_file')""",
+            (version['package_id'], skill_id, version['skill_version_id']))
+        if imported:
+            contract['trial_import_version_id'] = str(version['skill_version_id'])
+    return contract
 
 
 def _matches_query(item: dict[str, Any], query: str) -> bool:

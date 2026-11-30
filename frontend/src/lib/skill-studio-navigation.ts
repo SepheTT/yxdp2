@@ -91,8 +91,9 @@ export function getSkillStudioEditorHref(skill: SkillItem): string {
   return `/skill-studio/create?${new URLSearchParams({ skill_id: skill.skill_id })}`;
 }
 
-/** Where an import lands: the body of an imported skill is read-only (change it by importing a new
- * package), so a skill opens its detail page on the exact version; a flow opens its read-only history. */
+export const IMPORT_TRIAL_SECTION = "imported-trial";
+
+/** An imported skill opens on its exact version for trial and publication. A flow opens its read-only history. */
 export function importedEditorHref(
   result: { skill_id: string; version_id: string; pack_format?: string | null },
   abilityKind: "skill" | "workflow",
@@ -100,7 +101,7 @@ export function importedEditorHref(
   if (abilityKind === "workflow" || result.pack_format === "general_workflow_v2") {
     return `/skill-studio/flow/${result.skill_id}?format=general_workflow_v2&version_id=${result.version_id}`;
   }
-  return `/skills/${encodeURIComponent(result.skill_id)}?${new URLSearchParams({ version_id: result.version_id })}`;
+  return `/skills/${encodeURIComponent(result.skill_id)}?${new URLSearchParams({ version_id: result.version_id })}#${IMPORT_TRIAL_SECTION}`;
 }
 
 export function getSkillStudioProductProfileHref(skillId: string): string {

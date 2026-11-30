@@ -153,7 +153,10 @@ class PreservedFormEditPGTests(unittest.TestCase):
         before_files = bundle_files(before)
         # The library no longer offers editing an imported body (retirement batch 3); the kept
         # fork machinery below is reached only with the old-way freeze lifted.
-        self.assertEqual(self.editor(original), {'editor_kind': 'none', 'editor_url': None, 'blocked_reason': 'imported_read_only'})
+        self.assertEqual(self.editor(original), {
+            'editor_kind': 'none', 'editor_url': None, 'blocked_reason': 'imported_read_only',
+            'trial_import_version_id': original['version_id'],
+        })
         draft = self.reopen(original)
         head, body = split_prose(before['logic_notes'])
         self.assertTrue(head.startswith('---'))

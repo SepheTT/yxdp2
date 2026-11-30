@@ -11,7 +11,7 @@ import {
   ApiRequestError, createAuthoringWorkspace, getAuthoringForm, reopenAuthoringForm,
   type AbilityAuthoringFormInput, type AuthoringFormDraft, type AuthoringFormInput,
 } from "@/lib/api";
-import { normalizeStudioReturnHref } from "@/lib/skill-studio-navigation";
+import { importedEditorHref, normalizeStudioReturnHref } from "@/lib/skill-studio-navigation";
 import { NewAuthoringWorkspace } from "./NewAuthoringWorkspace";
 import { WRITING_WORKSPACE_KEY } from "./writing-workspace-ui";
 
@@ -92,10 +92,12 @@ export function AuthoringCreatePage() {
         <Button variant="outline" onClick={() => setReload(value => value + 1)}>重新加载</Button>
       </div>}
       {view.kind === "legacy-version" && <div className="space-y-3">
-        <p>{view.imported ? "导入的技能正文只读；要修改，请重新导入新包。已发布的照常运行。"
+        <p>{view.imported ? "导入的技能正文只读；要修改，请重新导入新包。未发布的版本可在技能详情试跑并发布。"
           : "这个版本是用旧方式创建的，已不能在这里修改；已发布的照常运行。要调整，请在新建技能里重新创建。"}</p>
         <div className="flex gap-2">
-          {skillId && <Button asChild variant="outline"><Link href={`/skills/${encodeURIComponent(skillId)}`}>查看技能详情</Link></Button>}
+          {skillId && <Button asChild variant="outline"><Link href={view.imported && versionId
+            ? importedEditorHref({ skill_id: skillId, version_id: versionId }, "skill")
+            : `/skills/${encodeURIComponent(skillId)}`}>{view.imported ? "前往技能详情试跑并发布" : "查看技能详情"}</Link></Button>}
           <Button asChild><Link href="/skill-studio/create">新建技能</Link></Button>
         </div>
       </div>}

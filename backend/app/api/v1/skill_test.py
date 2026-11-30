@@ -250,7 +250,8 @@ def _saved_version_preview_projection(
                output_artifacts_json, output_object_json, warnings_json, workflow_trace_json,
                agent_trace_json, trace_json, trace_version,
                started_at, ended_at, duration_ms, created_at, cancel_requested_at, skill_version_snapshot_json,
-               author_result_json, inputs_json, input_files_json, options_json, output_file_id, process_cleared_at
+               author_result_json, inputs_json, input_files_json, options_json, output_file_id, process_cleared_at,
+               archived_at
         FROM general_runs
         WHERE run_id = %s
         """,
@@ -311,6 +312,7 @@ def _saved_version_preview_projection(
         "duration_ms": row.get("duration_ms"),
         "created_at": row.get("created_at"),
         "cancel_requested_at": row.get("cancel_requested_at"),
+        "archived_at": row.get("archived_at"),
         "trace_version": trace_version,
     }
     if workspace_attempt is not None:
