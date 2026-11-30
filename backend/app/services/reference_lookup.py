@@ -24,6 +24,7 @@ UNBOUND_POLICY = 'source_unbound/v1'
 CHANNEL = 'reference_package'
 UNAVAILABLE = 'reference_lookup_unavailable'
 UNBOUND = 'reference_lookup_unbound'
+UNAVAILABLE_NOTICE = '没有取得可作标准的参考原文，未判断'
 UNBOUND_NOTICE = '所选记录不能按名称查这个数据包'
 UNBOUND_ADVICE = '请在“标准从哪来”中更改这个方面的标准来源。'
 GAP_REQUEST_VERSION = 'reference-lookup-gaps/v1'
@@ -167,6 +168,21 @@ def gap_notes(lookups):
                 for cid in entry.get('check_ids') or []:
                     result.setdefault((oid, cid), []).append(note)
     return result
+
+
+def manual_review_gap(blocked):
+    """A completed lookup can leave a pair for manual review, even without a standard."""
+    gaps = blocked.get('gaps') or []
+    if blocked['code'] not in (UNAVAILABLE, UNBOUND) or not gaps:
+        return None
+    for gap in gaps:
+        if (gap['code'] not in (UNAVAILABLE, UNBOUND) or not gap.get('lookup_id')
+                or gap.get('sections_incomplete')
+                or 'reference_lookup_declaration_invalid' in gap.get('reasons', [])):
+            return None
+    if blocked['code'] == UNBOUND:
+        return UNBOUND_NOTICE, UNBOUND_ADVICE
+    return UNAVAILABLE_NOTICE, '请核对记录里的名称及对应的参考资料。'
 
 
 _VIEWER = ContextVar('reference_lookup_viewer', default=None)
@@ -337,11 +353,13 @@ def prepare(host, frozen, snapshot, rows_by_id, authority):
                             review_entry=deepcopy(review_entry))
             entry['identities'].append(identity)
             if state == 'unavailable':
+                gap = dict(code=UNAVAILABLE, lookup_id=declared['id'], reasons=reasons,
+                           notice=notice or '', review_entry=deepcopy(review_entry))
+                if incomplete:
+                    gap['sections_incomplete'] = incomplete
                 for oid in group['object_ids']:
                     for cid in declared['check_ids'] if invalid else declared['standalone_check_ids']:
-                        pair_gaps.append(dict(pair=[oid, cid], code=UNAVAILABLE, lookup_id=declared['id'],
-                                              reasons=reasons, notice=notice or '',
-                                              review_entry=deepcopy(review_entry)))
+                        pair_gaps.append(dict(gap, pair=[oid, cid]))
     return materials, pair_gaps, coverage
 
 

@@ -60,6 +60,9 @@ class HospitalStandard:
     def reason_text(self, reasons):
         return '标准表里没有找到这一项；不能据此认定没有相关规定。' if reasons else ''
 
+    def review_entry(self, values):
+        return dict(label='去标准表核对', href=f'/library?file_id={self.file_id}&reference_source=1')
+
     def receipt_current(self, receipt):
         return receipt.document_id.startswith(f'refpkg:{self.key}:{self.version}:')
 
@@ -255,14 +258,54 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
         for secret in ('记录剂量与标准用法不符', '一次一份，每日一次。', '一次两份，每日一次。'):
             self.assertNotIn(secret, json.dumps(revoked, ensure_ascii=False))
 
-    def test_standard_missing_for_one_object_still_reaches_the_final_check_with_a_decision(self):
+    def test_standard_missing_for_one_object_allows_review_and_publish(self):
         standards = self.package_standards({'合成品种': '一次一份，每日一次。'})
-        path, record, trial = self.walk_to_trial(standards, label=OK)
-        self.assertNotEqual(trial['result_completion']['state'], 'complete')
-        ws = path.reload()
-        self.assertEqual(ws['current']['run_id'], trial['run_id'])
-        self.assertTrue(ws['review_eligible'] or ws['review_blocked_reason'])
-        self.assertFalse(ws['review_eligible'] and ws['review_blocked_reason'])
+        path, _, trial = self.walk_to_trial(standards, label=ISSUE, reason='记录剂量与标准用法不符')
+        report = trial['workspace_result']
+        self.assertEqual(trial['result_completion']['state'], 'complete')
+        self.assertEqual(report['completion']['counts']['issue'], 3)
+        self.assertEqual(report['completion']['resolved_pairs'], 4)
+        self.assertEqual(report['completion']['host_missing_pairs'], 0)
+        manual, = [item for item in report['items'] if item['conclusion_code'] == 'manual_required']
+        self.assertIn('没有取得可作标准的参考原文', manual['reason'])
+        self.assertTrue(manual['recommendation'])
+        self.assertFalse(manual['basis'])
+        note, = lookup.gap_notes(report['preparation_coverage']['reference_lookups'])[
+            manual['object_id'], manual['check_id']]
+        self.assertEqual(note['review_entry']['label'], '去标准表核对')
+        path.hand_to_admin(trial)
+        path.admin_publish_record_trial()
+
+    def test_missing_model_item_still_blocks_review_with_a_reference_gap(self):
+        standards = self.package_standards({'合成品种': '一次一份，每日一次。'})
+        path, _, trial = self.walk_to_trial(standards)
+        answer = self.packet_answers(label=ISSUE)
+        omitted = None
+
+        def omit_one(messages, tools, **kwargs):
+            nonlocal omitted
+            response = answer(messages, tools, **kwargs)
+            items = json.loads(response['content'])['items']
+            if omitted is None:
+                omitted = items[0]['object_id'], items[0]['check_id']
+            response['content'] = json.dumps({'items': [item for item in items
+                if (item['object_id'], item['check_id']) != omitted]}, ensure_ascii=False)
+            return response
+
+        repeated = path.trial(Responder(omit_one), purpose='repeat', base=trial)
+        report = repeated['workspace_result']
+        self.assertEqual(report['completion']['counts']['manual_required'], 1)
+        self.assertEqual(report['completion']['counts']['not_checked'], 1)
+        self.assertNotEqual(repeated['result_completion']['state'], 'complete')
+        attempt = next(a for a in path.workspace['attempts'] if a['run_id'] == repeated['run_id'])
+        self.assertFalse(attempt['review_eligible'])
+        path.ok(path.member.put(f'/api/v1/general-authoring/forms/{path.root}/workspace', json=dict(
+            review_run_id=repeated['run_id'], expected_workspace_revision=path.workspace['workspace_revision'])),
+            status=409)
+        base = f'/api/v1/skills/{attempt["skill_id"]}/versions/{attempt["version_id"]}'
+        readiness = path.ok(path.admin.get(base + '/encounter-trial-readiness', params={'run_id': repeated['run_id']}))
+        self.assertFalse(readiness['trial_valid'])
+        self.assertFalse(readiness['can_approve'])
 
     def test_unbound_package_only_leaves_its_aspect_unjudged(self):
         class UnboundStandard(HospitalStandard):
@@ -280,18 +323,19 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
         path, _, trial = self.walk_to_trial(self.package_standards({}, UnboundStandard),
                                            check_material_options=check_warning)
         self.assertEqual(path.workspace['current']['run_id'], trial['run_id'])
-        self.assertNotEqual(trial['result_completion']['state'], 'complete')
+        self.assertEqual(trial['result_completion']['state'], 'complete')
         items = trial['workspace_result']['items']
         blocked = [item for item in items if lookup.UNBOUND in item['gap_reasons']]
         judged = [item for item in items if item['conclusion_code'] == 'no_concern' and item['adoption_status'] == 'adopted']
         self.assertEqual((len(blocked), len(judged), len(items)), (2, 2, 4))
         self.assertEqual({item['object_id'] for item in blocked}, {item['object_id'] for item in judged})
         self.assertEqual(len({item['check_id'] for item in blocked}), 1)
-        self.assertTrue(all(item['conclusion'] == '未判断' and item['reason'] == lookup.UNBOUND_NOTICE
+        self.assertTrue(all(item['conclusion_code'] == 'manual_required' and item['reason'] == lookup.UNBOUND_NOTICE
                             and item['recommendation'] == lookup.UNBOUND_ADVICE and not item['basis']
                             for item in blocked))
         result_units = checking.project_preview(trial['run_id'], trial)
         self.assertEqual(sum(unit['reader_parts']['advice'] == lookup.UNBOUND_ADVICE for unit in result_units), 2)
+        path.hand_to_admin(trial)
 
 
 if __name__ == '__main__':

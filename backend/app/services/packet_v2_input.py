@@ -1184,7 +1184,7 @@ def _tokenizer(sha256, content):
 
 def pages(frozen, snapshot, preparation, *, input_cap, token_counter=None, check=None):
     from app.services.packet_target_selection import active_pairs
-    from app.services.reference_lookup import UNBOUND
+    from app.services.reference_lookup import UNAVAILABLE, UNBOUND
     active = set(active_pairs(snapshot,preparation.get('target_selection')))
     excluded = preparation['host_pairs']
     result, current, blocked = [], [], []
@@ -1208,14 +1208,11 @@ def pages(frozen, snapshot, preparation, *, input_cap, token_counter=None, check
             check()
         for cid in snapshot['check_ids']:
             if (oid,cid) in active and (oid, cid) in input_gaps and (oid,cid) not in excluded:
-                reasons = input_gaps[oid,cid]['gaps']
-                code = ('packet_reference_scope_reconfirmation_required' if any(
-                    g.get('code') == 'packet_reference_scope_reconfirmation_required' for g in reasons)
-                    else UNBOUND if any(g.get('code') == UNBOUND for g in reasons)
-                    else 'reference_lookup_unavailable' if all(
-                        g.get('code') == 'reference_lookup_unavailable' for g in reasons)
-                    else 'packet_fixed_calculation_incomplete' if any(
-                        g.get('code') == 'packet_fixed_calculation_incomplete' for g in reasons)
+                codes = {gap['code'] for gap in input_gaps[oid, cid]['gaps']}
+                code = ('packet_reference_scope_reconfirmation_required' if 'packet_reference_scope_reconfirmation_required' in codes
+                    else UNBOUND if UNBOUND in codes and codes <= {UNBOUND, UNAVAILABLE}
+                    else UNAVAILABLE if codes == {UNAVAILABLE}
+                    else 'packet_fixed_calculation_incomplete' if 'packet_fixed_calculation_incomplete' in codes
                     else 'material_preparation_incomplete')
                 blocked.append(dict(object_id=oid, check_id=cid, code=code,
                     gaps=deepcopy(input_gaps[oid, cid]['gaps'])))

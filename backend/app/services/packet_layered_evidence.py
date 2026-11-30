@@ -480,7 +480,7 @@ def missing_item(snapshot, key, reason):
             '预算到限，未完成' if reason in ('cumulative_input_cap', 'total_token_cap', 'budget_exhausted') else
             '必需材料超出本次容量，未完成' if reason in ('packet_single_object_capacity_blocked', 'input_cap') else
             '计算所需原文字段不完整，待核对' if reason == 'packet_fixed_calculation_incomplete' else
-            '没有取得可作标准的参考原文，未判断' if reason == 'reference_lookup_unavailable' else
+            reference_lookup.UNAVAILABLE_NOTICE if reason == reference_lookup.UNAVAILABLE else
             '资料无法在本次限额内完整发出，未完成' if reason == 'packet_fixed_preflight_capacity' else
             '已达到累计输入或调用次数上限，未完成' if reason == 'packet_fixed_attempt_capacity' else
             '所需材料尚未准备完成，未完成' if reason == 'material_preparation_incomplete' or reason.startswith('narrative_') else reason),
@@ -495,6 +495,20 @@ def missing_item(snapshot, key, reason):
     item.update(provenance(snapshot['packet_v2'], key[1], [], completed=False))
     return item, finding(item)
 
+
+def reference_review_item(snapshot, key, blocked):
+    from app.services.reference_lookup import manual_review_gap
+
+    review = manual_review_gap(blocked)
+    if review is None:
+        return None
+    reason, advice = review
+    item, _ = missing_item(snapshot, key, blocked['code'])
+    item.update(conclusion_code='manual_required', conclusion=LABELS['manual_required'],
+        reason=reason, recommendation=advice, normalized_label='manual_required',
+        adoption_status='adopted', execution_status='host_completed', execution_errors=[],
+        evidence_floor_verdict='需人工', origin='host_reference', clinical_result='manual_required')
+    return item, finding(item)
 
 
 def report_preparation_coverage(coverage):
@@ -528,6 +542,7 @@ def report(snapshot, qualified, findings, missing_reasons=None, metadata=None):
     validate_snapshot(snapshot)
     missing_reasons, metadata = missing_reasons or {}, metadata or {}
     coverage = metadata.get('preparation_coverage')
+    blocked = {(pair['object_id'], pair['check_id']): pair for pair in metadata.get('blocked_pairs', [])}
     from app.services.packet_narrative_preparation import check_quality_warnings
     warnings_by_check = check_quality_warnings((coverage or {}).get('columns',[]))
     items, floor, missing = [], [], []
@@ -541,8 +556,14 @@ def report(snapshot, qualified, findings, missing_reasons=None, metadata=None):
         if key in qualified:
             item, record = deepcopy(qualified[key]), deepcopy(findings[key])
         else:
-            item, record = missing_item(snapshot, key, missing_reasons.get(key, 'result_not_submitted'))
-            missing.append(dict(object_id=oid, check_id=cid))
+            reason = missing_reasons.get(key, 'result_not_submitted')
+            pair = blocked.get(key)
+            review = reference_review_item(snapshot, key, pair) if pair and pair['code'] == reason else None
+            if review is None:
+                item, record = missing_item(snapshot, key, reason)
+                missing.append(dict(object_id=oid, check_id=cid))
+            else:
+                item, record = review
         item.update(object_name=objects[oid].get('name') or oid, object_source_role=objects[oid].get('source_role'),
             check_label=checks[cid]['label'], completion_state='done' if item['adoption_status'] == 'adopted' else 'not_checked')
         if warnings_by_check:
@@ -624,7 +645,8 @@ def validate_saved(saved, snapshot=None):
             raise ValueError('packet_fixed_calculation_pair_invalid')
     for item in saved['items']:
         completed = item['adoption_status'] == 'adopted'
-        policy = provenance(coverage['packet_v2'], item['check_id'], item['basis'], origin=item['origin'], completed=completed)
+        policy = provenance(coverage['packet_v2'], item['check_id'], item['basis'], origin=item['origin'],
+            completed=completed and item['origin'] != 'host_reference')
         if any(item.get(k) != v for k, v in policy.items()):
             raise ValueError('packet_saved_policy_invalid')
         if item['origin'] == 'host_scope':
@@ -645,10 +667,19 @@ def validate_saved(saved, snapshot=None):
                     (item['hard_failures'] or item['format_errors'] or item.get('execution_errors') or item['conclusion_code'] != code
                      or code not in combinations.get(answer_scope(coverage['packet_v2'], raw, combinations), []))):
                 raise ValueError('packet_saved_label_invalid')
-    rebuilt, _ = report(coverage, {k:i for k, i in zip(expected, saved['items']) if i['origin'] != 'host_missing'},
-        {k:f for k, f in zip(expected, saved['evidence_floor']['findings']) if saved['items'][expected.index(k)]['origin'] != 'host_missing'},
-        {k:i['gap_reasons'][0] for k, i in zip(expected, saved['items']) if i['origin'] == 'host_missing'},
-        dict(stop_reason=saved['completion'].get('stop_reason'),preparation_coverage=saved.get('preparation_coverage')))
+    generated = {'host_missing', 'host_reference'}
+    qualified, findings, missing_reasons, reference_pairs = {}, {}, {}, set()
+    for key, item, record in zip(expected, saved['items'], saved['evidence_floor']['findings']):
+        if item['origin'] in generated:
+            missing_reasons[key] = item['gap_reasons'][0]
+            if item['origin'] == 'host_reference':
+                reference_pairs.add(key)
+        else:
+            qualified[key], findings[key] = item, record
+    # Rebuild host review rows only where the saved result actually took that decision.
+    rebuilt, _ = report(coverage, qualified, findings, missing_reasons,
+        dict(stop_reason=saved['completion'].get('stop_reason'), preparation_coverage=saved.get('preparation_coverage'),
+             blocked_pairs=[b for b in saved.get('blocked_pairs', []) if (b['object_id'], b['check_id']) in reference_pairs]))
     if (rebuilt['completion'] != saved['completion'] or rebuilt['items'] != saved['items']
             or rebuilt['evidence_floor'] != saved['evidence_floor'] or rebuilt['overall_verdict'] != saved['overall_verdict']):
         raise ValueError('packet_saved_rebuild_invalid')
@@ -665,7 +696,7 @@ def _general_notice_shown(item):
 def render(saved):
     c = saved['completion']
     lines = [saved['overall_verdict'], f"已完成 {c['resolved_pairs']}/{c['expected_pairs']} 项；"
-        f"模型 {c['model_pairs']}，宿主不适用 {c['host_pairs']}，未完成 {c['uncompleted_pairs']}，主动待人工 {c['clinical_manual_pairs']}",
+        f"模型 {c['model_pairs']}，宿主不适用 {c['host_pairs']}，未完成 {c['uncompleted_pairs']}，待人工 {c['clinical_manual_pairs']}",
         '证据提示不等于临床判断已证实；临床结论待人工审核。']
     from app.services.packet_target_selection import SCHEMA
     selection = (saved.get('preparation_coverage') or {}).get('target_selection') or {}
