@@ -5,10 +5,12 @@ import { JSDOM } from "jsdom";
 import { report } from "./bridge-fixtures.test-support";
 
 const dom = new JSDOM("<html><body></body></html>", { url: "http://localhost/skill-studio/create?entry=record-writing" });
-for (const key of ["window", "document", "navigator", "HTMLElement", "Element", "Node", "MutationObserver", "Event"] as const) {
+for (const key of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "Element", "Node", "NodeFilter",
+  "DocumentFragment", "MutationObserver", "Event", "CustomEvent"] as const) {
   Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true });
 }
-Object.assign(globalThis, { React, self: dom.window, IS_REACT_ACT_ENVIRONMENT: true });
+Object.assign(globalThis, { React, self: dom.window, IS_REACT_ACT_ENVIRONMENT: true,
+  getComputedStyle: dom.window.getComputedStyle.bind(dom.window) });
 function mock(path: string, exports: unknown) {
   const id = require.resolve(path);
   require.cache[id] = { id, filename: id, loaded: true, exports } as never;
@@ -36,6 +38,11 @@ let documentStatus = "running";
 let workspaceResult: ReturnType<typeof report> | undefined;
 let previewUsage: {calls: number; tokens: number} | undefined;
 let failDocumentRead = false;
+let libraryPickerFilters: {authoringBindableOnly?: boolean} | undefined;
+const selectedEncounters = ["A", "B"].map(suffix => ({
+  encounter_id: "synthetic-" + suffix, default_readable_version_id: "version-" + suffix, default_run_ready: true,
+  identifier_summary: [{identifier_type: "medical_record_no", raw_value: "合成" + suffix}],
+}));
 const requests: any[] = [];
 const previewReads: string[] = [];
 mock("@/components/layout/header", { Header: () => null });
@@ -53,10 +60,12 @@ mock("@/components/result-view/SourcePanel", { SourceGroupPanel: ({ ids, refs, r
 mock("@/components/skill-editor/EnhancedFilePicker", { __esModule: true, default: ({open, onConfirm}: any) => open
   ? <button onClick={() => onConfirm([{file: {file_id: "合成参考.pdf", original_name: "合成参考.pdf"}}])}>选合成资料</button>
   : null });
-mock("@/components/skill-editor/LibraryMaterialPicker", { LibraryMaterialPicker: ({open, onSelect}: any) => open
-  ? <><button onClick={() => onSelect({file_id: "synthetic-doc", original_name: "已解析资料.pdf"})}>选试跑文件</button>
-    <button onClick={() => onSelect({file_id: "new-book", original_name: "新表.xlsx"})}>选新表</button></>
-  : null });
+mock("@/components/skill-editor/LibraryMaterialPicker", { LibraryMaterialPicker: ({open, onSelect, authoringBindableOnly}: any) => {
+  if (!open) return null;
+  libraryPickerFilters = {authoringBindableOnly};
+  return <><button onClick={() => onSelect({file_id: "synthetic-doc", original_name: "已解析资料.pdf"})}>选试跑文件</button>
+    <button onClick={() => onSelect({file_id: "new-book", original_name: "新表.xlsx"})}>选新表</button></>;
+} });
 mock("@/components/chat/PatientRecordPicker", {
   PatientRecordPicker: ({ open, onClose, onSelect }: any) => open
     ? <button onClick={() => { onSelect({ encounterId: selectedMaterial.material_id,
@@ -70,6 +79,7 @@ mock("@/lib/api", {
   ApiRequestError: TestApiRequestError,
   listAuthoringForms: async () => ({ items: [], total: 0 }),
   getAuthoringForm: async () => saved,
+  listRunnableEncounters: async () => ({items: selectedEncounters, total: 2, selectable_count: 2}),
   getLibraryFile: async (id: string) => ['synthetic-doc', 'parsed-reference'].includes(id)
     ? {file_id: id, original_name: '已解析资料.pdf', doc_id: 'doc', active_parse_run_id: 'parse',
       active_retrieval_projection_id: 'projection', is_searchable: true, availability_state: 'ready',
@@ -93,7 +103,9 @@ mock("@/lib/api", {
       requests.push(request);
       const candidate = {selection_digest: "scope", original_object_count: 1, page_gaps: [],
         objects: [{item_key: "page-1", pages: [1]}]};
-      if (request.action === "inspect_workflow_material") return {draft: saved, result: candidate};
+      if (request.action === "inspect_workflow_material") return {draft: saved, result: request.payload.encounters
+        ? {selection_digest: "record-scope", original_object_count: 2, page_gaps: [], objects: [{position: 1}, {position: 2}]}
+        : candidate};
       if (request.action === "revision_impact") {
         return {draft: saved, result: {impact_digest: "scope", plan: {message: "本次重新处理全部资料"}}};
       }
@@ -313,7 +325,8 @@ test("明确列出本次无法交付的背景，要求作者修改后才能试�
 
 afterEach(() => { cleanup(); saved = undefined; suggestion = undefined; revisionComplete = undefined;
   materialComplete = undefined; interruptRevision = false; selectedMaterial = material; resultViews = {};
-  packetResults = {}; documentStatus = "running"; workspaceResult = undefined; requests.length = 0; previewReads.length = 0; });
+  packetResults = {}; documentStatus = "running"; workspaceResult = undefined; libraryPickerFilters = undefined;
+  requests.length = 0; previewReads.length = 0; });
 
 test("单文件确认页预填作者写明的三列和每次提供的主资料", async () => {
   const columns = ["项目", "原文写法", "原文位置"];
@@ -425,6 +438,29 @@ test("带附件的逐段草稿确认主 PDF 和试跑范围后可以启动", asy
   assert.deepEqual(requests.at(-1).payload.item_keys, ["page-1"]);
   fireEvent.click(button("开始试跑"));
   await waitFor(() => assert.ok(requests.some(request => request.purpose === "initial")));
+});
+
+test("批量草稿点确定后直接出现确认清单并保存所选的两份上传", async () => {
+  saved = {...base(), workspace: {...base().workspace, adapter_key: "fixed-workflow", materials: {}, shape: null,
+    adapter_view: {kind: "encounter_batch", requirements: {skill_id: "synthetic-skill", version_id: "skill-version"}}}};
+  render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.click(button("选择试用资料"));
+  fireEvent.click(await screen.findByRole("checkbox", {name: "选择病案号 合成A"}));
+  fireEvent.click(screen.getByRole("checkbox", {name: "选择病案号 合成B"}));
+  fireEvent.click(button("确定（2 份）"));
+  const confirm = await screen.findByRole("button", {name: "确认清单"});
+  assert.equal(screen.queryByRole("dialog"), null);
+  assert.equal((button("开始试跑") as HTMLButtonElement).disabled, true);
+  fireEvent.click(confirm);
+  const encounters = selectedEncounters.map(row => ({
+    encounter_id: row.encounter_id, version_id: row.default_readable_version_id,
+  }));
+  await waitFor(() => assert.equal((button("开始试跑") as HTMLButtonElement).disabled, false));
+  assert.deepEqual(requests.map(request => ({action: request.action, payload: request.payload})), [
+    {action: "inspect_workflow_material", payload: {encounters}},
+    {action: "confirm_workflow_material", payload: {encounters, selection_digest: "record-scope", slot: "primary"}},
+  ]);
+  assert.ok(screen.getByText("2 份病历"));
 });
 
 test("先后两步的草稿显示每一步原话，并确认第一步交出的栏目", async () => {
@@ -910,6 +946,7 @@ test("走查 D1/C5：先从资料库选表格，再从表头勾选每项要看�
       checks: [{check_id: "quantity", label: "数量", instruction: text, source_quote: text}]}}};
   render(<NewAuthoringWorkspace initial={saved} />);
   fireEvent.click(button("从资料库选择表格"));
+  assert.equal(libraryPickerFilters?.authoringBindableOnly, true);
   fireEvent.click(button("选试跑文件"));
   await waitFor(() => screen.getByText(/表头：编号、数量、单位/));
   assert.deepEqual(requests.filter(request => request.action === "inspect_material").map(request => request.payload),

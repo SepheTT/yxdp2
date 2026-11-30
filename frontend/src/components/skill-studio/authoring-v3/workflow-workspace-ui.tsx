@@ -226,7 +226,7 @@ function Picker({ open, onClose, onSelect, draft, slot, action }: MaterialPicker
   if (!data.requirements?.skill_id) return <Card className="space-y-2 p-4">
     <p>先确认每份病历执行的技能，再选病历。</p><Button variant="ghost" onClick={close}>返回</Button>
   </Card>;
-  return <RecordPicker open={open} onOpenChange={value => { if (!value) close(); }}
+  return <RecordPicker open={open} closeOnConfirm={false} onOpenChange={value => { if (!value) close(); }}
     skillId={data.requirements.skill_id} value={emptyRecords} max={2}
     onConfirm={records => void inspect({ encounters: records.map(({ encounter_id, version_id }) => ({ encounter_id, version_id })) },
       `${records.length} 份病历`)} />;

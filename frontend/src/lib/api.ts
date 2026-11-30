@@ -8379,7 +8379,7 @@ export type LibraryFile = {
   file_id: string;
   original_name: string;
   file_size_bytes: number;
-  visibility_scope: "system" | "user";
+  visibility_scope: "system" | "shared" | "user";
   owner_user_id: string;
   folder_id: string | null;
   source_channel: string;
