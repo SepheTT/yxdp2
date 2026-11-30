@@ -10,7 +10,6 @@ import io
 import json
 from pathlib import Path
 import tempfile
-import time
 import unittest
 from unittest.mock import patch
 
@@ -81,57 +80,6 @@ def session(current=None, reply="", revision=1, state="ready", active=None):
 
 def envelope(data):
     return {"success": True, "data": data, "error": None}
-
-
-class FakeHTTP:
-    """Contract-shaped responses, assertion on every requested method/path."""
-    base_url = harness.DEFAULT_BASE
-
-    def __init__(self, turns=None, failure=None, cleanup_failure=False):
-        self.calls = []
-        self.turns = turns or [session(candidate(), "已生成候选。")]
-        self.failure = failure
-        self.cleanup_failure = cleanup_failure
-        self.current = session(revision=0)
-        self.turn_count = 0
-        self.create_count = 0
-        self.request_ids = {}
-
-    def request(self, method, path, payload=None, timeout=30):
-        self.calls.append((method, path, deepcopy(payload), timeout))
-        assert harness.allowed_request(method, path), (method, path)
-        if path == "/skills/runtime-capability-catalog":
-            return envelope(deepcopy(CATALOG))
-        if method == "POST" and path == "/general-authoring/sessions":
-            assert payload["object_type"] in {"skill", "workflow"}
-            assert payload["operation"] == "create"
-            assert payload["resources"] == []
-            if payload["request_id"] not in self.request_ids:
-                self.create_count += 1
-                self.request_ids[payload["request_id"]] = True
-                self.current = session(revision=0)
-            return envelope(deepcopy(self.current))
-        if path.endswith("/turns"):
-            assert payload["expected_revision"] == 0
-            self.turn_count += 1
-            self.current = session(revision=0, state="modifying", active={"turn_id": payload["turn_id"], "state": "running"})
-            if self.failure:
-                raise self.failure
-            self.current = deepcopy(self.turns[min(self.turn_count - 1, len(self.turns) - 1)])
-            return envelope(deepcopy(self.current))
-        if method == "GET":
-            return envelope(deepcopy(self.current))
-        if path.endswith("/cancel"):
-            self.current["active_turn"]["state"] = "cancelled"
-            self.current["state"] = "ready"
-            return envelope(deepcopy(self.current))
-        if path.endswith("/discard"):
-            assert payload["expected_revision"] == self.current["revision"]
-            if self.cleanup_failure:
-                raise harness.APIError(503)
-            self.current = {**self.current, "current": None, "state": "discarded"}
-            return envelope(deepcopy(self.current))
-        raise AssertionError((method, path))
 
 
 class ScoringTests(unittest.TestCase):
@@ -438,274 +386,80 @@ class ScoringTests(unittest.TestCase):
             self.assertTrue(scored["needs_human"])
 
 
-class RunnerTests(unittest.TestCase):
+def saved_run(directory, recorded, *, scoring_session=None, error=None):
+    """A saved public run as the retired live mode left it: one transcript and one result row."""
+    directory = Path(directory)
+    (directory / "transcripts").mkdir(parents=True, exist_ok=True)
+    if not (directory / "manifest.json").exists():
+        harness.write_json(directory / "manifest.json", {"profile": {}})
+    iid = harness.item_id(recorded)
+    trace_rel = f"transcripts/{iid}.json"
+    harness.write_json(directory / trace_rel, {"item": recorded, "http": [], "scoring_session": scoring_session})
+    scored = harness.score_item(recorded, scoring_session or {}, {})
+    scored.pop("reply", None)
+    if error:
+        scored.update(automatic_pass=False, overall="fail")
+    row = {"item_id": iid, "item_sha256": harness.digest(recorded), "expected_card": recorded["expected_card"], "variant": recorded["variant"],
+           "transcript_path": trace_rel, "error": error, "cleanup_error": None, **scored}
+    with (directory / "results.jsonl").open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+class ReplayTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="assistant-eval-offline-")
         self.addCleanup(self.tmp.cleanup)
-        self.output = Path(self.tmp.name).resolve()
+        self.output = Path(self.tmp.name).resolve() / "saved"
+        self.output.mkdir()
+        self.replay = Path(self.tmp.name).resolve() / "replay"
         # Any accidental live request from these tests fails immediately.
         self.network = patch("urllib.request.OpenerDirector.open", side_effect=AssertionError("Live HTTP prohibited"))
         self.network.start()
         self.addCleanup(self.network.stop)
 
-    def run_fake(self, api, items=None, **kwargs):
-        original_guard = harness.validate_output_dir
+    def _write_set(self, items):
+        path = Path(self.tmp.name) / "fixture-set.json"
+        harness.write_json(path, items)
+        return path
 
-        def fixture_guard(path):
-            resolved = Path(path).resolve()
-            # Offline FakeHTTP fixtures may use a worktree-local TMPDIR. Keep
-            # the real guard for symlink escapes and all other destinations.
-            if resolved == self.output or self.output in resolved.parents:
-                return resolved
-            return original_guard(path)
-
-        with patch("builtins.print"), patch.object(harness, "validate_output_dir", side_effect=fixture_guard):
-            return harness.run_evaluation(api, items or [item()], self.output, **kwargs)
-
-    def test_replay_preserves_transport_failure_and_never_authenticates(self):
-        self.run_fake(FakeHTTP(failure=TimeoutError("fake timeout")))
-        output = self.output.parent / (self.output.name + "-replay")
-        self.addCleanup(lambda: __import__('shutil').rmtree(output, ignore_errors=True))
-        with patch.object(harness.HTTPAPI, "authenticate", side_effect=AssertionError("No auth")), patch.object(harness.HTTPAPI, "request", side_effect=AssertionError("No HTTP")):
-            self.assertEqual(harness.main(["--replay-dir", str(self.output), "--output-dir", str(output),
-                                          "--acceptance-set", str(self._write_set())]), 0)
-        rows = harness.read_results(output / "results.jsonl")
+    def test_replay_preserves_transport_failure(self):
+        saved_run(self.output, item(), error="TimeoutError")
+        with patch("builtins.print"):
+            self.assertEqual(harness.main(["--replay-dir", str(self.output), "--output-dir", str(self.replay),
+                                          "--acceptance-set", str(self._write_set([item()]))]), 0)
+        rows = harness.read_results(self.replay / "results.jsonl")
         self.assertEqual(rows[0]["error"], "TimeoutError")
         self.assertFalse(rows[0]["automatic_pass"])
 
-    def _write_set(self):
-        path = self.output / "fixture-set.json"
-        harness.write_json(path, [item()])
-        return path
-
-    def test_live_mode_is_retired_and_never_authenticates(self):
-        # /general-authoring/sessions was removed with the old flow editor (retire Batch 2).
-        with patch.object(harness, "HTTPAPI", side_effect=AssertionError("must not authenticate")), \
-                patch("sys.stdout", new_callable=io.StringIO) as out:
-            self.assertEqual(harness.main(["--output-dir", str(self.output / "live")]), 2)
-        self.assertIn("Live evaluation retired", out.getvalue())
+    def test_live_mode_is_gone_and_replay_dir_is_required(self):
+        # /general-authoring/sessions was removed with the old flow editor; only offline replay remains.
+        self.assertFalse(hasattr(harness, "HTTPAPI"))
+        with patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
+            harness.main(["--output-dir", str(self.replay)])
 
     def test_replay_identity_and_path_guards(self):
-        self.run_fake(FakeHTTP())
-        output = self.output.parent / (self.output.name + "-replay")
+        saved_run(self.output, item(), scoring_session=session(candidate(), "好的"))
         with self.assertRaisesRegex(ValueError, "separate"):
             harness.replay_evaluation(self.output, self.output, [item()])
         with self.assertRaisesRegex(ValueError, "acceptance set"):
-            harness.replay_evaluation(self.output, output, [item(utterance="changed")])
+            harness.replay_evaluation(self.output, self.replay, [item(utterance="changed")])
         rows = harness.read_results(self.output / "results.jsonl")
         rows[0]["transcript_path"] = "../escaped.json"
         (self.output / "results.jsonl").write_text(json.dumps(rows[0]) + "\n")
         with self.assertRaisesRegex(ValueError, "escapes"):
-            harness.replay_evaluation(self.output, output, [item()])
+            harness.replay_evaluation(self.output, self.replay, [item()])
 
-    def test_batch_session_type_and_replay_annotation_audit(self):
+    def test_replay_annotation_audit(self):
         old = item("批量检查一批病历")
-        api = FakeHTTP(turns=[session(None, "新需求批量入口尚未接线，可先建单份检查。")])
-        self.run_fake(api, [old])
-        payload = next(payload for method, path, payload, _ in api.calls if path == "/general-authoring/sessions")
-        self.assertEqual(payload["object_type"], "workflow")
+        saved_run(self.output, old, scoring_session=session(None, "新需求批量入口尚未接线，可先建单份检查。"))
         updated = {**old, "batch_expectation": {"mode": "manual_or_batch"}, "should_clarify": True}
-        output = self.output.parent / (self.output.name + "-replay")
-        self.addCleanup(lambda: __import__('shutil').rmtree(output, ignore_errors=True))
-        with patch.object(harness.HTTPAPI, "request", side_effect=AssertionError("No HTTP")):
-            rows = harness.replay_evaluation(self.output, output, [updated])
+        with patch("builtins.print"):
+            rows = harness.replay_evaluation(self.output, self.replay, [updated])
         self.assertEqual(rows[0]["item_sha256"], harness.digest(old))
         self.assertEqual(rows[0]["scoring_item_sha256"], harness.digest(updated))
         self.assertEqual(set(rows[0]["annotation_changes"]), {"batch_expectation", "should_clarify"})
         with self.assertRaisesRegex(ValueError, "acceptance set"):
-            harness.replay_evaluation(self.output, output, [{**updated, "utterance": "another request"}])
-
-    def test_resume_limit_and_never_applies(self):
-        api = FakeHTTP()
-        items = [item(variant=v) for v in "abcd"]
-        first = self.run_fake(api, items, limit=2)
-        self.assertEqual(len(first), 2)
-        self.assertEqual(api.turn_count, 2)
-        rows = self.run_fake(api, items, limit=1)
-        self.assertEqual([r["item_id"] for r in rows], ["P01-a", "P01-b", "P01-c"])
-        self.assertEqual(api.turn_count, 3)
-        self.assertEqual(api.create_count, 3)
-        self.assertEqual(sum(path.endswith("/discard") for _, path, _, _ in api.calls), 3)
-        self.assertFalse(any("/apply" in path or "/publish" in path or path == "/skills" for _, path, _, _ in api.calls))
-        self.assertEqual(api.current["state"], "discarded")
-        trace = json.loads((self.output / "transcripts/P01-a.json").read_text())
-        self.assertEqual(trace["scoring_session"]["current"], candidate())
-        self.assertTrue(rows[0]["candidate_present"])
-        self.assertIn("evaluation_seconds", rows[0]["timing"])
-        scorecard = (self.output / "scorecard.md").read_text()
-        for title in ["按卡片", "按问法", "按检查", "最差题目"]:
-            self.assertIn(title, scorecard)
-        before = len(api.calls)
-        self.run_fake(api, items, limit=0)
-        self.assertEqual(len(api.calls), before)
-
-    def test_timeout_cancels_then_discards_and_records_error(self):
-        api = FakeHTTP(failure=TimeoutError("fake timeout"))
-        rows = self.run_fake(api)
-        self.assertEqual(rows[0]["error"], "TimeoutError")
-        self.assertEqual(rows[0]["overall"], "fail")
-        self.assertEqual(rows[0]["cleanup_state"], "discarded")
-        paths = [p for _, p, _, _ in api.calls]
-        self.assertLess(next(i for i, p in enumerate(paths) if p.endswith("/cancel")),
-                        next(i for i, p in enumerate(paths) if p.endswith("/discard")))
-
-    def test_hard_item_timeout_with_slow_fake_http(self):
-        class SlowTurn(FakeHTTP):
-            def request(self, method, path, payload=None, timeout=30):
-                if path.endswith("/turns"):
-                    self.current = session(revision=0, state="modifying", active={"turn_id": payload["turn_id"], "state": "running"})
-                    time.sleep(0.2)
-                return super().request(method, path, payload, timeout)
-        rows = self.run_fake(SlowTurn(), item_timeout=0.02)
-        self.assertEqual(rows[0]["error"], "TimeoutError")
-        self.assertEqual(rows[0]["cleanup_state"], "discarded")
-        self.assertLess(rows[0]["timing"]["evaluation_seconds"], 0.15)
-
-    def test_cleanup_revision_race_retries_once(self):
-        class Race(FakeHTTP):
-            def request(self, method, path, payload=None, timeout=30):
-                if path.endswith("/discard") and not hasattr(self, "raced"):
-                    self.raced = True
-                    self.current["revision"] += 1
-                    raise harness.APIError(409, {"detail": "revision_conflict"})
-                return super().request(method, path, payload, timeout)
-        rows = self.run_fake(Race())
-        self.assertEqual(rows[0]["cleanup_state"], "discarded")
-        self.assertIsNone(rows[0]["cleanup_error"])
-
-    def test_404_access_denied_is_not_reported_as_discarded(self):
-        class Denied(FakeHTTP):
-            def request(self, method, path, payload=None, timeout=30):
-                if method == "GET" and "/sessions/" in path:
-                    raise harness.APIError(404, {"detail": "resource_access_denied"})
-                return super().request(method, path, payload, timeout)
-        rows = self.run_fake(Denied())
-        self.assertTrue(rows[0]["cleanup_error"])
-        self.assertTrue((self.output / "pending.json").exists())
-
-    def test_cleanup_failure_stops_batch_and_resume_recovers_before_skip(self):
-        api = FakeHTTP(cleanup_failure=True)
-        items = [item(variant=v) for v in "ab"]
-        rows = self.run_fake(api, items)
-        self.assertEqual(len(rows), 1)
-        self.assertTrue(rows[0]["cleanup_error"])
-        self.assertTrue((self.output / "pending.json").exists())
-        api.cleanup_failure = False
-        prior_calls = len(api.calls)
-        rows = self.run_fake(api, items)
-        self.assertEqual(len(rows), 2)
-        self.assertFalse((self.output / "pending.json").exists())
-        self.assertEqual(api.calls[prior_calls][0], "GET")
-        self.assertEqual(api.calls[prior_calls + 1][1], "/general-authoring/sessions/gas_fake/discard")
-        self.assertEqual(api.turn_count, 2)
-
-    def test_lost_create_response_recovers_idempotently_without_turn(self):
-        class LostCreate(FakeHTTP):
-            def request(self, method, path, payload=None, timeout=30):
-                result = super().request(method, path, payload, timeout)
-                if path == "/general-authoring/sessions" and not hasattr(self, "lost_once"):
-                    self.lost_once = True
-                    raise TimeoutError()
-                return result
-        api = LostCreate()
-        rows = self.run_fake(api)
-        self.assertEqual(api.create_count, 1)
-        self.assertEqual(api.turn_count, 0)
-        self.assertEqual(rows[0]["cleanup_state"], "discarded")
-
-    def test_server_failed_turn_not_assistant_success(self):
-        api = FakeHTTP(turns=[session(active={"state": "failed", "reason_code": "candidate_invalid"})])
-        rows = self.run_fake(api)
-        self.assertEqual(rows[0]["error"], "candidate_invalid")
-        self.assertFalse(rows[0]["automatic_pass"])
-        self.assertEqual(rows[0]["checks"]["clarify"]["status"], "needs_human")
-
-    def test_resume_rejects_changed_set_and_partial_json(self):
-        self.run_fake(FakeHTTP())
-        with self.assertRaisesRegex(ValueError, "manifest mismatch"):
-            self.run_fake(FakeHTTP(), [item(utterance="changed")])
-        with (self.output / "results.jsonl").open("a") as file:
-            file.write('{"item_id":')
-        api = FakeHTTP()
-        with self.assertRaises(json.JSONDecodeError):
-            self.run_fake(api)
-        self.assertEqual(api.calls, [])
-
-    def test_catalog_failure_does_not_create_session(self):
-        class CatalogFailure(FakeHTTP):
-            def request(self, *args, **kwargs):
-                self.calls.append(args)
-                raise harness.APIError(503)
-        api = CatalogFailure()
-        rows = self.run_fake(api)
-        self.assertEqual(len(api.calls), 1)
-        self.assertEqual(rows[0]["cleanup_state"], "not_created")
-        self.assertEqual(rows[0]["overall"], "fail")
-
-    def test_output_guard_resolves_symlinks(self):
-        with self.assertRaisesRegex(ValueError, "outside"):
-            harness.validate_output_dir(harness.ROOT / "storage/eval")
-        link = self.output / "repo-link"
-        link.symlink_to(harness.ROOT, target_is_directory=True)
-        with self.assertRaisesRegex(ValueError, "outside"):
-            harness.validate_output_dir(link / "eval")
-        (self.output / "transcripts").symlink_to(harness.ROOT, target_is_directory=True)
-        api = FakeHTTP()
-        with self.assertRaisesRegex(ValueError, "outside"):
-            self.run_fake(api)
-        self.assertEqual(api.calls, [])
-
-
-class TransportTests(unittest.TestCase):
-    def test_http_allowlist_blocks_apply_publish_and_skill_create(self):
-        opener = unittest.mock.Mock()
-        api = harness.HTTPAPI(token="fake-token", opener=opener)
-        for method, path in [("POST", "/general-authoring/sessions/gas_fake/apply"),
-                             ("POST", "/skills"), ("POST", "/skills/id/publish"),
-                             ("PUT", "/general-authoring/sessions/gas_fake/candidate"),
-                             ("GET", "https://example.invalid")]:
-            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "allowlist"):
-                api.request(method, path)
-        opener.open.assert_not_called()
-
-    def test_transport_json_envelope_bearer_and_timeout(self):
-        class Opener:
-            def open(self, request, timeout):
-                self.request, self.timeout = request, timeout
-                return io.BytesIO(json.dumps(envelope(session())).encode())
-        opener = Opener()
-        api = harness.HTTPAPI(token="fake-token", opener=opener)
-        result = api.request("POST", "/general-authoring/sessions", {"description": "测试"}, timeout=7)
-        self.assertEqual(result["data"]["session_id"], "gas_fake")
-        self.assertEqual(opener.request.get_header("Authorization"), "Bearer fake-token")
-        self.assertEqual(opener.timeout, 7)
-        self.assertEqual(json.loads(opener.request.data), {"description": "测试"})
-
-    def test_login_environment_and_token_precedence(self):
-        api = harness.HTTPAPI()
-        with patch.object(api, "request", side_effect=[envelope({"token": "fake-login-token"}),
-                                                        envelope({"user_id": "fixture", "role": "member", "access_profile": "standard"})]) as request:
-            profile = api.authenticate({"STUDIO_USER": "fixture", "STUDIO_PASS": "fake-password"})
-        self.assertEqual(api.token, "fake-login-token")
-        self.assertEqual(request.call_args_list[0].args[:2], ("POST", "/auth/login"))
-        self.assertNotIn("token", profile)
-        self.assertNotIn("user_id", profile)
-        with patch.object(api, "request", return_value=envelope({"user_id": "fixture", "role": "member"})) as request:
-            api.authenticate({"EVAL_TOKEN": "preferred", "STUDIO_USER": "fixture", "STUDIO_PASS": "unused"})
-        self.assertEqual(api.token, "preferred")
-        self.assertEqual(request.call_count, 1)
-        self.assertEqual(request.call_args.args[:2], ("GET", "/auth/me"))
-        with self.assertRaises(ValueError):
-            api.authenticate({})
-
-    def test_redirect_handler_never_forwards_authorization(self):
-        self.assertIsNone(harness.NoRedirect().redirect_request(None, None, 302, "", {}, "https://example.invalid"))
-
-    def test_deadline_is_hard_and_restores_signal(self):
-        prior = harness.signal.getsignal(harness.signal.SIGALRM)
-        with self.assertRaises(TimeoutError), harness.deadline(0.01):
-            time.sleep(0.1)
-        self.assertEqual(harness.signal.getsignal(harness.signal.SIGALRM), prior)
+            harness.replay_evaluation(self.output, self.replay, [{**updated, "utterance": "another request"}])
 
 
 if __name__ == "__main__":

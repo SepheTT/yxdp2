@@ -33,7 +33,7 @@ function open(versionId: string) { window.history.replaceState(null, "", `/skill
 test("an old flow link opens published steps read-only with a way to create anew", async () => {
   render(<WorkflowEditorPage skillId="flow-1" />);
   await waitFor(() => assert.ok(screen.getByText("旧的流程编辑页已停用，已发布的流程照常运行。")));
-  assert.ok(screen.getByText("1. 逐份检查")); assert.ok(screen.getByText("2. 汇总问题"));
+  assert.ok(await screen.findByText("1. 逐份检查")); assert.ok(screen.getByText("2. 汇总问题"));
   assert.equal(screen.queryByText("草稿"), null, "unpublished drafts are not offered");
   assert.equal(screen.getByRole("link", { name: "新建技能" }).getAttribute("href"), "/skill-studio/create");
   assert.equal(screen.getByRole("link", { name: "查看技能详情" }).getAttribute("href"), "/skills/flow-1");

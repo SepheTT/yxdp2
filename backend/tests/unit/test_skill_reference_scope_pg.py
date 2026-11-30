@@ -400,9 +400,8 @@ class ReferenceScopePGTests(unittest.TestCase):
                         self.assertEqual(denied['materials'], {})
                     else:
                         self.assertEqual(denied['materials']['primary']['material_id'], encounter)
-                    legacy = client.put(base + '/assist/trial-rounds', json={'rounds': []})
-                    self.assertEqual(legacy.status_code, 200)
-                    self.assertEqual(legacy.json()['data']['assist'], {'trial_rounds': []})
+                    # The old assistant's trial-rounds route retired with the old form (batch 3).
+                    self.assertEqual(client.put(base + '/assist/trial-rounds', json={'rounds': []}).status_code, 404)
                     for url in (preview, result):
                         response = client.get(url)
                         self.assertIn(response.status_code, (403, 404))

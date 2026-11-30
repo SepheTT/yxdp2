@@ -19,6 +19,7 @@ from sqlalchemy import create_engine, event, text
 from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import get_current_user, get_db
+from tests.support.old_form_freeze import keep_old_form_freeze, lift_old_form_freeze
 from app.api.v1.general_authoring import router
 from app.core import database_pg as db
 from app.core.config import get_settings
@@ -67,6 +68,7 @@ class AuthoringFormPGTests(unittest.TestCase):
         cls._schema_cleaned = True
 
     def setUp(self):
+        lift_old_form_freeze(self)
         self.owner = 'form-owner-' + uuid4().hex
         self.other = 'form-other-' + uuid4().hex
         self.request_id = str(uuid4())
@@ -92,13 +94,20 @@ class AuthoringFormPGTests(unittest.TestCase):
             with self.connection() as conn:
                 yield conn
         app.dependency_overrides[get_db] = connect
-        return TestClient(app, raise_server_exceptions=True)
+        client = TestClient(app, raise_server_exceptions=True)
+        client.test_user = user or self.owner
+        return client
 
     def create(self, form=None, client=None, request_id=None):
-        response = (client or self.client()).post('/api/v1/general-authoring/forms', json={
-            'create_request_id': request_id or self.request_id, 'form': form or {}})
-        self.assertEqual(response.status_code, 200, response.text)
-        return response.json()['data']
+        """A saved old-way draft. New old-way drafts cannot be created any more (retirement batch 3),
+        so the fixture stores it the way it was saved before the gate."""
+        from app.schemas.authoring_form import CreateAuthoringFormRequest
+        request = CreateAuthoringFormRequest.model_validate({'create_request_id': request_id or self.request_id, 'form': form or {}})
+        user = getattr(client, 'test_user', None) or self.owner
+        with self.connection() as conn:
+            from fastapi.encoders import jsonable_encoder
+            return jsonable_encoder(forms.create_form(conn, create_request_id=str(request.create_request_id), form=request.form,
+                                    authoring_flow=request.authoring_flow, user_id=user, _historical=True))
 
     def test_adopt_record_questionnaire_only_updates_the_owner_current_revision(self):
         raw = '  核对登记信息，\r\n保留原始出处。  '
@@ -133,6 +142,44 @@ class AuthoringFormPGTests(unittest.TestCase):
         listing = self.client().get('/api/v1/general-authoring/forms').json()['data']
         self.assertEqual(listing['total'], 1)
 
+    def test_retired_checking_draft_rejects_archive_and_questionnaire_conversion(self):
+        keep_old_form_freeze(self)
+        for operation in ('archive', 'convert'):
+            with self.subTest(operation=operation):
+                draft = self.create({'name': '合成检查', 'creation_intent': {'kind': 'checking'},
+                    'authoring_entry': {'original_text': '检查合成登记信息。', 'route': None}}, request_id=str(uuid4()))
+                path = self.path(draft)
+                client = self.client()
+                before = client.get(path).json()['data']
+                self.assertTrue(before['legacy_authoring_read_only'])
+                revision = draft['revision']
+                with patch('app.services.packet_v2_contract.authoring_bridge_runtime') as approval:
+                    refused = (client.delete(f'{path}?expected_revision={revision}') if operation == 'archive'
+                               else client.post(path + '/record-questionnaire', json={'expected_revision': revision}))
+                    self.assertEqual(refused.status_code, 409, refused.text)
+                    approval.assert_not_called()
+                self.assertEqual(refused.json()['detail']['code'], 'legacy_authoring_read_only')
+                self.assertEqual(client.get(path).json()['data'], before)
+                listing = client.get('/api/v1/general-authoring/forms').json()['data']
+                self.assertIn(draft['form_draft_id'], [item['form_draft_id'] for item in listing['items']])
+
+    def test_workspace_draft_can_still_be_archived(self):
+        keep_old_form_freeze(self)
+        client = self.client()
+        created = client.post('/api/v1/general-authoring/forms/workspaces', json={
+            'create_request_id': str(uuid4()), 'adapter_key': 'table-checking',
+            'form': {'name': '合成表格', 'processing': 'table',
+                     'authoring_entry': {'original_text': '检查合成登记信息。', 'route': 'table'}},
+        })
+        self.assertEqual(created.status_code, 200, created.text)
+        draft = created.json()['data']
+        opened = client.get(self.path(draft)).json()['data']
+        self.assertIn('workspace', opened)
+        self.assertNotIn('legacy_authoring_read_only', opened)
+        archived = client.delete(self.path(draft), params={'expected_revision': opened['revision']})
+        self.assertEqual(archived.status_code, 200, archived.text)
+        self.assertEqual(archived.json()['data']['state'], 'archived')
+
     def test_mistaken_batch_seeds_same_record_draft_and_refuses_the_retired_batch_route(self):
         source = '检查一次住院病历。\n判断单位：一份合成记录。\n检查项：\n1.核对范围甲\n2.核对范围乙\n只列问题和需要人工的项。'
         details = {'purpose': '检查一次住院病历。', 'checks': '检查项：\n1.核对范围甲\n2.核对范围乙',
@@ -155,6 +202,7 @@ class AuthoringFormPGTests(unittest.TestCase):
         self.assertEqual(row['questionnaire']['supplements'][-1]['text'], details['output'])
         self.assertEqual([a['label'] for a in row['questionnaire']['core_questions'][0]['core_answer']['aspects']],
                          ['1.核对范围甲', '2.核对范围乙'])
+        keep_old_form_freeze(self)
         payload = {'expected_revision': row['revision'], 'route': 'batch'}
         self.assertEqual(self.client(self.other).post(path + '/creation-route', json=payload).status_code, 404)
         # Batch drafts retired with the old flow editor (Batch 2); batch work starts in the new workspace.
@@ -268,29 +316,6 @@ class AuthoringFormPGTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200, response.text)
             self.assertNotIn('仅平台生成的资料标题', response.text)
 
-    def test_cached_review_candidates_follow_current_file_access(self):
-        from app.services.authoring_assist_store import save_review
-        visible = self.file(formal=True)
-        revoked = self.file(formal=True)
-        draft = self.create({**EDITABLE, 'purpose': '作者在原文写下的已知指南'})
-        with self.connection() as conn:
-            saved = save_review(conn, form_draft_id=draft['form_draft_id'], user_id=self.owner, revision=0,
-                review=dict(status='done', questions=[dict(key='q')], documents=[dict(name='作者点名的指南',
-                    candidates=[dict(name='仍可读取', file_id=visible), dict(name='隐藏的候选标题', file_id=revoked)])]))
-        path = self.path(draft)
-        before = self.client().get(path)
-        self.assertIn(revoked, before.text)
-        with self.connection() as conn:
-            conn.execute("UPDATE files SET lifecycle_status='archived' WHERE file_id=%s", (revoked,))
-        after = self.client().get(path)
-        choice = self.client().put(path + '/assist/choice', json={
-            'key': 'q', 'choice': 'skip', 'review_at': saved['review']['at']})
-        for response in (after, choice):
-            self.assertEqual(response.status_code, 200, response.text)
-            self.assertNotIn(revoked, response.text)
-            self.assertNotIn('隐藏的候选标题', response.text)
-            self.assertIn(visible, response.text)
-        self.assertIn('作者在原文写下的已知指南', after.text)
 
     def test_adoption_rejects_substantive_archived_or_unavailable_inputs(self):
         source = {'creation_intent': {'kind': 'checking'},
@@ -393,6 +418,7 @@ class AuthoringFormPGTests(unittest.TestCase):
         self.assertEqual(retry['revision'], 1)
 
     def test_unnamed_workflow_roundtrip_keeps_blank_input_and_list_display_name(self):
+        keep_old_form_freeze(self)
         # Old flows can no longer be created; a stored unnamed one is listed and opens read-only.
         from tests.unit.legacy_workflow_fixture import insert_legacy_workflow, legacy_workflow_form
         with self.connection() as conn:
@@ -572,6 +598,7 @@ class AuthoringFormPGTests(unittest.TestCase):
             self.assertEqual(self.client().get('/api/v1/general-authoring/forms?' + query).status_code, 422)
 
     def test_retired_table_entry_reads_legacy_and_rejects_writes(self):
+        keep_old_form_freeze(self)
         client = self.client()
         invalid = client.post('/api/v1/general-authoring/forms', json={
             'create_request_id': str(uuid4()), 'form': {'processing': 'table', 'purpose': '核对数量'}})

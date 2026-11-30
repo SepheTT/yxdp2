@@ -452,6 +452,8 @@ class RecordDecisionPG(TestCase):
                         self.assertIn('[宿主本批只提交]', calls[-1][-1]['content'])
 
     def test_a_text_sync_async_and_host_snapshot_saved_in_example(self):
+        from tests.support.old_form_freeze import lift_old_form_freeze
+        lift_old_form_freeze(self)  # examples are saved on a kept rule-package draft
         from app.services import general_task_service as tasks, authoring_form_service as forms, authoring_examples_service as examples
         from app.schemas.authoring_form import AuthoringFormInput
         from uuid import uuid4

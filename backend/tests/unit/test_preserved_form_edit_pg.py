@@ -151,9 +151,12 @@ class PreservedFormEditPGTests(unittest.TestCase):
         original = self.import_package(name, replace)
         before = self.row(original)
         before_files = bundle_files(before)
-        self.assertEqual(self.editor(original)['editor_kind'], 'form')
-        self.assertEqual(self.editor(original)['editor_url'],
-                         f"/skill-studio/create?skill_id={original['skill_id']}&version_id={original['version_id']}")
+        # The library no longer offers editing an imported body (retirement batch 3); the kept
+        # fork machinery below is reached only with the old-way freeze lifted.
+        self.assertEqual(self.editor(original), {
+            'editor_kind': 'none', 'editor_url': None, 'blocked_reason': 'imported_read_only',
+            'trial_import_version_id': original['version_id'],
+        })
         draft = self.reopen(original)
         head, body = split_prose(before['logic_notes'])
         self.assertTrue(head.startswith('---'))
@@ -180,7 +183,7 @@ class PreservedFormEditPGTests(unittest.TestCase):
         meta = json.loads(after['authoring_meta_json'])
         self.assertEqual(meta['form_source']['preserved_runtime']['version_id'], original['version_id'])
         # The new version reopens through the ordinary form path, still as one prose text.
-        self.assertEqual(self.editor(result)['editor_kind'], 'form')
+        self.assertEqual(self.editor(result)['blocked_reason'], 'legacy_authoring_read_only')
         again = self.reopen(result)
         self.assertEqual(again['form_draft_id'], draft['form_draft_id'])
         self.assertIn('preserved_runtime', again)

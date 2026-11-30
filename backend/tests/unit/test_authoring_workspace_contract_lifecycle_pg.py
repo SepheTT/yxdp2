@@ -33,10 +33,10 @@ from tests.unit.legacy_workflow_fixture import pending_child
 from tests.unit.authoring_workspace_contract_fixtures import CASES, CHAIN_FIRST, CHAIN_SECOND
 from tests.unit import authoring_workspace_contract_pg as pg
 from tests.unit import test_authoring_form_pg as fixture
-from tests.unit.test_decision_authoring import rules
 
 
 class WorkspaceLifecycleContract(unittest.TestCase):
+    OLD_FORM_FREEZE_ASSERTED = True
     setUpClass = classmethod(fixture.AuthoringFormPGTests.setUpClass.__func__)
     tearDownClass = classmethod(fixture.AuthoringFormPGTests.tearDownClass.__func__)
     setUp = fixture.AuthoringFormPGTests.setUp
@@ -60,7 +60,7 @@ class WorkspaceLifecycleContract(unittest.TestCase):
         self.assertEqual((post.status_code, post.json().get('detail')), (409, error), post.text)
 
         # Historical row existed before the retirement gate. The user's
-        # original fields survive GET and a retry of the original create key.
+        # original fields survive GET; every write is refused.
         saved = self.create(request_id=self.request_id)
         with self.connection() as conn:
             conn.execute('UPDATE authoring_form_drafts SET form_json=%s WHERE form_draft_id=%s',
@@ -81,97 +81,44 @@ class WorkspaceLifecycleContract(unittest.TestCase):
             self.assertEqual((response.status_code, response.json().get('detail')), (409, error), response.text)
         self.assertEqual(client.get(path).json()['data'], loaded)
 
-        # The parent is a stored old workflow draft with a pending return context
-        # (old flows can no longer be created). The same form can be updated on that child.
+        # A child of an old flow ("为这一步新建能力") no longer keeps its own editing either.
         with self.connection() as conn:
-            child_draft, parent = pending_child(conn, owner=self.owner, is_admin=False, step_id='synthetic',
+            child_draft, _parent = pending_child(conn, owner=self.owner, is_admin=False, step_id='synthetic',
                 form=AuthoringFormInput(purpose='合成步骤', processing='material'))
-        context = {'child_form_draft_id': child_draft['form_draft_id']}
-        child_path = self.path({'form_draft_id': context['child_form_draft_id']})
-        child = client.get(child_path).json()['data']
+        child = client.get(self.path(child_draft)).json()['data']
+        self.assertTrue(child.get('legacy_authoring_read_only') or child.get('legacy_writing_read_only'))
+        refused = client.put(self.path(child), json={'expected_revision': child['revision'],
+                                                     'form': {**child['form'], 'purpose': '继续写这一步的用途'}})
+        self.assertEqual(refused.status_code, 409, refused.text)
         if raw.get('mode') == 'workflow':
             # An old flow draft keeps its saved state and revision: archiving is refused too.
-            def stored(draft_id):
-                with self.connection() as conn:
-                    return conn.execute('SELECT form_json,state,revision FROM authoring_form_drafts WHERE form_draft_id=%s',
-                                        (draft_id,)).fetchone()
-            before = stored(saved['form_draft_id'])
+            with self.connection() as conn:
+                before = conn.execute('SELECT form_json,state,revision FROM authoring_form_drafts WHERE form_draft_id=%s',
+                                      (saved['form_draft_id'],)).fetchone()
             archived = client.delete(path, params={'expected_revision': loaded['revision']})
             self.assertEqual((archived.status_code, archived.json().get('detail')), (409, error), archived.text)
-            self.assertEqual(stored(saved['form_draft_id']), before)
-            # The pending child still saves as an ability, but never writes itself into the old flow mode.
-            child_before = stored(child['form_draft_id'])
-            refused = client.put(child_path, json={'expected_revision': child['revision'], 'form': form})
-            self.assertEqual((refused.status_code, refused.json().get('detail')), (409, error), refused.text)
-            self.assertEqual(stored(child['form_draft_id']), child_before)
-            kept = client.put(child_path, json={'expected_revision': child['revision'],
-                                                'form': {**child['form'], 'purpose': '继续写这一步的用途'}})
-            self.assertEqual(kept.status_code, 200, kept.text)
-            self.assertEqual(kept.json()['data']['form']['mode'], 'ability')
-            self.assertEqual(kept.json()['data']['form']['purpose'], '继续写这一步的用途')
-            return
-        updated = client.put(child_path, json={'expected_revision': child['revision'], 'form': form})
-        self.assertEqual(updated.status_code, 200, updated.text)
-        self.assertNotIn(facts['code'], client.get(child_path).json()['data'])
-        self.assertEqual(client.get(child_path).json()['data']['form']['processing'], form['processing'])
+            with self.connection() as conn:
+                self.assertEqual(conn.execute('SELECT form_json,state,revision FROM authoring_form_drafts WHERE form_draft_id=%s',
+                                              (saved['form_draft_id'],)).fetchone(), before)
 
-        # A stored child id alone cannot authorize a draft after the parent
-        # leaves the pending workflow path.
-        with self.connection() as conn:
-            # Public PUT clears a client-provided shape receipt. Use the
-            # previously confirmed historical form for the parent-state test.
-            conn.execute('UPDATE authoring_form_drafts SET form_json=%s WHERE form_draft_id=%s',
-                         (Jsonb(form), context['child_form_draft_id']))
-            conn.execute("UPDATE authoring_form_drafts SET state='archived' WHERE form_draft_id=%s",
-                         (parent['form_draft_id'],))
-        child = client.get(child_path).json()['data']
-        self.assertTrue(child[facts['code']])
-        blocked = client.put(child_path, json={'expected_revision': child['revision'], 'form': {}})
-        self.assertEqual((blocked.status_code, blocked.json().get('detail')), (409, error))
-
-    def test_record_check_waiting_draft_resumes_and_imports_its_first_rule_package(self):
+    def test_old_rule_package_and_waiting_drafts_open_read_only(self):
         facts = CASES['record-checking', 'source_row']['09']
         historical_form = AuthoringFormInput.model_validate(facts['form']).model_dump(mode='json')
-        waiting, retired = (self.create(request_id=str(uuid4())) for _ in range(2))
+        waiting, plain = (self.create(request_id=str(uuid4())) for _ in range(2))
         with self.connection() as conn:
-            for saved, assist in ((waiting, {'decision_package_wait': {'revision': 0, 'downloaded': True}}),
-                                  (retired, {})):
+            for saved, assist in ((waiting, {'decision_package_wait': {'revision': 0, 'downloaded': True}}), (plain, {})):
                 conn.execute('UPDATE authoring_form_drafts SET form_json=%s,assist_json=%s WHERE form_draft_id=%s',
                              (Jsonb(historical_form), Jsonb(assist), saved['form_draft_id']))
-
         client = self.client()
-        waiting_path, retired_path = self.path(waiting), self.path(retired)
-        before = client.get(waiting_path).json()['data']
-        self.assertTrue(before['waiting_for_rule_package'])
-        self.assertNotIn(facts['code'], before)
-        self.assertIsNone(before['form'].get('decision'))
-        invalid = client.post(waiting_path + '/decision/import', json={'expected_revision': 0, 'package': {}})
-        self.assertEqual(invalid.status_code, 422, invalid.text)
-        self.assertEqual(client.get(waiting_path).json()['data'], before)
-
-        payload = {'expected_revision': 0, 'package': rules()}
-        imported = client.post(waiting_path + '/decision/import', json=payload)
-        self.assertEqual(imported.status_code, 200, imported.text)
-        after = client.get(waiting_path).json()['data']
-        self.assertEqual(after['revision'], 1)
-        self.assertFalse(after['waiting_for_rule_package'])
-        self.assertNotIn('decision_package_wait', after['assist'])
-        self.assertEqual(after['assist']['decision_package']['revision'], 1)
-        self.assertTrue(after['decision_validation']['valid'])
-        self.assertNotIn(facts['code'], after)
-
-        control = client.get(retired_path).json()['data']
-        self.assertEqual(control['form'], before['form'])
-        self.assertTrue(control[facts['code']])
-        blocked = client.post(retired_path + '/decision/import', json=payload)
-        self.assertEqual((blocked.status_code, blocked.json()['detail']['code']), (409, facts['code']))
-        self.assertEqual(client.get(retired_path).json()['data'], control)
-
-        retained_body = '保留的合成技能正文。'
-        retained = self.create({**historical_form, 'body': retained_body}, request_id=str(uuid4()))
-        retained = client.get(self.path(retained)).json()['data']
-        self.assertEqual(retained['form']['body'], retained_body)
-        self.assertNotIn(facts['code'], retained)
+        for saved in (waiting, plain):
+            loaded = client.get(self.path(saved)).json()['data']
+            self.assertTrue(loaded[facts['code']])
+            self.assertEqual(loaded['form'], historical_form)
+            # The rule-package authoring routes are gone (decision/v1 authoring frozen, user 11-29).
+            self.assertEqual(client.post(self.path(saved) + '/decision/import',
+                                         json={'expected_revision': 0, 'package': {}}).status_code, 404)
+            refused = client.put(self.path(saved), json={'expected_revision': loaded['revision'], 'form': historical_form})
+            self.assertEqual(refused.status_code, 409, refused.text)
 
 
 

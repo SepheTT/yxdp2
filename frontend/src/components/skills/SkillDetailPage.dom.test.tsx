@@ -37,6 +37,7 @@ let recent: any[];
 let failure: Error | null = null;
 let redirects: string[] = [];
 let editorOverride: any = null;
+let importGate: any;
 let batchRetryFailure = false;
 let usageUnavailable = false;
 let usageRecord = false;
@@ -97,6 +98,18 @@ mock("@/lib/api", { ...original,
     editor_url: detail.skill_category === 'workflow' ? `/skill-studio/flow/s?version_id=${v}` : `/skill-studio/create?skill_id=s&version_id=${v}`,
     blocked_reason: null,
   },
+  getDecisionPublishGate: async (skillId: string, versionId: string) => {
+    calls.push(["import-gate", skillId, versionId]); return importGate;
+  },
+  requestSavedVersionPreviewStream: async (skillId: string, versionId: string, payload: object) => {
+    calls.push(["start-import-preview", skillId, versionId, payload]);
+    return new Response("", { headers: { "X-Run-Id": "preview" } });
+  },
+  publishSkillVersion: async (skillId: string, versionId: string) => {
+    calls.push(["publish-import", skillId, versionId]);
+    versions = versions.map(v => ({ ...v, is_published: v.skill_version_id === versionId }));
+    return { status: "published" };
+  },
   listSkillVersions: async () => versions,
   getSkillResources: async (_s: string, id: string) => { calls.push(["resources", id]); return resourceDelay ? resourceDelay(id) : resource(id); },
   listSkillRuns: async (q: any) => { calls.push(["runs", q]); return runDelay ? runDelay(q) : runs(q); },
@@ -145,6 +158,7 @@ function reset() {
   batchRetryFailure = false;
   batchStatus = 'unavailable';
   editorOverride = null;
+  importGate = { ready: true, items: [] };
   params = new URLSearchParams(); role = "admin"; enabled = true; calls = []; redirects = []; resourceDelay = null; runDelay = null; noFiles = false; fileMetadata = false; trialFailure = false; trialArchived = false; trialView = null; previewDelay = null; trialVersion = "v1"; failure = null;
   detail = { skill_id: "s", skill_name: "能力名称", skill_category: "prompt", owner_user_id: "owner", domain_engine: "general", execution_profile: "general_flexible", runnable_version_id: "v1" };
   versions = ["v1", "v2"].map(id => ({ skill_version_id: id, skill_id: "s", version_label: "internal-" + id, published_version_number: Number(id.slice(1)), is_published: id === "v1", snapshot_digest: id, created_at: "2026-10-09", authoring_meta: { form_source: { form_draft_id: "draft" } } }));
@@ -158,6 +172,106 @@ async function mount() {
   assert.ok(screen.getByRole("heading", { name: "能力名称" }));
 }
 async function tab(label: string) { fireEvent.mouseDown(screen.getByRole("tab", { name: label }), { button: 0, ctrlKey: false }); await act(async () => {}); }
+
+function importedDraft() {
+  params.set("version_id", "v2");
+  versions[1] = { ...versions[1], snapshot_digest: null, published_version_number: null, authoring_meta: null };
+  editorOverride = { editor_kind: "none", editor_url: null, blocked_reason: "imported_read_only", trial_import_version_id: "v2" };
+}
+
+test("an imported draft shows the exact-version trial and explains the unmet publish gate", async () => {
+  reset();
+  importedDraft();
+  trialVersion = "v2";
+  previewDelay = async () => ({ run_id: "preview", skill_id: "s", skill_version_id: "v2", run_purpose: "studio_eval",
+    status: "success", output: "合成结果", artifacts: [] });
+  importGate = { ready: false, items: [{ code: "review", passed: false, message: "还需要管理员核对试跑结果" }] };
+  await mount();
+  assert.ok(screen.getByRole("heading", { name: "试跑并发布" }));
+  assert.ok(screen.getByText("还需要管理员核对试跑结果"));
+  assert.ok(screen.getByRole("link", { name: "查看试跑结果" }));
+  assert.equal((screen.getByRole("button", { name: "发布", exact: true }) as HTMLButtonElement).disabled, true);
+  assert.ok(calls.some(call => call.join(":") === "import-gate:s:v2"));
+  assert.equal(screen.queryByRole("link", { name: "继续编辑" }), null);
+});
+
+test("an imported draft can trial its materials and publish after the gate passes", async () => {
+  reset();
+  importedDraft();
+  previewDelay = async () => ({ run_id: "preview", skill_id: "s", skill_version_id: "v2", run_purpose: "studio_eval",
+    status: "success", output: "合成结果", artifacts: [] });
+  await mount();
+  assert.ok(screen.getByText("请使用当前版本完成一次试跑后再发布。"));
+  fireEvent.change(screen.getByLabelText("输入内容"), { target: { value: "合成材料" } });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "开始试跑" })); });
+  assert.deepEqual(calls.find(call => call[0] === "start-import-preview")?.slice(1, 3), ["s", "v2"]);
+  assert.match(screen.getByRole("link", { name: "查看试跑结果" }).getAttribute("href") || "", /\/skills\/s\/trials\/preview\?version_id=v2/);
+  const publish = screen.getByRole("button", { name: "发布", exact: true }) as HTMLButtonElement;
+  assert.equal(publish.disabled, false);
+  await act(async () => { fireEvent.click(publish); });
+  assert.deepEqual(calls.find(call => call[0] === "publish-import"), ["publish-import", "s", "v2"]);
+  assert.ok(screen.getByText("这一版已发布"));
+  assert.equal(screen.queryByRole("heading", { name: "试跑并发布" }), null);
+});
+
+test("the trial section stays hidden for a released version and a managed delivery", async () => {
+  reset();
+  importedDraft();
+  params.set("version_id", "v1");
+  await mount();
+  assert.equal(screen.queryByRole("heading", { name: "试跑并发布" }), null);
+  cleanup();
+  reset();
+  importedDraft();
+  editorOverride = { editor_kind: "none", editor_url: null, blocked_reason: "content_release_managed" };
+  await mount();
+  assert.equal(screen.queryByRole("heading", { name: "试跑并发布" }), null);
+});
+
+test("an imported workflow trials the draft's declared input while the released workflow stays read-only", async () => {
+  reset();
+  importedDraft();
+  detail.skill_category = "workflow";
+  versions[1].compiled_dsl = { format: "general_workflow_v2" };
+  versions[1].input_schema = { fields: [
+    { key: "question", label: "试跑问题", type: "text", required: true },
+    { key: "detailed", label: "展开说明", type: "boolean", required: true },
+  ] };
+  editorOverride = { editor_kind: "workflow_v2", editor_url: "/skill-studio/flow/s?version_id=v2",
+    blocked_reason: null, trial_import_version_id: "v2" };
+  await mount();
+  fireEvent.change(screen.getByLabelText(/试跑问题/), { target: { value: "合成输入" } });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "开始试跑" })); });
+  const trial = calls.find(call => call[0] === "start-import-preview");
+  assert.deepEqual(trial?.slice(1, 3), ["s", "v2"]);
+  assert.deepEqual((trial?.[3] as { inputs?: object })?.inputs, { question: "合成输入", detailed: "false" });
+  cleanup();
+
+  params.set("version_id", "v1");
+  editorOverride = { editor_kind: "workflow_v2", editor_url: "/skill-studio/flow/s?version_id=v1", blocked_reason: null };
+  await mount();
+  assert.ok(screen.getByRole("link", { name: "查看流程步骤" }));
+  assert.equal(screen.queryByRole("heading", { name: "试跑并发布" }), null);
+});
+
+test("an unavailable previous trial allows a new trial", async () => {
+  reset();
+  importedDraft();
+  trialVersion = "v2";
+  previewDelay = async () => { throw new original.ApiRequestError(404, "Preview run not found"); };
+  await mount();
+  assert.ok(screen.getByText("这次试跑已无法查看，请重新试跑。"));
+  fireEvent.change(screen.getByLabelText("输入内容"), { target: { value: "合成材料" } });
+  assert.equal((screen.getByRole("button", { name: "开始试跑" }) as HTMLButtonElement).disabled, false);
+});
+
+test("a legacy edit bookmark for an imported draft opens the exact trial section", async () => {
+  reset();
+  importedDraft();
+  await act(async () => { render(<EditEntry />); });
+  assert.deepEqual(redirects, ["/skills/s?version_id=v2&returnTo=%2Fskills#imported-trial"]);
+});
+
 function select(id: string) { fireEvent.change(screen.getByLabelText("查看的版本"), { target: { value: id } }); }
 async function expandTrialHistory() {
   const disclosure = screen.getByText("发布前试跑", { selector: "summary" }).closest("details")!;
@@ -553,7 +667,7 @@ test("studio has one new ability entry, secondary import and no separate workflo
   reset(); render(<Studio />); await act(async () => {});
   assert.equal(screen.getAllByRole("link", { name: /新建技能/ }).length, 1);
   assert.equal(screen.getByRole("link", { name: /新建技能/ }).getAttribute("href"), "/skill-studio/create?returnTo=%2Fskill-studio");
-  assert.equal(screen.getByRole("link", { name: "用原来的方式创建" }).getAttribute("href"), "/skill-studio/create?entry=legacy");
+  assert.equal(screen.queryByRole("link", { name: "用原来的方式创建" }), null);
   assert.equal(screen.queryByRole("link", { name: "专业模式" }), null);
   assert.equal(screen.queryByRole("link", { name: /创建流程/ }), null);
   assert.equal(screen.getByRole("link", { name: "导入已有能力" }).getAttribute("href"), "/skill-studio/import");

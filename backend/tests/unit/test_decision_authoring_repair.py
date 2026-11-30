@@ -5,7 +5,6 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 from app.schemas.decision import Decision, Fact
-from app.services import decision_authoring_service as service
 from app.services.decision_rules import execute, validate
 from app.services.decision_rules.common import data
 from app.services.decision_runtime_service import DecisionSession, fact_snapshot, recompute_example
@@ -66,10 +65,3 @@ class ChoiceIdentityTests(TestCase):
             changed['inputs'][0]['options'][2]['value']=0.5
             self.assertEqual(recompute_example(old,changed)['result']['calculations']['score'],0.5)
 
-    def test_calculator_uses_id_and_displays_the_correct_condition(self):
-        with patch.object(service,'current'):
-            for key,label in [('trial','临床试验'),('experience','人用经验')]:
-                result=service.calculate(None,form_draft_id='fake',expected_revision=0,user_id='test',
-                    decision=Decision.model_validate(same_score_rules()),facts=dict(evidence=Fact(status='value',value=key)))
-                self.assertEqual(result['scores'][0]['value'],2)
-                self.assertEqual(service.describe_condition(same_score_rules()['calculations'][1]['rows'][key=='experience']['when'],data(same_score_rules())), '证据类型为'+label)

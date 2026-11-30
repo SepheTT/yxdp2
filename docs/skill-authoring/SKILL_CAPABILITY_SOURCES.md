@@ -4,7 +4,7 @@
 
 | 要回答的问题 | 现场事实源 | 推荐查询方式 | 不可用时如何报告 |
 |---|---|---|---|
-| 当前有哪些创建入口 | `backend/app/api/v1/general_authoring.py`、`backend/app/api/v1/general_authoring.py` | 表单创建与专业模式均使用通用能力；读取当前创建 schema 和 brief options | 旧临床产品注册表已退场，不再从旧产品推断平台能力 |
+| 当前有哪些创建入口 | `backend/app/api/v1/general_authoring.py` | 表单创建与专业模式均使用通用能力；读取当前创建 schema 和 brief options | 旧临床产品注册表已退场，不再从旧产品推断平台能力 |
 | 技能支持状态和发布门禁 | `backend/app/services/skill_normalizer/publish_gate.py:validate_skill_publish`、`backend/app/services/patient_record_publish_service.py:encounter_publish_readiness` | 查候选技能的完成合同及病历试跑条件 | 不复用已退场的临床 method 类型和发布白名单 |
 | 可组合的平台能力 | `backend/app/services/runtime_capability_catalog_service.py:build_runtime_capability_catalog` | `GET /api/v1/skills/runtime-capability-catalog` | API 不可用时读取 owner；不推断未验证的能力 |
 | runtime adapter 是否允许 | `backend/app/schemas/skills.py:RuntimeAdapter`、`backend/app/services/skill_service.py:_normalize_runtime_adapter` | 读取声明 allowlist,再检查候选 adapter 的 dispatch/runtime 实现 | 只有声明、没有实现或调用点时报告 `declared_but_not_proven` |
@@ -12,7 +12,7 @@
 | 当前有哪些导入包 | `backend/app/services/skill_package_service.py:get_skill_package`、`backend/app/services/local_skill_package_service.py:import_local_skill_package` | 用 `GET /api/v1/skills/packages/{package_id}` 读取候选包；导入页保留本地与远程通用包导入 | 不提供旧临床方法包导入、导出或试运行 |
 | 当前有哪些 authoring template | `backend/app/services/material_blocks/templates.py`、`backend/app/services/authoring_form_service.py` | 读取现行模板注册和创建预设；不再读取旧技能播种模板目录 | 当前实例库存仍需 API/权限验证 |
 | 当前有哪些知识文档及 skill 绑定 | `backend/app/services/kb_service.py:list_kb_documents`、`backend/app/services/kb_service.py:get_selectable_kb`、`backend/app/services/kb_service.py:list_skill_bindings`、`backend/app/api/v1/kb.py` | `GET /api/v1/kb/documents`、`GET /api/v1/skills/{skill_id}/kb-selectable`、`GET /api/v1/skills/{skill_id}/kb-bindings` | 文档列表需 admin;binding API 受 `feature_kb_flex_binding` 控制,关闭时 404;分别报告权限、flag 与服务状态 |
-| 创建、预览和草稿路径 | `backend/app/api/v1/general_authoring.py`、`backend/app/api/v1/general_authoring.py` | `GET /api/v1/general-authoring/brief-options`、`POST /api/v1/general-authoring/forms/workspaces` | 服务或权限不可用时报环境不可用；不声称已创建、试跑或发布 |
+| 创建、预览和草稿路径 | `backend/app/api/v1/general_authoring.py` | `POST /api/v1/general-authoring/forms/workspaces`、`POST /api/v1/general-authoring/forms/{form_draft_id}/workspace/actions`、`GET /api/v1/general-authoring/forms/{form_draft_id}` | 服务或权限不可用时报环境不可用；不声称已创建、试跑或发布 |
 | 输入与结果 surface | `backend/app/services/launch_contract_service.py:infer_launch_contract`、`backend/app/services/launch_contract_service.py:validate_launch_contract`;候选 package 的 `launch_contract.json` | 对候选主轨读取并验证当前 launch contract | contract 缺失或校验失败时报告接线缺口,不得从 example 推断 |
 | 病历技能输入、试跑和发布 | `backend/app/services/patient_record_publish_service.py:has_encounter_input`、`backend/app/services/patient_record_publish_service.py:encounter_publish_readiness` | 从通用技能的 encounter 输入和当前试跑记录核验发布条件 | 与已删除的旧病历质控执行轨无关 |
 | 现有 family-specific authoring / harness 指南 | `docs/skill-authoring/README.md`、`docs/skill-authoring/CAPABILITIES.md` | 先选定 family,再读取匹配的专项指南并回查其中代码 owner | 文档状态不得替代实时 owner;锚点失效时报告 `stale_documentation` |

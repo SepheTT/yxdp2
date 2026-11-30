@@ -443,26 +443,6 @@ class ManagedWorkflowPG(unittest.TestCase):
                         user_id=approver, is_admin=True, workspace_review_run_id=run_id)
             self.assertEqual(self.pointer(conn), version_id)
 
-    def test_legacy_prompt_preview_rejects_private_step_before_runtime(self):
-        import asyncio
-        from contextlib import nullcontext
-        from fastapi import HTTPException
-        from app.api.v1 import skill_test
-
-        with self.connection() as conn:
-            _, child_id, child_version = self.version(conn)
-            conn.execute("UPDATE skill_versions SET bundle_root_path='synthetic-bundle' WHERE skill_version_id=%s",
-                         (child_version,))
-            request = skill_test.TestPromptRequest(prompt_template='合成输入', skill_id=child_id,
-                skill_version_id=child_version, runtime_mode='deep_agent')
-            with patch.object(skill_test, 'get_conn', return_value=nullcontext(conn)), \
-                    patch.object(skill_test, '_acquire_test_slot', return_value=True), \
-                    patch.object(skill_test, '_release_test_slot') as release, \
-                    self.assertRaises(HTTPException) as rejected:
-                asyncio.run(skill_test.api_test_prompt(request, user_id=self.user))
-            self.assertEqual(rejected.exception.status_code, 404)
-            release.assert_called_once_with(self.user)
-
     def test_packet_transport_admits_frozen_output_and_stops_at_parent_total(self):
         from contextlib import nullcontext
         from dataclasses import replace

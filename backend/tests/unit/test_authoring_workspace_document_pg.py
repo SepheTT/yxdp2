@@ -114,29 +114,33 @@ class DocumentWorkspacePG(unittest.TestCase):
             with self.subTest(label):
                 self.assertFalse(document.retires_form({'processing': 'material', **form}, assist=assist))
 
-    def test_old_single_file_version_reopens_read_only_and_the_general_entry_still_saves(self):
+    def test_old_single_file_version_stays_read_only_and_no_old_entry_opens(self):
         from app.services import authoring_form_service as forms
+        from tests.support.old_form_freeze import keep_old_form_freeze
 
         draft = fixture.FormCompilePGTests.create(self)
         prepared = fixture.FormCompilePGTests.prepare(self, draft)
         result = fixture.FormCompilePGTests.generate(self, draft, prepared)
+        keep_old_form_freeze(self)
         with self.connection() as conn:
             # The workflow that asked for this step is gone: the draft is an ordinary old single-file draft.
             conn.execute("UPDATE authoring_form_drafts SET state='archived' WHERE owner_user_id=%s "
                          "AND form_json->>'mode'='workflow'", (self.user,))
+            # Its version runs as published and opens its saved draft read-only (retirement batch 3).
             reopened = forms.reopen_version_form(conn, skill_id=result['skill_id'], version_id=result['version_id'],
                 create_request_id=str(uuid4()), user_id=self.user, is_admin=True)
             self.assertTrue(reopened['legacy_authoring_read_only'])
-            self.assertEqual(reopened['form']['purpose'], draft['form']['purpose'])
+            self.assertEqual(reopened['form_draft_id'], draft['form_draft_id'])
             loaded = forms.get_form(conn, form_draft_id=draft['form_draft_id'], user_id=self.user, is_admin=True)
             self.assertTrue(loaded['legacy_authoring_read_only'])
+            self.assertEqual(loaded['form']['purpose'], draft['form']['purpose'])
             with self.assertRaisesRegex(forms.AuthoringFormError, 'legacy_authoring_read_only'):
                 forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=loaded['revision'],
                                   form=AuthoringFormInput(**loaded['form']), user_id=self.user, is_admin=True)
-            # "带上原话去创建" still opens the old entry for work the new workspace hands back.
-            pending = forms.create_form(conn, create_request_id=str(uuid4()), user_id=self.user, is_admin=True,
-                form=AuthoringFormInput(authoring_entry=AuthoringEntry(original_text='分三步处理。', route=None)))
-            self.assertNotIn('legacy_authoring_read_only', pending)
+            # "带上原话去创建" into the old entry is gone too: 新建技能 is the only entry.
+            with self.assertRaisesRegex(forms.AuthoringFormError, 'legacy_authoring_read_only'):
+                forms.create_form(conn, create_request_id=str(uuid4()), user_id=self.user, is_admin=True,
+                    form=AuthoringFormInput(authoring_entry=AuthoringEntry(original_text='分三步处理。', route=None)))
 
     def test_workspace_trial_binds_delivers_and_reads_exact_sources(self):
         async def start(conn, root, draft):

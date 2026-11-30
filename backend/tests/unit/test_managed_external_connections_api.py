@@ -85,15 +85,6 @@ class RouterSurfaceTests(unittest.TestCase):
             deletable, {"/managed-external-connections/{connection_id}/operations/{operation_id}"}
         )
 
-    def test_catalog_endpoint_is_member_visible(self):
-        from app.api.v1 import general_authoring
-
-        route = next(
-            item
-            for item in general_authoring.router.routes
-            if item.path == "/general-authoring/external-operation-catalog"
-        )
-        self.assertEqual(route_min_role(route), "member")
 
 
 class ErrorMappingTests(unittest.TestCase):

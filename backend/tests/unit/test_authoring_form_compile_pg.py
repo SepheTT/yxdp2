@@ -1,6 +1,7 @@
 """Real isolated PG/Redis + formal create/submit/apply; checks model is a stub."""
 from tests.support import test_env  # noqa: F401
 from tests.support.shape_gate import lift_shape_gate
+from tests.support.old_form_freeze import lift_old_form_freeze
 
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
@@ -38,6 +39,7 @@ class FormCompilePGTests(unittest.TestCase):
 
     def setUp(self):
         lift_shape_gate(self)
+        lift_old_form_freeze(self)
         self.user = 'form-compile-' + uuid4().hex
         self.store = GeneralAuthoringDraftStore(redis.Redis.from_url(os.environ['REDIS_URL'], decode_responses=True))
         self.settings = replace(get_settings(), feature_general_engine=True, feature_general_workflow_v2=True,
@@ -112,11 +114,8 @@ class FormCompilePGTests(unittest.TestCase):
         self.assertEqual(start[1]['label'], '医保疑点')
         from app.services.capability_library_service import form_version_source
         with self.connection() as conn:
-            args = dict(skill_id=result['skill_id'], version=version, user_id=self.user, is_admin=True)
             source = form_version_source(version)
-            self.assertTrue(forms.can_restore_saved_form_version(conn, source=source, **args))
-            self.assertFalse(forms.can_restore_saved_form_version(
-                conn, source={**source, 'source_revision': 999}, **args))
+            self.assertEqual(source['form_draft_id'], draft['form_draft_id'])
             reopened = forms.reopen_version_form(conn, skill_id=result['skill_id'], version_id=result['version_id'],
                 create_request_id=str(uuid4()), user_id=self.user, is_admin=True)
         self.assertEqual(reopened['form']['focus_scope_label'], '医保疑点')
@@ -137,9 +136,6 @@ class FormCompilePGTests(unittest.TestCase):
         self.assertTrue(self.row(result)['is_published'])
 
     def test_material_generate_apply_and_repeat(self):
-        with self.connection() as conn, self.assertRaisesRegex(forms.AuthoringFormError, 'legacy_authoring_read_only'):
-            forms.create_form(conn, create_request_id=str(uuid4()), form=AuthoringFormInput(purpose='用途'),
-                              user_id=self.user, is_admin=True)
         draft = self.create()
         prepared = self.prepare(draft)
         self.assertFalse(prepared['issues'], prepared)
@@ -1099,48 +1095,3 @@ class FormCompilePGTests(unittest.TestCase):
             prepared = self.prepare(draft)
             self.assertEqual(prepared['issues'], [])
 
-    def test_document_prepare_generate_reload_and_revise_derive_exact_section_entry(self):
-        from app.services import document_section_organize as sections
-        fid = self.asset('document.md', '原文条目'.encode())
-        with self.connection() as conn:
-            conn.execute('''INSERT INTO kb_documents(doc_id,source_file_id,doc_title,doc_type,source_channel,
-                owner_user_id,index_status,is_searchable,created_at,upload_status,parse_status)
-                VALUES(%s,%s,'document','guideline','library_upload',%s,'success',true,'test','success','success')''',
-                (str(uuid4()), fid, self.user))
-            f = AuthoringFormInput(name='文档整理', purpose='逐段摘录', input='下方绑定文档',
-                output='栏目：条目、内容、出处。', processing='document', basis_file_ids=[fid])
-            with self.assertRaisesRegex(forms.AuthoringFormError, 'legacy_authoring_read_only'):
-                forms.create_form(conn, create_request_id=str(uuid4()), form=f, user_id=self.user, is_admin=True)
-        draft = self.create_input(f)
-        prepared = self.prepare(draft)
-        self.assertFalse(prepared['issues'])
-        first = self.generate(draft, prepared)
-        entry = first['document_batch_entry']
-        self.assertEqual((first['editor_kind'], entry['editor_kind']), ('form', 'workflow_v2'))
-        child = self.row(first)
-        self.assertEqual(json.loads(child['authoring_meta_json'])['document_batch_intent']['columns'], ['条目', '内容', '出处'])
-        self.assertTrue((Path(child['bundle_root_path']) / 'SKILL.md').read_bytes() == prepared['preview']['skill_md'].encode(), 'SKILL.md: system_prompt')
-        parent = self.row(entry)
-        graph = json.loads(parent['compiled_dsl_json'])
-        self.assertTrue(sections.qualified_definition(graph))
-        ref = graph['nodes'][2]['config']['body']['nodes'][0]['config']
-        self.assertEqual(ref['skill_version_id'], first['version_id'])
-        self.assertFalse(parent['is_published'])
-        self.assertFalse(child['is_published'])
-        self.assertEqual(self.generate(draft, prepared), first)
-        with self.connection() as conn:
-            restored = forms.get_form(conn, form_draft_id=draft['form_draft_id'], user_id=self.user, is_admin=True)
-            self.assertEqual(restored['generation']['apply_result']['document_batch_entry'], entry)
-            f.notes = '保留条目原文'
-            updated = forms.update_form(conn, form_draft_id=draft['form_draft_id'], expected_revision=0, form=f, user_id=self.user)
-        second = self.generate(updated, self.prepare(updated))
-        self.assertEqual(second['skill_id'], first['skill_id'])
-        self.assertNotEqual(second['version_id'], first['version_id'])
-        # A revise gives the same entry workflow a new version, not another workflow.
-        self.assertEqual(second['document_batch_entry']['skill_id'], entry['skill_id'])
-        self.assertEqual(second['document_batch_entry']['editor_kind'], 'workflow_v2')
-        self.assertEqual(second['editor_kind'], 'form')
-        self.assertNotEqual(second['document_batch_entry']['version_id'], entry['version_id'])
-        graph = json.loads(self.row(second['document_batch_entry'])['compiled_dsl_json'])
-        self.assertEqual(graph['nodes'][2]['config']['body']['nodes'][0]['config']['skill_version_id'], second['version_id'])
-        self.model.call_structured_exact.assert_not_called()

@@ -899,8 +899,6 @@ def export_skill(
     )
 
 
-
-
 @router.get("/{skill_id}/resources")
 def get_skill_resources_item(
     skill_id: str,
@@ -3402,43 +3400,6 @@ def create_skill_version_item(
     except ValueError as exc:
         _raise_for_value_error(exc)
     return ok({"version_id": version_id})
-
-
-@router.post("/{skill_id}/versions/save-and-publish")
-def save_and_publish_version(
-    skill_id: str,
-    payload: CreateSkillVersionRequest,
-    conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
-):
-    """Atomic create + publish for InlineSkillEditor."""
-    _require_skill_authoring_access(conn, skill_id, current_user)
-    try:
-        from app.services.skill_reference_scope_service import reject_external
-        reject_external(payload.authoring_meta)
-        reject_external((payload.authoring_bundle or {}).get('authoring_meta'))
-        version_id = create_skill_version(
-            conn,
-            skill_id,
-            payload.model_dump(exclude_unset=True),
-            caller_is_admin=current_user.role == "admin",
-            catalog_privileged=current_user.role in ("admin", "dev"),
-            caller_user_id=current_user.user_id,
-        )
-        warnings = publish_version(
-            conn,
-            skill_id,
-            version_id,
-            release_note="编辑器保存",
-            user_id=current_user.user_id,
-            is_admin=current_user.role == "admin",
-            caller="skills_save_and_publish",
-        )
-    except ValueError as exc:
-        _raise_for_value_error(exc)
-    conn.commit()
-    batch = _try_record_batch_draft(conn, skill_id=skill_id, version_id=version_id)
-    return ok({"version_id": version_id, "warnings": warnings, **batch})
 
 
 @router.post("/{skill_id}/compile")

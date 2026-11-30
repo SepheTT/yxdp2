@@ -110,13 +110,14 @@ class FixedWorkflowWorkspacePG(TestCase):
                 self.assertEqual(workflow.project_revision_plan(plan)['object_positions'], [1, 3])
 
     def test_standalone_legacy_section_form_is_read_only_at_each_write_entry(self):
+        from tests.support.old_form_freeze import keep_old_form_freeze; keep_old_form_freeze(self)
         from app.services import authoring_form_compile_service as compile, authoring_form_service as forms
         from app.services.document_section_organize import require_legacy_creation_slot
 
         form = AuthoringFormInput(name='已保存的逐段草稿', processing='document', purpose='逐段整理')
         actor = dict(user_id=self.user, is_admin=False)
         with self.connection() as conn:
-            historical = forms.create_form(conn, create_request_id=str(uuid4()), form=form, _workflow_child=True, **actor)
+            historical = forms.create_form(conn, create_request_id=str(uuid4()), form=form, _historical=True, **actor)
             draft_id = historical['form_draft_id']
             read = forms.get_form(conn, form_draft_id=draft_id, **actor)
             self.assertTrue(read['legacy_authoring_read_only'])
@@ -175,7 +176,7 @@ class FixedWorkflowWorkspacePG(TestCase):
             authoring_entry=AuthoringEntry(original_text=text),
             assets=[FormAsset(file_id=sample, role='output_sample')] if attachments else [],
             basis_file_ids=[file_id] if attachments else [])
-        legacy = forms.create_form(conn, create_request_id=str(uuid4()), form=original, _workflow_child=True, **user)
+        legacy = forms.create_form(conn, create_request_id=str(uuid4()), form=original, _historical=True, **user)
         self.assertTrue(forms.get_form(conn, form_draft_id=legacy['form_draft_id'], **user)['legacy_authoring_read_only'])
         # The copy action carries the author's text and both saved attachment lists.
         copied = AuthoringFormInput(name=original.name, authoring_entry=original.authoring_entry,
@@ -222,6 +223,7 @@ class FixedWorkflowWorkspacePG(TestCase):
         return actor, root, run_id, saved, binding, selection
 
     def test_copy_legacy_with_assets_and_basis_reaches_first_saved_run(self):
+        from tests.support.old_form_freeze import keep_old_form_freeze; keep_old_form_freeze(self)
         from app.services import workflow_v2_iteration_store as store
 
         with self.connection() as conn:
@@ -256,6 +258,7 @@ class FixedWorkflowWorkspacePG(TestCase):
             self.assertEqual(resumed['form_json']['basis_file_ids'], original['basis_file_ids'])
 
     def test_saved_section_workbooks_and_word_require_original_reuse_receipt(self):
+        from tests.support.old_form_freeze import keep_old_form_freeze; keep_old_form_freeze(self)
         from openpyxl import load_workbook
         from app.api.v1.skill_runs import export_result_view_endpoint, export_table_review_endpoint
         from app.services import skill_reference_scope_service as references

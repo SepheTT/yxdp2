@@ -240,7 +240,8 @@ class AuthoringLightPGTests(unittest.TestCase):
         d=self.confirmed();fid=d['form_draft_id']
         for path,payload in [(f'/api/v1/general-authoring/forms/{fid}/prepare',dict(expected_revision=d['revision'])),
             (f'/api/v1/general-authoring/forms/{fid}/requirement-review',dict(expected_revision=d['revision']))]:
-            r=self.client().post(path,json=payload);self.assertIn(r.status_code,(409,422),r.text)
+            # requirement-review itself retired with the old form (batch 3): gone is closed too.
+            r=self.client().post(path,json=payload);self.assertIn(r.status_code,(404,409,422),r.text)
         self.assertTrue(all(spy.call_count==0 for spy in self.model_spies))
 
     def test_one_advanced_member_adopted_then_stale_never_adds_a_core_gate(self):

@@ -237,44 +237,6 @@ class TestAgentNetworkPolicyPermissions(unittest.TestCase):
         self.assertTrue(version_id)
         self.assertTrue(mock_exec.called)
 
-    @patch("app.api.v1.skill_test.subprocess.run")
-    def test_prompt_test_network_override_requires_admin(self, mock_subprocess):
-        from app.api.v1.skill_test import _validate_deep_agent_policy
-
-        mock_subprocess.return_value = MagicMock(returncode=0)
-        _policy, errors = _validate_deep_agent_policy(
-            {
-                "sandbox_image": "skill-runtime:latest",
-                "allow_code_execution": True,
-                "max_steps": 12,
-                "network_enabled": True,
-            },
-            default_image="skill-runtime:latest",
-            caller_is_admin=False,
-            enforce_network_admin=True,
-        )
-
-        self.assertIn("network_permission_admin_required", errors)
-
-    @patch("app.api.v1.skill_test.subprocess.run")
-    def test_prompt_test_existing_network_policy_can_be_validated_by_member(self, mock_subprocess):
-        from app.api.v1.skill_test import _validate_deep_agent_policy
-
-        mock_subprocess.return_value = MagicMock(returncode=0)
-        _policy, errors = _validate_deep_agent_policy(
-            {
-                "sandbox_image": "skill-runtime:latest",
-                "allow_code_execution": True,
-                "max_steps": 12,
-                "network_enabled": True,
-            },
-            default_image="skill-runtime:latest",
-            caller_is_admin=False,
-            enforce_network_admin=False,
-        )
-
-        self.assertNotIn("network_permission_admin_required", errors)
-
 
 # ─── 2. general_flexible/default no regression ──────────────────────
 

@@ -7,7 +7,7 @@ from fastapi.routing import APIRoute
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
-from typing import Literal, Optional
+from typing import Literal
 from uuid import UUID
 
 from app.api.deps import get_db, require_role
@@ -34,13 +34,9 @@ from app.services.general_authoring_draft_store import (
     DraftNotFound,
     DraftStoreUnavailable,
 )
-from app.services.general_workflow_v2_service import (
-    build_workflow_v2_catalog,
-    workflow_v2_enabled,
-)
 from app.schemas.authoring_form import (AdoptRecordQuestionnaireRequest, CreateAuthoringFormRequest, UpdateAuthoringFormRequest, ReopenAuthoringFormRequest,
     PrepareAuthoringFormRequest, GenerateAuthoringFormRequest,
-    BeginAuthoringFormAnalysisRequest, AnalyzeAuthoringFormTargetRequest, DraftFormFromTextRequest, DraftLightFromTextRequest,
+    DraftFormFromTextRequest, DraftLightFromTextRequest,
     SaveBridgeRequest, StartBridgeGenerationRequest, PreviewBridgeRequest, SuggestBridgeReferencesRequest, SuggestBridgeMaterialsRequest, SuggestBridgeTargetsRequest)
 from app.schemas.authoring_workspace import WorkspaceAction, WorkspaceCreate, WorkspaceDiagnosis, WorkspaceRun, WorkspaceUpdate
 from app.schemas.authoring_writing import INVALID_WRITING_SOURCE_PRIORITIES
@@ -349,19 +345,6 @@ def archive_form_endpoint(form_draft_id: UUID, expected_revision: int = Query(..
                       expected_revision=expected_revision)
 
 
-class RequirementReviewRequest(BaseModel):
-    model_config = {'extra': 'forbid'}
-    expected_revision: int = Field(ge=0, strict=True)
-
-
-class ShapeProposalRequest(BaseModel):
-    model_config = {'extra': 'forbid'}
-    expected_revision: int = Field(ge=0, strict=True)
-    change_request: Optional[str] = Field(default=None, max_length=500)
-    # The shape the author is editing now; a one-sentence change starts from it.
-    shape: Optional[dict] = None
-
-
 class ShapeConfirmRequest(BaseModel):
     model_config = {'extra': 'forbid'}
     expected_revision: int = Field(ge=0, strict=True)
@@ -369,131 +352,12 @@ class ShapeConfirmRequest(BaseModel):
     group_confirmation: ConfirmQuestionGroupRequest | None = None
 
 
-class AssistChoiceRequest(BaseModel):
-    model_config = {'extra': 'forbid'}
-    key: str = Field(min_length=1, max_length=64)
-    # apply / self / skip; null takes the choice back.
-    choice: Optional[str] = None
-    # Which look the choice answers (its "at"); a newer look in between refuses it.
-    review_at: str = Field(min_length=1, max_length=40)
-    expected_revision: Optional[int] = Field(default=None, ge=0)
-    text: Optional[str] = Field(default=None, max_length=2000)
-    revert_text: bool = False
-
-
-class AssistUnderstandingRequest(BaseModel):
-    model_config = {'extra': 'forbid'}
-    expected_revision: int = Field(ge=0, strict=True)
-
-
-class AssistTrialRoundsRequest(BaseModel):
-    model_config = {'extra': 'forbid'}
-    rounds: list[dict]
-
-
-def _assist_call(fn, conn, current_user, **kwargs):
-    try:
-        result = {'assist': fn(conn, user_id=current_user.user_id, **kwargs)}
-        return ok(assist.redact_review_documents(conn, result, user_id=current_user.user_id, is_admin=current_user.role == 'admin'))
-    except forms.AuthoringFormError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=getattr(exc, 'detail', exc.code)) from exc
-
-
-@router.put('/forms/{form_draft_id}/assist/choice')
-def assist_choice_endpoint(form_draft_id: UUID, payload: AssistChoiceRequest, conn=Depends(get_db),
-                           current_user: CurrentUser = Depends(require_role('member'))):
-    from app.services import authoring_assist_store as store
-    if payload.expected_revision is not None and (payload.choice == "apply" or payload.revert_text):
-        def change(conn, **kwargs):
-            draft = store.change_adopted_text(conn, **kwargs)
-            return dict(draft=draft, assist=draft.get('assist') or {})
-        return _form_call(change, conn, current_user, form_draft_id=str(form_draft_id),
-                          is_admin=current_user.role == 'admin', **payload.model_dump(exclude={'revert_text'}))
-    return _assist_call(store.set_choice, conn, current_user, form_draft_id=str(form_draft_id),
-                        key=payload.key, choice=payload.choice, review_at=payload.review_at, expected_revision=payload.expected_revision)
-
-
-@router.put('/forms/{form_draft_id}/assist/understanding')
-def assist_understanding_endpoint(form_draft_id: UUID, payload: AssistUnderstandingRequest, conn=Depends(get_db),
-                                  current_user: CurrentUser = Depends(require_role('member'))):
-    from app.services import authoring_assist_store as store
-    return _assist_call(store.confirm_understanding, conn, current_user, form_draft_id=str(form_draft_id),
-                        revision=payload.expected_revision)
-
-
-@router.put('/forms/{form_draft_id}/assist/trial-rounds')
-def assist_trial_rounds_endpoint(form_draft_id: UUID, payload: AssistTrialRoundsRequest, conn=Depends(get_db),
-                                 current_user: CurrentUser = Depends(require_role('member'))):
-    from app.services import authoring_assist_store as store
-    return _assist_call(store.save_trial_rounds, conn, current_user, form_draft_id=str(form_draft_id),
-                        rounds=payload.rounds, is_admin=current_user.role == 'admin')
-
-
-class TrialDiagnoseRequest(BaseModel):
-    model_config = {'extra': 'forbid'}
-    run_id: str = Field(min_length=8, max_length=64)
-    kind: str = Field(min_length=1, max_length=40)
-    text: str = Field(min_length=1, max_length=2000)
-
-
 @router.post('/forms/{form_draft_id}/trial-diagnose')
-def trial_diagnose_endpoint(form_draft_id: UUID, payload: TrialDiagnoseRequest | WorkspaceDiagnosis, conn=Depends(get_db),
+def trial_diagnose_endpoint(form_draft_id: UUID, payload: WorkspaceDiagnosis, conn=Depends(get_db),
                             current_user: CurrentUser = Depends(require_role('member'))):
-    if isinstance(payload, WorkspaceDiagnosis):
-        from app.services.authoring_workspace_service import diagnose_feedback
-        return _form_call(diagnose_feedback, conn, current_user, root_id=str(form_draft_id),
-                          is_admin=current_user.is_admin, **payload.model_dump(mode='json'))
-    # Advice only: names a likely cause and a change; the author decides and reruns.
-    from app.services import authoring_trial_diagnose_service as diagnosis
-    return _form_call(diagnosis.diagnose, conn, current_user, form_draft_id=str(form_draft_id), run_id=payload.run_id,
-                      feedback_kind=payload.kind, feedback_text=payload.text, is_admin=current_user.role == 'admin')
-
-
-class ExampleRequest(BaseModel):
-    model_config = {'extra': 'forbid'}
-    run_id: str = Field(min_length=8, max_length=64)
-    label: str = Field(min_length=1, max_length=200)
-    input: dict
-    conclusion: str = Field(default='', max_length=100)
-    note: str = Field(default='', max_length=1000)
-
-
-@router.get('/forms/{form_draft_id}/examples')
-def list_examples_endpoint(form_draft_id: UUID, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
-    from app.services import authoring_examples_service as examples
-    return _form_call(examples.list_examples, conn, current_user, form_draft_id=str(form_draft_id))
-
-
-@router.post('/forms/{form_draft_id}/examples')
-def save_example_endpoint(form_draft_id: UUID, payload: ExampleRequest, conn=Depends(get_db),
-                          current_user: CurrentUser = Depends(require_role('member'))):
-    from app.services import authoring_examples_service as examples
-    return _form_call(examples.save_example, conn, current_user, form_draft_id=str(form_draft_id), run_id=payload.run_id,
-                      label=payload.label, input=payload.input, conclusion=payload.conclusion, note=payload.note,
-                      is_admin=current_user.role == 'admin')
-
-
-@router.delete('/forms/{form_draft_id}/examples/{example_id}')
-def archive_example_endpoint(form_draft_id: UUID, example_id: UUID, conn=Depends(get_db),
-                             current_user: CurrentUser = Depends(require_role('member'))):
-    from app.services import authoring_examples_service as examples
-    return _form_call(examples.archive_example, conn, current_user, form_draft_id=str(form_draft_id), example_id=str(example_id))
-
-
-@router.post('/forms/{form_draft_id}/requirement-review')
-def requirement_review_endpoint(form_draft_id: UUID, payload: RequirementReviewRequest, conn=Depends(get_db),
-                                current_user: CurrentUser = Depends(require_role('member'))):
-    # Advice only: writes nothing to the form; the look is kept beside it with the revision it saw.
-    return _form_call(assist.review_form, conn, current_user, form_draft_id=str(form_draft_id),
-                      expected_revision=payload.expected_revision, is_admin=current_user.role == 'admin')
-
-
-@router.post('/forms/{form_draft_id}/shape-proposal')
-def shape_proposal_endpoint(form_draft_id: UUID, payload: ShapeProposalRequest, conn=Depends(get_db),
-                            current_user: CurrentUser = Depends(require_role('member'))):
-    return _form_call(assist.propose_form_shape, conn, current_user, form_draft_id=str(form_draft_id),
-                      expected_revision=payload.expected_revision, change_request=payload.change_request,
-                      shape=payload.shape, is_admin=current_user.role == 'admin')
+    from app.services.authoring_workspace_service import diagnose_feedback
+    return _form_call(diagnose_feedback, conn, current_user, root_id=str(form_draft_id),
+                      is_admin=current_user.is_admin, **payload.model_dump(mode='json'))
 
 
 @router.post('/forms/{form_draft_id}/shape-confirm')
@@ -509,84 +373,6 @@ def shape_confirm_endpoint(form_draft_id: UUID, payload: ShapeConfirmRequest, co
         raise HTTPException(status_code=422, detail='author_shape_invalid') from exc
 
 
-from app.schemas.authoring_form import SaveDecisionRequest, AnswerDecisionQuestionRequest, ConfirmDecisionRequest
-from app.schemas.decision_authoring import RevisionRequest, ImportDecisionRequest, CalculateRequest, TrialConditionsRequest, RequestPackageDownload
-from app.services import decision_authoring_service as decision_assist
-
-
-@router.post('/forms/{form_draft_id}/decision/request-package/preview')
-def request_package_preview_endpoint(form_draft_id: UUID, payload: RevisionRequest, conn=Depends(get_db),
-                                     current_user: CurrentUser = Depends(require_role('member'))):
-    return _form_call(decision_assist.request_package_preview, conn, current_user, form_draft_id=str(form_draft_id),
-                      **payload.model_dump(), is_admin=current_user.role == 'admin')
-
-
-@router.post('/forms/{form_draft_id}/decision/request-package/download')
-def request_package_download_endpoint(form_draft_id: UUID, payload: RequestPackageDownload, conn=Depends(get_db),
-                                      current_user: CurrentUser = Depends(require_role('member'))):
-    from fastapi.responses import Response
-    try:
-        content = decision_assist.download_request_package(conn, form_draft_id=str(form_draft_id),
-            user_id=current_user.user_id, is_admin=current_user.role == 'admin', **payload.model_dump())
-    except forms.AuthoringFormError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-    return Response(content, media_type='application/zip', headers={
-        'Content-Disposition': 'attachment; filename="rule-request.zip"', 'Cache-Control': 'no-store'})
-
-
-@router.post('/forms/{form_draft_id}/decision/import')
-def import_decision_endpoint(form_draft_id: UUID, payload: ImportDecisionRequest, conn=Depends(get_db),
-                             current_user: CurrentUser = Depends(require_role('member'))):
-    return _form_call(decision_assist.import_package, conn, current_user, form_draft_id=str(form_draft_id),
-                      **payload.model_dump(), is_admin=current_user.role == 'admin')
-
-
-@router.post('/forms/{form_draft_id}/decision/wait')
-def wait_decision_endpoint(form_draft_id: UUID, payload: RevisionRequest, conn=Depends(get_db),
-                           current_user: CurrentUser = Depends(require_role('member'))):
-    return _form_call(decision_assist.wait_for_package, conn, current_user, form_draft_id=str(form_draft_id),
-                      **payload.model_dump(), is_admin=current_user.role == 'admin')
-
-
-@router.post('/forms/{form_draft_id}/decision/calculate')
-def calculate_decision_endpoint(form_draft_id: UUID, payload: CalculateRequest, conn=Depends(get_db),
-                                current_user: CurrentUser = Depends(require_role('member'))):
-    return _form_call(decision_assist.calculate, conn, current_user, form_draft_id=str(form_draft_id),
-                      **payload.model_dump(), is_admin=current_user.role == 'admin')
-
-
-@router.put('/forms/{form_draft_id}/decision')
-def save_decision_endpoint(form_draft_id: UUID, payload: SaveDecisionRequest, conn=Depends(get_db),
-                           current_user: CurrentUser = Depends(require_role('member'))):
-    return _form_call(decision_assist.save, conn, current_user, form_draft_id=str(form_draft_id),
-        expected_revision=payload.expected_revision, decision=payload.decision, questions=payload.questions,
-        is_admin=current_user.role == 'admin')
-
-
-@router.put('/forms/{form_draft_id}/decision/questions/{question_id}')
-def answer_decision_endpoint(form_draft_id: UUID, question_id: str, payload: AnswerDecisionQuestionRequest, conn=Depends(get_db),
-                             current_user: CurrentUser = Depends(require_role('member'))):
-    return _form_call(forms.answer_decision_question, conn, current_user, form_draft_id=str(form_draft_id),
-        question_id=question_id, **payload.model_dump(), is_admin=current_user.role == 'admin')
-
-
-@router.post('/forms/{form_draft_id}/decision/confirm')
-def confirm_decision_endpoint(form_draft_id: UUID, payload: ConfirmDecisionRequest, conn=Depends(get_db),
-                              current_user: CurrentUser = Depends(require_role('member'))):
-    return _form_call(forms.confirm_decision, conn, current_user, form_draft_id=str(form_draft_id),
-        **payload.model_dump(), is_admin=current_user.role == 'admin')
-
-
-from app.schemas.authoring_form import ReviewDecisionChapterRequest
-
-
-@router.put('/forms/{form_draft_id}/decision/chapter-review')
-def review_decision_chapter_endpoint(form_draft_id: UUID, payload: ReviewDecisionChapterRequest, conn=Depends(get_db),
-                                    current_user: CurrentUser = Depends(require_role('member'))):
-    return _form_call(forms.review_decision_chapter, conn, current_user, form_draft_id=str(form_draft_id),
-        **payload.model_dump(), is_admin=current_user.role == 'admin')
-
-
 @router.post('/forms/{form_draft_id}/prepare')
 def prepare_form_endpoint(form_draft_id: UUID, payload: PrepareAuthoringFormRequest, conn=Depends(get_db),
                           current_user: CurrentUser = Depends(require_role('member'))):
@@ -599,47 +385,6 @@ def generate_form_endpoint(form_draft_id: UUID, payload: GenerateAuthoringFormRe
                            current_user: CurrentUser = Depends(require_role('member'))):
     return _form_call(form_compile.generate_form, conn, current_user, form_draft_id=str(form_draft_id),
                       is_admin=current_user.role == 'admin', **payload.model_dump())
-
-
-def _analysis_call(method, conn, current_user, **kwargs):
-    from app.services.authoring_form_analysis_service import AuthoringFormAnalysisService
-    try:
-        if method != 'get':
-            row = forms._owned(conn, kwargs['form_draft_id'], current_user.user_id)
-            forms.require_independent_entry(conn, row, row['form_json'])
-        return ok(getattr(AuthoringFormAnalysisService(), method)(conn,
-            user_id=current_user.user_id, is_admin=current_user.role == 'admin', **kwargs))
-    except forms.AuthoringFormError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-    except DraftNotFound as exc:
-        raise HTTPException(status_code=404, detail='analysis_expired') from exc
-    except Exception as exc:
-        _raise_session_error(exc)
-
-
-@router.post('/forms/{form_draft_id}/analyses')
-def begin_form_analysis_endpoint(form_draft_id: UUID, payload: BeginAuthoringFormAnalysisRequest,
-                                 conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
-    return _analysis_call('begin', conn, current_user, form_draft_id=str(form_draft_id), **payload.model_dump())
-
-
-@router.post('/forms/{form_draft_id}/analyses/{analysis_id}/targets')
-def analyze_form_target_endpoint(form_draft_id: UUID, analysis_id: str, payload: AnalyzeAuthoringFormTargetRequest,
-                                 conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
-    return _analysis_call('analyze_target', conn, current_user, form_draft_id=str(form_draft_id),
-                          analysis_id=analysis_id, **payload.model_dump())
-
-
-@router.get('/forms/{form_draft_id}/analyses/{analysis_id}')
-def get_form_analysis_endpoint(form_draft_id: UUID, analysis_id: str,
-                               conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
-    return _analysis_call('get', conn, current_user, form_draft_id=str(form_draft_id), analysis_id=analysis_id)
-
-
-@router.post('/forms/{form_draft_id}/analyses/{analysis_id}/cancel')
-def cancel_form_analysis_endpoint(form_draft_id: UUID, analysis_id: str,
-                                  conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
-    return _analysis_call('cancel', conn, current_user, form_draft_id=str(form_draft_id), analysis_id=analysis_id)
 
 
 def _raise_authoring_error(exc: Exception) -> None:
@@ -831,98 +576,6 @@ def create_experimental_agent_run_endpoint(
             node.close()
 
 
-@router.get("/workflow-v2/catalog")
-def get_workflow_v2_catalog_endpoint(
-    conn=Depends(get_db),
-    _current_user: CurrentUser = Depends(require_role("member")),
-):
-    """Member-safe projection of the V2 node registry.
-
-    The catalog carries labels, ports, config schemas and the stable error
-    vocabulary only — never validator hooks, executor keys or any host id.
-    While the feature flag is off the endpoint does not exist.
-    """
-    if not workflow_v2_enabled():
-        raise HTTPException(status_code=404, detail="workflow_v2_disabled")
-    return ok(build_workflow_v2_catalog(conn, user_id=_current_user.user_id, role=_current_user.role))
-
-
-@router.get("/external-operation-catalog")
-def get_external_operation_catalog_endpoint(
-    conn=Depends(get_db),
-    _current_user: CurrentUser = Depends(require_role("member")),
-):
-    """Member-safe projection of the managed external operation catalog.
-
-    Authors and the authoring model only ever see business names, read/write
-    effect and field contracts for operations that are active on a connection
-    that is active and freshly checked. Address, auth type, secret state and
-    revision internals never appear here, so a model cannot invent a target and
-    a member cannot read the information centre's credentials configuration.
-    """
-
-    from app.services.runtime_capability_catalog_service import catalog_operation_view
-    return ok(catalog_operation_view(conn, user_id=_current_user.user_id, role=_current_user.role))
-
-
-@router.get("/brief-options")
-def brief_options_endpoint(conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("member"))):
-    # Still read by the form's external-operation source picker (ExternalOperationSource).
-    from app.services.general_authoring_session_service import brief_options
-    try:
-        return ok(brief_options(conn, user_id=current_user.user_id, is_admin=current_user.role == "admin"))
-    except Exception as exc:
-        _raise_session_error(exc)
-
-
 # Actual-material review uses PR3 host results; these endpoints never call a model.
-from app.schemas.decision_authoring import TrialVersionRequest, TrialReviewRequest, TrialExampleRequest, AcceptExampleRequest
-from app.services import decision_trial_authoring_service as decision_trials
 
 
-@router.post('/forms/{form_draft_id}/decision/trial-conditions')
-def decision_trial_conditions_endpoint(form_draft_id: UUID, payload: TrialConditionsRequest, conn=Depends(get_db),
-                                      current_user: CurrentUser = Depends(require_role('member'))):
-    return _form_call(decision_trials.trial_conditions, conn, current_user, form_draft_id=str(form_draft_id),
-                      **payload.model_dump(), is_admin=current_user.role == 'admin')
-
-
-@router.post('/forms/{form_draft_id}/decision/trials/{run_id}/comparison')
-def decision_trial_comparison_endpoint(form_draft_id: UUID, run_id: UUID, payload: TrialVersionRequest,
-                                       conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
-    return _form_call(decision_trials.compare_trials, conn, current_user, form_draft_id=str(form_draft_id),
-        run_id=str(run_id), **payload.model_dump(), is_admin=current_user.role == 'admin')
-
-
-@router.post('/forms/{form_draft_id}/decision/trial-data')
-def decision_trial_data_endpoint(form_draft_id: UUID, payload: TrialVersionRequest, conn=Depends(get_db),
-                                 current_user: CurrentUser = Depends(require_role('member'))):
-    return _form_call(decision_trials.trial_data, conn, current_user, form_draft_id=str(form_draft_id),
-                      **payload.model_dump(), is_admin=current_user.role == 'admin')
-
-
-@router.post('/forms/{form_draft_id}/decision/trials/{run_id}/review')
-def decision_trial_review_endpoint(form_draft_id: UUID, run_id: UUID, payload: TrialReviewRequest, conn=Depends(get_db),
-                                   current_user: CurrentUser = Depends(require_role('member'))):
-    return _form_call(decision_trials.review_trial, conn, current_user, form_draft_id=str(form_draft_id), run_id=str(run_id),
-                      **payload.model_dump(), is_admin=current_user.role == 'admin')
-
-
-@router.post('/forms/{form_draft_id}/decision/trials/{run_id}/example')
-def decision_trial_example_endpoint(form_draft_id: UUID, run_id: UUID, payload: TrialExampleRequest, conn=Depends(get_db),
-                                    current_user: CurrentUser = Depends(require_role('member'))):
-    return _form_call(decision_trials.save_example, conn, current_user, form_draft_id=str(form_draft_id), run_id=str(run_id),
-                      **payload.model_dump(), is_admin=current_user.role == 'admin')
-
-
-@router.post('/forms/{form_draft_id}/decision/examples/recompute')
-def decision_examples_recompute_endpoint(form_draft_id: UUID, payload: TrialVersionRequest, conn=Depends(get_db),
-                                         current_user: CurrentUser = Depends(require_role('member'))):
-    return _form_call(decision_trials.recompute_examples, conn, current_user, form_draft_id=str(form_draft_id), **payload.model_dump())
-
-
-@router.post('/forms/{form_draft_id}/decision/examples/{example_id}/accept')
-def decision_example_accept_endpoint(form_draft_id: UUID, example_id: UUID, payload: AcceptExampleRequest, conn=Depends(get_db),
-                                     current_user: CurrentUser = Depends(require_role('member'))):
-    return _form_call(decision_trials.accept_example, conn, current_user, form_draft_id=str(form_draft_id),
-                      example_id=str(example_id), **payload.model_dump())

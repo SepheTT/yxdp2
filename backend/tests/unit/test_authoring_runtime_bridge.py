@@ -114,6 +114,7 @@ class BridgeGenerationFailureTests(unittest.TestCase):
 
 class BridgeCompilerTests(unittest.TestCase):
     def test_d23_pre_upgrade_record_checkpoint_opens_with_same_effective_hash(self):
+        from tests.support.old_form_freeze import lift_old_form_freeze; lift_old_form_freeze(self)
         s = {**state(), 'record_core_defaults': True, 'light_material': 'record'}
         answers = FIX['answers']('laboratory')
         answers['C1']['aspects'][0]['label'] = '核对 U.S.。'

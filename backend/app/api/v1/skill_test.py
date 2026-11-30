@@ -1,106 +1,29 @@
-"""Skill editor endpoints: test-prompt, models, metadata update."""
+"""Saved-version trial endpoints: previews, check-runner trials and external-write readiness."""
 from __future__ import annotations
 
 from app.services.general_run_persistence import fetch_one_run_write as fetch_one
 
 from app.schemas.skill_runs import SupplementaryFileInput
 
-import asyncio
 import json
 import logging
-import re
-import subprocess
-import time
-import uuid
-from pathlib import Path
-from typing import AsyncGenerator, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.api.deps import get_db, get_user_id, require_role
+from app.api.deps import get_db, require_role
 from app.schemas.auth import CurrentUser
 from app.core.config import get_settings
-from app.core.database import execute, fetch_all, get_conn, loads_json, utc_now_iso
-from app.llm.chat_stream import stream_chat_completion
-from app.llm.data_stream_format import (
-    data_stream_headers,
-    format_finish,
-    format_text_delta,
-)
-from app.services.general_agent_runtime_service import resolve_bound_files, run_deep_agent
+from app.core.database import fetch_all, loads_json, utc_now_iso
+from app.llm.data_stream_format import data_stream_headers
 from app.services.general_run_event_service import append_general_run_event
-from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
-from app.services.document_rule_citation_service import (
-    load_rule_citation_registry_from_db,
-    merge_rule_citation_registries,
-)
-from app.services.skill_config_service import infer_skill_scope, normalize_capability_type
-from app.services.skill_authoring_service import resolve_skill_authoring_bundle
-from app.services.skill_service import (
-    _normalize_capability_family,
-    _normalize_domain_engine,
-    _normalize_domain_profile,
-    _normalize_launch_contract_payload,
-    _normalize_skill_kind,
-)
+
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/skill-editor", tags=["skill-editor"])
 
-# ─── Rate limiting (in-memory, per-user) ─────────────────────────────
-_active_tests: dict[str, float] = {}  # user_id -> start_time
-_TEST_TIMEOUT = 120  # seconds, auto-expire stale entries
-
-
-def _acquire_test_slot(user_id: str) -> bool:
-    now = time.time()
-    # Clean expired
-    expired = [k for k, v in _active_tests.items() if now - v > _TEST_TIMEOUT]
-    for k in expired:
-        _active_tests.pop(k, None)
-    if user_id in _active_tests:
-        return False
-    _active_tests[user_id] = now
-    return True
-
-
-def _release_test_slot(user_id: str) -> None:
-    _active_tests.pop(user_id, None)
-
-
 # ─── Schemas ──────────────────────────────────────────────────────────
-
-class TestPromptRequest(BaseModel):
-    prompt_template: str = Field(..., max_length=8000)
-    inputs: dict[str, str] = Field(default_factory=dict)
-    model_config_override: Optional[dict] = Field(None, alias="model_config")
-    skill_id: Optional[str] = None
-    skill_version_id: Optional[str] = None
-    runtime_mode: Literal["default", "deep_agent"] = "default"
-    execution_protocol: Literal["code_block_v1", "tool_runtime_v1"] = "code_block_v1"
-    agent_policy: Optional[dict] = None
-    capability_type: Optional[str] = None
-    rule_scope: Optional[dict] = None
-    section_schema: Optional[dict] = None
-    facts_contract: Optional[dict] = None
-    report_template: Optional[dict] = None
-    authoring_meta: Optional[dict] = None
-
-    model_config = {"populate_by_name": True}
-
-
-class UpdateSkillRequest(BaseModel):
-    skill_name: Optional[str] = None
-    skill_category: Optional[str] = None
-    skill_scope: Optional[Literal["case", "general"]] = None
-    capability_type: Optional[str] = None
-    skill_kind: Optional[Literal["prompt", "package", "workflow"]] = None
-    domain_engine: Optional[Literal["general", "clinical"]] = None
-    capability_family: Optional[str] = None
-    domain_profile: Optional[dict[str, object]] = None
-    default_launch_contract: Optional[dict[str, object]] = None
 
 
 class SavedVersionPreviewRequest(BaseModel):
@@ -307,7 +230,8 @@ def _saved_version_preview_projection(
                output_artifacts_json, output_object_json, warnings_json, workflow_trace_json,
                agent_trace_json, trace_json, trace_version,
                started_at, ended_at, duration_ms, created_at, cancel_requested_at, skill_version_snapshot_json,
-               author_result_json, inputs_json, input_files_json, options_json, output_file_id, process_cleared_at
+               author_result_json, inputs_json, input_files_json, options_json, output_file_id, process_cleared_at,
+               archived_at
         FROM general_runs
         WHERE run_id = %s
         """,
@@ -368,6 +292,7 @@ def _saved_version_preview_projection(
         "duration_ms": row.get("duration_ms"),
         "created_at": row.get("created_at"),
         "cancel_requested_at": row.get("cancel_requested_at"),
+        "archived_at": row.get("archived_at"),
         "trace_version": trace_version,
     }
     if workspace_attempt is not None:
@@ -627,117 +552,6 @@ def api_check_runner_trial_status(skill_id: str, version_id: str, conn=Depends(g
     return _project_check_runner_trial_status(conn, skill_id, version_id, user_id=current_user.user_id)
 
 
-def _resolve_prompt_template(
-    template: str,
-    inputs: dict[str, str],
-    *,
-    runtime_mode: str,
-    bound_files: Optional[list[dict]] = None,
-) -> str:
-    merged_inputs = dict(inputs)
-    if runtime_mode == "deep_agent" and bound_files:
-        sandbox_paths = [
-            f"/input/{(item.get('original_name') or Path(str(item.get('storage_key') or '')).name or item.get('stored_path', '').rsplit('/', 1)[-1])}"
-            for item in bound_files
-        ]
-        if sandbox_paths:
-            merged_inputs.setdefault("file_path", sandbox_paths[0])
-            merged_inputs.setdefault("file_paths", "\n".join(sandbox_paths))
-            merged_inputs.setdefault("input_files", "\n".join(sandbox_paths))
-
-    return re.sub(
-        r"\{\{(\w+)\}\}",
-        lambda m: merged_inputs.get(m.group(1), ""),
-        template,
-    )
-
-
-def _validate_deep_agent_policy(
-    policy: Optional[dict],
-    *,
-    default_image: str,
-    execution_protocol: str = "code_block_v1",
-    caller_is_admin: bool = False,
-    enforce_network_admin: bool = False,
-) -> tuple[dict, list[str]]:
-    errors: list[str] = []
-    resolved_policy = dict(policy or {})
-    if enforce_network_admin and resolved_policy.get("network_enabled") is True and not caller_is_admin:
-        errors.append("network_permission_admin_required")
-    image = str(resolved_policy.get("sandbox_image") or default_image).strip()
-    resolved_policy["sandbox_image"] = image
-
-    required_fields = {"sandbox_image"}
-    if execution_protocol != "tool_runtime_v1":
-        required_fields.add("allow_code_execution")
-    missing = required_fields - set(resolved_policy.keys())
-    if missing:
-        errors.append(f"agent_policy missing fields: {', '.join(sorted(missing))}")
-
-    max_steps = resolved_policy.get("max_steps")
-    if "max_steps" in resolved_policy and (isinstance(max_steps, bool) or not isinstance(max_steps, int) or max_steps <= 0):
-        errors.append("agent_policy.max_steps must be a positive integer")
-
-    try:
-        result = subprocess.run(
-            ["docker", "image", "inspect", image],
-            capture_output=True,
-            timeout=15,
-        )
-        if result.returncode != 0:
-            errors.append(f"sandbox image '{image}' not found locally")
-    except FileNotFoundError:
-        errors.append("docker command not available")
-    except Exception as exc:
-        errors.append(f"docker inspect failed: {exc}")
-
-    return resolved_policy, errors
-
-
-def _build_deep_agent_user_input(inputs: dict[str, str]) -> str:
-    if not inputs:
-        return "请根据系统提示完成测试，必要时读取 /input 中已绑定的文件。"
-    return "当前测试输入如下（JSON）：\n" + json.dumps(
-        inputs,
-        ensure_ascii=False,
-        indent=2,
-    )
-
-
-def _format_deep_agent_result(result: dict) -> str:
-    output = str(result.get("output") or "").strip()
-    warnings = [str(item) for item in (result.get("warnings") or []) if str(item).strip()]
-    artifacts = result.get("artifacts") or []
-
-    sections: list[str] = [output] if output else []
-    if warnings:
-        sections.append("## Warnings\n" + "\n".join(f"- {item}" for item in warnings))
-    if artifacts:
-        artifact_lines = [
-            f"- {item.get('name') or item.get('path')} ({item.get('size_bytes', 0)} bytes)"
-            for item in artifacts
-        ]
-        sections.append("## Artifacts\n" + "\n".join(artifact_lines))
-    return "\n\n".join(part for part in sections if part).strip()
-
-
-def _read_version_meta_object(version_meta: dict, field_name: str) -> dict | None:
-    value = version_meta.get(field_name)
-    if isinstance(value, dict):
-        return value
-    raw = version_meta.get(f"{field_name}_json")
-    if isinstance(raw, dict):
-        return raw
-    if isinstance(raw, str) and raw.strip():
-        try:
-            parsed = json.loads(raw)
-        except (TypeError, ValueError):
-            return None
-        if isinstance(parsed, dict):
-            return parsed
-    return None
-
-
 # ─── POST /skill-editor/test-prompt ──────────────────────────────────
 
 
@@ -948,7 +762,6 @@ def api_external_write_publish_readiness(
     )
 
 
-
 def _reject_private_workflow_step(version):
     from app.services.managed_workflow import reject_independent_step
 
@@ -958,432 +771,8 @@ def _reject_private_workflow_step(version):
         raise HTTPException(404, 'Skill version not found') from exc
 
 
-@router.post("/test-prompt")
-async def api_test_prompt(
-    req: TestPromptRequest,
-    user_id: str = Depends(get_user_id),
-    _current_user: CurrentUser = Depends(require_role("member")),
-):
-    settings = get_settings()
-
-    # Rate limit
-    if not _acquire_test_slot(user_id):
-        raise HTTPException(429, "已有测试运行中，请稍后再试")
-
-    try:
-        # Validate input lengths
-        for k, v in req.inputs.items():
-            if len(v) > 2000:
-                _release_test_slot(user_id)
-                raise HTTPException(422, f"输入字段 '{k}' 超过 2000 字符限制")
-
-        # Model config
-        mc = req.model_config_override or {}
-        model = mc.get("model") or settings.llm_model_name
-        temperature = mc.get("temperature", settings.llm_temperature)
-        max_tokens = min(mc.get("max_tokens", settings.llm_max_tokens), 4096)
-
-        # Validate model whitelist
-        from app.services.system_settings_service import validate_llm_model_name
-
-        with get_conn() as conn:
-            try:
-                validate_llm_model_name(conn, model)
-            except ValueError as exc:
-                _release_test_slot(user_id)
-                raise HTTPException(422, str(exc)) from exc
-
-        bound_files: list[dict] = []
-        version_meta: dict = {}
-        execution_protocol = req.execution_protocol
-        explicit_authoring_fields = {
-            field_name
-            for field_name in ("section_schema", "facts_contract", "report_template", "authoring_meta")
-            if field_name in req.model_fields_set
-        }
-        if req.runtime_mode == "deep_agent":
-            if not req.skill_id:
-                _release_test_slot(user_id)
-                raise HTTPException(422, "Deep Agent 测试需要先保存 Skill，才能读取已绑定文件")
-
-            with get_conn() as conn:
-                if req.skill_version_id:
-                    version_row = fetch_one(
-                        conn,
-                        """SELECT sv.skill_version_id, sv.skill_id, sv.bundle_root_path,
-                                  sv.agent_policy_json, sv.compatibility_report_json, sv.execution_protocol,
-                                  sv.tool_runtime_tools_json,
-                                  sv.section_schema_json, sv.facts_contract_json,
-                                  sv.report_template_json, sv.authoring_meta_json,
-                                  s.capability_type, s.applicable_review_type
-                           FROM skill_versions sv
-                           JOIN skills s ON s.skill_id = sv.skill_id
-                           WHERE sv.skill_id = %s AND sv.skill_version_id = %s""",
-                        (req.skill_id, req.skill_version_id),
-                    )
-                    if not version_row:
-                        _release_test_slot(user_id)
-                        raise HTTPException(404, "Skill 版本不存在")
-                    try:
-                        _reject_private_workflow_step(version_row)
-                    except HTTPException:
-                        _release_test_slot(user_id)
-                        raise
-                    version_meta = dict(version_row)
-                    # Extract required_capabilities for run_deep_agent Node.js detection
-                    compat_raw = version_meta.pop("compatibility_report_json", None)
-                    if compat_raw:
-                        try:
-                            compat = json.loads(compat_raw) if isinstance(compat_raw, str) else compat_raw
-                            version_meta["required_capabilities"] = compat.get("required_capabilities", [])
-                        except (ValueError, TypeError):
-                            pass
-                    version_protocol = version_meta.get("execution_protocol")
-                    if (
-                        "execution_protocol" not in req.model_fields_set
-                        and version_protocol in {"code_block_v1", "tool_runtime_v1"}
-                    ):
-                        execution_protocol = version_protocol
-                bound_files = resolve_bound_files(conn, req.skill_id, user_id=user_id, is_admin=False)
-
-            if "capability_type" in req.model_fields_set:
-                version_meta["capability_type"] = normalize_capability_type(req.capability_type)
-
-            for field_name in explicit_authoring_fields:
-                field_value = getattr(req, field_name)
-                version_meta[field_name] = field_value
-                version_meta[f"{field_name}_json"] = field_value
-
-            if "execution_protocol" in req.model_fields_set:
-                execution_protocol = req.execution_protocol
-
-            if "capability_type" in req.model_fields_set or explicit_authoring_fields:
-                version_meta["authoring_bundle"] = resolve_skill_authoring_bundle(
-                    review_type=str(
-                        version_meta.get("applicable_review_type")
-                        or version_meta.get("review_type")
-                        or ""
-                    ),
-                    capability_type=str(version_meta.get("capability_type") or ""),
-                    section_schema=(
-                        req.section_schema
-                        if "section_schema" in explicit_authoring_fields
-                        else _read_version_meta_object(version_meta, "section_schema")
-                    ),
-                    facts_contract=(
-                        req.facts_contract
-                        if "facts_contract" in explicit_authoring_fields
-                        else _read_version_meta_object(version_meta, "facts_contract")
-                    ),
-                    report_template=(
-                        req.report_template
-                        if "report_template" in explicit_authoring_fields
-                        else _read_version_meta_object(version_meta, "report_template")
-                    ),
-                    authoring_meta=(
-                        req.authoring_meta
-                        if "authoring_meta" in explicit_authoring_fields
-                        else _read_version_meta_object(version_meta, "authoring_meta")
-                    ),
-                    fill_missing=True,
-                    explicit_fields=explicit_authoring_fields,
-                )
-
-            capability_for_citations = normalize_capability_type(version_meta.get("capability_type"))
-            explicit_rule_scope = req.rule_scope if isinstance(req.rule_scope, dict) else {}
-            explicit_rule_collection_ids = [
-                str(item or "").strip()
-                for item in (explicit_rule_scope.get("collection_ids") or [])
-                if str(item or "").strip()
-            ]
-            explicit_rule_ids = [
-                str(item or "").strip()
-                for item in (explicit_rule_scope.get("rule_ids") or [])
-                if str(item or "").strip()
-            ]
-            if explicit_rule_collection_ids or explicit_rule_ids:
-                version_meta["resolved_rule_scope"] = {
-                    "requested_collection_ids": explicit_rule_collection_ids,
-                    "resolved_collection_ids": explicit_rule_collection_ids,
-                    "resolved_rule_ids": explicit_rule_ids,
-                    "source": "editor_test_request",
-                    "capability_type": capability_for_citations,
-                }
-            if capability_for_citations:
-                db_citation_registry = load_rule_citation_registry_from_db(
-                    conn,
-                    collection_ids=explicit_rule_collection_ids or None,
-                    rule_ids=explicit_rule_ids or None,
-                    capability_type=capability_for_citations,
-                )
-                if db_citation_registry:
-                    version_meta["rule_citation_registry"] = merge_rule_citation_registries(
-                        db_citation_registry,
-                        version_meta.get("rule_citation_registry")
-                        if isinstance(version_meta.get("rule_citation_registry"), dict)
-                        else None,
-                    )
-
-            has_bundle = bool(version_meta.get("bundle_root_path"))
-            if not bound_files and not has_bundle:
-                _release_test_slot(user_id)
-                raise HTTPException(409, "该 Skill 当前没有可读的已绑定文件")
-            if execution_protocol == "tool_runtime_v1" and not has_bundle:
-                _release_test_slot(user_id)
-                raise HTTPException(422, "tool_runtime_v1 仅支持带 bundle 的 deep_agent Skill")
-
-            policy_input = req.agent_policy
-            if policy_input is None and version_meta.get("agent_policy_json"):
-                raw_policy = version_meta.get("agent_policy_json")
-                if isinstance(raw_policy, str):
-                    policy_input = json.loads(raw_policy)
-                elif isinstance(raw_policy, dict):
-                    policy_input = raw_policy
-
-            resolved_policy, policy_errors = _validate_deep_agent_policy(
-                policy_input,
-                default_image=settings.sandbox_image,
-                execution_protocol=execution_protocol,
-                caller_is_admin=_current_user.is_admin,
-                enforce_network_admin=req.agent_policy is not None,
-            )
-            if policy_errors:
-                _release_test_slot(user_id)
-                if "network_permission_admin_required" in policy_errors:
-                    raise HTTPException(403, "network_permission_admin_required")
-                raise HTTPException(422, "; ".join(policy_errors))
-
-            # Probe Node.js on the selected image when skill requires node_runtime
-            needs_node = "node_runtime" in (version_meta.get("required_capabilities") or [])
-            test_image = resolved_policy.get("sandbox_image") or settings.sandbox_image
-            if needs_node:
-                try:
-                    probe = subprocess.run(
-                        ["docker", "run", "--rm", "--network", "none", test_image, "node", "--version"],
-                        capture_output=True, timeout=30,
-                    )
-                    if probe.returncode != 0:
-                        _release_test_slot(user_id)
-                        raise HTTPException(
-                            422,
-                            f"该 Skill 包含 JS 脚本，但镜像 '{test_image}' 没有 Node.js。"
-                            f"请使用包含 Node.js 的镜像",
-                        )
-                except subprocess.TimeoutExpired:
-                    _release_test_slot(user_id)
-                    raise HTTPException(422, f"Node.js 检测超时（镜像 '{test_image}'）")
-                except FileNotFoundError:
-                    _release_test_slot(user_id)
-                    raise HTTPException(422, "docker 命令不可用")
-        else:
-            resolved_policy = {}
-
-        # Server-side variable substitution
-        resolved = _resolve_prompt_template(
-            req.prompt_template,
-            req.inputs,
-            runtime_mode=req.runtime_mode,
-            bound_files=bound_files,
-        )
-        if len(resolved) > 12000:
-            _release_test_slot(user_id)
-            raise HTTPException(422, "替换后的 Prompt 超过 12000 字符限制")
-
-    except HTTPException:
-        raise
-    except Exception as exc:
-        _release_test_slot(user_id)
-        raise HTTPException(500, str(exc))
-
-    async def generate() -> AsyncGenerator[str, None]:
-        try:
-            if req.runtime_mode == "deep_agent":
-                runtime_run_id = str(uuid.uuid4())
-                runtime_user_input = _build_deep_agent_user_input(req.inputs)
-                runtime_llm_config = {
-                    "model": model,
-                    "temperature": temperature,
-                    "max_tokens": max_tokens,
-                }
-                if execution_protocol == "tool_runtime_v1":
-                    def _run_tool_runtime_test() -> dict:
-                        from app.services.tool_runtime.run_tool_context import RunToolContext
-
-                        with get_conn() as runtime_conn:
-                            run_tool_context = RunToolContext.from_run(
-                                run_id=runtime_run_id,
-                                user_id=user_id,
-                                is_admin=_current_user.is_admin,
-                                department_id=_current_user.department,
-                            )
-                            return run_tool_runtime_agent(
-                                run_id=runtime_run_id,
-                                system_prompt=resolved,
-                                user_input=runtime_user_input,
-                                evidence_input=dict(general_input=req.inputs),
-                                bound_files=bound_files,
-                                agent_policy=resolved_policy,
-                                version_meta=version_meta,
-                                llm_config=runtime_llm_config,
-                                host_conn=runtime_conn,
-                                run_tool_context=run_tool_context,
-                            )
-
-                    result = await asyncio.to_thread(_run_tool_runtime_test)
-                else:
-                    result = await asyncio.to_thread(
-                        run_deep_agent,
-                        run_id=runtime_run_id,
-                        system_prompt=resolved,
-                        user_input=runtime_user_input,
-                        bound_files=bound_files,
-                        agent_policy=resolved_policy,
-                        version_meta=version_meta,
-                        llm_config=runtime_llm_config,
-                    )
-                formatted = _format_deep_agent_result(result)
-                if formatted:
-                    yield format_text_delta(formatted)
-            else:
-                async for event in stream_chat_completion(
-                    messages=[
-                        {"role": "system", "content": "你是一个 AI 助手。请根据用户的指令完成任务。"},
-                        {"role": "user", "content": resolved},
-                    ],
-                    model=model,
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                    tools=None,
-                    task_name="skill_test",
-                    source_context={
-                        "source_kind": "sandbox",
-                        "source_id": f"skill_test:{user_id}",
-                        "user_id": user_id,
-                    },
-                ):
-                    if event.type == "text":
-                        yield format_text_delta(event.data)
-            yield format_finish(finish_reason="stop")
-        except HTTPException:
-            raise
-        except Exception:
-            logger.exception("test-prompt stream error for user %s", user_id)
-            yield format_finish(finish_reason="error")
-        finally:
-            _release_test_slot(user_id)
-
-    return StreamingResponse(generate(), headers=data_stream_headers())
-
-
 # ─── GET /skill-editor/models ────────────────────────────────────────
-
-@router.get("/models")
-def api_list_models(
-    user_id: str = Depends(get_user_id),
-    _current_user: CurrentUser = Depends(require_role("member")),
-):
-    from app.services.system_settings_service import get_available_llm_models, get_effective_llm_model
-
-    with get_conn() as conn:
-        models = get_available_llm_models(conn)
-        default_model = get_effective_llm_model(conn)
-    return [{"id": m, "name": m, "default": m == default_model} for m in models]
 
 
 # ─── PATCH /skill-editor/{skill_id} ──────────────────────────────────
 
-@router.patch("/{skill_id}")
-def api_update_skill(
-    skill_id: str,
-    req: UpdateSkillRequest,
-    user_id: str = Depends(get_user_id),
-    _current_user: CurrentUser = Depends(require_role("member")),
-):
-    with get_conn() as conn:
-        existing = fetch_one(
-            conn,
-            """
-            SELECT skill_id, owner_user_id, updated_by, execution_profile, capability_type
-            FROM skills
-            WHERE skill_id = %s
-            """,
-            (skill_id,),
-        )
-        if not existing:
-            raise HTTPException(404, "Skill not found")
-        # Enforce ownership: only owner or admin can edit
-        owner = existing.get("owner_user_id") or existing.get("updated_by")
-        if _current_user.role != "admin" and owner != _current_user.user_id:
-            raise HTTPException(403, "can only edit your own skills")
-
-        from app.services.general_skill_release_codec import _SKILL_CONTENT
-
-        content_fields = {key for key, value in req.model_dump(exclude_unset=True).items()
-                          if key in _SKILL_CONTENT and value is not None}
-        if content_fields:
-            managed = fetch_one(conn, """SELECT 1 AS present WHERE
-                EXISTS (SELECT 1 FROM skill_versions WHERE skill_id = %s
-                    AND authoring_meta_json::jsonb #>> '{content_release,schema_version}' = 'content_release_general_install/v1')
-                OR EXISTS (SELECT 1 FROM content_managed_assets
-                    WHERE asset_type IN ('skill', 'workflow') AND target_refs_json::jsonb ->> 'skill_id' = %s)
-                """, (skill_id, skill_id))
-            if managed and managed.get("present"):
-                raise HTTPException(409, "该能力由内容发布管理，请在来源环境修改后重新发布")
-
-        updates = []
-        params = []
-        if req.skill_name is not None:
-            updates.append("skill_name = %s")
-            params.append(req.skill_name.strip())
-        if req.skill_category is not None:
-            updates.append("skill_category = %s")
-            params.append(req.skill_category.strip())
-        if req.skill_scope is not None:
-            updates.append("skill_scope = %s")
-            params.append(infer_skill_scope(req.skill_scope, strict=True))
-        if req.capability_type is not None:
-            updates.append("capability_type = %s")
-            params.append(normalize_capability_type(req.capability_type))
-        if req.skill_kind is not None:
-            updates.append("skill_kind = %s")
-            params.append(_normalize_skill_kind(req.skill_kind))
-        if req.domain_engine is not None:
-            updates.append("domain_engine = %s")
-            params.append(
-                _normalize_domain_engine(
-                    req.domain_engine,
-                    execution_profile=str(existing.get("execution_profile") or ""),
-                )
-            )
-        if req.capability_family is not None:
-            updates.append("capability_family = %s")
-            params.append(
-                _normalize_capability_family(
-                    req.capability_family,
-                    capability_type=req.capability_type if req.capability_type is not None else existing.get("capability_type"),
-                    execution_profile=str(existing.get("execution_profile") or ""),
-                )
-            )
-        if req.domain_profile is not None:
-            updates.append("domain_profile_json = %s")
-            normalized = _normalize_domain_profile(req.domain_profile)
-            params.append(json.dumps(normalized) if normalized is not None else None)
-        if req.default_launch_contract is not None:
-            updates.append("default_launch_contract_json = %s")
-            normalized = _normalize_launch_contract_payload(
-                req.default_launch_contract,
-                field_name="default_launch_contract",
-            )
-            params.append(json.dumps(normalized) if normalized is not None else None)
-
-        if not updates:
-            raise HTTPException(422, "没有可更新的字段")
-
-        updates.append("updated_at = %s")
-        params.append(utc_now_iso())
-        params.append(skill_id)
-
-        execute(conn, f"UPDATE skills SET {', '.join(updates)} WHERE skill_id = %s", tuple(params))
-        conn.commit()
-
-    return {"skill_id": skill_id, "updated": True}

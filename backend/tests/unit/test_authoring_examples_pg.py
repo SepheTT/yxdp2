@@ -1,5 +1,6 @@
 """Judged materials are kept per skill and owner, saved only from the draft's own trials."""
 from tests.support import test_env  # noqa: F401
+from tests.support.old_form_freeze import lift_old_form_freeze
 
 import json
 import unittest
@@ -25,6 +26,7 @@ class ExamplesTests(unittest.TestCase):
         tear_down_temp_pg_schema(cls)
 
     def setUp(self):
+        lift_old_form_freeze(self)
         patcher = patch('app.services.patient_record_run_access.bound_run_read_access', return_value=(False, None))
         patcher.start()
         self.addCleanup(patcher.stop)

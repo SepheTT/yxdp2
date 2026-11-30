@@ -857,8 +857,8 @@
     },
     {
       "id": "agent_admin.structured_create",
-      "label": "创建能力",
-      "description": "按七栏填写、保存与继续核对能力草稿",
+      "label": "新建技能",
+      "description": "写下工作说明，试一试、改一改再发布；旧草稿只读查看并可带原话新建",
       "route": "/skill-studio/create",
       "sourceFile": "src/app/(admin)/skill-studio/create/page.tsx",
       "ownerDomain": "agent_admin",
@@ -872,8 +872,8 @@
       "featureFlag": "skill_studio",
       "featureFlagFailurePolicy": "last_known_good",
       "searchableKeywords": [
+        "新建技能",
         "创建能力",
-        "填写工作方法",
         "新建能力"
       ],
       "parentId": "agent_admin.studio",

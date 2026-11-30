@@ -91,16 +91,13 @@ export function getSkillStudioEditorHref(skill: SkillItem): string {
   return `/skill-studio/create?${new URLSearchParams({ skill_id: skill.skill_id })}`;
 }
 
-/** Where "继续编辑" goes after an import: flows open the canvas; skills open the form,
- * which edits their prose and files and keeps the imported runtime settings. */
+export const IMPORT_TRIAL_SECTION = "imported-trial";
+
+/** An imported capability opens on its exact version for trial and publication. */
 export function importedEditorHref(
-  result: { skill_id: string; version_id: string; pack_format?: string | null },
-  abilityKind: "skill" | "workflow",
+  result: { skill_id: string; version_id: string },
 ): string {
-  if (abilityKind === "workflow" || result.pack_format === "general_workflow_v2") {
-    return `/skill-studio/flow/${result.skill_id}?format=general_workflow_v2&version_id=${result.version_id}`;
-  }
-  return `/skill-studio/create?${new URLSearchParams({ skill_id: result.skill_id, version_id: result.version_id })}`;
+  return `/skills/${encodeURIComponent(result.skill_id)}?${new URLSearchParams({ version_id: result.version_id })}#${IMPORT_TRIAL_SECTION}`;
 }
 
 export function getSkillStudioProductProfileHref(skillId: string): string {
@@ -127,9 +124,6 @@ export function getSkillStudioEditorLabel(skill: SkillItem): string {
   return "编辑";
 }
 
-export function workflowParentFormHref(parentId: string): string {
-  return `/skill-studio/create?${new URLSearchParams({ draft_id: parentId })}`;
-}
 
 /** Same local-route normalization used by Studio, with run-entry destinations. */
 export function normalizeRunReturnHref(rawHref: string | null | undefined): string {

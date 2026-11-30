@@ -41,14 +41,17 @@ let previewUsage: {calls: number; tokens: number} | undefined;
 let failDocumentRead = false;
 let libraryPickerFilters: {authoringBindableOnly?: boolean} | undefined;
 let rejectMaterial: TestApiRequestError | undefined;
+let beforeIdentify: (() => Promise<void>) | undefined;
+let unsupportedQuestion: string | undefined;
 const selectedEncounters = ["A", "B"].map(suffix => ({
   encounter_id: "synthetic-" + suffix, default_readable_version_id: "version-" + suffix, default_run_ready: true,
   identifier_summary: [{identifier_type: "medical_record_no", raw_value: "合成" + suffix}],
 }));
 const requests: any[] = [];
 const previewReads: string[] = [];
+const authoringReads: string[] = [];
 mock("@/components/layout/header", { Header: () => null });
-mock("next/navigation", { useRouter: () => ({push: () => {}}) });
+mock("next/navigation", { useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams(window.location.search) });
 mock("@/components/layout/main", { Main: ({ children }: React.PropsWithChildren) => <main>{children}</main> });
 const authorViews: unknown[] = [];
 mock("@/components/result-view/AuthorResult", { AuthorResult: ({ runId, view }: { runId: string; view: unknown }) => {
@@ -81,7 +84,7 @@ class TestApiRequestError extends Error {
 mock("@/lib/api", {
   ApiRequestError: TestApiRequestError,
   listAuthoringForms: async () => ({ items: [], total: 0 }),
-  getAuthoringForm: async () => saved,
+  getAuthoringForm: async (id: string) => { authoringReads.push(id); return saved; },
   listRunnableEncounters: async () => ({items: selectedEncounters, total: 2, selectable_count: 2}),
   getLibraryFile: async (id: string) => ['synthetic-doc', 'parsed-reference'].includes(id)
     ? {file_id: id, original_name: '已解析资料.pdf', doc_id: 'doc', active_parse_run_id: 'parse',
@@ -97,6 +100,15 @@ mock("@/lib/api", {
   },
   createAuthoringForm: async (request: any) => { requests.push({ legacy: request.form }); throw new Error('stop before navigation'); },
   runAuthoringWorkspaceAction: async (_: string, request: any) => {
+    if (request.action === "identify") {
+      if (beforeIdentify) await beforeIdentify();
+      if (unsupportedQuestion) {
+        requests.push(request);
+        saved = { ...saved, workspace: { ...saved.workspace,
+          identification: { key: "workflow-unsupported", question: unsupportedQuestion } } };
+        return { draft: saved, result: null };
+      }
+    }
     if (request.action === "identify" && saved.workspace.identification?.answer_separately) {
       requests.push(request);
       saved = { ...saved, workspace: { ...saved.workspace, workspace_revision: request.expected_workspace_revision + 1 } };
@@ -204,7 +216,7 @@ mock("@/lib/api", {
         references: saved.form.basis_file_ids.map((file_id: string) => ({file_id, name: file_id})),
         output_sample_count: saved.form.assets.length} : undefined,
       identification: writing || checking ? undefined : { question: suggestion.batch_plan || suggestion.multi_step
-        ? "这类工作暂时请用原来的创建方式" : "每组照规则检查，还是调用已有能力？",
+        ? "要分几步做，每一步各写什么？" : "每组照规则检查，还是调用已有能力？",
         ...((suggestion.batch_plan || suggestion.multi_step) && { entry_hint: "workflow" }) },
       workspace_revision: request.expected_workspace_revision + 1,
     } };
@@ -315,6 +327,7 @@ mock("@/lib/api", {
 });
 
 const { NewAuthoringWorkspace } = require("./NewAuthoringWorkspace");
+const { AuthoringCreatePage } = require("./AuthoringCreatePage") as typeof import("./AuthoringCreatePage");
 const { WritingWorkspaceComparison: WorkspaceComparison } = require("./WritingWorkspaceComparison");
 const { render, screen, fireEvent, cleanup, waitFor, within } = require("@testing-library/react");
 const button = (name: string) => screen.getByRole("button", { name });
@@ -395,7 +408,53 @@ afterEach(() => { cleanup(); saved = undefined; suggestion = undefined; revision
   materialComplete = undefined; interruptRevision = false; selectedMaterial = material; resultViews = {};
   packetResults = {}; interruptRepeat = undefined; documentStatus = "running"; workspaceResult = undefined; libraryPickerFilters = undefined;
   rejectMaterial = undefined;
+  beforeIdentify = undefined; unsupportedQuestion = undefined; authoringReads.length = 0;
   requests.length = 0; previewReads.length = 0; });
+
+test("first creation keeps an in-flight identification after the URL changes and loads a different draft", async () => {
+  window.history.replaceState(null, "", "/skill-studio/create");
+  const description = "按栏目整理材料。";
+  suggestion = { document: { policy: "per_run", sections: { output: description }, suggestion: { granularity: "whole" } } };
+  let finishIdentify!: () => void;
+  beforeIdentify = () => new Promise<void>(resolve => { finishIdentify = resolve; });
+  const page = render(<AuthoringCreatePage />);
+  fireEvent.change(screen.getByLabelText("工作说明"), { target: { value: description } });
+  fireEvent.click(button("去试一试"));
+  await waitFor(() => assert.equal(new URL(window.location.href).searchParams.get("draft_id"), "draft"));
+  page.rerender(<AuthoringCreatePage />);
+  await waitFor(() => assert.ok(screen.getByText("正在理解工作说明…")));
+  finishIdentify();
+  await screen.findByRole("heading", { name: "这次拿什么试" });
+  assert.deepEqual(authoringReads, []);
+
+  saved = { ...base(), form_draft_id: "another", form: { ...base().form, authoring_entry: { original_text: "另一份草稿" } },
+    workspace: { ...base().workspace, adapter_key: null } };
+  window.history.replaceState(null, "", "/skill-studio/create?draft_id=another");
+  page.rerender(<AuthoringCreatePage />);
+  await waitFor(() => assert.deepEqual(authoringReads, ["another"]));
+  assert.equal((await screen.findByLabelText("工作说明") as HTMLTextAreaElement).value, "另一份草稿");
+});
+
+test("an old chain can copy its steps to the workspace, which asks to rewrite unsupported requirements", async () => {
+  window.history.replaceState(null, "", "/skill-studio/create?draft_id=old");
+  const steps = ["先运行已发布技能 A。", "再把上一步的结果交给已发布技能 B。"];
+  saved = { form_draft_id: "old", legacy_authoring_read_only: true, form: { ...base().form,
+    mode: "workflow", authoring_entry: null, cards: { steps: steps.map(description => ({ description })) } } };
+  unsupportedQuestion = "目前串联只支持在这里新写的步骤。";
+  render(<AuthoringCreatePage />);
+  assert.ok(await screen.findByText(/先运行已发布技能 A。\s*2\. 再把上一步的结果交给已发布技能 B。/));
+  assert.equal(screen.queryByRole("button", { name: "保存草稿" }), null);
+  fireEvent.click(button("带原话去新建"));
+  await screen.findByLabelText("工作说明");
+  assert.equal(requests[0].form.authoring_entry.original_text, `步骤\n1. ${steps[0]}\n2. ${steps[1]}`);
+  assert.equal(requests[0].form.authoring_entry.route, null);
+  fireEvent.click(button("去试一试"));
+  assert.ok(await screen.findByText(unsupportedQuestion));
+  assert.equal(screen.queryByLabelText("补充回答"), null);
+  assert.ok(screen.getByText("请修改工作说明后重试。"));
+  assert.equal(screen.queryByText("确认先后各步"), null);
+  assert.equal(requests.filter(request => request.form).length, 1);
+});
 
 test("单文件确认页预填作者写明的三列和每次提供的主资料", async () => {
   const columns = ["项目", "原文写法", "原文位置"];
@@ -813,17 +872,27 @@ for (const complete of [true, false]) {
   });
 }
 
-test("多步任务没有现成计划也可带着原话转交旧入口", async () => {
+test("多步任务没有现成计划时只在新建技能里追问，不再转交旧入口", async () => {
   suggestion = { task_intent: { kind: "checking" }, processing: "table", multi_step: true };
   render(<NewAuthoringWorkspace />);
   assert.ok(screen.getByRole("heading", { name: "新建技能" }));
   fireEvent.change(screen.getByLabelText("工作说明"), { target: { value: original } });
   fireEvent.click(button("去试一试"));
-  await waitFor(() => screen.getByText("这类工作暂时请用原来的创建方式"));
-  fireEvent.click(button("带上原话去创建"));
-  await waitFor(() => assert.equal(requests.at(-1).legacy.authoring_entry.original_text, original));
+  await waitFor(() => screen.getByText("要分几步做，每一步各写什么？"));
+  assert.equal(screen.queryByRole("button", { name: "带上原话去创建" }), null);
+  assert.equal(screen.queryByText("用原来的方式创建"), null);
+  assert.ok(screen.getByLabelText("补充回答"));
+  assert.ok(requests.every(request => !request.legacy));
   assert.equal(requests[0].form.authoring_entry.original_text, original);
-  assert.ok(requests.every(request => !request.purpose));
+});
+
+test("新建技能页没有旧创建入口；从旧入口来的书签给一句说明", () => {
+  const page = render(<NewAuthoringWorkspace notice="旧创建入口已下线，已为你打开新的技能创建工作台。" />);
+  assert.ok(screen.getByRole("note").textContent?.includes("旧创建入口已下线"));
+  assert.equal(screen.queryByText("用原来的方式创建"), null);
+  page.unmount();
+  render(<NewAuthoringWorkspace />);
+  assert.equal(screen.queryByRole("note"), null);
 });
 
 test("待确认用途的表格附件保存后刷新可继续确认", async () => {

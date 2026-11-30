@@ -308,9 +308,6 @@
   "资料问答六分钟时限与分原因失败提示": [
     "tests.unit.test_source_qa_deadline_failure"
   ],
-  "AI批注PR4已保存表单API与确定性生成复查": [
-    "tests.unit.test_authoring_form_analysis_pg"
-  ],
   "全文检索泛词候选粗筛、300份范围性能与阶段失败": [
     "tests.unit.test_lexical_generic_term_scoring.LexicalFailureTests",
     "tests.unit.test_lexical_index_admission",
@@ -338,7 +335,6 @@
   ],
   "创建能力PR4试跑指针精确版本恢复与既有发布门和离线DOM": [
     "tests.unit.test_authoring_form_trial_pg",
-    "tests.unit.test_authoring_form_trial_frontend",
     "tests.unit.test_check_runner_summary_export.TrialStatusPGTests"
   ],
   "创建能力PR5精确版本详情运行权限与默认入口": [
@@ -350,7 +346,6 @@
     "tests.unit.test_material_object_original_basis"
   ],
   "流程模式 PR4 共用填写页卡片设计稿与精确发布返回 DOM": [
-    "tests.unit.test_workflow_form_page_frontend",
     "tests.unit.test_node_test_result"
   ],
   "内容发布普通能力PR5页面接线与验证机验收脚本": [
@@ -368,9 +363,6 @@
   "额度审查修复：病历全量分页与旧材料容量钳制": [
     "tests.unit.test_bound_document_delivery",
     "tests.unit.test_batch_child_budget"
-  ],
-  "AI批注PR5能力模式原文高亮安全与离线前端": [
-    "tests.unit.test_authoring_annotations_frontend"
   ],
   "说明书标题结构、章节召回与顺序补读": [
     "tests.unit.test_document_label_heading_service",
@@ -601,8 +593,7 @@
     "tests.unit.test_bootstrap_initial_admin_password"
   ],
   "创建表单按处理类型与流程模式展示完整写法例子": [
-    "tests.unit.test_authoring_form_frontend",
-    "tests.unit.test_workflow_form_page_frontend"
+    "tests.unit.test_authoring_form_frontend"
   ],
   "对话全文搜索与统一页面不存在页": [
     "tests.unit.test_entry_chat_search_pg",

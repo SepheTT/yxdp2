@@ -40,7 +40,7 @@ export default function SkillStudioImportPage(): JSX.Element {
   const incompatible = staged?.packageData.compatibility_status === "incompatible";
   const busy = detecting || step === "materializing";
   const finalEditorHref = useMemo(
-    () => materialized && staged ? importedEditorHref(materialized, staged.abilityKind) : "",
+    () => materialized && staged ? importedEditorHref(materialized) : "",
     [materialized, staged],
   );
 
@@ -159,10 +159,10 @@ export default function SkillStudioImportPage(): JSX.Element {
                 </span>
                 <h2 className="mt-4 text-xl font-semibold text-foreground">个人草稿已准备好</h2>
                 <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
-                  {staged.abilityKind === "workflow" ? "Workflow" : "Skill"} 已进入你的能力库，仍未发布，不会被其他成员看到或运行。
+                  {staged.abilityKind === "workflow" ? "Workflow" : "Skill"} 已进入你的能力库，仍未发布，不会被其他成员看到或运行。导入的正文只读，要修改请重新导入新包。
                 </p>
                 <div className="mt-6 flex flex-wrap justify-center gap-2">
-                  <Button asChild><Link href={finalEditorHref}>继续编辑<ArrowRight className="size-4" /></Link></Button>
+                  <Button asChild><Link href={finalEditorHref}>前往试跑并发布<ArrowRight className="size-4" /></Link></Button>
                   <Button variant="ghost" asChild><Link href="/my-skills">返回能力</Link></Button>
                 </div>
               </div>

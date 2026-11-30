@@ -105,7 +105,7 @@ class ContinueEditFormPGTests(unittest.TestCase):
                     original = forms._owned(conn, draft['form_draft_id'], author)
                     contract = library.get_capability_editor(conn, skill_id=first['skill_id'], version_id=first['version_id'],
                         subject={'user_id': 'other-admin', 'role': 'admin'})
-                self.assertEqual(contract['editor_kind'], 'form')
+                self.assertEqual(contract['blocked_reason'], 'legacy_authoring_read_only')  # batch 3
                 with self.connection() as conn:
                     for admin_id in ('other-admin', 'second-admin'):
                         conn.execute('''INSERT INTO users SELECT (jsonb_populate_record(NULL::users,
@@ -190,14 +190,14 @@ class ContinueEditFormPGTests(unittest.TestCase):
         url = f"/api/v1/capability-library/{first['skill_id']}/editor?version_id={first['version_id']}"
         result = client.get(url)
         self.assertEqual(result.status_code, 200)
-        self.assertEqual(result.json()['data']['editor_kind'], 'form')
+        self.assertEqual(result.json()['data']['blocked_reason'], 'legacy_authoring_read_only')  # batch 3
         payload = dict(skill_id=first['skill_id'], version_id=first['version_id'], create_request_id=str(uuid4()))
         response = client.post('/api/v1/general-authoring/forms/reopen', json=payload)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['data']['form_draft_id'], draft['form_draft_id'])
         self.assertEqual(client.post('/api/v1/general-authoring/forms/reopen', json={**payload, 'base': {}}).status_code, 422)
         app.dependency_overrides[get_current_user] = lambda: CurrentUser('other', 'admin', 'test', 'test', 'standard')
-        self.assertEqual(client.get(url).json()['data']['editor_kind'], 'form')
+        self.assertEqual(client.get(url).json()['data']['blocked_reason'], 'legacy_authoring_read_only')
         admin_fork = client.post('/api/v1/general-authoring/forms/reopen', json=payload)
         self.assertEqual(admin_fork.status_code, 200)
         self.assertNotEqual(admin_fork.json()['data']['form_draft_id'], draft['form_draft_id'])

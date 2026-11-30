@@ -7,6 +7,7 @@ import { getSkillDetail, getCapabilityEditor } from "@/lib/api";
 import { capabilityEditorBlockedLabel } from '@/lib/capability-editor';
 import {
   getLegacySkillStudioEntryHref,
+  importedEditorHref,
   withStudioReturnTo,
   normalizeStudioReturnHref,
 } from "@/lib/skill-studio-navigation";
@@ -35,6 +36,11 @@ export default function LegacySkillEditEntryPage() {
         }
         const contract = await getCapabilityEditor(skillId, requestedVersionId || undefined);
         if (cancelled) return;
+        if (contract?.trial_import_version_id) {
+          const href = importedEditorHref({ skill_id: skillId, version_id: contract.trial_import_version_id });
+          router.replace(withStudioReturnTo(href, returnTo));
+          return;
+        }
         if (!contract?.editor_url) {
           setError(capabilityEditorBlockedLabel(contract?.blocked_reason) || '当前没有可用的编辑入口。'); return;
         }

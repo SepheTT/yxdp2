@@ -140,25 +140,3 @@ class UserFacingAnnotationTests(unittest.TestCase):
         self.assertEqual((item.id, item.quote, item.related_locations), ('old-note', '年龄', ()))
         self.assertEqual(item.problem, '输入说明 为普通文字字段')
         self.assertEqual(payload['targets'][0]['envelope'], saved)
-
-
-class UserFacingAnnotationDOMTests(unittest.TestCase):
-    def test_annotation_list_dom(self):
-        import os
-        from pathlib import Path
-        import subprocess
-        frontend = Path(__file__).resolve().parents[3] / 'frontend'
-        deps = Path(os.environ.get('FRONTEND_TEST_NODE_MODULES') or frontend / 'node_modules')
-        # Feed the actual host projection to the DOM test, including exact quotes.
-        ref = dict(section='input', field_key='input', quote='input 为普通文字字段')
-        projection = UserFacingAnnotationTests().project(
-            dict(section='input', field_key='assets', quote=CONTEXT_JSON), ref,
-            text='purpose 原文', problem='上下文 assets 又登记了 PNG 样例图',
-            advice='建议在 purpose 中明确输入来源')
-        result = subprocess.run([str(deps / '.bin/tsx'),
-            'src/components/skill-studio/authoring-v3/AnnotationList.dom.test.tsx'],
-            cwd=frontend, env=dict(os.environ, NODE_PATH=str(deps),
-                ANNOTATION_TEST_PROJECTION=projection.model_dump_json()),
-            capture_output=True, text=True, timeout=60)
-        summary = assert_node_tests_passed(self, result)
-        self.assertEqual(summary['tests'], 2, result.stdout)

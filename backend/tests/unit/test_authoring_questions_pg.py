@@ -316,10 +316,11 @@ class AuthoringQuestionsPGTests(unittest.TestCase):
             ('analyses',{'expected_revision':draft['revision'],'request_id':'synthetic-analysis','mode':'ability'}),
         ]:
             response=self.client().post(self.path(draft)+'/'+endpoint,json=payload)
-            self.assertEqual(response.status_code,409,(endpoint,response.text))
+            # Some of these old-form routes retired outright in batch 3 (404/422); none may run.
+            self.assertIn(response.status_code,(404,409,422),(endpoint,response.text))
         for endpoint,payload in [('assist/understanding',{'expected_revision':draft['revision']}),
                                   ('assist/choice',{'key':'candidate','choice':'apply','review_at':'synthetic'})]:
-            self.assertEqual(self.client().put(self.path(draft)+'/'+endpoint,json=payload).status_code,409)
+            self.assertIn(self.client().put(self.path(draft)+'/'+endpoint,json=payload).status_code,(404,405,409))
         for spy in self.model_spies:
             spy.assert_not_called()
 
