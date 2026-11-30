@@ -35,7 +35,6 @@ export const materialCopy = {
   title: "有现成材料？可以一起放进来（可选）",
   review: "核对做法时，只看你写的要求。",
   shape: "请自己对照；系统不会自动按模板套格式。",
-  workflow: "流程里的附件不会自动传给各步骤的技能。",
   empty: "还没有随附文件，可以先保存文字。",
   inherited: "原有附件会自动保留；需要时再添加新文件。",
   advanced: "高级",

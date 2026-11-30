@@ -133,6 +133,9 @@ def editable_form(form):
                                                           route='table'))
 
 
+ENTRY_ROUTES = ('table',)
+
+
 def identify(form, suggestion):
     if suggestion.get('processing') != 'table':
         return None

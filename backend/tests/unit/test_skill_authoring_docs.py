@@ -494,7 +494,7 @@ class TestSkillAuthoringEntryProtocol(unittest.TestCase):
                 pm = re.search(r'prefix="([^"]*)"', m.group(1))
                 if pm:
                     prefix = pm.group(1)
-            for dm in re.finditer(r'@router\.(get|post|put|delete|patch)\(\s*"([^"]*)"', src):
+            for dm in re.finditer(r'@router\.(get|post|put|delete|patch)\(\s*["\']([^"\']*)["\']', src):
                 routes.add((dm.group(1).upper(), "/api/v1" + prefix + dm.group(2)))
         content = self.SOURCES.read_text(encoding="utf-8")
         documented = re.findall(r"`(GET|POST|PUT|DELETE)\s+(/api/v1[^`\s]*)`", content)

@@ -263,8 +263,7 @@
   ],
   "流程卡片DTO与确定性编译及平台问题映射": [
     "tests.unit.test_workflow_cards",
-    "tests.unit.test_workflow_cards_pg",
-    "tests.unit.test_workflow_cards_frontend"
+    "tests.unit.test_workflow_cards_pg"
   ],
   "内容发布普通能力PR2精确版本导出与闭包": [
     "tests.unit.test_content_release_general_export"
@@ -287,9 +286,7 @@
     "tests.unit.test_authoring_dependencies_pg"
   ],
   "流程模式PR3共用持久表单Apply元数据可逆投影与精确版本往返": [
-    "tests.unit.test_workflow_form",
-    "tests.unit.test_workflow_form_pg",
-    "tests.unit.test_workflow_form_frontend"
+    "tests.unit.test_workflow_form"
   ],
   "二进制继承 PR1 宿主完整清单冻结与原 bytes 合并": [
     "tests.unit.test_authoring_bundle_assets"
@@ -621,9 +618,6 @@
   "运行详情停止重跑与返回来源": [
     "tests.unit.test_skill_run_controls",
     "tests.unit.test_skill_run_controls_pg"
-  ],
-  "workflow-form-ai-analysis": [
-    "tests.unit.test_workflow_form_analysis_pg"
   ],
   "资料库批量移动删除入口与权限回归": [
     "tests.unit.test_library_batch_move_delete_pg",

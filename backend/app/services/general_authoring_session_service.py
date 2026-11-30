@@ -1732,8 +1732,8 @@ def validate_candidate_for_session(
     from app.services.authoring_form_assembler import validate_form_source
     selection_errors.extend(validate_form_source(session, candidate))
     if (session.get('form_source') or {}).get('mode') == 'workflow':
-        from app.services.workflow_form_service import validate_workflow_form_source
-        selection_errors.extend(validate_workflow_form_source(conn, session, candidate, user_id=user_id, is_admin=is_admin))
+        # Old flow/batch forms are read-only; their generation path retired (Batch 2).
+        selection_errors.append('form_source_changed')
     # A revision never carries bindings: they stay on the skill and submit strips
     # them, so check the chosen basis against the bindings the host keeps.
     bound = candidate if str(session.get('operation') or 'create') != 'revise' else {**candidate, 'resources': session.get('resources') or []}

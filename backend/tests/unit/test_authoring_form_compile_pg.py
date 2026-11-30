@@ -17,7 +17,7 @@ from uuid import uuid4
 import redis
 
 from app.core.config import get_settings
-from app.schemas.authoring_form import AuthoringFormInput
+from app.schemas.authoring_form import parse_form, AuthoringFormInput
 from app.services import authoring_form_service as forms
 from app.services import authoring_form_compile_service as compile
 from app.services import general_authoring_session_service as sessions
@@ -68,18 +68,9 @@ class FormCompilePGTests(unittest.TestCase):
             # Retired independent entries keep their shared compile path as workflow children.
             if form.processing not in ('table', 'document', 'material'):
                 return forms.create_form(conn, create_request_id=str(uuid4()), form=form, user_id=self.user, is_admin=True)
-            from app.schemas.authoring_form import WorkflowFormInput
-            from psycopg.types.json import Jsonb
-
-            parent = forms.create_form(conn, create_request_id=str(uuid4()), form=WorkflowFormInput(
-                mode='workflow', name='固定流程', cards={'schema_version': 'workflow_cards/v1', 'form_revision': 0,
-                'steps': [{'step_id': 'review', 'description': '检查'}]}), user_id=self.user, is_admin=True)
-            child = forms.create_form(conn, create_request_id=str(uuid4()), form=form, user_id=self.user,
-                                      is_admin=True, _workflow_child=True)
-            context = dict(state='pending', child_form_draft_id=child['form_draft_id'])
-            conn.execute('UPDATE authoring_form_drafts SET generation_json=%s WHERE form_draft_id=%s',
-                         (Jsonb(dict(workflow_return_contexts={'review': context})), parent['form_draft_id']))
-            return child
+            # Old flows are read-only stored data now; their pending child stays editable.
+            from tests.unit.legacy_workflow_fixture import pending_child
+            return pending_child(conn, owner=self.user, form=form)[0]
 
     def prepare(self, draft, **kwargs):
         with self.connection() as conn:
@@ -95,6 +86,16 @@ class FormCompilePGTests(unittest.TestCase):
     def row(self, result):
         with self.connection() as conn:
             return conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (result['version_id'],)).fetchone()
+
+    def test_legacy_json_without_mode_uses_original_ability_chain(self):
+        # Moved from the retired workflow-form module: mode-less ability JSON compiles on the ability chain.
+        form = self.create_input(parse_form(dict(name='旧能力', purpose='用途', input='输入', output='输出')))
+        with self.connection() as conn:
+            conn.execute("UPDATE authoring_form_drafts SET form_json=form_json-'mode' WHERE form_draft_id=%s", (form['form_draft_id'],))
+        prepared = self.prepare(form); result = self.generate(form, prepared)
+        self.assertEqual(self.row(result)['runtime_mode'], 'deep_agent')
+        with self.connection() as conn:
+            self.assertEqual(forms.get_form(conn, form_draft_id=form['form_draft_id'], user_id=self.user)['form']['mode'], 'ability')
 
     def test_record_focus_label_persists_through_compile_and_reopen(self):
         draft = self.create('encounter', focus_scope_label='医保疑点')

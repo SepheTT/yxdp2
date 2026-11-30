@@ -45,6 +45,10 @@ def retry_marked_feedback(feedback):
 
 
 def retires_form(form, *, assist=None):
+    # Old multi-step and batch drafts (mode='workflow', with or without a batch
+    # plan) are read-only: this adapter owns batch, per-part and chained work now.
+    if form.get('mode') == 'workflow':
+        return True
     return (form.get('mode') == 'ability' and form.get('processing') == 'document'
             and not (form.get('authoring_questions') or form.get('decision') or form.get('operation'))
             and form.get('body') is None)
@@ -164,6 +168,14 @@ def _chain_question(text, steps, quotes, material_spans):
     return None
 
 
+ENTRY_ROUTES = ('batch', 'table')
+
+
+def _chose_record_batch(form, suggestion):
+    return bool(form.authoring_entry and form.authoring_entry.route == 'batch'
+                and suggestion.get('processing') == 'encounter' and not suggestion.get('multi_step'))
+
+
 def identify(form, suggestion):
     organization = suggestion.get('material_organization') or {}
     plan = suggestion.get('batch_plan') or {}
@@ -202,6 +214,10 @@ def identify(form, suggestion):
         except ValueError:
             columns = []
         draft = dict(kind=materials.SECTIONS, suggested_columns=columns)
+    elif not plan and _chose_record_batch(form, suggestion):
+        # 改做批量 on a record: a description of one record ("检查这一份病历") is the
+        # per-record job, and only the missing summary is asked.
+        return IdentificationQuestion('record-batch-requirements', '全部病历处理完后，希望看到什么汇总？')
     elif plan.get('object_kind') == 'table':
         if plan.get('unsupported_reason'):
             return IdentificationQuestion('workflow-unsupported', plan['unsupported_reason'])
@@ -215,7 +231,10 @@ def identify(form, suggestion):
             return IdentificationQuestion('workflow-unsupported', plan['unsupported_reason'])
         text = form.authoring_entry.original_text
         focus, summary = plan.get('child_query'), plan.get('summary_requirement')
-        if any(not quote or text.count(quote) != 1 for quote in (focus, summary)):
+        located = [bool(quote) and text.count(quote) == 1 for quote in (focus, summary)]
+        if located == [True, False]:
+            return IdentificationQuestion('record-batch-requirements', '全部病历处理完后，希望看到什么汇总？')
+        if not all(located):
             return IdentificationQuestion('record-batch-requirements', '每份病历要做什么？全部处理后希望看到什么汇总？')
         draft = dict(kind=materials.RECORDS, focus=focus, summary=summary)
     else:

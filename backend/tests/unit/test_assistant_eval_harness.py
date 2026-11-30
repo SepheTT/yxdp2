@@ -478,6 +478,13 @@ class RunnerTests(unittest.TestCase):
         harness.write_json(path, [item()])
         return path
 
+    def test_live_mode_is_retired_and_never_authenticates(self):
+        # /general-authoring/sessions was removed with the old flow editor (retire Batch 2).
+        with patch.object(harness, "HTTPAPI", side_effect=AssertionError("must not authenticate")), \
+                patch("sys.stdout", new_callable=io.StringIO) as out:
+            self.assertEqual(harness.main(["--output-dir", str(self.output / "live")]), 2)
+        self.assertIn("Live evaluation retired", out.getvalue())
+
     def test_replay_identity_and_path_guards(self):
         self.run_fake(FakeHTTP())
         output = self.output.parent / (self.output.name + "-replay")

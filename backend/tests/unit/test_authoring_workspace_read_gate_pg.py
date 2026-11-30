@@ -139,13 +139,15 @@ class ReadGateClosurePG(fixes.TableBatchReviewFixesPG):
         routes = run_routes(clients['member'].app)
         paths = {path for path, _ in routes}
         self.assertGreaterEqual(len(paths), 35)
+        self.assertNotIn('/api/v1/workflow-v2/skills/{skill_id}/versions/{version_id}/resume-plan',
+                         {route.path for route in clients['member'].app.routes})
         # Mechanically complete: chat routes behind a flag and run ids passed as a query are included.
         for expected in ('/api/v1/chat/artifacts/{run_id}/{filename:path}', '/api/v1/library/files/saved-artifacts',
                          '/api/v1/skills/{skill_id}/versions/{version_id}/encounter-trial-readiness',
                          '/api/v1/general-tasks/{run_id}', '/api/v1/skill-runs/{run_id}/events',
                          '/api/v1/chat/sessions/{session_id}/skill-runs/{run_id}/card',
                          '/api/v1/external/skill-runs/{external_run_id}',
-                         '/api/v1/workflow-v2/skills/{skill_id}/versions/{version_id}/resume-plan', *NOT_RESULT_READERS):
+                         '/api/v1/workflow-v2/test-runs/{run_id}/events', *NOT_RESULT_READERS):
             self.assertIn(expected, paths)
         before = {(who, kind): probe(client, routes, run_id)
                   for who, client in clients.items() for kind, run_id in (('trial', trial), ('formal', formal))}

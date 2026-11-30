@@ -23,7 +23,10 @@ def _identify(conn, row, ws, *, user_id, is_admin):
             and digest(text[:answer_from]) == asked.get('asked_digest_from')):
         suggestion = {**suggestion, 'clarification_answer_start': answer_from}
     candidates, questions = [], []
-    for key, adapter in ADAPTERS.items():
+    # An author's explicit route choice (e.g. 改做批量) limits identification to the adapters that declare it.
+    route = form.authoring_entry.route
+    chosen = {key: adapter for key, adapter in ADAPTERS.items() if route and route in getattr(adapter, 'ENTRY_ROUTES', ())}
+    for key, adapter in (chosen or ADAPTERS).items():
         candidate = adapter.identify(form, suggestion)
         if isinstance(candidate, IdentificationQuestion):
             questions.append(candidate)

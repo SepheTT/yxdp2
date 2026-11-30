@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Evaluate the current Studio assistant, never Apply or publish anything.
 
-Run from the repo root (credentials are environment variables, never .env):
+Live mode is retired: it drove the old /general-authoring/sessions API, which
+was removed with the old flow editor (retire Batch 2). Only offline scoring of
+saved results remains:
   backend/.venv/bin/python tasks/platform-capability/acceptance/run_assistant_eval.py \
-      --output-dir /tmp/assistant-eval --limit 4
+      --replay-dir <saved-run> --output-dir /tmp/assistant-eval-replay
 
 EVAL_TOKEN takes precedence over STUDIO_USER/STUDIO_PASS. Reuse output-dir to
 resume; --limit caps NEW items in this invocation. All public HTTP exchanges,
@@ -877,6 +879,12 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.limit is not None and args.limit < 0:
         parser.error("--limit must be >= 0")
+    if not args.replay_dir:
+        # The live mode drove the old conversational Studio session API
+        # (/general-authoring/sessions), retired with the old flow editor (retire Batch 2).
+        print("Live evaluation retired: /general-authoring/sessions no longer exists; "
+              "only --replay-dir offline scoring of saved results is supported.")
+        return 2
     if not args.replay_dir:
         validate_output_dir(args.output_dir)  # Check BEFORE login or network.
     items = json.loads(args.acceptance_set.read_text(encoding="utf-8"))

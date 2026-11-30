@@ -1,5 +1,5 @@
 /**
- * Read-only projection of a published V2 Workflow while the feature flag is off.
+ * Read-only projection of a published V2 Workflow (old canvas retired, or feature flag off).
  *
  * The freeze is explicit: with the flag off, create / edit / test / publish /
  * run are all fail-closed, but an already published V2 stays *readable*, and a
@@ -67,9 +67,11 @@ function frozenCounts(compiled: unknown): Pick<
  * Unpublished drafts are deliberately excluded: with the flag off there is no
  * way to continue editing one, so listing it would only offer a dead end.
  */
-export function readOnlyV2History(versions: SkillVersion[]): ReadOnlyVersionSummary[] {
+export function readOnlyV2History(versions: SkillVersion[], requestedVersionId?: string | null): ReadOnlyVersionSummary[] {
+  // An exact-version link (a bookmark, 查看批量设置) shows that version only,
+  // even after a later version replaced it as the published one.
   return versions
-    .filter((version) => isV2(version) && version.is_published)
+    .filter((version) => isV2(version) && (requestedVersionId ? version.skill_version_id === requestedVersionId : version.is_published))
     .map((version) => {
       const compiled = version.compiled_dsl as { nodes?: Array<Record<string, unknown>> } | null;
       const nodes = Array.isArray(compiled?.nodes) ? compiled?.nodes ?? [] : [];
@@ -98,6 +100,11 @@ export const READ_ONLY_HISTORY_COPY = {
   // Same sentence the dispatcher froze, so the two surfaces cannot drift.
   unavailable: WORKFLOW_V2_DISABLED_MESSAGE,
   readable: "已发布的版本仍可在这里查看。",
+  notCurrent: "这是你打开的历史版本，不是当前发布的版本。",
+  requestedUnreadable: "你打开的这个流程版本已不能查看步骤（可能已删除或不是这种流程格式）；已发布的流程照常运行。",
+  // The old flow canvas retired: published flows still run; their steps are view-only here.
+  retired: "旧的流程编辑页已停用，已发布的流程照常运行。",
+  retiredReadable: "这里只能查看各版本的步骤；要做新的批量、逐段或分步处理，请用新建技能。",
   noVersions: "这个流程还没有已发布的版本可以查看。",
   stepsTitle: "步骤",
   resourcesTitle: "本版本使用的资源",

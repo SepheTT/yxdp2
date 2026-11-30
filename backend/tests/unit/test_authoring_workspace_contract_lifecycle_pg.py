@@ -15,7 +15,7 @@ from psycopg.types.json import Jsonb
 from app.api.v1 import skill_test
 from app.schemas.author_shape import AuthorShape, output_hash, shape_hash
 from app.schemas.auth import CurrentUser
-from app.schemas.authoring_form import AuthoringFormInput, WorkflowFormInput
+from app.schemas.authoring_form import AuthoringFormInput, parse_form
 from app.services import authoring_form_service as forms
 from app.services import authoring_runtime_bridge as bridge
 from app.services import authoring_workspace_actions as actions
@@ -28,7 +28,7 @@ from app.services import workflow_v2_iteration_store as ledger
 from app.services import workspace_workflow_material as materials
 from app.services.general_workflow_v2_service import WORKFLOW_V2_PROOF_REQUIRED
 from app.services.authoring_workspace_adapters import ADAPTERS
-from app.services.workflow_form_service import create_return_context
+from tests.unit.legacy_workflow_fixture import pending_child
 from tests.unit.authoring_workspace_contract_fixtures import CASES
 from tests.unit import authoring_workspace_contract_pg as pg
 from tests.unit import test_authoring_form_pg as fixture
@@ -46,28 +46,12 @@ class WorkspaceLifecycleContract(unittest.TestCase):
 
     def retirement(self, facts):
         raw = deepcopy(facts['form'])
-        if facts['code'] == 'editable_workflow':
-            form = WorkflowFormInput.model_validate(raw).model_dump(mode='json')
-            client = self.client()
-            created = client.post('/api/v1/general-authoring/forms', json={
-                'create_request_id': str(uuid4()), 'form': form})
-            self.assertEqual(created.status_code, 200, created.text)
-            saved = created.json()['data']
-            path = self.path(saved)
-            loaded = client.get(path).json()['data']
-            self.assertNotIn('legacy_authoring_read_only', loaded)
-            self.assertEqual(loaded['form']['authoring_entry']['original_text'], facts['message'])
-            updated = client.put(path, json={'expected_revision': loaded['revision'],
-                                            'form': {**form, 'name': '继续编辑的批量草稿'}})
-            self.assertEqual(updated.status_code, 200, updated.text)
-            self.assertEqual(client.get(path).json()['data']['form']['name'], '继续编辑的批量草稿')
-            return
         if 'author_shape' in raw:
             raw['author_shape_confirmation'] = {
                 'shape_hash': shape_hash(AuthorShape.model_validate(raw['author_shape'])),
                 'output_hash': output_hash(raw['output']),
             }
-        form = AuthoringFormInput.model_validate(raw).model_dump(mode='json')
+        form = parse_form(raw).model_dump(mode='json')
         client = self.client()
         endpoint = '/api/v1/general-authoring/forms'
         error = {'code': facts['code'], 'message': facts['message']}
@@ -96,17 +80,35 @@ class WorkspaceLifecycleContract(unittest.TestCase):
             self.assertEqual((response.status_code, response.json().get('detail')), (409, error), response.text)
         self.assertEqual(client.get(path).json()['data'], loaded)
 
-        # The parent is an actual workflow draft with a pending return context,
-        # created through its owner. The same form can be updated on that child.
-        parent = self.create(WorkflowFormInput(mode='workflow', cards={
-            'schema_version': 'workflow_cards/v1', 'form_revision': 0,
-            'steps': [{'step_id': 'synthetic', 'description': '合成步骤'}],
-        }).model_dump(mode='json'), request_id=str(uuid4()))
+        # The parent is a stored old workflow draft with a pending return context
+        # (old flows can no longer be created). The same form can be updated on that child.
         with self.connection() as conn:
-            context = create_return_context(conn, form_draft_id=parent['form_draft_id'],
-                expected_revision=parent['revision'], request_id=str(uuid4()), step_id='synthetic', user_id=self.owner)
+            child_draft, parent = pending_child(conn, owner=self.owner, is_admin=False, step_id='synthetic',
+                form=AuthoringFormInput(purpose='合成步骤', processing='material'))
+        context = {'child_form_draft_id': child_draft['form_draft_id']}
         child_path = self.path({'form_draft_id': context['child_form_draft_id']})
         child = client.get(child_path).json()['data']
+        if raw.get('mode') == 'workflow':
+            # An old flow draft keeps its saved state and revision: archiving is refused too.
+            def stored(draft_id):
+                with self.connection() as conn:
+                    return conn.execute('SELECT form_json,state,revision FROM authoring_form_drafts WHERE form_draft_id=%s',
+                                        (draft_id,)).fetchone()
+            before = stored(saved['form_draft_id'])
+            archived = client.delete(path, params={'expected_revision': loaded['revision']})
+            self.assertEqual((archived.status_code, archived.json().get('detail')), (409, error), archived.text)
+            self.assertEqual(stored(saved['form_draft_id']), before)
+            # The pending child still saves as an ability, but never writes itself into the old flow mode.
+            child_before = stored(child['form_draft_id'])
+            refused = client.put(child_path, json={'expected_revision': child['revision'], 'form': form})
+            self.assertEqual((refused.status_code, refused.json().get('detail')), (409, error), refused.text)
+            self.assertEqual(stored(child['form_draft_id']), child_before)
+            kept = client.put(child_path, json={'expected_revision': child['revision'],
+                                                'form': {**child['form'], 'purpose': '继续写这一步的用途'}})
+            self.assertEqual(kept.status_code, 200, kept.text)
+            self.assertEqual(kept.json()['data']['form']['mode'], 'ability')
+            self.assertEqual(kept.json()['data']['form']['purpose'], '继续写这一步的用途')
+            return
         updated = client.put(child_path, json={'expected_revision': child['revision'], 'form': form})
         self.assertEqual(updated.status_code, 200, updated.text)
         self.assertNotIn(facts['code'], client.get(child_path).json()['data'])

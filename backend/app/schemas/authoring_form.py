@@ -683,27 +683,6 @@ class GenerateAuthoringFormRequest(BaseModel):
     review_mode: Literal['organized', 'raw_only'] = 'organized'
 
 
-class WorkflowReturnContextRequest(BaseModel):
-    model_config = {'extra': 'forbid'}
-    expected_revision: int = Field(ge=0, strict=True)
-    request_id: UUID
-    step_id: Key
-
-
-class CompleteWorkflowReturnRequest(BaseModel):
-    model_config = {'extra': 'forbid'}
-    expected_revision: int = Field(ge=0, strict=True)
-    action: Literal['complete', 'cancel']
-    version_id: str | None = Field(default=None, max_length=160)
-
-
-class WorkflowCardsSaveRequest(BaseModel):
-    model_config = {'extra': 'forbid'}
-    expected_draft_etag_hash: str = Field(max_length=128)
-    expected_cards_hash: str = Field(max_length=128)
-    cards: WorkflowCards
-
-
 class BeginAuthoringFormAnalysisRequest(BaseModel):
     model_config = {'extra': 'forbid'}
     expected_revision: int = Field(ge=0, strict=True)

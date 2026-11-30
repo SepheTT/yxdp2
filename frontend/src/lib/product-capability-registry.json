@@ -916,7 +916,7 @@
     {
       "id": "agent_admin.flow",
       "label": "多能力编排",
-      "description": "创建和维护 Workflow Skill",
+      "description": "旧流程入口，已转到新建技能",
       "route": "/skill-studio/flow",
       "sourceFile": "src/app/(admin)/skill-studio/flow/page.tsx",
       "ownerDomain": "agent_admin",
@@ -938,14 +938,14 @@
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
       "managementGroup": "agent_admin",
-      "showInGlobalSearch": true,
+      "showInGlobalSearch": false,
       "entrySurface": "contextual",
       "backendPolicyRef": "authenticated_member"
     },
     {
       "id": "agent_admin.flow_detail",
-      "label": "编排编辑器",
-      "description": "编辑指定 Workflow Skill",
+      "label": "流程历史",
+      "description": "只读查看旧流程已发布版本的步骤",
       "route": "/skill-studio/flow/[skillId]",
       "sourceFile": "src/app/(admin)/skill-studio/flow/[skillId]/page.tsx",
       "ownerDomain": "agent_admin",
@@ -959,7 +959,7 @@
       "featureFlag": "skill_studio",
       "featureFlagFailurePolicy": "last_known_good",
       "searchableKeywords": [
-        "编排编辑"
+        "流程历史"
       ],
       "parentId": "agent_admin.flow",
       "showInPrimaryNav": false,

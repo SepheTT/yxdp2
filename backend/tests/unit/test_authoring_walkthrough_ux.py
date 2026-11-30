@@ -73,8 +73,7 @@ class AuthoringWalkthroughFrontendTests(unittest.TestCase):
     def test_handling_model_and_professional_input_projection_zero_skips(self):
         frontend = Path(__file__).resolve().parents[3] / 'frontend'
         deps = Path(os.environ.get('FRONTEND_TEST_NODE_MODULES') or frontend / 'node_modules')
-        for name in ('src/components/skill-studio/authoring-v3/workflow-cards/workflow-form-model.test.ts',
-                     'src/components/skill-editor/useSkillEditorState.workflow-input.test.ts'):
+        for name in ('src/components/skill-editor/useSkillEditorState.workflow-input.test.ts',):
             with self.subTest(name=name):
                 result = subprocess.run([str(deps / '.bin/tsx'), name], cwd=frontend,
                     env=dict(os.environ, NODE_PATH=str(deps)), capture_output=True, text=True, timeout=60)

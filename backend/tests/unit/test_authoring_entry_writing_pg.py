@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
-from app.schemas.authoring_form import AuthoringFormInput, WorkflowFormInput
+from app.schemas.authoring_form import AuthoringFormInput
 from app.services import authoring_form_compile_service as compile
 from app.services import authoring_form_service as forms
 from app.services import authoring_assist_service as assist
@@ -16,14 +16,13 @@ from tests.unit import test_authoring_form_pg as fixture
 
 
 def create_workflow_writing_child(conn, raw, *, user_id, is_admin=False):
-    from app.services.workflow_form_service import create_return_context
+    # Old flows are read-only stored data now; their pending child stays editable.
+    from tests.unit.legacy_workflow_fixture import legacy_workflow_form, pending_child
 
-    parent = forms.create_form(conn, create_request_id=str(uuid4()), user_id=user_id, is_admin=is_admin,
-        form=WorkflowFormInput(mode='workflow', cards=dict(schema_version='workflow_cards/v1', form_revision=0,
+    child, _ = pending_child(conn, owner=user_id, is_admin=is_admin, step_id='report',
+        form=AuthoringFormInput(purpose='准备报告', processing='material'),
+        parent_form=legacy_workflow_form(cards=dict(schema_version='workflow_cards/v1', form_revision=0,
             steps=[dict(step_id='report', description='准备报告')])))
-    context = create_return_context(conn, form_draft_id=parent['form_draft_id'], expected_revision=parent['revision'],
-        request_id=str(uuid4()), step_id='report', user_id=user_id, is_admin=is_admin)
-    child = forms.get_form(conn, form_draft_id=context['child_form_draft_id'], user_id=user_id, is_admin=is_admin)
     return forms.update_form(conn, form_draft_id=child['form_draft_id'], expected_revision=child['revision'],
         form=AuthoringFormInput.model_validate(raw), user_id=user_id, is_admin=is_admin)
 
