@@ -807,17 +807,38 @@ def _build_content_disposition(original_name: str, disposition: str) -> str:
     )
 
 
+def _read_library_file(
+    conn,
+    *,
+    file_id: str,
+    user_id: str,
+    is_admin: bool,
+    reference_source: bool,
+) -> dict:
+    try:
+        row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="FILE_NOT_FOUND")
+    if reference_source is True:
+        from app.services.library_access_service import resolve_readable_doc_ids
+
+        if not row.get('doc_id') or not resolve_readable_doc_ids(
+            conn, user_id=user_id, is_admin=is_admin, requested_doc_ids=[row['doc_id']]
+        ):
+            raise HTTPException(status_code=404, detail="FILE_NOT_FOUND")
+    return row
+
+
 def _resolve_library_file_response(
     conn,
     *,
     file_id: str,
     user_id: str,
     is_admin: bool,
+    reference_source: bool,
 ) -> tuple[dict, Path, str, str]:
-    try:
-        row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
-    except ValueError:
-        raise HTTPException(status_code=404, detail="FILE_NOT_FOUND")
+    row = _read_library_file(conn, file_id=file_id, user_id=user_id, is_admin=is_admin,
+                             reference_source=reference_source)
 
     try:
         file_path = require_local_path(row)
@@ -1629,17 +1650,8 @@ def get_file(
     is_admin: bool = Depends(get_is_admin),
     reference_source: bool = Query(default=False),
 ):
-    try:
-        row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
-    except ValueError:
-        raise HTTPException(status_code=404, detail="FILE_NOT_FOUND")
-    if reference_source is True:
-        from app.services.library_access_service import resolve_readable_doc_ids
-
-        if not row.get('doc_id') or not resolve_readable_doc_ids(
-            conn, user_id=user_id, is_admin=is_admin, requested_doc_ids=[row['doc_id']]
-        ):
-            raise HTTPException(status_code=404, detail="FILE_NOT_FOUND")
+    row = _read_library_file(conn, file_id=file_id, user_id=user_id, is_admin=is_admin,
+                             reference_source=reference_source)
     row = refresh_storage_status_for_rows(conn, [row])[0]
     _attach_latest_ingest_request_fields(conn, [row])
     item = _serialize_library_file_row(row, include_probe=False)
@@ -1741,20 +1753,23 @@ def download_file(
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
+    reference_source: bool = Query(default=False),
 ):
     _row, file_path, original_name, content_type = _resolve_library_file_response(
         conn,
         file_id=file_id,
         user_id=user_id,
         is_admin=is_admin,
+        reference_source=reference_source,
     )
     disposition = "inline" if inline else "attachment"
+    headers = {"Content-Disposition": _build_content_disposition(original_name, disposition)}
+    if reference_source is True:
+        headers["Cache-Control"] = "private, no-store"
     return FileResponse(
         path=str(file_path),
         media_type=content_type,
-        headers={
-            "Content-Disposition": _build_content_disposition(original_name, disposition),
-        },
+        headers=headers,
     )
 
 
@@ -1764,12 +1779,15 @@ def get_file_text_preview(
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
+    reference_source: bool = Query(default=False),
+    response: Response = None,
 ):
     _row, file_path, original_name, content_type = _resolve_library_file_response(
         conn,
         file_id=file_id,
         user_id=user_id,
         is_admin=is_admin,
+        reference_source=reference_source,
     )
     if not _supports_text_preview(original_name, content_type):
         raise HTTPException(status_code=415, detail="PREVIEW_NOT_SUPPORTED")
@@ -1780,6 +1798,8 @@ def get_file_text_preview(
     truncated = len(raw) > _TEXT_PREVIEW_BYTES
     if truncated:
         raw = raw[:_TEXT_PREVIEW_BYTES]
+    if reference_source is True and response is not None:
+        response.headers["Cache-Control"] = "private, no-store"
 
     return ok({
         "file_id": file_id,

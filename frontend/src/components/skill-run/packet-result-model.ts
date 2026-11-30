@@ -3,7 +3,7 @@ import type {CheckItem, CheckItemsReportValue} from './CheckItemsReport';
 import {formatRecordFieldExcerpt, frozenRecordLabel} from '@/lib/record-field-labels';
 import {resultObjectLabel} from '@/lib/result-reader-labels';
 import {resultStatus, resultVisibility} from '@/lib/result-visibility';
-import {packetAuthorWord, packetCategory, packetLabels, type PacketCategory} from './packet-result-presentation';
+import {packetAuthorWord, packetCategory, packetLabels, referenceLookupNotes, type PacketCategory} from './packet-result-presentation';
 
 export function isLayeredReport(report: CheckItemsReportValue) {
   return report.evidence_policy === 'layered_evidence/v1' || !!report.coverage_snapshot?.packet_v2;
@@ -23,6 +23,7 @@ export type ReportItem = {
   conclusionWord: string;
   object: CheckObject; aspect: Aspect; reason: string; recommendation: string; rawReason: string; sourceLabels: string[];
   reviewReasons: string[]; blockedOriginal: boolean;
+  referenceNotes: ReturnType<typeof referenceLookupNotes>;
 };
 export type Finding = {items: ReportItem[]; name: string; aspect: Aspect; recommendation: string};
 
@@ -278,7 +279,8 @@ export function buildPacketResultModel(report: CheckItemsReportValue) {
           && reason.trim().replace(/。$/, '') !== '该项分析仍需人工核查')
           .map(readerCitationNotice))] : [];
     const reason = showText(item.reason);
-    return {item, itemIndex, category, conclusionWord, object: byId.get(item.object_id)!, aspect: aspectById.get(item.check_id)!,
+    return {item, itemIndex, category, conclusionWord, referenceNotes: referenceLookupNotes(item, report),
+      object: byId.get(item.object_id)!, aspect: aspectById.get(item.check_id)!,
       sourceLabels, reviewReasons, blockedOriginal,
       reason: category === 'manual_required' ? reason.replace(/^\s*【需人工】\s*/, '') : reason,
       rawReason: showText(raw), recommendation: showText(item.recommendation)};
@@ -347,7 +349,7 @@ export function reportSummary(report: CheckItemsReportValue, model: ReturnType<t
   const missingReferenceCodes = ['literal_quote_unverified', 'quote_missing', 'reference_original_basis_missing'];
   const referenceWarning = applicable.flatMap(({item}) => item.evidence_warnings || [])
     .find(warning => missingReferenceCodes.includes(warning.code));
-  const referenceGap = !!referenceWarning || applicable.some(({item, category}) =>
+  const referenceGap = model.entries.some(entry => entry.referenceNotes.length) || !!referenceWarning || applicable.some(({item, category}) =>
     ['unverified', 'partial', 'blocked'].includes(item.basis_status.reference_original)
     || (category === 'issue' || category === 'manual_required') && item.basis_status.reference_original === 'not_found');
   const referenceReason = referenceGap ? '部分检查项的出处需要核对，请查看对应项。' : null;

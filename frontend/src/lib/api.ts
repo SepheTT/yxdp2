@@ -9047,6 +9047,7 @@ export async function getLibraryFile(
     `/library/files/${fileId}${query.size ? `?${query}` : ""}`,
     {
       headers: libraryHeaders(),
+      cache: options?.referenceSource ? "no-store" : undefined,
     },
   );
 }
@@ -9253,17 +9254,22 @@ export async function createLibraryFigureGraphRepair(
   );
 }
 
-export function getLibraryFileDownloadUrl(fileId: string, options?: { inline?: boolean }): string {
-  const search = options?.inline ? "?inline=1" : "";
-  return `${API_BASE}/library/files/${encodeURIComponent(fileId)}/download${search}`;
+type LibraryOriginalOptions = { referenceSource?: boolean };
+
+export function getLibraryFileDownloadUrl(fileId: string, options?: LibraryOriginalOptions & { inline?: boolean }): string {
+  return withQuery(`${API_BASE}/library/files/${encodeURIComponent(fileId)}/download`, {
+    inline: options?.inline ? '1' : undefined,
+    reference_source: options?.referenceSource ? 'true' : undefined,
+  });
 }
 
 export async function fetchLibraryFileBlob(
   fileId: string,
-  options?: { inline?: boolean },
+  options?: LibraryOriginalOptions & { inline?: boolean },
 ): Promise<Blob> {
   const response = await fetch(getLibraryFileDownloadUrl(fileId, options), {
     headers: libraryHeaders(),
+    cache: options?.referenceSource ? "no-store" : undefined,
   });
   if (!response.ok) {
     throw await buildApiError(response);
@@ -9274,8 +9280,9 @@ export async function fetchLibraryFileBlob(
 export async function downloadLibraryFile(
   fileId: string,
   suggestedName?: string,
+  options?: LibraryOriginalOptions,
 ): Promise<void> {
-  const blob = await fetchLibraryFileBlob(fileId);
+  const blob = await fetchLibraryFileBlob(fileId, options);
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -9284,9 +9291,13 @@ export async function downloadLibraryFile(
   URL.revokeObjectURL(url);
 }
 
-export async function getLibraryFileTextPreview(fileId: string): Promise<LibraryFileTextPreview> {
-  return requestJson<LibraryFileTextPreview>(`/library/files/${fileId}/text-preview`, {
+export async function getLibraryFileTextPreview(fileId: string, options?: LibraryOriginalOptions): Promise<LibraryFileTextPreview> {
+  const url = withQuery(`/library/files/${encodeURIComponent(fileId)}/text-preview`, {
+    reference_source: options?.referenceSource ? 'true' : undefined,
+  });
+  return requestJson<LibraryFileTextPreview>(url, {
     headers: libraryHeaders(),
+    cache: options?.referenceSource ? "no-store" : undefined,
   });
 }
 

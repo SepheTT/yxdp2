@@ -818,11 +818,49 @@ class BatchReportTests(unittest.TestCase):
         self.assertNotIn('restricted-candidate-id', word + str(rows))
         self.assertNotIn('restricted-card-hash', word + str(rows))
 
+    def test_partial_reference_gap_preserves_adopted_clear_result_in_summary_and_exports(self):
+        from app.services.check_items_batch_report import read_summary
+
+        profile = self.set_check_items_version(records=True, count=2)
+        notice = '缺少一个参考章节，需要核对。'
+        entry = '/library?file_id=synthetic&reference_source=1'
+        for index in range(2):
+            report = self.record_check_report(index, clear=True)
+            item = report['items'][0]
+            self.assertEqual(item['conclusion_code'], 'no_concern')
+            if index == 0:
+                report['preparation_coverage'] = dict(reference_lookups=[dict(id='lookup', check_ids=['c1'],
+                    identities=[dict(object_ids=[item['object_id']], state='found', sections_missing=['合成章节'],
+                        notice=notice, review_entry=dict(label='核对参考资料', href=entry))])])
+            child = self.insert_check_items(profile, index, report=report)
+            self.make_record_binding(index, child)
+        with get_conn() as conn:
+            parent, schema, _ = reports._parent(conn, self.parent, user_id=self.owner, role='member')
+            summary = read_summary(conn, parent, schema['result_contract'], profile, user_id=self.owner)
+        self.assertEqual((summary.counts['clear'], summary.counts['manual'], summary.counts['unfinished']), (2, 0, 0))
+        self.assertIn(notice, summary.objects[0][2])
+        self.assertIn(entry, summary.objects[0][2])
+        self.assertEqual(summary.objects[1][1:], ('已完成，未发现问题', '部分出处仍需核对，详见单份结果。'))
+        self.assertEqual(summary.aspects[0], ['检查1', 0, 0, 0, 0])
+        self.assertIn(entry, summary.details['reference_review'][0][6])
+        doc, book = self.read_check_items_artifacts(self.finish_check_items())
+        self.addCleanup(book.close)
+        rows = list(book['参考资料待核对'].values)[1:]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][3], item['conclusion'])
+        self.assertIn(notice, rows[0][4])
+        self.assertIn(entry, rows[0][6])
+        word = '\n'.join(p.text for p in doc.paragraphs)
+        self.assertIn(item['conclusion'], word)
+        self.assertIn(notice, word)
+        self.assertIn(entry, word)
+
     def test_member_keeps_saved_report_but_loses_access_to_its_reference_original(self):
         from dataclasses import replace
         from urllib.parse import parse_qs, urlsplit
         from fastapi import HTTPException
-        from app.api.v1.library import get_file
+        from app.api.v1 import library
+        from app.core.config import get_settings
         from app.services.packet_layered_evidence import finding, provenance
         from app.services import skill_run_router_service as runs
 
@@ -831,11 +869,16 @@ class BatchReportTests(unittest.TestCase):
         profile = self.set_check_items_version(records=True, count=1)
         report = self.record_check_report(0)
         file_id, doc_id = 'reference-file-' + uuid4().hex, 'private-card-' + uuid4().hex
+        storage_key = file_id + '.txt'
+        original_bytes = b'synthetic reference original'
+        path = get_settings().storage_root / storage_key
+        path.write_bytes(original_bytes)
+        self.addCleanup(path.unlink, missing_ok=True)
         now = utc_now_iso()
         self.update("""INSERT INTO files(file_id,original_name,file_sha256,file_size_bytes,source_channel,
-            created_at,owner_user_id,visibility_scope,storage_backend,lifecycle_status)
-            VALUES(%s,'restricted-source.pdf','test',1,'library_upload',%s,%s,'user','virtual','active')""",
-            (file_id, now, self.owner))
+            created_at,owner_user_id,visibility_scope,storage_backend,lifecycle_status,storage_key)
+            VALUES(%s,'restricted-source.txt','test',%s,'library_upload',%s,%s,'user','local','active',%s)""",
+            (file_id, len(original_bytes), now, self.owner, storage_key))
         self.update("INSERT INTO documents(document_id,owner_kind,created_at) VALUES(%s,'knowledge',%s)", (doc_id, now))
         self.update("""INSERT INTO kb_documents(doc_id,doc_title,doc_type,source_file_id,
             source_channel,upload_status,parse_status,index_status,is_searchable,created_at,kb_tier,owner_user_id)
@@ -870,8 +913,29 @@ class BatchReportTests(unittest.TestCase):
             locator = parse_qs(urlsplit(link).query)
             file_args = dict(file_id=locator['file_id'][0], reference_source=locator['reference_source'] == ['1'],
                              conn=conn, user_id=self.owner, is_admin=False)
-            self.assertEqual(get_file(**file_args)['data']['file_id'], file_id)
+            self.assertEqual(library.get_file(**file_args)['data']['file_id'], file_id)
 
+        def db():
+            with get_conn() as conn:
+                yield conn
+
+        app = FastAPI()
+        app.include_router(library.router)
+        app.dependency_overrides.update({
+            library.get_db: db, library.get_user_id: lambda: self.owner, library.get_is_admin: lambda: False,
+        })
+        http = TestClient(app)
+        self.addCleanup(http.close)
+        route = f'/library/files/{file_id}'
+        reference = dict(reference_source='true')
+        self.assertEqual(http.get(route, params=reference).status_code, 200)
+        for inline in ('true', 'false'):
+            download = http.get(route + '/download', params=dict(reference, inline=inline))
+            self.assertEqual(download.content, original_bytes)
+            self.assertEqual(download.headers['cache-control'], 'private, no-store')
+        preview = http.get(route + '/text-preview', params=reference)
+        self.assertEqual(preview.json()['data']['content'], original_bytes.decode())
+        self.assertEqual(preview.headers['cache-control'], 'private, no-store')
         self.update("UPDATE kb_documents SET kb_tier='personal' WHERE doc_id=%s", (doc_id,))
         with get_conn() as conn:
             after = runs.get_skill_run_detail(conn, child, **args)
@@ -879,8 +943,16 @@ class BatchReportTests(unittest.TestCase):
             for secret in secrets:
                 self.assertNotIn(secret, str(after))
             with self.assertRaises(HTTPException) as denied:
-                get_file(**dict(file_args, conn=conn))
+                library.get_file(**dict(file_args, conn=conn))
             self.assertEqual(denied.exception.status_code, 404)
+        for endpoint, params in (('/download', dict(reference, inline='true')),
+                                 ('/download', dict(reference, inline='false')),
+                                 ('/text-preview', reference)):
+            with self.subTest(endpoint=endpoint, params=params):
+                response = http.get(route + endpoint, params=params)
+                self.assertEqual(response.status_code, 404)
+                self.assertEqual(response.json(), {'detail': 'FILE_NOT_FOUND'})
+        self.assertEqual(http.get(route).status_code, 200)
         doc, book = self.read_check_items_artifacts(self.finish_check_items())
         exported = '\n'.join(p.text for p in doc.paragraphs) + str(list(book['发现的问题'].values))
         self.assertIn(href, exported)

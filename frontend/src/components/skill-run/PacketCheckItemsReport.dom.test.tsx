@@ -22,6 +22,28 @@ function value(items: CheckItem[]): CheckItemsReportValue {
     resolved_pairs:items.length - incomplete, uncompleted_pairs:incomplete, host_missing_pairs:0}};
 }
 
+test('workspace trial keeps a normal result with an incomplete reference openable', () => {
+  const {checkingWorkspaceUi} = require('@/components/skill-studio/authoring-v3/checking-workspace-ui') as
+    typeof import('@/components/skill-studio/authoring-v3/checking-workspace-ui');
+  const {detail: savedTrial} = require('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support') as
+    typeof import('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support');
+  const trial = savedTrial('success');
+  const normal = [item(1, 'no_concern'), item(2, 'no_concern')];
+  const result = value(normal);
+  const notice = '参考章节乙未取得，需要核对。';
+  const href = '/library?file_id=reference&reference_source=1';
+  result.preparation_coverage = {reference_lookups: [{id: 'lookup', adapter: 'synthetic', check_ids: ['check-a'], sections: ['章节甲', '章节乙'],
+    identities: [{state: 'found', object_ids: [normal[0].object_id],
+      sections_missing: ['章节乙'], notice, review_entry: {label: '核对参考资料', href}}]}]};
+  render(<>{checkingWorkspaceUi.renderResult({...trial, workspace_result: result})}</>);
+  assert.ok(screen.getByText('正常 2 项'));
+  assert.equal(matrix().queryByRole('rowheader', {name: '记录2'}), null);
+  pick(/记录1.*未见问题.*参考资料待核对/);
+  assert.ok(detail().getByText(notice));
+  assert.equal(detail().getByRole('link', {name: '核对参考资料'}).getAttribute('href'), href);
+  assert.ok(detail().getByText(normal[0].reason));
+});
+
 test('opens the verified operand excerpt from the calculation result', () => {
   const row = item(1, 'issue');
   row.basis = [{...row.basis[0], role:'calculation', wire_ref:'E0099', quote:'',

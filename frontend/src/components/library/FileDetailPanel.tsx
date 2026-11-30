@@ -110,6 +110,7 @@ import {
 
 type FileDetailPanelProps = {
   file: LibraryFile;
+  referenceSource?: boolean;
   /** Which 资料库 category the file was opened from; 文档知识 is only offered from 我的文件. */
   category?: string;
   onClose: () => void;
@@ -239,6 +240,7 @@ function AdminRow({
 
 export default function FileDetailPanel({
   file,
+  referenceSource = false,
   category,
   onClose,
   inSheet = false,
@@ -610,7 +612,7 @@ export default function FileDetailPanel({
   async function handleDownload() {
     setActionLoading("download");
     try {
-      await downloadLibraryFile(file.file_id, file.original_name);
+      await downloadLibraryFile(file.file_id, file.original_name, { referenceSource });
     } catch (e) {
       toast.error(getLibraryFileUnavailableMessage(e, "下载失败"));
     } finally {
@@ -1317,6 +1319,7 @@ export default function FileDetailPanel({
         open={previewPage !== null}
         onOpenChange={open => { if (!open) setPreviewPage(null); }}
         file={file}
+        referenceSource={referenceSource}
         libraryMode
         initialPage={previewPage ?? undefined}
         returnFocusTo={previewTrigger}
