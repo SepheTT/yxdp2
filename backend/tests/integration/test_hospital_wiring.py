@@ -79,6 +79,20 @@ class HospitalEndpointSmokeTest(unittest.TestCase):
                         continue
                     self.assertLess(response.status_code, 500, response.text[:300])
 
+    def test_users_whole_row_copy_still_inserts_and_owner_id_is_derived(self):
+        # Mainline code and fixtures copy users rows wholesale; the hospital owner
+        # column must not reject that, and must follow the new row's user_id.
+        with get_conn() as conn:
+            conn.execute("""INSERT INTO users SELECT (jsonb_populate_record(NULL::users,
+                to_jsonb(u) || jsonb_build_object('user_id','hosp-copy','username','hosp-copy','med_ext_id',NULL))).*
+                FROM users u WHERE user_id=%s""", (MEMBER.user_id,))
+            rows = conn.execute("""SELECT user_id, medcase_platform_user_id::text AS owner FROM users
+                WHERE user_id IN (%s,'hosp-copy')""", (MEMBER.user_id,)).fetchall()
+            conn.rollback()
+        owners = {row["user_id"]: row["owner"] for row in rows}
+        self.assertTrue(owners["hosp-copy"])
+        self.assertNotEqual(owners["hosp-copy"], owners[MEMBER.user_id])
+
     def test_import_query_proxy_reports_missing_configuration(self):
         env = {"MEDCASE_IMPORT_API_URL": ""}
         with patch.dict(os.environ, env), TestClient(_app(MEMBER), raise_server_exceptions=False) as client:
@@ -163,6 +177,7 @@ class ImportQueryProxyTest(HospitalEndpointSmokeTest):
     # The parent smoke tests are not repeated here.
     test_every_hospital_endpoint_answers_without_server_error = None
     test_import_query_proxy_reports_missing_configuration = None
+    test_users_whole_row_copy_still_inserts_and_owner_id_is_derived = None
 
 
 class MedcaseReadRuleTest(HospitalEndpointSmokeTest):
@@ -210,6 +225,7 @@ class MedcaseReadRuleTest(HospitalEndpointSmokeTest):
 
     test_every_hospital_endpoint_answers_without_server_error = None
     test_import_query_proxy_reports_missing_configuration = None
+    test_users_whole_row_copy_still_inserts_and_owner_id_is_derived = None
 
 
 class OptionalMainlineHooksTest(unittest.TestCase):

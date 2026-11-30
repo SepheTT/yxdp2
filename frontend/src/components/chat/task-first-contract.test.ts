@@ -17,7 +17,10 @@ assert.match(composer, /enterCreatedTask\(handoff\)/);
 
 const header = source("../layout/header.tsx");
 assert.doesNotMatch(header, /createChatSession/);
-assert.match(header, /<Link href='\/chat' aria-label='新建对话'>/);
+// 院内外壳：页头只放返回与页面操作，没有“新建对话”按钮；进入对话的入口在外壳账号菜单（链到 /chat），同样不建会话。
+const clinicalShell = source("../layout/clinical-shell.tsx");
+assert.doesNotMatch(clinicalShell, /createChatSession/);
+assert.match(clinicalShell, /<Link href="\/chat"/);
 
 const sessionNav = source("./ChatSessionSidebarNav.tsx");
 assert.doesNotMatch(sessionNav, /createChatSession/);

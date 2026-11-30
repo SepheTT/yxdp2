@@ -5527,12 +5527,25 @@ pharmacy_report_rows = Table(
     Index("idx_pharmacy_rows_report", "report_id", "room_id"),
 )
 
+MEDCASE_OWNER_EXPR = ("(CASE WHEN {col} ~* '^[0-9a-f]{{8}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{12}}$' "
+                      "THEN {col}::uuid ELSE md5('yxdp2-eryuan:medcase:v1:' || {col})::uuid END)")
+USERS_MEDCASE_OWNER_FUNCTION = (
+    """CREATE OR REPLACE FUNCTION set_users_medcase_platform_user()
+    RETURNS trigger LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
+    BEGIN
+        NEW.medcase_platform_user_id := """ + MEDCASE_OWNER_EXPR.format(col="NEW.user_id") + """;
+        RETURN NEW;
+    END $$"""
+)
+
+
 def _ensure_hospital_schema(conn: Any) -> None:
     for table, name, definition in (
         ("users", "med_ext_id", "VARCHAR(40)"),
-        ("users", "medcase_platform_user_id", """UUID GENERATED ALWAYS AS (CASE
-            WHEN user_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-            THEN user_id::uuid ELSE md5('yxdp2-eryuan:medcase:v1:' || user_id)::uuid END) STORED"""),
+        # Plain column kept equal to the derivation by a BEFORE trigger (below), not a
+        # GENERATED column: mainline code and fixtures that copy whole users rows
+        # (INSERT INTO users SELECT ...) must keep working.
+        ("users", "medcase_platform_user_id", "UUID"),
         ("mda_medcase_info", "platform_user_id", "UUID"),
         ("skills", "seq", "INTEGER"),
         ("skills", "tag", "TEXT NOT NULL DEFAULT ''"),
@@ -5540,6 +5553,19 @@ def _ensure_hospital_schema(conn: Any) -> None:
     ):
         _ensure_schema_ddl(conn, f"ALTER TABLE {table} ADD COLUMN {name} {definition}",
                            kind="column", relation=table, name=name)
+    generated = conn.execute(text("""SELECT attgenerated FROM pg_attribute
+        WHERE attrelid = 'users'::regclass AND attname = 'medcase_platform_user_id' AND NOT attisdropped""")).scalar()
+    if generated:  # an earlier build of this branch created it as GENERATED; keep values, drop the expression
+        conn.execute(text("ALTER TABLE users ALTER COLUMN medcase_platform_user_id DROP EXPRESSION"))
+    conn.execute(text(USERS_MEDCASE_OWNER_FUNCTION))
+    if not conn.execute(text("""SELECT 1 FROM pg_trigger WHERE tgrelid = 'users'::regclass
+            AND tgname = 'trg_users_medcase_platform_user'""")).scalar():
+        conn.execute(text("""CREATE TRIGGER trg_users_medcase_platform_user
+            BEFORE INSERT OR UPDATE OF user_id, medcase_platform_user_id ON users
+            FOR EACH ROW EXECUTE FUNCTION set_users_medcase_platform_user()"""))
+    # Derive the new column for rows that exist when it is first added (schema fill, not data migration).
+    conn.execute(text(f"""UPDATE users SET medcase_platform_user_id = {MEDCASE_OWNER_EXPR.format(col='user_id')}
+        WHERE medcase_platform_user_id IS DISTINCT FROM {MEDCASE_OWNER_EXPR.format(col='user_id')}"""))
     _execute_additive_migration(conn, """CREATE UNIQUE INDEX IF NOT EXISTS uq_users_medcase_platform_user
         ON users (medcase_platform_user_id)""")
     _execute_additive_migration(conn, """CREATE UNIQUE INDEX IF NOT EXISTS uq_users_med_ext_id

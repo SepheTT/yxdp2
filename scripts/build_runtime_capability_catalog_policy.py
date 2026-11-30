@@ -221,6 +221,17 @@ NEW_CODE_KEYS = {
     ('input_value_types', 'value:encounter'): 'input.encounter',
     ('input_value_types', 'input:list<encounter>'): 'input.list<encounter>',
 }
+# Hospital branch (hospital/eryuan) navigation entries, registered as support
+# references like the other frontend_navigation additions above.
+HOSPITAL_NAV_KEYS = (
+    'home.patient_workspace', 'home.pharmacist_workbench', 'home.pharmacist_workstation', 'home.task_center',
+    'home.workbench', 'office.documents', 'patient_records.agent_groups', 'patient_records.batch_jobs',
+    'patient_records.case_analysis', 'patient_records.medcase_agent', 'patient_records.medcase_import',
+    'patient_records.medcase_reports', 'patient_records.medcases', 'pharmacy.expiry_analysis',
+    'pharmacy.expiry_report', 'pharmacy.rooms',
+)
+HOSPITAL_DECISION_REF = 'docs/hospital/HANDOVER.md; user-approved-hospital-eryuan-2026-11-30'
+NEW_CODE_KEYS.update({('frontend_navigation', item): 'source.frontend_navigation/' + item for item in HOSPITAL_NAV_KEYS})
 PENDING_RETIRE = {
     ('gateway', 'effect_probe.increment'), ('gateway', 'authoring.draft.get'), ('gateway', 'authoring.draft.revise'),
     ('runtime_declarations', 'adapter:tool_runtime'), ('runtime_declarations', 'adapter:consult'),
@@ -363,7 +374,8 @@ def compile_policy(snapshot: bytes):
         decisions.append(dict(source_key=source_key(source, item),
             verdict='merged' if ref in {'input.encounter', 'material.record.original_pages'} else 'canonical', canonical_ref=ref,
             excluded_reason=None, binding_scope=scope,
-            decision_ref=('tasks/b2-runtime/offline/C-ACCEPTANCE-PROTOCOL.md; user-authorized-I3-C-2026-11-10' if (source,item)==('packet_v2','original_pages') else
+            decision_ref=(HOSPITAL_DECISION_REF if source == 'frontend_navigation' and item in HOSPITAL_NAV_KEYS else
+                          'tasks/b2-runtime/offline/C-ACCEPTANCE-PROTOCOL.md; user-authorized-I3-C-2026-11-10' if (source,item)==('packet_v2','original_pages') else
                           '固定计算方案 v2 §3.5' if item == 'fixed_calculation/v1' else
                           'tasks/b2-runtime/offline/C-ACCEPTANCE-PROTOCOL.md; user-authorized-O2-C-2026-11-09' if source == 'packet_v2' else
                           'tasks/platform-capability/prompts/document-organize-route.report.md; user-confirmed-2026-10-07' if (source,item)==('tool_runtime','read_skill_kb_section') else

@@ -63,9 +63,9 @@ test("打开令牌可访问的目录，账号切换和退出立即卸载文件�
   const page = render(<OfficeDocumentsPage />);
   await page.findByRole("button", { name: "模拟文档操作失败" });
   const port = process.env.NODE_ENV === "development" ? 5173 : 8134;
+  // 页面（同事 11-24 改为控制台卡片）连接时只复核身份，不再预取目录。
   assert.deepEqual(requests.map(({ url }) => url), [
     `https://office.example.test:${port}/api/auth/me`,
-    `https://office.example.test:${port}/api/files/manager?action=index`,
   ]);
   for (const { options } of requests) {
     assert.equal(options?.credentials, "omit");
@@ -75,7 +75,7 @@ test("打开令牌可访问的目录，账号切换和退出立即卸载文件�
     assert.equal(new Headers(options?.headers).get("Authorization"), "Bearer synthetic-a");
   }
   assert.deepEqual(managerConfigs.at(-1)?.auth, { kind: "bearer", token: "synthetic-a" });
-  assert.equal(managerConfigs.at(-1)?.initialPath, "test-store://scoped");
+  assert.equal(managerConfigs.at(-1)?.initialPath, ".console");
   assert.equal(managerConfigs.at(-1)?.pathPersist, "none");
   assert.equal(managerConfigs.at(-1)?.rememberFolderView, false);
 
@@ -92,7 +92,7 @@ test("打开令牌可访问的目录，账号切换和退出立即卸载文件�
   page.rerender(<OfficeDocumentsPage />);
   assert.equal(switchedSignal?.aborted, true);
   await act(async () => completeSwitch?.({ token: "synthetic-b" }));
-  assert.equal(requests.length, 2);
+  assert.equal(requests.length, 1);
   assert.equal(page.queryByRole("button", { name: "模拟文档操作失败" }), null);
   assert.equal(window.localStorage.length, 0);
   assert.equal(window.sessionStorage.length, 0);
@@ -112,7 +112,7 @@ test("操作失败复核身份，保留有效会话并卸载失效会话", async
   const operationError = await page.findByRole("button", { name: "模拟文档操作失败" });
 
   fireEvent.click(operationError);
-  await waitFor(() => assert.equal(requests.mock.callCount(), 3));
+  await waitFor(() => assert.equal(requests.mock.callCount(), 2));
   assert.match(String(requests.mock.calls.at(-1)?.arguments[0]), /\/api\/auth\/me$/);
   assert.ok(page.queryByRole("button", { name: "模拟文档操作失败" }));
 
@@ -122,7 +122,7 @@ test("操作失败复核身份，保留有效会话并卸载失效会话", async
   assert.equal(page.queryByRole("button", { name: "模拟文档操作失败" }), null);
 });
 
-test("网络失败可重试，无存储时保留 FileX 默认目录行为", async (t) => {
+test("网络失败可重试，重连后打开控制台", async (t) => {
   t.after(cleanup);
   let offline = true;
   let activeSignal: AbortSignal | undefined;
@@ -143,7 +143,7 @@ test("网络失败可重试，无存储时保留 FileX 默认目录行为", asyn
   offline = false;
   fireEvent.click(page.getByRole("button", { name: "重新连接" }));
   await page.findByRole("button", { name: "模拟文档操作失败" });
-  assert.equal(managerConfigs.at(-1)?.initialPath, undefined);
+  assert.equal(managerConfigs.at(-1)?.initialPath, ".console");
   page.unmount();
   assert.equal(activeSignal?.aborted, true);
 });

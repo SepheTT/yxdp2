@@ -26,6 +26,8 @@ test("FileX binding saves and removes a binding, preserves it on failure, and cl
   }
   const { act, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
   const { FilexBindingDialog } = await import("./filex-binding-dialog");
+  // 解除绑定改用页面内确认框（ui/confirm），测试需挂上确认框宿主并点“确定”。
+  const { ConfirmHost } = await import("@/components/ui/confirm");
   let finishPut: (result: Response) => void = () => {};
   const requests: { url: RequestInfo | URL; init?: RequestInit }[] = [];
   t.mock.method(globalThis, "fetch", (url: RequestInfo | URL, init?: RequestInit) => {
@@ -35,7 +37,6 @@ test("FileX binding saves and removes a binding, preserves it on failure, and cl
     }
     return Promise.resolve(Response.json({ success: true, data: { has_filex_binding: false }, error: null }));
   });
-  t.mock.method(dom.window, "confirm", () => true);
 
   function Harness() {
     const [bound, setBound] = useState(true);
@@ -44,6 +45,7 @@ test("FileX binding saves and removes a binding, preserves it on failure, and cl
       <>
         <button onClick={() => setOpen(true)}>打开绑定</button>
         <span>{bound ? "列表已绑定" : "列表未绑定"}</span>
+        <ConfirmHost />
         {open ? (
           <FilexBindingDialog
             user={{ user_id: "user/id", username: "demo", has_filex_binding: bound }}
@@ -93,6 +95,7 @@ test("FileX binding saves and removes a binding, preserves it on failure, and cl
   fireEvent.click(screen.getByRole("button", { name: "打开绑定" }));
   assert.equal(screen.getByLabelText<HTMLInputElement>("新的个人 Token").value, "");
   fireEvent.click(screen.getByRole("button", { name: "解除绑定" }));
+  fireEvent.click(await screen.findByRole("button", { name: "确定" }));
   await waitFor(() => assert.ok(screen.getByText("列表未绑定")));
   assert.equal(requests.length, 3);
   assert.equal(requests[2].init?.method, "DELETE");
