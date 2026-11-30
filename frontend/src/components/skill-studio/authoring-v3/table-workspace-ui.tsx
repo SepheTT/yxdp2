@@ -237,7 +237,7 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
         </label>}
         {removedColumns.length > 0 && <p role="status" className="text-sm">已清除新表头中没有的列：{removedColumns.join("、")}。请重新选择。</p>}
         {tableError && <p role="alert" className="text-sm text-danger-fg">{tableError}</p>}
-        <LibraryMaterialPicker open={tablePicker} onClose={() => setTablePicker(false)} extensions={tableExtensions}
+        <LibraryMaterialPicker open={tablePicker} onClose={() => setTablePicker(false)} extensions={tableExtensions} authoringBindableOnly
           onSelect={file => { setTablePicker(false); void openTable(file.file_id, file.original_name, undefined, true); }} />
       </section>
       <details><summary>查看原要求</summary><p className="mt-2 whitespace-pre-wrap text-sm">{text}</p></details>

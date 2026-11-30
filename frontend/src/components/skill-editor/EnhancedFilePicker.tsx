@@ -60,7 +60,12 @@ type EnhancedFilePickerProps = {
 
 const DEFAULT_MAX_FILES = 8;
 const PAGE_SIZE = 20;
-const POLL_INTERVAL_MS = 5000; // refresh file list every 5s when pending files exist
+const POLL_INTERVAL_MS = 5000;
+const SCOPE_LABELS: Record<LibraryFile["visibility_scope"], string> = {
+  system: "系统",
+  shared: "共享",
+  user: "个人",
+};
 type PickerCategory = "all" | Extract<LibraryFileCategory, "my_files" | "system_knowledge_base">;
 
 export default function EnhancedFilePicker({
@@ -167,11 +172,13 @@ export default function EnhancedFilePicker({
   }, [category, systemKbEnabled]);
 
   // ── Load files ──
-  const loadFiles = useCallback(async () => {
+  const loadFiles = useCallback(async (background = false) => {
     const request = ++requestSequence.current;
-    setLoading(true);
-    setLoadError(null);
-    setExcludedOtherCount(0);
+    if (!background) {
+      setLoading(true);
+      setLoadError(null);
+      setExcludedOtherCount(0);
+    }
     try {
       const effectiveScope = category === "system_knowledge_base"
         ? "system"
@@ -195,12 +202,12 @@ export default function EnhancedFilePicker({
       setTotal(res.total);
       setExcludedOtherCount(res.excluded_other_count ?? 0);
     } catch (err) {
-      if (request !== requestSequence.current) return;
+      if (request !== requestSequence.current || background) return;
       setFiles([]);
       setTotal(0);
       setLoadError(err instanceof Error ? err.message : "加载文件列表失败");
     } finally {
-      if (request === requestSequence.current) setLoading(false);
+      if (request === requestSequence.current && !background) setLoading(false);
     }
   }, [category, scope, folderId, searchText, page, listRefreshKey, referenceDocumentsOnly, authoringBindableOnly]);
 
@@ -211,16 +218,16 @@ export default function EnhancedFilePicker({
 
   // ── Poll when pending files exist ──
   useEffect(() => {
-    if (!open) return;
-    // Only poll for work that is actually in flight. A deferred file will not
-    // change until an operator resumes ingest, so polling it is pure noise.
-    const hasPending = files.some(
-      (f) => resolveAvailabilityState(f) === "processing",
-    );
-    if (!hasPending) return;
-    const timer = setInterval(() => void loadFiles(), POLL_INTERVAL_MS);
-    return () => clearInterval(timer);
-  }, [open, files, loadFiles]);
+    // Raw files have no ingest state. Keep the current rows mounted during a status refresh.
+    if (!open || loading || !files.some(file => file.doc_id && resolveAvailabilityState(file) === "processing")) return;
+    let active = true;
+    async function refresh() {
+      await loadFiles(true);
+      if (active) timer = setTimeout(refresh, POLL_INTERVAL_MS);
+    }
+    let timer = setTimeout(refresh, POLL_INTERVAL_MS);
+    return () => { active = false; clearTimeout(timer); };
+  }, [open, loading, files, loadFiles]);
 
   // ── Reset focused index on file list change ──
   useEffect(() => {
@@ -540,11 +547,8 @@ export default function EnhancedFilePicker({
 
                         {/* Badges + Role selector */}
                         <div className="flex items-center gap-1.5 shrink-0">
-                          {file.visibility_scope === "system" ? (
-                            <Badge variant="secondary" className="text-[10px] px-1.5 py-0">系统</Badge>
-                          ) : (
-                            <Badge variant="outline" className="text-[10px] px-1.5 py-0">个人</Badge>
-                          )}
+                          <Badge variant={file.visibility_scope === "system" ? "secondary" : "outline"}
+                            className="text-[10px] px-1.5 py-0">{SCOPE_LABELS[file.visibility_scope]}</Badge>
                           {renderStatus(file)}
                           {issue && <span className="text-xs text-muted-foreground">{issue}</span>}
                           {isExcluded && (
