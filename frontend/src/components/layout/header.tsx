@@ -1,13 +1,8 @@
 "use client"
 
-import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { MessageSquarePlus, Search } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { SidebarTrigger } from '@/components/ui/sidebar'
-import { Button } from '@/components/ui/button'
-import { dispatchOpenGlobalSearch } from '@/components/search/global-search-events'
-import { getFeatureFlagsResult } from '@/lib/api'
 
 type BreadcrumbItem = {
   label: string
@@ -17,88 +12,22 @@ type BreadcrumbItem = {
 type HeaderProps = React.HTMLAttributes<HTMLElement> & {
   fixed?: boolean
   breadcrumbs?: BreadcrumbItem[]
+  /* 本地保留：内页显式指定「返回上一页」的目标（优先于 breadcrumbs 推断）。 */
+  backHref?: string
 }
 
-export function Header({ className, fixed = true, breadcrumbs, children, ...props }: HeaderProps) {
-  const [shortcutLabel, setShortcutLabel] = useState('Ctrl K')
-  const [chatEnabled, setChatEnabled] = useState(false)
-
-  useEffect(() => {
-    if (typeof navigator === 'undefined') {
-      return
-    }
-    const platform = navigator.platform.toLowerCase()
-    const ua = navigator.userAgent.toLowerCase()
-    const isApple = platform.includes('mac') || platform.includes('iphone') || platform.includes('ipad') || ua.includes('mac os')
-    setShortcutLabel(isApple ? '⌘K' : 'Ctrl K')
-  }, [])
-
-  useEffect(() => {
-    let cancelled = false
-    void getFeatureFlagsResult()
-      .then((result) => {
-        if (!cancelled) setChatEnabled(result.flags.chat)
-      })
-      .catch(() => {
-        if (!cancelled) setChatEnabled(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  return (
-    <header
-      className={cn(
-        'flex h-[60px] shrink-0 items-center gap-2 border-b border-faint bg-surface-raised transition-[width,height] ease-linear',
-        fixed && 'sticky top-0 z-50',
-        className
-      )}
-      {...props}
-    >
-      <div className='flex w-full items-center gap-2 px-4 md:px-6 xl:px-8'>
-        <SidebarTrigger className='-ml-1' />
-        {breadcrumbs && breadcrumbs.length > 0 && (
-          <nav className='flex items-center gap-1.5 text-caption'>
-            {breadcrumbs.map((item, i) => (
-              <span key={i} className='flex items-center gap-1.5'>
-                {i > 0 && <span className='text-muted-foreground'>/</span>}
-                {item.href ? (
-                  <a href={item.href} className='text-muted-foreground hover:text-foreground transition-colors'>
-                    {item.label}
-                  </a>
-                ) : (
-                  <span className='font-medium text-foreground'>{item.label}</span>
-                )}
-              </span>
-            ))}
-          </nav>
-        )}
-        <div className='ml-auto flex items-center gap-2'>
-          {chatEnabled ? (
-            <Button asChild size='sm' className='h-8 rounded-sm px-2.5'>
-              <Link href='/chat' aria-label='新建对话'>
-                <MessageSquarePlus className='size-4' />
-                <span className='sm:hidden'>对话</span>
-                <span className='hidden sm:inline'>新建对话</span>
-              </Link>
-            </Button>
-          ) : null}
-          <Button
-            type='button'
-            variant='outline'
-            size='sm'
-            className='h-8 rounded-sm px-2.5 text-muted-foreground'
-            onClick={dispatchOpenGlobalSearch}
-            aria-label='打开全局搜索'
-          >
-            <Search className='size-4' />
-            <span className='hidden sm:inline'>搜索</span>
-            <span className='hidden md:inline text-[11px] text-muted-foreground'>{shortcutLabel}</span>
-          </Button>
-          {children}
-        </div>
-      </div>
-    </header>
-  )
+export function Header({ className, fixed = true, breadcrumbs, backHref, children, ...props }: HeaderProps) {
+  // Only contextual back links and genuine page actions belong here. A location
+  // label without an action must not introduce another full-width header row.
+  // 工作台/首页/管理 are top-level destinations already in the sidebar, so they
+  // never become a "back" link on an inner page.
+  const parent = breadcrumbs?.slice(0, -1).reverse().find(item => item.href && item.href !== '/' && item.href !== '/workbench' && item.label !== '管理' && item.label !== '首页' && item.label !== '工作台')
+  const back: { href: string; label: string } | undefined = backHref
+    ? { href: backHref, label: parent?.label ?? '返回' }
+    : parent?.href ? { href: parent.href, label: parent.label } : undefined
+  if (!children && !back) return null
+  return <header className={cn('clinical-page-header flex min-h-11 shrink-0 items-center gap-3 border-b border-faint bg-white px-5', fixed && 'sticky top-0 z-30', className)} {...props}>
+    {back ? <Link href={back.href} className="inline-flex shrink-0 items-center gap-1.5 text-sm"><ArrowLeft size={15} />{back.label}</Link> : null}
+    {children ? <div className="flex min-w-0 flex-1 items-center gap-2">{children}</div> : null}
+  </header>
 }

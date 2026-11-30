@@ -1,10 +1,14 @@
+"use client";
+
 import * as React from 'react'
 import * as SheetPrimitive from '@radix-ui/react-dialog'
 import { XIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { OverlayLayerProvider, useOverlayRoot, useOverlayLayer, overlayContentStyle, OverlayContent } from './overlay-layer'
 
 function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
-  return <SheetPrimitive.Root data-slot='sheet' {...props} />
+  const { open, onOpenChange, layer } = useOverlayRoot(props)
+  return <OverlayLayerProvider value={layer}><SheetPrimitive.Root {...props} open={open} onOpenChange={onOpenChange} data-slot='sheet' /></OverlayLayerProvider>
 }
 
 function SheetTrigger({
@@ -28,7 +32,9 @@ function SheetPortal({
 const SheetOverlay = React.forwardRef<
   React.ElementRef<typeof SheetPrimitive.Overlay>,
   React.ComponentPropsWithoutRef<typeof SheetPrimitive.Overlay>
->(({ className, ...props }, ref) => (
+>(({ className, ...props }, ref) => {
+  const level = useOverlayLayer()
+  return (
   <SheetPrimitive.Overlay
     ref={ref}
     data-slot='sheet-overlay'
@@ -37,23 +43,30 @@ const SheetOverlay = React.forwardRef<
       className
     )}
     {...props}
+    style={{ ...props.style, zIndex: 100 + level * 20 }}
   />
-))
+)})
 SheetOverlay.displayName = SheetPrimitive.Overlay.displayName
 
 function SheetContent({
   className,
   children,
   side = 'right',
+  /* 本地保留：注册表里几处抽屉要隐藏自带的关闭按钮（只留遮罩/Esc 关闭）。 */
+  closeClassName,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
   side?: 'top' | 'right' | 'bottom' | 'left'
+  closeClassName?: string
 }) {
+  const level = useOverlayLayer()
   return (
     <SheetPortal>
       <SheetOverlay />
       <SheetPrimitive.Content
         data-slot='sheet-content'
+        data-overlay-level={level}
+        data-overlay-kind={level === 1 ? 'drawer' : 'modal'}
         className={cn(
           'fixed z-50 flex flex-col gap-4 border-border bg-popover shadow-lg transition ease-in-out data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:animate-in data-[state=open]:duration-500',
           side === 'right' &&
@@ -67,9 +80,10 @@ function SheetContent({
           className
         )}
         {...props}
+        style={{ ...props.style, ...overlayContentStyle(level, className) }}
       >
-        {children}
-        <SheetPrimitive.Close className='absolute end-4 top-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-secondary'>
+        <OverlayContent level={level} headerTypes={[SheetHeader]} footerTypes={[SheetFooter]}>{children}</OverlayContent>
+        <SheetPrimitive.Close data-slot="sheet-close" className={cn('absolute end-4 top-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-secondary', closeClassName)}>
           <XIcon className='size-4' />
           <span className='sr-only'>关闭</span>
         </SheetPrimitive.Close>

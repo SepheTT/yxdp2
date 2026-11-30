@@ -16,6 +16,8 @@ type CopyableIdProps = {
   label?: string;
   className?: string;
   maxLength?: number;
+  /** Show the whole id wrapped onto multiple lines instead of abbreviating it. */
+  wrap?: boolean;
 };
 
 function abbreviate(value: string, maxLength: number): string {
@@ -32,6 +34,7 @@ export function CopyableId({
   label,
   className,
   maxLength = 22,
+  wrap = false,
 }: CopyableIdProps): JSX.Element | null {
   const text = String(value || "").trim();
   const [copied, setCopied] = useState(false);
@@ -51,14 +54,19 @@ export function CopyableId({
     }
   }
 
-  const rendered = abbreviate(text, maxLength);
+  const rendered = wrap ? text : abbreviate(text, maxLength);
 
   return (
     <span className={cn("inline-flex max-w-full items-center gap-1.5", className)}>
       {label ? <span className="shrink-0 text-muted-foreground">{label}</span> : null}
       <Tooltip>
         <TooltipTrigger asChild>
-          <code className="min-w-0 truncate rounded-sm bg-secondary px-1.5 py-0.5 text-[11px] text-muted-foreground">
+          <code
+            className={cn(
+              "min-w-0 rounded-sm bg-secondary px-1.5 py-0.5 text-[11px] text-muted-foreground",
+              wrap ? "break-all whitespace-normal" : "truncate",
+            )}
+          >
             {rendered}
           </code>
         </TooltipTrigger>

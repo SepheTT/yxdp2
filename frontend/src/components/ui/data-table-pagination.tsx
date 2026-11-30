@@ -35,11 +35,11 @@ export function DataTablePagination({
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   return (
-    <div className="flex items-center justify-between px-2 py-3">
+    <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-3">
       <div className="text-sm text-muted-foreground">
         共 {total} 条
       </div>
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-2 sm:gap-4">
         {onPageSizeChange && (
           <div className="flex items-center gap-2">
             <span className="text-sm text-muted-foreground">每页</span>
@@ -67,6 +67,7 @@ export function DataTablePagination({
             className="h-8 w-8"
             onClick={() => onPageChange(1)}
             disabled={page <= 1}
+            aria-label="第一页"
           >
             <ChevronsLeft className="h-4 w-4" />
           </Button>
@@ -76,6 +77,7 @@ export function DataTablePagination({
             className="h-8 w-8"
             onClick={() => onPageChange(page - 1)}
             disabled={page <= 1}
+            aria-label="上一页"
           >
             <ChevronLeft className="h-4 w-4" />
           </Button>
@@ -88,6 +90,7 @@ export function DataTablePagination({
             className="h-8 w-8"
             onClick={() => onPageChange(page + 1)}
             disabled={page >= totalPages}
+            aria-label="下一页"
           >
             <ChevronRight className="h-4 w-4" />
           </Button>
@@ -97,6 +100,7 @@ export function DataTablePagination({
             className="h-8 w-8"
             onClick={() => onPageChange(totalPages)}
             disabled={page >= totalPages}
+            aria-label="最后一页"
           >
             <ChevronsRight className="h-4 w-4" />
           </Button>

@@ -33,6 +33,18 @@ export function useOverlayRoot(props: { open?: boolean; defaultOpen?: boolean; o
 export const OverlayLayerProvider = LayerContext.Provider;
 export function useOverlayLayer() { return React.useContext(LayerContext)?.level ?? 1; }
 
+/**
+ * 弹层内的浮层（Select / DropdownMenu / Popover / Tooltip）挂在 body 上，默认 z-50，
+ * 会被层级 120+ 的弹窗遮罩盖住而点不到。处于某一层弹窗内时，把它提到该层内容之上、
+ * 下一层遮罩之下；不在弹窗里时返回原样式（保持 z-50）。Radix 的定位包装层会读取内容
+ * 元素的 z-index，因此写在内容的行内样式上即可。
+ */
+export function usePopperLayerStyle(style?: React.CSSProperties): React.CSSProperties | undefined {
+  const layer = React.useContext(LayerContext);
+  if (!layer) return style;
+  return { ...style, zIndex: 100 + layer.level * 20 + 10 };
+}
+
 export function overlayContentStyle(level: number, className = ""): React.CSSProperties {
   const explicit = className.match(/max-w-\[(?:min\()?(\d+)px/);
   const width = explicit ? `${Math.min(960, Math.max(360, Number(explicit[1])))}px`

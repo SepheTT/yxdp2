@@ -1,6 +1,7 @@
 import * as React from 'react'
 import * as PopoverPrimitive from '@radix-ui/react-popover'
 import { cn } from '@/lib/utils'
+import { usePopperLayerStyle } from './overlay-layer'
 
 function Popover({
   ...props
@@ -20,6 +21,7 @@ function PopoverContent({
   sideOffset = 4,
   ...props
 }: React.ComponentProps<typeof PopoverPrimitive.Content>) {
+  const style = usePopperLayerStyle(props.style)
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
@@ -31,6 +33,7 @@ function PopoverContent({
           className
         )}
         {...props}
+        style={style}
       />
     </PopoverPrimitive.Portal>
   )
