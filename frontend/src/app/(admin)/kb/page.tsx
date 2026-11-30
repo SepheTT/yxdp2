@@ -107,6 +107,8 @@ export default function KbPage(): JSX.Element {
 
   const [documents, setDocuments] = useState<KbDocument[]>([]);
   const [loadingDocs, setLoadingDocs] = useState(false);
+  // 首次加载失败不能显示成“还没有文档”；已加载过的列表在后续刷新失败时保留。
+  const [docLoadState, setDocLoadState] = useState<"loading" | "ready" | "error">("loading");
   const [uploading, setUploading] = useState(false);
   const [docActionLoading, setDocActionLoading] = useState<Record<string, string>>({});
 
@@ -156,11 +158,13 @@ export default function KbPage(): JSX.Element {
 
   async function loadDocumentsOnly(): Promise<void> {
     setLoadingDocs(true);
+    setDocLoadState((state) => (state === "ready" ? "ready" : "loading"));
     const attempts = 3;
     for (let i = 1; i <= attempts; i += 1) {
       try {
         const docs = await listKbDocuments();
         setDocuments(docs);
+        setDocLoadState("ready");
         setLoadingDocs(false);
         return;
       } catch (error) {
@@ -168,6 +172,7 @@ export default function KbPage(): JSX.Element {
       }
     }
     toast.error("知识文档暂时无法加载，请重试。");
+    setDocLoadState((state) => (state === "ready" ? "ready" : "error"));
     setLoadingDocs(false);
   }
 
@@ -188,6 +193,10 @@ export default function KbPage(): JSX.Element {
     e.preventDefault();
     if (!selectedFiles.length) {
       toast.warning("请先选择文档文件");
+      return;
+    }
+    if (uploadKbTier === "department" && !uploadDeptId) {
+      toast.warning("请选择科室");
       return;
     }
     setUploading(true);
@@ -231,6 +240,7 @@ export default function KbPage(): JSX.Element {
     proof?: ReparsePreflight,
   ): Promise<void> {
     if (action === "reparse" && !proof) {
+      setDocActionLoading((prev) => ({ ...prev, [docId]: action }));
       try {
         setReparseGuard({
           docId,
@@ -238,6 +248,12 @@ export default function KbPage(): JSX.Element {
         });
       } catch (e) {
         toast.error("暂时无法检查正文版本，请重试。");
+      } finally {
+        setDocActionLoading((prev) => {
+          const next = { ...prev };
+          delete next[docId];
+          return next;
+        });
       }
       return;
     }
@@ -278,15 +294,6 @@ export default function KbPage(): JSX.Element {
 
   // Paginate documents client-side
   const paginatedDocs = useMemo(() => {
-      <ReparseGuardDialog
-        preflight={reparseGuard?.preflight || null}
-        onCancel={() => setReparseGuard(null)}
-        onConfirm={() => {
-          const guard = reparseGuard!;
-          setReparseGuard(null);
-          void onDocumentAction(guard.docId, "reparse", guard.preflight);
-        }}
-      />;
     const start = (docPage - 1) * docPageSize;
     return documents.slice(start, start + docPageSize);
   }, [documents, docPage, docPageSize]);
@@ -340,13 +347,14 @@ export default function KbPage(): JSX.Element {
                     <div className="space-y-1.5">
                       <label htmlFor="kb-upload-department" className="text-badge text-muted-foreground">上传到科室</label>
                       <Select value={uploadDeptId} onValueChange={setUploadDeptId}>
-                        <SelectTrigger id="kb-upload-department" className="h-10"><SelectValue placeholder="选择科室" /></SelectTrigger>
+                        <SelectTrigger id="kb-upload-department" className="h-10" aria-invalid={!uploadDeptId}><SelectValue placeholder="选择科室" /></SelectTrigger>
                         <SelectContent>
                           {deptList.map((d) => (
                             <SelectItem key={d.department_id} value={d.department_id}>{d.name}</SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
+                      {!uploadDeptId ? <p className="text-xs text-danger-fg">请选择科室</p> : null}
                     </div>
                   ) : null}
                 </div>
@@ -417,7 +425,7 @@ export default function KbPage(): JSX.Element {
                           setSelectedFiles(files);
                         }}
                       />
-                      <Button type="submit" className="w-full" disabled={uploading}>
+                      <Button type="submit" className="w-full" disabled={uploading || (uploadKbTier === "department" && !uploadDeptId)}>
                         {uploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <UploadCloud className="mr-2 h-4 w-4" />}
                         上传文档
                       </Button>
@@ -493,8 +501,22 @@ export default function KbPage(): JSX.Element {
             </Button>
           )}
         >
-          {loadingDocs ? (
+          {docLoadState === "loading" ? (
             <SectionSkeleton rows={6} variant="table" />
+          ) : docLoadState === "error" ? (
+            <div className="px-6 py-6">
+              <EmptyState
+                icon={<ShieldAlert className="h-10 w-10" />}
+                title="文档列表没有加载出来"
+                description="请再试一次。如果仍然失败，稍后再刷新。"
+                action={(
+                  <Button variant="outline" size="sm" onClick={() => void loadDocumentsOnly()} disabled={loadingDocs}>
+                    {loadingDocs ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCcw className="mr-2 h-4 w-4" />}
+                    重试
+                  </Button>
+                )}
+              />
+            </div>
           ) : documents.length === 0 ? (
             <div className="px-6 py-6">
               <EmptyState
@@ -686,6 +708,17 @@ export default function KbPage(): JSX.Element {
         onOpenChange={setPreviewOpen}
         docId={previewDocId}
         document={documents.find((item) => item.doc_id === previewDocId)}
+      />
+      {/* 重新处理先检查正文补录版本，确认后才提交。这个确认框原先误写在 useMemo 里从未渲染，按钮点了没反应。 */}
+      <ReparseGuardDialog
+        preflight={reparseGuard?.preflight || null}
+        onCancel={() => setReparseGuard(null)}
+        onConfirm={() => {
+          const guard = reparseGuard;
+          if (!guard) return;
+          setReparseGuard(null);
+          void onDocumentAction(guard.docId, "reparse", guard.preflight);
+        }}
       />
     </>
   );
