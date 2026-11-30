@@ -594,6 +594,12 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
         {(reservedInitial || runInProgress) &&
           <Button variant="outline" disabled={!!reservedInitial && busy} onClick={() => void action(cancel)}>停止试跑</Button>}
         {currentRun && !busy && <Button variant="outline" onClick={() => setStep("check")}>最后检查</Button>}
+        {ui?.RevisionExtras && workspace && currentRun && currentVersion && shownRun === currentRun && !runInProgress &&
+          <ui.RevisionExtras workspace={workspace} current={{ run_id: currentRun, version_id: currentVersion }}
+            action={configurationAction} disabled={busy || !canWrite}
+            impactMessage={revisionImpact?.runId === currentRun && revisionImpact?.revision === workspace.workspace_revision
+              ? revisionImpact.message : undefined}
+            onRevise={() => void action(() => revise({ run_id: currentRun, version_id: currentVersion }))} />}
         {shownRun === currentRun && workspace?.comparison && ui && <WorkspaceComparison
           key={`${workspace.comparison.before_run_id}:${workspace.comparison.after_run_id}`}
           View={ui.Comparison} comparison={workspace.comparison} views={workspace.views} />}

@@ -97,6 +97,12 @@ def resolve_accessible_artifact_path(
         elif marker.get('_table_review'):
             from app.services.table_review_service import read_access
             _, error = read_access(conn, run_id, user_id)
+            saved = materials.saved_row(conn, run_id)
+            if not error and saved and materials.requires_result_readback(saved):
+                # A saved export may still hold a group whose reviewer child no longer verifies.
+                from app.services.workspace_workflow_result import table_has_unverified_items
+                if table_has_unverified_items(conn, run_id, user_id=user_id):
+                    error = 'workspace_table_result_withheld'
         elif (saved := materials.saved_row(conn, run_id)) and materials.requires_result_readback(saved):
             # A workspace-bound result is exported from its current readback.
             error = materials.read_access(conn, saved, user_id=user_id)

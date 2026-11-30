@@ -619,23 +619,37 @@ def _table_child_verified(conn, run_id, item, *, user_id):
     return bool(claim) and claim['node_id'] == materials.TABLE_NODE and claim['object_key'] == item['item_key']
 
 
-def _table_report(conn, run, *, user_id):
-    """The table ledger, with every group whose reviewer child no longer verifies withheld."""
-    from app.services.user_table_review import summary
-
-    report = summary(conn, run['run_id'], user_id=user_id)
-    for item in report.get('items') or []:
-        if item.get('execution_status') != 'success' or _table_child_verified(conn, run['run_id'], item, user_id=user_id):
+def withhold_unverified_table_items(conn, run_id, projection, *, user_id):
+    """Every reader of a workspace-bound table batch gets this projection: a group whose
+    reviewer child no longer verifies (revoked, archived, changed) is withheld, not shown."""
+    withheld = 0
+    for item in projection.get('items') or []:
+        if item.get('execution_status') != 'success' or _table_child_verified(conn, run_id, item, user_id=user_id):
             continue
-        counts = report.setdefault('counts', {})
+        withheld += 1
+        counts = projection.setdefault('counts', {})
         if item.get('status') in counts:
             counts[item['status']] -= 1
         counts['unavailable'] = counts.get('unavailable', 0) + 1
-        for key in ('result', 'tool_calls', 'deliveries', 'child_run', 'cell_refs', 'rows'):
+        for key in ('result', 'tool_calls', 'deliveries', 'child_run', 'cell_refs', 'rows', 'coverage_flags'):
             item.pop(key, None)
         item.update(status='unavailable', execution_status='unavailable', result_unavailable=True,
-                    safe_reason=TABLE_UNAVAILABLE)
-    return report
+                    safe_reason=TABLE_UNAVAILABLE, retry_available=False)
+    return withheld
+
+
+def table_has_unverified_items(conn, run_id, *, user_id):
+    from app.services.user_table_review import summary
+    return any(item.get('result_unavailable') for item in summary(conn, run_id, user_id=user_id).get('items') or [])
+
+
+def _table_report(conn, run, *, user_id):
+    """The table ledger as every reader sees it (user_table_review.summary withholds unverified groups)."""
+    from app.services.user_table_review import summary
+
+    return summary(conn, run['run_id'], user_id=user_id)
+
+
 _TABLE_VERDICTS = {'合理': '未见问题', '不合理': '有问题', '需人工': '需人工核对'}
 
 

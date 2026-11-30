@@ -52,4 +52,15 @@ export type WorkspaceUi = {
     action?: WorkspaceConfigurationProps["action"]; current?: WorkspaceTarget | null;
     adapterView?: AuthoringWorkspace["adapter_view"] }) => ReactElement | null;
   Comparison: ComponentType<WorkspaceComparisonProps>;
+  // Revision controls that do not depend on reading the current trial (for example replacing a step).
+  RevisionExtras?: ComponentType<WorkspaceRevisionExtrasProps>;
+};
+
+export type WorkspaceRevisionExtrasProps = {
+  workspace: AuthoringWorkspace;
+  current: WorkspaceTarget;
+  action: WorkspaceConfigurationProps["action"];
+  disabled: boolean;
+  impactMessage?: string;
+  onRevise: () => void;
 };

@@ -16,7 +16,7 @@ import { downloadBlob } from "@/lib/artifact-export";
 import { libraryMaterialIssue } from "@/lib/library-material";
 import type { WorkspaceUi, WorkspaceConfigurationProps, MaterialPickerProps } from "./workspace-ui";
 import type { WorkspaceComparisonProps } from "./WorkspaceComparison";
-import { StepChange, TableBatchConfiguration, TableBatchPicker, TableBatchResult, type TableBatchDetails } from "./workflow-published-step-ui";
+import { PublishedStepRevision, TableBatchConfiguration, TableBatchPicker, TableBatchResult, type TableBatchDetails } from "./workflow-published-step-ui";
 
 type RecordStep = { skill_id: string; version_id: string; label: string; accepts_focus: boolean };
 type Material = {
@@ -136,6 +136,8 @@ function Picker({ open, onClose, onSelect, draft, slot, action }: MaterialPicker
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [candidates, setCandidates] = useState<LibraryFile[]>([]);
   const form = draft?.form;
+  const tableAttachments = data.kind === "table_batch" && !draft?.workspace?.current && slot === "primary"
+    && form?.mode === "ability" && (form.basis_file_ids.length > 0 || form.assets.length > 0);
   const attachmentKey = (data.kind === "document_parts" || data.kind === "step_chain") && !draft?.workspace?.current
     && slot === "primary" && form?.mode === "ability"
     ? [...new Set([...form.basis_file_ids, ...form.assets.map(asset => asset.file_id)])].join(",") : "";
@@ -193,7 +195,8 @@ function Picker({ open, onClose, onSelect, draft, slot, action }: MaterialPicker
 
   if (!open) return null;
   if (data.kind === "table_batch") return action && slot
-    ? <TableBatchPicker data={data} action={action} slot={slot} onSelect={choice => { onSelect(choice); close(); }} onClose={close} />
+    ? <TableBatchPicker data={data} action={action} slot={slot} attachments={Boolean(tableAttachments)}
+        onSelect={choice => { onSelect(choice); close(); }} onClose={close} />
     : null;
   if (inspected || busy || error) return <Card className="space-y-3 p-4">
     {inspected && <>
@@ -278,8 +281,6 @@ function Result({ preview, options }: { preview: SavedVersionPreviewDetail; opti
       <Button variant="outline" onClick={() => void exportResult("xlsx")}>下载 Excel</Button>
       {packet.kind === "document_parts" && <Button variant="outline" onClick={() => void exportResult("docx")}>下载 Word</Button>}
     </div>
-    {packet.kind === "encounter_batch" && options?.action && options.current?.run_id === preview.run_id &&
-      <StepChange data={data} action={options.action} current={options.current} kind="encounter_batch" />}
     {error && <p role="alert">{error}</p>}
   </div>;
 }
@@ -316,4 +317,5 @@ export const workflowWorkspaceUi: WorkspaceUi = {
   renderResult: (preview, options) => (preview as unknown as { workspace_result?: ResultPacket }).workspace_result
     ? <Result preview={preview} options={options} /> : null,
   Comparison,
+  RevisionExtras: PublishedStepRevision,
 };

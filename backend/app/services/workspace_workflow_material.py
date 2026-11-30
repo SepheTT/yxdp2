@@ -1,4 +1,6 @@
 """Material selection and child scope for the fixed workflow providers."""
+from copy import deepcopy
+
 from fastapi import HTTPException
 
 from app.core.database import fetch_one
@@ -77,9 +79,10 @@ def _table_mapping(mapping, *, policy, grouping):
     if policy:
         mapping = confirmed_mapping(mapping, policy)
     else:
-        mapping = {**_parse(Mapping, {k: v for k, v in mapping.items() if k in Mapping.model_fields}),
-                   **{k: mapping[k] for k in ('group_key_field', 'group_continuation') if mapping.get(k)}}
-        mapping['column_mapping'] = {key: value.upper() for key, value in mapping['column_mapping'].items()}
+        # Exactly what the ordinary table entry previews and starts with (calculation and tool
+        # columns included), so the frozen material and the runtime read the same groups.
+        _parse(Mapping, {k: v for k, v in mapping.items() if k in Mapping.model_fields})
+        mapping = deepcopy(mapping)
     validate_table_grouping(grouping, mapping)
     return mapping
 
@@ -110,11 +113,19 @@ def _read_table(conn, file_id, mapping, *, user_id, allow_partial):
     from app.services.table_prescription_material import prepare_table_prescriptions
 
     _, path = readable_file(conn, file_id, records.load_user(conn, user_id))
+    tool_definitions = None
+    if mapping.get('tool_inputs'):
+        # The same registry fallback the runtime read uses (user_table_review.read_material).
+        from app.services.check_runner.tools import REGISTRY
+        tool_definitions = [dict(tool=name, inputs=[dict(key=key, required=False) for key, _, _ in REGISTRY[name].inputs])
+                            for name in mapping['tool_inputs'] if name in REGISTRY]
+    if mapping.get('mapping_version') != 'user-table-coordinates/v1':
+        raise ValueError('generic_table_mapping_required')
     return prepare_table_prescriptions(path, file_id=file_id, sheet=mapping['sheet'], header_rows=mapping['header_rows'],
         data_start_row=mapping['data_start_row'], column_mapping=mapping['column_mapping'],
         mapping_version=mapping['mapping_version'], group_key_field=mapping.get('group_key_field'),
         supply_days_mapping=mapping.get('supply_days_mapping'), group_continuation=mapping.get('group_continuation'),
-        tool_inputs=mapping.get('tool_inputs'), tool_definitions=None, allow_partial=allow_partial)
+        tool_inputs=mapping.get('tool_inputs'), tool_definitions=tool_definitions, allow_partial=allow_partial)
 
 
 def read_selection(conn, saved, *, user_id):

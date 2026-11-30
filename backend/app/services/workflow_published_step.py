@@ -127,5 +127,11 @@ def table_batch_eligible(row):
 
     if declaration(row) is not None:
         return False
+    from app.services.fixed_batch_authoring import definition_for
+    try:
+        # The very builder of the first trial graph decides the input shape it accepts.
+        definition_for(dict(row), 'table')
+    except (ValueError, KeyError, TypeError):
+        return False
     schema = loads_json(row.get('output_schema_json'), {}) or {}
     return _report_kind({**schema, 'batch_report': {'requirement': '汇总'}}, 'user_table_review/v1') is not None

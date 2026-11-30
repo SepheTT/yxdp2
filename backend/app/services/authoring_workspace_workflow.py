@@ -249,12 +249,21 @@ def _step_change(draft, previous):
     return change
 
 
-def _table_settings(draft):
-    requirements = draft.get('requirements') or {}
-    change = draft.get('step_changes') or {}
-    if draft.get('kind') != materials.TABLE or not requirements:
+def _table_settings(conn, ws):
+    """The column contract a table is chosen under now: the current Version's (or the first
+    draft's before any trial), replaced by a pending reviewer change."""
+    draft = ws.get('adapter_draft') or {}
+    if draft.get('kind') != materials.TABLE:
         return None
-    return dict(policy=change.get('policy', requirements.get('policy')), grouping=requirements['grouping'])
+    requirements = (_previous_requirements(conn, ws['current'])[1] if ws.get('current')
+                    else draft.get('requirements') or {})
+    if not requirements:
+        return None
+    change = draft.get('step_changes') if draft.get('step_base') == ws.get('current') else None
+    settings = dict(policy=requirements.get('policy'), grouping=requirements['grouping'])
+    if change:
+        settings.update(policy=change['policy'], grouping=change['grouping'])
+    return settings
 
 
 def _previous_requirements(conn, previous):
@@ -290,7 +299,7 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
         except (OSError, ValueError, HTTPException) as exc:
             raise AuthoringFormError('workspace_material_unreadable', 422) from exc
     if action == 'preview_workflow_table':
-        settings = _table_settings(draft)
+        settings = _table_settings(conn, ws)
         if kind != materials.TABLE or set(payload) != {'file_id', 'mapping'} or not settings:
             raise AuthoringFormError('workspace_action_unavailable', 409)
         try:
@@ -371,7 +380,7 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
         return None, None
     selection_args = {key: value for key, value in payload.items()
                       if key not in ('slot', 'selection_digest', 'confirm_attachment_roles')}
-    selection = _open(conn, kind, selection_args, user_id, table_settings=_table_settings(draft))
+    selection = _open(conn, kind, selection_args, user_id, table_settings=_table_settings(conn, ws))
     view = _selection_view(selection)
     if action == 'inspect_workflow_material':
         return None, view
@@ -411,7 +420,7 @@ def _revision_action(conn, ws, draft, kind, action, payload, *, base, user_id):
             conn, attempt['skill_id'], attempt['version_id'], attempt['run_id']))
         return None, dict(review_eligible=ws['review_eligible'])
     if action == 'cancel_workflow_step_change':
-        for key in ('step_changes', 'step_base', 'step_previous_policy'):
+        for key in ('step_changes', 'step_base', 'step_previous'):
             draft.pop(key, None)
         return None, None
     declared_kind, requirements = _previous_requirements(conn, attempt)
@@ -419,12 +428,11 @@ def _revision_action(conn, ws, draft, kind, action, payload, *, base, user_id):
         raise AuthoringFormError('workspace_shape_invalid', 422)
     if declared_kind == materials.TABLE:
         step = _table_step(conn, ws, payload['skill_id'], payload['version_id'], user_id)
-        if step['policy'] and step['policy']['grouping'] != requirements['grouping']:
-            raise AuthoringFormError('workspace_workflow_grouping_mismatch', 422)
+        # A reviewer with its own column contract brings its grouping; the table is then chosen again.
+        grouping = step['policy']['grouping'] if step['policy'] else requirements['grouping']
         change = dict(skill_id=step['skill_id'], version_id=step['version_id'], input_key=step['input_key'],
-                      policy=step['policy'])
-        if step['policy'] != requirements.get('policy'):
-            # Another column contract: the earlier trial table no longer fits.
+                      policy=step['policy'], grouping=grouping)
+        if (step['policy'], grouping) != (requirements.get('policy'), requirements['grouping']):
             ws['materials'].pop('primary', None)
     else:
         step, _, accepts_focus = _record_step(conn, payload['skill_id'], payload['version_id'], user_id)
@@ -433,7 +441,8 @@ def _revision_action(conn, ws, draft, kind, action, payload, *, base, user_id):
         change = dict(skill_id=step['skill_id'], version_id=step['skill_version_id'])
     if (change['skill_id'], change['version_id']) == (requirements['skill_id'], requirements['version_id']):
         raise AuthoringFormError('workspace_workflow_step_unchanged', 409)
-    draft.update(step_changes=change, step_base=dict(current), step_previous_policy=requirements.get('policy'))
+    draft.update(step_changes=change, step_base=dict(current),
+                 step_previous=dict(policy=requirements.get('policy'), grouping=requirements.get('grouping')))
     ws['adapter_draft'] = draft
     return None, None
 
@@ -441,7 +450,7 @@ def _revision_action(conn, ws, draft, kind, action, payload, *, base, user_id):
 def finish_attempt(ws, attempt):
     """A started revision consumed its pin change; the next one is chosen again."""
     draft = ws.get('adapter_draft') or {}
-    for key in ('step_changes', 'step_base', 'step_previous_policy'):
+    for key in ('step_changes', 'step_base', 'step_previous'):
         draft.pop(key, None)
 
 
@@ -451,7 +460,9 @@ def revision_material(ws, previous):
     change = _step_change(draft, previous)
     if change and 'policy' in change:
         primary = ws['materials'].get('primary')
-        if change['policy'] != draft.get('step_previous_policy') or (primary and primary != previous['material']):
+        before = draft.get('step_previous') or {}
+        if ((change['policy'], change['grouping']) != (before.get('policy'), before.get('grouping'))
+                or (primary and primary != previous['material'])):
             return primary
     return previous['material']
 
@@ -481,8 +492,8 @@ def project_workspace(conn, row, ws, *, user_id, is_admin):
             newer_version_label=(newer['version_label'] or '新版本') if newer and str(newer['skill_version_id']) != pinned['version_id'] else None)
     if view.get('kind') == materials.TABLE:
         view['table_trial_max'] = materials.TABLE_TRIAL_MAX
-        view['table_settings'] = _table_settings(ws.get('adapter_draft') or {})
-        view.pop('step_previous_policy', None)
+        view['table_settings'] = _table_settings(conn, ws)
+        view.pop('step_previous', None)
     for slot, ref in ws['materials'].items():
         try:
             selection = _selection(conn, ws, ref, user_id)

@@ -388,8 +388,8 @@ class TableBatchRevisionMaterialUnit(unittest.TestCase):
         materials_saved = {'old': dict(kind=materials.TABLE, policy=previous_policy, grouping='row'),
                            'new': dict(kind=materials.TABLE, policy=change_policy, grouping='row')}
         ws = dict(materials={'primary': {'material_id': primary}} if primary else {}, adapter_materials=materials_saved,
-                  adapter_draft=dict(kind=materials.TABLE, step_changes=dict(skill_id='s2', version_id='v2', policy=change_policy),
-                                     step_base=dict(version_id='v1', run_id='r1'), step_previous_policy=previous_policy))
+                  adapter_draft=dict(kind=materials.TABLE, step_changes=dict(skill_id='s2', version_id='v2', policy=change_policy, grouping='row'),
+                                     step_base=dict(version_id='v1', run_id='r1'), step_previous=dict(policy=previous_policy, grouping='row')))
         return ws, previous
 
     def test_same_contract_keeps_old_table_unless_a_new_one_was_chosen(self):

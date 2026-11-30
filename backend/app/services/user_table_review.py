@@ -926,6 +926,11 @@ def summary(conn,run_id,*,user_id):
                 projection['ledger_labels'] = facts.labels
             for item, flags in zip(items, facts.object_flags or ()):
                 item['coverage_flags'] = flags
+    from app.services import workspace_material_binding as bindings
+    if bindings.requires_result_readback(row):
+        # One projection for every reader exit (workspace, summary/item routes, exports).
+        from app.services.workspace_workflow_result import withhold_unverified_table_items
+        withhold_unverified_table_items(conn, run_id, projection, user_id=user_id)
     from app.services.runtime_limit_visibility import safe_table_projection as table_projection
     return table_projection(projection)
 

@@ -47,15 +47,33 @@ test('author picks a published reviewer, grouping and summary with plain words',
   assert.equal(calls.at(-1)[1].grouping,'group');
 });
 
-test('confirming the trial summary rechecks review readiness for the current trial', async()=>{
+test('every trial of the current version (repeat, second table) can confirm its summary and recheck review', async()=>{
   const calls:any[]=[];
   const action=async(name:string,payload?:any,base?:any)=>{calls.push([name,payload,base]);return null;};
   const current={version_id:'ver',run_id:'run'};
-  const host=await render(React.createElement(ui.TableBatchResult,{preview:{run_id:'run',status:'success'} as any,action:action as any,current,data:{kind:'table_batch',pinned_step:{label:'处方逐行审核',newer_version_label:'V3'}}}));
+  const host=await render(React.createElement(ui.TableBatchResult,{preview:{run_id:'repeat-run',skill_version_id:'ver',status:'success'} as any,action:action as any,current}));
   assert.ok(host.textContent!.includes('交审前请生成并确认这次试跑的汇总报告'));
   await click(button(host,'确认汇总'));
   assert.deepEqual(calls.at(-1),['refresh_review_eligibility',{},current]);
+  await act(()=>root!.render(React.createElement(ui.TableBatchResult,{preview:{run_id:'old',skill_version_id:'older',status:'success'} as any,action:action as any,current})));
+  assert.ok(!host.textContent!.includes('确认汇总'));
+});
+
+test('replacing the step is offered without reading the trial and can start the revision', async()=>{
+  const calls:any[]=[];let revised=0;
+  const action=async(name:string,payload?:any,base?:any)=>{calls.push([name,payload,base]);return null;};
+  const current={version_id:'ver',run_id:'run'};
+  const props=(adapter_view:any,impactMessage?:string)=>({workspace:{adapter_view} as any,current,action:action as any,disabled:false,impactMessage,onRevise:()=>{revised+=1;}});
+  const host=await render(React.createElement(ui.PublishedStepRevision,props({kind:'table_batch',pinned_step:{label:'处方逐行审核',newer_version_label:'V3'}})));
   assert.ok(host.textContent!.includes('已发布V3，本流程仍用原版本'));
+  assert.ok(!host.textContent!.includes('核对换用技能后的试跑'));
+  await act(()=>root!.render(React.createElement(ui.PublishedStepRevision,props({kind:'encounter_batch',step_changes:{skill_id:'s2',version_id:'v2'}}))));
+  await click(button(host,'核对换用技能后的试跑'));
+  await act(()=>root!.render(React.createElement(ui.PublishedStepRevision,props({kind:'encounter_batch',step_changes:{skill_id:'s2',version_id:'v2'}},'从检查起重新执行。'))));
+  await click(button(host,'确认换用，再试一次'));
+  assert.equal(revised,2);
+  await act(()=>root!.render(React.createElement(ui.PublishedStepRevision,props({kind:'step_chain'}))));
+  assert.equal(host.textContent,'');
 });
 
 test('a revision can replace the reviewer; another trial is not offered the step change', async()=>{
@@ -70,6 +88,4 @@ test('a revision can replace the reviewer; another trial is not offered the step
   await act(()=>root!.render(React.createElement(ui.StepChange,{data:{kind:'table_batch',step_changes:{skill_id:'s2',version_id:'v2'}},action:action as any,current,kind:'table_batch'})));
   await click(button(host,'不换了'));
   assert.deepEqual(calls.at(-1),['cancel_workflow_step_change',{},current]);
-  await act(()=>root!.render(React.createElement(ui.TableBatchResult,{preview:{run_id:'other',status:'success'} as any,action:action as any,current,data:{kind:'table_batch'}})));
-  assert.ok(!host.textContent!.includes('换用技能'));
 });

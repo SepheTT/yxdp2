@@ -1336,10 +1336,21 @@ def batch_rows(conn, parent_run_id, *, user_id, role, reader=True, status_only=F
     actor = load_user(conn, user_id) if has_records else None
     record_readable = {}
     reuse_parents = {}
+    workspace_table = False
+    if any(item['profile'] == 'user_table_review/v1' for item in items):
+        from app.services.workspace_material_binding import requires_result_readback
+        workspace_table = requires_result_readback(fetch_one(conn, '''SELECT options_json,skill_version_snapshot_json
+            FROM general_runs WHERE run_id=%s''', (parent_run_id,)) or {})
     for item in items:
         try:
             saved = loads_json(item['result_json'], {})
             item['child_id'] = _child_id(item, saved)
+            if workspace_table and item['profile'] == 'user_table_review/v1' and item['status'] == 'success':
+                # A workspace-bound group is shown only while its reviewer child still verifies.
+                from app.services.workspace_workflow_result import _table_child_verified
+                if not _table_child_verified(conn, parent_run_id, dict(item_key=item['item_key'],
+                        child_run={'run_id': item['child_id']}), user_id=user_id):
+                    raise ResultViewError('workspace_table_child_unverified', 409)
             if item['profile'] == 'encounter_batch_v1':
                 index = item['item_index']
                 access_item = dict(item, child_run_id=item['child_id']) if record_binding is None else item

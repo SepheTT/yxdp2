@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import type { SavedVersionPreviewDetail, WorkspaceTarget } from "@/lib/api";
-import type { MaterialChoice, WorkspaceConfigurationProps } from "./workspace-ui";
+import type { MaterialChoice, WorkspaceConfigurationProps, WorkspaceRevisionExtrasProps } from "./workspace-ui";
 
 type Action = WorkspaceConfigurationProps["action"];
 export type PublishedStep = { skill_id: string; version_id: string; label: string; version_label: string;
@@ -87,8 +87,9 @@ export function TableBatchConfiguration({ data, action, locked }: { data: TableB
   </div>;
 }
 
-export function TableBatchPicker({ data, action, slot, onSelect, onClose }: {
+export function TableBatchPicker({ data, action, slot, onSelect, onClose, attachments = false }: {
   data: TableBatchDetails; action: Action; slot: "primary" | "secondary"; onSelect: (choice: MaterialChoice) => void; onClose: () => void;
+  attachments?: boolean;
 }) {
   const settings = data.table_settings;
   const lastPreview = useRef<{ digest?: string; fileId?: string }>({});
@@ -102,6 +103,7 @@ export function TableBatchPicker({ data, action, slot, onSelect, onClose }: {
   const limit = data.table_trial_max || 2;
   return <Card className="space-y-3 p-4">
     <p className="text-sm">试用表格请只含 1 至 {limit} 组；正式运行时最多 300 组。</p>
+    {attachments && <p className="text-sm">本次只用所选表格试跑，起草时附的其他资料和样例留在草稿中。</p>}
     <TableReviewPrepare skillId="workspace" versionId="draft" inputPolicy={policy} requiredGrouping={settings.grouping}
       declaredColumns={columns.map(key => ({ key, label: key, required: true }))}
       workspaceSelection={{
@@ -124,7 +126,8 @@ export function TableBatchPicker({ data, action, slot, onSelect, onClose }: {
             return;
           }
           const ref = await action<{ material_id: string; material_revision: string }>("confirm_workflow_material",
-            { file_id: fileId, mapping, slot, selection_digest: lastPreview.current.digest });
+            { file_id: fileId, mapping, slot, selection_digest: lastPreview.current.digest,
+              ...(attachments ? { confirm_attachment_roles: true } : {}) });
           if (ref) onSelect({ id: ref.material_id, revision: ref.material_revision, label: "试用表格" });
         },
       }} />
@@ -183,17 +186,30 @@ export function StepChange({ data, action, current, kind }: {
   </details>;
 }
 
-export function TableBatchResult({ preview, action, current, data }: {
+export function TableBatchResult({ preview, action, current }: {
   preview: SavedVersionPreviewDetail; action?: Action; current?: WorkspaceTarget | null; data?: TableBatchDetails;
 }) {
-  const isCurrent = Boolean(current && current.run_id === preview.run_id);
+  // Any trial of the current version (first run, second table, repeat) can carry the confirmed summary.
+  const sameVersion = Boolean(current && current.version_id === preview.skill_version_id);
   return <div className="space-y-3">
     <UserTableReviewSummary runId={preview.run_id} runStatus={preview.status} embedded />
-    {isCurrent && action && current && <>
+    {sameVersion && action && current && <>
       <p className="text-sm">交审前请生成并确认这次试跑的汇总报告。</p>
       <BatchReportCard runId={preview.run_id} runStatus={preview.status}
         onConfirmed={() => void action("refresh_review_eligibility", {}, current)} />
-      {data && <StepChange data={data} action={action} current={current} kind="table_batch" />}
+    </>}
+  </div>;
+}
+
+export function PublishedStepRevision({ workspace, current, action, disabled, impactMessage, onRevise }: WorkspaceRevisionExtrasProps) {
+  const data = (workspace.adapter_view || {}) as TableBatchDetails;
+  if (data.kind !== "table_batch" && data.kind !== "encounter_batch") return null;
+  return <div className="space-y-2">
+    <StepChange data={data} action={action} current={current} kind={data.kind} />
+    {data.step_changes && <>
+      {impactMessage && <p role="status" className="text-sm">{impactMessage}</p>}
+      <Button type="button" disabled={disabled} onClick={onRevise}>
+        {impactMessage ? "确认换用，再试一次" : "核对换用技能后的试跑"}</Button>
     </>}
   </div>;
 }
