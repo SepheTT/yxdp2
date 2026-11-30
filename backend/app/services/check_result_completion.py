@@ -712,6 +712,7 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None, r
     pending, manual = [], []
     unfinished_reasons = []
     known = False
+    has_unreadable_sources = False
     expected = None
     issue_count = done = 0
     interrupted = status in FAILED
@@ -734,16 +735,20 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None, r
             interrupted = True
             pending.append(_pending('本次检查', stop_label(code)))
     if schema == 'ordinary_file_result/v1':
-        from app.services.tool_runtime.ordinary_file_submission import is_complete, report_gaps
+        from app.services.tool_runtime.ordinary_file_submission import is_complete, report_gaps, row_review_items
 
         accounted = report.get('coverage') or {}
         expected, done = accounted.get('expected'), accounted.get('delivered') or 0
         known = type(expected) is int and expected > 0
-        # A complete result may still name unreadable spots: they are checked by
-        # a person in place and do not make the whole result unfinished.
+        has_unreadable_sources = bool(accounted.get('gaps'))
+        # Count held cells for a completed row result. The result view separately
+        # lists unreadable source locations.
         local = is_complete(report)
-        (manual if local else pending).extend(
-            _pending('主资料', notice, manual=local) for notice in report_gaps(report))
+        if local and report['shape']['kind'] == 'row':
+            manual.extend(_pending(label, notice, manual=True) for label, notice in row_review_items(report))
+        else:
+            (manual if local else pending).extend(
+                _pending('主资料', notice, manual=local) for notice in report_gaps(report))
     elif schema == 'check_items/v1':
         items = report.get('items') or []
         c = report.get('completion') or {}
@@ -914,7 +919,8 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None, r
         checked=done, manual_count=len(manual), issue_count=issue_count,
         pending=pending, manual=manual, stop_reasons=[stop_label(c) + ('（各项结论已全部提交）' if after_all_submitted else '')
             for c in stops if c != 'findings_complete'],
-        can_claim_clear=state == 'complete' and known and not manual and not scope_unknown and issue_count == 0)
+        can_claim_clear=state == 'complete' and known and not manual and not has_unreadable_sources
+        and not scope_unknown and issue_count == 0)
 
 
 def batch_counts(completions):
