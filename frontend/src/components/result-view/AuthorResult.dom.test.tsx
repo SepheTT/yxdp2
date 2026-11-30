@@ -15,8 +15,10 @@ for (const [key, value] of Object.entries({ window: dom.window, self: dom.window
   IS_REACT_ACT_ENVIRONMENT: true, React })) Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
 const edits: any[] = [];
 let exportView: any;
+let trialView: any;
 let exportReviews: any;
 const reads: string[] = [];
+const excerptReads: string[] = [];
 const realApi = require("@/lib/api");
 const resolved = require.resolve("@/lib/api");
 require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, exports: { ...realApi,
@@ -26,6 +28,15 @@ require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, expo
     return exportView;
   },
   getItemReviews: async () => exportReviews,
+  getSavedVersionPreview: async () => ({run_id: "run-g2", skill_id: "skill-g2", skill_version_id: "v1",
+    status: "success", run_purpose: "studio_eval", output: "已整理", result_view: trialView}),
+  listSkillVersions: async () => [{skill_version_id: "v1"}],
+  getSkillDetail: async () => ({skill_id: "skill-g2", skill_name: "合成技能/甲"}),
+  getPatientRecordUnitExcerpt: async (version: string, unit: string, parse: string, start: number, end: number, hash: string) => {
+    excerptReads.push([version, unit, parse, start, end, hash].join("|"));
+    if (unit === "missing") throw new Error("gone");
+    return { text: "合成定位原文" };
+  },
   editResultView: async (runId: string, body: any) => { edits.push({ runId, body }); return { ...view(), state: "done", state_label: "",
     revision: 1, conclusion: { ...view().conclusion, value: body.value, display: body.value } }; },
 } } as never;
@@ -38,6 +49,7 @@ let role = "member";
 const authPath = require.resolve("@/lib/auth-context");
 require.cache[authPath] = { id: authPath, filename: authPath, loaded: true, exports: {
   ...require("@/lib/auth-context"), useOptionalAuth: () => ({user: {role}, loading: false}),
+  useAuth: () => ({user: {role, user_id: "test"}, loading: false}),
 } } as never;
 const { AuthorResult } = require("@/components/result-view/AuthorResult");
 
@@ -127,7 +139,8 @@ test("a written result exports as a Word document of what is shown", async () =>
   exportView = { ...written(), item_review_report_hash: null };
   render(<AuthorResult runId="run-1" view={written()} />);
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "导出 Word" })); });
-  assert.deepEqual(downloads.map(d => [d.name, d.blob.type]), [["结果.doc", "application/msword"]]);
+  assert.deepEqual(downloads.map(d => d.blob.type), ["application/msword"]);
+  assert.match(downloads[0].name, /^结果-\d{8}\.doc$/);
   const html = await downloads[0].blob.text();
   assert.match(html, /<b>申诉结论：<\/b>成立/);
   assert.match(html, /<h2>申诉理由<\/h2>\s*<p>已行胃镜&lt;检查&gt;<\/p>/);
@@ -805,4 +818,41 @@ test("four organized rows preserve column order and open each row's exact excerp
     fireEvent.click(within(row).getByRole("button", {name: `资料.pdf 第${i+1}页`}));
     assert.ok(within(screen.getByRole("complementary", {name: "出处"})).getByText(value + "摘句"));
   });
+});
+
+
+test("walkthrough G2: Word export names the skill and date and carries text of locator-only sources", async () => {
+  const locator = (unit: string) => ({ source_kind: "record", quote: "", checkpoint_locator_only: true, representation: "full_text",
+    locator: { kind: "snapshot_detail" }, version_id: "v", parse_run_id: "p", unit_id: unit, start: 0, end: 6, excerpt_sha256: "h" });
+  const result = { ...view(), kind: "sections", writing_metrics: { section_count: 1 }, conclusion: null, attention: [], reasons: [],
+    sections: [{ key: "s", title: "第一部分", text: "一句话。【出处：R1】另一句。【出处：R2】", sources: ["R1", "R2"], cited: true, unverified: false, edit: null }],
+    refs: { R1: locator("u1"), R2: locator("missing") } };
+  exportView = { ...result, item_review_report_hash: null };
+  trialView = result;
+  function stub(path: string, exports: object) {
+    const id = require.resolve(path);
+    require.cache[id] = {id, filename: id, loaded: true, exports} as never;
+  }
+  stub("next/navigation", {...require("next/navigation"), useSearchParams: () => new URLSearchParams({version_id: "v1"})});
+  stub("@/components/layout/header", {Header: () => null});
+  stub("@/components/layout/main", {Main: ({children}: {children: React.ReactNode}) => <main>{children}</main>});
+  const {default: SkillTrialPage} = require("@/app/skills/[skillId]/trials/[runId]/page");
+  render(<SkillTrialPage params={{skillId: "skill-g2", runId: "run-g2"}} />);
+  const button = await screen.findByRole("button", {name: "导出 Word"});
+  await act(async () => { fireEvent.click(button); });
+  assert.match(downloads[0].name, /^合成技能 甲-\d{8}\.doc$/);
+  const html = await downloads[0].blob.text();
+  assert.match(html, /<h1>合成技能\/甲<\/h1>/);
+  assert.match(html, /合成定位原文/);
+  assert.match(html, /这段原文暂时无法读取，请在系统中打开出处查看/);
+  assert.deepEqual(excerptReads.sort(), ["v|missing|p|0|6|h", "v|u1|p|0|6|h"]);
+});
+
+test("readOnly hides in-place editing without copying the view", () => {
+  const done = { ...view(), state: "done", conclusion: { ...view().conclusion, display: "不合理" } };
+  const { unmount } = render(<AuthorResult runId="r" view={done} />);
+  assert.ok(screen.getByRole("button", { name: "改结论" }));
+  unmount();
+  render(<AuthorResult runId="r" view={done} readOnly />);
+  assert.equal(screen.queryByRole("button", { name: "改结论" }), null);
 });

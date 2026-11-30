@@ -349,19 +349,31 @@ def _first_step_view(first):
     return report, sources, rows, verified, handoff
 
 
+def _known_gap_locations(report):
+    from app.services.tool_runtime.ordinary_file_submission import gap_location
+
+    return list(dict.fromkeys(gap_location(gap) for gap in (report.get('coverage') or {}).get('gaps') or []))
+
+
 def chain_handoff(conn, child, *, user_id):
     """What the second step receives: only the first step's entries verified by the current readback."""
     first = _chain_step_report(conn, child, user_id=user_id) if child else None
     if first is None or not first.get('output_object'):
         raise ValueError('workspace_chain_first_step_unverified')
-    value = dict(units=_first_step_view(first)[4])
+    report, _, _, _, units = _first_step_view(first)
+    value = dict(units=units)
+    if gaps := _known_gap_locations(report):
+        value['known_gaps'] = gaps
     return dict(text=json.dumps(value, ensure_ascii=False), object=value)
 
 
 def _first_step_verified(conn, run_id, binding, material, *, user_id):
     child = _chain_child(conn, run_id, binding, material, user_id=user_id)
     first = _chain_step_report(conn, child, user_id=user_id) if child else None
-    return _first_step_view(first)[3] if first and first.get('output_object') else []
+    if not first or not first.get('output_object'):
+        return [], []
+    report, _, _, verified, _ = _first_step_view(first)
+    return verified, _known_gap_locations(report)
 
 
 def _normalized(text):
@@ -375,7 +387,26 @@ def _quoted_in(needle, piece):
     return bool(needle) and (needle == piece if len(needle) < 2 else needle in piece)
 
 
-def match_second_step(paragraphs, verified):
+_WHOLE_DOCUMENT = re.compile(r'全篇|全文|全(?:份|文档)|整(?:篇|份|个文档)|通篇|从头到尾|除此以外|仅此一项')
+_ABSENCE = re.compile(r'未见|没有|未(?:发现|记载|提及|出现|找到|记录)|并无|均无|不存在')
+_LOCAL_SCOPE = re.compile(
+    r'(?:第\s*[0-9一二三四五六七八九十百]+\s*(?:页|段|节|条|行)|(?:本|该|这[一两]?)\s*(?:页|段|节|行))'
+    r'\s*[中内]?[，、, ]*$')
+
+
+def _requires_coverage(item, text):
+    if item.get('conclusion_type') in ('whole_document', 'absence'):
+        return True
+    for clause in re.split(r'[。；！？\n]', text):
+        if _WHOLE_DOCUMENT.search(clause):
+            return True
+        for absence in _ABSENCE.finditer(clause):
+            if not _LOCAL_SCOPE.search(clause[:absence.start()]):
+                return True
+    return False
+
+
+def match_second_step(paragraphs, verified, *, known_gaps=()):
     """Keep a paragraph only when every quoted basis is in a verified first-step unit."""
     result = []
     for item in paragraphs if isinstance(paragraphs, list) else []:
@@ -392,10 +423,19 @@ def match_second_step(paragraphs, verified):
                 matched = False
                 break
             refs.extend(ref for ref in found if ref not in refs)
-        result.append(dict(text=text if matched else None, source_refs=refs if matched else [],
-            state='verified' if matched else 'manual_required',
-            reason=None if matched else '这段的依据没能在第一步已核对的内容里逐字找到，待人工核对。'))
+        if matched and known_gaps and _requires_coverage(item, text):
+            result.append(dict(text=None, source_refs=[], state='manual_required', coverage_incomplete=True,
+                reason=f'第一步未能核对{"、".join(known_gaps)}的部分内容，这段涉及完整范围的结论待人工核对。'))
+        else:
+            result.append(dict(text=text if matched else None, source_refs=refs if matched else [],
+                state='verified' if matched else 'manual_required',
+                reason=None if matched else '这段的依据没能在第一步已核对的内容里逐字找到，待人工核对。'))
     return result
+
+
+def _second_step_complete(paragraphs):
+    return (any(item['state'] == 'verified' for item in paragraphs)
+            and all(item['state'] == 'verified' or item.get('coverage_incomplete') for item in paragraphs))
 
 
 def _chain_report(conn, run, binding, material, *, user_id):
@@ -403,7 +443,7 @@ def _chain_report(conn, run, binding, material, *, user_id):
         v.authoring_meta_json FROM general_runs r JOIN skill_versions v USING (skill_id,skill_version_id)
         WHERE r.run_id=%s''', (run['run_id'],))
     steps = bindings.declaration(row)['requirements']['steps']
-    sources, verified, first_rows, gaps = {}, [], [], []
+    sources, verified, first_rows, gaps, known_gaps = {}, [], [], [], []
     child = _chain_child(conn, run['run_id'], binding, material, user_id=user_id)
     first = _chain_step_report(conn, child, user_id=user_id) if child else None
     if first is None or not first.get('output_object'):
@@ -413,6 +453,7 @@ def _chain_report(conn, run, binding, material, *, user_id):
         report, sources, first_rows, verified, _ = _first_step_view(first)
         from app.services.tool_runtime.ordinary_file_submission import report_gaps
         gaps.extend(report_gaps(report) if report.get('coverage') else [])
+        known_gaps = _known_gap_locations(report)
         first_state = 'complete' if (report.get('completion') or {}).get('status') == 'complete' else 'incomplete'
     from app.services.common_result_exit_service import verify_submission
 
@@ -420,12 +461,12 @@ def _chain_report(conn, run, binding, material, *, user_id):
     second = saved.get('second_step') if saved.get('kind') == CHAIN_PROFILE else None
     sealed = verify_submission(dict(output=row['output'], output_object=saved, trace=loads_json(row['trace_json'], {})),
                                run_id=run['run_id'], version_id=row['skill_version_id'])
-    paragraphs = (match_second_step(second.get('paragraphs'), verified)
+    paragraphs = (match_second_step(second.get('paragraphs'), verified, known_gaps=known_gaps)
                   if row['status'] == 'success' and sealed and isinstance(second, dict) else [])
     if isinstance(second, dict) and second.get('format_error'):
         gaps.append('第二步的结果格式无法读取，本次没有交付第二步。')
     second_state = ('not_delivered' if not paragraphs else
-                    'complete' if all(item['state'] == 'verified' for item in paragraphs) else 'incomplete')
+                    'complete' if _second_step_complete(paragraphs) else 'incomplete')
     complete = first_state == 'complete' and second_state == 'complete'
     return dict(kind=CHAIN_PROFILE, sources=sources, completion=dict(status='complete' if complete else 'incomplete'),
         steps=[dict(key=CHAIN_READER, title=_CHAIN_TITLES[CHAIN_READER], requirement=steps[0]['text'],
@@ -522,7 +563,9 @@ def from_preview(preview):
         items = report['items']
         complete = bool(items) and all(item['status'] in ('success', 'not_applicable')
             and (item.get('result_completion') or {}).get('state') == 'complete' for item in items)
-        return dict(kind=materials.RECORDS, report=report, complete=complete)
+        # The report's own items carry raw completion fields; readers get the plain-language causes.
+        from app.services.skill_result_view_service import reader_explanations
+        return dict(kind=materials.RECORDS, report=reader_explanations(report), complete=complete)
     return None
 
 
@@ -626,11 +669,11 @@ def read_step_result(conn, parent, binding, material, claim, run, *, user_id):
 
     row = fetch_one(conn, 'SELECT output,output_object_json,status FROM general_runs WHERE run_id=%s', (run['run_id'],))
     raw = loads_json(row.get('output_object_json'), None) or row.get('output')
-    verified = _first_step_verified(conn, parent['run_id'], binding, material, user_id=user_id)
-    paragraphs = match_second_step(_second_step(raw)['paragraphs'], verified) if row['status'] == 'success' else []
+    verified, known_gaps = _first_step_verified(conn, parent['run_id'], binding, material, user_id=user_id)
+    paragraphs = (match_second_step(_second_step(raw)['paragraphs'], verified, known_gaps=known_gaps)
+                  if row['status'] == 'success' else [])
     report = dict(kind=CHAIN_STEP_PROFILE, step=materials.CHAIN_WRITER, paragraphs=paragraphs,
-                  completion=dict(status='complete' if paragraphs and all(
-                      item['state'] == 'verified' for item in paragraphs) else 'incomplete'))
+                  completion=dict(status='complete' if _second_step_complete(paragraphs) else 'incomplete'))
     return dict(output=json.dumps(report, ensure_ascii=False), output_object=report, knowledge_grounding=None)
 
 

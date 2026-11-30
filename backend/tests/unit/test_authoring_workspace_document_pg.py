@@ -395,6 +395,52 @@ class DocumentWorkspacePG(unittest.TestCase):
             self.assertEqual(preview['output_object']['units'][1]['evidence_status'], 'not_found')
             self.assertTrue(document.assess_review(conn, preview['skill_id'], preview['skill_version_id'], run_id))
 
+    def test_real_docx_gap_leaves_the_verified_rows_publishable(self):
+        from docx import Document
+        from docx.oxml import OxmlElement
+
+        buffer = BytesIO()
+        source = Document()
+        source.add_paragraph('第一条原文。')
+        source.add_paragraph().add_run()._element.append(OxmlElement('w:drawing'))
+        source.add_paragraph('第三条原文。')
+        source.save(buffer)
+        self.file_id = self.asset('mixed.docx', buffer.getvalue())
+        text = '每次给一份资料。读完整份，整理原文。原文确实未标时写“未标注”，有缺口写清位置。'
+
+        def respond(messages, tools, **kwargs):
+            self.assertTrue(any(message['role'] == 'tool' for message in messages))
+            response = self.receipts(messages, tools, **kwargs)
+            call = response['tool_calls'][0]['function']
+            arguments = json.loads(call['arguments'])
+            arguments['rows'].append(dict(cells={'value': '未标注'}, citations=[]))
+            call['arguments'] = json.dumps(arguments, ensure_ascii=False)
+            return response
+
+        async def launch(conn, root, draft):
+            response, run_id = await workspace.start_attempt(conn, root_id=root, actor=self.actor,
+                request_key=str(uuid4()), expected_workspace_revision=draft['workspace']['workspace_revision'],
+                purpose='initial')
+            async for _ in response.body_iterator:
+                pass
+            return run_id
+
+        with self.connection() as conn, patch.object(tasks, '_call_llm_with_tools', side_effect=respond):
+            root, draft = self.build_draft(conn, 'per_run', text=text)
+            run_id = asyncio.run(launch(conn, root, draft))
+            preview = _project_saved_version_preview(conn, run_id, user_id=self.user, is_admin=True)
+            view = preview['result_view']
+            self.assertEqual((view['state'], preview['result_completion']['state']), ('done', 'complete'))
+            self.assertEqual([row['state'] for row in view['table_rows']], ['done', 'done', 'manual_required'])
+            self.assertIn('待人工核对', view['table_rows'][-1]['coverage_note'])
+            self.assertIn('原文第 2 处', ' '.join(view['reasons']))
+            self.assertNotIn('暂不能用于发布', ' '.join(view['reasons']))
+            self.assertTrue(document.assess_review(conn, preview['skill_id'], preview['skill_version_id'], run_id))
+            download = run_api.export_result_view_endpoint(run_id, conn=conn, current_user=self.actor)
+            book = load_workbook(download.path, read_only=True)
+            self.addCleanup(book.close)
+            self.assertIn('待人工核对', str(list(book.active.values)))
+
     def test_host_sends_many_windows_in_first_submission_request(self):
         self.file_id = self.asset('longer.txt', '\n\n'.join(f'第 {i} 段原文。' for i in range(52)).encode())
         calls = []

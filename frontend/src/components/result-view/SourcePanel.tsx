@@ -351,6 +351,25 @@ function SnapshotUnitExcerpt({source}: {source: ResultSource}) {
   </div>;
 }
 
+export const LOCATED_QUOTE_UNAVAILABLE = '这段原文暂时无法读取，请在系统中打开出处查看。';
+
+/** Fill locator-only sources with their text for a file export, reading each the way SnapshotUnitExcerpt does
+ * (the server checks the saved excerpt hash). Sources that already carry text are kept as they are. */
+export async function withLocatedQuotes(refs: Record<string, ResultSource>): Promise<Record<string, ResultSource>> {
+  const entries = await Promise.all(Object.entries(refs).map(async ([id, source]) => {
+    if (!source?.checkpoint_locator_only || source.quote || source.excerpt) return [id, source] as const;
+    const {version_id: version, parse_run_id: parse, unit_id: unit, start, end, excerpt_sha256: hash} = source;
+    if (source.representation === 'full_text' && source.locator?.kind === 'snapshot_detail'
+        && version && parse && unit && hash && typeof start === 'number' && typeof end === 'number') {
+      try {
+        return [id, {...source, quote: (await getPatientRecordUnitExcerpt(version, unit, parse, start, end, hash)).text}] as const;
+      } catch { /* Fall through to the notice. */ }
+    }
+    return [id, {...source, quote: LOCATED_QUOTE_UNAVAILABLE}] as const;
+  }));
+  return Object.fromEntries(entries);
+}
+
 type SourceTableCell = {text: string; anchor: string; marked?: boolean; suffix?: string};
 
 function gridRow(grid: SourceTableCell[][], row: number, header = false) {

@@ -1,0 +1,74 @@
+"""Workspace identification through the real describe + adapter path; only the model reply is fixed.
+
+The replies below are the actual model answers recorded for the 2026-11-30 walkthrough description
+("按章节逐段整理"), which kept asking the same generic question.
+"""
+from tests.support import test_env  # noqa: F401
+
+from copy import deepcopy
+import unittest
+from unittest.mock import MagicMock, patch
+
+from app.schemas.authoring_form import AuthoringEntry, AuthoringFormInput
+from app.services import authoring_workspace_actions as actions
+from app.services import general_authoring_session_service as sessions
+from app.services import workspace_workflow_material as materials
+
+FIRST = '把一份指南文档按章节逐段整理：每一章写一行要点摘要（不超过50字），并注明对应的原文页码。'
+ANSWER = '处理资料库里的一份指南PDF（比如《药品临床综合评价管理指南》），每次运行换一份；结果是一张表，每章一行：章节名、50字以内要点、原文页码。'
+
+
+def recorded_reply(quote, *, processing='document', kind='writing', organization='one_file'):
+    return dict(processing=processing, multi_step=False, name='指南逐章要点', sections=dict(purpose=[FIRST]),
+                material_organization=dict(kind=organization, quote=quote),
+                task_intent=dict(kind=kind, source_quotes=[FIRST], clarification_question=''))
+
+
+class IdentifyFollowup(unittest.TestCase):
+    def identify(self, text, reply, ws=None):
+        model = MagicMock()
+        model.call_structured_exact.side_effect = lambda **kwargs: (
+            kwargs['output_model'].model_validate(deepcopy(reply)).model_dump(), {})
+        form = AuthoringFormInput(name='未命名技能', authoring_entry=AuthoringEntry(original_text=text))
+        ws = {'current': None, 'materials': {}} if ws is None else ws
+        with patch.object(sessions, '_assert_route_stable', return_value='route'), \
+                patch('app.services.authoring_form_describe_service.LLMClient', return_value=model):
+            identified, _ = actions._identify(None, dict(form_json=form.model_dump()), ws,
+                                              user_id='author', is_admin=False)
+        return identified, ws
+
+    def test_section_processing_with_one_document_label_reaches_section_workflow(self):
+        for text, quote in ((FIRST, '一份指南文档'),
+                            (FIRST + '\n\n' + ANSWER, '处理资料库里的一份指南PDF（比如《药品临床综合评价管理指南》），每次运行换一份')):
+            with self.subTest(answered=text != FIRST):
+                identified, ws = self.identify(text, recorded_reply(quote))
+                self.assertIsNotNone(identified)
+                self.assertNotIn('identification', ws)
+                self.assertEqual(ws['adapter_key'], 'fixed-workflow')
+                self.assertEqual(ws['adapter_draft']['kind'], materials.SECTIONS)
+
+    def test_whole_file_material_is_not_turned_into_sections(self):
+        identified, ws = self.identify(FIRST, recorded_reply('一份指南文档', processing='material'))
+        self.assertIsNone(identified)
+        self.assertNotEqual(ws.get('adapter_draft', {}).get('kind'), materials.SECTIONS)
+
+    def test_unmatched_understood_work_names_what_is_missing(self):
+        identified, ws = self.identify(FIRST, recorded_reply('一份指南文档', processing='material'))
+        self.assertIsNone(identified)
+        question = ws['identification']['question']
+        self.assertNotEqual(question, '要处理哪份材料，希望得到什么结果？')
+        self.assertIn('整理成文字', question)
+        self.assertIn('按章节逐段整理', question)
+
+    def test_repeated_generic_question_says_what_is_missing(self):
+        reply = recorded_reply('一份指南文档', processing='material', kind='clarify')
+        reply['task_intent']['clarification_question'] = ''
+        _, ws = self.identify(FIRST, reply)
+        self.assertEqual(ws['identification']['question'], '要处理哪份材料，希望得到什么结果？')
+        _, ws = self.identify(FIRST + ANSWER, reply, ws=ws)
+        self.assertTrue(ws['identification']['question'].startswith('还缺：'))
+        self.assertIn('希望得到的结果', ws['identification']['question'])
+
+
+if __name__ == '__main__':
+    unittest.main()

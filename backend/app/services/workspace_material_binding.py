@@ -94,7 +94,11 @@ def validate_trial_launch(conn, binding, *, skill_id, version, run_id, user_id,
     accepted = {**accepted, 'workflow_hashes': workflow_hashes, 'private': {**accepted['private'],
         'execution_scope': private['execution_scope'], 'revision_plan': private.get('revision_plan')}}
     from app.services.runtime_limits import new_workspace_trial_budget
-    return True, {**projection, KEY: accepted, TRIAL_BUDGET_KEY: new_workspace_trial_budget()}
+    from app.services.workspace_workflow_material import RECORDS
+
+    selection = accepted['private'].get('selection') or {}
+    pool = new_workspace_trial_budget(encounter_batch=selection.get('kind') == RECORDS)
+    return True, {**projection, KEY: accepted, TRIAL_BUDGET_KEY: pool}
 
 
 def declaration(version):

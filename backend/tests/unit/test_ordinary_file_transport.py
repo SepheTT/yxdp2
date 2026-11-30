@@ -634,6 +634,38 @@ class FileTransportTests(unittest.TestCase):
                     undeclared = submit(reader, absence, version=self.version, shape=self.shape)['output_object']
                     self.assertEqual(undeclared['units'][0]['reasons'], ['source_required'])
 
+    def test_local_unreadable_spot_keeps_cited_result_complete_and_names_the_place(self):
+        # R40: a local gap is reported in place; it does not block verified content or publishing.
+        for kind in ('unmapped_original_unit', 'ocr_page_unreliable'):
+            with self.subTest(kind=kind):
+                material = replace(self.material, gaps=({'kind': kind, 'page_no': 1, 'unit_key': 'g'},))
+                registry = HostReceiptRegistry(request_id='request', run_id='run')
+                reader = OrdinaryFileDelivery(material, material.manifest(), registry, check_access=lambda: None)
+                delivery = DocumentDelivery(registry, None, [])
+                packets = [reader.read({})]
+                while packets[-1]['next_cursor']:
+                    packets.append(reader.read({'cursor': packets[-1]['next_cursor']}))
+                for packet in packets:
+                    delivery.returned(NAME, packet)
+                    delivery.input_sent([{'role': 'tool', 'content': json.dumps(packet)}])
+                cited = {'rows': [dict(cells={'item': '首段原文'}, citations=[self.cite(packets[0]['windows'][0])])]}
+                cited['rows'].append(dict(cells={'item': '未标注'}, citations=[]))
+                version = dict(self.version, logic_notes='读完整份。原文确实未标时写“未标注”，有缺口注明。')
+                report = submit(reader, cited, version=version, shape=self.shape)['output_object']
+                self.assertEqual([unit['state'] for unit in report['units']], ['verified', 'manual_required'])
+                self.assertEqual(report['units'][1]['reasons'], ['coverage_incomplete'])
+                self.assertEqual(report['completion']['status'], 'complete')
+                notices = report_gaps(report)
+                self.assertNotIn("此结果暂不能用于发布。", notices)
+                self.assertIn('原文第 1 页', notices[0])
+                self.assertIn('请对照原件这一处自行核对', notices[0])
+                self.assertNotIn('重新解析', notices[0])
+                completion = derive(report, status='success')
+                self.assertEqual((completion['state'], completion['pending']), ('complete', []))
+                self.assertTrue(all(item['next_step'] == '人工核对' for item in completion['manual']))
+                self.assertEqual(project_author_result(self.version | {'output_schema': {'author_shape': self.shape}},
+                    dict(output_object=report))['state'], 'done')
+
     def test_scalar_and_string_list_normalization_leaves_empty_rows_blocked(self):
         shape = dict(self.shape, fields=[*self.shape['fields'],
             dict(key='count', label='数量', type='text'), dict(key='memo', label='备注', type='text')])

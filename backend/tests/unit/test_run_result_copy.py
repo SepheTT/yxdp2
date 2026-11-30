@@ -253,3 +253,41 @@ class AttentionPlainTextTests(unittest.TestCase):
         self.assertIn(notice, self.texts(views.with_run_warnings(view, raw, uses_files=True)))
         self.assertIn(notice, self.texts(views.with_run_warnings(view, raw)))
         self.assertEqual(views.with_run_warnings(view, raw, uses_files=False, admin=True)['attention_technical'], raw)
+
+
+class TrialBudgetStopCopy(unittest.TestCase):
+    """2026-11-30 walkthrough: one batch item listed four reasons with "重试" and "补资料" side by side."""
+
+    def completion(self, unread=''):
+        stop = '本次试跑已达到使用限额'
+        return dict(state='incomplete', label='未完成', scope_note='此技能无逐项清单，覆盖范围由技能自述',
+            stop_reasons=[stop], manual=[], pending=[
+                dict(label='本次检查', reason=stop, next_step='重试'),
+                dict(label='检查范围', reason=f'收尾未形成可用报告，未完成检查，需人工复核（停止原因：{stop}）', next_step='重试'),
+                dict(label='检查范围', reason=unread + '尚未形成有已交付病历原文或已核验查找范围支持的有效检查结果，未完成检查',
+                     next_step='补资料'),
+                dict(label='检查范围', reason=f'存在未交付原文、未完成检查或预算收尾，需人工复核（停止原因：{stop}）',
+                     next_step='补资料')])
+
+    def test_budget_stop_is_one_plain_cause_with_one_next_step(self):
+        for unread in ('', '未读取病历原文，'):
+            with self.subTest(unread=bool(unread)):
+                messages = views.completion_reader_view(self.completion(unread))['reader_attention']
+                shown = [m['text'] for m in messages if m['text'] != '未完成']
+                self.assertEqual(len(shown), 1, shown)
+                self.assertEqual(shown[0].count('下一步'), 1)
+                self.assertIn('用量已用完', shown[0])
+                text = ' '.join(m['text'] for m in messages)
+                for word in ('补资料', '重试', '台账', '已交付', '预算收尾', '逐项清单', '技能自述'):
+                    self.assertNotIn(word, text)
+
+    def test_workspace_record_batch_packet_carries_reader_causes(self):
+        from app.services.workspace_workflow_result import from_preview
+
+        report = dict(kind='encounter_batch_summary_v1', items=[dict(status='not_completed', item_index=0,
+                                                                     result_completion=self.completion())])
+        packet = from_preview(dict(output_object=report))
+        attention = packet['report']['items'][0]['result_completion']['reader_attention']
+        self.assertTrue(any('用量已用完' in m['text'] for m in attention))
+        self.assertNotIn('reader_attention', report['items'][0]['result_completion'])
+        self.assertFalse(packet['complete'])

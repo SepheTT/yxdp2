@@ -26,7 +26,7 @@ type WorkspaceSelection = {
   select: (value: ObjectSelection) => Promise<void>;
 };
 
-export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInputs = [], toolBindings, onPrepared, preselectedFileId, trial = false, restoredMapping, onInspected, onMappingChange, preparationOnly = false, requiredGrouping, declaredColumns = [], inputPolicy, workspaceSelection }: { declaredColumns?: SkillTableColumn[]; requiredGrouping?: "row" | "group" | null; skillId: string; versionId: string; canRun?: boolean; preparationOnly?: boolean; generic?: boolean; toolInputs?: TableToolInput[]; toolBindings?: TableMapping['tool_inputs']; onMappingChange?: () => void; preselectedFileId?: string; trial?: boolean; restoredMapping?: TableMapping; onInspected?: (value: CheckRunnerTrialInspection) => void; onPrepared?: (value: { fileId: string; mapping: TableMapping; materialHash: string; mappingHash?: string; fileHash?: string } | null) => void; inputPolicy?: TableInputPolicy; workspaceSelection?: WorkspaceSelection }) {
+export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInputs = [], toolBindings, onPrepared, preselectedFileId, preselectedSheet, trial = false, restoredMapping, onInspected, onMappingChange, preparationOnly = false, requiredGrouping, declaredColumns = [], inputPolicy, workspaceSelection }: { declaredColumns?: SkillTableColumn[]; requiredGrouping?: "row" | "group" | null; skillId: string; versionId: string; canRun?: boolean; preparationOnly?: boolean; generic?: boolean; toolInputs?: TableToolInput[]; toolBindings?: TableMapping['tool_inputs']; onMappingChange?: () => void; preselectedFileId?: string; preselectedSheet?: string; trial?: boolean; restoredMapping?: TableMapping; onInspected?: (value: CheckRunnerTrialInspection) => void; onPrepared?: (value: { fileId: string; mapping: TableMapping; materialHash: string; mappingHash?: string; fileHash?: string } | null) => void; inputPolicy?: TableInputPolicy; workspaceSelection?: WorkspaceSelection }) {
   const router = useRouter();
   const [fileId, setFileId] = useState(preselectedFileId || '');
   const [inspection, setInspection] = useState<TableInspection | null>(null);
@@ -37,7 +37,7 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
   const [error, setError] = useState('');
   const [reused, setReused] = useState(false);
   const epoch = useRef(0);
-  const scope = `${skillId}:${versionId}:${preselectedFileId || ''}`;
+  const scope = `${skillId}:${versionId}:${preselectedFileId || ''}:${preselectedSheet || ''}`;
   const scopeRef = useRef(scope);
   if (scopeRef.current !== scope) { scopeRef.current = scope; epoch.current += 1; }
   const selectedTools = trial ? (inspection as CheckRunnerTrialInspection | null)?.tool_inputs || [] : inspection?.tool_inputs ?? toolInputs;
@@ -64,7 +64,8 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
     if (preparationOnly) onPrepared?.(null);
     setFileId(preselectedFileId || ''); setInspection(null); setMapping(null); setPreview(null); setConfirmed(false); setReused(false);
     if (preselectedFileId) void action(async () => {
-      const result = await inspect({skill_id:skillId, skill_version_id:versionId, file_id:preselectedFileId, ...(restoredMapping ? {sheet: restoredMapping.sheet} : {})});
+      const sheet = restoredMapping?.sheet || preselectedSheet;
+      const result = await inspect({skill_id:skillId, skill_version_id:versionId, file_id:preselectedFileId, ...(sheet && {sheet})});
       if(source !== epoch.current) return;
       setInspection(result);
       // The mapping a confirmed run used is shown as-is; showing it does not invalidate that run.

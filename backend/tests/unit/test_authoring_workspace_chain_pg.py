@@ -3,6 +3,7 @@ from tests.support import test_env  # noqa: F401
 
 import asyncio
 from copy import deepcopy
+from io import BytesIO
 import json
 from types import SimpleNamespace
 import unittest
@@ -224,6 +225,62 @@ class ChainExecutionPG(pg.FrozenWorkspacePG, unittest.TestCase):
         self.assertEqual(json.loads(deltas)['kind'], results.CHAIN_PROFILE)
         # The task runner persisted the run; every reader route of it withholds the raw answer too.
         self.assert_readers_withhold(run_id)
+
+    def test_real_trial_passes_unread_location_to_writer_and_keeps_local_conclusion(self):
+        from docx import Document
+        from docx.oxml import OxmlElement
+        from app.services import skill_run_service as streaming
+
+        source = Document()
+        quote = '第一条可核对原文。'
+        source.add_paragraph(quote)
+        source.add_paragraph().add_run()._element.append(OxmlElement('w:drawing'))
+        data = BytesIO()
+        source.save(data)
+        file_id = self.asset('mixed-chain.docx', data.getvalue())
+        actor = CurrentUser(self.user, 'member', '合成作者', 'offline')
+        calls = []
+
+        def model(messages, tools, **kwargs):
+            if any(tool['function']['name'] == 'submit_file_result' for tool in tools):
+                calls.append('reader')
+                delivered = next(json.loads(message['content']) for message in messages if message['role'] == 'tool')
+                window = next(item for item in delivered['windows'] if quote in item['text'])
+                citations = [dict(source_ref=window['source_ref'], start=window['start'], end=window['end'], quote=window['text'])]
+                rows = [dict(cells={f'field_{i}': window['text'] for i in range(1, len(FACTS['shape']['columns'])+1)},
+                             citations=citations)]
+                return dict(content='', tool_calls=[dict(id='submit', type='function', function=dict(
+                    name='submit_file_result', arguments=json.dumps({'rows': rows}, ensure_ascii=False)))])
+            calls.append('writer')
+            prompt = json.dumps(messages, ensure_ascii=False)
+            self.assertIn('known_gaps', prompt)
+            self.assertIn('原文第 2 处', prompt)
+            paragraphs = [dict(text=GOOD, basis=quote), dict(text='全文没有其他内容。', basis=quote)]
+            return dict(content=json.dumps({'paragraphs': paragraphs}, ensure_ascii=False), tool_calls=[])
+
+        async def launch(conn, request):
+            response, run_id = await workspace.start_attempt(conn, actor=actor, **request)
+            stream = ''.join([part async for part in response.body_iterator])
+            return run_id, stream
+
+        with self.connection() as conn, patch.object(self, 'workflow_material', return_value={'file_id': file_id}), \
+                patch.object(tasks, '_call_llm_with_tools', side_effect=model), \
+                patch.object(streaming, 'get_conn', self.connection), patch.object(tasks, 'get_conn', self.connection), \
+                patch('app.services.general_workflow_v2_runtime._default_conn_factory', self.connection), \
+                patch('app.core.database.get_conn', self.connection):
+            reserved = self.freeze_workflow(conn, materials.CHAIN, FACTS, reserve_only=True)
+            conn.commit()
+            run_id, stream = asyncio.run(launch(conn, reserved.request))
+        self.assertEqual(calls, ['reader', 'writer'], stream[:800])
+        response = self.client().get(f'/api/v1/skill-editor/previews/{run_id}')
+        self.assertEqual(response.status_code, 200, response.text)
+        report = response.json()['workspace_result']['report']
+        self.assertEqual(report['completion']['status'], 'complete')
+        local, global_claim = report['steps'][1]['paragraphs']
+        self.assertEqual((local['state'], local['text']), ('verified', GOOD))
+        self.assertEqual(global_claim['state'], 'manual_required')
+        self.assertIsNone(global_claim['text'])
+        self.assertIn('原文第 2 处', global_claim['reason'])
 
     def test_reused_first_step_hands_on_only_what_still_verifies(self):
         with self.connection() as conn:

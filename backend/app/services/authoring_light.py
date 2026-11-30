@@ -119,6 +119,40 @@ quote 必须逐字摘录对应原话；没有写明的字段留空，不添加�
 _NAME_CLAUSE_BREAK = re.compile(r'[,，。;；!?！？:：\r\n]|(?<![0-9])\.|\.(?![0-9])')
 
 
+_CLAUSE_END = re.compile(r'[，,。；;：:！!？?\r\n]')
+_LAST_JOINER = re.compile(r'(?:以及|和|及|与)')
+_PREDICATE_MARKER = re.compile(
+    r'不|未|是否|并非|没有|无需|无须|别|勿|莫|禁止|只|仅|必须|应当|应该|需要|允许|可以|能够|可能'
+    r'|均|都|分别|各自|单独|一律|[应须需可要能无有]$')
+
+
+def _distributed_label(label, quote):
+    """Find a list item with its shared predicate, or the clause whose predicate would be cut."""
+    if not label or label in quote:
+        return False, ''
+    rejected = ''
+    for cut in range(1, len(label) - 1):
+        head, tail = label[:cut], label[cut:]
+        start = quote.find(tail)
+        while start > 0:
+            prefix = _CLAUSE_END.split(quote[:start])[-1]
+            items = prefix.split('、')
+            if len(items) >= 2:
+                items[-1:] = _LAST_JOINER.split(items[-1])
+                if all(items) and (head in items[1:] or items[0].endswith(head)):
+                    if not any(_PREDICATE_MARKER.search(item) for item in items[1:] if item != head):
+                        return True, ''
+                    clause_end = _CLAUSE_END.search(quote, start)
+                    rejected = quote[start - len(prefix):clause_end.start() if clause_end else len(quote)].strip()
+            start = quote.find(tail, start + 1)
+    return False, rejected
+
+
+def distributed_label(label, quote):
+    """Whether the complete shared predicate follows an enumerated item."""
+    return _distributed_label(label, quote)[0]
+
+
 def _fallback_draft_name(text):
     original = text.strip()
     clauses = map(str.strip, _NAME_CLAUSE_BREAK.split(original))
@@ -156,6 +190,7 @@ def project_draft(text, out, *, failure=False, suggest_standard_sources=False):
     text_fields = {'label', 'range', 'unit', 'note', 'method', 'facts', 'limit', 'evidence',
                    'enough', 'rule', 'word', 'meaning', 'gap', 'condition'}
     choices = {'mode', 'overview', 'kind', 'ref', 'label_id'}
+    distributed = set()
     def clean(value, proof, path=''):
         if isinstance(value, list):
             return [clean(v, proof, f'{path}.{i}') for i, v in enumerate(value)]
@@ -167,7 +202,8 @@ def project_draft(text, out, *, failure=False, suggest_standard_sources=False):
             witnessed = bool(proof.get(p, '').strip() and proof[p] in text)
             if field in {'advanced_question_ids', 'file_ids'}:
                 v = []
-            elif field in text_fields and isinstance(v, str) and v and v not in text:
+            elif field in text_fields and isinstance(v, str) and v and v not in text and not (
+                    field == 'label' and v in distributed):
                 v = ''
             elif field in choices and v and not witnessed:
                 v = ''
@@ -187,7 +223,14 @@ def project_draft(text, out, *, failure=False, suggest_standard_sources=False):
         if key == 'C1':
             for i, aspect in enumerate(a['aspects']):
                 original = suggestion['evidence'].get(f'aspects.{i}.label', '')
-                if aspect['label'] and aspect['label'] not in text and original.strip() and original in quote:
+                split, rejected_clause = _distributed_label(aspect['label'], quote)
+                if split:
+                    # One listed item with the predicate the list shares, e.g.
+                    # "甲、乙、丙是否…" -> "乙是否…"; both parts verbatim.
+                    distributed.add(aspect['label'])
+                elif rejected_clause:
+                    aspect['label'] = rejected_clause
+                elif aspect['label'] and aspect['label'] not in text and original.strip() and original in quote:
                     # Use the witnessed question itself, never the model's
                     # paraphrase or a topic-wide quote as an inferred aspect.
                     aspect['label'] = original

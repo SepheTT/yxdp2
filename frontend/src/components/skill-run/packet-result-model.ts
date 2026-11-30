@@ -117,6 +117,8 @@ export function replaceObjectHandles(text: string, labels: Map<string, string>):
 
 const EVIDENCE_RANGE = /(?<![A-Za-z0-9_])E\d{3,6}\s*(?:-|~|～|—|–|至|到)\s*E?\d{3,6}(?!\d)/g;
 const EVIDENCE_REF = /(?<![A-Za-z0-9_])E\d{3,6}(?!\d)/g;
+// "依据规则E0172及E0173": rule handles the answer named in prose but did not cite.
+const RULE_REFS = /规则\s*E\d{3,6}(?!\d)(?:\s*(?:及|和|与|、|，|,)\s*E\d{3,6}(?!\d))*/g;
 const LABEL_CODE = /\b(issue|no_concern|manual_required|not_applicable|out_of_scope|not_checked)\b/g;
 const CODE_CATEGORY: Record<string, PacketCategory> = {issue: 'issue', no_concern: 'no_concern', manual_required: 'manual_required',
   not_applicable: 'not_applicable', out_of_scope: 'not_applicable', not_checked: 'not_checked'};
@@ -199,13 +201,22 @@ export function evidenceRefLabels(item: CheckItem): Map<string, string> {
   return labels;
 }
 
+function displayRuleRefs(text: string, refs: ReadonlyMap<string, string>): string {
+  return text.replace(RULE_REFS, run => {
+    const numbers = [...run.matchAll(EVIDENCE_REF)].map(match => match[0]);
+    if (numbers.every(ref => refs.has(ref))) return run.replace(EVIDENCE_REF, ref => refs.get(ref)!);
+    const present = numbers.flatMap(ref => refs.get(ref) ?? []);
+    return [...present, '技能规则（此条依据未核实）'].join('、');
+  });
+}
+
 /** Display-only, deterministic: saved reason/raw answers are never rewritten. Unmatched numbers are not guessed. */
 export function displayProse(text: string, item: CheckItem, report: CheckItemsReportValue, handleLabels: Map<string, string>, referenceLabels?: ReadonlyMap<string, string>): string {
   if (!text) return text;
   const refs = referenceLabels ?? evidenceRefLabels(item);
   const aliases = report.coverage_snapshot?.packet_v2?.answer_contract?.label_aliases || {};
-  return displayFindingProse(replaceObjectHandles(text, handleLabels))
-    .replace(EVIDENCE_RANGE, '多条材料')
+  const prose = displayFindingProse(replaceObjectHandles(text, handleLabels)).replace(EVIDENCE_RANGE, '多条材料');
+  return displayRuleRefs(prose, refs)
     .replace(EVIDENCE_REF, ref => refs.get(ref) ?? '其他材料')
     .replace(/背景资料\s*(?:依据|病历)原文第(\d+)条/g, '背景资料第$1条')
     .replace(/规则\s*((?:本院|技能)规则原文)/g, '$1')
@@ -256,9 +267,9 @@ export function buildPacketResultModel(report: CheckItemsReportValue) {
       || (layered && category !== 'not_checked' ? packetAuthorWord(item, report).word : item.conclusion);
     const excerpts = evidenceLabels(item, category === 'not_checked', report);
     const sourceLabels = excerpts.map(formatEvidenceLabel);
-    const referenceLabels = layered ? reportEvidenceRefLabels(item, excerpts) : undefined;
+    const referenceLabels = layered ? reportEvidenceRefLabels(item, excerpts) : evidenceRefLabels(item);
     const showText = (text: unknown) => typeof text !== 'string' ? '' :
-      layered ? displayProse(text, item, report, handles, referenceLabels) : text;
+      layered ? displayProse(text, item, report, handles, referenceLabels) : displayRuleRefs(text, referenceLabels);
     const blockedOriginal = [...(item.hard_failures || []), ...(item.rejected_citations || []).map(value => value.code)]
       .some(code => /evidence|citation|quote|source|basis|cross_object|unsent/.test(code));
     const raw = category === 'not_checked' && !blockedOriginal
@@ -266,7 +277,7 @@ export function buildPacketResultModel(report: CheckItemsReportValue) {
     const reviewReasons = !layered && category === 'manual_required'
       ? [...new Set((item.review_reasons || []).filter(reason => typeof reason === 'string' && /[\u3400-\u9fff]/.test(reason)
           && reason.trim().replace(/。$/, '') !== '该项分析仍需人工核查')
-          .map(readerCitationNotice))] : [];
+          .map(reason => displayRuleRefs(readerCitationNotice(reason), referenceLabels)))] : [];
     const reason = showText(item.reason);
     return {item, itemIndex, category, conclusionWord, object: byId.get(item.object_id)!, aspect: aspectById.get(item.check_id)!,
       sourceLabels, reviewReasons, blockedOriginal,

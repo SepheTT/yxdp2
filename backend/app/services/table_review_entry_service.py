@@ -49,7 +49,7 @@ def file_path_and_name(conn, file_id, user_id, is_admin):
 
 
 def inspect_table(path, sheet=None, *, generic=True, confirmed_header_rows=None, source_bytes=None,
-                  confirmed_data_rows=(), confirmed_data_columns=()):
+                  confirmed_data_rows=(), confirmed_data_columns=(), allow_empty_sheet=False):
     """Inspect user columns; merged headers resolve from their source anchor."""
     # A creation-time projection must only access explicitly confirmed rows.
     if confirmed_header_rows is not None:
@@ -129,7 +129,12 @@ def inspect_table(path, sheet=None, *, generic=True, confirmed_header_rows=None,
                   and not (book and any(a.min_row == row and a.max_row == row
                           and a.min_col == 1 and a.max_col == width and width > 1
                           for a in ws.merged_cells.ranges))), None)
-        if r is None: raise ValueError('empty_table')
+        if r is None:
+            if allow_empty_sheet and len(sheets) > 1:
+                return dict(sheets=sheets, columns=[], fields={}, group_suggestion=None,
+                    mapping=dict(sheet=sheet, header_rows=[1], data_start_row=2, column_mapping={},
+                                 mapping_version='user-table-coordinates/v1', group_key_field=None))
+            raise ValueError('empty_table')
         header_rows = [r]
         if book and any(a.min_row == r and a.max_row == r+1 for a in ws.merged_cells.ranges):
             header_rows.append(r+1)

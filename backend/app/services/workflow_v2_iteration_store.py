@@ -45,7 +45,7 @@ def stop_unstarted_for_budget(conn, parent_run_id):
     now = utc_now_iso()
     stopped = [row['child_run_id'] for row in fetch_all(conn, '''
         UPDATE workflow_v2_iteration_items SET status='failed', error_code='budget_exhausted',
-               safe_reason='预算到限，未执行', updated_at=%s
+               safe_reason='本次试跑的用量已用完，这一份没有开始', updated_at=%s
         WHERE parent_run_id=%s AND status='pending' RETURNING child_run_id''', (now, parent_run_id))
         if row['child_run_id']]
     if stopped:
@@ -53,6 +53,7 @@ def stop_unstarted_for_budget(conn, parent_run_id):
         execute_run_write(conn, '''UPDATE general_runs SET status='failed', error_text='budget_exhausted', ended_at=%s
             WHERE run_id = ANY(%s) AND status='queued' ''', (now, stopped))
     conn.commit()
+    return len(stopped)
 
 
 def profile_items(conn, parent_run_id, *, profile, node):
