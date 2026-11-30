@@ -15,6 +15,9 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from app.api.deps import get_db, get_user_id, require_role
+from app.api.reference_source_access import (
+    REFERENCE_SOURCE_CACHE_CONTROL, authorize_reference_document_read,
+)
 from app.core.database import fetch_all, fetch_one
 from app.core.storage import StorageKeyError, require_local_path
 from app.schemas.auth import CurrentUser
@@ -227,7 +230,7 @@ def reindex_all_kb(
 # ─── Document preview & download endpoints ──────────────────────────
 
 
-@router.get("/kb/documents/{doc_id}/chunks")
+@router.get("/kb/documents/{doc_id}/chunks", dependencies=[Depends(authorize_reference_document_read)])
 def get_kb_document_chunks(
     doc_id: str,
     page: int = Query(default=1, ge=1),
@@ -309,7 +312,7 @@ class RetrievalDiagnosticsPreviewBody(BaseModel):
     display_limit: int = Field(default=12, ge=1, le=36)
 
 
-@router.get("/kb/documents/{doc_id}/retrieval-diagnostics")
+@router.get("/kb/documents/{doc_id}/retrieval-diagnostics", dependencies=[Depends(authorize_reference_document_read)])
 def get_kb_retrieval_diagnostics(
     doc_id: str,
     view: str = Query(default="summary"),
@@ -336,7 +339,7 @@ def get_kb_retrieval_diagnostics(
         _raise_retrieval_diagnostics_http_error(exc)
 
 
-@router.post("/kb/documents/{doc_id}/retrieval-diagnostics/preview")
+@router.post("/kb/documents/{doc_id}/retrieval-diagnostics/preview", dependencies=[Depends(authorize_reference_document_read)])
 def post_kb_retrieval_diagnostics_preview(
     doc_id: str,
     body: RetrievalDiagnosticsPreviewBody,
@@ -362,6 +365,7 @@ def download_kb_document(
     doc_id: str,
     conn=Depends(get_db),
     _current_user: CurrentUser = Depends(require_role("admin")),
+    reference_source: bool = Depends(authorize_reference_document_read),
 ):
     """Download the original file associated with a KB document."""
     doc = fetch_one(
@@ -407,6 +411,7 @@ def download_kb_document(
         path=str(file_path),
         media_type=content_type,
         headers={
+            **({"Cache-Control": REFERENCE_SOURCE_CACHE_CONTROL} if reference_source is True else {}),
             "Content-Disposition": (
                 f'attachment; filename="{ascii_fallback}"; '
                 f"filename*=UTF-8''{encoded_name}"

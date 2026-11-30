@@ -855,12 +855,13 @@ class BatchReportTests(unittest.TestCase):
         self.assertIn(notice, word)
         self.assertIn(entry, word)
 
-    def test_member_keeps_saved_report_but_loses_access_to_its_reference_original(self):
+    def test_member_keeps_saved_report_but_loses_access_to_its_reference_content(self):
         from dataclasses import replace
         from urllib.parse import parse_qs, urlsplit
         from fastapi import HTTPException
-        from app.api.v1 import library
+        from app.api.v1 import kb, library, text_supplements
         from app.core.config import get_settings
+        from app.schemas.auth import CurrentUser
         from app.services.packet_layered_evidence import finding, provenance
         from app.services import skill_run_router_service as runs
 
@@ -884,6 +885,11 @@ class BatchReportTests(unittest.TestCase):
             source_channel,upload_status,parse_status,index_status,is_searchable,created_at,kb_tier,owner_user_id)
             VALUES(%s,'restricted-candidate-title','other',%s,'library_upload','success','success','success',TRUE,%s,'system',%s)""",
             (doc_id, file_id, now, self.other))
+        parsed_text = 'synthetic recognized paragraph'
+        self.update(
+            "INSERT INTO kb_chunks(kb_chunk_id,doc_id,chunk_order,page_no,chunk_text,created_at) "
+            "VALUES(%s,%s,0,1,%s,%s)", (str(uuid4()), doc_id, parsed_text, now),
+        )
         href = f'/library?file_id={file_id}&reference_source=1'
         item = report['items'][0]
         original = dict(role='reference_original', source_ref='restricted-source-ref', document_name='restricted-candidate-title',
@@ -921,21 +927,54 @@ class BatchReportTests(unittest.TestCase):
 
         app = FastAPI()
         app.include_router(library.router)
-        app.dependency_overrides.update({
-            library.get_db: db, library.get_user_id: lambda: self.owner, library.get_is_admin: lambda: False,
-        })
+        app.include_router(kb.router)
+        actor = CurrentUser(self.owner, 'member', '', 'session')
+        app.dependency_overrides.update({library.get_db: db, library.get_current_user: lambda: actor})
         http = TestClient(app)
+        http.headers['If-Match'] = '0'
         self.addCleanup(http.close)
         route = f'/library/files/{file_id}'
         reference = dict(reference_source='true')
         self.assertEqual(http.get(route, params=reference).status_code, 200)
-        for inline in ('true', 'false'):
-            download = http.get(route + '/download', params=dict(reference, inline=inline))
-            self.assertEqual(download.content, original_bytes)
-            self.assertEqual(download.headers['cache-control'], 'private, no-store')
-        preview = http.get(route + '/text-preview', params=reference)
-        self.assertEqual(preview.json()['data']['content'], original_bytes.decode())
-        self.assertEqual(preview.headers['cache-control'], 'private, no-store')
+        # Use real storage and legacy parsed text. Stub the derived artifact readers
+        # so the route test exercises authorization independently of parser fixtures.
+        for name, payload in (
+            ('get_document_structure', {'text': parsed_text}),
+            ('get_table_content', {'text': parsed_text}),
+            ('get_figure_content', {'text': parsed_text}),
+            ('get_structure_candidate', {}),
+            ('render_structure_candidate_asset', (parsed_text.encode(), 'fixture-hash')),
+            ('render_figure_asset', (parsed_text.encode(), 'fixture-hash')),
+        ):
+            self.enterContext(patch.object(library, name, return_value=payload))
+        endpoints = (
+            ('/download', {'inline': 'true'}, original_bytes),
+            ('/download', {'inline': 'false'}, original_bytes),
+            ('/text-preview', {}, original_bytes),
+            ('/parsed-content', {}, parsed_text.encode()),
+            ('/parsed-content', {'page_no': 1, 'limit': 1}, parsed_text.encode()),
+            ('/document-structure', {}, parsed_text.encode()),
+            ('/parsed-content/tables/table-1', {}, parsed_text.encode()),
+            ('/parsed-content/figures/figure-1', {}, parsed_text.encode()),
+            ('/parsed-content/figures/figure-1/asset', {}, parsed_text.encode()),
+            ('/parsed-content/candidates/candidate-1/asset', {'full_page': 'true'}, parsed_text.encode()),
+            ('/identity', {}, parsed_text.encode()),
+        )
+        self.enterContext(patch.object(library.identity_service, 'view', return_value={'text': parsed_text}))
+        def assert_content_access(cases, *, readable):
+            for method, endpoint, params, payload, expected in cases:
+                with self.subTest(method=method, endpoint=endpoint, params=params, readable=readable):
+                    response = http.request(method, endpoint, params={**reference, **params}, json=payload)
+                    if readable:
+                        self.assertEqual(response.status_code, 202 if endpoint.endswith('/structure-repairs') else 200)
+                        self.assertIn(expected, response.content)
+                        self.assertEqual(response.headers.get('cache-control'), 'private, no-store')
+                    else:
+                        self.assertEqual(response.status_code, 404)
+                        self.assertEqual(response.json(), {'detail': 'FILE_NOT_FOUND'})
+
+        member_reads = [('GET', route + path, params, None, expected) for path, params, expected in endpoints]
+        assert_content_access(member_reads, readable=True)
         self.update("UPDATE kb_documents SET kb_tier='personal' WHERE doc_id=%s", (doc_id,))
         with get_conn() as conn:
             after = runs.get_skill_run_detail(conn, child, **args)
@@ -945,19 +984,88 @@ class BatchReportTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as denied:
                 library.get_file(**dict(file_args, conn=conn))
             self.assertEqual(denied.exception.status_code, 404)
-        for endpoint, params in (('/download', dict(reference, inline='true')),
-                                 ('/download', dict(reference, inline='false')),
-                                 ('/text-preview', reference)):
-            with self.subTest(endpoint=endpoint, params=params):
-                response = http.get(route + endpoint, params=params)
-                self.assertEqual(response.status_code, 404)
-                self.assertEqual(response.json(), {'detail': 'FILE_NOT_FOUND'})
+        assert_content_access(member_reads, readable=False)
         self.assertEqual(http.get(route).status_code, 200)
         doc, book = self.read_check_items_artifacts(self.finish_check_items())
         exported = '\n'.join(p.text for p in doc.paragraphs) + str(list(book['发现的问题'].values))
         self.assertIn(href, exported)
         for secret in secrets:
             self.assertNotIn(secret, exported)
+
+        # Admins retain tier access by design. Remove the document from the
+        # readable set through its availability while leaving the file active.
+        self.update("UPDATE files SET visibility_scope='system' WHERE file_id=%s", (file_id,))
+        actor = CurrentUser(self.admin, 'admin', '', 'session')
+        self.assertEqual(http.get(route, params=reference).status_code, 200)
+        marker = {'text': parsed_text}
+        for module, name, value in (
+            (library, 'get_structure_repair', marker),
+            (library, 'create_table_structure_repair', marker),
+            (library, 'create_figure_graph_structure_repair', marker),
+            (library, 'review_figure_structure', marker),
+            (library.identity_service, 'mutate', marker),
+            (library.source_version_service, 'mutate_version', marker),
+            (kb, 'get_retrieval_diagnostics', marker),
+            (kb, 'preview_retrieval', marker),
+            (text_supplements.service, 'list_document', marker),
+            (text_supplements.service, 'editor', marker),
+            (text_supplements.service, 'page_image', ({'sha256': 'fixture-hash'}, parsed_text.encode())),
+            (text_supplements.service, 'trace', marker),
+            (text_supplements.service, 'draft_detail', marker),
+            (text_supplements.service, 'save_draft', marker),
+            (text_supplements.service, 'body_versions', marker),
+            (text_supplements.service, 'rollback_preview', marker),
+            (text_supplements.service, 'revert_draft', marker),
+        ):
+            self.enterContext(patch.object(module, name, return_value=value))
+        kb_route = f'/kb/documents/{doc_id}'
+        doc_route = f'/library/documents/{doc_id}'
+        supplement = doc_route + '/text-supplements'
+        pair = {'parse_run_id': 'parse-1', 'projection_id': 'projection-1'}
+        repair = {'expected_parse_run_id': 'parse-1', 'expected_document_ir_hash': 'ir-1',
+                  'expected_raw_artifact_hash': 'raw-1'}
+        draft = {
+            'base': {'file_id': file_id, 'source_file_sha256': 'file-sha', 'base_parse_run_id': 'parse-1',
+                     'base_projection_id': 'projection-1', 'base_document_ir_hash': 'ir-1', 'raw_artifact_hash': 'raw-1'},
+            'page_no': 1, 'operation_kind': 'correct', 'text': 'example',
+        }
+        admin_reads = (
+            ('GET', route + '/parsed-content/structure-repairs/repair-1', {}, None, parsed_text.encode()),
+            ('POST', route + '/parsed-content/structure-repairs', {},
+             {**repair, 'source_item_id': 'candidate-1', 'expected_candidate_hash': 'candidate-hash', 'matrix': []},
+             parsed_text.encode()),
+            ('POST', route + '/parsed-content/figures/figure-1/structure-repairs', {},
+             {**repair, 'expected_graph_hash': 'graph-1', 'expected_asset_hash': 'asset-1',
+              'nodes': [{'node_id': node, 'node_kind': 'process', 'text': node} for node in ('a', 'b')],
+              'edges': [{'edge_id': 'edge-1', 'from_node_id': 'a', 'to_node_id': 'b', 'condition_label': ''}]},
+             parsed_text.encode()),
+            ('POST', route + '/parsed-content/figures/figure-1/structure-review', {},
+             {'expected_parse_run_id': 'parse-1', 'expected_graph_hash': 'graph-1', 'decision': 'accepted'},
+             parsed_text.encode()),
+            ('POST', route + '/identity', {}, {'action': 'extract', 'operation_id': 'identity-1'}, parsed_text.encode()),
+            ('POST', route + '/identity-version', {},
+             {'action': 'exclude', 'operation_id': 'version-1', 'reason': 'test'}, parsed_text.encode()),
+            ('GET', kb_route + '/chunks', {}, None, parsed_text.encode()),
+            ('GET', kb_route + '/retrieval-diagnostics', {'view': 'children'}, None, parsed_text.encode()),
+            ('POST', kb_route + '/retrieval-diagnostics/preview', {}, {'query': 'example'}, parsed_text.encode()),
+            ('GET', kb_route + '/download', {}, None, original_bytes),
+            ('GET', supplement, {}, None, parsed_text.encode()),
+            ('GET', supplement + '/editor', {}, None, parsed_text.encode()),
+            ('GET', supplement + '/page-image', {'render_id': 'render-1'}, None, parsed_text.encode()),
+            ('GET', supplement + '/trace', {'page_no': 1, **pair}, None, parsed_text.encode()),
+            ('GET', supplement + '/draft-1', {}, None, parsed_text.encode()),
+            ('POST', supplement, {}, draft, parsed_text.encode()),
+            ('PATCH', supplement + '/draft-1', {}, {'expected_revision': 1, 'draft': draft}, parsed_text.encode()),
+            ('POST', supplement + '/draft-1/revert-draft', {},
+             {'operation_id': 'draft-1:1', 'expected_active_pair': pair}, parsed_text.encode()),
+            ('GET', doc_route + '/body-versions', {}, None, parsed_text.encode()),
+            ('POST', doc_route + '/body-versions/rollback-preview', {},
+             {'target_pair': pair, 'expected_active_pair': pair}, parsed_text.encode()),
+        )
+        assert_content_access(admin_reads, readable=True)
+        self.update("UPDATE kb_documents SET is_searchable=FALSE WHERE doc_id=%s", (doc_id,))
+        self.assertEqual(http.get(route).status_code, 200)
+        assert_content_access(admin_reads, readable=False)
 
     def test_public_packet_reason_and_excel_keep_accepted_prose_and_hide_hard_rejection(self):
         from app.services.skill_result_view_service import result_reader_view
