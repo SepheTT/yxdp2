@@ -730,7 +730,7 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
                                read_writing_excerpt=None, reader_parts=None):
     """One display projection for execution and frozen saved author results."""
     from app.services.material_blocks.record_writing import (
-        SEMANTIC_REVIEW_NOTICE, windowed_writing_present, writing_source_audit_present,
+        DRAFT_NOT_FOUND_MESSAGE, SEMANTIC_REVIEW_NOTICE, windowed_writing_present, writing_source_audit_present,
         writing_checkpoint_present, writing_without_response_attempts,
     )
     from app.services.check_result_completion import (
@@ -828,7 +828,9 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
                 # Preserve original whitespace, even when a citation was the
                 # last thing on a Markdown line or at a sentence boundary.
                 fragments.append(rendered.rstrip() + group + mark + text[len(text.rstrip()):])
-        if show_body and not part['completed']:
+        if part.get('not_found'):
+            fragments.append(DRAFT_NOT_FOUND_MESSAGE)
+        elif show_body and not part['completed']:
             failure = '（' + part['generation_failure'] + '）' if part['generation_failure'] else ''
             if body_length:
                 fragments.append('\n\n本节未写完' + failure)

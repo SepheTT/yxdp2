@@ -181,8 +181,8 @@ class DocumentWorkspacePG(unittest.TestCase):
                 self.assertNotIn('第一条原文', public['output'])
                 self.assertIn('第二条原文', public['output'])
                 self.assertEqual(len(public['knowledge_grounding']['sources']), 1)
-            self.assertEqual(readbacks[0]['result_completion']['state'], 'incomplete')
-            self.assertEqual(readbacks[0]['result_view']['result_completion']['state'], 'incomplete')
+            self.assertEqual(readbacks[0]['result_completion']['label'], '已完成，需人工 1 项')
+            self.assertEqual(readbacks[0]['result_view']['result_completion']['label'], '已完成，需人工 1 项')
             self.assertEqual(readbacks[0]['result_view']['table_rows'][0]['state'], 'manual_required')
             self.assertFalse(document.assess_review(conn, preview['skill_id'], preview['skill_version_id'], run_id))
             meta = run_api.get_general_skill_run_knowledge_source_meta_endpoint(

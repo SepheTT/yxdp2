@@ -92,7 +92,7 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
         self.enterContext(patch.object(apply_owner, '_runtime_model_ready', return_value=True))
 
     # Steps an author clicks, shared by every checking path.
-    def walk_to_trial(self, standards=None, label=OK, reason='合成理由'):
+    def walk_to_trial(self, standards=None, label=OK, reason='合成理由', check_material_options=None):
         record = self.mda_record()
         path = self.path(TEXT, suggestion=SUGGESTION)
         path.identify()
@@ -103,7 +103,9 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
             a['C3']['standards'] = standards(a)
         path.act('save_requirements', dict(answers=list(a.values()), confirmed=list(light.ORDER),
                                            independent=True, display_accepted=True))
-        path.act('material_options', {})
+        options = path.act('material_options', {})
+        if check_material_options:
+            check_material_options(options)
         confirmation = self.scope(path, 'MEDICATION')
         path.act('select_sample', dict(version_id=record['version_id']))
         restored = path.reload()
@@ -170,11 +172,11 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
                                   (path.version_id,)).fetchone()['input_schema_json']
         return next(f['key'] for f in json.loads(schema)['fields'] if f['type'] == 'encounter')
 
-    def package_standards(self, entries):
+    def package_standards(self, entries, adapter_type=HospitalStandard):
         """Register the hospital standard table and declare it as the standard of the first aspect."""
         with self.connection() as conn:
             file_id, doc_id = self.reference_file(conn)
-        adapter = HospitalStandard(entries, file_id)
+        adapter = adapter_type(entries, file_id)
         self.standard_file_id = file_id
         self.standard_doc_id = doc_id
         lookup.register(adapter)
@@ -261,6 +263,35 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
         self.assertEqual(ws['current']['run_id'], trial['run_id'])
         self.assertTrue(ws['review_eligible'] or ws['review_blocked_reason'])
         self.assertFalse(ws['review_eligible'] and ws['review_blocked_reason'])
+
+    def test_unbound_package_only_leaves_its_aspect_unjudged(self):
+        class UnboundStandard(HospitalStandard):
+            def bindings_for(self, source_id):
+                return None
+
+            def lookup(self, *args):
+                raise AssertionError('Unbound packages must never be queried')
+
+        def check_warning(options):
+            source = next(source for source in options['sources'] if source['id'] == 'MEDICATION')
+            self.assertEqual(source['reference_package_warnings'][UnboundStandard.key],
+                             lookup.UNBOUND_NOTICE + '。' + lookup.UNBOUND_ADVICE)
+
+        path, _, trial = self.walk_to_trial(self.package_standards({}, UnboundStandard),
+                                           check_material_options=check_warning)
+        self.assertEqual(path.workspace['current']['run_id'], trial['run_id'])
+        self.assertNotEqual(trial['result_completion']['state'], 'complete')
+        items = trial['workspace_result']['items']
+        blocked = [item for item in items if lookup.UNBOUND in item['gap_reasons']]
+        judged = [item for item in items if item['conclusion_code'] == 'no_concern' and item['adoption_status'] == 'adopted']
+        self.assertEqual((len(blocked), len(judged), len(items)), (2, 2, 4))
+        self.assertEqual({item['object_id'] for item in blocked}, {item['object_id'] for item in judged})
+        self.assertEqual(len({item['check_id'] for item in blocked}), 1)
+        self.assertTrue(all(item['conclusion'] == '未判断' and item['reason'] == lookup.UNBOUND_NOTICE
+                            and item['recommendation'] == lookup.UNBOUND_ADVICE and not item['basis']
+                            for item in blocked))
+        result_units = checking.project_preview(trial['run_id'], trial)
+        self.assertEqual(sum(unit['reader_parts']['advice'] == lookup.UNBOUND_ADVICE for unit in result_units), 2)
 
 
 if __name__ == '__main__':

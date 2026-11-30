@@ -18,6 +18,13 @@ const realApi=require('@/lib/api');
 mock('@/lib/api',{...realApi,
  listSkills:async()=>[{skill_id:'s',skill_name:'合成技能',runnable_version_id:'sv',runnable_version_label:'package-20261024042033',runnable_version_number:3}],
  getLibraryFile:async(id:string)=>({file_id:id,original_name:id==='chat-file'?'chat.txt':'synthetic.xlsx',file_size_bytes:10,lifecycle_status:'active',storage_status:'available',stored_file_exists:true}),
+ getFeatureFlags:async()=>({}),
+ listLibraryFiles:async(filters:any)=>{
+   calls.push({name:'library',args:[filters]});
+   return {total:3,items:['library.csv','replacement.csv','library.pdf'].map(name=>({
+     file_id:name,original_name:name,lifecycle_status:'active',storage_status:'available',stored_file_exists:true,
+   }))};
+ },
  getBatchCheckReadiness:async()=>({ready:true,wrapper_version_id:'wv'}),
  getSkillRunConfigV2:async(...args:any[])=>{calls.push({name:'config',args});return args[2]?.length && recordAvailability ? {...config,...recordAvailability} : config;},getSkillRunsMaintenanceStatus:async()=>null,
  listRunnableEncounters:async(filters:any,options:any={})=>{calls.push({name:'list',args:[filters,options]});
@@ -250,6 +257,39 @@ test('table child opens its registered wrapper, confirms hash, invalidates after
  fireEvent.change(screen.getByLabelText('用于合并的编号列'),{target:{value:'内容'}});assert.equal((screen.getByRole('button',{name:'开始运行'}) as HTMLButtonElement).disabled,true);
  fireEvent.click(screen.getByRole('button',{name:'预览审核对象'}));await waitFor(()=>assert.ok(screen.getByLabelText('我已核对列对应、合并方式和每份材料')));fireEvent.click(screen.getByLabelText('我已核对列对应、合并方式和每份材料'));fireEvent.click(screen.getByRole('button',{name:'开始运行'}));
  await waitFor(()=>assert.deepEqual(pushes,['/skill-runs/table-run']));const payload=calls.find(c=>c.name==='table')!.args[0];assert.equal(payload.skill_id,'wrapper');assert.equal(payload.skill_version_id,'wv');assert.equal(payload.file_id,'attached');assert.equal(payload.material_hash,'frozen-hash');assert.equal(payload.mapping.group_key_field,'内容');reset();
+});
+
+test('published table runs inspect, preview and submit the selected readable library table',async()=>{
+ await openRun({}, {...base,table_review_profile:'user_table_review/v1',input_schema:{fields:[]}});
+ assert.ok(screen.getByLabelText('上传审核表'));
+ fireEvent.click(screen.getByRole('button',{name:'从资料库选择表格'}));
+ const csv = await screen.findByRole('button',{name:/library\.csv/});
+ assert.equal((screen.getByRole('button',{name:/library\.pdf/}) as HTMLButtonElement).disabled,true);
+ assert.ok(calls.filter(c=>c.name==='library').length);
+ assert.ok(calls.filter(c=>c.name==='library').every(c=>c.args[0].authoring_bindable_only===true));
+ fireEvent.click(csv);
+ fireEvent.click(screen.getByRole('button',{name:'确认附加'}));
+ await screen.findByText('已选：library.csv');
+ async function confirmPreview() {
+   fireEvent.click(screen.getByRole('button',{name:'预览审核对象'}));
+   fireEvent.click(await screen.findByLabelText('我已核对列对应、合并方式和每份材料'));
+   await waitFor(()=>assert.equal((screen.getByTestId('create-run-button') as HTMLButtonElement).disabled,false));
+ }
+ await confirmPreview();
+ fireEvent.click(screen.getByRole('button',{name:'从资料库选择表格'}));
+ fireEvent.click(await screen.findByRole('button',{name:/replacement\.csv/}));
+ fireEvent.click(screen.getByRole('button',{name:'确认附加'}));
+ await screen.findByText('已选：replacement.csv');
+ assert.equal((screen.getByTestId('create-run-button') as HTMLButtonElement).disabled,true);
+ await confirmPreview();
+ fireEvent.click(screen.getByTestId('create-run-button'));
+ await waitFor(()=>assert.deepEqual(pushes,['/skill-runs/table-run']));
+ for (const name of ['inspect','preview']) {
+   assert.deepEqual(calls.filter(c=>c.name===name).map(c=>c.args[0].file_id), ['library.csv','replacement.csv']);
+ }
+ assert.equal(calls.find(c=>c.name==='table')?.args[0].file_id,'replacement.csv');
+ assert.equal(calls.find(c=>c.name==='table')?.args[0].material_hash,'frozen-hash');
+ assert.equal(calls.some(c=>c.name==='upload'),false);
 });
 
 test('preselection rejects malformed/over-limit input; permission blocks execution',async()=>{

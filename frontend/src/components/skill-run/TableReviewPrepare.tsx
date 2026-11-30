@@ -31,7 +31,7 @@ type WorkspaceSelection = {
   preparedMapping?: TableMapping;
 };
 
-export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInputs = [], toolBindings, onPrepared, preselectedFileId, preselectedSheet, trial = false, restoredMapping, onInspected, onMappingChange, preparationOnly = false, requiredGrouping, declaredColumns = [], inputPolicy, workspaceSelection }: { declaredColumns?: SkillTableColumn[]; requiredGrouping?: "row" | "group" | null; skillId: string; versionId: string; canRun?: boolean; preparationOnly?: boolean; generic?: boolean; toolInputs?: TableToolInput[]; toolBindings?: TableMapping['tool_inputs']; onMappingChange?: () => void; preselectedFileId?: string; preselectedSheet?: string; trial?: boolean; restoredMapping?: TableMapping; onInspected?: (value: CheckRunnerTrialInspection) => void; onPrepared?: (value: { fileId: string; mapping: TableMapping; materialHash: string; mappingHash?: string; fileHash?: string } | null) => void; inputPolicy?: TableInputPolicy; workspaceSelection?: WorkspaceSelection }) {
+export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInputs = [], toolBindings, onPrepared, preselectedFileId, preselectedSheet, trial = false, restoredMapping, onInspected, onMappingChange, preparationOnly = false, requiredGrouping, declaredColumns = [], inputPolicy, workspaceSelection, allowLibrary = false }: { allowLibrary?: boolean; declaredColumns?: SkillTableColumn[]; requiredGrouping?: "row" | "group" | null; skillId: string; versionId: string; canRun?: boolean; preparationOnly?: boolean; generic?: boolean; toolInputs?: TableToolInput[]; toolBindings?: TableMapping['tool_inputs']; onMappingChange?: () => void; preselectedFileId?: string; preselectedSheet?: string; trial?: boolean; restoredMapping?: TableMapping; onInspected?: (value: CheckRunnerTrialInspection) => void; onPrepared?: (value: { fileId: string; mapping: TableMapping; materialHash: string; mappingHash?: string; fileHash?: string; libraryFileName?: string } | null, replacedFileId?: string) => void; inputPolicy?: TableInputPolicy; workspaceSelection?: WorkspaceSelection }) {
   const router = useRouter();
   const [fileId, setFileId] = useState(preselectedFileId || '');
   const [inspection, setInspection] = useState<TableInspection | null>(null);
@@ -116,7 +116,7 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
     finally { if(source === epoch.current) setBusy(false); }
   }
   function resetFile() {
-    onPrepared?.(null); setInspection(null); setMapping(null); setFileId(''); setPreview(null); setConfirmed(false); setReused(false);
+    onPrepared?.(null, fileId); setInspection(null); setMapping(null); setFileId(''); setPreview(null); setConfirmed(false); setReused(false);
     setLibraryName('');
   }
   async function inspectFile(id: string, name = '') {
@@ -130,7 +130,7 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
   return <section className="space-y-4 rounded-md border border-border bg-card p-5" data-testid="table-review-prepare">
     <h2 className="font-semibold">{preparedMapping ? "选择试跑的行" : trial ? "确认列对应" : preparationOnly ? "选择文件并确认列对应" : "表格逐对象审核"}</h2>
     {preparedMapping ? <p className="text-sm text-muted-foreground">使用上面选好的表格和列，选择一条记录或一组同行试跑。</p>
-      : <p className="text-sm text-muted-foreground">{trial || workspaceSelection?.allowLibrary ? "选好表格后，核对列对应和分组。" : `上传CSV/XLSX，确认每一列的内容，再选择每行查一份或按同一编号合并多行。一次最多检查 ${BATCH_OBJECT_MAX} 份。`}</p>}
+      : <p className="text-sm text-muted-foreground">{trial || workspaceSelection?.allowLibrary ? "选好表格后，核对列对应和分组。" : `${allowLibrary ? '选择表格后' : '上传CSV/XLSX'}，确认每一列的内容，再选择每行查一份或按同一编号合并多行。一次最多检查 ${BATCH_OBJECT_MAX} 份。`}</p>}
     {!trial && !preparedMapping ? tableTemplateHelp(declaredColumns) : null}
     {error ? <p role="alert" className="text-destructive">{error}</p> : null}
     {preparedMapping && busy && <p role="status">正在读取可试跑的行…</p>}
@@ -140,7 +140,7 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
     </Button>}
     {trial && reused ? <p role="note" className="text-sm text-muted-foreground">已沿用最近一次试做的列对应、分组和平台能力列；改动后需重新预览并确认。</p> : null}
     {!trial && reused ? <p role="note" className="text-sm text-muted-foreground">已带入上次运行的设置，可直接预览，也可修改</p> : null}
-    {!preparedMapping && workspaceSelection?.allowLibrary && <>
+    {!preparedMapping && (workspaceSelection?.allowLibrary ?? allowLibrary) && <>
       <Button type="button" variant="outline" disabled={busy || !canRun} onClick={() => setLibraryOpen(true)}>从资料库选择表格</Button>
       <LibraryMaterialPicker open={libraryOpen} onClose={() => setLibraryOpen(false)} extensions={extensions} authoringBindableOnly
         onSelect={file => { resetFile(); void action(() => inspectFile(file.file_id, file.original_name)); }} />
@@ -222,7 +222,7 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
       {workspaceSelection?.wholeTable && mapping && <Button type="button" variant="outline" disabled={busy || !canRun || !preview.ready}
         onClick={() => void action(() => workspaceSelection.select({fileId, mapping, materialHash: preview.material_hash,
           rows: preview.samples.flatMap(sample => sample.rows)}))}>用这份表试跑</Button>}
-      {!workspaceSelection && <label className="flex gap-2"><input type="checkbox" checked={confirmed} disabled={busy || !canRun || !preview.ready || !toolInputsValid} onChange={(e) => {setConfirmed(e.target.checked); if(!e.target.checked) onPrepared?.(null); if (preparationOnly && e.target.checked && mapping) onPrepared?.({fileId, mapping, materialHash: preview.material_hash});}} />{"我已核对列对应、合并方式和每份材料"}</label>}
+      {!workspaceSelection && <label className="flex gap-2"><input type="checkbox" checked={confirmed} disabled={busy || !canRun || !preview.ready || !toolInputsValid} onChange={(e) => {setConfirmed(e.target.checked); if(!e.target.checked) onPrepared?.(null); if (preparationOnly && e.target.checked && mapping) onPrepared?.({fileId, mapping, materialHash: preview.material_hash, libraryFileName: libraryName});}} />{"我已核对列对应、合并方式和每份材料"}</label>}
       {!workspaceSelection && !preparationOnly && <Button type="button" disabled={busy || !preview.ready || !confirmed || !canRun || !toolInputsValid} onClick={() => void action(async () => {
         if (!mapping) return; if (onPrepared) { onPrepared({fileId,mapping,materialHash:preview.material_hash, ...(trial ? {mappingHash:(preview as CheckRunnerTrialPreview).mapping_hash, fileHash:(preview as CheckRunnerTrialPreview).file_hash} : {})}); return; } const result = await startTableReview({ ...identity, mapping, material_hash: preview.material_hash }); router.push(`/skill-runs/${result.run_id}`);
       })}>{busy ? '正在处理…' : onPrepared ? '确认测试输入' : '开始审核'}</Button>}

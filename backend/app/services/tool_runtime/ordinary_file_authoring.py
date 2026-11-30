@@ -25,9 +25,25 @@ _SOURCE_REJECTIONS = {
 
 
 def _verified_identity(key, assertion):
-    anchors = sorted({(cite['unit_key'], cite['start'], cite['end']) for cite in assertion['citations']})
+    anchors = sorted({_citation_position(cite) for cite in assertion['citations']})
     value = assertion.get('cells') or assertion.get('text')
     return json.dumps((key, anchors, value), ensure_ascii=False, sort_keys=True)
+
+
+def _same_verified_cells(previous, proposed):
+    verified = {key: claim for key, claim in previous.get('cell_claims', {}).items()
+                if claim['state'] == 'verified' and claim['citations']}
+    for key, before in verified.items():
+        after = proposed.get('cell_claims', {}).get(key, {})
+        if (after.get('state') != 'verified' or before['text'] != after['text']
+                or {_citation_position(cite) for cite in before['citations']}.isdisjoint(
+                    _citation_position(cite) for cite in after['citations'])):
+            return False
+    return bool(verified)
+
+
+def _citation_position(cite):
+    return cite['unit_key'], cite['start'], cite['end']
 
 
 def _carry_entries(previous, current, replaced):
@@ -78,14 +94,14 @@ class FileRuntime:
         packet['has_more'] = self.next_cursor is not None
         return packet
 
-    def submit(self, payload):
+    def submit(self, payload, *, repair_row_id=None):
         withdrawn = []
         if isinstance(payload, dict) and 'withdrawn' in payload:
             withdrawn = payload['withdrawn']
             payload = {key: value for key, value in payload.items() if key != 'withdrawn'}
         try:
             entries, accounted = review_submission(self.reader, payload, version=self.version, shape=self.shape)
-            self._merge(entries, withdrawn)
+            self._merge(entries, withdrawn, repair_row_id=repair_row_id)
         except InvalidSubmission as error:
             return dict(ok=False, confirmed=0, needs_review=0, reading_complete=full_coverage(coverage(self.reader)),
                         rejected=[dict(reasons=[str(error)], details=error.details)],
@@ -130,7 +146,7 @@ class FileRuntime:
             self.candidate = payload
         return receipt
 
-    def _merge(self, entries, withdrawn):
+    def _merge(self, entries, withdrawn, *, repair_row_id):
         pending = {entry.rejected_id: entry for entry in self.entries if entry.rejected_id is not None}
         if not isinstance(withdrawn, list) or any(type(item) is not int or item not in pending for item in withdrawn):
             raise InvalidSubmission(dict(code='invalid_rejected_id', field='withdrawn'))
@@ -151,6 +167,12 @@ class FileRuntime:
                                       and previous.key == entry.key and previous.submitted == entry.submitted
                                       and (entry.result['state'] != 'verified'
                                            or previous.result.get('reasons') == ['coverage_incomplete'])), None)
+                if (correction_id is None and len(entries) == 1 and entry.key == 'row'
+                        and repair_row_id in pending and repair_row_id not in replaced
+                        and _same_verified_cells(pending[repair_row_id].result, entry.result)):
+                    # The sole row in this repair kept the verified text and source
+                    # positions from the sole rejected row in its receipt.
+                    correction_id = repair_row_id
                 if correction_id is not None:
                     replaced.add(correction_id)
             if correction_id is not None:
@@ -355,8 +377,12 @@ class FileRuntime:
                                                            budget=budget, kwargs=kwargs)
                     budget.admit(budget.payload(repair_messages, self.tools, kwargs))
                     corrected, _ = call(repair_messages)
-                    receipt = self.submit(corrected)
-                    steps.append(dict(tool=SUBMIT, phase='correction', receipt=receipt))
+                    rejected = receipt['rejected']
+                    repair_row_id = rejected[0].get('rejected_id') if len(rejected) == 1 else None
+                    correction = self.submit(corrected, repair_row_id=repair_row_id)
+                    steps.append(dict(tool=SUBMIT, phase='correction', receipt=correction))
+                    if correction['ok'] or not receipt['ok'] or self.shape.kind != 'row':
+                        receipt = correction
                     if budget.total_usage_exceeded:
                         break
                 if not receipt['ok']:

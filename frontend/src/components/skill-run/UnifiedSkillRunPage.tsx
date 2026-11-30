@@ -113,7 +113,7 @@ function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = n
   const intent = config.skill_config_json?.creation_intent as {kind?: string} | undefined;
   const recordTitle = intent?.kind === 'writing' ? '选择要整理的病历' : '选择要检查的病历';
   const stepTitle = materialFields(config).some(f => f.type === 'encounter') && !workflow
-    ? recordTitle : table ? '上传表格' : workflow ? '填写流程开始时需要的内容' : '填写运行内容';
+    ? recordTitle : table ? '选择表格' : workflow ? '填写流程开始时需要的内容' : '填写运行内容';
   return <><Header fixed /><Main><div className="mx-auto max-w-[880px] space-y-4" data-testid="unified-skill-run-page">
     <Link href="/my-skills" className="text-sm text-primary">返回能力</Link>
     <SkillRunsMaintenanceNotice status={maintenance} />

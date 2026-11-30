@@ -95,23 +95,27 @@ def _declare_lookup(lookups, standard, check_id, target, segment, aspect_label):
         owner = reference_lookup.adapter(choice.get('adapter') or '')
     except ValueError:
         fail('bridge_reference_lookup_unavailable', f'“{aspect_label}”选择的数据包在当前环境不可用，请重新选择。', 422)
-    bindings = owner.bindings_for(target['id'])
-    if not bindings:
-        fail('bridge_reference_lookup_unbound', f'所选检查记录不能按名称查“{aspect_label}”选择的数据包，请改用所选资料或换检查记录。', 422)
+    bindings = owner.bindings_for(target['id']) or {}
     sections = list(dict.fromkeys(choice.get('sections') or []))
+    description = reference_lookup.declaration_description(owner)
     try:
-        reference_lookup.validate_declaration(owner, bindings, sections, [target])
+        if bindings:
+            reference_lookup.validate_declaration(owner, bindings, sections, [target])
+        else:
+            reference_lookup.validate_sections(description, sections)
     except ValueError as exc:
         fail('bridge_reference_lookup_invalid', f'“{aspect_label}”的数据包配置无效。{exc}。', 422)
     key = digest([choice['adapter'], sections, bindings])
     entry = lookups.get(key)
     if entry is None:
-        label = reference_lookup.declaration_description(owner)['label']
-        locator = segment('按名称查数据包', f'对每条检查记录按名称查「{label}」，取：' + '、'.join(sections)
-                          + '。查不到或需先确认时就地说明，不据此认定没有相关规定。')
-        entry = lookups[key] = dict(id=stable_id('lookup', key), adapter=choice['adapter'], matching_policy='exact/v1',
+        label = description['label']
+        text = (f'对每条检查记录按名称查「{label}」，取：' + '、'.join(sections)
+                + '。查不到或需先确认时就地说明，不据此认定没有相关规定。' if bindings else
+                reference_lookup.UNBOUND_NOTICE + '。' + reference_lookup.UNBOUND_ADVICE)
+        entry = lookups[key] = dict(id=stable_id('lookup', key), adapter=choice['adapter'],
+                                    matching_policy=reference_lookup.POLICY if bindings else reference_lookup.UNBOUND_POLICY,
                                     field_bindings=dict(bindings), sections=sections, check_ids=[],
-                                    standalone_check_ids=[], source_locator=locator)
+                                    standalone_check_ids=[], source_locator=segment('按名称查数据包', text))
     entry['check_ids'].append(check_id)
     if standard['mode'] == 'package':
         entry['standalone_check_ids'].append(check_id)
@@ -151,7 +155,9 @@ def propose(checkpoint, capabilities, *, source_id=None, required_source_ids=())
     supported = source_id and next(s for s in sources if s['id']==source_id).get('background_supported', True)
     background = (list(dict.fromkeys([source_id, *required_source_ids])) if supported
         else (list(required_source_ids) or None) if source_id else None)
+    from app.services import reference_lookup
     from app.services.authoring_light import GENERAL_RESULT_CATEGORIES, record_defaults
+    lookup_adapters = reference_lookup.adapters()
     result_rule = next(r for r in checkpoint['core_rules'] if r['key'] == 'C10')
     # The platform's own three result words carry their category; author words still need one.
     general = {x['id']: x['word'] for x in record_defaults(dict(core_answers=a))['C10']['labels']}
@@ -164,7 +170,11 @@ def propose(checkpoint, capabilities, *, source_id=None, required_source_ids=())
         reference_questions=ambiguous, object_requirement=a['C2'], records_requirement=a['C4'],
         sources=[{**{k: s[k] for k in ('id', 'label', 'unit_label')}, 'target_supported':s.get('target_supported', True),
             **({'source_kind':'pdf'} if s.get('source_kind') == 'pdf' else {}),
-            **({'background_supported':False} if s.get('background_supported') is False else {})} for s in sources],
+            **({'background_supported':False} if s.get('background_supported') is False else {}),
+            'reference_package_warnings': {
+                key: reference_lookup.UNBOUND_NOTICE + '。' + reference_lookup.UNBOUND_ADVICE
+                for key, owner in lookup_adapters.items() if not owner.bindings_for(s['id'])
+            }} for s in sources],
         narrative_scope=deepcopy(capabilities.get('narrative_scope')), categories=CATEGORY_LABELS)
 
 
