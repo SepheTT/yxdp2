@@ -95,6 +95,14 @@ function documentStatusLabel(document: KbDocument): string {
   return "处理中";
 }
 
+// 列表接口返回整行文档记录，其中带可见范围层级；共享类型未声明，这里只在本页读取。
+type KbTierKey = "system" | "department" | "personal";
+function kbTierKey(document: KbDocument): KbTierKey {
+  const tier = (document as KbDocument & { kb_tier?: string | null }).kb_tier;
+  return tier === "department" || tier === "personal" ? tier : "system";
+}
+const KB_TIER_LABELS: Record<KbTierKey, string> = { system: "系统", department: "科室", personal: "个人" };
+
 export default function KbPage(): JSX.Element {
   // Upload form state
   const [uploadDocType, setUploadDocType] = useState<"guideline" | "paper" | "consensus" | "policy">("guideline");
@@ -122,6 +130,8 @@ export default function KbPage(): JSX.Element {
   // Pagination state for doc table
   const [docPage, setDocPage] = useState(1);
   const [docPageSize, setDocPageSize] = useState(10);
+  const [docQuery, setDocQuery] = useState("");
+  const [tierFilter, setTierFilter] = useState<"all" | KbTierKey>("all");
 
   useEffect(() => {
     void loadAll();
@@ -292,11 +302,18 @@ export default function KbPage(): JSX.Element {
     );
   }
 
+  const filteredDocs = useMemo(() => {
+    const q = docQuery.trim().toLowerCase();
+    return documents.filter((doc) => {
+      if (tierFilter !== "all" && kbTierKey(doc) !== tierFilter) return false;
+      return !q || (doc.doc_title || "").toLowerCase().includes(q);
+    });
+  }, [documents, docQuery, tierFilter]);
   // Paginate documents client-side
   const paginatedDocs = useMemo(() => {
     const start = (docPage - 1) * docPageSize;
-    return documents.slice(start, start + docPageSize);
-  }, [documents, docPage, docPageSize]);
+    return filteredDocs.slice(start, start + docPageSize);
+  }, [filteredDocs, docPage, docPageSize]);
   // Availability buckets, not raw status buckets. `deferred` gets its own count:
   // it holds `parse_status='pending'` by contract, so folding it into 处理中
   // would make a deliberately paused deployment look like a stuck queue.
@@ -533,6 +550,57 @@ export default function KbPage(): JSX.Element {
             </div>
           ) : (
             <>
+              <div className="flex flex-wrap items-center gap-3 border-b border-faint px-6 py-4">
+                <Input
+                  value={docQuery}
+                  onChange={(event) => {
+                    setDocQuery(event.target.value);
+                    setDocPage(1);
+                  }}
+                  placeholder="搜索文档标题"
+                  aria-label="搜索文档标题"
+                  className="h-9 max-w-xs"
+                />
+                <Select
+                  value={tierFilter}
+                  onValueChange={(value) => {
+                    setTierFilter(value as "all" | KbTierKey);
+                    setDocPage(1);
+                  }}
+                >
+                  <SelectTrigger className="h-9 w-[140px]" aria-label="按可见范围筛选">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">全部范围</SelectItem>
+                    <SelectItem value="system">系统</SelectItem>
+                    <SelectItem value="department">科室</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {filteredDocs.length === 0 ? (
+                <div className="px-6 py-6">
+                  <EmptyState
+                    icon={<FileSearch className="h-10 w-10" />}
+                    title="没有符合条件的文档"
+                    description="换个标题或范围再看。"
+                    action={(
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setDocQuery("");
+                          setTierFilter("all");
+                          setDocPage(1);
+                        }}
+                      >
+                        清除筛选
+                      </Button>
+                    )}
+                  />
+                </div>
+              ) : (
+              <>
               <div className="overflow-x-auto">
                 <TooltipProvider>
                   <Table className="min-w-[1800px]">
@@ -540,6 +608,7 @@ export default function KbPage(): JSX.Element {
                       <TableRow>
                         <TableHead className="w-[240px]">文档标题</TableHead>
                         <TableHead className="w-[100px]">类型</TableHead>
+                        <TableHead className="w-[90px]">可见范围</TableHead>
                         <TableHead className="w-[120px]">识别方式</TableHead>
                         <TableHead className="w-[280px]">状态</TableHead>
                         <TableHead className="w-[300px]">被能力引用</TableHead>
@@ -570,6 +639,7 @@ export default function KbPage(): JSX.Element {
                             </Tooltip>
                           </TableCell>
                           <TableCell>{DOCUMENT_TYPES.find(type => type.value === record.doc_type)?.label ?? "其他"}</TableCell>
+                          <TableCell>{KB_TIER_LABELS[kbTierKey(record)]}</TableCell>
                           <TableCell>
                             <Badge variant="outline" className="text-xs">
                               {STRATEGY_LABELS[record.parse_strategy || ""] || "—"}
@@ -690,7 +760,7 @@ export default function KbPage(): JSX.Element {
                 <DataTablePagination
                   page={docPage}
                   pageSize={docPageSize}
-                  total={documents.length}
+                  total={filteredDocs.length}
                   onPageChange={setDocPage}
                   onPageSizeChange={(pageSize) => {
                     setDocPageSize(pageSize);
@@ -698,6 +768,8 @@ export default function KbPage(): JSX.Element {
                   }}
                 />
               </div>
+              </>
+              )}
             </>
           )}
         </PageSectionCard>

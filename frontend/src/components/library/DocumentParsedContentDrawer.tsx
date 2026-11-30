@@ -6,6 +6,8 @@ import {
   AlertTriangle,
   ChevronRight,
   Loader2,
+  Maximize2,
+  Minimize2,
   Search,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -799,6 +801,7 @@ export function TableStructureRepairSheet({ fileId, candidate, originalText, ope
   const [submitting, setSubmitting] = useState(false);
   const [repair, setRepair] = useState<LibraryStructureRepair | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [fullscreen, setFullscreen] = useState(false);
   const [sourceLocation, setSourceLocation] = useState<LibraryStructureRepairSourceLocation | null>(null);
   const pollGeneration = useRef(0);
   const captionRef = useRef<HTMLTextAreaElement | null>(null);
@@ -868,7 +871,10 @@ export function TableStructureRepairSheet({ fileId, candidate, originalText, ope
 
   const changeOpen = (nextOpen: boolean) => {
     if (!nextOpen && submitting) return;
-    if (!nextOpen) pollGeneration.current += 1;
+    if (!nextOpen) {
+      pollGeneration.current += 1;
+      setFullscreen(false);
+    }
     onOpenChange(nextOpen);
   };
 
@@ -930,11 +936,20 @@ export function TableStructureRepairSheet({ fileId, candidate, originalText, ope
 
   return (
     <Sheet open={open} onOpenChange={changeOpen}>
-      <SheetContent side="right" className="!w-[96vw] !max-w-[1440px] overflow-hidden p-0">
+      <SheetContent
+        side="right"
+        data-table-repair-sheet="true"
+        data-table-repair-fullscreen={fullscreen ? "true" : undefined}
+        className="!w-[96vw] !max-w-[1440px] overflow-hidden p-0"
+      >
         <div className="flex h-full min-h-0 flex-col">
-        <SheetHeader className="shrink-0 border-b border-faint px-6 py-5 pe-14">
+        <SheetHeader className="shrink-0 border-b border-faint px-6 py-5 pe-28">
           <SheetTitle>核对表格识别结果</SheetTitle>
           <SheetDescription>左侧看原图，右侧核对识别草稿或人工录入；确认前不会进入检索和问答。</SheetDescription>
+          {/* 大表格核对时可铺满整屏；样式见 clinical.css 的 data-table-repair-fullscreen。 */}
+          <Button type="button" variant="ghost" className="absolute end-[52px] top-4 z-10 size-8 rounded-sm p-0 text-muted-foreground hover:bg-surface-subtle hover:text-foreground" aria-label={fullscreen ? "退出全屏" : "全屏"} title={fullscreen ? "退出全屏" : "全屏"} onClick={() => setFullscreen((value) => !value)}>
+            {fullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+          </Button>
         </SheetHeader>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
         <div className="grid gap-6 xl:grid-cols-[minmax(360px,0.78fr)_minmax(660px,1.35fr)]">
