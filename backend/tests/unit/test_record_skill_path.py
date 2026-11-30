@@ -157,9 +157,10 @@ class RecordBatchPublishApiTests(unittest.TestCase):
         from app.schemas.auth import CurrentUser
         actor = CurrentUser(user_id='owner', role='member', display_name='合成成员', auth_method='debug', access_profile='standard')
         row = dict(input_schema_json='{"fields":[{"key":"record","type":"encounter"}]}', is_published=1)
-        for save in (False, True):
-            for failure in (False, True):
-                with self.subTest(save=save, failure=failure):
+        # Batch 3 retired the old editor's save-and-publish; publish_skill_version is the only publish entry.
+        for failure in (False, True):
+            if True:
+                with self.subTest(failure=failure):
                     conn = MagicMock()
                     events = []
                     conn.commit.side_effect = lambda: events.append('commit')
@@ -174,10 +175,7 @@ class RecordBatchPublishApiTests(unittest.TestCase):
                          patch.object(api, 'publish_version', return_value=[]), \
                          patch.object(api, 'fetch_one', return_value=row), \
                          patch.object(batch, 'materialize_record_batch_after_publish', side_effect=generate):
-                        if save:
-                            result = api.save_and_publish_version('s', MagicMock(), conn, actor)
-                        else:
-                            result = api.publish_skill_version('s', api.PublishSkillRequest(version_id='v'), conn, actor)
+                        result = api.publish_skill_version('s', api.PublishSkillRequest(version_id='v'), conn, actor)
                     self.assertEqual(events, ['commit', 'begin', 'generate'])
                     data = result['data']
                     if failure:
