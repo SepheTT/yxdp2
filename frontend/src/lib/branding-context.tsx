@@ -89,3 +89,11 @@ export function useBranding(): BrandingContextValue {
     refreshBranding: async () => DEFAULT_PLATFORM_BRANDING,
   };
 }
+
+/**
+ * 院内工作站外壳显示的名称：取主线品牌配置里的平台名称，未配置时用主线默认值。
+ * 院内名称由管理员在“品牌与登录页”配置，不写死在代码里。
+ */
+export function workstationName(name?: string | null): string {
+  return name?.trim() || DEFAULT_PLATFORM_BRANDING.app_name;
+}

@@ -282,6 +282,283 @@ input[type="file"]::file-selector-button:hover {
   animation: fade-in var(--duration-normal) var(--ease-out-expo) both;
 }
 
+/* 提示弹窗（sonner）的入场动画 —— 用户口径（2026-09-30）："做上入场动画"。
+ *
+ * 为什么不能直接改 sonner 那条：它自带的入场是 `transform` 上的过渡（实测
+ * transform/opacity 0.4s），而 `transform` 同时承担**堆叠与滑动定位**；顶部居中时
+ * 起始位移是整块高度（实测 translateY(-53.5px)，在视口之外），观感上只剩"淡入"，
+ * 而且真去覆写 transform 会把多条的堆叠位置一起带歪。
+ *
+ * 这里改用**独立的 translate / scale 属性**：它们与 `transform` 相乘叠加，而不是覆盖它，
+ * 所以堆叠、滑出、拖拽关闭这些逻辑一格不动，只是多了一层"从上落下 + 轻微放大"。
+ * 也不加 fill 模式：结束态本来就等于常态，加 both 会把 opacity 钉在动画值上，
+ * 反而让 sonner 的退场淡出失效。 */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    translate: 0 -14px;
+    scale: 0.96;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+}
+
+[data-sonner-toast][data-mounted="true"] {
+  animation: toast-in 460ms var(--ease-out-expo);
+}
+
+/* 系统开了"减少动态效果"就不做动画（无障碍） */
+@media (prefers-reduced-motion: reduce) {
+  [data-sonner-toast][data-mounted="true"] {
+    animation: none;
+  }
+}
+
+/* ── 弹层（面板 / 弹窗 / 菜单）的入场与退场 ────────────────────────
+ *
+ * 这些组件的 className 里本来就写着 `data-[state=open]:animate-in slide-in-from-end`
+ * 之类，那是 shadcn 配套插件 tailwindcss-animate 生成的工具类；**本仓库没有装这个插件**
+ * （tailwind.config.ts 的 plugins 只有 @tailwindcss/typography，node_modules 里也没有
+ * tailwindcss-animate），所以那些类名一个都没编译出来 —— 面板 / 弹窗 / 菜单全是"啪"地
+ * 直接出现，没有任何入场动画。这就是用户口径（2026-09-30）"入场动画你还没做"的根因
+ * （上一轮做的只是 sonner 提示弹窗那一条）。
+ *
+ * 这里不引新依赖，直接按 Radix 自己打上的 data-slot / data-state / data-side 写 CSS，
+ * 时长与缓动沿用全站那套 --duration / --duration-slow / --ease-out-expo。
+ * 用独立的 translate / scale 属性而不是 transform：菜单/Popover 的定位 transform
+ * 由 Radix 的 popper 包装层承担，这样两边互不覆盖。
+ */
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes overlay-out {
+  to {
+    opacity: 0;
+  }
+}
+
+[data-slot="sheet-overlay"][data-state="open"],
+[data-slot="dialog-overlay"][data-state="open"],
+[data-slot="alert-dialog-overlay"][data-state="open"] {
+  animation: overlay-in 220ms var(--ease-out-expo) both;
+}
+
+[data-slot="sheet-overlay"][data-state="closed"],
+[data-slot="dialog-overlay"][data-state="closed"],
+[data-slot="alert-dialog-overlay"][data-state="closed"] {
+  animation: overlay-out 160ms var(--ease) both;
+}
+
+/* 侧滑面板：从自己那一侧整幅滑入（data-side 由 sheet.tsx 打在 SheetContent 上） */
+@keyframes sheet-in-right {
+  from {
+    opacity: 0;
+    translate: 100% 0;
+  }
+}
+
+@keyframes sheet-in-left {
+  from {
+    opacity: 0;
+    translate: -100% 0;
+  }
+}
+
+@keyframes sheet-in-top {
+  from {
+    opacity: 0;
+    translate: 0 -100%;
+  }
+}
+
+@keyframes sheet-in-bottom {
+  from {
+    opacity: 0;
+    translate: 0 100%;
+  }
+}
+
+@keyframes sheet-out-right {
+  to {
+    opacity: 0;
+    translate: 100% 0;
+  }
+}
+
+@keyframes sheet-out-left {
+  to {
+    opacity: 0;
+    translate: -100% 0;
+  }
+}
+
+@keyframes sheet-out-top {
+  to {
+    opacity: 0;
+    translate: 0 -100%;
+  }
+}
+
+@keyframes sheet-out-bottom {
+  to {
+    opacity: 0;
+    translate: 0 100%;
+  }
+}
+
+[data-slot="sheet-content"][data-state="open"] {
+  animation: sheet-in-right 380ms var(--ease-out-expo) both;
+}
+
+[data-slot="sheet-content"][data-side="left"][data-state="open"] {
+  animation-name: sheet-in-left;
+}
+
+[data-slot="sheet-content"][data-side="top"][data-state="open"] {
+  animation-name: sheet-in-top;
+}
+
+[data-slot="sheet-content"][data-side="bottom"][data-state="open"] {
+  animation-name: sheet-in-bottom;
+}
+
+[data-slot="sheet-content"][data-state="closed"] {
+  animation: sheet-out-right 220ms var(--ease) both;
+}
+
+[data-slot="sheet-content"][data-side="left"][data-state="closed"] {
+  animation-name: sheet-out-left;
+}
+
+[data-slot="sheet-content"][data-side="top"][data-state="closed"] {
+  animation-name: sheet-out-top;
+}
+
+[data-slot="sheet-content"][data-side="bottom"][data-state="closed"] {
+  animation-name: sheet-out-bottom;
+}
+
+/* 居中弹窗：淡入 + 轻微放大 + 抬起 6px */
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+    translate: 0 6px;
+  }
+}
+
+@keyframes dialog-out {
+  to {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+
+[data-slot="dialog-content"][data-state="open"],
+[data-slot="alert-dialog-content"][data-state="open"] {
+  animation: dialog-in 240ms var(--ease-out-expo) both;
+}
+
+[data-slot="dialog-content"][data-state="closed"],
+[data-slot="alert-dialog-content"][data-state="closed"] {
+  animation: dialog-out 160ms var(--ease) both;
+}
+
+/* 贴着触发器的浮层（菜单 / 下拉 / 选择器 / 气泡提示）：淡入 + 从锚点那一侧挪 4~6px。
+   方向靠 Radix 打的 data-side 取，默认按"从下往上弹"（bottom）。 */
+:is(
+    [data-slot="popover-content"],
+    [data-slot="select-content"],
+    [data-slot="tooltip-content"],
+    [data-radix-menu-content]
+  ) {
+  --pop-from-x: 0px;
+  --pop-from-y: -4px;
+}
+
+:is(
+    [data-slot="popover-content"],
+    [data-slot="select-content"],
+    [data-slot="tooltip-content"],
+    [data-radix-menu-content]
+  )[data-side="top"] {
+  --pop-from-y: 4px;
+}
+
+:is(
+    [data-slot="popover-content"],
+    [data-slot="select-content"],
+    [data-slot="tooltip-content"],
+    [data-radix-menu-content]
+  )[data-side="left"] {
+  --pop-from-x: 6px;
+  --pop-from-y: 0px;
+}
+
+:is(
+    [data-slot="popover-content"],
+    [data-slot="select-content"],
+    [data-slot="tooltip-content"],
+    [data-radix-menu-content]
+  )[data-side="right"] {
+  --pop-from-x: -6px;
+  --pop-from-y: 0px;
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    scale: 0.97;
+    translate: var(--pop-from-x, 0px) var(--pop-from-y, 0px);
+  }
+}
+
+@keyframes pop-out {
+  to {
+    opacity: 0;
+    scale: 0.98;
+  }
+}
+
+:is(
+    [data-slot="popover-content"],
+    [data-slot="select-content"],
+    [data-slot="tooltip-content"],
+    [data-radix-menu-content]
+  )[data-state="open"] {
+  animation: pop-in 170ms var(--ease-out-expo) both;
+}
+
+:is(
+    [data-slot="popover-content"],
+    [data-slot="select-content"],
+    [data-slot="tooltip-content"],
+    [data-radix-menu-content]
+  )[data-state="closed"] {
+  animation: pop-out 120ms var(--ease) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="sheet-content"],
+  [data-slot="sheet-overlay"],
+  [data-slot="dialog-content"],
+  [data-slot="dialog-overlay"],
+  [data-slot="alert-dialog-content"],
+  [data-slot="alert-dialog-overlay"],
+  [data-slot="popover-content"],
+  [data-slot="select-content"],
+  [data-slot="tooltip-content"],
+  [data-radix-menu-content] {
+    animation: none !important;
+  }
+}
+
 /* Stagger cascade */
 .stagger-children > * {
   animation: fade-in-up var(--duration-slow) var(--ease-out-expo) both;
@@ -340,3 +617,40 @@ input[type="file"]::file-selector-button:hover {
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.08); border-radius: 3px; }
 ::-webkit-scrollbar-thumb:hover { background: rgba(0, 0, 0, 0.15); }
+
+/* 统一表格容器（components/ui/table-frame.tsx）：横竖滚动、吸顶表头、可见滚动条
+   一处管，样式基准是 /med-cases/reports。shadcn Table 自带的内层盒子才是真正的
+   横滚容器，行多时横滚条被顶到表格最底端，所以这里关掉内层滚动、都交给外层。 */
+.table-frame {
+  max-height: calc(100vh - 320px);
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(27, 42, 74, 0.18) transparent;
+}
+.table-frame-fill {
+  max-height: none;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+.table-frame [data-slot="table-container"] {
+  overflow: visible;
+}
+.table-frame thead {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+.table-frame-content {
+  min-width: 0;
+}
+.table-frame::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.table-frame::-webkit-scrollbar-thumb {
+  background: rgba(27, 42, 74, 0.18);
+  border-radius: 4px;
+}
+.table-frame::-webkit-scrollbar-thumb:hover {
+  background: rgba(27, 42, 74, 0.32);
+}

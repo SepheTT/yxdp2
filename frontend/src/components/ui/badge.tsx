@@ -4,12 +4,12 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
 
 const badgeVariants = cva(
-  'inline-flex items-center justify-center rounded-full border px-[8px] py-[2px] text-badge w-fit gap-1 transition-colors',
+  'inline-flex items-center justify-center rounded-sm whitespace-nowrap shrink-0 border px-[8px] py-[2px] text-badge w-fit gap-1 transition-colors',
   {
     variants: {
       variant: {
         default:
-          'border-[rgba(14,165,183,0.20)] bg-accent text-[#0B8798]',
+          'border-info-border bg-accent text-primary',
         secondary:
           'border-faint bg-surface-subtle text-muted-foreground',
         destructive:
@@ -25,7 +25,7 @@ const badgeVariants = cva(
         info:
           'border-info-border bg-info-bg text-info-fg',
         accent:
-          'border-[rgba(14,165,183,0.20)] bg-accent text-[#0B8798]',
+          'border-info-border bg-accent text-primary',
       },
     },
     defaultVariants: {
@@ -46,6 +46,10 @@ function Badge({
   return (
     <Comp
       data-slot='badge'
+      // UI v2 基础层按 variant 分别去灰（见 app/ui-base-v2.css），这里把 cva 解析后的
+      // 变体名显式输出成属性。cva 的 defaultVariants 只在生成类名时生效，原始 prop 仍是
+      // undefined，所以要 `?? 'default'` 补上。
+      data-variant={variant ?? 'default'}
       className={cn(badgeVariants({ variant }), className)}
       {...props}
     />
