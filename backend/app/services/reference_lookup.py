@@ -12,7 +12,10 @@ blocked without a model call; a pair with another standard still goes to the
 model, and the gap is shown beside that item. A missing entry never proves
 that the standard says nothing.
 """
+from contextlib import contextmanager
+from contextvars import ContextVar
 from copy import deepcopy
+from urllib.parse import parse_qs, urlparse
 
 from app.services.check_items_contract import ItemIdentityError, digest
 
@@ -161,10 +164,45 @@ def gap_notes(lookups):
     return result
 
 
+_VIEWER = ContextVar('reference_lookup_viewer', default=None)
+
+
+@contextmanager
+def reference_viewer(conn, *, user_id, is_admin):
+    """Let reader projections show restricted originals the current viewer may read now."""
+    token = _VIEWER.set(dict(conn=conn, user_id=user_id, is_admin=bool(is_admin), cache={}))
+    try:
+        yield
+    finally:
+        _VIEWER.reset(token)
+
+
+def _viewer_can_read(meta):
+    """The same live library check the review entry opens; no viewer means restricted."""
+    viewer = _VIEWER.get()
+    entry = meta.get('review_entry') if isinstance(meta, dict) else None
+    if viewer is None or not isinstance(entry, dict) or not isinstance(entry.get('href'), str):
+        return False
+    file_ids = parse_qs(urlparse(entry['href']).query).get('file_id') or []
+    if len(file_ids) != 1:
+        return False
+    file_id = file_ids[0]
+    if file_id not in viewer['cache']:
+        from app.core.database import fetch_all
+        from app.services.library_access_service import resolve_readable_doc_ids
+
+        docs = [row['doc_id'] for row in fetch_all(viewer['conn'],
+                'SELECT doc_id FROM kb_documents WHERE source_file_id=%s', (file_id,))]
+        viewer['cache'][file_id] = bool(docs) and bool(resolve_readable_doc_ids(
+            viewer['conn'], user_id=viewer['user_id'], is_admin=viewer['is_admin'], requested_doc_ids=docs))
+    return viewer['cache'][file_id]
+
+
 def reader_item(item):
     """Keep restricted originals behind the source reader's live access check."""
     basis = item.get('basis') or []
-    restricted = [(source.get('reference_lookup') or {}).get('provider') == 'hospital' for source in basis]
+    restricted = [(source.get('reference_lookup') or {}).get('provider') == 'hospital'
+                  and not _viewer_can_read(source['reference_lookup']) for source in basis]
     if not any(restricted):
         return item
     visible = {key: value for key, value in item.items() if key not in

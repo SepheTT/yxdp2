@@ -125,7 +125,13 @@ def _claim(reader, value, field):
     if reasons:
         # Drop the affected assertion even when another assertion in its row/
         # paragraph succeeds. Nothing authorized it as a whole.
-        return dict(state='manual_required', reasons=sorted(set(reasons)), citations=[])
+        result = dict(state='manual_required', reasons=sorted(set(reasons)), citations=[])
+        if 'source_required' in reasons:
+            # Keep in the saved receipt whether the citations were missing or too many.
+            count = len(submitted) if isinstance(submitted, list) else None
+            result['details'] = [dict(code='citations_missing' if not count else 'too_many_citations',
+                field='citations', received_items=count, min_items=1, max_items=15)]
+        return result
     return dict(state='verified', citations=citations, **{field: value[field]})
 
 

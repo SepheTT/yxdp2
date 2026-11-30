@@ -13,6 +13,7 @@ from app.services.document_file_identity_service import confirmation_state, file
 from app.services.label_specification import specifications_match
 from app.services.patient_record_medication_vocabulary import strip_name_notes, normalize_width
 from app.services.terminology_vocabulary import load_seed, match_key, match_term
+from app.services.text_variant_fold import fold_variants
 
 _PURPOSE = ContextVar('host_confirmed_label_read', default=None)
 _LEGACY_MATCHING = ContextVar('legacy_label_matching', default=False)
@@ -46,8 +47,13 @@ def obj(value):
     return json.loads(value) if isinstance(value, str) else value or {}
 
 
+def _fold(value):
+    # Frozen receipts replay with the matching policy they were made under.
+    return value if _LEGACY_MATCHING.get() else fold_variants(value)
+
+
 def norm(value):
-    return re.sub(r'\s+', '', normalize_width(value)).casefold()
+    return re.sub(r'\s+', '', _fold(normalize_width(value))).casefold()
 
 
 FORMS = ('注射用浓溶液', '口服溶液', '肠溶胶囊', '肠溶片', '缓释片', '分散片', '咀嚼片',
@@ -86,7 +92,7 @@ def canonical_form(value):
 def name_form(value):
     from app.services.material_blocks.label_sections import core_drug_name
     base, notes = strip_name_notes(str(value or ''))
-    base = re.sub(r'\s+', '', base)
+    base = _fold(re.sub(r'\s+', '', base))
     # A terminal product qualifier follows the dosage form, e.g. 片(II).
     # Extract the form from the stem, then retain the qualifier in identity.
     terminal = re.search(r'(?:\([^()]+\))+$', base)

@@ -124,6 +124,9 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
     || (recordReport as {schema_version?: string} | undefined)?.schema_version === "check_items/v1"
     ? recordReport as PatientRecordReportValue | CheckItemsReportValue : null;
   const packetReport = patientReport as CheckItemsReportValue | null;
+  // A versioned report the host already arranged as the author result is data, never reader text.
+  const hostSealedReport = !!authorView && authorView.organized !== false && !runnerReport && !documentSections && !patientReport
+    && typeof (analysis.output_object as {schema_version?: unknown} | undefined)?.schema_version === 'string';
   const failedLegacyRecord = detail.status === "failed" && !!detail.error && !!patientReport
     && packetReport?.schema_version !== "check_items/v1";
   const packetCompletion = detail.result_completion || packetReport?.result_completion || authorView?.result_completion;
@@ -165,7 +168,7 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
           report={{...patientReport,result_completion:packetSummary ? packetCompletion : originalCompletion}}
           runId={detail.run_id} packetSummary={packetSummary} authorReferenceId={authorReferenceId} headerStatus={headerStatus}
           referenceReasonInAuthor={!!authorView && !decision} capacityReasonInAuthor={capacityReasonInAuthor}
-          runFailureShown={failedLegacyRecord} /> : hasOutput ? (
+          runFailureShown={failedLegacyRecord} /> : hostSealedReport ? null : hasOutput ? (
         <section className="space-y-3" aria-labelledby="run-result-output-heading">
           <h2 id="run-result-output-heading" className="text-base font-semibold text-primary">结果</h2>
           {typeof output === "string" ? (
@@ -361,7 +364,7 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
         {/* The run's own result stays one click away; when it could not be arranged, it is what the reader needs. */}
         <details className="rounded-[10px] border border-faint px-4 py-3" open={authorView.organized === false} data-testid="original-record">
           <summary className="cursor-pointer text-sm text-muted-foreground">{authorView.organized === false ? "这次没能整理成报告，下面是整理前的内容"
-            : packetSummary ? "查看逐项检查与原文" : "查看整理前的内容"}{inlineReviews && authorView.organized !== false && "（含逐条复核）"}</summary>
+            : packetSummary ? "查看逐项检查与原文" : hostSealedReport ? "查看原文出处" : "查看整理前的内容"}{inlineReviews && authorView.organized !== false && "（含逐条复核）"}</summary>
           <div className="mt-4 space-y-6">{original}</div>
         </details>
       </> : null}

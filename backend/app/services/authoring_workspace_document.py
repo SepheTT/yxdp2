@@ -1,6 +1,5 @@
 """Single-file authoring on the existing tool runtime."""
 
-import json
 import re
 
 from fastapi import HTTPException
@@ -514,8 +513,28 @@ def read_material_result(run, binding, material):
             unit.pop('cells')
             unit.pop('evidence_status', None)
     report.setdefault('completion', {})['status'] = 'complete' if is_complete(report) else 'incomplete'
-    return dict(output=json.dumps(report, ensure_ascii=False), output_object=report,
+    # The verified report is host data. Readers without the arranged view
+    # (e.g. chat/IM status) get its verified content as plain text, never the JSON.
+    return dict(output=_reader_text(report), output_object=report,
                 knowledge_grounding=dict(status='used' if accepted else 'not_used', scope='skill_kb', sources=accepted))
+
+
+def _reader_text(report):
+    shape = report.get('shape') or {}
+    labels = {field['key']: field['label'] for field in shape.get('fields') or []}
+    titles = {section['key']: section['title'] for section in shape.get('sections') or []}
+    lines = []
+    for unit in report.get('units') or []:
+        if unit.get('cells'):
+            lines.extend(f'{labels.get(key, key)}：{value}' for key, value in unit['cells'].items())
+        elif unit.get('sentences'):
+            text = ''.join(sentence['text'] for sentence in unit['sentences'] if sentence.get('text'))
+            if text:
+                lines.append(f'{titles.get(unit["key"], unit["key"])}：{text}')
+        if unit.get('state') != 'verified':
+            lines.append('（此处待人工核对）')
+        lines.append('')
+    return '\n'.join(lines).strip()
 
 
 def read_author_result(run, binding, material):

@@ -659,3 +659,32 @@ class WorkspaceEntryTests(unittest.TestCase):
                 draft.pop('checkpoint')
                 view = checking.project_workspace(object(), dict(form_json=form.model_dump()), ws, user_id='author', is_admin=False)
         self.assertIn(CHARGES.key, [p['key'] for p in view['reference_packages']])
+
+
+class RestrictedReaderTests(unittest.TestCase):
+    """A restricted original is hidden only from a viewer who cannot read it now."""
+
+    ITEM = dict(object_id='o1', check_id='c1', adoption_status='adopted', reason='剂量与标准不符。',
+                recommendation='核对剂量。', basis=[dict(role='reference', quote='一次1片', reference_lookup=dict(
+                    id='lookup-1', provider='hospital', level_text='本院已确认说明书', section='用法用量',
+                    review_entry=dict(label='查看原文', href='/library?file_id=f1&reference_source=1')))])
+
+    def project(self, readable):
+        with patch('app.core.database.fetch_all', return_value=[{'doc_id': 'd1'}]), \
+                patch('app.services.library_access_service.resolve_readable_doc_ids',
+                      return_value=['d1'] if readable else []) as access:
+            with lookup.reference_viewer(object(), user_id='author', is_admin=False):
+                item = lookup.reader_item(deepcopy(self.ITEM))
+        access.assert_called_once()
+        return item
+
+    def test_author_who_can_read_the_card_sees_reason_and_quote(self):
+        item = self.project(True)
+        self.assertEqual(item['reason'], '剂量与标准不符。')
+        self.assertEqual(item['basis'][0]['quote'], '一次1片')
+
+    def test_viewer_without_access_or_without_viewer_context_stays_redacted(self):
+        self.assertEqual(self.project(False)['basis'][0]['quote'], '')
+        anonymous = lookup.reader_item(deepcopy(self.ITEM))
+        self.assertIn('受限资料', anonymous['reason'])
+        self.assertEqual(anonymous['basis'][0]['quote'], '')

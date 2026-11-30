@@ -172,3 +172,14 @@ test('the result page displays every named required field in the projected failu
   assert.ok(screen.getByText(reason));
   assert.equal(screen.queryByText(/运行遇到系统错误/),null);
 });
+
+test('a host-arranged single-file result never shows its sealed report as text', () => {
+  const sealed = {schema_version:'ordinary_file_result/v1', units:[]};
+  render(<RunResultRenderer detail={{run_id:'r', runner_scope:'general', status:'success', events:[],
+    analysis_result:{output:JSON.stringify(sealed), output_object:sealed},
+    result_view:{schema:'result_view/v1', source:'author', kind:'row', show:'all', state:'done', organized:true,
+      fields:[], sections:[], refs:{}, revision:0, stale_edits:[], editable:false,
+      table_rows:[{id:'row', values:{f1:'合成原文'}, sources:[], state:'done'}]}} as unknown as SkillRunDetail}/>);
+  assert.equal(document.body.textContent?.includes('schema_version'), false);
+  assert.ok(screen.getByText('查看原文出处'));
+});

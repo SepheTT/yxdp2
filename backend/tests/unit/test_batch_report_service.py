@@ -911,7 +911,12 @@ class BatchReportTests(unittest.TestCase):
         secrets = (doc_id, 'restricted-original-text', 'restricted-candidate-title', 'restricted-card-hash', 'restricted-source-snapshot')
         with get_conn() as conn:
             before = runs.get_skill_run_detail(conn, child, **args)
-            for secret in secrets:
+            # While the member may read the card now, the item keeps its reason and original;
+            # unselected candidates and the frozen card snapshot stay private.
+            shown = before['analysis_result']['patient_record_report_view']['items'][0]
+            self.assertEqual(shown['reason'], 'restricted-original-text')
+            self.assertEqual(shown['basis'][-1]['quote'], 'restricted-original-text')
+            for secret in ('restricted-card-hash', 'restricted-source-snapshot'):
                 self.assertNotIn(secret, str(before))
             view = before['analysis_result']['patient_record_report_view']
             link = view['items'][0]['basis'][-1]['reference_lookup']['review_entry']['href']

@@ -1,5 +1,6 @@
 "use client";
 
+import { usageText } from "@/lib/model-usage";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Header } from "@/components/layout/header";
@@ -730,6 +731,8 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
           <p role="status">{workspace?.current_published ? "这一版已发布。" : workspace?.current_previously_published
             ? "这一版曾发布，可在版本记录查看当前使用的版本。" : reviewSent ? "这一版已试跑，等管理员核对后发布。"
               : "请选择这一版的试跑结果，交给管理员核对。"}</p>
+          {!released && !reviewSent && workspace?.review_blocked_reason && !followUps.some(attempt => attempt.review_eligible)
+            && <p className="text-sm text-warning-fg">{workspace.review_blocked_reason}</p>}
           {unhandled > 0 && <p className="text-sm text-warning-fg">当前版还有 {unhandled} 处标记未处理，可以返回改动清单。</p>}
           <div className="flex flex-wrap gap-2">
             <Button variant="ghost" disabled={busy || !canWrite} onClick={() => { setHistoryRun(currentRun); setStep("result"); }}>返回当前版试跑结果</Button>
@@ -769,10 +772,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
 }
 
 
-export function usageText(tokens: number) {
-  const amount = tokens >= 10000 ? `${(tokens / 10000).toFixed(1)} 万` : String(tokens);
-  return `本次试跑的模型用量约为 ${amount} tokens。`;
-}
+export { usageText };
 
 function FeedbackItem({ text, change, disabled, onChoice, sentences = [] }: {
   text: string; change?: WorkspaceChange; disabled: boolean; sentences?: string[];

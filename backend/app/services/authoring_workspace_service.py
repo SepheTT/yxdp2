@@ -131,7 +131,7 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
         preview = _preview(conn, review_attempt, user_id=user_id, is_admin=is_admin)
         if (review_attempt.get('execution_scope') == 'partial'
                 or not ws['current'] or ws['current']['version_id'] != review_attempt['version_id']
-                or not preview or not adapter.assess_run(preview)):
+                or not preview or not _assess_progress(adapter, preview)):
             raise forms.AuthoringFormError('workspace_review_target_changed', 409)
         review_ready = adapter.assess_review(conn, review_attempt['skill_id'], review_attempt['version_id'], review_run_id)
         if not review_ready:
@@ -213,6 +213,21 @@ def _preview(conn, attempt, *, user_id, is_admin):
             or str(run['skill_id']) != attempt['skill_id'] or str(run['skill_version_id']) != attempt['version_id']):
         raise forms.AuthoringFormError('workspace_run_mismatch', 409)
     return _project_saved_version_preview(conn, attempt['run_id'], user_id=user_id, is_admin=is_admin)
+
+
+# Why the current trial cannot be handed to an administrator; the page shows it beside the hand-off.
+REVIEW_BLOCKED = '这次试跑没有全部完成，暂时不能交给管理员核对。请补跑没完成的部分，或换一份材料重新试跑，完成后再交。'
+
+
+REVIEW_UNPROVEN = '这次试跑的核对凭证不完整或材料已变化，暂时不能交给管理员核对。请重新试跑后再交。'
+
+
+def _review_blocked_reason(adapter, ws, previews, published):
+    current = ws['current']
+    if not current or ws.get('review_eligible') or published:
+        return None
+    preview = previews.get(current['run_id'])
+    return REVIEW_UNPROVEN if preview is not None and adapter.assess_run(preview) else REVIEW_BLOCKED
 
 
 def _assess_progress(adapter, preview):
@@ -406,7 +421,9 @@ def _project_workspace(conn, row, *, user_id, is_admin, advance=True):
         writes_enabled=writes_enabled,
         adapter_view=project_adapter(conn, public_row, public_ws,
                                      user_id=user_id, is_admin=is_admin) if project_adapter else None,
-        shape=ws['shape'], current=ws['current'], review_target=ws['review_target'], review_eligible=bool(ws.get('review_eligible')), attempts=attempts,
+        shape=ws['shape'], current=ws['current'], review_target=ws['review_target'], review_eligible=bool(ws.get('review_eligible')),
+        review_blocked_reason=_review_blocked_reason(adapter, ws, authorized_previews, published),
+        attempts=attempts,
         feedback=feedback, views=views, comparison=comparison, current_published=published,
         current_previously_published=previously_published), readable
 

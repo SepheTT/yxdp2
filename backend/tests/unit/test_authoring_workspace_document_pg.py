@@ -176,6 +176,8 @@ class DocumentWorkspacePG(unittest.TestCase):
                                                  department=None, is_department_head=False)
             readbacks.append({**detail['analysis_result'], 'knowledge_grounding': detail['knowledge_grounding']})
             for public in readbacks:
+                # Readers get only the verified content as text, never the sealed report.
+                self.assertNotIn('schema_version', public['output'])
                 self.assertNotIn('第一条原文', public['output'])
                 self.assertIn('第二条原文', public['output'])
                 self.assertEqual(len(public['knowledge_grounding']['sources']), 1)

@@ -101,7 +101,8 @@ function SourceCard({entry, index, report, tableSource, technicalAccess, localNo
   const location = basis.role === 'local_rule_original'
     ? ''
     : report.table_review_contract && basis.role === 'object_original' ? (basis.row ? `第 ${basis.row} 行` : '')
-      : basis.role === 'calculation' ? '' : citationLocationLabel(basis);
+      // A reference package entry is located by its section in the source label, not a record page.
+      : basis.role === 'calculation' || basis.reference_lookup ? '' : citationLocationLabel(basis);
   const readerTableSource = (value: Basis): ResultSource => ({
     ...value, page_no: value.page_no ?? undefined, locator: value.locator ?? undefined,
     version_id: value.version_id || report.encounter_ref?.version_id,

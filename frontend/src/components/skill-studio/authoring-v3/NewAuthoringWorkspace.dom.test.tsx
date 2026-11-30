@@ -768,6 +768,19 @@ test("最后检查可以指定当前版的补跑，保留尚未带入本版的�
   assert.ok(!screen.queryByRole("button", { name: "发布这一版" }));
 });
 
+test("最后检查不能交给管理员时说明原因，不留一个无按钮的说明", async () => {
+  saved = base();
+  const current = { run_id: "run-v1", version_id: "v1" };
+  Object.assign(saved.workspace, { current, review_eligible: false,
+    review_blocked_reason: "这次试跑没有全部完成，暂时不能交给管理员核对。",
+    attempts: [{ ...current, request_key: "first", status: "success" }] });
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await waitFor(() => screen.getByText("报告正文 run-v1"));
+  fireEvent.click(button("最后检查"));
+  assert.ok(screen.getByText("这次试跑没有全部完成，暂时不能交给管理员核对。"));
+  assert.ok(!screen.queryByRole("button", { name: "用当前结果交给管理员" }));
+});
+
 test("零段补跑可查看未命中的原文规则，并回到当前版本修改", async () => {
   const {report} = require("./bridge-fixtures.test-support") as typeof import("./bridge-fixtures.test-support");
   const current = {run_id:"run-v1", version_id:"v1"};

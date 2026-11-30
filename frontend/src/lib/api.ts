@@ -1241,6 +1241,7 @@ export type SkillRunProgressResponse = {
 };
 
 export type SkillRunDetail = {
+  model_usage?: { calls: number; tokens: number } | null;
   result_status_facts?: import("./run-result-status").RunResultFacts | null;
   answer_notice?: string;
   answer_diagnostics?: string[];
@@ -4355,7 +4356,7 @@ export type AuthoringWorkspace = {
   identification?: { question: string; key?: string; source_quotes?: string[]; entry_hint?: string | null };
   adapter_view?: unknown;
   materials: Partial<Record<"primary" | "secondary", WorkspaceMaterial | null>>;
-  current: WorkspaceTarget | null; review_target: WorkspaceTarget | null; review_eligible: boolean;
+  current: WorkspaceTarget | null; review_target: WorkspaceTarget | null; review_eligible: boolean; review_blocked_reason?: string | null;
   current_published?: boolean; current_previously_published?: boolean;
   writes_enabled?: boolean;
   attempts: WorkspaceAttempt[];

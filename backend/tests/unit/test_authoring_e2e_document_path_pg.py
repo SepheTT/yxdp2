@@ -1,0 +1,113 @@
+"""Single file: describe -> trial -> hand-off -> publish -> formal run -> result page -> export."""
+from tests.support import test_env  # noqa: F401
+
+from io import BytesIO
+import json
+import unittest
+
+from openpyxl import load_workbook
+
+from app.services import authoring_workspace_document as document
+from tests.support.authoring_e2e_path import AuthoringPathPG, Responder, delivered_windows, tool_call
+
+TEXT = '每次给一份说明书。读完整份，整理出适应症、用法用量、禁忌三栏，每格写明出处。'
+SUGGESTION = dict(processing='material', name='整理资料三栏', multi_step=False,
+    task_intent={'kind': 'writing'}, sections={'purpose': TEXT},
+    material_input=dict(source='per_run', granularity='whole', granularity_quote='读完整份'))
+SHAPE = dict(kind='row', fields=[dict(key='field_1', label='适应症', type='cited_text'),
+                                 dict(key='field_2', label='用法用量', type='cited_text'),
+                                 dict(key='field_3', label='禁忌', type='cited_text')])
+SOURCE = '【适应症】合成甲症。\n\n【用法用量】一次一份。\n\n【禁忌】合成乙症者禁用。'
+SECOND = '【适应症】合成丙症。\n\n【用法用量】一日两份。\n\n【禁忌】合成丁症者禁用。'
+
+
+def organize(messages, tools, **kwargs):
+    """A model that fills the three columns from the windows the host sent, citing each one."""
+    windows = delivered_windows(messages)
+    if not windows:
+        # The correction round re-sends the delivered originals.
+        repair = json.loads(messages[-1]['content'].split('\n', 1)[1])
+        return tool_call('submit_file_result', repair['submission'])
+    cells = {field['key']: window['text'] for field, window in zip(SHAPE['fields'], windows)}
+    citations = [dict(source_ref=window['source_ref'], quote=window['text']) for window in windows[:3]]
+    return tool_call('submit_file_result', dict(rows=[dict(cells=cells, citations=citations)]))
+
+
+class DocumentPathPG(AuthoringPathPG, unittest.TestCase):
+    def test_member_describes_trials_hands_off_and_runs_a_published_single_file_skill(self):
+        trial_file = self.asset('first.txt', SOURCE.encode())
+        formal_file = self.asset('second.txt', SECOND.encode())
+        path = self.path(TEXT, suggestion=SUGGESTION)
+        path.identify()
+        self.assertEqual(path.workspace['adapter_key'], document.KEY)
+        path.act('confirm_document_input', {'policy': 'per_run'})
+        path.update(shape=SHAPE, materials={'primary': dict(adapter_key=document.KEY, material_id=trial_file,
+                                                             material_revision='current')})
+
+        trial = path.trial(Responder(organize))
+        self.assertEqual(trial['status'], 'success', trial.get('error_text'))
+        # The trial says how far it got, in reader words, and what it cost.
+        self.assertEqual(trial['result_completion']['state'], 'complete')
+        self.assertTrue(trial['result_completion']['label'].startswith('已完成'))
+        self.assertTrue(trial['model_usage']['tokens'] > 0)
+        rows = trial['result_view']['table_rows']
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['values'], {'field_1': '【适应症】合成甲症。', 'field_2': '【用法用量】一次一份。',
+                                             'field_3': '【禁忌】合成乙症者禁用。'})
+        self.assertNotIn('schema_version', trial['output'])
+        self.assert_reader_clean(trial, where='trial preview')
+
+        path.hand_to_admin(trial)
+        path.admin_publish()
+
+        run = path.formal_run(Responder(organize), input_files=[formal_file],
+                              general_input={document.SLOT: formal_file})
+        self.assertEqual(run['status'], 'success', run.get('error_text'))
+        # Header and result area tell the same story.
+        self.assertEqual(run['result_status_facts']['state'], 'complete')
+        self.assertEqual(run['result_completion']['state'], 'complete')
+        self.assertEqual(run['result_view']['table_rows'][0]['values']['field_2'], '【用法用量】一日两份。')
+        # The sealed report is never reader text, and the run page shows its usage.
+        self.assertEqual(run['analysis_result']['output'].splitlines()[1], '用法用量：【用法用量】一日两份。')
+        self.assertTrue(run['model_usage']['tokens'] > 0)
+        self.assert_reader_clean(run, where='formal run detail')
+
+        exported = path.member.get('/api/v1/skill-runs/export', params={'skill_id': path.skill_id})
+        self.assertEqual(exported.status_code, 200, exported.text[:500])
+        book = load_workbook(BytesIO(exported.content), read_only=True)
+        self.addCleanup(book.close)
+        self.assertTrue(any('【用法用量】一日两份。' in str(cell) for line in book.active.values for cell in line))
+
+    def test_formal_run_whose_row_is_rejected_says_unfinished_in_header_and_records_why(self):
+        """A rejected only row: header and result area agree, and the saved receipt names the cause."""
+        trial_file = self.asset('first.txt', SOURCE.encode())
+        formal_file = self.asset('second.txt', SECOND.encode())
+        path = self.path(TEXT, suggestion=SUGGESTION)
+        path.identify()
+        path.act('confirm_document_input', {'policy': 'per_run'})
+        path.update(shape=SHAPE, materials={'primary': dict(adapter_key=document.KEY, material_id=trial_file,
+                                                             material_revision='current')})
+        path.hand_to_admin(path.trial(Responder(organize)))
+        path.admin_publish()
+
+        def uncited(messages, tools, **kwargs):
+            windows = delivered_windows(messages) or [dict(text='无出处')] * 3
+            cells = {field['key']: window['text'] for field, window in zip(SHAPE['fields'], windows)}
+            return tool_call('submit_file_result', dict(rows=[dict(cells=cells, citations=[])]))
+
+        run = path.formal_run(Responder(uncited), input_files=[formal_file],
+                              general_input={document.SLOT: formal_file})
+        self.assertEqual(run['result_completion']['state'], 'incomplete')
+        self.assertEqual(run['result_status_facts']['state'], 'incomplete')
+        # Nothing unverified reaches reader text; each rejected row is marked in place.
+        self.assertEqual(set(run['analysis_result']['output'].split()), {'（此处待人工核对）'})
+        self.assert_reader_clean(run, where='rejected formal run detail')
+        with self.connection() as conn:
+            trace = json.loads(conn.execute('SELECT trace_json FROM general_runs WHERE run_id=%s',
+                                            (run['run_id'],)).fetchone()['trace_json'])
+        receipts = [step['receipt'] for step in trace['agent_trace']['steps'] if step.get('tool') == 'submit_file_result']
+        self.assertEqual(receipts[-1]['rejected'][0]['details'][0]['code'], 'citations_missing')
+
+
+if __name__ == '__main__':
+    unittest.main()
