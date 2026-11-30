@@ -51,16 +51,16 @@ def cited_sources(conn, run_id):
                                                     THEN x.child->'source_refs' ELSE '[]'::json END) s
         WHERE i.parent_run_id=%s''', (run_id,))
 
-def read_access(conn, run_id, user_id):
+def read_access(conn, run_id, user_id, *, projection=False):
     """Saved results use run ACL; original bytes are only required to execute."""
-    return _access(conn, run_id, user_id, verify_material=False)
+    return _access(conn, run_id, user_id, verify_material=False, projection=projection)
 
 
 def execution_access(conn, run_id, user_id):
     return _access(conn, run_id, user_id, verify_material=True)
 
 
-def _access(conn, run_id, user_id, *, verify_material):
+def _access(conn, run_id, user_id, *, verify_material, projection=False):
     from app.services.general_workflow_v2_service import DependencyUnavailable
     row, marker = marker_for(conn, run_id, ACCESS_COLUMNS)
     if not marker:
@@ -73,7 +73,9 @@ def _access(conn, run_id, user_id, *, verify_material):
             # A workspace-bound table batch is read through its current material grant first;
             # the cited sources below are still checked as for every table run.
             stage = 'workspace_material'
-            if bindings.read_access(conn, saved, user_id=user_id):
+            if error := bindings.read_access(conn, saved, user_id=user_id, projection=projection):
+                if error == bindings.WORKSPACE_STEP_UNAVAILABLE:
+                    return True, error
                 raise ValueError('workspace_material_unavailable')
         from app.services.patient_record_run_context import load_user
         actor = load_user(conn, user_id)

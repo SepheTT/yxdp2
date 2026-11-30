@@ -57,6 +57,10 @@ test('every trial of the current version (repeat, second table) can confirm its 
   assert.deepEqual(calls.at(-1),['refresh_review_eligibility',{},current]);
   await act(()=>root!.render(React.createElement(ui.TableBatchResult,{preview:{run_id:'old',skill_version_id:'older',status:'success'} as any,action:action as any,current})));
   assert.ok(!host.textContent!.includes('确认汇总'));
+  const withheld={run_id:'run',skill_version_id:'ver',status:'success',workspace_result:{kind:'table_batch',report:{items:[{result_unavailable:true},{}]}}};
+  await act(()=>root!.render(React.createElement(ui.TableBatchResult,{preview:withheld as any,action:action as any,current})));
+  assert.ok(host.textContent!.includes('有 1 组的结果无法核对'));
+  assert.ok(!host.textContent!.includes('逐组结果'));
 });
 
 test('replacing the step is offered without reading the trial and can start the revision', async()=>{

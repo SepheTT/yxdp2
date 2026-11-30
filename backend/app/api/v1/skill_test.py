@@ -309,7 +309,9 @@ def _project_saved_version_preview(
         raise HTTPException(status_code=404, detail="Preview run not found")
 
     from app.services.skill_run_router_service import studio_run_read_error
-    if error := studio_run_read_error(conn, row, user_id=user_id, role='admin' if is_admin else 'member'):
+    # The saved-version preview is the workspace's checked projection; it withholds groups one by one.
+    if error := studio_run_read_error(conn, row, user_id=user_id, role='admin' if is_admin else 'member',
+                                      projection=True):
         if str(error).startswith('SUPPLEMENT_'):
             raise HTTPException(403, error)
         raise HTTPException(404, 'Preview run not found')

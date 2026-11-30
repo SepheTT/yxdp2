@@ -638,16 +638,23 @@ def withhold_unverified_table_items(conn, run_id, projection, *, user_id):
     return withheld
 
 
-def table_has_unverified_items(conn, run_id, *, user_id):
-    from app.services.user_table_review import summary
-    return any(item.get('result_unavailable') for item in summary(conn, run_id, user_id=user_id).get('items') or [])
+def table_steps_unverified(conn, run_id, *, user_id):
+    """Whether any succeeded group's reviewer child no longer verifies, read straight from the ledger."""
+    for row in ledger.items(conn, run_id):
+        if row['status'] != 'success':
+            continue
+        saved = loads_json(row.get('result_json'), {}) or {}
+        if not _table_child_verified(conn, run_id, dict(item_key=row['item_key'], child_run=saved.get('child_run')),
+                                     user_id=user_id):
+            return True
+    return False
 
 
 def _table_report(conn, run, *, user_id):
-    """The table ledger as every reader sees it (user_table_review.summary withholds unverified groups)."""
+    """The workspace's own projection: unverified groups withheld one by one."""
     from app.services.user_table_review import summary
 
-    return summary(conn, run['run_id'], user_id=user_id)
+    return summary(conn, run['run_id'], user_id=user_id, projection=True)
 
 
 _TABLE_VERDICTS = {'合理': '未见问题', '不合理': '有问题', '需人工': '需人工核对'}
@@ -747,14 +754,14 @@ def redact_reader_payload(payload, report):
     """
     mask_unavailable_record_metadata(payload, report)
     kind = report.get('kind') if isinstance(report, dict) else None
-    if kind not in (CHAIN_PROFILE, CHAIN_STEP_PROFILE):
+    if kind not in (CHAIN_PROFILE, CHAIN_STEP_PROFILE, TABLE_PROFILE):
         return
     trace = payload.get('workflow_trace')
     for key in _READER_DIAGNOSTICS:
-        if kind == CHAIN_PROFILE and key in ('workflow_trace', 'events'):
+        if kind in (CHAIN_PROFILE, TABLE_PROFILE) and key in ('workflow_trace', 'events'):
             continue
         payload.pop(key, None)
-    if kind == CHAIN_PROFILE and isinstance(trace, dict):
+    if kind in (CHAIN_PROFILE, TABLE_PROFILE) and isinstance(trace, dict):
         payload['workflow_trace'] = {**{key: value for key, value in trace.items() if key != 'nodes'},
             'nodes': [{key: node[key] for key in _NODE_FACTS if key in node}
                       for node in trace.get('nodes') or [] if isinstance(node, dict)]}

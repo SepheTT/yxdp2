@@ -289,13 +289,29 @@ def read_binding(conn, run, *, user_id, version=None):
     return adapter, declared, binding, material
 
 
-def read_access(conn, run, *, user_id):
+# The one human message every raw reader exit returns for a workspace table batch whose steps no longer verify.
+WORKSPACE_STEP_UNAVAILABLE = '引用的技能已不可用，这次结果需要重新试跑后再查看或导出。'
+
+
+def read_access(conn, run, *, user_id, projection=False):
+    """The single gate every reader of a workspace-bound run passes.
+
+    Raw exits (run detail, result views, item reviews, table routes, summary
+    reports, exports, MCP) of a workspace table batch are refused as a whole
+    when any group's reviewer child no longer verifies. Only the workspace's
+    own checked projection (``projection=True``) reads on and withholds those
+    groups one by one.
+    """
     from fastapi import HTTPException
 
     try:
-        read_binding(conn, run, user_id=user_id)
+        live = read_binding(conn, run, user_id=user_id)
     except (ValueError, TypeError, KeyError, OSError, HTTPException):
         return 'access_denied'
+    if not projection and live is not None and live[1].get('kind') == 'table_batch' and not run.get('parent_run_id'):
+        from app.services.workspace_workflow_result import table_steps_unverified
+        if table_steps_unverified(conn, run['run_id'], user_id=user_id):
+            return WORKSPACE_STEP_UNAVAILABLE
     return None
 
 def execution_runtime(conn, version, run_id, *, user_id):

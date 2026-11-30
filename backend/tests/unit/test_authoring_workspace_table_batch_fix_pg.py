@@ -43,37 +43,68 @@ class TableBatchReviewFixesPG(base.TableBatchWorkspacePG):
         self.advance(conn, root, request, run_id)
         return root, request, run_id, step, material
 
-    def test_only_revoked_reviewer_is_withheld_on_every_reader_exit(self):
+    # Every raw reader exit of a run (GET unless noted). Each must pass the single read gate.
+    RAW_EXITS = (
+        ('get', ''), ('get', '/result-view'), ('get', '/result-view/items'), ('get', '/result-view/export'),
+        ('get', '/batch-report'), ('post', '/batch-report'), ('post', '/batch-report/confirm'),
+        ('get', '/item-reviews'), ('get', '/item-reviews?item_index=0'),
+        ('patch', '/item-reviews'), ('get', '/progress'), ('get', '/controls'),
+        ('get', '/table-review/summary'), ('get', '/table-review/items/0'),
+        ('get', '/table-review/items/0?include_source=true'), ('get', '/table-review/export'),
+        ('get', '/table-review/mapping'), ('get', '/batch-check'),
+        ('general', ''), ('general', '/events'),
+    )
+
+    def test_only_revoked_reviewer_closes_every_raw_exit_and_the_workspace_withholds_each_group(self):
+        from app.services.workspace_material_binding import WORKSPACE_STEP_UNAVAILABLE
         with self.connection() as conn:
             root, request, run_id, step, _ = self.published_trial(conn)
+            self.confirm_table_summary(conn, run_id)
         path = f'/api/v1/skill-runs/{run_id}'
         owner = self.client()
         exported = owner.get(path + '/table-review/export')
         self.assertEqual(exported.status_code, 200, exported.text)
+        before = {suffix: owner.get(path + suffix).status_code for method, suffix in self.RAW_EXITS if method == 'get'}
+        # Not vacuous: these exits serve the result while every reviewer still verifies.
+        readable = ('', '/result-view', '/result-view/items', '/result-view/export', '/batch-report', '/item-reviews',
+                    '/table-review/summary', '/table-review/items/0', '/table-review/export', '/progress')
+        self.assertEqual({suffix: before[suffix] for suffix in readable}, dict.fromkeys(readable, 200))
+        self.assertEqual(owner.get(f'/api/v1/general-tasks/{run_id}').status_code in (200, 404), True)
         with self.connection() as conn:
             artifact = json.loads(conn.execute('SELECT output_artifacts_json FROM general_runs WHERE run_id=%s',
                                                (run_id,)).fetchone()['output_artifacts_json'])[-1]['path']
-            resolve_accessible_artifact_path(conn, run_id=run_id, artifact_path=artifact, user_id=self.user, role='member')
             # Only the reviewer skill is withdrawn; the table and every cited document stay readable.
             conn.execute("UPDATE skills SET status='archived', archived_at=now()::text WHERE skill_id=%s", (step['skill_id'],))
             conn.commit()
-        summary = owner.get(path + '/table-review/summary')
-        self.assertEqual(summary.status_code, 200, summary.text)
-        self.assertTrue(all(item['status'] == 'unavailable' for item in summary.json()['data']['items']))
-        self.assertNotIn(REVIEW_TEXT, summary.text)
-        item = owner.get(path + '/table-review/items/0')
-        self.assertEqual(item.status_code, 200, item.text)
-        self.assertNotIn(REVIEW_TEXT, item.text)
-        self.assertIsNone(item.json()['data'].get('result'))
-        regenerated = owner.get(path + '/table-review/export')
-        self.assertEqual(regenerated.status_code, 200, regenerated.text)
-        book = load_workbook(BytesIO(regenerated.content), read_only=True)
-        try:
-            self.assertNotIn(REVIEW_TEXT, str([row for sheet in book for row in sheet.values]))
-        finally:
-            book.close()
-        with self.connection() as conn, self.assertRaisesRegex(ValueError, 'ARTIFACT_ACCESS_DENIED'):
-            resolve_accessible_artifact_path(conn, run_id=run_id, artifact_path=artifact, user_id=self.user, role='member')
+        for method, suffix in self.RAW_EXITS:
+            with self.subTest(exit=(method, suffix)):
+                if method == 'general':
+                    response = owner.get(f'/api/v1/general-tasks/{run_id}{suffix}')
+                elif method == 'patch':
+                    response = owner.patch(path + suffix, json={'item_key': 'items/0', 'item_hash': '0' * 64,
+                        'expected_revision': 0, 'status': 'confirmed', 'note': '不得写入'})
+                else:
+                    response = getattr(owner, method)(path + suffix)
+                self.assertNotEqual(response.status_code, 200, response.text[:300])
+                self.assertNotIn(REVIEW_TEXT, response.text)
+                self.assertNotIn('不合理', response.text)
+        # The detail route says why in plain words.
+        detail = owner.get(path)
+        self.assertIn(WORKSPACE_STEP_UNAVAILABLE, detail.text)
+        with self.connection() as conn:
+            with self.assertRaisesRegex(ValueError, 'ARTIFACT_(ACCESS_DENIED|RUN_NOT_FOUND)'):
+                resolve_accessible_artifact_path(conn, run_id=run_id, artifact_path=artifact, user_id=self.user, role='member')
+            # The MCP status tool reads through the same gate.
+            from app.services.object_access_policy import check_object_read_access
+            self.assertEqual(check_object_read_access(conn, table_name='general_runs', id_column='run_id', id_value=run_id,
+                user_id=self.user, role='member', owner_column='user_id'), WORKSPACE_STEP_UNAVAILABLE)
+        # The workspace's own projection still opens and withholds every group one by one.
+        preview = owner.get(f'/api/v1/skill-editor/previews/{run_id}')
+        self.assertEqual(preview.status_code, 200, preview.text[:300])
+        self.assertNotIn(REVIEW_TEXT, preview.text)
+        items = preview.json()['workspace_result']['report']['items']
+        self.assertTrue(items and all(item['status'] == 'unavailable' for item in items))
+        self.assertEqual(self.client().get(f'/api/v1/general-authoring/forms/{root}').status_code, 200)
 
     def test_formal_run_with_calculation_columns_runs_without_freeze_drift(self):
         with self.connection() as conn:

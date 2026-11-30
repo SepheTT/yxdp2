@@ -1103,7 +1103,7 @@ async def cancel_skill_run(
     if acl_error == "not_found":
         raise SkillRunRouteError(404, "skill run not found")
     if acl_error:
-        raise SkillRunRouteError(403, "access denied")
+        raise SkillRunRouteError(403, _reader_denial(acl_error))
     if role != 'admin' and str(base_row.get('owner_user_id') or base_row.get('user_id') or '') != user_id:
         raise SkillRunRouteError(403, "can only cancel your own runs")
     from app.services.general_run_lifecycle_service import request_cancel_cascade
@@ -1159,12 +1159,19 @@ def _studio_read_base(conn, run_id, *, user_id, role):
           AND (user_id=%s OR %s)""", (run_id, user_id, role == 'admin'))
 
 
-def studio_run_read_error(conn, row, *, user_id, role):
+def studio_run_read_error(conn, row, *, user_id, role, projection=False):
     if (not row or row.get('run_purpose') != 'studio_eval'
             or (role != 'admin' and row.get('user_id') != user_id)):
         return 'not_found'
-    return check_object_read_access(conn, table_name='general_runs', id_column='run_id',
-                                    id_value=row['run_id'], user_id=user_id, role=role, owner_column='user_id')
+    return check_object_read_access(conn, table_name='general_runs', id_column='run_id', id_value=row['run_id'],
+                                    user_id=user_id, role=role, owner_column='user_id', projection=projection)
+
+
+def _reader_denial(acl_error):
+    from app.services.workspace_material_binding import WORKSPACE_STEP_UNAVAILABLE
+    if acl_error == WORKSPACE_STEP_UNAVAILABLE or str(acl_error).startswith("SUPPLEMENT_"):
+        return acl_error
+    return "access denied"
 
 def _run_reader_error(conn, base, *, user_id, role):
     if base.get('run_purpose') == 'studio_eval':
@@ -1323,7 +1330,7 @@ def get_skill_run_detail(
     if acl_error == "not_found":
         raise SkillRunRouteError(404, "skill run not found")
     if acl_error:
-        raise SkillRunRouteError(403, acl_error if str(acl_error).startswith("SUPPLEMENT_") else "access denied")
+        raise SkillRunRouteError(403, _reader_denial(acl_error))
 
     detail = ({**base_row, 'inputs': loads_json(base_row['inputs_json'], {})}
               if base_row.get('inputs_json') else
@@ -1500,7 +1507,7 @@ def get_skill_run_events(
     if acl_error == "not_found":
         raise SkillRunRouteError(404, "skill run not found")
     if acl_error:
-        raise SkillRunRouteError(403, "access denied")
+        raise SkillRunRouteError(403, _reader_denial(acl_error))
     if not check_run_technical_access(
         conn, base_row=base_row, user_id=user_id, role=role
     ):
@@ -1817,7 +1824,7 @@ def get_skill_run_progress(
     if acl_error == "not_found":
         raise SkillRunRouteError(404, "skill run not found")
     if acl_error:
-        raise SkillRunRouteError(403, "access denied")
+        raise SkillRunRouteError(403, _reader_denial(acl_error))
     raw_items = list_general_run_events(conn, run_id, after_seq=after_seq)
     summary = summarize_general_run_events(conn, run_id, run_status=run_status)
     technical_access = check_run_technical_access(conn, base_row=base_row, user_id=user_id, role=role)

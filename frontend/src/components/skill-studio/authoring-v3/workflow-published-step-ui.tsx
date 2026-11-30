@@ -191,6 +191,15 @@ export function TableBatchResult({ preview, action, current }: {
 }) {
   // Any trial of the current version (first run, second table, repeat) can carry the confirmed summary.
   const sameVersion = Boolean(current && current.version_id === preview.skill_version_id);
+  const report = (preview as unknown as { workspace_result?: { report?: { items?: { result_unavailable?: boolean }[] } } })
+    .workspace_result?.report;
+  if (report?.items?.some(item => item.result_unavailable)) {
+    // Raw result pages are closed for the whole run; the checked projection explains and offers the fix.
+    const withheld = report.items.filter(item => item.result_unavailable).length;
+    return <div className="space-y-2">
+      <p role="alert">这次试跑有 {withheld} 组的结果无法核对：所用的技能已停用或你无权使用。这次结果需要换用技能后重新试跑再查看或导出。</p>
+    </div>;
+  }
   return <div className="space-y-3">
     <UserTableReviewSummary runId={preview.run_id} runStatus={preview.status} embedded />
     {sameVersion && action && current && <>
