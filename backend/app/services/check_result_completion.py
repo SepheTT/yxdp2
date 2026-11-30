@@ -283,6 +283,7 @@ def record_writing_parts(report, version=None, *, run_id=None, version_id=None, 
         checkpoint_question_continuation, checkpoint_writing_source_audit,
         writing_checkpoint_present, writing_checkpoint_valid,
         windowed_writing_present, writing_generation_part, SECTION_SHAPE_ERROR, SECTION_SHAPE_MESSAGE,
+        DRAFT_EMPTY_MESSAGE, empty_draft_report,
     )
     from app.services.patient_record_sourceqa_enhanced import writing_heading
     writing = report.get('record_writing') or {}
@@ -346,6 +347,7 @@ def record_writing_parts(report, version=None, *, run_id=None, version_id=None, 
         mapping_gaps.append('正文分节或核对仍有缺口')
     shape_failures = {part.get('section_key') for part in writing.get('generation_parts') or []
         if isinstance(part, dict) and part.get('status') == 'failed' and part.get('error') == SECTION_SHAPE_ERROR}
+    empty_drafts = windowed and empty_draft_report(writing)
     for definition in definitions:
         key, title = definition.get('key'), definition.get('title') or '章节'
         matches = [s for s in records if s.get('key') == key]
@@ -491,7 +493,8 @@ def record_writing_parts(report, version=None, *, run_id=None, version_id=None, 
                 problems.append('本节未生成')
             elif type(expected) is not int or expected <= 0 or generated != expected:
                 problems.append('本节未写完')
-        generation_failure = SECTION_SHAPE_MESSAGE if key in shape_failures else None
+        generation_failure = (SECTION_SHAPE_MESSAGE if key in shape_failures else
+            DRAFT_EMPTY_MESSAGE if empty_drafts else None)
         if generation_failure:
             problems.append(generation_failure)
         complete = (row.get('completed') is True and row.get('status') == 'completed' and not problems
@@ -605,7 +608,7 @@ def writing_partial_scope(writing, reading):
 def _record_writing_completion(report, *, status=None, trace=None, reason=None, version=None,
                                run_id=None, version_id=None, writing_parts=None, read_writing_excerpt=None):
     from app.services.material_blocks.record_writing import (
-        DRAFT_SHAPE_ERROR, writing_checkpoint_present, writing_source_audit_present,
+        DRAFT_SHAPE_ERROR, DRAFT_EMPTY, DRAFT_EMPTY_MESSAGE, writing_checkpoint_present, writing_source_audit_present,
         windowed_writing_present,
     )
     writing_parts = (writing_parts or
@@ -643,7 +646,8 @@ def _record_writing_completion(report, *, status=None, trace=None, reason=None, 
     for resource in (version or {}).get('_unavailable_references') or []:
         manual.append(_pending('资料“' + resource['display_name'] + '”', resource['reason'], manual=True))
     stops = [c for c in _stops(report, trace) if c != 'findings_complete']
-    stop_labels = ['部分原文整理答复的格式有误，未能整理。' if c == DRAFT_SHAPE_ERROR else stop_label(c) for c in stops]
+    draft_stop_labels = {DRAFT_SHAPE_ERROR: '部分原文整理答复的格式有误，未能整理。', DRAFT_EMPTY: DRAFT_EMPTY_MESSAGE}
+    stop_labels = [draft_stop_labels[c] if c in draft_stop_labels else stop_label(c) for c in stops]
     pending.extend(_pending('本次写作', label) for label in stop_labels)
     if not source_audit and (writing.get('review') or {}).get('status') != 'completed':
         pending.append(_pending('正文复核', '本次正文的支持关系核对尚未完成'))

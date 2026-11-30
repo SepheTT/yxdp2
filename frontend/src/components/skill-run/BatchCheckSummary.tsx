@@ -119,6 +119,12 @@ export function RecordItemReport({ item, workspaceTrial = false }: { item: Batch
             <p className="whitespace-pre-wrap break-words" key={key}>{label}：{issue[key]}</p>)}
           <ReportSources sources={issue.original_sources || []} encounterRef={item} />
         </div>)}
+        {!!item.partial_findings?.length && <section className="space-y-2 text-sm">
+          <h4 className="font-medium">已核对原文，待人工判断</h4>
+          <ul className="space-y-2">{item.partial_findings.map(finding => <li key={finding.fact_id}>
+            <ReportSources sources={finding.sources} encounterRef={item} expanded />
+          </li>)}</ul>
+        </section>}
         <ReportNotes notes={item.summary_notes} collapsible />
   </article>;
 }

@@ -21,12 +21,12 @@ export type BridgeMaterialCardProps = {
   status:'not_suggested'|'suggested'|'outdated'|'unavailable';
   entries:BridgeMaterialEntry[];originals:BridgeMaterialOriginal[];gaps:BridgeMaterialGap[];
   selectedIds:string[];hasChoice:boolean;disabled:boolean;suggesting:boolean;error?:string;suggestionError?:string;changeReason?:string;required?:boolean;
-  drugLabelTarget?:boolean;
+  drugLabelTarget?:boolean;optional?:boolean;
   onManual?:()=>void;
   onSuggest?:()=>Promise<void>;onUse:(use:boolean)=>void;onRemove:(id:string)=>void;onClear:()=>void;onEdit:(key?:CoreKey)=>void;
 };
 
-export function BridgeMaterialCard({status,entries,originals,gaps,selectedIds,hasChoice,disabled,suggesting,error,suggestionError,changeReason,required=false,drugLabelTarget=false,onManual,onSuggest,onUse,onRemove,onClear,onEdit}:BridgeMaterialCardProps) {
+export function BridgeMaterialCard({status,entries,originals,gaps,selectedIds,hasChoice,disabled,suggesting,error,suggestionError,changeReason,required=false,drugLabelTarget=false,optional=false,onManual,onSuggest,onUse,onRemove,onClear,onEdit}:BridgeMaterialCardProps) {
   const stale=status==='outdated',ready=status==='suggested',selected=new Set(selectedIds);
   const visible=hasChoice?entries.filter(e=>selected.has(e.id)):entries;
   const categoryCount=visible.filter(e=>e.kind==='classification').length;
@@ -53,7 +53,7 @@ export function BridgeMaterialCard({status,entries,originals,gaps,selectedIds,ha
     </div></details>
   </article>;}
   return <section id="bridge-material" tabIndex={-1} className="bl-card" aria-label="要识别的类别" aria-describedby={error?'bridge-material-error':undefined}>
-    <div className="bl-card-head"><div className="bl-between"><h2>要识别的类别</h2><span className={`bl-status ${stale||needsSupplement?'stale':ready&&hasChoice?'confirmed':''}`}>{state}</span></div><p>根据你写的要求列出类别。核对定义、用途和出处后，明确选择是否采用，再在页底一并确认并生成。</p></div>
+    <div className="bl-card-head"><div className="bl-between"><h2>要识别的类别</h2><span className={`bl-status ${stale||needsSupplement?'stale':ready&&hasChoice?'confirmed':''}`}>{state}{optional?'（选填）':''}</span></div><p>根据你写的要求列出类别。核对定义、用途和出处后，明确选择是否采用，再在页底一并确认并生成。</p></div>
     <div className="bl-card-body">
       {originals.length>0&&<details className="bl-help"><summary>你写的原要求 · 展开核对</summary><div className="b2-material-originals">{originals.map(editOriginal)}</div></details>}
       {stale&&<p role="alert" className="bl-callout bl-warning">{changeReason||'原要求、资料或记录范围已更新'}，旧建议已失效。你可以重新整理类别建议，或移除本次建议。</p>}

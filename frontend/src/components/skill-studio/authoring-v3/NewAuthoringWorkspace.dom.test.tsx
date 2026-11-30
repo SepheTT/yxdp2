@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import React from "react";
 import { JSDOM } from "jsdom";
-import { report } from "./bridge-fixtures.test-support";
+import { report, completeBridge } from "./bridge-fixtures.test-support";
 
-const dom = new JSDOM("<html><body></body></html>", { url: "http://localhost/skill-studio/create?entry=record-writing" });
+const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/skill-studio/create?entry=record-writing", pretendToBeVisual: true });
 for (const key of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "Element", "Node", "NodeFilter",
-  "DocumentFragment", "MutationObserver", "Event", "CustomEvent"] as const) {
+  "DocumentFragment", "MutationObserver", "Event", "CustomEvent", "FocusEvent"] as const) {
   Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true });
 }
 Object.assign(globalThis, { React, self: dom.window, IS_REACT_ACT_ENVIRONMENT: true,
@@ -40,6 +40,7 @@ let workspaceResult: ReturnType<typeof report> | undefined;
 let previewUsage: {calls: number; tokens: number} | undefined;
 let failDocumentRead = false;
 let libraryPickerFilters: {authoringBindableOnly?: boolean} | undefined;
+let rejectMaterial: TestApiRequestError | undefined;
 const selectedEncounters = ["A", "B"].map(suffix => ({
   encounter_id: "synthetic-" + suffix, default_readable_version_id: "version-" + suffix, default_run_ready: true,
   identifier_summary: [{identifier_type: "medical_record_no", raw_value: "合成" + suffix}],
@@ -47,6 +48,7 @@ const selectedEncounters = ["A", "B"].map(suffix => ({
 const requests: any[] = [];
 const previewReads: string[] = [];
 mock("@/components/layout/header", { Header: () => null });
+mock("next/navigation", { useRouter: () => ({push: () => {}}) });
 mock("@/components/layout/main", { Main: ({ children }: React.PropsWithChildren) => <main>{children}</main> });
 const authorViews: unknown[] = [];
 mock("@/components/result-view/AuthorResult", { AuthorResult: ({ runId, view }: { runId: string; view: unknown }) => {
@@ -135,24 +137,60 @@ mock("@/lib/api", {
         adapter_view: suggestion.document, workspace_revision: request.expected_workspace_revision + 1} };
       return {draft: saved, result: null};
     }
+    const view = saved.workspace.adapter_view;
+    const updateView = (delta: any, materials = saved.workspace.materials) => {
+      saved = {...saved, workspace: {...saved.workspace, workspace_revision: request.expected_workspace_revision + 1,
+        materials, adapter_view: {...view, ...delta}}};
+    };
+    if (saved.workspace.adapter_key === "record-checking" && view?.material_options) {
+      requests.push(request);
+      if (request.action === "select_sample") {
+        updateView({sample: {encounter_id: material.material_id, version_id: request.payload.version_id, label: "合成病案"}});
+      }
+      if (request.action === "preview_scope") {
+        updateView({});
+        return {draft: saved, result: {candidate_count: 2, object_count: 2, included_count: 2, unknown_count: 0,
+          excluded_count: 0, check_count: 2, item_count: 4, background_count: 0, objects: [], selection_samples: []}};
+      }
+      if (request.action === "confirm_material") {
+        if (rejectMaterial) throw rejectMaterial;
+        updateView({ready: true, sample: undefined, material_options: {...view.material_options,
+          confirmation: request.payload.confirmation, samples: [view.sample]}},
+        {primary: {...material, adapter_key: "record-checking"}});
+      }
+      return {draft: saved, result: null};
+    }
     if (saved.workspace.adapter_key === "table-checking" && request.action === "inspect_material") {
       requests.push(request);
+      const mapping = {header_rows: [1], data_start_row: 2, column_mapping: {}, mapping_version: "user-table-coordinates/v1"};
       if (request.payload.file_id === "new-book") {
         const sheet = request.payload.sheet || "封面";
-        return { draft: saved, result: { file_name: "新表.xlsx", sheets: ["封面", "清单"], fields: {}, mapping: { sheet },
+        return { draft: saved, result: { file_name: "新表.xlsx", sheets: ["封面", "清单"], fields: {}, mapping: { ...mapping, sheet },
           columns: sheet === "封面" ? [{column: "A", label: "单位"}] : [{column: "A", label: "编号"}, {column: "B", label: "标记"}] } };
       }
-      return { draft: saved, result: { file_name: "合成表.csv", sheets: ["表1"], fields: {}, mapping: {},
+      return { draft: saved, result: { file_name: "合成表.csv", sheets: ["表1"], fields: {}, mapping: { ...mapping, sheet: "表1" },
         columns: [{ column: "A", label: "编号" }, { column: "B", label: "数量" }, { column: "C", label: "单位" }] } };
     }
     if (saved.workspace.adapter_key === "table-checking" && request.action === "save_requirements") {
       requests.push(request);
       const [item] = request.payload.checks;
-      if (item.source_quote !== "逐行核对数量。" || item.supplemental_source_quotes.length) {
+      if (item.source_quote !== "逐行核对数量。" || item.supplemental_source_quotes?.length) {
         throw new TestApiRequestError("「数量」引用了要替换的行组规则。请在这一项的原句中只保留仍有效的原话，再确认。",
           "workspace_table_check_quote_replaced");
       }
+      updateView({requirements_confirmed: true, settings: request.payload});
       return { draft: saved, result: null };
+    }
+    if (saved.workspace.adapter_key === "table-checking" && request.action === "preview_material") {
+      requests.push(request);
+      return {draft: saved, result: {ready: true, material_hash: "table-receipt", counts: {objects: 1, rows: 1, missing_group_keys: 0},
+        samples: [{rows: [2], fields: {}, gaps: [], object_rows: [{row: 2, fields: {数量: "7", 单位: "件"}}]}]}};
+    }
+    if (saved.workspace.adapter_key === "table-checking" && request.action === "confirm_material") {
+      requests.push(request);
+      const ref = {adapter_key: "table-checking", material_id: "table-row", material_revision: "table-receipt"};
+      updateView({ready: true, selected_rows: {primary: request.payload.rows}}, {primary: ref});
+      return {draft: saved, result: ref};
     }
     const writing = !suggestion || suggestion.task_intent?.kind === "writing";
     const checking = suggestion?.task_intent?.kind === "checking" && suggestion.processing === "encounter";
@@ -356,6 +394,7 @@ test("明确列出本次无法交付的背景，要求作者修改后才能试�
 afterEach(() => { cleanup(); saved = undefined; suggestion = undefined; revisionComplete = undefined;
   materialComplete = undefined; interruptRevision = false; selectedMaterial = material; resultViews = {};
   packetResults = {}; interruptRepeat = undefined; documentStatus = "running"; workspaceResult = undefined; libraryPickerFilters = undefined;
+  rejectMaterial = undefined;
   requests.length = 0; previewReads.length = 0; });
 
 test("单文件确认页预填作者写明的三列和每次提供的主资料", async () => {
@@ -1097,6 +1136,21 @@ test("病历批量试跑汇总逐份列出交付，且可以显式用原材料�
   await waitFor(() => assert.equal(previewReads.at(-1), "batch-repeat"));
 });
 
+test("病历批量用量停止时直接展示已核对的片段和下一步", async () => {
+  const current = savedRecordBatch(false);
+  const item = packetResults[current.run_id].report.items[0];
+  Object.assign(item, {safe_reason: "这份病历在试跑用量内没查完。建议先选一份内容较少的病历试跑，或缩小检查范围。",
+    partial_findings: [{fact_id: "synthetic", sources: [{source_ref: "ref", excerpt: "合成原文片段。"}]}]});
+  render(<NewAuthoringWorkspace initial={saved} />);
+  const table = await screen.findByRole("table", {name: "试跑汇总"});
+  assert.ok(within(table).getByText(/建议先选一份内容较少的病历试跑/));
+  const details = screen.getByText("查看第 1 份明细").closest("details")!;
+  assert.equal(details.open, true);
+  assert.ok(within(details).getByRole("heading", {name: "已核对原文，待人工判断"}));
+  const finding = within(details).getByRole("listitem");
+  assert.equal(within(finding).getByText("合成原文片段。").closest("details")!.open, true);
+});
+
 test("不支持汇总报告的病历批次没有正式汇总提示", async () => {
   savedRecordBatch();
   render(<NewAuthoringWorkspace initial={saved} />);
@@ -1130,7 +1184,59 @@ for (const interruption of ["revision", "revision-registered", "disconnect", "di
   });
 }
 
-test("走查 D1/C5：先从资料库选表格，再从表头勾选每项要看的列；缺列时指明是哪一项", async () => {
+test("逐项检查可恢复样例，采用范围后带判断单位确认，接口拒绝显示在按钮旁", async () => {
+  const options = completeBridge();
+  options.suggestions = {...options.confirmation!, object_unit: null,
+    target: {...options.suggestions.target, sample_version_ids: []}};
+  options.confirmation = null;
+  options.confirmation_current = false;
+  options.samples = [];
+  options.material_proposal = {status: "not_suggested", proposal_hash: "", gaps: [], items: []};
+  saved = {...base(), workspace: {...base().workspace, adapter_key: "record-checking", materials: {},
+    adapter_view: {groups: [], requirements_confirmed: true, material_options: options}}};
+  render(<NewAuthoringWorkspace initial={saved} />);
+  const progress = () => screen.getByRole("progressbar", {name: "试跑准备"});
+  assert.equal(progress().getAttribute("aria-valuenow"), "3");
+  assert.equal(progress().getAttribute("aria-valuemax"), "4");
+  assert.ok(screen.getByText("未整理（选填）"));
+  fireEvent.click(button("选择样例"));
+  fireEvent.click(button("选病历"));
+  await screen.findByText("合成病案");
+  assert.deepEqual(requests.find(request => request.action === "select_sample").payload, {version_id: "record"});
+  cleanup();
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await screen.findByText("合成病案");
+  const confirm = () => button("确认试跑材料");
+  const confirmError = () => document.getElementById(confirm().getAttribute("aria-describedby"));
+  fireEvent.click(confirm());
+  assert.match(confirmError()?.textContent || "", /确认每条记录分别判断/);
+  assert.equal(document.activeElement?.id, "bridge-target");
+  assert.equal(requests.filter(request => request.action === "confirm_material").length, 0);
+  fireEvent.click(button("采用这个范围"));
+  fireEvent.click(confirm());
+  assert.match(confirmError()?.textContent || "", /请打开样例/);
+  // JSDOM's selector engine cannot resolve the dialog's generated ID inside :has().
+  for (const style of document.querySelectorAll("style")) {
+    style.textContent = style.textContent?.replace(/[^{}]*:has\([^)]*\)\{[^}]*\}/g, "") || "";
+  }
+  fireEvent.click(button("用这个样例看看会查哪些记录"));
+  await screen.findByText(/本次候选 2 条/);
+  fireEvent.click(screen.getByText("关闭", {selector: "button"}));
+  assert.equal(progress().getAttribute("aria-valuenow"), "4");
+  rejectMaterial = new TestApiRequestError("操作未完成", "bridge_preview_sample_required", 422,
+    {message: "这份样例已更新，请重新打开查看。"});
+  fireEvent.click(confirm());
+  await waitFor(() => assert.equal(confirmError()?.textContent, "这份样例已更新，请重新打开查看。"));
+  assert.equal(confirmError()?.getAttribute("role"), "alert");
+  const payload = requests.find(request => request.action === "confirm_material").payload;
+  assert.equal(payload.confirmation.object_unit, "source_row");
+  assert.deepEqual(payload.confirmation.target.sample_version_ids, ["record"]);
+  rejectMaterial = undefined;
+  fireEvent.click(confirm());
+  assert.equal((await screen.findByRole("button", {name: "开始试跑"})).disabled, false);
+});
+
+test("走查 P1-3：资料库表格和勾选的列直接用于试跑，缺列时指明是哪一项", async () => {
   const text = "逐行核对数量。";
   saved = {...base(), form: {...base().form, processing: "table", authoring_entry: {original_text: text}},
     workspace: {...base().workspace, adapter_key: "table-checking", materials: {}, adapter_view: {
@@ -1157,6 +1263,18 @@ test("走查 D1/C5：先从资料库选表格，再从表头勾选每项要看�
   await waitFor(() => assert.equal(requests.filter(request => request.action === "save_requirements").length, 1));
   const saveRequest = requests.find(request => request.action === "save_requirements");
   assert.deepEqual(saveRequest.payload.policy.check_fields, { quantity: ["数量", "单位"] });
+  const selectRow = await screen.findByRole("button", {name: "选这组试跑"});
+  const preview = requests.find(request => request.action === "preview_material").payload;
+  assert.deepEqual(preview, {file_id: "synthetic-doc", mapping: {sheet: "表1", header_rows: [1], data_start_row: 2,
+    column_mapping: {数量: "B", 单位: "C"}, mapping_version: "user-table-coordinates/v1"}});
+  assert.equal(requests.filter(request => request.action === "inspect_material").length, 1);
+  assert.ok(!screen.queryByLabelText("上传审核表"));
+  fireEvent.click(selectRow);
+  await screen.findByText("已选原表第 2 行。");
+  assert.deepEqual(requests.find(request => request.action === "confirm_material").payload,
+    {...preview, material_hash: "table-receipt", rows: [2], slot: "primary"});
+  fireEvent.click(button("开始试跑"));
+  await waitFor(() => assert.ok(requests.some(request => request.purpose === "initial")));
 });
 
 

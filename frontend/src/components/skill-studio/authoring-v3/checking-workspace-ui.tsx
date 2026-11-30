@@ -6,13 +6,13 @@ import { buildPacketResultModel } from "@/components/skill-run/packet-result-mod
 import { ItemDetail } from "@/components/skill-run/packet-result/ItemDetail";
 import type { CheckItemsReportValue } from "@/components/skill-run/CheckItemsReport";
 import {
-  getSavedVersionPreview, type AuthoringBridge, type AuthoringWorkspace, type BridgeConfirmation,
+  ApiRequestError, getSavedVersionPreview, type AuthoringBridge, type AuthoringWorkspace, type BridgeConfirmation,
   type BridgeManualMaterialItem, type BridgeManualTargetScope, type BridgePreview, type SavedVersionPreviewDetail,
   type WorkspaceTarget,
 } from "@/lib/api";
-import type { CoreAnswer, MethodReference, ReferencePackage } from "@/lib/authoring-light";
+import { lightSignature, type CoreAnswer, type MethodReference, type ReferencePackage } from "@/lib/authoring-light";
 import { BridgeGeneratePanel } from "./BridgeGeneratePanel";
-import { bridgeError, bridgeMissing, bridgeRetainScopeReceipts } from "./bridge-model";
+import { bridgeError, bridgeMissing, bridgeRetainScopeReceipts, focusBridgeSection } from "./bridge-model";
 import { LightCoreEditor } from "./LightCoreEditor";
 import { WorkspaceRecordPicker } from "./WorkspaceRecordPicker";
 import type { WorkspaceComparisonProps } from "./WorkspaceComparison";
@@ -37,6 +37,7 @@ type CheckingDraft = {
   unsupported?: string;
   material_options?: AuthoringBridge;
   material_notice?: string;
+  sample?: NonNullable<AuthoringBridge["samples"]>[number];
   calculation?: CalculationOptions;
   calculation_quotes?: Partial<Record<CalculationQuote, string>> | null;
   calculation_suggestions?: {kind: string; quote: string}[];
@@ -54,7 +55,31 @@ function confirmedAspectIds(draft: CheckingDraft | undefined) {
   return answer?.key === "C1" ? answer.aspects.map(aspect => aspect.id) : [];
 }
 
-function Configuration({ draft, disabled, onMaterial, setShape, action }: WorkspaceConfigurationProps) {
+function initialMaterialChoice(options?: AuthoringBridge, sample?: CheckingDraft["sample"]) {
+  const choice = options?.confirmation || options?.suggestions;
+  return choice && sample ? { ...choice, target: { ...choice.target, sample_version_ids: [sample.version_id] } } : choice;
+}
+
+function sampleReviewKey(choice: BridgeConfirmation) {
+  return lightSignature([choice.checkpoint_id, choice.target.source_id, choice.target.scope_proposal_hash,
+    choice.target.sample_version_ids, choice.reference_scope, choice.material_selection]);
+}
+
+function materialError(reason: unknown) {
+  if (!(reason instanceof ApiRequestError) || reason.status < 400 || reason.status >= 500) return bridgeError(reason);
+  if (reason.error_code === "workspace_sample_unavailable") return "这份样例已无法查看，请重新选择。";
+  if (reason.error_code === "workspace_revision_conflict") return "草稿已在其他页面修改，请刷新后重新核对。";
+  if (reason.error_code === "workspace_action_input_invalid") {
+    const fields = (reason.raw_detail as {fields?: string[]})?.fields || [];
+    if (fields.some(field => field === "confirmation.object_unit" || field.startsWith("confirmation.target."))) {
+      return "请重新核对检查范围、判断单位和所选样例。";
+    }
+    if (fields.includes("version_id")) return "样例选择无效，请重新选择。";
+  }
+  return bridgeError(reason, undefined, reason.message);
+}
+
+function Configuration({ draft, disabled, setShape, action }: WorkspaceConfigurationProps) {
   const saved = view(draft.workspace);
   const [groups, setGroups] = useState(saved?.groups || []);
   const [independent, setIndependent] = useState(saved?.independent === true);
@@ -64,9 +89,10 @@ function Configuration({ draft, disabled, onMaterial, setShape, action }: Worksp
   const [fileIds, setFileIds] = useState(saved?.file_ids || []);
   const [pickFiles, setPickFiles] = useState(false);
   const [retained, setRetained] = useState<string[]>(saved?.base && saved.calculation_quotes ? confirmedAspectIds(saved) : []);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ action: string; message: string }>();
   const [options, setOptions] = useState(saved?.material_options);
-  const [choice, setChoice] = useState(saved?.material_options?.confirmation || saved?.material_options?.suggestions);
+  const [choice, setChoice] = useState(() => initialMaterialChoice(saved?.material_options, saved?.sample));
+  const [reviewedSample, setReviewedSample] = useState<string>();
   const [attempted, setAttempted] = useState(false);
   const [operation, setOperation] = useState("");
   const [requirementsChanged, setRequirementsChanged] = useState(false);
@@ -88,8 +114,8 @@ function Configuration({ draft, disabled, onMaterial, setShape, action }: Worksp
     if (!description) { setChoice(undefined); setOptions(undefined); return; }
     setOptions(description);
     setChoice(current => current?.checkpoint_id === description.checkpoint_id
-      ? current : description.confirmation || description.suggestions);
-  }, [description]);
+      ? current : initialMaterialChoice(description, saved?.sample));
+  }, [description, saved?.sample]);
 
   if (!saved) return <p>保存工作说明后，再核对本次要求。</p>;
   if (saved.unsupported) return <p role="status" className="rounded-md bg-warning-bg p-3 text-warning-fg">{saved.unsupported}</p>;
@@ -99,6 +125,9 @@ function Configuration({ draft, disabled, onMaterial, setShape, action }: Worksp
   const aspects = questions.find(q => q.answer.key === "C1")?.answer;
   const labels = questions.find(q => q.answer.key === "C10")?.answer;
   const records = questions.find(q => q.answer.key === "C4")?.answer;
+  const reviewKey = choice && sampleReviewKey(choice);
+  const savedReviewKey = saved.ready && options?.confirmation && sampleReviewKey(options.confirmation);
+  const needsSampleReview = !!reviewKey && reviewedSample !== reviewKey && savedReviewKey !== reviewKey;
 
   function goToQuestion(key: string) {
     const target = document.getElementById(`workspace-question-${key}`);
@@ -122,10 +151,10 @@ function Configuration({ draft, disabled, onMaterial, setShape, action }: Worksp
   }
 
   async function request<T>(name: string, payload: Record<string, unknown> = {}) {
-    setError("");
+    setError(undefined);
     setOperation(name);
     try { return await action<T>(name, payload); }
-    catch (reason) { setError(bridgeError(reason)); throw reason; }
+    catch (reason) { setError({ action: name, message: materialError(reason) }); throw reason; }
     finally { setOperation(""); }
   }
 
@@ -135,7 +164,7 @@ function Configuration({ draft, disabled, onMaterial, setShape, action }: Worksp
       if (result) setOptions(result);
       return null;
     } catch (reason) {
-      return bridgeError(reason);
+      return materialError(reason);
     }
   }
 
@@ -245,7 +274,7 @@ function Configuration({ draft, disabled, onMaterial, setShape, action }: Worksp
         setShape({ pending_confirmation: true });
       }} />}
     {saved.material_notice && <p role="status">{saved.material_notice}</p>}
-    {error && <p role="alert" className="text-danger-fg">{error}</p>}
+    {error && (!options || !choice || error.action === "save_requirements") && <p role="alert" className="text-danger-fg">{error.message}</p>}
     {saved.calculation && <CalculationConfiguration options={saved.calculation}
       aspects={aspects?.key === 'C1' ? aspects.aspects : []}
       labels={labels?.key === 'C10' ? labels.labels : []} disabled={disabled}
@@ -268,9 +297,10 @@ function Configuration({ draft, disabled, onMaterial, setShape, action }: Worksp
       }}/>}
     {options && choice && <section className="space-y-3" aria-label="核对试跑材料">
       <h3 className="text-lg font-semibold">需要查看哪些病历内容</h3>
-      <BridgeGeneratePanel draftId={draft.form_draft_id} data={options} value={choice} disabled={disabled}
-        attempted={attempted} onChange={changeChoice} workspaceMode
-        onSample={sample => onMaterial({ id: sample.encounterId, revision: sample.versionId, label: sample.label })}
+      <BridgeGeneratePanel draftId={draft.form_draft_id} data={saved.sample ? { ...options, samples: [saved.sample] } : options}
+        value={choice} disabled={disabled} attempted={attempted} onChange={changeChoice} workspaceMode
+        needsSampleReview={needsSampleReview}
+        onSample={async sample => { await request("select_sample", { version_id: sample.versionId }); }}
         onEditTarget={() => document.getElementById("workspace-question-C2")?.scrollIntoView()}
         onEditWords={() => document.getElementById("workspace-question-C10")?.scrollIntoView()}
         onSuggestTarget={async () => { await suggest("suggest_scope", options.target_source_preference
@@ -278,9 +308,12 @@ function Configuration({ draft, disabled, onMaterial, setShape, action }: Worksp
         onManualTarget={(manual_scope: BridgeManualTargetScope) => suggest("suggest_scope", { manual_scope })}
         targetSuggesting={operation === "suggest_scope"}
         onSourcePreferenceChange={async source_id => {
-          const reset: BridgeConfirmation = { ...choice, target: { source_id, mode: null, exact_names: [], sample_version_ids: [] } };
+          const reset: BridgeConfirmation = { ...choice, object_unit: null,
+            target: { source_id, mode: null, exact_names: [], sample_version_ids: [] } };
           delete reset.material_selection;
-          if (!await suggest("choose_source", { source_id, confirmation: reset })) changeChoice(reset);
+          if (!await suggest("choose_source", { source_id, confirmation: reset })) {
+            changeChoice({ ...reset, target: { ...reset.target, sample_version_ids: saved.sample ? [saved.sample.version_id] : [] } });
+          }
         }}
         onSuggest={async () => { await suggest("suggest_references"); }} suggesting={operation === "suggest_references"}
         onSuggestMaterials={async () => { await suggest("suggest_materials", { confirmation: choice }); }}
@@ -289,6 +322,7 @@ function Configuration({ draft, disabled, onMaterial, setShape, action }: Worksp
         onPreview={async sample_version_id => {
           const result = await request<BridgePreview>("preview_scope", { sample_version_id, confirmation: choice });
           if (!result) throw new Error("样例无法查看");
+          setReviewedSample(sampleReviewKey(choice));
           const ref = result.scope_receipt_ref;
           if (ref) setChoice(current => current && ({ ...current, target: { ...current.target,
             scope_receipt_refs: { ...current.target.scope_receipt_refs,
@@ -298,9 +332,15 @@ function Configuration({ draft, disabled, onMaterial, setShape, action }: Worksp
         }} />
       <Button type="button" variant="outline" disabled={disabled} onClick={() => {
         setAttempted(true);
-        if (bridgeMissing(options, choice).length) return;
+        const [missing] = bridgeMissing(options, choice, needsSampleReview);
+        if (missing) {
+          setError({ action: "confirm_material", message: missing.message });
+          focusBridgeSection(missing.section);
+          return;
+        }
         void request("confirm_material", { confirmation: choice }).then(() => setShape(undefined)).catch(() => undefined);
-      }}>确认试跑材料</Button>
+      }} aria-describedby={error?.action === "confirm_material" ? "workspace-confirm-material-error" : undefined}>确认试跑材料</Button>
+      {error && error.action !== "save_requirements" && <p id="workspace-confirm-material-error" role="alert" className="text-danger-fg">{error.message}</p>}
     </section>}
   </div>;
 }

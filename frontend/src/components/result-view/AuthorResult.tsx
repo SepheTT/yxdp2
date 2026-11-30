@@ -34,6 +34,8 @@ function SourceChips({ ids, refs, selected, onSelect }: { ids: string[]; refs: R
   </span>;
 }
 
+const VISIBLE_ROW_SOURCES = 15;
+
 function EditNote({ mark }: { mark?: ResultEditMark | null }) {
   if (!mark) return null;
   const original = Array.isArray(mark.original) ? mark.original.join("、") : String(mark.original ?? "");
@@ -392,11 +394,23 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
         <table aria-label="整理结果" className="w-full border-collapse text-left text-sm">
           <thead><tr>{view.fields.map(field => <th className="border-b p-2" key={field.key}>{field.label}</th>)}
             <th className="border-b p-2">出处</th></tr></thead>
-          <tbody>{view.table_rows.map(row => <tr key={row.id} className="border-b align-top">
-            {view.fields.map(field => <td className="whitespace-pre-wrap break-words p-2" key={field.key}>{row.values[field.key]}</td>)}
-            <td className="p-2">{row.coverage_note || (row.state === "manual_required" ? "待人工核对" :
-              <SourceChips ids={row.sources.filter(id => view.refs[id])} refs={view.refs} selected={selected} onSelect={setSelected} />)}</td>
-          </tr>)}</tbody>
+          <tbody>{view.table_rows.map(row => {
+            const ids = row.sources.filter(id => view.refs[id]);
+            return <tr key={row.id} className="border-b align-top">
+              {view.fields.map(field => <td className="whitespace-pre-wrap break-words p-2" key={field.key}>
+                {row.values[field.key] ?? (row.state === "manual_required" ? "待人工核对" : null)}
+              </td>)}
+              <td className="p-2">
+                {row.coverage_note && <p>{row.coverage_note}</p>}
+                {row.citation_notes?.map(note => <p key={note} className="text-muted-foreground">{note}</p>)}
+                <SourceChips ids={ids.slice(0, VISIBLE_ROW_SOURCES)} refs={view.refs} selected={selected} onSelect={setSelected} />
+                {ids.length > VISIBLE_ROW_SOURCES && <details className="mt-1">
+                  <summary className="cursor-pointer text-primary">查看其余 {ids.length - VISIBLE_ROW_SOURCES} 条出处</summary>
+                  <SourceChips ids={ids.slice(VISIBLE_ROW_SOURCES)} refs={view.refs} selected={selected} onSelect={setSelected} />
+                </details>}
+              </td>
+            </tr>;
+          })}</tbody>
         </table>
       </div> : null}
       {!view.table_rows && view.fields.map(field => {

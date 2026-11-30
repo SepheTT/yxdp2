@@ -203,9 +203,11 @@ class FileTransportTests(unittest.TestCase):
             dict(cells={'整理项': '未知字段', '错误列': '第1段'}, citations=[claim]),
         ]}, version=self.version, shape=shape)
         rows = result['output_object']['units']
-        self.assertEqual([row['state'] for row in rows], ['verified', 'manual_required', 'blocked'])
+        self.assertEqual([row['state'] for row in rows], ['verified', 'verified', 'blocked'])
         self.assertEqual(rows[0]['cells'], {'item': '取原文', 'position': '1'})
-        self.assertEqual(rows[1]['reasons'], ['quote_not_unique_in_source'])
+        repeated, = rows[1]['citations']
+        self.assertTrue(repeated['repeated_in_source'])
+        self.assertEqual(repeated['start'], second['start'])
 
     def runtime(self, shape):
         version = dict(self.version, output_schema={'author_shape': shape})

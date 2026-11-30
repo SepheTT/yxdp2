@@ -105,11 +105,17 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
                                            independent=True, display_accepted=True))
         path.act('material_options', {})
         confirmation = self.scope(path, 'MEDICATION')
-        confirmation['target']['sample_version_ids'] = [record['version_id']]
+        path.act('select_sample', dict(version_id=record['version_id']))
+        restored = path.reload()
+        self.assertEqual(restored['adapter_view']['sample']['version_id'], record['version_id'])
+        self.assertFalse(restored['adapter_view']['ready'])
+        self.assertNotIn('primary', restored['materials'])
+        confirmation['target']['sample_version_ids'] = [restored['adapter_view']['sample']['version_id']]
         preview = path.act('preview_scope', dict(sample_version_id=record['version_id'], confirmation=confirmation))
         self.assertEqual(preview['object_count'], 2)
         path.act('confirm_material', dict(confirmation=confirmation))
         self.assertIs(path.workspace['adapter_view'].get('ready'), True)
+        self.assertNotIn('sample', path.workspace['adapter_view'])
         trial = path.trial(Responder(self.packet_answers(label, reason)))
         self.assertEqual(trial['status'], 'success', trial.get('error_text'))
         return path, record, trial
