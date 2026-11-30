@@ -326,6 +326,9 @@ def prepare(host, frozen, snapshot, authority, *, source_sets=None, selection_re
         materials.extend(refs)
         required = bool(check.get('references') or check.get('references') is None and frozen['references'])
         gaps.extend(dict(check_id=check['check_id'], code=g, delivery_required=required) for g in missing)
+    from app.services import reference_lookup
+    lookup_materials, lookup_gaps, lookup_coverage = reference_lookup.prepare(host, frozen, snapshot, read_rows_by_id, authority)
+    materials.extend(lookup_materials)
     for rule in frozen['local_rules']:
         materials.append(dict(kind='local_rule', text=rule['text'], rule_id=rule['rule_id'],
             source_locator=rule['source_locator'], check_ids=rule['check_ids'], object_ids=[]))
@@ -387,6 +390,7 @@ def prepare(host, frozen, snapshot, authority, *, source_sets=None, selection_re
                     'packet_reference_scope_reconfirmation_required')]
             affected.extend(dict(code='packet_fixed_calculation_incomplete', reason=reason)
                             for reason in fixed_gaps.get(key, ()))
+            affected.extend(deepcopy(g) for g in lookup_gaps if g['pair'] == [obj['object_id'], cid])
             if affected:
                 pair_input_gaps.append(dict(object_id=obj['object_id'], check_id=cid, gaps=deepcopy(affected)))
             if not binding['complete'] or not record_input.source_enumeration['complete']:
@@ -397,6 +401,9 @@ def prepare(host, frozen, snapshot, authority, *, source_sets=None, selection_re
         source_sets=source_set_coverage, originals=original_coverage, preparation_complete=not gaps, gaps=gaps)
     if selection_result is not None:
         coverage['background_selection'] = deepcopy(selection_result)
+    if lookup_coverage:
+        coverage['reference_lookups'] = lookup_coverage
+        coverage['reference_lookup_request_version'] = reference_lookup.GAP_REQUEST_VERSION
     result = dict(materials=unique, scope=scope, host_pairs=host_pairs, pair_input_gaps=pair_input_gaps,
         calculations=calculations, coverage=coverage, required_sources=required_sources,
         narrative_sources=narrative_sources, narrative_columns=columns)
@@ -827,6 +834,9 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
             continue
         if material['kind'] == 'calculation' and material['object_ids'] and not set(object_ids).intersection(material['object_ids']):
             continue
+        # Per-object standards (reference lookups) reach only their own objects' pages.
+        if material['kind'] == 'reference' and material['object_ids'] and not set(object_ids).intersection(material['object_ids']):
+            continue
         if material['kind'] == 'fixed_calculation' and not any(
                 oid in material['object_ids'] and cid in material['check_ids'] for oid, cid in pairs):
             continue
@@ -926,6 +936,17 @@ def request(frozen, snapshot, preparation, pairs, *, round_index=0, page_key=Non
             for check in target['checks']:
                 check['instruction'] = _author_link(check['instruction'], mapping, check['check_id'])
     coverage = preparation['coverage']
+    if coverage.get('reference_lookup_request_version'):
+        from app.services.reference_lookup import GAP_REQUEST_VERSION, gap_notes
+
+        if coverage['reference_lookup_request_version'] != GAP_REQUEST_VERSION:
+            raise ItemIdentityError('reference_lookup_request_version_invalid')
+        notes = gap_notes(coverage['reference_lookups'])
+        for target in target_data:
+            for check in target['checks']:
+                if gaps := notes.get((target['object_id'], check['check_id'])):
+                    check['reference_gaps'] = [{key: value for key, value in gap.items() if key != 'review_entry'}
+                                               for gap in gaps]
     model_coverage = dict(preparation_complete=coverage.get('preparation_complete'), gaps=deepcopy(coverage.get('gaps', [])),
         source_enumeration={k:deepcopy(v) for k,v in (coverage.get('source_enumeration') or {}).items() if k in ('complete', 'counts')},
         columns=deepcopy(coverage.get('columns', [])))
@@ -1186,6 +1207,8 @@ def pages(frozen, snapshot, preparation, *, input_cap, token_counter=None, check
                 reasons = input_gaps[oid,cid]['gaps']
                 code = ('packet_reference_scope_reconfirmation_required' if any(
                     g.get('code') == 'packet_reference_scope_reconfirmation_required' for g in reasons)
+                    else 'reference_lookup_unavailable' if all(
+                        g.get('code') == 'reference_lookup_unavailable' for g in reasons)
                     else 'packet_fixed_calculation_incomplete' if any(
                         g.get('code') == 'packet_fixed_calculation_incomplete' for g in reasons)
                     else 'material_preparation_incomplete')

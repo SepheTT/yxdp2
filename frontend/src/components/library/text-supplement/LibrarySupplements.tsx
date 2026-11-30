@@ -1,4 +1,5 @@
 "use client";
+import { ReferenceSourceContext } from "../ReferenceSourceContext";
 import {
   createContext,
   useCallback,
@@ -44,6 +45,7 @@ export function LibrarySupplements({
   children: ReactNode;
   onChanged?: () => void;
 }) {
+  const referenceSource = useContext(ReferenceSourceContext);
   const [listing, setListing] = useState<SupplementListing | null>(null),
     [enabled, setEnabled] = useState(true),
     [traces, setTraces] = useState<Record<number, SupplementTrace>>({}),
@@ -56,11 +58,11 @@ export function LibrarySupplements({
   const requests = useRef(new Set<number>());
   const load = useCallback(() => {
     if (file.doc_id)
-      void listTextSupplements(file.doc_id)
+      void listTextSupplements(file.doc_id, undefined, referenceSource)
         .then(async (r) => {
           let cursor = r.next_cursor;
           while (cursor) {
-            const next = await listTextSupplements(file.doc_id!, cursor);
+            const next = await listTextSupplements(file.doc_id!, cursor, referenceSource);
             r = { ...r, items: [...r.items, ...next.items] };
             cursor = next.next_cursor;
           }
@@ -69,7 +71,7 @@ export function LibrarySupplements({
           setTraces({});
         })
         .catch((e) => setError(e.message));
-  }, [file.doc_id]);
+  }, [file.doc_id, referenceSource]);
   useEffect(load, [load]);
   const openEditor = (p: number, u?: string, intent?: "correct" | "gap") => {
     setMode(intent);
@@ -81,14 +83,14 @@ export function LibrarySupplements({
     (p: number) => {
       if (!enabled || !listing || !file.doc_id || requests.current.has(p)) return;
       requests.current.add(p);
-      void getSupplementTrace(file.doc_id, p, listing.expected_active_pair)
+      void getSupplementTrace(file.doc_id, p, listing.expected_active_pair, referenceSource)
         .then((r) => setTraces((old) => ({ ...old, [p]: r })))
         .catch((e) => {
           requests.current.delete(p);
           setError(e.message);
         });
     },
-    [listing, enabled, file.doc_id],
+    [listing, enabled, file.doc_id, referenceSource],
   );
   return (
     <C.Provider
@@ -242,6 +244,7 @@ export function SupplementText({ page, unit, text }: { page: number; unit: strin
   return <>{parts}</>;
 }
 export function LibraryPreviewSupplements({ docId, onJump }: { docId: string; onJump: (page: number) => void }) {
+  const referenceSource = useContext(ReferenceSourceContext);
   const [trace, setTrace] = useState<SupplementTrace | null>(null);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -252,9 +255,9 @@ export function LibraryPreviewSupplements({ docId, onJump }: { docId: string; on
     setError("");
     void (async () => {
       try {
-        const listing = await listTextSupplements(docId);
+        const listing = await listTextSupplements(docId, undefined, referenceSource);
         if (!live) return;
-        const result = await getSupplementTrace(docId, 0, listing.expected_active_pair);
+        const result = await getSupplementTrace(docId, 0, listing.expected_active_pair, referenceSource);
         if (live) setTrace(result);
       } catch (failure) {
         if (live) setError((failure as { status?: number })?.status === 403
@@ -263,7 +266,7 @@ export function LibraryPreviewSupplements({ docId, onJump }: { docId: string; on
       }
     })();
     return () => { live = false; };
-  }, [docId, retry]);
+  }, [docId, retry, referenceSource]);
 
   if (!error && !trace?.items.length) return null;
 
@@ -319,17 +322,18 @@ function EditableSupplementAttention({
   onChanged: () => void;
   children?: ReactNode;
 }) {
+  const referenceSource = useContext(ReferenceSourceContext);
   const [listing, setListing] = useState<SupplementListing | null>(null),
     [open, setOpen] = useState(false),
     [page, setPage] = useState(1);
   const load = useCallback(() => {
     if (file.doc_id && file.active_parse_run_id)
-      void listTextSupplements(file.doc_id)
+      void listTextSupplements(file.doc_id, undefined, referenceSource)
         .then(async (listing) => {
           let items = listing.items,
             cursor = listing.next_cursor;
           while (cursor) {
-            const next = await listTextSupplements(file.doc_id!, cursor);
+            const next = await listTextSupplements(file.doc_id!, cursor, referenceSource);
             items = [...items, ...next.items];
             cursor = next.next_cursor;
           }

@@ -96,7 +96,7 @@ def parse_input(conn, version, inputs, *, user_id, input_files=None, case_id=Non
     from app.services.packet_v2_contract import enabled as packet_v2_enabled, freeze_route
     if packet_v2_enabled(version):
         from app.services.per_check_packet_contract import object_value, validate_packet_declaration
-        validate_packet_declaration(version)
+        validate_packet_declaration(version, validate_lookup_declarations=False)
         freeze_route(conn, object_value(version, 'skill_config')['packet_runtime'], version=version)
     else:
         from app.services.patient_record_models import resolve_skill_run_model

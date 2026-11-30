@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useLibrarySearch } from "@/hooks/use-library-search";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { ReferenceSourceContext } from "@/components/library/ReferenceSourceContext";
 import {
   DRUG_IDENTITY_FIELDS,
   currentIdentityCard,
@@ -65,6 +66,7 @@ export function DocumentVersionDrawer({
   /** Page-level refresh that keeps this file selected. */
   onChanged?: () => void;
 }) {
+  const referenceSource = useContext(ReferenceSourceContext);
   const [reason, setReason] = useState("");
   const [target, setTarget] = useState<{ fileId: string; view: DocumentIdentityView } | null>(null);
   const targetView = target?.view;
@@ -118,7 +120,7 @@ export function DocumentVersionDrawer({
     setError("");
     setTarget(null);
     try {
-      const detail = await getDocumentIdentity(fileId);
+      const detail = await getDocumentIdentity(fileId, referenceSource);
       if (request === targetRequest.current) setTarget({ fileId, view: detail });
     } catch (e) {
       if (request === targetRequest.current) setError(e instanceof Error ? e.message : "另一份文件加载失败");
@@ -127,7 +129,7 @@ export function DocumentVersionDrawer({
 
   async function refreshSourceRevision() {
     try {
-      const current = await getDocumentIdentity(fileId);
+      const current = await getDocumentIdentity(fileId, referenceSource);
       onApply(fileId, current);
       setRevisionNeedsRefresh(false);
       onChanged?.();
@@ -148,7 +150,7 @@ export function DocumentVersionDrawer({
         operation_id: crypto.randomUUID(),
         reason,
         ...(action !== "exclude" && target ? { target_file_id: target.fileId, target_revision: target.view.revision } : {}),
-      });
+      }, referenceSource);
       onApply(fileId, result);
       setTarget(null);
       onChanged?.();
@@ -195,7 +197,7 @@ export function DocumentVersionDrawer({
                 <p className="text-xs text-muted-foreground">
                   已被新版替代；以前的回答引用仍指向这份原文。
                   {view.replacement_file_id ? (
-                    <a className="ml-1 text-primary underline" href={`/library?file_id=${encodeURIComponent(view.replacement_file_id)}`}>查看新版</a>
+                    <a className="ml-1 text-primary underline" href={`/library?file_id=${encodeURIComponent(view.replacement_file_id)}${referenceSource ? "&reference_source=1" : ""}`}>查看新版</a>
                   ) : null}
                 </p>
               ) : null}

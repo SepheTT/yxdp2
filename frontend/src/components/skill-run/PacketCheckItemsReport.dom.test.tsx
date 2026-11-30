@@ -22,6 +22,28 @@ function value(items: CheckItem[]): CheckItemsReportValue {
     resolved_pairs:items.length - incomplete, uncompleted_pairs:incomplete, host_missing_pairs:0}};
 }
 
+test('workspace trial keeps a normal result with an incomplete reference openable', () => {
+  const {checkingWorkspaceUi} = require('@/components/skill-studio/authoring-v3/checking-workspace-ui') as
+    typeof import('@/components/skill-studio/authoring-v3/checking-workspace-ui');
+  const {detail: savedTrial} = require('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support') as
+    typeof import('@/components/skill-studio/authoring-v3/bridge-fixtures.test-support');
+  const trial = savedTrial('success');
+  const normal = [item(1, 'no_concern'), item(2, 'no_concern')];
+  const result = value(normal);
+  const notice = '参考章节乙未取得，需要核对。';
+  const href = '/library?file_id=reference&reference_source=1';
+  result.preparation_coverage = {reference_lookups: [{id: 'lookup', adapter: 'synthetic', check_ids: ['check-a'], sections: ['章节甲', '章节乙'],
+    identities: [{state: 'found', object_ids: [normal[0].object_id],
+      sections_missing: ['章节乙'], notice, review_entry: {label: '核对参考资料', href}}]}]};
+  render(<>{checkingWorkspaceUi.renderResult({...trial, workspace_result: result})}</>);
+  assert.ok(screen.getByText('正常 2 项'));
+  assert.equal(matrix().queryByRole('rowheader', {name: '记录2'}), null);
+  pick(/记录1.*未见问题.*参考资料待核对/);
+  assert.ok(detail().getByText(notice));
+  assert.equal(detail().getByRole('link', {name: '核对参考资料'}).getAttribute('href'), href);
+  assert.ok(detail().getByText(normal[0].reason));
+});
+
 test('opens the verified operand excerpt from the calculation result', () => {
   const row = item(1, 'issue');
   row.basis = [{...row.basis[0], role:'calculation', wire_ref:'E0099', quote:'',
@@ -769,4 +791,36 @@ test('walkthrough F7: counted cells say their status and hidden all-clear object
   assert.equal(matrix().queryByText('—'), null);
   assert.ok(screen.getByText('另有 1 个对象各方面都是未见问题或不涉及，只计数，没有列在表中。'));
   assert.match(screen.getByText(/检查范围/).parentElement?.textContent || '', /2 个对象/);
+});
+test('package standards show their entry and section, and an unavailable lookup gives the adapter wording and entry', () => {
+  const found = item(1, 'issue');
+  found.basis = [...found.basis, {...found.basis[0], role:'reference_original', source_ref:'pkg', wire_ref:'E0002', document_name:'',
+    quote:'每组限价 10 元', reference_lookup:{adapter:'charge-catalog', title:'收费目录 · 静脉输液', section:'限价', level_text:'名称一致'}}];
+  const blocked = {...item(2, 'not_checked'), gap_reasons:['reference_lookup_unavailable']};
+  const report = {...value([found, blocked]), preparation_coverage:{reference_lookups:[{id:'l', adapter:'charge-catalog', check_ids:['check-a'],
+    sections:['限价'], identities:[{object_ids:['object-2'], state:'unavailable' as const, sections_missing:['限价'],
+      notice:'参考表里没有找到这一项；不能据此认定没有相关规定。', review_entry:{label:'去参考表核对', href:'/synthetic?q=x'}}]}]}};
+  render(<CheckItemsReport report={report}/>);
+  assert.ok(screen.getAllByRole('button', {name:'收费目录 · 静脉输液 · 限价'}).length);
+  pick(/记录2/);
+  assert.ok(detail().getByText(/参考表里没有找到这一项/));
+  assert.equal(detail().getByRole('link', {name:'去参考表核对'}).getAttribute('href'), '/synthetic?q=x');
+  assert.ok(detail().getByText('这一项只用数据包里查到的原文作标准，这次没有查到可用的条目，所以没有判断。'));
+});
+
+test('a partially delivered lookup shows each missing section and its review link on the matching item', () => {
+  const report = {...value([item(1, 'issue'), item(2, 'issue')]), preparation_coverage:{reference_lookups:[{
+    id:'l', adapter:'drug-label', check_ids:['check-a'], sections:['适应症', '用法用量', '禁忌'], identities:[{
+      object_ids:['object-2'], state:'found' as const, sections_delivered:['适应症'],
+      sections_missing:['用法用量', '禁忌'], sections_incomplete:['用法用量'],
+      notice:'章节未完整送达：用法用量。未取得章节：禁忌。',
+      review_entry:{label:'去说明书库核对', href:'/library?label_action=search&q=synthetic'},
+    }],
+  }]}};
+  render(<CheckItemsReport report={report}/>);
+  pick(/记录1/);
+  assert.equal(detail().queryByText(/章节未完整送达/), null);
+  pick(/记录2/);
+  assert.ok(detail().getByText(/章节未完整送达：用法用量。未取得章节：禁忌。/));
+  assert.equal(detail().getByRole('link', {name:'去说明书库核对'}).getAttribute('href'), '/library?label_action=search&q=synthetic');
 });

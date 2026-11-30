@@ -875,6 +875,9 @@ def _audience_result_view(value, *, technical, reader):
     if not isinstance(value, dict):
         return value
     if reader and value.get('object_id') and value.get('check_id') and value.get('adoption_status'):
+        from app.services.reference_lookup import reader_item
+
+        value = reader_item(value)
         value = {key: item for key, item in value.items() if key != 'prior_answers'}
         if value['adoption_status'] == 'rejected' and value.get('rejected_citations'):
             # The draft can repeat a hard-blocked claim outside the citation object.
@@ -885,7 +888,10 @@ def _audience_result_view(value, *, technical, reader):
                          evidence_warnings=[{k: warning[k] for k in ('code', 'ref') if k in warning}
                                             for warning in value.get('evidence_warnings') or []])
     cleaned = {k: _audience_result_view(v, technical=technical, reader=reader) for k, v in value.items()
-               if technical or k not in _DIAGNOSTIC_FIELDS}
+               if (technical or k not in _DIAGNOSTIC_FIELDS) and (not reader or k != 'reference_lookups')}
+    if reader and isinstance(value.get('reference_lookups'), list):
+        from app.services.reference_lookup import public_coverage
+        cleaned['reference_lookups'] = public_coverage(value['reference_lookups'])
     if technical:
         return cleaned
     saved_coverage = value.get('coverage_snapshot')
@@ -961,6 +967,8 @@ def workspace_packet_view(preview):
         public['coverage_snapshot']['packet_v2'] = {k: packet[k] for k in ('answer_contract',) if k in packet}
     preparation = view.get('preparation_coverage') or {}
     visible_preparation = {}
+    if preparation.get('reference_lookups'):
+        visible_preparation['reference_lookups'] = preparation['reference_lookups']
     if fixed := preparation.get('fixed_calculation'):
         visible_preparation['fixed_calculation'] = fixed
     if (preparation.get('narrative') or {}).get('counts', {}).get('rejected') is not None:

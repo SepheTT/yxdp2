@@ -76,6 +76,7 @@ export default function LibraryPage() {
   // Name of the selected directory node, reported by FolderTree.
   const [folderLabel, setFolderLabel] = useState("");
   const [selectedFile, setSelectedFileState] = useState<LibraryFile | null>(null);
+  const [selectedReferenceSource, setSelectedReferenceSource] = useState(false);
   const selectedDetailRequest = useRef(0);
   const [selectedDocumentProjection, setSelectedDocumentProjection] = useState<LibraryDocumentProjection | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -110,10 +111,11 @@ export default function LibraryPage() {
    * `setSelectedFileState` is used directly only where the *same* file's detail
    * is refreshed, which does not change the selected id.
    */
-  const selectFile = useCallback((next: LibraryFile | null) => {
+  const selectFile = useCallback((next: LibraryFile | null, referenceSource = false) => {
     selectedDetailRequest.current += 1;
     selectedFileIdRef.current = next?.file_id ?? null;
     setSelectedFileState(next);
+    setSelectedReferenceSource(referenceSource);
     setSelectedDocumentProjection(null);
   }, []);
   // Unfinished-task counts, delivered by the *same* projection response the file
@@ -156,7 +158,8 @@ export default function LibraryPage() {
     if (!fileId) return;
     let cancelled = false;
     const request = ++fileEntryRequest.current;
-    void getLibraryFile(fileId, { includeTextSupplementSummary: isAdmin })
+    const referenceSource = params.get("reference_source") === "1";
+    void getLibraryFile(fileId, { includeTextSupplementSummary: isAdmin, ...(referenceSource && { referenceSource }) })
       .then((detail) => {
         if (cancelled || request !== fileEntryRequest.current) return;
         setFileEntryNotice("");
@@ -168,7 +171,7 @@ export default function LibraryPage() {
         setSelectedScope(
           category === "system_knowledge_base" ? "system" : category === "my_files" ? "user" : null,
         );
-        selectFile(detail);
+        selectFile(detail, referenceSource);
         if (detail.owner_user_id !== getUserId() && category !== "system_knowledge_base") {
           setFileEntryNotice(
             "已打开搜索命中的可读文件。该文件由他人上传，不在你的个人文件列表中。",
@@ -270,7 +273,7 @@ export default function LibraryPage() {
     const requestedProjection = selectedFile?.active_retrieval_projection_id;
     const request = ++selectedDetailRequest.current;
     let cancelled = false;
-    void getLibraryFile(fileId, { includeTextSupplementSummary: isAdmin })
+    void getLibraryFile(fileId, { includeTextSupplementSummary: isAdmin, referenceSource: selectedReferenceSource })
       .then((detail) => {
         if (cancelled || selectedDetailRequest.current !== request) return;
         // Same file, fuller record: the selected id does not change.
@@ -285,7 +288,7 @@ export default function LibraryPage() {
     return () => {
       cancelled = true;
     };
-  }, [selectedFile?.file_id, selectedFile?.active_parse_run_id, selectedFile?.active_retrieval_projection_id, isAdmin]);
+  }, [selectedFile?.file_id, selectedFile?.active_parse_run_id, selectedFile?.active_retrieval_projection_id, isAdmin, selectedReferenceSource]);
 
   function handleOpenDocumentKnowledge(
     action: DocumentKnowledgeFileAction,
@@ -435,7 +438,7 @@ export default function LibraryPage() {
     setRefreshKey((k) => k + 1);
     const fileId = selectedFileIdRef.current;
     if (!fileId) return;
-    void getLibraryFile(fileId, { includeTextSupplementSummary: isAdmin })
+    void getLibraryFile(fileId, { includeTextSupplementSummary: isAdmin, referenceSource: selectedReferenceSource })
       .then((detail) => {
         if (selectedFileIdRef.current !== fileId || selectedDetailRequest.current !== request) return;
         setSelectedFileState((current) => (current?.file_id === fileId ? detail : current));
@@ -443,7 +446,7 @@ export default function LibraryPage() {
       .catch(() => {
         // Keep the current record; the list refresh still shows the change.
       });
-  }, [isAdmin]);
+  }, [isAdmin, selectedReferenceSource]);
 
   // Upload is enabled when a scope or folder is selected,
   // but not for foreign personal folders (user scope where owner != current user)
@@ -480,6 +483,7 @@ export default function LibraryPage() {
   const detailPanel = selectedFile ? (
     <FileDetailPanel
       file={selectedFile}
+      referenceSource={selectedReferenceSource}
       category={activeCategory}
       inSheet
       onClose={() => selectFile(null)}

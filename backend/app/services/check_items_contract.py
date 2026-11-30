@@ -595,7 +595,7 @@ def validate_saved(report, *, snapshot=None):
     return report
 
 
-def authorize_source(source, ref, *, registry, run_id, context, conn, delivery):
+def authorize_source(source, ref, *, registry, run_id, context, conn, delivery, require_package_pin=False):
     from app.services.patient_record_result_contract import _record_ref
     kind=source.get('source_kind')
     if kind == 'skill_rule':
@@ -645,8 +645,13 @@ def authorize_source(source, ref, *, registry, run_id, context, conn, delivery):
             raise ItemIdentityError('check_items_reference_identity_invalid')
         from app.services.tool_runtime.reference_data_tools import REFERENCE_DATA_TOOLS, receipt_current
         if source.get('channel') in REFERENCE_DATA_TOOLS:
-            # Package text is not a KB document: it stays citable while the same version is installed.
-            return None if receipt_current(receipt) else 'check_items_reference_access_or_content_changed'
+            # Declared lookup windows bind the package content, including same-version replacements.
+            current = receipt_current(receipt, require_package_pin=True) if require_package_pin else receipt_current(receipt)
+            return None if current else 'check_items_reference_access_or_content_changed'
+        from app.services import reference_lookup
+        if source.get('channel') == reference_lookup.CHANNEL:
+            # Declared reference packages: the minting adapter owns currency.
+            return None if reference_lookup.receipt_current(receipt) else 'check_items_reference_access_or_content_changed'
         if source.get('channel') == 'read_skill_rules':
             from app.services.skill_rule_basis_service import SKILL_RULE_BASES
             if context.get('skill_rule_basis') in SKILL_RULE_BASES:

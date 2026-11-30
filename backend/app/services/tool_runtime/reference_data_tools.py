@@ -193,11 +193,20 @@ def label_package():
     return package, [] if package is not None else ['label_package_unavailable']
 
 
-def package_sections(package, product, sections, registry, *, exact_approval=False, allow_variants=False):
+def package_identity(package):
+    from app.services.check_items_contract import digest
+    return dict(package_version=package.version, sqlite_sha256=package.sqlite_sha256,
+                manifest_hash=digest(json.loads(package._cache_key[1])))
+
+
+def package_sections(package, product, sections, registry, *, exact_approval=False, allow_variants=False,
+                     package_pin=None):
     """Package fallback shared by the generic tool and record reference reads."""
     from app.services import label_library
     found = package.find(product, sections, **({'exact_approval': True} if exact_approval else {}),
                          **({'allow_variants': True} if allow_variants else {}))
+    from app.services.check_items_contract import digest
+    document_prefix = f'label-pin:{digest(package_pin)}' if package_pin is not None else f'label:{package.version}'
     results = []
     for hit in found['results']:
         label_id = hit['locator']['label_id']
@@ -208,7 +217,7 @@ def package_sections(package, product, sections, registry, *, exact_approval=Fal
             tail_readable=False, page_no=None, provider='package', source=LABEL_PACKAGE_SOURCE,
             locator=hit['locator'],
             match_level=label_library.LEVEL_LABEL[hit['locator']['level']],
-            source_ref=_mint(registry, document_id=f'label:{package.version}:{label_id}',
+            source_ref=_mint(registry, document_id=f'{document_prefix}:{label_id}',
                 document_name=title, chunk_id=f"{label_id}#{hit['section']}", text=text,
                 channel=DRUG_LABEL_TOOL)))
         if hit['locator']['level'] in label_library.VARIANT_LEVELS:
@@ -216,7 +225,7 @@ def package_sections(package, product, sections, registry, *, exact_approval=Fal
     return results, list(found['reason_codes'])
 
 
-def label_fallback(hospital, product, sections, registry):
+def label_fallback(hospital, product, sections, registry, *, bind_package=False):
     """Keep original windows; fill only pinned, OCR-affected hospital sections."""
     from app.services.label_library import section_aliases
     from app.services.label_package_fallback import ocr_notices, package_query, PRODUCT_CONFIRMATION_NOTICE
@@ -231,14 +240,16 @@ def label_fallback(hospital, product, sections, registry):
     notices = ocr_notices(hospital, sections)
     if has_hospital:
         reasons.extend('label_section_missing:' + s for s in missing)
-    fallback, package = [], None
+    fallback, package, package_pin = [], None, None
     query = package_query(hospital, product, sections, allow_unmatched=bool(missing))
     if query:
         query_product, query_sections, exact = query
         package, package_reasons = label_package()
         if package is not None:
+            if bind_package:
+                package_pin = package_identity(package)
             fallback, package_reasons = package_sections(package, query_product, query_sections, registry,
-                                                         exact_approval=exact)
+                                                         exact_approval=exact, package_pin=package_pin)
         if exact:
             for hit in fallback:
                 section = hit['section_name']
@@ -248,10 +259,11 @@ def label_fallback(hospital, product, sections, registry):
     return dict(results=[*results, *fallback], reason_codes=list(dict.fromkeys(reasons)),
                 **({'notice': PRODUCT_CONFIRMATION_NOTICE} if 'needs_product_confirmation' in reasons else {}),
                 **({'package_version': package.version} if package is not None else {}),
+                **({'package_pin': package_pin} if package_pin is not None else {}),
                 **({'ocr_notices': list(notices.values())} if notices else {}))
 
 
-def label_sections(args, registry, *, conn=None, run_id=None, actor=None):
+def label_sections(args, registry, *, conn=None, run_id=None, actor=None, bind_package=False):
     from app.services import label_library
     requested = list(dict.fromkeys(args.get('sections') or label_library.QA_DEFAULT_SECTIONS))
     sections = requested[:MAX_SECTIONS]
@@ -262,7 +274,7 @@ def label_sections(args, registry, *, conn=None, run_id=None, actor=None):
         from app.services.material_blocks.label_sections import LabelReader
         hospital = LabelReader(conn, run_id, actor, registry).read_product(product, sections)
         hospital['results'] = [dict(hit, provider='hospital', source='本院说明书') for hit in hospital['results']]
-    answer = label_fallback(hospital, product, sections, registry)
+    answer = label_fallback(hospital, product, sections, registry, bind_package=bind_package)
     from app.services.runtime_limit_visibility import safe_hit as limit_hit
     entries=[]
     if len(requested)>len(sections):
@@ -282,8 +294,8 @@ def label_sections(args, registry, *, conn=None, run_id=None, actor=None):
     return dict(ok=True, **answer, selection=hospital['selection'], limit_hits=entries)
 
 
-def receipt_current(receipt):
-    """A reference-data citation holds only while its package version is still installed."""
+def receipt_current(receipt, *, require_package_pin=False):
+    """Verify pinned lookup receipts against the currently installed package."""
     from app.services import label_library
     kind, _, rest = receipt.document_id.partition(':')
     try:
@@ -291,7 +303,11 @@ def receipt_current(receipt):
             path = os.environ.get('CHECK_RUNNER_DDI_PACKAGE')
             manifest = json.loads((Path(path) / 'manifest.json').read_text(encoding='utf-8')) if path else {}
             return manifest.get('package_version') == rest
-        if kind == 'label':
+        if kind == 'label-pin':
+            from app.services.check_items_contract import digest
+            package = label_library.load()
+            return package is not None and rest.partition(':')[0] == digest(package_identity(package))
+        if kind == 'label' and not require_package_pin:
             package = label_library.load()
             return package is not None and rest.startswith(package.version + ':')
     except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):

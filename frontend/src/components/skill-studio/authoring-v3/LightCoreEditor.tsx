@@ -1,7 +1,7 @@
 "use client";
 import {Plus, Trash2} from 'lucide-react';
 import {Button} from '@/components/ui/button';
-import {blankBasis, blankGap, coreCopy, joinAspectNamesForDisplay, naMeanings, renderGap, type Aspect, type Basis, type CoreAnswer, type CoreKey, type GapRule, type MethodReference} from '@/lib/authoring-light';
+import {blankBasis, blankGap, coreCopy, joinAspectNamesForDisplay, naMeanings, renderGap, type Aspect, type Basis, type CoreAnswer, type CoreKey, type GapRule, type MethodReference, type ReferencePackage} from '@/lib/authoring-light';
 import {AspectCopy} from './AspectCopy';
 
 export function LightText({label,value,onChange,optional=false,help,area=true,id,invalid=false,errorId,placeholder,autoFocus=false}: {
@@ -36,9 +36,10 @@ function GapEditor({value,onChange,labels,confirmedScopes,onGo,prefix}: {value:G
     {value.mode==='other'&&<LightText label="写下具体处理办法" value={value.condition} onChange={condition=>update({condition})}/>}</div>;
 }
 
-export function LightCoreEditor({answer,onChange,aspects,labels,files,confirmedScopes,onGo,onSources,onAdded,invalidFields=[],errorId,plainRecordSources=false}: {
+export function LightCoreEditor({answer,onChange,aspects,labels,files,confirmedScopes,onGo,onSources,onAdded,invalidFields=[],errorId,plainRecordSources=false,packages=[]}: {
   answer:CoreAnswer;onChange:(a:CoreAnswer)=>void;aspects:Aspect[];labels:{id:string;word:string}[];files:MethodReference[];
   confirmedScopes:CoreKey[];onGo:(key:CoreKey)=>void;onSources:()=>void;onAdded:(id:string)=>void;invalidFields?:string[];errorId:string;plainRecordSources?:boolean;
+  packages?:ReferencePackage[];
 }) {
   const a=answer;
   function field(field:string){return {id:'light-'+a.key+'-'+field,invalid:invalidFields.includes(field),errorId};}
@@ -54,23 +55,31 @@ export function LightCoreEditor({answer,onChange,aspects,labels,files,confirmedS
   if(a.key==='C3'){
     const set=(id:string,value:Basis)=>onChange({...a,standards:a.standards.some(s=>s.aspect_id===id)?a.standards.map(s=>s.aspect_id===id?value:s):[...a.standards,value]});
     const usable=(s:Basis)=>s.mode==='reference'?!!s.file_ids.length&&s.file_ids.every(id=>files.some(f=>f.file_id===id)):!!s.mode&&!!s.method.trim();
+    const packageMode:[string,string][]=packages.length?[["package",packages.length===1?packages[0].mode_label:'按名称查参考数据包']]:[];
     return <><p className="bl-callout">选定资料即可，不需要逐条核对资料内容。</p>
       {!aspects.length&&<p className="bl-empty">先确定要检查的方面，才能逐个选择标准。<Button variant="link" onClick={()=>onGo('C1')}>去填写检查方面</Button></p>}
       {aspects.map(x=>{const s=a.standards.find(s=>s.aspect_id===x.id)||blankBasis(x.id);const selected=files.filter(f=>s.file_ids.includes(f.file_id));
         const update=(v:Partial<Basis>)=>set(x.id,{...s,...v});
+        const choice=s.package||{adapter:packages.length===1?packages[0].key:'',sections:[]};
+        const chosen=packages.find(p=>p.key===choice.adapter);
+        const lookup=()=><div className="bl-stack">
+          {packages.length>1&&<Pick id={'basis-package-'+x.id} label="查哪个数据包？" value={choice.adapter} empty="请选择数据包" options={packages.map(p=>[p.key,p.label])} onChange={adapter=>update({package:{adapter,sections:[]}})}/>}
+          {chosen&&<fieldset className="bl-choices"><legend>取哪些章节？</legend>{chosen.sections.map(section=><label key={section} className="bl-check"><input type="checkbox" checked={choice.sections.includes(section)} onChange={e=>update({package:{...choice,sections:e.target.checked?[...choice.sections,section]:choice.sections.filter(v=>v!==section)}})}/>{section}</label>)}</fieldset>}
+          <p className="bl-help-text">每条记录按名称各查一次，查到的章节原文作为判断标准。查不到或需要先确认的记录会单独说明，不会当成没有规定。</p></div>;
         function docs(){return <div className="bl-stack">{selected.map(f=><div className="bl-reference" key={f.file_id}><div><strong>将使用：《{f.name}》</strong><p>{f.version_label} · {f.category}</p></div></div>)}
           {!files.length?<p className="bl-callout">还没有选择资料。<Button variant="link" onClick={onSources}>去选择资料</Button></p>:<details className="bl-help" open={!selected.length||undefined}><summary>{selected.length?'更换':'选择资料'}</summary><div className="bl-stack"><p>更换或添加资料</p>{(s.mode==='combined'?s.file_ids.length?s.file_ids:['']:s.file_ids.length?s.file_ids:['']).map((id,i)=><div key={i} className="bl-row"><Pick id={'basis-file-'+x.id+'-'+i} label={i?'另一份资料':'选择资料'} value={id} empty={i?'选择不同的资料':'请选择资料及版本'} options={files.map(f=>[f.file_id,`${f.name}（${f.version_label}）`])} onChange={fid=>{const ids=[...s.file_ids];ids[i]=fid;update({file_ids:ids});}}/>
             {s.mode==='combined'&&remove('删除资料 '+(i+1),()=>update({file_ids:s.file_ids.filter((_,j)=>j!==i)}))}</div>)}
             {s.mode==='combined'&&<Button variant="outline" onClick={()=>{update({file_ids:[...s.file_ids,'']});onAdded('basis-file-'+x.id+'-'+s.file_ids.length);}}>再用一份资料</Button>}
             <p className="bl-help-text">{s.mode==='combined'?'可以组合两份资料，在下方说明各自怎么用。':'选定资料即可；有特别要求时再补充。'}</p></div></details>}</div>;}
         return <section className="bl-subcard" key={x.id}><div className="bl-between"><h3>{x.label||'尚未填写'}</h3><span className="bl-chip">{s.mode?'已选标准来源':'请选择标准来源'}</span></div>
-          <Choices id={'basis-'+x.id} title="标准从哪来？" value={s.mode} options={[["reference",plainRecordSources?"看所选资料（如药品说明书）":"使用所选资料"],["input",plainRecordSources?"看病历里有没有写":"使用记录中的标准"],["own","我来写判断标准"],["combined","几种办法一起用"]]} onChange={mode=>update({mode:mode as Basis['mode'],...(mode==='reference'&&!s.file_ids.length&&files.length===1?{file_ids:[files[0].file_id]}:{})})}/>
+          <Choices id={'basis-'+x.id} title="标准从哪来？" value={s.mode} options={[["reference",plainRecordSources?"看所选资料（如药品说明书）":"使用所选资料"],["input",plainRecordSources?"看病历里有没有写":"使用记录中的标准"],["own","我来写判断标准"],...packageMode,["combined","几种办法一起用"]]} onChange={mode=>update({mode:mode as Basis['mode'],...(mode==='reference'&&!s.file_ids.length&&files.length===1?{file_ids:[files[0].file_id]}:{}),...(mode==='package'&&!s.package?{package:choice}:{})})}/>
           {!s.mode&&!!s.method&&<LightText label="已整理的判断标准（来源待确认）" value={s.method} onChange={method=>update({method})} help="先保留原话里的标准；请在上面确认标准从哪来。"/>}
           {s.mode==='reference'&&<>{docs()}<details className="bl-help"><summary>补充说明或例外（选填）{s.method||s.note?' · 已补充':''}</summary><div><LightText label="需要特别说明的核对办法" optional help="例如：哪些情况算、哪些不算" value={s.method} onChange={method=>update({method})}/><LightText label="补充说明" optional value={s.note} onChange={note=>update({note})}/></div></details></>}
           {s.mode==='input'&&<LightText label={plainRecordSources?"看哪部分病历，核对什么？":"采用记录里的哪种标准，怎样对应？"} value={s.method} onChange={method=>update({method})} help={plainRecordSources?"例如，到病程里找有没有说明理由。":"说明用哪条记录的标准；每份记录可以不同。"}/>}
           {s.mode==='own'&&<LightText label="写下主要判断标准" value={s.method} onChange={method=>update({method})} help="主要要求说清即可，不必抄完每一条细则。"/>}
-          {s.mode==='combined'&&<><fieldset className="bl-choices"><legend>一起使用哪些办法？</legend>{([['reference','所选资料'],['input',plainRecordSources?'看病历里有没有写':'记录中的标准'],['own','自己填写的标准']] as const).map(([v,t])=><label key={v} className="bl-check"><input type="checkbox" checked={s.parts.includes(v)} onChange={e=>update({parts:e.target.checked?[...s.parts,v]:s.parts.filter(x=>x!==v)})}/>{t}</label>)}</fieldset>
-            {s.parts.includes('reference')&&docs()}<LightText label="各自怎么用？" value={s.method} onChange={method=>update({method})} help="在这里说明以什么为主要标准，其他资料或办法怎样补充。"/></>}
+          {s.mode==='package'&&<>{lookup()}<LightText label="按查到的原文怎样判断？" value={s.method} onChange={method=>update({method})} help="例如：记录里写的内容不在查到的原文范围内算问题。"/></>}
+          {s.mode==='combined'&&<><fieldset className="bl-choices"><legend>一起使用哪些办法？</legend>{([['reference','所选资料'],['input',plainRecordSources?'看病历里有没有写':'记录中的标准'],['own','自己填写的标准'],...(packages.length?[['package','按名称查参考数据包']]:[])] as [Basis['parts'][number],string][]).map(([v,t])=><label key={v} className="bl-check"><input type="checkbox" checked={s.parts.includes(v)} onChange={e=>update({parts:e.target.checked?[...s.parts,v]:s.parts.filter(x=>x!==v),...(v==='package'&&e.target.checked&&!s.package?{package:choice}:{})})}/>{t}</label>)}</fieldset>
+            {s.parts.includes('reference')&&docs()}{s.parts.includes('package')&&lookup()}<LightText label="各自怎么用？" value={s.method} onChange={method=>update({method})} help="在这里说明以什么为主要标准，其他资料或办法怎样补充。"/></>}
         </section>;})}
       {aspects.length>1&&<AspectCopy
         aspects={aspects}

@@ -119,6 +119,29 @@ async function run() {
   assert.equal(fetches, 1, "jumping retains the original blob");
   console.log("LibraryFilePreviewDialog initialPage and grouped source jump DOM: passed");
   cleanup();
+
+  const reads: URL[] = [];
+  Object.defineProperty(globalThis, "fetch", { configurable: true, value: async (url: string) => {
+    reads.push(new URL(url, "http://127.0.0.1"));
+    return new Response(JSON.stringify({detail: "FILE_NOT_FOUND"}), {
+      status: 404, headers: {"Content-Type": "application/json"},
+    });
+  } });
+  for (const original_name of ["source.txt", "source.pdf"]) {
+    const source = render(<LibraryFilePreviewDialog open onOpenChange={onOpenChange}
+      file={{...file, original_name}} referenceSource />);
+    await waitFor(() => assert.ok(reads.length === (original_name.endsWith(".txt") ? 1 : 3)));
+    const download = source.getByRole("button", {name: /下载/});
+    fireEvent.click(download);
+    await waitFor(() => assert.ok(reads.length === (original_name.endsWith(".txt") ? 2 : 4)));
+    cleanup();
+  }
+  assert.deepEqual(reads.map(url => [url.pathname.split("/").pop(), url.searchParams.get("inline"),
+    url.searchParams.get("reference_source")]), [
+    ["text-preview", null, "true"], ["download", null, "true"],
+    ["download", "1", "true"], ["download", null, "true"],
+  ]);
+  console.log("LibraryFilePreviewDialog scoped source bytes DOM: passed");
 }
 
 void run().catch((error) => {

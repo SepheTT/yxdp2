@@ -123,6 +123,8 @@ function SourceCard({entry, index, report, tableSource, technicalAccess, localNo
       <h4 className="font-medium text-foreground">{entry.sourceLabels[index]}</h4>
       {location && <span>{location}</span>}
       {links.map(({url, label}, n) => <a key={`${url}:${n}`} href={url} title={label} className="text-primary underline">打开原文{links.length > 1 ? `（${n + 1}）` : ''}</a>)}
+      {basis.reference_lookup?.review_entry && <a className="text-primary underline"
+        href={basis.reference_lookup.review_entry.href}>{basis.reference_lookup.review_entry.label}</a>}
     </div>
     {!isLayeredReport(report) && basis.role === 'local_rule_original' && ['verified', '已核对依据'].includes(status || '') &&
       <p className="text-xs text-muted-foreground">{isSkillRule(basis, report) ? '技能规则' : '本院规则'}引文：引文已核对</p>}
@@ -226,6 +228,10 @@ function DetailBody({entry, report, sourceIndex, selectedSource, tableSource, ex
   return <div className="space-y-3 break-words rounded-md border border-faint p-3 text-sm">
     <div><h4 className="font-semibold">{entry.object.name} · {entry.aspect.label}</h4>
       <p className="text-xs text-muted-foreground">{entry.object.label}</p></div>
+    {entry.referenceNotes.map(lookupNote => <p key={lookupNote.id} className="text-warning-fg" role="note">
+      {lookupNote.notice}
+      {lookupNote.entry && <> <a className="text-primary underline" href={lookupNote.entry.href} target="_blank" rel="noreferrer">{lookupNote.entry.label}</a></>}
+    </p>)}
     {explanation ? <div className="space-y-1">
       {causeShownAbove ? <p>未完成</p> : <>
         {report.table_review_contract && <p className="font-medium">{explanation.title}</p>}

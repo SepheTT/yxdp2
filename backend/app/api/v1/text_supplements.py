@@ -6,6 +6,9 @@ from fastapi import APIRouter, Depends, Query, HTTPException, Response
 from pydantic import Field
 
 from app.api.deps import get_db, get_current_user
+from app.api.reference_source_access import (
+    REFERENCE_SOURCE_CACHE_CONTROL, authorize_reference_document_read,
+)
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
 from app.services import text_supplement_service as service
@@ -152,7 +155,7 @@ def revoke(authorization_id: str, conn=Depends(get_db), user: CurrentUser = Depe
     return ok(service.audit(conn, "revoke_proxy", authorization_id, None, {}, user.user_id))
 
 
-@router.get(S + "/editor")
+@router.get(S + "/editor", dependencies=[Depends(authorize_reference_document_read)])
 def editor(
     doc_id: str, page_no: int = Query(1, ge=1), conn=Depends(get_db), user: CurrentUser = Depends(get_current_user)
 ):
@@ -161,7 +164,10 @@ def editor(
 
 
 @router.get(S + "/page-image")
-def image(doc_id: str, render_id: str, conn=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+def image(
+    doc_id: str, render_id: str, conn=Depends(get_db), user: CurrentUser = Depends(get_current_user),
+    reference_source: bool = Depends(authorize_reference_document_read),
+):
     row = doc(conn, doc_id, user)
     meta, png = call(service.page_image, conn, row, render_id)
     return Response(
@@ -169,13 +175,14 @@ def image(doc_id: str, render_id: str, conn=Depends(get_db), user: CurrentUser =
         media_type="image/png",
         headers={
             "ETag": '"' + meta["sha256"] + '"',
-            "Cache-Control": "private, max-age=31536000, immutable",
+            "Cache-Control": (REFERENCE_SOURCE_CACHE_CONTROL if reference_source is True
+                              else "private, max-age=31536000, immutable"),
             "X-Content-SHA256": meta["sha256"],
         },
     )
 
 
-@router.get(S + "/trace")
+@router.get(S + "/trace", dependencies=[Depends(authorize_reference_document_read)])
 def trace(
     doc_id: str,
     page_no: int,
@@ -187,7 +194,7 @@ def trace(
     return ok(call(service.trace, conn, doc(conn, doc_id, user), page_no, parse_run_id, projection_id))
 
 
-@router.get(S)
+@router.get(S, dependencies=[Depends(authorize_reference_document_read)])
 def listing(
     doc_id: str,
     cursor: str | None = None,
@@ -198,7 +205,7 @@ def listing(
     return ok(call(service.list_document, conn, doc(conn, doc_id, user), user, cursor=cursor, limit=limit))
 
 
-@router.post(S)
+@router.post(S, dependencies=[Depends(authorize_reference_document_read)])
 def create(doc_id: str, body: DraftInput, conn=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
     return ok(call(service.save_draft, conn, doc(conn, doc_id, user, True), user, body.model_dump()))
 
@@ -227,13 +234,13 @@ def reorder(doc_id: str, body: ReorderBody, conn=Depends(get_db), user: CurrentU
     return ok(call(service.reorder, conn, doc(conn, doc_id, user, True), user, [i.model_dump() for i in body.items]))
 
 
-@router.get(S + "/{draft_id}")
+@router.get(S + "/{draft_id}", dependencies=[Depends(authorize_reference_document_read)])
 def detail(doc_id: str, draft_id: str, conn=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
     row = doc(conn, doc_id, user)
     return ok(call(service.draft_detail, conn, row, user, draft_id))
 
 
-@router.patch(S + "/{draft_id}")
+@router.patch(S + "/{draft_id}", dependencies=[Depends(authorize_reference_document_read)])
 def edit(
     doc_id: str, draft_id: str, body: EditBody, conn=Depends(get_db), user: CurrentUser = Depends(get_current_user)
 ):
@@ -276,7 +283,7 @@ def reject(
     )
 
 
-@router.post(S + "/{draft_id}/revert-draft")
+@router.post(S + "/{draft_id}/revert-draft", dependencies=[Depends(authorize_reference_document_read)])
 def revert(
     doc_id: str, draft_id: str, body: RevertBody, conn=Depends(get_db), user: CurrentUser = Depends(get_current_user)
 ):
@@ -298,12 +305,12 @@ def retry(doc_id: str, draft_id: str, conn=Depends(get_db), user: CurrentUser = 
     return ok(call(service.retry, conn, doc(conn, doc_id, user, True), user, draft_id))
 
 
-@router.get(D + "/body-versions")
+@router.get(D + "/body-versions", dependencies=[Depends(authorize_reference_document_read)])
 def versions(doc_id: str, conn=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
     return ok(call(service.body_versions, conn, doc(conn, doc_id, user), user))
 
 
-@router.post(D + "/body-versions/rollback-preview")
+@router.post(D + "/body-versions/rollback-preview", dependencies=[Depends(authorize_reference_document_read)])
 def preview(doc_id: str, body: RollbackPreview, conn=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
     return ok(
         call(
