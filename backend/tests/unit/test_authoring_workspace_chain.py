@@ -42,11 +42,16 @@ class ChainIdentification(unittest.TestCase):
                 self.assertEqual(question.key, 'chain-steps')
 
     def test_more_steps_and_unsupported_actions_are_named_not_dropped(self):
-        third = '最后发给患者。'
-        text = FIRST + SECOND + third
-        question = workflow.identify(form(text), proposal(FIRST, SECOND, third))
+        # Up to four steps chain; a fifth is named, never dropped.
+        extra = ['再据此写第三段。', '再据此写第四段。', '再据此写第五段。']
+        text = FIRST + SECOND + ''.join(extra)
+        question = workflow.identify(form(text), proposal(FIRST, SECOND, *extra))
         self.assertEqual(question.key, 'workflow-unsupported')
-        self.assertIn('两步', question.question)
+        self.assertIn('不超过 4 步', question.question)
+        # A third step that is a send action has no handoff and is asked about.
+        third = '最后发给患者。'
+        question = workflow.identify(form(FIRST + SECOND + third), proposal(FIRST, SECOND, third))
+        self.assertIsInstance(question, IdentificationQuestion)
         question = workflow.identify(form(text), proposal(FIRST, SECOND, unsupported_reason='“发给患者”需要外部发送，现在做不到。'))
         self.assertEqual((question.key, question.question), ('workflow-unsupported', '“发给患者”需要外部发送，现在做不到。'))
 
@@ -131,6 +136,23 @@ class ChainHandoff(unittest.TestCase):
         self.assertEqual(matched[1]['source_refs'], ['ref-b', 'ref-a'])
         self.assertIsNone(matched[2]['text'])
         self.assertTrue(all(item['reason'] for item in matched[4:]))
+
+    def test_known_gap_blocks_only_coverage_claims(self):
+        paragraphs = [
+            dict(text='记录了每日一次。', basis='每日一次'),
+            dict(text='全文只有这一项。', basis='每日一次'),
+            dict(text='没有其他记录。', basis='每日一次'),
+            dict(text='第 1 段未见补充。', basis='每日一次'),
+            dict(text='另有一项。', basis='第一步不存在的文字'),
+        ]
+        rows = results.match_second_step(paragraphs, self.verified, known_gaps=['原文第 3 页'])
+        self.assertEqual([row['state'] for row in rows],
+                         ['verified', 'manual_required', 'manual_required', 'verified', 'manual_required'])
+        self.assertIn('第 3 页', rows[1]['reason'])
+        self.assertIsNone(rows[2]['text'])
+        self.assertEqual(rows[0]['source_refs'], ['ref-a'])
+        self.assertFalse(results._second_step_complete(rows))
+        self.assertTrue(results._second_step_complete(rows[:-1]))
 
     def test_each_quote_is_one_contiguous_run_with_its_character_boundaries(self):
         verified = [(['货位 1 2'], ['ref-a']), (['甲'], ['ref-b']), (['每日一次，饭后服用。'], ['ref-c'])]

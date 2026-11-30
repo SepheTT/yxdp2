@@ -918,7 +918,12 @@ def export_table_review_endpoint(run_id: str, conn=Depends(get_db),
     if (inputs.get('_table_review') or {}).get('batch_execution_settings'):
         return _export_table_ledger(conn, run_id, current_user)
     projection = summary(conn, run_id, user_id=current_user.user_id)
-    data = workbook_bytes(projection, technical=current_user.role == 'admin')
+    technical = current_user.role == 'admin'
+    if technical and conn is not None:
+        # A workspace-bound result is exported from its checked readback only, for every reader.
+        from app.services.workspace_material_binding import requires_result_readback, saved_row
+        technical = not requires_result_readback(saved_row(conn, run_id) or {})
+    data = workbook_bytes(projection, technical=technical)
     if conn is not None:
         from app.services.result_item_review_service import with_export_reviews
         from app.services.skill_result_view_service import batch_rows
@@ -926,7 +931,7 @@ def export_table_review_endpoint(run_id: str, conn=Depends(get_db),
         data = with_export_reviews(data, conn, run_id,
             user_id=current_user.user_id, role=current_user.role, rows=rows if projection.get('kind') == 'user_table_review/v1' else None)
     path = register_export(conn, run_id, data,
-                            user_id=current_user.user_id, role=current_user.role, technical=current_user.role == 'admin')
+                            user_id=current_user.user_id, role=current_user.role, technical=technical)
     filename = 'ppi-review.xlsx'
     if projection.get('kind') == 'user_table_review/v1':
         from datetime import datetime

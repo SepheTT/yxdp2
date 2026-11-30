@@ -37,9 +37,23 @@ def checkpoint(domain, *, record_defaults=False):
         general_policy_binding=p['general_policy_binding'],platform_policy_binding=p['platform_policy_binding'])
 
 
+def aspect_columns(cp):
+    """One explicit course-note column per aspect (the author adds them; propose offers them only for record-text standards)."""
+    a=bridge.core_answers(cp);standards={s['aspect_id']:s for s in a['C3']['standards']}
+    refs={r['file_id']:r for r in cp.get('reference_bindings',[])}
+    columns=[]
+    for aspect in a['C1']['aspects']:
+        s=standards[aspect['id']]
+        purpose=[s['method'],s['note'],a['C4']['facts'],a['C4']['limit']]+['所用资料：《'+refs[f]['name']+'》。'+s['method'] for f in s['file_ids']]
+        columns.append(dict(id=bridge.stable_id('column',aspect['id']),title=aspect['label']+'相关记载',
+            purpose='\n'.join(x for x in purpose if x.strip()),aspect_ids=[aspect['id']]))
+    return columns
+
+
 def confirmation(cp,domain='medication',columns=True):
     caps=FIX['capabilities']()
     c=bridge.propose(cp,caps)['confirmation']
+    if columns and not c['columns']:c['columns']=aspect_columns(cp)
     c.update(target=dict(source_id='orders' if domain=='medication' else 'results',mode='all',exact_names=[],sample_version_ids=[]),
         background_source_ids=['orders','results'],background_mode='all',label_categories=dict(ok='no_concern',issue='issue',manual='manual_required'),object_unit='source_row')
     if not columns:c['columns']=[]
@@ -184,9 +198,11 @@ class BridgeCompilerTests(unittest.TestCase):
         proposed=bridge.propose(cp,caps,source_id='orders')['confirmation']
         self.assertNotIn('background_mode',proposed)
         self.assertEqual(proposed['background_source_ids'],['orders'])
+        # The fixture's standards are the author's own rules: no course-note column is offered.
+        self.assertEqual(proposed['columns'],[])
         c=confirmation(cp);c.pop('background_mode')
         proposed.update(target=c['target'],background_source_ids=c['background_source_ids'],
-            label_categories=c['label_categories'],object_unit=c['object_unit'])
+            label_categories=c['label_categories'],object_unit=c['object_unit'],columns=c['columns'])
         self.assertEqual(bridge.effective_confirmation(proposed,cp),bridge.effective_confirmation(c,cp))
         compiled=bridge.compile_bridge(cp,proposed,caps,name='x')
         self.assertNotIn('background_selection',compiled['candidate']['skill_spec'])

@@ -337,6 +337,26 @@ class SavedRunStatusPg(TestCase):
         self.assertFalse(preview['result_status_facts']['has_issues'])
         self.assertFalse(preview['result_status_facts']['can_claim_clear'])
 
+    def test_trial_preview_reports_recorded_model_usage_of_the_run_and_its_children(self):
+        # Walkthrough 11-30 E5: the trial shows how much model quota it used, from the call audit only.
+        from app.api.v1.skill_test import _project_saved_version_preview
+
+        run_id, child = self.insert_run(), self.insert_run()
+        self.conn.execute("""UPDATE general_runs SET run_purpose='studio_eval',runtime_origin='internal'
+            WHERE run_id=%s""", (run_id,))
+        self.conn.execute('UPDATE general_runs SET parent_run_id=%s WHERE run_id=%s', (run_id, child))
+        preview = _project_saved_version_preview(self.conn, run_id, user_id=self.actor['user_id'], is_admin=False)
+        self.assertIsNone(preview['model_usage'])
+        for audited, kind, prompt, completion in ((run_id, 'general_run', 100, 10), (child, 'general_run', 200, 20),
+                                                  (run_id, 'sandbox', 900, 99)):
+            self.conn.execute("""INSERT INTO llm_call_audit(audit_call_id, logical_call_id, source_kind, source_id, run_id,
+                task_name, capability, provider_id, provider_name, api_base_fingerprint, model_id, model_alias,
+                model_name, config_version, prompt_tokens, completion_tokens)
+                VALUES (%s,%s,%s,%s,%s,'synthetic','chat','p','p','f','m','m','m',1,%s,%s)""",
+                (uuid4().hex, uuid4().hex, kind, audited, audited, prompt, completion))
+        preview = _project_saved_version_preview(self.conn, run_id, user_id=self.actor['user_id'], is_admin=False)
+        self.assertEqual(preview['model_usage'], {'calls': 2, 'tokens': 330})
+
     def bind_record(self, run_id, owner, *, encounter_id=None, version_id=None):
         encounter_id, version_id = encounter_id or uuid4().hex, version_id or uuid4().hex
         document_id, file_id = uuid4().hex, uuid4().hex

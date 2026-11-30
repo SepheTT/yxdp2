@@ -93,9 +93,42 @@ def identify(form, suggestion):
     preparations = required_preparations(form.authoring_entry.original_text)
     selected = editable_form(form.model_copy(update=dict(name=suggestion['name'] or form.name)))
     proposal = suggestion.get('check_draft') or {}
-    return selected, dict(adapter_draft=dict(answers=proposal.get('answers', list(light.DEFAULTS.values())),
-        quotes=proposal.get('sources', {}), preparations=preparations,
-        calculation_suggestions=suggestion.get('preparations') or []))
+    calculation_suggestions = suggestion.get('preparations') or []
+    answers, quotes, confirmed = _initial_requirements(proposal)
+    return selected, dict(adapter_draft=dict(answers=answers, quotes=quotes, confirmed=confirmed,
+        platform_defaults=confirmed,
+        independent=None if preparations or calculation_suggestions or 'C8' not in confirmed else True, display_accepted=True,
+        preparations=preparations, calculation_suggestions=calculation_suggestions))
+
+
+# Generic handling every single-record check shares (which records support a
+# fact, one-off and out-of-scope records, time, merging, information gaps).
+# Offer editable platform wording for questions the author left blank.
+PLATFORM_DEFAULT_KEYS = ('C4', 'C5', 'C6', 'C7', 'C8', 'C9')
+DEFAULT_UNIT = '每条原始记录分别判断'
+
+
+def _initial_requirements(proposal):
+    answers = {**deepcopy(light.DEFAULTS), **{a['key']: deepcopy(a) for a in proposal.get('answers') or []}}
+    defaults = light.record_defaults(dict(core_answers=answers))
+    sources = proposal.get('sources') or {}
+    adopted = []
+    for key in (*PLATFORM_DEFAULT_KEYS, 'C10'):
+        if not sources.get(key) or answers[key] == light.DEFAULTS[key]:
+            answers[key] = defaults[key]
+            adopted.append(key)
+    if not answers['C2']['unit'].strip():
+        answers['C2']['unit'] = DEFAULT_UNIT
+    quotes = {key: quote for key, quote in sources.items() if key not in adopted}
+    return [answers[key] for key in light.ORDER], quotes, adopted
+
+
+def _follow_default_gap_rule(answers):
+    """The platform gap rule covers every current aspect until the author edits it."""
+    rule = answers['C9']
+    default = light.record_defaults(dict(core_answers=answers))['C9']
+    if rule['common'] == default['common'] and not rule['diffs']:
+        rule['aspect_ids'] = [aspect['id'] for aspect in answers['C1']['aspects']]
 
 
 def check_entry(*, is_admin):
@@ -209,6 +242,8 @@ def _save_requirements(conn, row, draft, payload, *, user_id, is_admin):
     if len(answers) != len(args['answers']):
         raise AuthoringFormError('workspace_action_input_invalid')
     answers = {**deepcopy(light.DEFAULTS), **answers}
+    if not args['quotes'].get('C9'):
+        _follow_default_gap_rule(answers)
     form = deepcopy(draft.get('form') or row['form_json'])
     original = form['authoring_entry']['original_text']
     if any(not quote.strip() or quote not in original for quote in args['quotes'].values()):
@@ -259,9 +294,13 @@ def _save_requirements(conn, row, draft, payload, *, user_id, is_admin):
     previous_ids = draft.get('base_aspect_ids', [])
     if prior:
         previous_ids = [*previous_ids, *[a['id'] for a in bridge.core_answers(prior)['C1']['aspects']]]
+    defaults = light.record_defaults(state)
+    system_defaults = {key for key in draft.get('platform_defaults', [])
+                       if not args['quotes'].get(key) and answers[key] == defaults.get(key)}
     _bind_aspects(answers, previous_ids, args['retain_aspect_ids'])
     core = [dict(key=key, core_answer=answers[key], effective_answer=light.effective_answer(state, key),
-                 adopted_text=light.render(state, key, files), confirmed_by=user_id, confirmed_at=_question_now(),
+                 adopted_text=light.render(state, key, files), confirmed_by='system' if key in system_defaults else user_id,
+                 confirmed_at=_question_now(),
                  source_quote=args['quotes'].get(key)) for key in light.ORDER]
     prose = {name: '' for name in ('purpose', 'input', 'checks', 'steps', 'output', 'basis', 'notes')}
     prose.update(purpose=form['name'], input=light.render(state, 'C2', files),

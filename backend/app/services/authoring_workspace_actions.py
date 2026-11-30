@@ -14,8 +14,14 @@ def _identify(conn, row, ws, *, user_id, is_admin):
     from app.services.authoring_form_describe_service import draft_form_from_text
 
     form = forms.parse_form(row['form_json'])
-    suggestion = draft_form_from_text(conn, text=form.authoring_entry.original_text, user_id=user_id,
-                                      workspace=True)
+    text = form.authoring_entry.original_text
+    suggestion = draft_form_from_text(conn, text=text, user_id=user_id, workspace=True)
+    # Let adapters distinguish clarifying context from new requirements in the answer.
+    asked = ws.get('identification') or ws.get('clarification') or {}
+    answer_from = asked.get('answers_from')
+    if (isinstance(answer_from, int) and 0 < answer_from < len(text)
+            and digest(text[:answer_from]) == asked.get('asked_digest_from')):
+        suggestion = {**suggestion, 'clarification_answer_start': answer_from}
     candidates, questions = [], []
     # An author's explicit route choice (e.g. 改做批量) limits identification to the adapters that declare it.
     route = form.authoring_entry.route
@@ -30,6 +36,7 @@ def _identify(conn, row, ws, *, user_id, is_admin):
         key, adapter, (form, fields) = candidates[0]
         adapter.check_entry(is_admin=is_admin)
         ws.pop('identification', None)
+        ws.pop('clarification', None)
         if ws.get('materials'):
             ws['materials'] = {slot: value for slot, value in ws['materials'].items() if value['adapter_key'] == key}
         ws.update(fields, adapter_key=key)
@@ -37,12 +44,42 @@ def _identify(conn, row, ws, *, user_id, is_admin):
     intent = suggestion.get('task_intent') or {}
     question = (IdentificationQuestion('conflicting-intent', '这次你想先完成哪一件事？') if len(candidates) > 1
                 else questions[0] if questions else IdentificationQuestion(
-                    'understand-work', intent.get('clarification_question') or '要处理哪份材料，希望得到什么结果？',
+                    'understand-work', _understand_question(suggestion, (ws.get('identification') or {}).get('question')),
                     tuple(intent.get('source_quotes') or ()),
                     'workflow' if suggestion.get('batch_plan') or suggestion.get('multi_step') else None))
+    # Remember where this round's description ended; later rounds keep the first answer's start.
+    keep = (isinstance(answer_from, int) and 0 < answer_from <= len(text)
+            and digest(text[:answer_from]) == asked.get('asked_digest_from'))
+    start = answer_from if keep else len(text)
     ws['identification'] = dict(key=question.key, question=question.question,
-                                source_quotes=list(question.source_quotes), entry_hint=question.entry_hint)
+                                source_quotes=list(question.source_quotes), entry_hint=question.entry_hint,
+                                answers_from=start, asked_digest_from=digest(text[:start]))
     return None, None
+
+
+_GENERIC_QUESTION = '要处理哪份材料，希望得到什么结果？'
+_RESULT_WORDS = dict(checking='逐项检查并列出问题', writing='整理成文字')
+_HOW_WORDS = dict(
+    material='这份材料是整份读完一次整理，还是按章节逐段整理后再合并',
+    document='这份材料是整份读完一次整理，还是按章节逐段整理后再合并',
+    table='每行直接按你写的规则检查，还是每行调用另一项已有能力再汇总',
+    encounter='只看一份病历，还是一批病历每份处理后再汇总')
+
+
+def _understand_question(suggestion, previous):
+    """Name what was understood and the one thing still missing, instead of repeating one generic line."""
+    intent = suggestion.get('task_intent') or {}
+    asked = intent.get('clarification_question') or ''
+    if asked and asked != _GENERIC_QUESTION:
+        return asked
+    result = _RESULT_WORDS.get(intent.get('kind'))
+    how = _HOW_WORDS.get(suggestion.get('processing'))
+    if result and how:
+        return f'已看出结果要{result}，还缺一点：{how}？'
+    if previous and previous.startswith((_GENERIC_QUESTION, '还缺')):
+        return ('还缺：' + ('要处理的是哪类材料（一份文件、一张表格，还是病历）' if not how else how)
+                + ('，以及希望得到的结果（逐项检查出问题，还是整理成文字）' if not result else '') + '？请用一两句话补充。')
+    return _GENERIC_QUESTION
 
 
 def _action_available(ws, adapter, action):

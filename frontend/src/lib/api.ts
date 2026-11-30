@@ -7296,6 +7296,8 @@ export type PacketTrialProgress = {
 };
 export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue> = {
   technical_access?: boolean;
+  /** Model tokens this trial (and its child runs) recorded; null when none were recorded. */
+  model_usage?: { calls: number; tokens: number } | null;
   workspace_attempt?: { current?: boolean; purpose?: string };
   workspace_result?: import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue;
   answer_notice?: string;

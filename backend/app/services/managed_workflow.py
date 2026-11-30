@@ -14,6 +14,15 @@ def definition(version):
     graph = loads_json(version.get('compiled_dsl_json'), {})
     if not is_workflow_v2_definition(graph):
         raise ValueError('workspace_workflow_invalid')
+    declared = references.meta(version)['form_source'].get('workspace_material') or {}
+    requirements = declared.get('requirements') or {}
+    if declared.get('kind') == 'step_chain' and requirements.get('version') == 2:
+        from app.services import workspace_workflow_chain as chains
+
+        frozen = (graph.get('frozen_dependencies') or {}).get('skills') or {}
+        if (not chains.matches(graph, requirements)
+                or any(entry.get('workspace_step') is not True for entry in frozen.values())):
+            raise ValueError('workspace_workflow_invalid')
     return graph
 
 

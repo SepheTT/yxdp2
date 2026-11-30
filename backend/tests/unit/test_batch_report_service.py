@@ -36,7 +36,7 @@ class BatchReportPresentationTests(unittest.TestCase):
         from app.services import check_items_batch_report as summary
 
         item = dict(
-            reason='根据E0002（病案摘要），参照E0079和E0096，无法形成确定结论。',
+            reason='根据E0002（病案摘要），参照E0079和E0096，无法形成确定结论。另有规则E9999待核对。',
             recommendation='参照E0079、E0030、E0020、E0087–E0138和XE0002。',
             gap_reasons=['manual_required'],
             basis=[dict(role='background', wire_ref='E0002', quote='合成背景材料标题\n不得带出第二行原文'),
@@ -50,7 +50,7 @@ class BatchReportPresentationTests(unittest.TestCase):
         details['manual_required'] = [summary._detail(item, 1, name, '检查方面', 'manual_required', display_packet_refs=True)
                                       for name in ('合成用药', '合成收费项', '合成检验')]
         projected = summary.Summary([('第 1 份', '需人工确认', '')], [], details, Counter(manual=1), 0, [])
-        reason = '根据依据原文第1条 · 合成背景材料标题（病案摘要），参照技能规则原文（1、2）和其他材料，无法形成确定结论。'
+        reason = '根据依据原文第1条 · 合成背景材料标题（病案摘要），参照技能规则原文（1、2）和其他材料，无法形成确定结论。另有技能规则（此条依据未核实）待核对。'
         advice = '参照技能规则原文（1、2）、本院规则原文、依据资料《合成资料》、多条材料和XE0002。'
         location = '依据：技能规则、本院规则、合成资料 · 第 5 页。理由与原文见第 1 份单份结果。'
         doc = Document(BytesIO(summary.document(projected)))

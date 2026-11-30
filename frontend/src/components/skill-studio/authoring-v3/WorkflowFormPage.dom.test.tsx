@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import React from "react";
 import { JSDOM } from "jsdom";
-import type { AuthoringFormDraft, AuthoringFormInput, WorkflowAuthoringFormInput, AbilityAuthoringFormInput, AuthoringFormPrepared, LibraryFile } from "@/lib/api";
+import type { AuthoringFormDraft, AuthoringFormInput, WorkflowAuthoringFormInput, AbilityAuthoringFormInput, AuthoringFormPrepared, AuthoringWorkspace, LibraryFile, WorkspaceActionRequest } from "@/lib/api";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/skill-studio/create", pretendToBeVisual: true });
 for (const key of ["self", "window", "document", "navigator", "HTMLElement", "HTMLInputElement", "HTMLTextAreaElement", "Element", "Node", "NodeFilter", "DocumentFragment", "MutationObserver", "Event", "MouseEvent", "CustomEvent", "KeyboardEvent", "FocusEvent", "localStorage"] as const) {
@@ -29,6 +29,7 @@ const calls: { name: string; args: any[] }[] = [];
 let stored = draft();
 const forms = new Map<string, AuthoringFormDraft>();
 const navigations: string[] = [];
+let identificationResult: Partial<AuthoringWorkspace>;
 function analysisFixture() {
   const form = stored.form as WorkflowAuthoringFormInput;
   return { analysis_id: 'workflow-analysis', form_draft_id: stored.form_draft_id, revision: stored.revision,
@@ -102,8 +103,21 @@ mock("@/lib/api", { ...api,
   // The ability page's trial rounds (④); kept beside the child draft, never in the workflow.
   listAuthoringExamples: async () => ({ skill_id: 'skill-one', examples: [] }),
   saveTrialRounds: async (...args: any[]) => { calls.push({ name: 'rounds', args }); return { assist: { trial_rounds: clone(args[1]) } }; },
-  createAuthoringWorkspace: async (...args: any[]) => { calls.push({ name: 'create-workspace', args: clone(args) });
-    return { ...draft({ ...emptyForm, name: args[2].name, authoring_entry: args[2].authoring_entry }), form_draft_id: 'workspace-draft', workspace: { adapter_key: null } }; },
+  createAuthoringWorkspace: async (...args: any[]) => {
+    calls.push({ name: 'create-workspace', args: clone(args) });
+    const created = { ...draft(args[2]), form_draft_id: 'workspace-draft', workspace: {
+      adapter_key: null, workspace_revision: 0, shape: null, materials: {}, current: null, review_target: null,
+      review_eligible: false, attempts: [], views: {}, feedback: {},
+    } };
+    forms.set(created.form_draft_id, created);
+    return clone(created);
+  },
+  runAuthoringWorkspaceAction: async (id: string, request: WorkspaceActionRequest) => {
+    calls.push({ name: 'workspace-action', args: [id, clone(request)] });
+    assert.equal(request.action, 'identify');
+    const created = forms.get(id)!;
+    return { draft: { ...created, workspace: { ...created.workspace, ...identificationResult, workspace_revision: 1 } } };
+  },
   createAuthoringForm: async (...args: any[]) => {
     calls.push({ name: "create", args: clone(args) });
     if (saveError) throw saveError;
@@ -165,7 +179,6 @@ mock("@/components/skill-editor/EnhancedFilePicker", { __esModule: true, default
 } });
 mock("@/components/knowledge-sources/AnswerSourcesWithPreview", { AnswerSourcesWithPreview: (props: any) => { sourceProps = props; return props.grounding ? <p>已保存来源</p> : null; } });
 mock("@/components/skill-run/EncounterSelector", { EncounterSelector: (props: any) => <button onClick={() => props.onChange({ encounter_id: "record-one", version_id: "record-v1" })}>选择固定病历</button> });
-mock("./NewAuthoringWorkspace", { NewAuthoringWorkspace: ({ initial }: any) => <h1>新建技能 {initial?.form?.authoring_entry?.original_text}</h1> });
 mock("@/components/skill-editor/TestRunner", { __esModule: true, default: (props: any) => {
   runnerProps = props;
   React.useEffect(() => { if (props.autoRunToken) {
@@ -207,6 +220,7 @@ async function abilityEdit(key: string, value: string) {
 }
 afterEach(() => {
   cleanup(); calls.length = 0; stored = draft(); saveError = null; loadError = null; delayedSave = null;
+  identificationResult = {};
   normalizeServer = false; forms.clear(); navigations.length = 0; generateFailure = null;
   delayedPrepare = null; prepareResult = null; preview = trial(); publishFailure = null; previewFailure = null; publishDelay = null; versionPublished = false; versionReadFailure = null; dom.window.confirm = () => true;
 });
@@ -258,27 +272,41 @@ function oldFlow(extra: Partial<WorkflowAuthoringFormInput> = {}): WorkflowAutho
         { step_id: 'second', description: '写成报告', skill_ref: null, handling: null, items_source: null, inputs: {}, handoff_text: '', handoff: [], collect_sources: [] }],
       output_fields: [] }, ...extra } as WorkflowAuthoringFormInput;
 }
-test('an old flow draft opens read-only with its steps and copies them into the new workspace', async () => {
-  const value = install(oldFlow()); value.legacy_authoring_read_only = true; await mount(); await flush();
+test('an old published-skill chain is read-only and the new workspace explains the current limit', async () => {
+  const form = oldFlow();
+  form.cards.steps[0].description = '先运行已发布技能 A。';
+  form.cards.steps[1].description = '再把上一步的结果交给已发布技能 B。';
+  const question = '目前串联只支持在这里新写的步骤。已发布技能可在表格批量或病历批量里逐份调用。';
+  identificationResult = { identification: { key: 'workflow-unsupported', question } };
+  const value = install(form); value.legacy_authoring_read_only = true; await mount(); await flush();
   assert.ok(screen.getByText('此草稿用的是旧方式，复制原要求可新建。'));
-  assert.match(document.body.textContent || '', /1\. 整理材料\s*2\. 写成报告/);
+  assert.match(document.body.textContent || '', /1\. 先运行已发布技能 A。\s*2\. 再把上一步的结果交给已发布技能 B。/);
   assert.equal(screen.queryByRole('tab', { name: '流程 · 串几个步骤' }), null);
   assert.equal(screen.queryByRole('button', { name: '保存草稿' }), null, 'no write control on the read-only page');
   await click('复制原要求去新建'); await flush();
   const created = calls.find(c => c.name === 'create-workspace')!;
-  assert.match(created.args[2].authoring_entry.original_text, /不同能力协作[\s\S]*步骤\n1\. 整理材料\n2\. 写成报告/);
+  assert.match(created.args[2].authoring_entry.original_text,
+    /不同能力协作[\s\S]*步骤\n1\. 先运行已发布技能 A。\n2\. 再把上一步的结果交给已发布技能 B。/);
   assert.equal(created.args[2].authoring_entry.route, null);
   assert.ok(screen.getByRole('heading', { name: /新建技能/ }));
   assert.equal(new URL(window.location.href).searchParams.get('draft_id'), 'workspace-draft');
+  await click('去试一试');
+  assert.ok(await screen.findByText(question));
+  assert.equal(screen.queryByText('确认先后各步'), null);
+  assert.equal(calls.find(c => c.name === 'workspace-action')?.args[1].action, 'identify');
   assert.equal(calls.some(c => c.name === 'update' || c.name === 'create'), false, 'the old draft is never written');
 });
-test('an old batch draft opens read-only with the original words of its plan', async () => {
+test('an old table batch draft takes its original words to the published-skill picker', async () => {
+  identificationResult = { adapter_key: 'fixed-workflow', adapter_view: { kind: 'table_batch', grouping: 'row', summary: '最后按科室统计' } };
   const value = install(oldFlow({ batch_plan: { object_kind: 'table', grouping: 'row', child_query: '检查', summary_requirement: '按科室统计',
     unsupported_reason: '', original_text: '每行按已发布技能检查，最后按科室统计', confirmed: false } }));
   value.legacy_authoring_read_only = true; await mount(); await flush();
   assert.ok(screen.getByText('每行按已发布技能检查，最后按科室统计'));
   await click('复制原要求去新建'); await flush();
   assert.equal(calls.find(c => c.name === 'create-workspace')!.args[2].authoring_entry.original_text, '每行按已发布技能检查，最后按科室统计');
+  await click('去试一试');
+  assert.ok(await screen.findByRole('button', { name: '选择每行使用的已发布技能' }));
+  assert.equal(calls.find(c => c.name === 'workspace-action')?.args[1].action, 'identify');
 });
 test('an ability started from an old flow step says the flow is read-only and offers no return', async () => {
   install(shaped({ ...emptyForm, purpose: '整理', input: '输入', output: '结果' }), 'child');

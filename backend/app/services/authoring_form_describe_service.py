@@ -310,6 +310,8 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None, work
             'multi_step=true，并且必须同时填写step_chain.steps，按先后逐字复制每一步的完整原话（每步一段、互不重叠、按原文顺序）；'
             'task_intent按最终交付填写。前面“先检查再另写一篇填clarify”的规则在新创建助手里由step_chain承接，不再改填clarify。'
             '同一篇文章的段落顺序、一句话里的几个动作、只是“先看再写”的写作过程都不是串联，step_chain留空。'
+            '作者要求把已发布技能作为串联的一步时，设multi_step=true，填写step_chain.unsupported_reason：'
+            '目前串联只支持在这里新写的步骤。已发布技能可在表格批量或病历批量里逐份调用。'
             '串联里有发消息、写回外部系统、嵌套调用别的流程、按条件走不同分支时，在step_chain.unsupported_reason用普通话写明哪一项做不到，不要删掉该要求。'
             '一次住院逐项检查时，在 check_suggestions 附同次理解的候选，按下面的整理要求。'
             '先计算并合成分段时，只在 preparations 摘出逐字原话，按范围 scope、时间 time、'

@@ -3040,6 +3040,16 @@ def get_general_task(conn: Any, run_id: str, *, include_pinned_chat: bool = Fals
     if not row:
         return None
 
+    if reader_user_id is not None and row.get('parent_run_id'):
+        from app.services.workspace_material_binding import read_access, requires_result_readback, saved_row
+
+        if requires_result_readback(row):
+            saved = saved_row(conn, run_id)
+            if saved is None:
+                return None
+            if error := read_access(conn, saved, user_id=reader_user_id):
+                raise ValueError(error)
+
     from app.services.packet_result_recovery_service import schedule_terminal_packet_recovery, recovery_notice, project_target_terminal_read
     row=project_target_terminal_read(conn,row)
     schedule_terminal_packet_recovery(run_id, row=row)

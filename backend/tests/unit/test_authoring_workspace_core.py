@@ -75,7 +75,7 @@ class WorkspaceCoreTests(unittest.TestCase):
              'mark_conflict', 'mark_unmatched'])
         for change in changes[1:]:
             self.assertNotIn('before', change)
-            self.assertIn('自己改', change['evidence'])
+            self.assertIn('填写自己的改法', change['evidence'])
 
     def test_sentence_anchors_preserve_utf16_whitespace_and_decimals(self):
         text = '😀 1.2；留在同句。\r\n 原样？再保留！\n重复。重复。'
@@ -183,3 +183,46 @@ class WorkspaceCoreTests(unittest.TestCase):
             feedback['changes'].append(dict(mark_id='s', before='甲', after='三', choice='apply'))
             ready = workspace._current_revision_feedback(object(), ws, None, attempt, **ctx)
             self.assertEqual(core.confirmed_text('甲乙', ready['changes']), '三二')
+
+
+class WholeResultDiagnosisTests(unittest.TestCase):
+    """A mark on the whole result gets a usable edit: the model sees the result, ids stay internal,
+    and an adapter's own spans are separate anchors (walkthrough 11-30 F4)."""
+
+    def test_whole_result_mark_sends_result_and_edit_lands_inside_section_quote(self):
+        from app.services import authoring_trial_diagnose_service as diagnosis
+        from app.services import authoring_workspace_writing as writing
+
+        text = '根据一份材料写一段：列出每一项的名称和数量，每项一行；没写清楚的地方标出来。'
+        quote = '列出每一项的名称和数量，每项一行'
+        shape = {'sections': [{'key': 's1', 'title': '清单', 'source_quotes': [quote]}]}
+        cuts = writing.edit_cuts(text, shape)
+        units = [dict(unit_id='u1', text='第一项 2 个'), dict(unit_id='u2', text='第二项 1 个')]
+        mark = dict(mark_id='mark', unit_id=None, text='只列最终确定的项目。')
+        seen = {}
+
+        def fake_call(conn, model, context, **kwargs):
+            seen.update(context)
+            sentence = next(item['sentence_id'] for item in context['author_sentences'] if item['text'] == quote)
+            return dict(suggestions=[dict(mark_id='M1', disposition='edit', sentence_id=sentence,
+                replacement=quote + '，只列最终确定的项目', evidence='标记 M1 指出范围过宽，应改 S2。')]), None
+
+        with patch.object(diagnosis, '_trial_row', return_value={}), \
+                patch('app.services.authoring_assist_service._call', side_effect=fake_call):
+            suggestions = diagnosis.diagnose_workspace(object(), user_id='u', is_admin=False, run_id='run',
+                original_text=text, marks=[mark], units=units, authorized_digest={}, cuts=cuts)
+        self.assertIn('第一项 2 个', seen['result'])
+        self.assertIn('第二项 1 个', seen['result'])
+        self.assertNotIn('M1', suggestions[0]['evidence'])
+        self.assertNotIn('S2', suggestions[0]['evidence'])
+        change, = core.merge_changes(text, [mark], suggestions, cuts=cuts,
+            validate_edit_span=lambda original, start, end: writing.validate_edit_span(original, shape, start, end))
+        self.assertNotIn('diagnosis_issue', change)
+        self.assertEqual(change['before'], quote)
+        # Without the adapter's cuts the same suggestion straddles the quote and is refused.
+        whole = next(iter(core.sentence_anchors(text)))
+        refused, = core.merge_changes(text, [mark], [dict(mark_id='mark', disposition='edit', sentence_id=whole,
+            replacement=text + '补一句。')],
+            validate_edit_span=lambda original, start, end: writing.validate_edit_span(original, shape, start, end))
+        self.assertEqual(refused['diagnosis_issue'], 'span_invalid')
+        self.assertNotIn('模型', refused['evidence'])

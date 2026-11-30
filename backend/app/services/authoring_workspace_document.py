@@ -302,7 +302,9 @@ def verify_bound_material(conn, declared, binding, *, user_id):
     manifest = (binding.get('private') or {}).get('manifest') or {}
     if not manifest.get('file_id'):
         raise ValueError('workspace_material_binding_invalid')
-    material = files.open_material(conn, file_id=manifest['file_id'], user_id=user_id)
+    from app.services.workspace_workflow_material import cached
+    material = cached(('file', user_id, manifest['file_id']),
+                      lambda: files.open_material(conn, file_id=manifest['file_id'], user_id=user_id))
     if material.manifest() != manifest:
         raise ValueError('workspace_material_changed')
     if binding['purpose'] == 'production_review' and (fixed := declared.get('fixed')):
@@ -447,6 +449,8 @@ def project_author_result(version, result):
             if unit.get('evidence_status') == 'not_found':
                 delivered, expected = (report['coverage'][field] for field in ('delivered', 'expected'))
                 rows[-1]['coverage_note'] = f'在本次已查范围内未找到。已读完全部可核原文（{delivered}/{expected}）。'
+            elif report['coverage'].get('gaps') and unit.get('reasons') == ['coverage_incomplete']:
+                rows[-1]['coverage_note'] = '原文有未能核对的内容，这一行的未见结论待人工核对。'
         else:
             parts = reader_parts.setdefault(key, [])
             spans = [part for part in unit.get('sentences', []) if part.get('text')]

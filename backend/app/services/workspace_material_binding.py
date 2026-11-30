@@ -94,7 +94,11 @@ def validate_trial_launch(conn, binding, *, skill_id, version, run_id, user_id,
     accepted = {**accepted, 'workflow_hashes': workflow_hashes, 'private': {**accepted['private'],
         'execution_scope': private['execution_scope'], 'revision_plan': private.get('revision_plan')}}
     from app.services.runtime_limits import new_workspace_trial_budget
-    return True, {**projection, KEY: accepted, TRIAL_BUDGET_KEY: new_workspace_trial_budget()}
+    from app.services.workspace_workflow_material import RECORDS
+
+    selection = accepted['private'].get('selection') or {}
+    pool = new_workspace_trial_budget(encounter_batch=selection.get('kind') == RECORDS)
+    return True, {**projection, KEY: accepted, TRIAL_BUDGET_KEY: pool}
 
 
 def declaration(version):
@@ -289,13 +293,44 @@ def read_binding(conn, run, *, user_id, version=None):
     return adapter, declared, binding, material
 
 
-def read_access(conn, run, *, user_id):
+# The message for a raw reader exit when a bound workflow's steps no longer verify.
+WORKSPACE_STEP_UNAVAILABLE = '引用的技能已不可用，这次结果需要重新试跑后再查看或导出。'
+
+
+def read_access(conn, run, *, user_id, projection=False):
+    from app.services.workspace_workflow_material import read_once
+    with read_once():
+        return _read_access(conn, run, user_id=user_id, projection=projection)
+
+
+def _read_access(conn, run, *, user_id, projection=False):
+    """The single gate every reader of a workspace-bound run passes.
+
+    Raw exits of a table batch or chain close when a bound step no longer
+    verifies. The workspace's checked projection may still deliver verified
+    groups or steps.
+    """
+    from app.core.database import loads_json
     from fastapi import HTTPException
 
     try:
-        read_binding(conn, run, user_id=user_id)
+        live = read_binding(conn, run, user_id=user_id)
+        if not projection and run.get('parent_run_id') and requires_result_readback(run):
+            parent = saved_row(conn, run['parent_run_id'])
+            declared = (loads_json((parent or {}).get('skill_version_snapshot_json'), {}) or {}).get(KEY) or {}
+            if declared.get('kind') == 'step_chain':
+                # Writers have no material binding of their own. Their saved input belongs
+                # to the parent chain and must pass the same raw reader check as the parent.
+                return _read_access(conn, parent, user_id=user_id)
     except (ValueError, TypeError, KeyError, OSError, HTTPException):
         return 'access_denied'
+    if not projection and live is not None and not run.get('parent_run_id'):
+        # The same judgement for every multi-step kind: a step child that no longer verifies closes raw exits.
+        from app.services.workspace_workflow_result import chain_steps_unverified, table_steps_unverified
+        kind = live[1].get('kind')
+        if ((kind == 'table_batch' and table_steps_unverified(conn, run['run_id'], user_id=user_id))
+                or (kind == 'step_chain' and chain_steps_unverified(conn, run['run_id'], live[2], live[3], user_id=user_id))):
+            return WORKSPACE_STEP_UNAVAILABLE
     return None
 
 def execution_runtime(conn, version, run_id, *, user_id):
@@ -320,7 +355,7 @@ def source_material(conn, run_id, source, *, user_id):
 
 
 def inherited_source_run(conn, run_id, source_ref, *, user_id):
-    """The step run that owns a source shown in this run's adapter result, if any."""
+    """The owning step run and local reference for a source in an adapter result."""
     from fastapi import HTTPException
 
     run = saved_row(conn, run_id)
@@ -364,6 +399,12 @@ def artifact_basis(conn, run_id, *, user_id):
 
 
 def result_readback(conn, run, *, user_id):
+    from app.services.workspace_workflow_material import read_once
+    with read_once():
+        return _result_readback(conn, run, user_id=user_id)
+
+
+def _result_readback(conn, run, *, user_id):
     if not requires_result_readback(run):
         return None
     frozen = saved_row(conn, run['run_id'])

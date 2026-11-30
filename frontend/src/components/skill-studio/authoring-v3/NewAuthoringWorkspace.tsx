@@ -16,7 +16,9 @@ import {
   type WorkspaceChange, type WorkspaceMark, type WorkspaceMaterial, type WorkspaceResultUnit,
   type WorkspaceRun, type WorkspaceTarget, type WorkspaceUpdate,
 } from "@/lib/api";
+import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { ResumeFormsDialog } from "./ResumeFormsDialog";
+import { authorSentences, readableUnitText } from "./workspace-text";
 import { WorkspaceComparison } from "./WorkspaceComparison";
 import { needsInputSampleConfirmation, workspaceUi } from "./workspace-ui-registry";
 import type { MaterialChoice } from "./workspace-ui";
@@ -98,12 +100,16 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   const onReviseCurrent = canWrite && !busy && ui?.revisionAction && currentRun && currentVersion
     && followUps.some(attempt => attempt.run_id === shownRun)
     ? () => void action(() => revise({run_id:currentRun, version_id:currentVersion})) : undefined;
-  const shownResult = step === "result" && shownPreview ? ui?.renderResult(shownPreview, { onReviseCurrent }) : null;
+  const shownResult = step === "result" && shownPreview ? ui?.renderResult(shownPreview, { onReviseCurrent,
+    action: canWrite ? configurationAction : undefined, current: workspace?.current, adapterView: workspace?.adapter_view }) : null;
   const workingFeedback = currentRun ? workspace?.feedback[currentRun] : undefined;
   const unhandled = workingFeedback?.marks?.filter(mark => workingFeedback.changes?.find(change => change.mark_id === mark.mark_id)?.choice !== "skip").length || 0;
   const feedback = shownRun ? workspace?.feedback[shownRun] : undefined;
   const view = shownRun ? workspace?.views[shownRun] : undefined;
   const markable = view?.units.filter(unit => ui?.markable?.(unit) ?? true) || [];
+  const sentences = authorSentences(text, ((shape as { sections?: { source_quotes?: string[] }[] } | undefined)?.sections || [])
+    .flatMap(section => section.source_quotes || []));
+  const usage = shownPreview?.model_usage;
   const isWorkingResult = defaultRun === shownRun;
   const delta = feedback?.reference_delta || { add_file_ids: [], remove_file_ids: [] };
   const referenceIds = [...new Set([...(step === "result" && shownAttempt?.reference_file_ids
@@ -117,17 +123,26 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
     const id = draft.form_draft_id;
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
+    let running = RUNNING.has(shownAttempt?.status || "");
     async function read() {
+      let result: SavedVersionPreviewDetail;
       try {
-        const result = await getSavedVersionPreview(shownRun!);
-        if (disposed) return;
-        setPreview(result);
-        if (RUNNING.has(result.status)) { timer = setTimeout(read, 1600); return; }
-        const saved = await getAuthoringForm(id);
-        if (!disposed) setDraft(saved);
+        result = await getSavedVersionPreview(shownRun!);
       } catch {
-        if (!disposed) setPreview(undefined);
+        if (disposed) return;
+        setPreview(undefined);
+        // One failed read while the run is still going must not leave the page on its last
+        // "running" state (and 停止试跑) for good; keep asking until the run settles.
+        if (running) timer = setTimeout(read, 4000);
+        return;
       }
+      if (disposed) return;
+      setPreview(result);
+      running = RUNNING.has(result.status);
+      if (running) { timer = setTimeout(read, 1600); return; }
+      // The finished result stays on screen even if the draft refresh fails.
+      const saved = await getAuthoringForm(id).catch(() => undefined);
+      if (!disposed && saved) setDraft(saved);
     }
     void read();
     return () => { disposed = true; clearTimeout(timer); };
@@ -587,6 +602,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
           : shownResult ?? (runInProgress || startingRun && !shownStatus ? <p role="status">正在处理试用材料…</p>
           : shownStatus === "cancelled" ? <p>已停止试跑。</p>
           : <p>{ui?.noResult || "这次没有可查看的结果。"}</p>)}
+        {usage && !runInProgress && <p className="text-sm text-muted-foreground">{usageText(usage.tokens)}</p>}
         {reservedInitial && <Button disabled={busy || !canWrite || workspace?.writes_enabled === false} onClick={() => void action(async () => {
           await refreshRun(draft!, { request_key: reservedInitial.request_key,
             expected_workspace_revision: reservedInitial.expected_workspace_revision, purpose: "initial" });
@@ -595,6 +611,12 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
         {(reservedInitial || runInProgress) &&
           <Button variant="outline" disabled={!!reservedInitial && busy} onClick={() => void action(cancel)}>停止试跑</Button>}
         {currentRun && !busy && <Button variant="outline" onClick={() => setStep("check")}>最后检查</Button>}
+        {ui?.RevisionExtras && workspace && currentRun && currentVersion && shownRun === currentRun && !runInProgress &&
+          <ui.RevisionExtras workspace={workspace} current={{ run_id: currentRun, version_id: currentVersion }}
+            action={configurationAction} disabled={busy || !canWrite}
+            impactMessage={revisionImpact?.runId === currentRun && revisionImpact?.revision === workspace.workspace_revision
+              ? revisionImpact.message : undefined}
+            onRevise={() => void action(() => revise({ run_id: currentRun, version_id: currentVersion }))} />}
         {shownRun === currentRun && workspace?.comparison && ui && <WorkspaceComparison
           key={`${workspace.comparison.before_run_id}:${workspace.comparison.after_run_id}`}
           View={ui.Comparison} comparison={workspace.comparison} views={workspace.views} />}
@@ -609,7 +631,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
             <select className="ml-2 max-w-md rounded border bg-background p-1" value={unitId}
               onChange={event => setUnitId(event.target.value)} disabled={busy || !canWrite}>
               <option value="">整份报告或漏写内容</option>
-              {markable.map(unit => <option key={unit.unit_id} value={unit.unit_id}>{unit.text.slice(0, 85)}</option>)}
+              {markable.map(unit => <option key={unit.unit_id} value={unit.unit_id}>{readableUnitText(unit.text)}</option>)}
             </select>
           </label>
           <Textarea aria-label="修改意见" placeholder={ui?.markPlaceholder} value={feedbackText}
@@ -624,18 +646,17 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
                     skipped={change?.choice === "skip"} disabled={busy || !canWrite}
                     onConfirm={mark => void action(() => updateFeedback({ marks: [mark] }))}
                     onSkip={() => void action(() => updateFeedback({ choices: [{ mark_id: mark.mark_id, choice: "skip" }] }))} />
-                : <FeedbackItem key={mark.mark_id} text={mark.text} disabled={busy || !canWrite} change={change}
+                : <FeedbackItem key={mark.mark_id} text={mark.text} disabled={busy || !canWrite} change={change} sentences={sentences}
                     onChoice={change => void action(() => updateFeedback({ choices: [change] }))} />;
             })}
             <Button variant="outline" disabled={busy || !canWrite || feedback.marks.length === feedback.changes?.length}
               onClick={() => void action(diagnose)}>看修改建议</Button>
             {feedback.diagnoses?.filter(item => item.raw_response).map(item =>
-              <details key={item.logical_call_id} className="text-sm">
-                <summary className="cursor-pointer">查看诊断原始返回（{item.mark_ids.length} 条标记）</summary>
+              <AdminTechnicalDetails key={item.logical_call_id} title={`修改建议的技术详情（${item.mark_ids.length} 条意见）`}>
                 <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words">
                   {JSON.stringify(item.raw_response, null, 2)}
                 </pre>
-              </details>)}
+              </AdminTechnicalDetails>)}
           </div> : null}
           {revisionBaseVersion && <>
             {ui?.showRevisionReferences !== false && <>
@@ -724,8 +745,14 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
 }
 
 
-function FeedbackItem({ text, change, disabled, onChoice }: {
-  text: string; change?: WorkspaceChange; disabled: boolean;
+/** Recorded model tokens in plain words (roughly one token per Chinese character). */
+export function usageText(tokens: number) {
+  const amount = tokens >= 10000 ? `${(tokens / 10000).toFixed(1)} 万字` : `${Math.max(1, Math.round(tokens / 1000))} 千字`;
+  return `本次试跑约用 ${amount}的模型额度。`;
+}
+
+function FeedbackItem({ text, change, disabled, onChoice, sentences = [] }: {
+  text: string; change?: WorkspaceChange; disabled: boolean; sentences?: string[];
   onChoice: (change: Pick<WorkspaceChange, "mark_id" | "choice" | "before" | "self_text" | "answer">) => void;
 }) {
   const [before, setBefore] = useState(change?.self_before || change?.before || "");
@@ -751,6 +778,13 @@ function FeedbackItem({ text, change, disabled, onChoice }: {
       </dl>}
       <details className="space-y-2">
         <summary className="cursor-pointer text-sm">填写自己的改法</summary>
+        {sentences.length > 0 && <label className="block text-sm">从工作说明里选一句
+          <select className="ml-2 max-w-md rounded border bg-background p-1" value={sentences.includes(before) ? before : ""} disabled={disabled}
+            onChange={event => { const picked = event.target.value; setBefore(picked); if (!after.trim()) setAfter(picked); }}>
+            <option value="">请选择要改的原句</option>
+            {sentences.map(sentence => <option key={sentence} value={sentence}>{sentence.length > 85 ? sentence.slice(0, 85) + "…" : sentence}</option>)}
+          </select>
+        </label>}
         <div className="grid grid-cols-2 gap-2">
           <label className="text-sm">我想改的原句 <Textarea value={before} disabled={disabled} onChange={event => setBefore(event.target.value)} /></label>
           <label className="text-sm">我想改成 <Textarea value={after} disabled={disabled} onChange={event => setAfter(event.target.value)} /></label>
@@ -782,7 +816,7 @@ function StaleFeedbackItem({ mark, units, resultDigest, skipped, disabled, onCon
         onChange={event => setUnitId(event.target.value)}>
         {unitId && !unit && <option value={unitId}>原位置已变化，请重新选择</option>}
         <option value="">整份报告或漏写内容</option>
-        {units.map(item => <option key={item.unit_id} value={item.unit_id}>{item.text.slice(0, 85)}</option>)}
+        {units.map(item => <option key={item.unit_id} value={item.unit_id}>{readableUnitText(item.text)}</option>)}
       </select>
     </label>
     <div className="flex gap-2">

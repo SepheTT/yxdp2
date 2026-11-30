@@ -53,12 +53,11 @@ class BatchRouteTests(unittest.TestCase):
                 else:
                     self.assertNotEqual((ws.get('identification') or {}).get('key'), 'record-batch-requirements')
 
-    def test_a_table_batch_choice_is_taken_by_the_table_workspace(self):
+    def test_direct_row_checking_is_taken_by_the_table_workspace(self):
         table_text = '逐行核对数量是否与库存一致，最后汇总问题行。'
-        suggestion = {'name': None, 'processing': 'table', 'multi_step': True, 'sections': {'checks': '逐行核对数量'},
-                      'task_intent': {'kind': 'checking', 'source_quotes': [table_text]},
-                      'batch_plan': {'object_kind': 'table', 'grouping': 'row', 'child_query': '逐行核对',
-                                     'summary_requirement': '最后汇总问题行。'}}
+        suggestion = {'name': None, 'processing': 'table', 'multi_step': False,
+                      'sections': {'checks': '逐行核对数量'},
+                      'task_intent': {'kind': 'checking', 'source_quotes': [table_text]}}
         row = {'form_json': form('table', table_text).model_dump()}
         ws = {'materials': {}}
         with patch('app.services.authoring_form_describe_service.draft_form_from_text', return_value=suggestion), \
@@ -68,6 +67,36 @@ class BatchRouteTests(unittest.TestCase):
         self.assertNotIn('identification', ws)
         # A table description never gets the record summary question, even with a batch route.
         self.assertIsNone(workflow.identify(form('batch', table_text), suggestion))
+
+    def test_calling_a_published_skill_per_row_reaches_the_fixed_workflow(self):
+        child = '每行调用已发布的库存核对技能。'
+        summary = '最后按科室汇总问题行。'
+        text = child + summary
+        suggestion = dict(processing='table', multi_step=True, task_intent={'kind': 'clarify'},
+                          batch_plan=dict(object_kind='table', grouping='row', child_query=child,
+                                          summary_requirement=summary))
+        for route in (None, 'table'):
+            with self.subTest(route=route):
+                row = {'form_json': unbound_form(form(route, text)).model_dump()}
+                ws = {'materials': {}}
+                with patch('app.services.authoring_form_describe_service.draft_form_from_text', return_value=suggestion):
+                    actions._identify(None, row, ws, user_id='u', is_admin=True)
+                self.assertEqual(ws.get('adapter_key'), workflow.KEY)
+                self.assertEqual(ws.get('adapter_draft'), dict(kind=workflow.materials.TABLE, grouping='row', summary=summary))
+                self.assertNotIn('identification', ws)
+
+    def test_copying_a_chain_of_published_skills_reports_the_current_limit(self):
+        first = '先运行已发布技能 A。'
+        second = '再把上一步的结果交给已发布技能 B。'
+        suggestion = dict(processing='material', multi_step=True,
+                          step_chain=dict(steps=[dict(quote=first), dict(quote=second)]))
+        row = {'form_json': unbound_form(form(None, first + second)).model_dump()}
+        ws = {'materials': {}}
+        with patch('app.services.authoring_form_describe_service.draft_form_from_text', return_value=suggestion):
+            actions._identify(None, row, ws, user_id='u', is_admin=True)
+        self.assertNotIn('adapter_key', ws)
+        self.assertEqual(ws['identification']['key'], 'workflow-unsupported')
+        self.assertEqual(ws['identification']['question'], workflow.CHAIN_PRIVATE_ONLY)
 
     def test_after_a_rewrite_every_adapter_is_considered_again(self):
         seen = []

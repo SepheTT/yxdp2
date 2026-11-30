@@ -133,6 +133,10 @@ class Junction1PG(unittest.TestCase):
                 expected_bridge_revision=data['bridge_revision'],request_id=str(uuid4())))
         self.assertEqual(suggested.status_code,200,suggested.text)
         data=suggested.json()['data'];c=data['suggestions']
+        from app.services.authoring_runtime_bridge import stable_id
+        # Course-note columns are the author's addition when standards are their own rules.
+        c['columns']=c['columns'] or [dict(id=stable_id('column',a['id']),title=a['label']+'相关记载',
+            purpose='整理与'+a['label']+'有关的记载、时间和更正。',aspect_ids=[a['id']]) for a in data['aspects']]
         self.assertEqual((c['target']['mode'],c['target']['source_id']),('author_scope',source_id))
         c['target']['sample_version_ids']=[self.vid]
         c.update(

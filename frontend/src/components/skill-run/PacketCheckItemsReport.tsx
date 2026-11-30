@@ -238,11 +238,15 @@ function CoverageMatrix({model, current, detailHeading, select, countNormal}: {
               aria-label={`${object.name}，${object.label}，${aspect.label}，${packetLabels[entry.category]}`}
               aria-describedby={detailHeading} aria-pressed={current?.itemIndex === entry.itemIndex}
               onClick={() => select({itemIndex: entry.itemIndex})}>{packetLabels[entry.category]}</button>
-              : <span className="text-muted-foreground">—</span>}</td>;
+              : entry ? <span className="text-xs text-muted-foreground">{packetLabels[entry.category]}</span>
+                : <span className="text-xs text-muted-foreground">没有结果</span>}</td>;
           })}
         </tr>)}</tbody>
       </table>
     </div>
+    {countNormal && quiet.length > 0 && <p className="mt-2 text-sm text-muted-foreground">
+      另有 {quiet.length} 个对象各方面都是{packetLabels.no_concern}或{packetLabels.not_applicable}，只计数，没有列在表中。
+    </p>}
     {!countNormal && quiet.length > 0 && <Button type="button" variant="outline" size="sm" className="mt-2"
       aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
       {expanded ? '收起' : '展开'}其余 {quiet.length} 个对象
