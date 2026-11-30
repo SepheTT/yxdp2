@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 
 from app.core.database import fetch_one, loads_json
@@ -173,8 +174,25 @@ def diagnose(conn, *, form_draft_id, user_id, is_admin, run_id, feedback_kind, f
                 edit=edit, action=action, revision=draft['revision'])
 
 
+def _mark_scope(mark, targets, units):
+    # A mark on no single unit is about the whole result (or something it left
+    # out); the diagnosis needs the whole result to say where the rule belongs.
+    if mark['unit_id'] is not None:
+        target = targets.get(mark['unit_id'], {})
+        return target.get('reader_parts', target.get('text'))
+    return dict(scope='整份结果', units=[unit.get('text') or '' for unit in units])
+
+
+_INTERNAL_ID = re.compile(r'(?:标记\s*)?(?<![A-Za-z0-9])[MS]\d{1,4}(?![A-Za-z0-9])')
+
+
+def _reader_evidence(text):
+    # The prompt-local ids (M1, S2) mean nothing to the author.
+    return _INTERNAL_ID.sub(lambda m: '这条意见' if 'M' in m.group() else '对应原句', text)
+
+
 def diagnose_workspace(conn, *, user_id, is_admin, run_id, original_text, marks, units, llm_client=None,
-                       authorized_digest=None, audit_source_id=None):
+                       authorized_digest=None, audit_source_id=None, cuts=()):
     """One grounded suggestion per author mark, using the existing authoring route."""
     from app.services.authoring_assist_service import _call
     from app.services.authoring_form_service import AuthoringFormError
@@ -182,12 +200,11 @@ def diagnose_workspace(conn, *, user_id, is_admin, run_id, original_text, marks,
 
     row = _trial_row(conn, run_id, user_id=user_id, is_admin=is_admin)
     targets = {unit['unit_id']: unit for unit in units}
-    sentences = {f'S{i}': (key, value[0]) for i, (key, value) in enumerate(sentence_anchors(original_text).items(), 1)}
+    sentences = {f'S{i}': (key, value[0]) for i, (key, value) in enumerate(sentence_anchors(original_text, cuts).items(), 1)}
     marked = {f'M{i}': mark for i, mark in enumerate(marks, 1)}
     context = dict(object_type='skill_trial_diagnosis', author_text=original_text,
         author_sentences=[dict(sentence_id=key, text=value[1]) for key, value in sentences.items()],
-        result=_clip([dict(mark_id=key, unit=targets.get(mark['unit_id'], {}).get('reader_parts',
-            targets.get(mark['unit_id'], {}).get('text'))) for key, mark in marked.items()], 12000),
+        result=_clip([dict(mark_id=key, unit=_mark_scope(mark, targets, units)) for key, mark in marked.items()], 12000),
         run_digest=fit_digest(run_digest(row) if authorized_digest is None else authorized_digest),
         author_feedback=[dict(mark_id=key, text=mark['text']) for key, mark in marked.items()],
         instruction=('对 author_feedback 每条标记给一条建议，逐字抄 M 开头的 mark_id。不同标记分别提交，不漏不重复。'
@@ -210,7 +227,7 @@ def diagnose_workspace(conn, *, user_id, is_admin, run_id, original_text, marks,
         item = dict(mark_id=marked[raw['mark_id']]['mark_id'])
         for key, limit in (('evidence', 500), ('question', 300)):
             if isinstance(raw.get(key), str) and raw[key].strip():
-                item[key] = raw[key][:limit]
+                item[key] = _reader_evidence(raw[key])[:limit]
         if raw.get('disposition') == 'edit' or raw.get('sentence_id') is not None or raw.get('replacement') is not None:
             sentence = raw.get('sentence_id')
             anchor = sentences.get(sentence) if isinstance(sentence, str) else None

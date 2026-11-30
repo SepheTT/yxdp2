@@ -436,6 +436,14 @@ def full_coverage(accounted):
                 and not accounted.get('gaps') and all(unit['state'] == 'delivered' for unit in units))
 
 
+def readable_coverage(accounted):
+    # Every unit the material could deliver was read in full. Recorded gaps
+    # (unreadable or unmappable regions) are reported in place, not blockers.
+    units = accounted.get('units') or []
+    return bool(units and len(units) == accounted.get('delivered')
+                and all(unit['state'] == 'delivered' for unit in units))
+
+
 def verified_section_keys(entries):
     return {key for key, unit in entries if any(sentence['state'] == 'verified' and sentence.get('text', '').strip()
                                                for sentence in unit.get('sentences') or [])}
@@ -443,7 +451,7 @@ def verified_section_keys(entries):
 
 def is_complete(report):
     units = report.get('units') or []
-    if (report.get('completion') or {}).get('stop_reason') or not (full_coverage(report.get('coverage') or {}) and units
+    if (report.get('completion') or {}).get('stop_reason') or not (readable_coverage(report.get('coverage') or {}) and units
             and all(unit['state'] == 'verified' for unit in units)):
         return False
     shape = AuthorShape.model_validate(report['shape'])
@@ -463,11 +471,14 @@ def report_gaps(report):
         location = f'原文第 {page} 页' if page else f"原文第 {gap['block']} 处" if gap.get('block') else '原文'
         kind = gap.get('kind') or gap.get('reason')
         if kind == 'ocr_page_unreliable':
-            notices.append(f'{location}有内容未能读取，请换清晰原件后再试。')
+            notices.append(f'{location}有内容看不清，本次结果没有用到这部分。'
+                           '请对照原件这一处自行核对；需要时可换一份清晰的原件再试。')
         elif kind == 'unmapped_original_unit':
-            notices.append(f'{location}有内容未纳入可核对原文，请重新解析或更换原件。')
+            notices.append(f'{location}有一处内容（可能是图片或表格）没能转成可核对的文字，本次结果没有用到这部分。'
+                           '请对照原件这一处自行核对；需要时可换一份文字版原件再试。')
         else:
-            notices.append(f'{location}有内容暂不能核对，请更换可读取的原件。')
+            notices.append(f'{location}有内容暂不能核对，本次结果没有用到这部分。'
+                           '请对照原件这一处自行核对；需要时可换一份可读取的原件再试。')
     for unit in accounted.get('units') or []:
         if unit['state'] != 'delivered':
             location = f"原文第 {unit['page_no']} 页" if unit.get('page_no') else f"原文第 {unit['ordinal']} 段"

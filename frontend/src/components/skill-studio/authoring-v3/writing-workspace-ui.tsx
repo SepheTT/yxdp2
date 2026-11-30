@@ -75,7 +75,7 @@ export const writingWorkspaceUi: WorkspaceUi = {
   Picker: WorkspaceRecordPicker,
   Configuration,
   renderResult: preview => preview.result_view
-    ? <AuthorResult runId={preview.run_id} view={{ ...preview.result_view, editable: false }} showExport={false} />
+    ? <AuthorResult runId={preview.run_id} view={preview.result_view} readOnly showExport={false} />
     : null,
   Comparison: WritingWorkspaceComparison,
 };

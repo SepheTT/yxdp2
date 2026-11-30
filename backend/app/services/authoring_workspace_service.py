@@ -548,8 +548,10 @@ def diagnose_feedback(conn, *, root_id, user_id, is_admin, expected_workspace_re
     audit_source_id = f'general_authoring:trial_diagnosis:{root_id}:{uuid4().hex}'
     digest_preview = getattr(adapter, 'diagnostic_summary', None)
     authorized_digest = digest_preview(preview) if digest_preview else None
+    edit_cuts = getattr(adapter, 'edit_cuts', None)
+    cuts = edit_cuts(text, base['shape']) if edit_cuts else ()
     suggestions = diagnose_workspace(conn, user_id=user_id, run_id=run_id, is_admin=is_admin, original_text=text,
-                                    marks=selected, units=units, audit_source_id=audit_source_id,
+                                    marks=selected, units=units, audit_source_id=audit_source_id, cuts=cuts,
                                     **({'authorized_digest': authorized_digest} if digest_preview else {}))
     row, ws, adapter = _owned(conn, root_id, user_id, lock=True)
     _expect(ws, expected_workspace_revision)
@@ -559,7 +561,7 @@ def diagnose_feedback(conn, *, root_id, user_id, is_admin, expected_workspace_re
     feedback = ws['feedback'][run_id]
     old = [item for item in feedback['changes'] if item['mark_id'] not in mark_ids]
     validator = getattr(adapter, 'validate_edit_span', None)
-    feedback['changes'] = old + merge_changes(text, selected, suggestions, old=old,
+    feedback['changes'] = old + merge_changes(text, selected, suggestions, old=old, cuts=cuts,
         validate_edit_span=(lambda original, start, end: validator(original, base['shape'], start, end))
         if validator else None)
     feedback.setdefault('diagnosis_audit_refs', []).append(dict(source_id=audit_source_id,

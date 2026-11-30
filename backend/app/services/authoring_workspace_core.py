@@ -58,12 +58,19 @@ def checked_marks(run_id, units, previous, additions):
     return list(marks.values())
 
 
-def sentence_anchors(text):
-    """Keep exact source slices and bind each identifier to the original snapshot."""
+def sentence_anchors(text, cuts=()):
+    """Keep exact source slices and bind each identifier to the original snapshot.
+
+    ``cuts`` are extra positions an adapter needs as edit boundaries, so no
+    anchor straddles a span the adapter keeps separately.
+    """
     prefix = digest(text)[:32]
     anchors = {}
     start = start_utf16 = 0
     boundaries = [(m.start(), m.end(), m.group()) for m in re.finditer(r'[。！？]+|\r\n|[\r\n]', text)]
+    boundaries += [(cut, cut, '') for cut in sorted(set(cuts)) if 0 < cut < len(text)
+                   and not any(begin < cut <= end for begin, end, _ in boundaries)]
+    boundaries.sort()
     boundaries.append((len(text), len(text), ''))
     for index, (boundary, next_start, delimiter) in enumerate(boundaries, 1):
         start_index = start
@@ -94,17 +101,17 @@ def _overlap(left, right):
 
 
 DIAGNOSIS_ISSUES = {
-    'response_unusable': '这次未收到可读的诊断建议。',
-    'mark_unmatched': '模型没有为这条标记返回可匹配的建议。',
-    'mark_conflict': '模型为这条标记返回了多条不同的建议。',
-    'suggestion_unusable': '模型给出的建议缺少可用内容。',
-    'sentence_missing': '模型没有指明要改的原句。',
-    'sentence_unknown': '模型给出的句号在本次工作说明中找不到。',
-    'replacement_invalid': '模型没有给出可用的改句。',
-    'replacement_too_long': '模型给出的改句超过了可保存的长度。',
-    'replacement_unchanged': '模型给出的改句与原句完全相同。',
-    'span_invalid': '这条建议无法定位到一处可修改的原话。',
-    'edit_overlap': '这条建议与另一条修改重叠。',
+    'response_unusable': '这次没能给出修改建议。',
+    'mark_unmatched': '这条意见这次没能给出改法。',
+    'mark_conflict': '这条意见得到了几种不同的改法，没法自动选定。',
+    'suggestion_unusable': '这条意见的改法不完整。',
+    'sentence_missing': '这条改法没指明要改工作说明里的哪一句。',
+    'sentence_unknown': '这条改法要改的句子在当前工作说明里找不到。',
+    'replacement_invalid': '这条改法没有给出改后的句子。',
+    'replacement_too_long': '这条改法给出的句子太长，没法保存。',
+    'replacement_unchanged': '这条改法和原句一样，没有改动。',
+    'span_invalid': '这条改法涉及的句子跨过了几处设置，没法直接替换。',
+    'edit_overlap': '这条改法和另一条改法改的是同一处。',
 }
 
 
@@ -132,8 +139,8 @@ def _diagnostic_edit(text, sentences, suggestion, validate_edit_span):
     return item, span, None
 
 
-def merge_changes(text, marks, suggestions, *, old=(), validate_edit_span=None):
-    sentences = sentence_anchors(text)
+def merge_changes(text, marks, suggestions, *, old=(), validate_edit_span=None, cuts=()):
+    sentences = sentence_anchors(text, cuts)
     occupied = []
     for change in old:
         choice = change.get('choice')
@@ -168,7 +175,7 @@ def merge_changes(text, marks, suggestions, *, old=(), validate_edit_span=None):
             item.pop('before', None)
             item.pop('after', None)
             item['evidence'] = ' '.join(filter(None, (item.get('evidence'),
-                DIAGNOSIS_ISSUES[issue], '你可以自己改或跳过。')))
+                DIAGNOSIS_ISSUES[issue], '可以在下面“填写自己的改法”里选一句来改，或选不采用。')))
     return changes
 
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CheckItemsReport, type CheckItemsReportValue } from "@/components/skill-run/CheckItemsReport";
 import { TableReviewPrepare } from "@/components/skill-run/TableReviewPrepare";
 import type { TableInputPolicy, TableInspection, TablePreview } from "@/components/skill-run/table-review-types";
@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { ApiRequestError } from "@/lib/api";
+import { ApiRequestError, uploadLibraryFiles } from "@/lib/api";
+import { LibraryMaterialPicker } from "@/components/skill-editor/LibraryMaterialPicker";
 import type { AuthoringWorkspace, WorkspaceMaterial, WorkspaceTarget } from "@/lib/api";
 import type { WorkspaceConfigurationProps, WorkspaceUi } from "./workspace-ui";
 
@@ -22,6 +23,53 @@ type TableWorkspace = {settings?: Settings; checks?: Check[]; check_text?: strin
   output_sample_count: number; ready: boolean; requirements_confirmed: boolean; base?: WorkspaceTarget; revision_text?: string;
   selected_rows?: Record<string, number[]>; selected_files?: Record<string, string>; input_sample_id?: string};
 const view = (workspace?: AuthoringWorkspace) => workspace?.adapter_view as TableWorkspace | undefined;
+const tableExtensions = [".xlsx", ".csv", ".tsv"];
+const splitColumns = (value: string) => value.split(/[、,，]/).map(item => item.trim()).filter(Boolean);
+
+/** The first thing still missing, named by the item it belongs to. */
+export function requirementProblem({checks, fields, headers, text, grouping, originalGrouping, groupKey, continuation}: {
+  checks: Check[]; fields: Record<string, string>; headers: string[]; text: string; grouping: string;
+  originalGrouping: string; groupKey: string; continuation: string;
+}): string {
+  if (!originalGrouping) return "请在“原要求说一次查哪几行？”里对照原要求选一项。";
+  if (!grouping) return "请在“一次查哪几行”里选一项。";
+  if (grouping === "group" && !groupKey.trim()) return "按编号合组时，请选编号所在的列。";
+  if (grouping === "group" && !continuation) return "按编号合组时，请选空编号怎么处理。";
+  for (const [index, check] of checks.entries()) {
+    const name = check.label.trim() ? `「${check.label.trim()}」` : `第 ${index + 1} 项`;
+    if (!check.label.trim()) return `第 ${index + 1} 项还没填检查项名称。`;
+    if (!check.source_quote.trim()) return `${name}还没填对应的原句。`;
+    for (const quote of [check.source_quote, ...(check.supplemental_source_quotes || [])].filter(item => item.trim())) {
+      if (!text.includes(quote)) return `${name}的原句在原要求里找不到，请从原要求里原样复制。`;
+    }
+    const columns = splitColumns(fields[check.check_id] || "");
+    if (!columns.length) return `${name}还没选要看的列。`;
+    if (new Set(columns).size !== columns.length) return `${name}要看的列有重复。`;
+    const unknown = headers.length ? columns.find(column => !headers.includes(column)) : undefined;
+    if (unknown) return `${name}要看的列“${unknown}”不在所选表格的表头里。`;
+  }
+  if (grouping === "group" && headers.length && !headers.includes(groupKey.trim())) return `编号列“${groupKey.trim()}”不在所选表格的表头里。`;
+  return "";
+}
+
+/** Server refusals mapped back to the item they concern. */
+function requirementError(reason: unknown, checks: Check[]): string {
+  if (!(reason instanceof ApiRequestError)) return "没能保存检查要求，请稍后重试。";
+  if (reason.error_code === "workspace_table_check_quote_replaced") return reason.message;
+  if (reason.error_code === "workspace_check_quote_invalid") return "有一项的原句在原要求里找不到或出现了不止一次，请从原要求里原样复制一段只出现一次的原话。";
+  if (reason.error_code === "workspace_table_grouping_confirmation_required") return "请对照原要求确认一次查哪几行；与原要求不同时，请粘贴要替换的原句。";
+  if (reason.error_code === "workspace_output_samples_require_confirmation") return "请勾选“本次不采用结果示例”。";
+  const detail = reason.raw_detail as {fields?: string[]} | undefined;
+  const field = detail?.fields?.find(item => /^checks\.\d+/.test(item));
+  if (field) {
+    const index = Number(field.split(".")[1]);
+    const name = checks[index]?.label.trim() ? `「${checks[index].label.trim()}」` : `第 ${index + 1} 项`;
+    return `${name}的内容不完整或太长，请核对名称、原句和要看的列。`;
+  }
+  if (detail?.fields?.some(item => item.startsWith("policy"))) return "请核对一次查哪几行、编号列和每项要看的列。";
+  if (detail?.fields?.some(item => item.startsWith("labels"))) return "结果用语不能为空，也不能超过 80 个字。";
+  return "没能保存检查要求，请核对后重试。";
+}
 
 function SelectTable({policy, action, disabled, base, slot, fileId, onSelected}: {
   policy: TableInputPolicy; action: WorkspaceConfigurationProps['action']; disabled: boolean;
@@ -87,6 +135,36 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
   const text = saved.revision_text || draft.form.authoring_entry?.original_text || "";
   const [checkText, setCheckText] = useState(saved.check_text || "");
   const sampleFile = saved.selected_files?.primary || saved.input_sample_id;
+  const [table, setTable] = useState<{id: string; name: string; headers: string[]}>();
+  const [tablePicker, setTablePicker] = useState(false);
+  const [tableError, setTableError] = useState("");
+  const tableFile = table?.id || sampleFile;
+  const headers = table?.headers || [];
+  async function openTable(fileId: string, name?: string) {
+    setTableError("");
+    try {
+      const inspected = await action<TableInspection>("inspect_material", {file_id: fileId});
+      const names = [...new Set((inspected?.columns || []).map(column => column.label.trim()).filter(Boolean))];
+      setTable({id: fileId, name: name || inspected?.file_name || "所选表格", headers: names});
+    } catch {
+      setTableError("这份表格打不开。请换一份 XLSX、CSV 或 TSV 表格。");
+    }
+  }
+  useEffect(() => {
+    if (sampleFile && !locked) void openTable(sampleFile);
+    // Open the already chosen table once, to list its header.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  async function uploadTable(files: FileList | null) {
+    const file = files?.[0];
+    if (!file) return;
+    if (!tableExtensions.some(ext => file.name.toLowerCase().endsWith(ext))) { setTableError("请上传 XLSX、CSV 或 TSV 表格。"); return; }
+    const uploaded = await uploadLibraryFiles({ files: [file], library_category: "my_files", visibility_scope: "user", upload_origin: "authoring_form" })
+      .catch(() => undefined);
+    const id = uploaded?.files[0]?.file_id || uploaded?.skipped[0]?.existing_file_id;
+    if (!id) { setTableError("表格没能上传，请重试。"); return; }
+    await openTable(id, file.name);
+  }
   const savedPolicy = saved.settings?.policy;
   const groupingConflict = originalGrouping && originalGrouping !== "unspecified" && grouping && originalGrouping !== grouping;
   const policy = grouping && {grouping, ...(grouping === "group" && {group_key_field: groupKey.trim(),
@@ -105,12 +183,31 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
   async function apply(fn: () => Promise<void>) {
     setMessage("");
     try { await fn(); } catch (reason) {
-      setMessage(reason instanceof ApiRequestError && reason.error_code === "workspace_table_check_quote_replaced"
-        ? reason.message : "请核对原话、每项需要的列和分组要求，再确认。");
+      setMessage(requirementError(reason, checks));
     }
+  }
+  function toggleColumn(checkId: string, column: string, on: boolean) {
+    setFields(old => {
+      const current = splitColumns(old[checkId] || "");
+      return {...old, [checkId]: (on ? [...current.filter(item => item !== column), column] : current.filter(item => item !== column)).join("、")};
+    });
+    markEdited();
   }
   return <div className="space-y-5">
     {!locked && <>
+      <section className="space-y-2" aria-label="要检查的表格">
+        <h3 className="font-semibold">要检查的表格</h3>
+        <p className="text-sm text-muted-foreground">先选好表格，下面就能直接从表头里勾选每项要看的列。</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="outline" disabled={disabled} onClick={() => setTablePicker(true)}>{tableFile ? "换一份表格" : "从资料库选择表格"}</Button>
+          <label className="text-sm">上传表格 <input type="file" aria-label="上传要检查的表格" accept={tableExtensions.join(",")}
+            disabled={disabled} onChange={event => void uploadTable(event.target.files)} /></label>
+        </div>
+        {table && <p className="text-sm">已选：{table.name}{headers.length ? `（表头：${headers.join("、")}）` : "（没读到表头）"}</p>}
+        {tableError && <p role="alert" className="text-sm text-danger-fg">{tableError}</p>}
+        <LibraryMaterialPicker open={tablePicker} onClose={() => setTablePicker(false)} extensions={tableExtensions}
+          onSelect={file => void openTable(file.file_id, file.original_name)} />
+      </section>
       <details><summary>查看原要求</summary><p className="mt-2 whitespace-pre-wrap text-sm">{text}</p></details>
       <fieldset className="space-y-3" disabled={disabled} onChange={markEdited}>
         <legend className="font-semibold">一次查哪几行</legend>
@@ -126,7 +223,10 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
           <option value="">请选择</option><option value="row">每行各给结论</option><option value="group">同一编号的几行合给结论</option>
         </select>
         {grouping === "group" && <div className="flex gap-3">
-          <label>编号列叫什么<Input value={groupKey} onChange={event => setGroupKey(event.target.value)} /></label>
+          <label>编号列叫什么{headers.length ? <select aria-label="编号列" className="block rounded border p-2" value={groupKey}
+            onChange={event => setGroupKey(event.target.value)}><option value="">请选择</option>
+            {headers.map(header => <option key={header} value={header}>{header}</option>)}</select>
+            : <Input value={groupKey} onChange={event => setGroupKey(event.target.value)} />}</label>
           <label>空编号怎么处理<select className="block rounded border p-2" value={continuation}
             onChange={event => setContinuation(event.target.value as typeof continuation)}>
             <option value="">请选择</option><option value="previous">接到上一组</option><option value="unconfirmed">留待核对</option>
@@ -162,8 +262,13 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
             补充原句（清空可移除）<Textarea rows={2} value={quote} onChange={event => editQuotes(check,
               check.source_quote, quotes.map((original, position) => position === index ? event.target.value : original))}/>
           </label>)}
-          <label>要看的列（用顿号分隔）<Input value={fields[check.check_id] || ""}
-            onChange={event => setFields(old => ({...old, [check.check_id]: event.target.value}))}/></label>
+          {headers.length ? <fieldset className="space-y-1" aria-label={`${check.label || "这一项"}要看的列`}>
+            <legend className="text-sm">要看的列</legend>
+            <div className="flex flex-wrap gap-3">{headers.map(header => <label key={header} className="flex gap-1 text-sm">
+              <input type="checkbox" checked={splitColumns(fields[check.check_id] || "").includes(header)}
+                onChange={event => toggleColumn(check.check_id, header, event.target.checked)} />{header}</label>)}</div>
+          </fieldset> : <label>要看的列（先选好表格可直接勾选；也可手填，用顿号分隔）<Input value={fields[check.check_id] || ""}
+            onChange={event => setFields(old => ({...old, [check.check_id]: event.target.value}))}/></label>}
           <label className="flex gap-2"><input type="checkbox" checked={check.no_concern_basis_roles?.includes("reference_original") || false}
             onChange={event => edit(check.check_id, {no_concern_basis_roles: event.target.checked ? ["object_original", "reference_original"] : ["object_original"]})} />
             判为未见问题时也须查到参考原文</label>
@@ -191,9 +296,12 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
           setConfirmed(event.target.checked); setShape({pending_confirmation: true});
         }}/>
           我已核对行组、检查项、依据和结果用语</label>
-        <Button variant="outline" disabled={!policy || !originalGrouping || Boolean(groupingConflict && (!useNewGrouping || !groupingQuote.trim()))
-          || !checks.length || !confirmed || Boolean(saved.output_sample_count && !discard)}
+        <Button variant="outline" disabled={!checks.length || !confirmed}
           onClick={() => void apply(async () => {
+            const problem = requirementProblem({checks, fields, headers, text, grouping, originalGrouping, groupKey, continuation})
+              || (groupingConflict && (!useNewGrouping || !groupingQuote.trim()) ? "原要求与本次选的“一次查哪几行”不同，请按原要求，或粘贴要替换的原句。" : "")
+              || (saved.output_sample_count && !discard ? "请勾选“本次不采用结果示例”。" : "");
+            if (problem || !policy) { setMessage(problem || "请在“一次查哪几行”里选一项。"); return; }
             const confirmedChecks = checks.map(check => ({...check,
               supplemental_source_quotes: check.supplemental_source_quotes?.filter(quote => quote.trim())}));
             await action("save_requirements", {policy, checks: confirmedChecks, labels, file_ids: saved.file_ids, original_grouping: originalGrouping,
@@ -206,7 +314,7 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
     {message && <p role="alert">{message}</p>}
     {saved.selected_rows?.primary && <p>已选原表第 {saved.selected_rows.primary.join("、")} 行。</p>}
     {savedPolicy && (locked || (saved.requirements_confirmed && !shape?.pending_confirmation)) && <SelectTable policy={savedPolicy} disabled={disabled} action={action}
-      base={saved.base} slot="primary" fileId={sampleFile} onSelected={(ref, rows) => {
+      base={saved.base} slot="primary" fileId={tableFile} onSelected={(ref, rows) => {
         onMaterial({id: ref.material_id, revision: ref.material_revision, label: `原表第 ${rows.join("、")} 行`});
       }}/>}
   </div>;

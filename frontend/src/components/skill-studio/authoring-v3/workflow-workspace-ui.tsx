@@ -241,7 +241,7 @@ function Result({ preview }: { preview: SavedVersionPreviewDetail }) {
   const packet = (preview as unknown as { workspace_result?: ResultPacket }).workspace_result;
   if (!packet) return <p>当前还没有可查看的结果。</p>;
   if (packet.kind === "step_chain") return preview.result_view
-    ? <AuthorResult runId={preview.run_id} view={{ ...preview.result_view, editable: false }} />
+    ? <AuthorResult runId={preview.run_id} view={preview.result_view} readOnly />
     : <p>当前还没有可查看的结果。</p>;
   async function exportResult(format: "xlsx" | "docx") {
     setError("");

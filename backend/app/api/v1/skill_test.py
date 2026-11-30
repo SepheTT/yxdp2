@@ -269,6 +269,31 @@ def _cancel_saved_version_preview_run(
     }
 
 
+def _trial_model_usage(conn, run_id: str) -> dict[str, int] | None:
+    """Model tokens this trial and its child runs recorded in the call audit.
+
+    Authoring help (diagnosis, drafting) is audited under other sources and is
+    not part of the run.
+    """
+    row = fetch_one(
+        conn,
+        """
+        WITH RECURSIVE tree(run_id) AS (
+            SELECT %s::text
+            UNION SELECT g.run_id FROM general_runs g JOIN tree ON g.parent_run_id = tree.run_id
+        )
+        SELECT count(*) AS calls,
+               coalesce(sum(prompt_tokens), 0) + coalesce(sum(completion_tokens), 0) AS tokens
+        FROM llm_call_audit
+        WHERE source_kind = 'general_run' AND run_id IN (SELECT run_id FROM tree)
+        """,
+        (run_id,),
+    )
+    if not row or not row.get('calls'):
+        return None
+    return {'calls': int(row['calls']), 'tokens': int(row['tokens'])}
+
+
 def _project_saved_version_preview(
     conn,
     run_id: str,
@@ -477,6 +502,8 @@ def _project_saved_version_preview(
             reader_payload['workspace_result'] = packet
     reader_payload['warnings'] = warnings if is_admin else reader_warnings
     reader_payload['reader_warnings'] = reader_warnings
+    if reader_payload.get('status') not in ('running', 'pending', 'queued'):
+        reader_payload['model_usage'] = _trial_model_usage(conn, run_id)
     return reader_payload
 
 

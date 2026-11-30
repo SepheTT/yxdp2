@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { downloadBlob, wrapWordHtml } from "@/lib/artifact-export";
-import { SourceGroupPanel, SourcePanel, sourceLabel } from "./SourcePanel";
+import { SourceGroupPanel, SourcePanel, sourceLabel, withLocatedQuotes } from "./SourcePanel";
 import { AuthorResultBody, authorBodyWordHtml } from "./AuthorResultBody";
 import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import type { PacketResultSummary } from "@/components/skill-run/packet-result-model";
@@ -213,8 +213,15 @@ export function scopeReviewsWordHtml(items: ItemReview[]): string {
   ].filter(Boolean).join(' · '))}</li>`).join('') + '</ul>';
 }
 
+/** "<name>-<YYYYMMDD>.doc"; the name keeps only characters a file system accepts. */
+export function sectionsWordFilename(name: string | undefined, at = new Date()) {
+  const safe = (name || "").replace(/[\\/:*?"<>|\r\n\t]+/g, " ").trim().slice(0, 80) || "结果";
+  const day = `${at.getFullYear()}${String(at.getMonth() + 1).padStart(2, "0")}${String(at.getDate()).padStart(2, "0")}`;
+  return `${safe}-${day}.doc`;
+}
+
 // Compose the Word file from a view the caller has just read from the server.
-export async function downloadSectionsWord(view: AuthorResultView, runId: string) {
+export async function downloadSectionsWord(view: AuthorResultView, runId: string, name?: string) {
   const reportHash = view.item_review_report_hash;
   if (reportHash === undefined) throw new Error('结果未提供复核版本，请刷新后重新导出。');
   let reviews = '';
@@ -223,21 +230,31 @@ export async function downloadSectionsWord(view: AuthorResultView, runId: string
     if (value.report_hash !== reportHash) throw new Error('结果已更新，请刷新后重新导出。');
     reviews = scopeReviewsWordHtml(value.items);
   }
-  downloadBlob(new Blob(['\ufeff' + wrapWordHtml(sectionsWordHtml(view) + reviews)], {type:'application/msword'}), '结果.doc');
+  // A locator-only source carries no text in the view; read it the way the source panel does.
+  const located = { ...view, refs: await withLocatedQuotes(view.refs) };
+  const at = new Date();
+  const heading = `<h1>${escapeHtml(name || "结果")}</h1><p style="font-size:12px;color:#555">导出时间：${escapeHtml(at.toLocaleString("zh-CN", { hour12: false }))}</p>`;
+  downloadBlob(new Blob(['\ufeff' + wrapWordHtml(heading + sectionsWordHtml(located) + reviews)], {type:'application/msword'}),
+    sectionsWordFilename(name, at));
 }
 
 // Pages export through a fresh, uncached server read so revoked material never leaves through page state.
-export async function exportSectionsWord(runId: string) {
+export async function exportSectionsWord(runId: string, name?: string) {
   const view = await getResultView(runId);
   if (view.source !== "author" || view.kind !== "sections") throw new Error("结果当前不可导出");
-  await downloadSectionsWord(view, runId);
+  await downloadSectionsWord(view, runId, name);
 }
 
-export function AuthorResult({ runId, view, onChange, showExport = true, warnings = [], technicalAccess, packetSummary, attentionId, headerStatus }: {
+export function AuthorResult({ runId, view, onChange, showExport = true, warnings = [], technicalAccess, packetSummary, attentionId, headerStatus, readOnly = false, exportName }: {
   warnings?: unknown[]; runId: string; view: AuthorResultView; onChange?: (view: AuthorResultView) => void; showExport?: boolean;
   technicalAccess?: boolean; packetSummary?: PacketResultSummary; attentionId?: string;
   headerStatus?: string;
+  /** Hide in-place editing without copying the view: a fresh object each render re-runs the view effects. */
+  readOnly?: boolean;
+  /** Skill name used in the exported file name. */
+  exportName?: string;
 }) {
+  const editable = !readOnly && !!view.editable;
   const [citation, setCitation] = useState<{runId: string; ids: string[]} | null>(null);
   const group = citation?.runId === runId ? citation.ids.filter(id => view.refs[id]) : [];
   const selected = group[0] || null;
@@ -271,7 +288,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
   async function word() {
     setExporting(true);
     setError("");
-    try { await exportSectionsWord(runId); }
+    try { await exportSectionsWord(runId, exportName); }
     catch { setError("导出失败，请核对权限后重试。"); }
     finally { setExporting(false); }
   }
@@ -335,14 +352,14 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
         {!headerStatus && packetSummary?.detailNote && <p className="text-sm text-muted-foreground">{packetSummary.detailNote}</p>}
         {packetSummary?.scopeReview && <p className="text-sm text-muted-foreground">{packetSummary.scopeReview}</p>}
       </div>}
-      {view.conclusion && (showAuthorConclusion || view.editable || view.conclusion.edit || arrangedConclusion) ? <div className="group space-y-2">
+      {view.conclusion && (showAuthorConclusion || editable || view.conclusion.edit || arrangedConclusion) ? <div className="group space-y-2">
         <div className="flex flex-wrap items-center gap-3">
           {showAuthorConclusion && <><span className="text-sm text-muted-foreground">{view.conclusion.label}</span>
             <span className="rounded-full bg-secondary px-4 py-1 text-lg font-semibold">{readerManualLabel(view.conclusion.display)}</span></>}
           {/* The platform state is what counts; the arranged conclusion stays visible beside it for whoever decides. */}
           {view.conclusion.edit && (!showAuthorConclusion || view.conclusion.value !== view.conclusion.display) ? <span className="text-sm text-muted-foreground">人工修改结论：{readerManualLabel(view.conclusion.value || '')}（检查覆盖情况另列）</span>
             : arrangedConclusion ? <span className="text-sm text-muted-foreground">整理时给的：{arrangedConclusion}</span> : null}
-          {view.editable && editing?.path !== "conclusion" ? <Button size="sm" variant="outline" className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" onClick={() =>
+          {editable && editing?.path !== "conclusion" ? <Button size="sm" variant="outline" className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" onClick={() =>
             setEditing({ path: "conclusion", value: view.state === "done" ? view.conclusion!.value || PENDING : PENDING, reason: "" })}>改结论</Button> : null}
         </div>
         {editor("conclusion", [...view.conclusion.options, PENDING])}
@@ -394,7 +411,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
         return <section key={field.key} className="group space-y-1">
           <div className="flex items-center gap-2"><h3 className="text-base font-semibold">{field.label}</h3>
             {field.type === "choice" && <SourceChips ids={field.sources.filter(id => view.refs[id])} refs={view.refs} selected={selected} onSelect={setSelected} />}
-            {view.editable && editing?.path !== path ? <button type="button" className="text-xs text-primary underline opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" onClick={() =>
+            {editable && editing?.path !== path ? <button type="button" className="text-xs text-primary underline opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" onClick={() =>
               setEditing({ path, value: list ? [...list] : field.multi ? [...value] : value[0] || "", textList: !!list, reason: "" })}>
               {field.type === "choice" ? "修改此项" : "修改此段"}</button> : null}</div>
           {editing?.path === path ? editor(path, field.type === "choice" ? field.options : undefined, field.multi) : hasValue && (field.type === "choice"
@@ -413,7 +430,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
         const referenceNote = section === referenceSection ? notes.find(note => note.sources.includes("unverified")) : undefined;
         return <section key={section.key} ref={first ? firstUnverified : undefined} tabIndex={first ? -1 : undefined} className="group scroll-mt-4 space-y-1">
           <div className="flex flex-wrap items-center gap-2"><h3 className="max-w-full shrink-0 break-words text-base font-semibold">{section.title}</h3>
-            {view.editable && editing?.path !== path ? <button type="button" className="shrink-0 text-xs text-primary underline opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" onClick={() =>
+            {editable && editing?.path !== path ? <button type="button" className="shrink-0 text-xs text-primary underline opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" onClick={() =>
               setEditing({ path, value: section.text, reason: "" })}>修改此段</button> : null}</div>
           {editing?.path === path ? editor(path) : <div className="prose prose-sm max-w-none break-words text-[15px] leading-8 dark:prose-invert [&_p]:whitespace-pre-wrap [&_pre]:overflow-x-auto">
             <AuthorResultBody text={sectionBody(section)} refs={view.refs} fallbackSources={section.sources} writing={writing}
