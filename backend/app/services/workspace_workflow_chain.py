@@ -1,9 +1,7 @@
 """The ordered step chain as declared: node ids, step roles, graph and step identity.
 
-Two declaration versions are read. Version 1 (saved before published steps) is
-exactly a private reader followed by a private writer. Version 2 lists 2..4
-steps, each private or an exact published Version. Both build the same kind of
-graph: one main file enters the first step; each later step receives only the
+Version 1 is a private reader followed by a private writer. Version 2 lists
+2..4 private steps. One main file enters the first step and each writer receives only the
 text its predecessor's checked readback hands on.
 """
 from app.services import skill_reference_scope_service as references
@@ -16,9 +14,8 @@ V2_OUTPUT = 'final_step'
 PROFILE_V1 = 'step_chain/v1'
 PROFILE_V2 = 'step_chain/v2'
 # How a step's own result is read back and handed on.
-READER = 'reader'          # single-file reader report (private reader or published document-file Version)
+READER = 'reader'          # private single-file reader report
 WRITER = 'writer'          # private writer paragraphs, each verbatim against the previous step
-CHECK_ITEMS = 'check_items'  # published check_items/v1 report, items re-verified with their sources
 NUMERALS = '一二三四'
 
 
@@ -42,6 +39,14 @@ def steps(requirements):
         return [dict(node=node(0), text=first['text'], source='private', role=READER,
                      columns=first.get('columns'), input_key=FILE_FIELD),
                 dict(node=node(1), text=second['text'], source='private', role=WRITER, input_key=HANDOFF_FIELD)]
+    if not isinstance(raw, list) or not 2 <= len(raw) <= MAX_CHAIN_STEPS:
+        raise ValueError('workspace_workflow_invalid')
+    for index, step in enumerate(raw):
+        role, input_key = (READER, FILE_FIELD) if index == 0 else (WRITER, HANDOFF_FIELD)
+        keys = {'text', 'source', 'role', 'input_key'} | ({'columns'} if index == 0 else set())
+        if (not isinstance(step, dict) or set(step) != keys
+                or (step['source'], step['role'], step['input_key']) != ('private', role, input_key)):
+            raise ValueError('workspace_workflow_invalid')
     return [dict(step, node=node(index)) for index, step in enumerate(raw)]
 
 
@@ -112,7 +117,7 @@ def step_hash(graph, requirements, node_id):
 
 
 def first_changed(before, after):
-    """Index of the first step whose requirement or pin differs; later steps all rerun."""
+    """Index of the first changed requirement; later steps all rerun."""
     old, new = steps(before), steps(after)
     for index, step in enumerate(new):
         if index >= len(old) or {k: v for k, v in old[index].items()} != step:

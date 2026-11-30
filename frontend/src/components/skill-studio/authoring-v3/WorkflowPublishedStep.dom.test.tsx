@@ -94,20 +94,17 @@ test('a revision can replace the reviewer; another trial is not offered the step
   assert.deepEqual(calls.at(-1),['cancel_workflow_step_change',{},current]);
 });
 
-test('a three-step chain lets each step use a published skill and confirms every step', async()=>{
+test('a three-step chain offers private steps and confirms every step', async()=>{
   const {workflowWorkspaceUi}=require('./workflow-workspace-ui') as typeof import('./workflow-workspace-ui');
   const calls:any[]=[];
-  const action=async(name:string,payload?:any)=>{calls.push([name,payload]);
-    return name==='available_workflow_chain_steps'?{options:[{skill_id:'k1',version_id:'kv1',label:'逐项检查',version_label:'V2',private_only:false}],preselected:null}:null;};
+  const action=async(name:string,payload?:any)=>{calls.push([name,payload]);};
   const draft={workspace:{adapter_view:{kind:'step_chain',steps:[{text:'先整理。'},{text:'再据此检查。'},{text:'再据此写提示。'}]}}};
   const host=await render(React.createElement(workflowWorkspaceUi.Configuration,{draft:draft as any,action:action as any,disabled:false,locked:false,
     shape:undefined,setShape:()=>{},material:null,onMaterial:()=>{}}));
   assert.ok(host.textContent!.includes('第三步'));
-  const published=[...host.querySelectorAll('input[name="chain-step-1"]')][1] as HTMLInputElement;
-  await choose(published);
-  assert.deepEqual(calls.at(-1),['available_workflow_chain_steps',{position:1}]);
-  await choose(host.querySelector('select[aria-label="第二步使用的技能"]') as HTMLSelectElement,'kv1');
+  assert.ok(!host.textContent!.includes('使用已发布技能'));
+  assert.equal(host.querySelectorAll('input[type="radio"]').length,0);
   await click(button(host,'确认三步和第一步栏目'));
-  assert.deepEqual(calls.at(-1),['confirm_workflow_requirements',{steps:[{source:'private',columns:['要点']},
-    {source:'published',skill_id:'k1',version_id:'kv1'},{source:'private'}]}]);
+  assert.deepEqual(calls,[['confirm_workflow_requirements',{steps:[{source:'private',columns:['要点']},
+    {source:'private'},{source:'private'}]}]]);
 });

@@ -409,10 +409,11 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
         self.assertEqual((response.status_code, run_id), (200, attempt['run_id']))
         self.deliver_workflow(conn, run_id, facts['text'])
         if variant == materials.CHAIN:
-            # Only the second step ran again; the first step's child stays with the base run.
+            # The changed step and its successors rerun. The first child stays with the base run.
             children = conn.execute('SELECT options_json FROM general_runs WHERE parent_run_id=%s', (run_id,)).fetchall()
-            self.assertEqual([json.loads(row['options_json'])[bindings.STEP_KEY]['node_id'] for row in children],
-                             [materials.CHAIN_WRITER])
+            count = len(facts['shape'].get('step_quotes') or (None, None))
+            self.assertCountEqual([json.loads(row['options_json'])[bindings.STEP_KEY]['node_id'] for row in children],
+                                  [f'step_{index}' for index in range(2, count + 1)])
         else:
             first, sibling = ledger.items(conn, run_id)
             self.assertIsNotNone(first['child_run_id'])
@@ -420,9 +421,9 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
             self.assertEqual(sibling['status'], 'success')
         preview = skill_test._project_saved_version_preview(conn, run_id, user_id=self.user, is_admin=False)
         if variant == materials.CHAIN:
-            first_step, second_step = preview['workspace_result']['report']['steps']
-            self.assertTrue(first_step['reused'])
-            self.assertEqual((first_step['state'], second_step['state']), ('complete', 'complete'))
+            report_steps = preview['workspace_result']['report']['steps']
+            self.assertEqual([step['reused'] for step in report_steps], [True] + [False] * (count - 1))
+            self.assertEqual([step['state'] for step in report_steps], ['complete'] * count)
         advanced = workspace._advance(conn, saved.root, args['request_key'], preview, **identity, reviewable=True)
         self.assertEqual(advanced['current']['run_id'], run_id)
         self.assertIsNone(advanced['review_target'])

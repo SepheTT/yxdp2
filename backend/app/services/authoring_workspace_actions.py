@@ -16,7 +16,7 @@ def _identify(conn, row, ws, *, user_id, is_admin):
     form = forms.parse_form(row['form_json'])
     text = form.authoring_entry.original_text
     suggestion = draft_form_from_text(conn, text=text, user_id=user_id, workspace=True)
-    # Text appended after the host's own question is the author's answer to it, not new requirements.
+    # Let adapters distinguish clarifying context from new requirements in the answer.
     asked = ws.get('identification') or ws.get('clarification') or {}
     answer_from = asked.get('answers_from')
     if (isinstance(answer_from, int) and 0 < answer_from < len(text)

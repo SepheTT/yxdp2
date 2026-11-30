@@ -289,7 +289,7 @@ def read_binding(conn, run, *, user_id, version=None):
     return adapter, declared, binding, material
 
 
-# The one human message every raw reader exit returns for a workspace table batch whose steps no longer verify.
+# The message for a raw reader exit when a bound workflow's steps no longer verify.
 WORKSPACE_STEP_UNAVAILABLE = '引用的技能已不可用，这次结果需要重新试跑后再查看或导出。'
 
 
@@ -302,16 +302,22 @@ def read_access(conn, run, *, user_id, projection=False):
 def _read_access(conn, run, *, user_id, projection=False):
     """The single gate every reader of a workspace-bound run passes.
 
-    Raw exits (run detail, result views, item reviews, table routes, summary
-    reports, exports, MCP) of a workspace table batch are refused as a whole
-    when any group's reviewer child no longer verifies. Only the workspace's
-    own checked projection (``projection=True``) reads on and withholds those
-    groups one by one.
+    Raw exits of a table batch or chain close when a bound step no longer
+    verifies. The workspace's checked projection may still deliver verified
+    groups or steps.
     """
+    from app.core.database import loads_json
     from fastapi import HTTPException
 
     try:
         live = read_binding(conn, run, user_id=user_id)
+        if not projection and run.get('parent_run_id') and requires_result_readback(run):
+            parent = saved_row(conn, run['parent_run_id'])
+            declared = (loads_json((parent or {}).get('skill_version_snapshot_json'), {}) or {}).get(KEY) or {}
+            if declared.get('kind') == 'step_chain':
+                # Writers have no material binding of their own. Their saved input belongs
+                # to the parent chain and must pass the same raw reader check as the parent.
+                return _read_access(conn, parent, user_id=user_id)
     except (ValueError, TypeError, KeyError, OSError, HTTPException):
         return 'access_denied'
     if not projection and live is not None and not run.get('parent_run_id'):
@@ -345,7 +351,7 @@ def source_material(conn, run_id, source, *, user_id):
 
 
 def inherited_source_run(conn, run_id, source_ref, *, user_id):
-    """The step run that owns a source shown in this run's adapter result, if any."""
+    """The owning step run and local reference for a source in an adapter result."""
     from fastapi import HTTPException
 
     run = saved_row(conn, run_id)

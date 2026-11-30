@@ -109,3 +109,16 @@ for mode, statement, shape, material, schema in (
         '10': {'text': text, 'shape': shape, 'public_text': '保留普通业务输入'},
         '11': {'text': text, 'shape': shape, 'invalid_ids': ['invalid', 'trailing!']},
     }
+
+CHAIN_V2_QUOTES = (CHAIN_FIRST, CHAIN_SECOND, '最后据此写一份简短清单。')
+CHAIN_V2_CASES = {
+    group: {
+        **facts,
+        'shape': {**facts['shape'], 'step_quotes': CHAIN_V2_QUOTES},
+    }
+    for group, facts in CASES['fixed-workflow', 'step_chain'].items()
+    if 'shape' in facts
+}
+for group in ('02', '06'):
+    CHAIN_V2_CASES[group]['report_schema'] = 'step_chain/v2'
+CHAIN_V2_CASES['03']['batch_size'] = len(CHAIN_V2_QUOTES)

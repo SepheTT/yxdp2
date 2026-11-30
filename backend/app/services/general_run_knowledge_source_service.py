@@ -43,7 +43,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import mimetypes
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -155,11 +155,14 @@ def resolve_general_run_knowledge_source(
 
         # A workspace result can show a step's source; it opens through that
         # step's own run, receipt and material check.
-        child = (inherited_source_run(conn, clean_run_id, clean_ref, user_id=user_id)
-                 if isinstance(exc, _WorkspaceSourceNotFound) else None)
-        if not child or child == clean_run_id:
+        origin = (inherited_source_run(conn, clean_run_id, clean_ref, user_id=user_id)
+                  if isinstance(exc, _WorkspaceSourceNotFound) else None)
+        if not origin or origin[0] == clean_run_id:
             raise
-        return resolve_general_run_knowledge_source(conn, run_id=child, source_ref=clean_ref, user_id=user_id, role=role)
+        child_run_id, local_ref = origin
+        resolved = resolve_general_run_knowledge_source(
+            conn, run_id=child_run_id, source_ref=local_ref, user_id=user_id, role=role)
+        return replace(resolved, source_ref=clean_ref)
     _require_receipt_seal(source)
 
     # An inherited entry is only openable if the run it came from is also

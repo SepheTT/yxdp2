@@ -248,9 +248,6 @@ _UNREADABLE = {
     'ordinary_file_host_submission_required': '这一步的结果没有通过平台封签核对，不能使用。请重新试跑这一步。',
     'ordinary_file_saved_source_unavailable': '这一步引用的原文已无法在主资料中找到。请重新试跑这一步。',
     'child_result_submission_invalid': '这一步的结果没有通过平台封签核对，不能使用。请重新试跑这一步。',
-    'workspace_chain_reference_unreadable': '这一步引用的参考资料已无权读取。请恢复权限或换用技能后重新试跑。',
-    'workspace_chain_object_quote_missing': '这一步引用的对象原文不在上一步交出的内容里。请标记这一步后重新试跑。',
-    'workspace_chain_source_unsupported': '这一步引用了无法核对来源的内容。请换用技能或标记这一步后重新试跑。',
 }
 
 
@@ -342,28 +339,37 @@ def _chain_step_report(conn, child, *, user_id):
     return readback[0] if readback else None
 
 
-def _first_step_view(first):
+def _first_step_view(first, *, prefix=''):
     """A reader step as its own reader delivers it now: rows, sources and the verified handoff.
 
-    Only units the reader verified (cells with checked citations) are handed on;
-    units it left for manual checking (for example unreadable parts) are shown
-    as needing review and never passed to the next step as checked content.
+    The adapter verifies rows and individual sentences. Give each verified
+    citation its original step identity before any writer inherits it.
     """
     report = first['output_object'] or {}
     labels = {field['key']: field['label'] for field in (report.get('shape') or {}).get('fields') or []}
-    sources = {source['source_ref']: {key: value for key, value in source.items() if key not in _SOURCE_PRIVATE}
+    section_titles = {part['key']: part['title'] for part in (report.get('shape') or {}).get('sections') or []}
+    sources = {prefix + source['source_ref']: {key: value for key, value in source.items() if key not in _SOURCE_PRIVATE}
                for source in (first.get('knowledge_grounding') or {}).get('sources') or []}
     rows, verified, handoff = [], [], []
-    for unit in report.get('units') or []:
-        refs = [cite['source_ref'] for cite in unit.get('citations') or [] if cite['source_ref'] in sources]
-        cells = [[labels.get(key, key), value] for key, value in (unit.get('cells') or {}).items()]
-        done = unit.get('state') == 'verified' and bool(cells) and bool(refs)
+
+    def add(assertion, cells):
+        cites = [cite for cite in assertion.get('citations') or [] if prefix + cite['source_ref'] in sources]
+        refs = [prefix + cite['source_ref'] for cite in cites]
+        done = assertion.get('state') == 'verified' and bool(cells) and bool(refs)
         rows.append(dict(cells=cells if done else [], source_refs=refs if done else [],
                          state='verified' if done else 'manual_required'))
         if done:
-            quotes = [cite.get('quote') or '' for cite in unit.get('citations') or [] if cite['source_ref'] in sources]
+            quotes = [cite['quote'] for cite in cites]
             verified.append(([value for _, value in cells] + quotes, refs))
             handoff.append(dict(cells={label: value for label, value in cells}, quotes=quotes))
+
+    for unit in report.get('units') or []:
+        if unit.get('sentences'):
+            label = section_titles.get(unit['key'], '正文')
+            for sentence in unit['sentences']:
+                add(sentence, [[label, sentence['text']]] if sentence.get('text') else [])
+        else:
+            add(unit, [[labels.get(key, key), value] for key, value in (unit.get('cells') or {}).items()])
     return report, sources, rows, verified, handoff
 
 
@@ -404,67 +410,6 @@ def match_second_step(paragraphs, verified, *, before='第一步'):
 def _writer_paragraphs(value):
     from app.services.authoring_workspace_workflow import _second_step
     return _second_step(value)
-
-
-def _check_items_view(conn, child, upstream_text, *, user_id):
-    """A published check_items/v1 step: sealed items whose sources still verify now.
-
-    Object quotes must be in what the previous step handed on; the skill's own
-    rules belong to its frozen version; reference documents must be readable
-    by this reader now; package reference text stays citable while installed.
-    Anything else stops the step instead of being passed on.
-    """
-    from app.services.common_result_exit_service import adopt_child_result
-    from app.services.general_workflow_v2_service import DbDependencyResolver, DependencyUnavailable
-    from app.services.tool_runtime.reference_data_tools import REFERENCE_DATA_TOOLS
-
-    result = dict(output=child.get('output'), output_object=loads_json(child.get('output_object_json'), None),
-                  trace=loads_json(child.get('trace_json'), {}) or {}, status=child['status'])
-    adopted = adopt_child_result(result, run_id=child['run_id'], version_id=child['skill_version_id'])
-    report = adopted['output_object'] or {}
-    resolver = DbDependencyResolver(conn, user_id=user_id, is_admin=False)
-    upstream = _normalized(upstream_text)
-    items, verified, handoff, sources = [], [], [], {}
-    for item in report.get('items') or []:
-        checked = item.get('evidence_floor_verdict') == '已核对依据'
-        quotes, refs = [], []
-        for basis in item.get('basis') or [] if checked else []:
-            role, quote = basis.get('role'), basis.get('quote') or ''
-            if role == 'object_original':
-                if not _normalized(quote) or _normalized(quote) not in upstream:
-                    raise ValueError('workspace_chain_object_quote_missing')
-            elif role == 'local_rule_original':
-                if basis.get('skill_version_id') not in (None, child['skill_version_id']):
-                    raise ValueError('workspace_chain_source_unsupported')
-            elif role == 'reference_original':
-                document = str(basis.get('document_id') or '')
-                if basis.get('channel') in REFERENCE_DATA_TOOLS or basis.get('channel') == 'read_skill_rules' \
-                        or document.startswith('skill_rule:'):
-                    pass
-                elif document:
-                    try:
-                        resolver._readable_document(document)
-                    except DependencyUnavailable as exc:
-                        raise ValueError('workspace_chain_reference_unreadable') from exc
-                else:
-                    raise ValueError('workspace_chain_source_unsupported')
-            else:
-                continue
-            ref = basis.get('source_ref') or f'basis-{len(sources) + 1}'
-            sources[ref] = {key: basis.get(key) for key in ('document_id', 'document_name', 'page_no', 'role')
-                            if basis.get(key) is not None} | {'excerpt': quote, 'source_ref': ref}
-            quotes.append(quote)
-            refs.append(ref)
-        label = item.get('check_label') or item.get('label') or ''
-        entry = dict(label=label, conclusion=item.get('conclusion') or '', reason=item.get('reason') or '',
-                     state='verified' if checked else 'manual_required', source_refs=refs)
-        items.append(entry)
-        if checked:
-            verified.append(([entry['conclusion'], entry['reason'], *quotes], refs))
-            handoff.append(dict(label=label, conclusion=entry['conclusion'], reason=entry['reason'], quotes=quotes))
-    complete = bool(items) and all(item['state'] == 'verified' for item in items)
-    return dict(items=items, sources=sources, verified=verified, handoff=dict(items=handoff),
-                state='complete' if complete else 'incomplete')
 
 
 def _chain_views(conn, run, binding, material, requirements, *, user_id, until=None, given=None):
@@ -520,7 +465,8 @@ def _chain_views(conn, run, binding, material, requirements, *, user_id, until=N
                 first = readback[0] if readback else None
                 if not first or not first.get('output_object'):
                     raise ValueError('ordinary_file_host_submission_required')
-                report, sources, rows, verified, handoff = _first_step_view(first)
+                prefix = f'{node_id}:' if chains.is_v2(requirements) else ''
+                report, sources, rows, verified, handoff = _first_step_view(first, prefix=prefix)
                 view.update(rows=rows, sources=sources, verified=verified,
                             handoff=dict(units=handoff) if verified else None)
                 view['gaps'].extend(report_gaps(report) if report.get('coverage') else [])
@@ -550,11 +496,6 @@ def _chain_views(conn, run, binding, material, requirements, *, user_id, until=N
                                                      for item in paragraphs if item['state'] == 'verified']) if verified else None)
                 view['state'] = ('not_delivered' if not paragraphs else
                                  'complete' if all(item['state'] == 'verified' for item in paragraphs) else 'incomplete')
-            else:
-                upstream = json.dumps(previous['handoff'], ensure_ascii=False) if previous else ''
-                checked = _check_items_view(conn, child, upstream, user_id=user_id)
-                view.update(items=checked['items'], sources=checked['sources'], verified=checked['verified'],
-                            handoff=checked['handoff'] if checked['verified'] else None, state=checked['state'])
         except ValueError as exc:
             view.update(state='unavailable', handoff=None, verified=[])
             view['gaps'].append(f'{view["title"]}结果无法核对：' + _reason(exc))
@@ -614,29 +555,14 @@ def reusable_chain_steps(conn, run_id, selection, *, user_id):
         return {}
 
 
-def _prefixed(requirements, node_id, ref):
-    return f'{node_id}:{ref}' if chains.is_v2(requirements) else ref
-
-
 def _chain_report(conn, run, binding, material, *, user_id):
-    graph, requirements = _run_chain(conn, run['skill_version_id'])
+    _, requirements = _run_chain(conn, run['skill_version_id'])
     views = _chain_views(conn, run, binding, material, requirements, user_id=user_id)
     sources, steps = {}, []
     for view in views:
-        for ref, source in view['sources'].items():
-            sources[_prefixed(requirements, view['key'], ref)] = source
+        sources.update(view['sources'])
         step = {key: view[key] for key in ('key', 'title', 'requirement', 'state', 'gaps', 'reused', 'role')}
-        if 'rows' in view:
-            step['rows'] = [dict(row, source_refs=[_prefixed(requirements, view['key'], ref) for ref in row['source_refs']])
-                            for row in view['rows']]
-        if 'paragraphs' in view:
-            # A writer cites the previous step's units; their references stay with that step.
-            prior = views[views.index(view) - 1]['key']
-            step['paragraphs'] = [dict(item, source_refs=[_prefixed(requirements, prior, ref) for ref in item['source_refs']])
-                                  for item in view['paragraphs']]
-        if 'items' in view:
-            step['items'] = [dict(item, source_refs=[_prefixed(requirements, view['key'], ref) for ref in item['source_refs']])
-                             for item in view['items']]
+        step.update({key: view[key] for key in ('rows', 'paragraphs') if key in view})
         steps.append(step)
     complete = all(step['state'] == 'complete' for step in steps)
     return dict(kind=chains.profile(requirements), sources=sources,
@@ -644,28 +570,24 @@ def _chain_report(conn, run, binding, material, *, user_id):
 
 
 def chain_source_origin(conn, run, binding, material, source_ref, *, user_id):
-    """The step run that owns a source shown in the chain result (fresh or verified reuse)."""
-    graph, requirements = _run_chain(conn, run['skill_version_id'])
+    """The owning step run and its local source reference."""
+    _, requirements = _run_chain(conn, run['skill_version_id'])
     if not requirements:
         return None
     if chains.is_v2(requirements):
         node_id, _, ref = str(source_ref).partition(':')
-        if not ref:
+        if node_id != chains.node(0) or not ref:
             return None
     else:
-        node_id = chains.node(0)
+        node_id, ref = chains.node(0), source_ref
     child, _ = _step_child(conn, run['run_id'], binding, material, node_id, user_id=user_id)
-    return child['run_id'] if child else None
+    return (child['run_id'], ref) if child else None
 
 
 def _chain_entries(step):
     if 'rows' in step:
         return [('；'.join(f'{label}：{value}' for label, value in row['cells']) + '。', row['source_refs'])
                 if row['state'] == 'verified' else ('待人工核对。', []) for row in step.get('rows') or []]
-    if 'items' in step:
-        return [('；'.join(part for part in (item['label'], item['conclusion'], item['reason']) if part) + '。',
-                 item['source_refs']) if item['state'] == 'verified' else ('待人工核对：' + (item['label'] or '检查条目'), [])
-                for item in step.get('items') or []]
     return [(item['text'], item['source_refs']) if item['state'] == 'verified'
             else ('待人工核对：' + item['reason'], []) for item in step.get('paragraphs') or []]
 
@@ -957,7 +879,7 @@ def read_step_result(conn, parent, binding, material, claim, run, *, user_id):
     views = _chain_views(conn, parent, binding, material, requirements, user_id=user_id, until=step['node'],
                          given=(step['node'], fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (run['run_id'],))))
     view = views[-1]
-    body = {key: view[key] for key in ('paragraphs', 'items') if key in view}
+    body = {'paragraphs': view['paragraphs']} if 'paragraphs' in view else {}
     report = dict(kind=CHAIN_STEP_PROFILE, step=step['node'], gaps=view['gaps'], **body,
                   completion=dict(status='complete' if view['state'] == 'complete' else 'incomplete'))
     return dict(output=json.dumps(report, ensure_ascii=False), output_object=report, knowledge_grounding=None)
