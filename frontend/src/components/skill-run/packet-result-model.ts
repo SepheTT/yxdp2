@@ -153,6 +153,7 @@ function evidenceLabels(item: CheckItem, unfinished: boolean, report: CheckItems
     const recordField = packetRecordFieldExcerpt(basis, report);
     if (recordField) return `病历原文第${number}条 · ${recordField.split('：', 1)[0]}`;
     const name = cleanSourceTitle(basis.document_name || "");
+    if (basis.role === 'reference_original' && basis.reference_lookup) return referenceLookupLabel(basis.reference_lookup);
     if (basis.role === 'reference_original' && name) return `依据资料《${name}》`;
     const description = name || (basis.role === 'background' && typeof basis.quote === 'string' ? cleanSourceTitle(basis.quote.split('\n')[0]).slice(0, 24) : '');
     return [`依据原文第${number}条`, description].filter(Boolean).join(' · ');
@@ -185,7 +186,12 @@ function reportEvidenceRefLabels(item: CheckItem, excerpts: EvidenceLabel[]): Ma
   ]));
 }
 
-/** The existing citation labels for trial text exports. */
+/** A per-object standard: the package entry's own title plus the section read. */
+export function referenceLookupLabel(meta: {title: string; section: string}) {
+  return [cleanSourceTitle(meta.title) || '参考数据包', meta.section].filter(Boolean).join(' · ');
+}
+
+/** The exported citation labels for trial text exports. */
 export function evidenceRefLabels(item: CheckItem): Map<string, string> {
   const listed = packetCategory(item) === 'not_checked' ? item.basis : item.basis.filter(b => b.role !== 'object_original');
   const labels = new Map<string, string>();
@@ -195,6 +201,7 @@ export function evidenceRefLabels(item: CheckItem): Map<string, string> {
     labels.set(basis.wire_ref, basis.role === 'calculation' && basis.calculation_result ? '计算结果'
       : basis.role === 'object_original' ? '本条记录原文'
       : basis.role === 'local_rule_original' ? '作者规则'
+        : basis.role === 'reference_original' && basis.reference_lookup ? referenceLookupLabel(basis.reference_lookup)
         : basis.role === 'reference_original' && basis.document_name?.trim() ? `依据资料《${basis.document_name.trim()}》`
           : n > 0 ? `依据原文第${n}条` : '其他材料');
   }

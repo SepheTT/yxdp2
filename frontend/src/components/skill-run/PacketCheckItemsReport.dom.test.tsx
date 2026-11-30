@@ -761,10 +761,25 @@ test('walkthrough F7: counted cells say their status and hidden all-clear object
   const {PacketCheckItemsReport}=require('./PacketCheckItemsReport') as typeof import('./PacketCheckItemsReport');
   const counted = {...item(3,'not_applicable'), object_id:'object-1', object_name:'记录1', check_id:'check-b', check_label:'方面乙'};
   const quiet = [item(2,'not_applicable'), {...item(4,'no_concern'), object_id:'object-2', object_name:'记录2', check_id:'check-b', check_label:'方面乙'}];
-  render(<PacketCheckItemsReport report={value([item(1,'issue'), counted, ...quiet])} readOnly countNormal/>);
+  render(<PacketCheckItemsReport report={value([item(1,'issue'), counted, ...quiet])} inProgress={false} readOnly countNormal/>);
   assert.equal(matrix().getAllByRole('row').length, 2);  // header + the one object with a finding
   assert.ok(matrix().getByText('不涉及'));
   assert.equal(matrix().queryByText('—'), null);
   assert.ok(screen.getByText('另有 1 个对象各方面都是未见问题或不涉及，只计数，没有列在表中。'));
   assert.match(screen.getByText(/检查范围/).parentElement?.textContent || '', /2 个对象/);
+});
+test('package standards show their entry and section, and an unavailable lookup gives the adapter wording and entry', () => {
+  const found = item(1, 'issue');
+  found.basis = [...found.basis, {...found.basis[0], role:'reference_original', source_ref:'pkg', wire_ref:'E0002', document_name:'',
+    quote:'每组限价 10 元', reference_lookup:{adapter:'charge-catalog', title:'收费目录 · 静脉输液', section:'限价', level_text:'名称一致'}}];
+  const blocked = {...item(2, 'not_checked'), gap_reasons:['reference_lookup_unavailable']};
+  const report = {...value([found, blocked]), preparation_coverage:{reference_lookups:[{id:'l', adapter:'charge-catalog', check_ids:['check-a'],
+    sections:['限价'], identities:[{object_ids:['object-2'], state:'unavailable' as const, sections_missing:['限价'],
+      notice:'参考表里没有找到这一项；不能据此认定没有相关规定。', review_entry:{label:'去参考表核对', href:'/synthetic?q=x'}}]}]}};
+  render(<CheckItemsReport report={report}/>);
+  assert.ok(screen.getAllByRole('button', {name:'收费目录 · 静脉输液 · 限价'}).length);
+  pick(/记录2/);
+  assert.ok(detail().getByText(/参考表里没有找到这一项/));
+  assert.equal(detail().getByRole('link', {name:'去参考表核对'}).getAttribute('href'), '/synthetic?q=x');
+  assert.ok(detail().getByText('这一项只用数据包里查到的原文作标准，这次没有查到可用的条目，所以没有判断。'));
 });

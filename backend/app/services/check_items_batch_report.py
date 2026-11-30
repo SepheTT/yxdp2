@@ -171,6 +171,10 @@ def _evidence_labels(item, skill_rules):
             label = '本条原文'
         elif role == 'local_rule_original':
             label = _rule_name(source, skill_rules) + '原文'
+        elif role == 'reference_original' and isinstance(source.get('reference_lookup'), dict):
+            # Per-object standard: the package entry's own title and the section read.
+            meta = source['reference_lookup']
+            label = ' · '.join(x for x in (_readable(meta.get('title')) or '参考数据包', meta.get('section')) if x)
         elif role == 'reference_original' and name:
             label = f'依据资料《{name}》'
         else:

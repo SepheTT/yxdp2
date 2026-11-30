@@ -54,7 +54,8 @@ NA = {
 }
 DEFAULTS = {c().key: c().model_dump() for c in (Core1, Core2, Core3, Core4, Core5, Core6, Core7, Core8, Core9, Core10)}
 GENERAL_RESULT_CATEGORIES = {'general-normal': 'no_concern', 'general-issue': 'issue', 'general-manual': 'manual_required'}
-MODE_NAMES = {'reference': '使用所选资料', 'input': '使用记录中的标准', 'own': '我来写判断标准', 'combined': '几种办法一起用'}
+MODE_NAMES = {'reference': '使用所选资料', 'input': '使用记录中的标准', 'own': '我来写判断标准', 'combined': '几种办法一起用',
+              'package': '按名称查参考数据包'}
 RECORD_MODE_NAMES = {**MODE_NAMES, 'reference': '看所选资料', 'input': '看病历里有没有写'}
 BOUNDARY = {'exclude': '不参与判断', 'include': '纳入判断', 'background': '仅作背景参考', 'conditional': '有条件参与', 'partial': '只让部分情况参与'}
 BOUNDARY_CASES = {'outside': '范围外已发生的记录', 'plan': '尚未实施的计划', 'crossing': '跨越范围的部分'}
@@ -228,8 +229,11 @@ def project_draft(text, out, *, failure=False, suggest_standard_sources=False):
         # External references require the later explicit reference picker.
         if key == 'C3':
             for standard in a['standards']:
-                if standard['mode'] == 'reference' or standard['mode'] == 'combined' and 'reference' in standard['parts']:
+                if standard['mode'] in ('reference', 'package') or standard['mode'] == 'combined' and (
+                        {'reference', 'package'} & set(standard['parts'])):
                     standard['mode'] = ''
+                # A package and its sections are the author's choice, never suggested.
+                standard.pop('package', None)
         answers[key], sources[key] = a, quote
     if suggest_standard_sources:
         _trim_record_aspect_intro(answers['C1']['aspects'], answers['C2'])
@@ -315,6 +319,22 @@ def _suggest_standard_sources(areas, standards, original, requirement):
         standard.update(mode='reference' if leaflet else 'input', method=standard['method'] or quote)
         evidence[aspect['id']] = source_quote
     return evidence
+
+
+def uses_package(standard):
+    return standard.get('mode') == 'package' or standard.get('mode') == 'combined' and 'package' in standard.get('parts', [])
+
+
+def package_adapters():
+    from app.services import reference_lookup
+    return reference_lookup.adapters()
+
+
+def package_label(key):
+    try:
+        return package_adapters()[key].describe()['label']
+    except (KeyError, OSError, ValueError):
+        return '尚未选择数据包'
 
 
 def is_light(state):
@@ -432,6 +452,7 @@ def effective_answer(state, key):
         for s in a['standards']:
             if s['mode']!='combined':s['parts']=[]
             if s['mode'] not in {'reference','combined'} or s['mode']=='combined' and 'reference' not in s['parts']:s['file_ids']=[]
+            if not uses_package(s):s.pop('package',None)
     elif key=='C4' and a['overview']=='unused':a['limit']=''
     elif key=='C5':
         if a['mode']!='partial':a['aspect_ids']=[]
@@ -479,6 +500,10 @@ def errors(state, key, files, valid=None, *, result_labels=None):
             if s['mode'] == 'combined':
                 need(len(set(parts)) == len(parts) and (len(parts) >= 2 or parts == ['reference'] and len(set(s['file_ids'])) >= 2),
                     'standards', f'“{label}”选择了组合使用，请至少选择两种办法，或选两份不同资料。')
+            if 'package' in parts:
+                choice = s.get('package') or {}
+                need(choice.get('adapter') in package_adapters() and choice.get('sections'), 'standards',
+                     f'请为“{label}”选择要查的数据包和章节。')
             if 'reference' in parts:
                 need(s['file_ids'] and all(files.get(fid) for fid in s['file_ids']), 'standards', f'请为“{label}”选择可用的具体资料。')
                 need(len(set(s['file_ids'])) == len(s['file_ids']), 'standards', f'“{label}”重复选择了同一份资料，请改选或删除。')
@@ -587,6 +612,9 @@ def render(state, key, files):
                 for fid in s['file_ids']:
                     f = files.get(fid)
                     line += f'将使用：《{f["name"]}》（{f["version_label"]}）。' if f else '尚未选择可用资料。'
+            if uses_package(s):
+                choice = s.get('package') or {}
+                line += f'查「{package_label(choice.get("adapter"))}」，取：' + ('、'.join(choice.get('sections') or []) or '尚未选择章节') + '。'
             if s['mode'] == 'combined':
                 line += '一起使用：' + '、'.join(mode_names[p] for p in s['parts']) + '。'
             line += s['method'] or ('按资料中适用于当前检查对象的规定核对。' if s['mode'] == 'reference' else '尚未写明判断方法。')

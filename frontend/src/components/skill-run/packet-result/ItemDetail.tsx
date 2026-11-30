@@ -8,7 +8,7 @@ import {downloadSupplementSource, getPatientRecordPageContent, getSupplementSour
 import type {CalculationValue, CheckItem, CheckItemsReportValue, TableSourceOwner} from '../CheckItemsReport';
 import {originalSourceLinks} from '../ReportSources';
 import {evidenceWarningText, isLayeredReport, isSkillRule, packetRecordFieldExcerpt, type ReportItem} from '../packet-result-model';
-import {unfinishedExplanation} from '../packet-result-presentation';
+import {referenceLookupNote, unfinishedExplanation} from '../packet-result-presentation';
 
 type Basis = CheckItem['basis'][number];
 
@@ -223,9 +223,14 @@ function DetailBody({entry, report, sourceIndex, selectedSource, tableSource, ex
     /，(?:请(?:打开原文|结合原文)核对|判断标准请自行核对)。$|。$/, '',
   )).join('，') + '，请对照原文核对。' : messages[0];
   const reasonInFindings = category === 'issue' || category === 'manual_required';
+  const lookupNote = referenceLookupNote(item, report);
   return <div className="space-y-3 break-words rounded-md border border-faint p-3 text-sm">
     <div><h4 className="font-semibold">{entry.object.name} · {entry.aspect.label}</h4>
       <p className="text-xs text-muted-foreground">{entry.object.label}</p></div>
+    {lookupNote && <p className="text-warning-fg" role="note">
+      {lookupNote.notice}
+      {lookupNote.entry && <> <a className="text-primary underline" href={lookupNote.entry.href} target="_blank" rel="noreferrer">{lookupNote.entry.label}</a></>}
+    </p>}
     {explanation ? <div className="space-y-1">
       {causeShownAbove ? <p>未完成</p> : <>
         {report.table_review_contract && <p className="font-medium">{explanation.title}</p>}

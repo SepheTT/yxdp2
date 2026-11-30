@@ -114,7 +114,8 @@ def evidence(acc, raw, oid, cid, request):
             if not host_roles and background and role != 'object_original':
                 canonical_role = 'background'
             allowed = (canonical_role in material_basis_roles(material['wire_kind'])
-                and (canonical_role not in ('object_original', 'calculation') or oid in material['object_ids']))
+                and (canonical_role not in ('object_original', 'calculation') or oid in material['object_ids'])
+                and not (kind == 'reference' and material['object_ids'] and oid not in material['object_ids']))
             other_check = bool(material['check_ids'] and cid not in material['check_ids'])
             # Check bindings describe relevance, not source identity, for
             # delivered standards/background. Object/calculation identity and
@@ -187,6 +188,8 @@ def evidence(acc, raw, oid, cid, request):
                 **{k:deepcopy(source[k]) for k in ('page_no', 'unit_id', 'locator', 'record_document_id', 'row_no', 'representation') if source and k in source})
             if material.get('rule_id'):
                 accepted.update(rule_id=material['rule_id'], skill_version_id=acc.item_snapshot['skill_version_id'])
+            if material.get('reference_lookup'):
+                accepted['reference_lookup'] = deepcopy(material['reference_lookup'])
             if kind == 'fixed_calculation':
                 result = json.loads(material['text'])
                 accepted['calculation_result'] = result['result']
@@ -473,6 +476,7 @@ def missing_item(snapshot, key, reason):
         reason=('预算到限，未完成' if reason in ('cumulative_input_cap', 'total_token_cap', 'budget_exhausted') else
             '必需材料超出本次容量，未完成' if reason in ('packet_single_object_capacity_blocked', 'input_cap') else
             '计算所需原文字段不完整，待核对' if reason == 'packet_fixed_calculation_incomplete' else
+            '没有取得可作标准的参考原文，未判断' if reason == 'reference_lookup_unavailable' else
             '资料无法在本次限额内完整发出，未完成' if reason == 'packet_fixed_preflight_capacity' else
             '已达到累计输入或调用次数上限，未完成' if reason == 'packet_fixed_attempt_capacity' else
             '所需材料尚未准备完成，未完成' if reason == 'material_preparation_incomplete' or reason.startswith('narrative_') else reason),

@@ -647,6 +647,10 @@ def authorize_source(source, ref, *, registry, run_id, context, conn, delivery):
         if source.get('channel') in REFERENCE_DATA_TOOLS:
             # Package text is not a KB document: it stays citable while the same version is installed.
             return None if receipt_current(receipt) else 'check_items_reference_access_or_content_changed'
+        from app.services import reference_lookup
+        if source.get('channel') == reference_lookup.CHANNEL:
+            # Declared reference packages: the minting adapter owns currency.
+            return None if reference_lookup.receipt_current(receipt) else 'check_items_reference_access_or_content_changed'
         if source.get('channel') == 'read_skill_rules':
             from app.services.skill_rule_basis_service import SKILL_RULE_BASES
             if context.get('skill_rule_basis') in SKILL_RULE_BASES:

@@ -282,6 +282,34 @@ class Classification(ContentModel):
         return self
 
 
+class ReferenceLookup(ContentModel):
+    """Author-declared standard source: look each object up in a reference package.
+
+    The adapter owns identity matching, delivery and receipts; this declaration
+    only names it, the object fields it reads and the sections delivered.
+    """
+    id: str = Field(min_length=1, max_length=200)
+    adapter: str = Field(min_length=1, max_length=100)
+    matching_policy: Literal['exact/v1']
+    field_bindings: dict[str, str] = Field(min_length=1, max_length=10)
+    sections: list[str] = Field(min_length=1, max_length=10)
+    check_ids: list[str] = Field(min_length=1)
+    # Checks whose only standard is this lookup: an unavailable entry blocks
+    # the pair without a model call; combined checks still go to the model.
+    standalone_check_ids: list[str] = Field(default_factory=list)
+    source_locator: RuleLocator
+
+    @model_validator(mode='after')
+    def declaration(self):
+        if (any(not k.strip() or not v.strip() for k, v in self.field_bindings.items())
+                or any(len(values) != len(set(values)) or any(not v.strip() or len(v) > 100 for v in values)
+                       for values in (self.sections, self.check_ids))
+                or not set(self.standalone_check_ids) <= set(self.check_ids)
+                or len(set(self.standalone_check_ids)) != len(self.standalone_check_ids)):
+            raise ValueError('reference_lookup_declaration_invalid')
+        return self
+
+
 class FactPreparation(ContentModel):
     schema_version: Literal['fact_preparation/v1']
     value_sets: dict[str, ValueSet] = Field(default_factory=dict)
@@ -294,6 +322,7 @@ class FactPreparation(ContentModel):
     classifications: list[Classification] | None = None
     target_selection_schema: Literal['target-selection/v2'] | None = None
     calculation_plan: CalculationPlan | None = None
+    reference_lookups: list[ReferenceLookup] | None = None
 
     @model_validator(mode='after')
     def bindings(self):
@@ -349,6 +378,9 @@ class FactPreparation(ContentModel):
                     or sum(c.purpose=='target' for c in self.classifications)>1
                     or any(not set(c.source_set_refs) <= sets for c in self.classifications if c.purpose!='target')):
                 raise ValueError('classification_binding_invalid')
+        if self.reference_lookups is not None and (not self.reference_lookups
+                or len({r.id for r in self.reference_lookups}) != len(self.reference_lookups)):
+            raise ValueError('reference_lookup_declaration_invalid')
         if self.target_selection_schema and not any(c.purpose == 'target' for c in self.classifications or []):
             raise ValueError('target_selection_without_classification')
         if self.columns:

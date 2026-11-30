@@ -29,6 +29,10 @@ export type CalculationEmptyScope = {
 };
 export type CalculationProjection = {objects:CalculationObject[]; empty_scope?:CalculationEmptyScope | null};
 
+/** Where a per-object standard came from: the declared package's own title, section and match level. */
+export type ReferenceLookupMeta = {id?: string; adapter: string; section: string; title: string; level_text?: string; provider?: string};
+export type ReferenceLookupCoverage = {id: string; adapter: string; check_ids?: string[]; sections: string[];
+  identities: {object_ids: string[]; state: 'found' | 'unavailable'; sections_missing: string[]; notice: string; review_entry?: {label: string; href: string} | null}[]};
 export type CheckItem = {
   object_id: string; check_id: string; object_name: string; object_source_role?: string; check_label: string;
   conclusion_code: 'issue' | 'no_concern' | 'manual_required' | 'not_checked' | 'not_applicable' | 'out_of_scope';
@@ -37,7 +41,7 @@ export type CheckItem = {
   conclusion: string; proposed_conclusion?: string; proposed_conclusion_code?: string; reason: string; recommendation: string;
   basis: (OriginalSource & { quote: string; wire_ref?: string; role: 'object_original' | 'reference_original' | 'local_rule_original' | 'background' | 'calculation'; source_role?: string; rule_id?: string; rule_origin?: string; skill_version_id?: string; general_run_id?: string; channel?: string; row?: number;
     version_id?: string; parse_run_id?: string; table_ref?: Record<string, unknown>; column_name?: string; fields?: Record<string, unknown>; cell_ref?: import('@/lib/api').ResultSource['cell_ref'];
-    calculation_result?: CalculationValue; calculation_witnesses?: CalculationWitness[] })[];
+    calculation_result?: CalculationValue; calculation_witnesses?: CalculationWitness[]; reference_lookup?: ReferenceLookupMeta })[];
   basis_status: { object_original: string; reference_original: string; local_rule_original?: string }; evidence_floor_verdict: string;
   execution_errors?: string[]; hard_failures?: string[]; format_errors?: string[];
   gap_reasons: string[]; review_reasons?: string[]; rejected_citations?: { code: string }[]; clinical_review_status: string;
@@ -61,7 +65,7 @@ export type CheckItemsReportValue = {
       sources?: RecordCitationLocation[];
       members?: {row_id?: string; data_type?: string; raw_fields?: Record<string, unknown>; sources?: RecordCitationLocation[]}[]}[];
     packet_v2?: {answer_contract?: {label_aliases: Record<string, string>}; [key: string]: unknown}};
-  preparation_coverage?: {target_selection?: {schema_version?: string; decisions?: {object_id: string; state: string; reason?: string}[]; counts?: {candidate:number;included:number;excluded:number;unknown:number}}; narrative?: {counts?: {rejected?: number}; segments?: {status: string}[]};
+  preparation_coverage?: {reference_lookups?: ReferenceLookupCoverage[]; target_selection?: {schema_version?: string; decisions?: {object_id: string; state: string; reason?: string}[]; counts?: {candidate:number;included:number;excluded:number;unknown:number}}; narrative?: {counts?: {rejected?: number}; segments?: {status: string}[]};
     background_delivery?: {referenced_count:number;not_used_count:number;unread_count:number;all_retained_fallback:boolean;
       candidates:{row_id:string;name:string|null;source:string;time:(string|null)[];reason:string;referenced:boolean;unread:boolean}[]}};
   encounter_ref?: { encounter_id: string; version_id: string }; items: CheckItem[];
