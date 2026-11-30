@@ -102,6 +102,28 @@ class BatchSummaryPG(unittest.TestCase):
                 store.update(conn, row, status='success')
         return rows
 
+    def test_trial_budget_stop_keeps_verified_fragments_in_saved_batch_readback(self):
+        rows = self.save_reports()
+        item = rows[-1]
+        with self.connection() as conn:
+            child = conn.execute('SELECT output_object_json FROM general_runs WHERE run_id=%s',
+                (item['child_run_id'],)).fetchone()
+            saved = json.loads(child['output_object_json'])
+            saved['material_coverage']['stop_reason'] = 'budget_exhausted'
+            source = dict(version_id=item['version_id'], source_ref='saved-source', excerpt='合成原文片段。')
+            saved['facts'] = [dict(fact_id='saved_finding_1', assertion=source['excerpt'], review_status='needs_manual',
+                record_evidence_status='verified', record_refs=[source]),
+                dict(fact_id='unverified', review_status='needs_manual', record_evidence_status='unverified', record_refs=[source]),
+                dict(fact_id='wrong-version', review_status='needs_manual', record_evidence_status='verified',
+                     record_refs=[dict(source, version_id='other-version')])]
+            conn.execute("UPDATE general_runs SET run_purpose='studio_eval',output_object_json=%s WHERE run_id=%s",
+                (json.dumps(saved), item['child_run_id']))
+            readback = batch.summary(conn, self.parent, user_id=self.owner)['items'][-1]
+        self.assertEqual(readback['status'], 'not_completed')
+        self.assertIn('建议先选一份内容较少的病历试跑', readback['safe_reason'])
+        self.assertEqual(readback['partial_findings'], [dict(fact_id='saved_finding_1',
+            sources=[dict(source, record_evidence_status='verified')])])
+
     def _hosted_batch(self, conn, rows):
         from app.services import managed_workflow, workspace_material_binding as bindings
         from app.services import workspace_workflow_material as materials

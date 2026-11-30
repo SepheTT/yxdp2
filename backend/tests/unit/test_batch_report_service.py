@@ -292,7 +292,7 @@ class BatchReportTests(unittest.TestCase):
         return profile
 
     def insert_check_items(self, profile, index, *, report=None, obj=None, unadopted=False, trace_floor=None,
-                           composition_gaps=None):
+                           composition_gaps=None, output='完成'):
         from app.services.common_result_exit_service import seal_submission
         is_table = profile == 'user_table_review/v1'
         child_id = f'{self.parent}-{index}' if report else None
@@ -300,7 +300,7 @@ class BatchReportTests(unittest.TestCase):
         if report:
             original = {'input': '合成资料'}
             floor = report['evidence_floor'] if trace_floor is None else trace_floor
-            signed = seal_submission(dict(output='完成', output_object=report, trace=dict(evidence_floor=floor)),
+            signed = seal_submission(dict(output=output, output_object=report, trace=dict(evidence_floor=floor)),
                                      run_id=child_id, version={'skill_version_id': self.child_version}, original_input=original)
             options = {'_table_object_binding': dict(item_key=obj['item_key'], parent_run_id=self.parent)} if is_table else {}
             self.update("""INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,parent_run_id,input_text,status,
@@ -796,6 +796,312 @@ class BatchReportTests(unittest.TestCase):
             self.assertIsNone(revoked['docx_path'])
             self.assertIsNone(revoked['xlsx_path'])
 
+    def test_saved_reference_lookup_gap_survives_batch_word_and_excel(self):
+        profile = self.set_check_items_version(records=True, count=1)
+        report = self.record_check_report(0)
+        entry = '/library?label_action=search&q=synthetic'
+        notice = '未取得章节：禁忌。未核对的内容需人工核对。'
+        report['preparation_coverage'] = dict(reference_lookups=[dict(id='l', adapter='drug-label',
+            sections=['禁忌'], check_ids=['c2'], identities=[dict(object_ids=[report['items'][1]['object_id']],
+                state='unavailable', sections_missing=['禁忌'], notice=notice,
+                review_entry=dict(label='去说明书库核对', href=entry),
+                selection=dict(doc_id='restricted-candidate-id', card_hash='restricted-card-hash'))])])
+        child = self.insert_check_items(profile, 0, report=report)
+        self.make_record_binding(0, child)
+
+        doc, book = self.read_check_items_artifacts(self.finish_check_items())
+        rows = [r for r in list(book['未完成的检查项'].values)[1:] if r[2] == '检查2']
+        self.assertTrue(any(notice in r[4] and entry in r[6] for r in rows), rows)
+        word = '\n'.join(p.text for p in doc.paragraphs)
+        self.assertIn(notice, word)
+        self.assertIn(entry, word)
+        self.assertNotIn('restricted-candidate-id', word + str(rows))
+        self.assertNotIn('restricted-card-hash', word + str(rows))
+
+    def test_partial_reference_gap_preserves_adopted_clear_result_in_summary_and_exports(self):
+        from app.services.check_items_batch_report import read_summary
+
+        profile = self.set_check_items_version(records=True, count=2)
+        notice = '缺少一个参考章节，需要核对。'
+        entry = '/library?file_id=synthetic&reference_source=1'
+        for index in range(2):
+            report = self.record_check_report(index, clear=True)
+            item = report['items'][0]
+            self.assertEqual(item['conclusion_code'], 'no_concern')
+            if index == 0:
+                report['preparation_coverage'] = dict(reference_lookups=[dict(id='lookup', check_ids=['c1'],
+                    identities=[dict(object_ids=[item['object_id']], state='found', sections_missing=['合成章节'],
+                        notice=notice, review_entry=dict(label='核对参考资料', href=entry))])])
+            child = self.insert_check_items(profile, index, report=report)
+            self.make_record_binding(index, child)
+        with get_conn() as conn:
+            parent, schema, _ = reports._parent(conn, self.parent, user_id=self.owner, role='member')
+            summary = read_summary(conn, parent, schema['result_contract'], profile, user_id=self.owner)
+        self.assertEqual((summary.counts['clear'], summary.counts['manual'], summary.counts['unfinished']), (2, 0, 0))
+        self.assertIn(notice, summary.objects[0][2])
+        self.assertIn(entry, summary.objects[0][2])
+        self.assertEqual(summary.objects[1][1:], ('已完成，未发现问题', '部分出处仍需核对，详见单份结果。'))
+        self.assertEqual(summary.aspects[0], ['检查1', 0, 0, 0, 0])
+        self.assertIn(entry, summary.details['reference_review'][0][6])
+        doc, book = self.read_check_items_artifacts(self.finish_check_items())
+        self.addCleanup(book.close)
+        rows = list(book['参考资料待核对'].values)[1:]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][3], item['conclusion'])
+        self.assertIn(notice, rows[0][4])
+        self.assertIn(entry, rows[0][6])
+        word = '\n'.join(p.text for p in doc.paragraphs)
+        self.assertIn(item['conclusion'], word)
+        self.assertIn(notice, word)
+        self.assertIn(entry, word)
+
+    def test_member_keeps_saved_report_but_loses_access_to_its_reference_content(self):
+        from dataclasses import replace
+        from urllib.parse import parse_qs, urlsplit
+        from fastapi import HTTPException
+        from app.api.v1 import kb, library, text_supplements
+        from app.core.config import get_settings
+        from app.schemas.auth import CurrentUser
+        from app.services.packet_layered_evidence import finding, provenance
+        from app.services import skill_run_router_service as runs
+
+        self.enterContext(patch.object(runs, 'get_settings', return_value=replace(runs.get_settings(), feature_general_engine=True)))
+
+        profile = self.set_check_items_version(records=True, count=1)
+        report = self.record_check_report(0)
+        file_id, doc_id = 'reference-file-' + uuid4().hex, 'private-card-' + uuid4().hex
+        storage_key = file_id + '.txt'
+        original_bytes = b'synthetic reference original'
+        path = get_settings().storage_root / storage_key
+        path.write_bytes(original_bytes)
+        self.addCleanup(path.unlink, missing_ok=True)
+        now = utc_now_iso()
+        self.update("""INSERT INTO files(file_id,original_name,file_sha256,file_size_bytes,source_channel,
+            created_at,owner_user_id,visibility_scope,storage_backend,lifecycle_status,storage_key)
+            VALUES(%s,'restricted-source.txt','test',%s,'library_upload',%s,%s,'user','local','active',%s)""",
+            (file_id, len(original_bytes), now, self.owner, storage_key))
+        self.update("INSERT INTO documents(document_id,owner_kind,created_at) VALUES(%s,'knowledge',%s)", (doc_id, now))
+        self.update("""INSERT INTO kb_documents(doc_id,doc_title,doc_type,source_file_id,
+            source_channel,upload_status,parse_status,index_status,is_searchable,created_at,kb_tier,owner_user_id)
+            VALUES(%s,'restricted-candidate-title','other',%s,'library_upload','success','success','success',TRUE,%s,'system',%s)""",
+            (doc_id, file_id, now, self.other))
+        parsed_text = 'synthetic recognized paragraph'
+        self.update(
+            "INSERT INTO kb_chunks(kb_chunk_id,doc_id,chunk_order,page_no,chunk_text,created_at) "
+            "VALUES(%s,%s,0,1,%s,%s)", (str(uuid4()), doc_id, parsed_text, now),
+        )
+        href = f'/library?file_id={file_id}&reference_source=1'
+        item = report['items'][0]
+        original = dict(role='reference_original', source_ref='restricted-source-ref', document_name='restricted-candidate-title',
+            quote='restricted-original-text', doc_id=doc_id, reference_lookup=dict(provider='hospital', adapter='drug-label',
+                id='l', section='禁忌', level_text='本院已确认说明书', review_entry=dict(label='查看本院说明书原文', href=href)))
+        item['basis'].append(original)
+        item['reason'] = 'restricted-item-reason'
+        item.update(provenance(report['coverage_snapshot']['packet_v2'], item['check_id'], item['basis']))
+        report['evidence_floor']['findings'][0] = finding(item)
+        report['preparation_coverage'] = dict(reference_lookups=[dict(id='l', check_ids=['c1'], identities=[dict(
+            object_ids=[item['object_id']], state='found', sections_delivered=['禁忌'], selection=dict(candidates=[dict(
+                doc_id=doc_id, card_hash='restricted-card-hash', source_snapshot={'private': 'restricted-source-snapshot'})]))])])
+        child = self.insert_check_items(profile, 0, report=report, output='restricted-item-reason\nrestricted-original-text')
+        self.make_record_binding(0, child)
+        self.update("""UPDATE general_runs SET run_purpose='production_review',
+            trace_json=json_build_object('agent_trace',trace_json::json)::text WHERE run_id=%s""", (child,))
+        self.update("UPDATE files SET source_channel='patient_record_upload' WHERE file_id=%s", (child + '-file',))
+        args = dict(user_id=self.owner, role='member', department=None, is_department_head=False)
+        secrets = (doc_id, 'restricted-item-reason', 'restricted-original-text', 'restricted-candidate-title',
+                   'restricted-card-hash', 'restricted-source-snapshot')
+        with get_conn() as conn:
+            before = runs.get_skill_run_detail(conn, child, **args)
+            # While the member may read the card now, the item keeps its reason and original;
+            # unselected candidates and the frozen card snapshot stay private.
+            shown = before['analysis_result']['patient_record_report_view']['items'][0]
+            self.assertEqual(shown['reason'], 'restricted-item-reason')
+            self.assertEqual(shown['basis'][-1]['quote'], 'restricted-original-text')
+            for secret in ('restricted-card-hash', 'restricted-source-snapshot'):
+                self.assertNotIn(secret, str(before))
+            view = before['analysis_result']['patient_record_report_view']
+            link = view['items'][0]['basis'][-1]['reference_lookup']['review_entry']['href']
+            self.assertEqual(link, href)
+            locator = parse_qs(urlsplit(link).query)
+            file_args = dict(file_id=locator['file_id'][0], reference_source=locator['reference_source'] == ['1'],
+                             conn=conn, user_id=self.owner, is_admin=False)
+            self.assertEqual(library.get_file(**file_args)['data']['file_id'], file_id)
+
+        def db():
+            with get_conn() as conn:
+                yield conn
+
+        app = FastAPI()
+        app.include_router(library.router)
+        app.include_router(kb.router)
+        actor = CurrentUser(self.owner, 'member', '', 'session')
+        app.dependency_overrides.update({library.get_db: db, library.get_current_user: lambda: actor})
+        http = TestClient(app)
+        http.headers['If-Match'] = '0'
+        self.addCleanup(http.close)
+        route = f'/library/files/{file_id}'
+        reference = dict(reference_source='true')
+        self.assertEqual(http.get(route, params=reference).status_code, 200)
+        # Use real storage and legacy parsed text. Stub the derived artifact readers
+        # so the route test exercises authorization independently of parser fixtures.
+        for name, payload in (
+            ('get_document_structure', {'text': parsed_text}),
+            ('get_table_content', {'text': parsed_text}),
+            ('get_figure_content', {'text': parsed_text}),
+            ('get_structure_candidate', {}),
+            ('render_structure_candidate_asset', (parsed_text.encode(), 'fixture-hash')),
+            ('render_figure_asset', (parsed_text.encode(), 'fixture-hash')),
+        ):
+            self.enterContext(patch.object(library, name, return_value=payload))
+        endpoints = (
+            ('/download', {'inline': 'true'}, original_bytes),
+            ('/download', {'inline': 'false'}, original_bytes),
+            ('/text-preview', {}, original_bytes),
+            ('/parsed-content', {}, parsed_text.encode()),
+            ('/parsed-content', {'page_no': 1, 'limit': 1}, parsed_text.encode()),
+            ('/document-structure', {}, parsed_text.encode()),
+            ('/parsed-content/tables/table-1', {}, parsed_text.encode()),
+            ('/parsed-content/figures/figure-1', {}, parsed_text.encode()),
+            ('/parsed-content/figures/figure-1/asset', {}, parsed_text.encode()),
+            ('/parsed-content/candidates/candidate-1/asset', {'full_page': 'true'}, parsed_text.encode()),
+            ('/identity', {}, parsed_text.encode()),
+        )
+        self.enterContext(patch.object(library.identity_service, 'view', return_value={'text': parsed_text}))
+        def assert_content_access(cases, *, readable):
+            for method, endpoint, params, payload, expected in cases:
+                with self.subTest(method=method, endpoint=endpoint, params=params, readable=readable):
+                    response = http.request(method, endpoint, params={**reference, **params}, json=payload)
+                    if readable:
+                        self.assertEqual(response.status_code, 202 if endpoint.endswith('/structure-repairs') else 200)
+                        self.assertIn(expected, response.content)
+                        self.assertEqual(response.headers.get('cache-control'), 'private, no-store')
+                    else:
+                        self.assertEqual(response.status_code, 404)
+                        self.assertEqual(response.json(), {'detail': 'FILE_NOT_FOUND'})
+
+        member_reads = [('GET', route + path, params, None, expected) for path, params, expected in endpoints]
+        assert_content_access(member_reads, readable=True)
+        self.update("UPDATE files SET owner_user_id=%s WHERE file_id=%s", (self.other, file_id))
+        self.assertEqual(http.get(route, params=reference).status_code, 404)
+        with get_conn() as conn:
+            from app.services.library_access_service import resolve_readable_doc_ids
+            self.assertEqual(resolve_readable_doc_ids(conn, user_id=self.owner, requested_doc_ids=[doc_id]), [doc_id])
+            with self.subTest(surface='run detail', revocation='file only'):
+                after = runs.get_skill_run_detail(conn, child, **args)
+                self.assertEqual(after['analysis_result']['patient_record_report_view']['items'][0]['conclusion'],
+                                 item['conclusion'])
+                for secret in secrets:
+                    self.assertNotIn(secret, str(after))
+        self.update("UPDATE files SET owner_user_id=%s WHERE file_id=%s", (self.owner, file_id))
+        self.update("UPDATE kb_documents SET kb_tier='personal' WHERE doc_id=%s", (doc_id,))
+        with get_conn() as conn:
+            after = runs.get_skill_run_detail(conn, child, **args)
+            self.assertEqual(after['analysis_result']['patient_record_report_view']['items'][0]['conclusion'], item['conclusion'])
+            for secret in secrets:
+                self.assertNotIn(secret, str(after))
+            with self.assertRaises(HTTPException) as denied:
+                library.get_file(**dict(file_args, conn=conn))
+            self.assertEqual(denied.exception.status_code, 404)
+        with self.subTest(surface='MCP task status', revocation='document only'):
+            import asyncio
+            from app.mcp.identity import McpIdentity
+            from app.mcp.tools import register_tools
+            from tests.unit.test_mcp_upload_file import _FakeMCP
+
+            mcp = _FakeMCP()
+            register_tools(mcp)
+            identity = McpIdentity('binding', 'feishu', 'synthetic', self.owner, 'member', None, 'feishu:synthetic')
+            with get_conn() as conn, patch('app.mcp.tools._get_conn', return_value=conn), \
+                    patch('app.mcp.tools._get_mcp_context', return_value={}), \
+                    patch('app.mcp.tools._mcp_tool_precheck', return_value=identity), \
+                    patch('app.mcp.tools.write_audit_log_safe'), patch('app.core.database.get_pool'):
+                status = asyncio.run(mcp.tools['get_general_task_status'](run_id=child))
+            self.assertEqual(status['output_object']['items'][0]['conclusion'], item['conclusion'])
+            for secret in secrets:
+                self.assertNotIn(secret, json.dumps(status, ensure_ascii=False, default=str))
+        assert_content_access(member_reads, readable=False)
+        self.assertEqual(http.get(route).status_code, 200)
+        doc, book = self.read_check_items_artifacts(self.finish_check_items())
+        exported = '\n'.join(p.text for p in doc.paragraphs) + str(list(book['发现的问题'].values))
+        self.assertIn(href, exported)
+        for secret in secrets:
+            self.assertNotIn(secret, exported)
+
+        # Admins retain tier access by design. Remove the document from the
+        # readable set through its availability while leaving the file active.
+        self.update("UPDATE files SET visibility_scope='system' WHERE file_id=%s", (file_id,))
+        actor = CurrentUser(self.admin, 'admin', '', 'session')
+        self.assertEqual(http.get(route, params=reference).status_code, 200)
+        marker = {'text': parsed_text}
+        for module, name, value in (
+            (library, 'get_structure_repair', marker),
+            (library, 'create_table_structure_repair', marker),
+            (library, 'create_figure_graph_structure_repair', marker),
+            (library, 'review_figure_structure', marker),
+            (library.identity_service, 'mutate', marker),
+            (library.source_version_service, 'mutate_version', marker),
+            (kb, 'get_retrieval_diagnostics', marker),
+            (kb, 'preview_retrieval', marker),
+            (text_supplements.service, 'list_document', marker),
+            (text_supplements.service, 'editor', marker),
+            (text_supplements.service, 'page_image', ({'sha256': 'fixture-hash'}, parsed_text.encode())),
+            (text_supplements.service, 'trace', marker),
+            (text_supplements.service, 'draft_detail', marker),
+            (text_supplements.service, 'save_draft', marker),
+            (text_supplements.service, 'body_versions', marker),
+            (text_supplements.service, 'rollback_preview', marker),
+            (text_supplements.service, 'revert_draft', marker),
+        ):
+            self.enterContext(patch.object(module, name, return_value=value))
+        kb_route = f'/kb/documents/{doc_id}'
+        doc_route = f'/library/documents/{doc_id}'
+        supplement = doc_route + '/text-supplements'
+        pair = {'parse_run_id': 'parse-1', 'projection_id': 'projection-1'}
+        repair = {'expected_parse_run_id': 'parse-1', 'expected_document_ir_hash': 'ir-1',
+                  'expected_raw_artifact_hash': 'raw-1'}
+        draft = {
+            'base': {'file_id': file_id, 'source_file_sha256': 'file-sha', 'base_parse_run_id': 'parse-1',
+                     'base_projection_id': 'projection-1', 'base_document_ir_hash': 'ir-1', 'raw_artifact_hash': 'raw-1'},
+            'page_no': 1, 'operation_kind': 'correct', 'text': 'example',
+        }
+        admin_reads = (
+            ('GET', route + '/parsed-content/structure-repairs/repair-1', {}, None, parsed_text.encode()),
+            ('POST', route + '/parsed-content/structure-repairs', {},
+             {**repair, 'source_item_id': 'candidate-1', 'expected_candidate_hash': 'candidate-hash', 'matrix': []},
+             parsed_text.encode()),
+            ('POST', route + '/parsed-content/figures/figure-1/structure-repairs', {},
+             {**repair, 'expected_graph_hash': 'graph-1', 'expected_asset_hash': 'asset-1',
+              'nodes': [{'node_id': node, 'node_kind': 'process', 'text': node} for node in ('a', 'b')],
+              'edges': [{'edge_id': 'edge-1', 'from_node_id': 'a', 'to_node_id': 'b', 'condition_label': ''}]},
+             parsed_text.encode()),
+            ('POST', route + '/parsed-content/figures/figure-1/structure-review', {},
+             {'expected_parse_run_id': 'parse-1', 'expected_graph_hash': 'graph-1', 'decision': 'accepted'},
+             parsed_text.encode()),
+            ('POST', route + '/identity', {}, {'action': 'extract', 'operation_id': 'identity-1'}, parsed_text.encode()),
+            ('POST', route + '/identity-version', {},
+             {'action': 'exclude', 'operation_id': 'version-1', 'reason': 'test'}, parsed_text.encode()),
+            ('GET', kb_route + '/chunks', {}, None, parsed_text.encode()),
+            ('GET', kb_route + '/retrieval-diagnostics', {'view': 'children'}, None, parsed_text.encode()),
+            ('POST', kb_route + '/retrieval-diagnostics/preview', {}, {'query': 'example'}, parsed_text.encode()),
+            ('GET', kb_route + '/download', {}, None, original_bytes),
+            ('GET', supplement, {}, None, parsed_text.encode()),
+            ('GET', supplement + '/editor', {}, None, parsed_text.encode()),
+            ('GET', supplement + '/page-image', {'render_id': 'render-1'}, None, parsed_text.encode()),
+            ('GET', supplement + '/trace', {'page_no': 1, **pair}, None, parsed_text.encode()),
+            ('GET', supplement + '/draft-1', {}, None, parsed_text.encode()),
+            ('POST', supplement, {}, draft, parsed_text.encode()),
+            ('PATCH', supplement + '/draft-1', {}, {'expected_revision': 1, 'draft': draft}, parsed_text.encode()),
+            ('POST', supplement + '/draft-1/revert-draft', {},
+             {'operation_id': 'draft-1:1', 'expected_active_pair': pair}, parsed_text.encode()),
+            ('GET', doc_route + '/body-versions', {}, None, parsed_text.encode()),
+            ('POST', doc_route + '/body-versions/rollback-preview', {},
+             {'target_pair': pair, 'expected_active_pair': pair}, parsed_text.encode()),
+        )
+        assert_content_access(admin_reads, readable=True)
+        self.update("UPDATE kb_documents SET is_searchable=FALSE WHERE doc_id=%s", (doc_id,))
+        self.assertEqual(http.get(route).status_code, 200)
+        assert_content_access(admin_reads, readable=False)
+
     def test_public_packet_reason_and_excel_keep_accepted_prose_and_hide_hard_rejection(self):
         from app.services.skill_result_view_service import result_reader_view
         from app.services.table_review_export_service import check_items_workbook_bytes
@@ -931,6 +1237,50 @@ class BatchReportTests(unittest.TestCase):
             self.assertFalse(reports.report_matches(conn, self.parent, user_id=self.owner, role='member', require_confirmation=False))
         response = self.batch_report_client().post(f'/skill-runs/{self.parent}/batch-report/confirm')
         self.assertEqual(response.status_code, 409)
+
+    def test_exhausted_parent_budget_blocks_paid_reports_and_keeps_saved_results(self):
+        from tempfile import TemporaryDirectory
+        from tests.unit.test_general_task_model_route import _settings
+        from app.services.tool_loop_budget import ToolLoopBudgetExceeded
+
+        profile = self.set_check_items_version(requirement='按检查项汇总')
+        self.update("""UPDATE skill_versions SET output_schema_json=(output_schema_json::jsonb || %s::jsonb)::text
+            WHERE skill_version_id=%s""", (json.dumps({'table_input_policy': {'group_mode': 'row'}}), self.child_version))
+        self.update("""UPDATE general_runs SET options_json=%s, run_purpose='production_review' WHERE run_id=%s""",
+                    (json.dumps({'_runtime_input_pool': {'limits': {'C': 100}, 'estimated': 100,
+                                                        'actual': 100, 'attempts': 1}}), self.parent))
+        obj, report = self.table_check_report()
+        child = self.insert_check_items(profile, 0, obj=obj, report=report)
+        client = self.batch_report_client()
+        path = f'/skill-runs/{self.parent}'
+        before = client.get(path + '/result-view/items')
+        self.assertEqual(before.status_code, 200, before.text)
+        self.assertEqual(before.json()['data']['rows'][0]['child_run_id'], child)
+        self.assertEqual(client.post(path + '/batch-report').status_code, 200)
+
+        sandbox = unittest.mock.MagicMock()
+        sandbox.__enter__.return_value.execute_command.return_value = (0, '', '')
+        with TemporaryDirectory() as directory:
+            settings = _settings(directory)
+            settings.model_registry_enabled = 'false'
+            with patch('app.services.general_task_service.get_settings', return_value=settings), \
+                 patch('app.services.general_task_service.guarded_post',
+                       side_effect=AssertionError('model request reached transport')) as transport, \
+                 patch('app.services.sandbox_backend_adapter.create_sandbox_session', return_value=sandbox):
+                with self.subTest(report='custom_check_items'):
+                    reports.run_report(self.parent, self.enqueue.await_args.args[1])
+                    self.assertEqual(self.get()['failure_code'], 'custom_sections_failed')
+                    transport.assert_not_called()
+                for name, generate, payload in (('author', reports.generate_document, b'fixture'),
+                                                ('decision', reports.generate_decision_document, {})):
+                    with self.subTest(report=name):
+                        with self.assertRaisesRegex(ToolLoopBudgetExceeded, 'cumulative_input_cap'):
+                            generate(self.parent, payload, '按结果汇总')
+                        transport.assert_not_called()
+
+        after = client.get(path + '/result-view/items')
+        self.assertEqual(after.status_code, 200, after.text)
+        self.assertEqual(after.json()['data']['rows'], before.json()['data']['rows'])
 
     def test_check_items_second_file_failure_does_not_publish_report(self):
         from app.services.batch_export_presentation import register_export

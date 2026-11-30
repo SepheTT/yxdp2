@@ -89,15 +89,26 @@ def _source(reader, claim):
     if not isinstance(ref, str) or not isinstance(quote, str) or not quote.strip():
         return None, 'invalid_source_claim'
     start, end = claim.get('start'), claim.get('end')
+    repeated = False
     if 'start' not in claim:
         window = reader.registry.delivery_windows.get(ref)
-        if not window:
+        if not window or not window['actually_sent']:
             return None, 'source_not_actually_sent'
         text = window['text']
-        offset = text.find(quote)
-        if offset < 0 or text.find(quote, offset + 1) >= 0:
-            return None, 'quote_not_unique_in_source'
-        start = window['start'] + offset
+        base = window['start']
+        for lo, hi in _merged_ranges(window['sent_ranges']):
+            offset = text.find(quote, lo - base, hi - base)
+            if offset < 0:
+                continue
+            if start is not None:
+                repeated = True
+                break
+            start = base + offset
+            if text.find(quote, offset + 1, hi - base) >= 0:
+                repeated = True
+                break
+        if start is None:
+            return None, 'quote_not_literal_in_sent_range'
         end = start + len(quote)
     if type(start) is not int or type(end) is not int or end - start != len(quote):
         return None, 'invalid_source_claim'
@@ -107,26 +118,33 @@ def _source(reader, claim):
     key = _target(host, reader.manifest)
     if not key or host['excerpt'] != quote or not reader.registry.get(ref):
         return None, 'source_identity_mismatch'
-    return dict(source_ref=ref, unit_key=key, start=start, end=end, quote=quote, page_no=host.get('page_no')), None
+    citation = dict(source_ref=ref, unit_key=key, start=start, end=end, quote=quote, page_no=host.get('page_no'))
+    if repeated:
+        citation['repeated_in_source'] = True
+    return citation, None
 
 
 def _claim(reader, value, field):
-    reasons, citations = [], []
     submitted = value['citations']
-    if isinstance(submitted, list) and 1 <= len(submitted) <= 15:
-        for claim in submitted:
-            source, error = _source(reader, claim)
-            if error:
-                reasons.append(error)
-            elif source not in citations:
-                citations.append(source)
-    else:
-        reasons.append('source_required')
+    if not isinstance(submitted, list) or not submitted:
+        return dict(state='manual_required', reasons=['source_required'], citations=[], details=[
+            dict(code='citations_missing', field='citations',
+                 received_items=len(submitted) if isinstance(submitted, list) else None, min_items=1)])
+    reasons, citations = set(), {}
+    for claim in submitted:
+        source, error = _source(reader, claim)
+        if error:
+            reasons.add(error)
+            continue
+        key = source['source_ref'], source['start'], source['end']
+        stored = citations.setdefault(key, source)
+        if source.get('repeated_in_source'):
+            stored['repeated_in_source'] = True
     if reasons:
         # Drop the affected assertion even when another assertion in its row/
         # paragraph succeeds. Nothing authorized it as a whole.
-        return dict(state='manual_required', reasons=sorted(set(reasons)), citations=[])
-    return dict(state='verified', citations=citations, **{field: value[field]})
+        return dict(state='manual_required', reasons=sorted(reasons), citations=[])
+    return dict(state='verified', citations=list(citations.values()), **{field: value[field]})
 
 
 def _anchor(citations):
@@ -172,7 +190,7 @@ def submission_example(shape):
                     citations=[dict(source_ref='<本次已读的 source_ref>', quote='<逐字原句>')])
     if shape.kind == 'row':
         return dict(rows=[dict(cells={field.key: '<字段文本>' for field in shape.fields},
-                               citations=sentence['citations'])])
+                               citations={field.key: sentence['citations'] for field in shape.fields})])
     return dict(sections=[dict(key=section.key, paragraphs=[dict(sentences=[sentence])])
                           for section in shape.sections])
 
@@ -228,7 +246,7 @@ def _split_cells(cells, width):
 
 def _split_citations(rows, claims):
     allocated = [[] for _ in rows]
-    if not isinstance(claims, list) or len(claims) > 15:
+    if not isinstance(claims, list):
         return allocated
     for claim in claims:
         quote = claim.get('quote') if isinstance(claim, dict) else None
@@ -243,6 +261,42 @@ def _split_citations(rows, claims):
         if len(matched) == 1:
             allocated[matched[0]].append(claim)
     return allocated
+
+
+def row_from_cell_claims(claims):
+    pending = [claim for claim in claims.values() if claim['state'] != 'verified']
+    row = dict(state='manual_required' if pending else 'verified', cell_claims=claims,
+               cells={key: claim['text'] for key, claim in claims.items() if claim['state'] == 'verified'},
+               citations=[cite for claim in claims.values() for cite in claim['citations']])
+    if pending:
+        row['reasons'] = list(dict.fromkeys(reason for claim in pending for reason in claim.get('reasons', [])))
+    return row
+
+
+def _cell_claim(reader, key, text, citations, absence_labels, fully_read):
+    if text.strip() not in absence_labels:
+        return _claim(reader, dict(text=text, citations=citations), 'text')
+    if not fully_read:
+        return dict(state='manual_required', reasons=['coverage_incomplete'], citations=[])
+    if citations != []:
+        return _blocked('not_found_requires_coverage', [dict(code='not_found_requires_coverage',
+            field=key, expected='已查未见的字段请留空引用。')])
+    return dict(state='verified', evidence_status='not_found', text=text, citations=[])
+
+
+def _assign_row_citations(values, citations):
+    if not isinstance(citations, list) or not citations:
+        return None
+    assigned = {key: [] for key in values}
+    for claim in citations:
+        quote = claim.get('quote') if isinstance(claim, dict) else None
+        if not isinstance(quote, str) or not quote.strip():
+            return None
+        matches = [key for key, value in values.items() if quote in value or value in quote]
+        if len(matches) != 1:
+            return None
+        assigned[matches[0]].append(claim)
+    return assigned
 
 
 def _row(reader, raw, columns, labels, split, absence_labels, fully_read):
@@ -273,7 +327,13 @@ def _row(reader, raw, columns, labels, split, absence_labels, fully_read):
                             field='cells', missing_keys=empty, expected='每个已确认字段都需填写')]
     if details:
         return _blocked('invalid_result_row', details, normalized=normalized)
-    if any(value.strip() in absence_labels for value in values.values()):
+    if isinstance(raw['citations'], dict):
+        citations = raw['citations']
+        result = row_from_cell_claims({
+            key: _cell_claim(reader, key, value, citations.get(key, []), absence_labels, fully_read)
+            for key, value in values.items()
+        })
+    elif any(value.strip() in absence_labels for value in values.values()):
         if not fully_read:
             result = dict(state='manual_required', reasons=['coverage_incomplete'], citations=[])
         elif raw['citations'] != []:
@@ -284,6 +344,14 @@ def _row(reader, raw, columns, labels, split, absence_labels, fully_read):
             result = dict(state='verified', evidence_status='not_found', citations=[], cells=values)
     else:
         result = _claim(reader, dict(raw, cells=values), 'cells')
+        if result['state'] != 'verified' and len(values) > 1:
+            # Older replies can give one list for the whole row. Narrow a
+            # rejection only when every quote is literally tied to one cell.
+            if assigned := _assign_row_citations(values, raw['citations']):
+                result = row_from_cell_claims({
+                    key: _claim(reader, dict(text=value, citations=assigned[key]), 'text')
+                    for key, value in values.items()
+                })
         if split and raw['citations'] == []:
             result['details'] = [dict(code='row_source_not_matched', field='citations',
                 expected='合写的出处无法唯一对应本行。请把每行分别放进 rows，并在该行 citations 填逐字原句。')]
@@ -328,6 +396,8 @@ def _units(reader, shape, payload, absence_labels, fully_read):
             split = None if details else _split_cells(raw['cells'], len(columns))
             if correction_id and split:
                 raise InvalidSubmission(dict(code='correction_requires_one_row', field='replaces'))
+            if split and isinstance(raw['citations'], dict):
+                raise InvalidSubmission(dict(code='cell_citations_require_one_row', field='cells'))
             count += len(split) if split else 1
             if count > 100:
                 raise InvalidSubmission(dict(code='too_many_rows', field='rows', max_items=100))
@@ -473,10 +543,43 @@ def gap_location(gap):
     return f'原文第 {page} 页' if page else f"原文第 {gap['block']} 处" if gap.get('block') else '原文'
 
 
+_SOURCE_REVIEW_NOTES = {
+    'source_required': '缺少可核对的出处，请重新试跑补齐引用。',
+    'source_not_actually_sent': '引用编号不存在或未在本次试跑读到，请重新试跑核对出处。',
+    'source_range_not_actually_sent': '引用的原文范围未在本次试跑读到，请重新试跑核对出处。',
+    'quote_not_literal_in_sent_range': '所引原句未在本次读到的原文中逐字找到，请重新试跑核对出处。',
+    'quote_not_unique_in_source': '所引原句未能在本次原文中唯一定位，请核对引用原页后重新试跑。',
+    'source_identity_mismatch': '引用与本次主资料或版本不符，请核对所选原件后重新试跑。',
+    'source_role_mismatch': '引用未指向本次主资料，请重新试跑核对出处。',
+    'source_unavailable': '保存的出处目前无法核对，请确认原件仍可读取后重新试跑。',
+    'invalid_source_claim': '出处信息不完整或位置无效，请重新试跑核对出处。',
+}
+
+
+def source_review_notes(assertion):
+    for issue in assertion.get('details', []):
+        if issue['code'] == 'too_many_citations':  # Receipt from before count stopped blocking.
+            return [f"这次提交了 {issue['received_items']} 条出处，超过当时的上限。请重新试跑。"]
+    return [_SOURCE_REVIEW_NOTES[reason] for reason in assertion.get('reasons', [])
+            if reason in _SOURCE_REVIEW_NOTES]
+
+
+def citation_notes(assertion):
+    notes = source_review_notes(assertion)
+    if any(cite.get('repeated_in_source') for cite in assertion['citations']):
+        notes.append('所引原句在原文多处出现，出处定位到本次读到的第一处。请对照所标位置核对上下文。')
+    return notes
+
+
 def report_gaps(report):
     accounted = report.get('coverage') or {}
     stop = (report.get('completion') or {}).get('stop_reason')
     notices = ['未完成：用量上限'] if stop == 'cumulative_input_cap' else []
+    units = report.get('units') or []
+    for unit in units:
+        assertions = unit.get('sentences') or unit.get('cell_claims', {}).values() or [unit]
+        for assertion in assertions:
+            notices.extend(source_review_notes(assertion))
     for gap in accounted.get('gaps') or []:
         location = gap_location(gap)
         kind = gap.get('kind') or gap.get('reason')
@@ -493,7 +596,6 @@ def report_gaps(report):
         if unit['state'] != 'delivered':
             location = f"原文第 {unit['page_no']} 页" if unit.get('page_no') else f"原文第 {unit['ordinal']} 段"
             notices.append(f'{location}有内容未读完，请重新试跑。')
-    units = report.get('units') or []
     if not units:
         notices.append('本次没有可交付的整理结果。')
     elif any(unit['state'] != 'verified' for unit in units):

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CheckItemsReport, type CheckItemsReportValue } from "@/components/skill-run/CheckItemsReport";
 import { TableReviewPrepare } from "@/components/skill-run/TableReviewPrepare";
-import type { TableInputPolicy, TableInspection, TablePreview } from "@/components/skill-run/table-review-types";
+import type { TableInputPolicy, TableInspection, TableMapping, TablePreview } from "@/components/skill-run/table-review-types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -26,6 +26,9 @@ type TableWorkspace = {settings?: Settings; checks?: Check[]; check_text?: strin
 const view = (workspace?: AuthoringWorkspace) => workspace?.adapter_view as TableWorkspace | undefined;
 const tableExtensions = [".xlsx", ".csv", ".tsv"];
 const splitColumns = (value: string) => value.split(/[、,，]/).map(item => item.trim()).filter(Boolean);
+const policyColumns = (policy: TableInputPolicy) => [...new Set([
+  ...Object.values(policy.check_fields).flat(), ...(policy.group_key_field ? [policy.group_key_field] : []),
+])];
 
 /** The first thing still missing, named by the item it belongs to. */
 export function requirementProblem({checks, fields, headers, text, grouping, originalGrouping, groupKey, continuation}: {
@@ -72,19 +75,20 @@ function requirementError(reason: unknown, checks: Check[]): string {
   return "没能保存检查要求，请核对后重试。";
 }
 
-function SelectTable({policy, action, disabled, base, slot, fileId, sheet, onSelected}: {
+function SelectTable({policy, action, disabled, base, slot, fileId, sheet, preparedMapping, showFilePicker = true, onSelected}: {
   policy: TableInputPolicy; action: WorkspaceConfigurationProps['action']; disabled: boolean;
   slot: "primary" | "secondary"; fileId?: string; sheet?: string; base?: WorkspaceTarget;
+  preparedMapping?: TableMapping; showFilePicker?: boolean;
   onSelected: (ref: WorkspaceMaterial, rows: number[]) => void;
 }) {
-  const columns = [...new Set([...Object.values(policy.check_fields).flat(), ...(policy.group_key_field ? [policy.group_key_field] : [])])];
   const [paste, setPaste] = useState("");
   const [oneObject, setOneObject] = useState(false);
   const [error, setError] = useState("");
-  return <><TableReviewPrepare skillId="workspace" versionId={base?.version_id || "draft"} preselectedFileId={fileId} preselectedSheet={sheet}
+  return <>{(showFilePicker || preparedMapping) && <TableReviewPrepare skillId="workspace" versionId={base?.version_id || "draft"} preselectedFileId={fileId} preselectedSheet={sheet}
     inputPolicy={policy} requiredGrouping={policy.grouping} canRun={!disabled}
-    declaredColumns={columns.map(key => ({ key, label: key, required: true }))}
+    declaredColumns={policyColumns(policy).map(key => ({ key, label: key, required: true }))}
     workspaceSelection={{
+      preparedMapping,
       inspect: async (file_id, sheet) => {
         const result = await action<TableInspection>("inspect_material", {file_id, ...(sheet && {sheet})}, base);
         if (!result) throw new Error("无法打开这份表");
@@ -101,8 +105,8 @@ function SelectTable({policy, action, disabled, base, slot, fileId, sheet, onSel
           sheet, header_rows, data_start_row, column_mapping, mapping_version }, material_hash: materialHash, rows, slot}, base);
         if (ref) onSelected(ref, rows);
       },
-    }} />
-    <details><summary>粘贴一组原表内容</summary>
+    }} />}
+    {!preparedMapping && <details><summary>粘贴一组原表内容</summary>
       <Textarea aria-label="一组原表内容" value={paste} disabled={disabled} onChange={event => setPaste(event.target.value)} />
       <label className="flex gap-2"><input type="checkbox" checked={oneObject} disabled={disabled}
         onChange={event => setOneObject(event.target.checked)}/>这些行属于同一组</label>
@@ -113,7 +117,7 @@ function SelectTable({policy, action, disabled, base, slot, fileId, sheet, onSel
           .catch(() => setError("未能确认这组原文，请核对后重试。"));
       }}>确认这组原文</Button>
       {error && <p role="alert">{error}</p>}
-    </details></>;
+    </details>}</>;
 }
 
 function Configuration({draft, action, disabled, onMaterial, locked, shape, setShape}: WorkspaceConfigurationProps) {
@@ -137,14 +141,14 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
   const [checkText, setCheckText] = useState(saved.check_text || "");
   const sampleFile = saved.selected_files?.primary || saved.input_sample_id;
   const sampleSheet = saved.selected_sheets?.primary || undefined;
-  const [table, setTable] = useState<{id: string; name: string; headers: string[]; sheets: string[]; sheet?: string}>();
+  const [table, setTable] = useState<{id: string; name: string; inspection: TableInspection}>();
   const [tablePicker, setTablePicker] = useState(false);
   const [tableError, setTableError] = useState("");
   const [removedColumns, setRemovedColumns] = useState<string[]>([]);
   const [inspecting, setInspecting] = useState(false);
   const inspectionRequest = useRef(0);
   const tableFile = table?.id || sampleFile;
-  const headers = table?.headers || [];
+  const headers = [...new Set(table?.inspection.columns.map(column => column.label.trim()).filter(Boolean))];
   async function openTable(fileId: string, name?: string, sheet?: string, changing = false) {
     const request = ++inspectionRequest.current;
     setTableError("");
@@ -154,8 +158,7 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
       if (!inspected) throw new Error("missing table");
       if (request !== inspectionRequest.current) return;
       const names = [...new Set(inspected.columns.map(column => column.label.trim()).filter(Boolean))];
-      setTable({id: fileId, name: name || inspected.file_name || "所选表格", headers: names,
-        sheets: inspected.sheets, sheet: inspected.mapping.sheet || inspected.sheets[0]});
+      setTable({id: fileId, name: name || inspected.file_name || "所选表格", inspection: inspected});
       if (changing) {
         setRemovedColumns([]);
         if (names.length) {
@@ -195,6 +198,17 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
   const policy = grouping && {grouping, ...(grouping === "group" && {group_key_field: groupKey.trim(),
     group_continuation: continuation || undefined}), check_fields: Object.fromEntries(checks.map(check => [
       check.check_id, (fields[check.check_id] || "").split(/[、,，]/).map(value => value.trim()).filter(Boolean)]))};
+  function columnsFor(policy: TableInputPolicy) {
+    return policyColumns(policy).map(name => ({
+      name, matches: table?.inspection.columns.filter(column => column.label.trim() === name) || [],
+    }));
+  }
+  const trialColumns = savedPolicy && table ? columnsFor(savedPolicy) : [];
+  const ambiguousColumn = trialColumns.find(({matches}) => matches.length !== 1);
+  const preparedMapping = !locked && table && trialColumns.length && !ambiguousColumn ? {
+    ...table.inspection.mapping,
+    column_mapping: Object.fromEntries(trialColumns.map(({name, matches}) => [name, matches[0].column])),
+  } : undefined;
   const edit = (key: string, delta: Partial<Check>) => setChecks(list => list.map(check =>
     check.check_id === key ? {...check, ...delta} : check));
   function editQuotes(check: Check, sourceQuote: string, supplements = check.supplemental_source_quotes || []) {
@@ -229,15 +243,15 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
             disabled={disabled} onChange={event => void uploadTable(event.target.files)} /></label>
         </div>
         {table && <p className="text-sm">已选：{table.name}{headers.length ? `（表头：${headers.join("、")}）` : "（没读到表头）"}</p>}
-        {table && table.sheets.length > 1 && <label className="block text-sm">工作表
-          <select className="ml-2 rounded border p-2" value={table.sheet} disabled={disabled || inspecting}
+        {table && table.inspection.sheets.length > 1 && <label className="block text-sm">工作表
+          <select className="ml-2 rounded border p-2" value={table.inspection.mapping.sheet} disabled={disabled || inspecting}
             onChange={event => void openTable(table.id, table.name, event.target.value, true)}>
-            {table.sheets.map(sheet => <option key={sheet} value={sheet}>{sheet}</option>)}
+            {table.inspection.sheets.map(sheet => <option key={sheet} value={sheet}>{sheet}</option>)}
           </select>
         </label>}
         {removedColumns.length > 0 && <p role="status" className="text-sm">已清除新表头中没有的列：{removedColumns.join("、")}。请重新选择。</p>}
         {tableError && <p role="alert" className="text-sm text-danger-fg">{tableError}</p>}
-        <LibraryMaterialPicker open={tablePicker} onClose={() => setTablePicker(false)} extensions={tableExtensions}
+        <LibraryMaterialPicker open={tablePicker} onClose={() => setTablePicker(false)} extensions={tableExtensions} authoringBindableOnly
           onSelect={file => { setTablePicker(false); void openTable(file.file_id, file.original_name, undefined, true); }} />
       </section>
       <details><summary>查看原要求</summary><p className="mt-2 whitespace-pre-wrap text-sm">{text}</p></details>
@@ -334,6 +348,8 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
               || (groupingConflict && (!useNewGrouping || !groupingQuote.trim()) ? "原要求与本次选的“一次查哪几行”不同，请按原要求，或粘贴要替换的原句。" : "")
               || (saved.output_sample_count && !discard ? "请勾选“本次不采用结果示例”。" : "");
             if (problem || !policy) { setMessage(problem || "请在“一次查哪几行”里选一项。"); return; }
+            const duplicate = table && columnsFor(policy).find(({matches}) => matches.length > 1);
+            if (duplicate) { setMessage(`表头有多列叫“${duplicate.name}”。请区分列名后重新选择表格。`); return; }
             const confirmedChecks = checks.map(check => ({...check,
               supplemental_source_quotes: check.supplemental_source_quotes?.filter(quote => quote.trim())}));
             await action("save_requirements", {policy, checks: confirmedChecks, labels, file_ids: saved.file_ids, original_grouping: originalGrouping,
@@ -345,10 +361,13 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
     </>}
     {message && <p role="alert">{message}</p>}
     {saved.selected_rows?.primary && <p>已选原表第 {saved.selected_rows.primary.join("、")} 行。</p>}
-    {savedPolicy && (locked || (saved.requirements_confirmed && !shape?.pending_confirmation)) && <SelectTable policy={savedPolicy} disabled={disabled} action={action}
-      base={saved.base} slot="primary" fileId={tableFile} sheet={table?.sheet || sampleSheet} onSelected={(ref, rows) => {
+    {savedPolicy && (locked || (saved.requirements_confirmed && !shape?.pending_confirmation)) && <>
+      {!locked && !inspecting && !table && <p>请在上方选择要试跑的表格，或在下方粘贴一组原表内容。</p>}
+      {!locked && ambiguousColumn && <p role="alert">请核对选定工作表里的“{ambiguousColumn.name}”列，确保该列名只出现一次。</p>}
+      <SelectTable policy={savedPolicy} disabled={disabled || inspecting} action={action} preparedMapping={preparedMapping}
+      showFilePicker={locked} base={saved.base} slot="primary" fileId={tableFile} sheet={table?.inspection.mapping.sheet || sampleSheet} onSelected={(ref, rows) => {
         onMaterial({id: ref.material_id, revision: ref.material_revision, label: `原表第 ${rows.join("、")} 行`});
-      }}/>}
+      }}/></>}
   </div>;
 }
 

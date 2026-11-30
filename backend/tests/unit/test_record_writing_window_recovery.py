@@ -142,6 +142,29 @@ class RecordWritingWindowRecoveryTests(unittest.TestCase):
         self.assertEqual(e.draft_windows[0]['drafts'], {})
         self.assertEqual(e.coverage.summary()['processed_chars'], e.manifest['total_chars'])
 
+    def test_an_empty_recovery_pass_stops_and_a_recovery_limit_keeps_its_reason(self):
+        for limited in (False, True):
+            with self.subTest(limited=limited):
+                e = window_engine(['第一段原文。', '第二段原文。'])
+                phases = []
+
+                def model(messages, tools, **kwargs):
+                    recovering = writing.DRAFT_EMPTY_RECOVERY in messages[0]['content']
+                    phases.append(recovering)
+                    if limited and recovering:
+                        raise ToolLoopBudgetExceeded('cumulative_input_cap')
+                    e.budget.input_sent(messages)
+                    return dict(content='{"sections":{}}', finish_reason='stop')
+
+                e.call_model = model
+                with self.assertRaises(ToolLoopBudgetExceeded) as stop:
+                    e.generate()
+                reason = 'cumulative_input_cap' if limited else writing.DRAFT_EMPTY
+                self.assertEqual(stop.exception.reason, reason)
+                self.assertEqual(phases, [False, False, True] if limited else [False, False, True, True])
+                self.assertEqual(writing.empty_draft_report(dict(stop_reason=reason,
+                    draft_windows=e.draft_windows, generation_parts=e.generation_parts)), not limited)
+
     def test_output_capacity_still_splits_once_and_children_can_correct_format_once(self):
         e = window_engine(['用药记录。', '检验记录。'])
         e.draft_batches = [e.batches[0]]

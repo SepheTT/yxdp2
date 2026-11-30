@@ -193,28 +193,8 @@ def _cancel_saved_version_preview_run(
 
 
 def _trial_model_usage(conn, run_id: str) -> dict[str, int] | None:
-    """Model tokens this trial and its child runs recorded in the call audit.
-
-    Authoring help (diagnosis, drafting) is audited under other sources and is
-    not part of the run.
-    """
-    row = fetch_one(
-        conn,
-        """
-        WITH RECURSIVE tree(run_id) AS (
-            SELECT %s::text
-            UNION SELECT g.run_id FROM general_runs g JOIN tree ON g.parent_run_id = tree.run_id
-        )
-        SELECT count(*) AS calls,
-               coalesce(sum(prompt_tokens), 0) + coalesce(sum(completion_tokens), 0) AS tokens
-        FROM llm_call_audit
-        WHERE source_kind = 'general_run' AND run_id IN (SELECT run_id FROM tree)
-        """,
-        (run_id,),
-    )
-    if not row or not row.get('calls'):
-        return None
-    return {'calls': int(row['calls']), 'tokens': int(row['tokens'])}
+    from app.services.run_model_usage import run_model_usage
+    return run_model_usage(conn, run_id, fetch=fetch_one)
 
 
 def _project_saved_version_preview(conn, run_id: str, *, user_id: str, is_admin: bool, **kwargs) -> dict[str, object]:
@@ -427,11 +407,15 @@ def _saved_version_preview_projection(
     if readback is not None:
         from app.services.workspace_workflow_result import redact_reader_payload
         redact_reader_payload(payload, result_report)
-    reader_payload = result_reader_view(payload, role='admin' if is_admin else 'member')
+    from app.services.reference_lookup import reference_viewer
+    with reference_viewer(conn, user_id=user_id, is_admin=is_admin):
+        reader_payload = result_reader_view(payload, role='admin' if is_admin else 'member')
+        packet = None
+        if workspace_attempt is not None:
+            from app.services.skill_result_view_service import workspace_packet_view
+            present = getattr(adapter, 'reader_presenter', workspace_packet_view)
+            packet = present(reader_payload)
     if workspace_attempt is not None:
-        from app.services.skill_result_view_service import workspace_packet_view
-        present = getattr(adapter, 'reader_presenter', workspace_packet_view)
-        packet = present(reader_payload)
         if packet is not None:
             reader_payload['workspace_result'] = packet
     reader_payload['warnings'] = warnings if is_admin else reader_warnings

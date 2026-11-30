@@ -25,6 +25,8 @@ const created: any[] = [];
 const reopened: any[] = [];
 let reopenResult: any;
 let listed: any[] = [];
+const versionReads: string[] = [];
+let versions: any[] = [];
 mock("next/navigation", { useSearchParams: () => new URLSearchParams(window.location.search) });
 mock("@/components/layout/header", { Header: () => null });
 mock("@/components/layout/main", { Main: ({ children }: React.PropsWithChildren) => <main>{children}</main> });
@@ -33,6 +35,8 @@ mock("./NewAuthoringWorkspace", { NewAuthoringWorkspace: ({ initial, notice }: a
   <div data-testid="workspace">新建技能工作台 {initial?.form_draft_id || "空白"}{notice ? ` · ${notice}` : ""}</div> });
 mock("@/lib/api", {
   ApiRequestError: TestApiRequestError,
+  getFeatureFlags: async () => ({ general_workflow_v2: true }),
+  listSkillVersions: async (id: string) => { versionReads.push(id); return versions; },
   getAuthoringForm: async (id: string) => { if (!drafts[id]) throw new TestApiRequestError(404); return drafts[id]; },
   reopenAuthoringForm: async (request: any) => { reopened.push(request); if (reopenResult instanceof Error) throw reopenResult; return reopenResult; },
   createAuthoringWorkspace: async (id: string, adapter: string | null, form: any) => {
@@ -58,6 +62,7 @@ afterEach(() => {
   cleanup();
   for (const key of Object.keys(drafts)) delete drafts[key];
   created.length = 0; reopened.length = 0; reopenResult = undefined; listed = [];
+  versionReads.length = 0; versions = [];
 });
 
 test("no parameters opens a blank 新建技能 without any old entry", () => {
@@ -165,6 +170,19 @@ test("a draft that cannot be read says so and can be reloaded", async () => {
   drafts.missing = { form_draft_id: "missing", form: blankForm, workspace: { adapter_key: "document-file" } };
   fireEvent.click(screen.getByRole("button", { name: "重新加载" }));
   await waitFor(() => assert.equal(screen.getByTestId("workspace").textContent, "新建技能工作台 missing"));
+});
+
+test("a shared workflow bookmark reads the exact version without reopening an author draft", async () => {
+  reopenResult = new TestApiRequestError(404);
+  versions = [
+    { skill_version_id: "latest", is_published: true, compiled_dsl: { format: "general_workflow_v2", nodes: [{ id: "step", label: "新版步骤" }] } },
+    { skill_version_id: "requested", is_published: true, compiled_dsl: { format: "general_workflow_v2", nodes: [{ id: "step", label: "书签指向的步骤" }] } },
+  ];
+  open("?mode=workflow&skill_id=shared&version_id=requested");
+  assert.ok(await screen.findByText(/书签指向的步骤/));
+  assert.equal(screen.queryByText(/新版步骤/), null);
+  assert.ok(versionReads.length > 0 && versionReads.every(id => id === "shared"));
+  assert.deepEqual(reopened, []);
 });
 
 test("the resume list marks drafts made the old way as read-only", async () => {

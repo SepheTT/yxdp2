@@ -338,7 +338,7 @@ def validate_check_content(check):
     return content
 
 
-def validate_packet_declaration(version, *, field_catalog=None, authorized_doc_ids=None):
+def validate_packet_declaration(version, *, field_catalog=None, authorized_doc_ids=None, validate_lookup_declarations=True):
     if not packet_enabled(version):
         return None
     from app.services.check_items_contract import declaration
@@ -404,7 +404,7 @@ def validate_packet_declaration(version, *, field_catalog=None, authorized_doc_i
                 raise ValueError('packet_reference_outside_scope')
     from app.services.packet_v2_contract import enabled, validate
     if enabled(version):
-        validate(version, contract)
+        validate(version, contract, validate_lookup_declarations=validate_lookup_declarations)
     elif contract['object_collection'] == 'record_source_rows':
         raise ValueError('record_source_rows_requires_packet_v2')
     return deepcopy(contract)
@@ -425,14 +425,14 @@ def reject_external_packet_options(options):
 
 
 def freeze_packet_version(version, *, run_id, references=(), field_catalog=None, content_hash, route_identity=None,
-                          compact_coverage=False):
+                          compact_coverage=False, validate_lookup_declarations=True):
     """The host supplies ACL-checked identities/catalog and the existing fingerprint."""
     if not packet_enabled(version):
         return None
     references = deepcopy(list(references))
     catalog = deepcopy(field_catalog or {})
     contract = validate_packet_declaration(version, field_catalog=catalog,
-        authorized_doc_ids={r['doc_id'] for r in references})
+        authorized_doc_ids={r['doc_id'] for r in references}, validate_lookup_declarations=validate_lookup_declarations)
     cfg = object_value(version, 'skill_config')
     if not run_id or not version.get('skill_version_id') or not content_hash:
         raise ValueError('packet_version_identity_required')
@@ -456,7 +456,8 @@ def freeze_packet_version(version, *, run_id, references=(), field_catalog=None,
         snapshot.update(mode=V2, packet_spec_version=2, source_rows=deepcopy(contract['source_rows']),
             output_contract='packet-answer/v2',
             route_identity={k:deepcopy(v) for k,v in route_identity.items() if k != 'capacity_contract'},
-            capacity_contract=deepcopy(route_identity['capacity_contract']), **validate(version, contract))
+            capacity_contract=deepcopy(route_identity['capacity_contract']),
+            **validate(version, contract, validate_lookup_declarations=validate_lookup_declarations))
         from app.services.packet_v2_contract import validate_bridge_approval
         validate_bridge_approval(version, snapshot['runtime_config'], snapshot['route_identity'], snapshot['capacity_contract'])
         from app.services.packet_v2_contract import (
@@ -488,10 +489,10 @@ def freeze_packet_version(version, *, run_id, references=(), field_catalog=None,
             from app.services.packet_classification_preparation import POLICY as CLASSIFICATION_POLICY, NAME_INFERENCE_CONTRACT
             snapshot['classification_policy'] = CLASSIFICATION_POLICY
             snapshot['classification_request_contract'] = NAME_INFERENCE_CONTRACT
-            from app.services.packet_classification_sources import TARGET_LABEL_MATCHING_KEY, TARGET_LABEL_MATCHING_POLICY
+            from app.services.packet_classification_sources import TARGET_LABEL_MATCHING_KEY, TARGET_LABEL_MATCHING_POLICIES
             marker = object_value(version, 'authoring_meta').get(TARGET_LABEL_MATCHING_KEY)
             if marker is not None and any(d.get('purpose') == 'target' for d in snapshot['fact_preparation']['classifications']):
-                if marker != TARGET_LABEL_MATCHING_POLICY:
+                if marker not in TARGET_LABEL_MATCHING_POLICIES:
                     raise ValueError('target_label_matching_policy_invalid')
                 snapshot[TARGET_LABEL_MATCHING_KEY] = marker
             from app.services.packet_classification_preparation import PAGE_PROJECTION

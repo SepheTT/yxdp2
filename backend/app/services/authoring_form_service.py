@@ -115,12 +115,16 @@ def _legacy_form_error(adapter):
         'code': 'legacy_authoring_read_only', 'message': '此草稿用的是旧方式，复制原要求可新建。'})
 
 
-def _retired_projection(conn, row, form):
+def _retired_projection(conn, row, form, *, user_id, is_admin):
     adapter = _retired_adapter(row, form)
     if adapter is None:
         return None
     error = _legacy_form_error(adapter)
-    result = _project(dict(row, form_json=form))
+    saved = dict(row, form_json=form)
+    if is_question_form(saved):
+        result = question_project(conn, saved, user_id=user_id, is_admin=is_admin)
+    else:
+        result = _project(saved)
     if error['code'] == 'legacy_writing_read_only':
         result.pop('writing_source_options', None)
     return dict(result, **{error['code']: True})
@@ -179,7 +183,7 @@ def _project_form_creation(conn, row, *, user_id, is_admin, replay=False):
         return question_project(conn, row, user_id=user_id, is_admin=is_admin)
     assist = row.get('assist_json') or {}
     if replay and not (assist.get('workspace') or assist.get('workspace_source')):
-        if retired := _retired_projection(conn, row, row['form_json']):
+        if retired := _retired_projection(conn, row, row['form_json'], user_id=user_id, is_admin=is_admin):
             return retired
     return _project(row)
 
@@ -241,7 +245,7 @@ def get_form(conn, *, form_draft_id: str, user_id: str, is_admin: bool = False, 
     if (row.get('assist_json') or {}).get('workspace_source'):
         raise AuthoringFormError('form_not_found', 404)
     if not (row.get('assist_json') or {}).get('workspace'):
-        if retired := _retired_projection(conn, row, row['form_json']):
+        if retired := _retired_projection(conn, row, row['form_json'], user_id=user_id, is_admin=is_admin):
             return retired
     if is_question_form(row):
         return question_project(conn, row, user_id=user_id, is_admin=is_admin)
@@ -312,19 +316,19 @@ def reopen_version_form(conn, *, skill_id: str, version_id: str, create_request_
     the old-way freeze is lifted (shared-machinery tests)."""
     from app.services.capability_library_service import content_edit_managed_sql, form_version_source, preserved_form_version
     from app.services.authoring_form_compile_service import _result
+    from app.services.authoring_workspace_identity import version_root
     skill = fetch_one(conn, f"SELECT s.*, {content_edit_managed_sql('s.skill_id')} AS content_edit_managed FROM skills s WHERE s.skill_id=%s FOR SHARE", (skill_id,))
     if not skill or not (is_admin or (skill.get('owner_user_id') or skill.get('updated_by')) == user_id):
         raise AuthoringFormError('form_not_found', 404)
     if skill.get('content_edit_managed'):
         raise AuthoringFormError('content_release_managed', 409)
     version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s', (skill_id, version_id))
-    source = form_version_source(version)
-    if source and source.get('workspace_root_id'):
-        from app.services.authoring_workspace_identity import version_root
-        root = version_root(conn, version)
+    root = version_root(conn, version or {}, allow_legacy_read=True)
+    if root is not None:
         if not root or root['owner_user_id'] != user_id:
             raise AuthoringFormError('form_not_found', 404)
         return get_form(conn, form_draft_id=str(root['form_draft_id']), user_id=user_id, is_admin=is_admin)
+    source = form_version_source(version)
     if not source and preserved_form_version(skill, version):
         # An imported body is read-only (user 11-29): change it by importing a new package.
         if _retired_adapter(None, {}) is not None:
@@ -333,7 +337,8 @@ def reopen_version_form(conn, *, skill_id: str, version_id: str, create_request_
                                  user_id=user_id, is_admin=is_admin)
     row, generation, exact = _resolve_saved_form_generation(
         conn, skill_id=skill_id, version=version, source=source, user_id=user_id, is_admin=is_admin, lock=True)
-    if retired := _retired_projection(conn, row, generation.get('source_form') or row['form_json']):
+    if retired := _retired_projection(conn, row, generation.get('source_form') or row['form_json'],
+                                      user_id=user_id, is_admin=is_admin):
         return retired
     applied = [g for g in (row.get('generation_json') or {}).get('generations', []) if g.get('started') and not g.get('failed')]
     latest = max(applied, key=lambda g: g['source_revision']) if applied else generation
@@ -574,12 +579,11 @@ def update_form(conn, *, form_draft_id: str, expected_revision: int, form: Autho
 
 def archive_form(conn, *, form_draft_id: str, expected_revision: int, user_id: str) -> dict:
     row = _owned(conn, form_draft_id, user_id, for_update=True)
-    if (row.get('assist_json') or {}).get('workspace_source'):
+    assist = row.get('assist_json') or {}
+    if assist.get('workspace_source'):
         raise AuthoringFormError('workspace_source_read_only', 409)
-    if (row.get('form_json') or {}).get('mode') == 'workflow':
-        # An old flow/batch draft is read-only, including its saved state and revision.
-        error = _legacy_form_error(_retired_adapter(row, row['form_json']))
-        raise AuthoringFormError(error['code'], 409, detail=error)
+    if not assist.get('workspace'):
+        require_independent_entry(conn, row, row['form_json'])
     row = fetch_one(conn, '''UPDATE authoring_form_drafts
         SET state='archived', revision=revision+1, updated_at=now()
         WHERE form_draft_id=%s AND owner_user_id=%s AND revision=%s RETURNING *''',
@@ -1502,6 +1506,8 @@ def adopt_record_questionnaire(conn, *, form_draft_id: str, expected_revision: i
     from app.services.packet_v2_contract import authoring_bridge_runtime
 
     row = _owned(conn, form_draft_id, user_id, for_update=True)
+    if not (row.get('assist_json') or {}).get('workspace'):
+        require_independent_entry(conn, row, row['form_json'])
     if row['state'] == 'archived':
         raise AuthoringFormError('form_archived', 409)
     if row['revision'] != expected_revision or is_question_form(row):

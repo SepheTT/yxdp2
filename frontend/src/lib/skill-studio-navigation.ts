@@ -93,14 +93,10 @@ export function getSkillStudioEditorHref(skill: SkillItem): string {
 
 export const IMPORT_TRIAL_SECTION = "imported-trial";
 
-/** An imported skill opens on its exact version for trial and publication. A flow opens its read-only history. */
+/** An imported capability opens on its exact version for trial and publication. */
 export function importedEditorHref(
-  result: { skill_id: string; version_id: string; pack_format?: string | null },
-  abilityKind: "skill" | "workflow",
+  result: { skill_id: string; version_id: string },
 ): string {
-  if (abilityKind === "workflow" || result.pack_format === "general_workflow_v2") {
-    return `/skill-studio/flow/${result.skill_id}?format=general_workflow_v2&version_id=${result.version_id}`;
-  }
   return `/skills/${encodeURIComponent(result.skill_id)}?${new URLSearchParams({ version_id: result.version_id })}#${IMPORT_TRIAL_SECTION}`;
 }
 

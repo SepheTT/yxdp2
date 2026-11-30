@@ -1232,6 +1232,7 @@ export type SkillRunProgressResponse = {
 };
 
 export type SkillRunDetail = {
+  model_usage?: { calls: number; tokens: number } | null;
   result_status_facts?: import("./run-result-status").RunResultFacts | null;
   answer_notice?: string;
   answer_diagnostics?: string[];
@@ -2419,6 +2420,15 @@ function withQuery(path: string, query?: Record<string, string | number | undefi
 
   const encoded = params.toString();
   return encoded ? `${path}?${encoded}` : path;
+}
+
+function referenceSourcePath(path: string, referenceSource: boolean): string {
+  if (!referenceSource) return path;
+  return path + (path.includes("?") ? "&" : "?") + "reference_source=true";
+}
+
+function referenceSourceCache(referenceSource: boolean): RequestInit {
+  return referenceSource ? { cache: "no-store" } : {};
 }
 
 /** Get current user ID for multi-tenant isolation. */
@@ -4290,10 +4300,10 @@ export type WorkspaceResultUnit = { run_id: string; unit_id: string; unit_digest
 export type AuthoringWorkspace = {
   adapter_key: string | null; workspace_revision: number; shape: Record<string, unknown> | null;
   pending_input_file_ids?: string[];
-  identification?: { question: string; key?: string; source_quotes?: string[]; entry_hint?: string | null };
+  identification?: { question: string; key?: string; source_quotes?: string[]; entry_hint?: string | null; answer_separately?: boolean };
   adapter_view?: unknown;
   materials: Partial<Record<"primary" | "secondary", WorkspaceMaterial | null>>;
-  current: WorkspaceTarget | null; review_target: WorkspaceTarget | null; review_eligible: boolean;
+  current: WorkspaceTarget | null; review_target: WorkspaceTarget | null; review_eligible: boolean; review_blocked_reason?: string | null;
   current_published?: boolean; current_previously_published?: boolean;
   writes_enabled?: boolean;
   attempts: WorkspaceAttempt[];
@@ -4307,6 +4317,7 @@ export type WorkspaceMark = {
 };
 export type WorkspaceChange = {
   mark_id: string; before?: string; after?: string; self_before?: string; self_text?: string;
+  before_step?: number; self_step?: number; step?: number;
   choice?: "apply" | "skip" | "self" | null;
   disposition?: "edit" | "reference" | "material" | "clarify"; evidence?: string; question?: string; answer?: string;
 };
@@ -4318,7 +4329,7 @@ export type WorkspaceFeedback = {
 };
 export type WorkspaceUpdate = Pick<Partial<AuthoringWorkspace>, "shape" | "materials" | "pending_input_file_ids"> & {
   expected_workspace_revision: number; form?: AbilityAuthoringFormInput;
-  marks?: WorkspaceMark[]; choices?: Pick<WorkspaceChange, "mark_id" | "choice" | "before" | "self_text" | "answer">[];
+  marks?: WorkspaceMark[]; choices?: Pick<WorkspaceChange, "mark_id" | "choice" | "before" | "self_text" | "answer" | "step">[];
   feedback_run_id?: string; reference_delta?: WorkspaceReferenceDelta; review_run_id?: string; cancel_reserved_key?: string;
 };
 export type WorkspaceRun = {
@@ -6000,12 +6011,14 @@ export async function getKbDocumentChunks(
   docId: string,
   page?: number,
   pageSize?: number,
+  referenceSource = false,
 ): Promise<KbChunksResponse> {
   return requestJson<KbChunksResponse>(
-    withQuery(`/kb/documents/${docId}/chunks`, {
+    referenceSourcePath(withQuery(`/kb/documents/${docId}/chunks`, {
       page: page ? String(page) : undefined,
       page_size: pageSize ? String(pageSize) : undefined,
-    }),
+    }), referenceSource),
+    referenceSourceCache(referenceSource),
   );
 }
 
@@ -6017,16 +6030,18 @@ export async function getKbRetrievalDiagnostics(
     limit?: number;
     section?: string;
     nodeId?: string;
+    referenceSource?: boolean;
   } = {},
 ): Promise<KbRetrievalDiagnostics> {
   return requestJson<KbRetrievalDiagnostics>(
-    withQuery(`/kb/documents/${encodeURIComponent(docId)}/retrieval-diagnostics`, {
+    referenceSourcePath(withQuery(`/kb/documents/${encodeURIComponent(docId)}/retrieval-diagnostics`, {
       view: options.view ?? "summary",
       cursor: options.cursor || undefined,
       limit: String(options.limit ?? 50),
       section: options.section || undefined,
       node_id: options.nodeId || undefined,
-    }),
+    }), options.referenceSource ?? false),
+    referenceSourceCache(options.referenceSource ?? false),
   );
 }
 
@@ -6034,21 +6049,23 @@ export async function previewKbRetrieval(
   docId: string,
   query: string,
   displayLimit = 12,
+  referenceSource = false,
 ): Promise<KbRetrievalPreview> {
   return requestJson<KbRetrievalPreview>(
-    `/kb/documents/${encodeURIComponent(docId)}/retrieval-diagnostics/preview`,
+    referenceSourcePath(`/kb/documents/${encodeURIComponent(docId)}/retrieval-diagnostics/preview`, referenceSource),
     {
       method: "POST",
       headers: userHeaders(),
       body: JSON.stringify({ query, display_limit: displayLimit }),
+      ...referenceSourceCache(referenceSource),
     },
   );
 }
 
-export async function downloadKbDocument(docId: string): Promise<void> {
+export async function downloadKbDocument(docId: string, referenceSource = false): Promise<void> {
   const resp = await fetch(
-    `${API_BASE}/kb/documents/${docId}/download`,
-    { headers: userHeaders() },
+    referenceSourcePath(`${API_BASE}/kb/documents/${docId}/download`, referenceSource),
+    { headers: userHeaders(), ...referenceSourceCache(referenceSource) },
   );
   if (!resp.ok) {
     let detail = "下载失败";
@@ -7158,7 +7175,7 @@ export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/P
   technical_access?: boolean;
   /** Model tokens this trial (and its child runs) recorded; null when none were recorded. */
   model_usage?: { calls: number; tokens: number } | null;
-  workspace_attempt?: { current?: boolean; purpose?: string };
+  workspace_attempt?: { current?: boolean; purpose?: string; legacy_source?: boolean };
   workspace_result?: import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue;
   answer_notice?: string;
   answer_diagnostics?: string[];
@@ -8131,7 +8148,7 @@ export type LibraryFile = {
   file_id: string;
   original_name: string;
   file_size_bytes: number;
-  visibility_scope: "system" | "user";
+  visibility_scope: "system" | "shared" | "user";
   owner_user_id: string;
   folder_id: string | null;
   source_channel: string;
@@ -8792,12 +8809,16 @@ export async function listLibraryFilesForChat(
 
 export async function getLibraryFile(
   fileId: string,
-  options?: { includeTextSupplementSummary?: boolean },
+  options?: { includeTextSupplementSummary?: boolean; referenceSource?: boolean },
 ): Promise<LibraryFile> {
+  const query = new URLSearchParams();
+  if (options?.includeTextSupplementSummary) query.set("include_text_supplement_summary", "true");
+  if (options?.referenceSource) query.set("reference_source", "true");
   return requestJson<LibraryFile>(
-    `/library/files/${fileId}${options?.includeTextSupplementSummary ? "?include_text_supplement_summary=true" : ""}`,
+    `/library/files/${fileId}${query.size ? `?${query}` : ""}`,
     {
       headers: libraryHeaders(),
+      cache: options?.referenceSource ? "no-store" : undefined,
     },
   );
 }
@@ -8876,40 +8897,48 @@ export async function getLibraryParsedContent(
     limit?: number;
     kind?: ParsedContentKind;
     pageNo?: number | null;
+    referenceSource?: boolean;
   } = {},
 ): Promise<LibraryParsedContentPage> {
-  return requestJson<LibraryParsedContentPage>(withQuery(`/library/files/${encodeURIComponent(fileId)}/parsed-content`, {
+  return requestJson<LibraryParsedContentPage>(referenceSourcePath(withQuery(`/library/files/${encodeURIComponent(fileId)}/parsed-content`, {
     cursor: options.cursor || undefined,
     limit: String(options.limit ?? 50),
     kind: options.kind ?? "all",
     page_no: options.pageNo != null && options.pageNo >= 1 ? String(options.pageNo) : undefined,
-  }));
+  }), options.referenceSource ?? false), referenceSourceCache(options.referenceSource ?? false));
 }
 
 export async function getLibraryDocumentStructure(
   fileId: string,
-  options: { cursor?: string | null; limit?: number } = {},
+  options: { cursor?: string | null; limit?: number; referenceSource?: boolean } = {},
 ): Promise<LibraryDocumentStructurePage> {
   return requestJson<LibraryDocumentStructurePage>(
-    withQuery(`/library/files/${encodeURIComponent(fileId)}/document-structure`, {
+    referenceSourcePath(withQuery(`/library/files/${encodeURIComponent(fileId)}/document-structure`, {
       cursor: options.cursor || undefined,
       limit: String(options.limit ?? 50),
-    }),
+    }), options.referenceSource ?? false),
+    referenceSourceCache(options.referenceSource ?? false),
   );
 }
 
-export async function getLibraryParsedTable(fileId: string, tableId: string): Promise<LibraryParsedTable> {
-  return requestJson<LibraryParsedTable>(`/library/files/${encodeURIComponent(fileId)}/parsed-content/tables/${encodeURIComponent(tableId)}`);
+export async function getLibraryParsedTable(fileId: string, tableId: string, referenceSource = false): Promise<LibraryParsedTable> {
+  return requestJson<LibraryParsedTable>(
+    referenceSourcePath(`/library/files/${encodeURIComponent(fileId)}/parsed-content/tables/${encodeURIComponent(tableId)}`, referenceSource),
+    referenceSourceCache(referenceSource),
+  );
 }
 
-export async function getLibraryParsedFigure(fileId: string, figureId: string): Promise<LibraryParsedFigure> {
-  return requestJson<LibraryParsedFigure>(`/library/files/${encodeURIComponent(fileId)}/parsed-content/figures/${encodeURIComponent(figureId)}`);
+export async function getLibraryParsedFigure(fileId: string, figureId: string, referenceSource = false): Promise<LibraryParsedFigure> {
+  return requestJson<LibraryParsedFigure>(
+    referenceSourcePath(`/library/files/${encodeURIComponent(fileId)}/parsed-content/figures/${encodeURIComponent(figureId)}`, referenceSource),
+    referenceSourceCache(referenceSource),
+  );
 }
 
-export async function fetchLibraryParsedFigureAsset(fileId: string, figureId: string): Promise<Blob> {
+export async function fetchLibraryParsedFigureAsset(fileId: string, figureId: string, referenceSource = false): Promise<Blob> {
   const response = await fetch(
-    `${API_BASE}/library/files/${encodeURIComponent(fileId)}/parsed-content/figures/${encodeURIComponent(figureId)}/asset`,
-    { headers: libraryHeaders() },
+    referenceSourcePath(`${API_BASE}/library/files/${encodeURIComponent(fileId)}/parsed-content/figures/${encodeURIComponent(figureId)}/asset`, referenceSource),
+    { headers: libraryHeaders(), ...referenceSourceCache(referenceSource) },
   );
   if (!response.ok) throw await buildApiError(response);
   return response.blob();
@@ -8919,10 +8948,11 @@ export async function fetchLibraryStructureCandidateAsset(
   fileId: string,
   sourceItemId: string,
   fullPage = false,
+  referenceSource = false,
 ): Promise<Blob> {
   const response = await fetch(
-    `${API_BASE}/library/files/${encodeURIComponent(fileId)}/parsed-content/candidates/${encodeURIComponent(sourceItemId)}/asset${fullPage ? "?full_page=true" : ""}`,
-    { headers: libraryHeaders() },
+    referenceSourcePath(`${API_BASE}/library/files/${encodeURIComponent(fileId)}/parsed-content/candidates/${encodeURIComponent(sourceItemId)}/asset${fullPage ? "?full_page=true" : ""}`, referenceSource),
+    { headers: libraryHeaders(), ...referenceSourceCache(referenceSource) },
   );
   if (!response.ok) throw await buildApiError(response);
   return response.blob();
@@ -8941,19 +8971,22 @@ export async function createLibraryStructureRepair(
     matrix: string[][];
     footnote: string[];
   },
+  referenceSource = false,
 ): Promise<LibraryStructureRepair> {
   return requestJson<LibraryStructureRepair>(
-    `/library/files/${encodeURIComponent(fileId)}/parsed-content/structure-repairs`,
-    { method: "POST", headers: libraryHeaders(), body: JSON.stringify(payload) },
+    referenceSourcePath(`/library/files/${encodeURIComponent(fileId)}/parsed-content/structure-repairs`, referenceSource),
+    { method: "POST", headers: libraryHeaders(), body: JSON.stringify(payload), ...referenceSourceCache(referenceSource) },
   );
 }
 
 export async function getLibraryStructureRepair(
   fileId: string,
   repairId: string,
+  referenceSource = false,
 ): Promise<LibraryStructureRepair> {
   return requestJson<LibraryStructureRepair>(
-    `/library/files/${encodeURIComponent(fileId)}/parsed-content/structure-repairs/${encodeURIComponent(repairId)}`,
+    referenceSourcePath(`/library/files/${encodeURIComponent(fileId)}/parsed-content/structure-repairs/${encodeURIComponent(repairId)}`, referenceSource),
+    referenceSourceCache(referenceSource),
   );
 }
 
@@ -8966,10 +8999,11 @@ export async function reviewLibraryParsedFigure(
     decision: "accepted" | "rejected";
     reason?: string;
   },
+  referenceSource = false,
 ): Promise<LibraryParsedFigure> {
   return requestJson<LibraryParsedFigure>(
-    `/library/files/${encodeURIComponent(fileId)}/parsed-content/figures/${encodeURIComponent(figureId)}/structure-review`,
-    { method: "POST", headers: libraryHeaders(), body: JSON.stringify(payload) },
+    referenceSourcePath(`/library/files/${encodeURIComponent(fileId)}/parsed-content/figures/${encodeURIComponent(figureId)}/structure-review`, referenceSource),
+    { method: "POST", headers: libraryHeaders(), body: JSON.stringify(payload), ...referenceSourceCache(referenceSource) },
   );
 }
 
@@ -8997,24 +9031,30 @@ export async function createLibraryFigureGraphRepair(
       source_bbox?: number[] | null;
     }>;
   },
+  referenceSource = false,
 ): Promise<LibraryStructureRepair> {
   return requestJson<LibraryStructureRepair>(
-    `/library/files/${encodeURIComponent(fileId)}/parsed-content/figures/${encodeURIComponent(figureId)}/structure-repairs`,
-    { method: "POST", headers: libraryHeaders(), body: JSON.stringify(payload) },
+    referenceSourcePath(`/library/files/${encodeURIComponent(fileId)}/parsed-content/figures/${encodeURIComponent(figureId)}/structure-repairs`, referenceSource),
+    { method: "POST", headers: libraryHeaders(), body: JSON.stringify(payload), ...referenceSourceCache(referenceSource) },
   );
 }
 
-export function getLibraryFileDownloadUrl(fileId: string, options?: { inline?: boolean }): string {
-  const search = options?.inline ? "?inline=1" : "";
-  return `${API_BASE}/library/files/${encodeURIComponent(fileId)}/download${search}`;
+type LibraryOriginalOptions = { referenceSource?: boolean };
+
+export function getLibraryFileDownloadUrl(fileId: string, options?: LibraryOriginalOptions & { inline?: boolean }): string {
+  return withQuery(`${API_BASE}/library/files/${encodeURIComponent(fileId)}/download`, {
+    inline: options?.inline ? '1' : undefined,
+    reference_source: options?.referenceSource ? 'true' : undefined,
+  });
 }
 
 export async function fetchLibraryFileBlob(
   fileId: string,
-  options?: { inline?: boolean },
+  options?: LibraryOriginalOptions & { inline?: boolean },
 ): Promise<Blob> {
   const response = await fetch(getLibraryFileDownloadUrl(fileId, options), {
     headers: libraryHeaders(),
+    cache: options?.referenceSource ? "no-store" : undefined,
   });
   if (!response.ok) {
     throw await buildApiError(response);
@@ -9025,8 +9065,9 @@ export async function fetchLibraryFileBlob(
 export async function downloadLibraryFile(
   fileId: string,
   suggestedName?: string,
+  options?: LibraryOriginalOptions,
 ): Promise<void> {
-  const blob = await fetchLibraryFileBlob(fileId);
+  const blob = await fetchLibraryFileBlob(fileId, options);
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -9035,9 +9076,13 @@ export async function downloadLibraryFile(
   URL.revokeObjectURL(url);
 }
 
-export async function getLibraryFileTextPreview(fileId: string): Promise<LibraryFileTextPreview> {
-  return requestJson<LibraryFileTextPreview>(`/library/files/${fileId}/text-preview`, {
+export async function getLibraryFileTextPreview(fileId: string, options?: LibraryOriginalOptions): Promise<LibraryFileTextPreview> {
+  const url = withQuery(`/library/files/${encodeURIComponent(fileId)}/text-preview`, {
+    reference_source: options?.referenceSource ? 'true' : undefined,
+  });
+  return requestJson<LibraryFileTextPreview>(url, {
     headers: libraryHeaders(),
+    cache: options?.referenceSource ? "no-store" : undefined,
   });
 }
 
@@ -11816,7 +11861,8 @@ export type ResultFieldView = { key: string; label: string; type: 'choice' | 'te
 export type ResultSectionView = { key: string; title: string; cited: boolean; text: string; sources: string[];
   unverified: boolean; edit?: ResultEditMark | null; reader_parts?: WritingReaderPart[] };
 export type AuthorResultView = {
-  table_rows?: {id: string; values: Record<string, string>; sources: string[]; state: "done" | "manual_required"; coverage_note?: string}[];
+  table_rows?: {id: string; values: Record<string, string>; sources: string[]; state: "done" | "manual_required";
+    coverage_note?: string; citation_notes?: string[]}[];
   evidence_review?: {number: number; text: string; reasons: string[]}[];
   supplementary_notes?: string[];
   item_review_report_hash?: string | null; review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; supplementary_sections?: {key: string; title: string; text: string; sources: string[]}[]; attention?: { text: string; sources: string[]; group?: 'coverage' | 'manual'; originals?: string[]; targets?: string[] }[]; warning_messages?: string[]; attention_technical?: string[]; result_completion?: import('./check-result-completion').CheckCompletionValue; schema: 'result_view/v1'; source: 'author'; kind: 'row' | 'sections'; show: string;
@@ -11941,12 +11987,15 @@ export type DocumentIdentityMutation = {
   reviewer_kind?: 'human'; uncertainties?: string[];
   preferences_revision?: number; hospital_id?: string; enabled?: boolean;
 };
-export function getDocumentIdentity(fileId: string): Promise<DocumentIdentityView> {
-  return requestJson(`/library/files/${encodeURIComponent(fileId)}/identity`, { headers: libraryHeaders() });
+export function getDocumentIdentity(fileId: string, referenceSource = false): Promise<DocumentIdentityView> {
+  return requestJson(referenceSourcePath(`/library/files/${encodeURIComponent(fileId)}/identity`, referenceSource), {
+    headers: libraryHeaders(), ...referenceSourceCache(referenceSource),
+  });
 }
-export function mutateDocumentIdentity(fileId: string, revision: number, body: DocumentIdentityMutation): Promise<DocumentIdentityView> {
-  return requestJson(`/library/files/${encodeURIComponent(fileId)}/identity`, {
+export function mutateDocumentIdentity(fileId: string, revision: number, body: DocumentIdentityMutation, referenceSource = false): Promise<DocumentIdentityView> {
+  return requestJson(referenceSourcePath(`/library/files/${encodeURIComponent(fileId)}/identity`, referenceSource), {
     method: 'POST', headers: { ...libraryHeaders(), 'If-Match': String(revision) }, body: JSON.stringify(body),
+    ...referenceSourceCache(referenceSource),
   });
 }
 
@@ -11954,9 +12003,10 @@ export type SourceVersionMutation = {
   action: 'stage' | 'publish' | 'undo' | 'family' | 'exclude';
   operation_id: string; reason: string; target_file_id?: string; target_revision?: number; enabled?: boolean;
 };
-export function mutateDocumentSourceVersion(fileId: string, revision: number, body: SourceVersionMutation): Promise<DocumentIdentityView> {
-  return requestJson(`/library/files/${encodeURIComponent(fileId)}/identity-version`, {
+export function mutateDocumentSourceVersion(fileId: string, revision: number, body: SourceVersionMutation, referenceSource = false): Promise<DocumentIdentityView> {
+  return requestJson(referenceSourcePath(`/library/files/${encodeURIComponent(fileId)}/identity-version`, referenceSource), {
     method: 'POST', headers: { ...libraryHeaders(), 'If-Match': String(revision) }, body: JSON.stringify(body),
+    ...referenceSourceCache(referenceSource),
   });
 }
 
@@ -12455,20 +12505,22 @@ export type ReparsePreflight = {
 };
 const supplementPath = (doc: string) =>
   `/library/documents/${encodeURIComponent(doc)}/text-supplements`;
-export const getSupplementEditor = (doc: string, page: number) =>
-  requestJson<SupplementEditorData>(`${supplementPath(doc)}/editor?page_no=${page}`);
-export const listTextSupplements = (doc: string, cursor?: string) =>
+export const getSupplementEditor = (doc: string, page: number, referenceSource = false) =>
+  requestJson<SupplementEditorData>(referenceSourcePath(`${supplementPath(doc)}/editor?page_no=${page}`, referenceSource), referenceSourceCache(referenceSource));
+export const listTextSupplements = (doc: string, cursor?: string, referenceSource = false) =>
   requestJson<SupplementListing>(
-    `${supplementPath(doc)}?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+    referenceSourcePath(`${supplementPath(doc)}?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, referenceSource), referenceSourceCache(referenceSource),
   );
 export const saveTextSupplement = (
   doc: string,
   draft: SupplementPayload,
   existing?: SupplementDraft,
+  referenceSource = false,
 ) =>
-  requestJson<SupplementDraft>(`${supplementPath(doc)}${existing ? `/${existing.draft_id}` : ""}`, {
+  requestJson<SupplementDraft>(referenceSourcePath(`${supplementPath(doc)}${existing ? `/${existing.draft_id}` : ""}`, referenceSource), {
     method: existing ? "PATCH" : "POST",
     body: JSON.stringify(existing ? { draft, expected_revision: existing.revision } : draft),
+    ...referenceSourceCache(referenceSource),
   });
 export const confirmTextSupplement = (
   doc: string,
@@ -12514,29 +12566,33 @@ export const revertTextSupplement = (
   draft: string,
   operation_id: string,
   expected_active_pair: BodyPair,
+  referenceSource = false,
 ) =>
-  requestJson<SupplementDraft>(`${supplementPath(doc)}/${draft}/revert-draft`, {
+  requestJson<SupplementDraft>(referenceSourcePath(`${supplementPath(doc)}/${draft}/revert-draft`, referenceSource), {
     method: "POST",
+    ...referenceSourceCache(referenceSource),
     body: JSON.stringify({ operation_id, expected_active_pair }),
   });
 export const getSupplementQueue = (query: URLSearchParams) =>
   requestJson<SupplementQueue>(`/library/text-supplements?${query}`);
-export const getSupplementTrace = (doc: string, page: number, pair: BodyPair) =>
+export const getSupplementTrace = (doc: string, page: number, pair: BodyPair, referenceSource = false) =>
   requestJson<SupplementTrace>(
-    `${supplementPath(doc)}/trace?page_no=${page}&parse_run_id=${encodeURIComponent(pair.parse_run_id)}&projection_id=${encodeURIComponent(pair.projection_id)}`,
+    referenceSourcePath(`${supplementPath(doc)}/trace?page_no=${page}&parse_run_id=${encodeURIComponent(pair.parse_run_id)}&projection_id=${encodeURIComponent(pair.projection_id)}`, referenceSource), referenceSourceCache(referenceSource),
   );
-export const getBodyVersions = (doc: string) =>
+export const getBodyVersions = (doc: string, referenceSource = false) =>
   requestJson<{
     versions: BodyVersion[];
     activation_events: { reason: string; actor: string; time: string }[];
-  }>(`/library/documents/${doc}/body-versions`);
+  }>(referenceSourcePath(`/library/documents/${doc}/body-versions`, referenceSource), referenceSourceCache(referenceSource));
 export const previewBodyRollback = (
   doc: string,
   target_pair: BodyPair,
   expected_active_pair: BodyPair,
+  referenceSource = false,
 ) =>
-  requestJson<BodyRollbackPreview>(`/library/documents/${doc}/body-versions/rollback-preview`, {
+  requestJson<BodyRollbackPreview>(referenceSourcePath(`/library/documents/${doc}/body-versions/rollback-preview`, referenceSource), {
     method: "POST",
+    ...referenceSourceCache(referenceSource),
     body: JSON.stringify({ target_pair, expected_active_pair }),
   });
 export const rollbackBodyVersion = (doc: string, preview: BodyRollbackPreview, reason: string) =>
@@ -12554,10 +12610,10 @@ export const reparseSupplementPreflight = (doc: string, intent: string) =>
     method: "POST",
     body: JSON.stringify({ intent }),
   });
-export async function fetchSupplementPageImage(doc: string, render: string): Promise<Blob> {
+export async function fetchSupplementPageImage(doc: string, render: string, referenceSource = false): Promise<Blob> {
   const response = await fetch(
-    `${API_BASE}${supplementPath(doc)}/page-image?render_id=${encodeURIComponent(render)}`,
-    { headers: userHeaders() },
+    referenceSourcePath(`${API_BASE}${supplementPath(doc)}/page-image?render_id=${encodeURIComponent(render)}`, referenceSource),
+    { headers: userHeaders(), ...referenceSourceCache(referenceSource) },
   );
   if (!response.ok)
     throw new ApiRequestError(response.status, "原图暂时打不开，不能确认补录（需要对照原图）。");
@@ -12572,13 +12628,13 @@ export const reorderTextSupplements = (doc: string, items: SupplementDraft[]) =>
     }),
   });
 
-export const getTextSupplementDetail = (doc: string, draft: string) =>
+export const getTextSupplementDetail = (doc: string, draft: string, referenceSource = false) =>
   requestJson<
     SupplementDraft & {
       history: { event_kind: string; created_at: string; payload: Record<string, unknown> }[];
       revision_history: SupplementDraft[];
     }
-  >(`${supplementPath(doc)}/${draft}`);
+  >(referenceSourcePath(`${supplementPath(doc)}/${draft}`, referenceSource), referenceSourceCache(referenceSource));
 
 
 export type RunProcessRetentionSettings = { enabled: boolean; days: number; exclude_run_ids: string[] };

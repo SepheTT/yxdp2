@@ -13,9 +13,11 @@ from app.services.document_file_identity_service import confirmation_state, file
 from app.services.label_specification import specifications_match
 from app.services.patient_record_medication_vocabulary import strip_name_notes, normalize_width
 from app.services.terminology_vocabulary import load_seed, match_key, match_term
+from app.services.text_variant_fold import fold_variants
 
 _PURPOSE = ContextVar('host_confirmed_label_read', default=None)
 _LEGACY_MATCHING = ContextVar('legacy_label_matching', default=False)
+_FOLD_VARIANTS = ContextVar('fold_label_variants', default=False)
 SCHEMA = 'confirmed_label_catalog/v1'
 REASONS = {
     'label_unconfirmed': '说明书未确认',
@@ -46,8 +48,13 @@ def obj(value):
     return json.loads(value) if isinstance(value, str) else value or {}
 
 
+def _fold(value):
+    # Frozen receipts replay with the matching policy they were made under.
+    return fold_variants(value) if _FOLD_VARIANTS.get() else value
+
+
 def norm(value):
-    return re.sub(r'\s+', '', normalize_width(value)).casefold()
+    return re.sub(r'\s+', '', _fold(normalize_width(value))).casefold()
 
 
 FORMS = ('注射用浓溶液', '口服溶液', '肠溶胶囊', '肠溶片', '缓释片', '分散片', '咀嚼片',
@@ -66,13 +73,22 @@ _INJECTABLE_FORMS = {'注射用', '注射液', '注射剂', '注射用浓溶液'
 
 
 @contextmanager
-def replay_legacy_matching():
-    """Keep immutable class receipts bound to their original matching policy."""
-    token = _LEGACY_MATCHING.set(True)
+def name_matching(*, legacy, fold):
+    legacy_token = _LEGACY_MATCHING.set(legacy)
+    fold_token = _FOLD_VARIANTS.set(fold)
     try:
         yield
     finally:
-        _LEGACY_MATCHING.reset(token)
+        _FOLD_VARIANTS.reset(fold_token)
+        _LEGACY_MATCHING.reset(legacy_token)
+
+
+def replay_legacy_matching():
+    return name_matching(legacy=True, fold=False)
+
+
+def name_matching_key():
+    return _LEGACY_MATCHING.get(), _FOLD_VARIANTS.get()
 
 
 def legacy_matching():
@@ -86,7 +102,7 @@ def canonical_form(value):
 def name_form(value):
     from app.services.material_blocks.label_sections import core_drug_name
     base, notes = strip_name_notes(str(value or ''))
-    base = re.sub(r'\s+', '', base)
+    base = _fold(re.sub(r'\s+', '', base))
     # A terminal product qualifier follows the dosage form, e.g. 片(II).
     # Extract the form from the stem, then retain the qualifier in identity.
     terminal = re.search(r'(?:\([^()]+\))+$', base)

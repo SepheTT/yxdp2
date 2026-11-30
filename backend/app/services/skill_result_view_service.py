@@ -875,6 +875,9 @@ def _audience_result_view(value, *, technical, reader):
     if not isinstance(value, dict):
         return value
     if reader and value.get('object_id') and value.get('check_id') and value.get('adoption_status'):
+        from app.services.reference_lookup import reader_item
+
+        value = reader_item(value)
         value = {key: item for key, item in value.items() if key != 'prior_answers'}
         if value['adoption_status'] == 'rejected' and value.get('rejected_citations'):
             # The draft can repeat a hard-blocked claim outside the citation object.
@@ -885,7 +888,10 @@ def _audience_result_view(value, *, technical, reader):
                          evidence_warnings=[{k: warning[k] for k in ('code', 'ref') if k in warning}
                                             for warning in value.get('evidence_warnings') or []])
     cleaned = {k: _audience_result_view(v, technical=technical, reader=reader) for k, v in value.items()
-               if technical or k not in _DIAGNOSTIC_FIELDS}
+               if (technical or k not in _DIAGNOSTIC_FIELDS) and (not reader or k != 'reference_lookups')}
+    if reader and isinstance(value.get('reference_lookups'), list):
+        from app.services.reference_lookup import public_coverage
+        cleaned['reference_lookups'] = public_coverage(value['reference_lookups'])
     if technical:
         return cleaned
     saved_coverage = value.get('coverage_snapshot')
@@ -928,6 +934,33 @@ def member_result_view(value):
     return _audience_result_view(value, technical=False, reader=True)
 
 
+def general_task_reader_view(conn, task, *, user_id, role, technical_access=False):
+    from app.services.patient_record_report_presentation import report_view
+    from app.services.reference_lookup import reader_item, reference_viewer
+    from app.services.run_answer_projection import project_run_answer
+
+    result = dict(task)
+    with reference_viewer(conn, user_id=user_id, is_admin=role == 'admin'):
+        if not technical_access:
+            for field in ('inputs', 'events', 'skill_version_snapshot'):
+                result.pop(field, None)
+            output_file = result.get('output_file')
+            if isinstance(output_file, dict):
+                result['output_file'] = {key: value for key, value in output_file.items()
+                                         if key not in ('storage_key', 'storage_backend')}
+            report = result.get('output_object')
+            if isinstance(report, dict):
+                if report.get('encounter_ref'):
+                    result['output_object'] = report_view(report)
+                    result['output'] = None
+                elif report.get('schema_version') == 'check_items/v1' and any(
+                        isinstance(item, dict) and reader_item(item) is not item for item in report.get('items') or []):
+                    # The saved text is another copy of the unprojected items.
+                    result['output'] = None
+        project_run_answer(result, result, trace=result.get('trace'), technical_access=technical_access)
+        return result_reader_view(result, role=role if technical_access else 'member')
+
+
 def workspace_packet_view(preview):
     """Authorized preview with just the fields used by the reader and its sources."""
     report = preview.get('output_object')
@@ -961,6 +994,8 @@ def workspace_packet_view(preview):
         public['coverage_snapshot']['packet_v2'] = {k: packet[k] for k in ('answer_contract',) if k in packet}
     preparation = view.get('preparation_coverage') or {}
     visible_preparation = {}
+    if preparation.get('reference_lookups'):
+        visible_preparation['reference_lookups'] = preparation['reference_lookups']
     if fixed := preparation.get('fixed_calculation'):
         visible_preparation['fixed_calculation'] = fixed
     if (preparation.get('narrative') or {}).get('counts', {}).get('rejected') is not None:
@@ -2035,7 +2070,8 @@ def _author_sheet(book, title, shape, rows, *, with_bucket=False, reader=True):
                 state = ('待人工核对' if item['state'] != 'done' else
                          '已查未见' if coverage_note else '已核对')
                 append_row(sheet, [row['label'], state,
-                    *[_cell(item['values'].get(key)) for key, _ in parts], coverage_note, sources, '']
+                    *[_cell(item['values'].get(key)) for key, _ in parts],
+                    '；'.join(filter(None, [coverage_note, *item.get('citation_notes', [])])), sources, '']
                     + ([completion_text] if with_completion else []) + bucket_cells + attribute_values)
             continue
         cells = [_cell(values[key].get('value', values[key].get('text'))) for key, _ in parts]

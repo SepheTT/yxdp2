@@ -1036,11 +1036,26 @@ DRAFT_GENERATION = (
     '用sections给定的key，不写章节标题。没有相关内容的章节可以省略；整个窗口没有相关内容可返回{"sections":{}}。'
 )
 DRAFT_SHAPE_ERROR = 'writing_draft_invalid'
+DRAFT_EMPTY = 'writing_draft_empty'
+DRAFT_EMPTY_MESSAGE = '已读取原文，但未整理出可用于写作的段落。建议缩小写作范围，或先选一份内容较少的病历试跑。'
+DRAFT_EMPTY_RECOVERY = ('先逐节找能够回答该节一部分要求的原文句子，保留其编号，再写成简短段落。'
+    '单段不必回答整节。有相关且可引用的句子就保留；确实没有才返回空对象。')
 DRAFT_FORMAT_CORRECTION = ('上次答复格式不正确。请重新整理同一窗口，仅返回完整、可解析的 JSON 对象。'
     '顶层只含 sections，使用给定章节 key，各值为非空段落字符串组成的数组；没有相关内容可省略对应章节。'
     '不要加解释或调用工具，出处仍仅使用本次窗口送达的编号。')
 WINDOW_PARTIAL_STOPS = frozenset({DRAFT_SHAPE_ERROR, 'output_truncated', 'input_cap',
     'time_cap', 'cumulative_input_cap', 'max_steps', 'model_attempt_cap'})
+
+
+def empty_draft_windows(windows):
+    return bool(windows) and all(isinstance(w, dict) and w.get('status') == 'processed'
+        and w.get('sent') is True and w.get('drafts') == {} and w.get('diagnostics') == [] for w in windows)
+
+
+def empty_draft_report(writing):
+    return (writing.get('stop_reason') in (None, DRAFT_EMPTY) and not writing.get('generation_parts')
+        and empty_draft_windows(writing.get('draft_windows') or []))
+
 
 WINDOW_SECTION_INSTRUCTION = (
     'drafts是从本次病历分段整理出的候选正文，不能单独用作事实依据。'
@@ -1461,8 +1476,10 @@ class RecordWriting:
             sent=False, body=dict(full['body'], materials=[full['rows'][ref] for ref in refs]))
 
     @staticmethod
-    def draft_messages(batch, *, correction=False):
+    def draft_messages(batch, *, correction=False, recover_empty=False):
         system = DRAFT_GENERATION + ('\n' + DRAFT_FORMAT_CORRECTION if correction else '')
+        if recover_empty:
+            system += '\n' + DRAFT_EMPTY_RECOVERY
         if batch['body'].get('source_table_gaps'):
             system += SOURCE_TABLE_GAP_INSTRUCTION
         return [dict(role='system', content=system), dict(role='user', content=encoded(batch['body']))]
@@ -1601,14 +1618,15 @@ class RecordWriting:
 
         pending = deque((batch, None) for batch in self.draft_batches)
         stop = None
+        recovering = False
         while pending:
             batch, retry_of = pending.popleft()
-            limit = self.draft_limit(self.request_size(self.draft_messages(batch)))
+            limit = self.draft_limit(self.request_size(self.draft_messages(batch, recover_empty=recovering)))
             if limit:
                 stop = stop or limit
                 break
             try:
-                self.generate_draft(batch, retry_of)
+                self.generate_draft(batch, retry_of, recover_empty=recovering)
             except (ToolLoopBudgetExceeded, ValueError, RuntimeError, TimeoutError, httpx.HTTPError) as exc:
                 code = writing_stop_code(exc)
                 if code not in WINDOW_PARTIAL_STOPS:
@@ -1624,6 +1642,11 @@ class RecordWriting:
                 stop = stop or code
                 if code in {'time_cap', 'cumulative_input_cap', 'max_steps', 'model_attempt_cap'}:
                     break
+            if (not pending and not recovering and not stop and empty_draft_windows(self.draft_windows)
+                    and len(self.draft_windows) == len(self.draft_batches)):
+                # A valid empty window is normal; only retry a wholly empty pass.
+                recovering = True
+                pending.extend((batch, index) for index, batch in enumerate(self.draft_batches, 1))
 
         for section in self.shape.sections:
             self.section_plans[section.key] = dict(expected=None)
@@ -1640,10 +1663,12 @@ class RecordWriting:
                     raise
                 self.section_plans[section.key]['error'] = code
                 stop = stop or code
+        if not stop and empty_draft_windows(self.draft_windows):
+            stop = DRAFT_EMPTY
         if stop:
             raise ToolLoopBudgetExceeded(stop)
 
-    def generate_draft(self, batch, retry_of):
+    def generate_draft(self, batch, retry_of, *, recover_empty=False):
         window = dict(index=len(self.draft_windows)+1, retry_of=retry_of,
             ranges=self.coverage.receipt_ranges(batch['originals'], flattened=self.compact_checkpoint),
             status='pending', sent=False, request_hashes=[], attempts=[],
@@ -1652,7 +1677,7 @@ class RecordWriting:
         self.pending_batch, self.active_generation_part = batch, window
         try:
             for correction in (False, True):
-                messages = self.draft_messages(batch, correction=correction)
+                messages = self.draft_messages(batch, correction=correction, recover_empty=recover_empty)
                 if correction and (limit := self.draft_limit(self.request_size(messages))):
                     window['correction_not_sent'] = limit
                     raise ToolLoopBudgetExceeded(limit)

@@ -228,6 +228,32 @@ test("the trial section stays hidden for a released version and a managed delive
   assert.equal(screen.queryByRole("heading", { name: "试跑并发布" }), null);
 });
 
+test("an imported workflow trials the draft's declared input while the released workflow stays read-only", async () => {
+  reset();
+  importedDraft();
+  detail.skill_category = "workflow";
+  versions[1].compiled_dsl = { format: "general_workflow_v2" };
+  versions[1].input_schema = { fields: [
+    { key: "question", label: "试跑问题", type: "text", required: true },
+    { key: "detailed", label: "展开说明", type: "boolean", required: true },
+  ] };
+  editorOverride = { editor_kind: "workflow_v2", editor_url: "/skill-studio/flow/s?version_id=v2",
+    blocked_reason: null, trial_import_version_id: "v2" };
+  await mount();
+  fireEvent.change(screen.getByLabelText(/试跑问题/), { target: { value: "合成输入" } });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "开始试跑" })); });
+  const trial = calls.find(call => call[0] === "start-import-preview");
+  assert.deepEqual(trial?.slice(1, 3), ["s", "v2"]);
+  assert.deepEqual((trial?.[3] as { inputs?: object })?.inputs, { question: "合成输入", detailed: "false" });
+  cleanup();
+
+  params.set("version_id", "v1");
+  editorOverride = { editor_kind: "workflow_v2", editor_url: "/skill-studio/flow/s?version_id=v1", blocked_reason: null };
+  await mount();
+  assert.ok(screen.getByRole("link", { name: "查看流程步骤" }));
+  assert.equal(screen.queryByRole("heading", { name: "试跑并发布" }), null);
+});
+
 test("an unavailable previous trial allows a new trial", async () => {
   reset();
   importedDraft();

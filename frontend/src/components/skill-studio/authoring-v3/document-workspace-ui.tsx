@@ -107,7 +107,10 @@ export const documentWorkspaceUi: WorkspaceUi = {
     onSelect={file => onSelect({id: file.file_id, revision: "current", label: file.original_name})} />,
   Configuration,
   renderResult: preview => preview.result_view
-    ? <AuthorResult runId={preview.run_id} view={preview.result_view} readOnly showExport={false} />
+    ? <>
+      {preview.result_completion && <p role="status" className="text-sm font-medium">{preview.result_completion.label}</p>}
+      <AuthorResult runId={preview.run_id} view={preview.result_view} readOnly showExport={false} />
+    </>
     : null,
   Comparison: WritingWorkspaceComparison,
 };

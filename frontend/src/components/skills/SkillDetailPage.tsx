@@ -361,6 +361,7 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
             skill_id: skillId, skill_name: skill.skill_name, skill_code: skill.skill_code,
             skill_category: skill.skill_category, skill_scope: version.skill_scope ?? "general",
             selected_version_id: versionId, input_schema: { fields: inputFields(version) },
+            workflow_format: version.compiled_dsl?.format === "general_workflow_v2" ? "general_workflow_v2" : undefined,
             skill_config_json: version.skill_config ?? {}, output_schema_json: version.output_schema,
             launch_contract: version.launch_contract,
           }} reportHref={runId => trialHref(runId)}

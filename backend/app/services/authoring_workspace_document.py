@@ -1,6 +1,5 @@
 """Single-file authoring on the existing tool runtime."""
 
-import json
 import re
 
 from fastapi import HTTPException
@@ -425,7 +424,7 @@ def accept_runtime_result(result, *, version, run_id, original_input):
 
 def project_author_result(version, result):
     from app.services.author_result_service import SCHEMA, version_shape
-    from app.services.tool_runtime.ordinary_file_submission import is_complete, report_gaps
+    from app.services.tool_runtime.ordinary_file_submission import citation_notes, is_complete, report_gaps
 
     report = result.get('output_object') or {}
     if not report:
@@ -439,6 +438,7 @@ def project_author_result(version, result):
         for key in ('delivery_window', 'sent_window', 'receipt_seal', 'receipt_seal_version'):
             source.pop(key, None)
     units = report.get('units') or []
+    labels = {field.key: field.label for field in shape.fields}
     rows, reader_parts, section_refs, texts = [], {}, {}, {}
     for unit in units:
         key = unit['key']
@@ -446,6 +446,8 @@ def project_author_result(version, result):
         if shape.kind == 'row':
             rows.append(dict(id=unit['unit_id'], values=unit.get('cells') or {}, sources=sources,
                 state='done' if unit['state'] == 'verified' else 'manual_required', pairable=unit['pairable']))
+            if notes := _row_citation_notes(unit, labels):
+                rows[-1]['citation_notes'] = notes
             if unit.get('evidence_status') == 'not_found':
                 delivered, expected = (report['coverage'][field] for field in ('delivered', 'expected'))
                 rows[-1]['coverage_note'] = f'在本次已查范围内未找到。已读完全部可核原文（{delivered}/{expected}）。'
@@ -453,11 +455,14 @@ def project_author_result(version, result):
                 rows[-1]['coverage_note'] = '原文有未能核对的内容，这一行的未见结论待人工核对。'
         else:
             parts = reader_parts.setdefault(key, [])
-            spans = [part for part in unit.get('sentences', []) if part.get('text')]
-            for span in spans:
+            sentences = unit.get('sentences') or []
+            for span in sentences:
                 ids = [cite['source_ref'] for cite in span['citations'] if cite['source_ref'] in refs]
-                parts.append(dict(text=span['text'], source_ids=ids))
-            if spans:
+                if span.get('text'):
+                    parts.append(dict(text=span['text'], source_ids=ids))
+                for note in citation_notes(span):
+                    parts.append(dict(text=f'（{note}）', source_ids=[]))
+            if sentences:
                 parts.append(dict(text='\n\n', source_ids=[]))
             if unit['state'] != 'verified':
                 parts.append(dict(text='待人工核对。\n\n', source_ids=[]))
@@ -472,7 +477,7 @@ def project_author_result(version, result):
 def read_material_result(run, binding, material):
     from copy import deepcopy
     from app.services.knowledge_source_projection_service import verify_persisted_source_receipt_seal
-    from app.services.tool_runtime.ordinary_file_submission import full_coverage, is_complete
+    from app.services.tool_runtime.ordinary_file_submission import full_coverage, is_complete, row_from_cell_claims
 
     report = loads_json(run.get('output_object_json'), None)
     if not report:
@@ -509,13 +514,57 @@ def read_material_result(run, binding, material):
             unit['citations'] = [cite for sentence in unit['sentences'] for cite in sentence['citations']]
             if any(sentence['state'] != 'verified' for sentence in unit['sentences']):
                 unit['state'] = 'manual_required'
+        elif 'cell_claims' in unit:
+            for claim in unit['cell_claims'].values():
+                if claim.get('text') and not verified(claim):
+                    claim.update(state='manual_required', citations=[], reasons=['source_unavailable'])
+                    claim.pop('text')
+                    claim.pop('evidence_status', None)
+            unit.update(row_from_cell_claims(unit['cell_claims']))
         elif unit.get('cells') and not verified(unit):
             unit.update(state='manual_required', citations=[])
             unit.pop('cells')
             unit.pop('evidence_status', None)
     report.setdefault('completion', {})['status'] = 'complete' if is_complete(report) else 'incomplete'
-    return dict(output=json.dumps(report, ensure_ascii=False), output_object=report,
+    # The verified report is host data. Readers without the arranged view
+    # (e.g. chat/IM status) get its verified content as plain text, never the JSON.
+    return dict(output=_reader_text(report), output_object=report,
                 knowledge_grounding=dict(status='used' if accepted else 'not_used', scope='skill_kb', sources=accepted))
+
+
+def _row_citation_notes(unit, labels):
+    from app.services.tool_runtime.ordinary_file_submission import citation_notes
+
+    if 'cell_claims' in unit:
+        return [f'{labels.get(key, key)}：{note}' for key, claim in unit['cell_claims'].items()
+                for note in citation_notes(claim)]
+    return citation_notes(unit)
+
+
+def _reader_text(report):
+    from app.services.tool_runtime.ordinary_file_submission import citation_notes, report_gaps
+
+    shape = report.get('shape') or {}
+    labels = {field['key']: field['label'] for field in shape.get('fields') or []}
+    titles = {section['key']: section['title'] for section in shape.get('sections') or []}
+    lines = []
+    for unit in report.get('units') or []:
+        if 'cell_claims' in unit:
+            for key, claim in unit['cell_claims'].items():
+                lines.append(f"{labels.get(key, key)}：{claim.get('text') or '（此处待人工核对）'}")
+        elif unit.get('cells'):
+            lines.extend(f'{labels.get(key, key)}：{value}' for key, value in unit['cells'].items())
+        elif unit.get('sentences'):
+            text = ''.join((sentence.get('text') or '') + ''.join(f'（{note}）' for note in citation_notes(sentence))
+                           for sentence in unit['sentences'])
+            if text:
+                lines.append(f'{titles.get(unit["key"], unit["key"])}：{text}')
+        if 'cell_claims' not in unit and unit.get('state') != 'verified':
+            lines.append('（此处待人工核对）')
+        if 'cell_claims' in unit or 'cells' in unit:
+            lines.extend(_row_citation_notes(unit, labels))
+        lines.append('')
+    return '\n'.join([*lines, *report_gaps(report)]).strip()
 
 
 def read_author_result(run, binding, material):

@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { LibraryMaterialPicker } from '@/components/skill-editor/LibraryMaterialPicker';
 import { BATCH_OBJECT_MAX, uploadCaseFiles, inspectTableReview, previewTableReview, startTableReview, inspectCheckRunnerTrial, previewCheckRunnerTrial, type CheckRunnerTrialInspection, type CheckRunnerTrialPreview, type SkillTableColumn } from '@/lib/api';
 import type { TableInputPolicy, TableInspection, TableMapping, TablePreview, TableToolInput } from './table-review-types';
 import { bindingColumn, bindingOption, toolBindingsValid } from './table-tool-bindings';
@@ -26,6 +27,8 @@ type WorkspaceSelection = {
   select: (value: ObjectSelection) => Promise<void>;
   // The whole previewed table is one trial; there is no per-group choice.
   wholeTable?: boolean;
+  allowLibrary?: boolean;
+  preparedMapping?: TableMapping;
 };
 
 export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInputs = [], toolBindings, onPrepared, preselectedFileId, preselectedSheet, trial = false, restoredMapping, onInspected, onMappingChange, preparationOnly = false, requiredGrouping, declaredColumns = [], inputPolicy, workspaceSelection }: { declaredColumns?: SkillTableColumn[]; requiredGrouping?: "row" | "group" | null; skillId: string; versionId: string; canRun?: boolean; preparationOnly?: boolean; generic?: boolean; toolInputs?: TableToolInput[]; toolBindings?: TableMapping['tool_inputs']; onMappingChange?: () => void; preselectedFileId?: string; preselectedSheet?: string; trial?: boolean; restoredMapping?: TableMapping; onInspected?: (value: CheckRunnerTrialInspection) => void; onPrepared?: (value: { fileId: string; mapping: TableMapping; materialHash: string; mappingHash?: string; fileHash?: string } | null) => void; inputPolicy?: TableInputPolicy; workspaceSelection?: WorkspaceSelection }) {
@@ -38,8 +41,12 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [reused, setReused] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryName, setLibraryName] = useState('');
+  const extensions = inputPolicy ? ['.xlsx', '.csv', '.tsv'] : ['.xlsx', '.csv'];
   const epoch = useRef(0);
-  const scope = `${skillId}:${versionId}:${preselectedFileId || ''}:${preselectedSheet || ''}`;
+  const preparedMapping = workspaceSelection?.preparedMapping;
+  const scope = JSON.stringify([skillId, versionId, preselectedFileId, preselectedSheet, preparedMapping]);
   const scopeRef = useRef(scope);
   if (scopeRef.current !== scope) { scopeRef.current = scope; epoch.current += 1; }
   const selectedTools = trial ? (inspection as CheckRunnerTrialInspection | null)?.tool_inputs || [] : inspection?.tool_inputs ?? toolInputs;
@@ -65,6 +72,14 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
     const source = ++epoch.current;
     if (preparationOnly) onPrepared?.(null);
     setFileId(preselectedFileId || ''); setInspection(null); setMapping(null); setPreview(null); setConfirmed(false); setReused(false);
+    setLibraryOpen(false); setLibraryName('');
+    if (preselectedFileId && preparedMapping) {
+      setMapping(preparedMapping);
+      void action(async () => setPreview(await readPreview({
+        skill_id: skillId, skill_version_id: versionId, file_id: preselectedFileId, mapping: preparedMapping,
+      })));
+      return () => { epoch.current += 1; };
+    }
     if (preselectedFileId) void action(async () => {
       const sheet = restoredMapping?.sheet || preselectedSheet;
       const result = await inspect({skill_id:skillId, skill_version_id:versionId, file_id:preselectedFileId, ...(sheet && {sheet})});
@@ -100,22 +115,48 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
     try { await fn(); } catch (reason) { if (source !== epoch.current) return; onPrepared?.(null); setPreview(null); setConfirmed(false); setError(tablePreparationError(reason)); }
     finally { if(source === epoch.current) setBusy(false); }
   }
+  function resetFile() {
+    onPrepared?.(null); setInspection(null); setMapping(null); setFileId(''); setPreview(null); setConfirmed(false); setReused(false);
+    setLibraryName('');
+  }
+  async function inspectFile(id: string, name = '') {
+    setFileId(id);
+    const result = await inspect({ ...identity, file_id: id });
+    setInspection(result);
+    initializeMapping(result);
+    setLibraryName(name);
+  }
   const hasTemplate = declaredColumns.length > 0;
   return <section className="space-y-4 rounded-md border border-border bg-card p-5" data-testid="table-review-prepare">
-    <h2 className="font-semibold">{trial ? "确认列对应" : preparationOnly ? "选择文件并确认列对应" : "表格逐对象审核"}</h2>
-    <p className="text-sm text-muted-foreground">{trial ? "选择样例，核对列对应和分组后试做。" : `上传CSV/XLSX，确认每一列的内容，再选择每行查一份或按同一编号合并多行。一次最多检查 ${BATCH_OBJECT_MAX} 份。`}</p>
-    {!trial ? tableTemplateHelp(declaredColumns) : null}
+    <h2 className="font-semibold">{preparedMapping ? "选择试跑的行" : trial ? "确认列对应" : preparationOnly ? "选择文件并确认列对应" : "表格逐对象审核"}</h2>
+    {preparedMapping ? <p className="text-sm text-muted-foreground">使用上面选好的表格和列，选择一条记录或一组同行试跑。</p>
+      : <p className="text-sm text-muted-foreground">{trial || workspaceSelection?.allowLibrary ? "选好表格后，核对列对应和分组。" : `上传CSV/XLSX，确认每一列的内容，再选择每行查一份或按同一编号合并多行。一次最多检查 ${BATCH_OBJECT_MAX} 份。`}</p>}
+    {!trial && !preparedMapping ? tableTemplateHelp(declaredColumns) : null}
     {error ? <p role="alert" className="text-destructive">{error}</p> : null}
+    {preparedMapping && busy && <p role="status">正在读取可试跑的行…</p>}
+    {preparedMapping && error && <Button variant="outline" disabled={busy || !canRun}
+      onClick={() => void action(async () => setPreview(await readPreview({...identity, mapping: preparedMapping})))}>
+      重新读取表格
+    </Button>}
     {trial && reused ? <p role="note" className="text-sm text-muted-foreground">已沿用最近一次试做的列对应、分组和平台能力列；改动后需重新预览并确认。</p> : null}
     {!trial && reused ? <p role="note" className="text-sm text-muted-foreground">已带入上次运行的设置，可直接预览，也可修改</p> : null}
-    {!trial && <label className="block">审核表<Input type="file" aria-label={"上传审核表"} accept={inputPolicy ? ".xlsx,.csv,.tsv" : ".xlsx,.csv"} disabled={busy || !canRun}
+    {!preparedMapping && workspaceSelection?.allowLibrary && <>
+      <Button type="button" variant="outline" disabled={busy || !canRun} onClick={() => setLibraryOpen(true)}>从资料库选择表格</Button>
+      <LibraryMaterialPicker open={libraryOpen} onClose={() => setLibraryOpen(false)} extensions={extensions} authoringBindableOnly
+        onSelect={file => { resetFile(); void action(() => inspectFile(file.file_id, file.original_name)); }} />
+      {libraryName && <p className="text-sm">已选：{libraryName}</p>}
+    </>}
+    {!trial && !preparedMapping && <label className="block">审核表<Input type="file" aria-label={"上传审核表"} accept={extensions.join(",")} disabled={busy || !canRun}
       onChange={(event) => { const file = event.target.files?.[0]; if (!file) return;
-        onPrepared?.(null); setInspection(null); setMapping(null); setFileId(''); setPreview(null); setConfirmed(false); setReused(false);
-        if (!(inputPolicy ? /\.(xlsx|csv|tsv)$/i : /\.(xlsx|csv)$/i).test(file.name)) {
+        resetFile();
+        if (!extensions.some(ext => file.name.toLowerCase().endsWith(ext))) {
           setError(inputPolicy ? '请上传 XLSX、CSV 或 TSV 文件。' : '请上传 XLSX 或 CSV 文件。'); return;
         }
-        void action(async () => { const source=epoch.current; const [id] = await uploadCaseFiles([file]); if(source!==epoch.current)return; setFileId(id);
-          const result = await inspect({ ...identity, file_id: id }); setInspection(result); initializeMapping(result); }); }} /></label>}
+        void action(async () => {
+          const source = epoch.current;
+          const [id] = await uploadCaseFiles([file]);
+          if (source === epoch.current) await inspectFile(id);
+        }); }} /></label>}
     {!trial && preselectedFileId && fileId === preselectedFileId && inspection?.file_name ? <p role="note" className="text-sm text-muted-foreground">已带入文件：{inspection.file_name}（重新选择可替换）</p> : null}
     {inspection && mapping ? <>
       <div className="grid gap-3 md:grid-cols-3">
@@ -160,16 +201,23 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
     </> : null}
     {preview ? <>
       {<p>审核对象 {preview.counts.objects} 个 · 数据 {preview.counts.rows} 行 · 缺编号 {preview.counts.missing_group_keys} 行</p>}
-      {!trial && <p role="note" className="text-sm text-warning-fg">{hasTemplate ? '表格结构已核对，请对照前面的列说明检查信息是否齐全。' : preview.input_completeness_notice || '本技能未声明必要列，尚未核对所需信息是否齐全。请按技能要求核对原表。'}</p>}
+      {!trial && !preparedMapping && <p role="note" className="text-sm text-warning-fg">{hasTemplate ? '表格结构已核对，请对照前面的列说明检查信息是否齐全。' : preview.input_completeness_notice || '本技能未声明必要列，尚未核对所需信息是否齐全。请按技能要求核对原表。'}</p>}
+      {preparedMapping && (!preview.samples.length || preview.samples.every(sample => sample.group_unknown)) && <p role="alert">当前工作表没有可试跑的行，请核对数据和编号列。</p>}
       {!preview.ready ? <p role="alert">{trial ? "请核对数据行和列对应后重新预览。" : `须为1至${BATCH_OBJECT_MAX}个审核对象且无结构阻断，请重新预览。`}</p> : null}
-      {preview.samples.map((p,n)=><details key={n} className="rounded-md border p-3"><summary>{n+1}. 分组 {p.fields["分组键"] || "逐行"} · 原行 {p.rows.join(",")}</summary>
+      {preview.samples.map((p,n)=>{
+        const selectGroup = workspaceSelection && !workspaceSelection.wholeTable && mapping && <Button type="button" variant="outline"
+          disabled={busy || !canRun || p.group_unknown}
+          onClick={() => void action(() => workspaceSelection.select({fileId, mapping, materialHash: preview.material_hash, rows: p.rows}))}>选这组试跑</Button>;
+        return <div key={n} className="rounded-md border p-3">
+        <details><summary>{n+1}. 分组 {p.fields["分组键"] || "逐行"} · 原行 {p.rows.join(",")}</summary>
         {(p.object_rows || []).map(row => <table key={row.row} aria-label={`原行 ${row.row}`} className="mt-3 w-full text-sm"><caption className="text-left">原行 {row.row}</caption><tbody>
           {Object.entries(row.fields).map(([label, value]) => <tr key={label}><th scope="row" className="w-40 p-2 text-left font-medium">{label}</th><td className="whitespace-pre-wrap break-words p-2">{value || '未填写'}</td></tr>)}
         </tbody></table>)}
         {p.gaps.map((g,i)=><p key={i}>{g.coordinate ? `${g.coordinate} 的公式值未核对` : '部分信息缺失，请核对原表。'}</p>)}
-        {workspaceSelection && !workspaceSelection.wholeTable && mapping && <Button type="button" variant="outline" disabled={busy || !canRun || p.group_unknown}
-          onClick={() => void action(() => workspaceSelection.select({fileId, mapping, materialHash: preview.material_hash, rows: p.rows}))}>选这组试跑</Button>}
-      </details>)}
+        {!preparedMapping && selectGroup}
+        </details>
+        {preparedMapping && selectGroup}
+      </div>;})}
       {preview.notice ? <p role="alert" className="text-sm">{preview.notice}</p> : null}
       {workspaceSelection?.wholeTable && mapping && <Button type="button" variant="outline" disabled={busy || !canRun || !preview.ready}
         onClick={() => void action(() => workspaceSelection.select({fileId, mapping, materialHash: preview.material_hash,

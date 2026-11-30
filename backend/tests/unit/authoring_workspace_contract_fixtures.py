@@ -79,7 +79,7 @@ for mode, statement, shape, material, schema in (
         'kind': 'document_parts', 'columns': ['摘要', '页码'],
     }, 'section_selection', 'document_sections/v1'),
     ('step_chain', CHAIN_FIRST + CHAIN_SECOND, {'kind': 'step_chain', 'columns': ['要点']},
-     'chain_selection', 'step_chain/v1'),
+     'chain_selection', 'step_chain/v2'),
     ('table_batch', '逐行检查处方表。汇总每行结论。', {'kind': 'table_batch'},
      'table_selection', 'user_table_review/v1'),
 ):

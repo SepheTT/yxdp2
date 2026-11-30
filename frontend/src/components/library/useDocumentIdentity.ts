@@ -79,7 +79,7 @@ export function identitySourceChanged(
  * mutation hands its result back through `apply`, which ignores results that
  * arrive after the user switched to another file.
  */
-export function useDocumentIdentity(fileId: string, enabled: boolean, filename?: string) {
+export function useDocumentIdentity(fileId: string, enabled: boolean, filename?: string, referenceSource = false) {
   const [view, setView] = useState<DocumentIdentityView | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -95,12 +95,12 @@ export function useDocumentIdentity(fileId: string, enabled: boolean, filename?:
     }
     let cancelled = false;
     setLoading(true);
-    void getDocumentIdentity(fileId)
+    void getDocumentIdentity(fileId, referenceSource)
       .then((next) => { if (!cancelled) setView(next); })
       .catch(() => { if (!cancelled) setError("身份信息加载失败，请稍后重新打开这份文件。"); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [fileId, enabled, filename]);
+  }, [fileId, enabled, filename, referenceSource]);
 
   const apply = useCallback((forFileId: string, next: DocumentIdentityView) => {
     if (forFileId === currentFile.current) setView(next);

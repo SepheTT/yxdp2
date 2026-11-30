@@ -6,6 +6,7 @@ import json
 import re
 
 from app.services.check_items_contract import ItemIdentityError, digest
+from app.services.packet_classification_sources import TARGET_LABEL_MATCHING_KEY, TARGET_LABEL_MATCHING_POLICY
 from app.services.packet_v2_codec import unique_keys
 
 KIND = 'classification_prepare/v1'
@@ -256,6 +257,8 @@ def plan(frozen, identities, declarations, *, run_id, pending_cells=None, repair
         result['repair_of'] = repair_of
     if inference_enabled:
         result['classification_request_contract'] = NAME_INFERENCE_CONTRACT
+        if frozen.get(TARGET_LABEL_MATCHING_KEY) == TARGET_LABEL_MATCHING_POLICY:
+            result[TARGET_LABEL_MATCHING_KEY] = TARGET_LABEL_MATCHING_POLICY
     result['plan_hash'] = digest(result)
     return result
 
@@ -368,8 +371,9 @@ def finalize(plan, results):
         expected_cells=deepcopy(plan['expected_cells']), cells=sorted(cells, key=pair), segments=deepcopy(results),
         result_policy=RESULT_POLICY, complete=True, plan_hash=plan['plan_hash'],
         repairable_cells=[deepcopy(p) for r in results for p in r['repairable_cells']])
-    if 'classification_request_contract' in plan:
-        result['classification_request_contract'] = plan['classification_request_contract']
+    for key in ('classification_request_contract', TARGET_LABEL_MATCHING_KEY):
+        if key in plan:
+            result[key] = plan[key]
     _seal(result)
     validate_result(result)
     return result
@@ -387,6 +391,9 @@ def validate_result(result, *, run_id=None, declarations=None):
     identities = {i['identity_id']: i for i in result['identities']}
     contract = result.get('classification_request_contract')
     if contract not in (None, NAME_INFERENCE_CONTRACT):
+        raise ItemIdentityError('classification_result_identity_invalid')
+    if TARGET_LABEL_MATCHING_KEY in result and (contract != NAME_INFERENCE_CONTRACT
+            or result[TARGET_LABEL_MATCHING_KEY] != TARGET_LABEL_MATCHING_POLICY):
         raise ItemIdentityError('classification_result_identity_invalid')
     classes = {d['id']: d for d in result['declarations']}
     keys = list(map(pair, result['cells']))
@@ -416,11 +423,13 @@ def merge_results(results):
         raise ItemIdentityError('classification_merge_empty')
     first = validate_result(results[0])
     contract = first.get('classification_request_contract')
+    matching = first.get(TARGET_LABEL_MATCHING_KEY)
     identities, cells, expected, repaired = {}, {}, set(), set()
     segments = []
     for result in results:
         validate_result(result, run_id=first['run_id'], declarations=first['declarations'])
-        if result.get('classification_request_contract') != contract:
+        if (result.get('classification_request_contract') != contract
+                or result.get(TARGET_LABEL_MATCHING_KEY) != matching):
             raise ItemIdentityError('classification_merge_contract_changed')
         for identity in result['identities']:
             iid = identity['identity_id']
@@ -465,6 +474,8 @@ def merge_results(results):
             and set(cells[k]['gap_codes']) <= REPAIR_CODES])
     if contract is not None:
         result['classification_request_contract'] = contract
+    if matching is not None:
+        result[TARGET_LABEL_MATCHING_KEY] = matching
     _seal(result)
     validate_result(result)
     return result

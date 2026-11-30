@@ -1,5 +1,5 @@
 /**
- * 导入完成页：技能打开这一版的试跑并发布，流程进只读历史。
+ * 导入完成页：技能和流程都打开这一版的试跑并发布。
  * Run with: npx tsx "src/app/(admin)/skill-studio/import/ImportPage.dom.test.tsx"
  */
 import assert from "node:assert/strict";
@@ -38,8 +38,7 @@ afterEach(() => { cleanup(); packFormat = "prompt_md"; });
 async function importToCompletion() {
   render(<ImportPage />); await settle();
   await click("填入网址"); await click("检测能力包"); await click("确认并创建个人草稿");
-  const label = packFormat === "general_workflow_v2" ? "查看导入的能力" : "前往试跑并发布";
-  return screen.getByRole("link", { name: label }).getAttribute("href");
+  return screen.getByRole("link", { name: "前往试跑并发布" }).getAttribute("href");
 }
 
 test("imported skill opens trial and publish on its exact version", async () => {
@@ -47,7 +46,7 @@ test("imported skill opens trial and publish on its exact version", async () => 
   assert.ok(screen.getByText(/导入的正文只读，要修改请重新导入新包/));
 });
 
-test("imported workflow opens the read-only flow history", async () => {
+test("imported workflow opens trial and publish on its exact version", async () => {
   packFormat = "general_workflow_v2";
-  assert.equal(await importToCompletion(), "/skill-studio/flow/skill one?format=general_workflow_v2&version_id=version/1");
+  assert.equal(await importToCompletion(), "/skills/skill%20one?version_id=version%2F1#imported-trial");
 });

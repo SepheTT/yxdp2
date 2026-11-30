@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { DecisionRulesView } from "@/components/decision-rules/DecisionRulesView";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { WorkflowEditorPage } from "@/components/skill-editor/workflow-mode/WorkflowEditorPage";
 import { Button } from "@/components/ui/button";
 import {
   ApiRequestError, createAuthoringWorkspace, getAuthoringForm, reopenAuthoringForm,
@@ -35,22 +36,25 @@ function loadError(error: unknown) {
 export function AuthoringCreatePage() {
   const params = useSearchParams();
   const draftId = params.get("draft_id"), skillId = params.get("skill_id"), versionId = params.get("version_id");
+  const workflowBookmark = !draftId && params.get("mode") === "workflow" && Boolean(skillId && versionId);
   const retiredEntry = ["entry", "mode", "workflow_context", "retired", "skill_id"].some(key => params.has(key));
   const returnTo = normalizeStudioReturnHref(params.get("returnTo") || params.get("return_to"));
   const [view, setView] = useState<View>(() => draftId || (skillId && versionId) ? { kind: "loading" } : { kind: "new" });
   const [reload, setReload] = useState(0);
   const reopenId = useRef<string>();
-  // The draft already on screen (after a reopen or "带原话去新建" rewrote the URL) is not fetched again.
+  // A draft already on screen is not fetched again when its id first appears in the URL.
   const shownId = useRef<string>();
 
   useEffect(() => {
+    if (draftId && draftId === shownId.current) return;
+    shownId.current = undefined;
+    if (workflowBookmark) return;
     let live = true;
     const show = (draft: AuthoringFormDraft) => {
       if (!live) return;
       shownId.current = draft.form_draft_id;
       setView(draft.workspace ? { kind: "workspace", draft } : { kind: "legacy", draft });
     };
-    if (draftId && draftId === shownId.current) return;
     if (draftId) {
       setView({ kind: "loading" });
       getAuthoringForm(draftId).then(show).catch(error => { if (live) setView({ kind: "error", message: loadError(error) }); });
@@ -59,6 +63,7 @@ export function AuthoringCreatePage() {
       setView({ kind: "loading" });
       reopenAuthoringForm({ skill_id: skillId, version_id: versionId, create_request_id: reopenId.current ??= crypto.randomUUID() })
         .then(draft => {
+          if (!live) return;
           // An old-way version opens its saved draft read-only; a 新建技能 version reopens its draft.
           if (!draft.workspace) { show(draft); return; }
           const url = new URL(window.location.href);
@@ -77,9 +82,11 @@ export function AuthoringCreatePage() {
       setView({ kind: "new" });
     }
     return () => { live = false; };
-  }, [draftId, skillId, versionId, reload]);
+  }, [draftId, skillId, versionId, workflowBookmark, reload]);
 
-  if (view.kind === "new") return <NewAuthoringWorkspace notice={retiredEntry ? RETIRED_ENTRY_NOTICE : undefined} />;
+  if (workflowBookmark && skillId) return <WorkflowEditorPage skillId={skillId} />;
+  if (view.kind === "new") return <NewAuthoringWorkspace notice={retiredEntry ? RETIRED_ENTRY_NOTICE : undefined}
+    onDraftCreated={id => { shownId.current = id; }} />;
   if (view.kind === "workspace") return <NewAuthoringWorkspace initial={view.draft} key={view.draft.form_draft_id} />;
   if (view.kind === "legacy") return <LegacyDraftView draft={view.draft} returnTo={returnTo}
     onOpened={draft => { shownId.current = draft.form_draft_id; setView({ kind: "workspace", draft }); }} />;
@@ -96,7 +103,7 @@ export function AuthoringCreatePage() {
           : "这个版本是用旧方式创建的，已不能在这里修改；已发布的照常运行。要调整，请在新建技能里重新创建。"}</p>
         <div className="flex gap-2">
           {skillId && <Button asChild variant="outline"><Link href={view.imported && versionId
-            ? importedEditorHref({ skill_id: skillId, version_id: versionId }, "skill")
+            ? importedEditorHref({ skill_id: skillId, version_id: versionId })
             : `/skills/${encodeURIComponent(skillId)}`}>{view.imported ? "前往技能详情试跑并发布" : "查看技能详情"}</Link></Button>}
           <Button asChild><Link href="/skill-studio/create">新建技能</Link></Button>
         </div>

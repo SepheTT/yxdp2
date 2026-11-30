@@ -3,6 +3,7 @@ from copy import deepcopy
 import re
 from uuid import UUID, uuid4
 
+from fastapi import HTTPException
 from pydantic import BaseModel, Field, ValidationError
 
 from app.core.database import loads_json
@@ -156,6 +157,10 @@ class SourceChoice(Request):
     source_id: str | None = Field(default=None, max_length=200)
 
 
+class SampleChoice(Request):
+    version_id: UUID
+
+
 class Candidates(Request):
     source_id: str = Field(min_length=1, max_length=200)
     version_id: UUID
@@ -195,7 +200,8 @@ BRIDGE_ACTIONS = {
     'confirm_material': (SaveBridgeRequest, bridge.save_bridge),
     'choose_source': (SaveBridgeRequest, bridge.save_bridge),
 }
-ACTIONS = {'save_requirements', 'open_revision', 'cancel_revision', 'material_options', 'sample_names', *BRIDGE_ACTIONS}
+ACTIONS = {'save_requirements', 'open_revision', 'cancel_revision', 'material_options', 'sample_names', 'select_sample',
+           *BRIDGE_ACTIONS}
 
 
 def _parse(model, payload):
@@ -371,6 +377,20 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
         return None, bridge.get_bridge(**target, **_parse(SourceChoice, payload))
     if action == 'sample_names':
         return None, bridge.candidates(**target, **_parse(Candidates, payload))
+    if action == 'select_sample':
+        version_id = _parse(SampleChoice, payload)['version_id']
+        try:
+            bridge.sample_metadata(conn, version_id, user_id)
+        except HTTPException as exc:
+            if exc.status_code not in (403, 404):
+                raise
+            bridge.fail('workspace_sample_unavailable', '这份样例已无法查看，请重新选择。', exc.status_code)
+        draft['sample_version_id'] = version_id
+        state = bridge._state(context.row)
+        if (state.get('confirmation') or {}).get('target', {}).get('sample_version_ids') != [version_id]:
+            state.pop('workspace_confirmed', None)
+        draft['bridge'] = state
+        return None, None
     model, handler = BRIDGE_ACTIONS[action]
     state = bridge._state(context.row)
     clean = _parse(model, {**payload, 'expected_revision': row['revision'],
@@ -401,6 +421,7 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
                 bridge.fail('workspace_material_changed', '修改这一版时，请先用上次同一份病历。')
         else:
             ws['materials']['primary'] = material
+        draft.pop('sample_version_id', None)
         saved['workspace_confirmed'] = True
     elif action == 'preview_scope':
         vid = clean.get('sample_version_id') or clean['confirmation']['target']['sample_version_ids'][0]
@@ -429,7 +450,7 @@ def validate_action(conn, ws, *, user_id, is_admin):
 
 def replay_action(conn, row, ws, action, payload, *, user_id, is_admin):
     draft = ws.get('adapter_draft') or {}
-    if not draft.get('checkpoint'):
+    if not draft.get('checkpoint') or action == 'select_sample':
         return None
     actor = dict(user_id=user_id, is_admin=is_admin)
     context = BridgeDraft(conn, row, draft, **actor)
@@ -465,6 +486,8 @@ def project_workspace(conn, row, ws, *, user_id, is_admin):
         calculation_quotes=draft.get('calculation_quotes'),
         calculation_suggestions=draft.get('calculation_suggestions', []),
         needs_calculation_confirmation=bool(_form_preparation_notice(form) or draft.get('preparations')))
+    from app.services import reference_lookup
+    public['reference_packages'] = reference_lookup.available(conn, dict(user_id=user_id, is_admin=is_admin))
     if public['file_ids']:
         files = light.method_sources(conn, dict(form_json={'basis_file_ids': public['file_ids']}),
                                      user_id=user_id, is_admin=is_admin, method_ids=[])
@@ -479,6 +502,13 @@ def project_workspace(conn, row, ws, *, user_id, is_admin):
             else:
                 public['material_options'] = bridge.get_bridge(conn, form_draft_id=ws['root_id'], context=context,
                     user_id=user_id, is_admin=is_admin)
+                if version_id := draft.get('sample_version_id'):
+                    try:
+                        public['sample'] = bridge.sample_metadata(conn, version_id, user_id)
+                    except HTTPException as exc:
+                        if exc.status_code not in (403, 404):
+                            raise
+                        public['material_notice'] = '上次所选样例已无法查看，请重新选择。'
                 public['ready'] = bool(bridge._state(context.row).get('workspace_confirmed')
                                       and public['material_options']['confirmation_current'])
         except AuthoringFormError as exc:
@@ -691,6 +721,12 @@ def compare_results(before, after):
             continue
         rows.append(dict(before=[key] if left else [], after=[key] if right else [], changed=True))
     return [dict(key='items', rows=rows)]
+
+
+def assess_progress(preview):
+    # A trial with any item result becomes the current one: its incomplete
+    # items are stated in place, and the publish gate (trial_proof) decides review.
+    return preview['status'] == 'success' and bool(_result(preview).get('items'))
 
 
 def assess_run(preview):

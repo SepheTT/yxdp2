@@ -107,6 +107,17 @@ def install_cases(test_class, adapters, cases, groups):
                         method(check, key, variant, CHAIN_V2_CASES[group]))
 
 
+def chain_steps(texts):
+    return [dict(text=text, source='private', input='previous_result' if index else 'main_file')
+            for index, text in enumerate(texts)]
+
+
+def confirmed_chain_steps(texts, columns):
+    steps = [dict(text=text, source='private') for text in texts]
+    steps[0]['columns'] = columns
+    return steps
+
+
 class FrozenWorkspacePG:
     setUpClass = classmethod(fixture.FormCompilePGTests.setUpClass.__func__)
     tearDownClass = classmethod(fixture.FormCompilePGTests.tearDownClass.__func__)
@@ -167,15 +178,15 @@ class FrozenWorkspacePG:
         encounter, version = record_fixture.PatientRecordM1PGTests.readable(self, for_run=True)
         return {'encounter_id': encounter, 'version_id': version}
 
-    def mda_record(self):
+    def mda_record(self, *, extra_rows=()):
         """A frozen HIS snapshot whose original orders carry the calculation facts."""
         info_id = uuid4().hex
         with self.connection() as conn:
             conn.execute("""INSERT INTO mda_medcase_info(id,instid,mc_code,patient_name,visit_type,visit_number,visit_date)
                 VALUES(%s,'synthetic',%s,'合成',2,%s,'2026-01-01')""", (info_id, uuid4().hex[:8], uuid4().hex[:8]))
-            for row in CALCULATION_ROWS:
+            for row in (*CALCULATION_ROWS, *extra_rows):
                 fields = row['fields']
-                text = '\n'.join(f'{label}：{fields[key]}' for label, key in CALCULATION_LABELS if key in fields)
+                text = row.get('text') or '\n'.join(f'{label}：{fields[key]}' for label, key in CALCULATION_LABELS if key in fields)
                 conn.execute("""INSERT INTO mda_medcase_data(id,mcid,data_source,data_type,data_content,data_json,visit_date)
                     VALUES(%s,%s,%s,%s,%s,%s::jsonb,'2026-01-01')""",
                     (uuid4().hex, info_id, row['data_source'], row['data_type'], text, json.dumps(fields, ensure_ascii=False)))
@@ -301,7 +312,7 @@ class FrozenWorkspacePG:
         snapshots.create_version_snapshot(conn, skill, version)
         return {'skill_id': skill, 'version_id': version, 'grouping': 'row', 'summary': '汇总每行结论。'}
 
-    def freeze_workflow(self, conn, mode, facts, *, reserve_only=False, incomplete=False):
+    def freeze_workflow(self, conn, mode, facts, *, reserve_only=False, incomplete=False, legacy_chain=False):
         actor = CurrentUser(self.user, 'member', '合成作者', 'offline')
         identity = dict(user_id=self.user, is_admin=False)
         material = self.workflow_material(conn, mode)
@@ -324,11 +335,8 @@ class FrozenWorkspacePG:
             quotes = step_quotes or (CHAIN_FIRST, CHAIN_SECOND)
             original = ''.join(quotes)
             proposal = dict(processing='material', multi_step=True, step_chain=dict(
-                steps=[dict(quote=quote) for quote in quotes]))
-            columns = facts['shape']['columns']
-            requirements = ({'steps': [dict(source='private', columns=columns),
-                                       *[dict(source='private') for _ in quotes[1:]]]}
-                            if step_quotes else {'first_columns': columns})
+                steps=chain_steps(quotes)))
+            requirements = {'steps': confirmed_chain_steps(quotes, facts['shape']['columns'])}
         else:
             original = '对同一份资料逐段整理。栏目：摘要、页码。'
             proposal = dict(processing='document', material_organization=dict(kind=mode, quote='逐段整理'))
@@ -346,6 +354,12 @@ class FrozenWorkspacePG:
             identified = action('identify', 0, {})['draft']['workspace']
         self.assertEqual(identified['adapter_key'], workflow.KEY)
         action('confirm_workflow_requirements', 1, requirements)
+        if legacy_chain:
+            row, ws, _ = workspace._owned(conn, root, self.user)
+            ws['adapter_draft']['requirements'] = dict(steps=[
+                dict(text=quotes[0], columns=facts['shape']['columns']), dict(text=quotes[1])])
+            workspace._write(conn, row, ws)
+            conn.commit()
         inspected = action('inspect_workflow_material', 2, material)['result']
         self.assertEqual(len(inspected['objects']), 1 if mode == materials.CHAIN else 2)
         action('confirm_workflow_material', 2, dict(material, slot='primary', selection_digest=inspected['selection_digest']))

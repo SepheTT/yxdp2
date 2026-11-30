@@ -444,7 +444,8 @@ def get_capability_editor(conn: Any, *, skill_id: str, version_id: str | None, s
     kind = derive_ability_kind(skill, editable_version=version, runnable_version=None)
     contract = derive_editor_contract(skill, ability_kind=kind, editable_version=version, role=role,
                                       can_manage=role != 'viewer')
-    if (contract['blocked_reason'] == 'imported_read_only' and version.get('package_id')
+    if ((contract['blocked_reason'] == 'imported_read_only' or contract['editor_kind'] == 'workflow_v2')
+            and version.get('package_id')
             and not version.get('is_published') and not version.get('snapshot_digest')
             and not version.get('published_at') and not version.get('published_version_number')
             and not version.get('origin_listing_id') and not skill.get('archived_at')

@@ -91,7 +91,11 @@ export function BatchCheckSummary({ runId, runStatus, embedded = false, onReady,
   </section>;
 }
 
-export function RecordItemReport({ item }: { item: BatchItem }) {
+export function RecordItemReport({ item, workspaceTrial = false }: { item: BatchItem; workspaceTrial?: boolean }) {
+  const fields = [
+    ['problem', '问题点'], ['trigger', '触发条件'],
+    ['reasoning', workspaceTrial ? '核对理由' : '推理链路'], ['recommendation', '建议动作'],
+  ] as const;
   return <article className="space-y-3">
         <div className="flex flex-wrap gap-2"><h3 className="font-medium">{item.item_index + 1}. {item.record_label}</h3>
           <span>{item.result_completion?.label || batchStatusLabel[item.status]}</span>
@@ -100,17 +104,27 @@ export function RecordItemReport({ item }: { item: BatchItem }) {
         <p title={`就诊 ${item.encounter_id} · 固定版本 ${item.version_id}`} className="text-xs text-muted-foreground">使用固定病历版本</p>
         <CheckCompletion value={item.result_completion} />
         {item.safe_reason ? <p>{item.safe_reason}</p> : null}
-        <p className="text-sm">问题提示：{item.issue_count ?? '未知'} · 已阻断：{item.blocked_issue_count ?? '未知'} · 未检查：{item.ledger_status === 'not_applicable' ? '不适用' : item.not_checked_count ?? '未知'}
+        {workspaceTrial ? <>
+          {!!item.blocked_issue_count && <p className="text-sm">{item.blocked_issue_count} 条提示未通过原文核对。</p>}
+          {!!item.not_checked_count && <p className="text-sm">还有 {item.not_checked_count} 项未检查。</p>}
+        </> : <p className="text-sm">问题提示：{item.issue_count ?? '未知'} · 已阻断：{item.blocked_issue_count ?? '未知'} · 未检查：{item.ledger_status === 'not_applicable' ? '不适用' : item.not_checked_count ?? '未知'}
           {item.checked_object_count === undefined ? ` · 需人工确认药物类别：${item.class_confirmation_count ?? '未知'}`
-            : ` · 已检查的对象 ${item.checked_object_count} · 范围待确认 ${item.scope_unconfirmed_count}`}</p>
+            : ` · 已检查的对象 ${item.checked_object_count} · 范围待确认 ${item.scope_unconfirmed_count}`}</p>}
         {item.expected_complete === false ? <p>范围未全确定</p> : null}
         {resultVisibility(item.issues, undefined, issue => issue.evidence_floor_verdict === '需人工' || issue.record_evidence_status === 'blocked' ? 'manual_required' : 'issue').shown.map((issue) => <div key={issue.issue_id} className="space-y-1 border-t border-border pt-3 text-sm">
-          <p className="font-medium">{issue.evidence_floor_verdict === "需人工" ? "需人工 · " : ""}问题 {item.issues.indexOf(issue) + 1} · {verificationLabel(issue.record_evidence_status)} · 依据 {verificationLabel(issue.basis_status)}</p>
-          {issue.record_evidence_status === 'blocked' ? <p className="text-muted-foreground">此项已阻断，以下为保存的未通过核实的提示。</p> : null}
-          {([['problem', '问题点'], ['trigger', '触发条件'], ['reasoning', '推理链路'], ['recommendation', '建议动作']] as const).map(([key, label]) =>
+          <p className="font-medium">{issue.evidence_floor_verdict === "需人工" ? "需人工 · " : ""}问题 {item.issues.indexOf(issue) + 1} · {workspaceTrial && issue.record_evidence_status === 'blocked' ? '未通过原文核对' : verificationLabel(issue.record_evidence_status)} · 依据 {verificationLabel(issue.basis_status)}</p>
+          {issue.record_evidence_status === 'blocked' ? <p className="text-muted-foreground">{workspaceTrial
+            ? "这条提示需要人工核对后才能使用。" : "此项已阻断，以下为保存的未通过核实的提示。"}</p> : null}
+          {fields.filter(([key]) => !workspaceTrial || issue[key]).map(([key, label]) =>
             <p className="whitespace-pre-wrap break-words" key={key}>{label}：{issue[key]}</p>)}
           <ReportSources sources={issue.original_sources || []} encounterRef={item} />
         </div>)}
+        {!!item.partial_findings?.length && <section className="space-y-2 text-sm">
+          <h4 className="font-medium">已核对原文，待人工判断</h4>
+          <ul className="space-y-2">{item.partial_findings.map(finding => <li key={finding.fact_id}>
+            <ReportSources sources={finding.sources} encounterRef={item} expanded />
+          </li>)}</ul>
+        </section>}
         <ReportNotes notes={item.summary_notes} collapsible />
   </article>;
 }

@@ -13,6 +13,7 @@ import time
 from backend.tests.unit import test_authoring_questions_pg as old
 from backend.tests.unit.test_authoring_question_groups import fixture
 from backend.tests.unit.test_authoring_questions import author_answer
+from tests.support.old_form_freeze import keep_old_form_freeze, lift_old_form_freeze
 from app.schemas.authoring_questions import DraftAnswer
 from app.services import authoring_form_service as forms, authoring_questions as q, authoring_question_groups as g
 
@@ -146,7 +147,19 @@ class AuthoringQuestionGroupsPGTests(unittest.TestCase):
         self.group_confirm(draft,'G1.task',bad,409)
         saved=self.group_confirm(draft,'G1.task',payload)
         self.assertEqual(self.question(saved,'G1.unit')['status'],'confirmed_source')
+        keep_old_form_freeze(self)
+        readable=self.client().get(self.path(saved))
+        self.assertEqual(readable.status_code,200,readable.text)
+        self.assertTrue(readable.json()['data']['legacy_authoring_read_only'])
+        self.assertIn(clause,readable.text)
+        self.assertIn(context,readable.text)
         with self.connection() as conn:conn.execute("UPDATE files SET owner_user_id=%s,visibility_scope='user' WHERE file_id=%s",(self.other,file_id))
+        withdrawn=self.client().get(self.path(saved))
+        self.assertEqual(withdrawn.status_code,200,withdrawn.text)
+        self.assertTrue(withdrawn.json()['data']['legacy_authoring_read_only'])
+        self.assertNotIn(clause,withdrawn.text)
+        self.assertNotIn(context,withdrawn.text)
+        lift_old_form_freeze(self)
         redacted=self.client().get(self.path(draft)).json()['data']
         self.assertNotIn(clause,json.dumps(redacted,ensure_ascii=False));self.assertNotIn(context,json.dumps(redacted,ensure_ascii=False))
         self.assertTrue(self.question(redacted,'G1.unit')['source_unavailable'])

@@ -16,10 +16,10 @@ import {BridgeMaterialCard} from './BridgeMaterialCard';
 import {BridgeColumnDocumentTypes,bridgeColumnDocumentTypeError} from './BridgeColumnDocumentTypes';
 import {BridgeManualMaterialDialog,BridgeManualTargetDialog} from './BridgeManualSuggestionDialogs';
 
-export function BridgeGeneratePanel({draftId,data,value,disabled,attempted,onChange,onEditTarget,onSuggestTarget,onSourcePreferenceChange,onManualTarget,targetSuggesting=false,onEditWords,onSample,statusText,alreadyGenerated=false,onSuggest,suggesting=false,onSuggestMaterials,onManualMaterial,materialSuggestionError,materialChangeReason,sampleRecheckReason,suggestingMaterials=false,onEditRequirement,onPreview,workspaceMode=false}:{
+export function BridgeGeneratePanel({draftId,data,value,disabled,attempted,onChange,onEditTarget,onSuggestTarget,onSourcePreferenceChange,onManualTarget,targetSuggesting=false,onEditWords,onSample,statusText,alreadyGenerated=false,onSuggest,suggesting=false,onSuggestMaterials,onManualMaterial,materialSuggestionError,materialChangeReason,sampleRecheckReason,suggestingMaterials=false,onEditRequirement,onPreview,workspaceMode=false,needsSampleReview=false}:{
   draftId:string;data:AuthoringBridge;value:BridgeConfirmation;disabled:boolean;attempted:boolean;
   onChange:(value:BridgeConfirmation)=>void;onEditWords:()=>void;onEditTarget:()=>void;
-  onSample:(record:PendingRecordSelection)=>void; statusText?:string; alreadyGenerated?:boolean;
+  onSample:(record:PendingRecordSelection)=>void|Promise<void>; statusText?:string; alreadyGenerated?:boolean;
   onSuggest?:()=>Promise<void>;suggesting?:boolean;
   onSuggestMaterials?:()=>Promise<void>;suggestingMaterials?:boolean;onEditRequirement?:(key?:CoreKey)=>void;
   onManualTarget?:(scope:BridgeManualTargetScope)=>Promise<string|null>;
@@ -28,6 +28,7 @@ export function BridgeGeneratePanel({draftId,data,value,disabled,attempted,onCha
   onSuggestTarget:()=>Promise<void>;targetSuggesting?:boolean;onPreview?:(sampleVersionId:string)=>Promise<BridgePreview>;
   onSourcePreferenceChange?:(sourceId:string|null)=>Promise<void>;
   workspaceMode?:boolean;
+  needsSampleReview?:boolean;
 }) {
   const [picker,setPicker]=useState(false),[sample,setSample]=useState<PendingRecordSelection|null>(null),[sampleError,setSampleError]=useState('');
   const [background,setBackground]=useState<string[]|null>(null),[backgroundOpen,setBackgroundOpen]=useState(false),[noBackground,setNoBackground]=useState(false),[backgroundError,setBackgroundError]=useState('');
@@ -36,14 +37,18 @@ export function BridgeGeneratePanel({draftId,data,value,disabled,attempted,onCha
   const [manualDialog,setManualDialog]=useState<'target'|'material'|null>(null);
   const [feedback,setFeedback]=useState('');const previewLock=useRef(false);
   const proposal=data.target_scope_proposal,scopeReady=proposal?.status==='suggested'&&!!proposal.source_id;
-  const adopted=scopeReady&&value.target.mode==='author_scope'&&value.target.scope_proposal_hash===proposal.proposal_hash&&value.target.source_id===proposal.source_id;
+  const adopted=scopeReady&&value.target.mode==='author_scope'&&value.target.scope_proposal_hash===proposal.proposal_hash&&value.target.source_id===proposal.source_id&&value.object_unit==='source_row';
   const drugLabelTarget=!!scopeReady&&!!proposal.target_class&&bridgeCanUseDrugLabel(data,proposal.source_id);
   const scopeDescription=drugLabelTarget?proposal.description.replace('按已确认资料核实','按说明书分类核实'):proposal?.description;
-  const source=data.sources.find(s=>s.id===(proposal?.source_id||value.target.source_id)),missing=bridgeMissing(data,value);
+  const source=data.sources.find(s=>s.id===(proposal?.source_id||value.target.source_id)),missing=bridgeMissing(data,value,needsSampleReview);
   const legacy=data.confirmation?.target.mode==='all'||data.confirmation?.target.mode==='exact_names'?data.confirmation:null;
   const material=bridgeMaterialView(data,value),backgroundSources=bridgeBackgroundSources(data);
   const targetCategoryPending=bridgeTargetCategoryPending(data,value);
-  const sections=(Object.keys(bridgeSections) as BridgeSection[]).filter(key=>(key!=='references'||data.reference_questions.length>0)&&(key!=='refscope'||!!data.reference_scope_proposal||!!data.reference_scope_unavailable||!!value.reference_scope)&&(key!=='material'||!!material));
+  const materialRequired=missing.some(issue=>issue.section==='material');
+  const materialCounted=!!material&&(!workspaceMode||materialRequired||
+    (material.hasChoice&&!material.gaps.some(gap=>!gap.hasRelatedSuggestion)));
+  const sections=(Object.keys(bridgeSections) as BridgeSection[]).filter(key=>(key!=='references'||data.reference_questions.length>0)&&(key!=='refscope'||!!data.reference_scope_proposal||!!data.reference_scope_unavailable||!!value.reference_scope)&&(key!=='material'||materialCounted));
+  const readyCount=sections.filter(section=>!missing.some(issue=>issue.section===section)).length;
   const errors=(section:BridgeSection)=>attempted?missing.filter(e=>e.section===section):[];
   const sampleIds=value.target.sample_version_ids.join('|');
   useEffect(()=>{setPreview(null);setPreviewOpen(false);setPreviewError('');setSampleError('');setFeedback('');setPicker(false);},[value.target.source_id,value.target.scope_proposal_hash]);
@@ -55,6 +60,17 @@ export function BridgeGeneratePanel({draftId,data,value,disabled,attempted,onCha
     if(!scopeReady||disabled)return;
     onChange({...value,object_unit:'source_row',target:{source_id:proposal.source_id,mode:'author_scope',scope_proposal_hash:proposal.proposal_hash,exact_names:[],sample_version_ids:[...value.target.sample_version_ids]}});
     setFeedback('已采用检查范围，请用真实样例核对会检查哪些记录。');setSampleError('');
+  }
+  async function selectSample(record: PendingRecordSelection) {
+    setSampleError('');
+    try {
+      const saved=onSample(record);
+      if(saved)await saved;
+    }
+    catch(error) { setSampleError(bridgeError(error)); return; }
+    setSample(record);
+    onChange({...value,target:{...value.target,sample_version_ids:[record.versionId]}});
+    setFeedback('已更新参考样例，已采用的检查范围仍保留。');
   }
   async function showPreview() {
     if(disabled||previewLock.current)return;
@@ -76,7 +92,7 @@ export function BridgeGeneratePanel({draftId,data,value,disabled,attempted,onCha
     const saved={...column,title:column.title.trim()};onChange({...value,columns:newColumn?[...(value.columns||[]),saved]:(value.columns||[]).map(c=>c.id===column.id?saved:c)});setColumn(null);setFeedback('栏目已保存；检查方面没有改变。');
   }
   function sectionStatus(section:BridgeSection){
-    if(section==='target')return bridgeTargetProgress(data,value);
+    if(section==='target')return needsSampleReview&&adopted&&sampleIds&&!targetCategoryPending ? '范围已采用 · 待核对样例' : bridgeTargetProgress(data,value);
     if(!missing.some(issue=>issue.section===section))return '已备好';
     return section==='background'&&value.background_source_ids===null?'待确认':'待选择';
   }
@@ -86,7 +102,7 @@ export function BridgeGeneratePanel({draftId,data,value,disabled,attempted,onCha
   }
   function sectionError(section:BridgeSection){return errors(section).length>0&&<p className="b2-required" id={`bridge-${section}-error`}>{errors(section)[0].message}</p>;}
   return <>
-    <div className="b2-progress"><div className="bl-progress"><strong>已备好 {sections.length-missing.length} / {sections.length} 处</strong><div className="bl-track" role="progressbar" aria-label={workspaceMode?"试跑准备":"生成准备"} aria-valuemin={0} aria-valuemax={sections.length} aria-valuenow={sections.length-missing.length}><div className="bl-fill" style={{width:`${(sections.length-missing.length)/sections.length*100}%`}}/></div></div><p>{workspaceMode?'核对好样例、依据和结果用词后，可以确认试跑材料。':alreadyGenerated?'当前内容已有保存版本；修改后才需要另生成新版本。':'建议内容已列好；点击“确认并生成”时一并确认，不需要逐块点确认。'}</p></div>
+    <div className="b2-progress"><div className="bl-progress"><strong>已备好 {readyCount} / {sections.length} 处</strong><div className="bl-track" role="progressbar" aria-label={workspaceMode?"试跑准备":"生成准备"} aria-valuemin={0} aria-valuemax={sections.length} aria-valuenow={readyCount}><div className="bl-fill" style={{width:`${readyCount/sections.length*100}%`}}/></div></div><p>{workspaceMode?'核对好样例、依据和结果用词后，可以确认试跑材料。':alreadyGenerated?'当前内容已有保存版本；修改后才需要另生成新版本。':'建议内容已列好；点击“确认并生成”时一并确认，不需要逐块点确认。'}</p></div>
     {attempted&&missing.length>0&&<div role="alert" className="bl-callout bl-warning bl-notice"><strong>还有 {missing.length} 处需要选择，其他内容已保留</strong><div className="bl-row bl-wrap"><Button variant="ghost" onClick={()=>focusBridgeSection(missing[0].section)}>去第一处</Button>{missing.map(m=><Button key={m.section} variant="ghost" onClick={()=>focusBridgeSection(m.section)}>{bridgeSections[m.section]}</Button>)}</div></div>}
     {feedback&&<p role="status" className="bl-callout">{feedback}</p>}
     <div className="b2-generate-grid"><div className="bl-stack">
@@ -112,7 +128,7 @@ export function BridgeGeneratePanel({draftId,data,value,disabled,attempted,onCha
       </section>
       {sections.includes('refscope')&&<BridgeReferenceScopeCard data={data} value={value} disabled={disabled} onChange={onChange} onSuggest={onSuggest} suggesting={suggesting}/>}
       <section id="bridge-background" tabIndex={-1} className="bl-card" aria-label="还要参考哪些记录">{sectionHeader('background','这些记录帮助判断，不会多算成检查对象。')}<div className="bl-card-body"><div className="bl-between"><strong>{bridgeBackground(data,value)}</strong><Button variant="outline" disabled={disabled} onClick={()=>{const ids=(value.background_source_ids??data.confirmation?.background_source_ids)?.filter(id=>backgroundSources.some(source=>source.id===id))??null;setBackground(ids);setNoBackground(ids?.length===0);setBackgroundError('');setBackgroundOpen(true);}}>{value.background_source_ids===null?'确认参考记录':'修改'}</Button></div><p className="bl-help-text mt-4">首次建议参考同类的全部记录。请对照你写的材料要求增减类别，也可以选择不额外参考其他记录。</p><blockquote className="b2-source-quote whitespace-pre-wrap">你写的材料要求：{data.records_requirement.facts}{data.records_requirement.limit&&<>{'\n'}{data.records_requirement.limit}</>}</blockquote><p className="bl-help-text">参考背景保留所选类别的全程记录，不随检查范围缩窄。</p>{sectionError('background')}</div></section>
-      {material&&<BridgeMaterialCard {...material} disabled={disabled} suggesting={suggestingMaterials} onSuggest={onSuggestMaterials} error={errors('material')[0]?.message} suggestionError={materialSuggestionError} changeReason={materialChangeReason} required={targetCategoryPending} drugLabelTarget={drugLabelTarget&&!!adopted} onEdit={key=>onEditRequirement?.(key)}
+      {material&&<BridgeMaterialCard {...material} disabled={disabled} suggesting={suggestingMaterials} onSuggest={onSuggestMaterials} error={errors('material')[0]?.message} suggestionError={materialSuggestionError} changeReason={materialChangeReason} required={targetCategoryPending} optional={workspaceMode&&!materialCounted} drugLabelTarget={drugLabelTarget&&!!adopted} onEdit={key=>onEditRequirement?.(key)}
         onManual={data.material_manual_segments&&onManualMaterial?()=>setManualDialog('material'):undefined}
         onUse={use=>{if(data.material_proposal)onChange({...value,material_selection:{proposal_hash:data.material_proposal.proposal_hash,selected_ids:use?data.material_proposal.items.map(item=>item.id):[]}});}}
         onRemove={id=>{if(value.material_selection)onChange({...value,material_selection:{...value.material_selection,selected_ids:value.material_selection.selected_ids.filter(selected=>selected!==id)}});}}
@@ -131,7 +147,7 @@ export function BridgeGeneratePanel({draftId,data,value,disabled,attempted,onCha
         {data.reference_questions.map(q=><div className="bl-subcard" key={`${q.file_id}:${q.aspect_id}`}><h3>《{q.name}》</h3><p className="bl-help-text">用于：{q.aspect_label}</p><blockquote className="b2-source-quote">你写的用法：{q.authored_usage}</blockquote><fieldset className="bl-choices" disabled={disabled}><legend>这份资料在“{q.aspect_label}”中怎样使用？</legend><div className="bl-choice-grid">{(['standard','supplement'] as const).map(role=><label className="bl-choice" key={role}><input type="radio" name={`reference-${q.file_id}-${q.aspect_id}`} checked={value.reference_roles.some(r=>r.file_id===q.file_id&&r.aspect_id===q.aspect_id&&r.role===role)} onChange={()=>onChange({...value,reference_roles:[...value.reference_roles.filter(r=>r.file_id!==q.file_id||r.aspect_id!==q.aspect_id),{file_id:q.file_id,aspect_id:q.aspect_id,role}]})}/>{role==='standard'?'作为判断标准':'作为补充说明'}</label>)}</div></fieldset></div>)}<p className="bl-help-text">只补这一处不明确的用法；已写清楚的其他资料沿用原来的要求。</p>{sectionError('references')}
       </div></section>}
     </div><aside className="b2-summary"><section className="bl-card"><div className="bl-card-body"><h3>这一版会做什么</h3><dl><dd>检查 {data.aspects.length} 个方面</dd><dd>{source?.unit_label||data.object_requirement.unit}分别给结果</dd><dd>{bridgeBackground(data,value)}</dd><dd>整理 {value.columns?.length||0} 个病程栏目</dd><dd>{statusText||'尚未生成版本'}</dd></dl><div className="bl-divider"/><p className="bl-help-text">这些选择随版本保存。以后修改，需要另生成一版。</p></div></section><nav aria-label="生成页目录">{sections.map(key=><button type="button" key={key} onClick={()=>focusBridgeSection(key)}>{bridgeSections[key]}<small>{sectionStatus(key)}</small></button>)}</nav></aside></div>
-    <PatientRecordPicker open={picker} onClose={()=>setPicker(false)} mode="select_material" title="选择参考样例" description="用一份你有权查看的病历，核对将检查、未确定和范围外的记录。更换后只使用新样例核对，检查范围会保留。" selectActionLabel="使用这个样例" onSelect={record=>{setSample(record);onSample(record);setSampleError('');onChange({...value,target:{...value.target,sample_version_ids:[record.versionId]}});setFeedback('已更新参考样例，已采用的检查范围仍保留。');}}/>
+    <PatientRecordPicker open={picker} onClose={()=>setPicker(false)} mode="select_material" title="选择参考样例" description="用一份你有权查看的病历，核对将检查、未确定和范围外的记录。更换后只使用新样例核对，检查范围会保留。" selectActionLabel="使用这个样例" onSelect={record=>void selectSample(record)}/>
     <Dialog open={backgroundOpen} onOpenChange={open=>{if(!disabled)setBackgroundOpen(open);}}><DialogContent className="b1-light b2-dialog"><DialogHeader><DialogTitle>还要参考哪些记录</DialogTitle><DialogDescription>同一病历中，这些类别的全部记录会作为背景。</DialogDescription></DialogHeader><div className="b2-dialog-scroll"><blockquote className="b2-source-quote whitespace-pre-wrap">你写的材料要求：{data.records_requirement.facts}{data.records_requirement.limit&&<>{'\n'}{data.records_requirement.limit}</>}</blockquote><fieldset disabled={disabled}><legend>选择记录类别</legend>{backgroundSources.map(s=><label className="bl-check" key={s.id}><input type="checkbox" checked={background?.includes(s.id)||false} onChange={e=>{setBackground(e.target.checked?[...(background||[]),s.id]:(background||[]).filter(id=>id!==s.id));setNoBackground(false);}}/>{s.label}</label>)}<div className="bl-divider"/><label className="bl-check"><input type="checkbox" checked={noBackground} onChange={e=>{setNoBackground(e.target.checked);if(e.target.checked)setBackground([]);}}/>不额外参考其他记录</label></fieldset><p className="bl-help-text">背景不随检查范围缩窄，也不增加检查数量。病程文字在下一块单独整理。</p>{backgroundError&&<p role="alert" className="b2-required">{backgroundError}</p>}</div><DialogFooter><Button variant="outline" onClick={()=>setBackgroundOpen(false)}>取消</Button><Button disabled={disabled} onClick={()=>{if(!background?.length&&!noBackground){setBackgroundError('请选择记录类别，或明确选择“不额外参考其他记录”。');return;}onChange({...value,background_source_ids:noBackground?[]:background});setBackgroundOpen(false);setFeedback('参考背景已更新。');}}>保存参考背景</Button></DialogFooter></DialogContent></Dialog>
     <Dialog open={!!column} onOpenChange={open=>{if(!open)setColumn(null);}}><DialogContent className="b1-light b2-dialog"><DialogHeader><DialogTitle>{newColumn?'添加病程栏目':'修改病程栏目'}</DialogTitle><DialogDescription>只调整整理哪些要点，不改变已经确认的检查方面。</DialogDescription></DialogHeader>{column&&<div className="b2-dialog-scroll"><label>栏目名称<Input value={column.title} placeholder="填写容易辨认的栏目名称" onChange={e=>setColumn({...column,title:e.target.value})}/></label><label>整理哪些内容<Textarea value={column.purpose} placeholder="例如：保留与这个方面有关的记载、时间和更正。" onChange={e=>setColumn({...column,purpose:e.target.value})}/></label><fieldset><legend>用于哪些检查方面</legend>{data.aspects.map(a=><label className="bl-check" key={a.id}><input type="checkbox" checked={column.aspect_ids.includes(a.id)} onChange={e=>setColumn({...column,aspect_ids:e.target.checked?[...column.aspect_ids,a.id]:column.aspect_ids.filter(id=>id!==a.id)})}/>{a.label}</label>)}</fieldset><BridgeColumnDocumentTypes data={data} sourceId={value.target.source_id} value={column.document_types} disabled={disabled} onChange={document_types=>setColumn({...column,document_types})}/>{columnErrors.map(e=><p role="alert" className="b2-required" key={e}>{e}</p>)}</div>}<DialogFooter><Button variant="outline" onClick={()=>setColumn(null)}>取消</Button><Button onClick={saveColumn} disabled={disabled}>保存栏目</Button></DialogFooter></DialogContent></Dialog>
     <Dialog open={previewOpen} onOpenChange={setPreviewOpen}><DialogContent className="b1-light b2-dialog b2-source-dialog"><DialogHeader><DialogTitle>这个样例会检查哪些记录</DialogTitle><DialogDescription>核对纳入、未确定和范围外的记录样例；还没有进行专业判断。</DialogDescription></DialogHeader><div className="b2-dialog-scroll">{previewBusy&&<p role="status">正在读取材料…</p>}{previewError&&<div role="alert"><p>{previewError}</p><Button variant="outline" disabled={disabled||previewBusy} onClick={()=>void showPreview()}>重新读取样例</Button></div>}{preview&&<>{preview.sample&&<p>{preview.sample.label}</p>}<p>本次候选 {preview.candidate_count} 条；将检查 {preview.object_count} 条{preview.scope_receipt_ref ? `；范围未能确认 ${preview.unknown_count} 条` : `，其中未确定 ${preview.unknown_count} 条`}；范围外 {preview.excluded_count} 条。</p><p>将检查 {preview.check_count} 个方面，共 {preview.item_count} 项。另有 {preview.background_count} 条记录只作参考。</p>{!preview.scope_receipt_ref&&<p className="bl-help-text">将检查的记录包括已确定纳入的 {preview.included_count} 条和未确定的 {preview.unknown_count} 条。</p>}{preview.sample_suggestion_failed

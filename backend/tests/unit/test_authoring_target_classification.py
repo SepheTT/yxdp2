@@ -400,7 +400,8 @@ class TargetScopeOwnerLifecycle(unittest.TestCase):
             saved=materials.suggest_drug_label_target(catalogue,None)
         c['material_selection']=dict(proposal_hash=saved['hash'],selected_ids=[i['id'] for i in saved['items']])
         vid=c['target']['sample_version_ids'][0]
-        rows=[sample.row(n,name='合成'+str(n)) for n in range(1,4)]
+        names = ('合成奧名', '合成2', '合成3')
+        rows = [sample.row(n, name=product) for n, product in enumerate(names, 1)]
         for r in rows:
             r.update(data_type=typ);r['raw_fields'][name]=r['raw_fields']['name']
             r['raw_fields'].update(dosage_form='片',specification='1mg',manufacturer='合成厂家')
@@ -415,9 +416,10 @@ class TargetScopeOwnerLifecycle(unittest.TestCase):
                 confirmation=deepcopy(c),checkpoint_hash=bridge.effective_checkpoint_hash(cp))))
         c['background_source_ids']=['results']
         reference_scopes={'aspect:0':{'f':refs['entries'][0]['scope']},'aspect:1':{}} if has_guidelines else None
-        docs=[dict(doc_id='label'+str(n),card=dict(product=dict(generic_name='合成'+str(n),
+        docs=[dict(doc_id='label'+str(n),card=dict(product=dict(generic_name=product,
             dosage_form='片',specifications=['1mg'],manufacturer='合成厂家')),reason=None,
-            card_hash='card'+str(n),card_revision='revision',source_version='source',source_snapshot={}) for n in (1,2)]
+            card_hash='card'+str(n),card_revision='revision',source_version='source',source_snapshot={})
+            for n, product in enumerate(('合成奥名', names[1]), 1)]
         io_state=dict(changed=False,denied=False)
         def originals(conn,doc,sections,scope_now,**kw):
             if io_state['denied']:raise ValueError('label_access_denied')
@@ -564,6 +566,77 @@ class TargetScopeOwnerLifecycle(unittest.TestCase):
             self.assertEqual(active['target_delivery']['receipt_hash'],semantic['receipt_hash'])
             self.assertTrue(all(w['source']['origin_run_id']=='run' for w in active['target_delivery']['windows'].values()))
             self.assertEqual(len(calls),3 if omit_first else 2)
+
+
+class FoldedTargetScopeReceipt(unittest.TestCase):
+    def setUp(self):
+        from contextlib import ExitStack
+        from app.services import authoring_target_scope_receipts as receipts
+        from app.services import packet_v2_contract
+        from app.services.material_blocks import label_catalog as cards
+        from tests.support import packet_v2 as sample
+        from tests.unit.test_packet_target_selection import declared
+
+        member = sample.row(1, name='合成奧名')
+        member['data_type'] = 'MEDICATION'
+        member['raw_fields'].update(dosage_form='片', specification='1mg', manufacturer='合成厂家')
+        self.declaration = declared()
+        self.declaration.update(class_name='合成类别', definition='合成类别')
+        self.declaration['target_binding']['author_quote'] = '合成类别'
+        version = sample.version(1)
+        self.contract = version['output_schema']['result_contract']
+        self.contract['source_rows']['selections'][0]['data_types'] = ['MEDICATION']
+        snapshot = sample.snapshot([member], version)
+        self.enumeration = dict(identity=dict(kind='source_only', version_id='record'),
+            objects={obj['object_id']: obj for obj in snapshot['objects']})
+
+        text = '本品属于合成类别。'
+        physical = dict(document_id='label', chunk_id='section', section_name='成份', start=0, end=len(text))
+        window = dict(text=text, physical=physical, section_complete=True)
+        product = dict(generic_name='合成奥名', dosage_form='片', specifications=['1mg'], manufacturer='合成厂家')
+        document = dict(doc_id='label', card=dict(product=product), reason=None, card_hash='card',
+            card_revision='revision', source_version='source', source_snapshot={})
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(patch.object(receipts, 'compiled_scope', return_value=(self.declaration, self.contract)))
+        stack.enter_context(patch.object(packet_v2_contract, 'freeze_route',
+            return_value=dict(capacity_contract=sample.frozen()['capacity_contract'])))
+        stack.enter_context(patch.object(cards, 'inventory', return_value=[document]))
+        stack.enter_context(patch.object(cards, 'setting', return_value={}))
+        stack.enter_context(patch.object(cards, 'incomplete_identities', return_value=[]))
+        stack.enter_context(patch('app.services.material_blocks.confirmed_label_windows.read', return_value=([window], [])))
+        stack.enter_context(patch('app.services.tool_runtime.reference_data_tools.label_package',
+            return_value=(None, ['label_package_unavailable'])))
+        self.classifier = stack.enter_context(patch('app.services.authoring_assist_service._call',
+            return_value=(None, 'offline')))
+        self.value = receipts.prepare(None, dict(form_draft_id='draft'), None,
+            dict(packet_runtime=version['skill_config']['packet_runtime']), None, None, None, None,
+            self.enumeration, user_id='u')
+
+    def test_prepare_then_validate_a_folded_glyph_receipt(self):
+        from app.services import authoring_target_scope_receipts as receipts
+        from app.services.packet_classification_sources import TARGET_LABEL_MATCHING_KEY, TARGET_LABEL_MATCHING_POLICY
+
+        self.assertEqual(receipts.validate(None, self.value, self.enumeration, self.declaration, self.contract,
+            user_id='u'), self.value)
+        receipt = self.value['receipt']
+        classification = receipt['classification_result']
+        self.assertEqual(classification[TARGET_LABEL_MATCHING_KEY], TARGET_LABEL_MATCHING_POLICY)
+        identity, = classification['identities']
+        self.assertEqual(identity['identity']['generic_name'], '合成奥名')
+        self.assertEqual(identity['rows'][0]['raw_fields']['name'], '合成奧名')
+        self.assertEqual(receipt['decisions'][0]['state'], 'included')
+        self.assertEqual(len(receipt['source_keys']), 1)
+        self.classifier.assert_not_called()
+
+    def test_runtime_rechecks_a_folded_glyph_receipt(self):
+        from app.services import authoring_target_scope_receipts as receipts, packet_target_runtime as runtime
+
+        snapshot = receipts.scope_snapshot(self.enumeration, self.contract['source_rows'], self.contract['checks'],
+            self.declaration)
+        snapshot['objects'] = list(snapshot['objects'].values())
+        runtime.verify_semantic_sources(None, 'u', snapshot, self.value['receipt'])
+        self.classifier.assert_not_called()
 
 
 if __name__ == '__main__':unittest.main()

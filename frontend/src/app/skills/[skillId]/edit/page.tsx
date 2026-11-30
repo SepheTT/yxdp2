@@ -37,7 +37,7 @@ export default function LegacySkillEditEntryPage() {
         const contract = await getCapabilityEditor(skillId, requestedVersionId || undefined);
         if (cancelled) return;
         if (contract?.trial_import_version_id) {
-          const href = importedEditorHref({ skill_id: skillId, version_id: contract.trial_import_version_id }, "skill");
+          const href = importedEditorHref({ skill_id: skillId, version_id: contract.trial_import_version_id });
           router.replace(withStudioReturnTo(href, returnTo));
           return;
         }
