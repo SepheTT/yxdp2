@@ -12,12 +12,13 @@ import type {CoreAnswer} from '@/lib/authoring-light';
 afterEach(cleanup);
 
 const noop = () => undefined;
-function mount(packages: {key: string; label: string; mode_label: string; sections: string[]}[]) {
+function mount(packages: {key: string; label: string; mode_label: string; sections: string[]}[], packageWarnings?: Record<string, string>) {
   const box: {current: CoreAnswer} = {current: {key: 'C3', standards: [], advanced_question_ids: []} as unknown as CoreAnswer};
   function Host() {
     const [answer, setAnswer] = React.useState(box.current);
     return <LightCoreEditor answer={answer} onChange={a => { box.current = a; setAnswer(a); }} aspects={[{id: 'a', label: '方面甲'}]}
-      labels={[]} files={[]} confirmedScopes={[]} onGo={noop} onSources={noop} onAdded={noop} errorId="e" packages={packages}/>;
+      labels={[]} files={[]} confirmedScopes={[]} onGo={noop} onSources={noop} onAdded={noop} errorId="e"
+      packages={packages} packageWarnings={packageWarnings}/>;
   }
   render(<Host/>);
   return () => box.current;
@@ -35,4 +36,14 @@ test('the package option appears only when a package is available, using its own
   fireEvent.click(screen.getByLabelText('限价'));
   value = answer();
   assert.deepEqual(value.key === 'C3' && value.standards[0].package?.sections, ['限价']);
+});
+
+test('the source warning stays beside the package choice and permits editing the standard', () => {
+  mount([{key:'standard',label:'参考数据包',mode_label:'按名称查参考数据包',sections:['约定']}],
+    {standard:'所选记录不能按名称查这个数据包。请在“标准从哪来”中更改这个方面的标准来源。'});
+  fireEvent.click(screen.getByLabelText('按名称查参考数据包'));
+  assert.match(screen.getByRole('status').textContent || '', /所选记录不能按名称查这个数据包/);
+  assert.equal((screen.getByLabelText('约定') as HTMLInputElement).disabled, false);
+  fireEvent.click(screen.getByLabelText('我来写判断标准'));
+  assert.equal(screen.queryByRole('status'), null);
 });

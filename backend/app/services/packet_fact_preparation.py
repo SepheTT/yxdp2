@@ -290,8 +290,8 @@ class ReferenceLookup(ContentModel):
     """
     id: str = Field(min_length=1, max_length=200)
     adapter: str = Field(min_length=1, max_length=100)
-    matching_policy: Literal['exact/v1']
-    field_bindings: dict[str, str] = Field(min_length=1, max_length=10)
+    matching_policy: Literal['exact/v1', 'source_unbound/v1']
+    field_bindings: dict[str, str] = Field(max_length=10)
     sections: list[str] = Field(min_length=1, max_length=10)
     check_ids: list[str] = Field(min_length=1)
     # Checks whose only standard is this lookup: an unavailable entry blocks
@@ -301,7 +301,8 @@ class ReferenceLookup(ContentModel):
 
     @model_validator(mode='after')
     def declaration(self):
-        if (any(not k.strip() or not v.strip() for k, v in self.field_bindings.items())
+        if ((self.matching_policy == 'exact/v1') != bool(self.field_bindings)
+                or any(not k.strip() or not v.strip() for k, v in self.field_bindings.items())
                 or any(len(values) != len(set(values)) or any(not v.strip() or len(v) > 100 for v in values)
                        for values in (self.sections, self.check_ids))
                 or not set(self.standalone_check_ids) <= set(self.check_ids)

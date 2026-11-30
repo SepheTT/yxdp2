@@ -4169,7 +4169,8 @@ export type AuthoringBridge = {
   aspects: {id: string; label: string}[]; labels: {id: string; word: string; meaning: string}[];
   reference_questions: {aspect_id: string; aspect_label: string; file_id: string; name: string; authored_usage: string}[];
   object_requirement: {range: string; unit: string; note: string}; records_requirement: {facts: string; limit: string};
-  sources: {id: string; label: string; unit_label: string; target_supported: boolean; background_supported?: boolean; source_kind?: 'pdf'}[];
+  sources: {id: string; label: string; unit_label: string; target_supported: boolean; background_supported?: boolean; source_kind?: 'pdf';
+    reference_package_warnings?: Record<string, string>}[];
   narrative_scope: {document_types: string[]; pdf_document_types?: string[]} | null;
   categories: Record<BridgeCategory, string>; generation: BridgeGeneration | null; generations: BridgeGeneration[];
   samples: BridgeSample[]; selected_name_samples: Readonly<Record<string, readonly string[]>>;

@@ -487,14 +487,23 @@ class StorageAndAuthoringTests(unittest.TestCase):
             'candidate']['skill_spec']['material_plan']['fact_preparation']
         self.assertEqual(prep['reference_lookups'][0]['standalone_check_ids'], [])
 
-    def test_compile_refuses_a_source_the_adapter_cannot_look_up(self):
+    def test_compile_records_a_source_the_adapter_cannot_look_up(self):
         from backend.tests.unit.test_authoring_runtime_bridge import FIX, confirmation
         from app.services import authoring_runtime_bridge as bridge
         from app.services.authoring_form_service import AuthoringFormError
+        from app.services.packet_fact_preparation import FactPreparation
+
         cp = self.bridge_checkpoint(dict(mode='package', package=dict(adapter=CHARGES.key, sections=['限价'])))
-        with patch.object(CHARGES, 'bindings_for', return_value=None), \
-                self.assertRaisesRegex(AuthoringFormError, 'bridge_reference_lookup_unbound'):
-            bridge.compile_bridge(cp, confirmation(cp), FIX['capabilities'](), name='x')
+        with patch.object(CHARGES, 'bindings_for', return_value=None):
+            spec = bridge.compile_bridge(cp, confirmation(cp), FIX['capabilities'](), name='x')['candidate']['skill_spec']
+            prep = spec['material_plan']['fact_preparation']
+            FactPreparation.model_validate(prep)
+            [declared] = prep['reference_lookups']
+            self.assertEqual((declared['matching_policy'], declared['field_bindings']), ('source_unbound/v1', {}))
+
+            invalid = self.bridge_checkpoint(dict(mode='package', package=dict(adapter=CHARGES.key, sections=['不存在'])))
+            with self.assertRaisesRegex(AuthoringFormError, 'bridge_reference_lookup_invalid'):
+                bridge.compile_bridge(invalid, confirmation(invalid), FIX['capabilities'](), name='x')
 
     def test_light_answers_require_a_package_and_sections_and_never_suggest_one(self):
         from app.services import authoring_light as light

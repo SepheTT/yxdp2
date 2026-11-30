@@ -80,6 +80,7 @@ export function tableCapacityAttention(report: CheckItemsReportValue) {
 
 export function unfinishedExplanation(item: CheckItem, hasColumns=true): UnfinishedExplanation {
   const codes=[...(item.gap_reasons || []),...(item.execution_errors || []),...(item.hard_failures || []),...(item.format_errors || []),...(item.rejected_citations || []).map(r=>r.code)];
+  if (codes.includes('reference_lookup_unbound')) return {title:'标准来源需要修改',reason:`未判断：${item.reason}`,next:item.recommendation || ''};
   if (codes.includes('reference_lookup_unavailable')) return {title:'没有取得可作标准的参考原文',reason:'这一项只用数据包里查到的原文作标准，这次没有查到可用的条目，所以没有判断。',next:'核对记录里的名称，或到数据包里确认对应条目后重新试跑。'};
   if (codes.includes('packet_reference_scope_reconfirmation_required')) return {title:'参考资料范围需要重新确认',reason:'参考资料内容或读取权限已变化，这一项没有继续判断。',next:'请在创建页查看原文、重新确认参考范围，再生成新版本试跑。'};
   if (codes.some(c=>['packet_single_object_capacity_blocked','packet_context_length_rejected','input_cap'].includes(c))) return {title:'资料太多，超出一次能处理的量',reason:'这项需要一起查看的材料太多，本次没有处理完。',next:'可以在技能里缩小参考资料或背景记录的范围后重新生成版本。',capacity:'input_cap'};

@@ -125,6 +125,7 @@ function Configuration({ draft, disabled, setShape, action }: WorkspaceConfigura
   const aspects = questions.find(q => q.answer.key === "C1")?.answer;
   const labels = questions.find(q => q.answer.key === "C10")?.answer;
   const records = questions.find(q => q.answer.key === "C4")?.answer;
+  const packageWarnings = options?.sources.find(source => source.id === choice?.target.source_id)?.reference_package_warnings;
   const reviewKey = choice && sampleReviewKey(choice);
   const savedReviewKey = saved.ready && options?.confirmation && sampleReviewKey(options.confirmation);
   const needsSampleReview = !!reviewKey && reviewedSample !== reviewKey && savedReviewKey !== reviewKey;
@@ -200,7 +201,8 @@ function Configuration({ draft, disabled, setShape, action }: WorkspaceConfigura
           {q.original_quote && <blockquote className="b2-source-quote whitespace-pre-wrap">{q.original_quote}</blockquote>}
           <LightCoreEditor answer={q.answer} onChange={answer => changeQuestion(answer)}
             aspects={aspects?.key === "C1" ? aspects.aspects : []} labels={labels?.key === "C10" ? labels.labels : []}
-            files={references} packages={saved.reference_packages || []} confirmedScopes={scopeFields} onSources={() => setPickFiles(true)}
+            files={references} packages={saved.reference_packages || []} packageWarnings={packageWarnings}
+            confirmedScopes={scopeFields} onSources={() => setPickFiles(true)}
             onGo={goToQuestion} onAdded={id => document.getElementById(id)?.focus()}
             errorId={`workspace-question-error-${q.answer.key}`} invalidFields={q.errors.map(e => e.field)} />
           {q.answer.key === "C1" && saved.base && q.answer.aspects.map(aspect => <label className="block text-sm" key={aspect.id}>

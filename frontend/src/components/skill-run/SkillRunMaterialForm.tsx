@@ -135,8 +135,17 @@ export function SkillRunMaterialForm({ config, draft, onChange, disabled = false
     {table ? <>
       {restore.notice ? <p role="note" className="text-xs text-muted-foreground">{restore.notice}</p> : null}
       {restore.loading ? <p role="status">正在读取上次运行的设置…</p> : <TableReviewPrepare declaredColumns={config.table_columns} requiredGrouping={config.batch_grouping} inputPolicy={config.table_input_policy} skillId={table.skill_id} versionId={table.skill_version_id} canRun={!disabled && config.can_run !== false}
-        preparationOnly preselectedFileId={preselectedFileId} restoredMapping={restore.mapping} onPrepared={value => onChange(d => ({ ...d, preparedTable: value,
-          files: value ? [...d.files.filter(f => f.fileId !== value.fileId && f.fileId !== preselectedFileId && f.fileId !== d.preparedTable?.fileId), { fileId: value.fileId, name: d.files.find(f => f.fileId === value.fileId)?.name || '审核表', status: 'readable', source: 'upload', ...d.files.find(f => f.fileId === value.fileId) }] : d.files }))} />}
+        preparationOnly allowLibrary preselectedFileId={preselectedFileId} restoredMapping={restore.mapping} onPrepared={(value, replacedFileId) => onChange(d => {
+          if (!value) return { ...d, preparedTable: null,
+            files: replacedFileId ? d.files.filter(f => f.fileId !== replacedFileId) : d.files };
+          const { libraryFileName, ...preparedTable } = value;
+          const selected = d.files.find(f => f.fileId === value.fileId);
+          return { ...d, preparedTable, files: [
+            ...d.files.filter(f => f.fileId !== value.fileId && f.fileId !== preselectedFileId && f.fileId !== d.preparedTable?.fileId),
+            { fileId: value.fileId, name: '审核表', status: 'readable', source: 'upload', ...selected,
+              ...(libraryFileName ? { name: libraryFileName, source: 'library' as const } : {}) },
+          ] };
+        })} />}
     </> : <div data-testid={flow ? 'workflow-input-fields' : 'general-input-fields'} className="space-y-3">
       <RunInputSections fields={fields} renderField={renderField} enabled={decisionUserFields(fields).length > 0} />
       {!fields.length && !flow && !config.material_policy ? <div><Label htmlFor="general-input-text">输入内容</Label><Textarea id="general-input-text" placeholder="请输入本次要处理的内容" disabled={disabled} value={String(draft.values._text || '')} onChange={e => setValue('_text', e.target.value)} />{text ? <Button type="button" variant="link" disabled={disabled} onClick={() => setValue('_text', text)}>将输入文字用于此项</Button> : null}</div> : null}
