@@ -4,7 +4,7 @@ import { ChevronDown } from "lucide-react";
 import { Fragment, useEffect, useId, useState } from "react";
 
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
-import type { ReportSource } from "@/lib/api";
+import type { ReportSource } from "@/lib/hospital-api";
 import { cn } from "@/lib/utils";
 import {
   splitCitationAppendix,

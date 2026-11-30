@@ -1,7 +1,9 @@
 import { React, mock } from "../../../tests/entry-audit/dom-setup";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import type { CreateScheduledTaskReq, MedcaseRecord, PatientRecordEncounter } from "@/lib/api";
+import type { CreateScheduledTaskReq } from "@/lib/api";
+import type { PatientRecordEncounter } from "@/lib/hospital-api";
+import type { MedcaseRecord } from "@/lib/hospital-api";
 
 let user = { user_id: "pharmacist", role: "member", access_profile: "standard", display_name: "测试药师" };
 let scheduler = true;
@@ -53,7 +55,8 @@ mock("@/lib/auth-context", { useAuth: () => ({ user }) });
 mock("@/components/layout/header", { Header: () => null });
 mock("@/components/layout/main", { Main: ({ children }: any) => <main>{children}</main> });
 class ApiRequestError extends Error { constructor(public status: number) { super("测试接口错误"); } }
-mock("@/lib/api", {
+// 院内接口已拆到 @/lib/hospital-api；两个模块用同一组替身。
+const apiStubs = {
   BATCH_OBJECT_MAX: 2, ApiRequestError,
   getFeatureFlagsResult: async () => ({ flags: { scheduler, chat }, statusUnknown: false }),
   listMedcases: async (filters: Record<string, string | number>) => {
@@ -111,10 +114,15 @@ mock("@/lib/api", {
   },
   getUnifiedSkillRunDetail: async () => ({ run_id: "rail-run-1", status: "success", runner_scope: "general" }),
   refreshPatientRecordBeforeRun: async (versionId: string) => ({ status: "not_needed", version_id: versionId }),
-  listSelectableScheduledSkills: async () => agents.filter((item) => item.skill_id !== "denied"),
+  // 主线定时任务对话框：精确版本经 listSelectableScheduledSkills({skill_id, skill_version_id}) 交接。
+  listSelectableScheduledSkills: async (target?: { skill_id: string; skill_version_id: string }) =>
+    agents.filter((item) => item.skill_id !== "denied" && (!target || item.skill_id === target.skill_id))
+      .map((item) => ({ skill_id: item.skill_id, skill_name: item.skill_name, skill_version_id: target?.skill_version_id ?? item.runnable_version_id ?? "", requires_input_text: false, supports_sandbox_settings: false })),
   previewCron: async () => ({ next_runs: [] }),
   createScheduledTask: async (payload: CreateScheduledTaskReq) => { submitted = payload; return { task_id: "new" }; },
-});
+};
+mock("@/lib/api", apiStubs);
+mock("@/lib/hospital-api", apiStubs);
 const { render, screen, fireEvent, waitFor, cleanup, act } = require("@testing-library/react");
 const { PharmacistWorkstation } = require("./PharmacistWorkstation");
 const { PatientWorkspaceView } = require("./PatientWorkspaceView");
@@ -306,9 +314,9 @@ test("schedule submits scope requirements and pinned group version, never the se
   fireEvent.change(screen.getByLabelText("选择智能体组"), { target: { value: "group" } });
   await waitFor(() => assert.equal(screen.getByRole("button", { name: "设为定时任务" }).disabled, false));
   fireEvent.click(screen.getByRole("button", { name: "设为定时任务" }));
-  await waitFor(() => assert.equal(screen.getByRole("button", { name: "创建定时任务" }).disabled, false));
+  await waitFor(() => assert.equal(screen.getByRole("button", { name: "创建任务" }).disabled, false));
   assert.equal(screen.getByLabelText("任务名称 *").value, "心内科 · 联合查房");
-  fireEvent.click(screen.getByRole("button", { name: "创建定时任务" }));
+  fireEvent.click(screen.getByRole("button", { name: "创建任务" }));
   await waitFor(() => assert.ok(submitted));
   assert.equal(submitted!.skill_version_id, "group-v2");
   assert.match(submitted!.input_text!, /科室：心内科\n疾病：高血压；心力衰竭/);

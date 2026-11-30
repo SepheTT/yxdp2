@@ -3,10 +3,9 @@
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
-import {
-  getAgentGroup,
-  type AgentGroup, type PatientRecordEncounter, type SkillItem,
-} from "@/lib/api";
+import { type SkillItem } from "@/lib/api";
+import type { PatientRecordEncounter } from "@/lib/hospital-api";
+import { getAgentGroup, type AgentGroup } from "@/lib/hospital-api";
 import { patientReadBadge } from "@/components/medcases/medcase-format";
 import { workstationPatientKey } from "@/lib/pharmacist-workstation";
 import { loadEnabledGroups } from "@/components/medcases/my-skills";

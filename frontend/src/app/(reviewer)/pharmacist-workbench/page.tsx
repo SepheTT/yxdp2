@@ -20,11 +20,20 @@ import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { listSkills, type SkillItem } from "@/lib/api";
 import {
-  batchJobStatistics, getBatchReportCount, getMedcaseImportProfile, listAgentGroups, listBatchJobs,
-  listBatchReports, listMedcases, listSkills, type AgentGroup, type BatchJob, type BatchReportRow,
-  type MedcaseRecord, type SkillItem,
-} from "@/lib/api";
+  batchJobStatistics,
+  getBatchReportCount,
+  getMedcaseImportProfile,
+  listAgentGroups,
+  listBatchJobs,
+  listBatchReports,
+  listMedcases,
+  type AgentGroup,
+  type BatchJob,
+  type BatchReportRow,
+  type MedcaseRecord,
+} from "@/lib/hospital-api";
 import { medcaseCode, visitTypeLabel } from "@/components/medcases/medcase-format";
 import { useAuth } from "@/lib/auth-context";
 import { createMedcaseImportApi, MED_EXT_API } from "@/lib/medcase-import";

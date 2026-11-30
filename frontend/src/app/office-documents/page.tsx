@@ -11,7 +11,8 @@ import {
 import type { ExplorerConfig } from '@brftech/filex-react';
 import { Main } from '@/components/layout/main';
 import { Button } from '@/components/ui/button';
-import { ApiRequestError, getFilexCredential } from '@/lib/api';
+import { ApiRequestError } from "@/lib/api";
+import { getFilexCredential } from "@/lib/hospital-api";
 import { useAuth } from '@/lib/auth-context';
 
 type FileManagerProps = ComponentProps<

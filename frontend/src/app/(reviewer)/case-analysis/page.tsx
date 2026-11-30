@@ -27,9 +27,17 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TableFrame } from "@/components/ui/table-frame";
 import {
-  createBatchJob, getAgentGroup, getBatchJob, isActiveBatchJob, listBatchJobItems, listMedcases,
-  type AgentGroup, type BatchJob, type BatchJobItem, type MedcaseRecord,
-} from "@/lib/api";
+  createBatchJob,
+  getAgentGroup,
+  getBatchJob,
+  isActiveBatchJob,
+  listBatchJobItems,
+  listMedcases,
+  type AgentGroup,
+  type BatchJob,
+  type BatchJobItem,
+  type MedcaseRecord,
+} from "@/lib/hospital-api";
 import { cn } from "@/lib/utils";
 
 const OUTPATIENT = 1;

@@ -1,8 +1,5 @@
-import {
-  listPatientRecordFacts,
-  type PatientRecordEncounter,
-  type PatientRecordFact,
-} from "./api";
+import { listPatientRecordFacts, type PatientRecordFact } from "./api";
+import type { PatientRecordEncounter } from "@/lib/hospital-api";
 
 /** Presentation-only facts for the workstation cards and patient rail. */
 export type PatientLabMetric = {

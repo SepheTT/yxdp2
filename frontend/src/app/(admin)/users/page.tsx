@@ -53,6 +53,37 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { KeyRound, Loader2, Pencil, Plus, Search, Users } from "lucide-react";
 import { toast } from "sonner";
 import { applyClinicalReviewerUserUpdate } from "@/lib/clinical-reviewer-update";
+import type { HospitalUserFields } from "@/lib/hospital-api";
+import { FilexBindingDialog } from "./filex-binding-dialog";
+
+/** 院内：用户列表与表单多出的病案导入外部用户 ID、办公文档绑定状态。 */
+type HospitalUserItem = UserItem & HospitalUserFields;
+type MedExtForm = { med_ext_id?: string | null };
+
+/** 空白视为解除绑定：编辑传 null，新建不传。 */
+function medExtValue(value: string | null | undefined, clearAs: null | undefined): string | null | undefined {
+  if (value === undefined) return undefined;
+  const trimmed = (value ?? "").trim();
+  return trimmed ? trimmed : clearAs;
+}
+
+function MedcaseBindingField({ id, value, onChange }: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <Label htmlFor={id}>病案导入外部用户 ID</Label>
+      <Input id={id} value={value} onChange={(event) => onChange(event.target.value)}
+        maxLength={40} autoComplete="off" spellCheck={false}
+        placeholder="例如 D100001" aria-describedby={`${id}-help`} />
+      <p id={`${id}-help`} className="text-xs text-muted-foreground">
+        此 ID 决定用户可查看的外部导入任务。清空并保存可解除绑定。
+      </p>
+    </div>
+  );
+}
 
 const ROLE_LABEL: Record<string, string> = {
   admin: "管理员",
@@ -101,7 +132,7 @@ function MetricCard({
 }
 
 export default function UsersPage(): JSX.Element {
-  const [data, setData] = useState<UserListResponse | null>(null);
+  const [data, setData] = useState<(Omit<UserListResponse, "items"> & { items: HospitalUserItem[] }) | null>(null);
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState("");
@@ -121,7 +152,7 @@ export default function UsersPage(): JSX.Element {
   // Create dialog
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [createForm, setCreateForm] = useState<CreateUserPayload>({
+  const [createForm, setCreateForm] = useState<CreateUserPayload & MedExtForm>({
     username: "",
     password: "",
     role: "member",
@@ -135,10 +166,12 @@ export default function UsersPage(): JSX.Element {
   // Edit dialog
   const [editOpen, setEditOpen] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [editUser, setEditUser] = useState<UserItem | null>(null);
-  const [editForm, setEditForm] = useState<UpdateUserPayload>({});
+  const [editUser, setEditUser] = useState<HospitalUserItem | null>(null);
+  const [editForm, setEditForm] = useState<UpdateUserPayload & MedExtForm>({});
   const [editClinicalReviewer, setEditClinicalReviewer] = useState(false);
   const [clinicalReviewerReason, setClinicalReviewerReason] = useState("");
+
+  const [bindingUser, setBindingUser] = useState<HospitalUserItem | null>(null);
 
   // Reset password dialog
   const [resetOpen, setResetOpen] = useState(false);
@@ -200,7 +233,7 @@ export default function UsersPage(): JSX.Element {
     }
     setCreating(true);
     try {
-      await createUser(createForm);
+      await createUser({ ...createForm, med_ext_id: medExtValue(createForm.med_ext_id, undefined) } as CreateUserPayload);
       toast.success("用户创建成功");
       setCreateOpen(false);
       setCreateForm({
@@ -221,7 +254,7 @@ export default function UsersPage(): JSX.Element {
     }
   }
 
-  function openEdit(user: UserItem): void {
+  function openEdit(user: HospitalUserItem): void {
     setEditUser(user);
     setEditForm({
       role: user.role,
@@ -259,7 +292,7 @@ export default function UsersPage(): JSX.Element {
     try {
       const updatedUser = await applyClinicalReviewerUserUpdate({
         userId: editUser.user_id,
-        updatePayload: { ...editForm, department: departments ? editForm.department : undefined },
+        updatePayload: { ...editForm, department: departments ? editForm.department : undefined, med_ext_id: medExtValue(editForm.med_ext_id, null) } as UpdateUserPayload,
         wasClinicalReviewer: editUser.is_clinical_reviewer,
         willBeClinicalReviewer: editClinicalReviewer,
         reason: clinicalReviewerReason.trim(),
@@ -414,6 +447,8 @@ export default function UsersPage(): JSX.Element {
                       <TableHead className="w-[120px]">部门</TableHead>
                       <TableHead className="w-[80px]">主管</TableHead>
                       <TableHead className="w-[100px]">临床审核职责</TableHead>
+                      <TableHead className="w-[160px]">病案导入绑定</TableHead>
+                      <TableHead className="w-[100px] whitespace-nowrap">文档管理</TableHead>
                       <TableHead className="w-[80px]">状态</TableHead>
                       <TableHead className="w-[180px]">创建时间</TableHead>
                       <TableHead className="w-[140px]">操作</TableHead>
@@ -456,6 +491,16 @@ export default function UsersPage(): JSX.Element {
                             <span className="text-muted-foreground">-</span>
                           )}
                         </TableCell>
+                        <TableCell className="max-w-40 truncate" title={user.med_ext_id ?? undefined}>
+                          {user.med_ext_id
+                            ? <span className="font-mono text-xs">{user.med_ext_id}</span>
+                            : <span className="text-muted-foreground">未绑定</span>}
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={user.has_filex_binding ? "success" : "secondary"} className="whitespace-nowrap">
+                            {user.has_filex_binding ? "已绑定" : "未绑定"}
+                          </Badge>
+                        </TableCell>
                         <TableCell>
                           <Badge className="whitespace-nowrap" variant={user.is_active ? "success" : "secondary"}>
                             {user.is_active ? "正常" : "停用"}
@@ -471,6 +516,9 @@ export default function UsersPage(): JSX.Element {
                             <Button variant="ghost" size="sm" onClick={() => openResetPassword(user)} title="重置密码">
                               <KeyRound className="h-4 w-4" aria-hidden="true" />
                               重置密码
+                            </Button>
+                            <Button variant="ghost" size="sm" onClick={() => setBindingUser(user)} aria-label={`${user.username} 的文档管理 Token`}>
+                              文档管理 Token
                             </Button>
                           </div>
                         </TableCell>
@@ -506,6 +554,17 @@ export default function UsersPage(): JSX.Element {
             </>
           )}
         </PageSectionCard>
+
+        {bindingUser ? (
+          <FilexBindingDialog
+            user={bindingUser}
+            onClose={() => setBindingUser(null)}
+            onSaved={(userId, bound) => setData((current) => current && ({
+              ...current,
+              items: current.items.map((item) => (item.user_id === userId ? { ...item, has_filex_binding: bound } : item)),
+            }))}
+          />
+        ) : null}
 
         {/* Create User Dialog */}
         <Dialog open={createOpen} onOpenChange={setCreateOpen}>
@@ -613,6 +672,8 @@ export default function UsersPage(): JSX.Element {
                   placeholder="可选"
                 />
               </div>
+              <MedcaseBindingField id="create-med-ext-id" value={createForm.med_ext_id ?? ""}
+                onChange={(value) => setCreateForm((form) => ({ ...form, med_ext_id: value }))} />
               <div className="space-y-2">
                 <Label htmlFor="create-department">部门</Label>
                 <Select
@@ -765,6 +826,8 @@ export default function UsersPage(): JSX.Element {
                   }
                 />
               </div>
+              <MedcaseBindingField id="edit-med-ext-id" value={editForm.med_ext_id ?? editUser?.med_ext_id ?? ""}
+                onChange={(value) => setEditForm((form) => ({ ...form, med_ext_id: value }))} />
               <div className="space-y-2">
                 <Label htmlFor="edit-department">部门</Label>
                 <Select

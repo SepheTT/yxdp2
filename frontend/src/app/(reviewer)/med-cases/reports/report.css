@@ -25,13 +25,13 @@
   box-shadow: -1px 0 0 var(--border, #e5e5e5), -4px 0 8px -6px rgba(27, 42, 74, 0.35);
 }
 
-/* 报告正文（Streamdown 渲染）：正文略小、行距放宽，章节标题收成报告小标题。 */
+/* 报告正文（主线 MarkdownRenderer 渲染，按元素选择）：正文略小、行距放宽，章节标题收成报告小标题。 */
 .report-sheet {
   font-size: 13.5px;
   line-height: 1.8;
 }
-.report-sheet [data-streamdown="heading-1"],
-.report-sheet [data-streamdown="heading-2"] {
+.report-sheet h1,
+.report-sheet h2 {
   margin: 1.35rem 0 0.55rem;
   padding-bottom: 0.4rem;
   border-bottom: 1px solid var(--border, #e5e5e5);
@@ -39,20 +39,18 @@
   font-weight: 600;
   line-height: 1.6;
 }
-.report-sheet [data-streamdown="heading-3"],
-.report-sheet [data-streamdown="heading-4"] {
+.report-sheet h3,
+.report-sheet h4 {
   margin: 1rem 0 0.4rem;
   font-size: 14px;
   font-weight: 600;
 }
-.report-sheet [data-streamdown="heading-1"]:first-child,
-.report-sheet [data-streamdown="heading-2"]:first-child {
+.report-sheet h1:first-child,
+.report-sheet h2:first-child {
   margin-top: 0;
 }
-.report-sheet [data-streamdown="table-wrapper"] {
-  margin: 0.55rem 0 1rem;
-}
 .report-sheet table {
+  margin: 0.55rem 0 1rem;
   font-size: 12.5px;
 }
 .report-sheet thead th {

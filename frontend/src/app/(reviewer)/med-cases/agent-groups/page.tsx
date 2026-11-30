@@ -33,9 +33,14 @@ import { TableFrame } from "@/components/ui/table-frame";
 import { Textarea } from "@/components/ui/textarea";
 import { loadMySkills, type SkillOption } from "@/components/medcases/my-skills";
 import {
-  deleteAgentGroup, getAgentGroup, listAgentGroups, moveAgentGroup, saveAgentGroup,
-  type AgentGroup, type AgentGroupInput,
-} from "@/lib/api";
+  deleteAgentGroup,
+  getAgentGroup,
+  listAgentGroups,
+  moveAgentGroup,
+  saveAgentGroup,
+  type AgentGroup,
+  type AgentGroupInput,
+} from "@/lib/hospital-api";
 import { cn } from "@/lib/utils";
 
 const ENABLED = 1;

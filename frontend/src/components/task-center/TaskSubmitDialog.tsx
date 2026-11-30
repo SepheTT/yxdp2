@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { submitOrgTaskArtifact } from "@/lib/api";
+import { submitOrgTaskArtifact } from "@/lib/hospital-api";
 
 type Props = {
   open: boolean; onOpenChange: (open: boolean) => void;

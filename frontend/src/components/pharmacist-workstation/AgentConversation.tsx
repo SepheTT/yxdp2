@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { ChevronDown, ChevronRight, Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { ApiRequestError, getSkillRunConfigV2, getUnifiedSkillRunDetail, getUnifiedSkillRunProgress, uploadCaseFiles, type SkillItem, type SkillRunConfigV2, type SkillRunProgressEvent } from "@/lib/api";
+import type { PatientRecordEncounter } from "@/lib/hospital-api";
 import {
-  ApiRequestError, createSkillConversationTurn, getSkillRunConfigV2, getUnifiedSkillRunDetail,
-  getUnifiedSkillRunProgress, listSkillConversationTurns, saveSkillRunReport, streamSkillRunProgress,
-  uploadCaseFiles,
-  type PatientRecordEncounter, type SkillItem, type SkillRunConfigV2, type SkillRunProgressEvent,
-} from "@/lib/api";
+  createSkillConversationTurn,
+  listSkillConversationTurns,
+  saveSkillRunReport,
+  streamSkillRunProgress,
+} from "@/lib/hospital-api";
 import { prepareRecordInputs, refreshNotice } from "@/lib/patient-record-refresh";
 import { isTerminalSkillRunStatus, getSkillRunStatusMeta } from "@/components/skill-run/skillRunStatus";
 import { decisionUserFields, RunValueInput } from "@/components/skill-run/GeneralInputFields";
@@ -86,7 +88,8 @@ function stepStatus(event: SkillRunProgressEvent): ExecutionStatus {
   const status = event.status;
   if (status === "done" || status === "success" || status === "succeeded") return "success";
   if (status === "failed" || status === "error") {
-    return event.event_type === "tool_call_failed" ? "warning" : "failed";
+    // 主线时间线没有 warning 状态；工具调用失败按“降级”显示（黄色），不按失败红叉。
+    return event.event_type === "tool_call_failed" ? "degraded" : "failed";
   }
   if (status === "cancelled" || status === "cancel_requested") return "cancelled";
   if (status === "blocked") return "degraded";
@@ -628,7 +631,9 @@ export function AgentConversation({ skill, patient, canWrite, patientReady, onFi
       </details> : null}
       <div className="-mx-4 md:-mx-6">
         <ChatInputArea
-          showEntryMenus={false}
+          // 主线输入框没有 showEntryMenus；documentMode 恰好只隐藏“添加/能力”入口，提示语用同一句。
+          documentMode
+          documentInputPlaceholder={active ? "正在回答，请稍候…" : `向${skill.skill_name}提问`}
           input={composer}
           onInputChange={(event) => setComposer(event.target.value)}
           onSubmit={(event) => { event.preventDefault(); void submit(); }}

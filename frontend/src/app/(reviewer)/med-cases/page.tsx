@@ -89,8 +89,8 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { TableFrame } from '@/components/ui/table-frame';
+import { BATCH_OBJECT_MAX } from "@/lib/api";
 import {
-  BATCH_OBJECT_MAX,
   deleteMedcase,
   getMedcaseWorkspace,
   listMedcases,
@@ -99,7 +99,7 @@ import {
   type MedcaseAutoRead,
   type MedcaseBatchReadItem,
   type MedcaseRecord,
-} from '@/lib/api';
+} from "@/lib/hospital-api";
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/lib/auth-context';
 

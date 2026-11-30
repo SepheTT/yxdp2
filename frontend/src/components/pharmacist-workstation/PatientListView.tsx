@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, FileText, RefreshCw, Search } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { PatientRecordEncounter } from "@/lib/api";
+import type { PatientRecordEncounter } from "@/lib/hospital-api";
 import { BATCH_OBJECT_MAX } from "@/lib/api";
 import { patientReadBadge } from "@/components/medcases/medcase-format";
 import { patientRecordDisplay } from "@/lib/patient-records";

@@ -3,14 +3,8 @@
 import Link from "next/link";
 import { FileText } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import {
-  getPatientRecordDirectory,
-  listPatientRecordFacts,
-  type PatientRecordDimension,
-  type PatientRecordDirectory,
-  type PatientRecordEncounter,
-  type PatientRecordFact,
-} from "@/lib/api";
+import { getPatientRecordDirectory, listPatientRecordFacts, type PatientRecordDimension, type PatientRecordDirectory, type PatientRecordFact } from "@/lib/api";
+import type { PatientRecordEncounter } from "@/lib/hospital-api";
 import { patientRecordError } from "@/lib/patient-records";
 import { factText } from "@/lib/pharmacist-workstation-summary";
 import { groupOrdersByStartDate, ORDER_GROUP_PAGE_SIZE, orderTimeText } from "@/lib/medication-order-groups";

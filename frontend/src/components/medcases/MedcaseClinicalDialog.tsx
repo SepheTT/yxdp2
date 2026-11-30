@@ -7,9 +7,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { TableFrame } from "@/components/ui/table-frame";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  getMedcaseDetail, listMedcaseClinicalDetails,
-  type MedcaseClinicalItem, type MedcaseClinicalPage, type MedcaseClinicalTab, type MedcaseRecord,
-} from "@/lib/api";
+  getMedcaseDetail,
+  listMedcaseClinicalDetails,
+  type MedcaseClinicalItem,
+  type MedcaseClinicalPage,
+  type MedcaseClinicalTab,
+  type MedcaseRecord,
+} from "@/lib/hospital-api";
 import { groupOrdersByStartDate, ORDER_GROUP_PAGE_SIZE, orderTimeText } from "@/lib/medication-order-groups";
 import { groupCourseItems } from "./course-groups";
 import { medcaseCode } from "./medcase-format";

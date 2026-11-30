@@ -9,6 +9,7 @@ import { toast } from "sonner";
 
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { Card, CardContent } from "@/components/ui/card";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
 import {
@@ -47,7 +48,7 @@ import {
   listPharmacyReports,
   listPharmacyRooms,
   uploadPharmacyReportFiles,
-} from "@/lib/api";
+} from "@/lib/hospital-api";
 
 function formatTime(value: string): string {
   if (!value) return "—";
@@ -189,9 +190,9 @@ export default function PharmacyExpiryAnalysisPage() {
           </div>
         </PageSectionCard>
 
-        <PageSectionCard title="报表列表" hideHeader>
+        <Card className="gap-0 overflow-hidden"><CardContent className="px-0">
           {loading ? (
-            <SectionSkeleton rows={5} variant="table" label="正在加载报表列表" />
+            <div role="status" aria-label="正在加载报表列表" aria-busy="true"><SectionSkeleton rows={5} variant="table" /></div>
           ) : reports.length === 0 ? (
             <div className="p-6 text-center text-muted-foreground">暂无报表，点击“新建报表”开始</div>
           ) : (
@@ -237,7 +238,7 @@ export default function PharmacyExpiryAnalysisPage() {
               </Table>
             </TableFrame>
           )}
-        </PageSectionCard>
+        </CardContent></Card>
 
         <Dialog open={createOpen} onOpenChange={(next) => { if (!saving) setCreateOpen(next); }}>
           <DialogContent className="max-w-3xl">

@@ -26,10 +26,19 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TableFrame } from "@/components/ui/table-frame";
 import {
-  BATCH_JOB_STATUSES, batchJobStatistics, controlBatchJob, getBatchJob, getBatchJobPatientReport, isActiveBatchJob,
-  listBatchJobItems, listBatchJobPatients, listBatchJobs,
-  type BatchJob, type BatchJobItem, type BatchJobPatient,
-} from "@/lib/api";
+  BATCH_JOB_STATUSES,
+  batchJobStatistics,
+  controlBatchJob,
+  getBatchJob,
+  getBatchJobPatientReport,
+  isActiveBatchJob,
+  listBatchJobItems,
+  listBatchJobPatients,
+  listBatchJobs,
+  type BatchJob,
+  type BatchJobItem,
+  type BatchJobPatient,
+} from "@/lib/hospital-api";
 import { cn } from "@/lib/utils";
 
 const POLL_MS = 3000;

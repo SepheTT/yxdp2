@@ -7,7 +7,7 @@ import {
   TASK_ASSIGNEE_STATUS_LABELS,
   TASK_REVIEW_STATUS_LABELS,
   TASK_STATUS_LABELS,
-} from "@/lib/api";
+} from "@/lib/hospital-api";
 
 const STATUS_STYLES: Record<string, string> = {
   pending: "bg-amber-50 text-amber-700 border-amber-200",

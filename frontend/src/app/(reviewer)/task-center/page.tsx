@@ -20,8 +20,14 @@ import { DataTablePagination } from "@/components/ui/data-table-pagination";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  fetchTaskStats, formatTaskDueDate, listOrgTasks, TASK_STATUS_TABS, type TaskRow, type TaskScope, type TaskStats,
-} from "@/lib/api";
+  fetchTaskStats,
+  formatTaskDueDate,
+  listOrgTasks,
+  TASK_STATUS_TABS,
+  type TaskRow,
+  type TaskScope,
+  type TaskStats,
+} from "@/lib/hospital-api";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 10;

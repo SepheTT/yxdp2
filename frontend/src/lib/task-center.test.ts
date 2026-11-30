@@ -9,7 +9,7 @@ import {
   TASK_STATUS_TABS,
   formatTaskDueDate,
   taskDueInputToISO,
-} from "./api";
+} from "@/lib/hospital-api";
 
 test("datetime-local 按东八区换算成带时区的 ISO", () => {
   assert.equal(taskDueInputToISO("2026-09-30T18:00"), "2026-09-30T10:00:00.000Z");

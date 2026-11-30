@@ -6,7 +6,7 @@ import { toast } from "sonner";
 
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
-import { PageSectionCard } from "@/components/shared/PageSectionCard";
+import { Card, CardContent } from "@/components/ui/card";
 import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,7 +36,7 @@ import {
   listPharmacyResponsibleUsers,
   listPharmacyRooms,
   updatePharmacyRoom,
-} from "@/lib/api";
+} from "@/lib/hospital-api";
 
 type RoomForm = {
   name: string;
@@ -148,9 +148,9 @@ export default function PharmacyRoomsPage() {
           </Button>
         </div>
 
-        <PageSectionCard hideHeader title="药房列表">
+        <Card className="gap-0 overflow-hidden"><CardContent className="px-0">
           {loading ? (
-            <SectionSkeleton rows={5} variant="table" label="正在加载药房列表" />
+            <div role="status" aria-label="正在加载药房列表" aria-busy="true"><SectionSkeleton rows={5} variant="table" /></div>
           ) : rooms.length === 0 ? (
             <div className="p-6 text-center text-muted-foreground">暂无药房，请先新建药房</div>
           ) : (
@@ -197,7 +197,7 @@ export default function PharmacyRoomsPage() {
               </Table>
             </TableFrame>
           )}
-        </PageSectionCard>
+        </CardContent></Card>
 
         <Dialog open={createOpen} onOpenChange={setCreateOpen}>
           <DialogContent>

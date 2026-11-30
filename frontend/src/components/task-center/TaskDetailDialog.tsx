@@ -15,9 +15,14 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  acceptOrgTask, cancelOrgTask, formatTaskDueDate, getOrgTask, reviewOrgTaskSubmission,
-  TASK_STATUS_LABELS, type TaskDetail,
-} from "@/lib/api";
+  acceptOrgTask,
+  cancelOrgTask,
+  formatTaskDueDate,
+  getOrgTask,
+  reviewOrgTaskSubmission,
+  TASK_STATUS_LABELS,
+  type TaskDetail,
+} from "@/lib/hospital-api";
 
 import { ReviewStatusBadge, TaskProgressBar, TaskStatusBadge } from "./TaskStatusBadge";
 import { TaskSubmitDialog } from "./TaskSubmitDialog";

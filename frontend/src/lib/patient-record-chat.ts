@@ -50,6 +50,7 @@ export type PatientRecordBinding = {
   source_kind?:string;source_metadata?:{read_at?:string;notice?:string}; unbound?:boolean; binding_id:string; encounter_id:string; version_id:string; revision:number; upload_sequence:number; status:string;
   identifiers:{identifier_type:string;raw_value:string}[]; encounter_time?:string;
   hospital?:string|null; source?:string|null;
+  medcase_id?: string | null;
   latest_version_id:string; latest_upload_sequence:number; latest_readable:boolean; latest_status:string;
 };
 export type PatientRecordMessage = {message_id:string;role:string;content:string;result?:PatientRecordResult|null};
@@ -61,11 +62,11 @@ async function api<T>(path:string, init?:RequestInit):Promise<T> {
 export const getPatientRecordSource=(session:string,source:string)=>api<PatientRecordSource>(`sessions/${session}/patient-record/sources/${encodeURIComponent(source)}`);
 export const getPatientRecordBinding=(session:string)=>api<PatientRecordBinding>(`sessions/${session}/patient-record`);
 export const getPatientRecordMessages=(session:string)=>api<{items:PatientRecordMessage[]}>(`sessions/${session}/patient-record/messages`);
-export const bindPatientRecord=(session:string,encounter:string,version:string,revision=0)=>api<PatientRecordBinding>(`sessions/${session}/patient-record`,{method:'PUT',body:JSON.stringify({encounter_id:encounter,version_id:version,revision})});
+export const bindPatientRecord=(session:string,encounter:string,version:string,revision=0,medcaseId?:string)=>api<PatientRecordBinding>(`sessions/${session}/patient-record`,{method:'PUT',body:JSON.stringify({encounter_id:encounter,version_id:version,revision,...(medcaseId?{medcase_id:medcaseId}:{})})});
 export const unbindPatientRecord=(session:string,revision:number)=>api(`sessions/${session}/patient-record?revision=${revision}`,{method:'DELETE'});
-export async function newPatientRecordChat(encounter:string,version:string) {
+export async function newPatientRecordChat(encounter:string,version:string,medcaseId?:string) {
   const session=await createChatSession({session_type:'patient_record'});
-  await bindPatientRecord(session.session_id,encounter,version);
+  await bindPatientRecord(session.session_id,encounter,version,0,medcaseId);
   return session.session_id;
 }
 export function parsePatientRecordStream(text:string):{message_id:string;content:string;result:PatientRecordResult} {

@@ -12,7 +12,7 @@ for (const [key, value] of Object.entries({
   HTMLElement: dom.window.HTMLElement, Element: dom.window.Element, Node: dom.window.Node,
   NodeFilter: dom.window.NodeFilter, DocumentFragment: dom.window.DocumentFragment,
   MutationObserver: dom.window.MutationObserver, Event: dom.window.Event, CustomEvent: dom.window.CustomEvent,
-  FocusEvent: dom.window.FocusEvent, PointerEvent: dom.window.MouseEvent,
+  FocusEvent: dom.window.FocusEvent, PointerEvent: dom.window.MouseEvent, HTMLInputElement: dom.window.HTMLInputElement,
   getComputedStyle: dom.window.getComputedStyle.bind(dom.window), React,
 })) Object.defineProperty(globalThis, key, { value, configurable: true });
 Object.assign(globalThis, {
@@ -44,7 +44,7 @@ const progress = [
     source_label: "日常病程记录", type_label: "病程记录", fields: { name: "日常病程记录", preview: "病程内容二" } },
 ];
 const asked: string[] = [];
-const apiPath = require.resolve("@/lib/api");
+const apiPath = require.resolve("@/lib/hospital-api");
 require.cache[apiPath] = { id: apiPath, filename: apiPath, loaded: true, exports: {
   listMedcaseClinicalDetails: async (_id: string, _tab: string, filter: string) => {
     asked.push(filter);

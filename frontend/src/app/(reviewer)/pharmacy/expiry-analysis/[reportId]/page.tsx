@@ -9,6 +9,7 @@ import { toast } from "sonner";
 
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { Card, CardContent } from "@/components/ui/card";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
 import {
@@ -36,7 +37,7 @@ import {
   getPharmacyReport,
   listPharmacyRooms,
   uploadPharmacyReportFiles,
-} from "@/lib/api";
+} from "@/lib/hospital-api";
 import { TableFrame } from "@/components/ui/table-frame";
 
 const LEVEL_VARIANT: Record<string, "danger" | "warning" | "info" | "success"> = {
@@ -152,7 +153,7 @@ export default function PharmacyExpiryReportPage() {
     return (
       <>
         <Header />
-        <Main><SectionSkeleton rows={8} variant="table" label="正在加载报表" /></Main>
+        <Main><div role="status" aria-label="正在加载报表" aria-busy="true"><SectionSkeleton rows={8} variant="table" /></div></Main>
       </>
     );
   }
@@ -162,14 +163,14 @@ export default function PharmacyExpiryReportPage() {
       <>
         <Header />
         <Main>
-          <PageSectionCard title="报表" hideHeader>
+          <Card className="gap-0 overflow-hidden"><CardContent className="px-0">
             <div className="space-y-3 p-6 text-center">
               <p className="text-muted-foreground">{error || "报表不存在"}</p>
               <Button asChild variant="outline">
                 <Link href="/pharmacy/expiry-analysis">返回报表列表</Link>
               </Button>
             </div>
-          </PageSectionCard>
+          </CardContent></Card>
         </Main>
       </>
     );
