@@ -10,18 +10,38 @@ from app.services.authoring_workspace_core import IdentificationQuestion
 from app.services.skill_reference_scope_service import digest
 
 
+def _record_chain_answer(ws, answer):
+    asked = ws.get('identification') or {}
+    answers = ws.get('chain_answers') or []
+    if (not asked or asked.get('key') == 'workflow-unsupported'
+            or not (asked.get('answer_separately') or answers)
+            or not isinstance(answer, str) or not answer.strip() or len(answer) > 4000 or '\x00' in answer):
+        raise forms.AuthoringFormError('workspace_action_unavailable', 409)
+    entry = dict(question=asked['question'], answer=answer.strip())
+    if not answers or answers[-1] != entry:
+        ws['chain_answers'] = [*answers, entry]
+
+
 def _identify(conn, row, ws, *, user_id, is_admin):
     from app.services.authoring_form_describe_service import draft_form_from_text
 
     form = forms.parse_form(row['form_json'])
     text = form.authoring_entry.original_text
-    suggestion = draft_form_from_text(conn, text=text, user_id=user_id, workspace=True)
-    # Let adapters distinguish clarifying context from new requirements in the answer.
-    asked = ws.get('identification') or ws.get('clarification') or {}
-    answer_from = asked.get('answers_from')
-    if (isinstance(answer_from, int) and 0 < answer_from < len(text)
-            and digest(text[:answer_from]) == asked.get('asked_digest_from')):
-        suggestion = {**suggestion, 'clarification_answer_start': answer_from}
+    asked = ws.get('identification') or {}
+    answers = ws.get('chain_answers') or []
+    chain_question = bool(asked.get('answer_separately') or answers)
+    suggestion = draft_form_from_text(conn, text=text, user_id=user_id, workspace=True,
+                                     **({'clarification_answers': answers} if answers else {}))
+    if answers:
+        suggestion = {**suggestion, 'clarification_answers': answers}
+    if asked.get('key') == 'chain-steps' and asked.get('source_quotes'):
+        suggestion = {**suggestion, 'prior_unassigned_quotes': asked['source_quotes']}
+    if suggestion.get('fallback') and chain_question:
+        ws['identification'] = dict(key=asked.get('key', 'chain-steps'),
+            question=asked.get('question') or '请补充每一步要做什么。', entry_hint='workflow',
+            source_quotes=asked.get('source_quotes', []),
+            **(dict(answer_separately=True) if asked.get('key') != 'workflow-unsupported' else {}))
+        return None, None
     candidates, questions = [], []
     # An author's explicit route choice (e.g. 改做批量) limits identification to the adapters that declare it.
     route = form.authoring_entry.route
@@ -36,7 +56,6 @@ def _identify(conn, row, ws, *, user_id, is_admin):
         key, adapter, (form, fields) = candidates[0]
         adapter.check_entry(is_admin=is_admin)
         ws.pop('identification', None)
-        ws.pop('clarification', None)
         if ws.get('materials'):
             ws['materials'] = {slot: value for slot, value in ws['materials'].items() if value['adapter_key'] == key}
         ws.update(fields, adapter_key=key)
@@ -47,13 +66,12 @@ def _identify(conn, row, ws, *, user_id, is_admin):
                     'understand-work', _understand_question(suggestion, (ws.get('identification') or {}).get('question')),
                     tuple(intent.get('source_quotes') or ()),
                     'workflow' if suggestion.get('batch_plan') or suggestion.get('multi_step') else None))
-    # Remember where this round's description ended; later rounds keep the first answer's start.
-    keep = (isinstance(answer_from, int) and 0 < answer_from <= len(text)
-            and digest(text[:answer_from]) == asked.get('asked_digest_from'))
-    start = answer_from if keep else len(text)
+    chain_question = chain_question or (suggestion.get('multi_step') and not suggestion.get('batch_plan')
+                                        and (suggestion.get('material_organization') or {}).get('kind') != 'document_parts')
     ws['identification'] = dict(key=question.key, question=question.question,
-                                source_quotes=list(question.source_quotes), entry_hint=question.entry_hint,
-                                answers_from=start, asked_digest_from=digest(text[:start]))
+                                source_quotes=list(question.source_quotes),
+                                entry_hint='workflow' if chain_question else question.entry_hint,
+                                **(dict(answer_separately=True) if chain_question and question.key != 'workflow-unsupported' else {}))
     return None, None
 
 
@@ -86,6 +104,11 @@ def _action_available(ws, adapter, action):
     if adapter is None:
         return ws['adapter_key'] is None and action == 'identify'
     return action in getattr(adapter, 'ACTIONS', ())
+
+
+def _check_capacity(ws):
+    if len(json.dumps(ws, ensure_ascii=False).encode()) > 16 * 1024 * 1024:
+        raise forms.AuthoringFormError('workspace_capacity_exceeded', 422)
 
 
 def execute_action(conn, *, root_id, action, request_id, expected_workspace_revision, base, payload,
@@ -123,16 +146,24 @@ def execute_action(conn, *, root_id, action, request_id, expected_workspace_revi
             result = adapter.replay_action(conn, row, ws, action, payload, user_id=user_id, is_admin=is_admin)
         return dict(draft=forms.get_form(conn, form_draft_id=root_id, user_id=user_id, is_admin=is_admin), result=result)
     workspace._expect(ws, expected_workspace_revision)
-    if not _action_available(ws, adapter, action) or (adapter is None and (base is not None or payload)):
+    invalid_identify = adapter is None and (base is not None or (
+        payload and (set(payload) != {'answer'} or not isinstance(payload['answer'], str))))
+    if not _action_available(ws, adapter, action) or invalid_identify:
         raise forms.AuthoringFormError('workspace_action_unavailable', 409)
     if base and (ws['current'] or base) != base:
         raise forms.AuthoringFormError('workspace_attempt_invalid', 409)
     now = datetime.now(timezone.utc)
     if previous and datetime.fromisoformat(previous['expires_at']) > now:
         raise forms.AuthoringFormError('workspace_action_pending', 409)
+    answer = payload.get('answer') if adapter is None else None
+    if answer is not None:
+        _record_chain_answer(ws, answer)
     token = str(uuid4())
     reservation = dict(request_hash=request_hash, token=token, expires_at=(now + timedelta(minutes=10)).isoformat())
     receipts[request_id] = reservation
+    if answer is not None:
+        _check_capacity(ws)
+    # Keep the author's input even when route resolution fails before the model runs.
     workspace._write(conn, row, ws)
     conn.commit()
     try:
@@ -143,7 +174,8 @@ def execute_action(conn, *, root_id, action, request_id, expected_workspace_revi
             form, result = _identify(conn, row, ws, user_id=user_id, is_admin=is_admin)
         live, saved, _ = workspace._owned(conn, root_id, user_id, lock=True)
         workspace._expect(saved, expected_workspace_revision)
-        if saved['action_receipts'].get(request_id) != reservation or live['form_json'] != row['form_json']:
+        if (saved['action_receipts'].get(request_id) != reservation or live['form_json'] != row['form_json']
+                or saved.get('chain_answers') != ws.get('chain_answers')):
             raise forms.AuthoringFormError('workspace_action_changed', 409)
         validate = getattr(adapter, 'validate_action', None)
         if validate:
@@ -152,8 +184,7 @@ def execute_action(conn, *, root_id, action, request_id, expected_workspace_revi
         ws['action_receipts'] = saved['action_receipts']
         ws['action_receipts'][request_id] = dict(request_hash=request_hash, complete=True, revision=revision)
         ws.update(workspace_revision=revision, active_attempt_key=None)
-        if len(json.dumps(ws, ensure_ascii=False).encode()) > 16 * 1024 * 1024:
-            raise forms.AuthoringFormError('workspace_capacity_exceeded', 422)
+        _check_capacity(ws)
         if form is not None:
             forms.validate_file_references(conn, form, user_id=user_id, is_admin=is_admin)
         workspace._write(conn, live, ws, form=form)

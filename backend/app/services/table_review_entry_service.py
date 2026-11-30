@@ -38,14 +38,20 @@ def require_workflow(conn, skill_id, version_id, user_id, is_admin, *, allow_dra
     return target
 
 
-def file_path(conn, file_id, user_id, is_admin):
-    return file_path_and_name(conn, file_id, user_id, is_admin)[0]
+def file_path(conn, file_id, user_id, is_admin, *, verify_content=False):
+    return file_path_and_name(conn, file_id, user_id, is_admin, verify_content=verify_content)[0]
 
 
-def file_path_and_name(conn, file_id, user_id, is_admin):
+def file_path_and_name(conn, file_id, user_id, is_admin, *, verify_content=False):
     from app.services.general_task_service import _resolve_runtime_files
     row = _resolve_runtime_files(conn, [file_id], user_id=user_id, is_admin=is_admin)[0]
-    return require_local_path(row), str(row.get('original_name') or '')
+    path = require_local_path(row)
+    if verify_content:
+        from app.services.patient_record_processing import file_hash
+
+        if file_hash(path) != row['file_sha256']:
+            raise ValueError('table_file_hash_changed')
+    return path, str(row.get('original_name') or '')
 
 
 def inspect_table(path, sheet=None, *, generic=True, confirmed_header_rows=None, source_bytes=None,

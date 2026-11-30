@@ -274,7 +274,8 @@ def _fallback(text: str, output: dict | None, reason: str) -> dict:
     return _result(output, {key: text if key == 'purpose' else '' for key in SECTION_KEYS}, fallback_reason=reason, original_text=text)
 
 
-def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None, workspace=False) -> dict:
+def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None, workspace=False,
+                         clarification_answers=()) -> dict:
     if '\x00' in text:
         raise AuthoringFormError('form_text_invalid_character')
     if not text.strip():
@@ -295,6 +296,9 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None, work
     source = dict(source_kind='sandbox', source_id=f'general_authoring:form_describe_{uuid4().hex}', user_id=user_id)
     if workspace:
         from app.services.authoring_light import _DRAFT_INSTRUCTION, project_draft
+        if clarification_answers:
+            context['clarification_answers'] = [
+                dict(question=entry['question'], answer=entry['answer']) for entry in clarification_answers]
         context['instruction'] += (
             '作者明确每次提供一份材料并阅读整份，再按项目整理或列表交付时，'
             'processing=material、multi_step=false，material_input 分别填写每次提供和整份处理的逐字原话。'
@@ -307,12 +311,21 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None, work
             'quote逐字复制原话中证明这种组织方式的唯一连续片段，无法定位就留空。'
             '先后描述文章的内部顺序、明确说无需汇总或附了参考文件，不据此判断需要独立执行步骤、逐份或逐段处理。'
             '作者明确要求先完成一步并交出中间结果、下一步再拿这份结果去做另一件事时，这是先后串联：'
-            'multi_step=true，并且必须同时填写step_chain.steps，按先后逐字复制每一步的完整原话（每步一段、互不重叠、按原文顺序）；'
+            '设multi_step=true，结合user_text与全部clarification_answers起草2至4步。'
+            'step_chain.steps按执行顺序填写，每步用text写清输入、动作和交付，可以改写原话。'
+            '每步source为private；第一步input为main_file且只读一份主资料，后续input为previous_result且只接上一步的结果。'
+            '作者指定后一步只用上一步结果的一部分时，把这个限制写在后一步的text里。'
+            '原话或回答中每个明确交付和动作都要安排到某步，无法安排的原句逐字放到step_chain.unassigned_quotes供作者确认。'
+            '有可确认的步骤时，直接给出草案和未安排的原句，无需追问归属。'
+            '仅在缺少信息无法起草时，将步骤留空，在step_chain.clarification_question问一个具体问题。'
             'task_intent按最终交付填写。前面“先检查再另写一篇填clarify”的规则在新创建助手里由step_chain承接，不再改填clarify。'
             '同一篇文章的段落顺序、一句话里的几个动作、只是“先看再写”的写作过程都不是串联，step_chain留空。'
             '作者要求把已发布技能作为串联的一步时，设multi_step=true，填写step_chain.unsupported_reason：'
             '目前串联只支持在这里新写的步骤。已发布技能可在表格批量或病历批量里逐份调用。'
-            '串联里有发消息、写回外部系统、嵌套调用别的流程、按条件走不同分支时，在step_chain.unsupported_reason用普通话写明哪一项做不到，不要删掉该要求。'
+            '只有作者要求实际执行超出能力范围的动作时才给提示。起草可执行的步骤，'
+            '在step_chain.unsupported_reason用普通话说明不能实际完成的那一项。'
+            '串联只读一份主资料并按固定顺序产出文字，不能对外发送、写回、调用别的流程或走条件分支。'
+            '摘录或撰写提到这些动作的文字属于正常要求。'
             '一次住院逐项检查时，在 check_suggestions 附同次理解的候选，按下面的整理要求。'
             '先计算并合成分段时，只在 preparations 摘出逐字原话，按范围 scope、时间 time、'
             '合段 group、剂量 dose、对照 comparison、缺信息 missing 分别摘录。不要编写运算或选择字段。'

@@ -14,7 +14,7 @@ from uuid import uuid4
 
 from openpyxl import Workbook, load_workbook
 
-from app.core.database import fetch_one, utc_now_iso
+from app.core.database import fetch_one, loads_json, utc_now_iso
 from app.mcp import tools as mcp_tools
 from app.mcp.identity import McpIdentity
 from app.services import authoring_form_service as forms
@@ -49,6 +49,78 @@ def check_report(text):
 
 
 class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
+    def test_record_batch_http_opens_each_child_with_its_own_record_tools_and_limits(self):
+        with self.connection() as conn:
+            step = self.workflow_record_step(conn)
+            material = self.workflow_material(conn, materials.RECORDS)
+            conn.commit()
+        client = self.client()
+        created = client.post('/api/v1/general-authoring/forms/workspaces', json=dict(create_request_id=str(uuid4()),
+            form=dict(name='逐份登记检查', authoring_entry=dict(original_text='逐份核对登记内容，再汇总检查覆盖。'))))
+        self.assertEqual(created.status_code, 200, created.text)
+        draft = created.json()['data']
+        path = '/api/v1/general-authoring/forms/' + draft['form_draft_id']
+
+        def action(name, payload):
+            nonlocal draft
+            response = client.post(path + '/workspace/actions', json=dict(action=name, request_id=str(uuid4()),
+                expected_workspace_revision=draft['workspace']['workspace_revision'], payload=payload))
+            self.assertEqual(response.status_code, 200, response.text)
+            data = response.json()['data']
+            draft = data['draft']
+            return data['result']
+
+        def recognize(**kwargs):
+            return kwargs['output_model'].model_validate(dict(name='逐份登记检查', processing='encounter', multi_step=True,
+                batch_plan=dict(object_kind='encounter', child_query='逐份核对登记内容',
+                                summary_requirement='汇总检查覆盖。'))).model_dump(), {}
+
+        with patch('app.services.authoring_form_describe_service.LLMClient') as model:
+            model.return_value.call_structured_exact.side_effect = recognize
+            action('identify', {})
+        action('confirm_workflow_requirements', step)
+        inspected = action('inspect_workflow_material', material)
+        action('confirm_workflow_material', dict(material, slot='primary', selection_digest=inspected['selection_digest']))
+
+        first_tools = {}
+
+        def respond(messages, tool_schemas, *, source_context, **kwargs):
+            tools = {tool['function']['name'] for tool in tool_schemas}
+            first_tools.setdefault(source_context['general_run_id'], tools)
+            if 'finish_findings' in tools:
+                return {'content': '', 'tool_calls': [{'id': 'finish', 'type': 'function',
+                    'function': {'name': 'finish_findings', 'arguments': '{}'}}]}
+            return {'content': '合成检查结论', 'tool_calls': None}
+
+        from app.services import record_per_object_fanout as fanout
+        from app.services import skill_run_service as streaming
+        from app.services import general_workflow_v2_runtime as runtime
+        model_route = SimpleNamespace(model_name='synthetic-approved-runtime', model_id='offline',
+                                      config_version=1, model_capacity=CAPACITY)
+        with (patch('app.services.patient_record_models.resolve_skill_run_model', return_value=model_route),
+              patch.object(streaming, 'get_conn', self.connection), patch.object(fanout, 'get_conn', self.connection),
+              patch.object(runtime, '_default_conn_factory', self.connection),
+              patch.object(tasks, 'get_conn', self.connection), patch('app.core.database.get_conn', self.connection),
+              patch.object(tasks, '_call_llm_with_tools', side_effect=respond),
+              patch.object(tasks, '_call_llm_raw', return_value='合成检查结论'),
+              client.stream('POST', path + '/workspace/runs', json=dict(request_key=str(uuid4()), purpose='initial',
+                expected_workspace_revision=draft['workspace']['workspace_revision'])) as response):
+            self.assertEqual(response.status_code, 200, response.read())
+            response.read()
+            run_id = response.headers['x-run-id']
+        with self.connection() as conn:
+            children = conn.execute('''SELECT run_id, status, error_stage, error_text, skill_version_snapshot_json, agent_trace_json
+                FROM general_runs WHERE parent_run_id=%s''', (run_id,)).fetchall()
+        self.assertEqual(len(children), 2)
+        for child in children:
+            self.assertIn(child['run_id'], first_tools, (child['status'], child['error_stage'], child['error_text']))
+            self.assertIn('patient_record_read_original', first_tools[child['run_id']])
+            capacity = loads_json(child['skill_version_snapshot_json'], {})['_runtime_limits']
+            self.assertGreater(capacity['S'], 0)
+            self.assertGreater(capacity['C'], 0)
+            trace = loads_json(child['agent_trace_json'], {})['steps']
+            self.assertTrue(any(e.get('step') == 'record_input_mode' for e in trace))
+
     def test_table_inspects_chosen_sheet_before_requirements_confirmation(self):
         from app.schemas.authoring_form import AuthoringEntry, AuthoringFormInput
 
@@ -221,6 +293,8 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
     def workflow_delivered(self, variant, facts):
         with self.connection() as conn:
             saved = self.freeze_workflow(conn, variant, facts)
+            if variant == materials.TABLE:
+                conn.execute("UPDATE files SET visibility_scope='shared' WHERE file_id=%s", (saved.material['file_id'],))
         path = f'/api/v1/skill-runs/{saved.run}'
         report = saved.preview['workspace_result']['report']
         self.assertEqual(report['kind'], facts['report_schema'])
@@ -255,6 +329,8 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
     def workflow_host_owned(self, variant, facts, submitted, clean, private):
         with self.connection() as conn:
             saved = self.freeze_workflow(conn, variant, facts)
+            if variant == materials.TABLE:
+                conn.execute("UPDATE files SET visibility_scope='shared' WHERE file_id=%s", (saved.material['file_id'],))
             self.publish_workflow(conn, saved)
         run_id = self.launch_workflow(saved, inputs=submitted, options={'nested': [{'keep': facts['public_text'], **private}], **private})
         with self.connection() as conn:

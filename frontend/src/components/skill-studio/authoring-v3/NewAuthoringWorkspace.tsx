@@ -94,6 +94,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
     attempt => attempt.run_id === materialBaseRun && attempt.can_revise);
   const materialVersion = materialBaseRun === currentRun ? currentVersion : materialBase ? materialBase.version_id : undefined;
   const configurationShape = materialBase?.shape || shape;
+  const readyToTrial = Boolean(workspace && ui?.ready(workspace, shape));
   const reviewSent = workspace?.review_target?.version_id === currentVersion && Boolean(currentVersion);
   const released = workspace?.current_published || workspace?.current_previously_published;
   const currentAttempt = workspace?.attempts.find(attempt => attempt.run_id === currentRun);
@@ -113,8 +114,14 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   const feedback = shownRun ? workspace?.feedback[shownRun] : undefined;
   const view = shownRun ? workspace?.views[shownRun] : undefined;
   const markable = view?.units.filter(unit => ui?.markable?.(unit) ?? true) || [];
-  const sentences = authorSentences(text, ((shape as { sections?: { source_quotes?: string[] }[] } | undefined)?.sections || [])
-    .flatMap(section => section.source_quotes || []));
+  const revisionShape = workspace?.adapter_key === "fixed-workflow"
+    ? ((currentVersion ? workspace.shape : shownAttempt?.shape) as { version?: number; steps?: { text: string }[] } | undefined)
+    : undefined;
+  const revisionSteps = revisionShape?.steps;
+  const stepSentences = revisionShape?.version === 2 ? revisionSteps?.map(step => authorSentences(step.text)) : undefined;
+  const sentences = revisionSteps ? revisionSteps.flatMap(step => authorSentences(step.text))
+    : authorSentences(text, ((shape as { sections?: { source_quotes?: string[] }[] } | undefined)?.sections || [])
+      .flatMap(section => section.source_quotes || []));
   const usage = shownPreview?.model_usage;
   const isWorkingResult = defaultRun === shownRun;
   const delta = feedback?.reference_delta || { add_file_ids: [], remove_file_ids: [] };
@@ -183,6 +190,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
         workspace_diagnosis_unavailable: "暂时没能给出修改建议。标记已保存，可再次查看建议。",
         workspace_result_changed: "试跑结果有变化。请重新确认受影响的位置，其他已选改动仍然保留。",
         workspace_workflow_columns_need_confirmation: "这次改动涉及结果栏目。请保留已确认的栏目，或用新栏目新建工作说明并确认后试跑。",
+        workspace_chain_confirmation_changed: "步骤的确认版本有变化，请核对后再试跑。",
         workspace_workflow_attachment_roles_required: "请重新选择主 PDF，并确认随附资料的用途。",
         workspace_material_unchanged: recordBatch ? MATERIAL_UNCHANGED : "试用资料没有变化。请选择另一份资料后再开始试跑。",
         workspace_writes_disabled: "新建方式暂时暂停。已保存的试跑结果仍可查看。",
@@ -249,19 +257,26 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   async function configurationAction<T>(name: string, payload: Record<string, unknown> = {}, base = pendingRevision) {
     if (!draft) throw new Error("workspace missing");
     setBusy(true);
-    try { return (await requestAction<T>(draft, name, payload, base)).result; }
+    try {
+      const response = await requestAction<T>(draft, name, payload, base);
+      if (name === "confirm_workflow_requirements") pending.current = undefined;
+      return response.result;
+    }
     finally { setBusy(false); }
   }
 
   async function prepare(answer?: string) {
-    const description = answer ? `${text}\n\n${answer}` : text;
+    const separate = draft?.workspace?.identification?.answer_separately;
+    const description = answer && !separate ? `${text}\n\n${answer}` : text;
     setIdentifying(true);
     try {
       let saved = await save(undefined, false, description);
-      if (answer) { setText(description); setClarification(""); }
       if (saved.workspace?.writes_enabled === false) throw new ApiRequestError(503, "workspace_writes_disabled");
+      if (answer && !separate) { setText(description); setClarification(""); }
       setNeedsGeneralEntry(false);
-      if (!saved.workspace?.adapter_key) saved = (await requestAction(saved, "identify")).draft;
+      if (!saved.workspace?.adapter_key) saved = (await requestAction(saved, "identify",
+        answer && separate ? { answer } : {})).draft;
+      if (answer && separate) setClarification("");
       const registered = workspaceUi(saved.workspace?.adapter_key);
       if (!registered || !saved.workspace) {
         setNeedsGeneralEntry(Boolean(saved.workspace?.identification?.entry_hint));
@@ -401,6 +416,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
       await launchRevision(draft, pendingRevision);
       return;
     }
+    if (!readyToTrial) return;
     const saved = await save(ui?.savedShape(shape), true);
     const resumable = saved.workspace!.attempts.find(attempt => attempt.active && attempt.reserved
       && attempt.purpose === "initial");
@@ -540,7 +556,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
       {step === "request" && <Card className="space-y-4 p-5">
         <h2 className="text-lg font-semibold">工作说明</h2>
         <Textarea rows={12} aria-label="工作说明" placeholder="像交代同事一样，写下要做什么、希望得到什么结果。" value={text}
-          disabled={busy || !canWrite} onChange={event => { setText(event.target.value); setNeedsGeneralEntry(false); setError("");
+          disabled={busy || !canWrite} onChange={event => { setText(event.target.value); setClarification(""); setNeedsGeneralEntry(false); setError("");
             // Rewriting the work statement drops an earlier explicit route (e.g. 改做批量); answering a question keeps it.
             setForm(current => current.authoring_entry?.route ? { ...current, authoring_entry: { ...current.authoring_entry, route: null } } : current); }} />
         <div className="flex gap-4">
@@ -560,12 +576,16 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
         </p>}
         {referenceList}
         {identifying && <p role="status">正在理解工作说明…</p>}
-        {!identifying && workspace?.identification && <div className="space-y-2">
+        {!identifying && workspace?.identification
+          && (!workspace.identification.answer_separately || draft?.form.authoring_entry?.original_text === text)
+          && <div className="space-y-2">
           <p>{workspace.identification.question}</p>
-          <Textarea aria-label="补充回答" value={clarification} disabled={busy || !canWrite}
-            onChange={event => setClarification(event.target.value)} />
-          <Button variant="outline" disabled={busy || !canWrite || !clarification.trim()}
-            onClick={() => void action(() => prepare(clarification))}>提交补充回答</Button>
+          {workspace.identification.key === "workflow-unsupported" ? <p>请修改工作说明后重试。</p> : <>
+            <Textarea aria-label="补充回答" value={clarification} disabled={busy || !canWrite}
+              onChange={event => setClarification(event.target.value)} />
+            <Button variant="outline" disabled={busy || !canWrite || !clarification.trim()}
+              onClick={() => void action(() => prepare(clarification))}>提交补充回答</Button>
+          </>}
         </div>}
         <div className="flex gap-2">
           <Button variant="outline" disabled={busy || !canWrite} onClick={() => setReferencePicker(true)}>从资料库选择</Button>
@@ -601,9 +621,9 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
             onClick={() => void action(async () => { await requestAction(draft, ui.cancelRevisionAction!, {}, pendingRevision); setStep("result"); })}>取消这次修改</Button>}
           {!materialVersion && !materialBaseRun && !pendingRevision && !ui.configOwnsMaterial && <Button variant="outline"
             disabled={busy || !canWrite} onClick={() => void action(async () => { await save(ui.savedShape(shape), true); })}>保存待试跑</Button>}
-          {(!ui.configOwnsMaterial || materialVersion || ui.ready(workspace, shape)) && <Button
+          {(!ui.configOwnsMaterial || materialVersion || readyToTrial) && <Button
             disabled={busy || !canWrite || (!pendingRevision && !materials.primary) || Boolean(materialBaseRun && !materialVersion)
-              || (!materialVersion && !ui.ready(workspace, shape))}
+              || (!materialVersion && !readyToTrial)}
             onClick={() => void action(start)}>{pendingRevision ? "开始试跑新版" : "开始试跑"}</Button>}
           {recordBatch && error === MATERIAL_UNCHANGED && materialBaseRun === currentRun && currentRun && currentVersion &&
             <Button variant="outline" disabled={busy || !canWrite}
@@ -620,6 +640,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
       {shownRun && step === "result" && <Card className="space-y-3 p-5">
         <h2 className="text-lg font-semibold">{recordBatch && shownAttempt?.purpose === "repeat" ? "复跑结果"
           : isWorkingResult ? "试跑结果" : "之前的试跑结果"}</h2>
+        {shownPreview?.workspace_attempt?.legacy_source && <p role="status">这是升级前保存的试跑结果，可在此查看。</p>}
         {reservedInitial ? <p role="status">上次试跑还没开始，可以继续或回去换材料。</p>
           : shownResult ?? (runInProgress || startingRun && !shownStatus ? <p role="status">正在处理试用材料…</p>
           : shownStatus === "cancelled" ? <p>已停止试跑。</p>
@@ -671,7 +692,9 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
                     skipped={change?.choice === "skip"} disabled={busy || !canWrite}
                     onConfirm={mark => void action(() => updateFeedback({ marks: [mark] }))}
                     onSkip={() => void action(() => updateFeedback({ choices: [{ mark_id: mark.mark_id, choice: "skip" }] }))} />
-                : <FeedbackItem key={mark.mark_id} text={mark.text} disabled={busy || !canWrite} change={change} sentences={sentences}
+                : <FeedbackItem key={mark.mark_id} text={mark.text} disabled={busy || !canWrite} change={change}
+                    sentences={sentences} stepSentences={stepSentences}
+                    sentenceLabel={revisionSteps ? "从已确认的步骤里选一句" : undefined}
                     onChoice={change => void action(() => updateFeedback({ choices: [change] }))} />;
             })}
             <Button variant="outline" disabled={busy || !canWrite || feedback.marks.length === feedback.changes?.length}
@@ -774,17 +797,21 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
 
 export { usageText };
 
-function FeedbackItem({ text, change, disabled, onChoice, sentences = [] }: {
-  text: string; change?: WorkspaceChange; disabled: boolean; sentences?: string[];
-  onChoice: (change: Pick<WorkspaceChange, "mark_id" | "choice" | "before" | "self_text" | "answer">) => void;
+function FeedbackItem({ text, change, disabled, onChoice, sentences = [], stepSentences, sentenceLabel = "从工作说明里选一句" }: {
+  text: string; change?: WorkspaceChange; disabled: boolean; sentences?: string[]; stepSentences?: string[][]; sentenceLabel?: string;
+  onChoice: (change: Pick<WorkspaceChange, "mark_id" | "choice" | "before" | "self_text" | "answer" | "step">) => void;
 }) {
   const [before, setBefore] = useState(change?.self_before || change?.before || "");
+  const [step, setStep] = useState(change?.self_step ?? change?.before_step);
   const [after, setAfter] = useState(change?.self_text || change?.after || "");
   const [answer, setAnswer] = useState(change?.answer || "");
   useEffect(() => {
     setBefore(change?.self_before || change?.before || ""); setAfter(change?.self_text || change?.after || ""); setAnswer(change?.answer || "");
-  }, [change?.self_before, change?.before, change?.self_text, change?.after, change?.answer]);
+    setStep(change?.self_before ? change.self_step : change?.before_step);
+  }, [change?.self_before, change?.before, change?.self_text, change?.after, change?.answer, change?.self_step, change?.before_step]);
   const own = change?.choice === "self";
+  const selectedStep = own ? change.self_step : change?.before_step;
+  const availableSentences = stepSentences ? (step ? stepSentences[step - 1] || [] : []) : sentences;
   return <Card className="space-y-2 p-3">
     <p className="font-medium">{text}</p>
     {change && <>
@@ -796,24 +823,31 @@ function FeedbackItem({ text, change, disabled, onChoice, sentences = [] }: {
         <Button variant="outline" disabled={disabled || !answer.trim()} onClick={() => onChoice({ mark_id: change.mark_id, answer })}>保存答复</Button>
       </label>}
       {change.choice !== "skip" && (own || change.before && change.after) && <dl className="grid grid-cols-2 gap-2 text-sm">
-        <div><dt>{change.choice ? "已确认的原句" : "建议改的原句"}</dt><dd className="whitespace-pre-wrap">{own ? change.self_before : change.before}</dd></div>
+        <div><dt>{selectedStep && `第${selectedStep}步 · `}{change.choice ? "已确认的原句" : "建议改的原句"}</dt><dd className="whitespace-pre-wrap">{own ? change.self_before : change.before}</dd></div>
         <div><dt>{change.choice ? "已确认的改句" : "建议改句"}</dt><dd className="whitespace-pre-wrap">{own ? change.self_text : change.after}</dd></div>
       </dl>}
       <details className="space-y-2">
         <summary className="cursor-pointer text-sm">填写自己的改法</summary>
-        {sentences.length > 0 && <label className="block text-sm">从工作说明里选一句
-          <select className="ml-2 max-w-md rounded border bg-background p-1" value={sentences.includes(before) ? before : ""} disabled={disabled}
+        {stepSentences && <label className="block text-sm">要改哪一步
+          <select className="ml-2 rounded border bg-background p-1" value={step ?? ""} disabled={disabled}
+            onChange={event => { setStep(Number(event.target.value) || undefined); setBefore(""); }}>
+            <option value="">请选择步骤</option>
+            {stepSentences.map((_, index) => <option key={index} value={index + 1}>第{index + 1}步</option>)}
+          </select>
+        </label>}
+        {availableSentences.length > 0 && <label className="block text-sm">{sentenceLabel}
+          <select className="ml-2 max-w-md rounded border bg-background p-1" value={availableSentences.includes(before) ? before : ""} disabled={disabled}
             onChange={event => { const picked = event.target.value; setBefore(picked); if (!after.trim()) setAfter(picked); }}>
             <option value="">请选择要改的原句</option>
-            {sentences.map(sentence => <option key={sentence} value={sentence}>{sentence.length > 85 ? sentence.slice(0, 85) + "…" : sentence}</option>)}
+            {availableSentences.map(sentence => <option key={sentence} value={sentence}>{sentence.length > 85 ? sentence.slice(0, 85) + "…" : sentence}</option>)}
           </select>
         </label>}
         <div className="grid grid-cols-2 gap-2">
           <label className="text-sm">我想改的原句 <Textarea value={before} disabled={disabled} onChange={event => setBefore(event.target.value)} /></label>
           <label className="text-sm">我想改成 <Textarea value={after} disabled={disabled} onChange={event => setAfter(event.target.value)} /></label>
         </div>
-        <Button variant={own ? "default" : "outline"} disabled={disabled || !before.trim() || !after.trim()}
-          onClick={() => onChoice({ mark_id: change.mark_id, choice: "self", before, self_text: after })}>按我写的改</Button>
+        <Button variant={own ? "default" : "outline"} disabled={disabled || !before.trim() || !after.trim() || Boolean(stepSentences && !step)}
+          onClick={() => onChoice({ mark_id: change.mark_id, choice: "self", before, self_text: after, step })}>按我写的改</Button>
       </details>
       <div className="flex gap-2">
         <Button variant={change.choice === "apply" ? "default" : "outline"} disabled={disabled || !change.before || !change.after}

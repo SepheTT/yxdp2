@@ -10,7 +10,8 @@ import { RecordPicker, type SelectedRecord } from "@/components/skill-run/Record
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { downloadBatchCheck, downloadTableReview, getLibraryFile,
+import { Textarea } from "@/components/ui/textarea";
+import { ApiRequestError, downloadBatchCheck, downloadTableReview, getLibraryFile,
   type AuthoringWorkspace, type LibraryFile, type SavedVersionPreviewDetail } from "@/lib/api";
 import { downloadBlob } from "@/lib/artifact-export";
 import { libraryMaterialIssue } from "@/lib/library-material";
@@ -29,6 +30,10 @@ type ChainStep = { text: string; columns?: string[] };
 type WorkflowDetails = Omit<TableBatchDetails, "kind" | "requirements"> & {
   kind?: "document_parts" | "encounter_batch" | "step_chain" | "table_batch";
   steps?: ChainStep[];
+  unassigned_quotes?: string[];
+  unplaced_steps?: string[];
+  confirmation_note?: string;
+  unsupported_reason?: string;
   suggested_columns?: string[];
   confirmed_columns?: string[];
   focus?: string;
@@ -44,35 +49,74 @@ const chainExtensions = [".pdf", ".docx", ".txt", ".md"];
 
 const NUMERALS = ["一", "二", "三", "四"];
 
-function ChainConfiguration({ data, confirm }: { data: WorkflowDetails;
+type ChainFields = { texts: string[]; columns: string[] };
+
+function chainFields(data: WorkflowDetails, shape: WorkspaceConfigurationProps["shape"]): ChainFields {
+  if (Array.isArray(shape?.texts) && Array.isArray(shape?.columns)) return shape as ChainFields;
+  const confirmed = data.requirements?.steps;
+  return {
+    texts: (data.steps || confirmed || []).map(step => step.text),
+    columns: confirmed?.[0]?.columns || ["要点"],
+  };
+}
+
+function chainConfirmed(data: WorkflowDetails, fields: ChainFields) {
+  const confirmed = data.requirements?.steps;
+  return Boolean(confirmed && fields.texts.length === confirmed.length
+    && fields.texts.every((text, index) => text === confirmed[index].text)
+    && JSON.stringify(fields.columns) === JSON.stringify(confirmed[0]?.columns));
+}
+
+function ChainConfiguration({ data, shape, setShape, confirm }: { data: WorkflowDetails;
+  shape: WorkspaceConfigurationProps["shape"]; setShape: WorkspaceConfigurationProps["setShape"];
   confirm: (value: Record<string, unknown>) => Promise<void> }) {
-  const steps = data.steps || data.requirements?.steps || [];
-  const [columns, setColumns] = useState(() => data.requirements?.steps?.[0]?.columns || ["要点"]);
+  const fields = chainFields(data, shape);
+  const { texts, columns } = fields;
+  const setTexts = (value: string[]) => setShape({ ...fields, texts: value });
+  const setColumns = (value: string[]) => setShape({ ...fields, columns: value });
   const normalized = columns.map(column => column.trim()).filter(Boolean);
-  const ready = steps.length >= 2 && steps.length <= NUMERALS.length
+  const ready = texts.length >= 2 && texts.length <= NUMERALS.length && texts.every(text => text.trim())
     && normalized.length > 0 && new Set(normalized).size === normalized.length;
 
   return <>
+    {data.confirmation_note && <p role="status">{data.confirmation_note}</p>}
+    {data.unsupported_reason && <div role="status" className="space-y-1 text-sm">
+      <p>这一项目前做不到，执行时只会产出文字。</p>
+      <p>{data.unsupported_reason}</p>
+    </div>}
+    {!!data.unassigned_quotes?.length && <div role="status" className="space-y-1 text-sm">
+      <p>以下原句没有放进步骤。需要执行的内容可以补到下面。</p>
+      <ul className="list-disc pl-5">{data.unassigned_quotes.map(quote => <li key={quote}>{quote}</li>)}</ul>
+    </div>}
+    {!!data.unplaced_steps?.length && <div role="status" className="space-y-1 text-sm">
+      <p>串联最多四步。请把以下要求合并到已有步骤。</p>
+      <ul className="list-disc pl-5">{data.unplaced_steps.map((text, index) => <li key={index}>{text}</li>)}</ul>
+    </div>}
     <ol className="list-decimal space-y-3 pl-5 text-sm">
-      {steps.map((step, index) => <li key={index} className="space-y-1">
-        <span className="font-medium">第{NUMERALS[index]}步　</span>{step.text}
+      {texts.map((text, index) => <li key={index} className="space-y-1">
+        <span className="font-medium">第{NUMERALS[index]}步　</span>
+        <Textarea aria-label={`第${NUMERALS[index]}步要求`} value={text} maxLength={16000}
+          onChange={event => setTexts(texts.map((item, i) => index === i ? event.target.value : item))} />
         <p className="text-muted-foreground">{index === 0 ? "读一份主资料，每条带原文出处。" : `只依据第${NUMERALS[index - 1]}步核对过的内容来做。`}</p>
+        {index > 0 && texts.length > 2 && <Button type="button" variant="ghost"
+          onClick={() => setTexts(texts.filter((_, i) => index !== i))}>移除这一步</Button>}
       </li>)}
     </ol>
+    {texts.length < NUMERALS.length && <Button type="button" variant="outline"
+      onClick={() => setTexts([...texts, ""])}>添加一步</Button>}
     <p className="text-sm font-medium">第一步交出的栏目</p>
     {columns.map((column, index) => <div key={index} className="flex gap-2">
       <Input aria-label={`第一步栏目 ${index + 1}`} value={column} maxLength={40}
-        onChange={event => setColumns(previous => previous.map((item, i) => i === index ? event.target.value : item))} />
+        onChange={event => setColumns(columns.map((item, i) => i === index ? event.target.value : item))} />
       {columns.length > 1 && <Button type="button" variant="ghost"
-        onClick={() => setColumns(previous => previous.filter((_, i) => i !== index))}>移除</Button>}
+        onClick={() => setColumns(columns.filter((_, i) => i !== index))}>移除</Button>}
     </div>)}
     <Button type="button" variant="outline" disabled={columns.length >= 20}
-      onClick={() => setColumns(previous => [...previous, ""])}>添加栏目</Button>
-    <Button type="button" variant="outline" disabled={!ready} onClick={() => void confirm(steps.length === 2
-      ? { first_columns: normalized }
-      : { steps: steps.map((_, index) => index === 0
-          ? { source: "private", columns: normalized } : { source: "private" }) })}>
-      {`确认${steps.length === 2 ? "两" : NUMERALS[steps.length - 1]}步和第一步栏目`}</Button>
+      onClick={() => setColumns([...columns, ""])}>添加栏目</Button>
+    <Button type="button" variant="outline" disabled={!ready} onClick={() => void confirm({
+      steps: texts.map((text, index) => ({ source: "private", text, ...(index === 0 && { columns: normalized }) })),
+    })}>
+      {`确认${texts.length === 2 ? "两" : NUMERALS[texts.length - 1]}步和第一步栏目`}</Button>
   </>;
 }
 
@@ -80,7 +124,7 @@ function details(workspace?: AuthoringWorkspace) {
   return (workspace?.adapter_view || {}) as WorkflowDetails;
 }
 
-function Configuration({ draft, action, disabled, locked }: WorkspaceConfigurationProps) {
+function Configuration({ draft, action, disabled, locked, shape, setShape }: WorkspaceConfigurationProps) {
   const data = details(draft.workspace);
   const [columns, setColumns] = useState(() => data.confirmed_columns || data.suggested_columns || []);
   const [steps, setSteps] = useState<RecordStep[]>();
@@ -91,8 +135,15 @@ function Configuration({ draft, action, disabled, locked }: WorkspaceConfigurati
 
   async function confirm(value: Record<string, unknown>) {
     setError("");
-    try { await action("confirm_workflow_requirements", value); }
-    catch { setError("暂时无法确认要求，请核对后重试。"); }
+    try {
+      await action("confirm_workflow_requirements", value);
+      if (data.kind === "step_chain") setShape(undefined);
+    }
+    catch (reason) {
+      const detail = reason instanceof ApiRequestError ? reason.raw_detail : undefined;
+      setError(detail && typeof detail === "object" && "message" in detail && typeof detail.message === "string"
+        ? detail.message : "暂时无法确认要求，请核对后重试。");
+    }
   }
 
   if (data.kind === "table_batch") return <fieldset className="space-y-3" disabled={disabled || locked}>
@@ -102,7 +153,8 @@ function Configuration({ draft, action, disabled, locked }: WorkspaceConfigurati
   return <fieldset className="space-y-3" disabled={disabled || locked}>
     <legend className="font-medium">{data.kind === "step_chain" ? "确认先后各步" : data.kind === "document_parts"
       ? "确认整理结果的栏目" : "确认每份病历执行的技能"}</legend>
-    {data.kind === "step_chain" ? <ChainConfiguration data={data} confirm={confirm} /> : data.kind === "document_parts" ? <>
+    {data.kind === "step_chain" ? <ChainConfiguration data={data} shape={shape} setShape={setShape}
+      confirm={confirm} /> : data.kind === "document_parts" ? <>
       {columns.map((column, index) => <div key={index} className="flex gap-2">
         <Input aria-label={`栏目 ${index + 1}`} value={column} maxLength={40}
           onChange={event => setColumns(previous => previous.map((item, i) => i === index ? event.target.value : item))} />
@@ -131,7 +183,10 @@ function Configuration({ draft, action, disabled, locked }: WorkspaceConfigurati
         use_saved_scope: !selectedStep.accepts_focus,
       })}>{selectedStep.accepts_focus ? "确认技能，汇总覆盖与问题数" : "沿用技能原有范围，汇总覆盖与问题数"}</Button>}
     </>}
-    {data.requirements && <p role="status" className="text-sm">已保存执行要求。</p>}
+    {data.requirements && <p role="status" className="text-sm">
+      {data.kind === "step_chain" && !chainConfirmed(data, chainFields(data, shape))
+        ? "步骤有未确认的修改，请先确认再试跑。" : "已保存执行要求。"}
+    </p>}
     {error && <p role="alert">{error}</p>}
   </fieldset>;
 }
@@ -336,7 +391,10 @@ export const workflowWorkspaceUi: WorkspaceUi = {
   step: () => "materials",
   editableShape: () => undefined,
   savedShape: () => undefined,
-  ready: workspace => Boolean(details(workspace).requirements),
+  ready: (workspace, shape) => {
+    const data = details(workspace);
+    return data.kind === "step_chain" ? chainConfirmed(data, chainFields(data, shape)) : Boolean(data.requirements);
+  },
   revision: () => undefined,
   showRevisionImpact: true,
   showRevisionReferences: false,

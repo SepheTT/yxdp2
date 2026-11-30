@@ -292,6 +292,8 @@ test('an old published-skill chain is read-only and the new workspace explains t
   assert.equal(new URL(window.location.href).searchParams.get('draft_id'), 'workspace-draft');
   await click('去试一试');
   assert.ok(await screen.findByText(question));
+  assert.equal(screen.queryByLabelText('补充回答'), null);
+  assert.ok(screen.getByText('请修改工作说明后重试。'));
   assert.equal(screen.queryByText('确认先后各步'), null);
   assert.equal(calls.find(c => c.name === 'workspace-action')?.args[1].action, 'identify');
   assert.equal(calls.some(c => c.name === 'update' || c.name === 'create'), false, 'the old draft is never written');

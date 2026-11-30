@@ -108,6 +108,7 @@ export function TableBatchPicker({ data, action, slot, onSelect, onClose, attach
       declaredColumns={columns.map(key => ({ key, label: key, required: true }))}
       workspaceSelection={{
         wholeTable: true,
+        allowLibrary: true,
         inspect: async (file_id, sheet) => {
           const result = await action<TableInspection>("inspect_workflow_table", { file_id, ...(sheet && { sheet }) });
           if (!result) throw new Error("无法打开这份表");

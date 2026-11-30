@@ -21,6 +21,7 @@ from app.services import authoring_runtime_bridge as bridge
 from app.services import authoring_workspace_actions as actions
 from app.services import authoring_workspace_identity as identity
 from app.services import authoring_workspace_service as workspace
+from app.services import skill_reference_scope_service as references
 from app.services import skill_service
 from app.services import authoring_workspace_workflow as workflow
 from app.services import workspace_material_binding as bindings
@@ -29,7 +30,7 @@ from app.services import workspace_workflow_material as materials
 from app.services.general_workflow_v2_service import WORKFLOW_V2_PROOF_REQUIRED
 from app.services.authoring_workspace_adapters import ADAPTERS
 from tests.unit.legacy_workflow_fixture import pending_child
-from tests.unit.authoring_workspace_contract_fixtures import CASES
+from tests.unit.authoring_workspace_contract_fixtures import CASES, CHAIN_FIRST, CHAIN_SECOND
 from tests.unit import authoring_workspace_contract_pg as pg
 from tests.unit import test_authoring_form_pg as fixture
 from tests.unit.test_decision_authoring import rules
@@ -228,8 +229,17 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
                                                       user_id=self.user, is_admin=False)
             if key == workflow.KEY:
                 self.assertEqual(original.authoring_entry.original_text, saved.original)
-                self.assertEqual(version['logic_notes'], saved.original)
-                self.assertEqual(bindings.declaration(version)['kind'], variant)
+                declaration = bindings.declaration(version)
+                self.assertEqual(declaration['kind'], variant)
+                if variant == materials.CHAIN:
+                    expected = facts['shape'].get('step_quotes', (CHAIN_FIRST, CHAIN_SECOND))
+                    self.assertEqual(declaration['requirements']['version'], 2)
+                    self.assertEqual([step['text'] for step in declaration['requirements']['steps']], list(expected))
+                    self.assertEqual(declaration['author_hash'], references.digest(declaration['requirements']))
+                    self.assertEqual(version['logic_notes'], '\n\n'.join(
+                        f'第{number}步\n{text}' for number, text in zip('一二三四', expected)))
+                else:
+                    self.assertEqual(version['logic_notes'], saved.original)
                 self.assertEqual(basis['members'], [])
             else:
                 self.assertEqual(original.authoring_entry.original_text, facts['text'])
