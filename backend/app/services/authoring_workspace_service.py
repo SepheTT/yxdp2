@@ -163,17 +163,10 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
         _, ws['shape'] = adapter.prepare_form(editable, shape)
     elif reidentify or (not identified_by_description and editable.model_dump() != saved_form.model_dump()):
         ws['shape'] = None
-        asked = ws.get('identification') or ws.get('clarification') or {}
-        before, after = saved_form.authoring_entry.original_text, editable.authoring_entry.original_text
-        same_request = before == after and editable.authoring_entry.route == saved_form.authoring_entry.route
+        same_request = editable.authoring_entry == saved_form.authoring_entry
         if not same_request:
             ws.pop('chain_answers', None)
-        if 'answers_from' in asked and after.startswith(before) and len(after) > len(before):
-            # The author appended an answer to the host's own question: keep where the answer begins.
-            ws['clarification'] = {key: asked[key] for key in ('answers_from', 'asked_digest_from')}
-        else:
-            ws.pop('clarification', None)
-        if not (same_request and asked.get('answer_separately')):
+        if not same_request or not (ws.get('identification') or {}).get('answer_separately'):
             ws.pop('identification', None)
         ws.pop('adapter_draft', None)
     if marks is not None or choices is not None or reference_delta is not None:
@@ -567,7 +560,7 @@ def diagnose_feedback(conn, *, root_id, user_id, is_admin, expected_workspace_re
     if feedback.get('base_version_id') not in (None, base['version_id']):
         raise forms.AuthoringFormError('workspace_result_changed', 409)
     source, _ = _exact_source(conn, ws, base, user_id=user_id, is_admin=is_admin)
-    text = source.authoring_entry.original_text
+    text = _revision_text(adapter, source, base['shape'])
     conn.commit()
     audit_source_id = f'general_authoring:trial_diagnosis:{root_id}:{uuid4().hex}'
     digest_preview = getattr(adapter, 'diagnostic_summary', None)
@@ -653,6 +646,11 @@ def _current_revision_feedback(conn, ws, adapter, attempt, *, user_id, is_admin)
     return feedback
 
 
+def _revision_text(adapter, form, shape):
+    project = getattr(adapter, 'revision_text', None)
+    return project(form, shape) if project else form.authoring_entry.original_text
+
+
 def revision_inputs(conn, ws, adapter, current_attempt, *, user_id, is_admin):
     feedback = _current_revision_feedback(conn, ws, adapter, current_attempt, user_id=user_id, is_admin=is_admin)
     form, basis = _exact_source(conn, ws, current_attempt, user_id=user_id, is_admin=is_admin)
@@ -666,7 +664,7 @@ def revision_inputs(conn, ws, adapter, current_attempt, *, user_id, is_admin):
     if any(previous_readiness.get(file_id) != value for file_id, value in live_readiness.items()):
         raise forms.AuthoringFormError('workspace_reference_changed', 409)
     file_ids = list(dict.fromkeys([m['file_id'] for m in prior] + sorted(add)))
-    original = form.authoring_entry.original_text
+    original = _revision_text(adapter, form, current_attempt['shape'])
     edits = confirmed_edits(original, feedback.get('changes', []))
     text = apply_edits(original, edits)
     return form, text, edits, file_ids, prior, feedback

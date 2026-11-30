@@ -293,6 +293,8 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
     def workflow_delivered(self, variant, facts):
         with self.connection() as conn:
             saved = self.freeze_workflow(conn, variant, facts)
+            if variant == materials.TABLE:
+                conn.execute("UPDATE files SET visibility_scope='shared' WHERE file_id=%s", (saved.material['file_id'],))
         path = f'/api/v1/skill-runs/{saved.run}'
         report = saved.preview['workspace_result']['report']
         self.assertEqual(report['kind'], facts['report_schema'])
@@ -327,6 +329,8 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
     def workflow_host_owned(self, variant, facts, submitted, clean, private):
         with self.connection() as conn:
             saved = self.freeze_workflow(conn, variant, facts)
+            if variant == materials.TABLE:
+                conn.execute("UPDATE files SET visibility_scope='shared' WHERE file_id=%s", (saved.material['file_id'],))
             self.publish_workflow(conn, saved)
         run_id = self.launch_workflow(saved, inputs=submitted, options={'nested': [{'keep': facts['public_text'], **private}], **private})
         with self.connection() as conn:

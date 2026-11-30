@@ -313,7 +313,8 @@ class TableBatchReviewFixesPG(base.TableBatchWorkspacePG):
 
     def test_admin_table_export_has_no_technical_sheet(self):
         with self.connection() as conn:
-            _, _, run_id, _, _ = self.published_trial(conn)
+            _, _, run_id, _, material = self.published_trial(conn)
+            conn.execute("UPDATE files SET visibility_scope='shared' WHERE file_id=%s", (material['file_id'],))
         exported = self.client(self.admin, 'admin').get(f'/api/v1/skill-runs/{run_id}/table-review/export')
         self.assertEqual(exported.status_code, 200, exported.text)
         book = load_workbook(BytesIO(exported.content), read_only=True)

@@ -483,7 +483,7 @@ test("批量草稿点确定后直接出现确认清单并保存所选的两份�
   assert.ok(screen.getByText("2 份病历"));
 });
 
-test("先后两步的草稿显示每一步原话，并确认第一步交出的栏目", async () => {
+test("先后两步的草稿允许编辑步骤并确认第一步交出的栏目", async () => {
   saved = {...base(), workspace: {...base().workspace, adapter_key: "fixed-workflow", materials: {}, shape: null,
     adapter_view: {kind: "step_chain", steps: [{text: "先从说明书整理用法用量要点。"}, {text: "再据此写一段给患者的用药提示。"}]}}};
   render(<NewAuthoringWorkspace initial={saved} />);
@@ -497,7 +497,10 @@ test("先后两步的草稿显示每一步原话，并确认第一步交出的�
   fireEvent.change(screen.getByLabelText("第一步栏目 2"), {target: {value: "特殊人群"}});
   fireEvent.click(button("确认两步和第一步栏目"));
   await waitFor(() => assert.equal(requests.at(-1)?.action, "confirm_workflow_requirements"));
-  assert.deepEqual(requests.at(-1).payload, {first_columns: ["用法用量", "特殊人群"]});
+  assert.deepEqual(requests.at(-1).payload, {steps: [
+    {source: "private", text: "先从说明书整理用法用量要点。", columns: ["用法用量", "特殊人群"]},
+    {source: "private", text: "再据此写一段给患者的用药提示。"},
+  ]});
 });
 
 test("混合整份与对象标记时打开全部重跑范围", async () => {

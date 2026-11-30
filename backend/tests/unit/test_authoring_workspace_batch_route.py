@@ -89,7 +89,8 @@ class BatchRouteTests(unittest.TestCase):
         first = '先运行已发布技能 A。'
         second = '再把上一步的结果交给已发布技能 B。'
         suggestion = dict(processing='material', multi_step=True,
-                          step_chain=dict(steps=[dict(quote=first), dict(quote=second)]))
+                          step_chain=dict(steps=[dict(text=first, source='published', input='main_file'),
+                                                dict(text=second, source='published', input='previous_result')]))
         row = {'form_json': unbound_form(form(None, first + second)).model_dump()}
         ws = {'materials': {}}
         with patch('app.services.authoring_form_describe_service.draft_form_from_text', return_value=suggestion):
@@ -112,8 +113,8 @@ class BatchRouteTests(unittest.TestCase):
     def test_a_batch_route_does_not_turn_a_chain_or_per_part_description_into_a_record_batch(self):
         chain_text = '先读这份说明书，整理出用法要点。第二步根据上一步整理的要点写成患者须知。'
         chain = dict(CHECKING, processing='material', multi_step=True, task_intent={'kind': 'writing', 'source_quotes': []},
-                     step_chain={'steps': [{'quote': '先读这份说明书，整理出用法要点。'},
-                                           {'quote': '第二步根据上一步整理的要点写成患者须知。'}]})
+                     step_chain={'steps': [dict(text='先读这份说明书，整理出用法要点。', source='private', input='main_file'),
+                                           dict(text='第二步根据上一步整理的要点写成患者须知。', source='private', input='previous_result')]})
         result = workflow.identify(form('batch', chain_text), chain)
         self.assertNotIsInstance(result, IdentificationQuestion, getattr(result, 'question', ''))
         self.assertEqual(result[1]['adapter_draft']['kind'], workflow.materials.CHAIN)

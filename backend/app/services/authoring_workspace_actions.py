@@ -15,24 +15,25 @@ def _identify(conn, row, ws, *, user_id, is_admin, answer=None):
 
     form = forms.parse_form(row['form_json'])
     text = form.authoring_entry.original_text
-    asked = ws.get('identification') or ws.get('clarification') or {}
+    asked = ws.get('identification') or {}
     answers = ws.get('chain_answers') or []
+    chain_question = bool(asked.get('answer_separately') or answers)
     if answer is not None:
-        if (not asked.get('answer_separately') or not isinstance(answer, str)
+        if (not asked or asked.get('key') == 'workflow-unsupported' or not chain_question or not isinstance(answer, str)
                 or not answer.strip() or len(answer) > 4000 or '\x00' in answer):
             raise forms.AuthoringFormError('workspace_action_unavailable', 409)
-        answers = [*answers, dict(key=asked['key'], question=asked['question'],
-                                 step_index=asked.get('step_index'), answer=answer.strip())]
+        answers = [*answers, dict(question=asked['question'], answer=answer.strip())]
         ws['chain_answers'] = answers
     suggestion = draft_form_from_text(conn, text=text, user_id=user_id, workspace=True,
                                      **({'clarification_answers': answers} if answers else {}))
     if answers:
         suggestion = {**suggestion, 'clarification_answers': answers}
-    # Drafts written by the earlier client used a shared description field.
-    answer_from = asked.get('answers_from')
-    if (not answers and isinstance(answer_from, int) and 0 < answer_from < len(text)
-            and digest(text[:answer_from]) == asked.get('asked_digest_from')):
-        suggestion = {**suggestion, 'clarification_answer_start': answer_from}
+    if suggestion.get('fallback') and chain_question:
+        ws['identification'] = dict(key=asked.get('key', 'chain-steps'),
+            question=asked.get('question') or '请补充每一步要做什么。', entry_hint='workflow',
+            source_quotes=asked.get('source_quotes', []),
+            **(dict(answer_separately=True) if asked.get('key') != 'workflow-unsupported' else {}))
+        return None, None
     candidates, questions = [], []
     # An author's explicit route choice (e.g. 改做批量) limits identification to the adapters that declare it.
     route = form.authoring_entry.route
@@ -47,7 +48,6 @@ def _identify(conn, row, ws, *, user_id, is_admin, answer=None):
         key, adapter, (form, fields) = candidates[0]
         adapter.check_entry(is_admin=is_admin)
         ws.pop('identification', None)
-        ws.pop('clarification', None)
         if ws.get('materials'):
             ws['materials'] = {slot: value for slot, value in ws['materials'].items() if value['adapter_key'] == key}
         ws.update(fields, adapter_key=key)
@@ -58,17 +58,12 @@ def _identify(conn, row, ws, *, user_id, is_admin, answer=None):
                     'understand-work', _understand_question(suggestion, (ws.get('identification') or {}).get('question')),
                     tuple(intent.get('source_quotes') or ()),
                     'workflow' if suggestion.get('batch_plan') or suggestion.get('multi_step') else None))
-    # Remember where this round's description ended; later rounds keep the first answer's start.
-    keep = (isinstance(answer_from, int) and 0 < answer_from <= len(text)
-            and digest(text[:answer_from]) == asked.get('asked_digest_from'))
-    start = answer_from if keep else len(text)
-    chain_question = (question.key in ('chain-steps', 'workflow-unsupported') and suggestion.get('multi_step')
-                      and not suggestion.get('batch_plan'))
+    chain_question = chain_question or (suggestion.get('multi_step') and not suggestion.get('batch_plan')
+                                        and (suggestion.get('material_organization') or {}).get('kind') != 'document_parts')
     ws['identification'] = dict(key=question.key, question=question.question,
-                                source_quotes=list(question.source_quotes), entry_hint=question.entry_hint,
-                                answers_from=start, asked_digest_from=digest(text[:start]),
-                                **(dict(answer_separately=True, step_index=question.step_index)
-                                   if chain_question else {}))
+                                source_quotes=list(question.source_quotes),
+                                entry_hint='workflow' if chain_question else question.entry_hint,
+                                **(dict(answer_separately=True) if chain_question and question.key != 'workflow-unsupported' else {}))
     return None, None
 
 

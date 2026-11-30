@@ -206,7 +206,7 @@ class ChainExecutionPG(pg.FrozenWorkspacePG, unittest.TestCase):
         self.include_raw = True
         actor = CurrentUser(self.user, 'member', '合成作者', 'offline')
         with self.connection() as conn:
-            reserved = self.freeze_workflow(conn, materials.CHAIN, FACTS, reserve_only=True)
+            reserved = self.freeze_workflow(conn, materials.CHAIN, FACTS, reserve_only=True, legacy_chain=True)
             conn.commit()
 
             async def run():

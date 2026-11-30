@@ -112,10 +112,11 @@ def table_selection(conn, file_id, mapping, *, policy, grouping, user_id, limit=
 
 def _read_table(conn, file_id, mapping, *, user_id, allow_partial):
     """The same prepared groups the table runtime reads, opened under the library grant of this reader."""
-    from app.services.material_blocks.supplements import readable_file
     from app.services.table_prescription_material import prepare_table_prescriptions
+    from app.services.table_review_entry_service import file_path
 
-    _, path = readable_file(conn, file_id, records.load_user(conn, user_id))
+    actor = records.load_user(conn, user_id)
+    path = file_path(conn, file_id, user_id, actor.role == 'admin', verify_content=True)
     tool_definitions = None
     if mapping.get('tool_inputs'):
         # The same registry fallback the runtime read uses (user_table_review.read_material).

@@ -30,7 +30,8 @@ type ChainStep = { text: string; columns?: string[] };
 type WorkflowDetails = Omit<TableBatchDetails, "kind" | "requirements"> & {
   kind?: "document_parts" | "encounter_batch" | "step_chain" | "table_batch";
   steps?: ChainStep[];
-  manual_steps?: boolean;
+  unassigned_quotes?: string[];
+  unplaced_steps?: string[];
   confirmation_note?: string;
   suggested_columns?: string[];
   confirmed_columns?: string[];
@@ -50,27 +51,34 @@ const NUMERALS = ["一", "二", "三", "四"];
 function ChainConfiguration({ data, confirm }: { data: WorkflowDetails;
   confirm: (value: Record<string, unknown>) => Promise<void> }) {
   const steps = data.steps || data.requirements?.steps || [];
-  const [edited, setEdited] = useState(() => steps.map(step => step.text));
+  const [texts, setTexts] = useState(() => steps.map(step => step.text));
   const [columns, setColumns] = useState(() => data.requirements?.steps?.[0]?.columns || ["要点"]);
   const normalized = columns.map(column => column.trim()).filter(Boolean);
-  const texts = data.manual_steps ? edited : steps.map(step => step.text);
   const ready = texts.length >= 2 && texts.length <= NUMERALS.length && texts.every(text => text.trim())
     && normalized.length > 0 && new Set(normalized).size === normalized.length;
 
   return <>
-    {data.confirmation_note && <p role="status">{data.confirmation_note} 可以直接调整下面的步骤。</p>}
+    {data.confirmation_note && <p role="status">{data.confirmation_note}</p>}
+    {!!data.unassigned_quotes?.length && <div role="status" className="space-y-1 text-sm">
+      <p>以下原句没有放进步骤。需要执行的内容可以补到下面。</p>
+      <ul className="list-disc pl-5">{data.unassigned_quotes.map(quote => <li key={quote}>{quote}</li>)}</ul>
+    </div>}
+    {!!data.unplaced_steps?.length && <div role="status" className="space-y-1 text-sm">
+      <p>串联最多四步。请把以下要求合并到已有步骤。</p>
+      <ul className="list-disc pl-5">{data.unplaced_steps.map((text, index) => <li key={index}>{text}</li>)}</ul>
+    </div>}
     <ol className="list-decimal space-y-3 pl-5 text-sm">
       {texts.map((text, index) => <li key={index} className="space-y-1">
         <span className="font-medium">第{NUMERALS[index]}步　</span>
-        {data.manual_steps ? <Textarea aria-label={`第${NUMERALS[index]}步要求`} value={text} maxLength={16000}
-          onChange={event => setEdited(previous => previous.map((item, i) => index === i ? event.target.value : item))} /> : text}
+        <Textarea aria-label={`第${NUMERALS[index]}步要求`} value={text} maxLength={16000}
+          onChange={event => setTexts(previous => previous.map((item, i) => index === i ? event.target.value : item))} />
         <p className="text-muted-foreground">{index === 0 ? "读一份主资料，每条带原文出处。" : `只依据第${NUMERALS[index - 1]}步核对过的内容来做。`}</p>
-        {data.manual_steps && index > 0 && texts.length > 2 && <Button type="button" variant="ghost"
-          onClick={() => setEdited(previous => previous.filter((_, i) => index !== i))}>移除这一步</Button>}
+        {index > 0 && texts.length > 2 && <Button type="button" variant="ghost"
+          onClick={() => setTexts(previous => previous.filter((_, i) => index !== i))}>移除这一步</Button>}
       </li>)}
     </ol>
-    {data.manual_steps && texts.length < NUMERALS.length && <Button type="button" variant="outline"
-      onClick={() => setEdited(previous => [...previous, ""])}>添加一步</Button>}
+    {texts.length < NUMERALS.length && <Button type="button" variant="outline"
+      onClick={() => setTexts(previous => [...previous, ""])}>添加一步</Button>}
     <p className="text-sm font-medium">第一步交出的栏目</p>
     {columns.map((column, index) => <div key={index} className="flex gap-2">
       <Input aria-label={`第一步栏目 ${index + 1}`} value={column} maxLength={40}
@@ -80,10 +88,9 @@ function ChainConfiguration({ data, confirm }: { data: WorkflowDetails;
     </div>)}
     <Button type="button" variant="outline" disabled={columns.length >= 20}
       onClick={() => setColumns(previous => [...previous, ""])}>添加栏目</Button>
-    <Button type="button" variant="outline" disabled={!ready} onClick={() => void confirm(texts.length === 2 && !data.manual_steps
-      ? { first_columns: normalized }
-      : { steps: texts.map((text, index) => ({ source: "private", ...(index === 0 && { columns: normalized }),
-          ...(data.manual_steps && { text }) })) })}>
+    <Button type="button" variant="outline" disabled={!ready} onClick={() => void confirm({
+      steps: texts.map((text, index) => ({ source: "private", text, ...(index === 0 && { columns: normalized }) })),
+    })}>
       {`确认${texts.length === 2 ? "两" : NUMERALS[texts.length - 1]}步和第一步栏目`}</Button>
   </>;
 }
@@ -114,7 +121,8 @@ function Configuration({ draft, action, disabled, locked }: WorkspaceConfigurati
   return <fieldset className="space-y-3" disabled={disabled || locked}>
     <legend className="font-medium">{data.kind === "step_chain" ? "确认先后各步" : data.kind === "document_parts"
       ? "确认整理结果的栏目" : "确认每份病历执行的技能"}</legend>
-    {data.kind === "step_chain" ? <ChainConfiguration data={data} confirm={confirm} /> : data.kind === "document_parts" ? <>
+    {data.kind === "step_chain" ? <ChainConfiguration key={JSON.stringify([data.steps, data.requirements?.steps])}
+      data={data} confirm={confirm} /> : data.kind === "document_parts" ? <>
       {columns.map((column, index) => <div key={index} className="flex gap-2">
         <Input aria-label={`栏目 ${index + 1}`} value={column} maxLength={40}
           onChange={event => setColumns(previous => previous.map((item, i) => i === index ? event.target.value : item))} />

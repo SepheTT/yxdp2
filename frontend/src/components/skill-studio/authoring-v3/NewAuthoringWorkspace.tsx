@@ -112,8 +112,12 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   const feedback = shownRun ? workspace?.feedback[shownRun] : undefined;
   const view = shownRun ? workspace?.views[shownRun] : undefined;
   const markable = view?.units.filter(unit => ui?.markable?.(unit) ?? true) || [];
-  const sentences = authorSentences(text, ((shape as { sections?: { source_quotes?: string[] }[] } | undefined)?.sections || [])
-    .flatMap(section => section.source_quotes || []));
+  const revisionSteps = workspace?.adapter_key === "fixed-workflow"
+    ? ((currentVersion ? workspace.shape : shownAttempt?.shape) as { steps?: { text: string }[] } | undefined)?.steps
+    : undefined;
+  const sentences = revisionSteps ? revisionSteps.flatMap(step => authorSentences(step.text))
+    : authorSentences(text, ((shape as { sections?: { source_quotes?: string[] }[] } | undefined)?.sections || [])
+      .flatMap(section => section.source_quotes || []));
   const usage = shownPreview?.model_usage;
   const isWorkingResult = defaultRun === shownRun;
   const delta = feedback?.reference_delta || { add_file_ids: [], remove_file_ids: [] };
@@ -566,10 +570,12 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
           && (!workspace.identification.answer_separately || draft?.form.authoring_entry?.original_text === text)
           && <div className="space-y-2">
           <p>{workspace.identification.question}</p>
-          <Textarea aria-label="补充回答" value={clarification} disabled={busy || !canWrite}
-            onChange={event => setClarification(event.target.value)} />
-          <Button variant="outline" disabled={busy || !canWrite || !clarification.trim()}
-            onClick={() => void action(() => prepare(clarification))}>提交补充回答</Button>
+          {workspace.identification.key === "workflow-unsupported" ? <p>请修改工作说明后重试。</p> : <>
+            <Textarea aria-label="补充回答" value={clarification} disabled={busy || !canWrite}
+              onChange={event => setClarification(event.target.value)} />
+            <Button variant="outline" disabled={busy || !canWrite || !clarification.trim()}
+              onClick={() => void action(() => prepare(clarification))}>提交补充回答</Button>
+          </>}
         </div>}
         <div className="flex gap-2">
           <Button variant="outline" disabled={busy || !canWrite} onClick={() => setReferencePicker(true)}>从资料库选择</Button>
@@ -675,7 +681,8 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
                     skipped={change?.choice === "skip"} disabled={busy || !canWrite}
                     onConfirm={mark => void action(() => updateFeedback({ marks: [mark] }))}
                     onSkip={() => void action(() => updateFeedback({ choices: [{ mark_id: mark.mark_id, choice: "skip" }] }))} />
-                : <FeedbackItem key={mark.mark_id} text={mark.text} disabled={busy || !canWrite} change={change} sentences={sentences}
+                : <FeedbackItem key={mark.mark_id} text={mark.text} disabled={busy || !canWrite} change={change}
+                    sentences={sentences} sentenceLabel={revisionSteps ? "从已确认的步骤里选一句" : undefined}
                     onChoice={change => void action(() => updateFeedback({ choices: [change] }))} />;
             })}
             <Button variant="outline" disabled={busy || !canWrite || feedback.marks.length === feedback.changes?.length}
@@ -779,8 +786,8 @@ export function usageText(tokens: number) {
   return `本次试跑的模型用量约为 ${amount} tokens。`;
 }
 
-function FeedbackItem({ text, change, disabled, onChoice, sentences = [] }: {
-  text: string; change?: WorkspaceChange; disabled: boolean; sentences?: string[];
+function FeedbackItem({ text, change, disabled, onChoice, sentences = [], sentenceLabel = "从工作说明里选一句" }: {
+  text: string; change?: WorkspaceChange; disabled: boolean; sentences?: string[]; sentenceLabel?: string;
   onChoice: (change: Pick<WorkspaceChange, "mark_id" | "choice" | "before" | "self_text" | "answer">) => void;
 }) {
   const [before, setBefore] = useState(change?.self_before || change?.before || "");
@@ -806,7 +813,7 @@ function FeedbackItem({ text, change, disabled, onChoice, sentences = [] }: {
       </dl>}
       <details className="space-y-2">
         <summary className="cursor-pointer text-sm">填写自己的改法</summary>
-        {sentences.length > 0 && <label className="block text-sm">从工作说明里选一句
+        {sentences.length > 0 && <label className="block text-sm">{sentenceLabel}
           <select className="ml-2 max-w-md rounded border bg-background p-1" value={sentences.includes(before) ? before : ""} disabled={disabled}
             onChange={event => { const picked = event.target.value; setBefore(picked); if (!after.trim()) setAfter(picked); }}>
             <option value="">请选择要改的原句</option>

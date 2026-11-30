@@ -33,16 +33,27 @@ FACTS = CASES['fixed-workflow', materials.TABLE]['01']
 
 class TableBatchLibraryHTTP(pg.FrozenWorkspacePG, unittest.TestCase):
     def test_readable_library_table_can_be_inspected_previewed_and_confirmed(self):
+        self.check_library_table_access()
+
+    def test_admin_cannot_preview_or_confirm_another_users_private_table(self):
+        self.check_library_table_access(admin=True)
+
+    def check_library_table_access(self, *, admin=False):
         readable = self.asset('library-batch-visible.csv', b'id,value\nA1,7\nA2,9\n')
         private = self.asset('library-batch-private.csv', b'id,value\nP1,5\n')
         with self.connection() as conn:
             conn.execute('UPDATE files SET owner_user_id=%s WHERE file_id=%s', (self.other, private))
             step = self.workflow_table_step(conn)
-        client = self.client()
+            if admin:
+                conn.execute("UPDATE skills SET visibility_scope='shared' WHERE skill_id=%s", (step['skill_id'],))
+                conn.execute('UPDATE files SET owner_user_id=%s WHERE file_id=%s', (self.admin, readable))
+                conn.execute("UPDATE files SET visibility_scope='shared' WHERE file_id=%s", (private,))
+        client = self.client(self.admin, 'admin') if admin else self.client()
         client.app.include_router(library.router, prefix='/api/v1')
         listing = client.get('/api/v1/library/files', params=dict(q='library-batch-', authoring_bindable_only=True))
         self.assertEqual(listing.status_code, 200, listing.text)
-        self.assertEqual([item['file_id'] for item in listing.json()['data']['items']], [readable])
+        self.assertEqual({item['file_id'] for item in listing.json()['data']['items']},
+                         {readable, private} if admin else {readable})
 
         created = client.post('/api/v1/general-authoring/forms/workspaces', json=dict(
             create_request_id=str(uuid4()), form=dict(name='批量检查', authoring_entry=dict(original_text='逐行核对表格并汇总结论。'))))
@@ -54,11 +65,12 @@ class TableBatchLibraryHTTP(pg.FrozenWorkspacePG, unittest.TestCase):
             nonlocal draft
             response = client.post(path + '/workspace/actions', json=dict(action=name, request_id=str(uuid4()),
                 expected_workspace_revision=draft['workspace']['workspace_revision'], payload=payload))
+            if status != 200:
+                return response
             self.assertEqual(response.status_code, status, response.text)
-            if status == 200:
-                data = response.json()['data']
-                draft = data['draft']
-                return data['result']
+            data = response.json()['data']
+            draft = data['draft']
+            return data['result']
 
         def recognize(**kwargs):
             return kwargs['output_model'].model_validate(dict(name='批量检查', processing='table', multi_step=True,
@@ -69,7 +81,24 @@ class TableBatchLibraryHTTP(pg.FrozenWorkspacePG, unittest.TestCase):
             action('identify', {})
         self.assertEqual(draft['workspace']['adapter_view']['kind'], materials.TABLE)
         action('confirm_workflow_requirements', step)
-        action('inspect_workflow_table', {'file_id': private}, status=422)
+        if admin:
+            mapping = action('inspect_workflow_table', {'file_id': private})['mapping']
+            selection = dict(file_id=private, mapping=mapping)
+            preview = action('preview_workflow_table', selection)
+            self.assertEqual(preview['counts']['objects'], 1)
+            with self.connection() as conn:
+                conn.execute("UPDATE files SET visibility_scope='user' WHERE file_id=%s", (private,))
+            listing = client.get('/api/v1/library/files', params=dict(q='library-batch-', authoring_bindable_only=True))
+            self.assertEqual([item['file_id'] for item in listing.json()['data']['items']], [readable])
+            rejected = [
+                action('preview_workflow_table', selection, status=409),
+                action('confirm_workflow_material', dict(selection, slot='primary',
+                       selection_digest=preview['selection_digest']), status=409),
+            ]
+            self.assertEqual([(response.status_code, response.json().get('detail')) for response in rejected],
+                             [(409, 'workspace_material_unavailable')] * 2)
+        rejected = action('inspect_workflow_table', {'file_id': private}, status=422)
+        self.assertEqual(rejected.status_code, 422, rejected.text)
         mapping = action('inspect_workflow_table', {'file_id': readable})['mapping']
         selection = dict(file_id=readable, mapping=mapping)
         preview = action('preview_workflow_table', selection)

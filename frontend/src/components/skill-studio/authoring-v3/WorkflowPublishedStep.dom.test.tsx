@@ -116,22 +116,22 @@ test('a three-step chain offers private steps and confirms every step', async()=
   assert.ok(!host.textContent!.includes('使用已发布技能'));
   assert.equal(host.querySelectorAll('input[type="radio"]').length,0);
   await click(button(host,'确认三步和第一步栏目'));
-  assert.deepEqual(calls,[['confirm_workflow_requirements',{steps:[{source:'private',columns:['要点']},
-    {source:'private'},{source:'private'}]}]]);
+  assert.deepEqual(calls,[['confirm_workflow_requirements',{steps:[{source:'private',text:'先整理。',columns:['要点']},
+    {source:'private',text:'再据此检查。'},{source:'private',text:'再据此写提示。'}]}]]);
 });
 
-test('an unanswered handoff opens editable steps and saves the edited requirement', async () => {
+test('unassigned original text is visible and can be assigned in editable steps', async () => {
   const {workflowWorkspaceUi} = require('./workflow-workspace-ui') as typeof import('./workflow-workspace-ui');
   const {fireEvent} = require('@testing-library/react');
   const calls: unknown[] = [];
   const action = async (name: string, payload?: unknown) => { calls.push([name, payload]); };
-  const draft = {workspace: {adapter_view: {kind: 'step_chain', manual_steps: true,
-    confirmation_note: '第三步要拿第二步交出的什么结果？',
+  const draft = {workspace: {adapter_view: {kind: 'step_chain',
+    unassigned_quotes: ['只取第二段摘要。'],
     steps: [{text: '先整理。'}, {text: '再据此检查。'}, {text: '改成短句。'}]}}};
   const host = await render(React.createElement(workflowWorkspaceUi.Configuration, {draft: draft as any,
     action: action as any, disabled: false, locked: false, shape: undefined, setShape: () => {}, material: null, onMaterial: () => {}}));
-  assert.match(host.querySelector('[role="status"]')!.textContent || '', /第三步要拿第二步/);
-  const edited = '拿第二步的检查结论改成短句。';
+  assert.match(host.querySelector('[role="status"]')!.textContent || '', /只取第二段摘要/);
+  const edited = '只取第二段摘要，改成短句。';
   await act(() => fireEvent.change(host.querySelector('[aria-label="第三步要求"]'), {target: {value: edited}}));
   await click(button(host, '确认三步和第一步栏目'));
   assert.deepEqual(calls, [['confirm_workflow_requirements', {steps: [

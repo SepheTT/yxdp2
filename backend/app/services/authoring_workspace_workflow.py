@@ -1,7 +1,6 @@
 """Author-confirmed fixed workflows on the existing V2 runtime."""
 from copy import deepcopy
 import json
-import re
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -30,10 +29,6 @@ READ_ACTIONS = ('inspect_workflow_material', 'available_workflow_record_steps', 
 # Summary sentence the understanding call offers when the author named none.
 DEFAULT_TABLE_SUMMARY = '汇总每组结论、问题和出处，需人工和没查成的单列。'
 CHAIN_PRIVATE_ONLY = '目前串联只支持在这里新写的步骤。已发布技能可在表格批量或病历批量里逐份调用。'
-_PUBLISHED_CHAIN_STEP = re.compile(
-    r'(?<!不)(?<!无需)(?<!不要)(?<!禁止)(?:串联|调用|复用|运行|使用|用|把|将)'
-    r'\s*(?:已有的|现有的)?已发布[^。；！？\n]{0,24}技能'
-)
 
 
 def check_entry(*, is_admin):
@@ -62,189 +57,39 @@ def editable_form(form):
         authoring_entry=AuthoringEntry(original_text=form.authoring_entry.original_text))
 
 
-def _step_quotes(chain, text, material_spans):
-    """Exclude only quotes that belong wholly to a clarification of the material."""
-    quotes = [(item or {}).get('quote') or '' for item in chain.get('steps') or []]
-    return [quote for quote in quotes if not quote.strip() or text.count(quote) != 1
-            or not any(left <= text.index(quote) and text.index(quote) + len(quote) <= right
-                       for left, right in material_spans)]
+def _chain_input(index):
+    return 'main_file' if index == 0 else 'previous_result'
 
 
-def _chain_steps(text, quotes):
-    """Accept only verbatim, ordered and non-overlapping step quotes.
-
-    Each step then owns the author's words up to the next step, so a clause
-    the proposal left out of a quote is never dropped from the requirements.
-    """
-    starts, end = [], 0
-    for quote in quotes:
-        if not quote.strip() or text.count(quote) != 1 or text.index(quote) < end:
-            return None
-        starts.append(text.index(quote))
-        end = starts[-1] + len(quote)
-    bounds = [0, *starts[1:], len(text)]
-    return [text[left:right].strip() for left, right in zip(bounds, bounds[1:])]
-
-
-_SENTENCE_END = '。！？!?；;\n'
-# The second step must name what it takes from the first; a bare writing order does not.
-_HANDOFF = re.compile(r'据此|依此|以此|由此|基于此|在此基础上|第一步|上一步|前一步|上述|以上|前面|上面|刚才|'
-                      r'(?:根据|依据|基于|按照|参照|利用|使用|拿|把|将|用)(?:这些|这份|该|其|整理|提取|得到)')
-# One main file is read by the first step; several materials are a different job.
-_DOCS = r'(?:资料|材料|文件|文档|说明书|病历|报告|PDF|pdf)'
-_SEVERAL = re.compile(r'(?:[两二三四五六七八九十几多数]|[2-9]|\d{2,})\s*(?:份|[个篇本]' + _DOCS + r')|逐份|每份|各份|这些' + _DOCS)
-# A source-selection clause ends at the material noun phrase. A trailing
-# instruction stays eligible for step confirmation or an omission question.
-_MATERIAL_ANSWER = re.compile(
-    r'(?:(?:请)?(?:这次)?(?:就)?(?:用|使用|选)|(?:主)?(?:材料|资料|文件|来源)(?:就)?(?:是|为))'
-    r'\s*(?:(?:我(?:们)?|你(?:们)?|您)的?)?'
-    r'(?:刚才|上面|前面|之前)?(?:已经|已)?(?:选中|选|上传)?的?'
-    r'(?:这|那)?一?[份篇本个]?' + _DOCS
-)
-
-
-# A sentence that opens with one of these is a further action, not a detail of a step.
-_NEXT_ACTION = re.compile(r'^(?:最后|然后|接着|之后|随后|再|并且|另外|同时|还要|还需|此外|完成后|第[一二三四五六七八九十\d]+步)')
-
-
-def _sentences(text, start=0):
-    for index in range(start, len(text)):
-        if text[index] in _SENTENCE_END or index == len(text) - 1:
-            yield start, index + 1
-            start = index + 1
-
-
-def _material_answer_spans(text, answer_start):
-    if answer_start is None:
-        return []
-    return [(left, right) for left, right in _sentences(text, answer_start)
-            if _MATERIAL_ANSWER.fullmatch(text[left:right].strip().rstrip(_SENTENCE_END))]
-
-
-def _uncovered(text, quotes, material_spans):
-    """Whole sentences of the author's words that no step quote arranges.
-
-    Anything after the last step is a further action. Between or before the
-    steps, an unquoted sentence stays with its step (the model may drop a
-    detail) unless it opens like a next action. Material clarifications are
-    already accounted for, even if the model did not quote them.
-    """
-    spans = []
-    for quote in quotes:
-        start = text.index(quote)
-        spans.append((start, start + len(quote)))
-    covered = [False] * len(text)
-    for left, right in spans:
-        covered[left:right] = [True] * (right - left)
-    last_end = spans[-1][1]
-    missing = []
-    for left, right in _sentences(text):
-        body = text[left:right].strip()
-        content = [i for i in range(left, right) if not text[i].isspace() and text[i] not in _SENTENCE_END + '，,、：:']
-        if (not body or not content or any(covered[i] for i in content)
-                or body.rstrip(_SENTENCE_END).endswith(('：', ':'))
-                or any(start <= content[0] and right <= stop for start, stop in material_spans)):
-            continue
-        if content[0] >= last_end or _NEXT_ACTION.match(body):
-            missing.append(body)
-    return missing
-
-
-def _answer_quote(reference, answers):
-    reference = reference or {}
-    index, quote = reference.get('answer_index'), reference.get('quote')
-    if (type(index) is int and 0 <= index < len(answers)
-            and quote and quote.strip() and answers[index]['answer'].count(quote) == 1):
-        return answers[index], quote
-    return None
-
-
-def _has_handoff(steps, index, proposed, answers):
-    current = steps[index]
-    previous_title = chains.title(index - 1)
-    if (_HANDOFF.search(current)
-            or re.search(r'(?:根据|依据|基于|按照|参照|利用|使用|拿|把|将|用)\s*'
-                         + re.escape(previous_title), current)):
-        return True
-    shared = proposed.get('previous_result_quote')
-    if shared and shared.strip() and shared in steps[index - 1] and shared in current:
-        return True
-    cited = _answer_quote(proposed.get('handoff_answer'), answers)
-    return bool(cited and cited[0]['key'] == 'chain-steps' and cited[0].get('step_index') == index)
-
-
-def _chain_question(text, steps, quotes, material_spans, proposed, answers):
-    """The host's own checks; a model that leaves unsupported_reason empty does not skip them."""
-    if missing := _uncovered(text, quotes, material_spans):
-        return IdentificationQuestion('workflow-unsupported',
-            '原话中“' + missing[0] + f'”没有安排进任何一步。现在可以按先后串联 2 至 {chains.MAX_CHAIN_STEPS} 步：'
-            '第一步读一份主资料，之后每一步只依据上一步核对过的结果再做；发送、写回外部系统等动作做不到。'
-            '请说明这句属于哪一步，或删去做不到的要求。')
-    if _SEVERAL.search(text):
-        return IdentificationQuestion('workflow-unsupported',
-            '原话要处理多份资料，但串联的第一步一次只读一份主资料。请改成处理一份资料，或分别运行。')
-    for index in range(1, len(steps)):
-        if not _has_handoff(steps, index, proposed.get(quotes[index], {}), answers):
-            return IdentificationQuestion('chain-steps',
-                f'{chains.title(index)}要拿{chains.title(index - 1)}交出的什么结果来做？'
-                '如果只是同一篇文章的写作顺序，请直接写成一段要求。', step_index=index)
-    return None
-
-
-def _clarified_deliverables(steps, chain, answers):
-    missing = []
-    for requirement in chain.get('additional_deliverables') or ():
-        cited = _answer_quote(requirement, answers)
-        if not cited:
-            continue
-        _, quote = cited
-        index = requirement.get('step_index')
-        if type(index) is int and 0 <= index < len(steps):
-            if quote not in steps[index]:
-                steps[index] += '\n' + quote
-        elif quote not in missing:
-            missing.append(quote)
-    return missing
-
-
-def _repeated_chain_question(question, answers):
-    last = answers[-2:]
-    return len(last) == 2 and all(
-        (entry['key'], entry.get('step_index'), entry['question']) ==
-        (question.key, question.step_index, question.question) for entry in last)
+def _valid_chain_text(text):
+    return isinstance(text, str) and bool(text.strip()) and len(text) <= 16000 and '\x00' not in text
 
 
 def _identify_chain(form, suggestion, chain):
-    text = form.authoring_entry.original_text
-    if _PUBLISHED_CHAIN_STEP.search(text):
-        return IdentificationQuestion('workflow-unsupported', CHAIN_PRIVATE_ONLY)
     if chain.get('unsupported_reason'):
         return IdentificationQuestion('workflow-unsupported', chain['unsupported_reason'])
+    steps = chain.get('steps') or []
+    if any(step.get('source') == 'published' for step in steps):
+        return IdentificationQuestion('workflow-unsupported', CHAIN_PRIVATE_ONLY)
     answers = suggestion.get('clarification_answers') or ()
-    material_spans = _material_answer_spans(text, suggestion.get('clarification_answer_start'))
-    quotes = _step_quotes(chain, text, material_spans)
-    steps = _chain_steps(text, quotes) if quotes else None
-    proposed = {item['quote']: item for item in chain.get('steps') or [] if item}
-    question = None
-    if not steps or len(steps) < 2:
-        question = IdentificationQuestion('chain-steps',
-            '请按先后写清每一步：第一步读什么、交出什么，下一步拿这份结果做什么？')
-    elif len(steps) > chains.MAX_CHAIN_STEPS:
-        return IdentificationQuestion('workflow-unsupported',
-            f'现在可以按先后串联 2 至 {chains.MAX_CHAIN_STEPS} 步：第一步读一份主资料，之后每一步依据上一步的结果再做。'
-            f'请把要求合并成不超过 {chains.MAX_CHAIN_STEPS} 步。')
-    else:
-        question = _chain_question(text, steps, quotes, material_spans, proposed, answers)
-    missing = _clarified_deliverables(steps or [], chain, answers)
-    if missing and (not question or question.key == 'chain-steps'):
-        question = IdentificationQuestion('chain-steps', f'补充要求“{missing[0]}”还没有安排。它应由哪一步交出？')
-    if question and (question.key != 'chain-steps' or not _repeated_chain_question(question, answers)):
-        return question
-    seed_steps = steps or []
-    draft = dict(kind=materials.CHAIN, steps=[dict(text=step) for step in
-                                            [*seed_steps, *[''] * max(0, 2 - len(seed_steps))]])
-    if question:
-        draft.update(manual_steps=True, confirmation_note=question.question)
+    texts = [step['text'].strip() if (
+        step.get('source') == 'private' and step.get('input') == _chain_input(index)
+        and _valid_chain_text(step.get('text'))) else '' for index, step in enumerate(steps)]
+    needs_completion = len(texts) < 2 or not all(texts)
+    if needs_completion and not answers:
+        return IdentificationQuestion('chain-steps', chain.get('clarification_question') or
+            '请按先后写清每一步的输入、动作和结果。')
+    limit = chains.MAX_CHAIN_STEPS
+    draft = dict(kind=materials.CHAIN, steps=[dict(text=value) for value in (texts + [''] * max(0, 2 - len(texts)))[:limit]])
+    if needs_completion:
+        draft['confirmation_note'] = '请补全每一步的要求，再确认。'
+    if extra := texts[limit:]:
+        draft['unplaced_steps'] = [value for value in extra if value]
+    inputs = [form.authoring_entry.original_text, *(item['answer'] for item in answers)]
+    omissions = dict.fromkeys(quote.strip() for quote in chain.get('unassigned_quotes') or []
+                             if quote.strip() and any(quote.strip() in text for text in inputs))
+    if omissions:
+        draft['unassigned_quotes'] = list(omissions)
     return editable_form(form.model_copy(update={'name': suggestion.get('name') or form.name})), dict(adapter_draft=draft)
 
 
@@ -261,7 +106,9 @@ def identify(form, suggestion):
     plan = suggestion.get('batch_plan') or {}
     chain = suggestion.get('step_chain') or {}
     if suggestion.get('multi_step') and not plan and organization.get('kind') != materials.SECTIONS:
-        if not chain and not _PUBLISHED_CHAIN_STEP.search(form.authoring_entry.original_text):
+        if not chain:
+            if suggestion.get('clarification_answers'):
+                return _identify_chain(form, suggestion, {})
             return None
         return _identify_chain(form, suggestion, chain)
     # The "按文档逐段整理" processing choice is itself the per-part organization; a
@@ -367,32 +214,23 @@ def _columns(labels):
     return [label.strip() for label in labels]
 
 
-def _chain_requirements(drafted, chosen, *, manual=False):
+def _chain_requirements(chosen):
     """Freeze the author's private reader and the private writers that follow it."""
-    if (not isinstance(chosen, list) or not 2 <= len(chosen) <= chains.MAX_CHAIN_STEPS
-            or (not manual and len(chosen) != len(drafted))):
+    if not isinstance(chosen, list) or not 2 <= len(chosen) <= chains.MAX_CHAIN_STEPS:
         raise AuthoringFormError('workspace_shape_invalid', 422)
     steps = []
     for index, choice in enumerate(chosen):
         if isinstance(choice, dict) and choice.get('source') == 'published':
             raise AuthoringFormError('workspace_chain_published_step_unsupported', 422,
                                      detail={'message': CHAIN_PRIVATE_ONLY})
-        expected = {'source', 'columns'} if index == 0 else {'source'}
-        if manual:
-            expected.add('text')
-        if not isinstance(choice, dict) or set(choice) != expected or choice['source'] != 'private':
+        expected = {'source', 'text', 'columns'} if index == 0 else {'source', 'text'}
+        if (not isinstance(choice, dict) or set(choice) != expected or choice['source'] != 'private'
+                or not _valid_chain_text(choice['text'])):
             raise AuthoringFormError('workspace_shape_invalid', 422)
-        text = choice['text'] if manual else drafted[index]['text']
-        if manual and (not isinstance(text, str) or not text.strip() or len(text) > 16000 or '\x00' in text):
-            raise AuthoringFormError('workspace_shape_invalid', 422)
-        if manual and _PUBLISHED_CHAIN_STEP.search(text):
-            raise AuthoringFormError('workspace_chain_published_step_unsupported', 422,
-                                     detail={'message': CHAIN_PRIVATE_ONLY})
-        step = dict(text=text.strip(), source='private')
+        role, input_key = (chains.READER, chains.FILE_FIELD) if index == 0 else (chains.WRITER, chains.HANDOFF_FIELD)
+        step = dict(text=choice['text'].strip(), source='private', role=role, input_key=input_key)
         if index == 0:
-            step.update(role=chains.READER, columns=_columns(choice['columns']), input_key=chains.FILE_FIELD)
-        else:
-            step.update(role=chains.WRITER, input_key=chains.HANDOFF_FIELD)
+            step['columns'] = _columns(choice['columns'])
         steps.append(step)
     return dict(version=2, steps=steps)
 
@@ -513,18 +351,13 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
             except ValueError as exc:
                 raise AuthoringFormError('workspace_shape_invalid', 422) from exc
             draft['requirements'] = dict(columns=columns)
-        elif (kind == materials.CHAIN and set(payload) == {'first_columns'} and len(draft['steps']) == 2
-              and not draft.get('manual_steps')):
-            # Two private steps keep the version 1 declaration, so the composition stays the same.
-            first, second = draft['steps']
-            draft['requirements'] = dict(steps=[dict(text=first['text'], columns=_columns(payload['first_columns'])),
-                                                dict(text=second['text'])])
         elif kind == materials.CHAIN and set(payload) == {'steps'}:
-            draft['requirements'] = _chain_requirements(draft['steps'], payload['steps'],
-                                                        manual=bool(draft.get('manual_steps')))
-            if draft.get('manual_steps'):
-                draft['steps'] = [dict(text=step['text']) for step in draft['requirements']['steps']]
-                draft.pop('confirmation_note', None)
+            draft['requirements'] = _chain_requirements(payload['steps'])
+            draft['steps'] = [dict(text=step['text']) for step in draft['requirements']['steps']]
+            draft.pop('unassigned_quotes', None)
+            draft.pop('unplaced_steps', None)
+            draft.pop('confirmation_note', None)
+            draft.pop('manual_steps', None)
         elif kind == materials.TABLE and set(payload) == {'skill_id', 'version_id', 'grouping', 'summary'}:
             grouping, summary = payload['grouping'], payload['summary']
             if (grouping not in ('row', 'group') or not isinstance(summary, str) or not summary.strip()
@@ -725,7 +558,7 @@ def prepare_initial(conn, ws, form, material, *, user_id, is_admin):
 def prepare_revision(conn, ws, previous, form, text, file_ids, feedback, *, user_id, is_admin):
     if file_ids:
         raise AuthoringFormError('workspace_workflow_references_unsupported', 422)
-    original = form.authoring_entry.original_text
+    original = revision_text(form, previous.get('shape'))
     change = _step_change(ws.get('adapter_draft') or {}, previous)
     retry_marked = text == original and retry_marked_feedback(feedback) and not change
     if text == original and not retry_marked and not change:
@@ -765,8 +598,10 @@ def prepare_revision(conn, ws, previous, form, text, file_ids, feedback, *, user
             raise AuthoringFormError('workspace_workflow_revision_needs_confirmation', 409)
         requirements['focus'] = apply_edits(requirements['focus'], [
             (left - start, right - start, after, mark) for left, right, after, mark in edits])
-    if kind == materials.CHAIN and not retry_marked:
-        requirements['steps'] = _amended_steps(original, text, requirements['steps'], feedback)
+    if kind == materials.CHAIN:
+        amended = form
+        if not retry_marked:
+            requirements['steps'] = _amended_steps(requirements['steps'], feedback)
     source = _source(amended, kind, requirements)
     if retry_marked:
         units = {mark['unit_id'] for mark in feedback['marks']}
@@ -777,31 +612,40 @@ def prepare_revision(conn, ws, previous, form, text, file_ids, feedback, *, user
     return amended, requirements, source
 
 
-def _utf16(value):
-    return len(value.encode('utf-16-le')) // 2
+def revision_text(form, shape):
+    if steps := (shape or {}).get('steps'):
+        return ''.join(step['text'] for step in steps)
+    return form.authoring_entry.original_text
 
 
-def _amended_steps(original, text, steps, feedback):
-    """Each adopted edit stays inside one confirmed step; the step keeps its handoff."""
+def edit_cuts(_original, shape):
+    ends, offset = [], 0
+    for step in (shape or {}).get('steps', [])[:-1]:
+        offset += len(step['text'])
+        ends.append(offset)
+    return ends
+
+
+def _amended_steps(steps, feedback):
+    """Locate edits in the confirmed steps in order, using their frozen lengths."""
+    from app.services.authoring_annotation_service import utf16_length
     from app.services.authoring_workspace_core import apply_edits, confirmed_edits
 
-    spans = []
+    edits = confirmed_edits(''.join(step['text'] for step in steps), feedback['changes'])
+    amended, start = [], 0
     for step in steps:
-        if original.count(step['text']) != 1:
-            raise AuthoringFormError('workspace_workflow_revision_needs_confirmation', 409)
-        start = _utf16(original[:original.index(step['text'])])
-        spans.append((start, start + _utf16(step['text'])))
-    grouped = [[] for _ in steps]
-    for edit in confirmed_edits(original, feedback['changes']):
-        left, right = edit[0], edit[1]
-        owner = next((i for i, (start, end) in enumerate(spans) if start <= left and right <= end), None)
-        if owner is None:
-            raise AuthoringFormError('workspace_workflow_revision_needs_confirmation', 409)
-        grouped[owner].append((left - spans[owner][0], right - spans[owner][0], *edit[2:]))
-    amended = [dict(step, text=apply_edits(step['text'], edits)) if edits else dict(step)
-               for step, edits in zip(steps, grouped)]
-    if any(not step['text'].strip() or text.count(step['text']) != 1 for step in amended):
-        raise AuthoringFormError('workspace_workflow_revision_needs_confirmation', 409)
+        end = start + utf16_length(step['text'])
+        local = []
+        for left, right, after, mark in edits:
+            if start <= left < end:
+                if right > end:
+                    raise AuthoringFormError('workspace_workflow_revision_needs_confirmation', 409)
+                local.append((left - start, right - start, after, mark))
+        value = apply_edits(step['text'], local)
+        if not _valid_chain_text(value):
+            raise AuthoringFormError('workspace_shape_invalid', 422)
+        amended.append(dict(step, text=value))
+        start = end
     return amended
 
 
