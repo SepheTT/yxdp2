@@ -934,6 +934,33 @@ def member_result_view(value):
     return _audience_result_view(value, technical=False, reader=True)
 
 
+def general_task_reader_view(conn, task, *, user_id, role, technical_access=False):
+    from app.services.patient_record_report_presentation import report_view
+    from app.services.reference_lookup import reader_item, reference_viewer
+    from app.services.run_answer_projection import project_run_answer
+
+    result = dict(task)
+    with reference_viewer(conn, user_id=user_id, is_admin=role == 'admin'):
+        if not technical_access:
+            for field in ('inputs', 'events', 'skill_version_snapshot'):
+                result.pop(field, None)
+            output_file = result.get('output_file')
+            if isinstance(output_file, dict):
+                result['output_file'] = {key: value for key, value in output_file.items()
+                                         if key not in ('storage_key', 'storage_backend')}
+            report = result.get('output_object')
+            if isinstance(report, dict):
+                if report.get('encounter_ref'):
+                    result['output_object'] = report_view(report)
+                    result['output'] = None
+                elif report.get('schema_version') == 'check_items/v1' and any(
+                        isinstance(item, dict) and reader_item(item) is not item for item in report.get('items') or []):
+                    # The saved text is another copy of the unprojected items.
+                    result['output'] = None
+        project_run_answer(result, result, trace=result.get('trace'), technical_access=technical_access)
+        return result_reader_view(result, role=role if technical_access else 'member')
+
+
 def workspace_packet_view(preview):
     """Authorized preview with just the fields used by the reader and its sources."""
     report = preview.get('output_object')

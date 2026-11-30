@@ -16,7 +16,7 @@ from app.core.config import get_settings
 from app.services.author_result_edits import result_hash
 from app.services.authoring_workspace_adapters import ADAPTERS
 from app.services import authoring_workspace_workflow as workflow
-from app.services import workspace_workflow_material as materials
+from app.services import workspace_workflow_chain as chains, workspace_workflow_material as materials
 from app.services import workflow_v2_iteration_store as ledger
 from app.services.object_access_policy import check_object_read_access
 from app.services.run_artifact_service import resolve_accessible_artifact_path
@@ -29,6 +29,8 @@ class WorkspaceReadExportContract(pg.FrozenWorkspacePG, unittest.TestCase):
     def workflow_read(self, variant, facts):
         with self.connection() as conn:
             saved = self.freeze_workflow(conn, variant, facts)
+            if variant == materials.TABLE:
+                conn.execute("UPDATE files SET visibility_scope='shared' WHERE file_id=%s", (saved.material['file_id'],))
         path = f'/api/v1/skill-runs/{saved.run}'
         preview = f'/api/v1/skill-editor/previews/{saved.run}'
         compat = f'/api/v1/general-tasks/{saved.run}'
@@ -89,8 +91,8 @@ class WorkspaceReadExportContract(pg.FrozenWorkspacePG, unittest.TestCase):
                 self.assertEqual(peer.get(route + '/meta').status_code, 404)
                 # The parent result shows the same source and opens it through the step's run.
                 source_ref = sources[0]['source_ref']
-                if facts['shape'].get('step_quotes'):
-                    report = saved.preview['workspace_result']['report']
+                report = saved.preview['workspace_result']['report']
+                if report['kind'] == chains.PROFILE_V2:
                     [reference] = report['steps'][-1]['paragraphs'][0]['source_refs']
                     self.assertEqual(reference, f'{materials.CHAIN_READER}:{source_ref}')
                     source_ref = reference

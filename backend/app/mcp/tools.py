@@ -396,7 +396,7 @@ def register_tools(mcp: FastMCP) -> None:
     def get_general_task_status(conn, identity: McpIdentity, run_id: str) -> dict:
         from app.services.general_task_service import get_general_task
         from app.services.object_access_policy import check_object_read_access
-        from app.services.workspace_material_binding import public_payload
+        from app.services.skill_result_view_service import general_task_reader_view
 
         acl_error = check_object_read_access(
             conn, table_name="general_runs", id_column="run_id", id_value=run_id,
@@ -416,7 +416,7 @@ def register_tools(mcp: FastMCP) -> None:
         if task is None:
             raise McpToolError("error", "NOT_FOUND", f"General task {run_id} not found")
 
-        return public_payload(task)
+        return general_task_reader_view(conn, task, user_id=identity.platform_user_id, role=identity.role)
 
     @mcp.tool(
         name="list_available_skills",

@@ -5,7 +5,7 @@ from app.core.database import fetch_one, loads_json
 from app.services.skill_reference_scope_service import meta
 
 
-def version_root(conn, version, *, lock=False):
+def version_root(conn, version, *, lock=False, allow_legacy_read=False):
     source = meta(version).get('form_source') or {}
     root_id = source.get('workspace_root_id')
     if not root_id:
@@ -27,16 +27,17 @@ def version_root(conn, version, *, lock=False):
     if not attempts:
         return {}
     from app.services.authoring_form_service import AuthoringFormError
-    from app.services.authoring_workspace_service import _exact_source
+    from app.services.authoring_workspace_service import _resolve_attempt_source
     try:
-        _exact_source(conn, ws, attempts[0], user_id=root['owner_user_id'], is_admin=False)
+        _, _, legacy = _resolve_attempt_source(conn, ws, attempts[0], user_id=root['owner_user_id'],
+                                              is_admin=False, allow_legacy_read=allow_legacy_read)
     except (AuthoringFormError, KeyError, TypeError, ValueError):
         return {}
-    return dict(root, workspace=ws, attempts=attempts)
+    return dict(root, workspace=ws, attempts=attempts, **({'legacy_source': True} if legacy else {}))
 
 
 def editor(conn, version, *, user_id, explicit):
-    root = version_root(conn, version)
+    root = version_root(conn, version, allow_legacy_read=True)
     if root is None:
         return None
     if not root or root['owner_user_id'] != user_id or root['state'] == 'archived':
@@ -104,12 +105,14 @@ def preview_attempt(conn, row, *, include_adapter=False):
                         (row['skill_id'], row['skill_version_id']))
     if not version:
         return False
-    root = version_root(conn, version)
+    root = version_root(conn, version, allow_legacy_read=True)
     if not root:
         return False
     attempt = next((a for a in root['attempts'] if a['run_id'] == row['run_id']), None)
     current = (root['workspace'].get('current') or {}).get('run_id') == row['run_id']
     result = dict(current=current, purpose=attempt['purpose']) if attempt else {}
+    if attempt and root.get('legacy_source'):
+        result['legacy_source'] = True
     if include_adapter:
         result['adapter_key'] = root['workspace']['adapter_key']
     return result

@@ -51,6 +51,18 @@ def reader_fixture(docs, row):
         yield reader
 
 
+class VariantCharacters(unittest.TestCase):
+    def test_traditional_or_variant_characters_match_the_same_name_and_form(self):
+        from app.services.text_variant_fold import fold_variants
+        # One character to one character: offsets in the original stay valid.
+        self.assertEqual(len(fold_variants('甲乙奧丙註射液')), len('甲乙奧丙註射液'))
+        self.assertNotEqual(cards.norm('甲奧'), cards.norm('甲奥'))
+        with cards.name_matching(legacy=False, fold=True):
+            self.assertEqual(cards.name_form('注射用甲奧乙鈉'), cards.name_form('注射用甲奥乙钠'))
+            self.assertEqual(cards.name_form('甲乙膠囊')[1], '胶囊')
+            self.assertEqual(cards.norm('甲奧'), cards.norm('甲奥'))
+
+
 class Selection(unittest.TestCase):
     def test_request_completeness_only_counts_related_pending_products(self):
         request = dict(name='某药口服溶液', approval_number='A')

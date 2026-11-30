@@ -31,6 +31,7 @@ import { Main } from "@/components/layout/main";
 import { RunExecutionLog } from "@/components/skill-run/RunExecutionLog";
 import { RunResultRenderer } from "@/components/skill-run/RunResultRenderer";
 import { RunWorkbenchShell } from "@/components/skill-run/RunWorkbenchShell";
+import { usageText } from "@/lib/model-usage";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
 import { isTerminalSkillRunStatus } from "@/components/skill-run/skillRunStatus";
@@ -219,7 +220,7 @@ function SkillRunDetailContent({ runId }: SkillRunDetailPageProps): JSX.Element 
           }}>用这份材料再跑一次</Link></Button> : null}
           <RunControls runId={runId} status={detail.status} onRefresh={() => void load(true)} stopOnly={!interrupted} preparationRetry="hide" />
         </>}
-        workspace={<><RunControls runId={runId} status={detail.status} onRefresh={() => void load(true)} preparationRetry="only" /><RunResultRenderer detail={detail} headerExports onBatchReadyChange={updateBatchReady} onBatchSummaryChange={updateBatchSummary} onBatchOverviewChange={setBatchOverview} onAuthorViewChange={view => setDetail(prev => prev ? {...prev, result_view: view} : prev)} />{exportError ? <p role="alert" className="mt-3 text-sm text-danger-fg">{exportError}</p> : null}</>}
+        workspace={<><RunControls runId={runId} status={detail.status} onRefresh={() => void load(true)} preparationRetry="only" />{detail.model_usage && <p className="mb-3 text-sm text-muted-foreground">{usageText(detail.model_usage.tokens, '运行')}</p>}<RunResultRenderer detail={detail} headerExports onBatchReadyChange={updateBatchReady} onBatchSummaryChange={updateBatchSummary} onBatchOverviewChange={setBatchOverview} onAuthorViewChange={view => setDetail(prev => prev ? {...prev, result_view: view} : prev)} />{exportError ? <p role="alert" className="mt-3 text-sm text-danger-fg">{exportError}</p> : null}</>}
         records={showResult => <RunExecutionLog runId={runId} events={events} runStatus={detail.status} durationMs={elapsed}
           technicalAccess={technicalAccess} batchProgress={batchKind ? batchProcessProgress(detail.status, batchSummary) : undefined}
           packetProgress={runStages.packet_progress} businessStages={runStages.business_stages}

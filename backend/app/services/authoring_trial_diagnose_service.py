@@ -196,18 +196,20 @@ def _reader_evidence(text):
 
 
 def diagnose_workspace(conn, *, user_id, is_admin, run_id, original_text, marks, units, llm_client=None,
-                       authorized_digest=None, audit_source_id=None, cuts=()):
+                       authorized_digest=None, audit_source_id=None, cuts=(), step_cuts=None):
     """One grounded suggestion per author mark, using the existing authoring route."""
     from app.services.authoring_assist_service import _call
     from app.services.authoring_form_service import AuthoringFormError
-    from app.services.authoring_workspace_core import sentence_anchors
+    from app.services.authoring_workspace_core import revision_sentences
 
     row = _trial_row(conn, run_id, user_id=user_id, is_admin=is_admin)
     targets = {unit['unit_id']: unit for unit in units}
-    sentences = {f'S{i}': (key, value[0]) for i, (key, value) in enumerate(sentence_anchors(original_text, cuts).items(), 1)}
+    sentences = {f'S{i}': (key, text, step) for i, (key, (text, step)) in
+                 enumerate(revision_sentences(original_text, cuts, step_cuts=step_cuts).items(), 1)}
     marked = {f'M{i}': mark for i, mark in enumerate(marks, 1)}
     context = dict(object_type='skill_trial_diagnosis', author_text=original_text,
-        author_sentences=[dict(sentence_id=key, text=value[1]) for key, value in sentences.items()],
+        author_sentences=[dict(sentence_id=key, text=text, **({'step': step} if step is not None else {}))
+                          for key, (_, text, step) in sentences.items()],
         result=_clip([dict(mark_id=key, unit=_mark_scope(mark, targets, units)) for key, mark in marked.items()], 12000),
         run_digest=fit_digest(run_digest(row) if authorized_digest is None else authorized_digest),
         author_feedback=[dict(mark_id=key, text=mark['text']) for key, mark in marked.items()],
@@ -217,6 +219,8 @@ def diagnose_workspace(conn, *, user_id, is_admin, run_id, original_text, marks,
             '实在找不到可改的原句时给理由，留给作者改。'
             '作者明确说材料没有记载才建议换材料，并标 author。缺参考资料建议 reference。'
             '一次运行没找到只说明这次未核实，不能说材料没有。证据不足时仅问一个具体问题。'))
+    if step_cuts is not None:
+        context['instruction'] += '原句的 step 表示已确认的步骤序号，按作者指定的步骤选句。'
     out, _ = _call(conn, WorkspaceDiagnosisOutput, context, user_id=user_id, purpose='trial_diagnosis',
                    llm_client=llm_client, format_attempts=1, max_attempts=1,
                    audit_context=dict(run_id=run_id, **({'source_id': audit_source_id} if audit_source_id else {})))

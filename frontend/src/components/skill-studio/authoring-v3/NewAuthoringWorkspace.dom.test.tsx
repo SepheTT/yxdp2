@@ -74,7 +74,7 @@ mock("@/components/chat/PatientRecordPicker", {
     : null,
 });
 class TestApiRequestError extends Error {
-  constructor(message: string, readonly error_code: string, readonly status = 409) { super(message); }
+  constructor(message: string, readonly error_code: string, readonly status = 409, readonly raw_detail?: unknown) { super(message); }
 }
 mock("@/lib/api", {
   ApiRequestError: TestApiRequestError,
@@ -95,6 +95,11 @@ mock("@/lib/api", {
   },
   createAuthoringForm: async (request: any) => { requests.push({ legacy: request.form }); throw new Error('stop before navigation'); },
   runAuthoringWorkspaceAction: async (_: string, request: any) => {
+    if (request.action === "identify" && saved.workspace.identification?.answer_separately) {
+      requests.push(request);
+      saved = { ...saved, workspace: { ...saved.workspace, workspace_revision: request.expected_workspace_revision + 1 } };
+      return { draft: saved, result: null };
+    }
     if (saved.workspace.adapter_key === "record-checking" && request.action === "open_revision") {
       requests.push(request);
       saved = {...saved, workspace: {...saved.workspace, adapter_view: {base: request.base, groups: []}}};
@@ -102,6 +107,16 @@ mock("@/lib/api", {
     }
     if (saved.workspace.adapter_key === "fixed-workflow") {
       requests.push(request);
+      if (request.action === "confirm_workflow_requirements" && request.payload.steps) {
+        if (request.payload.steps[1].text === "保存冲突时的临时要求。") {
+          throw new TestApiRequestError("版本有变化", "workspace_revision_conflict");
+        }
+        const steps = request.payload.steps.map(({ text, columns }: { text: string; columns?: string[] }) => ({text, columns}));
+        saved = {...saved, workspace: {...saved.workspace,
+          workspace_revision: request.expected_workspace_revision + 1,
+          adapter_view: {...saved.workspace.adapter_view, steps, requirements: {steps}}}};
+        return {draft: saved, result: null};
+      }
       const candidate = {selection_digest: "scope", original_object_count: 1, page_gaps: [],
         objects: [{item_key: "page-1", pages: [1]}]};
       if (request.action === "inspect_workflow_material") return {draft: saved, result: request.payload.encounters
@@ -478,7 +493,7 @@ test("批量草稿点确定后直接出现确认清单并保存所选的两份�
   assert.ok(screen.getByText("2 份病历"));
 });
 
-test("先后两步的草稿显示每一步原话，并确认第一步交出的栏目", async () => {
+test("先后两步的草稿允许编辑步骤并确认第一步交出的栏目", async () => {
   saved = {...base(), workspace: {...base().workspace, adapter_key: "fixed-workflow", materials: {}, shape: null,
     adapter_view: {kind: "step_chain", steps: [{text: "先从说明书整理用法用量要点。"}, {text: "再据此写一段给患者的用药提示。"}]}}};
   render(<NewAuthoringWorkspace initial={saved} />);
@@ -492,7 +507,49 @@ test("先后两步的草稿显示每一步原话，并确认第一步交出的�
   fireEvent.change(screen.getByLabelText("第一步栏目 2"), {target: {value: "特殊人群"}});
   fireEvent.click(button("确认两步和第一步栏目"));
   await waitFor(() => assert.equal(requests.at(-1)?.action, "confirm_workflow_requirements"));
-  assert.deepEqual(requests.at(-1).payload, {first_columns: ["用法用量", "特殊人群"]});
+  assert.deepEqual(requests.at(-1).payload, {steps: [
+    {source: "private", text: "先从说明书整理用法用量要点。", columns: ["用法用量", "特殊人群"]},
+    {source: "private", text: "再据此写一段给患者的用药提示。"},
+  ]});
+});
+
+test("串联既有确认后修改要求，试跑需等当前表单确认成功", async () => {
+  const steps = [{text: "读取资料。", columns: ["要点"]}, {text: "整理要点。"}];
+  saved = {...base(), workspace: {...base().workspace, adapter_key: "fixed-workflow",
+    materials: {primary: {adapter_key: "fixed-workflow", material_id: "selection", material_revision: "scope"}},
+    adapter_view: {kind: "step_chain", steps, requirements: {steps}}}};
+  render(<NewAuthoringWorkspace initial={saved} />);
+  assert.ok(screen.getByText("已保存执行要求。"));
+  assert.equal(button("开始试跑").hasAttribute("disabled"), false);
+  fireEvent.change(screen.getByLabelText("第一步栏目 1"), {target: {value: "摘录"}});
+  assert.equal(button("开始试跑").hasAttribute("disabled"), true);
+  fireEvent.change(screen.getByLabelText("第一步栏目 1"), {target: {value: "要点"}});
+  assert.equal(button("开始试跑").hasAttribute("disabled"), false);
+  fireEvent.change(screen.getByLabelText("第二步要求"), {target: {value: "保存冲突时的临时要求。"}});
+  assert.equal(button("开始试跑").hasAttribute("disabled"), true);
+  assert.equal(screen.queryByText("已保存执行要求。"), null);
+  assert.ok(screen.getByText("步骤有未确认的修改，请先确认再试跑。"));
+  fireEvent.click(button("开始试跑"));
+  assert.equal(requests.length, 0);
+  fireEvent.click(button("确认两步和第一步栏目"));
+  assert.ok(await screen.findByRole("alert"));
+  assert.equal(button("开始试跑").hasAttribute("disabled"), true);
+  assert.equal(screen.queryByText("已保存执行要求。"), null);
+  fireEvent.change(screen.getByLabelText("第二步要求"), {target: {value: "只取第二段摘要。"}});
+  fireEvent.click(button("确认两步和第一步栏目"));
+  assert.ok(await screen.findByText("已保存执行要求。"));
+  assert.equal(button("开始试跑").hasAttribute("disabled"), false);
+});
+
+test("串联确认页显示未安排原句和能力范围提示", async () => {
+  const steps = [{text: "读取资料。"}, {text: "嵌套调用别的流程。"}];
+  saved = {...base(), workspace: {...base().workspace, adapter_key: "fixed-workflow", materials: {}, shape: null,
+    adapter_view: {kind: "step_chain", steps, unassigned_quotes: ["另外附清单。"], unsupported_reason: "目前不能嵌套调用别的流程。"}}};
+  render(<NewAuthoringWorkspace initial={saved} />);
+  assert.ok(screen.getByText("另外附清单。"));
+  assert.ok(screen.getByText("这一项目前做不到，执行时只会产出文字。"));
+  assert.ok(screen.getByText("目前不能嵌套调用别的流程。"));
+  assert.equal(button("确认两步和第一步栏目").hasAttribute("disabled"), false);
 });
 
 test("混合整份与对象标记时打开全部重跑范围", async () => {
@@ -752,7 +809,7 @@ test("最后检查可以指定当前版的补跑，保留尚未带入本版的�
   Object.assign(saved.workspace, { current, review_eligible: true,
     attempts: [{ ...current, request_key: "first", status: "success" },
       { run_id: "second", version_id: "v1", base_run_id: "run-v1", request_key: "second", purpose: "secondary",
-        complete: true, status: "success", review_eligible: true },
+        complete: false, status: "success", review_eligible: true },
       { run_id: "foreign", version_id: "old", base_run_id: "old-run", request_key: "foreign", purpose: "secondary",
         status: "success", review_eligible: true }],
     feedback: { "run-v1": { marks: [{ mark_id: "m1" }, { mark_id: "m2" }],
@@ -761,11 +818,25 @@ test("最后检查可以指定当前版的补跑，保留尚未带入本版的�
   await waitFor(() => screen.getByText("报告正文 run-v1"));
   fireEvent.click(button("最后检查"));
   assert.ok(screen.getByText("当前版还有 1 处标记未处理，可以返回改动清单。"));
+  assert.ok(screen.getByText(/第二份.*此次未完成/));
   fireEvent.click(button("用第二份结果交给管理员"));
   await waitFor(() => screen.getByText("这一版已试跑，等管理员核对后发布。"));
   assert.equal(requests.at(-1).review_run_id, "second");
   assert.deepEqual(saved.workspace.current, current);
   assert.ok(!screen.queryByRole("button", { name: "发布这一版" }));
+});
+
+test("最后检查不能交给管理员时说明原因，不留一个无按钮的说明", async () => {
+  saved = base();
+  const current = { run_id: "run-v1", version_id: "v1" };
+  Object.assign(saved.workspace, { current, review_eligible: false,
+    review_blocked_reason: "这次试跑没有全部完成，暂时不能交给管理员核对。",
+    attempts: [{ ...current, request_key: "first", status: "success" }] });
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await waitFor(() => screen.getByText("报告正文 run-v1"));
+  fireEvent.click(button("最后检查"));
+  assert.ok(screen.getByText("这次试跑没有全部完成，暂时不能交给管理员核对。"));
+  assert.ok(!screen.queryByRole("button", { name: "用当前结果交给管理员" }));
 });
 
 test("零段补跑可查看未命中的原文规则，并回到当前版本修改", async () => {
@@ -918,6 +989,41 @@ test("改写工作说明会清掉改做批量带来的路线，回答追问则�
   fireEvent.click(button("保存待试跑"));
   await waitFor(() => assert.ok(requests.some(request => request.form)));
   assert.equal(requests.find(request => request.form).form.authoring_entry.route, null, "a rewritten statement is identified afresh");
+});
+
+test("串联的补充回答随识别动作发送，工作说明保持原文", async () => {
+  const original = "先读主资料整理要点，再写一段提醒，最后改写成三条。";
+  saved = { ...base(), form: { ...base().form, authoring_entry: { original_text: original } },
+    workspace: { ...base().workspace, adapter_key: null, shape: null, materials: {},
+      identification: { key: "chain-steps", question: "第三步要拿第二步交出的什么结果？", answer_separately: true } } };
+  render(<NewAuthoringWorkspace initial={saved} />);
+  const answer = "用第二步写好的整段提醒。";
+  fireEvent.change(screen.getByLabelText("补充回答"), { target: { value: answer } });
+  fireEvent.click(button("提交补充回答"));
+  await waitFor(() => assert.deepEqual(requests.find(request => request.action === "identify")?.payload, { answer }));
+  assert.ok(!requests.some(request => request.form));
+  assert.equal((screen.getByLabelText("工作说明") as HTMLTextAreaElement).value, original);
+});
+
+test("串联中重复的原句按选中的步骤提交", async () => {
+  const current = { run_id: "run-v1", version_id: "v1" };
+  const repeated = "用短句交付。";
+  saved = { ...base(), workspace: { ...base().workspace, adapter_key: "fixed-workflow", current,
+    adapter_view: { kind: "step_chain" },
+    shape: { version: 2, steps: [{ text: "从资料提取要点。" }, { text: repeated }, { text: repeated }] },
+    attempts: [{ ...current, request_key: "first", status: "success" }],
+    views: { "run-v1": { result_digest: "digest", units: [{ unit_id: "u1", unit_digest: "d1", text: repeated }] } },
+    feedback: { "run-v1": { marks: [{ mark_id: "m1", text: "第二步用两句。" }],
+      changes: [{ mark_id: "m1", before_step: 3, before: repeated, after: "用三句话。" }] } } } };
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await screen.findByText("第3步 · 建议改的原句");
+  fireEvent.change(screen.getByLabelText("要改哪一步"), { target: { value: "2" } });
+  fireEvent.change(screen.getByLabelText("从已确认的步骤里选一句"), { target: { value: repeated } });
+  fireEvent.change(screen.getByLabelText("我想改成"), { target: { value: "用两句话。" } });
+  fireEvent.click(button("按我写的改"));
+  await waitFor(() => assert.deepEqual(requests.find(request => request.choices)?.choices, [{
+    mark_id: "m1", choice: "self", before: repeated, self_text: "用两句话。", step: 2,
+  }]));
 });
 
 test("走查 F3/F4/E5：位置下拉不露出处标记，自填改法可从工作说明选句，试跑后显示用量，修改建议的原始返回不给普通成员看", async () => {

@@ -109,10 +109,12 @@ def served_after_withdrawal(case, codes):
 
 
 class ReadGateClosurePG(fixes.TableBatchReviewFixesPG):
-    def formal_run(self, conn):
+    def formal_run(self, conn, *, share_table=False):
         """Publish the trial and run it formally from the ordinary table page, executor untouched."""
         root, request, run_id, step, material = self.published_trial(conn)
         run = self.publish(conn, root, run_id)
+        if share_table:
+            conn.execute("UPDATE files SET visibility_scope='shared' WHERE file_id=%s", (material['file_id'],))
         conn.commit()
         member = self.client()
         payload = dict(skill_id=run['skill_id'], skill_version_id=run['skill_version_id'], file_id=material['file_id'],
@@ -134,7 +136,7 @@ class ReadGateClosurePG(fixes.TableBatchReviewFixesPG):
 
     def test_every_run_route_for_trial_and_formal_runs_as_member_and_admin(self):
         with self.connection() as conn:
-            root, trial, formal, step, _ = self.formal_run(conn)
+            root, trial, formal, step, _ = self.formal_run(conn, share_table=True)
         clients = {'member': route_client(self, self.user, 'member'), 'admin': route_client(self, self.admin, 'admin')}
         routes = run_routes(clients['member'].app)
         paths = {path for path, _ in routes}

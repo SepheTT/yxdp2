@@ -1,0 +1,261 @@
+"""Record checking: describe -> requirements -> sample scope -> trial -> final check -> publish -> formal run.
+
+Real workspace actions, bridge scope preview, packet v2 execution, publish proof
+and reader projection. Only the scope suggestion and the packet answers (model
+calls) are replaced. The reference package adapter is synthetic and registered
+by this test only; it marks its windows as a hospital-confirmed source.
+"""
+from tests.support import test_env  # noqa: F401
+
+from copy import deepcopy
+import hashlib
+import json
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from app.services import authoring_light as light
+from app.services import authoring_workspace_checking as checking
+from app.services import general_authoring_service as apply_owner
+from app.services import packet_v2_contract as packet
+from app.services import reference_lookup as lookup
+from tests.support.authoring_bridge import answers
+from tests.support.authoring_e2e_path import AuthoringPathPG, Responder
+from tests.support.packet_v2 import CAPACITY, ROUTE, version
+
+TEXT = '逐条检查本次住院每条用药记录的使用依据和使用时长。'
+SUGGESTION = dict(processing='encounter', name='用药记录检查', multi_step=False,
+                  task_intent={'kind': 'checking'}, sections={'purpose': TEXT})
+OK, ISSUE = '符合本项要求', '需要处理'
+RESTRICTED = '本项使用了受限资料'
+
+
+class HospitalStandard:
+    """A keyed standard table whose entries are hospital-confirmed sources with a library review entry."""
+    key, label, version = 'e2e-standard', '合成标准表', 'v1'
+
+    def __init__(self, entries, file_id):
+        self.entries, self.file_id = entries, file_id
+
+    def describe(self):
+        return dict(label=self.label, mode_label='按名称查' + self.label,
+                    parameters=[dict(key='name', label='名称', required=True)], sections=['用法'])
+
+    def available(self, conn=None, actor=None):
+        return True
+
+    def identity(self):
+        return dict(package_version=self.version, sqlite_sha256=hashlib.sha256(b'v1').hexdigest(),
+                    manifest_hash=hashlib.sha256(self.key.encode()).hexdigest())
+
+    def bindings_for(self, source_id):
+        return {'name': 'drug_name'}
+
+    def required_tools(self):
+        return ()
+
+    def normalize(self, fields, bindings):
+        return lookup.normalized(fields, bindings, required=('name',))
+
+    def reason_text(self, reasons):
+        return '标准表里没有找到这一项；不能据此认定没有相关规定。' if reasons else ''
+
+    def receipt_current(self, receipt):
+        return receipt.document_id.startswith(f'refpkg:{self.key}:{self.version}:')
+
+    def lookup(self, ctx, values, sections):
+        text = self.entries.get(values['name'])
+        if text is None:
+            return dict(windows=[], reasons=['not_listed'], notice=self.reason_text(['not_listed']), selection={})
+        receipt = ctx.registry.mint(document_id=f'refpkg:{self.key}:{self.version}:{values["name"]}',
+            document_name=f'{self.label} · {values["name"]}', usage='citation', runtime_owner='tool_runtime',
+            locator_kind='chunk', chunk_id=f'{values["name"]}#用法', excerpt=text,
+            evidence_text_hash=hashlib.sha256(text.encode()).hexdigest(), origin_run_id=ctx.registry.run_id,
+            channel=lookup.CHANNEL, delivery_window=(0, len(text)))
+        return dict(windows=[dict(source_ref=receipt.source_ref, text=text, section='用法',
+            title=f'{self.label} · {values["name"]}', level_text='本院已确认', provider='hospital',
+            review_entry=dict(label='查看原文', href=f'/library?file_id={self.file_id}&reference_source=1'))],
+            reasons=[], selection={})
+
+
+class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        config = packet.RuntimeConfig.model_validate(version()['skill_config']['packet_runtime']).model_dump()
+        defaults = {key: config.get(key) for key in packet.GenerationDefaults.model_fields}
+        defaults['narrative_preparation'] = {
+            key: config['narrative_preparation'].get(key) for key in packet.NarrativeConfig.model_fields}
+        route = SimpleNamespace(**ROUTE, model_capacity={**CAPACITY, 'packet_v2': {
+            **CAPACITY['packet_v2'], 'authoring_defaults': defaults}})
+        self.enterContext(patch('app.services.llm_registry_service.resolve_provider_for_exact_task_route', return_value=route))
+        self.enterContext(patch('app.services.llm_registry_service.resolve_provider_for_model_name', return_value=route))
+        self.enterContext(patch.object(apply_owner, '_runtime_model_ready', return_value=True))
+
+    # Steps an author clicks, shared by every checking path.
+    def walk_to_trial(self, standards=None, label=OK, reason='合成理由'):
+        record = self.mda_record()
+        path = self.path(TEXT, suggestion=SUGGESTION)
+        path.identify()
+        self.assertEqual(path.workspace['adapter_key'], checking.KEY)
+        a = answers('medication')
+        a['C8'].update(mode='independent', rule='')
+        if standards:
+            a['C3']['standards'] = standards(a)
+        path.act('save_requirements', dict(answers=list(a.values()), confirmed=list(light.ORDER),
+                                           independent=True, display_accepted=True))
+        path.act('material_options', {})
+        confirmation = self.scope(path, 'MEDICATION')
+        confirmation['target']['sample_version_ids'] = [record['version_id']]
+        preview = path.act('preview_scope', dict(sample_version_id=record['version_id'], confirmation=confirmation))
+        self.assertEqual(preview['object_count'], 2)
+        path.act('confirm_material', dict(confirmation=confirmation))
+        self.assertIs(path.workspace['adapter_view'].get('ready'), True)
+        trial = path.trial(Responder(self.packet_answers(label, reason)))
+        self.assertEqual(trial['status'], 'success', trial.get('error_text'))
+        return path, record, trial
+
+    def scope(self, path, source_id):
+        """The scope suggestion is a model call: replace it with the author's own range."""
+        from app.services import authoring_runtime_bridge as bridge
+        from app.services import authoring_target_scope as target_owner
+
+        def advice(conn, checkpoint, capabilities, **kwargs):
+            return target_owner.proposal(checkpoint, capabilities, dict(status='suggested', source_id=source_id,
+                field_values={}, author_quote=bridge.core_answers(checkpoint)['C2']['range'], unsupported_conditions=[],
+                nonmatching_policy='retain_unrecognized', nonmatching_author_quote=None))
+
+        with patch.object(target_owner, 'make_suggestion', side_effect=advice):
+            suggested = path.act('suggest_scope', {})
+        c = deepcopy(suggested['suggestions'])
+        c['columns'] = c['columns'] or [dict(id=bridge.stable_id('column', a['id']), title=a['label'] + '相关记载',
+            purpose='整理与' + a['label'] + '有关的记载。', aspect_ids=[a['id']]) for a in suggested['aspects']]
+        c.update(background_source_ids=[], background_mode='all',
+                 label_categories=dict(ok='no_concern', issue='issue', manual='manual_required'), object_unit='source_row')
+        return c
+
+    def packet_answers(self, label=OK, reason='合成理由'):
+        """A packet model answering every requested pair, citing the target original and any standard window."""
+        def reply(messages, tools, **kwargs):
+            from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET
+            budget = ACTIVE_TOOL_LOOP_BUDGET.get()
+            if budget is not None:
+                budget.reserve_attempt(budget.payload(messages, tools, kwargs))
+                budget.input_sent(messages)
+            body = json.loads(messages[1]['content'])
+            standards = [m for m in body.get('materials', []) if m.get('kind') == 'reference']
+            items = []
+            for target in body['targets']:
+                material = next(m for m in body['target_materials'] if target['object_id'] in m['object_ids'])
+                for check in target['checks']:
+                    basis = [dict(ref=material['ref'], role='object_original', quote=material['text'])]
+                    basis += [dict(ref=m['ref'], role='reference_original', quote=m['text']) for m in standards
+                              if target['object_id'] in (m.get('object_ids') or [])
+                              and check['check_id'] in (m.get('check_ids') or [])]
+                    items.append(dict(object_id=target['object_id'], check_id=check['check_id'], label=label,
+                        scope_code='applicable', reason=reason if not standards or len(basis) > 1 else '合成理由',
+                        recommendation='', basis=basis))
+            return dict(content=json.dumps({'items': items}, ensure_ascii=False), finish_reason='stop',
+                        usage=dict(prompt_tokens=100, completion_tokens=100))
+        return reply
+
+    def record_field(self, path):
+        with self.connection() as conn:
+            schema = conn.execute('SELECT input_schema_json FROM skill_versions WHERE skill_version_id=%s',
+                                  (path.version_id,)).fetchone()['input_schema_json']
+        return next(f['key'] for f in json.loads(schema)['fields'] if f['type'] == 'encounter')
+
+    def package_standards(self, entries):
+        """Register the hospital standard table and declare it as the standard of the first aspect."""
+        with self.connection() as conn:
+            file_id, doc_id = self.reference_file(conn)
+        adapter = HospitalStandard(entries, file_id)
+        self.standard_file_id = file_id
+        self.standard_doc_id = doc_id
+        lookup.register(adapter)
+        self.addCleanup(lookup.unregister, adapter.key)
+
+        def standards(a):
+            first, second = a['C3']['standards']
+            return [dict(first, mode='package', parts=[], file_ids=[], note='', method='与查到的用法不符算问题',
+                         package=dict(adapter=adapter.key, sections=['用法'])), second]
+        return standards
+
+    def test_own_standard_main_path_reaches_publish_formal_run_and_export(self):
+        path, record, trial = self.walk_to_trial()
+        self.assertEqual(trial['result_completion']['state'], 'complete')
+        self.assertTrue(trial['model_usage']['tokens'] > 0)
+        self.assert_reader_clean(trial['workspace_result'], where='checking trial result')
+        ws = path.reload()
+        self.assertEqual(ws['current']['run_id'], trial['run_id'])
+        self.assertTrue(ws['review_eligible'])
+        self.assertIsNone(ws['review_blocked_reason'])
+        # Simulate a partial display result while retaining the real run and its
+        # signed review proof, so the read and write decisions can be compared.
+        with patch.object(checking, 'assess_run', return_value=False):
+            repeated = path.trial(Responder(self.packet_answers()), purpose='repeat', base=trial)
+            attempt = next(a for a in path.workspace['attempts'] if a['run_id'] == repeated['run_id'])
+            self.assertFalse(attempt['complete'])
+            ws = path.update(review_run_id=repeated['run_id'])
+            self.assertEqual(ws['review_target']['run_id'], repeated['run_id'])
+            self.assertTrue(attempt.get('review_eligible'))
+        path.hand_to_admin(trial)
+        path.admin_publish_record_trial()
+
+        run = path.formal_run(Responder(self.packet_answers()), general_input={self.record_field(path): record})
+        self.assertEqual(run['status'], 'success', run.get('error_text'))
+        self.assertEqual(run['result_status_facts']['state'], run['result_completion']['state'])
+        self.assertTrue(run['model_usage']['tokens'] > 0)
+        self.assert_reader_clean(run, where='checking formal run detail')
+        exported = path.member.get(f'/api/v1/skill-runs/{run["run_id"]}/result-view/export')
+        self.assertEqual(exported.status_code, 200, exported.text[:500])
+
+    def test_hospital_standard_issue_keeps_reason_and_quote_for_a_reader_who_may_open_the_source(self):
+        standards = self.package_standards({'合成品种': '一次一份，每日一次。', '合成别名': '一次两份，每日一次。'})
+        path, record, trial = self.walk_to_trial(standards, label=ISSUE, reason='记录剂量与标准用法不符')
+        items = trial['workspace_result']['items']
+        flagged = [item for item in items if any(b.get('reference_lookup') for b in item['basis'])]
+        self.assertTrue(flagged, json.dumps(items, ensure_ascii=False)[:3000])
+        for item in flagged:
+            self.assertNotIn(RESTRICTED, item['reason'])
+            self.assertIn('记录剂量与标准用法不符', item['reason'])
+            standard = next(b for b in item['basis'] if b.get('reference_lookup'))
+            self.assertTrue(standard['quote'].startswith('一次'))
+        # A reader without access to that library file still sees only the review entry.
+        from app.services.skill_result_view_service import member_result_view
+        with self.connection() as conn:
+            report = json.loads(conn.execute('SELECT output_object_json FROM general_runs WHERE run_id=%s',
+                                             (trial['run_id'],)).fetchone()['output_object_json'])
+            with lookup.reference_viewer(conn, user_id=self.other, is_admin=False):
+                hidden = member_result_view(report)
+        hidden_items = [item for item in hidden['items'] if any(b.get('reference_lookup') for b in item['basis'])]
+        self.assertTrue(hidden_items)
+        self.assertTrue(all(RESTRICTED in item['reason'] for item in hidden_items))
+        self.assertTrue(all(b['quote'] == '' for item in hidden_items for b in item['basis'] if b.get('reference_lookup')))
+
+        with self.connection() as conn:
+            conn.execute("UPDATE kb_documents SET kb_tier='system' WHERE doc_id=%s", (self.standard_doc_id,))
+            conn.execute("UPDATE files SET visibility_scope='user', owner_user_id=%s WHERE file_id=%s",
+                         (self.other, self.standard_file_id))
+            conn.commit()
+            from app.services.library_access_service import resolve_readable_doc_ids
+            doc_id = conn.execute('SELECT doc_id FROM kb_documents WHERE source_file_id=%s',
+                                  (self.standard_file_id,)).fetchone()['doc_id']
+            self.assertEqual(resolve_readable_doc_ids(conn, user_id=self.owner, requested_doc_ids=[doc_id]), [doc_id])
+        response = path.member.get(f'/api/v1/library/files/{self.standard_file_id}', params={'reference_source': 'true'})
+        self.assertEqual(response.status_code, 404)
+        revoked = path.ok(path.member.get(f'/api/v1/skill-editor/previews/{trial["run_id"]}'))
+        for secret in ('记录剂量与标准用法不符', '一次一份，每日一次。', '一次两份，每日一次。'):
+            self.assertNotIn(secret, json.dumps(revoked, ensure_ascii=False))
+
+    def test_standard_missing_for_one_object_still_reaches_the_final_check_with_a_decision(self):
+        standards = self.package_standards({'合成品种': '一次一份，每日一次。'})
+        path, record, trial = self.walk_to_trial(standards, label=OK)
+        self.assertNotEqual(trial['result_completion']['state'], 'complete')
+        ws = path.reload()
+        self.assertEqual(ws['current']['run_id'], trial['run_id'])
+        self.assertTrue(ws['review_eligible'] or ws['review_blocked_reason'])
+        self.assertFalse(ws['review_eligible'] and ws['review_blocked_reason'])
+
+
+if __name__ == '__main__':
+    unittest.main()

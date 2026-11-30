@@ -18,71 +18,24 @@ def form(text):
     return AuthoringFormInput(name='串联', authoring_entry=AuthoringEntry(original_text=text))
 
 
-def proposal(*quotes, multi_step=True, **extra):
+def proposal(*texts, multi_step=True, **extra):
+    from tests.unit.authoring_workspace_contract_pg import chain_steps
     return dict(processing='material', multi_step=multi_step, name='用药提示',
-                step_chain=dict(steps=[dict(quote=quote) for quote in quotes], **extra))
+                step_chain=dict(steps=chain_steps(texts), **extra))
 
 
 class ChainIdentification(unittest.TestCase):
-    def test_two_verbatim_ordered_steps_become_a_chain_draft(self):
-        _, state = workflow.identify(form(FIRST + SECOND), proposal(FIRST, SECOND))
-        self.assertEqual(state['adapter_draft'], dict(kind=materials.CHAIN, steps=[dict(text=FIRST), dict(text=SECOND)]))
-
-    def test_a_clause_left_out_of_a_quote_stays_with_its_step(self):
-        text = FIRST + '每条保留原文。' + SECOND
-        _, state = workflow.identify(form(text), proposal(FIRST[:-1], SECOND[:-1]))
-        self.assertEqual([step['text'] for step in state['adapter_draft']['steps']],
-                         [FIRST + '每条保留原文。', SECOND])
-
-    def test_unclear_or_reordered_quotes_ask_one_question(self):
-        for quotes in ((SECOND, FIRST), (FIRST, '据此写一份完全不同的东西。'), (FIRST, FIRST)):
-            with self.subTest(quotes=quotes):
-                question = workflow.identify(form(FIRST + SECOND), proposal(*quotes))
-                self.assertIsInstance(question, IdentificationQuestion)
-                self.assertEqual(question.key, 'chain-steps')
-
-    def test_more_steps_and_unsupported_actions_are_named_not_dropped(self):
-        # Up to four steps chain; a fifth is named, never dropped.
-        extra = ['再据此写第三段。', '再据此写第四段。', '再据此写第五段。']
-        text = FIRST + SECOND + ''.join(extra)
-        question = workflow.identify(form(text), proposal(FIRST, SECOND, *extra))
-        self.assertEqual(question.key, 'workflow-unsupported')
-        self.assertIn('不超过 4 步', question.question)
-        # A third step that is a send action has no handoff and is asked about.
-        third = '最后发给患者。'
-        question = workflow.identify(form(FIRST + SECOND + third), proposal(FIRST, SECOND, third))
-        self.assertIsInstance(question, IdentificationQuestion)
-        question = workflow.identify(form(text), proposal(FIRST, SECOND, unsupported_reason='“发给患者”需要外部发送，现在做不到。'))
-        self.assertEqual((question.key, question.question), ('workflow-unsupported', '“发给患者”需要外部发送，现在做不到。'))
-
-    def test_host_asks_when_the_model_leaves_unsupported_reason_empty(self):
-        cases = {
-            # A writing order names no result of the first step.
-            ('先写背景。', '再写结尾。'): ('chain-steps', '第二步要拿第一步交出的什么结果'),
-            # Two declared materials and a trailing action the model did not quote.
-            ('先逐份整理两份说明书的要点。', '再据此写提示。'): ('workflow-unsupported', '最后写回外部系统'),
-        }
-        texts = {('先写背景。', '再写结尾。'): '先写背景。再写结尾。',
-                 ('先逐份整理两份说明书的要点。', '再据此写提示。'): '先逐份整理两份说明书的要点。再据此写提示。最后写回外部系统。'}
-        for quotes, (key, words) in cases.items():
-            with self.subTest(quotes=quotes):
-                question = workflow.identify(form(texts[quotes]), proposal(*quotes))
-                self.assertIsInstance(question, IdentificationQuestion)
-                self.assertEqual(question.key, key)
-                self.assertIn(words, question.question)
-        # Material count alone, and a further action alone, each still ask.
-        question = workflow.identify(form('先逐份整理两份说明书的要点。再据此写提示。'),
-                                     proposal('先逐份整理两份说明书的要点。', '再据此写提示。'))
-        self.assertEqual(question.key, 'workflow-unsupported')
-        self.assertIn('多份资料', question.question)
-        question = workflow.identify(form(FIRST + SECOND + '然后发给患者。'), proposal(FIRST, SECOND))
-        self.assertEqual(question.key, 'workflow-unsupported')
-        self.assertIn('然后发给患者', question.question)
-        # One named file is not several.
-        self.assertNotIsInstance(workflow.identify(form('先从1份说明书整理要点。再据此写提示。'),
-            proposal('先从1份说明书整理要点。', '再据此写提示。')), IdentificationQuestion)
-        # The step text never absorbs the unarranged action.
-        self.assertNotIsInstance(workflow.identify(form(FIRST + SECOND), proposal(FIRST, SECOND)), IdentificationQuestion)
+    def test_only_supported_chain_structure_is_accepted(self):
+        draft = proposal(FIRST, SECOND)
+        draft['step_chain']['steps'][1]['input'] = 'main_file'
+        result = workflow.identify(form(FIRST + SECOND), draft)
+        self.assertIsInstance(result, IdentificationQuestion)
+        draft['step_chain']['steps'][1].update(input='previous_result', source='published')
+        result = workflow.identify(form(FIRST + SECOND), draft)
+        self.assertEqual((result.key, result.question), ('workflow-unsupported', workflow.CHAIN_PRIVATE_ONLY))
+        from tests.unit.authoring_workspace_contract_pg import confirmed_chain_steps
+        with self.assertRaisesRegex(AuthoringFormError, 'workspace_shape_invalid'):
+            workflow._chain_requirements(confirmed_chain_steps([FIRST] * 5, ['要点']))
 
     def test_without_a_declared_multi_step_handoff_the_chain_is_not_claimed(self):
         self.assertIsNone(workflow.identify(form(FIRST + SECOND), proposal(FIRST, SECOND, multi_step=False)))
@@ -91,13 +44,9 @@ class ChainIdentification(unittest.TestCase):
 
 class ChainRevision(unittest.TestCase):
     steps = [dict(text=FIRST, columns=['要点']), dict(text=SECOND)]
-    original = FIRST + SECOND
-
     def amend(self, before, after):
-        from app.services.authoring_workspace_core import apply_edits, confirmed_edits
         change = dict(mark_id='m', choice='apply', before=before, after=after)
-        text = apply_edits(self.original, confirmed_edits(self.original, [change]))
-        return workflow._amended_steps(self.original, text, self.steps, dict(changes=[change]))
+        return workflow._amended_steps(self.steps, dict(changes=[change]))
 
     def test_an_edit_inside_the_second_step_keeps_the_first_step_exactly(self):
         amended = self.amend('写一段', '写三句')

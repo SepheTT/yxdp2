@@ -120,6 +120,27 @@ class LabelLibraryBrowseTests(unittest.TestCase):
         # A prefix alone normalizes to empty and must not match every approval.
         self.assertEqual(self.get('/labels?q=进口药品注册证号')['total'], 0)
 
+    def test_package_queries_use_their_matching_policy_regardless_of_index_build_order(self):
+        from app.services.material_blocks import label_catalog
+        from app.services import packet_classification_preparation as classes, packet_classification_sources as sources
+
+        conn = sqlite3.connect(':memory:')
+        self.addCleanup(conn.close)
+        self.package.conn.backup(conn)
+        conn.row_factory = sqlite3.Row
+        conn.execute("UPDATE labels SET generic_name='甲奧乙片' WHERE label_id='test:3'")
+        package = label_library.Package(conn, self.manifest)
+        for marker, name in ((sources.TARGET_LABEL_MATCHING_V1, '甲奧乙片'),
+                             (sources.TARGET_LABEL_MATCHING_POLICY, '甲奥乙片'),
+                             (sources.TARGET_LABEL_MATCHING_V1, '甲奧乙片')):
+            policy = dict(classification_request_contract=classes.NAME_INFERENCE_CONTRACT,
+                          **{sources.TARGET_LABEL_MATCHING_KEY: marker})
+            with self.subTest(marker=marker), sources.matching_policy(policy):
+                found = package.find({'name': name}, ['用法用量'])
+                self.assertEqual(found['selection'].get('label_id'), 'test:3')
+        with label_catalog.replay_legacy_matching():
+            self.assertEqual(package.find({'name': '甲奧乙片'}, ['用法用量'])['selection'].get('label_id'), 'test:3')
+
     def test_search_is_literal_and_no_results(self):
         for q in ('missing', '%', '_', "' OR 1=1 --", '\\'):
             response = self.client.get('/api/v1/label-library/labels', params={'q': q})

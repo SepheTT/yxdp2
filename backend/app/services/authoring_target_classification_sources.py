@@ -21,12 +21,12 @@ def _window(text, physical, *, provider='hospital', package=None, complete=True,
     return value
 
 
-def read(conn, actor, rows, declaration, *, check=lambda:None):
+def read(conn, actor, rows, declaration, *, target_label_matching_policy=None, check=lambda:None):
     from app.services.packet_classification_preparation import NAME_INFERENCE_CONTRACT
     from app.services.material_blocks import label_catalog as cards
     from app.services.material_blocks.confirmed_label_windows import read as read_card
     from app.services.packet_classification_sources import (
-        authority_hash, can_try_package, inventory, lookup_product, target_variants,
+        TARGET_LABEL_MATCHING_KEY, authority_hash, can_try_package, inventory, lookup_product, target_variants,
     )
     from app.services.document_retrieval_gateway import AuthorizationContext, RequestedScope, resolve_retrieval_scope
     from app.services.tool_runtime import reference_data_tools as tools
@@ -34,7 +34,8 @@ def read(conn, actor, rows, declaration, *, check=lambda:None):
     from app.services.label_package_fallback import affected_sections, classification_catalog_choice, ocr_notices, package_query
     from app.services.material_blocks.transaction import bounded_lock_wait
     frozen = dict(fact_preparation=dict(classifications=[declaration],source_sets=[],value_sets={}),
-        classification_request_contract=NAME_INFERENCE_CONTRACT)
+        classification_request_contract=NAME_INFERENCE_CONTRACT,
+        **{TARGET_LABEL_MATCHING_KEY: target_label_matching_policy})
     identities = inventory(frozen,rows,{r['row_id'] for r in rows},complete=True,purpose='target')
     documents = cards.inventory(conn,actor)
     preferences = cards.setting(conn,'drug_label_preferences_v1')

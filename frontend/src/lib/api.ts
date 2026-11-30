@@ -1241,6 +1241,7 @@ export type SkillRunProgressResponse = {
 };
 
 export type SkillRunDetail = {
+  model_usage?: { calls: number; tokens: number } | null;
   result_status_facts?: import("./run-result-status").RunResultFacts | null;
   answer_notice?: string;
   answer_diagnostics?: string[];
@@ -4352,10 +4353,10 @@ export type WorkspaceResultUnit = { run_id: string; unit_id: string; unit_digest
 export type AuthoringWorkspace = {
   adapter_key: string | null; workspace_revision: number; shape: Record<string, unknown> | null;
   pending_input_file_ids?: string[];
-  identification?: { question: string; key?: string; source_quotes?: string[]; entry_hint?: string | null };
+  identification?: { question: string; key?: string; source_quotes?: string[]; entry_hint?: string | null; answer_separately?: boolean };
   adapter_view?: unknown;
   materials: Partial<Record<"primary" | "secondary", WorkspaceMaterial | null>>;
-  current: WorkspaceTarget | null; review_target: WorkspaceTarget | null; review_eligible: boolean;
+  current: WorkspaceTarget | null; review_target: WorkspaceTarget | null; review_eligible: boolean; review_blocked_reason?: string | null;
   current_published?: boolean; current_previously_published?: boolean;
   writes_enabled?: boolean;
   attempts: WorkspaceAttempt[];
@@ -4369,6 +4370,7 @@ export type WorkspaceMark = {
 };
 export type WorkspaceChange = {
   mark_id: string; before?: string; after?: string; self_before?: string; self_text?: string;
+  before_step?: number; self_step?: number; step?: number;
   choice?: "apply" | "skip" | "self" | null;
   disposition?: "edit" | "reference" | "material" | "clarify"; evidence?: string; question?: string; answer?: string;
 };
@@ -4380,7 +4382,7 @@ export type WorkspaceFeedback = {
 };
 export type WorkspaceUpdate = Pick<Partial<AuthoringWorkspace>, "shape" | "materials" | "pending_input_file_ids"> & {
   expected_workspace_revision: number; form?: AbilityAuthoringFormInput;
-  marks?: WorkspaceMark[]; choices?: Pick<WorkspaceChange, "mark_id" | "choice" | "before" | "self_text" | "answer">[];
+  marks?: WorkspaceMark[]; choices?: Pick<WorkspaceChange, "mark_id" | "choice" | "before" | "self_text" | "answer" | "step">[];
   feedback_run_id?: string; reference_delta?: WorkspaceReferenceDelta; review_run_id?: string; cancel_reserved_key?: string;
 };
 export type WorkspaceRun = {
@@ -7313,7 +7315,7 @@ export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/P
   technical_access?: boolean;
   /** Model tokens this trial (and its child runs) recorded; null when none were recorded. */
   model_usage?: { calls: number; tokens: number } | null;
-  workspace_attempt?: { current?: boolean; purpose?: string };
+  workspace_attempt?: { current?: boolean; purpose?: string; legacy_source?: boolean };
   workspace_result?: import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue;
   answer_notice?: string;
   answer_diagnostics?: string[];

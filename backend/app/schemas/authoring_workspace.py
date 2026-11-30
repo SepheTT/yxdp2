@@ -43,6 +43,7 @@ class WorkspaceChoice(WorkspaceRequest):
     mark_id: UUID
     choice: Literal['apply', 'skip', 'self'] | None = None
     before: str | None = Field(default=None, min_length=1, max_length=4000)
+    step: int | None = Field(default=None, ge=1, le=4, strict=True)
     self_text: str | None = Field(default=None, max_length=8000)
     answer: str | None = Field(default=None, max_length=2000)
 

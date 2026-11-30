@@ -125,7 +125,13 @@ def _claim(reader, value, field):
     if reasons:
         # Drop the affected assertion even when another assertion in its row/
         # paragraph succeeds. Nothing authorized it as a whole.
-        return dict(state='manual_required', reasons=sorted(set(reasons)), citations=[])
+        result = dict(state='manual_required', reasons=sorted(set(reasons)), citations=[])
+        if 'source_required' in reasons:
+            # Keep in the saved receipt whether the citations were missing or too many.
+            count = len(submitted) if isinstance(submitted, list) else None
+            result['details'] = [dict(code='citations_missing' if not count else 'too_many_citations',
+                field='citations', received_items=count, min_items=1, max_items=15)]
+        return result
     return dict(state='verified', citations=citations, **{field: value[field]})
 
 
@@ -172,7 +178,7 @@ def submission_example(shape):
                     citations=[dict(source_ref='<本次已读的 source_ref>', quote='<逐字原句>')])
     if shape.kind == 'row':
         return dict(rows=[dict(cells={field.key: '<字段文本>' for field in shape.fields},
-                               citations=sentence['citations'])])
+                               citations={field.key: sentence['citations'] for field in shape.fields})])
     return dict(sections=[dict(key=section.key, paragraphs=[dict(sentences=[sentence])])
                           for section in shape.sections])
 
@@ -245,6 +251,27 @@ def _split_citations(rows, claims):
     return allocated
 
 
+def row_from_cell_claims(claims):
+    pending = [claim for claim in claims.values() if claim['state'] != 'verified']
+    row = dict(state='manual_required' if pending else 'verified', cell_claims=claims,
+               cells={key: claim['text'] for key, claim in claims.items() if claim['state'] == 'verified'},
+               citations=[cite for claim in claims.values() for cite in claim['citations']])
+    if pending:
+        row['reasons'] = list(dict.fromkeys(reason for claim in pending for reason in claim.get('reasons', [])))
+    return row
+
+
+def _cell_claim(reader, key, text, citations, absence_labels, fully_read):
+    if text.strip() not in absence_labels:
+        return _claim(reader, dict(text=text, citations=citations), 'text')
+    if not fully_read:
+        return dict(state='manual_required', reasons=['coverage_incomplete'], citations=[])
+    if citations != []:
+        return _blocked('not_found_requires_coverage', [dict(code='not_found_requires_coverage',
+            field=key, expected='已查未见的字段请留空引用。')])
+    return dict(state='verified', evidence_status='not_found', text=text, citations=[])
+
+
 def _row(reader, raw, columns, labels, split, absence_labels, fully_read):
     normalized = split
     cells = raw['cells']
@@ -273,7 +300,13 @@ def _row(reader, raw, columns, labels, split, absence_labels, fully_read):
                             field='cells', missing_keys=empty, expected='每个已确认字段都需填写')]
     if details:
         return _blocked('invalid_result_row', details, normalized=normalized)
-    if any(value.strip() in absence_labels for value in values.values()):
+    if isinstance(raw['citations'], dict):
+        citations = raw['citations']
+        result = row_from_cell_claims({
+            key: _cell_claim(reader, key, value, citations.get(key, []), absence_labels, fully_read)
+            for key, value in values.items()
+        })
+    elif any(value.strip() in absence_labels for value in values.values()):
         if not fully_read:
             result = dict(state='manual_required', reasons=['coverage_incomplete'], citations=[])
         elif raw['citations'] != []:
@@ -328,6 +361,8 @@ def _units(reader, shape, payload, absence_labels, fully_read):
             split = None if details else _split_cells(raw['cells'], len(columns))
             if correction_id and split:
                 raise InvalidSubmission(dict(code='correction_requires_one_row', field='replaces'))
+            if split and isinstance(raw['citations'], dict):
+                raise InvalidSubmission(dict(code='cell_citations_require_one_row', field='cells'))
             count += len(split) if split else 1
             if count > 100:
                 raise InvalidSubmission(dict(code='too_many_rows', field='rows', max_items=100))

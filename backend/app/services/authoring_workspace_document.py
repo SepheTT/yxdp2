@@ -1,6 +1,5 @@
 """Single-file authoring on the existing tool runtime."""
 
-import json
 import re
 
 from fastapi import HTTPException
@@ -472,7 +471,7 @@ def project_author_result(version, result):
 def read_material_result(run, binding, material):
     from copy import deepcopy
     from app.services.knowledge_source_projection_service import verify_persisted_source_receipt_seal
-    from app.services.tool_runtime.ordinary_file_submission import full_coverage, is_complete
+    from app.services.tool_runtime.ordinary_file_submission import full_coverage, is_complete, row_from_cell_claims
 
     report = loads_json(run.get('output_object_json'), None)
     if not report:
@@ -509,13 +508,45 @@ def read_material_result(run, binding, material):
             unit['citations'] = [cite for sentence in unit['sentences'] for cite in sentence['citations']]
             if any(sentence['state'] != 'verified' for sentence in unit['sentences']):
                 unit['state'] = 'manual_required'
+        elif 'cell_claims' in unit:
+            for claim in unit['cell_claims'].values():
+                if claim.get('text') and not verified(claim):
+                    claim.update(state='manual_required', citations=[], reasons=['source_unavailable'])
+                    claim.pop('text')
+                    claim.pop('evidence_status', None)
+            unit.update(row_from_cell_claims(unit['cell_claims']))
         elif unit.get('cells') and not verified(unit):
             unit.update(state='manual_required', citations=[])
             unit.pop('cells')
             unit.pop('evidence_status', None)
     report.setdefault('completion', {})['status'] = 'complete' if is_complete(report) else 'incomplete'
-    return dict(output=json.dumps(report, ensure_ascii=False), output_object=report,
+    # The verified report is host data. Readers without the arranged view
+    # (e.g. chat/IM status) get its verified content as plain text, never the JSON.
+    return dict(output=_reader_text(report), output_object=report,
                 knowledge_grounding=dict(status='used' if accepted else 'not_used', scope='skill_kb', sources=accepted))
+
+
+def _reader_text(report):
+    from app.services.tool_runtime.ordinary_file_submission import report_gaps
+
+    shape = report.get('shape') or {}
+    labels = {field['key']: field['label'] for field in shape.get('fields') or []}
+    titles = {section['key']: section['title'] for section in shape.get('sections') or []}
+    lines = []
+    for unit in report.get('units') or []:
+        if 'cell_claims' in unit:
+            for key, claim in unit['cell_claims'].items():
+                lines.append(f"{labels.get(key, key)}：{claim.get('text') or '（此处待人工核对）'}")
+        elif unit.get('cells'):
+            lines.extend(f'{labels.get(key, key)}：{value}' for key, value in unit['cells'].items())
+        elif unit.get('sentences'):
+            text = ''.join(sentence['text'] for sentence in unit['sentences'] if sentence.get('text'))
+            if text:
+                lines.append(f'{titles.get(unit["key"], unit["key"])}：{text}')
+        if 'cell_claims' not in unit and unit.get('state') != 'verified':
+            lines.append('（此处待人工核对）')
+        lines.append('')
+    return '\n'.join([*lines, *report_gaps(report)]).strip()
 
 
 def read_author_result(run, binding, material):

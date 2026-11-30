@@ -1471,7 +1471,12 @@ def get_skill_run_detail(
     if readback is not None:
         from app.services.workspace_workflow_result import redact_reader_payload
         redact_reader_payload(normalized, readback[0]['output_object'])
-    return result_reader_view(normalized, role=role)
+    if normalized.get('status') not in ('running', 'pending', 'queued'):
+        from app.services.run_model_usage import run_model_usage
+        normalized['model_usage'] = run_model_usage(conn, run_id, fetch=fetch_one)
+    from app.services.reference_lookup import reference_viewer
+    with reference_viewer(conn, user_id=user_id, is_admin=role == 'admin'):
+        return result_reader_view(normalized, role=role)
 
 
 def get_skill_run_events(

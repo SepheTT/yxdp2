@@ -292,7 +292,7 @@ class BatchReportTests(unittest.TestCase):
         return profile
 
     def insert_check_items(self, profile, index, *, report=None, obj=None, unadopted=False, trace_floor=None,
-                           composition_gaps=None):
+                           composition_gaps=None, output='完成'):
         from app.services.common_result_exit_service import seal_submission
         is_table = profile == 'user_table_review/v1'
         child_id = f'{self.parent}-{index}' if report else None
@@ -300,7 +300,7 @@ class BatchReportTests(unittest.TestCase):
         if report:
             original = {'input': '合成资料'}
             floor = report['evidence_floor'] if trace_floor is None else trace_floor
-            signed = seal_submission(dict(output='完成', output_object=report, trace=dict(evidence_floor=floor)),
+            signed = seal_submission(dict(output=output, output_object=report, trace=dict(evidence_floor=floor)),
                                      run_id=child_id, version={'skill_version_id': self.child_version}, original_input=original)
             options = {'_table_object_binding': dict(item_key=obj['item_key'], parent_run_id=self.parent)} if is_table else {}
             self.update("""INSERT INTO general_runs(run_id,skill_id,skill_version_id,user_id,parent_run_id,input_text,status,
@@ -896,22 +896,28 @@ class BatchReportTests(unittest.TestCase):
             quote='restricted-original-text', doc_id=doc_id, reference_lookup=dict(provider='hospital', adapter='drug-label',
                 id='l', section='禁忌', level_text='本院已确认说明书', review_entry=dict(label='查看本院说明书原文', href=href)))
         item['basis'].append(original)
-        item['reason'] = 'restricted-original-text'
+        item['reason'] = 'restricted-item-reason'
         item.update(provenance(report['coverage_snapshot']['packet_v2'], item['check_id'], item['basis']))
         report['evidence_floor']['findings'][0] = finding(item)
         report['preparation_coverage'] = dict(reference_lookups=[dict(id='l', check_ids=['c1'], identities=[dict(
             object_ids=[item['object_id']], state='found', sections_delivered=['禁忌'], selection=dict(candidates=[dict(
                 doc_id=doc_id, card_hash='restricted-card-hash', source_snapshot={'private': 'restricted-source-snapshot'})]))])])
-        child = self.insert_check_items(profile, 0, report=report)
+        child = self.insert_check_items(profile, 0, report=report, output='restricted-item-reason\nrestricted-original-text')
         self.make_record_binding(0, child)
         self.update("""UPDATE general_runs SET run_purpose='production_review',
             trace_json=json_build_object('agent_trace',trace_json::json)::text WHERE run_id=%s""", (child,))
         self.update("UPDATE files SET source_channel='patient_record_upload' WHERE file_id=%s", (child + '-file',))
         args = dict(user_id=self.owner, role='member', department=None, is_department_head=False)
-        secrets = (doc_id, 'restricted-original-text', 'restricted-candidate-title', 'restricted-card-hash', 'restricted-source-snapshot')
+        secrets = (doc_id, 'restricted-item-reason', 'restricted-original-text', 'restricted-candidate-title',
+                   'restricted-card-hash', 'restricted-source-snapshot')
         with get_conn() as conn:
             before = runs.get_skill_run_detail(conn, child, **args)
-            for secret in secrets:
+            # While the member may read the card now, the item keeps its reason and original;
+            # unselected candidates and the frozen card snapshot stay private.
+            shown = before['analysis_result']['patient_record_report_view']['items'][0]
+            self.assertEqual(shown['reason'], 'restricted-item-reason')
+            self.assertEqual(shown['basis'][-1]['quote'], 'restricted-original-text')
+            for secret in ('restricted-card-hash', 'restricted-source-snapshot'):
                 self.assertNotIn(secret, str(before))
             view = before['analysis_result']['patient_record_report_view']
             link = view['items'][0]['basis'][-1]['reference_lookup']['review_entry']['href']
@@ -975,6 +981,18 @@ class BatchReportTests(unittest.TestCase):
 
         member_reads = [('GET', route + path, params, None, expected) for path, params, expected in endpoints]
         assert_content_access(member_reads, readable=True)
+        self.update("UPDATE files SET owner_user_id=%s WHERE file_id=%s", (self.other, file_id))
+        self.assertEqual(http.get(route, params=reference).status_code, 404)
+        with get_conn() as conn:
+            from app.services.library_access_service import resolve_readable_doc_ids
+            self.assertEqual(resolve_readable_doc_ids(conn, user_id=self.owner, requested_doc_ids=[doc_id]), [doc_id])
+            with self.subTest(surface='run detail', revocation='file only'):
+                after = runs.get_skill_run_detail(conn, child, **args)
+                self.assertEqual(after['analysis_result']['patient_record_report_view']['items'][0]['conclusion'],
+                                 item['conclusion'])
+                for secret in secrets:
+                    self.assertNotIn(secret, str(after))
+        self.update("UPDATE files SET owner_user_id=%s WHERE file_id=%s", (self.owner, file_id))
         self.update("UPDATE kb_documents SET kb_tier='personal' WHERE doc_id=%s", (doc_id,))
         with get_conn() as conn:
             after = runs.get_skill_run_detail(conn, child, **args)
@@ -984,6 +1002,23 @@ class BatchReportTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as denied:
                 library.get_file(**dict(file_args, conn=conn))
             self.assertEqual(denied.exception.status_code, 404)
+        with self.subTest(surface='MCP task status', revocation='document only'):
+            import asyncio
+            from app.mcp.identity import McpIdentity
+            from app.mcp.tools import register_tools
+            from tests.unit.test_mcp_upload_file import _FakeMCP
+
+            mcp = _FakeMCP()
+            register_tools(mcp)
+            identity = McpIdentity('binding', 'feishu', 'synthetic', self.owner, 'member', None, 'feishu:synthetic')
+            with get_conn() as conn, patch('app.mcp.tools._get_conn', return_value=conn), \
+                    patch('app.mcp.tools._get_mcp_context', return_value={}), \
+                    patch('app.mcp.tools._mcp_tool_precheck', return_value=identity), \
+                    patch('app.mcp.tools.write_audit_log_safe'), patch('app.core.database.get_pool'):
+                status = asyncio.run(mcp.tools['get_general_task_status'](run_id=child))
+            self.assertEqual(status['output_object']['items'][0]['conclusion'], item['conclusion'])
+            for secret in secrets:
+                self.assertNotIn(secret, json.dumps(status, ensure_ascii=False, default=str))
         assert_content_access(member_reads, readable=False)
         self.assertEqual(http.get(route).status_code, 200)
         doc, book = self.read_check_items_artifacts(self.finish_check_items())

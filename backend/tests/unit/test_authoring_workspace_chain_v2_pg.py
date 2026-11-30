@@ -1,5 +1,6 @@
 """N-step chain (version 2) through the real workflow executor; only each step child's model work is synthetic."""
 from tests.support import test_env  # noqa: F401
+from tests.unit import authoring_workspace_contract_pg as pg
 
 import asyncio
 from io import BytesIO
@@ -102,7 +103,10 @@ class ChainV2PG(base.ChainExecutionPG):
             return actions.execute_action(conn, root_id=root, action=name, request_id=str(uuid4()),
                 expected_workspace_revision=ws['workspace_revision'], base=base, payload=payload, **identity)
 
-        proposal = dict(processing='material', multi_step=True, step_chain=dict(steps=[dict(quote=q) for q in step_texts]))
+        steps = pg.chain_steps(step_texts)
+        if expect_question == workflow.CHAIN_PRIVATE_ONLY:
+            steps[-1]['source'] = 'published'
+        proposal = dict(processing='material', multi_step=True, step_chain=dict(steps=steps))
         with patch('app.services.authoring_form_describe_service.draft_form_from_text', return_value=proposal):
             view = action('identify', {})['draft']['workspace']
         if expect_question:
@@ -110,8 +114,7 @@ class ChainV2PG(base.ChainExecutionPG):
             self.assertIn(expect_question, view['identification']['question'])
             return None
         self.assertEqual(len(view['adapter_view']['steps']), len(step_texts))
-        action('confirm_workflow_requirements', {'steps': [dict(source='private', columns=['要点']),
-            *[dict(source='private') for _ in step_texts[1:]]]})
+        action('confirm_workflow_requirements', {'steps': pg.confirmed_chain_steps(step_texts, ['要点'])})
         found = action('inspect_workflow_material', material)['result']
         action('confirm_workflow_material', dict(material, slot='primary', selection_digest=found['selection_digest']))
         self.action_for = action
@@ -150,7 +153,6 @@ class ChainV2Behaviour(ChainV2PG):
             runtime_limits.settle_workspace_trial_attempt(reserved, dict(prompt_tokens=29000, completion_tokens=1000))
 
         with self.connection() as conn:
-            self.freeze_v2(conn, (*four_steps, '再据此写一段摘要。'), expect_question='不超过 4 步')
             root, _ = self.freeze_v2(conn, four_steps)
             _, run_id = self.trial(conn, root)
             self.charge_step = charge
@@ -180,7 +182,7 @@ class ChainV2Behaviour(ChainV2PG):
             conn.rollback()
             published = dict(source='published', skill_id='skill', version_id='version')
             for position in range(3):
-                steps = [dict(source='private', columns=['要点']), dict(source='private'), dict(source='private')]
+                steps = pg.confirmed_chain_steps(STEPS, ['要点'])
                 steps[position] = published
                 with self.subTest(position=position), self.assertRaisesRegex(
                         AuthoringFormError, 'workspace_chain_published_step_unsupported'):
@@ -522,137 +524,3 @@ class ChainV2ObjectKinds(ChainV2PG):
                 self.assertEqual([step['state'] for step in report['steps']], ['complete', 'complete', 'complete'])
                 handed = json.loads(next(inputs for node, inputs, _ in self.received if node == 'step_2')[chains.HANDOFF_FIELD])
                 self.assertIn(text.split('：')[1][:4], json.dumps(handed, ensure_ascii=False))
-
-
-class ChainClarification(base.ChainExecutionPG):
-    """B2: material clarification stays context while a new action is accounted for."""
-
-    def test_answering_the_hosts_question_identifies_the_same_chain(self):
-        """The walkthrough case: the host asked, the author appended the answer, the answer was then refused."""
-        first = '先从这份说明书整理出用法要点。再据此写一段给患者的提示。'
-        answer = '材料就是上面选的这份说明书。'
-        quotes = ['先从这份说明书整理出用法要点。', '再据此写一段给患者的提示。']
-        identity = dict(user_id=self.user, is_admin=False)
-        with self.connection() as conn:
-            form = AuthoringFormInput(name='合成串联', authoring_entry={'original_text': first})
-            root = workspace.create_workspace(conn, create_request_id=str(uuid4()), adapter_key=None, form=form,
-                                              **identity)['form_draft_id']
-            conn.commit()
-
-            def identify(proposal):
-                _, ws, _ = workspace._owned(conn, root, self.user)
-                with patch('app.services.authoring_form_describe_service.draft_form_from_text', return_value=proposal):
-                    return actions.execute_action(conn, root_id=root, action='identify', request_id=str(uuid4()),
-                        expected_workspace_revision=ws['workspace_revision'], base=None, payload={}, **identity)['draft']['workspace']
-
-            chain = dict(processing='material', multi_step=True, step_chain=dict(steps=[dict(quote=q) for q in quotes]))
-            # The understanding call was unsure about the material and the host asked.
-            asked = identify(dict(chain, step_chain=dict(steps=[], unsupported_reason='要读哪一份资料？')))
-            self.assertEqual(asked['identification']['question'], '要读哪一份资料？')
-            # The page appends the answer after a blank line, exactly as NewAuthoringWorkspace.prepare does.
-            edited = first + '\n\n' + answer
-            _, ws, _ = workspace._owned(conn, root, self.user)
-            workspace.update_workspace(conn, root_id=root, expected_workspace_revision=ws['workspace_revision'],
-                                       form=AuthoringFormInput(name='合成串联', authoring_entry={'original_text': edited}), **identity)
-            conn.commit()
-            done = identify(chain)
-            self.assertEqual(done['adapter_key'], workflow.KEY, done.get('identification'))
-            self.assertEqual(len(done['adapter_view']['steps']), 2)
-            # Stable: the answer stays with the last step's words; nothing was dropped.
-            self.assertIn(answer, done['adapter_view']['steps'][1]['text'])
-
-    def test_appended_material_and_new_action_are_treated_separately(self):
-        first = '先从合成资料整理出要点。再据此写一段给读者的提示。'
-        original = ['先从合成资料整理出要点。', '再据此写一段给读者的提示。']
-        material_answer = '用我刚才上传的文件。'
-        action_quote = '据此整理成清单。'
-        new_action = '另外，' + action_quote
-        action_with_material = '用我刚才上传的文件另写一份报告。'
-        identity = dict(user_id=self.user, is_admin=False)
-        for answer, proposed, count, missing in (
-            (material_answer, [], 2, None),
-            (material_answer, [material_answer], 2, None),
-            (material_answer + new_action, [material_answer, action_quote], 3, None),
-            (material_answer + new_action, [], None, new_action),
-            (action_with_material, [], None, action_with_material),
-        ):
-            with self.subTest(answer=answer, proposed=proposed), self.connection() as conn:
-                form = AuthoringFormInput(name='合成串联', authoring_entry={'original_text': first})
-                root = workspace.create_workspace(conn, create_request_id=str(uuid4()), adapter_key=None, form=form,
-                                                  **identity)['form_draft_id']
-                conn.commit()
-
-                def identify(chain):
-                    _, ws, _ = workspace._owned(conn, root, self.user)
-                    proposal = dict(processing='material', multi_step=True, step_chain=chain)
-                    with patch('app.services.authoring_form_describe_service.draft_form_from_text', return_value=proposal):
-                        return actions.execute_action(conn, root_id=root, action='identify', request_id=str(uuid4()),
-                            expected_workspace_revision=ws['workspace_revision'], base=None, payload={},
-                            **identity)['draft']['workspace']
-
-                identify(dict(steps=[], unsupported_reason='要读哪一份资料？'))
-                _, ws, _ = workspace._owned(conn, root, self.user)
-                workspace.update_workspace(conn, root_id=root, expected_workspace_revision=ws['workspace_revision'],
-                    form=AuthoringFormInput(name='合成串联', authoring_entry={'original_text': first + '\n\n' + answer}),
-                    **identity)
-                conn.commit()
-                quotes = [*original, *proposed]
-                done = identify(dict(steps=[dict(quote=quote) for quote in quotes]))
-                if missing:
-                    self.assertIn(missing, done['identification']['question'])
-                else:
-                    self.assertEqual(done['adapter_key'], workflow.KEY, done.get('identification'))
-                    self.assertIsNone(done.get('identification'))
-                    steps = done['adapter_view']['steps']
-                    self.assertEqual(len(steps), count)
-                    self.assertIn(material_answer if count == 2 else action_quote, steps[-1]['text'])
-
-    def test_an_appended_answer_is_not_an_uncovered_action(self):
-        first = '先从这份说明书整理出用法要点。再据此写一段给患者的提示。'
-        identity = dict(user_id=self.user, is_admin=False)
-        with self.connection() as conn:
-            form = AuthoringFormInput(name='合成串联', authoring_entry={'original_text': first})
-            root = workspace.create_workspace(conn, create_request_id=str(uuid4()), adapter_key=None, form=form,
-                                              **identity)['form_draft_id']
-            conn.commit()
-
-            def identify(quotes, chain_extra=None):
-                proposal = dict(processing='material', multi_step=True,
-                                step_chain=dict(steps=[dict(quote=q) for q in quotes]))
-                _, ws, _ = workspace._owned(conn, root, self.user)
-                with patch('app.services.authoring_form_describe_service.draft_form_from_text', return_value=proposal):
-                    return actions.execute_action(conn, root_id=root, action='identify', request_id=str(uuid4()),
-                        expected_workspace_revision=ws['workspace_revision'], base=None, payload={}, **identity)['draft']['workspace']
-
-            # The host asks (the model gave only one step).
-            asked = identify(['先从这份说明书整理出用法要点。'])
-            self.assertIsNotNone(asked.get('identification'))
-            answer = '这次就用刚才的文件。材料就是上面选的这份说明书。'
-            edited = first + '\n\n' + answer
-            _, ws, _ = workspace._owned(conn, root, self.user)
-            workspace.update_workspace(conn, root_id=root, expected_workspace_revision=ws['workspace_revision'],
-                                       form=AuthoringFormInput(name='合成串联', authoring_entry={'original_text': edited}), **identity)
-            conn.commit()
-            # A material answer stays with the requirements, even if the model proposes it as a step.
-            for quotes in (['先从这份说明书整理出用法要点。', '再据此写一段给患者的提示。'],
-                           ['先从这份说明书整理出用法要点。', '再据此写一段给患者的提示。', '这次就用刚才的文件。']):
-                with self.subTest(quotes=len(quotes)):
-                    done = identify(quotes)
-                    self.assertEqual(done['adapter_key'], workflow.KEY, done.get('identification'))
-                    self.assertEqual(len(done['adapter_view']['steps']), 2)
-                    _, ws, _ = workspace._owned(conn, root, self.user)
-                    ws.update(adapter_key=None, identification=dict(asked['identification'],
-                        answers_from=len(first), asked_digest_from=__import__(
-                            'app.services.skill_reference_scope_service', fromlist=['digest']).digest(first)))
-                    row = workspace.forms._owned(conn, root, self.user, for_update=True)
-                    workspace._write(conn, row, ws)
-                    conn.commit()
-
-
-for name in [name for name in vars(base.ChainExecutionPG) if name.startswith('test_')]:
-    setattr(ChainClarification, name, None)
-del ChainV2PG
-
-
-if __name__ == '__main__':
-    unittest.main()

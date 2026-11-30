@@ -501,19 +501,19 @@ def reopen_version_form(conn, *, skill_id: str, version_id: str, create_request_
     """Resume current work or fork the exact saved source, using existing apply anchors."""
     from app.services.capability_library_service import content_edit_managed_sql, form_version_source, preserved_form_version
     from app.services.authoring_form_compile_service import _result
+    from app.services.authoring_workspace_identity import version_root
     skill = fetch_one(conn, f"SELECT s.*, {content_edit_managed_sql('s.skill_id')} AS content_edit_managed FROM skills s WHERE s.skill_id=%s FOR SHARE", (skill_id,))
     if not skill or not (is_admin or (skill.get('owner_user_id') or skill.get('updated_by')) == user_id):
         raise AuthoringFormError('form_not_found', 404)
     if skill.get('content_edit_managed'):
         raise AuthoringFormError('content_release_managed', 409)
     version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s', (skill_id, version_id))
-    source = form_version_source(version)
-    if source and source.get('workspace_root_id'):
-        from app.services.authoring_workspace_identity import version_root
-        root = version_root(conn, version)
+    root = version_root(conn, version or {}, allow_legacy_read=True)
+    if root is not None:
         if not root or root['owner_user_id'] != user_id:
             raise AuthoringFormError('form_not_found', 404)
         return get_form(conn, form_draft_id=str(root['form_draft_id']), user_id=user_id, is_admin=is_admin)
+    source = form_version_source(version)
     if not source and preserved_form_version(skill, version):
         return _reopen_preserved(conn, skill=skill, version=version, create_request_id=create_request_id,
                                  user_id=user_id, is_admin=is_admin)

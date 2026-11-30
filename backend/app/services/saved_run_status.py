@@ -97,7 +97,9 @@ def _project_saved_run(row):
     if kind == 'other' and row.get('has_author_result'):
         author_completion = _object(row.get('completion_summary_json'))
         author_completion['needs_manual'] = row.get('author_needs_manual') is True
-    fallback = project_run_result_facts(row['status'], kind, author_completion=author_completion)
+    # An author result's own saved completion says when nothing usable was finished.
+    saved = {'state': 'incomplete'} if (author_completion or {}).get('state') == 'incomplete' else None
+    fallback = project_run_result_facts(row['status'], kind, completion=saved, author_completion=author_completion)
     if fallback['state'] == 'incomplete':
         fallback['summary'] = _unfinished_summary(row['status'], error_stage=row.get('error_stage'))
     record_question = kind == 'other' and question_report(report, version)

@@ -442,6 +442,7 @@ class TestGetSkillRuns(_SkillRunsApiBase):
             {"skill_id": "sk-general", "skill_version_id": "actual-v1", "skill_name": "合成能力", "version_label": "v1", "operator_display_name": "运行成员"},
             None,  # no encounter binding
             {"user_id": "user-1", "author_result_json": None},
+            {"calls": 0, "tokens": 0},  # model usage audit: none recorded
         ]
         mock_get_general_task.return_value = {
             "run_id": "run-general-1",
