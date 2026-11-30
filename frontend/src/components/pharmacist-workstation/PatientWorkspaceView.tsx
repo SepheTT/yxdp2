@@ -2,10 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import {
-  getMedcaseWorkspace, getPatientRecordEncounter,
-  type PatientRecordEncounter,
-} from "@/lib/api";
+import { getPatientRecordEncounter } from "@/lib/api";
+import type { PatientRecordEncounter } from "@/lib/hospital-api";
+import { getMedcaseWorkspace } from "@/lib/hospital-api";
 import { patientRecordError } from "@/lib/patient-records";
 import {
   parseWorkstationQuery, workstationPatientHref, workstationPatientKey, listWorkstationPatients, medcasePatient,

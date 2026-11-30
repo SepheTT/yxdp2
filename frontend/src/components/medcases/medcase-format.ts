@@ -1,5 +1,5 @@
 /** 病案列表的展示口径（工作台与批量提交弹窗共用）。 */
-import type { MedcaseReadState, MedcaseRecord } from "@/lib/api";
+import type { MedcaseReadState, MedcaseRecord } from "@/lib/hospital-api";
 
 export const hasUsableMedcaseVersion = (row: MedcaseRecord) =>
   Boolean(row.read_state?.version_id && row.read_state.encounter_id);

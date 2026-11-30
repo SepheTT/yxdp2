@@ -1,4 +1,5 @@
-import { listAgentGroups, listCapabilityLibrary, type AgentGroup } from "@/lib/api";
+import { listCapabilityLibrary } from "@/lib/api";
+import { listAgentGroups, type AgentGroup } from "@/lib/hospital-api";
 
 export type SkillOption = { skill_id: string; skill_name: string; description?: string | null; category?: string | null };
 

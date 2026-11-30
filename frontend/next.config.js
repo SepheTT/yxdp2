@@ -9,9 +9,14 @@ const nextConfig = {
   distDir: process.env.NEXT_DIST_DIR || ".next",
   output: "standalone",
   ...(basePath ? { basePath } : {}),
-  webpack(config) {
+  webpack(config, { webpack }) {
     config.resolve = config.resolve || {};
     config.resolve.alias = config.resolve.alias || {};
+    // FileX falls back when optional viewers are unavailable.
+    config.plugins.push(new webpack.IgnorePlugin({
+      resourceRegExp: /^(?:monaco-editor|@google\/model-viewer|epubjs|mermaid)$/,
+      contextRegExp: /[\\/]node_modules[\\/]@brftech[\\/]filex[\\/]dist(?:[\\/]|$)/,
+    }));
     // Pin React-PDF to pdfjs-dist's *minified* ESM build.
     //
     // Every unminified pdfjs-dist build (`build/pdf.mjs` and `legacy/build/pdf.mjs`

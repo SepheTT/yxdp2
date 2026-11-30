@@ -1,7 +1,7 @@
 import { React, mock } from "../../../tests/entry-audit/dom-setup";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import type { MedcaseClinicalItem } from "@/lib/api";
+import type { MedcaseClinicalItem } from "@/lib/hospital-api";
 
 const calls: { filter: string; page: number; groupBy?: string }[] = [];
 const item = (id: string, start?: string, type = "长期"): MedcaseClinicalItem => ({
@@ -10,7 +10,8 @@ const item = (id: string, start?: string, type = "长期"): MedcaseClinicalItem 
 });
 const dayOne = [item("临时早", "2026-01-01 08:00", "临时"),
   ...Array.from({ length: 24 }, (_, index) => item(`长期${index}`, "2026-01-01 09:00"))];
-mock("@/lib/api", {
+// 院内接口已拆到 @/lib/hospital-api；两个模块用同一组替身。
+const apiStubs = {
   listMedcaseClinicalDetails: async (_id: string, _tab: string, filter: string, page: number, signal?: AbortSignal, groupBy?: string) => {
     assert.ok(signal instanceof AbortSignal);
     calls.push({ filter, page, groupBy });
@@ -20,7 +21,9 @@ mock("@/lib/api", {
       : [item("缺日期"), item("第八天", "2026-01-08")], total: 33, total_groups: 9, page_size: 7 };
   },
   getMedcaseDetail: async () => ({ data_content: "合成原文正文" }),
-});
+};
+mock("@/lib/api", apiStubs);
+mock("@/lib/hospital-api", apiStubs);
 
 const { render, screen, fireEvent, waitFor, cleanup, within } = require("@testing-library/react");
 const { MedcaseClinicalDialog } = require("./MedcaseClinicalDialog");

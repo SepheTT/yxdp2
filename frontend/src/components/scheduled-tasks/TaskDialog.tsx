@@ -51,6 +51,9 @@ interface TaskDialogProps {
   onSuccess: () => void;
   catalog: SelectableScheduledSkills;
   handoff?: SelectableScheduledSkill | null;
+  /** 新建时预填的任务名与输入（院内药师工作台带入筛选范围）；不传时行为不变。 */
+  presetTaskName?: string;
+  presetInputText?: string;
 }
 
 export function TaskDialog({
@@ -60,6 +63,8 @@ export function TaskDialog({
   onSuccess,
   catalog,
   handoff = null,
+  presetTaskName = "",
+  presetInputText = "",
 }: TaskDialogProps) {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
@@ -128,9 +133,9 @@ export function TaskDialog({
         setNotifyOn(task.notify_on ?? "failure");
         setCronPreset("自定义");
       } else {
-        setTaskName("");
+        setTaskName(presetTaskName);
         setSkillId(handoff?.skill_id ?? "");
-        setInputText("");
+        setInputText(presetInputText);
         setTriggerType("cron");
         setRunAt('');
         setCronPreset("每天");
@@ -149,7 +154,7 @@ export function TaskDialog({
       setAdvancedOpen(false);
       setCronPreviewRuns([]);
     }
-  }, [open, handoff, task]);
+  }, [open, handoff, task, presetTaskName, presetInputText]);
 
   // Auto-build cron from preset + time
   useEffect(() => {

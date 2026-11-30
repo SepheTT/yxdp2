@@ -2,10 +2,8 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  BATCH_OBJECT_MAX, getSkillRunConfigV2, listSkillRuns,
-  type PatientRecordEncounter, type SkillItem, type SkillRunConfigV2,
-} from "@/lib/api";
+import { BATCH_OBJECT_MAX, getSkillRunConfigV2, listSkillRuns, type SkillItem, type SkillRunConfigV2 } from "@/lib/api";
+import type { PatientRecordEncounter } from "@/lib/hospital-api";
 import { patientRecordError } from "@/lib/patient-records";
 import {
   EMPTY_PATIENT_SCOPE, isAgentGroup, patientIsReady, scopeFilters, scopeTaskInput,
@@ -15,6 +13,7 @@ import {
   type PatientScope, type PatientSelection,
 } from "@/lib/pharmacist-workstation";
 import { TaskDialog } from "@/components/scheduled-tasks/TaskDialog";
+import { useSelectableScheduledSkills } from "@/components/scheduled-tasks/selectable";
 import { workflowV2RunFields } from "@/components/skill-run/workflow-v2-run-form";
 import { PatientListView, type StatValues } from "./PatientListView";
 import type { RunKind } from "./RunControls";
@@ -238,6 +237,12 @@ export function PharmacistWorkstation() {
     schedulerEnabled: flags.scheduler,
     onSchedule: () => setScheduleOpen(true),
   };
+  // 主线定时任务对话框用 catalog + handoff（精确已发布版本）替代旧的 presetSkillId/presetSkillVersionId。
+  const scheduleCatalog = useSelectableScheduledSkills(user?.user_id, scheduleOpen);
+  const scheduleExact = useSelectableScheduledSkills(user?.user_id, scheduleOpen && Boolean(skill && versionId), skill?.skill_id, versionId || undefined);
+  const scheduleHandoff = skill && versionId ? scheduleExact.items[0] ?? null : null;
+  // 带预选技能时等精确版本查询结束再打开表单，避免结果晚到触发 TaskDialog 重新初始化、覆盖已填内容。
+  const scheduleDialogOpen = scheduleOpen && (!(skill && versionId) || scheduleExact.status !== "loading");
   const batchRun = { ...runBase, versionId: versionId || "", workflowError: batchWorkflowError, onLaunch: () => launch(selection) };
 
   return <div className={styles.root}>
@@ -255,8 +260,8 @@ export function PharmacistWorkstation() {
       onOpen={openPatient} stats={stats} run={batchRun}
       actionError={actionError} onLaunch={() => launch(selection)}
       onSchedule={() => setScheduleOpen(true)} isAdmin={user?.role === "admin"} chatEnabled={flags.chat} />
-    {canWrite && flags.scheduler ? <TaskDialog open={scheduleOpen} onOpenChange={setScheduleOpen} task={null}
-      presetSkillId={skill?.skill_id} presetSkillVersionId={versionId}
+    {canWrite && flags.scheduler ? <TaskDialog open={scheduleDialogOpen} onOpenChange={setScheduleOpen} task={null}
+      catalog={scheduleCatalog} handoff={scheduleHandoff}
       presetTaskName={skill ? `${scope.department || "药学"} · ${skill.skill_name}` : ""}
       presetInputText={scopeTaskInput(scope)} onSuccess={() => { setScheduleOpen(false); setRevision((value) => value + 1); }} /> : null}
   </div>;

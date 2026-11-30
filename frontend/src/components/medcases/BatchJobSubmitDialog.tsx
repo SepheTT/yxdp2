@@ -19,7 +19,12 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TableFrame } from "@/components/ui/table-frame";
-import { createBatchJob, getAgentGroup, type AgentGroup, type MedcaseRecord } from "@/lib/api";
+import {
+  createBatchJob,
+  getAgentGroup,
+  type AgentGroup,
+  type MedcaseRecord,
+} from "@/lib/hospital-api";
 import { cn } from "@/lib/utils";
 import { beijingISO, loadEnabledGroups, loadMySkills, type SkillOption } from "./my-skills";
 import { hasUsableMedcaseVersion } from "./medcase-format";

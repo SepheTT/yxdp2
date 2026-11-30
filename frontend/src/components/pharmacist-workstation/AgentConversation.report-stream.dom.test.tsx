@@ -33,7 +33,8 @@ let historyTurns: Array<Record<string, unknown>> = [];
 let endStream: (() => void) | null = null;
 const streamEnded = new Promise<void>((resolve) => { endStream = resolve; });
 
-mock("@/lib/api", {
+// 院内接口已拆到 @/lib/hospital-api；两个模块用同一组替身。
+const apiStubs = {
   ApiRequestError: class ApiRequestError extends Error { constructor(public status: number) { super("测试接口错误"); } },
   getSkillRunConfigV2: async () => ({
     skill_id: "agent", selected_version_id: "agent-v1", selected_version_published: true, can_run: true,
@@ -58,7 +59,9 @@ mock("@/lib/api", {
   },
   uploadCaseFiles: async () => [],
   listSkills: async () => [],
-});
+};
+mock("@/lib/api", apiStubs);
+mock("@/lib/hospital-api", apiStubs);
 
 mock("@/lib/patient-record-refresh", { prepareRecordInputs: async () => [], refreshNotice: () => "" });
 

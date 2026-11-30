@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { AgentGroup, PatientRecordEncounter, SkillItem } from "@/lib/api";
+import type { SkillItem } from "@/lib/api";
+import type { PatientRecordEncounter } from "@/lib/hospital-api";
+import type { AgentGroup } from "@/lib/hospital-api";
 import { AgentConversation } from "./AgentConversation";
 import styles from "./workstation.module.css";
 

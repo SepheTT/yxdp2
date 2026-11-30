@@ -3,7 +3,7 @@
 import { Plus, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import type { PharmacyRoom } from "@/lib/api";
+import type { PharmacyRoom } from "@/lib/hospital-api";
 
 export type PharmacyUploadKind = "stock" | "consumption" | "trace";
 

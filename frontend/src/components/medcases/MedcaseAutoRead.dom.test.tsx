@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import React from "react";
 import { JSDOM } from "jsdom";
-import type { MedcaseAutoRead } from "@/lib/api";
+import type { MedcaseAutoRead } from "@/lib/hospital-api";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1/" });
 for (const name of ["window", "document", "navigator", "HTMLElement", "Element", "Node", "MutationObserver", "Event", "MouseEvent"]) {
@@ -10,7 +10,7 @@ for (const name of ["window", "document", "navigator", "HTMLElement", "Element",
 }
 Object.assign(globalThis, { React, self: dom.window, IS_REACT_ACT_ENVIRONMENT: true });
 const retries: string[] = [];
-const apiPath = require.resolve("@/lib/api");
+const apiPath = require.resolve("@/lib/hospital-api");
 require.cache[apiPath] = { id: apiPath, filename: apiPath, loaded: true, exports: {
   retryMedcaseAutoRead: async (id: string) => { retries.push(id); },
 } } as never;

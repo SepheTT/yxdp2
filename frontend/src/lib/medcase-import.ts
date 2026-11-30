@@ -1,13 +1,16 @@
-import { cancelMedcaseImport, retryMedcaseImport, submitMedcaseImport } from "@/lib/api";
+import { ApiRequestError } from "@/lib/api";
+import {
+  cancelMedcaseImport,
+  queryMedcaseImport,
+  retryMedcaseImport,
+  submitMedcaseImport,
+} from "@/lib/hospital-api";
 
 /**
- * 任务接口走前端同源 /aimcapi，由 Next 服务端固定代理到
- * <院内导入服务地址，见部署配置 MEDCASE_IMPORT_API_URL>，与页面访问入口无关，浏览器无需直连导入实例。
+ * 病案导入的提交、查询、轮询全部走平台后端 /api/v1/medcase-import 代理；
+ * 浏览器不持有导入服务地址、令牌、机构号或工号，由后端按登录账号代填。
  */
-export const MED_EXT_API = "/aimcapi";
-
-export const EXT_INST_ID = ""; // 活 C：改为后端调用后删除
-const EXT_TOKEN = "";
+export const MED_EXT_API = "/medcase-import";
 export type ImportStatus = "pending" | "running" | "success" | "failed";
 export type ImportTaskScope = "all" | "mine";
 export interface ImportItem {
@@ -133,7 +136,7 @@ export function mergeImportBatch(
   return { ...current, items, total: items.length };
 }
 export const importStorageKey = (userId: string, extUserId: string) =>
-  `medcase-import:v1:${JSON.stringify([MED_EXT_API, userId, extUserId, EXT_INST_ID])}`;
+  `medcase-import:v1:${JSON.stringify([MED_EXT_API, userId, extUserId])}`;
 export function restoreImportBatch(
   storage: Pick<Storage, "getItem">,
   key: string,
@@ -171,72 +174,19 @@ export class MedImportError extends Error {
     this.name = "MedImportError";
   }
 }
-function responseMessage(
-  data: { detail?: unknown; message?: string },
-  fallback: string,
-) {
-  if (typeof data.detail === "string") return data.detail;
-  if (Array.isArray(data.detail))
-    return data.detail.map((item) => item.msg || "参数错误").join("；");
-  return data.message || fallback;
-}
 export function createMedcaseImportApi(extUserId: string) {
-  async function request<T>(
-    path: string,
-    method = "GET",
-    body?: unknown,
-    signal?: AbortSignal,
-  ): Promise<T> {
-    if (!MED_EXT_API)
-      throw new MedImportError("未配置医疗外部系统地址，请联系管理员");
+  async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
     if (!extUserId.trim())
       throw new MedImportError(
         "当前账号未配置医疗外部系统用户 ID，请联系管理员",
       );
-    const controller = new AbortController();
-    const abort = () => controller.abort();
-    signal?.addEventListener("abort", abort, { once: true });
-    if (signal?.aborted) controller.abort();
-    const timer = setTimeout(abort, 30000);
     try {
-      const response = await fetch(path, {
-        method,
-        signal: controller.signal,
-        credentials: "omit",
-        headers: {
-          "X-Ext-Token": EXT_TOKEN,
-          "X-User-Id": extUserId,
-          "X-Inst-Id": EXT_INST_ID,
-          ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
-        },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      const raw = await response.text();
-      let data;
-      try {
-        data = raw ? JSON.parse(raw) : {};
-      } catch {
-        throw new MedImportError(
-          `外部接口返回格式错误 (${response.status})`,
-          response.status,
-        );
-      }
-      if (!response.ok || data?.success === false)
-        throw new MedImportError(
-          responseMessage(data || {}, `外部请求失败 (${response.status})`),
-          response.status,
-        );
-      return data as T;
+      return await queryMedcaseImport<T>(path, signal);
     } catch (error) {
-      if (signal?.aborted || error instanceof MedImportError) throw error;
-      throw new MedImportError(
-        controller.signal.aborted
-          ? "外部接口请求超时，请重试"
-          : "外部接口连接失败，请检查网络后重试",
-      );
-    } finally {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", abort);
+      if (signal?.aborted) throw error;
+      if (error instanceof ApiRequestError)
+        throw new MedImportError(error.message, error.status);
+      throw new MedImportError("外部接口连接失败，请检查网络后重试");
     }
   }
   return {
@@ -246,9 +196,7 @@ export function createMedcaseImportApi(extUserId: string) {
       signal?: AbortSignal,
     ) =>
       request<ImportHistory>(
-        `/aimcapi/medical-record-import/tasks?${new URLSearchParams({ page: String(page), page_size: String(pageSize) })}`,
-        "GET",
-        undefined,
+        `/medical-record-import/tasks?${new URLSearchParams({ page: String(page), page_size: String(pageSize) })}`,
         signal,
       ),
     createBatch: (codes: string[], category_ids: string[] = []) =>
@@ -257,9 +205,7 @@ export function createMedcaseImportApi(extUserId: string) {
       retryMedcaseImport("inpatient", id),
     getBatch: (id: string, signal?: AbortSignal) =>
       request<ImportBatch>(
-        `/aimcapi/medical-record-import/batch/${encodeURIComponent(id)}`,
-        "GET",
-        undefined,
+        `/medical-record-import/batch/${encodeURIComponent(id)}`,
         signal,
       ),
     createTasks: (codes: string[], category_ids: string[] = []) =>
@@ -277,25 +223,16 @@ export function createMedcaseImportApi(extUserId: string) {
         scope,
       });
       if (status !== "all") params.set("status", status);
-      return request<TaskList>(
-        `/aimcapi/tasks?${params}`,
-        "GET",
-        undefined,
-        signal,
-      );
+      return request<TaskList>(`/tasks?${params}`, signal);
     },
     getTask: (id: string, signal?: AbortSignal) =>
       request<ImportTask>(
-        `/aimcapi/tasks/taskInfo?task_id=${encodeURIComponent(id)}&include_logs=false`,
-        "GET",
-        undefined,
+        `/tasks/taskInfo?task_id=${encodeURIComponent(id)}&include_logs=false`,
         signal,
       ),
     getLogs: (id: string, signal?: AbortSignal) =>
       request<{ logs: ImportTaskLog[]; total: number }>(
-        `/aimcapi/tasks/${encodeURIComponent(id)}/logs?limit=50`,
-        "GET",
-        undefined,
+        `/tasks/${encodeURIComponent(id)}/logs?limit=50`,
         signal,
       ),
     taskAction: (id: string, action: "cancel" | "retry") =>

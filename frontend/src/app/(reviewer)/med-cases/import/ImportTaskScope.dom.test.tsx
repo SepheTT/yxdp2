@@ -42,11 +42,16 @@ mock("next/navigation", {
   useSearchParams: () => new URLSearchParams(search),
 });
 let submissions = 0;
-mock("@/lib/api", {
+// 查询走真实 hospital-api 的后端代理（/api/v1/medcase-import/...），只替换资料与提交。
+const hospitalApi = require("@/lib/hospital-api");
+mock("@/lib/hospital-api", {
+  ...hospitalApi,
   getMedcaseImportProfile: async () => ({ med_ext_id: "synthetic-ext" }),
   getMedcaseImportConfig: async () => ({ auto_read_enabled: false }),
   submitMedcaseImport: async () => { submissions++; return { success: true, message: "已提交" }; },
 });
+// 把后端代理路径还原成导入服务的相对路径，便于断言。
+const proxied = (input: string) => new URL(input, "http://127.0.0.1").pathname.replace(/^.*?\/medcase-import(?=\/)/, "");
 const MedCaseImport = require("./page").default;
 
 test("discharged task scope follows filters, pagination, refresh and creation, and resets on a new visit", async (t) => {
@@ -55,12 +60,12 @@ test("discharged task scope follows filters, pagination, refresh and creation, a
   const queries: URLSearchParams[] = [];
   t.mock.method(globalThis, "fetch", async (input: string) => {
     const url = new URL(input, "http://127.0.0.1");
-    if (url.pathname === "/aimcapi/tasks") {
+    if (proxied(input) === "/tasks") {
       queries.push(url.searchParams);
       return Response.json({ tasks: [], total: 100, page: Number(url.searchParams.get("page")), page_size: 20,
         stats: { total: 100, completed: 80, failed: 5, pending: 10, running: 3, retry: 2, cancelled: 0 } });
     }
-    assert.equal(url.pathname, "/aimcapi/medical-record-import/tasks");
+    assert.equal(proxied(input), "/medical-record-import/tasks");
     return Response.json({ items: [], total: 0, summary: { total: 0, success: 0, failed: 0, processing: 0 } });
   });
   const expectQuery = async (scope: string, page: number, status?: string) => {
@@ -126,10 +131,10 @@ test("带 ?task_id= 直接展开任务详情，关闭后清掉参数", async (t)
   };
   t.mock.method(globalThis, "fetch", async (input: string) => {
     const url = new URL(input, "http://127.0.0.1");
-    calls.push(url.pathname);
-    if (url.pathname === "/aimcapi/tasks/taskInfo") return Response.json(task);
-    if (url.pathname === "/aimcapi/tasks/t-9/logs") return Response.json({ logs: [], total: 0 });
-    if (url.pathname === "/aimcapi/tasks") {
+    calls.push(proxied(input));
+    if (proxied(input) === "/tasks/taskInfo") return Response.json(task);
+    if (proxied(input) === "/tasks/t-9/logs") return Response.json({ logs: [], total: 0 });
+    if (proxied(input) === "/tasks") {
       return Response.json({ tasks: [], total: 0, page: 1, page_size: 20,
         stats: { total: 0, completed: 0, failed: 0, pending: 0, running: 0, retry: 0, cancelled: 0 } });
     }
@@ -139,7 +144,7 @@ test("带 ?task_id= 直接展开任务详情，关闭后清掉参数", async (t)
   render(<MedCaseImport />);
 
   await waitFor(() => assert.ok(screen.getByText("任务详情")));
-  assert.ok(calls.includes("/aimcapi/tasks/taskInfo"));
+  assert.ok(calls.includes("/tasks/taskInfo"));
 
   fireEvent.click(screen.getByRole("button", { name: "关闭" }));
   await waitFor(() => assert.deepEqual(replaced, ["/med-cases/import"]));
@@ -156,9 +161,9 @@ test("点任务详情的详情按钮也把任务id写进地址栏", async (t) =>
   };
   t.mock.method(globalThis, "fetch", async (input: string) => {
     const url = new URL(input, "http://127.0.0.1");
-    if (url.pathname === "/aimcapi/tasks/taskInfo") return Response.json({ ...task, id: "t-9" });
-    if (url.pathname === "/aimcapi/tasks/t-9/logs") return Response.json({ logs: [], total: 0 });
-    if (url.pathname === "/aimcapi/tasks") {
+    if (proxied(input) === "/tasks/taskInfo") return Response.json({ ...task, id: "t-9" });
+    if (proxied(input) === "/tasks/t-9/logs") return Response.json({ logs: [], total: 0 });
+    if (proxied(input) === "/tasks") {
       return Response.json({ tasks: [task], total: 1, page: 1, page_size: 20,
         stats: { total: 1, completed: 1, failed: 0, pending: 0, running: 0, retry: 0, cancelled: 0 } });
     }

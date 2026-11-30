@@ -27,8 +27,9 @@ let getCredential: (signal: AbortSignal) => Promise<{ token: string }>;
 const managerConfigs: ExplorerConfig[] = [];
 
 mockModule("@/lib/auth-context", { useAuth: () => ({ user }) });
-mockModule("@/lib/api", {
-  ApiRequestError: class ApiRequestError extends Error {},
+class ApiRequestError extends Error {}
+mockModule("@/lib/api", { ApiRequestError });
+mockModule("@/lib/hospital-api", {
   getFilexCredential: (signal: AbortSignal) => getCredential(signal),
 });
 mockModule("next/dynamic", {

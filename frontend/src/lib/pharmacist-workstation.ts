@@ -1,4 +1,6 @@
-import { listMedcases, type MedcaseRecord, type PatientRecordEncounter, type SkillItem } from "./api";
+import { type SkillItem } from "./api";
+import type { PatientRecordEncounter } from "@/lib/hospital-api";
+import { listMedcases, type MedcaseRecord } from "@/lib/hospital-api";
 
 export type PatientScope = {
   department: string;

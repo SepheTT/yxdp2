@@ -2,7 +2,7 @@
  * 病程页签的分组口径：入院记录等正文在库里按数据类别拆成多条，
  * 这里按类别聚成小节，供详情页显示二级标题。
  */
-import type { MedcaseClinicalItem } from "@/lib/api";
+import type { MedcaseClinicalItem } from "@/lib/hospital-api";
 
 /** 入院记录正文的常规书写顺序；未知类别排在最后，保持后端返回顺序。 */
 const COURSE_TYPE_ORDER = [

@@ -52,6 +52,10 @@
     "test:b2-bridge": "node --import tsx --test --test-concurrency=1 src/lib/authoring-bridge-api.test.ts src/components/skill-run/PacketCheckItemsReport.dom.test.tsx src/components/skill-studio/authoring-v3/BridgeMaterialCard.dom.test.tsx"
   },
   "dependencies": {
+    "@brftech/filex": "file:vendor/filex/brftech-filex-0.60.0.tgz",
+    "@brftech/filex-app-ui": "file:vendor/filex/brftech-filex-app-ui-0.60.0.tgz",
+    "@brftech/filex-core": "file:vendor/filex/brftech-filex-core-0.60.0.tgz",
+    "@brftech/filex-react": "file:vendor/filex/brftech-filex-react-0.60.0.tgz",
     "@ai-sdk/react": "^1.2.12",
     "@codemirror/autocomplete": "^6.20.1",
     "@codemirror/commands": "^6.10.2",
@@ -121,6 +125,10 @@
     "typescript": "^5.6.3"
   },
   "overrides": {
+    "@brftech/filex": "$@brftech/filex",
+    "@brftech/filex-app-ui": "$@brftech/filex-app-ui",
+    "@brftech/filex-core": "$@brftech/filex-core",
+    "@brftech/filex-react": "$@brftech/filex-react",
     "@radix-ui/react-focus-scope": "1.1.7",
     "@radix-ui/number": "1.1.1",
     "@radix-ui/primitive": "1.1.3",

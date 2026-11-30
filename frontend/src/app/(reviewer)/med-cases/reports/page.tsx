@@ -96,7 +96,7 @@ import {
   updateMedcaseReportRemark,
   type MedcaseReportDetail,
   type MedcaseReportRecord,
-} from '@/lib/api';
+} from "@/lib/hospital-api";
 import {
   downloadBlob,
   markdownToWordHtml,

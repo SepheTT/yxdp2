@@ -3,7 +3,13 @@
 import { useCallback, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { ApiRequestError, queryMedcaseAutoReads, retryMedcaseAutoRead, type MedcaseAutoRead, type MedcaseReadState } from "@/lib/api";
+import { ApiRequestError } from "@/lib/api";
+import {
+  queryMedcaseAutoReads,
+  retryMedcaseAutoRead,
+  type MedcaseAutoRead,
+  type MedcaseReadState,
+} from "@/lib/hospital-api";
 import { useMedImportPolling } from "@/hooks/useMedImportPolling";
 import { MEDCASE_READ_STATUS_LABELS } from "./medcase-format";
 

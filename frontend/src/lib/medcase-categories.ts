@@ -1,9 +1,9 @@
-import type { MedcaseCategory } from "@/lib/api";
+import type { MedcaseCategory } from "@/lib/hospital-api";
 
 export {
   assignMedcaseCategories, createMedcaseCategory, deleteMedcaseCategory,
   listMedcaseCategories, renameMedcaseCategory, type MedcaseCategory,
-} from "@/lib/api";
+} from "@/lib/hospital-api";
 
 export const MEDCASE_DND_MIME = "application/x-medcase-id";
 

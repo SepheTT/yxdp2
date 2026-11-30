@@ -20,8 +20,6 @@ import Link from "next/link";
 import { BarChart3, BookOpen, ChevronRight, ClipboardCheck, ClipboardList, Clock, FolderOpen, Layers, ListChecks, Stethoscope, Users } from "lucide-react";
 
 import { Main } from "@/components/layout/main";
-import { isHidden } from "@/config/uiVisibility";
-import { ProductMobileNavTrigger } from "@/components/layout/product-mobile-nav-trigger";
 import { useAuth } from "@/lib/auth-context";
 import {
   getFeatureFlagsResult,
@@ -133,7 +131,7 @@ const WORKBENCH_FEATURES: WorkbenchFeature[] = [
         capability: TASK_CENTER_CAPABILITY,
       }]
     : []),
-  ...(VOCABULARY_CAPABILITY && !isHidden("vocabulary")
+  ...(VOCABULARY_CAPABILITY
     ? [{
         key: VOCABULARY_CAPABILITY.id,
         title: VOCABULARY_CAPABILITY.label,
@@ -328,18 +326,6 @@ export default function WorkbenchPage(): JSX.Element {
 
   return (
     <Main className="relative !px-[24px] !pb-[64px] sm:!px-[40px] lg:!px-[48px]">
-      {/* 手机端「打开产品导航」按钮。
-          用户口径（2026-10-15）："手机模式下没有展开侧边栏的那个图标呀，就是工作台"。
-          根因：这一页没有渲染 `Header` 顶栏（`header.tsx` 里那个 `md:hidden` 的 SidebarTrigger
-          就在顶栏里），而 /workbench 没像 /chat、/library、/platform-config、能力库页那样
-          自己补一颗 —— 手机端于是没有任何入口能打开侧边栏（底部主导航只有 4 项）。
-          用全站唯一实现 `ProductMobileNavTrigger`（标准写在该文件里：40×40 / 圆角 10 /
-          图标 26px / `bare` = 不带底色）；这四个没顶栏的页面用的都是 `bare`，
-          这里保持一致。放在**正常流**里、横幅上方，而不是像那几页那样绝对定位浮在头部装饰上：
-          工作台的头部是一张有圆角的横幅卡片（不是通栏 hero），浮上去会压住卡片左上角。 */}
-      <div className="mb-[10px] flex md:hidden">
-        <ProductMobileNavTrigger bare />
-      </div>
       {/* 版面照原 UI（用户口径 2026-10-02："去看一下 UI 图，banner 图的宽度是占满的吗？"）：
           **横幅不是通栏** —— 它只占**左栏**（与下面「功能入口」同宽同左边界），
           右边那一列（统计）**从顶部起就与横幅并排**。

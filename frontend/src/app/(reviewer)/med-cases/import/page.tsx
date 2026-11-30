@@ -7,7 +7,7 @@ import { MedcaseAutoReadStatus, useMedcaseAutoReads } from "@/components/medcase
 import { Loader2, Plus, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
-import { getMedcaseImportConfig, getMedcaseImportProfile } from "@/lib/api";
+import { getMedcaseImportConfig, getMedcaseImportProfile } from "@/lib/hospital-api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import {

@@ -19,10 +19,13 @@ import { MedcaseReadStatus } from "@/components/medcases/MedcaseAutoRead";
 import { hasUsableMedcaseVersion, isMedcaseReadActive, medcaseCode, visitTypeLabel } from "@/components/medcases/medcase-format";
 import { useAuth } from "@/lib/auth-context";
 import {
-  getMedcaseDetail, getMedcaseWorkspace,
+  getMedcaseDetail,
+  getMedcaseWorkspace,
   listMedcaseDetails,
-  type MedcaseDetail, type MedcaseDetailItem, type MedcaseWorkspace,
-} from "@/lib/api";
+  type MedcaseDetail,
+  type MedcaseDetailItem,
+  type MedcaseWorkspace,
+} from "@/lib/hospital-api";
 import { getPatientRecordBinding, newPatientRecordChat } from "@/lib/patient-record-chat";
 import styles from "./medcase-agent.module.css";
 

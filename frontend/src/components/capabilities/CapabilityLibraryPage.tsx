@@ -17,6 +17,7 @@ import {
   RotateCcw,
   Search,
   Share2,
+  Tag,
   Sparkles,
   Trash2,
   Workflow,
@@ -45,6 +46,8 @@ import {
   type SkillLifecycleImpact,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { listAgentGroups, listCapabilityLibraryByAgentGroup, type AgentGroup } from "@/lib/hospital-api";
+import { CapabilityTagEditor } from "@/components/capabilities/CapabilityTagEditor";
 import {
   RELATION_OPTIONS,
   capabilityCurrentHref,
@@ -154,6 +157,40 @@ const CATEGORY_VISUALS: Record<string, { Icon: LucideIcon; className: string }> 
 };
 const DEFAULT_VISUAL = { Icon: Boxes, className: "border-border bg-surface-subtle text-muted-foreground" };
 
+/** 院内卡片：左上色块用标题首字/首字母，七组深色渐变底 + 白字，同一屏同一首字同色（照同事版）。 */
+type AvatarTone = { background: string; fg: string };
+const AVATAR_TONES: AvatarTone[] = [
+  { background: "linear-gradient(135deg,#4d93f8,#3072f0)", fg: "#ffffff" },
+  { background: "linear-gradient(135deg,#b46cf9,#9d44f0)", fg: "#ffffff" },
+  { background: "linear-gradient(135deg,#20c6b2,#10a697)", fg: "#ffffff" },
+  { background: "linear-gradient(135deg,#fca658,#fa8229)", fg: "#ffffff" },
+  { background: "linear-gradient(135deg,#f68dc5,#f05da7)", fg: "#ffffff" },
+  { background: "linear-gradient(135deg,#36d16f,#1cb454)", fg: "#ffffff" },
+  { background: "linear-gradient(135deg,#fbc938,#f8ae17)", fg: "#ffffff" },
+];
+const WORKFLOW_TONE: AvatarTone = AVATAR_TONES[1];
+const FALLBACK_TONE: AvatarTone = AVATAR_TONES[0];
+
+function initialGlyph(name: string): string | null {
+  for (const ch of Array.from(name)) {
+    if (/[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/.test(ch)) return ch;
+    if (/[A-Za-z0-9]/.test(ch)) return ch.toUpperCase();
+  }
+  return null;
+}
+
+function buildToneMap(names: string[]): Map<string, AvatarTone> {
+  const map = new Map<string, AvatarTone>();
+  let next = 0;
+  for (const name of names) {
+    const glyph = initialGlyph(name);
+    if (!glyph || map.has(glyph)) continue;
+    map.set(glyph, AVATAR_TONES[next % AVATAR_TONES.length]);
+    next += 1;
+  }
+  return map;
+}
+
 function parseKind(value: string | null): CapabilityKind {
   return value === "skill" || value === "workflow" ? value : "all";
 }
@@ -186,12 +223,14 @@ function formatUpdatedAt(value?: string | null): string {
 
 function CapabilityCard({
   item,
+  tone,
   returnTo,
   storeScroll,
   onShare,
   onLifecycle,
 }: {
   item: CapabilityLibraryItem;
+  tone?: AvatarTone;
   returnTo: string;
   storeScroll: () => void;
   onShare: (item: CapabilityLibraryItem) => void;
@@ -225,7 +264,12 @@ function CapabilityCard({
     workflow_format_unsupported: "当前编辑器不支持此流程格式。",
   }[editBlockedReason] ?? "当前无法编辑此能力。") : null);
   const showEditMenuItem = Boolean(edit.href);
-  const hasMenu = showEditMenuItem || item.lifecycle.can_share || item.lifecycle.can_archive || item.lifecycle.can_delete || item.lifecycle.can_uninstall || item.lifecycle.status === "archived";
+  // 院内标签行内编辑：能管理（分享/归档）这张卡的人才显示入口，后端再校验。
+  const canEditTag = item.lifecycle.can_share || item.lifecycle.can_archive;
+  const [tagEditing, setTagEditing] = useState(false);
+  const glyph = initialGlyph(item.display.name);
+  const glyphTone = tone ?? FALLBACK_TONE;
+  const hasMenu = showEditMenuItem || canEditTag || item.lifecycle.can_share || item.lifecycle.can_archive || item.lifecycle.can_delete || item.lifecycle.can_uninstall || item.lifecycle.status === "archived";
   const StatusIcon = visual.Icon;
   const lifecycle: typeof item.lifecycle & { runnable_version_created_at?: string | null } = item.lifecycle;
   const versionText = formatVersionDisplay({ versionNumber: lifecycle.runnable_version_number, createdAt: lifecycle.runnable_version_created_at });
@@ -234,15 +278,20 @@ function CapabilityCard({
   const metadataLabel = `${statusLabel(item)} · ${formatUpdatedAt(item.updated_at)}`;
 
   return (
-    <Card className="group flex flex-col gap-0 rounded-lg border-border/80 bg-surface px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-px hover:border-loud hover:shadow-[0_8px_24px_rgba(15,23,42,0.08)]">
+    <Card className="clinical-ability-card group flex flex-col gap-0 bg-white">
       <div className="flex items-start gap-2.5">
-        <span className={`flex size-7 shrink-0 items-center justify-center rounded-full border ${visual.className}`}><StatusIcon className="size-3.5" aria-hidden="true" /></span>
+        {item.ability_kind === "workflow"
+          ? <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-full" style={{ background: WORKFLOW_TONE.background, color: WORKFLOW_TONE.fg }}><Workflow className="size-4" /></span>
+          : glyph
+            ? <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-full text-[13px] font-semibold" style={{ background: glyphTone.background, color: glyphTone.fg }}>{glyph}</span>
+            : <span className={`flex size-8 shrink-0 items-center justify-center rounded-full border ${visual.className}`}><StatusIcon className="size-4" aria-hidden="true" /></span>}
         <h2 className="min-w-0 flex-1 line-clamp-1 pt-0.5 text-card-title text-foreground">{item.display.name}</h2>
         {hasMenu ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="-mr-1 size-7 text-muted-foreground" aria-label={`管理 ${item.display.name}`}><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               {edit.href ? <DropdownMenuItem asChild><Link href={edit.href} title={capabilityEditorLabel(item.authoring)} onClick={storeScroll}><Pencil className="mr-2 size-4" />{edit.label}</Link></DropdownMenuItem> : null}
+              {canEditTag ? <DropdownMenuItem onSelect={() => setTagEditing(true)}><Tag className="mr-2 size-4" />编辑标签</DropdownMenuItem> : null}
               {item.lifecycle.can_share ? <DropdownMenuItem onSelect={() => onShare(item)}><Share2 className="mr-2 size-4" />{item.relations.shared ? "取消分享" : "分享"}</DropdownMenuItem> : null}
               {item.lifecycle.status === "archived" ? <DropdownMenuItem onSelect={() => setTimeout(() => onLifecycle("restore", item), 0)}><RotateCcw className="mr-2 size-4" />恢复</DropdownMenuItem> : null}
               {item.lifecycle.can_archive ? <DropdownMenuItem onSelect={() => setTimeout(() => onLifecycle("archive", item), 0)}><Archive className="mr-2 size-4" />归档</DropdownMenuItem> : null}
@@ -274,6 +323,7 @@ function CapabilityCard({
         </div>
       </div>
       {editBlockedLabel ? <p className="mt-2 text-xs leading-5 text-muted-foreground">{editBlockedLabel}</p> : null}
+      {tagEditing ? <CapabilityTagEditor skillId={item.skill_id} name={item.display.name} onClose={() => setTagEditing(false)} /> : null}
     </Card>
   );
 }
@@ -353,6 +403,7 @@ export function CapabilityLibraryPage(): JSX.Element {
   const query = searchParams.get("q")?.trim() ?? "";
   const category = searchParams.get("category")?.trim() ?? "";
   const processingTarget = searchParams.get("processing_target") || "";
+  const agentGroup = searchParams.get("group")?.trim() ?? "";
   const page = parseCapabilityPage(searchParams.get("page"));
   const returnTo = useMemo(() => capabilityCurrentHref(pathname, queryString), [pathname, queryString]);
   const [queryInput, setQueryInput] = useState(query);
@@ -364,8 +415,11 @@ export function CapabilityLibraryPage(): JSX.Element {
   const [flags, setFlags] = useState({ skill_studio: false });
   const [pendingOp, setPendingOp] = useState<PendingLifecycleOp | null>(null);
   const [executing, setExecuting] = useState(false);
+  const [groups, setGroups] = useState<AgentGroup[]>([]);
   const isAdmin = user?.role === "admin";
   const canCreate = user?.role === "member" || isAdmin;
+  const canUseGroups = canCreate;
+  const userId = user?.user_id;
   const title = "能力";
 
   useEffect(() => { setQueryInput(query); }, [query]);
@@ -377,17 +431,30 @@ export function CapabilityLibraryPage(): JSX.Element {
     return () => { active = false; };
   }, []);
 
+  // 院内「智能体组」平铺筛选：只列本人可见的组（接口按登录账号返回）。
+  useEffect(() => {
+    if (!userId || !canUseGroups) { setGroups([]); return; }
+    let active = true;
+    void listAgentGroups({ page: 1, page_size: 100 }).then((response) => {
+      if (active) setGroups(response.items || []);
+    }).catch(() => { if (active) setGroups([]); });
+    return () => { active = false; };
+  }, [canUseGroups, userId]);
+
   const load = useCallback(async () => {
     setLoading(true); setError(null); setPermissionDenied(false);
     try {
-      const data = await listCapabilityLibrary({ presentation, kind, relation, lifecycle, sort: "updated_at", q: query || undefined, category: category || undefined, processing_target: processingTarget || undefined, page, page_size: 24 });
+      const listQuery = { presentation, kind, relation, lifecycle, sort: "updated_at" as const, q: query || undefined, category: category || undefined, processing_target: processingTarget || undefined, page, page_size: 24 };
+      const data = agentGroup
+        ? await listCapabilityLibraryByAgentGroup({ ...listQuery, agent_group_id: agentGroup })
+        : await listCapabilityLibrary(listQuery);
       setResult(data);
     } catch (loadError) {
       setResult(null);
       if (loadError instanceof ApiRequestError && (loadError.status === 401 || loadError.status === 403)) setPermissionDenied(true);
       else setError(loadError instanceof Error ? loadError.message : "能力列表加载失败");
     } finally { setLoading(false); }
-  }, [category, kind, lifecycle, page, presentation, processingTarget, query, relation]);
+  }, [agentGroup, category, kind, lifecycle, page, presentation, processingTarget, query, relation]);
 
   useEffect(() => { void load(); }, [load, reloadKey]);
   useEffect(() => {
@@ -437,7 +504,8 @@ export function CapabilityLibraryPage(): JSX.Element {
   }
 
   const totalPages = Math.max(1, Math.ceil((result?.total ?? 0) / (result?.page_size ?? 24)));
-  const hasFilters = kind !== "all" || relation !== "all" || lifecycle !== "active" || Boolean(query) || Boolean(category) || Boolean(processingTarget) || presentation !== "all";
+  const hasFilters = kind !== "all" || relation !== "all" || lifecycle !== "active" || Boolean(query) || Boolean(category) || Boolean(processingTarget) || Boolean(agentGroup) || presentation !== "all";
+  const toneByGlyph = buildToneMap((result?.items ?? []).map((item) => item.display.name));
 
   const kindTabs: Array<{ value: CapabilityKind; label: string; count: number }> = [
     { value: "all", label: "全部", count: result?.kind_facets.all ?? 0 },
@@ -463,6 +531,14 @@ export function CapabilityLibraryPage(): JSX.Element {
           {kindTabs.map((tab) => <button key={tab.value} type="button" aria-label={`${tab.label}：${tab.count} 个能力`} aria-pressed={kind === tab.value} onClick={() => updateQuery({ kind: tab.value, page: 1 })} className={`-mb-px flex items-center gap-2 border-b-2 px-1 pb-2.5 pt-1 text-body-medium transition-colors ${kind === tab.value ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}><span>{tab.label}</span><span className="text-caption tabular-nums">{tab.count}</span></button>)}
         </section>
 
+        {canUseGroups && groups.length > 0 ? <section aria-label="按智能体组筛选" className="clinical-ability-groups">
+          <span className="clinical-ability-groups-label">智能体组</span>
+          <button type="button" aria-pressed={!agentGroup} onClick={() => updateQuery({ group: null, page: 1 })} className="clinical-ability-group">全部</button>
+          {groups.map((group) => (
+            <button key={group.id} type="button" aria-pressed={agentGroup === group.id} onClick={() => updateQuery({ group: group.id, page: 1 })} className="clinical-ability-group" title={group.description || undefined}>{group.name}<span className="clinical-ability-group-count">{group.member_count ?? 0}</span></button>
+          ))}
+        </section> : null}
+
         <section aria-label="能力筛选">
           <form onSubmit={applySearch} className="grid gap-3 xl:grid-cols-[minmax(220px,1fr)_170px_170px_190px_auto]">
             <div className="relative"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input aria-label="搜索能力" value={queryInput} onChange={(event) => setQueryInput(event.target.value)} className="pl-9" placeholder="搜索名称、说明" /></div>
@@ -479,7 +555,7 @@ export function CapabilityLibraryPage(): JSX.Element {
             : loading ? <section aria-label="正在加载能力" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] items-start gap-4">{Array.from({ length: 6 }).map((_, index) => <Skeleton key={index} className="h-[128px] rounded-lg" />)}</section>
               : result && result.items.length > 0 ? <>
                 <div className="flex items-center justify-between text-caption text-muted-foreground"><span>共 {result.total} 个能力</span><span>第 {result.page} / {totalPages} 页</span></div>
-                <section aria-label="能力列表" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] items-start gap-4">{result.items.map((item) => <CapabilityCard key={item.skill_id} item={item} returnTo={returnTo} storeScroll={storeScroll} onShare={(value) => void handleShare(value)} onLifecycle={requestLifecycle} />)}</section>
+                <section aria-label="能力列表" className="clinical-ability-grid">{result.items.map((item) => <CapabilityCard key={item.skill_id} item={item} tone={toneByGlyph.get(initialGlyph(item.display.name) ?? "")} returnTo={returnTo} storeScroll={storeScroll} onShare={(value) => void handleShare(value)} onLifecycle={requestLifecycle} />)}</section>
                 {totalPages > 1 ? <nav aria-label="能力分页" className="flex items-center justify-center gap-2"><Button variant="outline" disabled={page <= 1} onClick={() => updateQuery({ page: Math.max(1, page - 1) })}><ChevronLeft className="size-4" />上一页</Button><Button variant="outline" disabled={page >= totalPages} onClick={() => updateQuery({ page: Math.min(totalPages, page + 1) })}>下一页<ChevronRight className="size-4" /></Button></nav> : null}
               </> : <section className="rounded-md border border-border bg-surface">{hasFilters ? <EmptyState icon={<Search />} title="没有符合条件的能力" description="调整类型、归属、状态、分类或关键词后重试。" action={<Button variant="outline" onClick={clearFilters}>清除筛选</Button>} /> : <EmptyState icon={<Sparkles />} title="暂时没有可用能力" description="当前账号还没有可用的能力。" action={canCreate && flags.skill_studio ? <Button asChild variant="outline"><Link href="/skill-studio">去创作中心创建</Link></Button> : undefined} />}</section>}
       </Main>

@@ -3,11 +3,8 @@
 import Link from "next/link";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
-import {
-  listMedcaseReports,
-  type PatientRecordEncounter,
-  type MedcaseReportRecord,
-} from "@/lib/api";
+import type { PatientRecordEncounter } from "@/lib/hospital-api";
+import { listMedcaseReports, type MedcaseReportRecord } from "@/lib/hospital-api";
 import { patientRecordError } from "@/lib/patient-records";
 import { shortLocalTime } from "@/lib/local-time";
 import styles from "./workstation.module.css";

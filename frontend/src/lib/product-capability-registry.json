@@ -1391,6 +1391,422 @@
       "showInGlobalSearch": true,
       "entrySurface": "management_directory",
       "backendPolicyRef": "authenticated_admin"
+    },
+    {
+      "id": "home.workbench",
+      "label": "工作台",
+      "description": "我的工作台：功能入口与统计概览",
+      "route": "/workbench",
+      "sourceFile": "src/app/workbench/page.tsx",
+      "ownerDomain": "home",
+      "audience": [
+        "viewer",
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "工作台",
+        "我的工作台",
+        "概览"
+      ],
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": false,
+      "showInGlobalSearch": false,
+      "entrySurface": "sidebar",
+      "backendPolicyRef": "authenticated_viewer"
+    },
+    {
+      "id": "home.pharmacist_workstation",
+      "label": "药师工作站",
+      "description": "患者病历列表：筛选、分页、批量选择患者并运行智能体",
+      "route": "/pharmacist-workstation",
+      "sourceFile": "src/app/(reviewer)/pharmacist-workstation/page.tsx",
+      "ownerDomain": "home",
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "药师工作站",
+        "患者病历",
+        "患者列表",
+        "药学监护"
+      ],
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": false,
+      "showInGlobalSearch": true,
+      "entrySurface": "sidebar",
+      "backendPolicyRef": "authenticated_member"
+    },
+    {
+      "id": "home.patient_workspace",
+      "label": "患者工作台",
+      "description": "单个患者的药学监护工作台：病历内容、智能体对话与运行结果",
+      "route": "/patient-workspace/[encounterId]",
+      "sourceFile": "src/app/(reviewer)/patient-workspace/[encounterId]/page.tsx",
+      "ownerDomain": "home",
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "患者工作台",
+        "药学监护",
+        "患者详情"
+      ],
+      "parentId": "home.pharmacist_workstation",
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": false,
+      "showInGlobalSearch": false,
+      "entrySurface": "contextual",
+      "backendPolicyRef": "patient_record_owner_acl"
+    },
+    {
+      "id": "office.documents",
+      "label": "办公文档管理",
+      "description": "查看和管理当前账号有权访问的办公文档",
+      "route": "/office-documents",
+      "sourceFile": "src/app/office-documents/page.tsx",
+      "ownerDomain": "knowledge",
+      "audience": [
+        "viewer",
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "办公文档",
+        "文件"
+      ],
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": false,
+      "showInGlobalSearch": false,
+      "entrySurface": "sidebar",
+      "backendPolicyRef": "authenticated_viewer"
+    },
+    {
+      "id": "patient_records.medcases",
+      "label": "病历管理",
+      "description": "维护院内病案信息",
+      "route": "/med-cases",
+      "sourceFile": "src/app/(reviewer)/med-cases/page.tsx",
+      "ownerDomain": "patient_records",
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "病历管理",
+        "病案管理",
+        "病案"
+      ],
+      "parentId": "home.workbench",
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": false,
+      "showInGlobalSearch": true,
+      "entrySurface": "contextual",
+      "backendPolicyRef": "patient_record_owner_acl"
+    },
+    {
+      "id": "patient_records.medcase_import",
+      "label": "病案导入",
+      "description": "提交在院和出院病案导入任务并查看进度",
+      "route": "/med-cases/import",
+      "sourceFile": "src/app/(reviewer)/med-cases/import/page.tsx",
+      "ownerDomain": "patient_records",
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "病案导入",
+        "在院导入",
+        "出院导入"
+      ],
+      "parentId": "home.workbench",
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": false,
+      "showInGlobalSearch": true,
+      "entrySurface": "contextual",
+      "backendPolicyRef": "patient_record_owner_acl"
+    },
+    {
+      "id": "patient_records.medcase_reports",
+      "label": "智能体报告",
+      "description": "查看和下载病案智能体生成的单项报告与综合报告",
+      "route": "/med-cases/reports",
+      "sourceFile": "src/app/(reviewer)/med-cases/reports/page.tsx",
+      "ownerDomain": "patient_records",
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "智能体报告",
+        "病案报告",
+        "分析报告",
+        "报告下载"
+      ],
+      "parentId": "home.workbench",
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": false,
+      "showInGlobalSearch": true,
+      "entrySurface": "contextual",
+      "backendPolicyRef": "patient_record_owner_acl"
+    },
+    {
+      "id": "patient_records.medcase_agent",
+      "label": "病案智能体",
+      "description": "按病案明细查看原文，并就这份病案提问",
+      "route": "/med-cases/[medcaseId]",
+      "sourceFile": "src/app/(reviewer)/med-cases/[medcaseId]/page.tsx",
+      "ownerDomain": "patient_records",
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "病案智能体",
+        "病案明细"
+      ],
+      "parentId": "patient_records.medcases",
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": false,
+      "showInGlobalSearch": false,
+      "entrySurface": "contextual",
+      "backendPolicyRef": "patient_record_owner_acl"
+    },
+    {
+      "id": "patient_records.agent_groups",
+      "label": "设置智能体组",
+      "description": "编排病案分析使用的智能体组",
+      "route": "/med-cases/agent-groups",
+      "sourceFile": "src/app/(reviewer)/med-cases/agent-groups/page.tsx",
+      "ownerDomain": "patient_records",
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "智能体组",
+        "设置智能体组"
+      ],
+      "parentId": "home.workbench",
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": false,
+      "showInGlobalSearch": true,
+      "entrySurface": "contextual",
+      "backendPolicyRef": "patient_record_owner_acl"
+    },
+    {
+      "id": "patient_records.batch_jobs",
+      "label": "智能体任务",
+      "description": "查看病案批量智能体任务进度与综合报告",
+      "route": "/med-cases/jobs",
+      "sourceFile": "src/app/(reviewer)/med-cases/jobs/page.tsx",
+      "ownerDomain": "patient_records",
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "智能体任务",
+        "自动化任务监控",
+        "批量任务"
+      ],
+      "parentId": "home.workbench",
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": false,
+      "showInGlobalSearch": true,
+      "entrySurface": "contextual",
+      "backendPolicyRef": "patient_record_owner_acl"
+    },
+    {
+      "id": "home.pharmacist_workbench",
+      "label": "药师工作台",
+      "description": "药师日常概览：任务进度、分析报告、病案与智能体入口",
+      "route": "/pharmacist-workbench",
+      "sourceFile": "src/app/(reviewer)/pharmacist-workbench/page.tsx",
+      "ownerDomain": "home",
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "药师工作台",
+        "药师",
+        "工作概览"
+      ],
+      "parentId": "home.workbench",
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": false,
+      "showInGlobalSearch": true,
+      "entrySurface": "contextual",
+      "backendPolicyRef": "authenticated_member"
+    },
+    {
+      "id": "home.task_center",
+      "label": "任务中心",
+      "description": "指派任务、提交产物与验收流转",
+      "route": "/task-center",
+      "sourceFile": "src/app/(reviewer)/task-center/page.tsx",
+      "ownerDomain": "home",
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "任务中心",
+        "协作任务",
+        "指派任务",
+        "验收"
+      ],
+      "parentId": "home.workbench",
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": false,
+      "showInGlobalSearch": true,
+      "entrySurface": "contextual",
+      "backendPolicyRef": "authenticated_member"
+    },
+    {
+      "id": "pharmacy.expiry_analysis",
+      "label": "药品近效期分析",
+      "description": "上传库存、消耗、追溯码信息，按药房汇总库存与消耗并判断近效期、滞销与调拨去向",
+      "route": "/pharmacy/expiry-analysis",
+      "sourceFile": "src/app/(reviewer)/pharmacy/expiry-analysis/page.tsx",
+      "ownerDomain": "operations",
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "药库管理",
+        "近效期",
+        "药品效期",
+        "滞销",
+        "调拨",
+        "库存"
+      ],
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": false,
+      "showInGlobalSearch": true,
+      "entrySurface": "sidebar",
+      "backendPolicyRef": "authenticated_member"
+    },
+    {
+      "id": "pharmacy.expiry_report",
+      "label": "近效期分析报表",
+      "description": "单个近效期分析报表的上传文件与分析结果",
+      "route": "/pharmacy/expiry-analysis/[reportId]",
+      "sourceFile": "src/app/(reviewer)/pharmacy/expiry-analysis/[reportId]/page.tsx",
+      "ownerDomain": "operations",
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "近效期报表",
+        "药库报表"
+      ],
+      "parentId": "pharmacy.expiry_analysis",
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": false,
+      "showInGlobalSearch": false,
+      "entrySurface": "contextual",
+      "backendPolicyRef": "authenticated_member"
+    },
+    {
+      "id": "pharmacy.rooms",
+      "label": "维护药房基础数据",
+      "description": "维护药房名称、药库负责人与总负责人",
+      "route": "/pharmacy/rooms",
+      "sourceFile": "src/app/(reviewer)/pharmacy/rooms/page.tsx",
+      "ownerDomain": "operations",
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "药房",
+        "药库",
+        "负责人",
+        "高级负责人",
+        "药房基础数据"
+      ],
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": false,
+      "showInGlobalSearch": true,
+      "entrySurface": "sidebar",
+      "backendPolicyRef": "authenticated_member"
+    },
+    {
+      "id": "patient_records.case_analysis",
+      "label": "病案分析",
+      "description": "按智能体组对选定病案做分析并查看结果",
+      "route": "/case-analysis",
+      "sourceFile": "src/app/(reviewer)/case-analysis/page.tsx",
+      "ownerDomain": "patient_records",
+      "audience": [
+        "member",
+        "admin"
+      ],
+      "accessProfiles": [
+        "standard"
+      ],
+      "searchableKeywords": [
+        "病案分析",
+        "智能体组分析"
+      ],
+      "parentId": "home.workbench",
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": false,
+      "showInGlobalSearch": false,
+      "entrySurface": "contextual",
+      "backendPolicyRef": "patient_record_owner_acl"
     }
   ]
 }

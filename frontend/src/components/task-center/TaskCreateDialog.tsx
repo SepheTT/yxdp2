@@ -16,8 +16,11 @@ import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  createOrgTask, listTaskMembers, taskDueInputToISO, type TaskMember,
-} from "@/lib/api";
+  createOrgTask,
+  listTaskMembers,
+  taskDueInputToISO,
+  type TaskMember,
+} from "@/lib/hospital-api";
 import { cn } from "@/lib/utils";
 
 type Props = { open: boolean; onOpenChange: (open: boolean) => void; onCreated: () => void };

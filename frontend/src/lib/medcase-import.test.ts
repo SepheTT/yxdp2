@@ -1,87 +1,14 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import type { IncomingMessage } from "node:http";
-import { resolve } from "node:path";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";
-import type { Rewrite } from "next/dist/lib/load-custom-routes";
-import { getPathMatch } from "next/dist/shared/lib/router/utils/path-match";
-import { parseUrl } from "next/dist/shared/lib/router/utils/parse-url";
-import { matchHas, prepareDestination } from "next/dist/shared/lib/router/utils/prepare-destination";
 import type { ImportBatch } from "./medcase-import";
 
-const importService = (async () => {
-  const previous = process.env.NEXT_PUBLIC_MED_EXT_API;
-  process.env.NEXT_PUBLIC_MED_EXT_API = "http://192.0.2.10:18080/";
-  try {
-    return await import("./medcase-import");
-  } finally {
-    if (previous === undefined) delete process.env.NEXT_PUBLIC_MED_EXT_API;
-    else process.env.NEXT_PUBLIC_MED_EXT_API = previous;
-  }
-})();
+const importService = import("./medcase-import");
 
-test("Next.js forwards /aimcapi to the fixed import server regardless of request host and environment", () => {
-  const readRewrite = (nodeEnv: "development" | "production", overrides: Record<string, string> = {}): Rewrite =>
-    JSON.parse(execFileSync(process.execPath, ["-e", "require('./next.config.js')(require('next/constants').PHASE_DEVELOPMENT_SERVER).rewrites()" +
-      ".then((rules) => process.stdout.write(JSON.stringify(rules.find((rule) => rule.source === '/aimcapi/:path*'))))"], {
-      cwd: resolve(__dirname, "../.."),
-      env: { NODE_ENV: nodeEnv, ...overrides },
-      encoding: "utf8",
-    }));
-
-  const hosts = [
-    "192.0.2.10",
-    "192.0.2.10:3000",
-    "192.0.2.20",
-    "192.0.2.20:8080",
-    "medcase.example.test",
-    "MEDCASE.Example.Test:443",
-    "localhost",
-    "localhost:3000",
-  ];
-  const paths = [
-    "/aimcapi",
-    "/aimcapi/medical-record-import",
-    "/aimcapi/medical-record-import/tasks?page=1&page_size=20",
-    "/aimcapi/medical-record-import/batch/batch%2Fa",
-    "/aimcapi/tasks?page=2&page_size=50&scope=mine&status=4",
-    "/aimcapi/tasks/taskInfo?task_id=task%2Fb&include_logs=false",
-    "/aimcapi/tasks/task%2Fb/logs?limit=50&tag=first&tag=second",
-  ];
-  const envOverrides: Record<string, string>[] = [
-    {},
-    { MEDCASE_IMPORT_API_URL: "http://backend-override.test:19090" },
-    { VITE_MED_EXT_API: "http://vite-override.test:19090" },
-    { NEXT_PUBLIC_MED_EXT_API: "http://public-override.test:19090" },
-  ];
-  for (const nodeEnv of ["development", "production"] as const) {
-    for (const overrides of envOverrides) {
-      const rewrite = readRewrite(nodeEnv, overrides);
-      assert.equal(rewrite.has, undefined);
-      const matchPath = getPathMatch(rewrite.source);
-      for (const host of hosts) {
-        for (const path of paths) {
-          const original = parseUrl(path);
-          const pathParams = matchPath(original.pathname);
-          const hasParams = matchHas({ headers: { host } } as IncomingMessage, original.query, rewrite.has);
-          assert.ok(pathParams, `${nodeEnv}: ${path}`);
-          assert.ok(hasParams, `${nodeEnv}: ${host}`);
-          const { parsedDestination } = prepareDestination({
-            appendParamsToQuery: true,
-            destination: rewrite.destination,
-            params: { ...pathParams, ...hasParams },
-            query: original.query,
-          });
-          assert.equal(parsedDestination.protocol, "http:");
-          assert.equal(parsedDestination.hostname, "192.0.2.10");
-          assert.equal(parsedDestination.port, "18080");
-          assert.equal(parsedDestination.pathname, original.pathname);
-          assert.deepEqual(parsedDestination.query, original.query);
-        }
-      }
-    }
-  }
+test("next.config.js no longer forwards to a hard-coded hospital import server", async () => {
+  const config = (await import("../../next.config.js")).default as { rewrites?: () => Promise<{ source: string }[]> };
+  const rules = (await config.rewrites?.()) ?? [];
+  assert.equal(rules.some((rule) => rule.source.startsWith("/aimcapi")), false);
 });
 
 test("batch recovery retains items rejected before the task was queued", async () => {
@@ -108,7 +35,7 @@ test("batch recovery retains items rejected before the task was queued", async (
   assert.match(validateInpatientCodes(["A"]) ?? "", /格式不正确/);
 });
 
-test("task polling uses source headers and mutations go through the authenticated platform", async (t) => {
+test("import queries and mutations all go through the authenticated platform proxy", async (t) => {
   const { createMedcaseImportApi, MED_EXT_API } = await importService;
   const { API_BASE } = await import("./api");
   const dom = new JSDOM("", { url: "http://127.0.0.1/" });
@@ -121,7 +48,7 @@ test("task polling uses source headers and mutations go through the authenticate
     else Reflect.deleteProperty(globalThis, "localStorage");
     dom.window.close();
   });
-  assert.equal(MED_EXT_API, "/aimcapi");
+  assert.equal(MED_EXT_API, "/medcase-import");
   const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ success: true }));
   const api = createMedcaseImportApi("D100001");
   await api.listInpatientTasks(1, 20);
@@ -135,23 +62,18 @@ test("task polling uses source headers and mutations go through the authenticate
 
   const calls = fetch.mock.calls as unknown as { arguments: [string, RequestInit] }[];
   assert.deepEqual(calls.map(({ arguments: [url, init] }) => [url, init.method]), [
-    [`/aimcapi/medical-record-import/tasks?page=1&page_size=20`, "GET"],
-    [`/aimcapi/medical-record-import/batch/batch%2Fa`, "GET"],
+    [`${API_BASE}/medcase-import/medical-record-import/tasks?page=1&page_size=20`, undefined],
+    [`${API_BASE}/medcase-import/medical-record-import/batch/batch%2Fa`, undefined],
     [`${API_BASE}/medcase-import/retry`, "POST"],
-    [`/aimcapi/tasks?page=2&page_size=50&scope=all&status=4`, "GET"],
-    [`/aimcapi/tasks/taskInfo?task_id=task%2Fb&include_logs=false`, "GET"],
-    [`/aimcapi/tasks/task%2Fb/logs?limit=50`, "GET"],
+    [`${API_BASE}/medcase-import/tasks?page=2&page_size=50&scope=all&status=4`, undefined],
+    [`${API_BASE}/medcase-import/tasks/taskInfo?task_id=task%2Fb&include_logs=false`, undefined],
+    [`${API_BASE}/medcase-import/tasks/task%2Fb/logs?limit=50`, undefined],
     [`${API_BASE}/medcase-import/cancel`, "POST"],
     [`${API_BASE}/medcase-import/retry`, "POST"],
   ]);
-  for (const { arguments: [url, init] } of calls) {
-    if (!url.startsWith("/aimcapi/")) continue;
-    assert.equal(init.credentials, "omit");
-    assert.deepEqual(init.headers, {
-      "X-Ext-Token": "test-token",
-      "X-User-Id": "D100001",
-      "X-Inst-Id": "H2000",
-    });
+  for (const { arguments: [, init] } of calls) {
+    const headers = new Headers(init.headers);
+    for (const name of ["X-Ext-Token", "X-Inst-Id"]) assert.equal(headers.has(name), false);
   }
   assert.deepEqual(JSON.parse(String(calls[2].arguments[1].body)), { kind: "inpatient", task_id: "task/a" });
   assert.deepEqual(JSON.parse(String(calls[6].arguments[1].body)), { kind: "discharged", task_id: "task/b" });
@@ -171,7 +93,8 @@ test("explicit mine scope retains pagination, status and the caller's abort sign
     });
   });
   const pending = createMedcaseImportApi("synthetic-ext").listTasks("4", 3, 10, controller.signal, "mine");
-  assert.equal(fetch.mock.calls[0].arguments[0], "/aimcapi/tasks?page=3&page_size=10&scope=mine&status=4");
+  const { API_BASE } = await import("./api");
+  assert.equal(fetch.mock.calls[0].arguments[0], `${API_BASE}/medcase-import/tasks?page=3&page_size=10&scope=mine&status=4`);
   assert.equal(requestSignal!.aborted, false);
   controller.abort();
   await assert.rejects(pending, { name: "AbortError" });
