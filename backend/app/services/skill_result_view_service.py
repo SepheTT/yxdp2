@@ -2032,7 +2032,8 @@ def _author_sheet(book, title, shape, rows, *, with_bucket=False, reader=True):
                 refs = [{**values[key], 'sources': item['sources']} for key, _ in parts]
                 sources = _field_source_text(view, dict(zip(values, refs)), parts)
                 coverage_note = item.get('coverage_note') or ''
-                state = '已查未见' if coverage_note else '已核对' if item['state'] == 'done' else '待人工核对'
+                state = ('待人工核对' if item['state'] != 'done' else
+                         '已查未见' if coverage_note else '已核对')
                 append_row(sheet, [row['label'], state,
                     *[_cell(item['values'].get(key)) for key, _ in parts], coverage_note, sources, '']
                     + ([completion_text] if with_completion else []) + bucket_cells + attribute_values)

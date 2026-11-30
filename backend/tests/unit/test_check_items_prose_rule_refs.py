@@ -7,8 +7,8 @@ from app.services.check_items_batch_report import _display_prose
 class ProseRuleRefTests(unittest.TestCase):
     def test_uncited_rule_handles_read_as_the_skill_rule(self):
         self.assertEqual(_display_prose('信息不足，依据规则E0172及E0173判定为需人工。', {}),
-                         '信息不足，依据技能规则判定为需人工。')
-        self.assertEqual(_display_prose('根据规则E0175，一次性记录不计。', {}), '根据技能规则，一次性记录不计。')
+                         '信息不足，依据技能规则（此条依据未核实）判定为需人工。')
+        self.assertEqual(_display_prose('根据规则E0175，一次性记录不计。', {}), '根据技能规则（此条依据未核实），一次性记录不计。')
 
     def test_cited_handles_keep_their_own_labels(self):
         labels = {'E0001': '病历原文第1条', 'E0172': '作者规则'}

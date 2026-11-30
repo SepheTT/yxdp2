@@ -90,8 +90,8 @@ test('object handles keep their existing replacement and empty prose stays empty
 test('rule handles named in prose but not cited read as the skill rule, never as a joined material name', () => {
   // Walkthrough 11-30 (F5): "依据规则E0172及E0173判定" showed "依据规则其他材料及其他材料判定".
   const v=handleReport(),it=v.items[0];
-  assert.equal(displayProse('信息不足，依据规则E0172及E0173判定为需人工。',it,v,new Map()),'信息不足，依据技能规则判定为需人工。');
-  assert.equal(displayProse('根据规则E0175，一次性记录不计。',it,v,new Map()),'根据技能规则，一次性记录不计。');
+  assert.equal(displayProse('信息不足，依据规则E0172及E0173判定为需人工。',it,v,new Map()),'信息不足，依据技能规则（此条依据未核实）判定为需人工。');
+  assert.equal(displayProse('根据规则E0175，一次性记录不计。',it,v,new Map()),'根据技能规则（此条依据未核实），一次性记录不计。');
   assert.equal(displayProse('见E0029。',it,v,new Map()),'见其他材料。');
 });
 

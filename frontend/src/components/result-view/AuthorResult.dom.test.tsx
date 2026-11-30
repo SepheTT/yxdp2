@@ -15,6 +15,7 @@ for (const [key, value] of Object.entries({ window: dom.window, self: dom.window
   IS_REACT_ACT_ENVIRONMENT: true, React })) Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
 const edits: any[] = [];
 let exportView: any;
+let trialView: any;
 let exportReviews: any;
 const reads: string[] = [];
 const excerptReads: string[] = [];
@@ -27,6 +28,10 @@ require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, expo
     return exportView;
   },
   getItemReviews: async () => exportReviews,
+  getSavedVersionPreview: async () => ({run_id: "run-g2", skill_id: "skill-g2", skill_version_id: "v1",
+    status: "success", run_purpose: "studio_eval", output: "已整理", result_view: trialView}),
+  listSkillVersions: async () => [{skill_version_id: "v1"}],
+  getSkillDetail: async () => ({skill_id: "skill-g2", skill_name: "合成技能/甲"}),
   getPatientRecordUnitExcerpt: async (version: string, unit: string, parse: string, start: number, end: number, hash: string) => {
     excerptReads.push([version, unit, parse, start, end, hash].join("|"));
     if (unit === "missing") throw new Error("gone");
@@ -44,6 +49,7 @@ let role = "member";
 const authPath = require.resolve("@/lib/auth-context");
 require.cache[authPath] = { id: authPath, filename: authPath, loaded: true, exports: {
   ...require("@/lib/auth-context"), useOptionalAuth: () => ({user: {role}, loading: false}),
+  useAuth: () => ({user: {role, user_id: "test"}, loading: false}),
 } } as never;
 const { AuthorResult } = require("@/components/result-view/AuthorResult");
 
@@ -822,8 +828,18 @@ test("walkthrough G2: Word export names the skill and date and carries text of l
     sections: [{ key: "s", title: "第一部分", text: "一句话。【出处：R1】另一句。【出处：R2】", sources: ["R1", "R2"], cited: true, unverified: false, edit: null }],
     refs: { R1: locator("u1"), R2: locator("missing") } };
   exportView = { ...result, item_review_report_hash: null };
-  render(<AuthorResult runId="run-g2" view={result} exportName="合成技能/甲" />);
-  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "导出 Word" })); });
+  trialView = result;
+  function stub(path: string, exports: object) {
+    const id = require.resolve(path);
+    require.cache[id] = {id, filename: id, loaded: true, exports} as never;
+  }
+  stub("next/navigation", {...require("next/navigation"), useSearchParams: () => new URLSearchParams({version_id: "v1"})});
+  stub("@/components/layout/header", {Header: () => null});
+  stub("@/components/layout/main", {Main: ({children}: {children: React.ReactNode}) => <main>{children}</main>});
+  const {default: SkillTrialPage} = require("@/app/skills/[skillId]/trials/[runId]/page");
+  render(<SkillTrialPage params={{skillId: "skill-g2", runId: "run-g2"}} />);
+  const button = await screen.findByRole("button", {name: "导出 Word"});
+  await act(async () => { fireEvent.click(button); });
   assert.match(downloads[0].name, /^合成技能 甲-\d{8}\.doc$/);
   const html = await downloads[0].blob.text();
   assert.match(html, /<h1>合成技能\/甲<\/h1>/);

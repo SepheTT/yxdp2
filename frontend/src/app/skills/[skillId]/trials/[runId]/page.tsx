@@ -14,7 +14,7 @@ import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails
 import { RunResultStatusBadge } from "@/components/shared/RunResultStatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { getSavedVersionPreview, listSkillVersions, type SavedVersionPreviewDetail } from "@/lib/api";
+import { getSavedVersionPreview, getSkillDetail, listSkillVersions, type SavedVersionPreviewDetail } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { generalRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { getRunResultStatus } from "@/lib/run-result-status";
@@ -51,14 +51,15 @@ export default function SkillTrialPage({ params: { skillId, runId } }: { params:
   const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState<{
     identity: string; attempt: number; report: SavedVersionPreviewDetail | null; recordTrial?: boolean;
-    isPublished?: boolean; wasPublished?: boolean;
+    isPublished?: boolean; wasPublished?: boolean; skillName?: string;
   } | null>(null);
 
   useEffect(() => {
     if (!member || loading || !versionId) return;
     const abort = new AbortController();
-    void Promise.all([getSavedVersionPreview(runId, abort.signal), listSkillVersions(skillId)])
-      .then(([report, versions]) => {
+    void Promise.all([
+      getSavedVersionPreview(runId, abort.signal), listSkillVersions(skillId), getSkillDetail(skillId).catch(() => null),
+    ]).then(([report, versions, skill]) => {
         if (abort.signal.aborted) return;
         const version = versions.find(item => item.skill_version_id === versionId);
         const matches = version && report.run_id === runId && report.skill_id === skillId
@@ -66,6 +67,7 @@ export default function SkillTrialPage({ params: { skillId, runId } }: { params:
         const fields = version?.input_schema?.fields;
         const recordTrial = Array.isArray(fields) && fields.some(field => field?.type === "encounter");
         setLoaded({ identity, attempt, report: matches ? report : null, recordTrial,
+          skillName: skill?.skill_id === skillId ? skill.skill_name : undefined,
           isPublished: Boolean(version?.is_published), wasPublished: Boolean(version?.published_version_number) });
       })
       .catch(() => {
@@ -92,6 +94,7 @@ export default function SkillTrialPage({ params: { skillId, runId } }: { params:
         {status?.detailNote && <p className="text-sm text-muted-foreground">{status.detailNote}</p>}
         <RunResultRenderer runPurpose="studio_eval" markdownOutput statusInHeader detail={{
           ...previewRunResultDetail(report),
+          capability_name: current?.skillName,
           error: report.error_text ? trialFailureReason(report.error_text, report.error_stage) : null,
           error_stage: null,
         }} sourceOwner={generalRunKnowledgeSourceOwner(report.run_id)} />

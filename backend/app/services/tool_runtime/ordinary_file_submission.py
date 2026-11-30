@@ -451,15 +451,26 @@ def verified_section_keys(entries):
 
 def is_complete(report):
     units = report.get('units') or []
-    if (report.get('completion') or {}).get('stop_reason') or not (readable_coverage(report.get('coverage') or {}) and units
-            and all(unit['state'] == 'verified' for unit in units)):
+    accounted = report.get('coverage') or {}
+    if (report.get('completion') or {}).get('stop_reason') or not readable_coverage(accounted):
+        return False
+    verified = [unit for unit in units if unit['state'] == 'verified']
+    if not verified or any(
+            unit['state'] != 'verified' and not (
+                accounted.get('gaps') and unit.get('reasons') == ['coverage_incomplete'])
+            for unit in units):
         return False
     shape = AuthorShape.model_validate(report['shape'])
     if shape.kind == 'sections':
         return {section.key for section in shape.sections} == verified_section_keys((unit['key'], unit) for unit in units)
     keys = {field.key for field in shape.fields}
     return bool(keys) and all((cells := unit.get('cells') or {}).keys() == keys
-                              and all(value.strip() for value in cells.values()) for unit in units)
+                              and all(value.strip() for value in cells.values()) for unit in verified)
+
+
+def gap_location(gap):
+    page = gap.get('page_no')
+    return f'原文第 {page} 页' if page else f"原文第 {gap['block']} 处" if gap.get('block') else '原文'
 
 
 def report_gaps(report):
@@ -467,8 +478,7 @@ def report_gaps(report):
     stop = (report.get('completion') or {}).get('stop_reason')
     notices = ['未完成：用量上限'] if stop == 'cumulative_input_cap' else []
     for gap in accounted.get('gaps') or []:
-        page = gap.get('page_no')
-        location = f'原文第 {page} 页' if page else f"原文第 {gap['block']} 处" if gap.get('block') else '原文'
+        location = gap_location(gap)
         kind = gap.get('kind') or gap.get('reason')
         if kind == 'ocr_page_unreliable':
             notices.append(f'{location}有内容看不清，本次结果没有用到这部分。'

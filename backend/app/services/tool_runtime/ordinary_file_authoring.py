@@ -332,7 +332,8 @@ class FileRuntime:
                 steps.append(dict(tool=SUBMIT, windows=len(packet['windows']), receipt=receipt))
                 if budget.total_usage_exceeded:
                     break
-                if any(not packet['has_more'] or item['reasons'] != ['coverage_incomplete']
+                # An unreadable location cannot be repaired by resubmitting an absence claim.
+                if any(item['reasons'] != ['coverage_incomplete'] or (not packet['has_more'] and not has_gaps)
                        for item in receipt['rejected']):
                     repair_messages = self._repair_messages(base, packet, payload, receipt, previous_reply,
                                                            budget=budget, kwargs=kwargs)

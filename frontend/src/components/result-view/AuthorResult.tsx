@@ -394,8 +394,8 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
             <th className="border-b p-2">出处</th></tr></thead>
           <tbody>{view.table_rows.map(row => <tr key={row.id} className="border-b align-top">
             {view.fields.map(field => <td className="whitespace-pre-wrap break-words p-2" key={field.key}>{row.values[field.key]}</td>)}
-            <td className="p-2">{row.state === "manual_required" ? "待人工核对" : row.coverage_note ||
-              <SourceChips ids={row.sources.filter(id => view.refs[id])} refs={view.refs} selected={selected} onSelect={setSelected} />}</td>
+            <td className="p-2">{row.coverage_note || (row.state === "manual_required" ? "待人工核对" :
+              <SourceChips ids={row.sources.filter(id => view.refs[id])} refs={view.refs} selected={selected} onSelect={setSelected} />)}</td>
           </tr>)}</tbody>
         </table>
       </div> : null}

@@ -649,16 +649,20 @@ class FileTransportTests(unittest.TestCase):
                     delivery.returned(NAME, packet)
                     delivery.input_sent([{'role': 'tool', 'content': json.dumps(packet)}])
                 cited = {'rows': [dict(cells={'item': '首段原文'}, citations=[self.cite(packets[0]['windows'][0])])]}
-                report = submit(reader, cited, version=self.version, shape=self.shape)['output_object']
+                cited['rows'].append(dict(cells={'item': '未标注'}, citations=[]))
+                version = dict(self.version, logic_notes='读完整份。原文确实未标时写“未标注”，有缺口注明。')
+                report = submit(reader, cited, version=version, shape=self.shape)['output_object']
+                self.assertEqual([unit['state'] for unit in report['units']], ['verified', 'manual_required'])
+                self.assertEqual(report['units'][1]['reasons'], ['coverage_incomplete'])
                 self.assertEqual(report['completion']['status'], 'complete')
                 notices = report_gaps(report)
-                self.assertEqual(len(notices), 1)
+                self.assertNotIn("此结果暂不能用于发布。", notices)
                 self.assertIn('原文第 1 页', notices[0])
                 self.assertIn('请对照原件这一处自行核对', notices[0])
                 self.assertNotIn('重新解析', notices[0])
                 completion = derive(report, status='success')
                 self.assertEqual((completion['state'], completion['pending']), ('complete', []))
-                self.assertEqual([item['next_step'] for item in completion['manual']], ['人工核对'])
+                self.assertTrue(all(item['next_step'] == '人工核对' for item in completion['manual']))
                 self.assertEqual(project_author_result(self.version | {'output_schema': {'author_shape': self.shape}},
                     dict(output_object=report))['state'], 'done')
 

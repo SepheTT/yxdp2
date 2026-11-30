@@ -195,10 +195,19 @@ def _evidence_labels(item, skill_rules):
                           for label, ordinals in labels.items()) for ref, labels in by_ref.items()}
 
 
+def _display_rule_refs(text, labels):
+    def replace(group):
+        refs = EVIDENCE_REF.findall(group[0])
+        if all(ref in labels for ref in refs):
+            return EVIDENCE_REF.sub(lambda match: labels[match[0]], group[0])
+        present = [labels[ref] for ref in refs if ref in labels]
+        return '、'.join([*present, '技能规则（此条依据未核实）'])
+
+    return RULE_REFS.sub(replace, text)
+
+
 def _display_prose(text, labels):
-    text = EVIDENCE_RANGE.sub('多条材料', text)
-    text = RULE_REFS.sub(lambda run: run[0] if any(ref in labels for ref in EVIDENCE_REF.findall(run[0]))
-                         else '技能规则', text)
+    text = _display_rule_refs(EVIDENCE_RANGE.sub('多条材料', text), labels)
     return EVIDENCE_REF.sub(lambda match: labels.get(match[0], '其他材料'), text)
 
 
@@ -249,10 +258,10 @@ def _detail(item, number, name, aspect, status, *, display_packet_refs=False, sk
     if status == 'manual_required':
         reason = _manual_reason(item, reason)
     recommendation = _readable(item.get('recommendation'))
-    if display_packet_refs:
-        labels = _evidence_labels(item, skill_rules)
-        reason = _display_prose(reason, labels)
-        recommendation = _display_prose(recommendation, labels)
+    evidence_labels = _evidence_labels(item, skill_rules)
+    render_prose = _display_prose if display_packet_refs else _display_rule_refs
+    reason = render_prose(reason, evidence_labels)
+    recommendation = render_prose(recommendation, evidence_labels)
     return (f'第 {number} 份', name, aspect, label or _readable(item.get('conclusion')) or
             ('有问题' if status == 'issue' else '需人工确认'), reason, recommendation, _locations(item, number, skill_rules))
 

@@ -84,6 +84,39 @@ class CalculationClosureTests(unittest.TestCase):
 
 
 class CheckingWorkspaceTests(unittest.TestCase):
+    def test_identification_keeps_authors_explicit_scope_pending_confirmation(self):
+        quote = '范围外记录也纳入判断'
+        form = AuthoringFormInput(authoring_entry=AuthoringEntry(original_text=quote))
+        output = dict(processing='encounter', multi_step=False, name='逐项检查', sections={},
+            task_intent=dict(kind='checking', source_quotes=[quote]),
+            check_suggestions=[dict(answer=dict(key='C6', mode='include'), quote=quote, evidence={'mode': quote})])
+        with patch('app.services.general_authoring_session_service._assert_route_stable'), \
+                patch('app.services.authoring_form_describe_service.LLMClient') as client:
+            from app.schemas.authoring_form import WorkspaceDescribeOutput
+            client.return_value.call_structured_exact.return_value = (WorkspaceDescribeOutput.model_validate(output).model_dump(), {})
+            suggestion = draft_form_from_text(object(), text=quote, user_id='author', workspace=True)
+        self.assertEqual(suggestion['check_draft']['answers'][5]['mode'], 'include')
+        saved, state = checking.identify(form, suggestion)
+        state.update(current=None, root_id=str(uuid4()))
+        draft = state['adapter_draft']
+        answers = FIX['answers']('laboratory')
+        answers['C8'].update(mode='independent', rule='')
+        answers.update({a['key']: a for a in draft['answers'] if a['key'] in ('C5', 'C6')})
+        self.assertEqual(answers['C6']['mode'], 'include')
+        self.assertEqual(draft['quotes']['C6'], quote)
+        self.assertNotIn('C6', draft['confirmed'])
+        row = dict(form_json=saved.model_dump())
+        payload = dict(answers=list(answers.values()), confirmed=[k for k in light.ORDER if k != 'C6'],
+                       quotes=draft['quotes'], independent=True, display_accepted=True)
+        action = dict(base=None, request_id='save', user_id='author', is_admin=False)
+        checking.perform_action(object(), row, state, 'save_requirements', payload, **action)
+        self.assertNotIn('checkpoint', draft)
+        payload['confirmed'].append('C6')
+        checking.perform_action(object(), row, state, 'save_requirements', payload, **action)
+        core = {r['key']: r for r in draft['checkpoint']['core_rules']}
+        self.assertEqual((core['C6']['confirmed_by'], core['C6']['source_quote']), ('author', quote))
+        self.assertEqual(core['C5']['confirmed_by'], 'system')
+
     def test_reference_only_daily_rows_do_not_require_preparation(self):
         quote = '每天展开的记录只作参考，不单独作答，也不能据此认定已给药。'
         original = '每条原始记录独立出结果。' + quote
@@ -104,7 +137,7 @@ class CheckingWorkspaceTests(unittest.TestCase):
         self.assertIsNone(view['unsupported'])
         self.assertEqual(len(view['groups']), 4)
 
-    def test_walkthrough_description_drafts_all_aspects_and_leaves_only_author_judgements(self):
+    def test_walkthrough_description_drafts_all_aspects_and_leaves_sourced_proposals_pending(self):
         # Walkthrough 11-30 (B4/C1): one aspect kept of three, output wording filed
         # under "records used" and "time", 26 confirmations before the first save.
         original = ('检查一份住院病历里每一种药的用法是否符合药品说明书：逐个药看给药途径、单次剂量、给药频次'
@@ -134,12 +167,14 @@ class CheckingWorkspaceTests(unittest.TestCase):
         answers = {a['key']: a for a in draft['answers']}
         self.assertEqual([a['label'] for a in answers['C1']['aspects']], labels)
         defaults = light.record_defaults(dict(core_answers=answers))
-        for key in checking.PLATFORM_DEFAULT_KEYS + ('C10',):
+        explicit = {'C4', 'C7'}
+        defaulted = {*checking.PLATFORM_DEFAULT_KEYS, 'C10'} - explicit
+        for key in defaulted:
             self.assertEqual(answers[key], defaults[key], key)
-        self.assertNotIn(output_words, str([answers[k] for k in ('C4', 'C7')]))
+        self.assertTrue(all(draft['quotes'][key] == output_words for key in explicit))
         self.assertEqual((draft['independent'], draft['display_accepted']), (True, True))
-        self.assertEqual(set(draft['confirmed']), {*checking.PLATFORM_DEFAULT_KEYS, 'C10'})
-        self.assertEqual(set(draft['quotes']), {'C1', 'C2'})
+        self.assertEqual(set(draft['confirmed']), defaulted)
+        self.assertEqual(set(draft['quotes']), {'C1', 'C2'} | explicit)
 
         view = checking.project_workspace(object(), {'form_json': saved.model_dump()}, ws, user_id='author', is_admin=False)
         shown = {q['answer']['key']: q for g in view['groups'] for q in g['questions']}
@@ -150,16 +185,16 @@ class CheckingWorkspaceTests(unittest.TestCase):
         row = dict(form_json=saved.model_dump())
         checking.perform_action(object(), row, ws, 'save_requirements', payload, **args)
         pending = {k: v for k, v in ws['adapter_draft']['errors'].items() if v}
-        self.assertEqual(set(pending), {'C1', 'C2', 'C3'})  # the author's own judgements only
-        self.assertEqual(len([e for v in pending.values() for e in v]), 6)
+        self.assertEqual(set(pending), {'C1', 'C2', 'C3'} | explicit)
 
-        # The author adds a fourth aspect and writes each standard; nothing else needs touching.
-        payload['answers'] = [dict(a) for a in payload['answers']]
+        # The author rejects the two misfiled suggestions and writes each standard.
+        payload['answers'] = [defaults[a['key']] if a['key'] in explicit else dict(a) for a in payload['answers']]
+        payload['quotes'] = {key: value for key, value in draft['quotes'].items() if key not in explicit}
         mine = {a['key']: a for a in payload['answers']}
         mine['C1']['aspects'] = [*mine['C1']['aspects'], dict(id='new-aspect', label='给药疗程是否在说明书范围内')]
         mine['C3']['standards'] = [dict(aspect_id=a['id'], mode='own', method='按该药说明书【用法用量】判断')
                                    for a in mine['C1']['aspects']]
-        payload['confirmed'] = [*payload['confirmed'], 'C1', 'C2', 'C3']
+        payload['confirmed'] = [*payload['confirmed'], 'C1', 'C2', 'C3', 'C4', 'C7']
         checking.perform_action(object(), row, ws, 'save_requirements', payload, **args)
         self.assertFalse(any(ws['adapter_draft']['errors'].values()), ws['adapter_draft']['errors'])
         checkpoint = ws['adapter_draft']['checkpoint']

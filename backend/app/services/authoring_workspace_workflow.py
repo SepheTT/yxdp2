@@ -529,7 +529,9 @@ def _writer_draft(source_id, name, step):
               '不要读取或编造其他资料，不补充第一步之外的事实或判断。\n'
               '每段正文都在 basis 中逐字复制所依据的第一步文字，与第一步完全相同；依据有多条时用“' + BASIS_SEPARATOR
               + '”隔开。第一步没有交付的内容不要写。\n'
-              '最终直接输出JSON：{"paragraphs":[{"text":"一段正文","basis":"逐字依据"}]}。\n'
+              'known_gaps 列出第一步无法核对的位置。有缺口时，只写可由已交付内容支持的结论。'
+              '若段落涉及全文或整体未见，分别标为 whole_document 或 absence；其他段落标为 local。\n'
+              '最终直接输出JSON：{"paragraphs":[{"text":"一段正文","basis":"逐字依据","conclusion_type":"local"}]}。\n'
               '作者对第二步的要求：' + step['text'])
     candidate = dict(object_type='skill', display_name=((name or '') + '·第二步')[:60] or '第二步',
         description='依据第一步交付整理作者要求的结果。',

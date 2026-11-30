@@ -54,7 +54,8 @@ mock("@/components/skill-editor/EnhancedFilePicker", { __esModule: true, default
   ? <button onClick={() => onConfirm([{file: {file_id: "合成参考.pdf", original_name: "合成参考.pdf"}}])}>选合成资料</button>
   : null });
 mock("@/components/skill-editor/LibraryMaterialPicker", { LibraryMaterialPicker: ({open, onSelect}: any) => open
-  ? <button onClick={() => onSelect({file_id: "synthetic-doc", original_name: "已解析资料.pdf"})}>选试跑文件</button>
+  ? <><button onClick={() => onSelect({file_id: "synthetic-doc", original_name: "已解析资料.pdf"})}>选试跑文件</button>
+    <button onClick={() => onSelect({file_id: "new-book", original_name: "新表.xlsx"})}>选新表</button></>
   : null });
 mock("@/components/chat/PatientRecordPicker", {
   PatientRecordPicker: ({ open, onClose, onSelect }: any) => open
@@ -108,6 +109,11 @@ mock("@/lib/api", {
     }
     if (saved.workspace.adapter_key === "table-checking" && request.action === "inspect_material") {
       requests.push(request);
+      if (request.payload.file_id === "new-book") {
+        const sheet = request.payload.sheet || "封面";
+        return { draft: saved, result: { file_name: "新表.xlsx", sheets: ["封面", "清单"], fields: {}, mapping: { sheet },
+          columns: sheet === "封面" ? [{column: "A", label: "单位"}] : [{column: "A", label: "编号"}, {column: "B", label: "标记"}] } };
+      }
       return { draft: saved, result: { file_name: "合成表.csv", sheets: ["表1"], fields: {}, mapping: {},
         columns: [{ column: "A", label: "编号" }, { column: "B", label: "数量" }, { column: "C", label: "单位" }] } };
     }
@@ -886,6 +892,37 @@ test("走查 D1/C5：先从资料库选表格，再从表头勾选每项要看�
   assert.deepEqual(saveRequest.payload.policy.check_fields, { quantity: ["数量", "单位"] });
 });
 
+
+test("换表和工作表会清除消失的列，随后可按新表头确认", async () => {
+  const text = "逐行核对数量。";
+  saved = {...base(), form: {...base().form, processing: "table", authoring_entry: {original_text: text}},
+    workspace: {...base().workspace, adapter_key: "table-checking", materials: {}, adapter_view: {
+      file_ids: [], output_sample_count: 0, requirements_confirmed: false,
+      checks: [{check_id: "quantity", label: "数量", instruction: text, source_quote: text}]}}};
+  render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.click(button("从资料库选择表格"));
+  fireEvent.click(button("选试跑文件"));
+  const columns = () => within(screen.getByRole("group", {name: "数量要看的列"}));
+  await waitFor(() => columns().getByLabelText("数量"));
+  fireEvent.click(columns().getByLabelText("数量"));
+  fireEvent.click(columns().getByLabelText("单位"));
+  fireEvent.click(button("换一份表格"));
+  fireEvent.click(button("选新表"));
+  const sheet = await screen.findByLabelText("工作表");
+  assert.equal((columns().getByLabelText("单位") as HTMLInputElement).checked, true);
+  assert.match(screen.getByRole("status").textContent || "", /数量/);
+  fireEvent.change(sheet, {target: {value: "清单"}});
+  await waitFor(() => columns().getByLabelText("标记"));
+  assert.match(screen.getByRole("status").textContent || "", /单位/);
+  fireEvent.click(columns().getByLabelText("标记"));
+  fireEvent.change(screen.getByLabelText(/原要求说一次查哪几行/), {target: {value: "row"}});
+  fireEvent.change(screen.getByLabelText("一次查哪几行"), {target: {value: "row"}});
+  fireEvent.click(screen.getByLabelText("我已核对行组、检查项、依据和结果用语"));
+  fireEvent.click(button("确认检查要求"));
+  await waitFor(() => assert.deepEqual(requests.find(item => item.action === "save_requirements")?.payload.policy.check_fields,
+    {quantity: ["标记"]}));
+  assert.deepEqual(requests.filter(item => item.action === "inspect_material").at(-1)?.payload, {file_id: "new-book", sheet: "清单"});
+});
 
 test("走查 H1：在“修改意见”里打字不会给结果组件换一份新的结果对象", async () => {
   saved = base();

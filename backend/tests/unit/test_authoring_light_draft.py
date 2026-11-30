@@ -45,6 +45,21 @@ class LightDraftTests(unittest.TestCase):
             result = light.draft_from_text(None, text=raw, user_id='synthetic-author', llm_client=client, **options)
         return result, client
 
+    def test_parallel_label_cannot_drop_negation_or_modality(self):
+        for original, unsafe in (
+            ('甲、乙不允许合并', '甲允许合并'),
+            ('甲、乙只能分别列出', '甲分别列出'),
+            ('甲、乙均不得提前结束', '甲提前结束'),
+            ('甲、乙无需填写', '甲填写'),
+            ('甲、乙须单独登记', '甲单独登记'),
+        ):
+            with self.subTest(original=original):
+                raw = '检查' + original
+                reply = dict(suggestions=[dict(answer=dict(key='C1', aspects=[dict(id='a1', label=unsafe)]),
+                    quote=raw, evidence={'aspects.0.label': original})])
+                result, _ = self.draft(reply, raw=raw)
+                self.assertEqual([a['label'] for a in result['answers'][0]['aspects']], [raw])
+
     def test_original_judgment_unit_is_only_shown_as_a_quote(self):
         for words in ('判断单位：每次手术。', '不要逐一检查每次手术。'):
             with self.subTest(words=words):

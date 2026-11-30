@@ -700,7 +700,8 @@ test('supplemental PDF uses its own endpoint; the actual record link still opens
 
 test('legacy report preserves business codes and shows the reason saved for manual review beside the item', () => {
   const manual = {...item(1, 'manual_required'), reason:'检查编码 E1234 的业务条件',
-    recommendation:'请复核项目 E4321', review_reasons:['资料未覆盖编码 E1234，需核对原始说明']};
+    recommendation:'请复核项目 E4321', review_reasons:['资料未覆盖编码 E1234，需核对原始说明',
+      '依据规则E9999需核对']};
   const v = value([manual]);
   delete v.evidence_policy;
   delete v.coverage_snapshot?.packet_v2;
@@ -709,6 +710,7 @@ test('legacy report preserves business codes and shows the reason saved for manu
   assert.ok(finding.getByText(/检查编码 E1234 的业务条件/));
   assert.ok(finding.getByText(/资料未覆盖编码 E1234，需核对原始说明/));
   assert.ok(finding.getByText('请复核项目 E4321'));
+  assert.ok(finding.getByText(/技能规则（此条依据未核实）/));
   assert.equal(detail().queryByText('检查编码 E1234 的业务条件'), null);
   assert.equal(screen.queryByText(/其他材料/), null);
 });
@@ -761,7 +763,7 @@ test('walkthrough F7: counted cells say their status and hidden all-clear object
   const {PacketCheckItemsReport}=require('./PacketCheckItemsReport') as typeof import('./PacketCheckItemsReport');
   const counted = {...item(3,'not_applicable'), object_id:'object-1', object_name:'记录1', check_id:'check-b', check_label:'方面乙'};
   const quiet = [item(2,'not_applicable'), {...item(4,'no_concern'), object_id:'object-2', object_name:'记录2', check_id:'check-b', check_label:'方面乙'}];
-  render(<PacketCheckItemsReport report={value([item(1,'issue'), counted, ...quiet])} readOnly countNormal/>);
+  render(<PacketCheckItemsReport report={value([item(1,'issue'), counted, ...quiet])} readOnly countNormal inProgress={false}/>);
   assert.equal(matrix().getAllByRole('row').length, 2);  // header + the one object with a finding
   assert.ok(matrix().getByText('不涉及'));
   assert.equal(matrix().queryByText('—'), null);
