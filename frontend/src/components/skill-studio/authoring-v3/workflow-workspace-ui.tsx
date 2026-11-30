@@ -356,7 +356,9 @@ function Result({ preview, options }: { preview: SavedVersionPreviewDetail; opti
         </tr>)}</tbody>
       </table>
       {packet.report.supports_formal_report && <p className="text-sm text-muted-foreground">汇总报告在发布后正式运行的批次结果中生成。</p>}
-      {packet.report.items.map(item => <details key={item.item_index} className="rounded-md border p-3">
+      {packet.report.items.map(item => <details key={item.item_index} className="rounded-md border p-3"
+        open={(item.status === 'partial' || item.status === 'not_completed') &&
+          (Boolean(item.issues.length) || Boolean(item.partial_findings?.length))}>
         <summary className="cursor-pointer">查看第 {item.item_index + 1} 份明细</summary>
         <RecordItemReport item={item} workspaceTrial />
       </details>)}

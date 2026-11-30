@@ -228,6 +228,12 @@ def _project_failure(payload, carrier, result, receipts, technical_access):
     stage = result.get('error_stage') or payload.get('error_stage')
     error = result.get('error_text') or result.get('error') or carrier.get('error')
     reader_error = _failure_message(error, stage, receipts)
+    if error in ('record_writing_incomplete', 'writing_draft_empty'):
+        from app.services.material_blocks.record_writing import DRAFT_EMPTY, DRAFT_EMPTY_MESSAGE, empty_draft_report
+        report = result.get('output_object')
+        writing = (report.get('record_writing') or {}) if isinstance(report, dict) else {}
+        if error == DRAFT_EMPTY or empty_draft_report(writing):
+            reader_error = DRAFT_EMPTY_MESSAGE
     for destination in (payload, carrier):
         for field in ('error', 'error_text'):
             if field in destination:

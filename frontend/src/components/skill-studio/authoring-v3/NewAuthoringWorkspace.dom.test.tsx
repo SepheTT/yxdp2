@@ -1136,6 +1136,21 @@ test("病历批量试跑汇总逐份列出交付，且可以显式用原材料�
   await waitFor(() => assert.equal(previewReads.at(-1), "batch-repeat"));
 });
 
+test("病历批量用量停止时直接展示已核对的片段和下一步", async () => {
+  const current = savedRecordBatch(false);
+  const item = packetResults[current.run_id].report.items[0];
+  Object.assign(item, {safe_reason: "这份病历在试跑用量内没查完。建议先选一份内容较少的病历试跑，或缩小检查范围。",
+    partial_findings: [{fact_id: "synthetic", sources: [{source_ref: "ref", excerpt: "合成原文片段。"}]}]});
+  render(<NewAuthoringWorkspace initial={saved} />);
+  const table = await screen.findByRole("table", {name: "试跑汇总"});
+  assert.ok(within(table).getByText(/建议先选一份内容较少的病历试跑/));
+  const details = screen.getByText("查看第 1 份明细").closest("details")!;
+  assert.equal(details.open, true);
+  assert.ok(within(details).getByRole("heading", {name: "已核对原文，待人工判断"}));
+  const finding = within(details).getByRole("listitem");
+  assert.equal(within(finding).getByText("合成原文片段。").closest("details")!.open, true);
+});
+
 test("不支持汇总报告的病历批次没有正式汇总提示", async () => {
   savedRecordBatch();
   render(<NewAuthoringWorkspace initial={saved} />);

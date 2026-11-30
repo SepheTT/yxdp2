@@ -39,10 +39,10 @@ export function originalSourceLinks(
   }
   return source.original_page_url ? [{url:source.original_page_url, label:`查看原页 · ${citationLocationLabel(source)}`}] : [];
 }
-export function ReportSources({ sources, encounterRef }: { sources: OriginalSource[];
-  encounterRef: { encounter_id: string; version_id: string } }) {
+export function ReportSources({ sources, encounterRef, expanded }: { sources: OriginalSource[];
+  encounterRef: { encounter_id: string; version_id: string }; expanded?: boolean }) {
   if (!sources.length) return null;
-  return <details className="space-y-2"><summary className="cursor-pointer font-medium">原文出处（{sources.length}）</summary>
+  return <details className="space-y-2" open={expanded}><summary className="cursor-pointer font-medium">原文出处（{sources.length}）</summary>
     {sources.map((source, index) => {
       const links = originalSourceLinks(source, encounterRef);
       return <div key={index} className="space-y-1" title={source.source_ref}>
