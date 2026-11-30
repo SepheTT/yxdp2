@@ -610,6 +610,11 @@ def diagnose_feedback(conn, *, root_id, user_id, is_admin, expected_workspace_re
 
 
 def _exact_source(conn, ws, attempt, *, user_id, is_admin):
+    form, basis, _ = _resolve_attempt_source(conn, ws, attempt, user_id=user_id, is_admin=is_admin)
+    return form, basis
+
+
+def _resolve_attempt_source(conn, ws, attempt, *, user_id, is_admin, allow_legacy_read=False):
     version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
                         (attempt['skill_id'], attempt['version_id']))
     source = reference_scope.meta(version or {}).get('form_source') or {}
@@ -628,9 +633,12 @@ def _exact_source(conn, ws, attempt, *, user_id, is_admin):
         raise forms.AuthoringFormError('workspace_reference_changed', 409)
     form = forms.parse_form(generation['source_form'])
     adapter = require_adapter(ADAPTERS.get(ws['adapter_key']))
-    if not adapter.verify_version_source(version, source, row, generation, form):
-        raise forms.AuthoringFormError('workspace_source_changed', 409)
-    return form, basis
+    if adapter.verify_version_source(version, source, row, generation, form):
+        return form, basis, False
+    legacy_verify = getattr(adapter, 'verify_legacy_version_source', None)
+    if allow_legacy_read and legacy_verify and legacy_verify(version, row, form):
+        return form, basis, True
+    raise forms.AuthoringFormError('workspace_source_changed', 409)
 
 
 def _current_revision_feedback(conn, ws, adapter, attempt, *, user_id, is_admin):
@@ -894,6 +902,8 @@ async def start_attempt(conn, *, root_id, actor, **payload):
     if not version:
         raise forms.AuthoringFormError('workspace_source_changed', 409)
     source, basis = _exact_source(conn, ws, attempt, user_id=user_id, is_admin=is_admin)
+    if validate := getattr(adapter, 'validate_trial_confirmation', None):
+        validate(ws, attempt, version)
     if validate := getattr(adapter, 'validate_trial_basis', None):
         validate(conn, basis, attempt, user_id=user_id, is_admin=is_admin)
     material = _resolve_material(conn, ws, adapter, attempt['material'], user_id=user_id)

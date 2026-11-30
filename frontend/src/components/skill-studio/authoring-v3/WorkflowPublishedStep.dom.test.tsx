@@ -128,8 +128,12 @@ test('unassigned original text is visible and can be assigned in editable steps'
   const draft = {workspace: {adapter_view: {kind: 'step_chain',
     unassigned_quotes: ['只取第二段摘要。'],
     steps: [{text: '先整理。'}, {text: '再据此检查。'}, {text: '改成短句。'}]}}};
-  const host = await render(React.createElement(workflowWorkspaceUi.Configuration, {draft: draft as any,
-    action: action as any, disabled: false, locked: false, shape: undefined, setShape: () => {}, material: null, onMaterial: () => {}}));
+  function Configuration() {
+    const [shape, setShape] = React.useState<React.ComponentProps<typeof workflowWorkspaceUi.Configuration>['shape']>();
+    return React.createElement(workflowWorkspaceUi.Configuration, {draft: draft as any,
+      action: action as any, disabled: false, locked: false, shape, setShape, material: null, onMaterial: () => {}});
+  }
+  const host = await render(React.createElement(Configuration));
   assert.match(host.querySelector('[role="status"]')!.textContent || '', /只取第二段摘要/);
   const edited = '只取第二段摘要，改成短句。';
   await act(() => fireEvent.change(host.querySelector('[aria-label="第三步要求"]'), {target: {value: edited}}));

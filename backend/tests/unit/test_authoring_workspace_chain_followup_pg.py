@@ -8,6 +8,8 @@ from uuid import uuid4
 from psycopg.types.json import Jsonb
 
 from app.services import general_task_service as tasks
+from app.services import general_authoring_session_service as sessions
+from app.services import authoring_workspace_service as workspace
 from app.services import skill_run_service as streaming
 from app.services.skill_reference_scope_service import digest
 from app.services import workspace_material_binding as bindings
@@ -27,13 +29,8 @@ FIRST_SUMMARY = '第一段提醒。'
 SECOND_SUMMARY = '第二段摘要。'
 FINAL = '第三步已整理为要点。'
 COLUMNS = ['用法用量', '禁忌']
-UNSUPPORTED_STEPS = (
-    '调用已发布技能生成结果。',
-    '发送消息给负责人。',
-    '将结果写回外部系统。',
-    '按条件走不同分支。',
-    '分别读取两份独立主资料。',
-)
+REAL_ROUTE_CHECK = sessions._assert_route_stable
+REAL_ROUTE_RESOLUTION = sessions._resolve_route
 
 
 class ChainFollowupHTTP(FrozenWorkspacePG, unittest.TestCase):
@@ -121,7 +118,12 @@ class ChainFollowupHTTP(FrozenWorkspacePG, unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         run_id = response.headers['x-run-id']
         state = self.read()
-        self.assertEqual((state['current'] or {}).get('run_id'), run_id, response.text[:1000])
+        if kwargs['purpose'] == 'repeat':
+            attempt = next(item for item in state['attempts'] if item['run_id'] == run_id)
+            self.assertEqual(attempt['status'], 'success', response.text[:1000])
+            self.assertEqual(attempt['version_id'], kwargs['base_version_id'])
+        else:
+            self.assertEqual((state['current'] or {}).get('run_id'), run_id, response.text[:1000])
         return state
 
     def test_model_failure_keeps_the_question_and_every_structured_answer(self):
@@ -185,6 +187,150 @@ class ChainFollowupHTTP(FrozenWorkspacePG, unittest.TestCase):
         confirmed = self.confirm()
         self.assertEqual(len(confirmed['adapter_view']['requirements']['steps']), 3)
         self.assertEqual(calls.call_count, 1)
+
+    def test_first_proposal_omission_survives_clarification(self):
+        quote = '另外附一份清单。'
+        self.stub_model(dict(steps=chain_steps(STEPS[:1]), clarification_question=QUESTION,
+                             unassigned_quotes=[quote, '没有出处的原句。']),
+                        dict(steps=chain_steps(STEPS)))
+        self.create(ORIGINAL + quote)
+        self.assertTrue(self.action('identify')['identification']['answer_separately'])
+        self.action('identify', {'answer': ANSWER})
+        self.assertEqual(self.read()['adapter_view'].get('unassigned_quotes'), [quote])
+        self.assertEqual(self.confirm()['adapter_view']['requirements']['version'], 2)
+
+    def test_route_unavailable_keeps_the_submitted_answer(self):
+        calls = self.stub_model(dict(clarification_question=QUESTION), dict(steps=chain_steps(STEPS)))
+        self.create()
+        self.action('identify')
+        with (patch.object(sessions, '_assert_route_stable', REAL_ROUTE_CHECK),
+              patch.object(sessions, '_resolve_route', REAL_ROUTE_RESOLUTION)):
+            response = self.post_action('identify', {'answer': ANSWER})
+        self.assertEqual(response.status_code, 409, response.text)
+        self.assertEqual(response.json()['detail'], 'route_unavailable')
+        self.assertEqual(calls.call_count, 1)
+        self.read()
+        self.assertEqual(self.action('identify')['adapter_key'], 'fixed-workflow')
+        self.assertEqual(calls.call_args.kwargs['context'].get('clarification_answers'),
+                         [dict(question=QUESTION, answer=ANSWER)])
+
+    def test_reserved_trial_cannot_launch_with_a_different_confirmation(self):
+        self.stub_model(dict(steps=chain_steps(STEPS)))
+        self.create()
+        self.action('identify')
+        self.confirm()
+        self.attach()
+        root = self.draft['form_draft_id']
+        request = dict(request_key=str(uuid4()), expected_workspace_revision=self.draft['workspace']['workspace_revision'],
+                       purpose='initial')
+        with self.connection() as conn:
+            attempt = workspace.reserve_attempt(conn, root_id=root, user_id=self.user, is_admin=False, **request)
+            _, ws, _ = workspace._owned(conn, root, self.user)
+            changed = ws['adapter_draft']['requirements']
+            changed['steps'][1]['text'] = ANSWER
+            # Keep the reservation selected to exercise the confirmation check
+            # independently of the existing workspace revision/selection checks.
+            conn.execute("""UPDATE authoring_form_drafts SET assist_json=jsonb_set(
+                assist_json, '{workspace,adapter_draft,requirements}', %s) WHERE form_draft_id=%s""",
+                (Jsonb(changed), root))
+        with patch.object(tasks, '_call_llm_with_tools', side_effect=AssertionError('stale trial reached model')) as model:
+            response = self.http.post(self.path + '/workspace/runs', json=request)
+        self.assertEqual(response.status_code, 409, response.text[:400])
+        self.assertIn('workspace_chain_confirmation_changed', response.text)
+        model.assert_not_called()
+        with self.connection() as conn:
+            self.assertIsNone(conn.execute('SELECT run_id FROM general_runs WHERE run_id=%s',
+                                          (attempt['run_id'],)).fetchone())
+
+    def test_confirming_a_step_that_quotes_notification_text(self):
+        steps = (STEPS[0], '摘录原文中含有“发送通知”的句子。')
+        self.stub_model(dict(steps=chain_steps(steps)))
+        self.create()
+        proposal = self.action('identify')
+        self.assertEqual(proposal['adapter_key'], 'fixed-workflow')
+        self.assertEqual(self.confirm(steps)['adapter_view']['requirements']['steps'][1]['text'], steps[1])
+
+    def test_model_reports_nested_workflow_as_a_nonblocking_confirmation_notice(self):
+        reason = '目前不能嵌套调用别的流程。'
+        steps = (STEPS[0], '嵌套调用别的流程。')
+        self.stub_model(dict(steps=chain_steps(steps), unsupported_reason=reason))
+        self.create()
+        state = self.action('identify')
+        self.assertEqual(state['adapter_key'], 'fixed-workflow')
+        self.assertEqual(self.read()['adapter_view'].get('unsupported_reason'), reason)
+        self.assertEqual(self.confirm(steps)['adapter_view']['requirements']['version'], 2)
+
+    def test_repeat_uses_the_current_confirmed_version(self):
+        self.stub_model(dict(steps=chain_steps(STEPS)))
+        self.create()
+        self.action('identify')
+        self.confirm()
+        self.attach()
+        state = self.trial([], purpose='initial')
+        base = state['current']
+        response = self.http.post('/api/v1/general-authoring/forms/reopen', json=dict(
+            skill_id=state['attempts'][0]['skill_id'], version_id=base['version_id'], create_request_id=str(uuid4())))
+        self.assertEqual(response.status_code, 200, response.text[:400])
+        self.assertEqual(response.json()['data']['form_draft_id'], self.draft['form_draft_id'])
+        prompts = []
+        self.trial(prompts, purpose='repeat', base_version_id=base['version_id'], base_run_id=base['run_id'])
+        self.assertTrue(any(STEPS[1] in prompt for prompt in prompts))
+
+    def test_legacy_v2_saved_trial_opens_and_reopens_read_only(self):
+        self.stub_model(dict(steps=chain_steps(STEPS)))
+        self.create()
+        self.action('identify')
+        self.confirm()
+        self.attach()
+        base = self.trial([], purpose='initial')['current']
+        with self.connection() as conn:
+            version = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',
+                                   (base['version_id'],)).fetchone()
+            meta = json.loads(version['authoring_meta_json'])
+            source = meta['form_source']
+            declared = source['workspace_material']
+            declared['author_hash'] = digest(ORIGINAL)
+            conn.execute("""UPDATE authoring_form_drafts SET generation_json=jsonb_set(
+                generation_json, '{workspace_material}', %s) WHERE form_draft_id=%s""",
+                (Jsonb(declared), source['form_draft_id']))
+            conn.execute('UPDATE skill_versions SET logic_notes=%s, authoring_meta_json=%s WHERE skill_version_id=%s',
+                         (ORIGINAL, json.dumps(meta), base['version_id']))
+            run = conn.execute('SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s',
+                               (base['run_id'],)).fetchone()
+            snapshot = json.loads(run['skill_version_snapshot_json'])
+            snapshot[bindings.KEY] = declared
+            conn.execute('UPDATE general_runs SET skill_version_snapshot_json=%s WHERE run_id=%s',
+                         (json.dumps(snapshot), base['run_id']))
+        preview_path = '/api/v1/skill-editor/previews/' + base['run_id']
+        response = self.http.get(preview_path)
+        self.assertEqual(response.status_code, 200, response.text[:400])
+        preview = response.json()
+        self.assertTrue(preview['workspace_attempt']['legacy_source'])
+        self.assertTrue(preview['workspace_result'])
+        reopen_path = '/api/v1/general-authoring/forms/reopen'
+        reopen = dict(skill_id=preview['skill_id'], version_id=base['version_id'], create_request_id=str(uuid4()))
+        response = self.http.post(reopen_path, json=reopen)
+        self.assertEqual(response.status_code, 200, response.text[:400])
+        self.assertEqual(response.json()['data']['form_draft_id'], self.draft['form_draft_id'])
+        self.assertEqual(response.json()['data']['workspace']['attempts'][0]['status'], 'success')
+        other = self.client(user_id=self.other)
+        self.assertEqual(other.get(preview_path).status_code, 404)
+        self.assertEqual(other.post(reopen_path, json=reopen).status_code, 404)
+        response = self.http.post(self.path + '/workspace/runs', json=dict(
+            request_key=str(uuid4()), expected_workspace_revision=self.draft['workspace']['workspace_revision'],
+            purpose='repeat', base_version_id=base['version_id'], base_run_id=base['run_id']))
+        self.assertEqual(response.status_code, 409, response.text[:400])
+        self.assertIn('workspace_source_changed', response.text)
+
+    def test_revision_impact_without_feedback_reports_no_change(self):
+        self.stub_model(dict(steps=chain_steps(STEPS)))
+        self.create()
+        self.action('identify')
+        self.confirm()
+        self.attach()
+        base = self.trial([], purpose='initial')['current']
+        impact = self.action('revision_impact', base=base, result=True)
+        self.assertEqual(impact['plan'], dict(message='要求没有变化，这次无需重跑。'))
 
     def test_clarified_handoff_is_frozen_and_reaches_the_real_execution_prompt(self):
         revised = (*STEPS[:2], STEPS[2] + ANSWER)
@@ -397,31 +543,9 @@ class ChainFollowupHTTP(FrozenWorkspacePG, unittest.TestCase):
         self.assertIsNone(state.get('identification'))
         self.assertEqual(state['adapter_view']['unplaced_steps'], extra)
 
-    def test_proposal_checks_explicit_unsupported_actions_in_the_steps(self):
-        self.stub_model(*(dict(steps=chain_steps((STEPS[0], step))) for step in UNSUPPORTED_STEPS))
-        for step in UNSUPPORTED_STEPS:
-            with self.subTest(step=step):
-                self.create()
-                state = self.action('identify')
-                self.assertIsNone(state['adapter_key'])
-                self.assertEqual(state['identification']['key'], 'workflow-unsupported')
-                self.assertFalse(state['identification'].get('answer_separately'))
-
-    def test_confirmation_rejects_explicit_unsupported_actions_added_by_the_author(self):
-        self.stub_model(*(dict(steps=chain_steps(STEPS)) for _ in UNSUPPORTED_STEPS))
-        for step in UNSUPPORTED_STEPS:
-            with self.subTest(step=step):
-                self.create()
-                self.action('identify')
-                response = self.post_action('confirm_workflow_requirements',
-                    dict(steps=confirmed_chain_steps((*STEPS[:2], step), COLUMNS)))
-                self.assertEqual(response.status_code, 422, response.text[:400])
-                self.assertIn('请修改工作说明', response.text)
-                self.assertNotIn('requirements', self.read()['adapter_view'])
-
     def test_confirmation_checks_every_step_and_keeps_original_description_out_of_the_gate(self):
         self.stub_model(dict(steps=chain_steps(STEPS)))
-        self.create(ORIGINAL + '。' + UNSUPPORTED_STEPS[0])
+        self.create(ORIGINAL + '。请调用已发布技能。')
         self.action('identify')
         permitted = (*STEPS[:2], '不要发送消息给负责人。写一条用于发送消息的文案。'
                                 '如果没有出处，就在同一份结果中标明。')
@@ -433,18 +557,3 @@ class ChainFollowupHTTP(FrozenWorkspacePG, unittest.TestCase):
                     response = self.post_action('confirm_workflow_requirements', dict(steps=steps))
                     self.assertEqual(response.status_code, 422, response.text[:400])
         self.assertEqual(self.confirm(permitted)['adapter_view']['requirements']['version'], 2)
-
-    def test_unsupported_proposal_cannot_be_answered_as_a_clarification(self):
-        reason = '这里暂时不能写回外部系统。'
-        self.stub_model(dict(clarification_question=QUESTION),
-                        dict(steps=chain_steps(STEPS), unsupported_reason=reason))
-        self.create()
-        self.action('identify')
-        state = self.action('identify', {'answer': ANSWER})
-        self.assertFalse(state['identification'].get('answer_separately'))
-        self.assertEqual(state['identification']['question'], reason)
-        response = self.http.post(self.path + '/workspace/actions', json=dict(
-            action='identify', request_id=str(uuid4()),
-            expected_workspace_revision=self.draft['workspace']['workspace_revision'],
-            payload={'answer': '请继续。'}))
-        self.assertEqual(response.status_code, 409, response.text)

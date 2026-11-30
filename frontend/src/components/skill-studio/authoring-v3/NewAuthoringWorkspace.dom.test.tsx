@@ -107,10 +107,15 @@ mock("@/lib/api", {
     }
     if (saved.workspace.adapter_key === "fixed-workflow") {
       requests.push(request);
-      if (request.action === "confirm_workflow_requirements" && request.payload.steps?.some(
-        (step: { text: string }) => step.text === "发送消息给负责人。")) {
-        throw new TestApiRequestError("审批未通过", "workspace_chain_unsupported", 422,
-          { code: "workspace_chain_unsupported", message: "串联不能发送消息。请修改工作说明后重试。" });
+      if (request.action === "confirm_workflow_requirements" && request.payload.steps) {
+        if (request.payload.steps[1].text === "保存冲突时的临时要求。") {
+          throw new TestApiRequestError("版本有变化", "workspace_revision_conflict");
+        }
+        const steps = request.payload.steps.map(({ text, columns }: { text: string; columns?: string[] }) => ({text, columns}));
+        saved = {...saved, workspace: {...saved.workspace,
+          workspace_revision: request.expected_workspace_revision + 1,
+          adapter_view: {...saved.workspace.adapter_view, steps, requirements: {steps}}}};
+        return {draft: saved, result: null};
       }
       const candidate = {selection_digest: "scope", original_object_count: 1, page_gaps: [],
         objects: [{item_key: "page-1", pages: [1]}]};
@@ -508,15 +513,43 @@ test("先后两步的草稿允许编辑步骤并确认第一步交出的栏目",
   ]});
 });
 
-test("保存含不支持动作的步骤时提示修改工作说明", async () => {
-  saved = {...base(), workspace: {...base().workspace, adapter_key: "fixed-workflow", materials: {}, shape: null,
-    adapter_view: {kind: "step_chain", steps: [{text: "读取资料。"}, {text: "整理要点。"}]}}};
+test("串联既有确认后修改要求，试跑需等当前表单确认成功", async () => {
+  const steps = [{text: "读取资料。", columns: ["要点"]}, {text: "整理要点。"}];
+  saved = {...base(), workspace: {...base().workspace, adapter_key: "fixed-workflow",
+    materials: {primary: {adapter_key: "fixed-workflow", material_id: "selection", material_revision: "scope"}},
+    adapter_view: {kind: "step_chain", steps, requirements: {steps}}}};
   render(<NewAuthoringWorkspace initial={saved} />);
-  fireEvent.change(screen.getByLabelText("第二步要求"), {target: {value: "发送消息给负责人。"}});
-  fireEvent.click(button("确认两步和第一步栏目"));
-  assert.equal((await screen.findByRole("alert")).textContent, "串联不能发送消息。请修改工作说明后重试。");
-  assert.equal(screen.queryByLabelText("补充回答"), null);
+  assert.ok(screen.getByText("已保存执行要求。"));
+  assert.equal(button("开始试跑").hasAttribute("disabled"), false);
+  fireEvent.change(screen.getByLabelText("第一步栏目 1"), {target: {value: "摘录"}});
+  assert.equal(button("开始试跑").hasAttribute("disabled"), true);
+  fireEvent.change(screen.getByLabelText("第一步栏目 1"), {target: {value: "要点"}});
+  assert.equal(button("开始试跑").hasAttribute("disabled"), false);
+  fireEvent.change(screen.getByLabelText("第二步要求"), {target: {value: "保存冲突时的临时要求。"}});
+  assert.equal(button("开始试跑").hasAttribute("disabled"), true);
   assert.equal(screen.queryByText("已保存执行要求。"), null);
+  assert.ok(screen.getByText("步骤有未确认的修改，请先确认再试跑。"));
+  fireEvent.click(button("开始试跑"));
+  assert.equal(requests.length, 0);
+  fireEvent.click(button("确认两步和第一步栏目"));
+  assert.ok(await screen.findByRole("alert"));
+  assert.equal(button("开始试跑").hasAttribute("disabled"), true);
+  assert.equal(screen.queryByText("已保存执行要求。"), null);
+  fireEvent.change(screen.getByLabelText("第二步要求"), {target: {value: "只取第二段摘要。"}});
+  fireEvent.click(button("确认两步和第一步栏目"));
+  assert.ok(await screen.findByText("已保存执行要求。"));
+  assert.equal(button("开始试跑").hasAttribute("disabled"), false);
+});
+
+test("串联确认页显示未安排原句和能力范围提示", async () => {
+  const steps = [{text: "读取资料。"}, {text: "嵌套调用别的流程。"}];
+  saved = {...base(), workspace: {...base().workspace, adapter_key: "fixed-workflow", materials: {}, shape: null,
+    adapter_view: {kind: "step_chain", steps, unassigned_quotes: ["另外附清单。"], unsupported_reason: "目前不能嵌套调用别的流程。"}}};
+  render(<NewAuthoringWorkspace initial={saved} />);
+  assert.ok(screen.getByText("另外附清单。"));
+  assert.ok(screen.getByText("这一项目前做不到，执行时只会产出文字。"));
+  assert.ok(screen.getByText("目前不能嵌套调用别的流程。"));
+  assert.equal(button("确认两步和第一步栏目").hasAttribute("disabled"), false);
 });
 
 test("混合整份与对象标记时打开全部重跑范围", async () => {

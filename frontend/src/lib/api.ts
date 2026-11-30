@@ -7314,7 +7314,7 @@ export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/P
   technical_access?: boolean;
   /** Model tokens this trial (and its child runs) recorded; null when none were recorded. */
   model_usage?: { calls: number; tokens: number } | null;
-  workspace_attempt?: { current?: boolean; purpose?: string };
+  workspace_attempt?: { current?: boolean; purpose?: string; legacy_source?: boolean };
   workspace_result?: import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue;
   answer_notice?: string;
   answer_diagnostics?: string[];

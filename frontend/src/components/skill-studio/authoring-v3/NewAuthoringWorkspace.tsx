@@ -93,6 +93,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
     attempt => attempt.run_id === materialBaseRun && attempt.can_revise);
   const materialVersion = materialBaseRun === currentRun ? currentVersion : materialBase ? materialBase.version_id : undefined;
   const configurationShape = materialBase?.shape || shape;
+  const readyToTrial = Boolean(workspace && ui?.ready(workspace, shape));
   const reviewSent = workspace?.review_target?.version_id === currentVersion && Boolean(currentVersion);
   const released = workspace?.current_published || workspace?.current_previously_published;
   const currentAttempt = workspace?.attempts.find(attempt => attempt.run_id === currentRun);
@@ -188,6 +189,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
         workspace_diagnosis_unavailable: "暂时没能给出修改建议。标记已保存，可再次查看建议。",
         workspace_result_changed: "试跑结果有变化。请重新确认受影响的位置，其他已选改动仍然保留。",
         workspace_workflow_columns_need_confirmation: "这次改动涉及结果栏目。请保留已确认的栏目，或用新栏目新建工作说明并确认后试跑。",
+        workspace_chain_confirmation_changed: "步骤的确认版本有变化，请核对后再试跑。",
         workspace_workflow_attachment_roles_required: "请重新选择主 PDF，并确认随附资料的用途。",
         workspace_material_unchanged: recordBatch ? MATERIAL_UNCHANGED : "试用资料没有变化。请选择另一份资料后再开始试跑。",
         workspace_writes_disabled: "新建方式暂时暂停。已保存的试跑结果仍可查看。",
@@ -254,7 +256,11 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   async function configurationAction<T>(name: string, payload: Record<string, unknown> = {}, base = pendingRevision) {
     if (!draft) throw new Error("workspace missing");
     setBusy(true);
-    try { return (await requestAction<T>(draft, name, payload, base)).result; }
+    try {
+      const response = await requestAction<T>(draft, name, payload, base);
+      if (name === "confirm_workflow_requirements") pending.current = undefined;
+      return response.result;
+    }
     finally { setBusy(false); }
   }
 
@@ -409,6 +415,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
       await launchRevision(draft, pendingRevision);
       return;
     }
+    if (!readyToTrial) return;
     const saved = await save(ui?.savedShape(shape), true);
     const resumable = saved.workspace!.attempts.find(attempt => attempt.active && attempt.reserved
       && attempt.purpose === "initial");
@@ -613,9 +620,9 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
             onClick={() => void action(async () => { await requestAction(draft, ui.cancelRevisionAction!, {}, pendingRevision); setStep("result"); })}>取消这次修改</Button>}
           {!materialVersion && !materialBaseRun && !pendingRevision && !ui.configOwnsMaterial && <Button variant="outline"
             disabled={busy || !canWrite} onClick={() => void action(async () => { await save(ui.savedShape(shape), true); })}>保存待试跑</Button>}
-          {(!ui.configOwnsMaterial || materialVersion || ui.ready(workspace, shape)) && <Button
+          {(!ui.configOwnsMaterial || materialVersion || readyToTrial) && <Button
             disabled={busy || !canWrite || (!pendingRevision && !materials.primary) || Boolean(materialBaseRun && !materialVersion)
-              || (!materialVersion && !ui.ready(workspace, shape))}
+              || (!materialVersion && !readyToTrial)}
             onClick={() => void action(start)}>{pendingRevision ? "开始试跑新版" : "开始试跑"}</Button>}
           {recordBatch && error === MATERIAL_UNCHANGED && materialBaseRun === currentRun && currentRun && currentVersion &&
             <Button variant="outline" disabled={busy || !canWrite}
@@ -632,6 +639,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
       {shownRun && step === "result" && <Card className="space-y-3 p-5">
         <h2 className="text-lg font-semibold">{recordBatch && shownAttempt?.purpose === "repeat" ? "复跑结果"
           : isWorkingResult ? "试跑结果" : "之前的试跑结果"}</h2>
+        {shownPreview?.workspace_attempt?.legacy_source && <p role="status">这是升级前保存的试跑结果，可在此查看。</p>}
         {reservedInitial ? <p role="status">上次试跑还没开始，可以继续或回去换材料。</p>
           : shownResult ?? (runInProgress || startingRun && !shownStatus ? <p role="status">正在处理试用材料…</p>
           : shownStatus === "cancelled" ? <p>已停止试跑。</p>

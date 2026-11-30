@@ -10,7 +10,19 @@ from app.services.authoring_workspace_core import IdentificationQuestion
 from app.services.skill_reference_scope_service import digest
 
 
-def _identify(conn, row, ws, *, user_id, is_admin, answer=None):
+def _record_chain_answer(ws, answer):
+    asked = ws.get('identification') or {}
+    answers = ws.get('chain_answers') or []
+    if (not asked or asked.get('key') == 'workflow-unsupported'
+            or not (asked.get('answer_separately') or answers)
+            or not isinstance(answer, str) or not answer.strip() or len(answer) > 4000 or '\x00' in answer):
+        raise forms.AuthoringFormError('workspace_action_unavailable', 409)
+    entry = dict(question=asked['question'], answer=answer.strip())
+    if not answers or answers[-1] != entry:
+        ws['chain_answers'] = [*answers, entry]
+
+
+def _identify(conn, row, ws, *, user_id, is_admin):
     from app.services.authoring_form_describe_service import draft_form_from_text
 
     form = forms.parse_form(row['form_json'])
@@ -18,16 +30,12 @@ def _identify(conn, row, ws, *, user_id, is_admin, answer=None):
     asked = ws.get('identification') or {}
     answers = ws.get('chain_answers') or []
     chain_question = bool(asked.get('answer_separately') or answers)
-    if answer is not None:
-        if (not asked or asked.get('key') == 'workflow-unsupported' or not chain_question or not isinstance(answer, str)
-                or not answer.strip() or len(answer) > 4000 or '\x00' in answer):
-            raise forms.AuthoringFormError('workspace_action_unavailable', 409)
-        answers = [*answers, dict(question=asked['question'], answer=answer.strip())]
-        ws['chain_answers'] = answers
     suggestion = draft_form_from_text(conn, text=text, user_id=user_id, workspace=True,
                                      **({'clarification_answers': answers} if answers else {}))
     if answers:
         suggestion = {**suggestion, 'clarification_answers': answers}
+    if asked.get('key') == 'chain-steps' and asked.get('source_quotes'):
+        suggestion = {**suggestion, 'prior_unassigned_quotes': asked['source_quotes']}
     if suggestion.get('fallback') and chain_question:
         ws['identification'] = dict(key=asked.get('key', 'chain-steps'),
             question=asked.get('question') or '请补充每一步要做什么。', entry_hint='workflow',
@@ -98,6 +106,11 @@ def _action_available(ws, adapter, action):
     return action in getattr(adapter, 'ACTIONS', ())
 
 
+def _check_capacity(ws):
+    if len(json.dumps(ws, ensure_ascii=False).encode()) > 16 * 1024 * 1024:
+        raise forms.AuthoringFormError('workspace_capacity_exceeded', 422)
+
+
 def execute_action(conn, *, root_id, action, request_id, expected_workspace_revision, base, payload,
                    user_id, is_admin):
     workspace.require_workspace_writes()
@@ -142,9 +155,15 @@ def execute_action(conn, *, root_id, action, request_id, expected_workspace_revi
     now = datetime.now(timezone.utc)
     if previous and datetime.fromisoformat(previous['expires_at']) > now:
         raise forms.AuthoringFormError('workspace_action_pending', 409)
+    answer = payload.get('answer') if adapter is None else None
+    if answer is not None:
+        _record_chain_answer(ws, answer)
     token = str(uuid4())
     reservation = dict(request_hash=request_hash, token=token, expires_at=(now + timedelta(minutes=10)).isoformat())
     receipts[request_id] = reservation
+    if answer is not None:
+        _check_capacity(ws)
+    # Keep the author's input even when route resolution fails before the model runs.
     workspace._write(conn, row, ws)
     conn.commit()
     try:
@@ -152,10 +171,11 @@ def execute_action(conn, *, root_id, action, request_id, expected_workspace_revi
             form, result = adapter.perform_action(conn, row, ws, action, payload, base=base,
                 request_id=request_id, user_id=user_id, is_admin=is_admin)
         else:
-            form, result = _identify(conn, row, ws, user_id=user_id, is_admin=is_admin, answer=payload.get('answer'))
+            form, result = _identify(conn, row, ws, user_id=user_id, is_admin=is_admin)
         live, saved, _ = workspace._owned(conn, root_id, user_id, lock=True)
         workspace._expect(saved, expected_workspace_revision)
-        if saved['action_receipts'].get(request_id) != reservation or live['form_json'] != row['form_json']:
+        if (saved['action_receipts'].get(request_id) != reservation or live['form_json'] != row['form_json']
+                or saved.get('chain_answers') != ws.get('chain_answers')):
             raise forms.AuthoringFormError('workspace_action_changed', 409)
         validate = getattr(adapter, 'validate_action', None)
         if validate:
@@ -164,8 +184,7 @@ def execute_action(conn, *, root_id, action, request_id, expected_workspace_revi
         ws['action_receipts'] = saved['action_receipts']
         ws['action_receipts'][request_id] = dict(request_hash=request_hash, complete=True, revision=revision)
         ws.update(workspace_revision=revision, active_attempt_key=None)
-        if len(json.dumps(ws, ensure_ascii=False).encode()) > 16 * 1024 * 1024:
-            raise forms.AuthoringFormError('workspace_capacity_exceeded', 422)
+        _check_capacity(ws)
         if form is not None:
             forms.validate_file_references(conn, form, user_id=user_id, is_admin=is_admin)
         workspace._write(conn, live, ws, form=form)
