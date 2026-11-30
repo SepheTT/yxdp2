@@ -18,8 +18,9 @@ def form(route, text=ONE_RECORD):
 
 
 class BatchRouteTests(unittest.TestCase):
-    def test_only_an_explicit_batch_route_survives_the_unbound_workspace_form(self):
+    def test_only_declared_entry_routes_survive_the_unbound_workspace_form(self):
         self.assertEqual(unbound_form(form('batch')).authoring_entry.route, 'batch')
+        self.assertEqual(unbound_form(form('table')).authoring_entry.route, 'table')
         self.assertIsNone(unbound_form(form('encounter')).authoring_entry.route)
         self.assertIsNone(unbound_form(form(None)).authoring_entry.route)
 
@@ -51,6 +52,48 @@ class BatchRouteTests(unittest.TestCase):
                     self.assertNotEqual(ws.get('adapter_key'), 'record-checking')
                 else:
                     self.assertNotEqual((ws.get('identification') or {}).get('key'), 'record-batch-requirements')
+
+    def test_a_table_batch_choice_is_taken_by_the_table_workspace(self):
+        table_text = '逐行核对数量是否与库存一致，最后汇总问题行。'
+        suggestion = {'name': None, 'processing': 'table', 'multi_step': True, 'sections': {'checks': '逐行核对数量'},
+                      'task_intent': {'kind': 'checking', 'source_quotes': [table_text]},
+                      'batch_plan': {'object_kind': 'table', 'grouping': 'row', 'child_query': '逐行核对',
+                                     'summary_requirement': '最后汇总问题行。'}}
+        row = {'form_json': form('table', table_text).model_dump()}
+        ws = {'materials': {}}
+        with patch('app.services.authoring_form_describe_service.draft_form_from_text', return_value=suggestion), \
+                patch.object(actions.ADAPTERS['table-checking'], 'check_entry', return_value=None):
+            actions._identify(None, row, ws, user_id='u', is_admin=True)
+        self.assertEqual(ws.get('adapter_key'), 'table-checking')
+        self.assertNotIn('identification', ws)
+        # A table description never gets the record summary question, even with a batch route.
+        self.assertIsNone(workflow.identify(form('batch', table_text), suggestion))
+
+    def test_after_a_rewrite_every_adapter_is_considered_again(self):
+        seen = []
+        def spy(key):
+            return lambda form, suggestion: seen.append(key)
+        row = {'form_json': form(None).model_dump()}
+        with patch('app.services.authoring_form_describe_service.draft_form_from_text', return_value=CHECKING), \
+                patch.multiple(actions, ADAPTERS={key: type('A', (), {'identify': staticmethod(spy(key))})
+                                                  for key in actions.ADAPTERS}):
+            actions._identify(None, row, {'materials': {}}, user_id='u', is_admin=True)
+        self.assertEqual(sorted(seen), sorted(actions.ADAPTERS))
+
+    def test_a_batch_route_does_not_turn_a_chain_or_per_part_description_into_a_record_batch(self):
+        chain_text = '先读这份说明书，整理出用法要点。第二步根据上一步整理的要点写成患者须知。'
+        chain = dict(CHECKING, processing='material', multi_step=True, task_intent={'kind': 'writing', 'source_quotes': []},
+                     step_chain={'steps': [{'quote': '先读这份说明书，整理出用法要点。'},
+                                           {'quote': '第二步根据上一步整理的要点写成患者须知。'}]})
+        result = workflow.identify(form('batch', chain_text), chain)
+        self.assertNotIsInstance(result, IdentificationQuestion, getattr(result, 'question', ''))
+        self.assertEqual(result[1]['adapter_draft']['kind'], workflow.materials.CHAIN)
+        parts_text = '这份指南按章节逐段整理，每段一行，列出要点。'
+        parts = dict(CHECKING, processing='document', task_intent={'kind': 'writing', 'source_quotes': []},
+                     material_organization={'kind': workflow.materials.SECTIONS, 'quote': '按章节逐段整理'})
+        result = workflow.identify(form('batch', parts_text), parts)
+        self.assertNotIsInstance(result, IdentificationQuestion, getattr(result, 'question', ''))
+        self.assertEqual(result[1]['adapter_draft']['kind'], workflow.materials.SECTIONS)
 
 
 if __name__ == '__main__':

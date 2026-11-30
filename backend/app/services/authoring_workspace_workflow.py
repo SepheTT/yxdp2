@@ -133,14 +133,14 @@ def _chain_question(text, steps, chain):
 ENTRY_ROUTES = ('batch',)
 
 
+def _chose_record_batch(form, suggestion):
+    return bool(form.authoring_entry and form.authoring_entry.route == 'batch'
+                and suggestion.get('processing') == 'encounter' and not suggestion.get('multi_step'))
+
+
 def identify(form, suggestion):
     organization = suggestion.get('material_organization') or {}
     plan = suggestion.get('batch_plan') or {}
-    if form.authoring_entry and form.authoring_entry.route == 'batch' and not plan:
-        # The author chose batch work explicitly: keep that choice, so a description of
-        # one record ("检查这一份病历") becomes the per-record job, and only the summary is asked.
-        text = form.authoring_entry.original_text.strip()
-        plan = dict(object_kind='encounter', child_query=text, summary_requirement=None)
     chain = suggestion.get('step_chain') or {}
     if chain and suggestion.get('multi_step') and not plan and organization.get('kind') != materials.SECTIONS:
         if chain.get('unsupported_reason'):
@@ -164,6 +164,10 @@ def identify(form, suggestion):
         except ValueError:
             columns = []
         draft = dict(kind=materials.SECTIONS, suggested_columns=columns)
+    elif not plan and _chose_record_batch(form, suggestion):
+        # 改做批量 on a record: a description of one record ("检查这一份病历") is the
+        # per-record job, and only the missing summary is asked.
+        return IdentificationQuestion('record-batch-requirements', '全部病历处理完后，希望看到什么汇总？')
     elif plan.get('object_kind') == 'encounter':
         if plan.get('unsupported_reason'):
             return IdentificationQuestion('workflow-unsupported', plan['unsupported_reason'])

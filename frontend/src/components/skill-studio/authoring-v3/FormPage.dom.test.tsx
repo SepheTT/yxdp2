@@ -2671,7 +2671,7 @@ test('a batch suggestion offers batch work in the new workspace and carries the 
   // The old batch editor retired: batch work is created in the new workspace from the original words.
   const sent = calls.find(c => c.name === 'create-workspace')!.args;
   assert.equal(sent[1], null); assert.equal(sent[2].authoring_entry.original_text, '每行核对后再汇总，原话保留。');
-  assert.equal(sent[2].authoring_entry.route, 'batch', 'the explicit batch choice travels with the words');
+  assert.equal(sent[2].authoring_entry.route, 'table', 'a table batch goes to the table workspace, which checks every row');
   assert.equal(calls.some(c => c.name === 'creation-route' || c.name === 'generate'), false);
   assertOpenedNewWorkspace();
 });

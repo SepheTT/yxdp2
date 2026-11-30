@@ -818,3 +818,26 @@ test("逐段对照显示该句的待核原因和段内出处", async () => {
   assert.equal(button(text).getAttribute("data-refs"), "");
   assert.ok(container.querySelector(".bg-accent"));
 });
+
+// 改做批量 carries an explicit route; rewriting the statement drops it, answering a question keeps it.
+function batchDraft() {
+  return { ...base(), form: { ...base().form, authoring_entry: { original_text: "检查这一份病历。", route: "batch" } },
+    workspace: { ...base().workspace, adapter_key: null, shape: null, materials: {},
+      identification: { key: "record-batch-requirements", question: "全部病历处理完后，希望看到什么汇总？" } } };
+}
+test("改写工作说明会清掉改做批量带来的路线，回答追问则保留", async () => {
+  saved = batchDraft(); suggestion = { batch_plan: {}, task_intent: { kind: "clarify" } };
+  const view = render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.change(screen.getByLabelText("补充回答"), { target: { value: "最后汇总不合理份数。" } });
+  fireEvent.click(button("提交补充回答"));
+  await waitFor(() => assert.ok(requests.some(request => request.form)));
+  const answered = requests.find(request => request.form);
+  assert.equal(answered.form.authoring_entry.route, "batch", "the answer is appended to the same choice");
+  assert.match(answered.form.authoring_entry.original_text, /检查这一份病历。\n\n最后汇总不合理份数。/);
+  view.unmount(); requests.length = 0; saved = batchDraft();
+  render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.change(screen.getByLabelText("工作说明"), { target: { value: "先读这份说明书整理要点，再据此写患者须知。" } });
+  fireEvent.click(button("保存待试跑"));
+  await waitFor(() => assert.ok(requests.some(request => request.form)));
+  assert.equal(requests.find(request => request.form).form.authoring_entry.route, null, "a rewritten statement is identified afresh");
+});

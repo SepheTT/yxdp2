@@ -509,7 +509,9 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
       {step === "request" && <Card className="space-y-4 p-5">
         <h2 className="text-lg font-semibold">工作说明</h2>
         <Textarea rows={12} aria-label="工作说明" placeholder="像交代同事一样，写下要做什么、希望得到什么结果。" value={text}
-          disabled={busy || !canWrite} onChange={event => { setText(event.target.value); setNeedsGeneralEntry(false); setError(""); }} />
+          disabled={busy || !canWrite} onChange={event => { setText(event.target.value); setNeedsGeneralEntry(false); setError("");
+            // Rewriting the work statement drops an earlier explicit route (e.g. 改做批量); answering a question keeps it.
+            setForm(current => current.authoring_entry?.route ? { ...current, authoring_entry: { ...current.authoring_entry, route: null } } : current); }} />
         <div className="flex gap-4">
           <label>参考资料 <input type="file" multiple disabled={busy || !canWrite} onChange={event => void action(() => attach(event.target.files, "reference"))} /></label>
           <label>结果示例 <input type="file" multiple disabled={busy || !canWrite} onChange={event => void action(() => attach(event.target.files, "output_sample"))} /></label>

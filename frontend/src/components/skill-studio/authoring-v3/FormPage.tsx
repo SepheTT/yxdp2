@@ -311,7 +311,7 @@ function FormEntryPage() {
     state.receiveSaved(next);
   }
 
-  async function transferWorkspace(text: string, name: string, current: Pick<AuthoringFormCommonInput, "assets" | "basis_file_ids">, route: "batch" | null = null) {
+  async function transferWorkspace(text: string, name: string, current: Pick<AuthoringFormCommonInput, "assets" | "basis_file_ids">, route: "batch" | "table" | null = null) {
     if (workspaceTransferActive.current) return;
     workspaceTransferActive.current = true;
     setTransferring(true);
@@ -376,7 +376,8 @@ function FormEntryPage() {
     const current = formRef.current;
     if (current.mode === "workflow") return;
     const text = current.authoring_entry?.original_text || current.authoring_questions?.original_requirement || current.purpose;
-    if (text.trim()) await transferWorkspace(text, current.name, current, "batch");
+    // A table already runs row by row in the table workspace; a record batch is the fixed record workflow.
+    if (text.trim()) await transferWorkspace(text, current.name, current, current.processing === "table" ? "table" : "batch");
   }
   const batchSwitch = <div className="flex flex-wrap items-center gap-2">
     <Button variant="outline" size="sm" disabled={disabled || busy || transferring} onClick={() => void transferBatch()}>改做批量</Button>

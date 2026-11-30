@@ -133,11 +133,17 @@ def editable_form(form):
                                                           route='table'))
 
 
+ENTRY_ROUTES = ('table',)
+
+
 def identify(form, suggestion):
     if suggestion.get('processing') != 'table':
         return None
     intent = suggestion.get('task_intent') or {}
-    if suggestion.get('batch_plan') or suggestion.get('multi_step'):
+    # 改做批量 on a table: this workspace already checks every row/group of the whole table,
+    # so the author's explicit table choice is not handed to a batch shell.
+    chosen = bool(form.authoring_entry and form.authoring_entry.route == 'table')
+    if not chosen and (suggestion.get('batch_plan') or suggestion.get('multi_step')):
         return None
     if intent.get('kind') != 'checking':
         from app.services.authoring_workspace_core import IdentificationQuestion
