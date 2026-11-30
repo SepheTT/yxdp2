@@ -15,7 +15,7 @@ export function NotesLine({report}: {report: CheckItemsReportValue}) {
         {background && <span>{background.all_retained_fallback && background.unread_count === 0 ? '这次没能完成挑选，其他记录已全部参考' : `参考了 ${background.referenced_count} 条其他记录`}</span>}
         {background && background.unread_count > 0 && <span className="text-warning-fg">还有 {background.unread_count} 条其他记录没看完，相关判断未完成</span>}
         {preparation && <span className="text-warning-fg">有整理提醒</span>}
-        {notices.generalCount > 0 && <span>有 {notices.generalCount} 项按通用标准判断，未引用指南原文。</span>}
+        {notices.generalCount > 0 && <span>有 {notices.generalCount} 项结论没有引用资料或规则原文，是按通常的判断方法得出的，请核对。</span>}
       </div>
       {(background || preparation) && <Button type="button" variant="outline" size="sm" aria-expanded={open}
         onClick={() => setOpen(!open)}>{open ? '收起说明 ▴' : '更多说明 ▾'}</Button>}

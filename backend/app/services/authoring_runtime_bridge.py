@@ -83,6 +83,10 @@ def effective_confirmation(confirmation, checkpoint=None):
     return value
 
 
+def uses_record_text(standard):
+    return standard['mode'] == 'input' or standard['mode'] == 'combined' and 'input' in standard['parts']
+
+
 def propose(checkpoint, capabilities, *, source_id=None, required_source_ids=()):
     a = core_answers(checkpoint)
     aspects = a['C1']['aspects']
@@ -98,8 +102,12 @@ def propose(checkpoint, capabilities, *, source_id=None, required_source_ids=())
             if standard['mode'] == 'combined':
                 ambiguous.append(dict(aspect_id=aspect['id'], aspect_label=aspect['label'], file_id=fid,
                     name=ref['name'], authored_usage=standard['method']))
-        columns.append(dict(id=stable_id('column', aspect['id']), title=aspect['label'] + '相关记载',
-            purpose='\n'.join(p for p in purpose if p.strip()), aspect_ids=[aspect['id']]))
+        if uses_record_text(standard):
+            # Course-note columns serve a standard that reads what the record
+            # says; an order checked against a document or the author's own rule
+            # needs none. The author can still add one.
+            columns.append(dict(id=stable_id('column', aspect['id']), title=aspect['label'] + '相关记载',
+                purpose='\n'.join(p for p in purpose if p.strip()), aspect_ids=[aspect['id']]))
     sources = list(source_map(capabilities).values())
     # Only a single supported category is unambiguous. Multiple categories require author choice.
     targets = [s for s in sources if s.get('target_supported', True)]
@@ -113,9 +121,12 @@ def propose(checkpoint, capabilities, *, source_id=None, required_source_ids=())
     supported = source_id and next(s for s in sources if s['id']==source_id).get('background_supported', True)
     background = (list(dict.fromkeys([source_id, *required_source_ids])) if supported
         else (list(required_source_ids) or None) if source_id else None)
-    from app.services.authoring_light import GENERAL_RESULT_CATEGORIES
+    from app.services.authoring_light import GENERAL_RESULT_CATEGORIES, record_defaults
     result_rule = next(r for r in checkpoint['core_rules'] if r['key'] == 'C10')
-    label_categories = GENERAL_RESULT_CATEGORIES if result_rule.get('confirmed_by') == 'system' else {}
+    # The platform's own three result words carry their category; author words still need one.
+    general = {x['id']: x['word'] for x in record_defaults(dict(core_answers=a))['C10']['labels']}
+    label_categories = GENERAL_RESULT_CATEGORIES if result_rule.get('confirmed_by') == 'system' else {
+        x['id']: GENERAL_RESULT_CATEGORIES[x['id']] for x in a['C10']['labels'] if general.get(x['id']) == x['word']}
     confirmation = BridgeConfirmation(checkpoint_id=checkpoint['checkpoint_id'], capabilities_hash=capabilities_hash(capabilities),
         target=dict(source_id=source_id), background_source_ids=background, columns=columns,
         label_categories=label_categories).model_dump(mode='json')

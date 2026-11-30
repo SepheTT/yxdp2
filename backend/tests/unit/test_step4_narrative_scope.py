@@ -24,7 +24,7 @@ from app.services.tool_runtime import bound_record_reader as reader
 from app.services.tool_runtime import read_skill_kb_section_tool as generic
 from tests.support import packet_v2 as packet_fixture
 from tests.support.authoring_bridge import capabilities
-from tests.unit.test_authoring_runtime_bridge import checkpoint
+from tests.unit.test_authoring_runtime_bridge import aspect_columns, checkpoint
 
 
 PDF_ONLY = {'手术记录', '麻醉记录', '麻醉小结'}
@@ -40,6 +40,7 @@ class Step4NarrativeScopeTests(unittest.TestCase):
 
     def confirmation(self, source_id):
         value = bridge.propose(self.checkpoint, self.caps, source_id=source_id)['confirmation']
+        value['columns'] = value['columns'] or aspect_columns(self.checkpoint)
         value.update(background_source_ids=[], label_categories=dict(ok='no_concern', issue='issue',
             manual='manual_required'), object_unit='source_row')
         value['target']['mode'] = 'all'

@@ -104,6 +104,71 @@ class CheckingWorkspaceTests(unittest.TestCase):
         self.assertIsNone(view['unsupported'])
         self.assertEqual(len(view['groups']), 4)
 
+    def test_walkthrough_description_drafts_all_aspects_and_leaves_only_author_judgements(self):
+        # Walkthrough 11-30 (B4/C1): one aspect kept of three, output wording filed
+        # under "records used" and "time", 26 confirmations before the first save.
+        original = ('检查一份住院病历里每一种药的用法是否符合药品说明书：逐个药看给药途径、单次剂量、给药频次'
+                    '是否在说明书范围内。只列出有问题和需要人工确认的药，写清问题、依据的病历原文和说明书原文、建议；没问题的药只报个数。')
+        listed = '逐个药看给药途径、单次剂量、给药频次是否在说明书范围内'
+        labels = ['给药途径是否在说明书范围内', '单次剂量是否在说明书范围内', '给药频次是否在说明书范围内']
+        output_words = '写清问题、依据的病历原文和说明书原文、建议'
+        output = dict(processing='encounter', multi_step=False, name='检查住院病历药品用法', sections={},
+            task_intent=dict(kind='checking', source_quotes=[listed]), check_suggestions=[
+                dict(answer=dict(key='C1', aspects=[dict(id=f'a{i}', label=v) for i, v in enumerate(labels)]),
+                     quote=listed, evidence={f'aspects.{i}.label': v for i, v in enumerate(labels)}),
+                dict(answer=dict(key='C2', range='每一种药'), quote='检查一份住院病历里每一种药的用法'),
+                dict(answer=dict(key='C4', facts=output_words), quote=output_words),
+                dict(answer=dict(key='C7', mode='no', enough=output_words, evidence='依据的病历原文和说明书原文'),
+                     quote=output_words, evidence={'mode': output_words}),
+            ])
+        form = AuthoringFormInput(authoring_entry=AuthoringEntry(original_text=original))
+        with patch('app.services.general_authoring_session_service._assert_route_stable'), \
+                patch('app.services.authoring_form_describe_service.LLMClient') as client:
+            from app.schemas.authoring_form import WorkspaceDescribeOutput
+            client.return_value.call_structured_exact.return_value = (
+                WorkspaceDescribeOutput.model_validate(output).model_dump(), {})
+            suggestion = draft_form_from_text(object(), text=original, user_id='author', workspace=True)
+        saved, state = checking.identify(form, suggestion)
+        ws = dict(current=None, root_id=str(uuid4()), **state)
+        draft = ws['adapter_draft']
+        answers = {a['key']: a for a in draft['answers']}
+        self.assertEqual([a['label'] for a in answers['C1']['aspects']], labels)
+        defaults = light.record_defaults(dict(core_answers=answers))
+        for key in checking.PLATFORM_DEFAULT_KEYS + ('C10',):
+            self.assertEqual(answers[key], defaults[key], key)
+        self.assertNotIn(output_words, str([answers[k] for k in ('C4', 'C7')]))
+        self.assertEqual((draft['independent'], draft['display_accepted']), (True, True))
+        self.assertEqual(set(draft['confirmed']), {*checking.PLATFORM_DEFAULT_KEYS, 'C10'})
+        self.assertEqual(set(draft['quotes']), {'C1', 'C2'})
+
+        view = checking.project_workspace(object(), {'form_json': saved.model_dump()}, ws, user_id='author', is_admin=False)
+        shown = {q['answer']['key']: q for g in view['groups'] for q in g['questions']}
+        payload = dict(answers=[q['answer'] for q in shown.values()], quotes=draft['quotes'],
+                       confirmed=[k for k, q in shown.items() if q['confirmed']],
+                       independent=view['independent'], display_accepted=view['display_accepted'])
+        args = dict(base=None, request_id='save', user_id='author', is_admin=False)
+        row = dict(form_json=saved.model_dump())
+        checking.perform_action(object(), row, ws, 'save_requirements', payload, **args)
+        pending = {k: v for k, v in ws['adapter_draft']['errors'].items() if v}
+        self.assertEqual(set(pending), {'C1', 'C2', 'C3'})  # the author's own judgements only
+        self.assertEqual(len([e for v in pending.values() for e in v]), 6)
+
+        # The author adds a fourth aspect and writes each standard; nothing else needs touching.
+        payload['answers'] = [dict(a) for a in payload['answers']]
+        mine = {a['key']: a for a in payload['answers']}
+        mine['C1']['aspects'] = [*mine['C1']['aspects'], dict(id='new-aspect', label='给药疗程是否在说明书范围内')]
+        mine['C3']['standards'] = [dict(aspect_id=a['id'], mode='own', method='按该药说明书【用法用量】判断')
+                                   for a in mine['C1']['aspects']]
+        payload['confirmed'] = [*payload['confirmed'], 'C1', 'C2', 'C3']
+        checking.perform_action(object(), row, ws, 'save_requirements', payload, **args)
+        self.assertFalse(any(ws['adapter_draft']['errors'].values()), ws['adapter_draft']['errors'])
+        checkpoint = ws['adapter_draft']['checkpoint']
+        core = checking.bridge.core_answers(checkpoint)
+        self.assertEqual(core['C9']['aspect_ids'], [a['id'] for a in core['C1']['aspects']])
+        proposed = checking.bridge.propose(checkpoint, FIX['capabilities']())['confirmation']
+        self.assertEqual(proposed['label_categories'], light.GENERAL_RESULT_CATEGORIES)
+        self.assertEqual(proposed['columns'], [])  # standards read the label, not course notes
+
     def test_calculation_and_grouping_are_checked_only_by_the_checking_adapter(self):
         original = '  先算出逐日时间线。\r\n对每条用药（按品种×剂型×暴露时段聚合）给出判定。  '
         form = AuthoringFormInput(authoring_entry=AuthoringEntry(original_text=original))

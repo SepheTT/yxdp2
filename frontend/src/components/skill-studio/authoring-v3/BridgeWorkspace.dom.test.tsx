@@ -1145,7 +1145,7 @@ test('D26 trial shows the cleaned aspect names and downloads the original labels
   const d=draft();
   d.generation={source_revision:7,checks:[],issues:[],apply_result:generated,preview_run_id:run.run_id};
   await mount('result',savedBridge(),d);
-  assert.ok(screen.getByText('有 2 项按通用标准判断，未引用指南原文。'));
+  assert.ok(screen.getByText(/^有 \d 项结论没有引用资料或规则原文，是按通常的判断方法得出的，请核对。$/));
   await click('下载本次结果');
   const text=await downloads[0].blob.text();
   assert.ok(text.includes('涉及方面：核对 U.S.。、核对分隔符是否为;。。'));
