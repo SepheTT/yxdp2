@@ -142,6 +142,13 @@ def _qdrant_request(
     return last_code, last_data
 
 
+def _is_missing_collection_error(data: Any, collection: str) -> bool:
+    """True only for Qdrant's structured "collection doesn't exist" error body."""
+    status = data.get("status") if isinstance(data, dict) else None
+    error = status.get("error") if isinstance(status, dict) else None
+    return isinstance(error, str) and f"Collection `{collection}` doesn't exist" in error
+
+
 def _point_id(chunk_id: str) -> int:
     digest = hashlib.sha1(chunk_id.encode("utf-8")).hexdigest()
     return int(digest[:15], 16)
@@ -1538,6 +1545,10 @@ def scroll_qdrant_chunk_identities_by_run(
         if next_offset is not None:
             payload["offset"] = next_offset
         code, data = _qdrant_request("POST", f"{base}/collections/{collection}/points/scroll", payload)
+        # The first upsert creates a missing collection. Any other 404, or one during
+        # pagination, is a read failure.
+        if code == 404 and next_offset is None and _is_missing_collection_error(data, collection):
+            return []
         if code >= 300:
             raise RuntimeError(f"Qdrant scroll failed: status={code}")
         result = data.get("result") if isinstance(data, dict) else {}

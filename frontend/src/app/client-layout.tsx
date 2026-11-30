@@ -1,5 +1,6 @@
 "use client";
 
+import "@/lib/secure-context-polyfill";
 import { usePathname } from "next/navigation";
 import { ToastProvider } from "@/components/Toast";
 import { Toaster } from "@/components/ui/sonner";
