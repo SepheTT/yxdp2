@@ -36,10 +36,11 @@ function GapEditor({value,onChange,labels,confirmedScopes,onGo,prefix}: {value:G
     {value.mode==='other'&&<LightText label="写下具体处理办法" value={value.condition} onChange={condition=>update({condition})}/>}</div>;
 }
 
-export function LightCoreEditor({answer,onChange,aspects,labels,files,confirmedScopes,onGo,onSources,onAdded,invalidFields=[],errorId,plainRecordSources=false,packages=[]}: {
+export function LightCoreEditor({answer,onChange,aspects,labels,files,confirmedScopes,onGo,onSources,onAdded,invalidFields=[],errorId,plainRecordSources=false,packages=[],packageWarnings}: {
   answer:CoreAnswer;onChange:(a:CoreAnswer)=>void;aspects:Aspect[];labels:{id:string;word:string}[];files:MethodReference[];
   confirmedScopes:CoreKey[];onGo:(key:CoreKey)=>void;onSources:()=>void;onAdded:(id:string)=>void;invalidFields?:string[];errorId:string;plainRecordSources?:boolean;
   packages?:ReferencePackage[];
+  packageWarnings?:Record<string,string>;
 }) {
   const a=answer;
   function field(field:string){return {id:'light-'+a.key+'-'+field,invalid:invalidFields.includes(field),errorId};}
@@ -62,10 +63,12 @@ export function LightCoreEditor({answer,onChange,aspects,labels,files,confirmedS
         const update=(v:Partial<Basis>)=>set(x.id,{...s,...v});
         const choice=s.package||{adapter:packages.length===1?packages[0].key:'',sections:[]};
         const chosen=packages.find(p=>p.key===choice.adapter);
+        const warning=chosen && packageWarnings?.[chosen.key];
         const lookup=()=><div className="bl-stack">
           {packages.length>1&&<Pick id={'basis-package-'+x.id} label="查哪个数据包？" value={choice.adapter} empty="请选择数据包" options={packages.map(p=>[p.key,p.label])} onChange={adapter=>update({package:{adapter,sections:[]}})}/>}
           {chosen&&<fieldset className="bl-choices"><legend>取哪些章节？</legend>{chosen.sections.map(section=><label key={section} className="bl-check"><input type="checkbox" checked={choice.sections.includes(section)} onChange={e=>update({package:{...choice,sections:e.target.checked?[...choice.sections,section]:choice.sections.filter(v=>v!==section)}})}/>{section}</label>)}</fieldset>}
-          <p className="bl-help-text">每条记录按名称各查一次，查到的章节原文作为判断标准。查不到或需要先确认的记录会单独说明，不会当成没有规定。</p></div>;
+          {warning ? <p role="status" className="bl-callout">{warning}</p>
+            : <p className="bl-help-text">每条记录按名称各查一次，查到的章节原文作为判断标准。查不到或需要先确认的记录会单独说明，不会当成没有规定。</p>}</div>;
         function docs(){return <div className="bl-stack">{selected.map(f=><div className="bl-reference" key={f.file_id}><div><strong>将使用：《{f.name}》</strong><p>{f.version_label} · {f.category}</p></div></div>)}
           {!files.length?<p className="bl-callout">还没有选择资料。<Button variant="link" onClick={onSources}>去选择资料</Button></p>:<details className="bl-help" open={!selected.length||undefined}><summary>{selected.length?'更换':'选择资料'}</summary><div className="bl-stack"><p>更换或添加资料</p>{(s.mode==='combined'?s.file_ids.length?s.file_ids:['']:s.file_ids.length?s.file_ids:['']).map((id,i)=><div key={i} className="bl-row"><Pick id={'basis-file-'+x.id+'-'+i} label={i?'另一份资料':'选择资料'} value={id} empty={i?'选择不同的资料':'请选择资料及版本'} options={files.map(f=>[f.file_id,`${f.name}（${f.version_label}）`])} onChange={fid=>{const ids=[...s.file_ids];ids[i]=fid;update({file_ids:ids});}}/>
             {s.mode==='combined'&&remove('删除资料 '+(i+1),()=>update({file_ids:s.file_ids.filter((_,j)=>j!==i)}))}</div>)}

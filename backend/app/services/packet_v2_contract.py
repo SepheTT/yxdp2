@@ -270,8 +270,12 @@ def validate(version, contract, *, validate_lookup_declarations=True):
         labels = {c['check_id']: c['label'] for c in contract['checks']}
         for entry in prep['reference_lookups']:
             try:
-                reference_lookup.validate_declaration(reference_lookup.adapter(entry['adapter']),
-                    entry['field_bindings'], entry['sections'], contract['source_rows']['selections'])
+                owner = reference_lookup.adapter(entry['adapter'])
+                if entry['matching_policy'] == reference_lookup.UNBOUND_POLICY:
+                    reference_lookup.validate_sections(reference_lookup.declaration_description(owner), entry['sections'])
+                else:
+                    reference_lookup.validate_declaration(owner, entry['field_bindings'],
+                        entry['sections'], contract['source_rows']['selections'])
             except ValueError as exc:
                 aspects = '、'.join(labels.get(cid, cid) for cid in entry['check_ids'])
                 raise ValueError(f'“{aspects}”的数据包配置无效。{exc}。') from exc

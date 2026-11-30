@@ -1,5 +1,5 @@
 """Source preparation and pure whole-object paging for the existing packet owner."""
-from collections import Counter
+from collections import Counter, defaultdict
 from copy import deepcopy
 import hashlib
 import json
@@ -328,6 +328,9 @@ def prepare(host, frozen, snapshot, authority, *, source_sets=None, selection_re
         gaps.extend(dict(check_id=check['check_id'], code=g, delivery_required=required) for g in missing)
     from app.services import reference_lookup
     lookup_materials, lookup_gaps, lookup_coverage = reference_lookup.prepare(host, frozen, snapshot, read_rows_by_id, authority)
+    lookup_gaps_by_pair = defaultdict(list)
+    for gap in lookup_gaps:
+        lookup_gaps_by_pair[tuple(gap['pair'])].append(gap)
     materials.extend(lookup_materials)
     for rule in frozen['local_rules']:
         materials.append(dict(kind='local_rule', text=rule['text'], rule_id=rule['rule_id'],
@@ -390,7 +393,7 @@ def prepare(host, frozen, snapshot, authority, *, source_sets=None, selection_re
                     'packet_reference_scope_reconfirmation_required')]
             affected.extend(dict(code='packet_fixed_calculation_incomplete', reason=reason)
                             for reason in fixed_gaps.get(key, ()))
-            affected.extend(deepcopy(g) for g in lookup_gaps if g['pair'] == [obj['object_id'], cid])
+            affected.extend(lookup_gaps_by_pair.get(key, ()))
             if affected:
                 pair_input_gaps.append(dict(object_id=obj['object_id'], check_id=cid, gaps=deepcopy(affected)))
             if not binding['complete'] or not record_input.source_enumeration['complete']:
@@ -1181,6 +1184,7 @@ def _tokenizer(sha256, content):
 
 def pages(frozen, snapshot, preparation, *, input_cap, token_counter=None, check=None):
     from app.services.packet_target_selection import active_pairs
+    from app.services.reference_lookup import UNBOUND
     active = set(active_pairs(snapshot,preparation.get('target_selection')))
     excluded = preparation['host_pairs']
     result, current, blocked = [], [], []
@@ -1207,6 +1211,7 @@ def pages(frozen, snapshot, preparation, *, input_cap, token_counter=None, check
                 reasons = input_gaps[oid,cid]['gaps']
                 code = ('packet_reference_scope_reconfirmation_required' if any(
                     g.get('code') == 'packet_reference_scope_reconfirmation_required' for g in reasons)
+                    else UNBOUND if any(g.get('code') == UNBOUND for g in reasons)
                     else 'reference_lookup_unavailable' if all(
                         g.get('code') == 'reference_lookup_unavailable' for g in reasons)
                     else 'packet_fixed_calculation_incomplete' if any(

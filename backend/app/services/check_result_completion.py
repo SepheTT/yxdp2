@@ -347,7 +347,10 @@ def record_writing_parts(report, version=None, *, run_id=None, version_id=None, 
         mapping_gaps.append('正文分节或核对仍有缺口')
     shape_failures = {part.get('section_key') for part in writing.get('generation_parts') or []
         if isinstance(part, dict) and part.get('status') == 'failed' and part.get('error') == SECTION_SHAPE_ERROR}
-    empty_drafts = windowed and empty_draft_report(writing)
+    empty_drafts = windowed and reading_complete and empty_draft_report(writing)
+    not_found = (empty_drafts and total > 0 and writing.get('stop_reason') is None
+        and writing.get('completed') is True and writing.get('status') == 'completed'
+        and not prose and not segments and not mapping_gaps)
     for definition in definitions:
         key, title = definition.get('key'), definition.get('title') or '章节'
         matches = [s for s in records if s.get('key') == key]
@@ -365,6 +368,10 @@ def record_writing_parts(report, version=None, *, run_id=None, version_id=None, 
             problems.append('本节正文位置尚未核实')
         if row.get('title') != title:
             problems.append('章节标题尚未对齐')
+        if not_found and row.get('status') == 'not_found' and row.get('completed') is True and not problems:
+            parts.append(dict(key=key, title=title, segments=[], claims=[], heading_ids=[], mapping_valid=True,
+                completed=True, not_found=True, problems=[], generation_failure=None))
+            continue
         continuation_audits = {}
         if compact_valid and mapped and row.get('title') == title and read_writing_excerpt:
             projected = []
@@ -649,7 +656,8 @@ def _record_writing_completion(report, *, status=None, trace=None, reason=None, 
     draft_stop_labels = {DRAFT_SHAPE_ERROR: '部分原文整理答复的格式有误，未能整理。', DRAFT_EMPTY: DRAFT_EMPTY_MESSAGE}
     stop_labels = [draft_stop_labels[c] if c in draft_stop_labels else stop_label(c) for c in stops]
     pending.extend(_pending('本次写作', label) for label in stop_labels)
-    if not source_audit and (writing.get('review') or {}).get('status') != 'completed':
+    not_found = bool(parts) and all(part.get('not_found') for part in parts)
+    if not not_found and not source_audit and (writing.get('review') or {}).get('status') != 'completed':
         pending.append(_pending('正文复核', '本次正文的支持关系核对尚未完成'))
     if writing.get('completed') is False or writing.get('status') in ('partial', 'incomplete'):
         pending.append(_pending('正文整理', '本次写作尚未完成，已生成正文保留；未核实的句子已就地标注'))
@@ -664,7 +672,10 @@ def _record_writing_completion(report, *, status=None, trace=None, reason=None, 
     label = '运行中' if state == 'processing' else '部分完成' if partial_delivery else '未完成' if state == 'incomplete' else (
         f'已完成，{len(manual)} 处细节待核' if manual else '已完成')
     scope_note = table_notice
-    if not scope_note and windowed_writing_present(writing) and reading.get('source_priority_fallback') is True:
+    if not_found:
+        scope_note = (f'已逐一处理全部 {len(writing["draft_windows"])} 个原文窗口，'
+            f'覆盖全文 {reading["total_chars"]} 字。')
+    elif not scope_note and windowed_writing_present(writing) and reading.get('source_priority_fallback') is True:
         source_kind = ((reading.get('manifest') or {}).get('identity') or {}).get('source_kind')
         order_label = '原页序' if source_kind == 'pdf' else '原文顺序'
         scope_note = f'原文类别无法可靠识别，本次按{order_label}读取。'
@@ -712,6 +723,7 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None, r
     pending, manual = [], []
     unfinished_reasons = []
     known = False
+    has_unreadable_sources = False
     expected = None
     issue_count = done = 0
     interrupted = status in FAILED
@@ -734,16 +746,20 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None, r
             interrupted = True
             pending.append(_pending('本次检查', stop_label(code)))
     if schema == 'ordinary_file_result/v1':
-        from app.services.tool_runtime.ordinary_file_submission import is_complete, report_gaps
+        from app.services.tool_runtime.ordinary_file_submission import is_complete, report_gaps, row_review_items
 
         accounted = report.get('coverage') or {}
         expected, done = accounted.get('expected'), accounted.get('delivered') or 0
         known = type(expected) is int and expected > 0
-        # A complete result may still name unreadable spots: they are checked by
-        # a person in place and do not make the whole result unfinished.
+        has_unreadable_sources = bool(accounted.get('gaps'))
+        # Count held cells for a completed row result. The result view separately
+        # lists unreadable source locations.
         local = is_complete(report)
-        (manual if local else pending).extend(
-            _pending('主资料', notice, manual=local) for notice in report_gaps(report))
+        if local and report['shape']['kind'] == 'row':
+            manual.extend(_pending(label, notice, manual=True) for label, notice in row_review_items(report))
+        else:
+            (manual if local else pending).extend(
+                _pending('主资料', notice, manual=local) for notice in report_gaps(report))
     elif schema == 'check_items/v1':
         items = report.get('items') or []
         c = report.get('completion') or {}
@@ -914,7 +930,8 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None, r
         checked=done, manual_count=len(manual), issue_count=issue_count,
         pending=pending, manual=manual, stop_reasons=[stop_label(c) + ('（各项结论已全部提交）' if after_all_submitted else '')
             for c in stops if c != 'findings_complete'],
-        can_claim_clear=state == 'complete' and known and not manual and not scope_unknown and issue_count == 0)
+        can_claim_clear=state == 'complete' and known and not manual and not has_unreadable_sources
+        and not scope_unknown and issue_count == 0)
 
 
 def batch_counts(completions):

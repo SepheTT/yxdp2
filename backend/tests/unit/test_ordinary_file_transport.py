@@ -347,9 +347,27 @@ class FileTransportTests(unittest.TestCase):
                 result, calls = self.run_file(respond, capacity=4000, total=30000, readback=True)
                 self.assertEqual(repairs, [True])
                 self.assertEqual(len(calls), 3)
-                self.assertEqual(result['state'], 'not_checked')
+                self.assertEqual(result['state'], 'done')
                 self.assertEqual([(row['values'], row['state']) for row in result['table_rows']],
                                  [({}, 'manual_required'), ({'item': '末段'}, 'done')])
+
+    def test_bad_correction_does_not_make_an_accepted_partial_row_unfinished(self):
+        self.shape = dict(kind='row', fields=[dict(key=key, label=key, type='cited_text')
+                                              for key in ('first', 'second')])
+
+        def respond(packets, _messages):
+            if not packets:
+                return {'rows': '坏掉的修正'}
+            packet, = packets
+            return {'rows': [dict(cells={'first': '已核对', 'second': '缺出处'},
+                                  citations={'first': [self.cite(packet['windows'][0], 3)], 'second': []})]}
+
+        result, calls = self.run_file(respond, capacity=12000, total=30000)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(result['completion'], {'status': 'complete'})
+        row, = result['units']
+        self.assertEqual(row['cells'], {'first': '已核对'})
+        self.assertEqual(row['cell_claims']['second']['state'], 'manual_required')
 
     def section_result(self, key, window):
         return dict(key=key, paragraphs=[dict(sentences=[dict(text=key, citations=[self.cite(window, 3)])])])
@@ -691,6 +709,9 @@ class FileTransportTests(unittest.TestCase):
                 completion = derive(report, status='success')
                 self.assertEqual((completion['state'], completion['pending']), ('complete', []))
                 self.assertTrue(all(item['next_step'] == '人工核对' for item in completion['manual']))
+                readable_only = derive(dict(report, units=report['units'][:1]), status='success')
+                self.assertEqual(readable_only['manual_count'], 0)
+                self.assertFalse(readable_only['can_claim_clear'])
                 self.assertEqual(project_author_result(self.version | {'output_schema': {'author_shape': self.shape}},
                     dict(output_object=report))['state'], 'done')
 

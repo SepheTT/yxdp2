@@ -324,7 +324,7 @@ def project_preview(run_id, preview):
     view = preview.get('result_view') or {}
     rows = view.get('table_rows') or []
     parts = [(row['id'], '\n'.join(str(value) for value in row['values'].values()), row['sources'])
-             for row in rows if row['state'] == 'done']
+             for row in rows if row['values']]
     for section in view.get('sections') or []:
         if section.get('text') and section.get('sources'):
             parts.append((section['key'], section['text'], section['sources'], section.get('reader_parts') or []))
@@ -340,6 +340,13 @@ def compare_results(before, after):
         rows.append(dict(before=[key] if a else [], after=[key] if b else [],
             changed=any(a.get(field) != b.get(field) for field in ('text', 'source_ids'))))
     return [dict(key='body', rows=rows)]
+
+
+def assess_progress(preview):
+    view = preview.get('result_view') or {}
+    if (view.get('shape') or {}).get('kind') == 'row':
+        return preview.get('status') == 'success' and any(row['values'] for row in view.get('table_rows') or [])
+    return assess_run(preview)
 
 
 def assess_run(preview):
@@ -364,9 +371,15 @@ def assess_review(conn, skill_id, version_id, run_id):
         _, _, binding, material = bindings.read_binding(conn, run, user_id=run['user_id'])
         report = loads_json(run['output_object_json'], {})
         result = dict(output=run['output'], output_object=report, trace=loads_json(run['trace_json'], {}))
-        return (is_complete(report) and verify_submission(result, run_id=run_id, version_id=version_id,
-            original_input=binding['private']['manifest'], check_input=True)
-            and read_author_result(run, binding, material)['state'] == 'done')
+        if not is_complete(report) or not verify_submission(result, run_id=run_id, version_id=version_id,
+                original_input=binding['private']['manifest'], check_input=True):
+            return False
+        view = read_author_result(run, binding, material)
+        # A field held during execution is reviewable. Evidence adopted into the
+        # sealed result must still be intact when the trial is handed off.
+        return view['state'] == 'done' and all(
+            view['refs'].get(cite['source_ref'], {}).get('quote') == cite['quote']
+            for unit in report['units'] for cite in unit['citations'])
     except (HTTPException, TypeError, KeyError, ValueError, OSError):
         return False
 
@@ -522,7 +535,7 @@ def read_material_result(run, binding, material):
                     claim.pop('evidence_status', None)
             unit.update(row_from_cell_claims(unit['cell_claims']))
         elif unit.get('cells') and not verified(unit):
-            unit.update(state='manual_required', citations=[])
+            unit.update(state='manual_required', citations=[], reasons=['source_unavailable'])
             unit.pop('cells')
             unit.pop('evidence_status', None)
     report.setdefault('completion', {})['status'] = 'complete' if is_complete(report) else 'incomplete'

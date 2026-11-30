@@ -1039,6 +1039,23 @@ test("刷新后用原预留键续办，未入库时可返回材料并停止", as
   assert.ok(button("回到试用材料"));
 });
 
+test("写作试跑没有正文后可返回材料并另选样例", async () => {
+  saved = base();
+  saved.workspace.attempts = [{ run_id: "failed-run", version_id: "v1", request_key: "first", status: "failed" }];
+  selectedMaterial = { ...material, material_id: "other-sample", material_revision: "other-revision" };
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await waitFor(() => assert.ok(previewReads.includes("failed-run")));
+  fireEvent.click(button("回到试用材料"));
+  fireEvent.click(button("更换病历"));
+  fireEvent.click(button("选病历"));
+  assert.ok(screen.getByText("合成病案"));
+  fireEvent.click(button("开始试跑"));
+  await waitFor(() => {
+    const update = requests.find(request => request.materials?.primary?.material_id === "other-sample");
+    assert.equal(update?.materials.primary.material_revision, "other-revision");
+  });
+});
+
 test("从自改切回采用时展示和提交模型原句及改句", async () => {
   saved = base();
   const current = { run_id: "run-v1", version_id: "v1" };

@@ -9,6 +9,7 @@ from typing import Optional
 
 from app.schemas.author_shape import AuthorShape
 from app.services.common_result_exit_service import seal_submission
+from app.services.material_blocks.report_json import parse
 from app.services.skill_brief import digest
 
 SCHEMA = 'ordinary_file_result/v1'
@@ -291,11 +292,10 @@ def _assign_row_citations(values, citations):
     for claim in citations:
         quote = claim.get('quote') if isinstance(claim, dict) else None
         if not isinstance(quote, str) or not quote.strip():
-            return None
+            continue
         matches = [key for key, value in values.items() if quote in value or value in quote]
-        if len(matches) != 1:
-            return None
-        assigned[matches[0]].append(claim)
+        if len(matches) == 1:
+            assigned[matches[0]].append(claim)
     return assigned
 
 
@@ -345,8 +345,8 @@ def _row(reader, raw, columns, labels, split, absence_labels, fully_read):
     else:
         result = _claim(reader, dict(raw, cells=values), 'cells')
         if result['state'] != 'verified' and len(values) > 1:
-            # Older replies can give one list for the whole row. Narrow a
-            # rejection only when every quote is literally tied to one cell.
+            # A row-wide list may contain a bad quote that matches no cell.
+            # Only quotes tied to exactly one cell may support that cell.
             if assigned := _assign_row_citations(values, raw['citations']):
                 result = row_from_cell_claims({
                     key: _claim(reader, dict(text=value, citations=assigned[key]), 'text')
@@ -376,21 +376,42 @@ def _sentence(reader, sentence):
     return result
 
 
+def _row_array(value):
+    if not isinstance(value, str):
+        return value
+    try:
+        return parse(value, unwrap=False)
+    except json.JSONDecodeError:
+        # The model can close the last row before its optional null correction
+        # marker. Keep the complete rows and discard only that no-op marker.
+        repaired, count = re.subn(r'},\s*"replaces"\s*:\s*null\s*}\s*\]\s*\Z', '}]', value, count=1)
+        if count:
+            try:
+                return parse(repaired, unwrap=False)
+            except (ValueError, RecursionError):
+                pass
+    except (ValueError, RecursionError):
+        pass
+    return value
+
+
 def _units(reader, shape, payload, absence_labels, fully_read):
     container = 'rows' if shape.kind == 'row' else 'sections'
     details = _keys(payload, {container}, 'submission')
     if details:
         raise InvalidSubmission(*details)
-    if not isinstance(payload[container], list):
+    submitted = payload[container]
+    content = _row_array(submitted) if shape.kind == 'row' else submitted
+    if not isinstance(content, list):
         raise InvalidSubmission(dict(code='expected_array', field=container,
-                                     received_type=type(payload[container]).__name__))
+                                     received_type=type(submitted).__name__))
     if shape.kind == 'row':
         columns = [field.key for field in shape.fields]
         if not columns:
             raise InvalidSubmission(dict(code='row_shape_has_no_fields', field='cells'))
         labels = {field.label: field.key for field in shape.fields}
         count = 0
-        for raw in payload['rows']:
+        for raw in content:
             raw, correction_id = _correction(raw)
             details = _keys(raw, {'cells', 'citations'}, 'row')
             split = None if details else _split_cells(raw['cells'], len(columns))
@@ -409,9 +430,11 @@ def _units(reader, shape, payload, absence_labels, fully_read):
             for cells, citations in zip(rows, claims):
                 row = dict(cells=cells, citations=citations)
                 result = _row(reader, row, columns, labels, split is not None, absence_labels, fully_read)
+                if content is not submitted:
+                    result['normalized'] = True
                 yield ReviewedUnit('row', result, row, correction_id)
         return
-    sections = payload['sections']
+    sections = content
     keys = [section.key for section in shape.sections]
     for index, section in enumerate(sections, 1):
         details = _keys(section, {'key', 'paragraphs'}, 'section')
@@ -496,7 +519,8 @@ def seal_result(reader, entries, *, accounted, version, shape, stop_reason=None)
     result = dict(status='success', output=json.dumps(report, ensure_ascii=False), output_object=report,
         evidence_floor_active=True,
         knowledge_grounding=dict(status='used' if adopted else 'not_used', scope='skill_kb', sources=list(adopted.values())),
-        trace=dict(evidence_floor=dict(schema_version='evidence_floor/v1', needs_manual=not complete, findings=[])))
+        trace=dict(evidence_floor=dict(schema_version='evidence_floor/v1',
+            needs_manual=not complete or any(unit['state'] != 'verified' for unit in units), findings=[])))
     return seal_submission(result, version=version, run_id=reader.registry.run_id, original_input=reader.manifest)
 
 
@@ -524,18 +548,29 @@ def is_complete(report):
     accounted = report.get('coverage') or {}
     if (report.get('completion') or {}).get('stop_reason') or not readable_coverage(accounted):
         return False
+    shape = AuthorShape.model_validate(report['shape'])
+    if shape.kind == 'row':
+        return any(any(value.strip() for value in (unit.get('cells') or {}).values()) for unit in units)
     verified = [unit for unit in units if unit['state'] == 'verified']
     if not verified or any(
             unit['state'] != 'verified' and not (
                 accounted.get('gaps') and unit.get('reasons') == ['coverage_incomplete'])
             for unit in units):
         return False
-    shape = AuthorShape.model_validate(report['shape'])
-    if shape.kind == 'sections':
-        return {section.key for section in shape.sections} == verified_section_keys((unit['key'], unit) for unit in units)
-    keys = {field.key for field in shape.fields}
-    return bool(keys) and all((cells := unit.get('cells') or {}).keys() == keys
-                              and all(value.strip() for value in cells.values()) for unit in verified)
+    return {section.key for section in shape.sections} == verified_section_keys((unit['key'], unit) for unit in units)
+
+
+def row_review_items(report):
+    labels = {field['key']: field['label'] for field in report['shape']['fields']}
+    for index, unit in enumerate(report['units'], 1):
+        if unit['state'] == 'verified':
+            continue
+        if claims := unit.get('cell_claims'):
+            for key, claim in claims.items():
+                if claim['state'] != 'verified':
+                    yield labels.get(key, key), ' '.join(source_review_notes(claim)) or '本栏待人工核对原文。'
+        else:
+            yield f'第 {index} 行', ' '.join(source_review_notes(unit)) or '本行待人工核对原文。'
 
 
 def gap_location(gap):

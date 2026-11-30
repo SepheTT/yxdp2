@@ -94,6 +94,39 @@ class DocumentPathPG(AuthoringPathPG, unittest.TestCase):
         self.addCleanup(book.close)
         self.assertTrue(any('【用法用量】一日两份。' in str(cell) for line in book.active.values for cell in line))
 
+    def test_member_hands_off_a_row_with_two_verified_fields_and_one_manual_field(self):
+        trial_file = self.asset('partial.txt', SOURCE.encode())
+        path = self.path(TEXT, suggestion=SUGGESTION)
+        path.identify()
+        path.act('confirm_document_input', {'policy': 'per_run'})
+        path.update(shape=SHAPE, materials={'primary': dict(adapter_key=document.KEY, material_id=trial_file,
+                                                             material_revision='current')})
+
+        corrected_row = None
+
+        def reply(messages, tools, **kwargs):
+            nonlocal corrected_row
+            windows = delivered_windows(messages)
+            if not windows:
+                return tool_call('submit_file_result', dict(rows=[corrected_row]))
+            row = json.loads(organize(messages, tools, **kwargs)['tool_calls'][0]['function']['arguments'])['rows'][0]
+            row['cells']['field_3'] = '合成待核'
+            row['citations'][2].update(quote='合成待核', start=0, end=1)
+            row['citations'].append(dict(source_ref=windows[-1]['source_ref'], quote='不对应任何栏的错误引文'))
+            corrected_row = {**row, 'citations': [citation.copy() for citation in row['citations']]}
+            row['citations'][1].update(start=0, end=1)
+            return tool_call('submit_file_result', dict(rows='[' + json.dumps(row, ensure_ascii=False)
+                                                         + ', "replaces": null}]'))
+
+        trial = path.trial(Responder(reply))
+        self.assertEqual(trial['result_completion']['label'], '已完成，需人工 1 项')
+        row, = trial['result_view']['table_rows']
+        self.assertEqual(row['values'], {'field_1': '【适应症】合成甲症。', 'field_2': '【用法用量】一次一份。'})
+        self.assertIn('禁忌：（此处待人工核对）', trial['output'])
+        self.assertNotIn('合成待核', trial['output'])
+        path.hand_to_admin(trial)
+        path.admin_publish()
+
     def test_formal_run_whose_row_is_rejected_says_unfinished_in_header_and_records_why(self):
         """A rejected only row: header and result area agree, and the saved receipt names the cause."""
         trial_file = self.asset('first.txt', SOURCE.encode())
@@ -144,7 +177,8 @@ class DocumentPathPG(AuthoringPathPG, unittest.TestCase):
 
                 partial = path.formal_run(Responder(one_invalid_source), input_files=[formal_file],
                                           general_input={document.SLOT: formal_file})
-                self.assertEqual(partial['result_completion']['state'], 'incomplete')
+                self.assertEqual(partial['result_completion']['label'], '已完成，需人工 1 项')
+                self.assertEqual(partial['result_status_facts']['state'], 'complete')
                 output = partial['analysis_result']['output']
                 self.assertIn('适应症：【适应症】合成丙症。', output)
                 self.assertIn('禁忌：【禁忌】合成丁症者禁用。', output)
