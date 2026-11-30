@@ -395,12 +395,15 @@ def batch_scope_export(conn, run_id, path, *, user_id, role, verified_children):
 def result_workbook(conn, run_id, *, user_id, role, rows):
     """Use the native report exporter for unshaped reports, preserving its source sheets."""
     authorized = _read_run(conn, run_id, user_id=user_id, role=role)
-    run = fetch_one(conn, 'SELECT inputs_json,output_object_json,options_json FROM general_runs WHERE run_id=%s', (run_id,))
+    run = fetch_one(conn, '''SELECT inputs_json,output_object_json,options_json,skill_version_snapshot_json
+        FROM general_runs WHERE run_id=%s''', (run_id,))
     inputs = loads_json(run.get('inputs_json'), {}) or {}
     from app.services.skill_result_view_service import BUCKET_LABELS, WRITING_BUCKET_LABELS
 
     selected = {row['item_index']: row for row in rows}
-    technical = role == 'admin'
+    from app.services.workspace_material_binding import requires_result_readback
+    # A workspace-bound result is exported from its checked readback only; raw audits stay out for everyone.
+    technical = role == 'admin' and not requires_result_readback(run or {})
 
     def selected_items(items):
         for item in items:

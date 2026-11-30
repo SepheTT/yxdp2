@@ -294,7 +294,14 @@ def _trial_model_usage(conn, run_id: str) -> dict[str, int] | None:
     return {'calls': int(row['calls']), 'tokens': int(row['tokens'])}
 
 
-def _project_saved_version_preview(
+def _project_saved_version_preview(conn, run_id: str, *, user_id: str, is_admin: bool, **kwargs) -> dict[str, object]:
+    # One preview re-checks the bound material once per step and exit; read it once for the whole preview.
+    from app.services.workspace_workflow_material import read_once
+    with read_once():
+        return _saved_version_preview_projection(conn, run_id, user_id=user_id, is_admin=is_admin, **kwargs)
+
+
+def _saved_version_preview_projection(
     conn,
     run_id: str,
     *,
@@ -334,7 +341,9 @@ def _project_saved_version_preview(
         raise HTTPException(status_code=404, detail="Preview run not found")
 
     from app.services.skill_run_router_service import studio_run_read_error
-    if error := studio_run_read_error(conn, row, user_id=user_id, role='admin' if is_admin else 'member'):
+    # The saved-version preview is the workspace's checked projection; it withholds groups one by one.
+    if error := studio_run_read_error(conn, row, user_id=user_id, role='admin' if is_admin else 'member',
+                                      projection=True):
         if str(error).startswith('SUPPLEMENT_'):
             raise HTTPException(403, error)
         raise HTTPException(404, 'Preview run not found')

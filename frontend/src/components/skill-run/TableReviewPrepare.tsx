@@ -24,6 +24,8 @@ type WorkspaceSelection = {
   inspect: (fileId: string, sheet?: string) => Promise<TableInspection>;
   preview: (fileId: string, mapping: TableMapping) => Promise<TablePreview>;
   select: (value: ObjectSelection) => Promise<void>;
+  // The whole previewed table is one trial; there is no per-group choice.
+  wholeTable?: boolean;
 };
 
 export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInputs = [], toolBindings, onPrepared, preselectedFileId, preselectedSheet, trial = false, restoredMapping, onInspected, onMappingChange, preparationOnly = false, requiredGrouping, declaredColumns = [], inputPolicy, workspaceSelection }: { declaredColumns?: SkillTableColumn[]; requiredGrouping?: "row" | "group" | null; skillId: string; versionId: string; canRun?: boolean; preparationOnly?: boolean; generic?: boolean; toolInputs?: TableToolInput[]; toolBindings?: TableMapping['tool_inputs']; onMappingChange?: () => void; preselectedFileId?: string; preselectedSheet?: string; trial?: boolean; restoredMapping?: TableMapping; onInspected?: (value: CheckRunnerTrialInspection) => void; onPrepared?: (value: { fileId: string; mapping: TableMapping; materialHash: string; mappingHash?: string; fileHash?: string } | null) => void; inputPolicy?: TableInputPolicy; workspaceSelection?: WorkspaceSelection }) {
@@ -165,9 +167,13 @@ export function TableReviewPrepare({ skillId, versionId, canRun = true, toolInpu
           {Object.entries(row.fields).map(([label, value]) => <tr key={label}><th scope="row" className="w-40 p-2 text-left font-medium">{label}</th><td className="whitespace-pre-wrap break-words p-2">{value || '未填写'}</td></tr>)}
         </tbody></table>)}
         {p.gaps.map((g,i)=><p key={i}>{g.coordinate ? `${g.coordinate} 的公式值未核对` : '部分信息缺失，请核对原表。'}</p>)}
-        {workspaceSelection && mapping && <Button type="button" variant="outline" disabled={busy || !canRun || p.group_unknown}
+        {workspaceSelection && !workspaceSelection.wholeTable && mapping && <Button type="button" variant="outline" disabled={busy || !canRun || p.group_unknown}
           onClick={() => void action(() => workspaceSelection.select({fileId, mapping, materialHash: preview.material_hash, rows: p.rows}))}>选这组试跑</Button>}
       </details>)}
+      {preview.notice ? <p role="alert" className="text-sm">{preview.notice}</p> : null}
+      {workspaceSelection?.wholeTable && mapping && <Button type="button" variant="outline" disabled={busy || !canRun || !preview.ready}
+        onClick={() => void action(() => workspaceSelection.select({fileId, mapping, materialHash: preview.material_hash,
+          rows: preview.samples.flatMap(sample => sample.rows)}))}>用这份表试跑</Button>}
       {!workspaceSelection && <label className="flex gap-2"><input type="checkbox" checked={confirmed} disabled={busy || !canRun || !preview.ready || !toolInputsValid} onChange={(e) => {setConfirmed(e.target.checked); if(!e.target.checked) onPrepared?.(null); if (preparationOnly && e.target.checked && mapping) onPrepared?.({fileId, mapping, materialHash: preview.material_hash});}} />{"我已核对列对应、合并方式和每份材料"}</label>}
       {!workspaceSelection && !preparationOnly && <Button type="button" disabled={busy || !preview.ready || !confirmed || !canRun || !toolInputsValid} onClick={() => void action(async () => {
         if (!mapping) return; if (onPrepared) { onPrepared({fileId,mapping,materialHash:preview.material_hash, ...(trial ? {mappingHash:(preview as CheckRunnerTrialPreview).mapping_hash, fileHash:(preview as CheckRunnerTrialPreview).file_hash} : {})}); return; } const result = await startTableReview({ ...identity, mapping, material_hash: preview.material_hash }); router.push(`/skill-runs/${result.run_id}`);

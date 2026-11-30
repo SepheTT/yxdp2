@@ -135,6 +135,10 @@ def _trial_row(conn, run_id, *, user_id, is_admin):
     _, error = bound_run_read_access(conn, run_id, user_id)
     if error:
         raise forms.AuthoringFormError('trial_run_not_found', 404)
+    # The same read gate as every other reader of a saved run (workspace-bound runs included).
+    from app.services.skill_run_router_service import studio_run_read_error
+    if studio_run_read_error(conn, row, user_id=user_id, role='admin' if is_admin else 'member'):
+        raise forms.AuthoringFormError('trial_run_not_found', 404)
     return row
 
 

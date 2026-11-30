@@ -88,7 +88,13 @@ class WorkspaceReadExportContract(pg.FrozenWorkspacePG, unittest.TestCase):
                 self.assertIn(sources[0]['excerpt'].encode(), content.content)
                 self.assertEqual(peer.get(route + '/meta').status_code, 404)
                 # The parent result shows the same source and opens it through the step's run.
-                inherited = f"{path}/knowledge-sources/{sources[0]['source_ref']}"
+                source_ref = sources[0]['source_ref']
+                if facts['shape'].get('step_quotes'):
+                    report = saved.preview['workspace_result']['report']
+                    [reference] = report['steps'][-1]['paragraphs'][0]['source_refs']
+                    self.assertEqual(reference, f'{materials.CHAIN_READER}:{source_ref}')
+                    source_ref = reference
+                inherited = f'{path}/knowledge-sources/{source_ref}'
                 self.assertEqual(owner.get(inherited + '/meta').json()['data'], meta.json()['data'])
                 self.assertEqual(peer.get(inherited + '/meta').status_code, 404)
                 self.assertEqual(owner.get(f"{path}/knowledge-sources/src-unknown/meta").status_code, 404)

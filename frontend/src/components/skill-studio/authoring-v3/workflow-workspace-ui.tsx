@@ -16,6 +16,7 @@ import { downloadBlob } from "@/lib/artifact-export";
 import { libraryMaterialIssue } from "@/lib/library-material";
 import type { WorkspaceUi, WorkspaceConfigurationProps, MaterialPickerProps } from "./workspace-ui";
 import type { WorkspaceComparisonProps } from "./WorkspaceComparison";
+import { PublishedStepRevision, TableBatchConfiguration, TableBatchPicker, TableBatchResult, type TableBatchDetails } from "./workflow-published-step-ui";
 
 type RecordStep = { skill_id: string; version_id: string; label: string; accepts_focus: boolean };
 type Material = {
@@ -25,14 +26,15 @@ type Material = {
   page_gaps: { page_no: number; notice: string }[];
 };
 type ChainStep = { text: string; columns?: string[] };
-type WorkflowDetails = {
-  kind?: "document_parts" | "encounter_batch" | "step_chain";
+type WorkflowDetails = Omit<TableBatchDetails, "kind" | "requirements"> & {
+  kind?: "document_parts" | "encounter_batch" | "step_chain" | "table_batch";
   steps?: ChainStep[];
   suggested_columns?: string[];
   confirmed_columns?: string[];
   focus?: string;
   summary?: string;
-  requirements?: { skill_id?: string; version_id?: string; columns?: string[]; steps?: ChainStep[] };
+  requirements?: { skill_id?: string; version_id?: string; columns?: string[]; steps?: ChainStep[];
+    grouping?: "row" | "group"; summary?: string };
   materials?: Record<string, Material>;
 };
 
@@ -40,16 +42,22 @@ const emptyRecords: SelectedRecord[] = [];
 const pdfExtensions = [".pdf"];
 const chainExtensions = [".pdf", ".docx", ".txt", ".md"];
 
-function ChainConfiguration({ data, confirm }: { data: WorkflowDetails; confirm: (value: Record<string, unknown>) => Promise<void> }) {
-  const steps = data.requirements?.steps || data.steps || [];
+const NUMERALS = ["一", "二", "三", "四"];
+
+function ChainConfiguration({ data, confirm }: { data: WorkflowDetails;
+  confirm: (value: Record<string, unknown>) => Promise<void> }) {
+  const steps = data.steps || data.requirements?.steps || [];
   const [columns, setColumns] = useState(() => data.requirements?.steps?.[0]?.columns || ["要点"]);
   const normalized = columns.map(column => column.trim()).filter(Boolean);
+  const ready = steps.length >= 2 && steps.length <= NUMERALS.length
+    && normalized.length > 0 && new Set(normalized).size === normalized.length;
+
   return <>
-    <ol className="list-decimal space-y-2 pl-5 text-sm">
-      <li><span className="font-medium">第一步　</span>{steps[0]?.text}
-        <p className="text-muted-foreground">读一份主资料，按下面的栏目逐条整理，每条带原文出处。</p></li>
-      <li><span className="font-medium">第二步　</span>{steps[1]?.text}
-        <p className="text-muted-foreground">只依据第一步整理出的内容来写，每段都要能对回第一步的原句。</p></li>
+    <ol className="list-decimal space-y-3 pl-5 text-sm">
+      {steps.map((step, index) => <li key={index} className="space-y-1">
+        <span className="font-medium">第{NUMERALS[index]}步　</span>{step.text}
+        <p className="text-muted-foreground">{index === 0 ? "读一份主资料，每条带原文出处。" : `只依据第${NUMERALS[index - 1]}步核对过的内容来做。`}</p>
+      </li>)}
     </ol>
     <p className="text-sm font-medium">第一步交出的栏目</p>
     {columns.map((column, index) => <div key={index} className="flex gap-2">
@@ -60,8 +68,11 @@ function ChainConfiguration({ data, confirm }: { data: WorkflowDetails; confirm:
     </div>)}
     <Button type="button" variant="outline" disabled={columns.length >= 20}
       onClick={() => setColumns(previous => [...previous, ""])}>添加栏目</Button>
-    <Button type="button" variant="outline" disabled={!normalized.length || new Set(normalized).size !== normalized.length}
-      onClick={() => void confirm({ first_columns: normalized })}>确认两步和第一步栏目</Button>
+    <Button type="button" variant="outline" disabled={!ready} onClick={() => void confirm(steps.length === 2
+      ? { first_columns: normalized }
+      : { steps: steps.map((_, index) => index === 0
+          ? { source: "private", columns: normalized } : { source: "private" }) })}>
+      {`确认${steps.length === 2 ? "两" : NUMERALS[steps.length - 1]}步和第一步栏目`}</Button>
   </>;
 }
 
@@ -84,8 +95,12 @@ function Configuration({ draft, action, disabled, locked }: WorkspaceConfigurati
     catch { setError("暂时无法确认要求，请核对后重试。"); }
   }
 
+  if (data.kind === "table_batch") return <fieldset className="space-y-3" disabled={disabled || locked}>
+    <legend className="font-medium">确认表格每行执行的技能</legend>
+    <TableBatchConfiguration data={data} action={action} locked={disabled || locked} />
+  </fieldset>;
   return <fieldset className="space-y-3" disabled={disabled || locked}>
-    <legend className="font-medium">{data.kind === "step_chain" ? "确认先后两步" : data.kind === "document_parts"
+    <legend className="font-medium">{data.kind === "step_chain" ? "确认先后各步" : data.kind === "document_parts"
       ? "确认整理结果的栏目" : "确认每份病历执行的技能"}</legend>
     {data.kind === "step_chain" ? <ChainConfiguration data={data} confirm={confirm} /> : data.kind === "document_parts" ? <>
       {columns.map((column, index) => <div key={index} className="flex gap-2">
@@ -130,6 +145,8 @@ function Picker({ open, onClose, onSelect, draft, slot, action }: MaterialPicker
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [candidates, setCandidates] = useState<LibraryFile[]>([]);
   const form = draft?.form;
+  const tableAttachments = data.kind === "table_batch" && !draft?.workspace?.current && slot === "primary"
+    && form?.mode === "ability" && (form.basis_file_ids.length > 0 || form.assets.length > 0);
   const attachmentKey = (data.kind === "document_parts" || data.kind === "step_chain") && !draft?.workspace?.current
     && slot === "primary" && form?.mode === "ability"
     ? [...new Set([...form.basis_file_ids, ...form.assets.map(asset => asset.file_id)])].join(",") : "";
@@ -186,6 +203,10 @@ function Picker({ open, onClose, onSelect, draft, slot, action }: MaterialPicker
   }
 
   if (!open) return null;
+  if (data.kind === "table_batch") return action && slot
+    ? <TableBatchPicker data={data} action={action} slot={slot} attachments={Boolean(tableAttachments)}
+        onSelect={choice => { onSelect(choice); close(); }} onClose={close} />
+    : null;
   if (inspected || busy || error) return <Card className="space-y-3 p-4">
     {inspected && <>
       <h3 className="font-medium">确认本次试用资料</h3>
@@ -233,13 +254,19 @@ function Picker({ open, onClose, onSelect, draft, slot, action }: MaterialPicker
 }
 
 type ResultPacket = { kind: "encounter_batch"; report: BatchSummary; complete: boolean }
+  | { kind: "table_batch"; report: unknown; complete: boolean }
   | { kind: "document_parts"; report: unknown; complete: boolean }
   | { kind: "step_chain"; report: unknown; complete: boolean };
 
-function Result({ preview }: { preview: SavedVersionPreviewDetail }) {
+type ResultOptions = Parameters<WorkspaceUi["renderResult"]>[1];
+
+function Result({ preview, options }: { preview: SavedVersionPreviewDetail; options?: ResultOptions }) {
   const [error, setError] = useState("");
   const packet = (preview as unknown as { workspace_result?: ResultPacket }).workspace_result;
   if (!packet) return <p>当前还没有可查看的结果。</p>;
+  const data = (options?.adapterView || {}) as WorkflowDetails;
+  if (packet.kind === "table_batch") return <TableBatchResult preview={preview} action={options?.action}
+    current={options?.current} data={data} />;
   if (packet.kind === "step_chain") return preview.result_view
     ? <AuthorResult runId={preview.run_id} view={preview.result_view} readOnly />
     : <p>当前还没有可查看的结果。</p>;
@@ -296,7 +323,8 @@ export const workflowWorkspaceUi: WorkspaceUi = {
   retryMarked: true,
   Picker,
   Configuration,
-  renderResult: preview => (preview as unknown as { workspace_result?: ResultPacket }).workspace_result
-    ? <Result preview={preview} /> : null,
+  renderResult: (preview, options) => (preview as unknown as { workspace_result?: ResultPacket }).workspace_result
+    ? <Result preview={preview} options={options} /> : null,
   Comparison,
+  RevisionExtras: PublishedStepRevision,
 };

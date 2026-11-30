@@ -266,7 +266,8 @@ class DocumentWorkspacePG(unittest.TestCase):
                              (json.dumps(snapshot), run_id))
             with self.assertRaises(result_views.ResultViewError):
                 result_views.run_view(conn, launched[0], user_id=self.user, role='admin')
-            with self.assertRaisesRegex(router.SkillRunRouteError, 'no_author_results_to_export'):
+            # Runs that exist but can no longer be read are said to be unreadable, not "no results".
+            with self.assertRaisesRegex(router.SkillRunRouteError, 'export_runs_not_readable'):
                 router.export_skill_runs(conn, **export)
 
             # A published version that takes its own input remains runnable

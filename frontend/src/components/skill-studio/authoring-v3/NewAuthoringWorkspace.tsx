@@ -100,7 +100,8 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   const onReviseCurrent = canWrite && !busy && ui?.revisionAction && currentRun && currentVersion
     && followUps.some(attempt => attempt.run_id === shownRun)
     ? () => void action(() => revise({run_id:currentRun, version_id:currentVersion})) : undefined;
-  const shownResult = step === "result" && shownPreview ? ui?.renderResult(shownPreview, { onReviseCurrent }) : null;
+  const shownResult = step === "result" && shownPreview ? ui?.renderResult(shownPreview, { onReviseCurrent,
+    action: canWrite ? configurationAction : undefined, current: workspace?.current, adapterView: workspace?.adapter_view }) : null;
   const workingFeedback = currentRun ? workspace?.feedback[currentRun] : undefined;
   const unhandled = workingFeedback?.marks?.filter(mark => workingFeedback.changes?.find(change => change.mark_id === mark.mark_id)?.choice !== "skip").length || 0;
   const feedback = shownRun ? workspace?.feedback[shownRun] : undefined;
@@ -608,6 +609,12 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
         {(reservedInitial || runInProgress) &&
           <Button variant="outline" disabled={!!reservedInitial && busy} onClick={() => void action(cancel)}>停止试跑</Button>}
         {currentRun && !busy && <Button variant="outline" onClick={() => setStep("check")}>最后检查</Button>}
+        {ui?.RevisionExtras && workspace && currentRun && currentVersion && shownRun === currentRun && !runInProgress &&
+          <ui.RevisionExtras workspace={workspace} current={{ run_id: currentRun, version_id: currentVersion }}
+            action={configurationAction} disabled={busy || !canWrite}
+            impactMessage={revisionImpact?.runId === currentRun && revisionImpact?.revision === workspace.workspace_revision
+              ? revisionImpact.message : undefined}
+            onRevise={() => void action(() => revise({ run_id: currentRun, version_id: currentVersion }))} />}
         {shownRun === currentRun && workspace?.comparison && ui && <WorkspaceComparison
           key={`${workspace.comparison.before_run_id}:${workspace.comparison.after_run_id}`}
           View={ui.Comparison} comparison={workspace.comparison} views={workspace.views} />}

@@ -384,6 +384,23 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
                     expected_workspace_revision=state['workspace_revision'], purpose='revision',
                     request_key=str(uuid4()), expected_impact_digest=impact['impact_digest'])
         attempt = workspace.reserve_attempt(conn, **args, **identity)
+        if variant == materials.TABLE:
+            # The table batch has no per-group reuse: a marked group reruns the whole trial table.
+            self.assertEqual(attempt['execution_scope'], 'full')
+            self.assertNotIn('revision_plan', attempt)
+            response, run_id = asyncio.run(workspace.start_attempt(conn, actor=actor, **args))
+            self.assertEqual((response.status_code, run_id), (200, attempt['run_id']))
+            self.deliver_workflow(conn, run_id, facts['text'])
+            preview = skill_test._project_saved_version_preview(conn, run_id, user_id=self.user, is_admin=False)
+            advanced = workspace._advance(conn, saved.root, args['request_key'], preview, **identity, reviewable=True)
+            self.assertEqual(advanced['current']['run_id'], run_id)
+            conn.commit()
+            # The new trial's summary is not confirmed yet, so it cannot be submitted for review.
+            with self.assertRaisesRegex(forms.AuthoringFormError, 'workspace_review_target_changed'):
+                workspace.update_workspace(conn, root_id=saved.root, **identity,
+                    expected_workspace_revision=advanced['workspace_revision'], review_run_id=run_id)
+            conn.rollback()
+            return
         self.assertEqual(attempt['execution_scope'], 'partial')
         expected = ({materials.CHAIN_READER} if variant == materials.CHAIN
                     else {saved.selection['objects'][1]['item_key']})
@@ -392,10 +409,11 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
         self.assertEqual((response.status_code, run_id), (200, attempt['run_id']))
         self.deliver_workflow(conn, run_id, facts['text'])
         if variant == materials.CHAIN:
-            # Only the second step ran again; the first step's child stays with the base run.
+            # The changed step and its successors rerun. The first child stays with the base run.
             children = conn.execute('SELECT options_json FROM general_runs WHERE parent_run_id=%s', (run_id,)).fetchall()
-            self.assertEqual([json.loads(row['options_json'])[bindings.STEP_KEY]['node_id'] for row in children],
-                             [materials.CHAIN_WRITER])
+            count = len(facts['shape'].get('step_quotes') or (None, None))
+            self.assertCountEqual([json.loads(row['options_json'])[bindings.STEP_KEY]['node_id'] for row in children],
+                                  [f'step_{index}' for index in range(2, count + 1)])
         else:
             first, sibling = ledger.items(conn, run_id)
             self.assertIsNotNone(first['child_run_id'])
@@ -403,9 +421,9 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
             self.assertEqual(sibling['status'], 'success')
         preview = skill_test._project_saved_version_preview(conn, run_id, user_id=self.user, is_admin=False)
         if variant == materials.CHAIN:
-            first_step, second_step = preview['workspace_result']['report']['steps']
-            self.assertTrue(first_step['reused'])
-            self.assertEqual((first_step['state'], second_step['state']), ('complete', 'complete'))
+            report_steps = preview['workspace_result']['report']['steps']
+            self.assertEqual([step['reused'] for step in report_steps], [True] + [False] * (count - 1))
+            self.assertEqual([step['state'] for step in report_steps], ['complete'] * count)
         advanced = workspace._advance(conn, saved.root, args['request_key'], preview, **identity, reviewable=True)
         self.assertEqual(advanced['current']['run_id'], run_id)
         self.assertIsNone(advanced['review_target'])
