@@ -234,7 +234,7 @@ def digest_text(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def validate(version, contract):
+def validate(version, contract, *, validate_lookup_declarations=True):
     from app.services.packet_fact_preparation import FactPreparation
     cfg = object_value(version, 'skill_config')
     if contract['object_collection'] != 'record_source_rows' or cfg.get('object_scope') is not None:
@@ -265,10 +265,16 @@ def validate(version, contract):
             raise ValueError('packet_fixed_calculation_mode_conflict')
         validate_narrative_selectors(contract['checks'])
         validate_declaration(prep['calculation_plan'], prep, contract['source_rows'], checks)
-    if prep.get('reference_lookups'):
-        from app.services.reference_lookup import adapter as reference_adapter
+    if validate_lookup_declarations and prep.get('reference_lookups'):
+        from app.services import reference_lookup
+        labels = {c['check_id']: c['label'] for c in contract['checks']}
         for entry in prep['reference_lookups']:
-            reference_adapter(entry['adapter'])
+            try:
+                reference_lookup.validate_declaration(reference_lookup.adapter(entry['adapter']),
+                    entry['field_bindings'], entry['sections'], contract['source_rows']['selections'])
+            except ValueError as exc:
+                aspects = '、'.join(labels.get(cid, cid) for cid in entry['check_ids'])
+                raise ValueError(f'“{aspects}”的数据包配置无效。{exc}。') from exc
     for entry in [*prep['calculations'], *prep['columns'], *(prep.get('reference_lookups') or [])]:
         if not set(entry['check_ids']) <= checks:
             raise ValueError('packet_preparation_check_invalid')

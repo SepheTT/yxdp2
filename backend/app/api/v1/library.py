@@ -1627,11 +1627,19 @@ def get_file(
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
+    reference_source: bool = Query(default=False),
 ):
     try:
         row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
     except ValueError:
         raise HTTPException(status_code=404, detail="FILE_NOT_FOUND")
+    if reference_source is True:
+        from app.services.library_access_service import resolve_readable_doc_ids
+
+        if not row.get('doc_id') or not resolve_readable_doc_ids(
+            conn, user_id=user_id, is_admin=is_admin, requested_doc_ids=[row['doc_id']]
+        ):
+            raise HTTPException(status_code=404, detail="FILE_NOT_FOUND")
     row = refresh_storage_status_for_rows(conn, [row])[0]
     _attach_latest_ingest_request_fields(conn, [row])
     item = _serialize_library_file_row(row, include_probe=False)

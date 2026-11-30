@@ -104,12 +104,11 @@ export function unfinishedExplanation(item: CheckItem, hasColumns=true): Unfinis
   return {title:'尚未形成可用的检查结果',reason:'系统未能给出这项可用的结果。',next:'可再次试跑；已完成的其他结果仍保留。'};
 }
 
-/** The adapter's own wording and review entry for an object whose package lookup found nothing usable. */
-export function referenceLookupNote(item: CheckItem, report: CheckItemsReportValue) {
-  for (const lookup of report.preparation_coverage?.reference_lookups || []) {
-    if (lookup.check_ids && !lookup.check_ids.includes(item.check_id)) continue;
-    const identity = lookup.identities.find(value => value.state === 'unavailable' && value.object_ids.includes(item.object_id));
-    if (identity) return {notice: identity.notice, entry: identity.review_entry || undefined};
-  }
-  return undefined;
+export function referenceLookupNotes(item: CheckItem, report: CheckItemsReportValue) {
+  return (report.preparation_coverage?.reference_lookups || []).flatMap(lookup => {
+    if (lookup.check_ids && !lookup.check_ids.includes(item.check_id)) return [];
+    return lookup.identities.filter(value => value.notice &&
+      (value.state === 'unavailable' || value.sections_missing?.length) && value.object_ids.includes(item.object_id))
+      .map(identity => ({id: lookup.id, notice: identity.notice, entry: identity.review_entry}));
+  });
 }

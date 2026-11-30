@@ -11,6 +11,8 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import sqlite3
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -33,7 +35,8 @@ class SyntheticAdapter:
         self.key, self.label, self.entries, self.version = key, label, entries, version_text
 
     def describe(self):
-        return dict(label=self.label, mode_label='按名称查' + self.label, parameters=[dict(key='name', label='名称', required=True)],
+        return dict(label=self.label, mode_label='按名称查' + self.label, parameters=[
+                    dict(key='name', label='名称', required=True), dict(key='route', label='分类')],
                     sections=sorted({s for e in self.entries.values() for s in e}))
 
     def available(self, conn=None, actor=None):
@@ -44,6 +47,8 @@ class SyntheticAdapter:
                     manifest_hash=hashlib.sha256(self.key.encode()).hexdigest())
 
     def bindings_for(self, source_id):
+        if source_id == 'SYNTHETIC':
+            return {'name': 'name', 'route': 'kind'}
         return {'name': 'name'}
 
     def required_tools(self):
@@ -306,7 +311,7 @@ class ReferenceLookupTests(Harness, unittest.TestCase):
         materials, gaps, coverage = lookup.prepare(host, self.f, self.s, {r['row_id']: r for r in rows}, lambda: None)
         self.assertEqual([m['object_ids'] for m in materials], [['o1']])
         identities = {tuple(i['object_ids']): i for i in coverage[0]['identities']}
-        self.assertEqual(identities[('o1',)]['values'], {'name': '静脉输液'})
+        self.assertNotIn('values', identities[('o1',)])
         self.assertEqual(identities[('o2',)]['reasons'], ['reference_identity_fields_missing'])
         self.assertEqual([g['pair'] for g in gaps], [['o2', 'c1']])
 
@@ -316,6 +321,78 @@ class ReferenceLookupTests(Harness, unittest.TestCase):
         with patch.object(CHARGES, 'required_tools', return_value=('read_drug_label',)), \
                 self.assertRaisesRegex(ValueError, 'reference_lookup_tool_dependency_required'):
             frozen(v)
+
+    def test_same_version_label_replacement_rechecks_saved_answer_and_new_adoption(self):
+        from tests.unit.test_reference_data_tools import label_package
+
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            original = label_package(folder)
+            with patch.dict(os.environ, {'LABEL_LIBRARY_PACKAGE': str(original)}):
+                self.build(['合成药片'], 'drug-label', ['用法用量'])
+                req, acc = self.page([('o1', 'c1'), ('o1', 'c2')])
+                ref = self.refs(req, lambda m: m.get('reference_lookup'))[0]
+                response = answer(label='有问题', basis=[dict(ref=ref, role='reference_original', quote='合成用法原文')])
+                self.assertEqual(self.submit(acc, response)['adoption_status'], 'adopted')
+                self.submit(acc, answer(cid='c2'))
+                saved, _ = build_check_items_report(self.s, acc.item_rows, acc.item_findings)
+                manifest_path = original / 'manifest.json'
+                manifest = json.loads(manifest_path.read_text())
+                database = next(original.glob('*.sqlite*'))
+                with sqlite3.connect(database) as db:
+                    db.execute('CREATE TABLE replacement_marker (value TEXT)')
+                manifest['sqlite_sha256'] = hashlib.sha256(database.read_bytes()).hexdigest()
+                manifest_path.write_text(json.dumps(manifest))
+                layered.revalidate(acc)
+                self.assertEqual(acc.item_rows['o1', 'c1']['conclusion_code'], 'not_checked')
+                self.assertEqual(acc.item_rows['o1', 'c2']['adoption_status'], 'adopted')
+                del acc.item_rows['o1', 'c1']
+                self.assertEqual(self.submit(acc, response)['conclusion_code'], 'not_checked')
+                validate_saved(saved)
+                self.assertEqual(saved['items'][0]['adoption_status'], 'adopted')
+
+    def test_partial_label_sections_are_explained_in_the_model_request_and_workspace(self):
+        from tests.unit.test_reference_data_tools import label_package
+        from app.services.skill_result_view_service import workspace_packet_view
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = label_package(Path(folder))
+            with patch.dict(os.environ, {'LABEL_LIBRARY_PACKAGE': str(path)}):
+                self.build(['合成药片'], 'drug-label', ['用法用量', '禁忌'])
+                self.p['coverage']['reference_lookups'] = self.coverage
+                self.p['coverage']['reference_lookup_request_version'] = lookup.GAP_REQUEST_VERSION
+                req, acc = self.page([('o1', 'c1'), ('o1', 'c2')])
+                body = json.loads(req['messages'][1]['content'])
+                first, other = body['targets'][0]['checks']
+                self.assertEqual(first['reference_gaps'][0]['sections_missing'], ['禁忌'])
+                self.assertNotIn('reference_gaps', other)
+                self.assertEqual(self.gaps, [])
+                report, _ = layered.report(self.s, acc.item_rows, acc.item_findings,
+                                           metadata={'preparation_coverage': self.p['coverage']})
+                view = workspace_packet_view({'output_object': report})
+                note = view['preparation_coverage']['reference_lookups'][0]['identities'][0]
+                self.assertIn('禁忌', note['notice'])
+                self.assertTrue(note['review_entry']['href'])
+
+    def test_freeze_rejects_invalid_declaration_per_aspect_and_old_preparation_is_local(self):
+        for changes in (dict(field_bindings={'route': 'kind'}), dict(field_bindings={'name': 'unknown'}),
+                        dict(sections=['不存在的章节'])):
+            with self.subTest(changes=changes):
+                invalid = with_lookup('drug-label', ['用法用量'])
+                invalid['skill_config']['material_plan']['fact_preparation']['reference_lookups'][0].update(changes)
+                with self.assertRaisesRegex(ValueError, '检查1'):
+                    frozen(invalid)
+        rows = self.build(['静脉输液'], CHARGES.key, ['限价'])
+        bad = dict(self.f['fact_preparation']['reference_lookups'][0], id='bad', adapter='drug-label',
+                   field_bindings={'route': 'kind'}, sections=['不存在的章节'], check_ids=['c2'], standalone_check_ids=[])
+        self.f['fact_preparation']['reference_lookups'].append(bad)
+        host = SimpleNamespace(run_id='synthetic-run', item_input=SimpleNamespace(conn=None, context={'user_id': 'a'},
+                                                                               registry=self.registry))
+        materials, blocked, coverage = lookup.prepare(host, self.f, self.s,
+                                                       {r['row_id']: r for r in rows}, lambda: None)
+        self.assertEqual([m['check_ids'] for m in materials], [['c1']])
+        self.assertEqual([gap['pair'] for gap in blocked], [['o1', 'c2']])
+        self.assertEqual(coverage[1]['identities'][0]['reasons'], ['reference_lookup_declaration_invalid'])
 
 
 @unittest.skipUnless(PACKAGE.exists(), 'installed label package required')
@@ -487,6 +564,55 @@ class HospitalFirstTests(unittest.TestCase):
         [material] = materials
         self.assertEqual((material['text'], material['reference_lookup']['provider']), ('【用法用量】本院原文。', 'hospital'))
         self.assertEqual(material['source']['channel'], 'confirmed_label')
+
+    def test_missing_package_keeps_hospital_original_and_blocks_only_objects_needing_fallback(self):
+        from tests.unit.test_reference_data_tools import ConfirmedLabelToolTests, label_package
+        from tests.unit.test_label_catalog import document
+
+        args = dict(name='某药口服溶液', sections=['用法用量'])
+        rows = {'o1': row(1, name=args['name']), 'o2': row(2, name='无卡条目')}
+        snap = dict(objects=[dict(object_id=key, members=[dict(row_id=key)]) for key in rows])
+        declared = dict(id='l', adapter='drug-label', matching_policy='exact/v1', sections=args['sections'],
+                        check_ids=['c1'], standalone_check_ids=['c1'], field_bindings={'name': 'name'})
+        with tempfile.TemporaryDirectory() as root:
+            corrupt = label_package(Path(root))
+            (corrupt / 'labels.sqlite').write_bytes(b'invalid sqlite bytes')
+            for package_path in ('', str(corrupt)):
+                with self.subTest(package='corrupt' if package_path else 'missing'), \
+                        ConfirmedLabelToolTests().hospital([document()], args) as reader, \
+                        patch.dict(os.environ, {'LABEL_LIBRARY_PACKAGE': package_path, 'CHECK_RUNNER_LABEL_PACKAGE': ''}):
+                    reader.registry.windowed_delivery = True
+                    context = SimpleNamespace(conn=reader.conn, context={'user_id': 'actor'}, registry=reader.registry)
+                    host = SimpleNamespace(run_id='run', item_input=context)
+                    materials, gaps, coverage = lookup.prepare(host, dict(fact_preparation=dict(reference_lookups=[declared])),
+                                                               snap, rows, lambda: None)
+                    self.assertIsNone(coverage[0]['package'])
+                    self.assertEqual([m['object_ids'] for m in materials], [['o1']])
+                    self.assertEqual([g['pair'] for g in gaps], [['o2', 'c1']])
+
+    def test_ambiguous_hospital_candidates_are_excluded_from_saved_and_reader_coverage(self):
+        from tests.unit.test_reference_data_tools import ConfirmedLabelToolTests
+        from tests.unit.test_label_catalog import document
+        from app.services.skill_result_view_service import result_reader_view
+
+        args = dict(name='某药口服溶液', sections=['用法用量'])
+        rows = {'o1': row(1, name=args['name'])}
+        v = with_lookup('drug-label', args['sections'])
+        snap = snapshot(list(rows.values()), v)
+        docs = [document('private-candidate-id'), document('another-private-id', manufacturer='另一厂')]
+        with ConfirmedLabelToolTests().hospital(docs, args) as reader, \
+                patch.dict(os.environ, {'LABEL_LIBRARY_PACKAGE': str(PACKAGE)}):
+            reader.registry.windowed_delivery = True
+            host = SimpleNamespace(run_id='run', item_input=SimpleNamespace(conn=reader.conn, context={'user_id': 'actor'},
+                                                                           registry=reader.registry))
+            _, _, coverage = lookup.prepare(host, frozen(v), snap, rows, lambda: None)
+        report, _ = layered.report(snap, {}, {}, metadata={'preparation_coverage': {'reference_lookups': coverage}})
+        self.assertIn('needs_product_confirmation', coverage[0]['identities'][0]['reasons'])
+        self.assertNotIn('private-candidate-id', json.dumps(report))
+        legacy = deepcopy(report)
+        legacy['preparation_coverage']['reference_lookups'][0]['identities'][0]['selection'] = {
+            'candidates': [dict(doc_id='private-candidate-id', source_snapshot='private-snapshot')]}
+        self.assertNotIn('private-candidate-id', json.dumps(result_reader_view(legacy, role='member')))
 
 
 class ExportLabelTests(unittest.TestCase):

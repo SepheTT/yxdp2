@@ -156,7 +156,8 @@ export default function LibraryPage() {
     if (!fileId) return;
     let cancelled = false;
     const request = ++fileEntryRequest.current;
-    void getLibraryFile(fileId, { includeTextSupplementSummary: isAdmin })
+    const referenceSource = params.get("reference_source") === "1";
+    void getLibraryFile(fileId, { includeTextSupplementSummary: isAdmin, ...(referenceSource && { referenceSource }) })
       .then((detail) => {
         if (cancelled || request !== fileEntryRequest.current) return;
         setFileEntryNotice("");

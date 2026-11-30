@@ -783,3 +783,20 @@ test('package standards show their entry and section, and an unavailable lookup 
   assert.equal(detail().getByRole('link', {name:'去参考表核对'}).getAttribute('href'), '/synthetic?q=x');
   assert.ok(detail().getByText('这一项只用数据包里查到的原文作标准，这次没有查到可用的条目，所以没有判断。'));
 });
+
+test('a partially delivered lookup shows each missing section and its review link on the matching item', () => {
+  const report = {...value([item(1, 'issue'), item(2, 'issue')]), preparation_coverage:{reference_lookups:[{
+    id:'l', adapter:'drug-label', check_ids:['check-a'], sections:['适应症', '用法用量', '禁忌'], identities:[{
+      object_ids:['object-2'], state:'found' as const, sections_delivered:['适应症'],
+      sections_missing:['用法用量', '禁忌'], sections_incomplete:['用法用量'],
+      notice:'章节未完整送达：用法用量。未取得章节：禁忌。',
+      review_entry:{label:'去说明书库核对', href:'/library?label_action=search&q=synthetic'},
+    }],
+  }]}};
+  render(<CheckItemsReport report={report}/>);
+  pick(/记录1/);
+  assert.equal(detail().queryByText(/章节未完整送达/), null);
+  pick(/记录2/);
+  assert.ok(detail().getByText(/章节未完整送达：用法用量。未取得章节：禁忌。/));
+  assert.equal(detail().getByRole('link', {name:'去说明书库核对'}).getAttribute('href'), '/library?label_action=search&q=synthetic');
+});

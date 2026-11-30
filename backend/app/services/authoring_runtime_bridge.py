@@ -99,10 +99,14 @@ def _declare_lookup(lookups, standard, check_id, target, segment, aspect_label):
     if not bindings:
         fail('bridge_reference_lookup_unbound', f'所选检查记录不能按名称查“{aspect_label}”选择的数据包，请改用所选资料或换检查记录。', 422)
     sections = list(dict.fromkeys(choice.get('sections') or []))
+    try:
+        reference_lookup.validate_declaration(owner, bindings, sections, [target])
+    except ValueError as exc:
+        fail('bridge_reference_lookup_invalid', f'“{aspect_label}”的数据包配置无效。{exc}。', 422)
     key = digest([choice['adapter'], sections, bindings])
     entry = lookups.get(key)
     if entry is None:
-        label = owner.describe()['label']
+        label = reference_lookup.declaration_description(owner)['label']
         locator = segment('按名称查数据包', f'对每条检查记录按名称查「{label}」，取：' + '、'.join(sections)
                           + '。查不到或需先确认时就地说明，不据此认定没有相关规定。')
         entry = lookups[key] = dict(id=stable_id('lookup', key), adapter=choice['adapter'], matching_policy='exact/v1',

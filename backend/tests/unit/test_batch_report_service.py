@@ -796,6 +796,97 @@ class BatchReportTests(unittest.TestCase):
             self.assertIsNone(revoked['docx_path'])
             self.assertIsNone(revoked['xlsx_path'])
 
+    def test_saved_reference_lookup_gap_survives_batch_word_and_excel(self):
+        profile = self.set_check_items_version(records=True, count=1)
+        report = self.record_check_report(0)
+        entry = '/library?label_action=search&q=synthetic'
+        notice = '未取得章节：禁忌。未核对的内容需人工核对。'
+        report['preparation_coverage'] = dict(reference_lookups=[dict(id='l', adapter='drug-label',
+            sections=['禁忌'], check_ids=['c2'], identities=[dict(object_ids=[report['items'][1]['object_id']],
+                state='unavailable', sections_missing=['禁忌'], notice=notice,
+                review_entry=dict(label='去说明书库核对', href=entry),
+                selection=dict(doc_id='restricted-candidate-id', card_hash='restricted-card-hash'))])])
+        child = self.insert_check_items(profile, 0, report=report)
+        self.make_record_binding(0, child)
+
+        doc, book = self.read_check_items_artifacts(self.finish_check_items())
+        rows = [r for r in list(book['未完成的检查项'].values)[1:] if r[2] == '检查2']
+        self.assertTrue(any(notice in r[4] and entry in r[6] for r in rows), rows)
+        word = '\n'.join(p.text for p in doc.paragraphs)
+        self.assertIn(notice, word)
+        self.assertIn(entry, word)
+        self.assertNotIn('restricted-candidate-id', word + str(rows))
+        self.assertNotIn('restricted-card-hash', word + str(rows))
+
+    def test_member_keeps_saved_report_but_loses_access_to_its_reference_original(self):
+        from dataclasses import replace
+        from urllib.parse import parse_qs, urlsplit
+        from fastapi import HTTPException
+        from app.api.v1.library import get_file
+        from app.services.packet_layered_evidence import finding, provenance
+        from app.services import skill_run_router_service as runs
+
+        self.enterContext(patch.object(runs, 'get_settings', return_value=replace(runs.get_settings(), feature_general_engine=True)))
+
+        profile = self.set_check_items_version(records=True, count=1)
+        report = self.record_check_report(0)
+        file_id, doc_id = 'reference-file-' + uuid4().hex, 'private-card-' + uuid4().hex
+        now = utc_now_iso()
+        self.update("""INSERT INTO files(file_id,original_name,file_sha256,file_size_bytes,source_channel,
+            created_at,owner_user_id,visibility_scope,storage_backend,lifecycle_status)
+            VALUES(%s,'restricted-source.pdf','test',1,'library_upload',%s,%s,'user','virtual','active')""",
+            (file_id, now, self.owner))
+        self.update("INSERT INTO documents(document_id,owner_kind,created_at) VALUES(%s,'knowledge',%s)", (doc_id, now))
+        self.update("""INSERT INTO kb_documents(doc_id,doc_title,doc_type,source_file_id,
+            source_channel,upload_status,parse_status,index_status,is_searchable,created_at,kb_tier,owner_user_id)
+            VALUES(%s,'restricted-candidate-title','other',%s,'library_upload','success','success','success',TRUE,%s,'system',%s)""",
+            (doc_id, file_id, now, self.other))
+        href = f'/library?file_id={file_id}&reference_source=1'
+        item = report['items'][0]
+        original = dict(role='reference_original', source_ref='restricted-source-ref', document_name='restricted-candidate-title',
+            quote='restricted-original-text', doc_id=doc_id, reference_lookup=dict(provider='hospital', adapter='drug-label',
+                id='l', section='禁忌', level_text='本院已确认说明书', review_entry=dict(label='查看本院说明书原文', href=href)))
+        item['basis'].append(original)
+        item['reason'] = 'restricted-original-text'
+        item.update(provenance(report['coverage_snapshot']['packet_v2'], item['check_id'], item['basis']))
+        report['evidence_floor']['findings'][0] = finding(item)
+        report['preparation_coverage'] = dict(reference_lookups=[dict(id='l', check_ids=['c1'], identities=[dict(
+            object_ids=[item['object_id']], state='found', sections_delivered=['禁忌'], selection=dict(candidates=[dict(
+                doc_id=doc_id, card_hash='restricted-card-hash', source_snapshot={'private': 'restricted-source-snapshot'})]))])])
+        child = self.insert_check_items(profile, 0, report=report)
+        self.make_record_binding(0, child)
+        self.update("""UPDATE general_runs SET run_purpose='production_review',
+            trace_json=json_build_object('agent_trace',trace_json::json)::text WHERE run_id=%s""", (child,))
+        self.update("UPDATE files SET source_channel='patient_record_upload' WHERE file_id=%s", (child + '-file',))
+        args = dict(user_id=self.owner, role='member', department=None, is_department_head=False)
+        secrets = (doc_id, 'restricted-original-text', 'restricted-candidate-title', 'restricted-card-hash', 'restricted-source-snapshot')
+        with get_conn() as conn:
+            before = runs.get_skill_run_detail(conn, child, **args)
+            for secret in secrets:
+                self.assertNotIn(secret, str(before))
+            view = before['analysis_result']['patient_record_report_view']
+            link = view['items'][0]['basis'][-1]['reference_lookup']['review_entry']['href']
+            self.assertEqual(link, href)
+            locator = parse_qs(urlsplit(link).query)
+            file_args = dict(file_id=locator['file_id'][0], reference_source=locator['reference_source'] == ['1'],
+                             conn=conn, user_id=self.owner, is_admin=False)
+            self.assertEqual(get_file(**file_args)['data']['file_id'], file_id)
+
+        self.update("UPDATE kb_documents SET kb_tier='personal' WHERE doc_id=%s", (doc_id,))
+        with get_conn() as conn:
+            after = runs.get_skill_run_detail(conn, child, **args)
+            self.assertEqual(after['analysis_result']['patient_record_report_view']['items'][0]['conclusion'], item['conclusion'])
+            for secret in secrets:
+                self.assertNotIn(secret, str(after))
+            with self.assertRaises(HTTPException) as denied:
+                get_file(**dict(file_args, conn=conn))
+            self.assertEqual(denied.exception.status_code, 404)
+        doc, book = self.read_check_items_artifacts(self.finish_check_items())
+        exported = '\n'.join(p.text for p in doc.paragraphs) + str(list(book['发现的问题'].values))
+        self.assertIn(href, exported)
+        for secret in secrets:
+            self.assertNotIn(secret, exported)
+
     def test_public_packet_reason_and_excel_keep_accepted_prose_and_hide_hard_rejection(self):
         from app.services.skill_result_view_service import result_reader_view
         from app.services.table_review_export_service import check_items_workbook_bytes

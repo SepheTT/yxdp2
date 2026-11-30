@@ -9038,10 +9038,13 @@ export async function listLibraryFilesForChat(
 
 export async function getLibraryFile(
   fileId: string,
-  options?: { includeTextSupplementSummary?: boolean },
+  options?: { includeTextSupplementSummary?: boolean; referenceSource?: boolean },
 ): Promise<LibraryFile> {
+  const query = new URLSearchParams();
+  if (options?.includeTextSupplementSummary) query.set("include_text_supplement_summary", "true");
+  if (options?.referenceSource) query.set("reference_source", "true");
   return requestJson<LibraryFile>(
-    `/library/files/${fileId}${options?.includeTextSupplementSummary ? "?include_text_supplement_summary=true" : ""}`,
+    `/library/files/${fileId}${query.size ? `?${query}` : ""}`,
     {
       headers: libraryHeaders(),
     },

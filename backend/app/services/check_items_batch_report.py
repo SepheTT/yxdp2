@@ -244,11 +244,20 @@ def _locations(item, number, skill_rules):
     return f'依据：{"、".join(dict.fromkeys(positions))}。{pointer}' if positions else pointer
 
 
-def _detail(item, number, name, aspect, status, *, display_packet_refs=False, skill_rules=False, labels=None):
+def _detail(item, number, name, aspect, status, *, display_packet_refs=False, skill_rules=False, labels=None, notes=()):
+    from app.services.reference_lookup import UNAVAILABLE, reader_item
+
+    item = reader_item(item)
     label = (labels or {}).get(status)
+    notices = ' '.join(dict.fromkeys(note['notice'] for note in notes))
+    entries = [note.get('review_entry') for note in notes]
+    entries.extend((basis.get('reference_lookup') or {}).get('review_entry') for basis in item.get('basis') or [])
+    links = '\n'.join(dict.fromkeys(f"{entry['label']} {entry['href']}" for entry in entries if entry))
     if status == 'not_checked':
-        reason = pending_reason(dict(conclusion_code='not_checked', gap_reasons=item_failure_codes(item)))
-        return (f'第 {number} 份', name, aspect, label or '未完成', reason, '', '')
+        codes = item_failure_codes(item)
+        pending = pending_reason(dict(conclusion_code='not_checked', gap_reasons=codes)) if not notices or set(codes) - {UNAVAILABLE} else ''
+        reason = ' '.join(filter(None, [notices, pending]))
+        return (f'第 {number} 份', name, aspect, label or '未完成', reason, '', links)
     reason = _readable(item.get('reason'))
     if status == 'manual_required':
         reason = _manual_reason(item, reason)
@@ -257,8 +266,9 @@ def _detail(item, number, name, aspect, status, *, display_packet_refs=False, sk
         labels = _evidence_labels(item, skill_rules)
         reason = _display_prose(reason, labels)
         recommendation = _display_prose(recommendation, labels)
+    locations = '\n'.join(filter(None, [_locations(item, number, skill_rules), links]))
     return (f'第 {number} 份', name, aspect, label or _readable(item.get('conclusion')) or
-            ('有问题' if status == 'issue' else '需人工确认'), reason, recommendation, _locations(item, number, skill_rules))
+            ('有问题' if status == 'issue' else '需人工确认'), ' '.join(filter(None, [reason, notices])), recommendation, locations)
 
 
 def _object_result(report, child, composition_gap, group_gap):
@@ -366,6 +376,8 @@ def table_summary(conn, run_id, *, user_id, item_indices=None):
 
 
 def _summarize(contract, entries, *, table_material=False):
+    from app.services.reference_lookup import gap_notes
+
     aspects = {check['check_id']: [_readable(check['label']), 0, 0, 0, 0] for check in contract.get('checks') or []}
     details = {status: [] for status, _ in DETAILS}
     counts = Counter()
@@ -425,6 +437,7 @@ def _summarize(contract, entries, *, table_material=False):
             rule_marker = (coverage.get('local_rule_snapshot') or {}).get('skill_rule_basis')
             skill_rules = rule_marker in ('author_check_quote/v1', 'author_check_quote/v2')
             names = {key: index for index, key in enumerate(coverage['object_ids'], 1)}
+            reference_notes = gap_notes((report.get('preparation_coverage') or {}).get('reference_lookups') or [])
             for found in report['items']:
                 key = found['check_id']
                 aspect = aspects[key]
@@ -438,7 +451,8 @@ def _summarize(contract, entries, *, table_material=False):
                     name = _readable(object_label(found['object_name'], names[found['object_id']]))
                     details[status].append(_detail(found, number, name, aspect[0], status,
                                                    display_packet_refs=display_packet_refs, skill_rules=skill_rules,
-                                                   labels=(report.get('display') or {}).get('labels')))
+                                                   labels=(report.get('display') or {}).get('labels'),
+                                                   notes=reference_notes.get((found['object_id'], key), ())))
                 if status == 'issue':
                     aspect[2] += 1
                     problem_aspects.add(key)

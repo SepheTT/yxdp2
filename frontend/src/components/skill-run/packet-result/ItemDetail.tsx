@@ -8,7 +8,7 @@ import {downloadSupplementSource, getPatientRecordPageContent, getSupplementSour
 import type {CalculationValue, CheckItem, CheckItemsReportValue, TableSourceOwner} from '../CheckItemsReport';
 import {originalSourceLinks} from '../ReportSources';
 import {evidenceWarningText, isLayeredReport, isSkillRule, packetRecordFieldExcerpt, type ReportItem} from '../packet-result-model';
-import {referenceLookupNote, unfinishedExplanation} from '../packet-result-presentation';
+import {referenceLookupNotes, unfinishedExplanation} from '../packet-result-presentation';
 
 type Basis = CheckItem['basis'][number];
 
@@ -123,6 +123,8 @@ function SourceCard({entry, index, report, tableSource, technicalAccess, localNo
       <h4 className="font-medium text-foreground">{entry.sourceLabels[index]}</h4>
       {location && <span>{location}</span>}
       {links.map(({url, label}, n) => <a key={`${url}:${n}`} href={url} title={label} className="text-primary underline">打开原文{links.length > 1 ? `（${n + 1}）` : ''}</a>)}
+      {basis.reference_lookup?.review_entry && <a className="text-primary underline"
+        href={basis.reference_lookup.review_entry.href}>{basis.reference_lookup.review_entry.label}</a>}
     </div>
     {!isLayeredReport(report) && basis.role === 'local_rule_original' && ['verified', '已核对依据'].includes(status || '') &&
       <p className="text-xs text-muted-foreground">{isSkillRule(basis, report) ? '技能规则' : '本院规则'}引文：引文已核对</p>}
@@ -223,14 +225,14 @@ function DetailBody({entry, report, sourceIndex, selectedSource, tableSource, ex
     /，(?:请(?:打开原文|结合原文)核对|判断标准请自行核对)。$|。$/, '',
   )).join('，') + '，请对照原文核对。' : messages[0];
   const reasonInFindings = category === 'issue' || category === 'manual_required';
-  const lookupNote = referenceLookupNote(item, report);
+  const lookupNotes = referenceLookupNotes(item, report);
   return <div className="space-y-3 break-words rounded-md border border-faint p-3 text-sm">
     <div><h4 className="font-semibold">{entry.object.name} · {entry.aspect.label}</h4>
       <p className="text-xs text-muted-foreground">{entry.object.label}</p></div>
-    {lookupNote && <p className="text-warning-fg" role="note">
+    {lookupNotes.map(lookupNote => <p key={lookupNote.id} className="text-warning-fg" role="note">
       {lookupNote.notice}
       {lookupNote.entry && <> <a className="text-primary underline" href={lookupNote.entry.href} target="_blank" rel="noreferrer">{lookupNote.entry.label}</a></>}
-    </p>}
+    </p>)}
     {explanation ? <div className="space-y-1">
       {causeShownAbove ? <p>未完成</p> : <>
         {report.table_review_contract && <p className="font-medium">{explanation.title}</p>}

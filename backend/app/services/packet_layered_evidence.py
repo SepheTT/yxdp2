@@ -136,7 +136,8 @@ def evidence(acc, raw, oid, cid, request):
                     rejected.append(dict(code='source_range_not_sent', ref=number, role=role))
                     continue
                 error = authorize_source(source, ref, registry=acc.registry, run_id=acc.run_id,
-                    context=acc.item_input.context, conn=acc.item_input.conn, delivery=acc.item_input.delivery)
+                    context=acc.item_input.context, conn=acc.item_input.conn, delivery=acc.item_input.delivery,
+                    require_package_pin=(material.get('reference_lookup') or {}).get('provider') == 'package')
                 if error:
                     rejected.append(dict(code=error, ref=number, role=role))
                     continue

@@ -30,9 +30,11 @@ export type CalculationEmptyScope = {
 export type CalculationProjection = {objects:CalculationObject[]; empty_scope?:CalculationEmptyScope | null};
 
 /** Where a per-object standard came from: the declared package's own title, section and match level. */
-export type ReferenceLookupMeta = {id?: string; adapter: string; section: string; title: string; level_text?: string; provider?: string};
+type ReferenceReviewEntry = {label: string; href: string};
+export type ReferenceLookupMeta = {id?: string; adapter: string; section: string; title: string; level_text?: string; provider?: string;
+  review_entry?: ReferenceReviewEntry};
 export type ReferenceLookupCoverage = {id: string; adapter: string; check_ids?: string[]; sections: string[];
-  identities: {object_ids: string[]; state: 'found' | 'unavailable'; sections_missing: string[]; notice: string; review_entry?: {label: string; href: string} | null}[]};
+  identities: {object_ids: string[]; state: 'found' | 'unavailable'; sections_missing: string[]; notice: string; review_entry?: ReferenceReviewEntry | null}[]};
 export type CheckItem = {
   object_id: string; check_id: string; object_name: string; object_source_role?: string; check_label: string;
   conclusion_code: 'issue' | 'no_concern' | 'manual_required' | 'not_checked' | 'not_applicable' | 'out_of_scope';

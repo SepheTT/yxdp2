@@ -502,8 +502,15 @@ def errors(state, key, files, valid=None, *, result_labels=None):
                     'standards', f'“{label}”选择了组合使用，请至少选择两种办法，或选两份不同资料。')
             if 'package' in parts:
                 choice = s.get('package') or {}
-                need(choice.get('adapter') in package_adapters() and choice.get('sections'), 'standards',
-                     f'请为“{label}”选择要查的数据包和章节。')
+                from app.services import reference_lookup
+                if choice.get('adapter') not in package_adapters() or not choice.get('sections'):
+                    need(False, 'standards', f'请为“{label}”选择要查的数据包和章节。')
+                else:
+                    owner = reference_lookup.adapter(choice['adapter'])
+                    try:
+                        reference_lookup.validate_sections(reference_lookup.declaration_description(owner), choice['sections'])
+                    except ValueError as exc:
+                        need(False, 'standards', f'“{label}”的数据包配置无效。{exc}。')
             if 'reference' in parts:
                 need(s['file_ids'] and all(files.get(fid) for fid in s['file_ids']), 'standards', f'请为“{label}”选择可用的具体资料。')
                 need(len(set(s['file_ids'])) == len(s['file_ids']), 'standards', f'“{label}”重复选择了同一份资料，请改选或删除。')

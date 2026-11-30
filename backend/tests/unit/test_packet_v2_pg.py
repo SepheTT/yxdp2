@@ -1,10 +1,13 @@
 """Actual HIS/API/packet ledger/rebuild in a private PG schema, no model network."""
 from tests.support import test_env  # noqa: F401
 from copy import deepcopy
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 import json
+import os
 import unittest
 
 from tests.support.packet_v2 import version, ROUTE, CAPACITY
@@ -161,6 +164,89 @@ class PacketV2PG(unittest.TestCase):
             self.assertFalse(requested['cancelled'])
             with self.assertRaisesRegex(InterruptedError, 'cancelled'):
                 check_stop(host, run_id)
+
+    def test_reference_package_partial_delivery_and_same_version_replay(self):
+        from tests.support.packet_v2 import LOC
+        from tests.unit.test_reference_data_tools import label_package
+
+        self.set_rows(1, fields={'name': '合成药片'})
+        self.content['tool_runtime_tools'] = ['read_drug_label']
+        preparation = self.content['skill_config']['material_plan']['fact_preparation']
+        preparation['reference_lookups'] = [dict(id='lookup-1', adapter='drug-label', matching_policy='exact/v1',
+            field_bindings={'name': 'name'}, sections=['适应症', '用法用量', '禁忌'], check_ids=['c1'],
+            standalone_check_ids=['c1'], source_locator=LOC)]
+        self.create_version()
+        capacity = deepcopy(CAPACITY)
+        capacity.update(accepted_input_tokens=98304, effective_input_tokens=98304)
+        capacity['packet_v2'].update(context_window_tokens=131072, engineering_input_cap=98304)
+        self.enterContext(patch('app.services.llm_registry_service.resolve_provider_for_model_name',
+            return_value=SimpleNamespace(**ROUTE, model_capacity=capacity)))
+        requests = []
+        reply = self.model
+
+        def response(messages, tools, **kwargs):
+            result = reply(messages, tools, **kwargs)
+            body = json.loads(messages[1]['content'])
+            requests.append(body)
+            standard = next(m for m in body['materials'] if m['kind'] == 'reference')
+            rows = json.loads(result['content'])['items']
+            item = next(r for r in rows if r['check_id'] == 'c1')
+            item['label'] = 'issue'
+            item['basis'].append(dict(ref=standard['ref'], role='reference_original', quote=standard['text']))
+            return dict(result, content=json.dumps({'items': rows}, ensure_ascii=False))
+
+        self.model = response
+        with TemporaryDirectory() as first, TemporaryDirectory() as second:
+            initial = label_package(Path(first), dose_text='原' * 5000)
+            replacement = label_package(Path(second), dose_text='修改后的合成原文')
+            with patch.dict(os.environ, {'LABEL_LIBRARY_PACKAGE': str(initial), 'CHECK_RUNNER_LABEL_PACKAGE': ''}):
+                parent, report, _ = self.exercise()
+            run_id = parent['run_id']
+            checks = {c['check_id']: c for t in requests[0]['targets'] for c in t['checks']}
+            self.assertEqual(checks['c1']['reference_gaps'][0]['sections_missing'], ['用法用量', '禁忌'])
+            self.assertNotIn('reference_gaps', checks['c2'])
+            self.assertEqual(report['items'][0]['adoption_status'], 'adopted')
+
+            with patch.dict(os.environ, {'LABEL_LIBRARY_PACKAGE': str(replacement), 'CHECK_RUNNER_LABEL_PACKAGE': ''}):
+                detail = self.http.get('/api/v1/skill-editor/previews/' + run_id)
+                self.assertEqual(detail.status_code, 200, detail.text)
+                self.assertEqual(detail.json()['output_object']['items'][0]['adoption_status'], 'adopted')
+                self.assertTrue(detail.json()['output_object']['preparation_coverage']['reference_lookups'])
+                with self.connection() as conn, patch.object(tasks._EXECUTOR, 'submit', side_effect=lambda fn, *a: fn(*a)):
+                    packets.continue_parent(conn, run_id, user_id=self.owner)
+                with self.connection() as conn:
+                    current = conn.execute('SELECT output_object_json FROM general_runs WHERE run_id=%s', (run_id,)).fetchone()
+                rebuilt = json.loads(current['output_object_json'])
+                validate_saved(rebuilt)
+                items = {i['check_id']: i for i in rebuilt['items']}
+                self.assertEqual(items['c1']['adoption_status'], 'rejected')
+                self.assertEqual(items['c1']['conclusion_code'], 'not_checked')
+                self.assertEqual(items['c2']['adoption_status'], 'adopted')
+            self.assertEqual(len(requests), 1)
+
+    def test_old_invalid_reference_declaration_does_not_block_other_checks_at_launch(self):
+        from tests.support.packet_v2 import LOC
+
+        self.set_rows(1, fields={'name': '合成药片'})
+        self.content['tool_runtime_tools'] = ['read_drug_label']
+        preparation = self.content['skill_config']['material_plan']['fact_preparation']
+        declaration = dict(id='lookup-1', adapter='drug-label', matching_policy='exact/v1',
+            field_bindings={'name': 'name'}, sections=['用法用量'], check_ids=['c1'],
+            standalone_check_ids=[], source_locator=LOC)
+        preparation['reference_lookups'] = [declaration]
+        self.create_version()
+        declaration.update(field_bindings={'route': 'name'}, sections=['不存在的章节'])
+        with self.connection() as conn:
+            conn.execute('UPDATE skill_versions SET skill_config_json=%s WHERE skill_version_id=%s',
+                         (json.dumps(self.content['skill_config']), self.version_id))
+        with patch.dict(os.environ, {'LABEL_LIBRARY_PACKAGE': '', 'CHECK_RUNNER_LABEL_PACKAGE': ''}):
+            _, report, _ = self.exercise()
+        items = {i['check_id']: i for i in report['items']}
+        self.assertEqual(items['c1']['conclusion_code'], 'not_checked')
+        self.assertEqual(items['c2']['adoption_status'], 'adopted')
+        note = report['preparation_coverage']['reference_lookups'][0]['identities'][0]
+        self.assertEqual(note['reasons'], ['reference_lookup_declaration_invalid'])
+        self.assertEqual([cid for call in self.requests for _, cid in call], ['c2', 'c3'])
 
     def test_studio_preview_continue_checks_catalog_for_member_owner(self):
         from fastapi import HTTPException

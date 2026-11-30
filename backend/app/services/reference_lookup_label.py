@@ -10,7 +10,6 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from app.services import reference_lookup
-from app.services.check_items_contract import digest
 
 KEY = 'drug-label'
 PARAMETERS = ('name', 'route', 'spec', 'approval_number')
@@ -29,15 +28,20 @@ REASONS = (
 
 class LabelAdapter:
     key = KEY
+    lookup_without_package = True
 
     def describe(self):
-        from app.services import label_library
-        package = label_library.load()
+        from app.services.tool_runtime.reference_data_tools import label_package
+        package, _ = label_package()
+        return dict(self.declaration(), package_version=package.version if package else None)
+
+    def declaration(self):
+        from app.services.tool_runtime.reference_data_tools import MAX_SECTIONS
         return dict(label='说明书数据包', mode_label='按药名查说明书数据包',
                     parameters=[dict(key='name', label='药名', required=True),
                                 dict(key='route', label='给药途径'), dict(key='spec', label='规格'),
                                 dict(key='approval_number', label='批准文号')],
-                    sections=_section_vocabulary(), package_version=package.version if package else None)
+                    sections=_section_vocabulary(), max_sections=MAX_SECTIONS)
 
     def available(self, conn=None, actor=None):
         from app.services.tool_runtime.reference_data_tools import label_package
@@ -45,12 +49,11 @@ class LabelAdapter:
         return package is not None and not reasons
 
     def identity(self):
-        from app.services.tool_runtime.reference_data_tools import label_package
+        from app.services.tool_runtime.reference_data_tools import label_package, package_identity
         package, reasons = label_package()
         if package is None or reasons:
             raise ValueError((reasons or ['label_package_unavailable'])[0])
-        return dict(package_version=package.version, sqlite_sha256=package.sqlite_sha256,
-                    manifest_hash=digest(json.loads(package._cache_key[1])))
+        return package_identity(package)
 
     def bindings_for(self, source_id):
         asset = json.loads((Path(__file__).resolve().parents[1] / 'assets'
@@ -76,15 +79,28 @@ class LabelAdapter:
     def review_entry(self, values):
         return dict(label='去说明书库核对', href='/library?' + urlencode(dict(label_action='search', q=values.get('name', ''))))
 
+    def gap_notice(self, reasons, missing, incomplete):
+        detail = []
+        if incomplete:
+            detail.append('章节未完整送达：' + '、'.join(incomplete) + '。')
+        if absent := [section for section in missing if section not in incomplete]:
+            detail.append('未取得章节：' + '、'.join(absent) + '。')
+        detail.extend(text for code, text in REASONS if code in reasons and code != 'section_heading_missing')
+        if not any('不能据此' in text for text in detail):
+            detail.append('不能据此认定说明书没有相关规定。')
+        detail.append('章节缺口不能作为判定该方面正常的依据，未核对的内容需人工核对。')
+        return ''.join(detail)
+
     def receipt_current(self, receipt):
         # Receipts are minted on the existing label channels and checked there.
         return False
 
     def lookup(self, ctx, values, sections):
+        from app.services.label_library import section_aliases
         from app.services.tool_runtime.reference_data_tools import label_sections
         ctx.checkpoint()
         answer = label_sections(dict(values, sections=list(sections)), ctx.registry,
-                                conn=ctx.conn, run_id=ctx.run_id, actor=ctx.user_id)
+                                conn=ctx.conn, run_id=ctx.run_id, actor=ctx.user_id, bind_package=True)
         reasons = [r for r in answer.get('reason_codes', []) if r != 'label_catalog_scope_unavailable']
         windows, dropped = [], False
         for hit in answer.get('results', []):
@@ -92,20 +108,24 @@ class LabelAdapter:
             if hit.get('provider') == 'package' and (level in NOT_STANDARD_LEVELS or hit.get('variant_level')):
                 dropped = True
                 continue
-            windows.append(dict(source_ref=hit['source_ref'], text=hit['content'], section=hit['section_name'],
-                title=hit.get('title') or hit.get('doc_title') or '', level_text=hit.get('match_level') or '本院已确认说明书',
+            section = next((s for s in sections if hit['section_name'] in section_aliases(s)), hit['section_name'])
+            window = dict(source_ref=hit['source_ref'], text=hit['content'], section=section,
+                title=hit.get('title') or '本院说明书', level_text=hit.get('match_level') or '本院已确认说明书',
                 provider=hit.get('provider') or 'hospital',
-                complete=not hit.get('truncated') and hit.get('section_complete', True) is not False))
+                complete=not hit.get('truncated') and hit.get('section_complete', True) is not False)
+            if window['provider'] == 'hospital':
+                candidate = next((c for c in (answer.get('selection') or {}).get('candidates', [])
+                                  if c.get('doc_id') == hit.get('doc_id')), {})
+                if file_id := (candidate.get('source_snapshot') or {}).get('source_file_id'):
+                    window['review_entry'] = dict(label='查看本院说明书原文',
+                        href='/library?' + urlencode(dict(file_id=file_id, reference_source='1')))
+            windows.append(window)
         if dropped and not windows:
             reasons.append('not_same_product')
         if not windows and not reasons:
             reasons.append('no_drug_label')
-        selection = dict(answer.get('selection') or {})
-        found = dict(windows=windows, reasons=reasons, selection=selection,
-                     notice=self.reason_text(reasons) if not windows else '')
-        if not windows:
-            found['review_entry'] = self.review_entry(values)
-        return found
+        return dict(windows=windows, reasons=reasons, package=answer.get('package_pin'),
+                    notice=self.reason_text(reasons) if not windows else '')
 
 
 def _section_vocabulary():
