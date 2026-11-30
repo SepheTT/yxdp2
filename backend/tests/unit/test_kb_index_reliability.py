@@ -10,7 +10,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.retrieval.pg_fts import upsert_retrieval_chunks  # noqa: E402
 from app.retrieval.pg_qdrant_stack import index_kb_chunks  # noqa: E402
-from app.retrieval.vector_qdrant import _upsert_qdrant_points, count_qdrant_points_by_doc  # noqa: E402
+from app.retrieval.vector_qdrant import (  # noqa: E402
+    _upsert_qdrant_points,
+    count_qdrant_points_by_doc,
+    scroll_qdrant_chunk_identities_by_run,
+)
 
 
 _CHUNKS = [
@@ -147,6 +151,53 @@ class KBIndexReliabilityTests(unittest.TestCase):
 
         self.assertEqual(_upsert_qdrant_points("http://qdrant", "chunks", _CHUNKS, raise_on_error=True), 2)
         mock_request.assert_called_once()
+
+
+@patch(
+    "app.retrieval.vector_qdrant.get_settings",
+    return_value=SimpleNamespace(
+        vector_backend="qdrant", qdrant_url="http://qdrant", qdrant_collection="chunks"
+    ),
+)
+class QdrantRunScrollTests(unittest.TestCase):
+    @patch(
+        "app.retrieval.vector_qdrant._qdrant_request",
+        return_value=(404, {"status": {"error": "Not found: Collection `chunks` doesn't exist!"}, "time": 0.005}),
+    )
+    def test_missing_collection_on_first_page_is_empty(self, mock_request, _mock_settings) -> None:
+        self.assertEqual(scroll_qdrant_chunk_identities_by_run("run-1"), [])
+        mock_request.assert_called_once()
+        self.assertNotIn("offset", mock_request.call_args.args[2])
+
+    @patch("app.retrieval.vector_qdrant._qdrant_request")
+    def test_other_first_page_404_is_an_error(self, mock_request, _mock_settings) -> None:
+        bodies = (
+            {},
+            {"raw": "<html>route not found</html>"},
+            {"status": {"error": "Not found: Collection `other` doesn't exist!"}},
+            {"status": {"error": "Not found: Point with id 1 does not exists!"}},
+        )
+        for body in bodies:
+            with self.subTest(body=body):
+                mock_request.reset_mock()
+                mock_request.return_value = (404, body)
+                with self.assertRaisesRegex(RuntimeError, "Qdrant scroll failed: status=404"):
+                    scroll_qdrant_chunk_identities_by_run("run-1")
+
+    @patch("app.retrieval.vector_qdrant._qdrant_request")
+    def test_missing_collection_on_later_page_is_an_error(self, mock_request, _mock_settings) -> None:
+        for payload in ({"chunk_id": "chunk-1"}, {}):
+            with self.subTest(payload=payload):
+                mock_request.reset_mock()
+                mock_request.side_effect = [
+                    (200, {"result": {"points": [{"id": 1, "payload": payload}], "next_page_offset": 2}}),
+                    (404, {"status": {"error": "Not found: Collection `chunks` doesn't exist!"}}),
+                ]
+
+                with self.assertRaisesRegex(RuntimeError, "Qdrant scroll failed: status=404"):
+                    scroll_qdrant_chunk_identities_by_run("run-1")
+                self.assertEqual(mock_request.call_count, 2)
+                self.assertEqual(mock_request.call_args.args[2]["offset"], 2)
 
 
 if __name__ == "__main__":
