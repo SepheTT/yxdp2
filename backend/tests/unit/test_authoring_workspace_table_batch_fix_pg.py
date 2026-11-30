@@ -106,6 +106,92 @@ class TableBatchReviewFixesPG(base.TableBatchWorkspacePG):
         self.assertTrue(items and all(item['status'] == 'unavailable' for item in items))
         self.assertEqual(self.client().get(f'/api/v1/general-authoring/forms/{root}').status_code, 200)
 
+    def every_run_route(self):
+        """Mechanically: every GET route of the application whose path names one run."""
+        from fastapi import FastAPI
+        from fastapi.routing import APIRoute
+        from fastapi.testclient import TestClient
+        from app.api.deps import get_current_user, get_db
+        from app.main import app as application
+        from app.schemas.auth import CurrentUser
+
+        app = FastAPI()
+        app.router.routes.extend(route for route in application.routes if isinstance(route, APIRoute))
+
+        def db():
+            with self.connection() as conn:
+                yield conn
+
+        # Included routes resolve overrides through the application they were included in.
+        saved = dict(application.dependency_overrides)
+        self.addCleanup(lambda: (application.dependency_overrides.clear(), application.dependency_overrides.update(saved)))
+        application.dependency_overrides[get_current_user] = lambda: CurrentUser(
+            self.user, 'member', 'Workspace contract', 'offline', 'standard')
+        application.dependency_overrides[get_db] = db
+        for module in ('general_tasks', 'skill_test', 'skill_runs'):
+            target = __import__(f'app.api.v1.{module}', fromlist=['get_settings'])
+            if hasattr(target, 'get_settings'):
+                self.enterContext(patch.object(target, 'get_settings', return_value=self.settings))
+        routes = sorted({route.path for route in app.routes if isinstance(route, APIRoute) and 'GET' in route.methods
+                         and ('{run_id}' in route.path or '{task_id}' in route.path)})
+        return TestClient(app), routes
+
+    def test_every_run_route_of_the_application_passes_the_read_gate(self):
+        """Neon closure2: no route that reads one run may serve a withdrawn step's result, and none may 500."""
+        import re
+        with self.connection() as conn:
+            root, request, run_id, step, _ = self.published_trial(conn)
+            self.confirm_table_summary(conn, run_id)
+            conn.execute("UPDATE skills SET status='archived', archived_at=now()::text WHERE skill_id=%s", (step['skill_id'],))
+            conn.commit()
+        client, routes = self.every_run_route()
+        self.assertGreater(len(routes), 30)
+        served, codes = [], {}
+        for route in routes:
+            path = route.replace('{run_id}', run_id).replace('{task_id}', run_id)
+            path = re.sub(r'\{item_index[^}]*\}', '0', path)
+            path = re.sub(r'\{[^}]+\}', 'x', path)
+            with self.subTest(route=route):
+                response = client.get(path)
+                self.assertNotEqual(response.status_code, 500, (route, response.text[:200]))
+                self.assertNotIn(REVIEW_TEXT, response.text)
+                self.assertNotIn('不合理', response.text)
+                codes[route] = response.status_code
+                if response.status_code == 200:
+                    served.append(route)
+        # Only the workspace's own checked projection still answers; it withholds every group.
+        self.assertEqual(served, ['/api/v1/skill-editor/previews/{run_id}'], codes)
+        # Trial diagnosis and saving an example read the raw run: they pass the same gate.
+        form = f'/api/v1/general-authoring/forms/{root}'
+        diagnosed = self.client().post(form + '/trial-diagnose', json={'run_id': run_id, 'kind': 'wrong', 'text': '为什么'})
+        self.assertIn(diagnosed.status_code, (403, 404, 409, 422), diagnosed.text[:200])
+        example = self.client().post(form + '/examples', json={'run_id': run_id, 'label': '例', 'input': {}})
+        self.assertIn(example.status_code, (403, 404, 409, 422), example.text[:200])
+        self.assertNotIn(REVIEW_TEXT, diagnosed.text + example.text)
+
+    def test_list_export_leaves_out_unreadable_runs_and_says_so(self):
+        with self.connection() as conn:
+            _, _, run_id, step, _ = self.published_trial(conn)
+            self.confirm_table_summary(conn, run_id)
+            run = conn.execute('SELECT skill_id FROM general_runs WHERE run_id=%s', (run_id,)).fetchone()
+            conn.execute("UPDATE skills SET status='archived', archived_at=now()::text WHERE skill_id=%s", (step['skill_id'],))
+            conn.commit()
+            from app.services import skill_run_router_service as router
+            data = None
+            try:
+                data = router.export_skill_runs(conn, skill_id=run['skill_id'], user_id=self.user, role='member', department=None)
+            except router.SkillRunRouteError as exc:
+                self.assertIn(exc.status_code, (404,))
+        if data is not None:
+            book = load_workbook(BytesIO(data), read_only=True)
+            try:
+                self.assertNotIn(REVIEW_TEXT, str([row for sheet in book for row in sheet.values]))
+            finally:
+                book.close()
+        response = self.client().get('/api/v1/skill-runs/export', params={'skill_id': run['skill_id']})
+        self.assertNotEqual(response.status_code, 500, response.text[:200])
+        self.assertNotIn(REVIEW_TEXT, response.text)
+
     def test_formal_run_with_calculation_columns_runs_without_freeze_drift(self):
         with self.connection() as conn:
             root = self.identified(conn)
@@ -226,6 +312,21 @@ class TableBatchReviewFixesPG(base.TableBatchWorkspacePG):
             self.assertEqual(workflow._table_settings(conn, ws), dict(policy=POLICY, grouping='group'))
             view = self.client().get(f'/api/v1/general-authoring/forms/{root}').json()['data']['workspace']['adapter_view']
             self.assertEqual(view['table_settings'], dict(policy=POLICY, grouping='group'))
+            # A reviewer with its own column contract runs with execution settings (the ledger summary branch).
+            marker = loads_json(conn.execute('SELECT inputs_json FROM general_runs WHERE run_id=%s', (new_run,)).fetchone()
+                                ['inputs_json'], {})['_table_review']
+            self.assertTrue(marker.get('batch_execution_settings'))
+            conn.execute("UPDATE skills SET status='archived', archived_at=now()::text WHERE skill_id=%s", (grouped['skill_id'],))
+            conn.commit()
+        # Its workspace projection still opens; withheld groups enter no count, completion reason or ledger total.
+        preview = self.client().get(f'/api/v1/skill-editor/previews/{new_run}')
+        self.assertEqual(preview.status_code, 200, preview.text[:300])
+        report = preview.json()['workspace_result']['report']
+        self.assertTrue(all(item['status'] == 'unavailable' for item in report['items']))
+        self.assertEqual(set(report['counts']) - {'total', 'unavailable'}, set())
+        self.assertNotIn('ledger_counts', report)
+        self.assertIn('统计暂不显示', report['coverage_notice'])
+        self.assertNotIn(REVIEW_TEXT, preview.text)
 
     def test_candidates_use_the_first_trial_graph_builder_for_input_shape(self):
         with self.connection() as conn:

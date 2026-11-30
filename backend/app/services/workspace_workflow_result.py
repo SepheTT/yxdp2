@@ -619,35 +619,22 @@ def _table_child_verified(conn, run_id, item, *, user_id):
     return bool(claim) and claim['node_id'] == materials.TABLE_NODE and claim['object_key'] == item['item_key']
 
 
-def withhold_unverified_table_items(conn, run_id, projection, *, user_id):
-    """Every reader of a workspace-bound table batch gets this projection: a group whose
-    reviewer child no longer verifies (revoked, archived, changed) is withheld, not shown."""
-    withheld = 0
-    for item in projection.get('items') or []:
-        if item.get('execution_status') != 'success' or _table_child_verified(conn, run_id, item, user_id=user_id):
-            continue
-        withheld += 1
-        counts = projection.setdefault('counts', {})
-        if item.get('status') in counts:
-            counts[item['status']] -= 1
-        counts['unavailable'] = counts.get('unavailable', 0) + 1
-        for key in ('result', 'tool_calls', 'deliveries', 'child_run', 'cell_refs', 'rows', 'coverage_flags'):
-            item.pop(key, None)
-        item.update(status='unavailable', execution_status='unavailable', result_unavailable=True,
-                    safe_reason=TABLE_UNAVAILABLE, retry_available=False)
-    return withheld
-
-
-def table_steps_unverified(conn, run_id, *, user_id):
-    """Whether any succeeded group's reviewer child no longer verifies, read straight from the ledger."""
+def unverified_item_keys(conn, run_id, *, user_id):
+    """Succeeded groups whose reviewer child no longer verifies, read straight from the ledger."""
+    keys = set()
     for row in ledger.items(conn, run_id):
         if row['status'] != 'success':
             continue
         saved = loads_json(row.get('result_json'), {}) or {}
         if not _table_child_verified(conn, run_id, dict(item_key=row['item_key'], child_run=saved.get('child_run')),
                                      user_id=user_id):
-            return True
-    return False
+            keys.add(row['item_key'])
+    return keys
+
+
+def table_steps_unverified(conn, run_id, *, user_id):
+    """Whether any succeeded group's reviewer child no longer verifies (the read gate's judgement)."""
+    return bool(unverified_item_keys(conn, run_id, user_id=user_id))
 
 
 def _table_report(conn, run, *, user_id):

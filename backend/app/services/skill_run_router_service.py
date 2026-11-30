@@ -1876,7 +1876,7 @@ def export_skill_runs(conn, *, skill_id, date_from=None, date_to=None, user_id, 
         FROM general_runs gr LEFT JOIN skill_versions sv USING (skill_id,skill_version_id)
         WHERE (gr.run_id = ANY(%s) OR gr.parent_run_id = ANY(%s)) AND gr.author_result_json IS NOT NULL
         ORDER BY gr.created_at""", (ids, ids))
-    runs = _batch_children_as_shown(conn, runs, user_id=user_id, role=role)
+    runs, skipped = _batch_children_shown(conn, runs, user_id=user_id, role=role)
     from app.services.workspace_material_binding import requires_result_readback
     from app.services.skill_result_view_service import ResultViewError, run_view
 
@@ -1886,6 +1886,7 @@ def export_skill_runs(conn, *, skill_id, date_from=None, date_to=None, user_id, 
             try:
                 view = run_view(conn, run['run_id'], user_id=user_id, role=role)
             except ResultViewError:
+                skipped += 1
                 continue
             if view.get('source') != 'author':
                 continue
@@ -1893,29 +1894,58 @@ def export_skill_runs(conn, *, skill_id, date_from=None, date_to=None, user_id, 
         filtered.append(run)
     runs = filtered
     if not runs:
-        raise SkillRunRouteError(404, 'no_author_results_to_export')
+        raise SkillRunRouteError(404, 'no_author_results_to_export' if not skipped else 'export_runs_not_readable')
     edits = {}
     for edit in fetch_all(conn, 'SELECT * FROM result_edits WHERE run_id = ANY(%s) ORDER BY revision', ([r['run_id'] for r in runs],)):
         edits.setdefault(edit['run_id'], []).append(edit)
-    return author_runs_workbook(runs, edits, role=role)
+    data = author_runs_workbook(runs, edits, role=role)
+    return _with_skipped_note(data, skipped) if skipped else data
+
+
+def _with_skipped_note(data, skipped):
+    """Say in the file itself which runs were left out and why."""
+    from io import BytesIO
+    from openpyxl import load_workbook
+    from app.services.workspace_material_binding import WORKSPACE_STEP_UNAVAILABLE
+
+    book = load_workbook(BytesIO(data))
+    sheet = book.create_sheet('未导出说明')
+    sheet.append(['未导出的运行数', '原因'])
+    sheet.append([skipped, '这些运行的结果当前不可读取（例如：' + WORKSPACE_STEP_UNAVAILABLE + '）'])
+    out = BytesIO()
+    book.save(out)
+    return out.getvalue()
 
 
 def _batch_children_as_shown(conn, runs, *, user_id, role) -> list[dict]:
+    return _batch_children_shown(conn, runs, user_id=user_id, role=role)[0]
+
+
+def _batch_children_shown(conn, runs, *, user_id, role):
     """A batch's objects leave only as its own result table shows them: the same identity checks and the
     record access of this reader now. An object the reader can no longer open stays a row without content."""
     from app.services.skill_result_view_service import batch_rows
-    shown = {}
+    from app.services.skill_result_view_service import ResultViewError
+    shown, refused = {}, set()
     for parent in dict.fromkeys(r['parent_run_id'] for r in runs if r['parent_run_id']):
-        rows, _ = batch_rows(conn, parent, user_id=user_id, role=role)
+        try:
+            rows, _ = batch_rows(conn, parent, user_id=user_id, role=role)
+        except ResultViewError:
+            # The batch's own read gate refuses it now (for example a step skill was withdrawn).
+            refused.add(parent)
+            continue
         shown.update({row['child_run_id']: row for row in rows if row['child_run_id']})
-    kept = []
+    kept, skipped = [], 0
     for run in runs:
         if not run['parent_run_id']:
             kept.append(run)
+            continue
+        if run['parent_run_id'] in refused:
+            skipped += 1
             continue
         row = shown.get(run['run_id'])
         if row is None:
             continue  # a run under this parent that is not one of its objects
         kept.append(dict(run, object_label=row['label'], result_completion=row.get('result_completion'), reader_view=row.get('view'),
             **({} if row['view'] else dict(hidden_reasons=row.get('reasons') or []))))
-    return kept
+    return kept, skipped
