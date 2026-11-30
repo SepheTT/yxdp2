@@ -229,7 +229,7 @@ function DetailBody({entry, report, sourceIndex, selectedSource, tableSource, ex
   return <div className="space-y-3 break-words rounded-md border border-faint p-3 text-sm">
     <div><h4 className="font-semibold">{entry.object.name} · {entry.aspect.label}</h4>
       <p className="text-xs text-muted-foreground">{entry.object.label}</p></div>
-    {entry.referenceNotes.map(lookupNote => <p key={lookupNote.id} className="text-warning-fg" role="note">
+    {entry.referenceNotes.filter(note => explanation?.reason !== `未判断：${note.notice}`).map(lookupNote => <p key={lookupNote.id} className="text-warning-fg" role="note">
       {lookupNote.notice}
       {lookupNote.entry && <> <a className="text-primary underline" href={lookupNote.entry.href} target="_blank" rel="noreferrer">{lookupNote.entry.label}</a></>}
     </p>)}

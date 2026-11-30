@@ -808,6 +808,21 @@ test('package standards show their entry and section, and an unavailable lookup 
   assert.ok(detail().getByText('这一项只用数据包里查到的原文作标准，这次没有查到可用的条目，所以没有判断。'));
 });
 
+test('an unsupported record type tells the author to change the standard for that item', () => {
+  const reason = '所选记录不能按名称查这个数据包';
+  const recommendation = '请在“标准从哪来”中更改这个方面的标准来源。';
+  const blocked = {...item(2, 'not_checked'), conclusion:'未判断', reason, recommendation,
+    gap_reasons:['reference_lookup_unbound'], basis:[]};
+  const report = {...value([blocked]), preparation_coverage:{reference_lookups:[{id:'l', adapter:'synthetic-package',
+    check_ids:['check-a'], sections:['标准'], identities:[{object_ids:['object-2'],
+      state:'unavailable' as const, sections_missing:['标准'], notice:reason}]}]}};
+  render(<CheckItemsReport report={report}/>);
+  pick(/记录2/);
+  assert.ok(detail().getByText(`未判断：${reason}`));
+  assert.ok(detail().getByText(recommendation));
+  assert.equal(detail().getAllByText(/所选记录不能按名称查这个数据包/).length, 1);
+});
+
 test('a partially delivered lookup shows each missing section and its review link on the matching item', () => {
   const report = {...value([item(1, 'issue'), item(2, 'issue')]), preparation_coverage:{reference_lookups:[{
     id:'l', adapter:'drug-label', check_ids:['check-a'], sections:['适应症', '用法用量', '禁忌'], identities:[{

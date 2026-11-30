@@ -473,19 +473,25 @@ def host_item(snapshot, key, proof):
 
 
 def missing_item(snapshot, key, reason):
+    from app.services import reference_lookup
+    unbound = reason == reference_lookup.UNBOUND
     item = dict(object_id=key[0], check_id=key[1], conclusion_code='not_checked', conclusion='未完成',
-        reason=('预算到限，未完成' if reason in ('cumulative_input_cap', 'total_token_cap', 'budget_exhausted') else
+        reason=(reference_lookup.UNBOUND_NOTICE if unbound else
+            '预算到限，未完成' if reason in ('cumulative_input_cap', 'total_token_cap', 'budget_exhausted') else
             '必需材料超出本次容量，未完成' if reason in ('packet_single_object_capacity_blocked', 'input_cap') else
             '计算所需原文字段不完整，待核对' if reason == 'packet_fixed_calculation_incomplete' else
             '没有取得可作标准的参考原文，未判断' if reason == 'reference_lookup_unavailable' else
             '资料无法在本次限额内完整发出，未完成' if reason == 'packet_fixed_preflight_capacity' else
             '已达到累计输入或调用次数上限，未完成' if reason == 'packet_fixed_attempt_capacity' else
             '所需材料尚未准备完成，未完成' if reason == 'material_preparation_incomplete' or reason.startswith('narrative_') else reason),
-        recommendation='', raw_answer=None, normalized_label=None, adoption_status='not_adopted',
+        recommendation=reference_lookup.UNBOUND_ADVICE if unbound else '',
+        raw_answer=None, normalized_label=None, adoption_status='not_adopted',
         execution_status='uncompleted', evidence_warnings=[], hard_failures=[], format_errors=[], basis=[],
         execution_errors=[reason], input_failures=[],
         rejected_citations=[], unverified_mentions=[], basis_status=dict(object_original='not_found', reference_original='not_found'), gap_reasons=[reason], review_reasons=[reason],
         evidence_floor_verdict='未完成', origin='host_missing', clinical_review_status='pending_pharmacist_review', clinical_result=None)
+    if unbound:
+        item['conclusion'] = '未判断'
     item.update(provenance(snapshot['packet_v2'], key[1], [], completed=False))
     return item, finding(item)
 

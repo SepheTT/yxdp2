@@ -20,8 +20,12 @@ from urllib.parse import parse_qs, urlparse
 from app.services.check_items_contract import ItemIdentityError, digest
 
 POLICY = 'exact/v1'
+UNBOUND_POLICY = 'source_unbound/v1'
 CHANNEL = 'reference_package'
 UNAVAILABLE = 'reference_lookup_unavailable'
+UNBOUND = 'reference_lookup_unbound'
+UNBOUND_NOTICE = '所选记录不能按名称查这个数据包'
+UNBOUND_ADVICE = '请在“标准从哪来”中更改这个方面的标准来源。'
 GAP_REQUEST_VERSION = 'reference-lookup-gaps/v1'
 _ADAPTERS = {}
 
@@ -94,6 +98,7 @@ def normalized(fields, bindings, required):
 def required_tools(declarations):
     """Host tools the declared adapters read through (frozen into the version)."""
     return list(dict.fromkeys(tool for declared in declarations
+                              if declared['matching_policy'] != UNBOUND_POLICY
                               for tool in adapter(declared['adapter']).required_tools()))
 
 
@@ -242,6 +247,14 @@ def prepare(host, frozen, snapshot, rows_by_id, authority):
         entry = dict(id=declared['id'], adapter=declared['adapter'], sections=list(declared['sections']),
                      check_ids=list(declared['check_ids']), identities=[])
         coverage.append(entry)
+        if declared['matching_policy'] == UNBOUND_POLICY:
+            entry['identities'].append(dict(object_ids=list(snapshot['object_ids']), state='unavailable',
+                sections_delivered=[], sections_missing=list(declared['sections']), sections_incomplete=[],
+                reasons=[UNBOUND], notice=UNBOUND_NOTICE))
+            pair_gaps.extend(dict(pair=[oid, cid], code=UNBOUND, lookup_id=declared['id'],
+                                  reasons=[UNBOUND], notice=UNBOUND_NOTICE)
+                             for oid in snapshot['object_ids'] for cid in declared['check_ids'])
+            continue
         owner = None
         invalid = False
         try:

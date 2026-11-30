@@ -689,6 +689,7 @@ UNFINISHED_REASONS = dict(
     material_preparation_incomplete='所需材料尚未整理完成',
     packet_fixed_calculation_incomplete='计算所需的原文字段不完整',
     reference_lookup_unavailable='没有取得可作标准的参考原文',
+    reference_lookup_unbound='所选记录不能按名称查这个数据包',
     packet_fixed_preflight_capacity='本次资料无法在计算检查限额内完整发出',
     packet_fixed_attempt_capacity='本次检查已达到累计输入或调用次数上限',
     result_not_submitted='尚未收到这项检查的结果',
