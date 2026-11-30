@@ -522,6 +522,9 @@ def read_result(conn, run, binding, material, *, user_id):
     elif loads_json(row['inputs_json'], {}).get('_batch_check'):
         from app.services.batch_check_service import summary
         report = summary(conn, run['run_id'], user_id=user_id)
+        if run.get('run_purpose') == 'studio_eval':
+            from app.services.batch_report_service import supports_formal_report
+            report['supports_formal_report'] = supports_formal_report(conn, run, 'encounter_batch_v1')
     else:
         report = None
     return dict(output=json.dumps(report, ensure_ascii=False, default=str) if report else None,

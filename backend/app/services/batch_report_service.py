@@ -196,14 +196,18 @@ def _parent(conn, run_id, *, user_id, role, generate=False):
     profile = 'user_table_review/v1' if marker.get('_table_review') else 'encounter_batch_v1' if marker.get('_batch_check') else None
     if not profile:
         raise ResultViewError('batch_report_not_batch', 409)
-    child_id = _frozen_child_versions(conn, run_id).get(profile)
+    return row, _report_schema(conn, row, profile), profile
+
+
+def _report_schema(conn, row, profile):
+    child_id = _frozen_child_versions(conn, row['run_id']).get(profile)
     version = fetch_one(conn, 'SELECT output_schema_json FROM skill_versions WHERE skill_version_id=%s', (child_id,)) if child_id else None
     schema = loads_json((version or {}).get('output_schema_json'), {}) or {}
     snapshot = loads_json(row.get('skill_version_snapshot_json'), {}) or {}
     if snapshot.get('batch_report') is not None:
         schema = {**schema, 'batch_report': snapshot['batch_report'],
                   '_child_has_custom_batch_report': bool(_custom_requirement(schema))}
-    return row, schema, profile
+    return schema
 
 
 def _custom_requirement(schema):
@@ -231,6 +235,10 @@ def _report_kind(schema, profile):
             and not (_custom_requirement(schema) or schema.get('_child_has_custom_batch_report'))):
         return 'check_items'
     return None
+
+
+def supports_formal_report(conn, row, profile):
+    return _report_kind(_report_schema(conn, row, profile), profile) is not None
 
 
 def _terminal(row):
@@ -418,6 +426,10 @@ def ensure_batch_report(run_id):
         log.exception('batch report trigger skipped/failed: %s', run_id)
 
 
+def _report_model_context(run_id):
+    return dict(source_kind='general_run', source_id=run_id, run_id=run_id, general_run_id=run_id, purpose='batch_report')
+
+
 def generate_document(run_id, data, requirement, *, limit_hits=None):
     """Only run_python is exposed. All process/container operations belong to the shared adapter."""
     from app.core.config import get_settings
@@ -449,7 +461,7 @@ def generate_document(run_id, data, requirement, *, limit_hits=None):
                     _report_hit(limit_hits, run_id, 'time_cap', 'seconds', 900, 'seconds')
                     raise TimeoutError('report_deadline')
                 response = _call_llm_with_tools(messages, TOOLS, task_name='generate_report', max_tokens=8192, temperature=temperature,
-                    deadline=deadline, source_context={'run_id': run_id, 'purpose': 'batch_report'})
+                    deadline=deadline, source_context=_report_model_context(run_id))
                 model_name = response.get('model_name') or model_name
                 if response.get('finish_reason') == 'length':
                     _report_hit(limit_hits, run_id, 'output_cap', 'max_tokens', 8192, 'tokens')
@@ -665,7 +677,7 @@ def _check_items_sections(run_id, requirement, summary):
         dict(role='system', content='请只返回 JSON 对象，sections 数组每项为 title（作者要求中的逐字栏目名）和 aspects（要放在该栏的检查项整数编号）。不写结论、解释、数字或表格，统计由系统生成。'),
         dict(role='user', content=json.dumps(dict(requirement=requirement, aspects=names), ensure_ascii=False))],
         [], task_name='generate_report', max_tokens=2048, deadline=time.monotonic() + 180,
-        source_context={'run_id': run_id, 'purpose': 'batch_report'})
+        source_context=_report_model_context(run_id))
     try:
         data = json.loads(response.get('content') or '') if response.get('finish_reason') != 'length' else {}
         sections = data['sections']
@@ -854,7 +866,7 @@ def generate_decision_document(run_id, projection, requirement, *, limit_hits=No
         dict(role='system', content='你只写病历批量汇总的解释文字。正式统计表由宿主直接插入。不要输出表格、重新计算或修改数字；区分待人工判断与未完成。'),
         dict(role='user', content=requirement + '\n已核对统计：' + json.dumps(projection, ensure_ascii=False))],
         [], task_name='generate_report', max_tokens=4096, deadline=time.monotonic() + 180,
-        source_context={'run_id': run_id, 'purpose': 'batch_report'})
+        source_context=_report_model_context(run_id))
     if response.get('finish_reason') == 'length':
         _report_hit([] if limit_hits is None else limit_hits, run_id, 'output_cap', 'max_tokens', 4096, 'tokens')
         raise ValueError('report_output_truncated')

@@ -322,9 +322,11 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
 
   async function refreshRun(saved: AuthoringFormDraft, payload: WorkspaceRun, showRepeat = false) {
     const followUp = payload.purpose === "secondary" || payload.purpose === "repeat";
+    let runAccepted = false;
     setStartingRun(true);
     try {
       const response = await startAuthoringWorkspaceRun(saved.form_draft_id, payload);
+      runAccepted = true;
       const runId = response.headers.get("X-Run-Id") || undefined;
       if (!followUp || showRepeat) setHistoryRun(runId);
       setDraft(await getAuthoringForm(saved.form_draft_id));
@@ -338,6 +340,12 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
         setDraft(latest);
         if (payload.purpose === "initial" && latest.workspace?.attempts.some(
           attempt => attempt.request_key === payload.request_key && attempt.active)) setStep("result");
+        if (recordBatch && payload.purpose === "repeat" && followUpKey.current === payload
+            && !runAccepted && reason instanceof ApiRequestError && reason.status === 409
+            && reason.error_code === "workspace_revision_conflict" && latest.workspace
+            && !latest.workspace.attempts.some(attempt => attempt.request_key === payload.request_key)) {
+          followUpKey.current = undefined;
+        }
       }
       throw reason;
     } finally {

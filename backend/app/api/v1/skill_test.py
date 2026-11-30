@@ -270,7 +270,6 @@ def _cancel_saved_version_preview_run(
 
 
 def _trial_model_usage(conn, run_id: str) -> dict[str, int] | None:
-    # Separate report jobs used the run ID as their audit source ID.
     """Model tokens this trial and its child runs recorded in the call audit.
 
     Authoring help (diagnosis, drafting) is audited under other sources and is
@@ -286,9 +285,10 @@ def _trial_model_usage(conn, run_id: str) -> dict[str, int] | None:
         SELECT count(*) AS calls,
                coalesce(sum(prompt_tokens), 0) + coalesce(sum(completion_tokens), 0) AS tokens
         FROM llm_call_audit
-        WHERE run_id IN (SELECT run_id FROM tree)
-          AND (source_kind = 'general_run'
-               OR (source_kind = 'unknown' AND source_id = run_id AND task_name = 'generate_report'))
+        WHERE (run_id IN (SELECT run_id FROM tree)
+               AND (source_kind = 'general_run'
+                    OR (source_kind = 'unknown' AND source_id = run_id AND task_name = 'generate_report')))
+           OR (source_kind = 'general_run' AND run_id IS NULL AND source_id IN (SELECT run_id FROM tree))
         """,
         (run_id,),
     )

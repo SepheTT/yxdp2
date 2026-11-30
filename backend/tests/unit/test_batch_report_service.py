@@ -932,6 +932,50 @@ class BatchReportTests(unittest.TestCase):
         response = self.batch_report_client().post(f'/skill-runs/{self.parent}/batch-report/confirm')
         self.assertEqual(response.status_code, 409)
 
+    def test_exhausted_parent_budget_blocks_paid_reports_and_keeps_saved_results(self):
+        from tempfile import TemporaryDirectory
+        from tests.unit.test_general_task_model_route import _settings
+        from app.services.tool_loop_budget import ToolLoopBudgetExceeded
+
+        profile = self.set_check_items_version(requirement='按检查项汇总')
+        self.update("""UPDATE skill_versions SET output_schema_json=(output_schema_json::jsonb || %s::jsonb)::text
+            WHERE skill_version_id=%s""", (json.dumps({'table_input_policy': {'group_mode': 'row'}}), self.child_version))
+        self.update("""UPDATE general_runs SET options_json=%s, run_purpose='production_review' WHERE run_id=%s""",
+                    (json.dumps({'_runtime_input_pool': {'limits': {'C': 100}, 'estimated': 100,
+                                                        'actual': 100, 'attempts': 1}}), self.parent))
+        obj, report = self.table_check_report()
+        child = self.insert_check_items(profile, 0, obj=obj, report=report)
+        client = self.batch_report_client()
+        path = f'/skill-runs/{self.parent}'
+        before = client.get(path + '/result-view/items')
+        self.assertEqual(before.status_code, 200, before.text)
+        self.assertEqual(before.json()['data']['rows'][0]['child_run_id'], child)
+        self.assertEqual(client.post(path + '/batch-report').status_code, 200)
+
+        sandbox = unittest.mock.MagicMock()
+        sandbox.__enter__.return_value.execute_command.return_value = (0, '', '')
+        with TemporaryDirectory() as directory:
+            settings = _settings(directory)
+            settings.model_registry_enabled = 'false'
+            with patch('app.services.general_task_service.get_settings', return_value=settings), \
+                 patch('app.services.general_task_service.guarded_post',
+                       side_effect=AssertionError('model request reached transport')) as transport, \
+                 patch('app.services.sandbox_backend_adapter.create_sandbox_session', return_value=sandbox):
+                with self.subTest(report='custom_check_items'):
+                    reports.run_report(self.parent, self.enqueue.await_args.args[1])
+                    self.assertEqual(self.get()['failure_code'], 'custom_sections_failed')
+                    transport.assert_not_called()
+                for name, generate, payload in (('author', reports.generate_document, b'fixture'),
+                                                ('decision', reports.generate_decision_document, {})):
+                    with self.subTest(report=name):
+                        with self.assertRaisesRegex(ToolLoopBudgetExceeded, 'cumulative_input_cap'):
+                            generate(self.parent, payload, '按结果汇总')
+                        transport.assert_not_called()
+
+        after = client.get(path + '/result-view/items')
+        self.assertEqual(after.status_code, 200, after.text)
+        self.assertEqual(after.json()['data']['rows'], before.json()['data']['rows'])
+
     def test_check_items_second_file_failure_does_not_publish_report(self):
         from app.services.batch_export_presentation import register_export
         profile = self.set_check_items_version()

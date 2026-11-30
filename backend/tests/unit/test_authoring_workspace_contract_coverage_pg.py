@@ -140,6 +140,20 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
             self.assertEqual(fetch_one(conn, 'SELECT status FROM batch_reports WHERE parent_run_id=%s', (saved.run,))['status'],
                              'not_supported')
 
+    def test_record_trial_advertises_only_supported_formal_reports(self):
+        with self.connection() as conn:
+            saved = self.freeze_workflow(conn, materials.RECORDS, CASES['fixed-workflow', materials.RECORDS]['02'])
+        client = self.client()
+        for schema, supported in (({}, False), ({'author_shape': {'kind': 'row'}}, True)):
+            with self.subTest(supported=supported), self.connection() as conn:
+                conn.execute('UPDATE skill_versions SET output_schema_json=%s WHERE skill_version_id=%s',
+                             (json.dumps(schema), saved.step['skill_version_id']))
+                conn.commit()
+                response = client.get(f'/api/v1/skill-editor/previews/{saved.run}')
+                self.assertEqual(response.status_code, 200, response.text)
+                report = response.json()['workspace_result']['report']
+                self.assertIs(report.get('supports_formal_report'), supported)
+
     def workflow_coverage(self, variant, facts):
         with self.connection() as conn:
             saved = self.freeze_workflow(conn, variant, facts, incomplete=True)

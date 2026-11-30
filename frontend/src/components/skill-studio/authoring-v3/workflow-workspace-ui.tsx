@@ -232,7 +232,7 @@ function Picker({ open, onClose, onSelect, draft, slot, action }: MaterialPicker
       `${records.length} 份病历`)} />;
 }
 
-type ResultPacket = { kind: "encounter_batch"; report: BatchSummary; complete: boolean }
+type ResultPacket = { kind: "encounter_batch"; report: BatchSummary & { supports_formal_report?: boolean }; complete: boolean }
   | { kind: "document_parts"; report: unknown; complete: boolean }
   | { kind: "step_chain"; report: unknown; complete: boolean };
 
@@ -249,6 +249,7 @@ function Result({ preview }: { preview: SavedVersionPreviewDetail }) {
   if (packet.kind === "step_chain") return preview.result_view
     ? <AuthorResult runId={preview.run_id} view={preview.result_view} readOnly />
     : <p>当前还没有可查看的结果。</p>;
+  const completion = packet.kind === "encounter_batch" ? packet.report.completion_counts : undefined;
   async function exportResult(format: "xlsx" | "docx") {
     setError("");
     try {
@@ -258,8 +259,8 @@ function Result({ preview }: { preview: SavedVersionPreviewDetail }) {
   }
   return <div className="space-y-3">
     {packet.kind === "document_parts" ? <DocumentSectionResult value={packet.report} /> : <>
-      <p>已选 {packet.report.counts.total} 份，完整 {packet.report.counts.success + packet.report.counts.not_applicable} 份，
-        部分完成 {packet.report.counts.partial} 份，未完成 {packet.report.counts.total - packet.report.counts.success - packet.report.counts.not_applicable - packet.report.counts.partial} 份。</p>
+      <p>已选 {completion?.total ?? packet.report.counts.total} 份{completion && <>，完整 {completion.completed} 份，覆盖待核对 {completion.coverage_unknown} 份，未完成 {completion.incomplete} 份
+        {completion.processing > 0 && <>，运行中 {completion.processing} 份</>}</>}。</p>
       <table className="w-full text-left text-sm">
         <caption className="mb-2 text-left font-medium">试跑汇总</caption>
         <thead className="border-b"><tr>
@@ -272,7 +273,7 @@ function Result({ preview }: { preview: SavedVersionPreviewDetail }) {
           <td className="p-2">{item.issue_count ?? "未能统计"}</td>
         </tr>)}</tbody>
       </table>
-      <p className="text-sm text-muted-foreground">汇总报告在发布后正式运行的批次结果中生成。</p>
+      {packet.report.supports_formal_report && <p className="text-sm text-muted-foreground">汇总报告在发布后正式运行的批次结果中生成。</p>}
       {packet.report.items.map(item => <details key={item.item_index} className="rounded-md border p-3">
         <summary className="cursor-pointer">查看第 {item.item_index + 1} 份明细</summary>
         <RecordItemReport item={item} workspaceTrial />
