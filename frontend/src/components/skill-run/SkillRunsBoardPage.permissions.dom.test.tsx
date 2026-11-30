@@ -149,6 +149,9 @@ void(async()=>{
   exportErrorCode='no_author_results_to_export';
   await waitFor(()=>assert.equal(exportButton().disabled,false));fireEvent.click(exportButton());
   await waitFor(()=>assert.equal(toastErrors.at(-1),'这个能力的结果暂不支持按能力汇总导出，请在每次运行的结果页导出 Excel'));
+  exportErrorCode='export_runs_not_readable';
+  await waitFor(()=>assert.equal(exportButton().disabled,false));fireEvent.click(exportButton());
+  await waitFor(()=>assert.equal(toastErrors.at(-1),'这些运行引用的技能已不可用，结果暂不能导出；请重新运行后再导出'));
   assert.deepEqual(downloads,['合成能力甲.xlsx']);
   exportStatus=500;await waitFor(()=>assert.equal(exportButton().disabled,false));fireEvent.click(exportButton());
   await waitFor(()=>assert.equal(toastErrors.at(-1),'导出失败，请稍后重试'));

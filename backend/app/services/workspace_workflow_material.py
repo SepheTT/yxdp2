@@ -1,5 +1,8 @@
 """Material selection and child scope for the fixed workflow providers."""
+from contextlib import contextmanager
+from contextvars import ContextVar
 from copy import deepcopy
+import functools
 
 from fastapi import HTTPException
 
@@ -128,7 +131,50 @@ def _read_table(conn, file_id, mapping, *, user_id, allow_partial):
         tool_inputs=mapping.get('tool_inputs'), tool_definitions=tool_definitions, allow_partial=allow_partial)
 
 
+# One reader operation (a page, a preview, an access check) re-checks the same bound material many
+# times: once per step claim, per readback, per exit. Within that one operation the answer cannot
+# change, so it is read once; nothing is kept between operations.
+_READS = ContextVar('workspace_material_reads', default=None)
+
+
+@contextmanager
+def read_once():
+    token = _READS.set({}) if _READS.get() is None else None
+    try:
+        yield
+    finally:
+        if token is not None:
+            _READS.reset(token)
+
+
+def reads_once(function):
+    @functools.wraps(function)
+    def wrapper(*args, **kwargs):
+        with read_once():
+            return function(*args, **kwargs)
+    return wrapper
+
+
+def cached(key, compute):
+    cache = _READS.get()
+    if cache is None:
+        return compute()
+    if key not in cache:
+        try:
+            cache[key] = (True, compute())
+        except Exception as exc:  # the same refusal is raised again for the same read
+            cache[key] = (False, exc)
+    ok, value = cache[key]
+    if not ok:
+        raise value
+    return deepcopy(value) if isinstance(value, (dict, list)) else value
+
+
 def read_selection(conn, saved, *, user_id):
+    return cached(('selection', user_id, digest(saved)), lambda: _read_selection(conn, saved, user_id=user_id))
+
+
+def _read_selection(conn, saved, *, user_id):
     kind = saved.get('kind')
     if kind == TABLE:
         from app.schemas.skill_runs import BATCH_OBJECT_MAX
@@ -177,9 +223,17 @@ def launch_selection(conn, saved, *, user_id):
     return current
 
 
-def _child_item(material, node_id, object_key):
-    expected_nodes = {RECORDS: ('check_record',), SECTIONS: ('organize',), TABLE: (TABLE_NODE,),
-                      CHAIN: (CHAIN_READER, CHAIN_WRITER)}[material['kind']]
+def _chain_inputs(declared):
+    """Each declared chain step's node and its single input key (either declaration version)."""
+    from app.services import workspace_workflow_chain as chains
+    return {step['node']: step['input_key'] for step in chains.steps((declared or {}).get('requirements'))}
+
+
+def _child_item(material, node_id, object_key, declared=None):
+    if material['kind'] == CHAIN:
+        expected_nodes = tuple(_chain_inputs(declared)) if declared else (CHAIN_READER, CHAIN_WRITER)
+    else:
+        expected_nodes = {RECORDS: ('check_record',), SECTIONS: ('organize',), TABLE: (TABLE_NODE,)}[material['kind']]
     if node_id not in expected_nodes:
         return None
     if material['kind'] == CHAIN:
@@ -199,17 +253,17 @@ def _child_selection(material, item, node_id):
 
 
 def freeze_child_material(conn, declared, binding, material, *, node_id, object_key, inputs, input_files, user_id):
-    item = _child_item(material, node_id, object_key)
+    item = _child_item(material, node_id, object_key, declared)
     if not item:
         raise ValueError('workspace_material_binding_invalid')
     selection = _child_selection(material, item, node_id)
     if material['kind'] == CHAIN:
-        # The reader receives exactly the bound file; the next step only the earlier step's text.
-        expected = ({CHAIN_FILE_FIELD: item['file_id']} if node_id == CHAIN_READER else None)
+        # The first step receives exactly the bound file; every later step only the earlier step's text.
+        key = _chain_inputs(declared)[node_id]
+        expected = ({key: item['file_id']} if node_id == CHAIN_READER else None)
         if (input_files != selection['input_files']
                 or (expected is not None and inputs != expected)
-                or (expected is None and (set(inputs) != {CHAIN_HANDOFF_FIELD}
-                                          or not isinstance(inputs[CHAIN_HANDOFF_FIELD], str)))):
+                or (expected is None and (set(inputs) != {key} or not isinstance(inputs[key], str)))):
             raise ValueError('workspace_material_binding_invalid')
         return selection
     if input_files:
@@ -225,7 +279,7 @@ def freeze_child_material(conn, declared, binding, material, *, node_id, object_
 
 
 def verify_child_material(conn, declared, binding, material, claim, *, user_id):
-    item = _child_item(material, claim['node_id'], claim['object_key'])
+    item = _child_item(material, claim['node_id'], claim['object_key'], declared)
     if item is None or claim['selection'] != _child_selection(material, item, claim['node_id']):
         return False
     if material['kind'] == RECORDS:

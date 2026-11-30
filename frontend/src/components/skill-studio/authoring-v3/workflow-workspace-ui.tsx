@@ -42,28 +42,82 @@ const emptyRecords: SelectedRecord[] = [];
 const pdfExtensions = [".pdf"];
 const chainExtensions = [".pdf", ".docx", ".txt", ".md"];
 
-function ChainConfiguration({ data, confirm }: { data: WorkflowDetails; confirm: (value: Record<string, unknown>) => Promise<void> }) {
-  const steps = data.requirements?.steps || data.steps || [];
-  const [columns, setColumns] = useState(() => data.requirements?.steps?.[0]?.columns || ["要点"]);
+const NUMERALS = ["一", "二", "三", "四"];
+type ChainChoice = { source: "private" } | { source: "published"; skill_id: string; version_id: string };
+type ChainOption = { skill_id: string; version_id: string; label: string; version_label: string; private_only: boolean };
+
+function ChainConfiguration({ data, confirm, action }: { data: WorkflowDetails;
+  confirm: (value: Record<string, unknown>) => Promise<void>; action: WorkspaceConfigurationProps["action"] }) {
+  const steps = data.steps || data.requirements?.steps || [];
+  const saved = (data.requirements?.steps || []) as (ChainStep & { source?: string; skill_id?: string; version_id?: string })[];
+  const [columns, setColumns] = useState(() => saved[0]?.columns || ["要点"]);
+  const [choices, setChoices] = useState<ChainChoice[]>(() => steps.map((_, index) => saved[index]?.source === "published"
+    ? { source: "published", skill_id: saved[index].skill_id!, version_id: saved[index].version_id! } : { source: "private" }));
+  const [options, setOptions] = useState<Record<number, ChainOption[]>>({});
+  const [error, setError] = useState("");
   const normalized = columns.map(column => column.trim()).filter(Boolean);
+  const firstPrivate = choices[0]?.source !== "published";
+  const allPrivate = choices.every(choice => choice.source === "private");
+  const ready = (!firstPrivate || (normalized.length > 0 && new Set(normalized).size === normalized.length))
+    && choices.every(choice => choice.source === "private" || choice.version_id);
+
+  async function loadOptions(position: number) {
+    setError("");
+    try {
+      const found = await action<{ options: ChainOption[]; preselected: string | null }>("available_workflow_chain_steps", { position });
+      setOptions(previous => ({ ...previous, [position]: found?.options || [] }));
+      const preselected = found?.options.find(option => option.version_id === found?.preselected);
+      setChoices(previous => previous.map((choice, index) => index === position
+        ? preselected ? { source: "published", skill_id: preselected.skill_id, version_id: preselected.version_id }
+          : { source: "published", skill_id: "", version_id: "" } : choice));
+    } catch { setError("暂时无法读取可用的已发布技能。"); }
+  }
+
+  function choose(position: number, versionId: string) {
+    const option = options[position]?.find(item => item.version_id === versionId);
+    setChoices(previous => previous.map((choice, index) => index === position
+      ? { source: "published", skill_id: option?.skill_id || "", version_id: option?.version_id || "" } : choice));
+  }
+
   return <>
-    <ol className="list-decimal space-y-2 pl-5 text-sm">
-      <li><span className="font-medium">第一步　</span>{steps[0]?.text}
-        <p className="text-muted-foreground">读一份主资料，按下面的栏目逐条整理，每条带原文出处。</p></li>
-      <li><span className="font-medium">第二步　</span>{steps[1]?.text}
-        <p className="text-muted-foreground">只依据第一步整理出的内容来写，每段都要能对回第一步的原句。</p></li>
+    <ol className="list-decimal space-y-3 pl-5 text-sm">
+      {steps.map((step, index) => <li key={index} className="space-y-1">
+        <span className="font-medium">第{NUMERALS[index]}步　</span>{step.text}
+        <div className="flex flex-wrap gap-3">
+          <label><input type="radio" name={`chain-step-${index}`} checked={choices[index]?.source !== "published"}
+            onChange={() => setChoices(previous => previous.map((choice, i) => i === index ? { source: "private" } : choice))} />
+            {index === 0 ? " 由助手按这段要求读主资料并整理" : " 由助手按这段要求，依据上一步结果来写"}</label>
+          <label><input type="radio" name={`chain-step-${index}`} checked={choices[index]?.source === "published"}
+            onChange={() => void loadOptions(index)} /> 使用已发布技能</label>
+        </div>
+        {choices[index]?.source === "published" && (options[index]?.length
+          ? <select aria-label={`第${NUMERALS[index]}步使用的技能`} className="rounded border bg-background p-1"
+              value={(choices[index] as { version_id: string }).version_id} onChange={event => choose(index, event.target.value)}>
+              <option value="">请选择</option>
+              {options[index].map(option => <option key={option.version_id} value={option.version_id}>
+                {[option.label, option.version_label, option.private_only ? "仅自己可用" : ""].filter(Boolean).join(" · ")}</option>)}
+            </select>
+          : options[index] && <p>这一步当前没有能放进串联的已发布技能（第一步须能读一份主资料，之后的步骤须能逐条核对结果）。</p>)}
+        <p className="text-muted-foreground">{index === 0 ? "读一份主资料，每条带原文出处。" : `只依据第${NUMERALS[index - 1]}步核对过的内容来做。`}</p>
+      </li>)}
     </ol>
-    <p className="text-sm font-medium">第一步交出的栏目</p>
-    {columns.map((column, index) => <div key={index} className="flex gap-2">
-      <Input aria-label={`第一步栏目 ${index + 1}`} value={column} maxLength={40}
-        onChange={event => setColumns(previous => previous.map((item, i) => i === index ? event.target.value : item))} />
-      {columns.length > 1 && <Button type="button" variant="ghost"
-        onClick={() => setColumns(previous => previous.filter((_, i) => i !== index))}>移除</Button>}
-    </div>)}
-    <Button type="button" variant="outline" disabled={columns.length >= 20}
-      onClick={() => setColumns(previous => [...previous, ""])}>添加栏目</Button>
-    <Button type="button" variant="outline" disabled={!normalized.length || new Set(normalized).size !== normalized.length}
-      onClick={() => void confirm({ first_columns: normalized })}>确认两步和第一步栏目</Button>
+    {firstPrivate && <>
+      <p className="text-sm font-medium">第一步交出的栏目</p>
+      {columns.map((column, index) => <div key={index} className="flex gap-2">
+        <Input aria-label={`第一步栏目 ${index + 1}`} value={column} maxLength={40}
+          onChange={event => setColumns(previous => previous.map((item, i) => i === index ? event.target.value : item))} />
+        {columns.length > 1 && <Button type="button" variant="ghost"
+          onClick={() => setColumns(previous => previous.filter((_, i) => i !== index))}>移除</Button>}
+      </div>)}
+      <Button type="button" variant="outline" disabled={columns.length >= 20}
+        onClick={() => setColumns(previous => [...previous, ""])}>添加栏目</Button>
+    </>}
+    <Button type="button" variant="outline" disabled={!ready} onClick={() => void confirm(allPrivate && steps.length === 2
+      ? { first_columns: normalized }
+      : { steps: choices.map((choice, index) => choice.source === "private"
+          ? (index === 0 ? { source: "private", columns: normalized } : { source: "private" }) : choice) })}>
+      {`确认${steps.length === 2 ? "两" : NUMERALS[steps.length - 1]}步${firstPrivate ? "和第一步栏目" : ""}`}</Button>
+    {error && <p role="alert">{error}</p>}
   </>;
 }
 
@@ -91,9 +145,9 @@ function Configuration({ draft, action, disabled, locked }: WorkspaceConfigurati
     <TableBatchConfiguration data={data} action={action} locked={disabled || locked} />
   </fieldset>;
   return <fieldset className="space-y-3" disabled={disabled || locked}>
-    <legend className="font-medium">{data.kind === "step_chain" ? "确认先后两步" : data.kind === "document_parts"
+    <legend className="font-medium">{data.kind === "step_chain" ? "确认先后各步" : data.kind === "document_parts"
       ? "确认整理结果的栏目" : "确认每份病历执行的技能"}</legend>
-    {data.kind === "step_chain" ? <ChainConfiguration data={data} confirm={confirm} /> : data.kind === "document_parts" ? <>
+    {data.kind === "step_chain" ? <ChainConfiguration data={data} confirm={confirm} action={action} /> : data.kind === "document_parts" ? <>
       {columns.map((column, index) => <div key={index} className="flex gap-2">
         <Input aria-label={`栏目 ${index + 1}`} value={column} maxLength={40}
           onChange={event => setColumns(previous => previous.map((item, i) => i === index ? event.target.value : item))} />

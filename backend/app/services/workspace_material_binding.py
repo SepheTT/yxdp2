@@ -294,6 +294,12 @@ WORKSPACE_STEP_UNAVAILABLE = '引用的技能已不可用，这次结果需要�
 
 
 def read_access(conn, run, *, user_id, projection=False):
+    from app.services.workspace_workflow_material import read_once
+    with read_once():
+        return _read_access(conn, run, user_id=user_id, projection=projection)
+
+
+def _read_access(conn, run, *, user_id, projection=False):
     """The single gate every reader of a workspace-bound run passes.
 
     Raw exits (run detail, result views, item reviews, table routes, summary
@@ -308,9 +314,12 @@ def read_access(conn, run, *, user_id, projection=False):
         live = read_binding(conn, run, user_id=user_id)
     except (ValueError, TypeError, KeyError, OSError, HTTPException):
         return 'access_denied'
-    if not projection and live is not None and live[1].get('kind') == 'table_batch' and not run.get('parent_run_id'):
-        from app.services.workspace_workflow_result import table_steps_unverified
-        if table_steps_unverified(conn, run['run_id'], user_id=user_id):
+    if not projection and live is not None and not run.get('parent_run_id'):
+        # The same judgement for every multi-step kind: a step child that no longer verifies closes raw exits.
+        from app.services.workspace_workflow_result import chain_steps_unverified, table_steps_unverified
+        kind = live[1].get('kind')
+        if ((kind == 'table_batch' and table_steps_unverified(conn, run['run_id'], user_id=user_id))
+                or (kind == 'step_chain' and chain_steps_unverified(conn, run['run_id'], live[2], live[3], user_id=user_id))):
             return WORKSPACE_STEP_UNAVAILABLE
     return None
 
@@ -380,6 +389,12 @@ def artifact_basis(conn, run_id, *, user_id):
 
 
 def result_readback(conn, run, *, user_id):
+    from app.services.workspace_workflow_material import read_once
+    with read_once():
+        return _result_readback(conn, run, user_id=user_id)
+
+
+def _result_readback(conn, run, *, user_id):
     if not requires_result_readback(run):
         return None
     frozen = saved_row(conn, run['run_id'])

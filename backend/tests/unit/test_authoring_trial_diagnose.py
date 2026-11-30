@@ -37,7 +37,9 @@ class DiagnoseTests(unittest.TestCase):
                 patcher.start()
                 self.addCleanup(patcher.stop)
         for name, ret in (('app.services.authoring_form_service._owned', DRAFT),
-                          ('app.services.patient_record_run_access.bound_run_read_access', (False, None))):
+                          ('app.services.patient_record_run_access.bound_run_read_access', (False, None)),
+                          # The shared read gate is proved on real runs in test_authoring_workspace_read_gate_pg.
+                          ('app.services.skill_run_router_service.studio_run_read_error', None)):
             patcher = patch(name, return_value=ret)
             patcher.start()
             self.addCleanup(patcher.stop)

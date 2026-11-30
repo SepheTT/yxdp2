@@ -42,11 +42,16 @@ class ChainIdentification(unittest.TestCase):
                 self.assertEqual(question.key, 'chain-steps')
 
     def test_more_steps_and_unsupported_actions_are_named_not_dropped(self):
-        third = '最后发给患者。'
-        text = FIRST + SECOND + third
-        question = workflow.identify(form(text), proposal(FIRST, SECOND, third))
+        # Up to four steps chain; a fifth is named, never dropped.
+        extra = ['再据此写第三段。', '再据此写第四段。', '再据此写第五段。']
+        text = FIRST + SECOND + ''.join(extra)
+        question = workflow.identify(form(text), proposal(FIRST, SECOND, *extra))
         self.assertEqual(question.key, 'workflow-unsupported')
-        self.assertIn('两步', question.question)
+        self.assertIn('不超过 4 步', question.question)
+        # A third step that is a send action has no handoff and is asked about.
+        third = '最后发给患者。'
+        question = workflow.identify(form(FIRST + SECOND + third), proposal(FIRST, SECOND, third))
+        self.assertIsInstance(question, IdentificationQuestion)
         question = workflow.identify(form(text), proposal(FIRST, SECOND, unsupported_reason='“发给患者”需要外部发送，现在做不到。'))
         self.assertEqual((question.key, question.question), ('workflow-unsupported', '“发给患者”需要外部发送，现在做不到。'))
 

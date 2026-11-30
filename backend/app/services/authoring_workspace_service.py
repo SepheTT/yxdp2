@@ -156,6 +156,13 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
         _, ws['shape'] = adapter.prepare_form(editable, shape)
     elif reidentify or (not identified_by_description and editable.model_dump() != saved_form.model_dump()):
         ws['shape'] = None
+        asked = ws.get('identification') or ws.get('clarification') or {}
+        before, after = saved_form.authoring_entry.original_text, editable.authoring_entry.original_text
+        if 'answers_from' in asked and after.startswith(before) and len(after) > len(before):
+            # The author appended an answer to the host's own question: keep where the answer begins.
+            ws['clarification'] = {key: asked[key] for key in ('answers_from', 'asked_digest_from')}
+        else:
+            ws.pop('clarification', None)
         ws.pop('identification', None)
         ws.pop('adapter_draft', None)
     if marks is not None or choices is not None or reference_delta is not None:
@@ -266,6 +273,12 @@ def project_input_samples(form, readable):
 
 
 def project_workspace(conn, row, *, user_id, is_admin, advance=True):
+    from app.services.workspace_workflow_material import read_once
+    with read_once():
+        return _project_workspace(conn, row, user_id=user_id, is_admin=is_admin, advance=advance)
+
+
+def _project_workspace(conn, row, *, user_id, is_admin, advance=True):
     ws = workspace_of(row)
     key = ws['active_attempt_key']
     attempt = ws['attempts'].get(key)

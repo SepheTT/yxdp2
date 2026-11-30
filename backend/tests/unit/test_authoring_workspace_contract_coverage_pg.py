@@ -137,7 +137,7 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
         if variant == materials.CHAIN:
             # The second step depends on the first; neither is delivered when the first cannot be verified.
             self.assertEqual([step['state'] for step in degraded.json()['workspace_result']['report']['steps']],
-                             ['unavailable', 'incomplete'])
+                             ['unavailable', 'not_delivered'])
             self.assertIn('第一步结果无法核对', degraded.text)
         else:
             self.assertIn('合成独立第二', degraded.text)

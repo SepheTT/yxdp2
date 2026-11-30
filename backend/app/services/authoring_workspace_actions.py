@@ -14,8 +14,14 @@ def _identify(conn, row, ws, *, user_id, is_admin):
     from app.services.authoring_form_describe_service import draft_form_from_text
 
     form = forms.parse_form(row['form_json'])
-    suggestion = draft_form_from_text(conn, text=form.authoring_entry.original_text, user_id=user_id,
-                                      workspace=True)
+    text = form.authoring_entry.original_text
+    suggestion = draft_form_from_text(conn, text=text, user_id=user_id, workspace=True)
+    # Text appended after the host's own question is the author's answer to it, not new requirements.
+    asked = ws.get('identification') or ws.get('clarification') or {}
+    answer_from = asked.get('answers_from')
+    if (isinstance(answer_from, int) and 0 < answer_from < len(text)
+            and digest(text[:answer_from]) == asked.get('asked_digest_from')):
+        suggestion = {**suggestion, 'clarification_answer_start': answer_from}
     candidates, questions = [], []
     for key, adapter in ADAPTERS.items():
         candidate = adapter.identify(form, suggestion)
@@ -27,6 +33,7 @@ def _identify(conn, row, ws, *, user_id, is_admin):
         key, adapter, (form, fields) = candidates[0]
         adapter.check_entry(is_admin=is_admin)
         ws.pop('identification', None)
+        ws.pop('clarification', None)
         if ws.get('materials'):
             ws['materials'] = {slot: value for slot, value in ws['materials'].items() if value['adapter_key'] == key}
         ws.update(fields, adapter_key=key)
@@ -37,8 +44,13 @@ def _identify(conn, row, ws, *, user_id, is_admin):
                     'understand-work', intent.get('clarification_question') or '要处理哪份材料，希望得到什么结果？',
                     tuple(intent.get('source_quotes') or ()),
                     'workflow' if suggestion.get('batch_plan') or suggestion.get('multi_step') else None))
+    # Remember where this round's description ended; later rounds keep the first answer's start.
+    keep = (isinstance(answer_from, int) and 0 < answer_from <= len(text)
+            and digest(text[:answer_from]) == asked.get('asked_digest_from'))
+    start = answer_from if keep else len(text)
     ws['identification'] = dict(key=question.key, question=question.question,
-                                source_quotes=list(question.source_quotes), entry_hint=question.entry_hint)
+                                source_quotes=list(question.source_quotes), entry_hint=question.entry_hint,
+                                answers_from=start, asked_digest_from=digest(text[:start]))
     return None, None
 
 
