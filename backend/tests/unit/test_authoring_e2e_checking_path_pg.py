@@ -152,7 +152,8 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
                               if target['object_id'] in (m.get('object_ids') or [])
                               and check['check_id'] in (m.get('check_ids') or [])]
                     items.append(dict(object_id=target['object_id'], check_id=check['check_id'], label=label,
-                        scope_code='applicable', reason=reason, recommendation='', basis=basis))
+                        scope_code='applicable', reason=reason if not standards or len(basis) > 1 else '合成理由',
+                        recommendation='', basis=basis))
             return dict(content=json.dumps({'items': items}, ensure_ascii=False), finish_reason='stop',
                         usage=dict(prompt_tokens=100, completion_tokens=100))
         return reply
@@ -166,9 +167,10 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
     def package_standards(self, entries):
         """Register the hospital standard table and declare it as the standard of the first aspect."""
         with self.connection() as conn:
-            file_id, _ = self.reference_file(conn)
-            conn.commit()
+            file_id, doc_id = self.reference_file(conn)
         adapter = HospitalStandard(entries, file_id)
+        self.standard_file_id = file_id
+        self.standard_doc_id = doc_id
         lookup.register(adapter)
         self.addCleanup(lookup.unregister, adapter.key)
 
@@ -187,6 +189,15 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
         self.assertEqual(ws['current']['run_id'], trial['run_id'])
         self.assertTrue(ws['review_eligible'])
         self.assertIsNone(ws['review_blocked_reason'])
+        # Simulate a partial display result while retaining the real run and its
+        # signed review proof, so the read and write decisions can be compared.
+        with patch.object(checking, 'assess_run', return_value=False):
+            repeated = path.trial(Responder(self.packet_answers()), purpose='repeat', base=trial)
+            attempt = next(a for a in path.workspace['attempts'] if a['run_id'] == repeated['run_id'])
+            self.assertFalse(attempt['complete'])
+            ws = path.update(review_run_id=repeated['run_id'])
+            self.assertEqual(ws['review_target']['run_id'], repeated['run_id'])
+            self.assertTrue(attempt.get('review_eligible'))
         path.hand_to_admin(trial)
         path.admin_publish_record_trial()
 
@@ -221,12 +232,26 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
         self.assertTrue(all(RESTRICTED in item['reason'] for item in hidden_items))
         self.assertTrue(all(b['quote'] == '' for item in hidden_items for b in item['basis'] if b.get('reference_lookup')))
 
+        with self.connection() as conn:
+            conn.execute("UPDATE kb_documents SET kb_tier='system' WHERE doc_id=%s", (self.standard_doc_id,))
+            conn.execute("UPDATE files SET visibility_scope='user', owner_user_id=%s WHERE file_id=%s",
+                         (self.other, self.standard_file_id))
+            conn.commit()
+            from app.services.library_access_service import resolve_readable_doc_ids
+            doc_id = conn.execute('SELECT doc_id FROM kb_documents WHERE source_file_id=%s',
+                                  (self.standard_file_id,)).fetchone()['doc_id']
+            self.assertEqual(resolve_readable_doc_ids(conn, user_id=self.owner, requested_doc_ids=[doc_id]), [doc_id])
+        response = path.member.get(f'/api/v1/library/files/{self.standard_file_id}', params={'reference_source': 'true'})
+        self.assertEqual(response.status_code, 404)
+        revoked = path.ok(path.member.get(f'/api/v1/skill-editor/previews/{trial["run_id"]}'))
+        for secret in ('记录剂量与标准用法不符', '一次一份，每日一次。', '一次两份，每日一次。'):
+            self.assertNotIn(secret, json.dumps(revoked, ensure_ascii=False))
+
     def test_standard_missing_for_one_object_still_reaches_the_final_check_with_a_decision(self):
         standards = self.package_standards({'合成品种': '一次一份，每日一次。'})
         path, record, trial = self.walk_to_trial(standards, label=OK)
         self.assertNotEqual(trial['result_completion']['state'], 'complete')
         ws = path.reload()
-        # The page offers 最后检查, and either the hand-off or the reason it cannot be handed in.
         self.assertEqual(ws['current']['run_id'], trial['run_id'])
         self.assertTrue(ws['review_eligible'] or ws['review_blocked_reason'])
         self.assertFalse(ws['review_eligible'] and ws['review_blocked_reason'])

@@ -129,11 +129,7 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
     if review_run_id:
         review_attempt = _attempt_for_run(ws, review_run_id)
         preview = _preview(conn, review_attempt, user_id=user_id, is_admin=is_admin)
-        if (review_attempt.get('execution_scope') == 'partial'
-                or not ws['current'] or ws['current']['version_id'] != review_attempt['version_id']
-                or not preview or not _assess_progress(adapter, preview)):
-            raise forms.AuthoringFormError('workspace_review_target_changed', 409)
-        review_ready = adapter.assess_review(conn, review_attempt['skill_id'], review_attempt['version_id'], review_run_id)
+        review_ready = _review_eligible(conn, ws, adapter, review_attempt, preview)
         if not review_ready:
             raise forms.AuthoringFormError('workspace_review_target_changed', 409)
     saved_form = forms.parse_form(row['form_json'])
@@ -300,6 +296,13 @@ def project_workspace(conn, row, *, user_id, is_admin, advance=True):
         return _project_workspace(conn, row, user_id=user_id, is_admin=is_admin, advance=advance)
 
 
+def _review_eligible(conn, ws, adapter, attempt, preview):
+    return bool(preview and attempt.get('execution_scope') != 'partial' and ws['current']
+                and ws['current']['version_id'] == attempt['version_id']
+                and _assess_progress(adapter, preview)
+                and adapter.assess_review(conn, attempt['skill_id'], attempt['version_id'], attempt['run_id']))
+
+
 def _project_workspace(conn, row, *, user_id, is_admin, advance=True):
     ws = workspace_of(row)
     key = ws['active_attempt_key']
@@ -353,11 +356,8 @@ def _project_workspace(conn, row, *, user_id, is_admin, advance=True):
             if preview is not None:
                 authorized_previews[stored['run_id']] = preview
                 item['complete'] = adapter.assess_run(preview)
-                if (stored.get('execution_scope') != 'partial' and stored['purpose'] in FOLLOW_UP
-                        and item['complete'] and ws['current']
-                        and stored['version_id'] == ws['current']['version_id']):
-                    item['review_eligible'] = adapter.assess_review(
-                        conn, stored['skill_id'], stored['version_id'], stored['run_id'])
+                if stored['purpose'] in FOLLOW_UP:
+                    item['review_eligible'] = _review_eligible(conn, ws, adapter, stored, preview)
         attempts.append(dict(item, request_key=app_key))
     if not ws['current']:
         bases = _partial_revision_bases(ws, lambda stored: _editable_partial_source(

@@ -100,13 +100,35 @@ class DocumentPathPG(AuthoringPathPG, unittest.TestCase):
         self.assertEqual(run['result_completion']['state'], 'incomplete')
         self.assertEqual(run['result_status_facts']['state'], 'incomplete')
         # Nothing unverified reaches reader text; each rejected row is marked in place.
-        self.assertEqual(set(run['analysis_result']['output'].split()), {'（此处待人工核对）'})
+        self.assertIn('（此处待人工核对）', run['analysis_result']['output'])
+        self.assertNotIn('无出处', run['analysis_result']['output'])
+        self.assertNotIn('合成丙症', run['analysis_result']['output'])
         self.assert_reader_clean(run, where='rejected formal run detail')
         with self.connection() as conn:
             trace = json.loads(conn.execute('SELECT trace_json FROM general_runs WHERE run_id=%s',
                                             (run['run_id'],)).fetchone()['trace_json'])
         receipts = [step['receipt'] for step in trace['agent_trace']['steps'] if step.get('tool') == 'submit_file_result']
         self.assertEqual(receipts[-1]['rejected'][0]['details'][0]['code'], 'citations_missing')
+
+        def one_invalid_source(messages, tools, **kwargs):
+            submission = json.loads(organize(messages, tools, **kwargs)['tool_calls'][0]['function']['arguments'])
+            row = submission['rows'][0]
+            if isinstance(row['citations'], list):
+                row['citations'] = {field['key']: [cite] for field, cite in zip(SHAPE['fields'], row['citations'])}
+            row['cells']['field_2'] = '出处核对失败的内容'
+            row['citations']['field_2'][0]['quote'] = '这句不在原文中'
+            return tool_call('submit_file_result', submission)
+
+        partial = path.formal_run(Responder(one_invalid_source), input_files=[formal_file],
+                                  general_input={document.SLOT: formal_file})
+        self.assertEqual(partial['result_completion']['state'], 'incomplete')
+        output = partial['analysis_result']['output']
+        self.assertIn('适应症：【适应症】合成丙症。', output)
+        self.assertIn('禁忌：【禁忌】合成丁症者禁用。', output)
+        self.assertIn('用法用量：（此处待人工核对）', output)
+        self.assertNotIn('出处核对失败的内容', output)
+        self.assertEqual(partial['result_view']['table_rows'][0]['values'],
+                         {'field_1': '【适应症】合成丙症。', 'field_3': '【禁忌】合成丁症者禁用。'})
 
 
 if __name__ == '__main__':

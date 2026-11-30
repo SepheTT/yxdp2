@@ -237,6 +237,40 @@ class TargetSelection(unittest.TestCase):
         saved=target.unknown_receipt(f,snapshot,[member],run_id='old-in-flight',reason='cancelled')
         self.assertEqual(saved['classification_result']['identities'][0]['identity_id'],expected)
 
+    def test_saved_v2_receipt_replays_original_glyph_identity_under_a_new_version(self):
+        from app.services import packet_classification_sources as sources, packet_target_selection as target
+
+        snapshot, declaration, _ = fixture()
+        member = snapshot['objects'][0]['members'][0]
+        member['raw_fields'].update(name='合成奧名')
+        frozen = sample.frozen()
+        frozen['fact_preparation']['classifications'] = [declaration]
+        frozen['classification_request_contract'] = classes.NAME_INFERENCE_CONTRACT
+        frozen[sources.TARGET_LABEL_MATCHING_KEY] = sources.TARGET_LABEL_MATCHING_V1
+        latest = dict(frozen, **{sources.TARGET_LABEL_MATCHING_KEY: sources.TARGET_LABEL_MATCHING_POLICY})
+
+        def inventory(spec):
+            return sources.inventory(spec, [member], {member['row_id']}, complete=True, purpose='target')[0]
+
+        def receipt(spec):
+            identity = dict(inventory(spec), sources=[], gap_codes=['cancelled'], source_authority_hash='frozen-source')
+            plan = classes.plan(spec, [identity], [declaration], run_id='original')
+            return target.build_receipt(snapshot, declaration, classes.finalize(plan, []))
+
+        saved = receipt(frozen)
+        original = saved['classification_result']['identities'][0]
+        self.assertEqual(original['identity']['generic_name'], '合成奧名')
+        new = receipt(latest)
+        folded = new['classification_result']['identities'][0]
+        self.assertEqual(folded['identity']['generic_name'], '合成奥名')
+        self.assertEqual(new['classification_result'][sources.TARGET_LABEL_MATCHING_KEY], sources.TARGET_LABEL_MATCHING_POLICY)
+        with target.matching_policy(saved):
+            replayed = inventory(latest)
+        self.assertEqual(replayed['identity_id'], original['identity_id'])
+        target.bind_delivery(snapshot, saved, [dict(replayed, sources=[], source_authority_hash='frozen-source')])
+        with target.matching_policy(new):
+            self.assertEqual(inventory(frozen)['identity_id'], folded['identity_id'])
+
     def test_packet_pages_report_and_saved_validation_share_active_pairs(self):
         from app.services import packet_target_selection as target
         from app.services import packet_v2_input as inputs, packet_layered_evidence as layered

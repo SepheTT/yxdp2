@@ -10,7 +10,7 @@ from threading import RLock
 from app.services.label_approval import approval_authority, approval_number as normalize_approval_number
 from app.services.material_blocks.label_catalog import (
     canonical_form, name_family, name_form, name_variants, norm, route, route_matches_form,
-    unresolved_name_notes, variant_form_matches,
+    name_matching_key, unresolved_name_notes, variant_form_matches,
 )
 from app.services.label_specification import specifications_match
 
@@ -152,7 +152,7 @@ class Package:
                                                     manifest['data_license'], self.version]))
         self._cache_key = None
         self._lookup_lock = RLock()
-        self._names = None
+        self._lookup_indexes = {}
 
     def close(self):
         with _load_lock:
@@ -276,9 +276,10 @@ class Package:
         return row[0] if row is not None else None
 
     def _index(self):
+        strategy = name_matching_key()
         with self._lookup_lock:
-            if self._names is not None:
-                return
+            if strategy in self._lookup_indexes:
+                return self._lookup_indexes[strategy]
             names, ingredients = {}, {}
             products = {row['label_id']: dict(row) for row in self.conn.execute('SELECT * FROM labels ORDER BY label_id')}
             for product in products.values():
@@ -290,8 +291,8 @@ class Package:
                 name = norm(row['name'])
                 if len(name) >= 2:
                     ingredients.setdefault(name, {})[row['label_id']] = products[row['label_id']]
-            self._ingredients = ingredients
-            self._names = names
+            self._lookup_indexes[strategy] = (names, ingredients)
+            return names, ingredients
 
     def find(self, row, sections, *, exact_approval=False, allow_variants=False) -> dict:
         """Choose one product at the first matching level, then deliver its sections."""
@@ -300,14 +301,14 @@ class Package:
         empty = dict(results=[], reason_codes=['no_drug_label'], selection={})
         if not base:
             return empty
-        self._index()
+        indexed_names, indexed_ingredients = self._index()
         requested_route = route(row.get('route'))
 
         def allowed(product, ingredient_level=False):
             return (bool(form) and not ingredient_level) or route_matches_form(product['_form'], requested_route)
 
-        names = [base] if base != name_family(base) else [n for n in self._names if name_family(n) == base]
-        exact = [product for name in names for product in self._names.get(name, []) if allowed(product)
+        names = [base] if base != name_family(base) else [n for n in indexed_names if name_family(n) == base]
+        exact = [product for name in names for product in indexed_names.get(name, []) if allowed(product)
                  and (not form or norm(form) == norm(product['_form']))]
         approval_ids = {p['label_id'] for p in self.by_approval(row['approval_number'])} if row.get('approval_number') else set()
         candidates = [p for p in exact if p['label_id'] in approval_ids]
@@ -346,7 +347,7 @@ class Package:
                 and (not explicit_form or not form or norm(explicit_form) == norm(form))):
             variant_route = row.get('route_raw') or row.get('route')
             for variant_level, stem, variant_form in name_variants(base, form or explicit_form):
-                candidates = [p for p in self._names.get(stem, [])
+                candidates = [p for p in indexed_names.get(stem, [])
                               if not unresolved_name_notes(name_form(p['generic_name'])[2])
                               and variant_form_matches(variant_form, p['_form'], variant_route)]
                 if candidates:
@@ -356,11 +357,11 @@ class Package:
             # A different product: a stated dosage form still limits it to the same route.
             if form and not requested_route:
                 requested_route = next((r for r in ('oral', 'iv') if route_matches_form(form, r)), None)
-            matched = [name for name, products in self._ingredients.items()
+            matched = [name for name, products in indexed_ingredients.items()
                        if base.startswith(name) and any(allowed(p, True) for p in products.values())]
             longest = max(map(len, matched), default=0)
             candidates = list({p['label_id']: p for name in matched if len(name) == longest
-                               for p in self._ingredients[name].values() if allowed(p, True)}.values())
+                               for p in indexed_ingredients[name].values() if allowed(p, True)}.values())
             level = 'ingredient'
         if not candidates:
             return empty

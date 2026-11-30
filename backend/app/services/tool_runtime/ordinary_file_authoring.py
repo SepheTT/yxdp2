@@ -13,7 +13,7 @@ from app.services.tool_runtime.document_delivery import DocumentDelivery, nodes
 from app.services.tool_runtime.ordinary_file_delivery import NAME as READ, OrdinaryFileDelivery
 from app.services.tool_runtime.ordinary_file_submission import (
     InvalidSubmission, coverage, empty_section_issue, full_coverage, not_found_labels, review_submission, seal_result,
-    submission_example, verified_section_keys,
+    row_from_cell_claims, submission_example, verified_section_keys,
 )
 
 SUBMIT = 'submit_file_result'
@@ -97,6 +97,10 @@ class FileRuntime:
                 continue
             reasons = list(unit.get('reasons', []))
             details = list(unit.get('details', []))
+            for field, claim in unit.get('cell_claims', {}).items():
+                if claim['state'] != 'verified':
+                    details.append(dict(code='field_source_needs_review', field=field, reasons=claim['reasons']))
+                    details.extend(dict(issue, cell_key=field) for issue in claim.get('details', []))
             for sentence_index, sentence in enumerate(unit.get('sentences', []), 1):
                 reasons.extend(sentence.get('reasons', []))
                 details.extend(dict(issue, sentence_index=sentence_index)
@@ -149,6 +153,17 @@ class FileRuntime:
                                            or previous.result.get('reasons') == ['coverage_incomplete'])), None)
                 if correction_id is not None:
                     replaced.add(correction_id)
+            if correction_id is not None:
+                previous = pending[correction_id].result.get('cell_claims')
+                proposed = entry.result.get('cell_claims')
+                if previous and proposed:
+                    merged = row_from_cell_claims({
+                        key: previous[key] if claim['state'] != 'verified' and previous[key]['state'] == 'verified'
+                        else claim for key, claim in proposed.items()
+                    })
+                    if entry.result.get('normalized'):
+                        merged['normalized'] = True
+                    entry.result = merged
             if entry.result['state'] != 'verified':
                 if correction_id is None:
                     correction_id = self.next_rejected_id
@@ -219,8 +234,9 @@ class FileRuntime:
         replaces = dict(type='integer', description='修正已有拒收项时，填写回执的 rejected_id。')
         if self.shape.kind == 'row':
             columns = {field.key: dict(type='string', description=field.label) for field in self.shape.fields}
+            cell_citations = dict(type='object', additionalProperties=citations)
             row = dict(type='object', properties=dict(cells=dict(type='object', properties=columns,
-                required=list(columns), additionalProperties=False), citations=citations, replaces=replaces),
+                required=list(columns), additionalProperties=False), citations=cell_citations, replaces=replaces),
                 required=['cells', 'citations'], additionalProperties=False)
             output = dict(rows=dict(type='array', items=row, description='每行分别填写，每个字段都需填写。'))
         else:
@@ -241,13 +257,13 @@ class FileRuntime:
 
     def prompt(self):
         columns = '、'.join(f'{field.key} 表示{field.label}' for field in self.shape.fields)
-        submission = ('rows 中每条结果单独占一行。每行的 cells 用字段键对象，citations 填该行出处。'
+        submission = ('rows 每条单列一行，cells 和 citations 用同组字段键逐项填写。'
                       if self.shape.kind == 'row'
                       else '用 sections 依序交本次有新增或修正正文的节，每节最终须有已核对正文。'
                            'paragraphs 放段落，sentences 放句子，每句填 text 和 citations。')
         absence = not_found_labels(self.version) if self.shape.kind == 'row' else ()
         absence_note = ('原话明确允许的未找到写法为' + '、'.join(f'“{text}”' for text in sorted(absence))
-            + '。只有读完全部可核原文仍未找到时，该字段才填指定原词，该行 citations 留空。'
+            + '。只有读完全部可核原文仍未找到时，该字段才填指定原词，对应的 citations 填空数组。'
             if absence else '')
         return (
             '\n\n【主资料处理】\n'

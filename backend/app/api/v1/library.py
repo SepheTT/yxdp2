@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import get_db, get_user_id, get_current_user, require_role, get_is_admin
 from app.api.reference_source_access import (
-    REFERENCE_SOURCE_CACHE_CONTROL, reference_source_read, require_readable_reference_document,
+    REFERENCE_SOURCE_CACHE_CONTROL, read_library_file, reference_source_read,
 )
 from app.core.config import get_settings
 from app.core.storage import StorageKeyError, require_local_path, resolve_legacy_stored_path
@@ -818,15 +818,10 @@ def _read_library_file(
     is_admin: bool,
     reference_source: bool,
 ) -> dict:
-    try:
-        row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
-    except ValueError:
-        raise HTTPException(status_code=404, detail="FILE_NOT_FOUND")
-    require_readable_reference_document(
-        conn, doc_id=row.get("doc_id"), user_id=user_id, is_admin=is_admin,
-        reference_source=reference_source,
+    return read_library_file(
+        conn, file_id=file_id, user_id=user_id, is_admin=is_admin,
+        reference_source=reference_source, read_file=get_file_or_raise,
     )
-    return row
 
 
 def _resolve_library_file_response(

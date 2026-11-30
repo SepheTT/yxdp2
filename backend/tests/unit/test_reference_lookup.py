@@ -670,12 +670,12 @@ class RestrictedReaderTests(unittest.TestCase):
                     review_entry=dict(label='查看原文', href='/library?file_id=f1&reference_source=1')))])
 
     def project(self, readable):
-        with patch('app.core.database.fetch_all', return_value=[{'doc_id': 'd1'}]), \
-                patch('app.services.library_access_service.resolve_readable_doc_ids',
+        with patch('app.api.reference_source_access.get_file_or_raise', return_value={'file_id': 'f1', 'doc_id': 'd1'}), \
+                patch('app.api.reference_source_access.resolve_readable_doc_ids',
                       return_value=['d1'] if readable else []) as access:
             with lookup.reference_viewer(object(), user_id='author', is_admin=False):
                 item = lookup.reader_item(deepcopy(self.ITEM))
-        access.assert_called_once()
+        access.assert_called_once_with(unittest.mock.ANY, user_id='author', is_admin=False, requested_doc_ids=['d1'])
         return item
 
     def test_author_who_can_read_the_card_sees_reason_and_quote(self):

@@ -752,7 +752,7 @@ test("最后检查可以指定当前版的补跑，保留尚未带入本版的�
   Object.assign(saved.workspace, { current, review_eligible: true,
     attempts: [{ ...current, request_key: "first", status: "success" },
       { run_id: "second", version_id: "v1", base_run_id: "run-v1", request_key: "second", purpose: "secondary",
-        complete: true, status: "success", review_eligible: true },
+        complete: false, status: "success", review_eligible: true },
       { run_id: "foreign", version_id: "old", base_run_id: "old-run", request_key: "foreign", purpose: "secondary",
         status: "success", review_eligible: true }],
     feedback: { "run-v1": { marks: [{ mark_id: "m1" }, { mark_id: "m2" }],
@@ -761,6 +761,7 @@ test("最后检查可以指定当前版的补跑，保留尚未带入本版的�
   await waitFor(() => screen.getByText("报告正文 run-v1"));
   fireEvent.click(button("最后检查"));
   assert.ok(screen.getByText("当前版还有 1 处标记未处理，可以返回改动清单。"));
+  assert.ok(screen.getByText(/第二份.*此次未完成/));
   fireEvent.click(button("用第二份结果交给管理员"));
   await waitFor(() => screen.getByText("这一版已试跑，等管理员核对后发布。"));
   assert.equal(requests.at(-1).review_run_id, "second");

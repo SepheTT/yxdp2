@@ -12,7 +12,7 @@ from unittest.mock import patch
 from fastapi import HTTPException
 from openpyxl import load_workbook
 
-from app.services.authoring_workspace_document import project_author_result, read_author_result
+from app.services.authoring_workspace_document import _reader_text, project_author_result, read_author_result
 from app.services import general_run_knowledge_source_service as saved_sources
 from app.services import ordinary_file_material as materials
 from app.services.chat_artifact_service import validate_knowledge_grounding
@@ -566,6 +566,24 @@ class FileTransportTests(unittest.TestCase):
         self.assertTrue(runtime.submit({'rows': [dict(cells={'item': '修正'}, citations=[citation])]})['confirmed'])
         self.assertNotIn('example', runtime.submit({'rows': [dict(cells={'item': '修正'}, citations=[citation])]}))
 
+    def test_repair_keeps_verified_cells_when_a_neighbor_source_still_fails(self):
+        shape = dict(kind='row', fields=[dict(key=key, label=key, type='cited_text')
+                                         for key in ('first', 'middle', 'last')])
+        runtime, citation = self.runtime(shape)
+        bad = dict(citation, quote='无法在原文核对')
+        cells = {'first': '已核对首栏', 'middle': '首轮未核对', 'last': '已核对末栏'}
+        receipt = runtime.submit({'rows': [dict(cells=cells,
+            citations={'first': [citation], 'middle': [bad], 'last': [citation]})]})
+        rejected = receipt['rejected'][0]
+        self.assertEqual([issue['field'] for issue in rejected['details']
+                          if issue['code'] == 'field_source_needs_review'], ['middle'])
+        retry = runtime.submit({'rows': [dict(cells=dict(cells, first='修正时无出处的首栏', middle='已经核实的中栏'),
+            citations={'first': [bad], 'middle': [citation], 'last': [citation]}, replaces=rejected['rejected_id'])]})
+        self.assertEqual((retry['confirmed'], retry['needs_review']), (1, 0))
+        row = runtime.finish()['output_object']['units'][0]
+        self.assertEqual(row['cells'], dict(cells, middle='已经核实的中栏'))
+        self.assertFalse(row.get('reasons'))
+
     def test_nested_rows_are_split_in_order_and_sources_remain_required(self):
         runtime, citation = self.runtime(self.shape)
         invalid_citation = dict(citation, quote='无法核对')
@@ -660,6 +678,14 @@ class FileTransportTests(unittest.TestCase):
                 self.assertIn('原文第 1 页', notices[0])
                 self.assertIn('请对照原件这一处自行核对', notices[0])
                 self.assertNotIn('重新解析', notices[0])
+                for units in (report['units'], []):
+                    with self.subTest(rows=len(units)):
+                        text = _reader_text(dict(report, units=units))
+                        self.assertIn(notices[0], text)
+                        if units:
+                            self.assertIn('首段原文', text)
+                        else:
+                            self.assertIn('本次没有可交付的整理结果', text)
                 completion = derive(report, status='success')
                 self.assertEqual((completion['state'], completion['pending']), ('complete', []))
                 self.assertTrue(all(item['next_step'] == '人工核对' for item in completion['manual']))

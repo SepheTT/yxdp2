@@ -188,13 +188,16 @@ def _viewer_can_read(meta):
         return False
     file_id = file_ids[0]
     if file_id not in viewer['cache']:
-        from app.core.database import fetch_all
-        from app.services.library_access_service import resolve_readable_doc_ids
+        from fastapi import HTTPException
+        from app.api.reference_source_access import read_library_file
 
-        docs = [row['doc_id'] for row in fetch_all(viewer['conn'],
-                'SELECT doc_id FROM kb_documents WHERE source_file_id=%s', (file_id,))]
-        viewer['cache'][file_id] = bool(docs) and bool(resolve_readable_doc_ids(
-            viewer['conn'], user_id=viewer['user_id'], is_admin=viewer['is_admin'], requested_doc_ids=docs))
+        try:
+            read_library_file(viewer['conn'], file_id=file_id, user_id=viewer['user_id'],
+                              is_admin=viewer['is_admin'], reference_source=True)
+        except HTTPException:
+            viewer['cache'][file_id] = False
+        else:
+            viewer['cache'][file_id] = True
     return viewer['cache'][file_id]
 
 

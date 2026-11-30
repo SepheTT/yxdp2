@@ -13,6 +13,7 @@ from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
 from app.schemas.general_tasks import GeneralTaskRequest
 from app.services.general_task_service import create_general_task, get_general_task
+from app.services.skill_result_view_service import general_task_reader_view
 from app.services.general_run_event_service import list_general_run_events
 from app.services.general_run_knowledge_source_service import (
     ERR_RUN_ACCESS_DENIED,
@@ -86,22 +87,10 @@ def get_task_endpoint(
         raise HTTPException(status_code=403, detail='主资料不可用') from exc
     if not result:
         raise HTTPException(status_code=404, detail="general task not found")
-    from app.services.patient_record_report_presentation import report_view
-    from app.services.skill_result_view_service import result_reader_view
-    if current_user.role != 'admin':
-        for field in ('inputs', 'events', 'skill_version_snapshot'):
-            result.pop(field, None)
-        output_file = result.get('output_file')
-        if isinstance(output_file, dict):
-            result['output_file'] = {key: value for key, value in output_file.items()
-                                     if key not in ('storage_key', 'storage_backend')}
-        report = result.get('output_object')
-        if isinstance(report, dict) and report.get('encounter_ref'):
-            result['output_object'] = report_view(report)
-            result['output'] = None
-    from app.services.run_answer_projection import project_run_answer
-    project_run_answer(result, result, trace=result.get('trace'), technical_access=current_user.role == 'admin')
-    return ok(result_reader_view(result, role=current_user.role))
+    return ok(general_task_reader_view(
+        conn, result, user_id=current_user.user_id, role=current_user.role,
+        technical_access=current_user.role == 'admin',
+    ))
 
 
 @router.get("/{run_id}/events", dependencies=[Depends(_require_general_engine)])

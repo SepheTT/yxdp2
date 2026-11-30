@@ -17,6 +17,7 @@ from app.services.text_variant_fold import fold_variants
 
 _PURPOSE = ContextVar('host_confirmed_label_read', default=None)
 _LEGACY_MATCHING = ContextVar('legacy_label_matching', default=False)
+_FOLD_VARIANTS = ContextVar('fold_label_variants', default=False)
 SCHEMA = 'confirmed_label_catalog/v1'
 REASONS = {
     'label_unconfirmed': '说明书未确认',
@@ -49,7 +50,7 @@ def obj(value):
 
 def _fold(value):
     # Frozen receipts replay with the matching policy they were made under.
-    return value if _LEGACY_MATCHING.get() else fold_variants(value)
+    return fold_variants(value) if _FOLD_VARIANTS.get() else value
 
 
 def norm(value):
@@ -72,13 +73,22 @@ _INJECTABLE_FORMS = {'注射用', '注射液', '注射剂', '注射用浓溶液'
 
 
 @contextmanager
-def replay_legacy_matching():
-    """Keep immutable class receipts bound to their original matching policy."""
-    token = _LEGACY_MATCHING.set(True)
+def name_matching(*, legacy, fold):
+    legacy_token = _LEGACY_MATCHING.set(legacy)
+    fold_token = _FOLD_VARIANTS.set(fold)
     try:
         yield
     finally:
-        _LEGACY_MATCHING.reset(token)
+        _FOLD_VARIANTS.reset(fold_token)
+        _LEGACY_MATCHING.reset(legacy_token)
+
+
+def replay_legacy_matching():
+    return name_matching(legacy=True, fold=False)
+
+
+def name_matching_key():
+    return _LEGACY_MATCHING.get(), _FOLD_VARIANTS.get()
 
 
 def legacy_matching():

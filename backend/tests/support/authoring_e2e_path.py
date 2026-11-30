@@ -39,7 +39,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api.deps import get_current_user, get_db
-from app.api.v1 import general_authoring, general_tasks, skill_runs, skill_test, skills
+from app.api.v1 import general_authoring, general_tasks, library, skill_runs, skill_test, skills
 from app.schemas.auth import CurrentUser
 from app.services import general_task_service as tasks
 from app.services import skill_run_service as runner
@@ -146,12 +146,13 @@ class AuthoringPath:
             fields, expected_workspace_revision=self.workspace['workspace_revision'])))
         return self.workspace
 
-    def trial(self, responder, *, purpose='initial'):
+    def trial(self, responder, *, purpose='initial', base=None):
         """Start a trial and read it back as the page does."""
         with self.model(responder):
             response = self.member.post(f'/api/v1/general-authoring/forms/{self.root}/workspace/runs', json=dict(
                 request_key=str(uuid4()), expected_workspace_revision=self.workspace['workspace_revision'],
-                purpose=purpose))
+                purpose=purpose, **(dict(base_run_id=base['run_id'], base_version_id=base['skill_version_id'])
+                                    if base else {})))
             self.case.assertEqual(response.status_code, 200, response.text[:2000])
             run_id = response.headers.get('X-Run-Id') or response.json()['data']['run_id']
         preview = self.ok(self.member.get(f'/api/v1/skill-editor/previews/{run_id}'))
@@ -228,7 +229,7 @@ class AuthoringPathPG(FrozenWorkspacePG):
     def client(self, user_id=None, role='member'):
         app = FastAPI()
         for router in (general_authoring.router, skill_runs.router, general_tasks.router,
-                       skill_test.router, skills.router):
+                       skill_test.router, skills.router, library.router):
             app.include_router(router, prefix='/api/v1')
         app.dependency_overrides[get_current_user] = lambda: CurrentUser(
             user_id or self.user, role, '路径验收', 'offline', 'standard', department=self.department)

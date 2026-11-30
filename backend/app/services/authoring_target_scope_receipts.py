@@ -61,7 +61,7 @@ def prepare(conn, row, checkpoint, capabilities, confirmation, proposal, materia
         return existing
     route = freeze_route(conn,capabilities['packet_runtime'])
     frozen = dict(runtime_config=deepcopy(capabilities['packet_runtime']),capacity_contract=route['capacity_contract'],
-        classification_request_contract=classes.NAME_INFERENCE_CONTRACT,skill_version_id=str(row['form_draft_id']),content_hash=digest(declaration))
+        **matching, skill_version_id=str(row['form_draft_id']), content_hash=digest(declaration))
     frozen['tokenizer_artifact']=freeze_tokenizer({},frozen['runtime_config'])
     frozen['extract_profile']=extract_profile(frozen)
     capacity = frozen['extract_profile']['capacity_contract']

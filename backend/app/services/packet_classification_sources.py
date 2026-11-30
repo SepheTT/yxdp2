@@ -1,5 +1,5 @@
 """Declared source capability adapter; classification policy stays in content."""
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
 import json
@@ -11,8 +11,11 @@ PACKAGE_LOOKUP_GAPS = {
     'source_section_unlocatable', 'source_section_boundary_incomplete', 'source_window_incomplete',
 }
 TARGET_LABEL_MATCHING_KEY = 'target_label_matching_policy'
-TARGET_LABEL_MATCHING_POLICY = 'classification-label-variants/v1'
+TARGET_LABEL_MATCHING_V1 = 'classification-label-variants/v1'
+TARGET_LABEL_MATCHING_POLICY = 'classification-label-variants/v2'
+TARGET_LABEL_MATCHING_POLICIES = (TARGET_LABEL_MATCHING_V1, TARGET_LABEL_MATCHING_POLICY)
 _TARGET_VARIANTS_ENABLED = ContextVar('target_label_variants_enabled', default=False)
+_REPLAY_MATCHING = ContextVar('replayed_classification_matching', default=None)
 
 
 def can_try_package(gaps):
@@ -24,9 +27,10 @@ def matching_policy(frozen):
     from app.services.material_blocks import label_catalog
     from app.services.packet_classification_preparation import NAME_INFERENCE_CONTRACT
     legacy = frozen.get('classification_request_contract') != NAME_INFERENCE_CONTRACT
-    token = _TARGET_VARIANTS_ENABLED.set(frozen.get(TARGET_LABEL_MATCHING_KEY) == TARGET_LABEL_MATCHING_POLICY)
+    marker = frozen.get(TARGET_LABEL_MATCHING_KEY)
+    token = _TARGET_VARIANTS_ENABLED.set(marker in TARGET_LABEL_MATCHING_POLICIES)
     try:
-        with (label_catalog.replay_legacy_matching() if legacy else nullcontext()):
+        with label_catalog.name_matching(legacy=legacy, fold=not legacy and marker == TARGET_LABEL_MATCHING_POLICY):
             yield
     finally:
         _TARGET_VARIANTS_ENABLED.reset(token)
@@ -39,10 +43,12 @@ _FROZEN_VARIANT_IDENTITIES = ContextVar('frozen_label_variant_identities', defau
 def replay_target_matching(result):
     ids = frozenset(i['identity_id'] for i in result['identities'] if i.get('label_variant_lookup') is True)
     token = _FROZEN_VARIANT_IDENTITIES.set(ids)
+    matching = _REPLAY_MATCHING.set(result)
     try:
         with matching_policy(result):
             yield
     finally:
+        _REPLAY_MATCHING.reset(matching)
         _FROZEN_VARIANT_IDENTITIES.reset(token)
 
 
@@ -75,18 +81,19 @@ def normalize(fields, lookup):
 
 
 def inventory(frozen, rows, row_ids, *, complete, purpose='background'):
-    with matching_policy(frozen):
-        return _inventory(frozen, rows, row_ids, complete=complete, purpose=purpose)
+    matching = _REPLAY_MATCHING.get() or frozen
+    with matching_policy(matching):
+        return _inventory(frozen, rows, row_ids, complete=complete, purpose=purpose, matching=matching)
 
 
-def _inventory(frozen, rows, row_ids, *, complete, purpose):
+def _inventory(frozen, rows, row_ids, *, complete, purpose, matching):
     from app.services.packet_fact_preparation import prepare_sets
     from app.services.packet_classification_preparation import NAME_INFERENCE_CONTRACT
     declarations = [d for d in frozen['fact_preparation'].get('classifications') or []
         if (d.get('purpose')=='target') == (purpose=='target')]
     sets = prepare_sets(rows, frozen['fact_preparation'], complete=complete)
     grouped = {}
-    track_verification = frozen.get('classification_request_contract') == NAME_INFERENCE_CONTRACT
+    track_verification = matching.get('classification_request_contract') == NAME_INFERENCE_CONTRACT
     for declared in declarations:
         lookup = declared['source_lookup']
         eligible = (set(row_ids) if purpose=='target' else
