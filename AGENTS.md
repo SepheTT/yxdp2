@@ -2,6 +2,17 @@
 
 This file is the single source of repository rules for every agent working here — Codex reads it directly, and Claude Code loads it through the `@AGENTS.md` import in `CLAUDE.md`. Change rules here only; do not copy them into `CLAUDE.md`.
 
+## 二院分支规则（仅 `hospital/eryuan` 分支，优先阅读）
+
+本分支是从主线拉出的二院长期分支，院内从这里部署。完整交接见 `docs/hospital/HANDOVER.md`。
+
+1. 只从主线合入（`origin/main` → 本分支，至少每周一次），不把整条分支合回主线。
+2. 通用修复先给主线提合并请求，进主线后再随合并回到本分支；本分支只放院内专用的东西。
+3. 院内专用代码放新文件；共享文件只加最小接线（路由注册、建表、菜单配置、可选参数且默认不变）。前端院内接口放 `frontend/src/lib/hospital-api.ts`。
+4. 主线运行核心（出处核对、台账、结果契约）行为不变；院内运行用 `options.hospital_live_view=true` 标记。
+5. 密钥、固定令牌、院内地址不进仓库、不进浏览器代码；MiniMax-M2.7 永久禁用。
+6. 下文主线规则中关于两台测试机、主会话与执行会话分工、合并 main 授权的条款针对主线团队，本分支以第 1–5 条和下文技术规则为准。
+
 ## Project Overview
 
 General AI agent platform; healthcare is the application scenario, not the platform's identity. Users describe a job in plain language and the authoring assistant turns it into a **skill** (one job: requirements, judgement rules, output format) or a **workflow** (several steps or skills chained, including "run per record/row, then summarise"). At run time the model reads the skill and decides which generic platform tools to call (patient-record tools, knowledge retrieval, label/interaction data, tables, files, sandboxed code execution) and answers in the format the skill asks for. Business rules live in skill content, never in platform code. (Direction set 2026-10-16. New table skills compile to the `check_items/v1` ledger on the tool runtime; the checker is only an opt-in compatibility path.)
