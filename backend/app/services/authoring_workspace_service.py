@@ -154,8 +154,8 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
         ws['materials'] = {key: _resolve_material(conn, ws, adapter, value, user_id=user_id)
                            for key, value in materials.items() if value is not None}
     identified_by_description = getattr(adapter, 'REIDENTIFY_AFTER_DESCRIPTION_EDIT', False)
-    reidentify = (identified_by_description
-                  and editable.authoring_entry.original_text != saved_form.authoring_entry.original_text)
+    description_changed = editable.authoring_entry.original_text != saved_form.authoring_entry.original_text
+    reidentify = identified_by_description and description_changed
     if reidentify:
         editable = unbound_form(editable)
         ws['adapter_key'] = None
@@ -163,10 +163,9 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
         _, ws['shape'] = adapter.prepare_form(editable, shape)
     elif reidentify or (not identified_by_description and editable.model_dump() != saved_form.model_dump()):
         ws['shape'] = None
-        same_request = editable.authoring_entry == saved_form.authoring_entry
-        if not same_request:
+        if description_changed:
             ws.pop('chain_answers', None)
-        if not same_request or not (ws.get('identification') or {}).get('answer_separately'):
+        if description_changed or not (ws.get('chain_answers') or (ws.get('identification') or {}).get('answer_separately')):
             ws.pop('identification', None)
         ws.pop('adapter_draft', None)
     if marks is not None or choices is not None or reference_delta is not None:
@@ -185,7 +184,8 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
         if len(feedback['marks']) > 30 or any(not mark['text'].strip() for mark in feedback['marks']):
             raise forms.AuthoringFormError('workspace_mark_invalid')
         if choices is not None:
-            _set_choices(feedback, choices, stale=stale)
+            base = _attempt_for_run(ws, ws['current']['run_id']) if ws['current'] else attempt
+            _set_choices(feedback, choices, stale=stale, step_cuts=_revision_step_cuts(adapter, base['shape']))
         if reference_delta is not None:
             feedback['reference_delta'] = reference_delta
     if review_ready:
@@ -303,8 +303,11 @@ def _project_workspace(conn, row, *, user_id, is_admin, advance=True):
     readable = _readable_input_files(conn, ws, row['form_json'], user_id=user_id, is_admin=is_admin)
     pending = [file_id for file_id in ws.get('pending_input_file_ids', []) if file_id in readable]
     if adapter is None:
+        identification = ws.get('identification')
+        if identification and ws.get('chain_answers') and identification['key'] != 'workflow-unsupported':
+            identification = dict(identification, answer_separately=True)
         return dict(adapter_key=ws['adapter_key'], workspace_revision=ws['workspace_revision'],
-                    pending_input_file_ids=pending, writes_enabled=writes_enabled, identification=ws.get('identification'),
+                    pending_input_file_ids=pending, writes_enabled=writes_enabled, identification=identification,
                     attempts=[], materials={}, shape=None, current=None, review_target=None, feedback={}, views={}), readable
     materials = {}
     for slot, ref in ws['materials'].items():
@@ -510,7 +513,7 @@ def _save_marks(run_id, units, feedback, additions, stale, *, object_scoped=Fals
     feedback['changes'] = [change for change in feedback['changes'] if change['mark_id'] not in discarded]
 
 
-def _set_choices(feedback, choices, *, stale=()):
+def _set_choices(feedback, choices, *, stale=(), step_cuts=None):
     existing = {item['mark_id']: item for item in feedback['changes']}
     for choice in choices:
         mark_id = choice['mark_id']
@@ -527,11 +530,23 @@ def _set_choices(feedback, choices, *, stale=()):
             if not (choice.get('before') or '').strip() or not (choice.get('self_text') or '').strip():
                 raise forms.AuthoringFormError('workspace_edit_required', 409)
             item.update(self_before=choice['before'], self_text=choice['self_text'])
+            step = choice.get('step')
+            if step is None:
+                item.pop('self_step', None)
+            elif step_cuts is None or step > len(step_cuts) + 1:
+                raise forms.AuthoringFormError('workspace_edit_anchor_changed', 409)
+            else:
+                item['self_step'] = step
         if choice.get('answer') and not item.get('question'):
             raise forms.AuthoringFormError('workspace_question_missing', 409)
         for field in ('choice', 'answer'):
             if field in choice:
                 item[field] = choice[field]
+
+
+def _revision_step_cuts(adapter, shape):
+    cuts = getattr(adapter, 'revision_step_cuts', None)
+    return cuts(shape) if cuts else None
 
 
 def diagnose_feedback(conn, *, root_id, user_id, is_admin, expected_workspace_revision, run_id, mark_ids):
@@ -567,8 +582,10 @@ def diagnose_feedback(conn, *, root_id, user_id, is_admin, expected_workspace_re
     authorized_digest = digest_preview(preview) if digest_preview else None
     edit_cuts = getattr(adapter, 'edit_cuts', None)
     cuts = edit_cuts(text, base['shape']) if edit_cuts else ()
+    step_cuts = _revision_step_cuts(adapter, base['shape'])
     suggestions = diagnose_workspace(conn, user_id=user_id, run_id=run_id, is_admin=is_admin, original_text=text,
                                     marks=selected, units=units, audit_source_id=audit_source_id, cuts=cuts,
+                                    **({'step_cuts': step_cuts} if step_cuts is not None else {}),
                                     **({'authorized_digest': authorized_digest} if digest_preview else {}))
     row, ws, adapter = _owned(conn, root_id, user_id, lock=True)
     _expect(ws, expected_workspace_revision)
@@ -578,7 +595,7 @@ def diagnose_feedback(conn, *, root_id, user_id, is_admin, expected_workspace_re
     feedback = ws['feedback'][run_id]
     old = [item for item in feedback['changes'] if item['mark_id'] not in mark_ids]
     validator = getattr(adapter, 'validate_edit_span', None)
-    feedback['changes'] = old + merge_changes(text, selected, suggestions, old=old, cuts=cuts,
+    feedback['changes'] = old + merge_changes(text, selected, suggestions, old=old, cuts=cuts, step_cuts=step_cuts,
         validate_edit_span=(lambda original, start, end: validator(original, base['shape'], start, end))
         if validator else None)
     feedback.setdefault('diagnosis_audit_refs', []).append(dict(source_id=audit_source_id,
@@ -665,7 +682,8 @@ def revision_inputs(conn, ws, adapter, current_attempt, *, user_id, is_admin):
         raise forms.AuthoringFormError('workspace_reference_changed', 409)
     file_ids = list(dict.fromkeys([m['file_id'] for m in prior] + sorted(add)))
     original = _revision_text(adapter, form, current_attempt['shape'])
-    edits = confirmed_edits(original, feedback.get('changes', []))
+    edits = confirmed_edits(original, feedback.get('changes', []),
+                            step_cuts=_revision_step_cuts(adapter, current_attempt['shape']))
     text = apply_edits(original, edits)
     return form, text, edits, file_ids, prior, feedback
 

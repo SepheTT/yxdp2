@@ -753,7 +753,7 @@ class WorkspaceChainStep(BaseModel):
 class WorkspaceStepChain(BaseModel):
     """An editable proposal for the author to confirm."""
     model_config = {'extra': 'forbid'}
-    steps: list[WorkspaceChainStep] = Field(default_factory=list, max_length=8)
+    steps: list[WorkspaceChainStep] = Field(default_factory=list)
     clarification_question: str | None = Field(default=None, max_length=300)
     unsupported_reason: str | None = Field(default=None, max_length=300)
     unassigned_quotes: list[Annotated[str, Field(min_length=1, max_length=4000)]] = Field(default_factory=list, max_length=8)

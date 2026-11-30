@@ -4369,6 +4369,7 @@ export type WorkspaceMark = {
 };
 export type WorkspaceChange = {
   mark_id: string; before?: string; after?: string; self_before?: string; self_text?: string;
+  before_step?: number; self_step?: number; step?: number;
   choice?: "apply" | "skip" | "self" | null;
   disposition?: "edit" | "reference" | "material" | "clarify"; evidence?: string; question?: string; answer?: string;
 };
@@ -4380,7 +4381,7 @@ export type WorkspaceFeedback = {
 };
 export type WorkspaceUpdate = Pick<Partial<AuthoringWorkspace>, "shape" | "materials" | "pending_input_file_ids"> & {
   expected_workspace_revision: number; form?: AbilityAuthoringFormInput;
-  marks?: WorkspaceMark[]; choices?: Pick<WorkspaceChange, "mark_id" | "choice" | "before" | "self_text" | "answer">[];
+  marks?: WorkspaceMark[]; choices?: Pick<WorkspaceChange, "mark_id" | "choice" | "before" | "self_text" | "answer" | "step">[];
   feedback_run_id?: string; reference_delta?: WorkspaceReferenceDelta; review_run_id?: string; cancel_reserved_key?: string;
 };
 export type WorkspaceRun = {

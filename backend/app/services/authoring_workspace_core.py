@@ -88,11 +88,30 @@ def sentence_anchors(text, cuts=()):
     return anchors
 
 
-def _edit_span(text, before):
+def _step_ranges(text, step_cuts):
+    edges = (0, *step_cuts, len(text))
+    return list(zip(edges, edges[1:]))
+
+
+def revision_sentences(text, cuts=(), *, step_cuts=None):
+    if step_cuts is None:
+        return {key: (quote, None) for key, (quote, _, _) in sentence_anchors(text, cuts).items()}
+    return {f'{step}:{key}': (quote, step)
+            for step, (start, end) in enumerate(_step_ranges(text, step_cuts), 1)
+            for key, (quote, _, _) in sentence_anchors(text[start:end]).items()}
+
+
+def _edit_span(text, before, step=None, step_cuts=None):
     if before:
-        anchor = locate_quote(text, before)
+        start, end = 0, len(text)
+        if step is not None:
+            if step_cuts is None or not 1 <= step <= len(step_cuts) + 1:
+                return None
+            start, end = _step_ranges(text, step_cuts)[step - 1]
+        anchor = locate_quote(text[start:end], before)
         if anchor.status == 'unique':
-            return anchor.start_utf16, anchor.end_utf16
+            offset = utf16_length(text[:start])
+            return offset + anchor.start_utf16, offset + anchor.end_utf16
     return None
 
 
@@ -115,7 +134,7 @@ DIAGNOSIS_ISSUES = {
 }
 
 
-def _diagnostic_edit(text, sentences, suggestion, validate_edit_span):
+def _diagnostic_edit(text, sentences, suggestion, validate_edit_span, step_cuts):
     item = dict(suggestion)
     if item.get('disposition') == 'edit' or 'sentence_id' in item:
         key = item.pop('sentence_id', None)
@@ -124,9 +143,11 @@ def _diagnostic_edit(text, sentences, suggestion, validate_edit_span):
         if target is None:
             return item, None, 'sentence_missing' if key is None or key == '' else 'sentence_unknown'
         item.update(before=target[0], after=replacement)
+        if target[1] is not None:
+            item['before_step'] = target[1]
     if 'before' not in item and 'after' not in item:
         return item, None, item.get('diagnosis_issue')
-    span = _edit_span(text, item.get('before'))
+    span = _edit_span(text, item.get('before'), item.get('before_step'), step_cuts)
     if not span or (validate_edit_span is not None and not validate_edit_span(text, *span)):
         return item, None, 'span_invalid'
     replacement = item.get('after')
@@ -139,20 +160,24 @@ def _diagnostic_edit(text, sentences, suggestion, validate_edit_span):
     return item, span, None
 
 
-def merge_changes(text, marks, suggestions, *, old=(), validate_edit_span=None, cuts=()):
-    sentences = sentence_anchors(text, cuts)
+def merge_changes(text, marks, suggestions, *, old=(), validate_edit_span=None, cuts=(), step_cuts=None):
+    sentences = revision_sentences(text, cuts, step_cuts=step_cuts)
     occupied = []
     for change in old:
         choice = change.get('choice')
         if choice != 'skip':
-            span = _edit_span(text, change.get('self_before' if choice == 'self' else 'before'))
+            if choice == 'self':
+                before, step = change.get('self_before'), change.get('self_step')
+            else:
+                before, step = change.get('before'), change.get('before_step')
+            span = _edit_span(text, before, step, step_cuts)
             if span:
                 occupied.append(span)
     changes = []
     spans = {}
     for mark in marks:
         mark_id = mark['mark_id']
-        matches = [_diagnostic_edit(text, sentences, suggestion, validate_edit_span)
+        matches = [_diagnostic_edit(text, sentences, suggestion, validate_edit_span, step_cuts)
                    for suggestion in suggestions if suggestion['mark_id'] == mark_id]
         edits = {(span, item['after']): item for item, span, issue in matches if span and not issue}
         if len(edits) == 1:
@@ -173,13 +198,14 @@ def merge_changes(text, marks, suggestions, *, old=(), validate_edit_span=None, 
             item['diagnosis_issue'] = 'edit_overlap'
         if issue := item.get('diagnosis_issue'):
             item.pop('before', None)
+            item.pop('before_step', None)
             item.pop('after', None)
             item['evidence'] = ' '.join(filter(None, (item.get('evidence'),
                 DIAGNOSIS_ISSUES[issue], '可以在下面“填写自己的改法”里选一句来改，或选不采用。')))
     return changes
 
 
-def confirmed_edits(text, changes):
+def confirmed_edits(text, changes, *, step_cuts=None):
     edits = []
     for change in changes:
         choice = change.get('choice')
@@ -189,14 +215,16 @@ def confirmed_edits(text, changes):
             continue
         if choice == 'self':
             before, after = change.get('self_before'), change.get('self_text')
+            step = change.get('self_step')
         else:
             before, after = change.get('before'), change.get('after')
+            step = change.get('before_step')
         if not before or not isinstance(after, str):
             raise AuthoringFormError('workspace_edit_required', 409)
-        anchor = locate_quote(text, before)
-        if anchor.status != 'unique':
+        span = _edit_span(text, before, step, step_cuts)
+        if span is None:
             raise AuthoringFormError('workspace_edit_anchor_changed', 409)
-        edits.append((anchor.start_utf16, anchor.end_utf16, after, change['mark_id']))
+        edits.append((*span, after, change['mark_id']))
     edits.sort()
     for left, right in zip(edits, edits[1:]):
         if left[1] > right[0]:

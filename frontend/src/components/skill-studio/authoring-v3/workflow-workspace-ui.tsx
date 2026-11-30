@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { downloadBatchCheck, downloadTableReview, getLibraryFile,
+import { ApiRequestError, downloadBatchCheck, downloadTableReview, getLibraryFile,
   type AuthoringWorkspace, type LibraryFile, type SavedVersionPreviewDetail } from "@/lib/api";
 import { downloadBlob } from "@/lib/artifact-export";
 import { libraryMaterialIssue } from "@/lib/library-material";
@@ -111,7 +111,11 @@ function Configuration({ draft, action, disabled, locked }: WorkspaceConfigurati
   async function confirm(value: Record<string, unknown>) {
     setError("");
     try { await action("confirm_workflow_requirements", value); }
-    catch { setError("暂时无法确认要求，请核对后重试。"); }
+    catch (reason) {
+      const detail = reason instanceof ApiRequestError ? reason.raw_detail : undefined;
+      setError(detail && typeof detail === "object" && "message" in detail && typeof detail.message === "string"
+        ? detail.message : "暂时无法确认要求，请核对后重试。");
+    }
   }
 
   if (data.kind === "table_batch") return <fieldset className="space-y-3" disabled={disabled || locked}>

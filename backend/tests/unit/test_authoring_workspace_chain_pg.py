@@ -17,12 +17,14 @@ from app.services import authoring_workspace_workflow as workflow
 from app.services import general_task_service as tasks
 from app.services import managed_workflow, workspace_material_binding as bindings
 from app.services import skill_run_service as runner
+from app.services import skill_service
+from app.services import workspace_workflow_chain as chains
 from app.services import workspace_workflow_material as materials
 from app.services import workspace_workflow_result as results
 from app.services import skill_reference_scope_service as refs
 from app.services.common_result_exit_service import submit_result
 from app.services.runtime_limits import freeze_version
-from app.api.v1 import skill_test
+from app.api.v1 import skill_test, skills
 from tests.unit import authoring_workspace_contract_pg as pg
 from tests.unit.authoring_workspace_contract_fixtures import CASES
 
@@ -225,6 +227,26 @@ class ChainExecutionPG(pg.FrozenWorkspacePG, unittest.TestCase):
         self.assertEqual(json.loads(deltas)['kind'], results.CHAIN_PROFILE)
         # The task runner persisted the run; every reader route of it withholds the raw answer too.
         self.assert_readers_withhold(run_id)
+
+    def test_published_v1_chain_can_be_reactivated_with_its_original_source(self):
+        with self.connection() as conn:
+            saved = self.freeze_workflow(conn, materials.CHAIN, FACTS, legacy_chain=True)
+            self.publish_workflow(conn, saved)
+            query = 'SELECT * FROM skill_versions WHERE skill_version_id=%s'
+            published = fetch_one(conn, query, (saved.version,))
+            declared = bindings.declaration(published)
+            self.assertEqual(chains.profile(declared['requirements']), chains.PROFILE_V1)
+            self.assertEqual(declared['author_hash'], refs.digest(saved.original))
+            self.assertEqual(published['logic_notes'], saved.original)
+
+        with self.client(self.admin, 'admin') as http:
+            http.app.include_router(skills.router, prefix='/api/v1')
+            response = http.post(f'/api/v1/skills/{saved.skill}/rollback', json={'target_version': saved.version})
+        self.assertEqual(response.status_code, 200, response.text)
+        with self.connection() as conn:
+            restored = fetch_one(conn, query, (saved.version,))
+            self.assertEqual(restored['is_published'], 1)
+            self.assertEqual(bindings.declaration(restored), declared)
 
     def test_real_trial_passes_unread_location_to_writer_and_keeps_local_conclusion(self):
         from docx import Document

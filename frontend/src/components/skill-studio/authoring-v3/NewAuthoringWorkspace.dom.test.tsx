@@ -74,7 +74,7 @@ mock("@/components/chat/PatientRecordPicker", {
     : null,
 });
 class TestApiRequestError extends Error {
-  constructor(message: string, readonly error_code: string, readonly status = 409) { super(message); }
+  constructor(message: string, readonly error_code: string, readonly status = 409, readonly raw_detail?: unknown) { super(message); }
 }
 mock("@/lib/api", {
   ApiRequestError: TestApiRequestError,
@@ -107,6 +107,11 @@ mock("@/lib/api", {
     }
     if (saved.workspace.adapter_key === "fixed-workflow") {
       requests.push(request);
+      if (request.action === "confirm_workflow_requirements" && request.payload.steps?.some(
+        (step: { text: string }) => step.text === "发送消息给负责人。")) {
+        throw new TestApiRequestError("审批未通过", "workspace_chain_unsupported", 422,
+          { code: "workspace_chain_unsupported", message: "串联不能发送消息。请修改工作说明后重试。" });
+      }
       const candidate = {selection_digest: "scope", original_object_count: 1, page_gaps: [],
         objects: [{item_key: "page-1", pages: [1]}]};
       if (request.action === "inspect_workflow_material") return {draft: saved, result: request.payload.encounters
@@ -501,6 +506,17 @@ test("先后两步的草稿允许编辑步骤并确认第一步交出的栏目",
     {source: "private", text: "先从说明书整理用法用量要点。", columns: ["用法用量", "特殊人群"]},
     {source: "private", text: "再据此写一段给患者的用药提示。"},
   ]});
+});
+
+test("保存含不支持动作的步骤时提示修改工作说明", async () => {
+  saved = {...base(), workspace: {...base().workspace, adapter_key: "fixed-workflow", materials: {}, shape: null,
+    adapter_view: {kind: "step_chain", steps: [{text: "读取资料。"}, {text: "整理要点。"}]}}};
+  render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.change(screen.getByLabelText("第二步要求"), {target: {value: "发送消息给负责人。"}});
+  fireEvent.click(button("确认两步和第一步栏目"));
+  assert.equal((await screen.findByRole("alert")).textContent, "串联不能发送消息。请修改工作说明后重试。");
+  assert.equal(screen.queryByLabelText("补充回答"), null);
+  assert.equal(screen.queryByText("已保存执行要求。"), null);
 });
 
 test("混合整份与对象标记时打开全部重跑范围", async () => {
@@ -940,6 +956,27 @@ test("串联的补充回答随识别动作发送，工作说明保持原文", as
   await waitFor(() => assert.deepEqual(requests.find(request => request.action === "identify")?.payload, { answer }));
   assert.ok(!requests.some(request => request.form));
   assert.equal((screen.getByLabelText("工作说明") as HTMLTextAreaElement).value, original);
+});
+
+test("串联中重复的原句按选中的步骤提交", async () => {
+  const current = { run_id: "run-v1", version_id: "v1" };
+  const repeated = "用短句交付。";
+  saved = { ...base(), workspace: { ...base().workspace, adapter_key: "fixed-workflow", current,
+    adapter_view: { kind: "step_chain" },
+    shape: { version: 2, steps: [{ text: "从资料提取要点。" }, { text: repeated }, { text: repeated }] },
+    attempts: [{ ...current, request_key: "first", status: "success" }],
+    views: { "run-v1": { result_digest: "digest", units: [{ unit_id: "u1", unit_digest: "d1", text: repeated }] } },
+    feedback: { "run-v1": { marks: [{ mark_id: "m1", text: "第二步用两句。" }],
+      changes: [{ mark_id: "m1", before_step: 3, before: repeated, after: "用三句话。" }] } } } };
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await screen.findByText("第3步 · 建议改的原句");
+  fireEvent.change(screen.getByLabelText("要改哪一步"), { target: { value: "2" } });
+  fireEvent.change(screen.getByLabelText("从已确认的步骤里选一句"), { target: { value: repeated } });
+  fireEvent.change(screen.getByLabelText("我想改成"), { target: { value: "用两句话。" } });
+  fireEvent.click(button("按我写的改"));
+  await waitFor(() => assert.deepEqual(requests.find(request => request.choices)?.choices, [{
+    mark_id: "m1", choice: "self", before: repeated, self_text: "用两句话。", step: 2,
+  }]));
 });
 
 test("走查 F3/F4/E5：位置下拉不露出处标记，自填改法可从工作说明选句，试跑后显示用量，修改建议的原始返回不给普通成员看", async () => {

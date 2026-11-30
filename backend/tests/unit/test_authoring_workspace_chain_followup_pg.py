@@ -9,6 +9,7 @@ from psycopg.types.json import Jsonb
 
 from app.services import general_task_service as tasks
 from app.services import skill_run_service as streaming
+from app.services.skill_reference_scope_service import digest
 from app.services import workspace_material_binding as bindings
 from tests.unit.authoring_workspace_contract_pg import FrozenWorkspacePG, chain_steps, confirmed_chain_steps
 
@@ -26,6 +27,13 @@ FIRST_SUMMARY = '第一段提醒。'
 SECOND_SUMMARY = '第二段摘要。'
 FINAL = '第三步已整理为要点。'
 COLUMNS = ['用法用量', '禁忌']
+UNSUPPORTED_STEPS = (
+    '调用已发布技能生成结果。',
+    '发送消息给负责人。',
+    '将结果写回外部系统。',
+    '按条件走不同分支。',
+    '分别读取两份独立主资料。',
+)
 
 
 class ChainFollowupHTTP(FrozenWorkspacePG, unittest.TestCase):
@@ -38,13 +46,16 @@ class ChainFollowupHTTP(FrozenWorkspacePG, unittest.TestCase):
         self.path = '/api/v1/general-authoring/forms/' + self.draft['form_draft_id']
 
     def action(self, name, payload=None, base=None, *, result=False):
-        response = self.http.post(self.path + '/workspace/actions', json=dict(
-            action=name, request_id=str(uuid4()), expected_workspace_revision=self.draft['workspace']['workspace_revision'],
-            payload=payload or {}, base=base))
+        response = self.post_action(name, payload, base)
         self.assertEqual(response.status_code, 200, response.text)
         data = response.json()['data']
         self.draft = data['draft']
         return data['result'] if result else self.draft['workspace']
+
+    def post_action(self, name, payload=None, base=None):
+        return self.http.post(self.path + '/workspace/actions', json=dict(
+            action=name, request_id=str(uuid4()), expected_workspace_revision=self.draft['workspace']['workspace_revision'],
+            payload=payload or {}, base=base))
 
     def stub_model(self, *chains):
         def respond(**kwargs):
@@ -133,6 +144,37 @@ class ChainFollowupHTTP(FrozenWorkspacePG, unittest.TestCase):
                 FROM authoring_form_drafts WHERE form_draft_id=%s""", (self.draft['form_draft_id'],)).fetchone()
         self.assertEqual(stored['answers'], expected)
 
+    def test_saved_answers_keep_separate_reply_mode_without_the_old_question_flag(self):
+        calls = self.stub_model(dict(clarification_question=QUESTION), RuntimeError('synthetic failure'),
+                                dict(steps=chain_steps(STEPS)))
+        self.create()
+        self.action('identify')
+        self.action('identify', {'answer': ANSWER})
+        with self.connection() as conn:
+            conn.execute("""UPDATE authoring_form_drafts
+                SET assist_json=assist_json #- '{workspace,identification,answer_separately}'
+                WHERE form_draft_id=%s""", (self.draft['form_draft_id'],))
+        self.assertTrue(self.read()['identification']['answer_separately'])
+        self.update(form=dict(self.draft['form'], name='改个草稿名'))
+        self.assertTrue(self.read()['identification']['answer_separately'])
+        self.action('identify', {'answer': '保留摘要原句。'})
+        self.assertEqual(calls.call_args.kwargs['context']['user_text'], ORIGINAL)
+        self.assertEqual([item['answer'] for item in calls.call_args.kwargs['context']['clarification_answers']],
+                         [ANSWER, '保留摘要原句。'])
+
+    def test_editing_the_work_description_starts_a_new_identification(self):
+        calls = self.stub_model(dict(clarification_question=QUESTION), RuntimeError('synthetic failure'),
+                                dict(steps=chain_steps(STEPS)))
+        self.create()
+        self.action('identify')
+        self.action('identify', {'answer': ANSWER})
+        text = '重新说明要执行的工作。'
+        self.update(form=dict(self.draft['form'], authoring_entry=dict(original_text=text)))
+        self.assertIsNone(self.read().get('identification'))
+        self.action('identify')
+        self.assertEqual(calls.call_args.kwargs['context']['user_text'], text)
+        self.assertNotIn('clarification_answers', calls.call_args.kwargs['context'])
+
     def test_unassigned_original_quote_opens_confirmation_without_a_followup_loop(self):
         quote = '另外附一份清单。'
         calls = self.stub_model(dict(steps=chain_steps(STEPS), unassigned_quotes=[quote, '模型编造的原句。']))
@@ -146,10 +188,13 @@ class ChainFollowupHTTP(FrozenWorkspacePG, unittest.TestCase):
 
     def test_clarified_handoff_is_frozen_and_reaches_the_real_execution_prompt(self):
         revised = (*STEPS[:2], STEPS[2] + ANSWER)
-        self.stub_model(dict(clarification_question=QUESTION), dict(steps=chain_steps(revised)))
-        self.create()
+        quote = '另外附一份清单。'
+        self.stub_model(dict(clarification_question=QUESTION),
+                        dict(steps=chain_steps(revised), unassigned_quotes=[quote]))
+        self.create(ORIGINAL + quote)
         self.action('identify')
         self.action('identify', {'answer': ANSWER})
+        self.assertEqual(self.read()['adapter_view']['unassigned_quotes'], [quote])
         self.confirm(revised)
         self.attach()
         prompts = []
@@ -161,8 +206,17 @@ class ChainFollowupHTTP(FrozenWorkspacePG, unittest.TestCase):
         with self.connection() as conn:
             version = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',
                                    (state['current']['version_id'],)).fetchone()
-            declared = bindings.declaration(version)['requirements']
-        self.assertEqual(declared, state['shape'])
+        declared = bindings.declaration(version)
+        self.assertEqual(declared['requirements'], state['shape'])
+        self.assertEqual(set(declared), {'adapter', 'kind', 'requirements', 'author_hash'})
+        self.assertNotIn(quote, json.dumps(declared, ensure_ascii=False))
+        self.assertNotIn(QUESTION, json.dumps(declared, ensure_ascii=False))
+        self.assertNotIn(ORIGINAL, json.dumps(declared, ensure_ascii=False))
+        self.assertEqual(declared['author_hash'], digest(declared['requirements']))
+        for step in revised:
+            self.assertIn(step, version['logic_notes'])
+        self.assertNotIn(ORIGINAL, version['logic_notes'])
+        self.assertEqual(self.draft['form']['authoring_entry']['original_text'], ORIGINAL + quote)
 
     def test_new_deliverable_is_visible_and_can_be_added_to_the_confirmed_step(self):
         quote = '另外附上一行核对清单。'
@@ -214,6 +268,67 @@ class ChainFollowupHTTP(FrozenWorkspacePG, unittest.TestCase):
                            expected_impact_digest=impact['impact_digest'])
         self.assertEqual([step['text'] for step in state['shape']['steps']], [replacement, *authored[1:]])
         self.assertEqual(self.draft['form']['authoring_entry']['original_text'], ORIGINAL)
+        with self.connection() as conn:
+            before, after = [conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',
+                            (item['version_id'],)).fetchone() for item in (base, state['current'])]
+        self.assertNotEqual(bindings.declaration(before)['author_hash'], bindings.declaration(after)['author_hash'])
+        self.assertIn(replacement, after['logic_notes'])
+
+    def test_repeat_rejects_version_notes_reset_to_the_original_description(self):
+        self.stub_model(dict(steps=chain_steps(STEPS)))
+        self.create()
+        self.action('identify')
+        self.confirm()
+        self.attach()
+        base = self.trial([], purpose='initial')['current']
+        with self.connection() as conn:
+            conn.execute('UPDATE skill_versions SET logic_notes=%s WHERE skill_version_id=%s',
+                         (ORIGINAL, base['version_id']))
+        with patch.object(tasks, '_call_llm_with_tools', side_effect=AssertionError('source must be checked before execution')):
+            response = self.http.post(self.path + '/workspace/runs', json=dict(
+                request_key=str(uuid4()), expected_workspace_revision=self.draft['workspace']['workspace_revision'],
+                purpose='repeat', base_version_id=base['version_id'], base_run_id=base['run_id']))
+        self.assertEqual(response.status_code, 409, response.text[:400])
+        self.assertIn('workspace_source_changed', response.text)
+
+    def test_revision_can_address_the_same_sentence_in_different_steps(self):
+        repeated = '用短句交付。'
+        authored = (STEPS[0], repeated, repeated)
+        self.stub_model(dict(steps=chain_steps(STEPS)))
+        self.create()
+        self.action('identify')
+        self.confirm(authored)
+        self.attach()
+        state = self.trial([], purpose='initial')
+        base = state['current']
+        mark_ids = [str(uuid4()), str(uuid4())]
+        self.update(feedback_run_id=base['run_id'], marks=[
+            dict(mark_id=mark_id, run_id=base['run_id'], unit_id=None,
+                 unit_digest=state['views'][base['run_id']]['result_digest'], text=note)
+            for mark_id, note in zip(mark_ids, ('第三步用两句。', '第二步改成交付三句。'))])
+
+        def diagnose(**kwargs):
+            matching = [item for item in kwargs['context']['author_sentences'] if item['text'] == repeated]
+            self.assertEqual([item['step'] for item in matching], [2, 3])
+            return dict(suggestions=[dict(mark_id='M1', disposition='edit', sentence_id=matching[1]['sentence_id'],
+                                         replacement='用两句话交付。', reason_source='author', evidence='作者要求')]), {}
+
+        with patch('app.services.authoring_assist_service.LLMClient.call_structured_exact', side_effect=diagnose):
+            response = self.http.post(self.path + '/trial-diagnose', json=dict(
+                expected_workspace_revision=self.draft['workspace']['workspace_revision'], run_id=base['run_id'],
+                mark_ids=mark_ids))
+        self.assertEqual(response.status_code, 200, response.text[:400])
+        self.draft = response.json()['data']
+        self.update(choices=[dict(mark_id=mark_ids[0], choice='apply'),
+                             dict(mark_id=mark_ids[1], choice='self', step=2, before=repeated,
+                                  self_text='用三句话交付。')], feedback_run_id=base['run_id'])
+        impact = self.action('revision_impact', base=base, result=True)
+        prompts = []
+        state = self.trial(prompts, purpose='revision', base_version_id=base['version_id'], base_run_id=base['run_id'],
+                           expected_impact_digest=impact['impact_digest'])
+        self.assertEqual([step['text'] for step in state['shape']['steps']],
+                         [authored[0], '用三句话交付。', '用两句话交付。'])
+        self.assertEqual(len(prompts), 2)
 
     def test_realrun_description_opens_confirmation_in_one_identification(self):
         calls = self.stub_model(dict(steps=chain_steps(STEPS)))
@@ -263,6 +378,61 @@ class ChainFollowupHTTP(FrozenWorkspacePG, unittest.TestCase):
         confirmed = self.confirm((*STEPS, fourth + fifth))['adapter_view']
         self.assertNotIn('unplaced_steps', confirmed)
         self.assertIn(fifth, confirmed['requirements']['steps'][-1]['text'])
+
+    def test_excess_step_text_is_visible_even_when_its_input_label_is_wrong(self):
+        fifth = '末尾另附一份清单。'
+        steps = chain_steps((*STEPS, '第四步写摘要。', fifth))
+        steps[-1]['input'] = 'main_file'
+        self.stub_model(dict(steps=steps))
+        self.create()
+        state = self.action('identify')
+        self.assertIsNone(state.get('identification'))
+        self.assertEqual(state['adapter_view']['unplaced_steps'], [fifth])
+
+    def test_long_proposal_displays_all_excess_texts_for_merging(self):
+        extra = [f'补上一项结果 {index}。' for index in range(6)]
+        self.stub_model(dict(steps=chain_steps((*STEPS, '第四步写摘要。', *extra))))
+        self.create()
+        state = self.action('identify')
+        self.assertIsNone(state.get('identification'))
+        self.assertEqual(state['adapter_view']['unplaced_steps'], extra)
+
+    def test_proposal_checks_explicit_unsupported_actions_in_the_steps(self):
+        self.stub_model(*(dict(steps=chain_steps((STEPS[0], step))) for step in UNSUPPORTED_STEPS))
+        for step in UNSUPPORTED_STEPS:
+            with self.subTest(step=step):
+                self.create()
+                state = self.action('identify')
+                self.assertIsNone(state['adapter_key'])
+                self.assertEqual(state['identification']['key'], 'workflow-unsupported')
+                self.assertFalse(state['identification'].get('answer_separately'))
+
+    def test_confirmation_rejects_explicit_unsupported_actions_added_by_the_author(self):
+        self.stub_model(*(dict(steps=chain_steps(STEPS)) for _ in UNSUPPORTED_STEPS))
+        for step in UNSUPPORTED_STEPS:
+            with self.subTest(step=step):
+                self.create()
+                self.action('identify')
+                response = self.post_action('confirm_workflow_requirements',
+                    dict(steps=confirmed_chain_steps((*STEPS[:2], step), COLUMNS)))
+                self.assertEqual(response.status_code, 422, response.text[:400])
+                self.assertIn('请修改工作说明', response.text)
+                self.assertNotIn('requirements', self.read()['adapter_view'])
+
+    def test_confirmation_checks_every_step_and_keeps_original_description_out_of_the_gate(self):
+        self.stub_model(dict(steps=chain_steps(STEPS)))
+        self.create(ORIGINAL + '。' + UNSUPPORTED_STEPS[0])
+        self.action('identify')
+        permitted = (*STEPS[:2], '不要发送消息给负责人。写一条用于发送消息的文案。'
+                                '如果没有出处，就在同一份结果中标明。')
+        for index in range(len(permitted)):
+            for invalid in ('  ', '甲' * 16001, '取\x00摘要'):
+                with self.subTest(index=index, length=len(invalid)):
+                    steps = confirmed_chain_steps(permitted, COLUMNS)
+                    steps[index]['text'] = invalid
+                    response = self.post_action('confirm_workflow_requirements', dict(steps=steps))
+                    self.assertEqual(response.status_code, 422, response.text[:400])
+        self.assertEqual(self.confirm(permitted)['adapter_view']['requirements']['version'], 2)
 
     def test_unsupported_proposal_cannot_be_answered_as_a_clarification(self):
         reason = '这里暂时不能写回外部系统。'

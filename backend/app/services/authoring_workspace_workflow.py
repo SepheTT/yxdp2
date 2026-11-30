@@ -1,6 +1,7 @@
 """Author-confirmed fixed workflows on the existing V2 runtime."""
 from copy import deepcopy
 import json
+import re
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -29,6 +30,24 @@ READ_ACTIONS = ('inspect_workflow_material', 'available_workflow_record_steps', 
 # Summary sentence the understanding call offers when the author named none.
 DEFAULT_TABLE_SUMMARY = '汇总每组结论、问题和出处，需人工和没查成的单列。'
 CHAIN_PRIVATE_ONLY = '目前串联只支持在这里新写的步骤。已发布技能可在表格批量或病历批量里逐份调用。'
+_CHAIN_UNSUPPORTED_ACTIONS = (
+    (r'(?:调用|复用|运行|使用|执行|启用|串联|用)\s*(?:已有的|现有的)?已发布.{0,24}技能'
+     r'|(?:把|将)\s*已发布.{0,24}技能.{0,12}(?:作为|用作|当作|当成)(?:串联的)?一步',
+     CHAIN_PRIVATE_ONLY),
+    (r'(?:发送|推送|发出|发)\s*(?:一条|一封|个|条)?\s*(?:消息|通知|邮件|短信|站内信)',
+     '串联不能向外发送消息。'),
+    (r'(?:写回|回写|写入|更新|提交|同步)\s*(?:到|至)?\s*(?:外部系统|第三方系统)',
+     '串联不能写回外部系统。'),
+    (r'(?:按|根据)\s*(?:不同)?条件\s*(?:走|选择|执行|进入)?\s*(?:不同)?分支'
+     r'|(?:设置|建立|执行|走|进入)\s*(?:一个|不同的?)?\s*条件分支',
+     '串联只支持按顺序执行，不能走条件分支。'),
+    (r'(?:读取?|处理|分析|核对|整理|扫描)\s*(?:这|那)?(?:[两二三四五六七八九十多几数2-9]|\d{2,})'
+     r'\s*(?:份|个|篇|本)\s*(?:相互|各自)?\s*(?:独立的?)?\s*(?:主资料|资料|主材料|材料|文件|文档|报告|PDF)',
+     '串联的第一步只能读一份主资料。'),
+)
+_CHAIN_NON_EXECUTION = re.compile(
+    r'(?:不要|不必|不需(?:要)?|不可以|不得|不能|不会|不|无需|禁止|请勿|避免|用于|(?:说明|记录)是否)'
+    r'\s*(?:自动|直接|再|另行)?\s*$')
 
 
 def check_entry(*, is_admin):
@@ -65,6 +84,22 @@ def _valid_chain_text(text):
     return isinstance(text, str) and bool(text.strip()) and len(text) <= 16000 and '\x00' not in text
 
 
+def _unsupported_chain_reason(text):
+    # Check explicit operations in the step, leaving interpretation of the job to the proposal.
+    for clause in re.split(r'[，。；！？、,;!?\n]', text):
+        for pattern, reason in _CHAIN_UNSUPPORTED_ACTIONS:
+            for match in re.finditer(pattern, clause):
+                if not _CHAIN_NON_EXECUTION.search(clause[:match.start()]):
+                    return reason
+    return None
+
+
+def _validate_chain_action(text):
+    if reason := _unsupported_chain_reason(text):
+        code = 'workspace_chain_published_step_unsupported' if reason == CHAIN_PRIVATE_ONLY else 'workspace_chain_unsupported'
+        raise AuthoringFormError(code, 422, detail=dict(code=code, message=reason + '请修改工作说明后重试。'))
+
+
 def _identify_chain(form, suggestion, chain):
     if chain.get('unsupported_reason'):
         return IdentificationQuestion('workflow-unsupported', chain['unsupported_reason'])
@@ -72,22 +107,26 @@ def _identify_chain(form, suggestion, chain):
     if any(step.get('source') == 'published' for step in steps):
         return IdentificationQuestion('workflow-unsupported', CHAIN_PRIVATE_ONLY)
     answers = suggestion.get('clarification_answers') or ()
-    texts = [step['text'].strip() if (
-        step.get('source') == 'private' and step.get('input') == _chain_input(index)
-        and _valid_chain_text(step.get('text'))) else '' for index, step in enumerate(steps)]
-    needs_completion = len(texts) < 2 or not all(texts)
-    if needs_completion and not answers:
-        return IdentificationQuestion('chain-steps', chain.get('clarification_question') or
-            '请按先后写清每一步的输入、动作和结果。')
-    limit = chains.MAX_CHAIN_STEPS
-    draft = dict(kind=materials.CHAIN, steps=[dict(text=value) for value in (texts + [''] * max(0, 2 - len(texts)))[:limit]])
-    if needs_completion:
-        draft['confirmation_note'] = '请补全每一步的要求，再确认。'
-    if extra := texts[limit:]:
-        draft['unplaced_steps'] = [value for value in extra if value]
     inputs = [form.authoring_entry.original_text, *(item['answer'] for item in answers)]
     omissions = dict.fromkeys(quote.strip() for quote in chain.get('unassigned_quotes') or []
                              if quote.strip() and any(quote.strip() in text for text in inputs))
+    proposed = [step['text'] for step in steps if _valid_chain_text(step.get('text'))]
+    for value in (*proposed, *omissions):
+        if reason := _unsupported_chain_reason(value):
+            return IdentificationQuestion('workflow-unsupported', reason)
+    limit = chains.MAX_CHAIN_STEPS
+    texts = [step['text'].strip() if (
+        step.get('source') == 'private' and step.get('input') == _chain_input(index)
+        and _valid_chain_text(step.get('text'))) else '' for index, step in enumerate(steps[:limit])]
+    needs_completion = len(texts) < 2 or not all(texts)
+    if needs_completion and not answers and len(steps) <= limit:
+        return IdentificationQuestion('chain-steps', chain.get('clarification_question') or
+            '请按先后写清每一步的输入、动作和结果。')
+    draft = dict(kind=materials.CHAIN, steps=[dict(text=value) for value in texts + [''] * max(0, 2 - len(texts))])
+    if needs_completion:
+        draft['confirmation_note'] = '请补全每一步的要求，再确认。'
+    if extra := [step['text'].strip() for step in steps[limit:] if _valid_chain_text(step.get('text'))]:
+        draft['unplaced_steps'] = extra
     if omissions:
         draft['unassigned_quotes'] = list(omissions)
     return editable_form(form.model_copy(update={'name': suggestion.get('name') or form.name})), dict(adapter_draft=draft)
@@ -221,12 +260,14 @@ def _chain_requirements(chosen):
     steps = []
     for index, choice in enumerate(chosen):
         if isinstance(choice, dict) and choice.get('source') == 'published':
-            raise AuthoringFormError('workspace_chain_published_step_unsupported', 422,
-                                     detail={'message': CHAIN_PRIVATE_ONLY})
+            code = 'workspace_chain_published_step_unsupported'
+            raise AuthoringFormError(code, 422, detail=dict(code=code,
+                message=CHAIN_PRIVATE_ONLY + '请修改工作说明后重试。'))
         expected = {'source', 'text', 'columns'} if index == 0 else {'source', 'text'}
         if (not isinstance(choice, dict) or set(choice) != expected or choice['source'] != 'private'
                 or not _valid_chain_text(choice['text'])):
             raise AuthoringFormError('workspace_shape_invalid', 422)
+        _validate_chain_action(choice['text'])
         role, input_key = (chains.READER, chains.FILE_FIELD) if index == 0 else (chains.WRITER, chains.HANDOFF_FIELD)
         step = dict(text=choice['text'].strip(), source='private', role=role, input_key=input_key)
         if index == 0:
@@ -523,8 +564,9 @@ def resolve_workspace_material(conn, ws, material, *, user_id):
 
 
 def _source(form, kind, requirements):
+    basis = requirements if kind == materials.CHAIN and chains.is_v2(requirements) else form.authoring_entry.original_text
     return dict(generations=[], workspace_material=dict(adapter=KEY, kind=kind,
-        requirements=requirements, author_hash=references.digest(form.authoring_entry.original_text)))
+        requirements=requirements, author_hash=references.digest(basis)))
 
 
 def _attachments(form):
@@ -560,8 +602,12 @@ def prepare_revision(conn, ws, previous, form, text, file_ids, feedback, *, user
         raise AuthoringFormError('workspace_workflow_references_unsupported', 422)
     original = revision_text(form, previous.get('shape'))
     change = _step_change(ws.get('adapter_draft') or {}, previous)
-    retry_marked = text == original and retry_marked_feedback(feedback) and not change
-    if text == original and not retry_marked and not change:
+    step_cuts = revision_step_cuts(previous.get('shape'))
+    amended_steps = (_amended_steps(previous['shape']['steps'], feedback, step_cuts=step_cuts)
+                     if step_cuts is not None else None)
+    text_changed = (amended_steps != previous['shape']['steps'] if amended_steps is not None else text != original)
+    retry_marked = not text_changed and retry_marked_feedback(feedback) and not change
+    if not text_changed and not retry_marked and not change:
         return None, None, None
     prior = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (previous['version_id'],))
     declared = bindings.declaration(prior)
@@ -601,7 +647,7 @@ def prepare_revision(conn, ws, previous, form, text, file_ids, feedback, *, user
     if kind == materials.CHAIN:
         amended = form
         if not retry_marked:
-            requirements['steps'] = _amended_steps(requirements['steps'], feedback)
+            requirements['steps'] = amended_steps if amended_steps is not None else _amended_steps(requirements['steps'], feedback)
     source = _source(amended, kind, requirements)
     if retry_marked:
         units = {mark['unit_id'] for mark in feedback['marks']}
@@ -626,12 +672,16 @@ def edit_cuts(_original, shape):
     return ends
 
 
-def _amended_steps(steps, feedback):
+def revision_step_cuts(shape):
+    return edit_cuts(None, shape) if chains.is_v2(shape) else None
+
+
+def _amended_steps(steps, feedback, *, step_cuts=None):
     """Locate edits in the confirmed steps in order, using their frozen lengths."""
     from app.services.authoring_annotation_service import utf16_length
     from app.services.authoring_workspace_core import apply_edits, confirmed_edits
 
-    edits = confirmed_edits(''.join(step['text'] for step in steps), feedback['changes'])
+    edits = confirmed_edits(''.join(step['text'] for step in steps), feedback['changes'], step_cuts=step_cuts)
     amended, start = [], 0
     for step in steps:
         end = start + utf16_length(step['text'])
@@ -644,6 +694,8 @@ def _amended_steps(steps, feedback):
         value = apply_edits(step['text'], local)
         if not _valid_chain_text(value):
             raise AuthoringFormError('workspace_shape_invalid', 422)
+        if local and step_cuts is not None:
+            _validate_chain_action(value)
         amended.append(dict(step, text=value))
         start = end
     return amended
@@ -819,7 +871,7 @@ def prepare_version(conn, source, *, user_id, is_admin):
         old = generation['generations'][0]['apply_result']
         return old
     prior = (generation.get('workspace_base') or {}).get('version')
-    text = raw['authoring_entry']['original_text']
+    text = effective_author_text(raw['authoring_entry']['original_text'], declared['requirements'])
     parent_id = prior['skill_id'] if prior else authoring._create_skill_record(conn,
         draft=dict(draft_id=source_id, display_name=raw['name'] or '批量处理'),
         user_id=user_id, skill_kind='workflow')
@@ -865,11 +917,18 @@ def prepare_version(conn, source, *, user_id, is_admin):
     return result
 
 
+def effective_author_text(original, shape):
+    if not chains.is_v2(shape):
+        return original
+    return '\n\n'.join(f"{chains.title(index)}\n{step['text']}" for index, step in enumerate(chains.steps(shape)))
+
+
 def verify_version_source(version, source, row, generation, form):
     material = bindings.declaration(version)
-    return (material == row['generation_json'].get('workspace_material')
-            and material['author_hash'] == references.digest(form.authoring_entry.original_text)
-            and version['logic_notes'] == form.authoring_entry.original_text)
+    return (material is not None
+            and material == _source(form, material['kind'], material['requirements'])['workspace_material']
+            and material == row['generation_json'].get('workspace_material')
+            and version['logic_notes'] == effective_author_text(form.authoring_entry.original_text, material['requirements']))
 
 
 def validate_declaration(declared):

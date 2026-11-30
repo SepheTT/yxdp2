@@ -112,9 +112,11 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   const feedback = shownRun ? workspace?.feedback[shownRun] : undefined;
   const view = shownRun ? workspace?.views[shownRun] : undefined;
   const markable = view?.units.filter(unit => ui?.markable?.(unit) ?? true) || [];
-  const revisionSteps = workspace?.adapter_key === "fixed-workflow"
-    ? ((currentVersion ? workspace.shape : shownAttempt?.shape) as { steps?: { text: string }[] } | undefined)?.steps
+  const revisionShape = workspace?.adapter_key === "fixed-workflow"
+    ? ((currentVersion ? workspace.shape : shownAttempt?.shape) as { version?: number; steps?: { text: string }[] } | undefined)
     : undefined;
+  const revisionSteps = revisionShape?.steps;
+  const stepSentences = revisionShape?.version === 2 ? revisionSteps?.map(step => authorSentences(step.text)) : undefined;
   const sentences = revisionSteps ? revisionSteps.flatMap(step => authorSentences(step.text))
     : authorSentences(text, ((shape as { sections?: { source_quotes?: string[] }[] } | undefined)?.sections || [])
       .flatMap(section => section.source_quotes || []));
@@ -682,7 +684,8 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
                     onConfirm={mark => void action(() => updateFeedback({ marks: [mark] }))}
                     onSkip={() => void action(() => updateFeedback({ choices: [{ mark_id: mark.mark_id, choice: "skip" }] }))} />
                 : <FeedbackItem key={mark.mark_id} text={mark.text} disabled={busy || !canWrite} change={change}
-                    sentences={sentences} sentenceLabel={revisionSteps ? "从已确认的步骤里选一句" : undefined}
+                    sentences={sentences} stepSentences={stepSentences}
+                    sentenceLabel={revisionSteps ? "从已确认的步骤里选一句" : undefined}
                     onChoice={change => void action(() => updateFeedback({ choices: [change] }))} />;
             })}
             <Button variant="outline" disabled={busy || !canWrite || feedback.marks.length === feedback.changes?.length}
@@ -786,17 +789,21 @@ export function usageText(tokens: number) {
   return `本次试跑的模型用量约为 ${amount} tokens。`;
 }
 
-function FeedbackItem({ text, change, disabled, onChoice, sentences = [], sentenceLabel = "从工作说明里选一句" }: {
-  text: string; change?: WorkspaceChange; disabled: boolean; sentences?: string[]; sentenceLabel?: string;
-  onChoice: (change: Pick<WorkspaceChange, "mark_id" | "choice" | "before" | "self_text" | "answer">) => void;
+function FeedbackItem({ text, change, disabled, onChoice, sentences = [], stepSentences, sentenceLabel = "从工作说明里选一句" }: {
+  text: string; change?: WorkspaceChange; disabled: boolean; sentences?: string[]; stepSentences?: string[][]; sentenceLabel?: string;
+  onChoice: (change: Pick<WorkspaceChange, "mark_id" | "choice" | "before" | "self_text" | "answer" | "step">) => void;
 }) {
   const [before, setBefore] = useState(change?.self_before || change?.before || "");
+  const [step, setStep] = useState(change?.self_step ?? change?.before_step);
   const [after, setAfter] = useState(change?.self_text || change?.after || "");
   const [answer, setAnswer] = useState(change?.answer || "");
   useEffect(() => {
     setBefore(change?.self_before || change?.before || ""); setAfter(change?.self_text || change?.after || ""); setAnswer(change?.answer || "");
-  }, [change?.self_before, change?.before, change?.self_text, change?.after, change?.answer]);
+    setStep(change?.self_before ? change.self_step : change?.before_step);
+  }, [change?.self_before, change?.before, change?.self_text, change?.after, change?.answer, change?.self_step, change?.before_step]);
   const own = change?.choice === "self";
+  const selectedStep = own ? change.self_step : change?.before_step;
+  const availableSentences = stepSentences ? (step ? stepSentences[step - 1] || [] : []) : sentences;
   return <Card className="space-y-2 p-3">
     <p className="font-medium">{text}</p>
     {change && <>
@@ -808,24 +815,31 @@ function FeedbackItem({ text, change, disabled, onChoice, sentences = [], senten
         <Button variant="outline" disabled={disabled || !answer.trim()} onClick={() => onChoice({ mark_id: change.mark_id, answer })}>保存答复</Button>
       </label>}
       {change.choice !== "skip" && (own || change.before && change.after) && <dl className="grid grid-cols-2 gap-2 text-sm">
-        <div><dt>{change.choice ? "已确认的原句" : "建议改的原句"}</dt><dd className="whitespace-pre-wrap">{own ? change.self_before : change.before}</dd></div>
+        <div><dt>{selectedStep && `第${selectedStep}步 · `}{change.choice ? "已确认的原句" : "建议改的原句"}</dt><dd className="whitespace-pre-wrap">{own ? change.self_before : change.before}</dd></div>
         <div><dt>{change.choice ? "已确认的改句" : "建议改句"}</dt><dd className="whitespace-pre-wrap">{own ? change.self_text : change.after}</dd></div>
       </dl>}
       <details className="space-y-2">
         <summary className="cursor-pointer text-sm">填写自己的改法</summary>
-        {sentences.length > 0 && <label className="block text-sm">{sentenceLabel}
-          <select className="ml-2 max-w-md rounded border bg-background p-1" value={sentences.includes(before) ? before : ""} disabled={disabled}
+        {stepSentences && <label className="block text-sm">要改哪一步
+          <select className="ml-2 rounded border bg-background p-1" value={step ?? ""} disabled={disabled}
+            onChange={event => { setStep(Number(event.target.value) || undefined); setBefore(""); }}>
+            <option value="">请选择步骤</option>
+            {stepSentences.map((_, index) => <option key={index} value={index + 1}>第{index + 1}步</option>)}
+          </select>
+        </label>}
+        {availableSentences.length > 0 && <label className="block text-sm">{sentenceLabel}
+          <select className="ml-2 max-w-md rounded border bg-background p-1" value={availableSentences.includes(before) ? before : ""} disabled={disabled}
             onChange={event => { const picked = event.target.value; setBefore(picked); if (!after.trim()) setAfter(picked); }}>
             <option value="">请选择要改的原句</option>
-            {sentences.map(sentence => <option key={sentence} value={sentence}>{sentence.length > 85 ? sentence.slice(0, 85) + "…" : sentence}</option>)}
+            {availableSentences.map(sentence => <option key={sentence} value={sentence}>{sentence.length > 85 ? sentence.slice(0, 85) + "…" : sentence}</option>)}
           </select>
         </label>}
         <div className="grid grid-cols-2 gap-2">
           <label className="text-sm">我想改的原句 <Textarea value={before} disabled={disabled} onChange={event => setBefore(event.target.value)} /></label>
           <label className="text-sm">我想改成 <Textarea value={after} disabled={disabled} onChange={event => setAfter(event.target.value)} /></label>
         </div>
-        <Button variant={own ? "default" : "outline"} disabled={disabled || !before.trim() || !after.trim()}
-          onClick={() => onChoice({ mark_id: change.mark_id, choice: "self", before, self_text: after })}>按我写的改</Button>
+        <Button variant={own ? "default" : "outline"} disabled={disabled || !before.trim() || !after.trim() || Boolean(stepSentences && !step)}
+          onClick={() => onChoice({ mark_id: change.mark_id, choice: "self", before, self_text: after, step })}>按我写的改</Button>
       </details>
       <div className="flex gap-2">
         <Button variant={change.choice === "apply" ? "default" : "outline"} disabled={disabled || !change.before || !change.after}
