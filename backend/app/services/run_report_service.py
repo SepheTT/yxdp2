@@ -16,7 +16,7 @@ REPORT_BODY_COLUMNS = "output, author_result_json, agent_trace_json, trace_json,
 def report_text_and_sources(conn: Any, run_id: str, fallback_text: str = "",
                             *, row: dict | None = None) -> tuple[str, dict]:
     """正文 + 引用来源映射。引用由平台基于 author_result 机器附加（S 编号）。"""
-    from app.services.author_result_service import (failure_text, report_text_with_sources,
+    from app.services.hospital_report_helpers import (failure_text, report_text_with_sources,
                                                     version_shape, with_ledger_sources)
 
     row = fetch_one(conn, "SELECT " + REPORT_BODY_COLUMNS + " FROM general_runs WHERE run_id=%s",

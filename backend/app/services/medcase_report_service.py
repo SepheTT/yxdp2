@@ -186,7 +186,7 @@ def _author_shape_failure(row: dict, run: dict) -> str | None:
         return None
     from app.core.database import loads_json
     from app.schemas.author_shape import AuthorShape
-    from app.services.author_result_service import failure_text, version_shape
+    from app.services.hospital_report_helpers import failure_text, version_shape
     authored = loads_json(run.get('author_result_json'), None)
     try:
         if isinstance(authored, dict) and authored.get('shape'):
@@ -208,7 +208,7 @@ def _author_shape_failure(row: dict, run: dict) -> str | None:
             if line.strip().startswith('患者信息：'):
                 identity = dict(label=line.strip())
                 break
-    from app.services.author_result_service import with_record_identity
+    from app.services.hospital_report_helpers import with_record_identity
     return with_record_identity(failure_text(shape), identity)
 
 

@@ -13,12 +13,8 @@ from app.api.v1.skills import router as skills_router
 from app.core.database import execute, fetch_one, get_conn
 from app.core.database_pg import init_pg_tables, skills
 from app.schemas.auth import CurrentUser
-from app.services.agent_catalog_service import _candidate_rows as agent_candidates
 from app.services.capability_library_service import _candidate_rows, list_capability_library
-from app.services.market_service import list_installs, list_listings
-from app.services.scheduled_task_service import list_selectable_skills
 from app.services.skill_service import list_skills
-from app.services.workflow_service import list_available_skills_for_workflow
 from backend.tests.support.pg_temp_schema import set_up_temp_pg_schema, tear_down_temp_pg_schema
 
 
@@ -35,6 +31,9 @@ FIXTURES = [
 ]
 SQL_ORDER = ["high", "two", "tie-a", "tie-z", "zero", "negative", "null-new", "null-old"]
 CAPABILITY_ORDER = ["high", "two", "tie-z", "tie-a", "zero", "negative", "null-new", "null-old"]
+# Mainline order (updated_at desc, skill_id desc) — unchanged unless seq is requested.
+MAINLINE_ORDER = ["null-new", "negative", "zero", "two", "tie-z", "tie-a", "null-old", "high"]
+MAINLINE_SQL_ORDER = ["null-new", "negative", "zero", "two", "tie-a", "tie-z", "null-old", "high"]
 
 
 class SkillSeqOrderingPgTests(unittest.TestCase):
@@ -98,29 +97,21 @@ class SkillSeqOrderingPgTests(unittest.TestCase):
     def capabilities(self, **kwargs):
         return list_capability_library(self.conn, subject=self.subject, query="seq-fixture", **kwargs)
 
-    def test_skills_seq_precedes_explicit_sorts_and_keeps_latest_version(self):
-        self.assertEqual(self.ids(self.skills()), SQL_ORDER)
-        self.assertEqual([row["seq"] for row in self.skills()], [10, 2, 2, 2, 0, -3, None, None])
-        for field in ("updated_at", "created_at"):
-            with self.subTest(sort_by=field):
-                self.assertEqual(self.ids(self.skills(sort_by=field, sort_order="asc")),
-                    ["high", "tie-a", "tie-z", "two", "zero", "negative", "null-old", "null-new"])
-        self.assertEqual(self.ids(self.skills(sort_by="name", sort_order="asc")),
-            ["high", "tie-a", "tie-z", "two", "zero", "negative", "null-new", "null-old"])
-        self.assertTrue(all(row["published_version"] == "new" for row in self.skills()))
-
-    def test_capability_sql_and_paginated_projection_both_apply_seq(self):
+    def test_default_and_updated_at_keep_mainline_order_seq_only_on_request(self):
         candidates = _candidate_rows(self.conn, subject=self.subject)
-        self.assertEqual(self.ids(candidates), SQL_ORDER)
-        rows = []
-        for page in (1, 2, 3):
-            result = self.capabilities(sort="updated_at", page=page, page_size=3)
-            self.assertEqual(result["total"], 8)
-            rows.extend(result["items"])
-        self.assertEqual(self.ids(rows), CAPABILITY_ORDER)
-        self.assertEqual(len(set(self.ids(rows))), 8)
-        self.assertEqual([row["seq"] for row in rows], [10, 2, 2, 2, 0, -3, None, None])
-        self.assertTrue(all(row["resolved_version_id"] == f"{row['skill_id']}-new" for row in rows))
+        self.assertEqual(self.ids(candidates), MAINLINE_SQL_ORDER)
+        self.assertEqual(self.ids(self.capabilities()["items"]), MAINLINE_ORDER)
+        for sort, expected in (("updated_at", MAINLINE_ORDER), ("seq", CAPABILITY_ORDER)):
+            rows = []
+            for page in (1, 2, 3):
+                result = self.capabilities(sort=sort, page=page, page_size=3)
+                self.assertEqual(result["total"], 8)
+                rows.extend(result["items"])
+            self.assertEqual(self.ids(rows), expected, sort)
+            self.assertEqual(len(set(self.ids(rows))), 8)
+            self.assertTrue(all(row["resolved_version_id"] == f"{row['skill_id']}-new" for row in rows))
+        seq_rows = self.capabilities(sort="seq")["items"]
+        self.assertEqual([row["seq"] for row in seq_rows], [10, 2, 2, 2, 0, -3, None, None])
 
     def test_null_seq_preserves_old_order_and_permission_filter_counts(self):
         before = self.capabilities(category="用药")
@@ -135,19 +126,6 @@ class SkillSeqOrderingPgTests(unittest.TestCase):
         self.assertEqual(self.ids(self.capabilities()["items"]),
             ["null-new", "negative", "zero", "two", "tie-z", "tie-a", "null-old", "high"])
 
-    def test_other_selection_and_market_lists_keep_their_secondary_orders(self):
-        self.assertEqual(self.ids(agent_candidates(self.conn, user_id="seq-user")), SQL_ORDER)
-        workflow = list_available_skills_for_workflow(self.conn, scope="system", user_id="seq-user")
-        self.assertEqual(self.ids(workflow), SQL_ORDER)
-        self.assertTrue(all(row["latest_published_version_id"] == f"{row['skill_id']}-new" for row in workflow))
-        # Each skill has both a user and system install: DISTINCT ON still returns one row.
-        selectable = list_selectable_skills(self.conn, "seq-user")
-        self.assertEqual(self.ids(selectable),
-            ["high", "tie-a", "tie-z", "two", "zero", "negative", "null-new", "null-old"])
-        self.assertEqual(len(selectable), 8)
-        self.assertEqual(self.ids(list_listings(self.conn)), SQL_ORDER)
-        self.assertEqual(self.ids(list_installs(self.conn, "seq-user"), "installed_skill_id"), SQL_ORDER)
-
     def test_both_http_list_contracts_return_integer_or_null_seq(self):
         app = FastAPI()
         app.include_router(skills_router, prefix="/api/v1")
@@ -157,14 +135,67 @@ class SkillSeqOrderingPgTests(unittest.TestCase):
         with TestClient(app) as client:
             skills_response = client.get("/api/v1/skills?keyword=seq-fixture&sort_by=updated_at&sort_order=desc")
             capability_response = client.get("/api/v1/capability-library?sort=updated_at&q=seq-fixture&page_size=48")
+            seq_response = client.get("/api/v1/capability-library?sort=seq&q=seq-fixture&page_size=48")
         self.assertEqual(skills_response.status_code, 200)
         self.assertEqual(capability_response.status_code, 200)
-        skill_rows = skills_response.json()["data"]
+        # Hospital branch: seq ordering is ported for the capability library only;
+        # the mainline /skills list keeps its own order (seq ordering of other
+        # lists is left to the colleague, see HANDOVER).
         capability_rows = capability_response.json()["data"]["items"]
-        self.assertEqual(self.ids(skill_rows), SQL_ORDER)
-        self.assertEqual(self.ids(capability_rows), CAPABILITY_ORDER)
-        for rows in (skill_rows, capability_rows):
-            self.assertEqual([row["seq"] for row in rows], [10, 2, 2, 2, 0, -3, None, None])
+        self.assertEqual(self.ids(capability_rows), MAINLINE_ORDER)
+        seq_rows = seq_response.json()["data"]["items"]
+        self.assertEqual(self.ids(seq_rows), CAPABILITY_ORDER)
+        self.assertEqual([row["seq"] for row in seq_rows], [10, 2, 2, 2, 0, -3, None, None])
+
+
+class CapabilityGroupFilterAndTagPgTests(SkillSeqOrderingPgTests):
+    """Hospital wiring: agent-group filter and the skills.tag endpoints."""
+
+    def test_group_filter_keeps_only_members_of_the_viewers_own_group(self):
+        execute(self.conn, """INSERT INTO mda_agent_groups(id,name,created_by) VALUES
+            ('g-own','own','seq-user'),('g-other','other','someone-else')""")
+        execute(self.conn, """INSERT INTO mda_agent_group_members(group_id,agent_id,idx,created_by) VALUES
+            ('g-own','high',0,'seq-user'),('g-own','two',1,'seq-user'),('g-other','zero',0,'someone-else')""")
+        inside = self.capabilities(agent_group_id="g-own")
+        self.assertEqual(sorted(self.ids(inside["items"])), ["high", "two"])
+        self.assertEqual(inside["total"], 2)
+        self.assertNotIn("zero", self.ids(inside["items"]))  # outside the group
+        self.assertEqual(self.capabilities(agent_group_id="g-other")["items"], [])
+        self.assertEqual(self.capabilities()["total"], 8)
+
+    def test_tag_read_write_is_owner_or_admin_and_empty_clears(self):
+        from app.services.capability_library_service import get_skill_tag, set_skill_tag
+
+        with self.assertRaises(PermissionError):
+            set_skill_tag(self.conn, skill_id="high", tag="x", subject=self.subject)
+        admin = {"user_id": "admin-user", "role": "admin"}
+        self.assertEqual(set_skill_tag(self.conn, skill_id="high", tag=" 重点 ", subject=admin),
+                         {"skill_id": "high", "tag": "重点"})
+        self.assertEqual(get_skill_tag(self.conn, skill_id="high", subject=admin)["tag"], "重点")
+        item = next(row for row in self.capabilities()["items"] if row["skill_id"] == "high")
+        self.assertEqual(item["tag"], "重点")
+        owner = {"user_id": "other", "role": "member"}
+        self.assertEqual(set_skill_tag(self.conn, skill_id="hidden", tag="自建", subject=owner)["tag"], "自建")
+        self.assertEqual(set_skill_tag(self.conn, skill_id="high", tag="", subject=admin)["tag"], "")
+        with self.assertRaises(LookupError):
+            get_skill_tag(self.conn, skill_id="missing", subject=admin)
+        with self.assertRaises(ValueError):
+            set_skill_tag(self.conn, skill_id="high", tag="长" * 41, subject=admin)
+
+    def test_tag_http_contract(self):
+        app = FastAPI()
+        app.include_router(capability_router, prefix="/api/v1")
+        app.dependency_overrides[get_db] = lambda: self.conn
+        admin = CurrentUser(user_id="admin-user", role="admin", display_name="A", auth_method="test")
+        app.dependency_overrides[get_current_user] = lambda: admin
+        with TestClient(app) as client:
+            patched = client.patch("/api/v1/capability-library/high/tag", json={"tag": "门诊"})
+            self.assertEqual(patched.status_code, 200, patched.text)
+            self.assertEqual(patched.json()["data"], {"skill_id": "high", "tag": "门诊"})
+            self.assertEqual(client.get("/api/v1/capability-library/high/tag").json()["data"]["tag"], "门诊")
+            self.assertEqual(client.patch("/api/v1/capability-library/missing/tag", json={"tag": "x"}).status_code, 404)
+            app.dependency_overrides[get_current_user] = lambda: self.actor
+            self.assertEqual(client.patch("/api/v1/capability-library/high/tag", json={"tag": "x"}).status_code, 403)
 
 
 class SkillSeqMigrationPgTests(unittest.TestCase):

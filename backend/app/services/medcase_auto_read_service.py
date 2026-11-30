@@ -111,7 +111,8 @@ def enqueue_manual_read(conn, user, medcase_id):
 
 def enqueue_manual_read_batch(conn, user, case_ids):
     """Use the single-read contract, with per-item rollback and ordered locks."""
-    if user.role not in {'member', 'admin'} or user.access_profile == 'chat_first':
+    from app.services.medcase_service import can_read_medcases
+    if not can_read_medcases(user):
         raise HTTPException(403, 'AUTO_READ_ACTOR_UNAVAILABLE')
     execute(conn, 'SELECT 1')  # Ensure each transaction() below is a savepoint.
     results = {}
@@ -128,7 +129,9 @@ def enqueue_manual_read_batch(conn, user, case_ids):
 
 
 def _enqueue_manual_read(conn, user, medcase_id, *, is_batch):
-    if user.role not in {'member', 'admin'} or user.access_profile == 'chat_first':
+    from app.services.medcase_service import can_read_medcases
+    # Same read rule as the medcase list and detail reads.
+    if not can_read_medcases(user):
         raise HTTPException(403, 'AUTO_READ_ACTOR_UNAVAILABLE')
     source = fetch_one(conn, """SELECT id,instid,mc_code,
         EXISTS(SELECT 1 FROM mda_medcase_data d WHERE d.mcid=i.id) AS has_details
@@ -189,9 +192,9 @@ def query_jobs(conn, user_id, task_ids, kind):
 
 
 async def request_remote(client, job, path, *, method='GET'):
-    from app.api.v1.medcase_import import EXT_TOKEN
+    from app.api.v1.medcase_import import remote_headers
     response = await client.request(method, job['api_url'] + '/aimcapi' + path,
-        headers={'X-Ext-Token': EXT_TOKEN, 'X-User-Id': job['ext_user_id'], 'X-Inst-Id': job['inst_id']})
+        headers=remote_headers(job['ext_user_id'], job['inst_id']))
     response.raise_for_status()
     value = response.json()
     if not isinstance(value, dict) or value.get('success') is False:
@@ -506,7 +509,8 @@ def freeze_local_source(conn, job):
         raise HTTPException(409, 'AUTO_READ_SOURCE_IDENTITY_UNKNOWN')
     return snapshots.import_snapshot(conn, job['actor_id'], job['source_record_id'], key,
         expected_source=(job['inst_id'], job['source_mc_code']),
-        before_read=lambda read_conn: require_source_quiescent(read_conn, job))
+        before_read=lambda read_conn: require_source_quiescent(read_conn, job),
+        require_recoverable_reuse=True)
 
 
 def run_auto_read_sync(job_id):

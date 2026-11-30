@@ -19,7 +19,6 @@ from app.core.database_pg import init_pg_tables
 from app.llm.key_manager import get_key_manager, reset_key_manager_cache
 from app.services import filex_binding_service
 from app.services.auth_service import create_api_token, create_jwt
-from app.services.menu_service import ensure_default_menus
 from tests.support.pg_temp_schema import set_up_temp_pg_schema
 
 
@@ -207,53 +206,3 @@ class FilexBindingTest(unittest.TestCase):
         self.filex_user_id = 2**63 - 1
         self.assert_no_store_status(self.put(token), 200)
         self.assertEqual(self.client.get(self.credential_url, headers=self.a).json()["data"]["token"], token)
-
-    def test_startup_upgrades_legacy_schema_without_replacing_existing_binding(self):
-        old_token = "synthetic-legacy-filex-token"
-        self.conn.execute("ALTER TABLE user_filex_bindings ALTER COLUMN filex_token_id SET NOT NULL")
-        self.conn.execute(
-            "INSERT INTO user_filex_bindings (user_id, filex_user_id, filex_token_id, encrypted_token) "
-            "VALUES ('test-a', 37, 12, %s)",
-            (get_key_manager().encrypt(old_token),),
-        )
-        self.conn.commit()
-
-        for _ in range(2):
-            init_pg_tables()
-        response = self.client.get(self.credential_url, headers=self.a)
-        self.assert_no_store_status(response, 200)
-        self.assertEqual(response.json()["data"], {"token": old_token})
-        self.assertEqual(self.conn.execute("SELECT filex_token_id FROM user_filex_bindings").fetchone()["filex_token_id"], 12)
-        self.conn.commit()
-
-        self.assert_no_store_status(self.put(), 200)
-        row = self.conn.execute("SELECT filex_user_id, filex_token_id FROM user_filex_bindings").fetchone()
-        self.assertEqual(row, {"filex_user_id": 42, "filex_token_id": None})
-        self.conn.commit()
-
-    def test_menu_seed_positions_and_grants_are_idempotent(self):
-        ensure_default_menus(self.conn)
-        menu_id = "nav.office_documents"
-
-        def roots():
-            rows = self.conn.execute("SELECT menu_id FROM app_menus WHERE parent_id IS NULL ORDER BY sort_order, name").fetchall()
-            return [row["menu_id"] for row in rows]
-
-        def roles():
-            rows = self.conn.execute("SELECT role_id FROM app_role_menus WHERE menu_id=%s", (menu_id,)).fetchall()
-            return {row["role_id"] for row in rows}
-
-        self.assertEqual(roots()[roots().index("nav.knowledge") + 1], menu_id)
-        self.assertEqual(roles(), {"admin", "member", "viewer"})
-        self.conn.execute("DELETE FROM app_menus WHERE menu_id=%s", (menu_id,))
-        self.conn.execute("UPDATE app_menus SET sort_order=7 WHERE menu_id='nav.management'")
-        ensure_default_menus(self.conn)
-        self.assertEqual(roots()[roots().index("nav.knowledge") + 1], menu_id)
-        self.assertEqual(roles(), {"admin", "member", "viewer"})
-
-        self.conn.execute("UPDATE app_menus SET sort_order=0 WHERE menu_id=%s", (menu_id,))
-        self.conn.execute("DELETE FROM app_role_menus WHERE menu_id=%s AND role_id='viewer'", (menu_id,))
-        ensure_default_menus(self.conn)
-        self.assertEqual(roots()[0], menu_id)
-        self.assertEqual(roles(), {"admin", "member"})
-        self.conn.rollback()

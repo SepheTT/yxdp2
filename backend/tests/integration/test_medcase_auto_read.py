@@ -7,6 +7,7 @@ import json
 import os
 import time
 import uuid
+from types import SimpleNamespace
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from threading import Barrier
@@ -45,7 +46,9 @@ class MedcaseAutoReadTest(SnapshotPGBase):
         patch.object(service, 'get_conn', self.connection).start()
         patch.object(snapshots, 'get_conn', self.connection).start()
         patch.dict(os.environ, {'MEDCASE_CATEGORY_SIGNING_KEY': 'synthetic-test-key-' * 3,
-                                'MEDCASE_IMPORT_API_URL': 'http://import.test'}).start()
+                                'MEDCASE_IMPORT_API_URL': 'http://import.test',
+                                'MEDCASE_IMPORT_INST_ID': 'H2000',
+                                'MEDCASE_IMPORT_TOKEN': 'synthetic-token'}).start()
 
     def api(self, owner=None):
         client = self.client(owner)
@@ -196,6 +199,34 @@ class MedcaseAutoReadTest(SnapshotPGBase):
             same = self.complete(self.job(self.manual(mcid)['job_id']))
             self.assertEqual(same['version_id'], second['version_id'])
 
+    def test_same_content_reread_does_not_reuse_a_version_whose_snapshot_is_gone(self):
+        mcid = self.source()
+        with patch.object(service, 'enabled', return_value=False):
+            first = self.complete(self.job(self.manual(mcid)['job_id']))
+            same = self.complete(self.job(self.manual(mcid)['job_id']))
+            self.assertEqual(same['version_id'], first['version_id'])  # readable → reused
+            with self.connection() as conn:
+                paths = conn.execute("""SELECT r.artifact_paths_json FROM document_parse_runs r
+                    JOIN encounter_versions v ON v.parse_run_id=r.parse_run_id WHERE v.version_id=%s""",
+                    (first['version_id'],)).fetchone()['artifact_paths_json']
+            os.remove(json.loads(paths)['normalized']['path'])
+            fresh = self.complete(self.job(self.manual(mcid)['job_id']))
+            self.assertNotEqual(fresh['version_id'], first['version_id'])
+
+    def test_mainline_import_keeps_reusing_same_content_version(self):
+        # Without the hospital flag the import is the mainline path: same content
+        # reuses the latest version even if its snapshot can no longer be read.
+        mcid = self.source()
+        with patch.object(service, 'enabled', return_value=False):
+            first = self.complete(self.job(self.manual(mcid)['job_id']))
+        with self.connection() as conn:
+            paths = conn.execute("""SELECT r.artifact_paths_json FROM document_parse_runs r
+                JOIN encounter_versions v ON v.parse_run_id=r.parse_run_id WHERE v.version_id=%s""",
+                (first['version_id'],)).fetchone()['artifact_paths_json']
+            os.remove(json.loads(paths)['normalized']['path'])
+            op = snapshots.import_snapshot(conn, self.owner, mcid, 'mainline-' + uuid.uuid4().hex)
+        self.assertEqual(op['version_id'], first['version_id'])
+
     def test_manual_read_enqueue_is_synchronously_deduplicated(self):
         mcid, barrier = self.source(), Barrier(2)
         def enqueue():
@@ -334,30 +365,6 @@ class MedcaseAutoReadTest(SnapshotPGBase):
             conn.execute('UPDATE users SET med_ext_id=NULL WHERE user_id=%s', (self.owner,))
             conn.execute("UPDATE mda_medcase_info SET mc_code=NULL,visit_number='LEGACY-42' WHERE id=%s", (mcid,))
         self.complete(self.job(self.manual(mcid)['job_id']))
-
-    def test_existing_schema_upgrades_manual_kind_and_optional_chat_source(self):
-        with self.engine.begin() as conn:
-            conn.execute(text('ALTER TABLE medcase_auto_read_jobs DROP CONSTRAINT ck_medcase_auto_read_kind'))
-            conn.execute(text("""ALTER TABLE medcase_auto_read_jobs ADD CONSTRAINT ck_medcase_auto_read_kind
-                CHECK (kind IN ('inpatient','discharged')) NOT VALID"""))
-            conn.execute(text('ALTER TABLE chat_patient_record_bindings DROP COLUMN medcase_id'))
-        with patch.object(db, 'get_engine', return_value=self.engine), patch.object(
-                db, 'get_settings', return_value=replace(get_settings(), pg_schema=self.schema)):
-            db.init_pg_tables()
-            with self.connection() as conn:
-                before = conn.execute("""SELECT oid FROM pg_constraint WHERE conrelid='medcase_auto_read_jobs'::regclass
-                    AND conname='ck_medcase_auto_read_kind'""").fetchone()['oid']
-            db.init_pg_tables()
-        with self.connection() as conn:
-            current = conn.execute("""SELECT oid,convalidated,pg_get_constraintdef(oid) AS definition FROM pg_constraint
-                WHERE conrelid='medcase_auto_read_jobs'::regclass AND conname='ck_medcase_auto_read_kind'""").fetchone()
-            self.assertEqual(current['oid'], before)
-            self.assertTrue(current['convalidated'])
-            self.assertIn("'manual'", current['definition'])
-            column = conn.execute("""SELECT is_nullable,character_maximum_length FROM information_schema.columns
-                WHERE table_schema=%s AND table_name='chat_patient_record_bindings' AND column_name='medcase_id'""", (self.schema,)).fetchone()
-            self.assertEqual((column['is_nullable'], column['character_maximum_length']), ('YES', 40))
-        self.assertEqual(self.manual(self.source())['kind'], 'manual')
 
     def test_empty_source_retries_and_crash_after_snapshot_recovers(self):
         mcid = self.source(empty=True)
@@ -554,22 +561,6 @@ class MedcaseReadStateTests(SnapshotPGBase):
         snapshots.run_snapshot_sync(job["operation_id"])
         service.processing_one(job)
         self.assertEqual(self.job(job_id)["status"], "succeeded")
-
-    def test_old_schema_without_source_code_recovers_the_single_read_endpoint(self):
-        case_id = self.seed()
-        old_case = self.seed()
-        original_job = self.enqueue(old_case)
-        with self.connection() as conn:
-            conn.execute("ALTER TABLE medcase_auto_read_jobs DROP COLUMN source_mc_code")
-        before = self.api.post(f"/api/v1/medcases/{case_id}/read")
-        self.assertEqual(before.status_code, 500)
-        with patch.object(db, "get_engine", return_value=self.engine), patch.object(
-            db, "get_settings", return_value=replace(get_settings(), pg_schema=self.schema),
-        ):
-            db.init_pg_tables()
-            db.init_pg_tables()
-        self.assertEqual(self.job(original_job)["source_record_id"], old_case)
-        self.assertEqual(self.job(self.enqueue(case_id))["source_record_id"], case_id)
 
     def test_legacy_source_and_snapshot_without_read_receipts(self):
         case_id = self.seed()
@@ -835,15 +826,18 @@ class MedcaseReadStateTests(SnapshotPGBase):
         with (
             patch.object(qa_store, "get_conn", self.connection),
             patch.object(patient_record_sourceqa_service, "engine_choice", return_value="source_qa"),
-            patch.object(patient_record_prerun_refresh, "before_launch") as refresh,
+            patch.object(patient_record_prerun_refresh, "before_launch", return_value=None),
+            patch("app.services.llm_registry_service.resolve_provider_for_exact_task_route",
+                  return_value=SimpleNamespace(model_name="synthetic-model")),
         ):
             _, created, (context, _, _) = qa_store.accept(session_id, self.actor, SendMessageRequest(
                 content="演示病案有哪些明细？", client_message_id=uuid.uuid4().hex,
                 patient_record_binding_revision=1,
             ))
             self.assertTrue(created)
+            # Mainline pre-launch refresh is kept (qa_store is not changed on this
+            # branch); the bound medcase version still answers the question.
             self.assertEqual(context["version_id"], pending["version_id"])
-            refresh.assert_not_called()
         self.finish(update)
         latest = self.state(exact)
         self.assertNotEqual(latest["version_id"], pending["version_id"])

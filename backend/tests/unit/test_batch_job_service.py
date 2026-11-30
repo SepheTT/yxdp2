@@ -131,13 +131,14 @@ class SchedulerTests(unittest.TestCase):
         with patch.object(worker, "fetch_all", return_value=items), \
                 patch("app.services.agent_task_service.get_agent_task_result",
                       return_value={"status": "success", "final_text": "单项结论"}), \
+                patch.object(worker, "_report_text_and_sources", return_value=("单项结论", {})), \
                 patch.object(worker, "execute") as write, \
                 patch("app.services.batch_job_service.execute"):
             worker._collect_runs(None)
         inserts = [c.args for c in write.call_args_list if "INSERT INTO mda_medcase_result" in c.args[1]]
         self.assertEqual(len(inserts), 1)
         self.assertIn("'item'", inserts[0][1])
-        self.assertEqual(inserts[0][2], ("run1", "m1", "s1", "用药审核报告", 4, "单项结论", "u1", "j1", "i1"))
+        self.assertEqual(inserts[0][2], ("run1", "m1", "s1", "用药审核报告", 4, "单项结论", "u1", "j1", "i1", "{}"))
 
     def test_failed_item_run_is_not_copied(self):
         items = [{"id": "i1", "job_id": "j1", "patient_id": "m1", "agent_id": "s1",

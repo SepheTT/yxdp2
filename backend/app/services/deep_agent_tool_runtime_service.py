@@ -4146,6 +4146,27 @@ def run_tool_runtime_agent(
 
     try:
         from app.services.general_task_service import _call_llm_with_tools
+        from app.services import skill_run_draft
+
+        def _call_model_with_live_draft(messages, tools=None, **kwargs):
+            """Hospital live rail (opt-in per run): publish only the visible answer
+            text to a Redis side channel. Display only; never evidence or the answer."""
+            skill_run_draft.begin(run_id)
+            draft = skill_run_draft.VisibleDraft(run_id)
+            try:
+                return _call_llm_with_tools(
+                    messages,
+                    tools if tools is not None else [],
+                    on_text_delta=draft.feed,
+                    **kwargs,
+                )
+            finally:
+                draft.close()
+
+        # Ordinary runs keep the unchanged mainline model call.
+        _call_model_with_draft = (_call_model_with_live_draft
+                                  if skill_run_draft.enabled_for_run(run_id)
+                                  else _call_llm_with_tools)
 
         _raw_skill_dir = version_meta.get("bundle_root_path")
         _skill_dir = _resolve_bundle_root_path(_raw_skill_dir) if _raw_skill_dir else None
@@ -4437,7 +4458,7 @@ def run_tool_runtime_agent(
                     conn=host_conn, run_id=run_id, context=run_tool_context.encounter_context,
                     version_meta=version_meta, prompt=prompt, user_input=user_input,
                     tool_set=runtime_tool_set, registry=dispatch_ctx.knowledge_receipt_registry,
-                    call_model=_call_llm_with_tools, llm_kwargs=llm_kwargs,
+                    call_model=_call_model_with_draft, llm_kwargs=llm_kwargs,
                     source_context={"source_kind":"general_run", "source_id":run_id, "general_run_id":run_id, "run_id":run_id},
                     cancelled=lambda: _general_run_cancel_requested(host_conn, run_id),
                     started_at=total_start,
@@ -5172,7 +5193,7 @@ def run_tool_runtime_agent(
                         break
                     with loop_budget.activate():
                         before_attempts = loop_budget.attempts
-                        response = _call_llm_with_tools(
+                        response = _call_model_with_draft(
                             messages,
                             round_tool_schemas,
                             source_context=llm_source_context,

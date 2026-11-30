@@ -57,6 +57,18 @@ def bind(conn, session_id, user, request):
         raise HTTPException(404,'PATIENT_RECORD_SCOPE_INVALID')
     if version['status'] != 'active':
         raise HTTPException(409,'PATIENT_RECORD_VERSION_VOIDED')
+    medcase_id=getattr(request,'medcase_id',None)
+    if medcase_id is not None:
+        # Hospital medcase detail: the chosen case must currently read to exactly
+        # this version. Without medcase_id the mainline path below is unchanged.
+        from app.services.medcase_read_state import NOT_READY, read_states
+        from app.services.medcase_service import require_medcase_reader
+        require_medcase_reader(user)
+        selected=read_states(conn,user.user_id,[medcase_id]).get(medcase_id)
+        if not selected or not selected.get('version_id'):
+            raise HTTPException(409,NOT_READY)
+        if selected['version_id'] != version['version_id']:
+            raise HTTPException(409,'病案版本已更新，请返回病历管理刷新后再试')
     # Bind a readable transcription, not necessarily a published classification.
     try: run=processing.bound_run(conn,version)
     except ValueError as exc: raise HTTPException(409,str(exc)) from exc
@@ -64,13 +76,14 @@ def bind(conn, session_id, user, request):
     require_readable(conn,version,run)
     if current:
         execute(conn,'DELETE FROM patient_record_qa_runs WHERE binding_id=%s',(current['binding_id'],))
-        execute(conn,'''UPDATE chat_patient_record_bindings SET encounter_id=%s,version_id=%s,bound_by=%s,
+        execute(conn,'''UPDATE chat_patient_record_bindings SET encounter_id=%s,version_id=%s,bound_by=%s,medcase_id=%s,
                        revision=revision+1,is_bound=true WHERE binding_id=%s''',
-                (encounter['encounter_id'],version['version_id'],user.user_id,current['binding_id']))
+                (encounter['encounter_id'],version['version_id'],user.user_id,medcase_id,current['binding_id']))
     else:
-        execute(conn,'''INSERT INTO chat_patient_record_bindings(binding_id,session_id,encounter_id,version_id,bound_by,revision,created_at)
-                       VALUES(%s,%s,%s,%s,%s,1,%s)''',
-                (str(uuid.uuid4()),session_id,encounter['encounter_id'],version['version_id'],user.user_id,utc_now_iso()))
+        execute(conn,'''INSERT INTO chat_patient_record_bindings(binding_id,session_id,encounter_id,version_id,bound_by,medcase_id,revision,created_at)
+                       VALUES(%s,%s,%s,%s,%s,%s,1,%s)''',
+                (str(uuid.uuid4()),session_id,encounter['encounter_id'],version['version_id'],user.user_id,
+                 medcase_id,utc_now_iso()))
     execute(conn,"UPDATE chat_sessions SET session_type='patient_record',runtime_kind='legacy',runtime_assigned_at=NULL,title=%s WHERE session_id=%s",
             (patient_record_chat_title(encounter, version),session_id))
     return binding_view(conn,session_id,user)

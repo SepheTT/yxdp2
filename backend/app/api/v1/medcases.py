@@ -96,7 +96,7 @@ def list_medcase_details(
     visit_date: date | None = None, offset: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=200),
     user: CurrentUser = Depends(_writer), conn=Depends(get_db),
 ):
-    return ok(service.list_medcase_details(conn, medcase_id, category=category, keyword=keyword,
+    return ok(service.list_medcase_details(conn, user, medcase_id, category=category, keyword=keyword,
                                            visit_date=visit_date.isoformat() if visit_date else None,
                                            offset=offset, limit=limit))
 
@@ -107,12 +107,12 @@ def list_clinical_details(
     filter: str = "all", page: int = Query(1, ge=1), group_by: Literal["start_date"] | None = None,
     user: CurrentUser = Depends(_writer), conn=Depends(get_db),
 ):
-    return ok(service.list_clinical_details(conn, medcase_id, tab=tab, filter_key=filter, page=page, group_by=group_by))
+    return ok(service.list_clinical_details(conn, user, medcase_id, tab=tab, filter_key=filter, page=page, group_by=group_by))
 
 
 @router.get("/{medcase_id}/details/{detail_id}")
 def get_medcase_detail(medcase_id: str, detail_id: str, user: CurrentUser = Depends(_writer), conn=Depends(get_db)):
-    return ok(service.get_medcase_detail(conn, medcase_id, detail_id))
+    return ok(service.get_medcase_detail(conn, user, medcase_id, detail_id))
 
 
 @router.delete("/{medcase_id}")

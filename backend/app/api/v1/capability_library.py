@@ -7,7 +7,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app.api.deps import get_current_user, get_db
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
-from app.services.capability_library_service import list_capability_library, get_capability_editor
+from pydantic import BaseModel, Field
+
+from app.services.capability_library_service import (
+    get_capability_editor, get_skill_tag, list_capability_library, set_skill_tag,
+)
 
 router = APIRouter(prefix="/capability-library", tags=["capability-library"])
 
@@ -37,10 +41,11 @@ def get_capability_library(
     kind: Literal["all", "skill", "workflow"] = Query(default="all"),
     relation: Literal["all", "created", "installed", "system", "shared"] = Query(default="all"),
     lifecycle: Literal["active", "draft", "published", "archived"] = Query(default="active"),
-    sort: Literal["updated_at"] = Query(default="updated_at"),
+    sort: Literal["updated_at", "seq"] = Query(default="updated_at"),
     q: str | None = Query(default=None, max_length=120),
     category: str | None = Query(default=None, max_length=64),
     processing_target: Literal["病历", "表格", "文档", "文字"] | None = Query(default=None),
+    agent_group_id: str | None = Query(default=None, max_length=40),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=24, ge=1, le=48),
     conn=Depends(get_db),
@@ -57,6 +62,39 @@ def get_capability_library(
         query=q,
         category=category,
         processing_target=processing_target,
+        agent_group_id=agent_group_id,
         page=page,
         page_size=page_size,
     ))
+
+
+class SkillTagUpdate(BaseModel):
+    tag: str = Field(default="", max_length=40)
+
+
+def _tag_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, LookupError):
+        return HTTPException(404, "技能不存在")
+    if isinstance(exc, PermissionError):
+        return HTTPException(403, "只有技能创建人或管理员可以修改标签")
+    return HTTPException(422, "标签最多 40 个字")
+
+
+@router.get("/{skill_id}/tag")
+def get_skill_tag_endpoint(skill_id: str, conn=Depends(get_db),
+                           current_user: CurrentUser = Depends(get_current_user)):
+    try:
+        return ok(get_skill_tag(conn, skill_id=skill_id, subject=_subject(current_user)))
+    except (LookupError, PermissionError) as exc:
+        raise _tag_error(exc) from exc
+
+
+@router.patch("/{skill_id}/tag")
+def set_skill_tag_endpoint(skill_id: str, body: SkillTagUpdate, conn=Depends(get_db),
+                           current_user: CurrentUser = Depends(get_current_user)):
+    """Hospital capability-card label; an empty string clears it. Not versioned."""
+    try:
+        return ok(set_skill_tag(conn, skill_id=skill_id, tag=body.tag, subject=_subject(current_user)))
+    except (LookupError, PermissionError, ValueError) as exc:
+        raise _tag_error(exc) from exc
+

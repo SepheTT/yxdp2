@@ -127,7 +127,7 @@ def _require_phase0(conn) -> None:
 
 def _require_tls(request: Request) -> None:
     settings = get_settings()
-    if settings.llm_mock_mode:
+    if settings.llm_mock_mode or getattr(settings, "llm_registry_allow_http", False):
         return
     if getattr(settings, "auth_debug_mode", False) and _is_loopback_client(request):
         return

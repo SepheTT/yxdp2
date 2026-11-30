@@ -143,6 +143,7 @@ def _page_by_read_status(conn, user_id, predicate, params, ordering, read_status
 
 def list_medcases(conn, user: CurrentUser, filters: dict, *, page: int, page_size: int,
                   order_by: str, order_dir: str) -> dict:
+    require_medcase_reader(user)
     where, params = [], []
     owner = _platform_uid(conn, user.user_id)
     if query := (filters.get("q") or "").strip():
@@ -246,7 +247,21 @@ def delete_medcase(conn, user: CurrentUser, medcase_id: str) -> None:
     execute(conn, "DELETE FROM mda_medcase_info WHERE id = %s", (medcase_id,))
 
 
-def _readable(conn, medcase_id: str) -> dict:
+def can_read_medcases(user: CurrentUser) -> bool:
+    """Single medcase read rule (user decision 2026-11-30: every hospital member
+    may see every case). Used by the list, every detail read and manual reads, so
+    the three entry points cannot drift apart. Same audience as /patient-records
+    writers: member or admin, never chat_first."""
+    return user.role in {"member", "admin"} and user.access_profile != "chat_first"
+
+
+def require_medcase_reader(user: CurrentUser) -> None:
+    if not can_read_medcases(user):
+        raise HTTPException(403, "无权查看病案")
+
+
+def _readable(conn, user: CurrentUser, medcase_id: str) -> dict:
+    require_medcase_reader(user)
     row = _get(conn, medcase_id)
     if not row:
         raise HTTPException(404, "病案不存在")
@@ -262,7 +277,7 @@ def _labelled(row: dict) -> dict:
 
 def medcase_workspace(conn, user: CurrentUser, medcase_id: str) -> dict:
     """Header, detail categories and this user's latest readable copy in the patient-record centre."""
-    row = _readable(conn, medcase_id)
+    row = _readable(conn, user, medcase_id)
     counts = fetch_all(conn, """SELECT data_source, count(*) AS n FROM mda_medcase_data
         WHERE mcid = %s GROUP BY data_source ORDER BY data_source""", (medcase_id,))
     summary = fetch_one(conn, """SELECT data_json FROM mda_medcase_data
@@ -281,9 +296,9 @@ def medcase_workspace(conn, user: CurrentUser, medcase_id: str) -> dict:
     }
 
 
-def list_medcase_details(conn, medcase_id: str, *, category: str | None, keyword: str | None,
+def list_medcase_details(conn, user: CurrentUser, medcase_id: str, *, category: str | None, keyword: str | None,
                          visit_date: str | None, offset: int, limit: int) -> dict:
-    _readable(conn, medcase_id)
+    _readable(conn, user, medcase_id)
     where, params = ["mcid = %s"], [medcase_id]
     if category:
         where.append("data_source = %s")
@@ -302,8 +317,8 @@ def list_medcase_details(conn, medcase_id: str, *, category: str | None, keyword
     return {"items": [_labelled(row) for row in rows], "total": total}
 
 
-def get_medcase_detail(conn, medcase_id: str, detail_id: str) -> dict:
-    _readable(conn, medcase_id)
+def get_medcase_detail(conn, user: CurrentUser, medcase_id: str, detail_id: str) -> dict:
+    _readable(conn, user, medcase_id)
     row = fetch_one(conn, """SELECT id, data_source, data_type, visit_date, keywords, data_json, data_content,
         header_content, reference_source FROM mda_medcase_data WHERE mcid = %s AND id = %s""", (medcase_id, detail_id))
     if not row:
@@ -371,9 +386,9 @@ def _order_start_key(item: dict) -> tuple:
     return (1, "", "")
 
 
-def list_clinical_details(conn, medcase_id: str, *, tab: str, filter_key: str, page: int,
+def list_clinical_details(conn, user: CurrentUser, medcase_id: str, *, tab: str, filter_key: str, page: int,
                           group_by: str | None = None) -> dict:
-    _readable(conn, medcase_id)
+    _readable(conn, user, medcase_id)
     if group_by is not None and (group_by != "start_date" or tab != "orders"):
         raise HTTPException(422, "仅医嘱支持按开始日期分组")
     if filter_key not in CLINICAL_FILTERS[tab]:

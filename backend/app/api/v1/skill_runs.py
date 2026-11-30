@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import asyncio
+import math
+import re
+import time
 import urllib.parse
 from pathlib import Path
 from typing import Literal, Optional
@@ -29,6 +33,85 @@ from app.services.skill_run_router_service import (
 )
 
 router = APIRouter(prefix="/skill-runs", tags=["skill-runs"])
+
+# A subscriber reads the durable progress log, not a live worker channel: the
+# run keeps executing in its own process and a dropped/re-opened connection
+# resumes from `after_seq`.
+SKILL_RUN_STREAM_INTERVAL_SECONDS = 2.0
+SKILL_RUN_DRAFT_POLL_SECONDS = 0.4
+_SKILL_RUN_TERMINAL_STATUSES = {
+    "done", "success", "succeeded", "partial_failed", "failed", "error", "blocked", "cancelled",
+}
+
+# A finished run's report is written by the worker in one piece. The subscriber
+# replays it in chunks so the reader sees it being written rather than appearing
+# at once; the chunks are a display cadence, never extra content and never
+# persisted. Chunks break on paragraph/line boundaries so the text never shows a
+# half-word; the whole replay is bounded in time, and the split is deterministic
+# (same text, same boundaries), so a reconnecting reader resumes with
+# `report_chunk=<last chunk seen>` instead of re-reading.
+SKILL_RUN_REPORT_CHUNK_CHARS = 200
+SKILL_RUN_REPORT_CHUNK_DELAY_SECONDS = 0.1
+SKILL_RUN_REPORT_MAX_SECONDS = 18.0
+
+
+def _report_chunks(text: str) -> list[str]:
+    chunks: list[str] = []
+    for paragraph in re.split(r"(?<=\n\n)", text):
+        while len(paragraph) > SKILL_RUN_REPORT_CHUNK_CHARS:
+            cut = paragraph.rfind("\n", 0, SKILL_RUN_REPORT_CHUNK_CHARS)
+            cut = cut if cut > SKILL_RUN_REPORT_CHUNK_CHARS // 2 else SKILL_RUN_REPORT_CHUNK_CHARS
+            chunks.append(paragraph[:cut])
+            paragraph = paragraph[cut:]
+        if paragraph:
+            chunks.append(paragraph)
+    budget = max(1, int(SKILL_RUN_REPORT_MAX_SECONDS / SKILL_RUN_REPORT_CHUNK_DELAY_SECONDS))
+    if len(chunks) > budget:
+        group = math.ceil(len(chunks) / budget)
+        chunks = ["".join(chunks[start:start + group]) for start in range(0, len(chunks), group)]
+    return chunks
+
+
+async def _pseudo_stream_report(run_id: str, text: str, start_chunk: int):
+    from app.llm.data_stream_format import format_data_part
+
+    chunks = _report_chunks(text)
+    for seq in range(min(start_chunk, len(chunks)), len(chunks)):
+        yield format_data_part([{
+            "type": "skill_run_report_delta",
+            "runId": run_id,
+            "seq": seq,
+            "delta": chunks[seq],
+            "done": False,
+        }])
+        await asyncio.sleep(SKILL_RUN_REPORT_CHUNK_DELAY_SECONDS)
+    yield format_data_part([{
+        "type": "skill_run_report_delta",
+        "runId": run_id,
+        "seq": len(chunks),
+        "delta": "",
+        "done": True,
+        "chunks": len(chunks),
+    }])
+
+
+def _read_skill_run_progress_snapshot(run_id: str, after_seq: int, user: CurrentUser,
+                                     include_report: bool = False) -> dict[str, object]:
+    """One short, re-authorized read. Never hold the request connection open."""
+    from app.core.database import get_conn
+
+    with get_conn() as conn:
+        return get_skill_run_progress(
+            conn,
+            run_id,
+            after_seq=after_seq,
+            user_id=user.user_id,
+            role=user.role,
+            department=user.department,
+            is_department_head=user.is_department_head,
+            include_report=include_report,
+        )
+
 
 SKILL_RUNS_MAINTENANCE_STATUS_PATH = "/status/skill-runs-maintenance"
 SKILL_RUNS_MAINTENANCE_RETRY_AFTER_SECONDS = 1800
@@ -541,6 +624,107 @@ def get_skill_run_progress_endpoint(
     return ok(result)
 
 
+
+@router.get("/{run_id}/stream")
+async def stream_skill_run_progress_endpoint(
+    run_id: str,
+    after_seq: int = Query(default=0, ge=0),
+    report_chunk: int = Query(default=0, ge=0),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    """Subscribe to a background run's progress until it reaches a terminal state.
+
+    This is a thin read-only tail over `general_run_events` (the same durable
+    log `/progress` reads). It owns no execution and no queue: reconnecting with
+    the last seen `after_seq` resumes exactly where the client left off. A
+    finished run's report body follows as `skill_run_report_delta` chunks so the
+    reader sees it being written; `report_chunk` resumes that replay.
+    """
+    from app.llm.data_stream_format import format_data_part, format_finish
+    from app.services.skill_stream_keepalive import with_keepalive
+
+    # Authorize once before the 200 stream starts, so a reader who may not see
+    # this run gets the same 403/404 as /progress instead of an error event.
+    try:
+        await asyncio.to_thread(_read_skill_run_progress_snapshot, run_id, after_seq, current_user, False)
+    except SkillRunRouteError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+    async def generate():
+        from app.services import skill_run_draft
+
+        cursor = after_seq
+        next_snapshot_at = 0.0
+        last_draft: tuple[int, str] | None = None
+        while True:
+            now = time.monotonic()
+            if now >= next_snapshot_at:
+                try:
+                    result = await asyncio.to_thread(
+                        _read_skill_run_progress_snapshot, run_id, cursor, current_user, True
+                    )
+                except SkillRunRouteError as exc:
+                    yield format_data_part([{
+                        "type": "skill_run_error",
+                        "runId": run_id,
+                        "status": "error",
+                        "message": str(exc.detail),
+                    }])
+                    yield format_finish("error")
+                    return
+                except Exception as exc:  # pool/lock starvation must not fake a result
+                    yield format_data_part([{
+                        "type": "skill_run_error",
+                        "runId": run_id,
+                        "status": "error",
+                        "message": str(exc)[:300] or "read_failed",
+                    }])
+                    yield format_finish("error")
+                    return
+
+                next_snapshot_at = now + SKILL_RUN_STREAM_INTERVAL_SECONDS
+                status = str(result.get("status") or "")
+                events = list(result.get("events") or [])
+                cursor = int(result.get("next_after_seq") or cursor)
+                terminal = status.strip().lower() in _SKILL_RUN_TERMINAL_STATUSES
+                report_text = str(result.get("report_text") or "")
+                if events or terminal:
+                    yield format_data_part([{
+                        "type": "skill_run_progress",
+                        "runId": run_id,
+                        "status": status,
+                        "events": events,
+                        "eventCount": int(result.get("event_count") or 0),
+                        "nextAfterSeq": cursor,
+                        "terminal": terminal,
+                        # Tells the reader a report replay follows, so it shows
+                        # "report being written" instead of a one-line verdict.
+                        "reportChars": len(report_text),
+                    }])
+                if terminal:
+                    # The validated result replaced the draft; never keep it around.
+                    await asyncio.to_thread(skill_run_draft.clear, run_id)
+                    if report_text:
+                        async for part in _pseudo_stream_report(run_id, report_text, report_chunk):
+                            yield part
+                    yield format_finish("stop")
+                    return
+
+            # Display-only draft, faster than the durable event poll.
+            draft = await asyncio.to_thread(skill_run_draft.read, run_id)
+            if draft:
+                marker = (int(draft.get("round") or 0), str(draft.get("text") or ""))
+                if marker != last_draft and marker[1]:
+                    last_draft = marker
+                    yield format_data_part([{
+                        "type": "skill_run_draft",
+                        "runId": run_id,
+                        "round": marker[0],
+                        "text": marker[1],
+                    }])
+            await asyncio.sleep(SKILL_RUN_DRAFT_POLL_SECONDS)
+
+    return StreamingResponse(with_keepalive(generate()), headers=data_stream_headers())
 
 
 @router.get("/{run_id}/controls")

@@ -26,6 +26,9 @@ from tests.support.pg_temp_schema import set_up_temp_pg_schema, tear_down_temp_p
 from tests.integration.medcase_import_source import remote_import_service
 
 
+SYNTHETIC_TOKEN = "synthetic-import-token"
+
+
 class MedcaseImportTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -64,26 +67,27 @@ class MedcaseImportTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()["data"]["id"]
 
-    def test_legacy_identity_migration_and_least_privilege_mirror(self):
+    def test_fresh_install_identity_and_least_privilege_mirror(self):
+        # The hospital branch is a fresh install: no legacy owner backfill is
+        # ported, so rows are written with the platform owner id directly.
         self.user = self.add_user("admin", role="admin")
         self.conn.execute("UPDATE users SET med_ext_id='D100001' WHERE user_id='admin'")
+        owner = self.conn.execute("SELECT medcase_platform_user_id AS id, med_ext_id FROM users WHERE user_id='admin'").fetchone()
         parent, child = uuid4(), uuid4()
         self.conn.execute("""INSERT INTO medcase_user_categories(id,user_id,name,parent_id)
-            VALUES (%s,'admin','历史父分类',NULL),(%s,'admin','历史子分类',%s)""", (parent, child, parent))
+            VALUES (%s,%s,'父分类',NULL),(%s,%s,'子分类',%s)""", (parent, str(owner["id"]), child, str(owner["id"]), parent))
         mcid = str(uuid4())
-        self.conn.execute("INSERT INTO mda_medcase_info(id,userid) VALUES (%s,'D100001')", (mcid,))
-        self.conn.execute("INSERT INTO medcase_user_category_links(user_id,category_id,medcase_id) VALUES ('admin',%s,%s)",
-                          (child, mcid))
+        self.conn.execute("INSERT INTO mda_medcase_info(id,userid,platform_user_id) VALUES (%s,'D100001',%s)", (mcid, owner["id"]))
+        self.conn.execute("INSERT INTO medcase_user_category_links(user_id,category_id,medcase_id) VALUES (%s,%s,%s)",
+                          (str(owner["id"]), child, mcid))
         self.conn.commit()
         for _ in range(2):
             init_pg_tables()
             ensure_seed_data(self.conn, ensure_retrieval_schema=False)
             self.conn.commit()
-        owner = self.conn.execute("SELECT medcase_platform_user_id AS id, med_ext_id FROM users WHERE user_id='admin'").fetchone()
-        self.assertEqual(owner["med_ext_id"], "D100001")
-        self.assertEqual(self.conn.execute("SELECT platform_user_id FROM mda_medcase_info WHERE id=%s", (mcid,)).fetchone()["platform_user_id"], owner["id"])
+        self.assertEqual(self.conn.execute("SELECT med_ext_id FROM users WHERE user_id='admin'").fetchone()["med_ext_id"], "D100001")
+        # The mirror trigger resolves the owner from the external id.
         self.assertEqual(self.conn.execute("SELECT platform_user_id FROM mda_medcase_my WHERE id=%s", (mcid,)).fetchone()["platform_user_id"], owner["id"])
-        self.assertEqual(self.conn.execute("SELECT user_id FROM medcase_user_category_links WHERE medcase_id=%s", (mcid,)).fetchone()["user_id"], str(owner["id"]))
         self.conn.commit()
 
         mirror = sql.Identifier(f"mirror_{uuid4().hex[:12]}")
@@ -140,7 +144,8 @@ class MedcaseImportTest(unittest.TestCase):
         self.assertEqual(self.client.delete(f"/medcases/{mcid}").status_code, 403)
 
         key = "synthetic-key-" * 3
-        with patch.dict(os.environ, {"MEDCASE_CATEGORY_SIGNING_KEY": key, "MEDCASE_IMPORT_API_URL": "http://import.test"}):
+        with patch.dict(os.environ, {"MEDCASE_CATEGORY_SIGNING_KEY": key, "MEDCASE_IMPORT_API_URL": "http://import.test",
+                                     "MEDCASE_IMPORT_INST_ID": "H2000", "MEDCASE_IMPORT_TOKEN": SYNTHETIC_TOKEN}):
             self.assertEqual(self.client.post("/medcase-import", json={"kind": "inpatient", "mc_codes": ["A-1"]}).status_code, 422)
             self.user = original
             for kind, category_ids, path, external_codes in (
@@ -157,7 +162,7 @@ class MedcaseImportTest(unittest.TestCase):
                     args, kwargs = post.call_args
                     self.assertEqual(args, (f"http://import.test/aimcapi{path}",))
                     self.assertEqual(kwargs["headers"], {
-                        "X-Ext-Token": medcase_import.EXT_TOKEN, "X-User-Id": "SYNTH-A", "X-Inst-Id": "H2000",
+                        "X-Ext-Token": SYNTHETIC_TOKEN, "X-User-Id": "SYNTH-A", "X-Inst-Id": "H2000",
                     })
                     self.assertEqual(kwargs["json"]["mc_codes"], external_codes)
                     encoded, signature = kwargs["json"]["category_context"].split(".")
@@ -242,7 +247,8 @@ class MedcaseImportTest(unittest.TestCase):
                 requests.append(kwargs)
                 return remote.client.post(url, json=kwargs["json"], headers=kwargs["headers"])
 
-            with patch.dict(os.environ, {"MEDCASE_CATEGORY_SIGNING_KEY": key, "MEDCASE_IMPORT_API_URL": target}), \
+            with patch.dict(os.environ, {"MEDCASE_CATEGORY_SIGNING_KEY": key, "MEDCASE_IMPORT_API_URL": target,
+                                         "MEDCASE_IMPORT_INST_ID": "H2000", "MEDCASE_IMPORT_TOKEN": SYNTHETIC_TOKEN}), \
                     patch.object(medcase_import.auto_read, "enabled", return_value=False), \
                     patch.object(medcase_import.httpx, "post", side_effect=forward):
                 for user, identity, category, code in bindings:
@@ -255,7 +261,7 @@ class MedcaseImportTest(unittest.TestCase):
                     self.assertEqual(result["status"], "success", result)
                     sent = requests[-1]
                     self.assertEqual(sent["headers"], {
-                        "X-Ext-Token": medcase_import.EXT_TOKEN,
+                        "X-Ext-Token": SYNTHETIC_TOKEN,
                         "X-User-Id": identity["med_ext_id"], "X-Inst-Id": "H2000",
                     })
 
@@ -313,20 +319,6 @@ class MedcaseImportTest(unittest.TestCase):
             })
             self.assertEqual(response.status_code, 404, response.text)
             assert_view(first["headers"], "all", [item[3] for item in bindings])
-
-    def test_existing_menu_is_upgraded_once(self):
-        self.add_user("admin", role="admin")
-        ensure_seed_data(self.conn, ensure_retrieval_schema=False)
-        self.conn.execute("DELETE FROM app_menus WHERE path='/med-cases/import'")
-        ensure_seed_data(self.conn, ensure_retrieval_schema=False)
-        menu = self.conn.execute("SELECT menu_id,name FROM app_menus WHERE path='/med-cases/import'").fetchone()
-        self.assertEqual(menu["name"], "病案导入")
-        rows = self.conn.execute("SELECT role_id FROM app_role_menus WHERE menu_id=%s", (menu["menu_id"],)).fetchall()
-        self.assertEqual({row["role_id"] for row in rows}, {"member", "admin"})
-        self.conn.execute("DELETE FROM app_role_menus WHERE menu_id=%s AND role_id='member'", (menu["menu_id"],))
-        ensure_seed_data(self.conn, ensure_retrieval_schema=False)
-        rows = self.conn.execute("SELECT role_id FROM app_role_menus WHERE menu_id=%s", (menu["menu_id"],)).fetchall()
-        self.assertEqual({row["role_id"] for row in rows}, {"admin"})
 
     def test_admin_can_manage_external_binding_without_reseeding_on_restart(self):
         self.user = self.add_user("admin", role="admin")

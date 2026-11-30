@@ -126,3 +126,65 @@ def _write(run_id: str, chunk: str) -> None:
             client.set(key, tail, ex=DRAFT_TTL_SECONDS)
     except Exception:  # noqa: BLE001 - never let display state fail the run
         pass
+
+
+# ── Hospital opt-in ──────────────────────────────────────────────────────
+# Only runs launched by hospital pages carry this option; every other run
+# keeps the unchanged mainline model call and never touches this channel.
+LIVE_OPTION = "hospital_live_view"
+
+
+def enabled_for_run(run_id: str) -> bool:
+    """Read on a short connection of its own, so the run's host transaction and
+    its query sequence are untouched; any failure means "not enabled"."""
+    if not run_id:
+        return False
+    try:
+        from app.core.database import fetch_one, get_conn, loads_json
+
+        with get_conn() as conn:
+            row = fetch_one(conn, "SELECT options_json FROM general_runs WHERE run_id = %s", (run_id,))
+    except Exception:  # noqa: BLE001 - display state never affects the run
+        return False
+    options = loads_json((row or {}).get("options_json"), {}) or {}
+    return isinstance(options, dict) and options.get(LIVE_OPTION) is True
+
+
+def visible_text(raw: str) -> str:
+    """Only what the user may see: reasoning blocks and tool-call tokens removed
+    with the same sanitizer the final answer uses; a half-received tag is held back."""
+    from app.llm.output_sanitizer import sanitize_llm_text
+
+    text = sanitize_llm_text(raw, strip_think=True)
+    cut = text.rfind("<")
+    if cut >= 0 and ">" not in text[cut:]:
+        text = text[:cut]
+    return text[-MAX_DRAFT_CHARS:]
+
+
+class VisibleDraft:
+    """Accumulates one round's raw deltas and publishes only the visible text."""
+
+    def __init__(self, run_id: str):
+        self.run_id = run_id
+        self.raw = ""
+        self._last = 0.0
+
+    def feed(self, delta: str) -> None:
+        self.raw += delta or ""
+        now = time.monotonic()
+        if now - self._last >= FLUSH_INTERVAL_SECONDS:
+            self._last = now
+            _set(self.run_id, visible_text(self.raw))
+
+    def close(self) -> None:
+        _set(self.run_id, visible_text(self.raw))
+
+
+def _set(run_id: str, text: str) -> None:
+    try:
+        client = _redis()
+        client.set(_text_key(run_id), text, ex=DRAFT_TTL_SECONDS)
+    except Exception:  # noqa: BLE001
+        pass
+

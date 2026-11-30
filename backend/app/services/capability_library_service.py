@@ -31,7 +31,7 @@ PRESENTATIONS = {"all", "agent", "skill"}
 RELATIONS = {"all", "created", "installed", "system", "shared"}
 KINDS = {"all", "skill", "workflow"}
 LIFECYCLES = {"active", "draft", "published", "archived"}
-SORTS = {"updated_at"}
+SORTS = {"updated_at", "seq"}  # "seq": hospital agent centre only
 
 _PUBLIC_LAUNCH_CONTRACT_FIELDS = {
     "contract_schema_version",
@@ -200,6 +200,32 @@ def _candidate_rows(
              ORDER BY s.updated_at DESC, s.skill_id ASC""",
         tuple(params),
     ) or [])
+
+
+def _agent_group_member_ids(conn: Any, *, subject: dict[str, Any], agent_group_id: str | None) -> set[str] | None:
+    """Member skill ids of one of the viewer's own agent groups.
+
+    ``None`` means "no group filter". A group that does not exist, is deleted or
+    belongs to someone else yields an empty set: /my-skills only ever filters by
+    the current user's own groups, so an unknown id must not widen the list.
+    """
+    group_id = str(agent_group_id or "").strip()
+    if not group_id:
+        return None
+    owned = fetch_one(
+        conn,
+        """SELECT id FROM mda_agent_groups
+            WHERE id = %s AND created_by = %s AND deleted_at IS NULL AND type = 0""",
+        (group_id, str(subject.get("user_id") or "")),
+    )
+    if not owned:
+        return set()
+    rows = fetch_all(
+        conn,
+        "SELECT agent_id FROM mda_agent_group_members WHERE group_id = %s",
+        (group_id,),
+    )
+    return {str(row.get("agent_id")) for row in (rows or []) if row.get("agent_id")}
 
 
 def _latest_unpublished_version_map(conn: Any, skill_ids: list[str]) -> dict[str, dict[str, Any]]:
@@ -531,6 +557,7 @@ def list_capability_library(
     query: str | None = None,
     category: str | None = None,
     processing_target: str | None = None,
+    agent_group_id: str | None = None,
     page: int = 1,
     page_size: int = 24,
 ) -> dict[str, Any]:
@@ -717,6 +744,8 @@ def list_capability_library(
         )
         item = {
             "skill_id": skill_id,
+            "seq": skill.get("seq"),
+            "tag": str(skill.get("tag") or ""),
             "ability_kind": ability_kind,
             "presentation": "agent" if is_agent else "skill",
             "updated_at": _latest_timestamp(
@@ -781,10 +810,12 @@ def list_capability_library(
 
     normalized_query = str(query or "").strip()
     normalized_category = str(category or "").strip()
+    group_member_ids = _agent_group_member_ids(conn, subject=subject, agent_group_id=agent_group_id)
     scoped = [
         item for item in projected
         if (not normalized_category or item["display"].get("category") == normalized_category)
         and (not processing_target or processing_target in item["processing_targets"])
+        and (group_member_ids is None or item["skill_id"] in group_member_ids)
         and _matches_query(item, normalized_query)
     ]
     lifecycle_scoped = [
@@ -802,10 +833,20 @@ def list_capability_library(
         and (kind == "all" or item["ability_kind"] == kind)
         and _matches_relation(item, relation)
     ]
-    filtered.sort(
-        key=lambda item: (str(item.get("updated_at") or ""), str(item.get("skill_id") or "")),
-        reverse=True,
-    )
+    if sort == "seq" or group_member_ids is not None:
+        # Hospital agent centre (explicit sort=seq or a group filter): seq first.
+        filtered.sort(
+            key=lambda item: (
+                item.get("seq") is not None,
+                item["seq"] if item.get("seq") is not None else 0,
+                str(item.get("updated_at") or ""),
+                str(item.get("skill_id") or ""),
+            ),
+            reverse=True,
+        )
+    else:
+        filtered.sort(key=lambda item: (str(item.get("updated_at") or ""), str(item.get("skill_id") or "")),
+                      reverse=True)
     total = len(filtered)
     start = (page - 1) * page_size
     page_items = filtered[start:start + page_size]
@@ -822,3 +863,35 @@ def list_capability_library(
         "page_size": page_size,
         "total": total,
     }
+
+
+SKILL_TAG_MAX_CHARS = 40
+
+
+def _tag_skill(conn: Any, skill_id: str, subject: dict[str, Any], *, lock: bool = False) -> dict[str, Any]:
+    from app.services.skill_lifecycle_service import can_manage_skill_lifecycle
+
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s" + (" FOR UPDATE" if lock else ""), (skill_id,))
+    if not skill:
+        raise LookupError("skill_not_found")
+    if not can_manage_skill_lifecycle(subject, skill, allow_owner=True):
+        raise PermissionError("skill_tag_forbidden")
+    return skill
+
+
+def get_skill_tag(conn: Any, *, skill_id: str, subject: dict[str, Any]) -> dict[str, Any]:
+    """Hospital capability-card label (skills.tag): skill-level text, not versioned."""
+    skill = _tag_skill(conn, skill_id, subject)
+    return {"skill_id": skill_id, "tag": str(skill.get("tag") or "")}
+
+
+def set_skill_tag(conn: Any, *, skill_id: str, tag: str, subject: dict[str, Any]) -> dict[str, Any]:
+    from app.core.database import execute
+
+    value = str(tag or "").strip()
+    if len(value) > SKILL_TAG_MAX_CHARS:
+        raise ValueError("skill_tag_too_long")
+    _tag_skill(conn, skill_id, subject, lock=True)
+    execute(conn, "UPDATE skills SET tag = %s WHERE skill_id = %s", (value, skill_id))
+    return {"skill_id": skill_id, "tag": value}
+

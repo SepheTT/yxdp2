@@ -533,3 +533,44 @@ def snapshot_candidates(payload, version_id, snapshot_hash):
         candidates.append(item)
     return {'status':'found' if any(c['field'] in NUMBER_FIELDS for c in candidates) else 'not_found',
             'candidates':candidates,'pages':[],'warnings':[],'model_audits':[]}
+
+
+def persist_confirmation(conn, row, user, body, candidates, confirmed, config, matches, target=None, *, audit=None):
+    """Persist a validated confirmation in the caller's owner-locked transaction.
+
+    Public API and the narrowly scoped HIS automation validate separately; writes
+    and version pointers use this one path. No commits or implicit identity joins.
+    """
+    version_id = row['version_id']
+    values = {v.field: v.value for v in body.values}
+    now = utc_now_iso()
+    if target:
+        eid = target['encounter_id']
+        sequence = fetch_one(conn, 'SELECT COALESCE(MAX(upload_sequence),0)+1 AS n FROM encounter_versions WHERE encounter_id=%s', (eid,))['n']
+    else:
+        eid, sequence = str(uuid.uuid4()), 1
+        execute(conn, """INSERT INTO encounters(encounter_id,uploaded_by,hospital,source,display_summary,encounter_time,created_at)
+            VALUES(%s,%s,%s,%s,%s,%s,%s)""", (eid, row['uploaded_by'], values.get('hospital'), values.get('source'),
+                                            values.get('name'), values.get('admission_date'), now))
+    execute(conn, """UPDATE encounter_versions SET encounter_id=%s,upload_sequence=%s,revision=revision+1
+        WHERE version_id=%s""", (eid, sequence, version_id))
+    for value in confirmed:
+        if value['field'] not in NUMBER_FIELDS | {'admission_count', 'admission_date'}:
+            continue
+        execute(conn, """INSERT INTO encounter_identifiers(identifier_id,encounter_id,identifier_type,raw_value,
+            normalized_value,source,source_version_id,source_ref_json,confirmed_by,confirmed_at)
+            VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (str(uuid.uuid4()), eid, value['field'], value['value'], normalize(value['field'], value['value']),
+             'manual' if value['manual'] else 'candidate', version_id, json.dumps(value['source_ref'], ensure_ascii=False), user.user_id, now))
+    execute(conn, """INSERT INTO encounter_identity_confirmations(confirmation_id,version_id,candidates_json,
+        confirmed_values_json,modification_basis,config_version,match_result_json,confirmed_by,confirmed_at)
+        VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+        (str(uuid.uuid4()), version_id, json.dumps(candidates, ensure_ascii=False), json.dumps(confirmed, ensure_ascii=False),
+         body.modification_basis, config['config_version'], json.dumps({'action': body.action, 'selected_encounter_id': eid,
+         'suggestions': matches, 'config': config, **(audit or {})}), user.user_id, now))
+    from app.services import patient_record_versions as versions
+    versions.refresh_local(conn, eid)
+    root = versions.resolve(conn, eid)
+    if root != eid:
+        execute(conn, 'UPDATE encounters SET revision=revision+1 WHERE encounter_id=%s', (root,))
+    return eid

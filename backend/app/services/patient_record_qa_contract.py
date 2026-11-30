@@ -39,6 +39,8 @@ class BindInput(BaseModel):
     encounter_id: str
     version_id: str
     revision: int = Field(0, ge=0)
+    # Hospital medcase detail → chat: optional; absent keeps the mainline path.
+    medcase_id: str | None = Field(None, min_length=1, max_length=40)
 
 
 class QAExpand(BaseModel):

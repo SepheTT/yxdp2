@@ -154,9 +154,12 @@ def accept_turn(conn: Any, user: CurrentUser, payload: dict[str, Any]) -> dict[s
         encounter_id if policy["requires_record"] else "",
         record_version_id if policy["requires_record"] else str(version.get("skill_version_id") or ""),
     )
+    from app.services.skill_run_draft import LIVE_OPTION
+
     options: dict[str, Any] = {
         "_source": "skill_conversation",
         "skill_conversation_key": key,
+        LIVE_OPTION: True,  # hospital page: live draft and report replay
     }
     if content:
         options["skill_conversation_content"] = content[:4000]

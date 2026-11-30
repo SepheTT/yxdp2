@@ -6,7 +6,8 @@ import uuid
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from psycopg.errors import UniqueViolation
+from pydantic import BaseModel, Field, field_validator
 
 from app.api.deps import get_db, require_role
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
@@ -28,7 +29,21 @@ logger = logging.getLogger(__name__)
 # ── Request / Response schemas ────────────────────────────────────
 
 
-class CreateUserRequest(BaseModel):
+class MedcaseBindingRequest(BaseModel):
+    med_ext_id: str | None = Field(default=None, max_length=40)
+
+    @field_validator("med_ext_id", mode="before")
+    @classmethod
+    def normalize_med_ext_id(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+            if any(not " " <= char <= "~" for char in value):
+                raise ValueError("病案导入外部用户 ID 仅支持可打印的 ASCII 字符")
+            return value or None
+        return value
+
+
+class CreateUserRequest(MedcaseBindingRequest):
     username: str = Field(min_length=2, max_length=64)
     password: str = Field(min_length=6, max_length=128)
     role: str = "member"
@@ -41,7 +56,7 @@ class CreateUserRequest(BaseModel):
     clinical_reviewer_reason: Optional[str] = Field(default=None, max_length=500)
 
 
-class UpdateUserRequest(BaseModel):
+class UpdateUserRequest(MedcaseBindingRequest):
     role: Optional[str] = None
     access_profile: Optional[str] = None
     display_name: Optional[str] = None
@@ -119,6 +134,7 @@ def _user_row_to_dict(row: dict) -> dict:
         "username": row["username"],
         "display_name": row.get("display_name"),
         "email": row.get("email"),
+        "med_ext_id": row.get("med_ext_id"),
         "role": row["role"],
         "access_profile": normalize_access_profile(
             row.get("role"),
@@ -131,6 +147,24 @@ def _user_row_to_dict(row: dict) -> dict:
         "is_active": row["is_active"],
         "created_at": str(row["created_at"]) if row.get("created_at") else None,
     }
+
+
+def _user_with_med_ext_id(conn, user_id: str) -> dict | None:
+    """Mainline user row plus the hospital import binding (users.med_ext_id)."""
+    user = get_user_by_id(conn, user_id)
+    if user is not None:
+        row = fetch_one(conn, "SELECT med_ext_id FROM users WHERE user_id = %s", (user_id,))
+        user = {**user, "med_ext_id": (row or {}).get("med_ext_id")}
+    return user
+
+
+def _update_user_fields(conn, user_id: str, fields: list[str], values: list) -> None:
+    try:
+        execute(conn, f"UPDATE users SET {', '.join(fields)} WHERE user_id = %s", (*values, user_id))
+    except UniqueViolation as exc:
+        if exc.diag.constraint_name == "uq_users_med_ext_id":
+            raise HTTPException(409, "该病案导入外部用户 ID 已绑定其他账号") from exc
+        raise
 
 
 # ── Endpoints ─────────────────────────────────────────────────────
@@ -169,13 +203,15 @@ def list_users(
     rows = fetch_all(
         conn,
         f"SELECT user_id, username, display_name, email, role, access_profile, department, "
-        f"is_department_head, is_clinical_reviewer, is_active, created_at "
+        f"is_department_head, is_clinical_reviewer, is_active, created_at, med_ext_id, "
+        f"EXISTS (SELECT 1 FROM user_filex_bindings AS binding WHERE binding.user_id = users.user_id) "
+        f"AS has_filex_binding "
         f"FROM users{where_sql} ORDER BY created_at DESC LIMIT %s OFFSET %s",
         tuple(params) + (page_size, offset),
     )
 
     return ok({
-        "items": [_user_row_to_dict(r) for r in rows],
+        "items": [{**_user_row_to_dict(r), "has_filex_binding": bool(r.get("has_filex_binding"))} for r in rows],
         "total": total,
         "page": page,
         "page_size": page_size,
@@ -225,13 +261,11 @@ def create_user_endpoint(
     if payload.is_department_head is not None:
         _extra_updates.append("is_department_head = %s")
         _extra_params.append(payload.is_department_head)
+    if payload.med_ext_id is not None:
+        _extra_updates.append("med_ext_id = %s")
+        _extra_params.append(payload.med_ext_id)
     if _extra_updates:
-        _extra_params.append(user_id)
-        execute(
-            conn,
-            f"UPDATE users SET {', '.join(_extra_updates)} WHERE user_id = %s",
-            tuple(_extra_params),
-        )
+        _update_user_fields(conn, user_id, _extra_updates, _extra_params)
 
     if payload.is_clinical_reviewer:
         _set_clinical_reviewer(
@@ -242,7 +276,7 @@ def create_user_endpoint(
             granted_by=current_user.user_id,
         )
 
-    user = get_user_by_id(conn, user_id)
+    user = _user_with_med_ext_id(conn, user_id)
     return ok(_user_row_to_dict(user))
 
 
@@ -254,7 +288,7 @@ def update_user_endpoint(
     current_user: CurrentUser = Depends(require_role("admin")),
 ):
     """PATCH /users/{id} -- update user role/status (admin only)."""
-    user = get_user_by_id(conn, user_id)
+    user = _user_with_med_ext_id(conn, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="user not found")
 
@@ -330,20 +364,17 @@ def update_user_endpoint(
     if payload.is_department_head is not None:
         updates.append("is_department_head = %s")
         params.append(payload.is_department_head)
+    if "med_ext_id" in payload.model_fields_set:
+        updates.append("med_ext_id = %s")
+        params.append(payload.med_ext_id)
 
     if not updates:
         return ok(_user_row_to_dict(user))
 
     updates.append("updated_at = %s")
     params.append(utc_now_iso())
-    params.append(user_id)
-
     try:
-        execute(
-            conn,
-            f"UPDATE users SET {', '.join(updates)} WHERE user_id = %s",
-            tuple(params),
-        )
+        _update_user_fields(conn, user_id, updates, params)
         if revoke_clinical_reviewer:
             _set_clinical_reviewer(
                 conn,
@@ -358,7 +389,7 @@ def update_user_endpoint(
             raise HTTPException(status_code=409, detail="email already in use")
         raise
 
-    updated = get_user_by_id(conn, user_id)
+    updated = _user_with_med_ext_id(conn, user_id)
     response_payload = _user_row_to_dict(updated)
     if should_repair_access_profile:
         response_payload["access_profile_repaired"] = True
@@ -373,7 +404,7 @@ def set_clinical_reviewer_endpoint(
     current_user: CurrentUser = Depends(require_role("admin")),
 ):
     """Grant or revoke the clinical reviewer capability with an audit row."""
-    user = get_user_by_id(conn, user_id)
+    user = _user_with_med_ext_id(conn, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="user not found")
     if payload.granted and user.get("role") == "viewer":
@@ -386,7 +417,7 @@ def set_clinical_reviewer_endpoint(
         reason=payload.reason,
         granted_by=current_user.user_id,
     )
-    updated = get_user_by_id(conn, user_id)
+    updated = _user_with_med_ext_id(conn, user_id)
     return ok(_user_row_to_dict(updated))
 
 
@@ -398,7 +429,7 @@ def reset_password_endpoint(
     current_user: CurrentUser = Depends(require_role("admin")),
 ):
     """POST /users/{id}/reset-password (admin only)."""
-    user = get_user_by_id(conn, user_id)
+    user = _user_with_med_ext_id(conn, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="user not found")
 

@@ -43,6 +43,16 @@ from app.api.v1.external_api_readiness import router as external_api_readiness_r
 from app.api.v1.runtime_diagnostics import router as runtime_diagnostics_router
 from app.api.v1.document_distillation import router as document_distillation_router
 from app.api.v1.patient_records import router as patient_records_router
+from app.api.v1.agent_groups import router as agent_groups_router
+from app.api.v1.batch_jobs import router as batch_jobs_router
+from app.api.v1.filex import router as filex_router
+from app.api.v1.medcase_categories import router as medcase_categories_router
+from app.api.v1.medcase_import import router as medcase_import_router
+from app.api.v1.medcase_reports import router as medcase_reports_router
+from app.api.v1.medcases import router as medcases_router
+from app.api.v1.org_tasks import router as org_tasks_router
+from app.api.v1.pharmacy import router as pharmacy_router
+from app.api.v1.skill_conversations import router as skill_conversations_router
 from app.api.internal.agent_runtime import router as internal_agent_runtime_router
 from app.core.config import get_settings
 from app.core.database import close_pool, fetch_one, get_conn, init_db, init_pool
@@ -526,6 +536,16 @@ app.include_router(label_library_router, prefix=settings.api_prefix)
 from app.api.v1.vocabulary import router as vocabulary_router
 app.include_router(vocabulary_router, prefix=settings.api_prefix)
 app.include_router(patient_records_router, prefix=settings.api_prefix)
+app.include_router(agent_groups_router, prefix=settings.api_prefix)
+app.include_router(batch_jobs_router, prefix=settings.api_prefix)
+app.include_router(filex_router, prefix=settings.api_prefix)
+app.include_router(medcase_categories_router, prefix=settings.api_prefix)
+app.include_router(medcase_import_router, prefix=settings.api_prefix)
+app.include_router(medcase_reports_router, prefix=settings.api_prefix)
+app.include_router(medcases_router, prefix=settings.api_prefix)
+app.include_router(org_tasks_router, prefix=settings.api_prefix)
+app.include_router(pharmacy_router, prefix=settings.api_prefix)
+app.include_router(skill_conversations_router, prefix=settings.api_prefix)
 app.include_router(audits_router, prefix=settings.api_prefix)
 app.include_router(offline_delivery_status_router, prefix=settings.api_prefix)
 app.include_router(external_api_readiness_router, prefix=settings.api_prefix)

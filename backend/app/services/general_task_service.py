@@ -1059,7 +1059,10 @@ def create_general_task(
     external_run_id: str | None = None,
     skill_version_id: str | None = None,
     chat_launch=None,
+    refresh_patient_record_source: bool = True,
 ) -> dict:
+    # refresh_patient_record_source=False keeps a pinned record version (hospital
+    # medcase launches); the default leaves the mainline refresh rule unchanged.
     return _create_general_task_internal(
         conn,
         payload,
@@ -1069,6 +1072,7 @@ def create_general_task(
         skill_version_id=skill_version_id,
         runtime_origin=_INTERNAL_RUNTIME_ORIGIN,
         chat_launch=chat_launch,
+        refresh_source=None if refresh_patient_record_source else False,
     )
 
 
@@ -4938,6 +4942,7 @@ def _parse_stream_tool_response(
     *,
     strip_think: bool,
     capture_tool_calls: Callable[[list[dict[str, Any]]], None] | None = None,
+    on_text_delta: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """Assemble one complete streaming response before protocol validation."""
 
@@ -4981,6 +4986,12 @@ def _parse_stream_tool_response(
             content_delta = _coerce_message_content(delta.get("content"))
             if content_delta:
                 content_parts.append(content_delta)
+                if on_text_delta is not None:
+                    # Display-only draft tap; never part of the answer or evidence.
+                    try:
+                        on_text_delta(content_delta)
+                    except Exception:
+                        logger.debug("on_text_delta callback failed", exc_info=True)
 
             raw_tool_deltas = delta.get("tool_calls") or []
             if not isinstance(raw_tool_deltas, list):
@@ -5112,6 +5123,7 @@ def _call_llm_with_tools(
     should_stop: Callable[[], bool] | None = None,
     packet_v2_snapshot: dict[str, Any] | None = None,
     packet_transport_check: Callable[[], None] | None = None,
+    on_text_delta: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """Call the LLM and return only a fully validated assistant response.
 
@@ -5305,6 +5317,8 @@ def _call_llm_with_tools(
                         with closing(content_lines(resp, idle_seconds=idle_seconds,
                                                    tool_idle_seconds=tool_idle_seconds,
                                                    started=started, metrics=stream_metrics, deadline=deadline)) as lines:
+                            if on_text_delta is not None:
+                                capture_options["on_text_delta"] = on_text_delta
                             parsed_response = _parse_stream_tool_response(
                                 lines, strip_think=settings.llm_reasoning_split, **capture_options,
                             )
