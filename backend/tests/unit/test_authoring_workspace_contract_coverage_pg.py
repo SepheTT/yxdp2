@@ -122,7 +122,7 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
             self.assertTrue(any(e.get('step') == 'record_input_mode' for e in trace))
 
     def test_table_inspects_chosen_sheet_before_requirements_confirmation(self):
-        from app.schemas.authoring_form import AuthoringEntry, AuthoringFormInput
+        from backend.tests.support.authoring_e2e_path import AuthoringPath
 
         book = Workbook()
         book.active.title = '封面'
@@ -132,26 +132,28 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
         data = BytesIO()
         book.save(data)
         file_id = self.asset('sheets.xlsx', data.getvalue())
-        identity = dict(user_id=self.user, is_admin=False)
-        form = AuthoringFormInput(name='合成表格检查', authoring_entry=AuthoringEntry(original_text='逐行核对测量值。'))
-        with self.connection() as conn:
-            draft = workspace.create_workspace(conn, create_request_id=str(uuid4()), adapter_key=None, form=form, **identity)
-            root = draft['form_draft_id']
-
-            def action(name, revision, payload):
-                return actions.execute_action(conn, root_id=root, action=name, request_id=str(uuid4()),
-                    expected_workspace_revision=revision, base=None, payload=payload, **identity)
-
-            with patch('app.services.authoring_form_describe_service.draft_form_from_text',
-                       return_value=dict(processing='table', task_intent={'kind': 'checking'}, sections={})):
-                identified = action('identify', 0, {})['draft']['workspace']
-            self.assertEqual(identified['adapter_key'], table.KEY)
-            cover = action('inspect_material', 1, {'file_id': file_id})['result']
-            self.assertEqual(cover['sheets'], ['封面', '登记表'])
-            self.assertEqual(cover['columns'], [])
-            selected = action('inspect_material', 1, {'file_id': file_id, 'sheet': '登记表'})['result']
-            self.assertEqual(selected['mapping']['sheet'], '登记表')
-            self.assertEqual([column['label'] for column in selected['columns']], ['编号', '测量值'])
+        text = '逐行核对测量值。'
+        path = AuthoringPath(self, text, dict(processing='table', task_intent={'kind': 'checking'}, sections={}))
+        path.identify()
+        self.assertEqual(path.workspace['adapter_key'], table.KEY)
+        cover = path.act('inspect_material', {'file_id': file_id})
+        self.assertEqual(cover['sheets'], ['封面', '登记表'])
+        self.assertEqual(cover['columns'], [])
+        selected = path.act('inspect_material', {'file_id': file_id, 'sheet': '登记表'})
+        self.assertEqual(selected['mapping']['sheet'], '登记表')
+        self.assertEqual([column['label'] for column in selected['columns']], ['编号', '测量值'])
+        path.act('save_requirements', dict(policy=dict(grouping='row', check_fields={'value': ['测量值']}),
+            checks=[dict(check_id='value', label='测量值', instruction=text, source_quote=text)],
+            labels=table.LABELS, original_grouping='row', batch_report={'requirement': ''}, confirmed=True))
+        mapping = {key: selected['mapping'][key] for key in ('sheet', 'header_rows', 'data_start_row', 'mapping_version')}
+        mapping['column_mapping'] = {'测量值': selected['columns'][1]['column']}
+        material = dict(file_id=file_id, mapping=mapping)
+        preview = path.act('preview_material', material)
+        self.assertEqual(preview['samples'][0]['object_rows'][0]['fields']['测量值'], '7')
+        ref = path.act('confirm_material', dict(**material, material_hash=preview['material_hash'], rows=[2], slot='primary'))
+        restored = path.reload()
+        self.assertEqual(restored['materials']['primary']['material_id'], ref['material_id'])
+        self.assertEqual(restored['adapter_view']['selected_rows']['primary'], [2])
 
     def test_record_trial_combined_cap_uses_frozen_children(self):
         from app.services import runtime_limits

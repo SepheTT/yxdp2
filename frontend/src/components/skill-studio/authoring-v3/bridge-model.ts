@@ -30,7 +30,7 @@ export function bridgeTargetCategoryPending(data: AuthoringBridge,value: BridgeC
 export function bridgeTargetSamplePending(data: AuthoringBridge,value: BridgeConfirmation) {
   return bridgeUsesTargetCategory(data,value)&&value.target.sample_version_ids.some(id=>!value.target.scope_receipt_refs?.[id]);
 }
-export function bridgeMissing(data:AuthoringBridge,value:BridgeConfirmation):{section:BridgeSection;message:string}[] {
+export function bridgeMissing(data:AuthoringBridge,value:BridgeConfirmation,needsSampleReview=false):{section:BridgeSection;message:string}[] {
   const errors:{section:BridgeSection;message:string}[]=[];
   if(value.material_selection?.selected_ids.length){
     const proposal=data.material_proposal;
@@ -51,8 +51,9 @@ export function bridgeMissing(data:AuthoringBridge,value:BridgeConfirmation):{se
   if(scope?.status==='unsupported')errors.push({section:'target',message:'请手动选择与你的原话一致的范围，或修改检查范围。'});
   else if(value.target.mode!=='author_scope'||!value.target.source_id||!value.target.scope_proposal_hash)errors.push({section:'target',message:data.target_manual_options?.length?'请采用与你要求一致的检查范围，也可以按原话手动选择。':'请先理解检查范围，再采用与你要求一致的范围。'});
   else if(!scope||scope.proposal_hash!==value.target.scope_proposal_hash||scope.source_id!==value.target.source_id)errors.push({section:'target',message:'检查范围或材料已变化，请重新理解并采用范围。'});
+  else if(value.object_unit!=='source_row')errors.push({section:'target',message:'请点“采用这个范围”，确认每条记录分别判断。'});
   else if(!value.target.sample_version_ids.length)errors.push({section:'target',message:'请选择一份真实样例，看看会检查哪些记录。'});
-  else if(bridgeTargetSamplePending(data,value)&&!bridgeTargetCategoryPending(data,value))errors.push({section:'target',message:'请打开样例，看看这次会检查哪些记录。'});
+  else if((needsSampleReview||bridgeTargetSamplePending(data,value))&&!bridgeTargetCategoryPending(data,value))errors.push({section:'target',message:'请打开样例，看看这次会检查哪些记录。'});
   if(value.background_source_ids===null||value.background_source_ids.some(id=>!bridgeBackgroundSources(data).some(source=>source.id===id)))errors.push({section:'background',message:'请选择记录类别，或明确选择“不额外参考其他记录”。'});
   if(value.columns===null)errors.push({section:'columns',message:'请核对病程栏目；也可以删除全部栏目。'});
   else{
@@ -124,7 +125,7 @@ export function bridgeMaterialChange(before:BridgeConfirmation|null,next:BridgeC
 }
 export function bridgeTargetProgress(data:AuthoringBridge,value:BridgeConfirmation) {
   const scope=data.target_scope_proposal,target=value.target;
-  if(scope?.status!=='suggested'||target.mode!=='author_scope'||scope.proposal_hash!==target.scope_proposal_hash||scope.source_id!==target.source_id)
+  if(scope?.status!=='suggested'||target.mode!=='author_scope'||scope.proposal_hash!==target.scope_proposal_hash||scope.source_id!==target.source_id||value.object_unit!=='source_row')
     return '待选择';
   if(bridgeTargetCategoryPending(data,value))return '范围已采用 · 待核对类别';
   if(!target.sample_version_ids.length)return '范围已采用 · 待选样例';
@@ -236,6 +237,7 @@ export function bridgeError(error:unknown,materialBasis?:BridgeMaterialDefinitio
       bridge_checkpoint_required:'检查要求已修改。请先保存完整草稿，再生成新版本。',
       bridge_source_changed:'选用的材料已经变化，请重新查看后再生成。你的选择已保留。',
       bridge_target_scope_required:'请先理解检查范围，再采用与你要求一致的范围。',
+      bridge_target_required:'请选择检查哪些记录，并确认每条记录分别判断。',
       bridge_target_scope_changed:'检查范围或材料已变化，请重新理解并采用范围。',
       bridge_target_scope_unsupported:'暂时无法按这段要求选择记录，请修改检查范围后重新理解。',
       bridge_target_suggestion_failed:'助手这次没能给出建议。请按原话手动选择检查范围。',
