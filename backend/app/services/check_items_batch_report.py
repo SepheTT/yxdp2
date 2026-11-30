@@ -19,6 +19,7 @@ HEADERS = ('资料', '对象', '方面', '结论', '理由', '建议', '出处')
 ASPECT_HEADERS = ('方面', '有问题份数', '问题项数', '需人工项数', '已知未完成项数')
 WORD_LIMIT = 50
 DETAILS = (('issue', '发现的问题'), ('manual_required', '需人工确认'), ('not_checked', '未完成的检查项'))
+REFERENCE_REVIEW = ('reference_review', '参考资料待核对')
 OBJECT_LABELS = dict(issue='有问题', manual='需人工确认', unfinished='未完成或覆盖待核对',
                      clear='已完成，未发现问题', empty='无适用对象', out_of_scope='全部不涉及')
 INVALID_RESULT = '这份检查结果未能核对，请查看单份结果。'
@@ -52,7 +53,7 @@ class Summary:
 
     @property
     def word_truncated(self):
-        return any(len(self.details[status]) > WORD_LIMIT for status, _ in DETAILS)
+        return any(len(rows) > WORD_LIMIT for rows in self.details.values())
 
     def aspect_note(self):
         return f'另有 {self.whole_missing} 份资料整份未完成，未计入上表项数。' if self.whole_missing else ''
@@ -171,6 +172,10 @@ def _evidence_labels(item, skill_rules):
             label = '本条原文'
         elif role == 'local_rule_original':
             label = _rule_name(source, skill_rules) + '原文'
+        elif role == 'reference_original' and isinstance(source.get('reference_lookup'), dict):
+            # Per-object standard: the package entry's own title and the section read.
+            meta = source['reference_lookup']
+            label = ' · '.join(x for x in (_readable(meta.get('title')) or '参考数据包', meta.get('section')) if x)
         elif role == 'reference_original' and name:
             label = f'依据资料《{name}》'
         else:
@@ -249,11 +254,24 @@ def _locations(item, number, skill_rules):
     return f'依据：{"、".join(dict.fromkeys(positions))}。{pointer}' if positions else pointer
 
 
-def _detail(item, number, name, aspect, status, *, display_packet_refs=False, skill_rules=False, labels=None):
+def _review_link(entry):
+    return f"{entry['label']} {entry['href']}"
+
+
+def _detail(item, number, name, aspect, status, *, display_packet_refs=False, skill_rules=False, labels=None, notes=()):
+    from app.services.reference_lookup import UNAVAILABLE, reader_item
+
+    item = reader_item(item)
     label = (labels or {}).get(status)
+    notices = ' '.join(dict.fromkeys(note['notice'] for note in notes))
+    entries = [note.get('review_entry') for note in notes]
+    entries.extend((basis.get('reference_lookup') or {}).get('review_entry') for basis in item.get('basis') or [])
+    links = '\n'.join(dict.fromkeys(_review_link(entry) for entry in entries if entry))
     if status == 'not_checked':
-        reason = pending_reason(dict(conclusion_code='not_checked', gap_reasons=item_failure_codes(item)))
-        return (f'第 {number} 份', name, aspect, label or '未完成', reason, '', '')
+        codes = item_failure_codes(item)
+        pending = pending_reason(dict(conclusion_code='not_checked', gap_reasons=codes)) if not notices or set(codes) - {UNAVAILABLE} else ''
+        reason = ' '.join(filter(None, [notices, pending]))
+        return (f'第 {number} 份', name, aspect, label or '未完成', reason, '', links)
     reason = _readable(item.get('reason'))
     if status == 'manual_required':
         reason = _manual_reason(item, reason)
@@ -262,8 +280,10 @@ def _detail(item, number, name, aspect, status, *, display_packet_refs=False, sk
     render_prose = _display_prose if display_packet_refs else _display_rule_refs
     reason = render_prose(reason, evidence_labels)
     recommendation = render_prose(recommendation, evidence_labels)
-    return (f'第 {number} 份', name, aspect, label or _readable(item.get('conclusion')) or
-            ('有问题' if status == 'issue' else '需人工确认'), reason, recommendation, _locations(item, number, skill_rules))
+    locations = '\n'.join(filter(None, [_locations(item, number, skill_rules), links]))
+    fallback = {'issue': '有问题', 'manual_required': '需人工确认', 'no_concern': '未见问题', 'out_of_scope': '不涉及'}
+    return (f'第 {number} 份', name, aspect, label or _readable(item.get('conclusion')) or fallback.get(status, '需人工确认'),
+            ' '.join(filter(None, [reason, notices])), recommendation, locations)
 
 
 def _object_result(report, child, composition_gap, group_gap):
@@ -371,6 +391,8 @@ def table_summary(conn, run_id, *, user_id, item_indices=None):
 
 
 def _summarize(contract, entries, *, table_material=False):
+    from app.services.reference_lookup import gap_notes
+
     aspects = {check['check_id']: [_readable(check['label']), 0, 0, 0, 0] for check in contract.get('checks') or []}
     details = {status: [] for status, _ in DETAILS}
     counts = Counter()
@@ -410,6 +432,7 @@ def _summarize(contract, entries, *, table_material=False):
         label = f'第 {number} 份'
         flags = []
         limits = []
+        reference_limits = []
         if composition_gap:
             flags.append('manual')
         if report is None:
@@ -430,6 +453,7 @@ def _summarize(contract, entries, *, table_material=False):
             rule_marker = (coverage.get('local_rule_snapshot') or {}).get('skill_rule_basis')
             skill_rules = rule_marker in ('author_check_quote/v1', 'author_check_quote/v2')
             names = {key: index for index, key in enumerate(coverage['object_ids'], 1)}
+            reference_notes = gap_notes((report.get('preparation_coverage') or {}).get('reference_lookups') or [])
             for found in report['items']:
                 key = found['check_id']
                 aspect = aspects[key]
@@ -439,11 +463,17 @@ def _summarize(contract, entries, *, table_material=False):
                     counts['addressed_checks'] += status != 'not_checked'
                     counts['automatic_checks'] += status in ('issue', 'no_concern')
                     counts['out_of_scope_checks'] += status == 'out_of_scope'
-                if status in details:
+                notes = reference_notes.get((found['object_id'], key), ())
+                for note in notes:
+                    reference_limits.append(note['notice'])
+                    if review_entry := note.get('review_entry'):
+                        reference_limits.append(_review_link(review_entry))
+                section = status if status in details else REFERENCE_REVIEW[0] if notes else None
+                if section:
                     name = _readable(object_label(found['object_name'], names[found['object_id']]))
-                    details[status].append(_detail(found, number, name, aspect[0], status,
-                                                   display_packet_refs=display_packet_refs, skill_rules=skill_rules,
-                                                   labels=(report.get('display') or {}).get('labels')))
+                    details.setdefault(section, []).append(_detail(found, number, name, aspect[0], status,
+                        display_packet_refs=display_packet_refs, skill_rules=skill_rules,
+                        labels=(report.get('display') or {}).get('labels'), notes=notes))
                 if status == 'issue':
                     aspect[2] += 1
                     problem_aspects.add(key)
@@ -466,12 +496,18 @@ def _summarize(contract, entries, *, table_material=False):
                 flags.append('out_of_scope')
             elif not flags and states['no_concern']:
                 flags.append('clear')
+            if reference_limits:
+                counts['reference_review'] += 1
+                limits.extend(reference_limits)
         if notes := completion.material_gap_notes(material['gaps'], scope_unknown=scope_unknown):
             limits.extend(notes)
             flags = list(dict.fromkeys([*flags, 'manual', 'unfinished']))
         coverage_flags.append(tuple(flags))
         counts.update(flags)
-        objects.append((label, '、'.join(OBJECT_LABELS[f] for f in flags), '；'.join(dict.fromkeys(map(_readable, limits)))))
+        verdict = '、'.join(OBJECT_LABELS[f] for f in flags)
+        if reference_limits and 'clear' in flags:
+            verdict = '已检查项中未见问题'
+        objects.append((label, verdict, '；'.join(dict.fromkeys(map(_readable, limits)))))
     return Summary(objects, list(aspects.values()), details, counts, whole_missing, child_versions,
                    coverage_flags if use_material_facts else None, labels)
 
@@ -485,6 +521,8 @@ def _headline(summary):
             f'{labels.get("no_concern", "检查完成且未发现问题")} {c["clear"]} 份'
             f'（另计无适用对象 {c["empty"]} 份、全部不涉及 {c["out_of_scope"]} 份）。'
             '同一份资料可能涉及多项情况。')
+    if c['reference_review']:
+        headline += f'有 {c["reference_review"]} 份资料存在参考资料缺口，见逐份检查限制与对应明细。'
     if summary.object_flags is not None:
         headline += (f'原表 {c["physical_rows"]} 行，其中 {c["scope_unconfirmed"]} 组、'
                      f'{c["scope_unconfirmed_rows"]} 行归属待核，未纳入应查项数。'
@@ -509,7 +547,9 @@ def workbook(summary):
         append_row(aspects, row)
     if summary.aspect_note():
         append_row(aspects, (summary.aspect_note(),))
-    for status, title in DETAILS:
+    for status, title in (*DETAILS, REFERENCE_REVIEW):
+        if status not in summary.details:
+            continue
         sheet = book.create_sheet(title)
         append_row(sheet, HEADERS)
         for row in summary.details[status]:
@@ -540,8 +580,8 @@ def document(summary, *, sections=(), notice=None):
             cell.text = str(value)
     if summary.aspect_note():
         doc.add_paragraph(summary.aspect_note())
-    for status, title in DETAILS:
-        rows = summary.details[status]
+    for status, title in (*DETAILS, REFERENCE_REVIEW):
+        rows = summary.details.get(status)
         if not rows:
             continue
         doc.add_heading(title, 1)

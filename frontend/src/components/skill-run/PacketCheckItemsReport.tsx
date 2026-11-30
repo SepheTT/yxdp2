@@ -41,7 +41,8 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
   const detailHeading = useId();
   const [selection, select] = useState<Selection>();
   const selected = selection && model.entries[selection.itemIndex];
-  const current = selected || model.issues[0]?.items[0] || model.manual[0]?.items[0] || model.unfinished[0];
+  const current = selected || model.issues[0]?.items[0] || model.manual[0]?.items[0] || model.unfinished[0]
+    || model.entries.find(entry => entry.referenceNotes.length);
   const table = !!report.table_review_contract;
   const c = report.completion;
   const coverage = report.result_completion;
@@ -211,14 +212,17 @@ function ScopeRecord({row, encounter}: {row: ScopeRow; encounter?: string}) {
   </div>;
 }
 
+function countOnly(entry: ReportItem) {
+  return !entry.referenceNotes.length && (entry.category === 'no_concern' || entry.category === 'not_applicable');
+}
+
 function CoverageMatrix({model, current, detailHeading, select, countNormal}: {
   model: Model; current?: ReportItem; detailHeading: string; select: (selection: Selection) => void; countNormal: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const quiet = countNormal || model.objects.length > 12 ? model.objects.filter(object => {
     const cells = model.rows.get(object.id);
-    return cells?.size === model.aspects.length && [...cells.values()].every(entry =>
-      entry.category === 'no_concern' || entry.category === 'not_applicable');
+    return cells?.size === model.aspects.length && [...cells.values()].every(countOnly);
   }) : [];
   const quietIds = new Set(quiet.map(object => object.id));
   return <section>
@@ -232,14 +236,18 @@ function CoverageMatrix({model, current, detailHeading, select, countNormal}: {
           <th scope="row">{object.name}<span className="block text-xs font-normal text-muted-foreground">{object.label}</span></th>
           {model.aspects.map(aspect => {
             const entry = model.rows.get(object.id)?.get(aspect.id);
-            const counted = countNormal && (entry?.category === 'no_concern' || entry?.category === 'not_applicable');
-            return <td key={aspect.id}>{entry && !counted ? <button type="button"
+            if (!entry) return <td key={aspect.id}><span className="text-xs text-muted-foreground">没有结果</span></td>;
+            const label = packetLabels[entry.category];
+            const referenceReview = entry.referenceNotes.length > 0;
+            return <td key={aspect.id}>{countNormal && countOnly(entry)
+              ? <span className="text-xs text-muted-foreground">{label}</span>
+              : <button type="button"
               className={`whitespace-nowrap rounded-md px-2 py-1 text-xs hover:underline ${stateStyles[entry.category]}`}
-              aria-label={`${object.name}，${object.label}，${aspect.label}，${packetLabels[entry.category]}`}
+              aria-label={`${object.name}，${object.label}，${aspect.label}，${label}${referenceReview ? '，参考资料待核对' : ''}`}
               aria-describedby={detailHeading} aria-pressed={current?.itemIndex === entry.itemIndex}
-              onClick={() => select({itemIndex: entry.itemIndex})}>{packetLabels[entry.category]}</button>
-              : entry ? <span className="text-xs text-muted-foreground">{packetLabels[entry.category]}</span>
-                : <span className="text-xs text-muted-foreground">没有结果</span>}</td>;
+              onClick={() => select({itemIndex: entry.itemIndex})}>{label}
+              {referenceReview && <span className="ml-1 text-warning-fg">参考资料待核对</span>}
+            </button>}</td>;
           })}
         </tr>)}</tbody>
       </table>

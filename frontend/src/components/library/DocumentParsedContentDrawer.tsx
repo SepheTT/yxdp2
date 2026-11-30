@@ -1,6 +1,7 @@
 "use client";
 
-import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ReferenceSourceContext } from "./ReferenceSourceContext";
+import { useContext, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ChevronRight,
@@ -113,6 +114,7 @@ function chapterPages(node: LibraryDocumentStructurePage["nodes"][number]) {
 }
 
 function DocumentParsedContentDrawerInner({ file, supplementRevision, onChanged, onOpenPreview, originalUnavailableReason }: Omit<Props, "open" | "onOpenChange" | "returnFocusTo"> & { supplementRevision: number }) {
+  const referenceSource = useContext(ReferenceSourceContext);
   const parentChanged = useRef(onChanged);
   parentChanged.current = onChanged;
   const { user } = useAuth();
@@ -143,7 +145,7 @@ function DocumentParsedContentDrawerInner({ file, supplementRevision, onChanged,
       setLoading(true);
     }
     try {
-      const result = await getLibraryParsedContent(file.file_id, { cursor, limit: 50, pageNo: number });
+      const result = await getLibraryParsedContent(file.file_id, { cursor, limit: 50, pageNo: number, referenceSource });
       if (rawRequest.current !== token) return;
       setPage(previous => cursor && previous ? { ...result, items: [...previous.items, ...result.items] } : result);
       return result;
@@ -156,14 +158,14 @@ function DocumentParsedContentDrawerInner({ file, supplementRevision, onChanged,
         setLoadingMore(false);
       }
     }
-  }, [file.file_id]);
+  }, [file.file_id, referenceSource]);
 
   const loadStructure = useCallback(async (cursor?: string) => {
     const token = ++directoryRequest.current;
     setDirectoryLoading(true);
     setDirectoryError(false);
     try {
-      const result = await getLibraryDocumentStructure(file.file_id, { cursor, limit: 50 });
+      const result = await getLibraryDocumentStructure(file.file_id, { cursor, limit: 50, referenceSource });
       if (directoryRequest.current !== token) return;
       setStructure(previous => cursor && previous ? {
         ...result,
@@ -176,7 +178,7 @@ function DocumentParsedContentDrawerInner({ file, supplementRevision, onChanged,
     } finally {
       if (directoryRequest.current === token) setDirectoryLoading(false);
     }
-  }, [file.file_id]);
+  }, [file.file_id, referenceSource]);
 
   useEffect(() => {
     void loadStructure();
@@ -515,6 +517,7 @@ function RawContentBrowser({ showTechnical, fileId, items, kind, showDecorations
 }
 
 export function ParsedItem({ fileId, item, grouped = false, showTechnical = false, canRepairStructure = false, repairPermissionHint = PERSONAL_REPAIR_PERMISSION_HINT, onRepaired }: { fileId: string; item: LibraryParsedContentItem; grouped?: boolean; showTechnical?: boolean; canRepairStructure?: boolean; repairPermissionHint?: string; onRepaired?: () => Promise<void> }) {
+  const referenceSource = useContext(ReferenceSourceContext);
   const [detail, setDetail] = useState<LibraryParsedTable | LibraryParsedFigure | null>(null);
   const [loading, setLoading] = useState(false);
   const [repairOpen, setRepairOpen] = useState(false);
@@ -522,7 +525,7 @@ export function ParsedItem({ fileId, item, grouped = false, showTechnical = fals
     if (item.kind === "text" || detail) return;
     setLoading(true);
     try {
-      setDetail(item.kind === "table" ? await getLibraryParsedTable(fileId, item.id) : await getLibraryParsedFigure(fileId, item.id));
+      setDetail(item.kind === "table" ? await getLibraryParsedTable(fileId, item.id, referenceSource) : await getLibraryParsedFigure(fileId, item.id, referenceSource));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "加载结构详情失败");
     } finally {
@@ -790,6 +793,7 @@ export function TableStructureRepairSheet({ fileId, candidate, originalText, ope
   const [caption, setCaption] = useState("");
   const [matrix, setMatrix] = useState<string[][]>(() => createEmptyTableMatrix());
   const [footnote, setFootnote] = useState("");
+  const referenceSource = useContext(ReferenceSourceContext);
   const [assetUrl, setAssetUrl] = useState<string | null>(null);
   const [assetError, setAssetError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -830,7 +834,7 @@ export function TableStructureRepairSheet({ fileId, candidate, originalText, ope
     setAssetUrl(null);
     setPageAssetHash(null);
     setImageConfirmed(false);
-    void fetchLibraryStructureCandidateAsset(fileId, candidate.source_item_id, imageRepair)
+    void fetchLibraryStructureCandidateAsset(fileId, candidate.source_item_id, imageRepair, referenceSource)
       .then(async (blob) => {
         const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
         if (cancelled) return;
@@ -840,7 +844,7 @@ export function TableStructureRepairSheet({ fileId, candidate, originalText, ope
       })
       .catch((err) => setAssetError(err instanceof Error ? err.message : "原 PDF 区域暂不可用"));
     return () => { cancelled = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [candidate.source_item_id, candidate.candidate_hash, fileId, open, imageRepair]);
+  }, [candidate.source_item_id, candidate.candidate_hash, fileId, open, imageRepair, referenceSource]);
 
   useEffect(() => {
     if (!open) return;
@@ -886,12 +890,12 @@ export function TableStructureRepairSheet({ fileId, candidate, originalText, ope
         caption: normalizeRepairList(caption),
         matrix: normalizeRepairMatrix(matrix),
         footnote: normalizeRepairList(footnote),
-      });
+      }, referenceSource);
       setRepair(current);
       for (let attempt = 0; attempt < 120 && ["queued", "running"].includes(current.status); attempt += 1) {
         await new Promise((resolve) => window.setTimeout(resolve, 1000));
         if (pollGeneration.current !== generation) return;
-        current = await getLibraryStructureRepair(fileId, current.repair_id);
+        current = await getLibraryStructureRepair(fileId, current.repair_id, referenceSource);
         setRepair(current);
       }
       if (pollGeneration.current !== generation) return;
@@ -1082,6 +1086,7 @@ function FigureGraphEditor({ nodes, edges, disabled, onNodesChange, onEdgesChang
 
 export function FigureItem({ fileId, item, detail, loading, onLoad, onRepaired, showTechnical = false, canReviewStructure = false }: { showTechnical?: boolean; canReviewStructure?: boolean; fileId: string; item: LibraryParsedContentItem; detail: LibraryParsedFigure | null; loading: boolean; onLoad: () => void; onRepaired?: () => Promise<void> }) {
   const { user } = useAuth();
+  const referenceSource = useContext(ReferenceSourceContext);
   const [assetUrl, setAssetUrl] = useState<string | null>(null);
   const [assetError, setAssetError] = useState<string | null>(null);
   const [reviewBusy, setReviewBusy] = useState(false);
@@ -1099,14 +1104,14 @@ export function FigureItem({ fileId, item, detail, loading, onLoad, onRepaired, 
       setAssetUrl(null);
       return undefined;
     }
-    void fetchLibraryParsedFigureAsset(fileId, item.id)
+    void fetchLibraryParsedFigureAsset(fileId, item.id, referenceSource)
       .then((blob) => {
         objectUrl = URL.createObjectURL(blob);
         setAssetUrl(objectUrl);
       })
       .catch(() => setAssetError("原图裁剪暂不可用"));
     return () => { if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [activeDetail?.bbox, activeDetail?.parse_run_id, fileId, item.id]);
+  }, [activeDetail?.bbox, activeDetail?.parse_run_id, fileId, item.id, referenceSource]);
   const submitReview = async (decision: "accepted" | "rejected") => {
     if (user?.role !== "admin") {
       toast.error("仅管理员可以复核流程图结构。");
@@ -1123,7 +1128,7 @@ export function FigureItem({ fileId, item, detail, loading, onLoad, onRepaired, 
         expected_graph_hash: activeDetail.graph_hash,
         decision,
         reason: decision === "accepted" ? "管理员完成整图核对" : "管理员拒绝当前图形结构",
-      });
+      }, referenceSource);
       setAssetError(null);
       setReviewDetail(updated);
     } catch (err) {
@@ -1162,12 +1167,12 @@ export function FigureItem({ fileId, item, detail, loading, onLoad, onRepaired, 
         notes: Array.isArray((activeDetail as LibraryParsedFigure & { note?: string[] }).note) ? (activeDetail as LibraryParsedFigure & { note?: string[] }).note ?? [] : [],
         nodes,
         edges,
-      });
+      }, referenceSource);
       setRepair(current);
       for (let attempt = 0; attempt < 120 && ["queued", "running"].includes(current.status); attempt += 1) {
         await new Promise((resolve) => window.setTimeout(resolve, 1000));
         if (pollGeneration.current !== generation) return;
-        current = await getLibraryStructureRepair(fileId, current.repair_id);
+        current = await getLibraryStructureRepair(fileId, current.repair_id, referenceSource);
         setRepair(current);
       }
       if (pollGeneration.current !== generation) return;

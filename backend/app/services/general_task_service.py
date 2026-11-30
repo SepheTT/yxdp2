@@ -534,7 +534,8 @@ def freeze_packet_run_options(version, run_id, options, *, conn=None):
         return
     schema = object_value(version, 'input_schema')
     catalog = {'context': [f['key'] for f in schema.get('fields', []) if f.get('key')]}
-    contract = validate_packet_declaration(version)
+    # Preparation handles old, saved lookup definitions at the affected check.
+    contract = validate_packet_declaration(version, validate_lookup_declarations=False)
     if contract['object_collection'] == 'medication_entries':
         from app.services.patient_record_medication_tool import ENTRY_FIELDS
         catalog.update(object=ENTRY_FIELDS, related_objects=ENTRY_FIELDS)
@@ -551,7 +552,8 @@ def freeze_packet_run_options(version, run_id, options, *, conn=None):
     from app.services.per_check_packet_retrieval import freeze_references
     options[INTERNAL_KEY] = freeze_packet_version(version, run_id=run_id,
         references=freeze_references(conn, (options.get('kb_scope') or {}).get('doc_ids', [])),
-        field_catalog=catalog, content_hash=version_fingerprint(version), route_identity=route, compact_coverage=True)
+        field_catalog=catalog, content_hash=version_fingerprint(version), route_identity=route, compact_coverage=True,
+        validate_lookup_declarations=False)
 
 
 def _load_saved_run_options(row, *, run_id, version_id, runtime_options=None):

@@ -188,16 +188,17 @@ type KbPreviewDrawerProps = {
   onOpenChange: (open: boolean) => void;
   docId: string | null;
   document?: DocumentIngestLike;
+  referenceSource?: boolean;
 };
 
-export function KbPreviewDrawer({ open, onOpenChange, docId, document }: KbPreviewDrawerProps) {
+export function KbPreviewDrawer({ open, onOpenChange, docId, document, referenceSource = false }: KbPreviewDrawerProps) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="!w-full !max-w-2xl overflow-y-auto">
         {/* key={docId} resets all inner state on doc switch without
             touching SheetContent / its Portal — no stale-content frame. */}
         {docId ? (
-          <KbPreviewDrawerInner key={docId} docId={docId} document={document} />
+          <KbPreviewDrawerInner key={docId} docId={docId} document={document} referenceSource={referenceSource} />
         ) : (
           <SheetHeader>
             <SheetTitle>文档预览</SheetTitle>
@@ -208,7 +209,7 @@ export function KbPreviewDrawer({ open, onOpenChange, docId, document }: KbPrevi
   );
 }
 
-function KbPreviewDrawerInner({ docId, document }: { docId: string; document?: DocumentIngestLike }) {
+function KbPreviewDrawerInner({ docId, document, referenceSource }: { docId: string; document?: DocumentIngestLike; referenceSource: boolean }) {
   const [activeTab, setActiveTab] = useState("overview");
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -234,7 +235,7 @@ function KbPreviewDrawerInner({ docId, document }: { docId: string; document?: D
         setLoading(true);
       }
       try {
-        const result = await getKbDocumentChunks(docId, page, 50);
+        const result = await getKbDocumentChunks(docId, page, 50, referenceSource);
         if (requestIdRef.current !== token) return;
         setData(result);
         setAllChunks((prev) => (append ? [...prev, ...result.chunks] : result.chunks));
@@ -249,7 +250,7 @@ function KbPreviewDrawerInner({ docId, document }: { docId: string; document?: D
         }
       }
     },
-    [docId],
+    [docId, referenceSource],
   );
 
   const loadDiagnostics = useCallback(async (
@@ -261,7 +262,7 @@ function KbPreviewDrawerInner({ docId, document }: { docId: string; document?: D
     append ? setLoadingMore(true) : setLoading(true);
     setDiagnosticsError(null);
     try {
-      const result = await getKbRetrievalDiagnostics(docId, { view, cursor, limit: 50 });
+      const result = await getKbRetrievalDiagnostics(docId, { view, cursor, limit: 50, referenceSource });
       if (requestIdRef.current !== token) return;
       setDiagnostics((previous) => {
         const existing = previous[view];
@@ -282,7 +283,7 @@ function KbPreviewDrawerInner({ docId, document }: { docId: string; document?: D
         setLoadingMore(false);
       }
     }
-  }, [docId]);
+  }, [docId, referenceSource]);
 
   useEffect(() => {
     void loadDiagnostics("summary");
@@ -303,7 +304,7 @@ function KbPreviewDrawerInner({ docId, document }: { docId: string; document?: D
   async function handleDownload() {
     setDownloading(true);
     try {
-      await downloadKbDocument(docId);
+      await downloadKbDocument(docId, referenceSource);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "下载失败");
     } finally {
@@ -317,7 +318,7 @@ function KbPreviewDrawerInner({ docId, document }: { docId: string; document?: D
     setPreviewing(true);
     setPreview(null);
     try {
-      setPreview(await previewKbRetrieval(docId, normalized, 12));
+      setPreview(await previewKbRetrieval(docId, normalized, 12, referenceSource));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "检索预览失败");
     } finally {

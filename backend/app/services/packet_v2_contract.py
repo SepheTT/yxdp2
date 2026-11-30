@@ -234,7 +234,7 @@ def digest_text(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def validate(version, contract):
+def validate(version, contract, *, validate_lookup_declarations=True):
     from app.services.packet_fact_preparation import FactPreparation
     cfg = object_value(version, 'skill_config')
     if contract['object_collection'] != 'record_source_rows' or cfg.get('object_scope') is not None:
@@ -265,7 +265,17 @@ def validate(version, contract):
             raise ValueError('packet_fixed_calculation_mode_conflict')
         validate_narrative_selectors(contract['checks'])
         validate_declaration(prep['calculation_plan'], prep, contract['source_rows'], checks)
-    for entry in [*prep['calculations'], *prep['columns']]:
+    if validate_lookup_declarations and prep.get('reference_lookups'):
+        from app.services import reference_lookup
+        labels = {c['check_id']: c['label'] for c in contract['checks']}
+        for entry in prep['reference_lookups']:
+            try:
+                reference_lookup.validate_declaration(reference_lookup.adapter(entry['adapter']),
+                    entry['field_bindings'], entry['sections'], contract['source_rows']['selections'])
+            except ValueError as exc:
+                aspects = '、'.join(labels.get(cid, cid) for cid in entry['check_ids'])
+                raise ValueError(f'“{aspects}”的数据包配置无效。{exc}。') from exc
+    for entry in [*prep['calculations'], *prep['columns'], *(prep.get('reference_lookups') or [])]:
         if not set(entry['check_ids']) <= checks:
             raise ValueError('packet_preparation_check_invalid')
     scope = prep.get('scope_annotation')
@@ -273,7 +283,7 @@ def validate(version, contract):
         raise ValueError('packet_scope_check_invalid')
     rules = {r['rule_id'] for r in cfg.get('local_rules', [])}
     references = {r['doc_id'] for c in contract['checks'] for r in c.get('references', [])}
-    if prep.get('classifications'):
+    if prep.get('classifications') or prep.get('reference_lookups'):
         from app.services.tool_runtime.tool_authority import load_tool_runtime_tools, normalize_tool_runtime_tools
         raw_tools = version.get('tool_runtime_tools_json', version.get('tool_runtime_tools'))
         if isinstance(raw_tools, list):
@@ -281,6 +291,11 @@ def validate(version, contract):
                 execution_protocol=version.get('execution_protocol'), input_schema=object_value(version,'input_schema')) or {}
         else:
             tools = load_tool_runtime_tools(raw_tools) or {}
+    if prep.get('reference_lookups'):
+        from app.services.reference_lookup import required_tools
+        if not set(required_tools(prep['reference_lookups'])) <= set(tools.get('enabled_tools', [])):
+            raise ValueError('reference_lookup_tool_dependency_required')
+    if prep.get('classifications'):
         for declared in prep['classifications']:
             if (not set(declared['check_ids']) <= checks
                     or not {r['doc_id'] for r in declared['guideline_locators']} <= references):

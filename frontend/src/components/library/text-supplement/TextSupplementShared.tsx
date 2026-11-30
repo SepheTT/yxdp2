@@ -1,6 +1,7 @@
 "use client";
+import { ReferenceSourceContext } from "../ReferenceSourceContext";
 import { shortLocalTime } from "@/lib/local-time";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import {
   fetchSupplementPageImage,
   getLibraryFile,
@@ -231,6 +232,7 @@ export function SupplementDetail({ doc, item }: { doc: string; item: SupplementO
 }
 
 export function SupplementHistory({ doc, draft }: { doc: string; draft: string }) {
+  const referenceSource = useContext(ReferenceSourceContext);
   const [history, setHistory] = useState<Awaited<
       ReturnType<typeof getTextSupplementDetail>
     > | null>(null),
@@ -240,7 +242,7 @@ export function SupplementHistory({ doc, draft }: { doc: string; draft: string }
       className="text-xs"
       onToggle={(e) => {
         if (e.currentTarget.open && !history)
-          void getTextSupplementDetail(doc, draft)
+          void getTextSupplementDetail(doc, draft, referenceSource)
             .then(setHistory)
             .catch(() => setError("历史暂时无法加载，请重试。"));
       }}

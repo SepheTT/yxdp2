@@ -24,6 +24,7 @@ import { needsInputSampleConfirmation, workspaceUi } from "./workspace-ui-regist
 import type { MaterialChoice } from "./workspace-ui";
 
 const RUNNING = new Set(["running", "pending", "queued"]);
+const MATERIAL_UNCHANGED = "试用资料没有变化。请选择另一批，或用同一批再跑一次。";
 const blank: AbilityAuthoringFormInput = { mode: "ability", processing: "material", name: "未命名技能",
   purpose: "", input: "", checks: "", steps: "", output: "", basis: "", notes: "", assets: [], basis_file_ids: [] };
 
@@ -95,6 +96,10 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   const reviewSent = workspace?.review_target?.version_id === currentVersion && Boolean(currentVersion);
   const released = workspace?.current_published || workspace?.current_previously_published;
   const currentAttempt = workspace?.attempts.find(attempt => attempt.run_id === currentRun);
+  const recordBatch = workspace?.adapter_key === "fixed-workflow"
+    && (workspace.adapter_view as {kind?: string} | undefined)?.kind === "encounter_batch";
+  const canRepeatBatch = recordBatch && currentRun && currentVersion
+    && (shownRun === currentRun || (shownAttempt?.purpose === "repeat" && shownAttempt.base_run_id === currentRun));
   const followUps = workspace?.attempts.filter(attempt => attempt.version_id === currentVersion && attempt.base_run_id === currentRun
     && (attempt.purpose === "secondary" || attempt.purpose === "repeat")) || [];
   const onReviseCurrent = canWrite && !busy && ui?.revisionAction && currentRun && currentVersion
@@ -178,6 +183,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
         workspace_result_changed: "试跑结果有变化。请重新确认受影响的位置，其他已选改动仍然保留。",
         workspace_workflow_columns_need_confirmation: "这次改动涉及结果栏目。请保留已确认的栏目，或用新栏目新建工作说明并确认后试跑。",
         workspace_workflow_attachment_roles_required: "请重新选择主 PDF，并确认随附资料的用途。",
+        workspace_material_unchanged: recordBatch ? MATERIAL_UNCHANGED : "试用资料没有变化。请选择另一份资料后再开始试跑。",
         workspace_writes_disabled: "新建方式暂时暂停。已保存的试跑结果仍可查看。",
       };
       const detail = reason instanceof ApiRequestError && reason.raw_detail;
@@ -315,23 +321,32 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
     setPendingInputIds(current => current.filter(id => id !== fileId));
   }
 
-  async function refreshRun(saved: AuthoringFormDraft, payload: WorkspaceRun) {
+  async function refreshRun(saved: AuthoringFormDraft, payload: WorkspaceRun, showRepeat = false) {
     const followUp = payload.purpose === "secondary" || payload.purpose === "repeat";
+    let runAccepted = false;
     setStartingRun(true);
     try {
       const response = await startAuthoringWorkspaceRun(saved.form_draft_id, payload);
-      if (!followUp) setHistoryRun(response.headers.get("X-Run-Id") || undefined);
+      runAccepted = true;
+      const runId = response.headers.get("X-Run-Id") || undefined;
+      if (!followUp || showRepeat) setHistoryRun(runId);
       setDraft(await getAuthoringForm(saved.form_draft_id));
-      if (!followUp) setStep("result");
+      if (!followUp || showRepeat) setStep("result");
       await response.body?.pipeTo(new WritableStream());
       setDraft(await getAuthoringForm(saved.form_draft_id));
-      setHistoryRun(undefined);
+      if (!showRepeat) setHistoryRun(undefined);
     } catch (reason) {
       const latest = await getAuthoringForm(saved.form_draft_id).catch(() => undefined);
       if (latest) {
         setDraft(latest);
         if (payload.purpose === "initial" && latest.workspace?.attempts.some(
           attempt => attempt.request_key === payload.request_key && attempt.active)) setStep("result");
+        if (recordBatch && payload.purpose === "repeat" && followUpKey.current === payload
+            && !runAccepted && reason instanceof ApiRequestError && reason.status === 409
+            && reason.error_code === "workspace_revision_conflict" && latest.workspace
+            && !latest.workspace.attempts.some(attempt => attempt.request_key === payload.request_key)) {
+          followUpKey.current = undefined;
+        }
       }
       throw reason;
     } finally {
@@ -339,7 +354,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
     }
   }
 
-  async function followUp(purpose: "secondary" | "repeat") {
+  async function followUp(purpose: "secondary" | "repeat", showRepeat = false) {
     if (!draft || !workspace || !currentVersion || !currentRun) return;
     let saved = draft;
     const selecting = purpose === "secondary" && JSON.stringify(materials.secondary) !== JSON.stringify(workspace.materials.secondary);
@@ -358,7 +373,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
         expected_workspace_revision: pending ? pending.expected_workspace_revision : saved.workspace!.workspace_revision,
         base_version_id: currentVersion, base_run_id: currentRun, purpose };
     }
-    await refreshRun(saved, followUpKey.current);
+    await refreshRun(saved, followUpKey.current, showRepeat);
     followUpKey.current = undefined;
   }
 
@@ -587,6 +602,11 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
             disabled={busy || !canWrite || (!pendingRevision && !materials.primary) || Boolean(materialBaseRun && !materialVersion)
               || (!materialVersion && !ui.ready(workspace, shape))}
             onClick={() => void action(start)}>{pendingRevision ? "开始试跑新版" : "开始试跑"}</Button>}
+          {recordBatch && error === MATERIAL_UNCHANGED && materialBaseRun === currentRun && currentRun && currentVersion &&
+            <Button variant="outline" disabled={busy || !canWrite}
+              onClick={() => void action(() => followUp("repeat", true))}>
+              用同一批再跑一次
+            </Button>}
         </div>
       </Card>}
       {step === "result" && workspace && workspace.attempts.length > 1 && <div className="flex flex-wrap items-center gap-2">
@@ -595,7 +615,8 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
           onClick={() => setHistoryRun(attempt.run_id)}>试跑 {workspace.attempts.length - index}{attempt.status === "unavailable" ? "（无法查看）" : ""}</Button>)}
       </div>}
       {shownRun && step === "result" && <Card className="space-y-3 p-5">
-        <h2 className="text-lg font-semibold">{isWorkingResult ? "试跑结果" : "之前的试跑结果"}</h2>
+        <h2 className="text-lg font-semibold">{recordBatch && shownAttempt?.purpose === "repeat" ? "复跑结果"
+          : isWorkingResult ? "试跑结果" : "之前的试跑结果"}</h2>
         {reservedInitial ? <p role="status">上次试跑还没开始，可以继续或回去换材料。</p>
           : shownResult ?? (runInProgress || startingRun && !shownStatus ? <p role="status">正在处理试用材料…</p>
           : shownStatus === "cancelled" ? <p>已停止试跑。</p>
@@ -608,6 +629,9 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
         })}>继续这次试跑</Button>}
         {(reservedInitial || runInProgress) &&
           <Button variant="outline" disabled={!!reservedInitial && busy} onClick={() => void action(cancel)}>停止试跑</Button>}
+        {canRepeatBatch && !runInProgress &&
+          <Button variant="outline" disabled={busy || !canWrite || Boolean(active && !active.reserved && RUNNING.has(active.status))}
+            onClick={() => void action(() => followUp("repeat", true))}>用同一批再跑一次</Button>}
         {currentRun && !busy && <Button variant="outline" onClick={() => setStep("check")}>最后检查</Button>}
         {ui?.RevisionExtras && workspace && currentRun && currentVersion && shownRun === currentRun && !runInProgress &&
           <ui.RevisionExtras workspace={workspace} current={{ run_id: currentRun, version_id: currentVersion }}
@@ -743,10 +767,9 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
 }
 
 
-/** Recorded model tokens in plain words (roughly one token per Chinese character). */
 export function usageText(tokens: number) {
-  const amount = tokens >= 10000 ? `${(tokens / 10000).toFixed(1)} 万字` : `${Math.max(1, Math.round(tokens / 1000))} 千字`;
-  return `本次试跑约用 ${amount}的模型额度。`;
+  const amount = tokens >= 10000 ? `${(tokens / 10000).toFixed(1)} 万` : String(tokens);
+  return `本次试跑的模型用量约为 ${amount} tokens。`;
 }
 
 function FeedbackItem({ text, change, disabled, onChoice, sentences = [] }: {

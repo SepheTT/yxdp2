@@ -30,9 +30,9 @@ function selectedVisitDate(record: PatientRecordEncounter, selected?: SelectedRe
 }
 const selectClass = "h-10 rounded-md border border-input bg-background px-3 text-sm";
 
-export function RecordPicker({ open, onOpenChange, skillId, value, onConfirm, max = BATCH_OBJECT_MAX }: {
+export function RecordPicker({ open, onOpenChange, skillId, value, onConfirm, max = BATCH_OBJECT_MAX, closeOnConfirm = true }: {
   open: boolean; onOpenChange: (open: boolean) => void; skillId: string; value: SelectedRecord[];
-  onConfirm: (records: SelectedRecord[]) => void; max?: number;
+  onConfirm: (records: SelectedRecord[]) => void; max?: number; closeOnConfirm?: boolean;
 }) {
   const single = max === 1;
   const [draft, setDraft] = useState(value);
@@ -98,6 +98,10 @@ export function RecordPicker({ open, onOpenChange, skillId, value, onConfirm, ma
     if (changed) setConfirmDiscard(true);
     else onOpenChange(false);
   }
+  function confirmSelection() {
+    onConfirm(draft);
+    if (closeOnConfirm) onOpenChange(false);
+  }
   return <><Dialog open={open} onOpenChange={next => { if (!next) requestClose(); }}><DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl" onPointerDownOutside={event => event.preventDefault()} onInteractOutside={event => event.preventDefault()}>
     <DialogHeader><DialogTitle>选择病历</DialogTitle><DialogDescription>{single ? '选择一份准备完成的病历。' : <>一次最多 {max} 份；只选择准备完成的病历。</>}</DialogDescription></DialogHeader>
     <div className="flex flex-wrap items-center gap-2">
@@ -153,7 +157,7 @@ export function RecordPicker({ open, onOpenChange, skillId, value, onConfirm, ma
     <div className="flex items-center justify-between text-sm text-muted-foreground"><span>共 {counts.total} 份 · 第 {page + 1} / {Math.max(1, Math.ceil(counts.total / PAGE_SIZE))} 页</span><div className="flex gap-2"><Button variant="outline" disabled={page === 0 || loading || selecting} onClick={() => setPage(p => p - 1)}>上一页</Button><Button variant="outline" disabled={(page + 1) * PAGE_SIZE >= counts.total || loading || selecting} onClick={() => setPage(p => p + 1)}>下一页</Button></div></div>
     {!single && <Button className="justify-start px-0" variant="link" disabled={loading || selecting || !counts.selectable} onClick={() => void selectAll()}>把筛选出来的 {counts.total} 份全部选上</Button>}
     {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
-    <div className="flex items-center justify-between border-t pt-4"><span className="text-sm">已选 <strong>{draft.length}</strong> 份 <Button variant="link" disabled={selecting} onClick={() => setDraft([])}>清空</Button></span><div className="flex gap-2"><Button variant="outline" onClick={requestClose}>取消</Button><Button disabled={selecting} onClick={() => { onConfirm(draft); onOpenChange(false); }}>确定（{draft.length} 份）</Button></div></div>
+    <div className="flex items-center justify-between border-t pt-4"><span className="text-sm">已选 <strong>{draft.length}</strong> 份 <Button variant="link" disabled={selecting} onClick={() => setDraft([])}>清空</Button></span><div className="flex gap-2"><Button variant="outline" onClick={requestClose}>取消</Button><Button disabled={selecting} onClick={confirmSelection}>确定（{draft.length} 份）</Button></div></div>
   </DialogContent></Dialog>
     <AlertDialog open={confirmDiscard} onOpenChange={setConfirmDiscard}><AlertDialogContent>
       <AlertDialogHeader><AlertDialogTitle>放弃这次选择？</AlertDialogTitle><AlertDialogDescription>本次未确认的勾选变化将丢失。</AlertDialogDescription></AlertDialogHeader>

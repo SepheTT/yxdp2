@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {test} from 'node:test';
 import React from 'react';
 import { JSDOM } from 'jsdom';
 
@@ -11,7 +12,7 @@ for (const [key,value] of Object.entries({window:dom.window,self:dom.window,docu
   Object.defineProperty(globalThis,key,{value,configurable:true});
 }
 Object.assign(globalThis,{React,IS_REACT_ACT_ENVIRONMENT:true});
-const {render,fireEvent,waitFor,cleanup,act} = require('@testing-library/react') as typeof import('@testing-library/react');
+const {render,fireEvent,waitFor,cleanup,act,within} = require('@testing-library/react') as typeof import('@testing-library/react');
 // Paging through 247 rendered rows can exceed the default 1s wait on shared CI runners;
 // this only raises the upper bound for UI convergence, assertions are unchanged.
 (require('@testing-library/react') as typeof import('@testing-library/react')).configure({asyncUtilTimeout:5000});
@@ -20,6 +21,8 @@ const actual = require('@/lib/api');
 const queries: any[] = [];
 const folderQueries: any[] = [];
 let delayed: ((value: any) => void) | undefined;
+let pollFiles: object[] | undefined;
+let delayPoll = false;
 const rows = Array.from({length:247},(_,i)=>({file_id:`drug-${i}`,original_name:`合成说明书-${i}.pdf`,
   folder_id:'drugs',visibility_scope:'user',source_channel:'library_upload',doc_type:'drug_label',
   lifecycle_status:'active',index_status:'success',availability_state:'ready_with_warnings',is_searchable:true}));
@@ -42,13 +45,18 @@ require.cache[apiPath] = {id:apiPath,filename:apiPath,loaded:true,exports:{...ac
   },
   listLibraryFiles:async(q: any)=>{
     queries.push(q);
+    if (pollFiles) {
+      if (delayPoll) return new Promise(resolve => {delayed = resolve;});
+      return {items:pollFiles,total:pollFiles.length,page:1,page_size:20};
+    }
     if(q.folder_id==='drugs' && q.q==='延迟') return new Promise(resolve=>{delayed=resolve;});
     const data=filtered(q);
     return {items:data.slice((q.page-1)*20,q.page*20),total:data.length,excluded_other_count:q.reference_documents_only && q.folder_id==='guides' && !q.q ? 33 : 0,page:q.page,page_size:20};
   },
 }} as never;
 const {default: Picker} = require('./EnhancedFilePicker');
-async function main() {
+const {LibraryMaterialPicker} = require('./LibraryMaterialPicker');
+test('picker folder counts, pagination, search and stale response', async () => {
   const view=render(<Picker open referenceDocumentsOnly maxFiles={100} onClose={()=>{}} onConfirm={()=>{}} />);
   const folder = (name: string) => view.getByRole('button',{name:new RegExp(name)});
   const pagination=()=>view.getByTestId('picker-pagination');
@@ -125,6 +133,69 @@ async function main() {
   fireEvent.click(workflow.getByRole('button',{name:/药品说明书/}));
   await waitFor(()=>assert.match(workflow.getByTestId('picker-pagination').textContent ?? '',/共 247 个文件，第 1\/13 页/));
   cleanup();
-  console.log('Picker DOM passed: folder counts, 247/33 pagination, search, three categories, stale response and scroll constraints.');
-}
-main().catch(error=>{console.error(error);cleanup();process.exitCode=1;});
+});
+
+test('raw files do not start background polling', async context => {
+  context.mock.timers.enable({apis:['setInterval','setTimeout']});
+  const requestStart = queries.length;
+  pollFiles = [{...rows[0],original_name:'合成表.csv',doc_id:null,
+    availability_state:null,index_status:null,parse_status:null,is_searchable:false}];
+  try {
+    const view = render(<Picker open selectAsInput onClose={()=>{}} onConfirm={()=>{}} />);
+    await act(async () => {});
+    assert.ok(view.getByText('合成表.csv'));
+    await act(async () => {context.mock.timers.tick(15000);});
+    assert.equal(queries.length - requestStart, 1);
+  } finally {
+    cleanup();
+    pollFiles = undefined;
+  }
+});
+
+test('background polling keeps the active file rows mounted and stops when processing finishes', async context => {
+  context.mock.timers.enable({apis:['setInterval','setTimeout']});
+  const file = {...rows[0],doc_id:'document',availability_state:'processing',index_status:'building',is_searchable:false};
+  pollFiles = [file];
+  try {
+    const view = render(<Picker open onClose={()=>{}} onConfirm={()=>{}} />);
+    await act(async () => {});
+    const list = view.getByTestId('picker-file-list');
+    const row = list.querySelector('[data-file-row]');
+    assert.ok(row);
+    list.scrollTop = 120;
+    delayPoll = true;
+    delayed = undefined;
+    await act(async () => {context.mock.timers.tick(5000);});
+    assert.ok(delayed);
+    assert.equal(list.querySelector('[data-file-row]'), row);
+    assert.equal(list.scrollTop, 120);
+    const requestCount = queries.length;
+    await act(async () => {context.mock.timers.tick(10000);});
+    assert.equal(queries.length, requestCount, 'wait for the in-flight refresh');
+    const finish = delayed as (value: unknown) => void;
+    await act(async () => {finish({items:[{...file,availability_state:'ready',index_status:'success'}],total:1});});
+    assert.equal(list.querySelector('[data-file-row]'), row);
+    await act(async () => {context.mock.timers.tick(10000);});
+    assert.equal(queries.length, requestCount, 'stop after processing');
+  } finally {
+    cleanup();
+    delayPoll = false;
+    pollFiles = delayed = undefined;
+  }
+});
+
+test('the table picker requests bindable files and counts and uses a shared badge', async () => {
+  const requestStart = queries.length;
+  const folderStart = folderQueries.length;
+  pollFiles = [{...rows[0],original_name:'合成共享表.csv',visibility_scope:'shared'}];
+  try {
+    const view = render(<LibraryMaterialPicker open authoringBindableOnly extensions={['.csv']} onClose={()=>{}} onSelect={()=>{}} />);
+    const name = await view.findByText('合成共享表.csv');
+    assert.equal(queries[requestStart].authoring_bindable_only, true);
+    assert.equal(folderQueries[folderStart].authoring_bindable_only, true);
+    assert.ok(within(name.closest('[data-file-row]') as HTMLElement).getByText('共享', {exact:true}));
+  } finally {
+    cleanup();
+    pollFiles = undefined;
+  }
+});

@@ -4,7 +4,10 @@ export type CoreKey = 'C1'|'C2'|'C3'|'C4'|'C5'|'C6'|'C7'|'C8'|'C9'|'C10';
 export type Topic = 'T1'|'T2'|'T3'|'T4'|'T5'|'T6'|'T7'|'T8';
 type Common = {advanced_question_ids: string[]};
 export type Aspect = {id:string;label:string};
-export type Basis = {aspect_id:string;mode:''|'reference'|'input'|'own'|'combined';parts:('reference'|'input'|'own')[];file_ids:string[];method:string;note:string};
+export type PackageChoice = {adapter:string;sections:string[]};
+/** A reference package this environment can look objects up in; wording comes from its adapter. */
+export type ReferencePackage = {key:string;label:string;mode_label:string;sections:string[]};
+export type Basis = {aspect_id:string;mode:''|'reference'|'input'|'own'|'combined'|'package';parts:('reference'|'input'|'own'|'package')[];file_ids:string[];method:string;note:string;package?:PackageChoice};
 export type BoundaryDifference = {id:string;kind:''|'outside'|'plan'|'crossing';mode:''|'exclude'|'include'|'background'|'conditional';note:string;separate:boolean};
 export type GapRule = {mode:''|'continue'|'uncertain'|'conditional'|'excluded'|'other';label_id:string;condition:string;ref:''|'C2'|'C5'|'C6'|'C8'};
 export type GapDifference = {id:string;gap:string;aspect_ids:string[];handling:GapRule};
@@ -102,8 +105,9 @@ export function renderCore(a:CoreAnswer,aspects:Aspect[],labels:{id:string;word:
   switch(a.key){
     case 'C1':return a.aspects.length?'本次检查：'+joinAspectNamesForDisplay(a.aspects.map(x=>x.label))+'。':'添加检查方面后，这里会显示本次要查的事。';
     case 'C2':return `检查范围：${a.range||'尚未填写'}\n判断对象：${a.unit||'尚未填写'}${a.note?'\n补充：'+a.note:''}`;
-    case 'C3':return aspects.map(x=>{const s=a.standards.find(s=>s.aspect_id===x.id);if(!s?.mode)return x.label+'：尚未选择标准来源。';const names={reference:plainRecordSources?'看所选资料':'使用所选资料',input:plainRecordSources?'看病历里有没有写':'使用记录中的标准',own:'我来写判断标准',combined:'几种办法一起用'};
+    case 'C3':return aspects.map(x=>{const s=a.standards.find(s=>s.aspect_id===x.id);if(!s?.mode)return x.label+'：尚未选择标准来源。';const names={reference:plainRecordSources?'看所选资料':'使用所选资料',input:plainRecordSources?'看病历里有没有写':'使用记录中的标准',own:'我来写判断标准',combined:'几种办法一起用',package:'按名称查参考数据包'};
       let line=x.label+'：'+names[s.mode]+'。';if(s.mode==='reference'||s.mode==='combined'&&s.parts.includes('reference'))line+=s.file_ids.map(id=>{const f=files.find(f=>f.file_id===id);return f?`将使用：《${f.name}》（${f.version_label}）。`:'尚未选择可用资料。';}).join('');
+      if(s.mode==='package'||s.mode==='combined'&&s.parts.includes('package'))line+='取：'+((s.package?.sections||[]).join('、')||'尚未选择章节')+'。';
       if(s.mode==='combined')line+='一起使用：'+s.parts.map(p=>names[p]).join('、')+'。';line+=s.method||(s.mode==='reference'?'按资料中适用于当前检查对象的规定核对。':'尚未写明判断方法。');return line+(s.note?'\n补充说明：'+s.note:'');}).join('\n\n')||'先确定要检查的方面，才能逐个选择标准。';
     case 'C4':return '判断所用记录：'+(a.facts||'尚未填写')+'\n概括性说明：'+({'':'尚未选择',limited:'只能支持一部分判断',insufficient:'不足以支持这项判断',unused:'本任务不采用此类说明'}[a.overview]||'尚未选择')+(a.overview!=='unused'?'。'+a.limit:'');
     case 'C5':return (a.mode==='partial'?'一次性记录检查：'+listed(a.aspect_ids)+'；其余已选方面在此情形下不评：'+(listed(aspects.filter(x=>!a.aspect_ids.includes(x.id)).map(x=>x.id))||'无')+'。其他对象仍按各自适用方面检查。':a.mode==='none'?'本任务范围内没有一次性记录。':a.mode==='other'?a.note:'尚未选择一次性记录的处理办法。')+(a.note&&a.mode!=='other'?'\n补充说明：'+a.note:'');

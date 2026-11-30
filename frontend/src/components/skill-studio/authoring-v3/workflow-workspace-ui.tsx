@@ -5,7 +5,7 @@ import { AuthorResult } from "@/components/result-view/AuthorResult";
 import { LibraryMaterialPicker } from "@/components/skill-editor/LibraryMaterialPicker";
 import { DocumentSectionResult } from "@/components/skill-run/DocumentSectionResult";
 import { RecordItemReport } from "@/components/skill-run/BatchCheckSummary";
-import type { BatchSummary } from "@/components/skill-run/batch-check-types";
+import type { BatchItem, BatchSummary } from "@/components/skill-run/batch-check-types";
 import { RecordPicker, type SelectedRecord } from "@/components/skill-run/RecordPicker";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -247,18 +247,24 @@ function Picker({ open, onClose, onSelect, draft, slot, action }: MaterialPicker
   if (!data.requirements?.skill_id) return <Card className="space-y-2 p-4">
     <p>先确认每份病历执行的技能，再选病历。</p><Button variant="ghost" onClick={close}>返回</Button>
   </Card>;
-  return <RecordPicker open={open} onOpenChange={value => { if (!value) close(); }}
+  return <RecordPicker open={open} closeOnConfirm={false} onOpenChange={value => { if (!value) close(); }}
     skillId={data.requirements.skill_id} value={emptyRecords} max={2}
     onConfirm={records => void inspect({ encounters: records.map(({ encounter_id, version_id }) => ({ encounter_id, version_id })) },
       `${records.length} 份病历`)} />;
 }
 
-type ResultPacket = { kind: "encounter_batch"; report: BatchSummary; complete: boolean }
+type ResultPacket = { kind: "encounter_batch"; report: BatchSummary & { supports_formal_report?: boolean }; complete: boolean }
   | { kind: "table_batch"; report: unknown; complete: boolean }
   | { kind: "document_parts"; report: unknown; complete: boolean }
   | { kind: "step_chain"; report: unknown; complete: boolean };
 
 type ResultOptions = Parameters<WorkspaceUi["renderResult"]>[1];
+
+function trialItemStatus(item: BatchItem) {
+  const labels = {success: "结果已生成", not_applicable: "已完成，无适用项", partial: "部分完成",
+    not_completed: "未完成", failed: "未完成", not_run: "尚未处理"};
+  return item.safe_reason || item.result_completion?.label || labels[item.status];
+}
 
 function Result({ preview, options }: { preview: SavedVersionPreviewDetail; options?: ResultOptions }) {
   const [error, setError] = useState("");
@@ -270,6 +276,7 @@ function Result({ preview, options }: { preview: SavedVersionPreviewDetail; opti
   if (packet.kind === "step_chain") return preview.result_view
     ? <AuthorResult runId={preview.run_id} view={preview.result_view} readOnly />
     : <p>当前还没有可查看的结果。</p>;
+  const completion = packet.kind === "encounter_batch" ? packet.report.completion_counts : undefined;
   async function exportResult(format: "xlsx" | "docx") {
     setError("");
     try {
@@ -279,11 +286,24 @@ function Result({ preview, options }: { preview: SavedVersionPreviewDetail; opti
   }
   return <div className="space-y-3">
     {packet.kind === "document_parts" ? <DocumentSectionResult value={packet.report} /> : <>
-      <p>已选 {packet.report.counts.total} 份，完整 {packet.report.counts.success + packet.report.counts.not_applicable} 份，
-        部分完成 {packet.report.counts.partial} 份，未完成 {packet.report.counts.total - packet.report.counts.success - packet.report.counts.not_applicable - packet.report.counts.partial} 份。</p>
+      <p>已选 {completion?.total ?? packet.report.counts.total} 份{completion && <>，完整 {completion.completed} 份，覆盖待核对 {completion.coverage_unknown} 份，未完成 {completion.incomplete} 份
+        {completion.processing > 0 && <>，运行中 {completion.processing} 份</>}</>}。</p>
+      <table className="w-full text-left text-sm">
+        <caption className="mb-2 text-left font-medium">试跑汇总</caption>
+        <thead className="border-b"><tr>
+          <th scope="col" className="p-2">材料</th><th scope="col" className="p-2">完成情况</th>
+          <th scope="col" className="p-2">发现的问题数</th>
+        </tr></thead>
+        <tbody>{packet.report.items.map(item => <tr key={item.item_index} className="border-b">
+          <th scope="row" className="p-2 font-normal">第 {item.item_index + 1} 份</th>
+          <td className="p-2">{trialItemStatus(item)}{item.reused && " · 沿用上次结果"}</td>
+          <td className="p-2">{item.issue_count ?? "未能统计"}</td>
+        </tr>)}</tbody>
+      </table>
+      {packet.report.supports_formal_report && <p className="text-sm text-muted-foreground">汇总报告在发布后正式运行的批次结果中生成。</p>}
       {packet.report.items.map(item => <details key={item.item_index} className="rounded-md border p-3">
-        <summary className="cursor-pointer">第 {item.item_index + 1} 份 · {item.result_completion?.label || item.safe_reason || "查看检查结果"}{item.reused && " · 沿用上次结果"}</summary>
-        <RecordItemReport item={item} />
+        <summary className="cursor-pointer">查看第 {item.item_index + 1} 份明细</summary>
+        <RecordItemReport item={item} workspaceTrial />
       </details>)}
     </>}
     <div className="flex gap-2">

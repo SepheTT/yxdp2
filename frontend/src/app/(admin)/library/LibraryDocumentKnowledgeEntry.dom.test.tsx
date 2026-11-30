@@ -202,6 +202,10 @@ let identityView: Record<string, unknown> = {
 };
 const identityPosts: Record<string, unknown>[] = [];
 let detailFetches = 0;
+const referenceDetailRequests: URL[] = [];
+const referenceIdentityRequests: {url: URL; cache?: RequestCache}[] = [];
+const recognizedRequests: {url: URL; cache?: RequestCache}[] = [];
+const originalRequests: {url: URL; cache?: RequestCache}[] = [];
 let qualityScenario = false;
 let ocrScenario = false;
 let qualityReviewed = false;
@@ -248,6 +252,8 @@ Object.defineProperty(globalThis, "fetch", {
       return ok({ file_id: "file-1", skill_count: 0, chat_count: 0, review_count: 0, ...currentRefs });
     }
     if (url.includes("/library/files/file-1/identity")) {
+      const request = new URL(url);
+      if (request.searchParams.has("reference_source")) referenceIdentityRequests.push({url: request, cache: init?.cache});
       if (init?.method === "POST") {
         identityPosts.push(JSON.parse(String(init.body)));
         identityView = { ...identityView, revision: Number(identityView.revision) + 1 };
@@ -258,9 +264,23 @@ Object.defineProperty(globalThis, "fetch", {
       qualityReviewed = true;
       return ok(qualitySummary());
     }
+    if (/\/library\/files\/file-1\/(parsed-content|document-structure)\?/.test(url)) {
+      recognizedRequests.push({url: new URL(url), cache: init?.cache});
+      return new Response(JSON.stringify({detail: "FILE_NOT_FOUND"}), {
+        status: 404, headers: {"Content-Type": "application/json"},
+      });
+    }
+    if (url.includes("/library/files/file-1/download")) {
+      originalRequests.push({url: new URL(url), cache: init?.cache});
+      return new Response(JSON.stringify({detail: "FILE_NOT_FOUND"}), {
+        status: 404, headers: {"Content-Type": "application/json"},
+      });
+    }
     const detail = url.match(/\/library\/files\/(file-\d+)(\?|$)/);
     if (detail) {
       if (detail[1] === "file-1") detailFetches += 1;
+      const request = new URL(url);
+      if (request.searchParams.has("reference_source")) referenceDetailRequests.push(request);
       if (ocrScenario && detail[1] === "file-1") {
         return ok({ ...libraryFile, index_status:"failed", availability_state:"failed", is_searchable:false,
           document_source_qa_summary: undefined,
@@ -675,6 +695,47 @@ async function run() {
     assert.equal(view.queryByRole('button', {name:'标记已核对'}), null);
     assert.ok(view.getByTitle('after-review.pdf'), 'late hydration cannot overwrite newer same-file details');
     cleanup(); qualityScenario = false;
+  }
+
+  {
+    const previousSearchParams = searchParamString;
+    searchParamString = "file_id=file-1&reference_source=1";
+    role = "member";
+    originalRequests.length = 0;
+    const view = render(<LibraryPage />);
+    await waitFor(() => assert.equal(referenceDetailRequests.length, 2));
+    await waitFor(() => assert.deepEqual(referenceIdentityRequests.map(({url, cache}) =>
+      [url.searchParams.get("reference_source"), cache]), [["true", "no-store"]]));
+    fireEvent.keyDown(await view.findByRole("button", {name: "更多操作"}), {key: "ArrowDown"});
+    fireEvent.click(await view.findByRole("menuitem", {name: "下载原文件"}));
+    fireEvent.click(view.getByRole("button", {name: "预览"}));
+    await waitFor(() => assert.equal(originalRequests.length, 2));
+    assert.deepEqual(originalRequests.map(({url, cache}) =>
+      [url.searchParams.get("reference_source"), url.searchParams.get("inline"), cache]),
+    [["true", null, "no-store"], ["true", "1", "no-store"]]);
+    fireEvent.click(view.getByRole("button", {name: "关闭"}));
+    fireEvent.click(await view.findByRole("button", {name: "查看识别内容"}));
+    await waitFor(() => assert.equal(recognizedRequests.length, 2));
+    assert.deepEqual(recognizedRequests.map(({url, cache}) =>
+      [url.pathname.split("/").at(-1), url.searchParams.get("reference_source"), cache]).sort(),
+    [["document-structure", "true", "no-store"], ["parsed-content", "true", "no-store"]]);
+    await view.findByText("识别内容暂时无法加载，请重试。");
+
+    cleanup();
+    searchParamString = previousSearchParams;
+    role = "admin";
+  }
+
+  {
+    const previousSearchParams = searchParamString;
+    searchParamString = "category=my_files&file_id=file-1&reference_source=1";
+    const view = render(<LibraryPage />);
+    fireEvent.keyDown(await view.findByRole("button", {name: "更多操作"}), {key: "ArrowDown"});
+    await view.findByRole("menuitem", {name: "下载原文件"});
+    assert.equal(view.queryByTestId("document-knowledge-action"), null);
+    assert.equal(view.queryByTestId("document-knowledge-new-target"), null);
+    cleanup();
+    searchParamString = previousSearchParams;
   }
 
   console.log("Library document-knowledge entry DOM test: passed");

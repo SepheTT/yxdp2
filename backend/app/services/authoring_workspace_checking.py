@@ -465,6 +465,8 @@ def project_workspace(conn, row, ws, *, user_id, is_admin):
         calculation_quotes=draft.get('calculation_quotes'),
         calculation_suggestions=draft.get('calculation_suggestions', []),
         needs_calculation_confirmation=bool(_form_preparation_notice(form) or draft.get('preparations')))
+    from app.services import reference_lookup
+    public['reference_packages'] = reference_lookup.available(conn, dict(user_id=user_id, is_admin=is_admin))
     if public['file_ids']:
         files = light.method_sources(conn, dict(form_json={'basis_file_ids': public['file_ids']}),
                                      user_id=user_id, is_admin=is_admin, method_ids=[])

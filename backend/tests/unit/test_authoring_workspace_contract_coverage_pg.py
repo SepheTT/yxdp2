@@ -9,11 +9,12 @@ from io import BytesIO
 import json
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from openpyxl import Workbook, load_workbook
 
+from app.core.database import fetch_one, utc_now_iso
 from app.mcp import tools as mcp_tools
 from app.mcp.identity import McpIdentity
 from app.services import authoring_form_service as forms
@@ -111,6 +112,47 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
                 runtime_limits.reserve_workspace_trial_attempt(second, payload, 'over', input_tokens=1000)
         with self.connection() as conn:
             self.assertTrue(runtime_limits.workspace_trial_budget_stopped(conn, run))
+
+    def test_record_trial_defers_the_word_report(self):
+        from app.services import batch_report_service as reports
+
+        with self.connection() as conn:
+            saved = self.freeze_workflow(conn, materials.RECORDS, CASES['fixed-workflow', materials.RECORDS]['02'])
+            # The frozen report generator selects this branch for an author-shaped child.
+            conn.execute("""UPDATE skill_versions SET output_schema_json=%s WHERE skill_version_id=%s""",
+                         (json.dumps({'author_shape': {'kind': 'row'}}), saved.step['skill_version_id']))
+            conn.commit()
+            path = f'/api/v1/skill-runs/{saved.run}/batch-report'
+        with patch.object(reports, 'get_conn', self.connection), patch.object(reports, 'enqueue_report', new_callable=AsyncMock) as enqueue:
+            reports.ensure_batch_report(saved.run)
+            enqueue.assert_not_awaited()
+            view = self.client().post(path)
+            self.assertEqual(view.status_code, 200, view.text)
+            self.assertEqual(view.json()['data']['status'], 'not_supported')
+            enqueue.assert_not_awaited()
+            with self.connection() as conn:
+                self.assertIsNone(fetch_one(conn, 'SELECT status FROM batch_reports WHERE parent_run_id=%s', (saved.run,)))
+                conn.execute("""INSERT INTO batch_reports(parent_run_id,status,trigger,started_at,requested_by)
+                    VALUES (%s,'pending','auto',%s,%s)""", (saved.run, utc_now_iso(), self.user))
+                conn.commit()
+            reports.run_report(saved.run)
+        with self.connection() as conn:
+            self.assertEqual(fetch_one(conn, 'SELECT status FROM batch_reports WHERE parent_run_id=%s', (saved.run,))['status'],
+                             'not_supported')
+
+    def test_record_trial_advertises_only_supported_formal_reports(self):
+        with self.connection() as conn:
+            saved = self.freeze_workflow(conn, materials.RECORDS, CASES['fixed-workflow', materials.RECORDS]['02'])
+        client = self.client()
+        for schema, supported in (({}, False), ({'author_shape': {'kind': 'row'}}, True)):
+            with self.subTest(supported=supported), self.connection() as conn:
+                conn.execute('UPDATE skill_versions SET output_schema_json=%s WHERE skill_version_id=%s',
+                             (json.dumps(schema), saved.step['skill_version_id']))
+                conn.commit()
+                response = client.get(f'/api/v1/skill-editor/previews/{saved.run}')
+                self.assertEqual(response.status_code, 200, response.text)
+                report = response.json()['workspace_result']['report']
+                self.assertIs(report.get('supports_formal_report'), supported)
 
     def workflow_coverage(self, variant, facts):
         with self.connection() as conn:

@@ -1,6 +1,6 @@
 """Small, creation-only inputs. No host receipts or platform policy are writable."""
 from typing import Annotated, Literal, Union
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, model_serializer, model_validator
 
 Text = Annotated[str, Field(strict=True, max_length=262144)]
 Id = Annotated[str, Field(strict=True, min_length=1, max_length=200, pattern=r'^[A-Za-z0-9_.:-]+$')]
@@ -35,13 +35,28 @@ class Core2(CoreInput):
     note: Text = ''
 
 
+class PackageChoice(Input):
+    """Look each object up in a declared reference package; the adapter owns matching."""
+    adapter: Annotated[str, Field(strict=True, min_length=1, max_length=100, pattern=r'^[A-Za-z0-9_.:-]+$')]
+    sections: list[Annotated[str, Field(strict=True, min_length=1, max_length=100)]] = Field(default_factory=list, max_length=10)
+
+
 class Basis(Input):
     aspect_id: Id
-    mode: Literal['', 'reference', 'input', 'own', 'combined'] = ''
-    parts: list[Literal['reference', 'input', 'own']] = Field(default_factory=list, max_length=3)
+    mode: Literal['', 'reference', 'input', 'own', 'combined', 'package'] = ''
+    parts: list[Literal['reference', 'input', 'own', 'package']] = Field(default_factory=list, max_length=4)
     file_ids: list[ReferenceSlot] = Field(default_factory=list, max_length=100)
     method: Text = ''
     note: Text = ''
+    # Absent on every earlier standard, including its serialized form.
+    package: PackageChoice | None = None
+
+    @model_serializer(mode='wrap')
+    def serialize(self, handler):
+        value = handler(self)
+        if value.get('package') is None:
+            value.pop('package', None)
+        return value
 
 
 class Core3(CoreInput):

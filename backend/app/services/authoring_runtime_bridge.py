@@ -87,6 +87,36 @@ def uses_record_text(standard):
     return standard['mode'] == 'input' or standard['mode'] == 'combined' and 'input' in standard['parts']
 
 
+def _declare_lookup(lookups, standard, check_id, target, segment, aspect_label):
+    """One lookup per adapter and section set; the target source fixes the field bindings."""
+    from app.services import reference_lookup
+    choice = standard.get('package') or {}
+    try:
+        owner = reference_lookup.adapter(choice.get('adapter') or '')
+    except ValueError:
+        fail('bridge_reference_lookup_unavailable', f'“{aspect_label}”选择的数据包在当前环境不可用，请重新选择。', 422)
+    bindings = owner.bindings_for(target['id'])
+    if not bindings:
+        fail('bridge_reference_lookup_unbound', f'所选检查记录不能按名称查“{aspect_label}”选择的数据包，请改用所选资料或换检查记录。', 422)
+    sections = list(dict.fromkeys(choice.get('sections') or []))
+    try:
+        reference_lookup.validate_declaration(owner, bindings, sections, [target])
+    except ValueError as exc:
+        fail('bridge_reference_lookup_invalid', f'“{aspect_label}”的数据包配置无效。{exc}。', 422)
+    key = digest([choice['adapter'], sections, bindings])
+    entry = lookups.get(key)
+    if entry is None:
+        label = reference_lookup.declaration_description(owner)['label']
+        locator = segment('按名称查数据包', f'对每条检查记录按名称查「{label}」，取：' + '、'.join(sections)
+                          + '。查不到或需先确认时就地说明，不据此认定没有相关规定。')
+        entry = lookups[key] = dict(id=stable_id('lookup', key), adapter=choice['adapter'], matching_policy='exact/v1',
+                                    field_bindings=dict(bindings), sections=sections, check_ids=[],
+                                    standalone_check_ids=[], source_locator=locator)
+    entry['check_ids'].append(check_id)
+    if standard['mode'] == 'package':
+        entry['standalone_check_ids'].append(check_id)
+
+
 def propose(checkpoint, capabilities, *, source_id=None, required_source_ids=()):
     a = core_answers(checkpoint)
     aspects = a['C1']['aspects']
@@ -362,7 +392,7 @@ def compile_bridge(checkpoint, confirmation, capabilities, *, name, reference_sc
             fail('bridge_label_conflict', '这个结果词有两种不同用法，请在“结果用词”中分开写清楚。', 422)
         alias[label['word']] = code
         segment('结果词归类', label['word']+'：'+label['meaning']+'；显示为'+CATEGORY_LABELS[code]+'。')
-    checks, policies, combinations = [], {}, {}
+    checks, policies, combinations, lookups = [], {}, {}, {}
     for item in material_items or ():
         if item.get('definition_basis')=='author_definition':
             title = '已确认的类别定义，仅用于' + '、'.join(item['source_labels']) + '的' + '、'.join(item['aspect_labels'])
@@ -389,6 +419,9 @@ def compile_bridge(checkpoint, confirmation, capabilities, *, name, reference_sc
             references.append(selector)
             role = 'standard' if standard['mode']=='reference' else next(r['role'] for r in c['reference_roles'] if r['aspect_id']==aid and r['file_id']==fid)
             rule('reference.'+aid+'.'+fid, aspect['label']+'的资料用法', '《'+ref['name']+'》'+('作为判断标准。' if role=='standard' else '作为补充说明。'), [cid])
+        from app.services.authoring_light import uses_package
+        if uses_package(standard):
+            _declare_lookup(lookups, standard, cid, target, segment, aspect['label'])
         rids = [r['rule_id'] for r in rules if cid in r['check_ids']]
         checks.append(dict(check_id=cid, label=aspect['label'], instruction=aspect['label']+'\n'+text,
             source_quote=aspect['label'], assessed_basis_roles=['object_original','reference_original'],
@@ -453,6 +486,10 @@ def compile_bridge(checkpoint, confirmation, capabilities, *, name, reference_sc
         spec['packet_execution']['object_unit'] = 'calculation_segment'
         spec['material_plan']['fact_preparation']['calculation_plan'] = deepcopy(fixed_plan)
         spec['output_schema']['result_contract']['description'] = unit_text + '正常只计数，问题、需人工和未完成逐项列出。'
+    if lookups:
+        if fixed_plan:
+            fail('bridge_reference_lookup_unsupported', '按分段合并检查时暂不能按名称查数据包，请改用所选资料。', 422)
+        candidate['skill_spec']['material_plan']['fact_preparation']['reference_lookups'] = list(lookups.values())
     if prepared_materials is not None:
         spec = candidate['skill_spec']
         preparation = spec['material_plan']['fact_preparation']
@@ -461,6 +498,10 @@ def compile_bridge(checkpoint, confirmation, capabilities, *, name, reference_sc
         if target_class:
             preparation['target_selection_schema'] = TARGET_SELECTION_SCHEMA
         spec['tool_runtime_tools'] = prepared_materials['tools']
+    if lookups:
+        from app.services.reference_lookup import required_tools
+        spec = candidate['skill_spec']
+        spec['tool_runtime_tools'] = list(dict.fromkeys([*spec['tool_runtime_tools'], *required_tools(lookups.values())]))
     if c.get('background_mode') is not None:
         candidate['skill_spec']['background_selection'] = dict(schema_version='background-selection/v1',mode=c['background_mode'],
             candidate_source_set_refs=[s['id'] for s in background],check_ids=all_ids,
