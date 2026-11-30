@@ -74,8 +74,12 @@ def submit_agent_task(
             is_admin=is_admin,
         )
         encounter_key = _encounter_field_key(version)
+        from app.services.skill_run_draft import LIVE_OPTION
+
         payload: dict[str, Any] = {
             "skill_id": skill_id,
+            # Hospital launch: opts this run into the live draft and report replay.
+            "options": {LIVE_OPTION: True},
             "general_input": {
                 encounter_key: {
                     "encounter_id": resolved["encounter_id"],
@@ -108,14 +112,15 @@ def submit_agent_task(
     }
 
 
-def get_agent_task_result(*, run_id: str) -> dict[str, Any]:
+def get_agent_task_result(*, run_id: str, reader_user_id: str | None = None) -> dict[str, Any]:
     """Return ``status`` running/success/failed/cancelled plus output when done."""
 
     run_id = str(run_id or "").strip()
     if not run_id:
         raise ValueError("agent_task_run_id_required")
     with get_conn() as conn:
-        task = get_general_task(conn, run_id)
+        # The reader is the batch owner: mainline read-back checks apply to them.
+        task = get_general_task(conn, run_id, reader_user_id=reader_user_id)
         if task is None:
             raise ValueError("agent_task_not_found")
         status = str(task.get("status") or "")

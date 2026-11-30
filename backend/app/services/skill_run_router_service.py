@@ -1800,6 +1800,7 @@ def get_skill_run_progress(
     role: str,
     department: str | None,
     is_department_head: bool,
+    include_report: bool = False,
 ) -> dict[str, Any]:
     base_row = fetch_one(
         conn,
@@ -1849,8 +1850,23 @@ def get_skill_run_progress(
     current_step = visible(current_raw) if isinstance(current_raw, dict) else None
     next_after_seq = max([after_seq] + [int(item.get('seq') or 0) for item in raw_items])
     event_count = int(summary.get('event_count') or 0)
+    # Hospital live stream: the finished report body, read once on the terminal read
+    # only (same body the medcase report table stores). Only runs launched by the
+    # hospital pages carry the opt-in option; every other run returns no body here
+    # and is read through the mainline reader-checked result endpoints.
+    from app.services.skill_run_draft import LIVE_OPTION
+    hospital_run = (loads_json((row or {}).get('options_json'), {}) or {}).get(LIVE_OPTION) is True
+    report_text = ""
+    if include_report and hospital_run and run_status.strip().lower() in _PROGRESS_TERMINAL_STATUSES:
+        from app.services.run_report_service import report_text_and_sources
+
+        report_row = fetch_one(conn, "SELECT output, author_result_json, agent_trace_json, trace_json, output_object_json "
+                                     "FROM general_runs WHERE run_id = %s", (run_id,)) or {}
+        report_text = report_text_and_sources(
+            conn, run_id, str(report_row.get("output") or ""), row=report_row)[0]
 
     return {
+        **({"report_text": report_text} if include_report else {}),
         "run_id": run_id,
         "runner_scope": runner_scope or "case",
         "status": run_status,

@@ -101,6 +101,40 @@ class TestSkillRunDraft(unittest.TestCase):
         self.assertIsNone(self.module.read("run-3"))
 
 
+class TestHospitalOptIn(TestSkillRunDraft):
+    """Only hospital-launched runs publish drafts, and only visible text."""
+
+    def test_only_runs_carrying_the_option_are_enabled(self):
+        from unittest.mock import patch
+
+        cases = (({"hospital_live_view": True}, True), ({}, False), ({"hospital_live_view": "true"}, False),
+                 (None, False))
+        from contextlib import nullcontext
+        for options, expected in cases:
+            row = None if options is None else {"options_json": __import__("json").dumps(options)}
+            with self.subTest(options=options), patch("app.core.database.fetch_one", return_value=row), \
+                    patch("app.core.database.get_conn", return_value=nullcontext(object())):
+                self.assertIs(self.module.enabled_for_run("run-x"), expected)
+        self.assertFalse(self.module.enabled_for_run(""))
+        with patch("app.core.database.get_conn", side_effect=RuntimeError("db down")):
+            self.assertFalse(self.module.enabled_for_run("run-x"))
+
+    def test_reasoning_and_half_tags_never_reach_the_draft(self):
+        draft = self.module.VisibleDraft("run-v")
+        for delta in ("<think>内部", "推理</think>可见", "答案<thi"):
+            draft.feed(delta)
+        draft.close()
+        self.assertEqual(self.module.read("run-v")["text"], "可见答案")
+        open_only = self.module.VisibleDraft("run-w")
+        open_only.feed("开头<think>不应出现")
+        open_only.close()
+        self.assertEqual(self.module.read("run-w")["text"], "开头")
+
+    # Parent cases are not repeated.
+    test_round_replaces_older_draft_and_terminal_clear_removes_it = None
+    test_draft_is_bounded_and_never_raises = None
+
+
 class TestModelTextTap(unittest.TestCase):
     def test_stream_parser_taps_content_deltas_without_changing_the_result(self):
         from app.services.general_task_service import _parse_stream_tool_response

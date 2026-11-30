@@ -13,6 +13,7 @@ from app.schemas.auth import (
     LoginRequest,
     UpdateMeRequest,
 )
+from app.core.database import fetch_one
 from app.schemas.common import ok
 from app.services.auth_service import (
     authenticate_user,
@@ -80,6 +81,10 @@ def me(
 ):
     """GET /auth/me — current user profile."""
     user = get_user_by_id(conn, current_user.user_id)
+    if user:
+        # Hospital medcase import binding; the pharmacist workstation reads it.
+        binding = fetch_one(conn, "SELECT med_ext_id FROM users WHERE user_id = %s", (current_user.user_id,))
+        user = {**user, "med_ext_id": (binding or {}).get("med_ext_id")}
     if not user:
         # Legacy static-token user not in DB → return synthetic profile.
         # The fixed debug principal is always persisted by get_current_user.
@@ -89,6 +94,7 @@ def me(
                 "username": current_user.user_id,
                 "display_name": current_user.display_name,
                 "email": None,
+                "med_ext_id": None,
                 "role": current_user.role,
                 "access_profile": normalize_access_profile(current_user.role, current_user.access_profile),
                 "department": current_user.department,
@@ -103,6 +109,7 @@ def me(
             "username": user["username"],
             "display_name": user.get("display_name"),
             "email": user.get("email"),
+            "med_ext_id": user.get("med_ext_id"),
             "role": user["role"],
             "access_profile": normalize_access_profile(user.get("role"), user.get("access_profile")),
             "department": user.get("department"),

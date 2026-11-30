@@ -41,7 +41,8 @@ _SKILL_HOST = frozenset("""
     replaced_by_skill_id replaced_at replacement_reason
     visibility_scope require_approval_before_export department_id archived_at
     archived_by archived_reason archived_from_status lifecycle_history
-""".split())
+    seq tag
+""".split())  # seq/tag: hospital-branch local ordering and card label, never transported
 _VERSION_CONTENT = frozenset("""
     clinical_intent logic_notes contraindication_notes input_schema output_schema
     skill_config authoring_meta authoring_source reasoning_schema runtime_mode

@@ -177,12 +177,14 @@ def list_source_records(conn, actor_id, *, role='member', mc_code=None, visit_da
     return {'items':json_rows(rows),'total':total}
 
 
-def read_source(conn, source_id):
+def read_source(conn, source_id, *, before_read=None):
     """Own a complete read-only transaction; do not OR mcid with chart number."""
     conn.commit()
     try:
         execute(conn, 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
         started = utc_now_iso()
+        if before_read is not None:
+            before_read(conn)
         row = fetch_one(conn, 'SELECT to_jsonb(i) AS row FROM mda_medcase_info i WHERE id=%s', (source_id,))
         info = row['row'] if row else None
         if not info:
@@ -226,13 +228,44 @@ def record_import_attempt(conn, actor_id, source_id, key):
     return row
 
 
-def import_snapshot(conn, actor_id, source_id, key):
+def _reusable_snapshot(conn, version):
+    """Hospital auto-read only: an active same-content version is reused only if
+    it is readable or still has a real operation that can finish it."""
+    if version["status"] != "active":
+        return True
+    parse = fetch_one(conn, "SELECT parse_status FROM document_parse_runs WHERE parse_run_id=%s",
+                      (version["parse_run_id"],))
+    if parse and parse["parse_status"] == "success":
+        if version["source_metadata_json"].get("detail_count") == 0:
+            return True
+        # Same readability rule the record list uses; it needs the stored file
+        # columns, so read the version joined with its file row.
+        from app.services.patient_record_versions import list_processing_view
+        row = fetch_one(conn, """SELECT v.*, f.stored_path, f.storage_backend, f.storage_key
+            FROM encounter_versions v JOIN files f ON f.file_id=v.file_id WHERE v.version_id=%s""",
+                        (version["version_id"],))
+        return bool(row) and bool(list_processing_view(conn, row)["recognition"].get("is_readable"))
+    return bool(parse and fetch_one(conn, """SELECT 1 FROM patient_record_snapshot_imports
+        WHERE version_id=%s AND actor_id=%s AND status IN ('queued','running','failed') LIMIT 1""",
+        (version["version_id"], version["uploaded_by"])))
+
+
+def import_snapshot(conn, actor_id, source_id, key, *, expected_source=None, before_read=None,
+                    require_recoverable_reuse=False):
+    # expected_source/before_read/require_recoverable_reuse are hospital auto-read
+    # hooks; with their defaults the import is exactly the mainline path.
     if not key.strip() or len(key)>200:
         raise HTTPException(422, 'INVALID_IDEMPOTENCY_KEY')
     op = record_import_attempt(conn, actor_id, source_id, key.strip())
     saved = None
     try:
-        raw, started, completed = read_source(conn, source_id)
+        raw, started, completed = (read_source(conn, source_id, before_read=before_read)
+                                   if before_read is not None else read_source(conn, source_id))
+        if expected_source is not None:
+            if (raw['info'].get('instid'), raw['info'].get('mc_code')) != expected_source:
+                raise HTTPException(409, 'AUTO_READ_SOURCE_CONFLICT')
+            if not raw['data']:
+                raise HTTPException(425, 'AUTO_READ_SOURCE_EMPTY')
         raw_hash = digest(raw)  # timestamps describing our read are excluded
         # Capture even rejected row sets: retries of an operation must use the same input.
         attempt = fetch_one(conn, 'SELECT * FROM patient_record_snapshot_imports WHERE operation_id=%s FOR UPDATE', (op['operation_id'],))
@@ -264,7 +297,8 @@ def import_snapshot(conn, actor_id, source_id, key):
                     'processing_mode':'full','directory_types_version':'mda-source-types/v3','imported_at':utc_now_iso(),
                     'detail_count':len(payload.data), 'visit_date':snapshot_visit_date(payload)}
         if (latest and latest['source_metadata_json']['raw_sha256'] == raw_hash
-                and latest['source_metadata_json'].get('directory_types_version') == metadata['directory_types_version']):
+                and latest['source_metadata_json'].get('directory_types_version') == metadata['directory_types_version']
+                and (not require_recoverable_reuse or _reusable_snapshot(conn, latest))):
             version_id = latest['version_id']
             execute(conn, """UPDATE patient_record_snapshot_imports SET request_hash=%s,source_identity_json=%s::jsonb,
                 version_id=%s,status='succeeded',completed_at=%s,error_code=NULL WHERE operation_id=%s""",

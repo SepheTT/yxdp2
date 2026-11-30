@@ -78,7 +78,7 @@ def _collect_runs(conn) -> set[str]:
         WHERE i.status='运行中' AND i.result_id IS NOT NULL AND j.status IN ('运行中','已暂停')""")
     for item in rows:
         try:
-            result = get_agent_task_result(run_id=item["result_id"])
+            result = get_agent_task_result(run_id=item["result_id"], reader_user_id=item["created_by"])
         except ValueError as exc:
             result = {"status": "failed", "error_code": str(exc)}
         if result["status"] == "running":

@@ -13,6 +13,9 @@ def user(user_id="u1", role="member"):
     return CurrentUser(user_id=user_id, role=role, display_name="x", auth_method="debug")
 
 
+READER = user()
+
+
 class MedcaseServiceTests(unittest.TestCase):
     def test_workstation_search_binds_all_identifiers_before_source_pagination(self):
         with patch.object(service, "fetch_one", side_effect=[None, {"n": 1}]) as count, \
@@ -64,7 +67,7 @@ class MedcaseServiceTests(unittest.TestCase):
         rows = [{"id": "d1", "data_source": "LONGTERM_ORDER", "data_type": "V_MEDICATION", "visit_date": None, "preview": "x"}]
         with patch.object(service, "fetch_one", side_effect=[case, {"n": 1}]), \
                 patch.object(service, "fetch_all", return_value=rows) as query:
-            result = service.list_medcase_details(None, "mc1", category="LONGTERM_ORDER", keyword=" 氯化钠 ",
+            result = service.list_medcase_details(None, READER, "mc1", category="LONGTERM_ORDER", keyword=" 氯化钠 ",
                                                   visit_date="2026-01-02", offset=100, limit=50)
         self.assertEqual(query.call_args.args[2], ("mc1", "LONGTERM_ORDER", "%氯化钠%", "2026-01-02", 50, 100))
         self.assertEqual(result["items"][0]["source_label"], "医嘱单（长期）")
@@ -74,7 +77,7 @@ class MedcaseServiceTests(unittest.TestCase):
     def test_detail_of_another_case_is_not_found(self):
         with patch.object(service, "fetch_one", side_effect=[{"id": "mc1"}, None]):
             with self.assertRaises(HTTPException) as missing:
-                service.get_medcase_detail(None, "mc1", "detail-of-mc2")
+                service.get_medcase_detail(None, READER, "mc1", "detail-of-mc2")
         self.assertEqual(missing.exception.status_code, 404)
 
     def test_workspace_reads_this_users_patient_record_copy(self):
@@ -112,8 +115,8 @@ class MedcaseClinicalDetailsTests(unittest.TestCase):
         rows += [order(f"day-{day}", f"2026-01-{day:02}") for day in (10, 8, 6, 4, 2)]
         with patch.object(service, "_readable"), patch.object(service, "fetch_all", return_value=rows) as fetch, \
                 patch.object(service, "fetch_one") as count:
-            first = service.list_clinical_details(None, "case", tab="orders", filter_key="all", page=1, group_by="start_date")
-            second = service.list_clinical_details(None, "case", tab="orders", filter_key="all", page=2, group_by="start_date")
+            first = service.list_clinical_details(None, READER, "case", tab="orders", filter_key="all", page=1, group_by="start_date")
+            second = service.list_clinical_details(None, READER, "case", tab="orders", filter_key="all", page=2, group_by="start_date")
         count.assert_not_called()
         self.assertNotIn(" LIMIT ", fetch.call_args.args[1])
         self.assertEqual(first["total"], 35)
@@ -132,7 +135,7 @@ class MedcaseClinicalDetailsTests(unittest.TestCase):
             }) for day in (9, 7, 5, 3, 1, 8, 6, 4, 2)]
             with self.subTest(filter=filter_key), patch.object(service, "_readable"), \
                     patch.object(service, "fetch_all", return_value=rows) as fetch:
-                result = service.list_clinical_details(None, "case", tab="orders", filter_key=filter_key, page=2, group_by="start_date")
+                result = service.list_clinical_details(None, READER, "case", tab="orders", filter_key=filter_key, page=2, group_by="start_date")
             self.assertEqual(fetch.call_args.args[2], ("case", [source]))
             self.assertEqual([item["detail_id"] for item in result["items"]], ["8", "9"])
             self.assertEqual((result["total"], result["total_groups"]), (9, 9))
@@ -149,7 +152,7 @@ class MedcaseClinicalDetailsTests(unittest.TestCase):
 
     def test_grouping_is_only_available_for_orders(self):
         with patch.object(service, "_readable"), self.assertRaises(HTTPException) as failure:
-            service.list_clinical_details(None, "case", tab="labs", filter_key="all", page=1, group_by="start_date")
+            service.list_clinical_details(None, READER, "case", tab="labs", filter_key="all", page=1, group_by="start_date")
         self.assertEqual(failure.exception.status_code, 422)
 
     def test_case_info_filters_apply_to_total_and_page_using_the_selected_summary(self):
@@ -176,7 +179,7 @@ class MedcaseClinicalDetailsTests(unittest.TestCase):
         self.assertEqual(params, [0])
 
     def test_list_enriches_only_current_page_and_preserves_zero(self):
-        user = Mock(user_id="fixture", is_admin=True)
+        user = Mock(user_id="fixture", is_admin=True, role="member", access_profile="standard")
         rows = [{"id": "case-a"}, {"id": "case-b"}]
         summaries = [{"mcid": "case-a", "data_json": {
             "gender": "男", "age": 0, "department": "测试科", "diagnosis": "测试诊断", "summary": "不返回的全文",
@@ -237,7 +240,7 @@ class MedcaseClinicalDetailsTests(unittest.TestCase):
             with self.subTest(tab=tab, filter=filter_key), patch.object(service, "_readable"), \
                     patch.object(service, "fetch_one", return_value={"n": 21}) as count, \
                     patch.object(service, "fetch_all", return_value=[row]) as fetch:
-                result = service.list_clinical_details(Mock(), "case-a", tab=tab, filter_key=filter_key, page=2)
+                result = service.list_clinical_details(Mock(), READER, "case-a", tab=tab, filter_key=filter_key, page=2)
                 self.assertEqual(count.call_args.args[2], ("case-a", sources))
                 self.assertEqual(fetch.call_args.args[2], ("case-a", sources, 20, 20))
                 self.assertEqual(result["total"], 21)
@@ -249,7 +252,7 @@ class MedcaseClinicalDetailsTests(unittest.TestCase):
                 detail("doc-c", "ADMISSION_RECORD", "PHYSICAL_EXAMINATION", content="示例查体")]
         with patch.object(service, "_readable"), patch.object(service, "fetch_one", return_value={"n": 2}), \
                 patch.object(service, "fetch_all", return_value=rows):
-            result = service.list_clinical_details(Mock(), "case-a", tab="course", filter_key="admission", page=1)
+            result = service.list_clinical_details(Mock(), READER, "case-a", tab="course", filter_key="admission", page=1)
         self.assertEqual([(item["source_label"], item["type_label"], item["data_type"]) for item in result["items"]],
                          [("入院记录", "主诉", "CHIEF_COMPLAINT"), ("入院记录", "体格检查", "PHYSICAL_EXAMINATION")])
 
@@ -258,7 +261,7 @@ class MedcaseClinicalDetailsTests(unittest.TestCase):
         with patch.object(service, "_readable"), patch.object(service, "fetch_all", return_value=[row]):
             for filter_key, expected in (("all", ["示例甲", "示例乙"]), ("primary", ["示例甲"]), ("other", ["示例乙"])):
                 with self.subTest(filter=filter_key):
-                    result = service.list_clinical_details(Mock(), "case-a", tab="diagnosis", filter_key=filter_key, page=1)
+                    result = service.list_clinical_details(Mock(), READER, "case-a", tab="diagnosis", filter_key=filter_key, page=1)
                     self.assertEqual([item["fields"]["name"] for item in result["items"]], expected)
                     self.assertEqual(result["total"], len(expected))
                     self.assertTrue(all(item["detail_id"] == "cover" for item in result["items"]))
@@ -271,17 +274,17 @@ class MedcaseClinicalDetailsTests(unittest.TestCase):
             for index in range(21)
         ]
         with patch.object(service, "_readable"), patch.object(service, "fetch_all", return_value=rows):
-            result = service.list_clinical_details(Mock(), "case-a", tab="labs", filter_key="abnormal", page=2)
+            result = service.list_clinical_details(Mock(), READER, "case-a", tab="labs", filter_key="abnormal", page=2)
         self.assertEqual(result["total"], 21)
         self.assertEqual([item["detail_id"] for item in result["items"]], ["20"])
         with patch.object(service, "_readable"), patch.object(service, "fetch_one", return_value={"n": 1}), \
                 patch.object(service, "fetch_all", return_value=[normal]):
-            result = service.list_clinical_details(Mock(), "case-a", tab="labs", filter_key="all", page=1)
+            result = service.list_clinical_details(Mock(), READER, "case-a", tab="labs", filter_key="all", page=1)
         self.assertEqual(result["items"][0]["fields"]["result"], "0")
 
     def test_invalid_filter_is_rejected(self):
         with patch.object(service, "_readable"), self.assertRaises(HTTPException) as failure:
-            service.list_clinical_details(Mock(), "case-a", tab="labs", filter_key="primary", page=1)
+            service.list_clinical_details(Mock(), READER, "case-a", tab="labs", filter_key="primary", page=1)
         self.assertEqual(failure.exception.status_code, 422)
 
 

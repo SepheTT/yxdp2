@@ -321,6 +321,13 @@ class Settings:
     chat_available_models: str
     # Pi-based Agent Runtime V1 internal control plane (disabled by default).
     agent_runtime_enabled: bool
+    medcase_auto_read_enabled: bool
+    medcase_import_api_url: str
+    medcase_import_inst_id: str
+    medcase_import_token: str
+    medcase_category_signing_key: str
+    filex_api_base_url: str
+    llm_registry_allow_http: bool
     agent_runtime_node_url: str
     agent_runtime_python_gateway_url: str
     agent_runtime_node_service_token: str
@@ -1000,6 +1007,13 @@ def _get_settings_cached() -> Settings:
             ),
         ),
         agent_runtime_enabled=_parse_bool_env("AGENT_RUNTIME_ENABLED", False),
+        medcase_auto_read_enabled=_parse_strict_bool_env("MEDCASE_AUTO_READ_ENABLED", True),
+        medcase_import_api_url=os.getenv("MEDCASE_IMPORT_API_URL", "").strip().rstrip("/"),
+        medcase_import_inst_id=os.getenv("MEDCASE_IMPORT_INST_ID", "").strip(),
+        medcase_import_token=os.getenv("MEDCASE_IMPORT_TOKEN", "").strip(),
+        medcase_category_signing_key=os.getenv("MEDCASE_CATEGORY_SIGNING_KEY", "").strip(),
+        filex_api_base_url=os.getenv("FILEX_API_BASE_URL", "").strip(),
+        llm_registry_allow_http=_parse_strict_bool_env("LLM_REGISTRY_ALLOW_HTTP", False),
         agent_runtime_node_url=os.getenv("AGENT_RUNTIME_NODE_URL", "http://127.0.0.1:8091").strip(),
         agent_runtime_python_gateway_url=os.getenv("AGENT_RUNTIME_PYTHON_GATEWAY_URL", "http://127.0.0.1:8000").strip(),
         agent_runtime_node_service_token=os.getenv("AGENT_RUNTIME_NODE_SERVICE_TOKEN", "").strip(),
