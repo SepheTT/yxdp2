@@ -384,6 +384,23 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
                     expected_workspace_revision=state['workspace_revision'], purpose='revision',
                     request_key=str(uuid4()), expected_impact_digest=impact['impact_digest'])
         attempt = workspace.reserve_attempt(conn, **args, **identity)
+        if variant == materials.TABLE:
+            # The table batch has no per-group reuse: a marked group reruns the whole trial table.
+            self.assertEqual(attempt['execution_scope'], 'full')
+            self.assertNotIn('revision_plan', attempt)
+            response, run_id = asyncio.run(workspace.start_attempt(conn, actor=actor, **args))
+            self.assertEqual((response.status_code, run_id), (200, attempt['run_id']))
+            self.deliver_workflow(conn, run_id, facts['text'])
+            preview = skill_test._project_saved_version_preview(conn, run_id, user_id=self.user, is_admin=False)
+            advanced = workspace._advance(conn, saved.root, args['request_key'], preview, **identity, reviewable=True)
+            self.assertEqual(advanced['current']['run_id'], run_id)
+            conn.commit()
+            # The new trial's summary is not confirmed yet, so it cannot be submitted for review.
+            with self.assertRaisesRegex(forms.AuthoringFormError, 'workspace_review_target_changed'):
+                workspace.update_workspace(conn, root_id=saved.root, **identity,
+                    expected_workspace_revision=advanced['workspace_revision'], review_run_id=run_id)
+            conn.rollback()
+            return
         self.assertEqual(attempt['execution_scope'], 'partial')
         expected = ({materials.CHAIN_READER} if variant == materials.CHAIN
                     else {saved.selection['objects'][1]['item_key']})

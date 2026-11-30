@@ -16,14 +16,18 @@ from app.services.authoring_form_service import AuthoringFormError
 from app.services.authoring_workspace_core import IdentificationQuestion, result_units
 
 KEY = 'fixed-workflow'
-WORKSPACE_CONTRACT_VARIANTS = ('encounter_batch', 'document_parts', 'step_chain')
+WORKSPACE_CONTRACT_VARIANTS = ('encounter_batch', 'document_parts', 'step_chain', 'table_batch')
 CHAIN_PROFILE = 'step_chain/v1'
 CHAIN_STEPS = ('step_1', 'step_2')
 BASIS_SEPARATOR = '｜'
 REVIEW_ON_PUBLISH = True
 REIDENTIFY_AFTER_DESCRIPTION_EDIT = True
-ACTIONS = ('confirm_workflow_requirements', 'confirm_workflow_material')
-READ_ACTIONS = ('inspect_workflow_material', 'available_workflow_record_steps')
+ACTIONS = ('confirm_workflow_requirements', 'confirm_workflow_material', 'change_workflow_step',
+           'cancel_workflow_step_change', 'refresh_review_eligibility')
+READ_ACTIONS = ('inspect_workflow_material', 'available_workflow_record_steps', 'available_workflow_table_steps',
+                'inspect_workflow_table', 'preview_workflow_table')
+# Summary sentence the understanding call offers when the author named none.
+DEFAULT_TABLE_SUMMARY = '汇总每组结论、问题和出处，需人工和没查成的单列。'
 
 
 def check_entry(*, is_admin):
@@ -152,6 +156,14 @@ def identify(form, suggestion):
         except ValueError:
             columns = []
         draft = dict(kind=materials.SECTIONS, suggested_columns=columns)
+    elif plan.get('object_kind') == 'table':
+        if plan.get('unsupported_reason'):
+            return IdentificationQuestion('workflow-unsupported', plan['unsupported_reason'])
+        text = form.authoring_entry.original_text
+        summary = plan.get('summary_requirement') or ''
+        grouping = plan.get('grouping') if plan.get('grouping') in ('row', 'group') else ''
+        draft = dict(kind=materials.TABLE, grouping=grouping,
+                     summary=summary if summary.strip() and text.count(summary) == 1 else DEFAULT_TABLE_SUMMARY)
     elif plan.get('object_kind') == 'encounter':
         if plan.get('unsupported_reason'):
             return IdentificationQuestion('workflow-unsupported', plan['unsupported_reason'])
@@ -165,7 +177,7 @@ def identify(form, suggestion):
     return editable_form(form.model_copy(update={'name': suggestion.get('name') or form.name})), dict(adapter_draft=draft)
 
 
-def _open(conn, kind, payload, user_id):
+def _open(conn, kind, payload, user_id, table_settings=None):
     try:
         if kind == materials.SECTIONS and set(payload) in ({'file_id'}, {'file_id', 'item_keys'}):
             kwargs = {'item_keys': payload['item_keys']} if 'item_keys' in payload else {}
@@ -174,7 +186,16 @@ def _open(conn, kind, payload, user_id):
             return materials.record_selection(conn, payload['encounters'], user_id=user_id)
         if kind == materials.CHAIN and set(payload) == {'file_id'}:
             return materials.chain_selection(conn, payload['file_id'], user_id=user_id)
-    except (HTTPException, ValueError, OSError, TypeError, KeyError) as exc:
+        if kind == materials.TABLE and set(payload) == {'file_id', 'mapping'} and table_settings:
+            return materials.table_selection(conn, payload['file_id'], payload['mapping'], user_id=user_id,
+                                             policy=table_settings['policy'], grouping=table_settings['grouping'])
+    except AuthoringFormError:
+        raise
+    except ValueError as exc:
+        if str(exc) == 'workspace_workflow_table_size':
+            raise AuthoringFormError('workspace_workflow_table_size', 422) from exc
+        raise AuthoringFormError('workspace_material_unavailable', 409) from exc
+    except (HTTPException, OSError, TypeError, KeyError) as exc:
         raise AuthoringFormError('workspace_material_unavailable', 409) from exc
     raise AuthoringFormError('workspace_material_invalid', 422)
 
@@ -187,6 +208,10 @@ def _selection_view(selection):
         gaps = [dict(page_no=gap['page_no'], notice=gap['notice']) for gap in selection.get('page_gaps', [])]
     elif selection['kind'] == materials.CHAIN:
         entries, gaps = [dict(position=1)], []
+    elif selection['kind'] == materials.TABLE:
+        entries = [dict(position=index, item_key=obj['item_key'], rows=obj['row_indices'])
+                   for index, obj in enumerate(objects, 1)]
+        gaps = []
     else:
         entries = [dict(position=index) for index, _ in enumerate(objects, 1)]
         gaps = []
@@ -206,9 +231,88 @@ def _record_step(conn, skill_id, version_id, user_id):
     return step, graph, any(ref['scope'] == 'node' for ref in mapping.values())
 
 
+def _table_step(conn, ws, skill_id, version_id, user_id):
+    """One exact published reviewer the table batch shell can run, freeze, seal and summarise."""
+    from app.services import workflow_published_step as published
+    from app.services.authoring_workspace_table import policy_for
+
+    step = published.admit(conn, root_id=ws['root_id'], skill_id=skill_id, version_id=version_id, user_id=user_id,
+                           accepts=published.TEXT, extra=published.table_batch_eligible)
+    return dict(step, policy=policy_for(step['row']))
+
+
+def _step_change(draft, previous):
+    """A pending pin change applies only to the exact base result and feedback it was made against."""
+    change = draft.get('step_changes')
+    if not change or draft.get('step_base') != dict(version_id=previous['version_id'], run_id=previous['run_id']):
+        return None
+    return change
+
+
+def _table_settings(draft):
+    requirements = draft.get('requirements') or {}
+    change = draft.get('step_changes') or {}
+    if draft.get('kind') != materials.TABLE or not requirements:
+        return None
+    return dict(policy=change.get('policy', requirements.get('policy')), grouping=requirements['grouping'])
+
+
+def _previous_requirements(conn, previous):
+    version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (previous['version_id'],))
+    declared = bindings.declaration(version) or {}
+    return declared.get('kind'), deepcopy(declared.get('requirements') or {})
+
+
 def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id, is_admin):
     draft = ws.get('adapter_draft') or {}
     kind = draft.get('kind')
+    if action == 'available_workflow_table_steps':
+        if kind != materials.TABLE or payload:
+            raise AuthoringFormError('workspace_action_unavailable', 409)
+        from app.services import workflow_published_step as published
+        from app.services.authoring_workspace_table import policy_for
+        from app.schemas.authoring_form import parse_form
+
+        options = [dict(published.public(step), policy=policy_for(step['row']))
+                   for step in published.candidates(conn, root_id=ws['root_id'], user_id=user_id,
+                                                   accepts=published.TEXT, extra=published.table_batch_eligible)]
+        text = parse_form(row['form_json']).authoring_entry.original_text
+        return None, dict(options=options, preselected=published.preselect(options, text))
+    if action == 'inspect_workflow_table':
+        from pathlib import Path
+        from app.services.table_review_entry_service import file_path, inspect_table
+
+        if (kind != materials.TABLE or not set(payload) <= {'file_id', 'sheet'} or not isinstance(payload.get('file_id'), str)
+                or not isinstance(payload.get('sheet', ''), (str, type(None)))):
+            raise AuthoringFormError('workspace_action_unavailable', 409)
+        try:
+            return None, inspect_table(Path(file_path(conn, payload['file_id'], user_id, is_admin)), payload.get('sheet'))
+        except (OSError, ValueError, HTTPException) as exc:
+            raise AuthoringFormError('workspace_material_unreadable', 422) from exc
+    if action == 'preview_workflow_table':
+        settings = _table_settings(draft)
+        if kind != materials.TABLE or set(payload) != {'file_id', 'mapping'} or not settings:
+            raise AuthoringFormError('workspace_action_unavailable', 409)
+        try:
+            _, material = materials.table_material(conn, payload['file_id'], payload['mapping'], user_id=user_id, **settings)
+        except AuthoringFormError:
+            raise
+        except (HTTPException, ValueError, OSError, TypeError, KeyError) as exc:
+            raise AuthoringFormError('workspace_material_unavailable', 409) from exc
+        from app.services.table_review_service import digest as table_digest
+        # The same preview the table entry shows: counts and each group's original rows.
+        preview = dict(ready=True, material_hash=table_digest(material), counts=material['structure_preview'], samples=[
+            dict(rows=obj['row_indices'], object_rows=obj['rows'], gaps=obj.get('gaps') or [],
+                 fields={'分组键': obj.get('group_key') or ''}, group_unknown=bool(obj.get('group_unknown')))
+            for obj in material['objects']])
+        size = len(material['objects'])
+        if not 1 <= size <= materials.TABLE_TRIAL_MAX:
+            preview.update(ready=False, notice=f'试用表格请只含 1 至 {materials.TABLE_TRIAL_MAX} 组（这份表有 {size} 组），正式运行最多 300 组。')
+        else:
+            preview['selection_digest'] = _selection_view(_open(conn, kind, payload, user_id, table_settings=settings))['selection_digest']
+        return None, preview
+    if action in ('change_workflow_step', 'cancel_workflow_step_change', 'refresh_review_eligibility'):
+        return _revision_action(conn, ws, draft, kind, action, payload, base=base, user_id=user_id)
     if action == 'available_workflow_record_steps':
         if kind != materials.RECORDS or payload:
             raise AuthoringFormError('workspace_action_unavailable', 409)
@@ -243,6 +347,16 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
             first, second = draft['steps']
             draft['requirements'] = dict(steps=[dict(text=first['text'], columns=[label.strip() for label in labels]),
                                                 dict(text=second['text'])])
+        elif kind == materials.TABLE and set(payload) == {'skill_id', 'version_id', 'grouping', 'summary'}:
+            grouping, summary = payload['grouping'], payload['summary']
+            if (grouping not in ('row', 'group') or not isinstance(summary, str) or not summary.strip()
+                    or len(summary) > 16000):
+                raise AuthoringFormError('workspace_shape_invalid', 422)
+            step = _table_step(conn, ws, payload['skill_id'], payload['version_id'], user_id)
+            if step['policy'] and step['policy']['grouping'] != grouping:
+                raise AuthoringFormError('workspace_workflow_grouping_mismatch', 422)
+            draft['requirements'] = dict(skill_id=step['skill_id'], version_id=step['version_id'],
+                input_key=step['input_key'], grouping=grouping, summary=summary.strip(), policy=step['policy'])
         elif kind == materials.RECORDS and set(payload) in (
                 {'skill_id', 'version_id', 'summary_kind'}, {'skill_id', 'version_id', 'summary_kind', 'use_saved_scope'}):
             if payload['summary_kind'] != 'coverage':
@@ -257,7 +371,7 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
         return None, None
     selection_args = {key: value for key, value in payload.items()
                       if key not in ('slot', 'selection_digest', 'confirm_attachment_roles')}
-    selection = _open(conn, kind, selection_args, user_id)
+    selection = _open(conn, kind, selection_args, user_id, table_settings=_table_settings(draft))
     view = _selection_view(selection)
     if action == 'inspect_workflow_material':
         return None, view
@@ -265,7 +379,7 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
     if (action != 'confirm_workflow_material' or slot not in ('primary', 'secondary')
             or view['selection_digest'] != payload.get('selection_digest')):
         raise AuthoringFormError('workspace_material_changed', 409)
-    if kind in (materials.SECTIONS, materials.CHAIN) and slot == 'primary' and not ws.get('current'):
+    if kind in (materials.SECTIONS, materials.CHAIN, materials.TABLE) and slot == 'primary' and not ws.get('current'):
         from app.schemas.authoring_form import parse_form
 
         attachments = _attachments(parse_form(row['form_json']))
@@ -282,11 +396,93 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
     return None, ref
 
 
+def _revision_action(conn, ws, draft, kind, action, payload, *, base, user_id):
+    from app.services import authoring_workspace_service as workspace
+
+    current = ws.get('current')
+    if not current or base != current:
+        raise AuthoringFormError('workspace_action_unavailable', 409)
+    attempt = workspace._attempt_for_run(ws, current['run_id'])
+    if action == 'refresh_review_eligibility':
+        # The summary confirmation happens outside the workspace; review owners recheck it on submit.
+        if payload:
+            raise AuthoringFormError('workspace_shape_invalid', 422)
+        ws['review_eligible'] = bool(attempt.get('execution_scope') != 'partial' and assess_review(
+            conn, attempt['skill_id'], attempt['version_id'], attempt['run_id']))
+        return None, dict(review_eligible=ws['review_eligible'])
+    if action == 'cancel_workflow_step_change':
+        for key in ('step_changes', 'step_base', 'step_previous_policy'):
+            draft.pop(key, None)
+        return None, None
+    declared_kind, requirements = _previous_requirements(conn, attempt)
+    if declared_kind not in (materials.TABLE, materials.RECORDS) or set(payload) != {'skill_id', 'version_id'}:
+        raise AuthoringFormError('workspace_shape_invalid', 422)
+    if declared_kind == materials.TABLE:
+        step = _table_step(conn, ws, payload['skill_id'], payload['version_id'], user_id)
+        if step['policy'] and step['policy']['grouping'] != requirements['grouping']:
+            raise AuthoringFormError('workspace_workflow_grouping_mismatch', 422)
+        change = dict(skill_id=step['skill_id'], version_id=step['version_id'], input_key=step['input_key'],
+                      policy=step['policy'])
+        if step['policy'] != requirements.get('policy'):
+            # Another column contract: the earlier trial table no longer fits.
+            ws['materials'].pop('primary', None)
+    else:
+        step, _, accepts_focus = _record_step(conn, payload['skill_id'], payload['version_id'], user_id)
+        if requirements.get('focus') and not accepts_focus:
+            raise AuthoringFormError('workspace_workflow_step_needs_focus_input', 422)
+        change = dict(skill_id=step['skill_id'], version_id=step['skill_version_id'])
+    if (change['skill_id'], change['version_id']) == (requirements['skill_id'], requirements['version_id']):
+        raise AuthoringFormError('workspace_workflow_step_unchanged', 409)
+    draft.update(step_changes=change, step_base=dict(current), step_previous_policy=requirements.get('policy'))
+    ws['adapter_draft'] = draft
+    return None, None
+
+
+def finish_attempt(ws, attempt):
+    """A started revision consumed its pin change; the next one is chosen again."""
+    draft = ws.get('adapter_draft') or {}
+    for key in ('step_changes', 'step_base', 'step_previous_policy'):
+        draft.pop(key, None)
+
+
+def revision_material(ws, previous):
+    """The table a revision runs on: a changed column contract or a newly chosen table replaces the old one."""
+    draft = ws.get('adapter_draft') or {}
+    change = _step_change(draft, previous)
+    if change and 'policy' in change:
+        primary = ws['materials'].get('primary')
+        if change['policy'] != draft.get('step_previous_policy') or (primary and primary != previous['material']):
+            return primary
+    return previous['material']
+
+
+def _check_table_material(ws, material, requirements):
+    """The revision's table was confirmed under the same column contract and grouping as its reviewer."""
+    saved = (ws.get('adapter_materials') or {}).get((material or {}).get('material_id'))
+    if (not saved or saved.get('kind') != materials.TABLE
+            or (saved.get('policy'), saved.get('grouping')) != (requirements.get('policy'), requirements['grouping'])):
+        raise AuthoringFormError('workspace_workflow_table_reselect', 409)
+
+
 def project_workspace(conn, row, ws, *, user_id, is_admin):
     view = deepcopy(ws.get('adapter_draft') or {})
     view['materials'] = {}
     if view.get('kind') == materials.SECTIONS and 'requirements' in view:
         view['confirmed_columns'] = view['requirements']['columns']
+    pinned = view.get('requirements') or {}
+    if ws.get('current') and view.get('kind') in (materials.TABLE, materials.RECORDS):
+        # After a revision the exact current Version, not the first draft, names the step.
+        pinned = _previous_requirements(conn, ws['current'])[1]
+        view['current_requirements'] = pinned
+    if view.get('kind') in (materials.TABLE, materials.RECORDS) and pinned.get('skill_id'):
+        newer = fetch_one(conn, '''SELECT s.skill_name, v.skill_version_id, v.version_label FROM skills s
+            JOIN skill_versions v USING(skill_id) WHERE s.skill_id=%s AND v.is_published=1''', (pinned['skill_id'],))
+        view['pinned_step'] = dict(label=(newer or {}).get('skill_name') or '',
+            newer_version_label=(newer['version_label'] or '新版本') if newer and str(newer['skill_version_id']) != pinned['version_id'] else None)
+    if view.get('kind') == materials.TABLE:
+        view['table_trial_max'] = materials.TABLE_TRIAL_MAX
+        view['table_settings'] = _table_settings(ws.get('adapter_draft') or {})
+        view.pop('step_previous_policy', None)
     for slot, ref in ws['materials'].items():
         try:
             selection = _selection(conn, ws, ref, user_id)
@@ -330,9 +526,12 @@ def prepare_initial(conn, ws, form, material, *, user_id, is_admin):
     requirements = draft.get('requirements')
     if not material or not requirements:
         raise AuthoringFormError('workspace_material_confirmation_required', 409)
-    _selection(conn, ws, material, user_id)
+    selection = _selection(conn, ws, material, user_id)
+    if draft['kind'] == materials.TABLE and (selection.get('kind') != materials.TABLE
+            or (selection['policy'], selection['grouping']) != (requirements['policy'], requirements['grouping'])):
+        raise AuthoringFormError('workspace_material_changed', 409)
     if attachments := _attachments(form):
-        if draft['kind'] not in (materials.SECTIONS, materials.CHAIN):
+        if draft['kind'] not in (materials.SECTIONS, materials.CHAIN, materials.TABLE):
             raise AuthoringFormError('workspace_workflow_references_unsupported', 422)
         if draft.get('attachment_roles') != references.digest([attachments, material['material_revision']]):
             raise AuthoringFormError('workspace_workflow_attachment_roles_required', 409)
@@ -345,12 +544,22 @@ def prepare_revision(conn, ws, previous, form, text, file_ids, feedback, *, user
     if file_ids:
         raise AuthoringFormError('workspace_workflow_references_unsupported', 422)
     original = form.authoring_entry.original_text
-    retry_marked = text == original and retry_marked_feedback(feedback)
-    if text == original and not retry_marked:
+    change = _step_change(ws.get('adapter_draft') or {}, previous)
+    retry_marked = text == original and retry_marked_feedback(feedback) and not change
+    if text == original and not retry_marked and not change:
         return None, None, None
     prior = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_version_id=%s', (previous['version_id'],))
     declared = bindings.declaration(prior)
     kind, requirements = declared['kind'], deepcopy(declared['requirements'])
+    if change:
+        if kind not in (materials.TABLE, materials.RECORDS) or text != original:
+            # A pin change is its own revision; text edits wait for the next one.
+            raise AuthoringFormError('workspace_workflow_revision_needs_confirmation', 409)
+        requirements.update(change)
+        if kind == materials.TABLE:
+            _check_table_material(ws, revision_material(ws, previous), requirements)
+    elif kind == materials.TABLE and not retry_marked:
+        raise AuthoringFormError('workspace_workflow_revision_needs_confirmation', 409)
     amended = form.model_copy(update={'authoring_entry': AuthoringEntry(original_text=text)})
     if kind == materials.SECTIONS and not retry_marked:
         try:
@@ -362,7 +571,7 @@ def prepare_revision(conn, ws, previous, form, text, file_ids, feedback, *, user
             columns_match = False
         if not columns_match:
             raise AuthoringFormError('workspace_workflow_columns_need_confirmation', 409)
-    if kind == materials.RECORDS and not retry_marked:
+    if kind == materials.RECORDS and not retry_marked and not change:
         from app.services.authoring_workspace_core import apply_edits, confirmed_edits
         if not requirements['focus']:
             raise AuthoringFormError('workspace_workflow_revision_needs_confirmation', 409)
@@ -561,6 +770,30 @@ def _chain_graph(conn, *, parent_id, root_id, source_id, name, requirements, pri
     return _chain_definition(entries)
 
 
+def _table_graph(conn, root_id, requirements, user_id):
+    """The existing table batch shell around the one confirmed published reviewer."""
+    from app.services.fixed_batch_authoring import definition_for
+
+    step = _table_step(conn, dict(root_id=root_id), requirements['skill_id'], requirements['version_id'], user_id)
+    if step['policy'] != requirements.get('policy'):
+        raise AuthoringFormError('workspace_workflow_step_unavailable', 409)
+    try:
+        return definition_for(dict(step['row']), 'table')
+    except ValueError as exc:
+        raise AuthoringFormError('workspace_workflow_step_input_mismatch', 422) from exc
+
+
+def _table_output_settings(conn, requirements):
+    """Settings the batch runtime, summary report and publish proof read from the shell Version."""
+    from app.services.fixed_batch_authoring import table_execution_settings
+
+    child = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
+                      (requirements['skill_id'], requirements['version_id']))
+    settings = dict(table_execution_settings(child) or {})
+    settings['batch_report'] = {'requirement': requirements['summary']}
+    return settings
+
+
 def prepare_version(conn, source, *, user_id, is_admin):
     from app.services import general_authoring_service as authoring, general_workflow_v2_service as v2, skill_service
 
@@ -587,6 +820,8 @@ def prepare_version(conn, source, *, user_id, is_admin):
         graph, _ = managed_workflow.validate_frozen(conn, previous, user_id=user_id, lock=True)
     elif declared['kind'] == materials.RECORDS:
         _, graph, _ = _record_step(conn, requirements['skill_id'], requirements['version_id'], user_id)
+    elif declared['kind'] == materials.TABLE:
+        graph = _table_graph(conn, root_id, requirements, user_id)
     elif declared['kind'] == materials.CHAIN:
         graph = _chain_graph(conn, parent_id=parent_id, root_id=root_id, source_id=source_id, name=raw['name'],
             requirements=requirements, prior=prior, user_id=user_id, is_admin=is_admin)
@@ -601,9 +836,12 @@ def prepare_version(conn, source, *, user_id, is_admin):
     identity = dict(form_draft_id=source_id, source_revision=source['revision'], source_hash=references.digest(raw))
     basis = references.build_candidate(conn, skill_id=parent_id, file_ids=[], source=identity,
         user_id=user_id, is_admin=False, base=generation.get('reference_baseline'))
+    io_schema = v2.project_workflow_v2_io_schema(frozen)
+    if declared['kind'] == materials.TABLE:
+        io_schema['output_schema'].update(_table_output_settings(conn, requirements))
     version_id = skill_service.create_skill_version(conn, parent_id, dict(version_label='工作区试跑',
         clinical_intent=raw['name'], logic_notes=text, runtime_mode='workflow', runtime_adapter='workflow',
-        workflow_definition=frozen, **v2.project_workflow_v2_io_schema(frozen)), caller_is_admin=is_admin,
+        workflow_definition=frozen, **io_schema), caller_is_admin=is_admin,
         caller_user_id=user_id, _workspace_source=dict(
             form_source=dict(**identity, workspace_root_id=root_id, workspace_material=declared),
             general_authoring_draft_id=source_id, general_authoring_session_id=source_id, reference_basis=basis))
@@ -633,6 +871,8 @@ def build_preview_request(version, material):
     if declared['kind'] == materials.CHAIN:
         file_id = material['objects'][0]['file_id']
         return dict(inputs={'material': file_id}, input_files=[file_id])
+    if declared['kind'] == materials.TABLE:
+        return dict(inputs=_table_inputs(material), input_files=[material['file_id']])
     return dict(inputs={}, input_files=[]) if declared['kind'] == materials.SECTIONS else dict(
         inputs={'encounters': [obj['resource'] for obj in material['objects']],
                 'focus': declared['requirements']['focus']}, input_files=[])
@@ -650,7 +890,13 @@ def preview_launch_kwargs(ws, attempt, material, *, user_id):
 
 
 def _chain_files(selection):
+    if selection['kind'] == materials.TABLE:
+        return [selection['file_id']]
     return [selection['objects'][0]['file_id']] if selection['kind'] == materials.CHAIN else []
+
+
+def _table_inputs(selection):
+    return dict(file=selection['file_id'], mapping=json.dumps(selection['mapping'], ensure_ascii=False))
 
 
 def validate_preview_material_binding(conn, ws, attempt, binding, *, user_id, input_files, supplementary_files):
@@ -716,6 +962,14 @@ def freeze_formal_material(conn, declared, *, user_id, input_files, supplementar
     elif (declared['kind'] == materials.CHAIN and len(input_files) == 1
           and inputs.get('material') == input_files[0]):
         selection = materials.chain_selection(conn, input_files[0], user_id=user_id)
+    elif (declared['kind'] == materials.TABLE and len(input_files) == 1 and inputs.get('file') == input_files[0]
+          and isinstance(inputs.get('mapping'), str)):
+        from app.schemas.skill_runs import BATCH_OBJECT_MAX
+
+        requirements = declared['requirements']
+        selection = materials.table_selection(conn, input_files[0], loads_json(inputs['mapping'], None),
+            policy=requirements.get('policy'), grouping=requirements['grouping'], user_id=user_id,
+            limit=BATCH_OBJECT_MAX)
     else:
         raise ValueError('workspace_material_input_invalid')
     return dict(selection=selection)
@@ -733,6 +987,8 @@ def workflow_inputs(declared, binding, material):
         return {}
     if declared['kind'] == materials.CHAIN:
         return dict(material=material['objects'][0]['file_id'])
+    if declared['kind'] == materials.TABLE:
+        return _table_inputs(material)
     if any(item is None for item in material['objects']):
         raise ValueError('workspace_material_changed')
     return dict(encounters=[obj['resource'] for obj in material['objects']],
@@ -746,6 +1002,8 @@ verify_child_material = materials.verify_child_material
 def supports_partial_reuse(declared, definition, *, prepared_iteration):
     if declared['kind'] == materials.CHAIN:
         return chain_definition(definition)
+    if declared['kind'] == materials.TABLE:
+        return False
     if declared['kind'] == materials.SECTIONS:
         return sections.qualified_definition(definition)
     return bool(declared['kind'] == materials.RECORDS and prepared_iteration
@@ -755,9 +1013,17 @@ def supports_partial_reuse(declared, definition, *, prepared_iteration):
 def plan_revision(conn, ws, previous, *, source_fields, user_id, is_admin):
     if source_fields is None:
         return dict(execution_scope='full', objects=[], steps=[], changed=False)
-    selection = _selection(conn, ws, previous['material'], user_id)
+    material = revision_material(ws, previous)
+    if material is None:
+        raise AuthoringFormError('workspace_workflow_table_reselect', 409)
+    selection = _selection(conn, ws, material, user_id)
     if selection['kind'] == materials.CHAIN:
         return _plan_chain(conn, previous, selection, source_fields, user_id=user_id)
+    if selection['kind'] == materials.TABLE:
+        # The table batch reruns every group: there is no per-group reuse yet.
+        return dict(execution_scope='full', changed=True, unit='组', steps=['检查', '汇总'],
+                    objects=[dict(key=obj['item_key'], position=index)
+                             for index, obj in enumerate(selection['objects'], 1)])
     if selection['kind'] == materials.SECTIONS:
         steps = ['整理', '合并']
         unit = '段'
@@ -866,9 +1132,20 @@ def assess_review(conn, skill_id, version_id, run_id):
     if not run or (run['skill_id'], run['skill_version_id']) != (skill_id, version_id):
         return False
     try:
-        return assess_run(_project_saved_version_preview(conn, run_id, user_id=run['user_id'], is_admin=False))
+        if not assess_run(_project_saved_version_preview(conn, run_id, user_id=run['user_id'], is_admin=False)):
+            return False
     except HTTPException:
         return False
+    version = fetch_one(conn, 'SELECT authoring_meta_json FROM skill_versions WHERE skill_version_id=%s', (version_id,))
+    if (bindings.declaration(version) or {}).get('kind') == materials.TABLE:
+        # The publish proof requires the author's confirmed summary of this exact trial.
+        from app.services.batch_report_service import report_matches
+        actor = fetch_one(conn, 'SELECT role FROM users WHERE user_id=%s', (run['user_id'],)) or {}
+        try:
+            return report_matches(conn, run_id, user_id=run['user_id'], role=actor.get('role') or 'member')
+        except (HTTPException, ValueError):
+            return False
+    return True
 
 
 def reader_presenter(preview):
@@ -974,6 +1251,8 @@ def accept_runtime_result(result, *, version, run_id, original_input):
         return seal_submission(result, version=version, run_id=run_id, original_input=original_input)
     if declared['kind'] == materials.SECTIONS:
         valid = output.get('kind') == sections.PROFILE
+    elif declared['kind'] == materials.TABLE:
+        valid = result.get('table_review_active') is True and isinstance(output.get('reports'), list)
     else:
         valid = result.get('batch_check_active') is True and isinstance(output.get('reports'), list)
     if not valid:

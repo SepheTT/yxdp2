@@ -98,7 +98,8 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   const onReviseCurrent = canWrite && !busy && ui?.revisionAction && currentRun && currentVersion
     && followUps.some(attempt => attempt.run_id === shownRun)
     ? () => void action(() => revise({run_id:currentRun, version_id:currentVersion})) : undefined;
-  const shownResult = step === "result" && shownPreview ? ui?.renderResult(shownPreview, { onReviseCurrent }) : null;
+  const shownResult = step === "result" && shownPreview ? ui?.renderResult(shownPreview, { onReviseCurrent,
+    action: canWrite ? configurationAction : undefined, current: workspace?.current, adapterView: workspace?.adapter_view }) : null;
   const workingFeedback = currentRun ? workspace?.feedback[currentRun] : undefined;
   const unhandled = workingFeedback?.marks?.filter(mark => workingFeedback.changes?.find(change => change.mark_id === mark.mark_id)?.choice !== "skip").length || 0;
   const feedback = shownRun ? workspace?.feedback[shownRun] : undefined;

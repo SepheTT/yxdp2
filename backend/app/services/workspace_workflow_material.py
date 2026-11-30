@@ -13,6 +13,9 @@ from app.services.workflow_v2_encounter_input import encounter_list
 RECORDS = 'encounter_batch'
 SECTIONS = 'document_parts'
 CHAIN = 'step_chain'
+TABLE = 'table_batch'
+TABLE_TRIAL_MAX = 2
+TABLE_NODE = 'judge'
 CHAIN_READER = 'step_1'
 CHAIN_WRITER = 'step_2'
 CHAIN_FILE_FIELD = 'material_file'
@@ -65,8 +68,66 @@ def chain_selection(conn, file_id, *, user_id):
     return dict(kind=CHAIN, objects=[dict(item, item_key=digest(item))])
 
 
+def _table_mapping(mapping, *, policy, grouping):
+    from app.services.authoring_workspace_table import Mapping, confirmed_mapping, _parse
+    from app.services.fixed_batch_authoring import validate_table_grouping
+
+    if not isinstance(mapping, dict) or grouping not in ('row', 'group'):
+        raise ValueError('workspace_material_invalid')
+    if policy:
+        mapping = confirmed_mapping(mapping, policy)
+    else:
+        mapping = {**_parse(Mapping, {k: v for k, v in mapping.items() if k in Mapping.model_fields}),
+                   **{k: mapping[k] for k in ('group_key_field', 'group_continuation') if mapping.get(k)}}
+        mapping['column_mapping'] = {key: value.upper() for key, value in mapping['column_mapping'].items()}
+    validate_table_grouping(grouping, mapping)
+    return mapping
+
+
+def table_material(conn, file_id, mapping, *, policy, grouping, user_id):
+    """The confirmed mapping and the whole table as the batch reads it."""
+    if not isinstance(file_id, str) or not file_id:
+        raise ValueError('workspace_material_invalid')
+    mapping = _table_mapping(mapping, policy=policy, grouping=grouping)
+    return mapping, _read_table(conn, file_id, mapping, user_id=user_id, allow_partial=bool(policy))
+
+
+def table_selection(conn, file_id, mapping, *, policy, grouping, user_id, limit=TABLE_TRIAL_MAX):
+    """The whole table as the batch reads it; each object keeps the runtime's own item key."""
+    from app.services.table_review_service import digest as table_digest
+
+    mapping, material = table_material(conn, file_id, mapping, policy=policy, grouping=grouping, user_id=user_id)
+    if not 1 <= len(material['objects']) <= limit:
+        raise ValueError('workspace_workflow_table_size')
+    return dict(kind=TABLE, file_id=file_id, mapping=mapping, policy=policy, grouping=grouping,
+                material_hash=table_digest(material), objects=[dict(item_key=obj['item_key'],
+                row_indices=obj['row_indices']) for obj in material['objects']])
+
+
+def _read_table(conn, file_id, mapping, *, user_id, allow_partial):
+    """The same prepared groups the table runtime reads, opened under the library grant of this reader."""
+    from app.services.material_blocks.supplements import readable_file
+    from app.services.table_prescription_material import prepare_table_prescriptions
+
+    _, path = readable_file(conn, file_id, records.load_user(conn, user_id))
+    return prepare_table_prescriptions(path, file_id=file_id, sheet=mapping['sheet'], header_rows=mapping['header_rows'],
+        data_start_row=mapping['data_start_row'], column_mapping=mapping['column_mapping'],
+        mapping_version=mapping['mapping_version'], group_key_field=mapping.get('group_key_field'),
+        supply_days_mapping=mapping.get('supply_days_mapping'), group_continuation=mapping.get('group_continuation'),
+        tool_inputs=mapping.get('tool_inputs'), tool_definitions=None, allow_partial=allow_partial)
+
+
 def read_selection(conn, saved, *, user_id):
     kind = saved.get('kind')
+    if kind == TABLE:
+        from app.schemas.skill_runs import BATCH_OBJECT_MAX
+
+        # The size was enforced when this table was chosen; a re-read only proves it is unchanged.
+        current = table_selection(conn, saved['file_id'], saved['mapping'], policy=saved.get('policy'),
+                                  grouping=saved['grouping'], user_id=user_id, limit=BATCH_OBJECT_MAX)
+        if current != saved:
+            raise ValueError('workspace_material_changed')
+        return current
     if kind == CHAIN:
         if len(saved.get('objects') or []) != 1:
             raise ValueError('workspace_material_binding_invalid')
@@ -106,7 +167,7 @@ def launch_selection(conn, saved, *, user_id):
 
 
 def _child_item(material, node_id, object_key):
-    expected_nodes = {RECORDS: ('check_record',), SECTIONS: ('organize',),
+    expected_nodes = {RECORDS: ('check_record',), SECTIONS: ('organize',), TABLE: (TABLE_NODE,),
                       CHAIN: (CHAIN_READER, CHAIN_WRITER)}[material['kind']]
     if node_id not in expected_nodes:
         return None
@@ -141,6 +202,9 @@ def freeze_child_material(conn, declared, binding, material, *, node_id, object_
             raise ValueError('workspace_material_binding_invalid')
         return selection
     if input_files:
+        raise ValueError('workspace_material_binding_invalid')
+    if material['kind'] == TABLE and (len(inputs) != 1 or not all(isinstance(v, str) for v in inputs.values())):
+        # The reviewer receives only the rendered object text of this item.
         raise ValueError('workspace_material_binding_invalid')
     if material['kind'] == RECORDS:
         from app.services.patient_record_skill_input import contains_encounter

@@ -753,7 +753,9 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
             # from the UPDATE above still stop the table rather than fake success.
             from app.services.general_workflow_v2_executors import RunCancelled
             if isinstance(exc, RunCancelled): raise
-            if item_ctx.document_section_definition is not None and getattr(exc,'code',None) in ('workflow_skill_source_invalid','document_section_identity_drift','workflow_skill_unavailable'):
+            # A managed step that lost its grant or source stops the whole run, never one row.
+            if ((item_ctx.document_section_definition is not None or getattr(item_ctx, 'workspace_binding', None) is not None)
+                    and getattr(exc,'code',None) in ('workflow_skill_source_invalid','document_section_identity_drift','workflow_skill_unavailable')):
                 raise
             return {'item_index':row['item_index'],'status':'pending' if unfinished else 'failed',
                     **({'result':partial_result} if partial_result is not None else {}),

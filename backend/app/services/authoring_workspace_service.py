@@ -601,8 +601,16 @@ def _current_revision_feedback(conn, ws, adapter, attempt, *, user_id, is_admin)
     run_id = attempt['run_id']
     # Result edits take FOR UPDATE on this row before changing the readback.
     fetch_one(conn, 'SELECT run_id FROM general_runs WHERE run_id=%s FOR SHARE', (run_id,))
-    _, _, units = _feedback_context(conn, ws, adapter, run_id, user_id=user_id, is_admin=is_admin)
     feedback = ws.get('feedback', {}).get(run_id, {})
+    try:
+        _, _, units = _feedback_context(conn, ws, adapter, run_id, user_id=user_id, is_admin=is_admin)
+    except HTTPException:
+        # An earlier trial whose material or step grant was revoked can no longer be read. With no
+        # marks or edits on it there is nothing to check against, so the author can still revise
+        # (for example replace the step or the table); feedback on it still requires the readback.
+        if feedback.get('marks') or feedback.get('changes'):
+            raise forms.AuthoringFormError('workspace_result_unavailable', 409)
+        return feedback
     changes = feedback.get('changes', [])
     if changes and feedback.get('base_version_id') not in (None, attempt['version_id']):
         raise forms.AuthoringFormError('workspace_result_changed', 409)

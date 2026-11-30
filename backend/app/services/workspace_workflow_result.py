@@ -12,6 +12,8 @@ from app.services.skill_reference_scope_service import digest
 
 
 def unit_id(kind, key):
+    if kind == materials.TABLE:
+        return f'{key}:{materials.TABLE_NODE}:report'
     return f'{key}:organize:deliverable' if kind == materials.SECTIONS else f'{key}:check_record:report'
 
 
@@ -478,6 +480,9 @@ def read_result(conn, run, binding, material, *, user_id):
         report = _chain_report(conn, run, binding, material, user_id=user_id)
     elif material['kind'] == materials.SECTIONS:
         report = _sections_report(conn, run, binding, material, user_id=user_id)
+    elif material['kind'] == materials.TABLE:
+        report = _table_report(conn, run, user_id=user_id) if loads_json(row['inputs_json'], {}).get(
+            '_table_review') else None
     elif loads_json(row['inputs_json'], {}).get('_batch_check'):
         from app.services.batch_check_service import summary
         report = summary(conn, run['run_id'], user_id=user_id)
@@ -518,6 +523,11 @@ def from_preview(preview):
             complete=(report.get('completion') or {}).get('status') == 'complete')
     if report.get('kind') == CHAIN_PROFILE:
         return dict(kind=materials.CHAIN, report=report, complete=report['completion']['status'] == 'complete')
+    if report.get('kind') == TABLE_PROFILE:
+        items = report.get('items') or []
+        complete = (bool(items) and not report.get('unfinished')
+                    and all(item.get('execution_status') == 'success' for item in items))
+        return dict(kind=materials.TABLE, report=report, complete=complete)
     if report.get('kind') == 'encounter_batch_summary_v1':
         items = report['items']
         complete = bool(items) and all(item['status'] in ('success', 'not_applicable')
@@ -533,6 +543,8 @@ def has_unavailable_objects(preview):
         return any(item.get('result_unavailable') for item in report.get('sections', []))
     if packet.get('kind') == materials.RECORDS:
         return any(not item.get('encounter_id') for item in report.get('items', []))
+    if packet.get('kind') == materials.TABLE:
+        return any(item.get('result_unavailable') for item in report.get('items', []))
     return False
 
 
@@ -590,6 +602,64 @@ def _record_units(report):
         yield unit_id(materials.RECORDS, item_key), '\n'.join(lines), source_ids
 
 
+TABLE_PROFILE = 'user_table_review/v1'
+TABLE_UNAVAILABLE = '这一组的检查结果当前无法核对（所用技能已停用或无权使用），未展示。'
+
+
+def _table_child_verified(conn, run_id, item, *, user_id):
+    """The group's reviewer child is this parent's bound, successful step run, as checked now."""
+    child_id = (item.get('child_run') or {}).get('run_id')
+    child = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (child_id,)) if child_id else None
+    if not child or child['parent_run_id'] != run_id or child['status'] != 'success':
+        return False
+    try:
+        claim = bindings.read_child_claim(conn, child, user_id=user_id)
+    except (HTTPException, ValueError, TypeError, KeyError, OSError):
+        return False
+    return bool(claim) and claim['node_id'] == materials.TABLE_NODE and claim['object_key'] == item['item_key']
+
+
+def _table_report(conn, run, *, user_id):
+    """The table ledger, with every group whose reviewer child no longer verifies withheld."""
+    from app.services.user_table_review import summary
+
+    report = summary(conn, run['run_id'], user_id=user_id)
+    for item in report.get('items') or []:
+        if item.get('execution_status') != 'success' or _table_child_verified(conn, run['run_id'], item, user_id=user_id):
+            continue
+        counts = report.setdefault('counts', {})
+        if item.get('status') in counts:
+            counts[item['status']] -= 1
+        counts['unavailable'] = counts.get('unavailable', 0) + 1
+        for key in ('result', 'tool_calls', 'deliveries', 'child_run', 'cell_refs', 'rows'):
+            item.pop(key, None)
+        item.update(status='unavailable', execution_status='unavailable', result_unavailable=True,
+                    safe_reason=TABLE_UNAVAILABLE)
+    return report
+_TABLE_VERDICTS = {'合理': '未见问题', '不合理': '有问题', '需人工': '需人工核对'}
+
+
+def _table_units(report):
+    """One unit per group: problems and manual items with their basis; normal items only counted."""
+    for item in report.get('items') or []:
+        result = item.get('result') or {}
+        verdict = result.get('verdict')
+        rows = '、'.join(str(row) for row in item.get('row_indices') or [])
+        lines = [f"第 {item['item_index'] + 1} 组（第 {rows} 行） · "
+                 + (item.get('safe_reason') or _TABLE_VERDICTS.get(verdict, verdict or '未完成'))]
+        source_ids = []
+        normal = 0
+        for finding in result.get('findings') or []:
+            if finding.get('verdict') == '合理':
+                normal += 1
+                continue
+            lines.extend(str(finding[key]) for key in ('verdict', 'reason') if finding.get(key))
+            _append_sources(lines, source_ids, finding.get('basis') or [])
+        if normal:
+            lines.append(f'未见问题 {normal} 项')
+        yield unit_id(materials.TABLE, item['item_key']), '\n'.join(lines), source_ids
+
+
 def _chain_units(report):
     sources = report.get('sources') or {}
     labels = dict(complete='已完成', incomplete='部分完成', unavailable='无法核对', not_delivered='本次未交付')
@@ -612,6 +682,8 @@ def preview_units(preview):
         return list(_section_units(report))
     if packet.get('kind') == materials.RECORDS:
         return list(_record_units(report))
+    if packet.get('kind') == materials.TABLE:
+        return list(_table_units(report))
     return []
 
 

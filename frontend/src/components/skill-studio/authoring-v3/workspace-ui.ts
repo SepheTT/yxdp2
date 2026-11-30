@@ -48,6 +48,8 @@ export type WorkspaceUi = {
   configOwnsSwap?: boolean;
   Picker: ComponentType<MaterialPickerProps>;
   Configuration: ComponentType<WorkspaceConfigurationProps>;
-  renderResult: (preview: SavedVersionPreviewDetail, options?: { onReviseCurrent?: () => void }) => ReactElement | null;
+  renderResult: (preview: SavedVersionPreviewDetail, options?: { onReviseCurrent?: () => void;
+    action?: WorkspaceConfigurationProps["action"]; current?: WorkspaceTarget | null;
+    adapterView?: AuthoringWorkspace["adapter_view"] }) => ReactElement | null;
   Comparison: ComponentType<WorkspaceComparisonProps>;
 };

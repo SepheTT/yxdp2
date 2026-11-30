@@ -80,9 +80,11 @@ for mode, statement, shape, material, schema in (
     }, 'section_selection', 'document_sections/v1'),
     ('step_chain', CHAIN_FIRST + CHAIN_SECOND, {'kind': 'step_chain', 'columns': ['要点']},
      'chain_selection', 'step_chain/v1'),
+    ('table_batch', '逐行检查处方表。汇总每行结论。', {'kind': 'table_batch'},
+     'table_selection', 'user_table_review/v1'),
 ):
     text = {'encounter_batch': '合成批量检查正文。', 'document_parts': '合成逐段整理正文。',
-            'step_chain': '合成串联第二步正文。'}[mode]
+            'step_chain': '合成串联第二步正文。', 'table_batch': '合成逐行审核正文。'}[mode]
     entry = {'original_text': statement}
     if mode == 'document_parts':
         retirement = {'form': {'processing': 'document', 'authoring_entry': entry},

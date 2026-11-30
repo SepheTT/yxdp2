@@ -16,6 +16,7 @@ import { downloadBlob } from "@/lib/artifact-export";
 import { libraryMaterialIssue } from "@/lib/library-material";
 import type { WorkspaceUi, WorkspaceConfigurationProps, MaterialPickerProps } from "./workspace-ui";
 import type { WorkspaceComparisonProps } from "./WorkspaceComparison";
+import { StepChange, TableBatchConfiguration, TableBatchPicker, TableBatchResult, type TableBatchDetails } from "./workflow-published-step-ui";
 
 type RecordStep = { skill_id: string; version_id: string; label: string; accepts_focus: boolean };
 type Material = {
@@ -25,14 +26,15 @@ type Material = {
   page_gaps: { page_no: number; notice: string }[];
 };
 type ChainStep = { text: string; columns?: string[] };
-type WorkflowDetails = {
-  kind?: "document_parts" | "encounter_batch" | "step_chain";
+type WorkflowDetails = Omit<TableBatchDetails, "kind" | "requirements"> & {
+  kind?: "document_parts" | "encounter_batch" | "step_chain" | "table_batch";
   steps?: ChainStep[];
   suggested_columns?: string[];
   confirmed_columns?: string[];
   focus?: string;
   summary?: string;
-  requirements?: { skill_id?: string; version_id?: string; columns?: string[]; steps?: ChainStep[] };
+  requirements?: { skill_id?: string; version_id?: string; columns?: string[]; steps?: ChainStep[];
+    grouping?: "row" | "group"; summary?: string };
   materials?: Record<string, Material>;
 };
 
@@ -84,6 +86,10 @@ function Configuration({ draft, action, disabled, locked }: WorkspaceConfigurati
     catch { setError("暂时无法确认要求，请核对后重试。"); }
   }
 
+  if (data.kind === "table_batch") return <fieldset className="space-y-3" disabled={disabled || locked}>
+    <legend className="font-medium">确认表格每行执行的技能</legend>
+    <TableBatchConfiguration data={data} action={action} locked={disabled || locked} />
+  </fieldset>;
   return <fieldset className="space-y-3" disabled={disabled || locked}>
     <legend className="font-medium">{data.kind === "step_chain" ? "确认先后两步" : data.kind === "document_parts"
       ? "确认整理结果的栏目" : "确认每份病历执行的技能"}</legend>
@@ -186,6 +192,9 @@ function Picker({ open, onClose, onSelect, draft, slot, action }: MaterialPicker
   }
 
   if (!open) return null;
+  if (data.kind === "table_batch") return action && slot
+    ? <TableBatchPicker data={data} action={action} slot={slot} onSelect={choice => { onSelect(choice); close(); }} onClose={close} />
+    : null;
   if (inspected || busy || error) return <Card className="space-y-3 p-4">
     {inspected && <>
       <h3 className="font-medium">确认本次试用资料</h3>
@@ -233,13 +242,19 @@ function Picker({ open, onClose, onSelect, draft, slot, action }: MaterialPicker
 }
 
 type ResultPacket = { kind: "encounter_batch"; report: BatchSummary; complete: boolean }
+  | { kind: "table_batch"; report: unknown; complete: boolean }
   | { kind: "document_parts"; report: unknown; complete: boolean }
   | { kind: "step_chain"; report: unknown; complete: boolean };
 
-function Result({ preview }: { preview: SavedVersionPreviewDetail }) {
+type ResultOptions = Parameters<WorkspaceUi["renderResult"]>[1];
+
+function Result({ preview, options }: { preview: SavedVersionPreviewDetail; options?: ResultOptions }) {
   const [error, setError] = useState("");
   const packet = (preview as unknown as { workspace_result?: ResultPacket }).workspace_result;
   if (!packet) return <p>当前还没有可查看的结果。</p>;
+  const data = (options?.adapterView || {}) as WorkflowDetails;
+  if (packet.kind === "table_batch") return <TableBatchResult preview={preview} action={options?.action}
+    current={options?.current} data={data} />;
   if (packet.kind === "step_chain") return preview.result_view
     ? <AuthorResult runId={preview.run_id} view={{ ...preview.result_view, editable: false }} />
     : <p>当前还没有可查看的结果。</p>;
@@ -263,6 +278,8 @@ function Result({ preview }: { preview: SavedVersionPreviewDetail }) {
       <Button variant="outline" onClick={() => void exportResult("xlsx")}>下载 Excel</Button>
       {packet.kind === "document_parts" && <Button variant="outline" onClick={() => void exportResult("docx")}>下载 Word</Button>}
     </div>
+    {packet.kind === "encounter_batch" && options?.action && options.current?.run_id === preview.run_id &&
+      <StepChange data={data} action={options.action} current={options.current} kind="encounter_batch" />}
     {error && <p role="alert">{error}</p>}
   </div>;
 }
@@ -296,7 +313,7 @@ export const workflowWorkspaceUi: WorkspaceUi = {
   retryMarked: true,
   Picker,
   Configuration,
-  renderResult: preview => (preview as unknown as { workspace_result?: ResultPacket }).workspace_result
-    ? <Result preview={preview} /> : null,
+  renderResult: (preview, options) => (preview as unknown as { workspace_result?: ResultPacket }).workspace_result
+    ? <Result preview={preview} options={options} /> : null,
   Comparison,
 };

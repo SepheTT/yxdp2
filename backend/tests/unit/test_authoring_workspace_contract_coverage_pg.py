@@ -77,6 +77,18 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
             with closing(load_workbook(BytesIO(exported.content), read_only=True)) as book:
                 self.assertEqual(len(list(book['逐段完成'].values)), facts['batch_size'] + 1)
             return
+        if variant == materials.TABLE:
+            table = client.get(path + '/table-review/summary')
+            self.assertEqual(table.status_code, 200, table.text)
+            report = table.json()['data']
+            self.assertEqual(report['counts']['total'], facts['batch_size'])
+            self.assertEqual(report['counts']['technical_failures'], 1)
+            preview = client.get(f'/api/v1/skill-editor/previews/{saved.run}')
+            self.assertFalse(preview.json()['workspace_result']['complete'])
+            rows = client.get(path + '/result-view/items').json()['data']['rows']
+            self.assertEqual([row['item_index'] for row in rows], [0, 1])
+            self.assertFalse(rows[1]['result_completion']['can_claim_clear'])
+            return
         summary = client.get(path + '/batch-check')
         self.assertEqual(summary.status_code, 200, summary.text)
         report = summary.json()['data']
@@ -114,6 +126,9 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
         with self.connection() as conn:
             child = self.workflow_first_child(conn, saved.run)
             conn.execute('UPDATE general_runs SET output_object_json=%s WHERE run_id=%s', ('{}', child))
+            if variant == materials.TABLE:
+                # The table ledger is host-owned; a group whose bound child no longer verifies is withheld.
+                conn.execute("UPDATE general_runs SET status='failed' WHERE run_id=%s", (child,))
             conn.commit()
         degraded = self.client().get(f'/api/v1/skill-editor/previews/{saved.run}')
         self.assertEqual(degraded.status_code, 200, degraded.text)
