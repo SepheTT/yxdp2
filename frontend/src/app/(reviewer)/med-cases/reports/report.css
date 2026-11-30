@@ -1,0 +1,62 @@
+/* 报告列表：左右列固定，中间列在 .table-frame 里横向滚动。
+   表头整行 z-index 要高于表体固定列，否则纵向滚动时固定列会盖住表头。 */
+.table-frame.report-list thead {
+  z-index: 30;
+}
+.table-frame.report-list thead th {
+  background-color: var(--card);
+}
+.table-frame.report-list .report-pin {
+  position: sticky;
+  z-index: 20;
+  background-color: var(--card);
+}
+.table-frame.report-list thead .report-pin {
+  z-index: 40;
+}
+.table-frame.report-list tbody tr:hover .report-pin {
+  background-color: var(--card);
+  background-image: linear-gradient(var(--surface-hover), var(--surface-hover));
+}
+.table-frame.report-list .report-pin-left {
+  box-shadow: 1px 0 0 var(--border, #e5e5e5), 4px 0 8px -6px rgba(27, 42, 74, 0.35);
+}
+.table-frame.report-list .report-pin-right {
+  box-shadow: -1px 0 0 var(--border, #e5e5e5), -4px 0 8px -6px rgba(27, 42, 74, 0.35);
+}
+
+/* 报告正文（Streamdown 渲染）：正文略小、行距放宽，章节标题收成报告小标题。 */
+.report-sheet {
+  font-size: 13.5px;
+  line-height: 1.8;
+}
+.report-sheet [data-streamdown="heading-1"],
+.report-sheet [data-streamdown="heading-2"] {
+  margin: 1.35rem 0 0.55rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--border, #e5e5e5);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+.report-sheet [data-streamdown="heading-3"],
+.report-sheet [data-streamdown="heading-4"] {
+  margin: 1rem 0 0.4rem;
+  font-size: 14px;
+  font-weight: 600;
+}
+.report-sheet [data-streamdown="heading-1"]:first-child,
+.report-sheet [data-streamdown="heading-2"]:first-child {
+  margin-top: 0;
+}
+.report-sheet [data-streamdown="table-wrapper"] {
+  margin: 0.55rem 0 1rem;
+}
+.report-sheet table {
+  font-size: 12.5px;
+}
+.report-sheet thead th {
+  white-space: nowrap;
+  font-weight: 600;
+  background: var(--muted, #f5f5f5);
+}
