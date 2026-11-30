@@ -279,8 +279,11 @@ class OptionalMainlineHooksTest(unittest.TestCase):
         ordinary, assemble = self._progress({}, include_report=True)
         self.assertEqual(ordinary["report_text"], "")  # ordinary run: no body, read via mainline endpoints
         assemble.assert_not_called()
+        self.assertIs(ordinary["live_view"], False)  # stream shows no draft for it
+        self.assertNotIn("live_view", plain)
         hospital, assemble = self._progress({"hospital_live_view": True}, include_report=True)
         self.assertEqual(hospital["report_text"], "院内报告正文")
+        self.assertIs(hospital["live_view"], True)
         assemble.assert_called_once()
 
     def test_refresh_flag_defaults_to_mainline_rule(self):

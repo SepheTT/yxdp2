@@ -56,6 +56,8 @@ type Turn = {
   reportDone: boolean;
   /** The terminal event announced a report replay, so wait instead of showing a verdict. */
   reportExpected: boolean;
+  /** Text the model is writing right now: display only, replaced by the checked report. */
+  draft?: string;
   conclusion: string;
   finished: boolean;
   /** The run's report is already in the report table (saved by an explicit click). */
@@ -336,10 +338,15 @@ export function AgentConversation({ skill, patient, canWrite, patientReady, onFi
           onUpdate: (update) => {
             if (cancelled) return;
             sawTerminal = sawTerminal || update.terminal;
-            updateTurn({ status: update.status, ...(update.terminal ? { finished: true } : {}),
+            updateTurn({ status: update.status, ...(update.terminal ? { finished: true, draft: "" } : {}),
               ...(update.report_chars ? { reportExpected: true } : {}) });
             mergeEvents(update.events);
             if (update.terminal) void settle();
+          },
+          onDraft: (draft) => {
+            if (cancelled || sawTerminal) return;
+            setTurns((previous) => previous.map((turn) => turn.runId === runId && !turn.finished
+              ? { ...turn, draft: draft.text } : turn));
           },
           onReportDelta: (delta) => {
             if (cancelled) return;
@@ -544,7 +551,13 @@ export function AgentConversation({ skill, patient, canWrite, patientReady, onFi
                       : turn.error
                         ? <p className="text-muted-foreground">{failureText(turn.error)}</p>
                         : <p className="text-muted-foreground">这一轮没有生成报告正文。</p>)
-                : <p className="flex items-center gap-2 text-[#7d8da6]">
+                : turn.draft
+                  ? <div>
+                    <p className="mb-1 text-[11px] text-[#9aa8bf]">生成中，完成后以核对后的结果为准</p>
+                    <MarkdownRenderer content={turn.draft} className="prose prose-sm max-w-none break-words text-[#5b6b85]" />
+                    <span className="ml-0.5 inline-block h-4 w-[2px] animate-pulse bg-[#5b6b85] align-text-bottom" aria-hidden="true" />
+                  </div>
+                  : <p className="flex items-center gap-2 text-[#7d8da6]">
                     <span className="flex gap-1" aria-hidden="true">
                       <span className="size-1.5 animate-bounce rounded-full bg-[#9db4d6] [animation-delay:-0.3s]" />
                       <span className="size-1.5 animate-bounce rounded-full bg-[#9db4d6] [animation-delay:-0.15s]" />
