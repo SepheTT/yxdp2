@@ -19,7 +19,7 @@ from app.services.tool_runtime.ordinary_file_submission import (
 SUBMIT = 'submit_file_result'
 _SOURCE_REJECTIONS = {
     'source_required', 'invalid_source_claim', 'source_not_actually_sent', 'source_range_not_actually_sent',
-    'quote_not_literal_in_sent_range', 'quote_not_unique_in_source', 'source_role_mismatch', 'source_identity_mismatch',
+    'quote_not_literal_in_sent_range', 'source_role_mismatch', 'source_identity_mismatch',
     'empty_result', 'empty_section',
 }
 

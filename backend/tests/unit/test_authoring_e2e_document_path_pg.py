@@ -35,7 +35,9 @@ def organize(messages, tools, **kwargs):
 
 class DocumentPathPG(AuthoringPathPG, unittest.TestCase):
     def test_member_describes_trials_hands_off_and_runs_a_published_single_file_skill(self):
-        trial_file = self.asset('first.txt', SOURCE.encode())
+        extra_quotes = [f'合成出处{i:02d}' for i in range(16)]
+        extra = '。'.join([*extra_quotes, extra_quotes[0]])
+        trial_file = self.asset('first.txt', (SOURCE + '\n\n' + extra).encode())
         formal_file = self.asset('second.txt', SECOND.encode())
         path = self.path(TEXT, suggestion=SUGGESTION)
         path.identify()
@@ -44,7 +46,17 @@ class DocumentPathPG(AuthoringPathPG, unittest.TestCase):
         path.update(shape=SHAPE, materials={'primary': dict(adapter_key=document.KEY, material_id=trial_file,
                                                              material_revision='current')})
 
-        trial = path.trial(Responder(organize))
+        def many_citations(messages, tools, **kwargs):
+            windows = delivered_windows(messages)
+            if not windows:
+                return organize(messages, tools, **kwargs)
+            payload = json.loads(organize(messages, tools, **kwargs)['tool_calls'][0]['function']['arguments'])
+            payload['rows'][0]['citations'].extend(
+                dict(source_ref=windows[-1]['source_ref'], quote=quote) for quote in extra_quotes)
+            return tool_call('submit_file_result', payload)
+
+        trial_model = Responder(many_citations)
+        trial = path.trial(trial_model)
         self.assertEqual(trial['status'], 'success', trial.get('error_text'))
         # The trial says how far it got, in reader words, and what it cost.
         self.assertEqual(trial['result_completion']['state'], 'complete')
@@ -54,6 +66,10 @@ class DocumentPathPG(AuthoringPathPG, unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]['values'], {'field_1': '【适应症】合成甲症。', 'field_2': '【用法用量】一次一份。',
                                              'field_3': '【禁忌】合成乙症者禁用。'})
+        self.assertEqual(len(rows[0]['sources']), 19)
+        self.assertEqual(len(trial_model.calls), 1)
+        self.assertIn('所引原句在原文多处出现', rows[0]['citation_notes'][0])
+        self.assertIn('所引原句在原文多处出现', trial['output'])
         self.assertNotIn('schema_version', trial['output'])
         self.assert_reader_clean(trial, where='trial preview')
 
@@ -110,25 +126,34 @@ class DocumentPathPG(AuthoringPathPG, unittest.TestCase):
         receipts = [step['receipt'] for step in trace['agent_trace']['steps'] if step.get('tool') == 'submit_file_result']
         self.assertEqual(receipts[-1]['rejected'][0]['details'][0]['code'], 'citations_missing')
 
-        def one_invalid_source(messages, tools, **kwargs):
-            submission = json.loads(organize(messages, tools, **kwargs)['tool_calls'][0]['function']['arguments'])
-            row = submission['rows'][0]
-            if isinstance(row['citations'], list):
-                row['citations'] = {field['key']: [cite] for field, cite in zip(SHAPE['fields'], row['citations'])}
-            row['cells']['field_2'] = '出处核对失败的内容'
-            row['citations']['field_2'][0]['quote'] = '这句不在原文中'
-            return tool_call('submit_file_result', submission)
+        for per_cell, change, reason in (
+                (True, dict(quote='这句不在原文中'), '所引原句未在本次读到的原文中逐字找到'),
+                (False, dict(quote='这句不在原文中'), '所引原句未在本次读到的原文中逐字找到'),
+                (True, dict(source_ref='src999-missing'), '引用编号不存在或未在本次试跑读到')):
+            with self.subTest(change=change, per_cell=per_cell):
+                def one_invalid_source(messages, tools, **kwargs):
+                    submission = json.loads(organize(messages, tools, **kwargs)['tool_calls'][0]['function']['arguments'])
+                    row = submission['rows'][0]
+                    citations = row['citations']
+                    if isinstance(citations, list):
+                        citations[1].update(change)
+                        if per_cell:
+                            row['citations'] = {field['key']: [cite] for field, cite in zip(SHAPE['fields'], citations)}
+                    row['cells']['field_2'] = '出处核对失败的内容' + change.get('quote', '')
+                    return tool_call('submit_file_result', submission)
 
-        partial = path.formal_run(Responder(one_invalid_source), input_files=[formal_file],
-                                  general_input={document.SLOT: formal_file})
-        self.assertEqual(partial['result_completion']['state'], 'incomplete')
-        output = partial['analysis_result']['output']
-        self.assertIn('适应症：【适应症】合成丙症。', output)
-        self.assertIn('禁忌：【禁忌】合成丁症者禁用。', output)
-        self.assertIn('用法用量：（此处待人工核对）', output)
-        self.assertNotIn('出处核对失败的内容', output)
-        self.assertEqual(partial['result_view']['table_rows'][0]['values'],
-                         {'field_1': '【适应症】合成丙症。', 'field_3': '【禁忌】合成丁症者禁用。'})
+                partial = path.formal_run(Responder(one_invalid_source), input_files=[formal_file],
+                                          general_input={document.SLOT: formal_file})
+                self.assertEqual(partial['result_completion']['state'], 'incomplete')
+                output = partial['analysis_result']['output']
+                self.assertIn('适应症：【适应症】合成丙症。', output)
+                self.assertIn('禁忌：【禁忌】合成丁症者禁用。', output)
+                self.assertIn('用法用量：（此处待人工核对）', output)
+                self.assertNotIn('出处核对失败的内容', output)
+                row = partial['result_view']['table_rows'][0]
+                self.assertEqual(row['values'], {'field_1': '【适应症】合成丙症。', 'field_3': '【禁忌】合成丁症者禁用。'})
+                self.assertEqual(len(row['sources']), 2)
+                self.assertIn(reason, row['citation_notes'][0])
 
 
 if __name__ == '__main__':
