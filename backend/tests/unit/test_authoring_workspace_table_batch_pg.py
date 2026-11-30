@@ -24,11 +24,58 @@ from app.services import workflow_v2_iteration_store as ledger
 from app.services import workspace_material_binding as bindings
 from app.services import workspace_workflow_material as materials
 from app.services.authoring_form_service import AuthoringFormError
-from app.api.v1 import skill_test
+from app.api.v1 import library, skill_test
 from tests.unit import authoring_workspace_contract_pg as pg
 from tests.unit.authoring_workspace_contract_fixtures import CASES
 
 FACTS = CASES['fixed-workflow', materials.TABLE]['01']
+
+
+class TableBatchLibraryHTTP(pg.FrozenWorkspacePG, unittest.TestCase):
+    def test_readable_library_table_can_be_inspected_previewed_and_confirmed(self):
+        readable = self.asset('library-batch-visible.csv', b'id,value\nA1,7\nA2,9\n')
+        private = self.asset('library-batch-private.csv', b'id,value\nP1,5\n')
+        with self.connection() as conn:
+            conn.execute('UPDATE files SET owner_user_id=%s WHERE file_id=%s', (self.other, private))
+            step = self.workflow_table_step(conn)
+        client = self.client()
+        client.app.include_router(library.router, prefix='/api/v1')
+        listing = client.get('/api/v1/library/files', params=dict(q='library-batch-', authoring_bindable_only=True))
+        self.assertEqual(listing.status_code, 200, listing.text)
+        self.assertEqual([item['file_id'] for item in listing.json()['data']['items']], [readable])
+
+        created = client.post('/api/v1/general-authoring/forms/workspaces', json=dict(
+            create_request_id=str(uuid4()), form=dict(name='批量检查', authoring_entry=dict(original_text='逐行核对表格并汇总结论。'))))
+        self.assertEqual(created.status_code, 200, created.text)
+        draft = created.json()['data']
+        path = '/api/v1/general-authoring/forms/' + draft['form_draft_id']
+
+        def action(name, payload, status=200):
+            nonlocal draft
+            response = client.post(path + '/workspace/actions', json=dict(action=name, request_id=str(uuid4()),
+                expected_workspace_revision=draft['workspace']['workspace_revision'], payload=payload))
+            self.assertEqual(response.status_code, status, response.text)
+            if status == 200:
+                data = response.json()['data']
+                draft = data['draft']
+                return data['result']
+
+        def recognize(**kwargs):
+            return kwargs['output_model'].model_validate(dict(name='批量检查', processing='table', multi_step=True,
+                batch_plan=dict(object_kind='table', grouping='row', summary_requirement='汇总结论。'))).model_dump(), {}
+
+        with patch('app.services.authoring_form_describe_service.LLMClient') as model:
+            model.return_value.call_structured_exact.side_effect = recognize
+            action('identify', {})
+        self.assertEqual(draft['workspace']['adapter_view']['kind'], materials.TABLE)
+        action('confirm_workflow_requirements', step)
+        action('inspect_workflow_table', {'file_id': private}, status=422)
+        mapping = action('inspect_workflow_table', {'file_id': readable})['mapping']
+        selection = dict(file_id=readable, mapping=mapping)
+        preview = action('preview_workflow_table', selection)
+        self.assertEqual(preview['counts']['objects'], 2)
+        confirmed = action('confirm_workflow_material', dict(selection, slot='primary', selection_digest=preview['selection_digest']))
+        self.assertEqual(draft['workspace']['materials']['primary']['material_id'], confirmed['material_id'])
 
 
 class TableBatchWorkspacePG(pg.FrozenWorkspacePG, unittest.TestCase):

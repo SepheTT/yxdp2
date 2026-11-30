@@ -150,7 +150,30 @@ def _uncovered(text, quotes, material_spans):
     return missing
 
 
-def _chain_question(text, steps, quotes, material_spans):
+def _answer_quote(reference, answers):
+    reference = reference or {}
+    index, quote = reference.get('answer_index'), reference.get('quote')
+    if (type(index) is int and 0 <= index < len(answers)
+            and quote and quote.strip() and answers[index]['answer'].count(quote) == 1):
+        return answers[index], quote
+    return None
+
+
+def _has_handoff(steps, index, proposed, answers):
+    current = steps[index]
+    previous_title = chains.title(index - 1)
+    if (_HANDOFF.search(current)
+            or re.search(r'(?:根据|依据|基于|按照|参照|利用|使用|拿|把|将|用)\s*'
+                         + re.escape(previous_title), current)):
+        return True
+    shared = proposed.get('previous_result_quote')
+    if shared and shared.strip() and shared in steps[index - 1] and shared in current:
+        return True
+    cited = _answer_quote(proposed.get('handoff_answer'), answers)
+    return bool(cited and cited[0]['key'] == 'chain-steps' and cited[0].get('step_index') == index)
+
+
+def _chain_question(text, steps, quotes, material_spans, proposed, answers):
     """The host's own checks; a model that leaves unsupported_reason empty does not skip them."""
     if missing := _uncovered(text, quotes, material_spans):
         return IdentificationQuestion('workflow-unsupported',
@@ -160,12 +183,69 @@ def _chain_question(text, steps, quotes, material_spans):
     if _SEVERAL.search(text):
         return IdentificationQuestion('workflow-unsupported',
             '原话要处理多份资料，但串联的第一步一次只读一份主资料。请改成处理一份资料，或分别运行。')
-    for index, step in enumerate(steps[1:], 1):
-        if not _HANDOFF.search(step):
+    for index in range(1, len(steps)):
+        if not _has_handoff(steps, index, proposed.get(quotes[index], {}), answers):
             return IdentificationQuestion('chain-steps',
                 f'{chains.title(index)}要拿{chains.title(index - 1)}交出的什么结果来做？'
-                '如果只是同一篇文章的写作顺序，请直接写成一段要求。')
+                '如果只是同一篇文章的写作顺序，请直接写成一段要求。', step_index=index)
     return None
+
+
+def _clarified_deliverables(steps, chain, answers):
+    missing = []
+    for requirement in chain.get('additional_deliverables') or ():
+        cited = _answer_quote(requirement, answers)
+        if not cited:
+            continue
+        _, quote = cited
+        index = requirement.get('step_index')
+        if type(index) is int and 0 <= index < len(steps):
+            if quote not in steps[index]:
+                steps[index] += '\n' + quote
+        elif quote not in missing:
+            missing.append(quote)
+    return missing
+
+
+def _repeated_chain_question(question, answers):
+    last = answers[-2:]
+    return len(last) == 2 and all(
+        (entry['key'], entry.get('step_index'), entry['question']) ==
+        (question.key, question.step_index, question.question) for entry in last)
+
+
+def _identify_chain(form, suggestion, chain):
+    text = form.authoring_entry.original_text
+    if _PUBLISHED_CHAIN_STEP.search(text):
+        return IdentificationQuestion('workflow-unsupported', CHAIN_PRIVATE_ONLY)
+    if chain.get('unsupported_reason'):
+        return IdentificationQuestion('workflow-unsupported', chain['unsupported_reason'])
+    answers = suggestion.get('clarification_answers') or ()
+    material_spans = _material_answer_spans(text, suggestion.get('clarification_answer_start'))
+    quotes = _step_quotes(chain, text, material_spans)
+    steps = _chain_steps(text, quotes) if quotes else None
+    proposed = {item['quote']: item for item in chain.get('steps') or [] if item}
+    question = None
+    if not steps or len(steps) < 2:
+        question = IdentificationQuestion('chain-steps',
+            '请按先后写清每一步：第一步读什么、交出什么，下一步拿这份结果做什么？')
+    elif len(steps) > chains.MAX_CHAIN_STEPS:
+        return IdentificationQuestion('workflow-unsupported',
+            f'现在可以按先后串联 2 至 {chains.MAX_CHAIN_STEPS} 步：第一步读一份主资料，之后每一步依据上一步的结果再做。'
+            f'请把要求合并成不超过 {chains.MAX_CHAIN_STEPS} 步。')
+    else:
+        question = _chain_question(text, steps, quotes, material_spans, proposed, answers)
+    missing = _clarified_deliverables(steps or [], chain, answers)
+    if missing and (not question or question.key == 'chain-steps'):
+        question = IdentificationQuestion('chain-steps', f'补充要求“{missing[0]}”还没有安排。它应由哪一步交出？')
+    if question and (question.key != 'chain-steps' or not _repeated_chain_question(question, answers)):
+        return question
+    seed_steps = steps or []
+    draft = dict(kind=materials.CHAIN, steps=[dict(text=step) for step in
+                                            [*seed_steps, *[''] * max(0, 2 - len(seed_steps))]])
+    if question:
+        draft.update(manual_steps=True, confirmation_note=question.question)
+    return editable_form(form.model_copy(update={'name': suggestion.get('name') or form.name})), dict(adapter_draft=draft)
 
 
 ENTRY_ROUTES = ('batch', 'table')
@@ -181,26 +261,9 @@ def identify(form, suggestion):
     plan = suggestion.get('batch_plan') or {}
     chain = suggestion.get('step_chain') or {}
     if suggestion.get('multi_step') and not plan and organization.get('kind') != materials.SECTIONS:
-        text = form.authoring_entry.original_text
-        if _PUBLISHED_CHAIN_STEP.search(text):
-            return IdentificationQuestion('workflow-unsupported', CHAIN_PRIVATE_ONLY)
-        if not chain:
+        if not chain and not _PUBLISHED_CHAIN_STEP.search(form.authoring_entry.original_text):
             return None
-        if chain.get('unsupported_reason'):
-            return IdentificationQuestion('workflow-unsupported', chain['unsupported_reason'])
-        material_spans = _material_answer_spans(text, suggestion.get('clarification_answer_start'))
-        quotes = _step_quotes(chain, text, material_spans)
-        steps = _chain_steps(text, quotes)
-        if steps is None:
-            return IdentificationQuestion('chain-steps', '请按先后写清每一步：第一步读什么、交出什么，下一步拿这份结果做什么？')
-        if not 2 <= len(steps) <= chains.MAX_CHAIN_STEPS:
-            return IdentificationQuestion('workflow-unsupported',
-                f'现在可以按先后串联 2 至 {chains.MAX_CHAIN_STEPS} 步：第一步读一份主资料，之后每一步依据上一步的结果再做。'
-                f'请把要求合并成不超过 {chains.MAX_CHAIN_STEPS} 步。')
-        if question := _chain_question(text, steps, quotes, material_spans):
-            return question
-        draft = dict(kind=materials.CHAIN, steps=[dict(text=quote) for quote in steps])
-        return editable_form(form.model_copy(update={'name': suggestion.get('name') or form.name})), dict(adapter_draft=draft)
+        return _identify_chain(form, suggestion, chain)
     # The "按文档逐段整理" processing choice is itself the per-part organization; a
     # one_file label beside it only says there is one document, not "read it whole".
     by_processing = (suggestion.get('processing') == 'document'
@@ -304,19 +367,28 @@ def _columns(labels):
     return [label.strip() for label in labels]
 
 
-def _chain_requirements(drafted, chosen):
+def _chain_requirements(drafted, chosen, *, manual=False):
     """Freeze the author's private reader and the private writers that follow it."""
-    if not isinstance(chosen, list) or len(chosen) != len(drafted):
+    if (not isinstance(chosen, list) or not 2 <= len(chosen) <= chains.MAX_CHAIN_STEPS
+            or (not manual and len(chosen) != len(drafted))):
         raise AuthoringFormError('workspace_shape_invalid', 422)
     steps = []
-    for index, (draft_step, choice) in enumerate(zip(drafted, chosen)):
+    for index, choice in enumerate(chosen):
         if isinstance(choice, dict) and choice.get('source') == 'published':
             raise AuthoringFormError('workspace_chain_published_step_unsupported', 422,
                                      detail={'message': CHAIN_PRIVATE_ONLY})
         expected = {'source', 'columns'} if index == 0 else {'source'}
+        if manual:
+            expected.add('text')
         if not isinstance(choice, dict) or set(choice) != expected or choice['source'] != 'private':
             raise AuthoringFormError('workspace_shape_invalid', 422)
-        step = dict(text=draft_step['text'], source='private')
+        text = choice['text'] if manual else drafted[index]['text']
+        if manual and (not isinstance(text, str) or not text.strip() or len(text) > 16000 or '\x00' in text):
+            raise AuthoringFormError('workspace_shape_invalid', 422)
+        if manual and _PUBLISHED_CHAIN_STEP.search(text):
+            raise AuthoringFormError('workspace_chain_published_step_unsupported', 422,
+                                     detail={'message': CHAIN_PRIVATE_ONLY})
+        step = dict(text=text.strip(), source='private')
         if index == 0:
             step.update(role=chains.READER, columns=_columns(choice['columns']), input_key=chains.FILE_FIELD)
         else:
@@ -441,13 +513,18 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
             except ValueError as exc:
                 raise AuthoringFormError('workspace_shape_invalid', 422) from exc
             draft['requirements'] = dict(columns=columns)
-        elif kind == materials.CHAIN and set(payload) == {'first_columns'} and len(draft['steps']) == 2:
+        elif (kind == materials.CHAIN and set(payload) == {'first_columns'} and len(draft['steps']) == 2
+              and not draft.get('manual_steps')):
             # Two private steps keep the version 1 declaration, so the composition stays the same.
             first, second = draft['steps']
             draft['requirements'] = dict(steps=[dict(text=first['text'], columns=_columns(payload['first_columns'])),
                                                 dict(text=second['text'])])
         elif kind == materials.CHAIN and set(payload) == {'steps'}:
-            draft['requirements'] = _chain_requirements(draft['steps'], payload['steps'])
+            draft['requirements'] = _chain_requirements(draft['steps'], payload['steps'],
+                                                        manual=bool(draft.get('manual_steps')))
+            if draft.get('manual_steps'):
+                draft['steps'] = [dict(text=step['text']) for step in draft['requirements']['steps']]
+                draft.pop('confirmation_note', None)
         elif kind == materials.TABLE and set(payload) == {'skill_id', 'version_id', 'grouping', 'summary'}:
             grouping, summary = payload['grouping'], payload['summary']
             if (grouping not in ('row', 'group') or not isinstance(summary, str) or not summary.strip()

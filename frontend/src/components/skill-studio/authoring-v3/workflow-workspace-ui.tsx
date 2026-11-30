@@ -10,6 +10,7 @@ import { RecordPicker, type SelectedRecord } from "@/components/skill-run/Record
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { downloadBatchCheck, downloadTableReview, getLibraryFile,
   type AuthoringWorkspace, type LibraryFile, type SavedVersionPreviewDetail } from "@/lib/api";
 import { downloadBlob } from "@/lib/artifact-export";
@@ -29,6 +30,8 @@ type ChainStep = { text: string; columns?: string[] };
 type WorkflowDetails = Omit<TableBatchDetails, "kind" | "requirements"> & {
   kind?: "document_parts" | "encounter_batch" | "step_chain" | "table_batch";
   steps?: ChainStep[];
+  manual_steps?: boolean;
+  confirmation_note?: string;
   suggested_columns?: string[];
   confirmed_columns?: string[];
   focus?: string;
@@ -47,18 +50,27 @@ const NUMERALS = ["一", "二", "三", "四"];
 function ChainConfiguration({ data, confirm }: { data: WorkflowDetails;
   confirm: (value: Record<string, unknown>) => Promise<void> }) {
   const steps = data.steps || data.requirements?.steps || [];
+  const [edited, setEdited] = useState(() => steps.map(step => step.text));
   const [columns, setColumns] = useState(() => data.requirements?.steps?.[0]?.columns || ["要点"]);
   const normalized = columns.map(column => column.trim()).filter(Boolean);
-  const ready = steps.length >= 2 && steps.length <= NUMERALS.length
+  const texts = data.manual_steps ? edited : steps.map(step => step.text);
+  const ready = texts.length >= 2 && texts.length <= NUMERALS.length && texts.every(text => text.trim())
     && normalized.length > 0 && new Set(normalized).size === normalized.length;
 
   return <>
+    {data.confirmation_note && <p role="status">{data.confirmation_note} 可以直接调整下面的步骤。</p>}
     <ol className="list-decimal space-y-3 pl-5 text-sm">
-      {steps.map((step, index) => <li key={index} className="space-y-1">
-        <span className="font-medium">第{NUMERALS[index]}步　</span>{step.text}
+      {texts.map((text, index) => <li key={index} className="space-y-1">
+        <span className="font-medium">第{NUMERALS[index]}步　</span>
+        {data.manual_steps ? <Textarea aria-label={`第${NUMERALS[index]}步要求`} value={text} maxLength={16000}
+          onChange={event => setEdited(previous => previous.map((item, i) => index === i ? event.target.value : item))} /> : text}
         <p className="text-muted-foreground">{index === 0 ? "读一份主资料，每条带原文出处。" : `只依据第${NUMERALS[index - 1]}步核对过的内容来做。`}</p>
+        {data.manual_steps && index > 0 && texts.length > 2 && <Button type="button" variant="ghost"
+          onClick={() => setEdited(previous => previous.filter((_, i) => index !== i))}>移除这一步</Button>}
       </li>)}
     </ol>
+    {data.manual_steps && texts.length < NUMERALS.length && <Button type="button" variant="outline"
+      onClick={() => setEdited(previous => [...previous, ""])}>添加一步</Button>}
     <p className="text-sm font-medium">第一步交出的栏目</p>
     {columns.map((column, index) => <div key={index} className="flex gap-2">
       <Input aria-label={`第一步栏目 ${index + 1}`} value={column} maxLength={40}
@@ -68,11 +80,11 @@ function ChainConfiguration({ data, confirm }: { data: WorkflowDetails;
     </div>)}
     <Button type="button" variant="outline" disabled={columns.length >= 20}
       onClick={() => setColumns(previous => [...previous, ""])}>添加栏目</Button>
-    <Button type="button" variant="outline" disabled={!ready} onClick={() => void confirm(steps.length === 2
+    <Button type="button" variant="outline" disabled={!ready} onClick={() => void confirm(texts.length === 2 && !data.manual_steps
       ? { first_columns: normalized }
-      : { steps: steps.map((_, index) => index === 0
-          ? { source: "private", columns: normalized } : { source: "private" }) })}>
-      {`确认${steps.length === 2 ? "两" : NUMERALS[steps.length - 1]}步和第一步栏目`}</Button>
+      : { steps: texts.map((text, index) => ({ source: "private", ...(index === 0 && { columns: normalized }),
+          ...(data.manual_steps && { text }) })) })}>
+      {`确认${texts.length === 2 ? "两" : NUMERALS[texts.length - 1]}步和第一步栏目`}</Button>
   </>;
 }
 

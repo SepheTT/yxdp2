@@ -13,6 +13,16 @@ type ReactRoot={render(node:React.ReactNode):void;unmount():void};
 // `react-dom/client` ships no types in this build.
 const {createRoot}=require('react-dom/client') as {createRoot(container:Element):ReactRoot};
 const {act}=require('react') as {act:(fn:()=>unknown)=>Promise<void>};
+mock('next/navigation', {useRouter: () => ({})});
+let pickerProps: any;
+mock('@/components/skill-editor/LibraryMaterialPicker', {
+  LibraryMaterialPicker: (props: any) => {
+    pickerProps = props;
+    return props.open ? React.createElement('button', {
+      onClick: () => { props.onSelect({file_id: 'library-table', original_name: '样例.csv'}); props.onClose(); },
+    }, '选择样例.csv') : null;
+  },
+});
 const ui=require('./workflow-published-step-ui') as typeof import('./workflow-published-step-ui');
 
 let root:ReturnType<typeof createRoot>|null=null;
@@ -110,6 +120,26 @@ test('a three-step chain offers private steps and confirms every step', async()=
     {source:'private'},{source:'private'}]}]]);
 });
 
+test('an unanswered handoff opens editable steps and saves the edited requirement', async () => {
+  const {workflowWorkspaceUi} = require('./workflow-workspace-ui') as typeof import('./workflow-workspace-ui');
+  const {fireEvent} = require('@testing-library/react');
+  const calls: unknown[] = [];
+  const action = async (name: string, payload?: unknown) => { calls.push([name, payload]); };
+  const draft = {workspace: {adapter_view: {kind: 'step_chain', manual_steps: true,
+    confirmation_note: '第三步要拿第二步交出的什么结果？',
+    steps: [{text: '先整理。'}, {text: '再据此检查。'}, {text: '改成短句。'}]}}};
+  const host = await render(React.createElement(workflowWorkspaceUi.Configuration, {draft: draft as any,
+    action: action as any, disabled: false, locked: false, shape: undefined, setShape: () => {}, material: null, onMaterial: () => {}}));
+  assert.match(host.querySelector('[role="status"]')!.textContent || '', /第三步要拿第二步/);
+  const edited = '拿第二步的检查结论改成短句。';
+  await act(() => fireEvent.change(host.querySelector('[aria-label="第三步要求"]'), {target: {value: edited}}));
+  await click(button(host, '确认三步和第一步栏目'));
+  assert.deepEqual(calls, [['confirm_workflow_requirements', {steps: [
+    {source: 'private', columns: ['要点'], text: '先整理。'}, {source: 'private', text: '再据此检查。'},
+    {source: 'private', text: edited},
+  ]}]]);
+});
+
 test('the last step opens the first step file excerpt through the chain result page', async t => {
   const {workflowWorkspaceUi} = require('./workflow-workspace-ui') as typeof import('./workflow-workspace-ui');
   const ref = 'step_1:file-r';
@@ -138,4 +168,33 @@ test('the last step opens the first step file excerpt through the chain result p
   const sourcePanel = host.querySelector('aside[aria-label="出处"]');
   assert.ok(sourcePanel?.textContent?.includes('原文第 1 段'));
   assert.ok(sourcePanel?.textContent?.includes(excerpt));
+});
+
+test('table batch offers the shared library picker with the authoring read filter', async () => {
+  const calls: unknown[] = [];
+  const selected: unknown[] = [];
+  const mapping = {sheet: 'Sheet1', header_rows: [1], data_start_row: 2, column_mapping: {}};
+  const action = async (name: string, payload: unknown) => {
+    calls.push([name, payload]);
+    if (name === 'inspect_workflow_table') return {sheets: ['Sheet1'], fields: {}, mapping, columns: []};
+    if (name === 'preview_workflow_table') return {ready: true, counts: {objects: 2, rows: 2, missing_group_keys: 0},
+      samples: [], selection_digest: 'selection'};
+    return {material_id: 'material', material_revision: 'selection'};
+  };
+  const host = await render(React.createElement(ui.TableBatchPicker, {
+    data: {kind: 'table_batch', table_settings: {grouping: 'row', policy: null}},
+    slot: 'primary', action: action as any, onSelect: value => selected.push(value), onClose: () => {},
+  }));
+  await click(button(host, '从资料库选择表格'));
+  assert.equal(pickerProps.authoringBindableOnly, true);
+  assert.deepEqual(pickerProps.extensions, ['.xlsx', '.csv']);
+  await click(button(host, '选择样例.csv'));
+  assert.match(host.textContent || '', /已选：样例\.csv/);
+  await click(button(host, '预览审核对象'));
+  await click(button(host, '用这份表试跑'));
+  assert.deepEqual(calls.map(call => (call as unknown[])[0]), [
+    'inspect_workflow_table', 'preview_workflow_table', 'confirm_workflow_material',
+  ]);
+  assert.equal((calls[0] as [string, {file_id: string}])[1].file_id, 'library-table');
+  assert.deepEqual(selected, [{id: 'material', revision: 'selection', label: '试用表格'}]);
 });

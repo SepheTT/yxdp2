@@ -10,16 +10,27 @@ from app.services.authoring_workspace_core import IdentificationQuestion
 from app.services.skill_reference_scope_service import digest
 
 
-def _identify(conn, row, ws, *, user_id, is_admin):
+def _identify(conn, row, ws, *, user_id, is_admin, answer=None):
     from app.services.authoring_form_describe_service import draft_form_from_text
 
     form = forms.parse_form(row['form_json'])
     text = form.authoring_entry.original_text
-    suggestion = draft_form_from_text(conn, text=text, user_id=user_id, workspace=True)
-    # Let adapters distinguish clarifying context from new requirements in the answer.
     asked = ws.get('identification') or ws.get('clarification') or {}
+    answers = ws.get('chain_answers') or []
+    if answer is not None:
+        if (not asked.get('answer_separately') or not isinstance(answer, str)
+                or not answer.strip() or len(answer) > 4000 or '\x00' in answer):
+            raise forms.AuthoringFormError('workspace_action_unavailable', 409)
+        answers = [*answers, dict(key=asked['key'], question=asked['question'],
+                                 step_index=asked.get('step_index'), answer=answer.strip())]
+        ws['chain_answers'] = answers
+    suggestion = draft_form_from_text(conn, text=text, user_id=user_id, workspace=True,
+                                     **({'clarification_answers': answers} if answers else {}))
+    if answers:
+        suggestion = {**suggestion, 'clarification_answers': answers}
+    # Drafts written by the earlier client used a shared description field.
     answer_from = asked.get('answers_from')
-    if (isinstance(answer_from, int) and 0 < answer_from < len(text)
+    if (not answers and isinstance(answer_from, int) and 0 < answer_from < len(text)
             and digest(text[:answer_from]) == asked.get('asked_digest_from')):
         suggestion = {**suggestion, 'clarification_answer_start': answer_from}
     candidates, questions = [], []
@@ -51,9 +62,13 @@ def _identify(conn, row, ws, *, user_id, is_admin):
     keep = (isinstance(answer_from, int) and 0 < answer_from <= len(text)
             and digest(text[:answer_from]) == asked.get('asked_digest_from'))
     start = answer_from if keep else len(text)
+    chain_question = (question.key in ('chain-steps', 'workflow-unsupported') and suggestion.get('multi_step')
+                      and not suggestion.get('batch_plan'))
     ws['identification'] = dict(key=question.key, question=question.question,
                                 source_quotes=list(question.source_quotes), entry_hint=question.entry_hint,
-                                answers_from=start, asked_digest_from=digest(text[:start]))
+                                answers_from=start, asked_digest_from=digest(text[:start]),
+                                **(dict(answer_separately=True, step_index=question.step_index)
+                                   if chain_question else {}))
     return None, None
 
 
@@ -123,7 +138,9 @@ def execute_action(conn, *, root_id, action, request_id, expected_workspace_revi
             result = adapter.replay_action(conn, row, ws, action, payload, user_id=user_id, is_admin=is_admin)
         return dict(draft=forms.get_form(conn, form_draft_id=root_id, user_id=user_id, is_admin=is_admin), result=result)
     workspace._expect(ws, expected_workspace_revision)
-    if not _action_available(ws, adapter, action) or (adapter is None and (base is not None or payload)):
+    invalid_identify = adapter is None and (base is not None or (
+        payload and (set(payload) != {'answer'} or not isinstance(payload['answer'], str))))
+    if not _action_available(ws, adapter, action) or invalid_identify:
         raise forms.AuthoringFormError('workspace_action_unavailable', 409)
     if base and (ws['current'] or base) != base:
         raise forms.AuthoringFormError('workspace_attempt_invalid', 409)
@@ -140,7 +157,7 @@ def execute_action(conn, *, root_id, action, request_id, expected_workspace_revi
             form, result = adapter.perform_action(conn, row, ws, action, payload, base=base,
                 request_id=request_id, user_id=user_id, is_admin=is_admin)
         else:
-            form, result = _identify(conn, row, ws, user_id=user_id, is_admin=is_admin)
+            form, result = _identify(conn, row, ws, user_id=user_id, is_admin=is_admin, answer=payload.get('answer'))
         live, saved, _ = workspace._owned(conn, root_id, user_id, lock=True)
         workspace._expect(saved, expected_workspace_revision)
         if saved['action_receipts'].get(request_id) != reservation or live['form_json'] != row['form_json']:

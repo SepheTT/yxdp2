@@ -95,6 +95,11 @@ mock("@/lib/api", {
   },
   createAuthoringForm: async (request: any) => { requests.push({ legacy: request.form }); throw new Error('stop before navigation'); },
   runAuthoringWorkspaceAction: async (_: string, request: any) => {
+    if (request.action === "identify" && saved.workspace.identification?.answer_separately) {
+      requests.push(request);
+      saved = { ...saved, workspace: { ...saved.workspace, workspace_revision: request.expected_workspace_revision + 1 } };
+      return { draft: saved, result: null };
+    }
     if (saved.workspace.adapter_key === "record-checking" && request.action === "open_revision") {
       requests.push(request);
       saved = {...saved, workspace: {...saved.workspace, adapter_view: {base: request.base, groups: []}}};
@@ -918,6 +923,20 @@ test("改写工作说明会清掉改做批量带来的路线，回答追问则�
   fireEvent.click(button("保存待试跑"));
   await waitFor(() => assert.ok(requests.some(request => request.form)));
   assert.equal(requests.find(request => request.form).form.authoring_entry.route, null, "a rewritten statement is identified afresh");
+});
+
+test("串联的补充回答随识别动作发送，工作说明保持原文", async () => {
+  const original = "先读主资料整理要点，再写一段提醒，最后改写成三条。";
+  saved = { ...base(), form: { ...base().form, authoring_entry: { original_text: original } },
+    workspace: { ...base().workspace, adapter_key: null, shape: null, materials: {},
+      identification: { key: "chain-steps", question: "第三步要拿第二步交出的什么结果？", answer_separately: true } } };
+  render(<NewAuthoringWorkspace initial={saved} />);
+  const answer = "用第二步写好的整段提醒。";
+  fireEvent.change(screen.getByLabelText("补充回答"), { target: { value: answer } });
+  fireEvent.click(button("提交补充回答"));
+  await waitFor(() => assert.deepEqual(requests.find(request => request.action === "identify")?.payload, { answer }));
+  assert.ok(!requests.some(request => request.form));
+  assert.equal((screen.getByLabelText("工作说明") as HTMLTextAreaElement).value, original);
 });
 
 test("走查 F3/F4/E5：位置下拉不露出处标记，自填改法可从工作说明选句，试跑后显示用量，修改建议的原始返回不给普通成员看", async () => {

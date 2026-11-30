@@ -165,12 +165,16 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
         ws['shape'] = None
         asked = ws.get('identification') or ws.get('clarification') or {}
         before, after = saved_form.authoring_entry.original_text, editable.authoring_entry.original_text
+        same_request = before == after and editable.authoring_entry.route == saved_form.authoring_entry.route
+        if not same_request:
+            ws.pop('chain_answers', None)
         if 'answers_from' in asked and after.startswith(before) and len(after) > len(before):
             # The author appended an answer to the host's own question: keep where the answer begins.
             ws['clarification'] = {key: asked[key] for key in ('answers_from', 'asked_digest_from')}
         else:
             ws.pop('clarification', None)
-        ws.pop('identification', None)
+        if not (same_request and asked.get('answer_separately')):
+            ws.pop('identification', None)
         ws.pop('adapter_draft', None)
     if marks is not None or choices is not None or reference_delta is not None:
         attempt, preview, units = _feedback_context(conn, ws, adapter, feedback_run_id, user_id=user_id, is_admin=is_admin)

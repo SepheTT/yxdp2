@@ -4352,7 +4352,7 @@ export type WorkspaceResultUnit = { run_id: string; unit_id: string; unit_digest
 export type AuthoringWorkspace = {
   adapter_key: string | null; workspace_revision: number; shape: Record<string, unknown> | null;
   pending_input_file_ids?: string[];
-  identification?: { question: string; key?: string; source_quotes?: string[]; entry_hint?: string | null };
+  identification?: { question: string; key?: string; source_quotes?: string[]; entry_hint?: string | null; answer_separately?: boolean };
   adapter_view?: unknown;
   materials: Partial<Record<"primary" | "secondary", WorkspaceMaterial | null>>;
   current: WorkspaceTarget | null; review_target: WorkspaceTarget | null; review_eligible: boolean;

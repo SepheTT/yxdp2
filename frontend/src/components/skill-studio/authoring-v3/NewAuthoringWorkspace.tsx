@@ -253,14 +253,17 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
   }
 
   async function prepare(answer?: string) {
-    const description = answer ? `${text}\n\n${answer}` : text;
+    const separate = draft?.workspace?.identification?.answer_separately;
+    const description = answer && !separate ? `${text}\n\n${answer}` : text;
     setIdentifying(true);
     try {
       let saved = await save(undefined, false, description);
-      if (answer) { setText(description); setClarification(""); }
       if (saved.workspace?.writes_enabled === false) throw new ApiRequestError(503, "workspace_writes_disabled");
+      if (answer && !separate) { setText(description); setClarification(""); }
       setNeedsGeneralEntry(false);
-      if (!saved.workspace?.adapter_key) saved = (await requestAction(saved, "identify")).draft;
+      if (!saved.workspace?.adapter_key) saved = (await requestAction(saved, "identify",
+        answer && separate ? { answer } : {})).draft;
+      if (answer && separate) setClarification("");
       const registered = workspaceUi(saved.workspace?.adapter_key);
       if (!registered || !saved.workspace) {
         setNeedsGeneralEntry(Boolean(saved.workspace?.identification?.entry_hint));
@@ -539,7 +542,7 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
       {step === "request" && <Card className="space-y-4 p-5">
         <h2 className="text-lg font-semibold">工作说明</h2>
         <Textarea rows={12} aria-label="工作说明" placeholder="像交代同事一样，写下要做什么、希望得到什么结果。" value={text}
-          disabled={busy || !canWrite} onChange={event => { setText(event.target.value); setNeedsGeneralEntry(false); setError("");
+          disabled={busy || !canWrite} onChange={event => { setText(event.target.value); setClarification(""); setNeedsGeneralEntry(false); setError("");
             // Rewriting the work statement drops an earlier explicit route (e.g. 改做批量); answering a question keeps it.
             setForm(current => current.authoring_entry?.route ? { ...current, authoring_entry: { ...current.authoring_entry, route: null } } : current); }} />
         <div className="flex gap-4">
@@ -559,7 +562,9 @@ export function NewAuthoringWorkspace({ initial }: { initial?: AuthoringFormDraf
         </p>}
         {referenceList}
         {identifying && <p role="status">正在理解工作说明…</p>}
-        {!identifying && workspace?.identification && <div className="space-y-2">
+        {!identifying && workspace?.identification
+          && (!workspace.identification.answer_separately || draft?.form.authoring_entry?.original_text === text)
+          && <div className="space-y-2">
           <p>{workspace.identification.question}</p>
           <Textarea aria-label="补充回答" value={clarification} disabled={busy || !canWrite}
             onChange={event => setClarification(event.target.value)} />

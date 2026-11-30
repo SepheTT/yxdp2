@@ -743,9 +743,21 @@ class WorkspaceMaterialOrganization(BaseModel):
     quote: str = Field(min_length=1, max_length=4000)
 
 
+class WorkspaceChainAnswerQuote(BaseModel):
+    model_config = {'extra': 'forbid'}
+    answer_index: int = Field(ge=0, strict=True)
+    quote: str = Field(min_length=1, max_length=4000)
+
+
 class WorkspaceChainStep(BaseModel):
     model_config = {'extra': 'forbid'}
     quote: str = Field(min_length=1, max_length=4000)
+    previous_result_quote: str | None = Field(default=None, max_length=4000)
+    handoff_answer: WorkspaceChainAnswerQuote | None = None
+
+
+class WorkspaceChainDeliverable(WorkspaceChainAnswerQuote):
+    step_index: int | None = Field(default=None, ge=0, strict=True)
 
 
 class WorkspaceStepChain(BaseModel):
@@ -753,6 +765,7 @@ class WorkspaceStepChain(BaseModel):
     model_config = {'extra': 'forbid'}
     steps: list[WorkspaceChainStep] = Field(default_factory=list, max_length=8)
     unsupported_reason: str | None = Field(default=None, max_length=300)
+    additional_deliverables: list[WorkspaceChainDeliverable] = Field(default_factory=list, max_length=8)
 
 
 class WorkspaceDescribeOutput(FormDescribeOutput):

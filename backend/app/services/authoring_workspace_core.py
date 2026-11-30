@@ -16,6 +16,7 @@ class IdentificationQuestion:
     question: str
     source_quotes: tuple[str, ...] = ()
     entry_hint: str | None = None
+    step_index: int | None = None
 
 
 def legacy_material_revision(material):

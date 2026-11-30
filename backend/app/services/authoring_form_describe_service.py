@@ -274,7 +274,8 @@ def _fallback(text: str, output: dict | None, reason: str) -> dict:
     return _result(output, {key: text if key == 'purpose' else '' for key in SECTION_KEYS}, fallback_reason=reason, original_text=text)
 
 
-def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None, workspace=False) -> dict:
+def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None, workspace=False,
+                         clarification_answers=()) -> dict:
     if '\x00' in text:
         raise AuthoringFormError('form_text_invalid_character')
     if not text.strip():
@@ -295,6 +296,9 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None, work
     source = dict(source_kind='sandbox', source_id=f'general_authoring:form_describe_{uuid4().hex}', user_id=user_id)
     if workspace:
         from app.services.authoring_light import _DRAFT_INSTRUCTION, project_draft
+        if clarification_answers:
+            context['clarification_answers'] = [
+                dict(question=entry['question'], answer=entry['answer']) for entry in clarification_answers]
         context['instruction'] += (
             '作者明确每次提供一份材料并阅读整份，再按项目整理或列表交付时，'
             'processing=material、multi_step=false，material_input 分别填写每次提供和整份处理的逐字原话。'
@@ -308,6 +312,11 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None, work
             '先后描述文章的内部顺序、明确说无需汇总或附了参考文件，不据此判断需要独立执行步骤、逐份或逐段处理。'
             '作者明确要求先完成一步并交出中间结果、下一步再拿这份结果去做另一件事时，这是先后串联：'
             'multi_step=true，并且必须同时填写step_chain.steps，按先后逐字复制每一步的完整原话（每步一段、互不重叠、按原文顺序）；'
+            '步骤quote只从user_text复制。两步用同一个名称指代上一步交付物时，把这个共同片段逐字填入后一步的previous_result_quote。'
+            'clarification_answers是另存的问答。回答确认后一步使用上一步的哪个结果时，填该步的handoff_answer，引用回答中的逐字片段。'
+            '单纯解释材料、指代、已有交付物或重述步骤只作理解上下文。仅明确要求额外交付的内容才填additional_deliverables，'
+            '逐字摘录新增要求，填归入的现有step_index；若需要另一步且不能归入现有步骤，留空让作者确认。'
+            'answer_index和step_index都从0开始。'
             'task_intent按最终交付填写。前面“先检查再另写一篇填clarify”的规则在新创建助手里由step_chain承接，不再改填clarify。'
             '同一篇文章的段落顺序、一句话里的几个动作、只是“先看再写”的写作过程都不是串联，step_chain留空。'
             '作者要求把已发布技能作为串联的一步时，设multi_step=true，填写step_chain.unsupported_reason：'
