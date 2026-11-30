@@ -49,7 +49,8 @@ def prepare(conn, row, checkpoint, capabilities, confirmation, proposal, materia
     matching = {TARGET_LABEL_MATCHING_KEY: TARGET_LABEL_MATCHING_POLICY,
                 'classification_request_contract': classes.NAME_INFERENCE_CONTRACT}
     with matching_policy(matching):
-        identities = source_owner.read(conn,user_id,rows,declaration)
+        identities = source_owner.read(conn,user_id,rows,declaration,
+            target_label_matching_policy=matching[TARGET_LABEL_MATCHING_KEY])
     sources = {window['source_id']:ledger.stable_window_key(window) for identity in identities for window in identity['sources']}
     key = digest(dict(form_draft_id=str(row['form_draft_id']),actor=str(user_id),
         **matching,
