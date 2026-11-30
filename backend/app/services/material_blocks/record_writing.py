@@ -1037,6 +1037,7 @@ DRAFT_GENERATION = (
 )
 DRAFT_SHAPE_ERROR = 'writing_draft_invalid'
 DRAFT_EMPTY = 'writing_draft_empty'
+DRAFT_NOT_FOUND_MESSAGE = '已通读全文，未找到与本节要求相关的内容。'
 DRAFT_EMPTY_MESSAGE = ('已读取原文，但未整理出可用于写作的段落。建议缩小写作范围。'
     '如有其他样例，可在试跑结果下点“回到试用材料”或“换一份病历”，再点“更换病历”另选样例。')
 DRAFT_FORMAT_CORRECTION = ('上次答复格式不正确。请重新整理同一窗口，仅返回完整、可解析的 JSON 对象。'
@@ -1053,6 +1054,7 @@ def empty_draft_windows(windows):
 
 def empty_draft_report(writing):
     return (writing.get('stop_reason') in (None, DRAFT_EMPTY) and not writing.get('generation_parts')
+        and (writing.get('reading') or {}).get('source_read_complete') is True
         and empty_draft_windows(writing.get('draft_windows') or []))
 
 
@@ -1654,10 +1656,10 @@ class RecordWriting:
                     raise
                 self.section_plans[section.key]['error'] = code
                 stop = stop or code
-        if not stop and empty_draft_windows(self.draft_windows):
-            stop = DRAFT_EMPTY
         if stop:
             raise ToolLoopBudgetExceeded(stop)
+        if empty_draft_windows(self.draft_windows):
+            self.check_control(saving=True)
 
     def generate_draft(self, batch, retry_of):
         window = dict(index=len(self.draft_windows)+1, retry_of=retry_of,
@@ -2517,9 +2519,15 @@ class RecordWriting:
         if self.draft_batches and self.source_priority_fallback:
             reading['source_priority_fallback'] = True
         self.refresh_sections()
-        complete = (reading['source_read_complete'] and len(self.sections) == len(self.shape.sections)
-            and bool(self.prose.strip()) and all(s['completed'] for s in self.sections)
-            and not self.stop_reason and not result['audit']['rejections'])
+        can_complete = reading['source_read_complete'] and not self.stop_reason and not result['audit']['rejections']
+        # Section plans are only set after the draft scan, never by its intermediate checkpoints.
+        not_found = (can_complete and not self.generation_parts and empty_draft_windows(self.draft_windows)
+            and all(self.section_plans.get(s.key) == {'expected': 0} for s in self.shape.sections))
+        sections = ([dict(key=s.key, title=s.title, start=0, end=0, segment_ids=[],
+            review_completed=False, completed=True, status='not_found') for s in self.shape.sections]
+            if not_found else self.sections)
+        complete = bool(can_complete and (not_found or (len(sections) == len(self.shape.sections)
+            and self.prose.strip() and all(s['completed'] for s in sections))))
         partial = (not self.stop_reason and not result['audit']['rejections']
             and any(s['completed'] for s in self.sections)
             and any(part.get('error') == SECTION_SHAPE_ERROR for part in self.generation_parts))
@@ -2538,7 +2546,7 @@ class RecordWriting:
             missing_checks={key:dict(deepcopy(value), sent=key in self.sent_checks,
                 body_hash=hashlib.sha256(encoded(value['body']).encode()).hexdigest())
                 for key,value in self.checks.items()},
-            reading=reading, sections=deepcopy(self.sections), completed=complete,
+            reading=reading, sections=deepcopy(sections), completed=complete,
             manifest_id=self.manifest['manifest_id'], rejected_count=len(self.rejected),
             status='completed' if complete else 'partial', stop_reason=self.stop_reason)
         report['record_writing'].update(deepcopy(self.windowed_state()))
