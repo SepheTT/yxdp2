@@ -34,11 +34,17 @@ let resultViews: Record<string, any> = {};
 let packetResults: Record<string, any> = {};
 let documentStatus = "running";
 let workspaceResult: ReturnType<typeof report> | undefined;
+let previewUsage: {calls: number; tokens: number} | undefined;
+let failDocumentRead = false;
 const requests: any[] = [];
 const previewReads: string[] = [];
 mock("@/components/layout/header", { Header: () => null });
 mock("@/components/layout/main", { Main: ({ children }: React.PropsWithChildren) => <main>{children}</main> });
-mock("@/components/result-view/AuthorResult", { AuthorResult: ({ runId }: { runId: string }) => <div>报告正文 {runId}</div> });
+const authorViews: unknown[] = [];
+mock("@/components/result-view/AuthorResult", { AuthorResult: ({ runId, view }: { runId: string; view: unknown }) => {
+  authorViews.push(view);
+  return <div>报告正文 {runId}</div>;
+} });
 mock("@/components/result-view/AuthorResultBody", { AuthorResultBody: ({ text, refs, onSelect, fallbackSources }: any) =>
   <button data-refs={Object.keys(refs).join(",")} data-fallback-sources={fallbackSources?.join(",")}
     onClick={() => onSelect(["same"])}>{text}</button> });
@@ -100,6 +106,11 @@ mock("@/lib/api", {
         adapter_view: suggestion.document, workspace_revision: request.expected_workspace_revision + 1} };
       return {draft: saved, result: null};
     }
+    if (saved.workspace.adapter_key === "table-checking" && request.action === "inspect_material") {
+      requests.push(request);
+      return { draft: saved, result: { file_name: "合成表.csv", sheets: ["表1"], fields: {}, mapping: {},
+        columns: [{ column: "A", label: "编号" }, { column: "B", label: "数量" }, { column: "C", label: "单位" }] } };
+    }
     if (saved.workspace.adapter_key === "table-checking" && request.action === "save_requirements") {
       requests.push(request);
       const [item] = request.payload.checks;
@@ -157,9 +168,11 @@ mock("@/lib/api", {
   getSavedVersionPreview: async (runId: string) => {
     previewReads.push(runId);
     if (runId === "reserved-run") throw new Error("no run row");
+    if (runId === "document-run" && failDocumentRead) { failDocumentRead = false; throw new Error("temporarily unavailable"); }
     if (runId === "document-run") return {run_id: runId, status: documentStatus, result_view: null, workspace_result: workspaceResult};
     return { run_id: runId, status: runId === "failed-run" ? "failed" : "success",
-      result_view: runId === "failed-run" ? null : resultViews[runId] || {}, workspace_result: packetResults[runId] };
+      result_view: runId === "failed-run" ? null : resultViews[runId] || {}, workspace_result: packetResults[runId],
+      model_usage: previewUsage };
   },
   cancelSavedVersionPreview: async (runId: string) => {
     assert.equal(runId, "document-run");
@@ -209,7 +222,7 @@ mock("@/lib/api", {
 
 const { NewAuthoringWorkspace } = require("./NewAuthoringWorkspace");
 const { WritingWorkspaceComparison: WorkspaceComparison } = require("./WritingWorkspaceComparison");
-const { render, screen, fireEvent, cleanup, waitFor } = require("@testing-library/react");
+const { render, screen, fireEvent, cleanup, waitFor, within } = require("@testing-library/react");
 const button = (name: string) => screen.getByRole("button", { name });
 const { CalculationConfiguration } = require("./checking-calculation-ui") as typeof import("./checking-calculation-ui");
 
@@ -818,3 +831,90 @@ test("逐段对照显示该句的待核原因和段内出处", async () => {
   assert.equal(button(text).getAttribute("data-refs"), "");
   assert.ok(container.querySelector(".bg-accent"));
 });
+
+
+test("走查 F3/F4/E5：位置下拉不露出处标记，自填改法可从工作说明选句，试跑后显示用量，修改建议的原始返回不给普通成员看", async () => {
+  saved = base();
+  previewUsage = { calls: 2, tokens: 63645 };
+  const current = { run_id: "run-v1", version_id: "v1" };
+  Object.assign(saved.workspace, { current, attempts: [{ ...current, request_key: "first", status: "success" }],
+    views: { "run-v1": { result_digest: "digest", units: [
+      { unit_id: "u1", unit_digest: "d1", text: "- 合成结论一句。【出处：R1、R2】" }] } },
+    feedback: { "run-v1": { marks: [{ mark_id: "m1", text: "整份只列最终项目", unit_id: null }],
+      changes: [{ mark_id: "m1", evidence: "这条改法没指明要改工作说明里的哪一句。" }],
+      diagnoses: [{ logical_call_id: "call", mark_ids: ["m1"], raw_response: { choices: [] } }] } } });
+  try {
+    render(<NewAuthoringWorkspace initial={saved} />);
+    await waitFor(() => screen.getByText("报告正文 run-v1"));
+    const options = Array.from(screen.getByLabelText(/指出位置/).querySelectorAll("option")).map((node: any) => node.textContent);
+    assert.deepEqual(options, ["整份报告或漏写内容", "合成结论一句。"]);
+    await waitFor(() => screen.getByText("本次试跑约用 6.4 万字的模型额度。"));
+    assert.equal(screen.queryByText(/原始返回|技术详情/), null);
+    const picker = screen.getByLabelText("从工作说明里选一句");
+    assert.deepEqual(Array.from(picker.querySelectorAll("option")).map((node: any) => node.value), ["", "合成要求。"]);
+    fireEvent.change(picker, { target: { value: "合成要求。" } });
+    assert.equal(screen.getByLabelText("我想改的原句").value, "合成要求。");
+    assert.equal(screen.getByLabelText("我想改成").value, "合成要求。");
+  } finally { previewUsage = undefined; }
+});
+
+test("走查 D1/C5：先从资料库选表格，再从表头勾选每项要看的列；缺列时指明是哪一项", async () => {
+  const text = "逐行核对数量。";
+  saved = {...base(), form: {...base().form, processing: "table", authoring_entry: {original_text: text}},
+    workspace: {...base().workspace, adapter_key: "table-checking", materials: {}, adapter_view: {
+      file_ids: [], output_sample_count: 0, requirements_confirmed: false,
+      checks: [{check_id: "quantity", label: "数量", instruction: text, source_quote: text}]}}};
+  render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.click(button("从资料库选择表格"));
+  fireEvent.click(button("选试跑文件"));
+  await waitFor(() => screen.getByText(/表头：编号、数量、单位/));
+  assert.deepEqual(requests.filter(request => request.action === "inspect_material").map(request => request.payload),
+    [{ file_id: "synthetic-doc" }]);
+  fireEvent.change(screen.getByLabelText(/原要求说一次查哪几行/), {target: {value: "row"}});
+  fireEvent.change(screen.getByLabelText("一次查哪几行"), {target: {value: "row"}});
+  fireEvent.click(screen.getByLabelText("我已核对行组、检查项、依据和结果用语"));
+  fireEvent.click(button("确认检查要求"));
+  assert.equal((await screen.findByRole("alert")).textContent, "「数量」还没选要看的列。");
+  assert.equal(requests.filter(request => request.action === "save_requirements").length, 0);
+  const columns = screen.getByRole("group", { name: "数量要看的列" });
+  fireEvent.click(within(columns).getByLabelText("数量"));
+  fireEvent.click(within(columns).getByLabelText("单位"));
+  fireEvent.click(screen.getByLabelText("我已核对行组、检查项、依据和结果用语"));
+  fireEvent.click(button("确认检查要求"));
+  await waitFor(() => assert.equal(requests.filter(request => request.action === "save_requirements").length, 1));
+  const saveRequest = requests.find(request => request.action === "save_requirements");
+  assert.deepEqual(saveRequest.payload.policy.check_fields, { quantity: ["数量", "单位"] });
+});
+
+
+test("走查 H1：在“修改意见”里打字不会给结果组件换一份新的结果对象", async () => {
+  saved = base();
+  const current = { run_id: "run-v1", version_id: "v1" };
+  resultViews = { "run-v1": { kind: "sections", sections: [] } };
+  Object.assign(saved.workspace, { current, attempts: [{ ...current, request_key: "first", status: "success" }],
+    views: { "run-v1": { units: [], result_digest: "digest" } } });
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await waitFor(() => screen.getByText("报告正文 run-v1"));
+  await waitFor(() => assert.ok(previewReads.length > 0));
+  authorViews.length = 0;
+  for (const value of ["一", "一二", "一二三"]) fireEvent.change(screen.getByLabelText("修改意见"), { target: { value } });
+  assert.ok(authorViews.length >= 3);
+  assert.equal(new Set(authorViews).size, 1);
+});
+
+
+test("走查 E3：运行中有一次结果读取失败，也会继续读到结束并收起“停止试跑”", async () => {
+  workspaceResult = undefined;
+  documentStatus = "success";
+  failDocumentRead = true;
+  saved = {...base(), workspace: {...base().workspace, adapter_key: "document-file",
+    attempts: [{run_id: "document-run", status: "running", active: true, purpose: "initial"}],
+    views: {"document-run": {units: [], result_digest: "empty"}}}};
+  try {
+    render(<NewAuthoringWorkspace initial={saved} />);
+    assert.ok(button("停止试跑"));
+    await waitFor(() => assert.ok(previewReads.filter(id => id === "document-run").length >= 2), {timeout: 6000});
+    await waitFor(() => assert.equal(screen.queryByRole("button", {name: "停止试跑"}), null));
+  } finally { failDocumentRead = false; documentStatus = "running"; }
+});
+
