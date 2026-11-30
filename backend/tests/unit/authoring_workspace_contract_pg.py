@@ -178,15 +178,15 @@ class FrozenWorkspacePG:
         encounter, version = record_fixture.PatientRecordM1PGTests.readable(self, for_run=True)
         return {'encounter_id': encounter, 'version_id': version}
 
-    def mda_record(self):
+    def mda_record(self, *, extra_rows=()):
         """A frozen HIS snapshot whose original orders carry the calculation facts."""
         info_id = uuid4().hex
         with self.connection() as conn:
             conn.execute("""INSERT INTO mda_medcase_info(id,instid,mc_code,patient_name,visit_type,visit_number,visit_date)
                 VALUES(%s,'synthetic',%s,'合成',2,%s,'2026-01-01')""", (info_id, uuid4().hex[:8], uuid4().hex[:8]))
-            for row in CALCULATION_ROWS:
+            for row in (*CALCULATION_ROWS, *extra_rows):
                 fields = row['fields']
-                text = '\n'.join(f'{label}：{fields[key]}' for label, key in CALCULATION_LABELS if key in fields)
+                text = row.get('text') or '\n'.join(f'{label}：{fields[key]}' for label, key in CALCULATION_LABELS if key in fields)
                 conn.execute("""INSERT INTO mda_medcase_data(id,mcid,data_source,data_type,data_content,data_json,visit_date)
                     VALUES(%s,%s,%s,%s,%s,%s::jsonb,'2026-01-01')""",
                     (uuid4().hex, info_id, row['data_source'], row['data_type'], text, json.dumps(fields, ensure_ascii=False)))

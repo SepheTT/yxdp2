@@ -718,6 +718,7 @@ class RecordSkillInput:
 
     def compact_history(self, messages, tools, kwargs, force=False):
         if self.findings_enabled:
+            self._compact_consumed_catalogue_pages(messages)
             self._apply_context_window(messages, tools, kwargs, force=force)
             return
         budget = self.loop_budget
@@ -871,6 +872,49 @@ class RecordSkillInput:
                 input_tokens_before=before,
                 input_tokens_after=estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)),
                 evidence_policy='previously_delivered_only; source_receipts; host_originals_unchanged'))
+
+    def _compact_consumed_catalogue_pages(self, messages):
+        # Only shrink an already-sent navigation page after its successor was
+        # returned. Keep the call arguments and row IDs so it can be revisited.
+        name = 'patient_record_list_records'
+        calls, pages = {}, {}
+        count = saved_chars = 0
+        for message in messages:
+            if message.get('role') == 'assistant':
+                for call in message.get('tool_calls') or []:
+                    function = call.get('function') or {}
+                    if function.get('name') == name:
+                        args = loads_json(function.get('arguments'), None)
+                        if isinstance(args, dict):
+                            calls[call.get('id')] = args
+                continue
+            if message.get('role') != 'tool' or (args := calls.get(message.get('tool_call_id'))) is None:
+                continue
+            payload = loads_json(message.get('content'), None)
+            if (not isinstance(payload, dict) or payload.get('tool') != name or payload.get('ok') is not True
+                    or payload.get('status') != 'complete' or type(payload.get('page')) is not int):
+                continue
+            filters = encoded(sorted((k, v) for k, v in args.items() if k != 'cursor'))
+            previous = pages.pop((filters, encoded(args.get('cursor', 0)), payload['page'] - 1), None)
+            if previous is not None:
+                prior, rows = previous
+                content = encoded(dict(tool=name, ok=True, status='complete',
+                    page=payload['page'] - 1, items=rows, citation_eligible=False,
+                    notice='已翻过此目录页。保留条目编号和页号；如需完整目录行，可用原参数再读此页。'))
+                if len(content) < len(prior['content']):
+                    saved_chars += len(prior['content']) - len(content)
+                    prior['content'] = content
+                    count += 1
+            items, cursor = payload.get('items'), payload.get('next_cursor')
+            if (payload.get('has_more') is True and cursor is not None and isinstance(items, list) and items
+                    and all(isinstance(row, dict) and row.get('citation_eligible') is False and row.get('fact_id')
+                            for row in items)
+                    and not _source_refs(message.get('content'))
+                    and hashlib.sha256(encoded(message).encode()).hexdigest() in self.sent_tool_hashes):
+                rows = [{key: row[key] for key in ('fact_id', 'pages') if key in row} for row in items]
+                pages[(filters, encoded(cursor), payload['page'])] = message, rows
+        if count:
+            self.steps.append(dict(step='record_catalogue_history_compaction', pages=count, saved_chars=saved_chars))
 
     def _apply_context_window(self, messages, tools, kwargs, force=False):
         budget = self.loop_budget

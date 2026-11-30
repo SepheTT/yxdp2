@@ -1134,10 +1134,21 @@ def _project_item(item, child, report, *, record_label=None):
         'issue_id', 'problem', 'trigger', 'reasoning', 'recommendation',
         'record_evidence_status', 'basis_status', 'clinical_review_status', 'evidence_floor_verdict', 'evidence_floor_reasons')}
         for issue in report.get('issues', [])]
-    from app.services.patient_record_report_presentation import issue_fields, summary_note_text
+    from app.services.patient_record_report_presentation import issue_fields, summary_note_text, visible_facts
     result['summary_notes'] = [summary_note_text(report, note) for note in report.get('summary_notes', [])]
     for projected, issue in zip(result['issues'], report.get('issues', [])):
         projected.update(issue_fields(report, issue))
+    if (child.get('run_purpose') == 'studio_eval' and result['status'] in ('partial', 'not_completed')
+            and (report.get('material_coverage') or {}).get('stop_reason') == 'budget_exhausted'):
+        result['safe_reason'] = '这份病历在试跑用量内没查完。建议先选一份内容较少的病历试跑，或缩小检查范围。'
+        result['partial_findings'] = []
+        for fact in visible_facts(report):
+            if fact.get('review_status') != 'needs_manual' or fact.get('record_evidence_status') != 'verified':
+                continue
+            sources = [{**ref, 'record_evidence_status': 'verified'} for ref in fact.get('record_refs', [])
+                if ref.get('version_id') == item['version_id'] and ref.get('source_ref') and ref.get('excerpt')]
+            if sources:
+                result['partial_findings'].append(dict(fact_id=fact['fact_id'], sources=sources))
     result['blocked_issue_count'] = sum(i['record_evidence_status'] == 'blocked' for i in result['issues'])
     result['issue_count'] = len(result['issues']) - result['blocked_issue_count']
     if result['ledger_status'] != 'not_applicable':
@@ -1185,7 +1196,7 @@ def summary(conn, run_id, *, user_id):
             continue
         if reused_child:
             item = {**item, 'child_run_id': reused_child['run_id']}
-        child = reused_child or (fetch_one(conn, 'SELECT run_id,parent_run_id,status,output,output_object_json,trace_json,skill_version_id,skill_version_snapshot_json,inputs_json,started_at,ended_at,duration_ms,author_result_json,options_json,cancel_requested_at FROM general_runs WHERE run_id=%s',
+        child = reused_child or (fetch_one(conn, 'SELECT run_id,parent_run_id,run_purpose,status,output,output_object_json,trace_json,skill_version_id,skill_version_snapshot_json,inputs_json,started_at,ended_at,duration_ms,author_result_json,options_json,cancel_requested_at FROM general_runs WHERE run_id=%s',
                           (item['child_run_id'],)) if item['child_run_id'] else None)
         if child and not reused_child and child['parent_run_id'] != run_id:
             raise HTTPException(409, 'BATCH_CHILD_IDENTITY_INVALID')

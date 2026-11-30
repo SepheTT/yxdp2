@@ -701,6 +701,41 @@ class FindingReminderAndSubmitTests(unittest.TestCase):
         self.assertTrue(any(p == dict(tool='patient_record_read_original', notice=RECORD_CONTEXT_WINDOW_NOTICE)
             for p in payloads))
 
+    def test_following_a_catalogue_cursor_compacts_only_previous_navigation(self):
+        from app.services.tool_runtime.registry import ToolDispatchResult
+
+        name = 'patient_record_list_records'
+        original_dispatch = self.dispatch
+        content = '合成分类字段。' * 160
+
+        def dispatch(tool, args):
+            if tool != name:
+                return original_dispatch(tool, args)
+            page = args.get('cursor', 0) + 1
+            item = dict(fact_id=f'item{page}', pages=[page], fields={'name': content}, citation_eligible=False)
+            if page == 2:
+                item['source_ref'] = 'synthetic-source'
+            return ToolDispatchResult(dict(ok=True, tool=tool, status='complete', page=page,
+                items=[item], has_more=page < 4, next_cursor=page if page < 4 else None,
+                **{k: self.context[k] for k in ('general_run_id', 'encounter_id', 'version_id', 'parse_run_id')}))
+
+        self.dispatch = dispatch
+        rounds = [[(name, dict(category='other', detail=True, **({'cursor': cursor} if cursor else {})))]
+            for cursor in range(4)]
+        result, requests, _, _ = self.run_rounds(rounds)
+
+        def pages(request):
+            return [p for m in request[0] if m.get('role') == 'tool'
+                for p in [json.loads(m['content'])] if p.get('tool') == name]
+
+        self.assertIn(content, encoded(pages(requests[1])[0]))
+        self.assertEqual(pages(requests[2])[0]['items'], [dict(fact_id='item1', pages=[1])])
+        last = pages(requests[4])
+        self.assertEqual(last[1]['items'][0]['fields']['name'], content)
+        self.assertEqual(last[-1]['items'][0]['fields']['name'], content)
+        self.assertEqual(sum(s.get('pages', 0) for s in result['trace']['steps']
+            if s.get('step') == 'record_catalogue_history_compaction'), 2)
+
     def test_six_reads_remind_once_successful_finding_resets_then_six_remind_again(self):
         rounds = [[self.read(n) for n in range(5)], [self.read(5)], [self.read(6)], [self.finding()],
                   [self.read(n) for n in range(7, 12)], [self.read(12)]]

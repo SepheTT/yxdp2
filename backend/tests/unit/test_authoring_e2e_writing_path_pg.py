@@ -117,6 +117,41 @@ class WritingPathPG(AuthoringPathPG, unittest.TestCase):
         self.assertEqual(exported.status_code, 200, exported.text[:500])
         self.assertTrue(exported.content)
 
+    def test_large_record_recovers_after_every_initial_draft_is_empty(self):
+        from app.services.material_blocks.record_writing import DRAFT_EMPTY_RECOVERY
+
+        sample = self.mda_record(extra_rows=[dict(data_source='ADMISSION_RECORD', data_type='DOCUMENT',
+            text=f'合成记录第 {i} 段。' + '本段用于试跑。' * 1800, fields={}) for i in range(16)])
+        path = self.path(TEXT, suggestion=SUGGESTION)
+        path.identify()
+        path.update(shape={'sections': SECTIONS}, materials={'primary': dict(adapter_key=writing.KEY,
+            material_id=sample['encounter_id'], material_revision=sample['version_id'])})
+        phases = []
+
+        def reply(messages, tools, **kwargs):
+            body = _body(messages) or {}
+            prompt = messages[0]['content']
+            if '只整理当前原文包' in prompt:
+                recover = DRAFT_EMPTY_RECOVERY in prompt
+                phases.append('recovery' if recover else 'empty')
+                if not recover:
+                    return dict(content='{"sections":{}}', finish_reason='stop')
+                source = next(row for row in body['materials'] if row.get('text') and not row.get('navigation_only'))
+                sentence = re.split(r'(?<=[。！？\n])', source['text'].strip())[0].strip()
+                return dict(content=json.dumps({'sections': {section['key']: [f'{sentence}[{source["ref"]}]']
+                    for section in body['sections']}}), finish_reason='stop')
+            phases.append('composition')
+            if body.get('drafts'):
+                return dict(content=f'## {body["sections"][0]["title"]}\n{body["drafts"][0]}', finish_reason='stop')
+            return write(messages, tools, **kwargs)
+
+        trial = path.trial(Responder(budgeted(reply)))
+        self.assertEqual(trial['status'], 'success', self.saved_error(trial['run_id']))
+        self.assertGreaterEqual(phases.count('empty'), 2, phases)
+        self.assertEqual(phases.count('recovery'), phases.count('empty'), phases)
+        self.assertIn('composition', phases)
+        self.assertEqual(trial['result_completion']['state'], 'complete')
+
 
 if __name__ == '__main__':
     unittest.main()
