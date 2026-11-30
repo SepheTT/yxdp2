@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { LibraryFilePreviewBody } from "@/components/library/LibraryFilePreviewDialog";
+import { ReferenceSourceContext } from "@/components/library/ReferenceSourceContext";
 import {
   DRUG_IDENTITY_FIELDS,
   identityIssueLabel,
@@ -137,6 +138,7 @@ export function DocumentIdentityDrawer({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [eventsOpen, setEventsOpen] = useState(false);
+  const referenceSource = useContext(ReferenceSourceContext);
   const [previewPage, setPreviewPage] = useState(1);
   const [jumpKey, setJumpKey] = useState(0);
 
@@ -172,7 +174,7 @@ export function DocumentIdentityDrawer({
         reviewer_kind: "human",
         uncertainties: lines(uncertainties),
         ...(action === "preference" ? { hospital_id: hospital, preferences_revision: view.preferences.revision, enabled } : {}),
-      });
+      }, referenceSource);
       onApply(fileId, next);
       onChanged?.();
     } catch (e) {
@@ -233,7 +235,7 @@ export function DocumentIdentityDrawer({
 
         <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[45vh_minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_440px] lg:grid-rows-1">
           <div className="flex min-h-0 flex-col border-b border-faint lg:border-b-0 lg:border-r" data-testid="identity-source-preview">
-            <LibraryFilePreviewBody active={open} file={file} initialPage={previewPage} jumpKey={jumpKey} fillHeight />
+            <LibraryFilePreviewBody active={open} file={file} initialPage={previewPage} jumpKey={jumpKey} referenceSource={referenceSource} fillHeight />
           </div>
 
           <div className="min-h-0 space-y-4 overflow-y-auto px-5 py-4 text-sm">

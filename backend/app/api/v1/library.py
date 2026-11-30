@@ -25,6 +25,9 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from app.api.deps import get_db, get_user_id, get_current_user, require_role, get_is_admin
+from app.api.reference_source_access import (
+    REFERENCE_SOURCE_CACHE_CONTROL, reference_source_read, require_readable_reference_document,
+)
 from app.core.config import get_settings
 from app.core.storage import StorageKeyError, require_local_path, resolve_legacy_stored_path
 from app.core.advisory_locks import StorageMaintenanceLocked
@@ -807,17 +810,35 @@ def _build_content_disposition(original_name: str, disposition: str) -> str:
     )
 
 
+def _read_library_file(
+    conn,
+    *,
+    file_id: str,
+    user_id: str,
+    is_admin: bool,
+    reference_source: bool,
+) -> dict:
+    try:
+        row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="FILE_NOT_FOUND")
+    require_readable_reference_document(
+        conn, doc_id=row.get("doc_id"), user_id=user_id, is_admin=is_admin,
+        reference_source=reference_source,
+    )
+    return row
+
+
 def _resolve_library_file_response(
     conn,
     *,
     file_id: str,
     user_id: str,
     is_admin: bool,
+    reference_source: bool,
 ) -> tuple[dict, Path, str, str]:
-    try:
-        row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
-    except ValueError:
-        raise HTTPException(status_code=404, detail="FILE_NOT_FOUND")
+    row = _read_library_file(conn, file_id=file_id, user_id=user_id, is_admin=is_admin,
+                             reference_source=reference_source)
 
     try:
         file_path = require_local_path(row)
@@ -1314,9 +1335,13 @@ def get_parsed_content(
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
+    reference_source: bool = Depends(reference_source_read),
 ):
     try:
-        row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+        row = _read_library_file(
+            conn, file_id=file_id, user_id=user_id, is_admin=is_admin,
+            reference_source=reference_source,
+        )
         return ok(list_parsed_content(conn, row, cursor=cursor, limit=limit, kind=kind, page_no=page_no))
     except ValueError as exc:
         if isinstance(exc, ParsedContentError):
@@ -1332,9 +1357,13 @@ def get_document_structure_api(
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
+    reference_source: bool = Depends(reference_source_read),
 ):
     try:
-        row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+        row = _read_library_file(
+            conn, file_id=file_id, user_id=user_id, is_admin=is_admin,
+            reference_source=reference_source,
+        )
         return ok(get_document_structure(conn, row, cursor=cursor, limit=limit))
     except ValueError as exc:
         if isinstance(exc, ParsedContentError):
@@ -1349,9 +1378,13 @@ def get_parsed_table(
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
+    reference_source: bool = Depends(reference_source_read),
 ):
     try:
-        row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+        row = _read_library_file(
+            conn, file_id=file_id, user_id=user_id, is_admin=is_admin,
+            reference_source=reference_source,
+        )
         return ok(get_table_content(conn, row, table_id))
     except ValueError as exc:
         if isinstance(exc, ParsedContentError):
@@ -1367,10 +1400,14 @@ def get_parsed_structure_candidate_asset(
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
+    reference_source: bool = Depends(reference_source_read),
 ):
     """Render only the bbox of a candidate resolved from the active version."""
     try:
-        row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+        row = _read_library_file(
+            conn, file_id=file_id, user_id=user_id, is_admin=is_admin,
+            reference_source=reference_source,
+        )
         candidate = get_structure_candidate(conn, row, source_item_id=source_item_id)
         payload, asset_hash = render_structure_candidate_asset(row, candidate, full_page=full_page)
     except ValueError as exc:
@@ -1413,13 +1450,15 @@ def post_parsed_structure_repair(
     body: TableStructureRepairBody,
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("admin")),
+    reference_source: bool = Depends(reference_source_read),
 ):
     try:
-        row = get_file_or_raise(
+        row = _read_library_file(
             conn,
             file_id=file_id,
             user_id=current_user.user_id,
             is_admin=True,
+            reference_source=reference_source,
         )
         if not _can_repair_document_structure(row, current_user):
             raise HTTPException(status_code=403, detail="STRUCTURE_REPAIR_FORBIDDEN")
@@ -1457,13 +1496,12 @@ def get_parsed_structure_repair(
     repair_id: str,
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("admin")),
+    reference_source: bool = Depends(reference_source_read),
 ):
     try:
-        row = get_file_or_raise(
-            conn,
-            file_id=file_id,
-            user_id=current_user.user_id,
-            is_admin=True,
+        row = _read_library_file(
+            conn, file_id=file_id, user_id=current_user.user_id, is_admin=True,
+            reference_source=reference_source,
         )
         if not _can_repair_document_structure(row, current_user):
             raise HTTPException(status_code=403, detail="STRUCTURE_REPAIR_FORBIDDEN")
@@ -1481,9 +1519,13 @@ def get_parsed_figure(
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
+    reference_source: bool = Depends(reference_source_read),
 ):
     try:
-        row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+        row = _read_library_file(
+            conn, file_id=file_id, user_id=user_id, is_admin=is_admin,
+            reference_source=reference_source,
+        )
         return ok(get_figure_content(conn, row, figure_id))
     except ValueError as exc:
         if isinstance(exc, ParsedContentError):
@@ -1531,9 +1573,13 @@ def post_parsed_figure_structure_review(
     body: FigureStructureReviewBody,
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("admin")),
+    reference_source: bool = Depends(reference_source_read),
 ):
     try:
-        row = get_file_or_raise(conn, file_id=file_id, user_id=current_user.user_id, is_admin=True)
+        row = _read_library_file(
+            conn, file_id=file_id, user_id=current_user.user_id, is_admin=True,
+            reference_source=reference_source,
+        )
         if not _can_repair_document_structure(row, current_user):
             raise HTTPException(status_code=403, detail="STRUCTURE_REVIEW_FORBIDDEN")
         figure = review_figure_structure(
@@ -1563,9 +1609,11 @@ def post_parsed_figure_graph_structure_repair(
     body: FigureGraphStructureRepairBody,
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("admin")),
+    reference_source: bool = Depends(reference_source_read),
 ):
     try:
-        row = get_file_or_raise(conn, file_id=file_id, user_id=current_user.user_id, is_admin=True)
+        row = _read_library_file(conn, file_id=file_id, user_id=current_user.user_id, is_admin=True,
+                                 reference_source=reference_source)
         if not _can_repair_document_structure(row, current_user):
             raise HTTPException(status_code=403, detail="STRUCTURE_REPAIR_FORBIDDEN")
         result = create_figure_graph_structure_repair(
@@ -1600,10 +1648,14 @@ def get_parsed_figure_asset(
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
+    reference_source: bool = Depends(reference_source_read),
 ):
     """Render a deterministic, authenticated PDF crop for this exact figure."""
     try:
-        row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+        row = _read_library_file(
+            conn, file_id=file_id, user_id=user_id, is_admin=is_admin,
+            reference_source=reference_source,
+        )
         figure = get_figure_content(conn, row, figure_id)
     except ValueError as exc:
         if isinstance(exc, ParsedContentError):
@@ -1627,11 +1679,10 @@ def get_file(
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
+    reference_source: bool = Depends(reference_source_read),
 ):
-    try:
-        row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
-    except ValueError:
-        raise HTTPException(status_code=404, detail="FILE_NOT_FOUND")
+    row = _read_library_file(conn, file_id=file_id, user_id=user_id, is_admin=is_admin,
+                             reference_source=reference_source)
     row = refresh_storage_status_for_rows(conn, [row])[0]
     _attach_latest_ingest_request_fields(conn, [row])
     item = _serialize_library_file_row(row, include_probe=False)
@@ -1733,20 +1784,23 @@ def download_file(
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
+    reference_source: bool = Depends(reference_source_read),
 ):
     _row, file_path, original_name, content_type = _resolve_library_file_response(
         conn,
         file_id=file_id,
         user_id=user_id,
         is_admin=is_admin,
+        reference_source=reference_source,
     )
     disposition = "inline" if inline else "attachment"
+    headers = {"Content-Disposition": _build_content_disposition(original_name, disposition)}
+    if reference_source is True:
+        headers["Cache-Control"] = REFERENCE_SOURCE_CACHE_CONTROL
     return FileResponse(
         path=str(file_path),
         media_type=content_type,
-        headers={
-            "Content-Disposition": _build_content_disposition(original_name, disposition),
-        },
+        headers=headers,
     )
 
 
@@ -1756,12 +1810,14 @@ def get_file_text_preview(
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
+    reference_source: bool = Depends(reference_source_read),
 ):
     _row, file_path, original_name, content_type = _resolve_library_file_response(
         conn,
         file_id=file_id,
         user_id=user_id,
         is_admin=is_admin,
+        reference_source=reference_source,
     )
     if not _supports_text_preview(original_name, content_type):
         raise HTTPException(status_code=415, detail="PREVIEW_NOT_SUPPORTED")
@@ -2663,9 +2719,11 @@ def read_skill_script(
 # Identity governance lives on the existing readable Library file; only admins write.
 @router.get('/files/{file_id}/identity')
 def get_document_identity(file_id: str, conn=Depends(get_db), user_id: str=Depends(get_user_id),
-                          is_admin: bool=Depends(get_is_admin)):
+                          is_admin: bool=Depends(get_is_admin),
+                          reference_source: bool=Depends(reference_source_read)):
     try:
-        file = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+        file = _read_library_file(conn, file_id=file_id, user_id=user_id, is_admin=is_admin,
+                                  reference_source=reference_source)
         if not file.get('doc_id'):
             raise HTTPException(404, 'IDENTITY_DOCUMENT_NOT_FOUND')
         result = identity_service.view(conn, file['doc_id'])
@@ -2685,7 +2743,8 @@ def get_document_identity(file_id: str, conn=Depends(get_db), user_id: str=Depen
 
 @router.post('/files/{file_id}/identity')
 def mutate_document_identity(file_id: str, body: IdentityMutation, if_match: str | None=Header(default=None),
-                             conn=Depends(get_db), current_user: CurrentUser=Depends(require_role('admin'))):
+                             conn=Depends(get_db), current_user: CurrentUser=Depends(require_role('admin')),
+                             reference_source: bool=Depends(reference_source_read)):
     if if_match is None:
         raise HTTPException(428, 'IDENTITY_IF_MATCH_REQUIRED')
     try:
@@ -2696,7 +2755,8 @@ def mutate_document_identity(file_id: str, body: IdentityMutation, if_match: str
         raise HTTPException(422, 'INVALID_IDENTITY_REVISION') from None
     try:
         with conn.transaction():
-            file = get_file_or_raise(conn, file_id=file_id, user_id=current_user.user_id, is_admin=True)
+            file = _read_library_file(conn, file_id=file_id, user_id=current_user.user_id, is_admin=True,
+                                      reference_source=reference_source)
             if not file.get('doc_id'):
                 raise HTTPException(404, 'IDENTITY_DOCUMENT_NOT_FOUND')
             result = identity_service.mutate(conn, file['doc_id'], actor=current_user.user_id,
@@ -2710,7 +2770,8 @@ def mutate_document_identity(file_id: str, body: IdentityMutation, if_match: str
 
 @router.post('/files/{file_id}/identity-version')
 def mutate_document_source_version(file_id: str, body: SourceVersionMutation, if_match: str | None=Header(default=None),
-                                   conn=Depends(get_db), current_user: CurrentUser=Depends(require_role('admin'))):
+                                   conn=Depends(get_db), current_user: CurrentUser=Depends(require_role('admin')),
+                                   reference_source: bool=Depends(reference_source_read)):
     if if_match is None:
         raise HTTPException(428, 'IDENTITY_IF_MATCH_REQUIRED')
     try:
@@ -2721,8 +2782,10 @@ def mutate_document_source_version(file_id: str, body: SourceVersionMutation, if
         raise HTTPException(422, 'INVALID_IDENTITY_REVISION') from None
     try:
         with conn.transaction():
-            file = get_file_or_raise(conn, file_id=file_id, user_id=current_user.user_id, is_admin=True)
-            target = get_file_or_raise(conn, file_id=body.target_file_id, user_id=current_user.user_id, is_admin=True) if body.target_file_id else None
+            file = _read_library_file(conn, file_id=file_id, user_id=current_user.user_id, is_admin=True,
+                                      reference_source=reference_source)
+            target = _read_library_file(conn, file_id=body.target_file_id, user_id=current_user.user_id,
+                                        is_admin=True, reference_source=reference_source) if body.target_file_id else None
             if not file.get('doc_id') or (target and not target.get('doc_id')):
                 raise HTTPException(404, 'IDENTITY_DOCUMENT_NOT_FOUND')
             result = source_version_service.mutate_version(conn, file['doc_id'], actor=current_user.user_id,

@@ -178,6 +178,9 @@ def host_role(material, object_id, check_id=None):
         return 'object_original' if object_id in material['object_ids'] else 'background'
     if kind == 'calculation':
         return 'calculation' if object_id in material['object_ids'] else None
+    if kind == 'reference' and material.get('object_ids') and object_id not in material['object_ids']:
+        # A per-object standard belongs to its own objects on a shared page.
+        return None
     return dict(background_row='background', narrative='background', reference='reference_original',
         local_rule='local_rule_original', rule='local_rule_original')[kind]
 

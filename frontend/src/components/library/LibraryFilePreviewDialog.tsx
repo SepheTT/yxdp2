@@ -48,6 +48,7 @@ type LibraryFilePreviewDialogProps = {
   libraryMode?: boolean;
   sidebar?: (onJump: (page: number) => void) => React.ReactNode;
   returnFocusTo?: RefObject<HTMLElement>;
+  referenceSource?: boolean;
 };
 
 type LibraryFilePreviewBodyProps = {
@@ -61,6 +62,7 @@ type LibraryFilePreviewBodyProps = {
   /** Let the PDF frame fill the available height (identity drawer). */
   fillHeight?: boolean;
   libraryMode?: boolean;
+  referenceSource?: boolean;
 };
 
 const IMAGE_EXTENSIONS = new Set([
@@ -113,6 +115,7 @@ export function LibraryFilePreviewBody({
   className,
   fillHeight = false,
   libraryMode = false,
+  referenceSource = false,
 }: LibraryFilePreviewBodyProps) {
   const [state, setState] = useState<PreviewState>("idle");
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -187,7 +190,7 @@ export function LibraryFilePreviewBody({
     }
 
     if (previewKind === "text") {
-      void getLibraryFileTextPreview(file.file_id)
+      void getLibraryFileTextPreview(file.file_id, { referenceSource })
         .then((result) => {
           if (cancelled) return;
           setTextPreview(result);
@@ -207,7 +210,7 @@ export function LibraryFilePreviewBody({
       };
     }
 
-    void fetchLibraryFileBlob(file.file_id, { inline: true })
+    void fetchLibraryFileBlob(file.file_id, { inline: true, referenceSource })
       .then((blob) => {
         if (cancelled) return;
         setBinaryUrl(URL.createObjectURL(blob));
@@ -222,7 +225,7 @@ export function LibraryFilePreviewBody({
     return () => {
       cancelled = true;
     };
-  }, [file, open, previewKind, sourceFileKnownUnavailable]);
+  }, [file, open, previewKind, referenceSource, sourceFileKnownUnavailable]);
 
   useEffect(() => {
     if (!open || previewKind !== "pdf" || !viewportRef.current) return;
@@ -241,7 +244,7 @@ export function LibraryFilePreviewBody({
     if (!file) return;
     setDownloading(true);
     try {
-      await downloadLibraryFile(file.file_id, file.original_name);
+      await downloadLibraryFile(file.file_id, file.original_name, { referenceSource });
     } catch (error) {
       toast.error(getPreviewErrorMessage(error, "下载失败"));
     } finally {
@@ -455,6 +458,7 @@ export function LibraryFilePreviewDialog({
   libraryMode = false,
   sidebar,
   returnFocusTo,
+  referenceSource,
 }: LibraryFilePreviewDialogProps) {
   const [jump, setJump] = useState<{ page: number; count: number } | null>(null);
   useEffect(() => { setJump(null); }, [open, file?.file_id, initialPage]);
@@ -489,6 +493,7 @@ export function LibraryFilePreviewDialog({
             <LibraryFilePreviewBody
               active={open}
               file={file}
+              referenceSource={referenceSource}
               initialPage={jump?.page ?? initialPage}
               jumpKey={jump?.count}
               libraryMode={libraryMode}

@@ -1,6 +1,7 @@
 "use client";
+import { ReferenceSourceContext } from "../ReferenceSourceContext";
 import { shortLocalTime } from "@/lib/local-time";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
   getBodyVersions,
@@ -53,6 +54,7 @@ export function BodyVersionsDialog({
   onOpenChange: (v: boolean) => void;
   onChanged: () => void;
 }) {
+  const referenceSource = useContext(ReferenceSourceContext);
   const [activationEvents, setActivationEvents] = useState<
     { reason: string; actor: string; time: string }[]
   >([]);
@@ -62,7 +64,7 @@ export function BodyVersionsDialog({
     [reason, setReason] = useState(""),
     [busy, setBusy] = useState(false);
   const load = () =>
-    getBodyVersions(file.doc_id!)
+    getBodyVersions(file.doc_id!, referenceSource)
       .then((r) => {
         setVersions(r.versions);
         setActivationEvents(r.activation_events || []);
@@ -70,7 +72,7 @@ export function BodyVersionsDialog({
       .catch((e) => setError(e.message));
   useEffect(() => {
     if (open && file.doc_id) void load();
-  }, [open, file.doc_id]);
+  }, [open, file.doc_id, referenceSource]);
   const current = versions.find((v) => v.current);
   const action = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -118,7 +120,7 @@ export function BodyVersionsDialog({
                   onClick={() =>
                     void action(async () => {
                       setReason("");
-                      setPreview(await previewBodyRollback(file.doc_id!, pair(v), pair(current)));
+                      setPreview(await previewBodyRollback(file.doc_id!, pair(v), pair(current), referenceSource));
                     })
                   }
                 >

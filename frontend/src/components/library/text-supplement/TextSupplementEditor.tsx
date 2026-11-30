@@ -1,7 +1,8 @@
 "use client";
+import { ReferenceSourceContext } from "../ReferenceSourceContext";
 import { useDocumentIdentity } from "../useDocumentIdentity";
 import { TextSupplementForm, operationNames } from "./TextSupplementForm";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { useContext, Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   ApiRequestError,
@@ -75,6 +76,7 @@ function useSupplementImage(
   open: boolean,
   setError: (value: string) => void,
 ) {
+  const referenceSource = useContext(ReferenceSourceContext);
   const [imageUrl, setImageUrl] = useState("");
   const [verified, setVerified] = useState(false);
   const imageGeneration = useRef(0);
@@ -84,7 +86,7 @@ function useSupplementImage(
     let url = "";
     setVerified(false);
     setImageUrl("");
-    void fetchSupplementPageImage(doc, data.page_image.render_id)
+    void fetchSupplementPageImage(doc, data.page_image.render_id, referenceSource)
       .then(async (blob) => {
         const hash = Array.from(
           new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer())),
@@ -104,7 +106,7 @@ function useSupplementImage(
       imageGeneration.current++;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [data?.page_image?.render_id, data?.page_image?.sha256, doc, open]);
+  }, [data?.page_image?.render_id, data?.page_image?.sha256, doc, open, referenceSource]);
   return { imageUrl, verified, setVerified };
 }
 
@@ -126,8 +128,9 @@ export function TextSupplementEditor({
   onChanged?: () => void;
 }) {
   const doc = file.doc_id || "";
+  const referenceSource = useContext(ReferenceSourceContext);
   const listRef = useRef<HTMLDivElement>(null);
-  const identity = useDocumentIdentity(file.file_id, open && !!doc);
+  const identity = useDocumentIdentity(file.file_id, open && !!doc, undefined, referenceSource);
   const initializedEntry = useRef(false);
   const [page, setPage] = useState(initialPage),
     [data, setData] = useState<SupplementEditorData | null>(null),
@@ -177,13 +180,13 @@ export function TextSupplementEditor({
     setChecked(false);
     try {
       const [editor, listing] = await Promise.all([
-        getSupplementEditor(doc, page),
-        listTextSupplements(doc),
+        getSupplementEditor(doc, page, referenceSource),
+        listTextSupplements(doc, undefined, referenceSource),
       ]);
       let items = listing.items,
         cursor = listing.next_cursor;
       while (cursor) {
-        const next = await listTextSupplements(doc, cursor);
+        const next = await listTextSupplements(doc, cursor, referenceSource);
         items = [...items, ...next.items];
         cursor = next.next_cursor;
       }
@@ -192,7 +195,7 @@ export function TextSupplementEditor({
     } catch (e) {
       setError(errorText(e));
     }
-  }, [doc, page]);
+  }, [doc, page, referenceSource]);
   useEffect(() => {
     if (open) {
       setPage(initialPage);
@@ -210,11 +213,11 @@ export function TextSupplementEditor({
     const timer = setInterval(() => {
       void (async () => {
         try {
-          const listing = await listTextSupplements(doc);
+          const listing = await listTextSupplements(doc, undefined, referenceSource);
           let items = listing.items,
             cursor = listing.next_cursor;
           while (cursor) {
-            const next = await listTextSupplements(doc, cursor);
+            const next = await listTextSupplements(doc, cursor, referenceSource);
             items = [...items, ...next.items];
             cursor = next.next_cursor;
           }
@@ -239,6 +242,7 @@ export function TextSupplementEditor({
     load,
     open,
     doc,
+    referenceSource,
     data?.expected_active_pair.parse_run_id,
     data?.expected_active_pair.projection_id,
   ]);
@@ -508,7 +512,7 @@ export function TextSupplementEditor({
   const save = () => {
     if (!form) return;
     void act(async () => {
-      await saveTextSupplement(doc, form, editing);
+      await saveTextSupplement(doc, form, editing, referenceSource);
       setForm(null);
       setEditing(undefined);
     }, "草稿已保存，尚未确认。");
@@ -627,7 +631,7 @@ export function TextSupplementEditor({
         </> : null}
         {d.can_retry ? <Button size="sm" variant="outline" onClick={() => void act(() => retryTextSupplement(doc,d.draft_id))}>重试</Button> : null}
         {d.can_revert ? <>
-          <Button size="sm" variant="outline" onClick={() => void act(() => revertTextSupplement(doc,d.draft_id,`${d.draft_id}:${d.revision}`,data!.expected_active_pair), "撤销草稿已生成，请对照原图确认。")}>撤销这处</Button>
+          <Button size="sm" variant="outline" onClick={() => void act(() => revertTextSupplement(doc,d.draft_id,`${d.draft_id}:${d.revision}`,data!.expected_active_pair, referenceSource), "撤销草稿已生成，请对照原图确认。")}>撤销这处</Button>
           <Button size="sm" variant="outline" onClick={() => {setForm({...d.payload,base:baseOf(data!),supersedes_draft_id:d.draft_id,anchor:null,ranges:[],comparison_regions:[]});setEditing(undefined);}}>再改一次</Button>
         </> : null}
         {writable && ["superseded","rejected"].includes(d.ui_state) ? <Button size="sm" variant="outline" onClick={() => resubmit(d)}>重新提交</Button> : null}

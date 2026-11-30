@@ -1,5 +1,6 @@
 "use client";
 
+import { ReferenceSourceContext } from "./ReferenceSourceContext";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Loader2, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
@@ -110,6 +111,7 @@ import {
 
 type FileDetailPanelProps = {
   file: LibraryFile;
+  referenceSource?: boolean;
   /** Which 资料库 category the file was opened from; 文档知识 is only offered from 我的文件. */
   category?: string;
   onClose: () => void;
@@ -239,6 +241,7 @@ function AdminRow({
 
 export default function FileDetailPanel({
   file,
+  referenceSource = false,
   category,
   onClose,
   inSheet = false,
@@ -300,7 +303,7 @@ export default function FileDetailPanel({
   const [sourceRunNotice, setSourceRunNotice] = useState<string | null>(null);
   // Identity is read once per file and shared by the summary, the admin rows and
   // both drawers, so they can never show different revisions.
-  const identity = useDocumentIdentity(file.file_id, !!file.doc_id, file.original_name);
+  const identity = useDocumentIdentity(file.file_id, !!file.doc_id, file.original_name, referenceSource);
 
   const refsRequest = useRef(0);
   const loadRefs = useCallback(async () => {
@@ -610,7 +613,7 @@ export default function FileDetailPanel({
   async function handleDownload() {
     setActionLoading("download");
     try {
-      await downloadLibraryFile(file.file_id, file.original_name);
+      await downloadLibraryFile(file.file_id, file.original_name, { referenceSource });
     } catch (e) {
       toast.error(getLibraryFileUnavailableMessage(e, "下载失败"));
     } finally {
@@ -799,7 +802,7 @@ export default function FileDetailPanel({
         <span data-testid="file-detail-superseded">
           已被新版替代，默认检索用新版；以前的回答引用仍指向这份原文。
           {identityView.replacement_file_id ? (
-            <a className="ml-1 text-primary underline" href={`/library?file_id=${encodeURIComponent(identityView.replacement_file_id)}`}>查看新版</a>
+            <a className="ml-1 text-primary underline" href={`/library?file_id=${encodeURIComponent(identityView.replacement_file_id)}${referenceSource ? "&reference_source=1" : ""}`}>查看新版</a>
           ) : null}
         </span>
       ),
@@ -867,6 +870,7 @@ export default function FileDetailPanel({
   const canDelete = canWriteFile && file.lifecycle_status !== "deleted";
 
   return (
+    <ReferenceSourceContext.Provider value={referenceSource}>
     <div className="file-detail-panel">
       {/* ── 1. 头部 ─────────────────────────────────────────────────── */}
       <div className={cn("file-detail-header", inSheet && "pr-8")}>
@@ -906,7 +910,7 @@ export default function FileDetailPanel({
               >
                 下载原文件
               </DropdownMenuItem>
-              {showDocumentKnowledge ? (
+              {showDocumentKnowledge && !referenceSource ? (
                 refsError ? null : loadingRefs || !knowledgeAction ? (
                   <DropdownMenuItem disabled>正在确认整理状态…</DropdownMenuItem>
                 ) : knowledgeReady ? (
@@ -1092,7 +1096,7 @@ export default function FileDetailPanel({
 
       {/* ── 4. 整理成果：只在真的整理过时出现 ─────────────────────────── */}
       {organizationLabel ? (
-        organizationAction ? (
+        organizationAction && !referenceSource ? (
           <button
             type="button"
             className="flex w-full items-center justify-between rounded-md border border-faint px-3 py-2 text-left text-xs hover:bg-surface-subtle"
@@ -1317,6 +1321,7 @@ export default function FileDetailPanel({
         open={previewPage !== null}
         onOpenChange={open => { if (!open) setPreviewPage(null); }}
         file={file}
+        referenceSource={referenceSource}
         libraryMode
         initialPage={previewPage ?? undefined}
         returnFocusTo={previewTrigger}
@@ -1330,6 +1335,7 @@ export default function FileDetailPanel({
         open={indexDiagnosticsOpen}
         onOpenChange={setIndexDiagnosticsOpen}
         docId={file.doc_id}
+        referenceSource={referenceSource}
       />
       <DocumentParsedContentDrawer
         open={parsedContentOpen}
@@ -1382,5 +1388,6 @@ export default function FileDetailPanel({
         </>
       ) : null}
     </div>
+    </ReferenceSourceContext.Provider>
   );
 }
