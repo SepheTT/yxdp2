@@ -565,7 +565,13 @@ def from_preview(preview):
             and (item.get('result_completion') or {}).get('state') == 'complete' for item in items)
         # The report's own items carry raw completion fields; readers get the plain-language causes.
         from app.services.skill_result_view_service import reader_explanations
-        return dict(kind=materials.RECORDS, report=reader_explanations(report), complete=complete)
+        reader_report = reader_explanations(report)
+        for item in reader_report['items']:
+            item['issues'] = [
+                {**issue, 'trigger': ''} if re.fullmatch(r'f[0-9]+', (issue.get('trigger') or '').strip(), re.IGNORECASE)
+                else issue for issue in item.get('issues', [])
+            ]
+        return dict(kind=materials.RECORDS, report=reader_report, complete=complete)
     return None
 
 

@@ -347,15 +347,20 @@ class SavedRunStatusPg(TestCase):
         self.conn.execute('UPDATE general_runs SET parent_run_id=%s WHERE run_id=%s', (run_id, child))
         preview = _project_saved_version_preview(self.conn, run_id, user_id=self.actor['user_id'], is_admin=False)
         self.assertIsNone(preview['model_usage'])
-        for audited, kind, prompt, completion in ((run_id, 'general_run', 100, 10), (child, 'general_run', 200, 20),
-                                                  (run_id, 'sandbox', 900, 99)):
+        for audited, kind, task, prompt, completion in (
+            (run_id, 'general_run', 'synthetic', 100, 10),
+            (child, 'general_run', 'synthetic', 200, 20),
+            (run_id, 'unknown', 'generate_report', 300, 30),
+            (run_id, 'unknown', 'synthetic', 900, 99),
+            (run_id, 'sandbox', 'synthetic', 900, 99),
+        ):
             self.conn.execute("""INSERT INTO llm_call_audit(audit_call_id, logical_call_id, source_kind, source_id, run_id,
                 task_name, capability, provider_id, provider_name, api_base_fingerprint, model_id, model_alias,
                 model_name, config_version, prompt_tokens, completion_tokens)
-                VALUES (%s,%s,%s,%s,%s,'synthetic','chat','p','p','f','m','m','m',1,%s,%s)""",
-                (uuid4().hex, uuid4().hex, kind, audited, audited, prompt, completion))
+                VALUES (%s,%s,%s,%s,%s,%s,'chat','p','p','f','m','m','m',1,%s,%s)""",
+                (uuid4().hex, uuid4().hex, kind, audited, audited, task, prompt, completion))
         preview = _project_saved_version_preview(self.conn, run_id, user_id=self.actor['user_id'], is_admin=False)
-        self.assertEqual(preview['model_usage'], {'calls': 2, 'tokens': 330})
+        self.assertEqual(preview['model_usage'], {'calls': 3, 'tokens': 660})
 
     def bind_record(self, run_id, owner, *, encounter_id=None, version_id=None):
         encounter_id, version_id = encounter_id or uuid4().hex, version_id or uuid4().hex

@@ -187,6 +187,14 @@ mock("@/lib/api", {
   startAuthoringWorkspaceRun: async (_: string, request: any) => {
     requests.push(request);
     const prior = saved.workspace.current;
+    if (saved.workspace.adapter_view?.kind === "encounter_batch") {
+      if (request.purpose === "material") throw new TestApiRequestError("unchanged", "workspace_material_unchanged");
+      const attempt = { run_id: "batch-repeat", version_id: request.base_version_id, request_key: request.request_key,
+        base_run_id: request.base_run_id, purpose: request.purpose, status: "success" };
+      saved = { ...saved, workspace: { ...saved.workspace, attempts: [attempt, ...saved.workspace.attempts] } };
+      packetResults[attempt.run_id] = packetResults[request.base_run_id];
+      return new Response(null, { headers: { "X-Run-Id": attempt.run_id } });
+    }
     if (request.purpose === "revision" && interruptRevision) {
       interruptRevision = false;
       const reservation = {run_id: "run-v2", version_id: "v2", request_key: request.request_key,
@@ -854,7 +862,7 @@ test("走查 F3/F4/E5：位置下拉不露出处标记，自填改法可从工�
     await waitFor(() => screen.getByText("报告正文 run-v1"));
     const options = Array.from(screen.getByLabelText(/指出位置/).querySelectorAll("option")).map((node: any) => node.textContent);
     assert.deepEqual(options, ["整份报告或漏写内容", "合成结论一句。"]);
-    await waitFor(() => screen.getByText("本次试跑约用 6.4 万字的模型额度。"));
+    await waitFor(() => screen.getByText("本次试跑的模型用量约为 6.4 万 tokens。"));
     assert.equal(screen.queryByText(/原始返回|技术详情/), null);
     const picker = screen.getByLabelText("从工作说明里选一句");
     assert.deepEqual(Array.from(picker.querySelectorAll("option")).map((node: any) => node.value), ["", "合成要求。"]);
@@ -862,6 +870,36 @@ test("走查 F3/F4/E5：位置下拉不露出处标记，自填改法可从工�
     assert.equal(screen.getByLabelText("我想改的原句").value, "合成要求。");
     assert.equal(screen.getByLabelText("我想改成").value, "合成要求。");
   } finally { previewUsage = undefined; }
+});
+
+test("病历批量试跑汇总逐份列出交付，且可以显式用原材料再跑", async () => {
+  const current = {run_id: "batch-run", version_id: "batch-version"};
+  const ref = {adapter_key: "fixed-workflow", material_id: "selection", material_revision: "scope"};
+  saved = {...base(), workspace: {...base().workspace, adapter_key: "fixed-workflow",
+    adapter_view: {kind: "encounter_batch", requirements: {skill_id: "step", version_id: "step-version"}},
+    materials: {primary: ref}, current, attempts: [{...current, request_key: "first", status: "success", active: true}]}};
+  packetResults[current.run_id] = {kind: "encounter_batch", complete: false, report: {
+    counts: {total: 2, success: 1, not_applicable: 0, partial: 0}, items: [
+      {item_index: 0, status: "not_completed", safe_reason: "试跑用量已用完", issue_count: null, issues: []},
+      {item_index: 1, status: "success", issue_count: 1, blocked_issue_count: 0, issues: [
+        {issue_id: "i1", problem: "合成问题", trigger: "", reasoning: "合成核对理由", recommendation: "合成建议",
+          record_evidence_status: "verified", basis_status: "verified"}]},
+    ],
+  }};
+  const {container} = render(<NewAuthoringWorkspace initial={saved} />);
+  const summary = await screen.findByRole("table", {name: "试跑汇总"});
+  assert.match(summary.textContent, /第 1 份.*试跑用量已用完.*第 2 份.*结果已生成/u);
+  assert.equal(within(summary).getAllByRole("row").length, 3);
+  assert.match(container.textContent, /核对理由：合成核对理由/);
+  assert.doesNotMatch(container.textContent, /触发条件：|推理链路|已阻断|需人工确认药物类别/);
+  fireEvent.click(button("换一份试用资料"));
+  fireEvent.click(button("开始试跑"));
+  await screen.findByText(/试用资料没有变化/);
+  fireEvent.click(button("用同一批再跑一次"));
+  await waitFor(() => assert.equal(requests.at(-1)?.purpose, "repeat"));
+  assert.equal(requests.at(-1)?.base_run_id, current.run_id);
+  assert.equal(requests.at(-1)?.base_version_id, current.version_id);
+  await waitFor(() => assert.equal(previewReads.at(-1), "batch-repeat"));
 });
 
 test("走查 D1/C5：先从资料库选表格，再从表头勾选每项要看的列；缺列时指明是哪一项", async () => {

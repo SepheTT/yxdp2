@@ -5,7 +5,7 @@ import { AuthorResult } from "@/components/result-view/AuthorResult";
 import { LibraryMaterialPicker } from "@/components/skill-editor/LibraryMaterialPicker";
 import { DocumentSectionResult } from "@/components/skill-run/DocumentSectionResult";
 import { RecordItemReport } from "@/components/skill-run/BatchCheckSummary";
-import type { BatchSummary } from "@/components/skill-run/batch-check-types";
+import type { BatchItem, BatchSummary } from "@/components/skill-run/batch-check-types";
 import { RecordPicker, type SelectedRecord } from "@/components/skill-run/RecordPicker";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -236,6 +236,12 @@ type ResultPacket = { kind: "encounter_batch"; report: BatchSummary; complete: b
   | { kind: "document_parts"; report: unknown; complete: boolean }
   | { kind: "step_chain"; report: unknown; complete: boolean };
 
+function trialItemStatus(item: BatchItem) {
+  const labels = {success: "结果已生成", not_applicable: "已完成，无适用项", partial: "部分完成",
+    not_completed: "未完成", failed: "未完成", not_run: "尚未处理"};
+  return item.safe_reason || item.result_completion?.label || labels[item.status];
+}
+
 function Result({ preview }: { preview: SavedVersionPreviewDetail }) {
   const [error, setError] = useState("");
   const packet = (preview as unknown as { workspace_result?: ResultPacket }).workspace_result;
@@ -254,9 +260,22 @@ function Result({ preview }: { preview: SavedVersionPreviewDetail }) {
     {packet.kind === "document_parts" ? <DocumentSectionResult value={packet.report} /> : <>
       <p>已选 {packet.report.counts.total} 份，完整 {packet.report.counts.success + packet.report.counts.not_applicable} 份，
         部分完成 {packet.report.counts.partial} 份，未完成 {packet.report.counts.total - packet.report.counts.success - packet.report.counts.not_applicable - packet.report.counts.partial} 份。</p>
+      <table className="w-full text-left text-sm">
+        <caption className="mb-2 text-left font-medium">试跑汇总</caption>
+        <thead className="border-b"><tr>
+          <th scope="col" className="p-2">材料</th><th scope="col" className="p-2">完成情况</th>
+          <th scope="col" className="p-2">发现的问题数</th>
+        </tr></thead>
+        <tbody>{packet.report.items.map(item => <tr key={item.item_index} className="border-b">
+          <th scope="row" className="p-2 font-normal">第 {item.item_index + 1} 份</th>
+          <td className="p-2">{trialItemStatus(item)}{item.reused && " · 沿用上次结果"}</td>
+          <td className="p-2">{item.issue_count ?? "未能统计"}</td>
+        </tr>)}</tbody>
+      </table>
+      <p className="text-sm text-muted-foreground">汇总报告在发布后正式运行的批次结果中生成。</p>
       {packet.report.items.map(item => <details key={item.item_index} className="rounded-md border p-3">
-        <summary className="cursor-pointer">第 {item.item_index + 1} 份 · {item.result_completion?.label || item.safe_reason || "查看检查结果"}{item.reused && " · 沿用上次结果"}</summary>
-        <RecordItemReport item={item} />
+        <summary className="cursor-pointer">查看第 {item.item_index + 1} 份明细</summary>
+        <RecordItemReport item={item} workspaceTrial />
       </details>)}
     </>}
     <div className="flex gap-2">
