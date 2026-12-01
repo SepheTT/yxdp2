@@ -73,9 +73,9 @@ for (const [buttonName, extension] of [['下载汇总 Word', 'docx'], ['导出�
     render(<BatchReportCard runId="r" runStatus="success" />);
     const download = await screen.findByRole('button', { name: buttonName });
     state = { report_kind: 'blueprint', status: 'failed', can_generate: true, failure_code: 'batch_report_stale',
-      reason: '批量结果有更新，请重新生成汇总报告', docx_path: null, xlsx_path: null };
+      reason: '报告内容规则已更新，请重新生成', docx_path: null, xlsx_path: null };
     fireEvent.click(download);
-    await screen.findByText('批量结果有更新，请重新生成汇总报告');
+    await screen.findByText('报告内容规则已更新，请重新生成');
     assert.deepEqual(downloads, []);
     assert.equal(screen.queryByRole('button', { name: '下载汇总 Word' }), null);
     assert.equal(screen.queryByRole('button', { name: '导出全部明细 Excel' }), null);
@@ -88,6 +88,15 @@ for (const [buttonName, extension] of [['下载汇总 Word', 'docx'], ['导出�
     await waitFor(() => assert.deepEqual(downloads.map(d => d[1]), [`exports/batch-new.${extension}`]));
   });
 }
+test('a read-only reader gets the same report update notice without a regeneration button', async () => {
+  state = { report_kind: 'blueprint', status: 'failed', can_generate: false, failure_code: 'batch_report_stale',
+    reason: '报告内容规则已更新，请重新生成' };
+  render(<BatchReportCard runId="r" runStatus="success" />);
+  assert.equal((await screen.findByRole('alert')).textContent, '报告内容规则已更新，请重新生成');
+  assert.equal(screen.queryByRole('button', { name: '重新生成汇总报告' }), null);
+  assert.equal(screen.queryByRole('button', { name: '下载汇总 Word' }), null);
+  assert.equal(screen.queryByRole('button', { name: '导出全部明细 Excel' }), null);
+});
 test('a newly launched batch waits for preparation instead of showing a report error',async()=>{
   notPrepared=true;
   render(<BatchReportCard runId="r" runStatus="running"/>);

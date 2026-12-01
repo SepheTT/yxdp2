@@ -104,12 +104,15 @@ class BlueprintBatchTest(unittest.TestCase):
                                 catalogue_type_mismatch=False, unrecognised_document=False) for i in (1, 2)]
         catalogue = dict(expected_page_count=2, pages=catalogue_pages, sources={'order': dict(
             status='not_found_in_catalogue', completeness='absence_not_verified_by_catalogue_alone', returned_items=0)})
-        risky = dict(catalogue, pages=[catalogue_pages[0], dict(catalogue_pages[1], scan_risk=True)])
+        present = dict(catalogue, sources={'order': dict(status='partial', expected_pages=[1])})
+        risky = dict(present, pages=[catalogue_pages[0], dict(catalogue_pages[1], scan_risk=True)])
+        notes = [dict(text='在整份病历范围内，未检索到“合成词”的记录。')]
         reports = [dict(base, issues=[published, manual], material_coverage=dict(question_scoped=True)),
-                   dict(base, issues=[], material_coverage=complete,
-                        summary_notes=[dict(text='在整份病历范围内，未检索到“合成词”的记录。')]),
-                   dict(base, issues=[], material_coverage=with_catalogue),
-                   dict(base, issues=[], analysis_completion='partial', material_coverage=with_catalogue)]
+                   dict(base, issues=[], material_coverage=with_catalogue, summary_notes=notes),
+                   dict(base, issues=[], material_coverage=with_catalogue, summary_notes=notes),
+                   dict(base, issues=[], material_coverage=dict(with_catalogue, delivered_count=1, pending_count=1),
+                        summary_notes=notes),
+                   dict(base, issues=[], material_coverage=with_catalogue, summary_notes=notes)]
         items = [dict(item_index=i, child_run_id=f'run-{i}', profile='encounter_batch_v1', status='success',
                       encounter_id='record', version_id='source') for i in range(len(reports))]
         rows = [dict(item_index=i, child_run_id=item['child_run_id'], state='legacy', display='已完成')
@@ -129,10 +132,9 @@ class BlueprintBatchTest(unittest.TestCase):
                 patch('app.services.patient_record_run_context.start_run_context',
                       return_value=(dict(encounter_id='record', version_id='source', parse_run_id='parse'), {}, {})), \
                 patch('app.services.patient_record_medication_tool.load_list',
-                      side_effect=[dict(coverage=catalogue), dict(coverage=risky)]) as load_catalogue:
+                      side_effect=[dict(coverage=c) for c in (present, catalogue, present, risky)]) as load_catalogue:
             frozen = batch._other_snapshot(None, {'run_id': 'batch'}, 'encounter_batch_v1', {},
                 {'result_contract': {'kind': 'patient_record_report'}}, {}, user_id='user', role='member', lock_children=False)
-        self.assertEqual(load_catalogue.call_count, 2)
         self.assertEqual([e['status'] for e in frozen.members[0]['entries']], ['issue', 'manual_required'])
         self.assertTrue(frozen.summary.aspects)
         self.assertTrue(frozen.members[0]['unknown'])
@@ -141,8 +143,15 @@ class BlueprintBatchTest(unittest.TestCase):
         self.assertIn('未检索到“合成词”的记录', frozen.summary.objects[1][-1])
         self.assertIn('缺少所需资料', frozen.summary.objects[2][-1])
         self.assertEqual(frozen.members[2]['state'], 'manual')
-        self.assertNotIn('缺少所需资料', frozen.summary.objects[3][-1])
-        self.assertEqual(frozen.members[3]['state'], 'not_finished')
+        with self.subTest('zero hits with incomplete delivery'):
+            self.assertIn('部分所需原文未交付', frozen.summary.objects[3][-1])
+            self.assertNotIn('未检索到', frozen.summary.objects[3][-1])
+            self.assertEqual(frozen.members[3]['state'], 'not_finished')
+        with self.subTest('zero hits with unknown catalogue'):
+            self.assertNotIn('未检索到', frozen.summary.objects[4][-1])
+            self.assertNotIn('缺少所需资料', frozen.summary.objects[4][-1])
+            self.assertEqual(frozen.members[4]['state'], 'manual')
+        self.assertEqual(load_catalogue.call_count, 4)
         self.assertIn('合成问题', str(batch.render(default_blueprint(), frozen)))
 
     def test_legacy_record_catalogue_gap_requires_review_without_whole_search_receipt(self):

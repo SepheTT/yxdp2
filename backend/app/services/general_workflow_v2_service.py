@@ -3617,8 +3617,19 @@ def match_workflow_v2_proof_runs(
         required_grouping = table_grouping(current_version)
         required_execution = table_execution_settings(current_version)
         material = binding.declaration(current_version) or {}
+        effective_blueprint = blueprint
+        if table_batch and effective_blueprint is None:
+            from app.services.skill_result_view_service import FROZEN_CHILD
+            from app.services.user_table_review import PROFILE
+
+            skills = (workflow_definition.get('frozen_dependencies') or {}).get('skills') or {}
+            child = skills.get(FROZEN_CHILD[PROFILE]) or {}
+            if child_version_id := child.get('skill_version_id'):
+                child_version = fetch_one(conn, 'SELECT output_schema_json FROM skill_versions WHERE skill_version_id=%s',
+                                          (child_version_id,)) or {}
+                effective_blueprint = from_version(child_version)
         requires_review = (table_batch and material.get('kind') == 'table_batch'
-                           or required_blueprint is not None and not managed_batch)
+                           or effective_blueprint is not None and not managed_batch)
     matched_runs: list[str] = []
     matched_details: list[dict[str, Any]] = []
     covered_write_nodes: set[str] = set()

@@ -650,6 +650,40 @@ class BatchReportTests(unittest.TestCase):
                     resolve_accessible_artifact_path(conn, run_id=self.parent, artifact_path=path,
                                                      user_id=self.owner, role='member')
 
+    def test_snapshot_excel_includes_live_reviews_for_table_items(self):
+        from openpyxl import load_workbook
+        from app.api.v1 import chat
+        from app.services import result_item_review_service as reviews
+
+        obj, _ = self.table_check_report()
+        self.update("""UPDATE general_runs SET inputs_json=
+            jsonb_set(inputs_json::jsonb, '{_table_review,item_count}', '1')::text WHERE run_id=%s""", (self.parent,))
+        self.insert_check_items('user_table_review/v1', 0, obj=obj)
+        saved = dict(result=dict(verdict='需人工', findings=[
+            dict(check_label='合成检查', verdict='需人工', reason='合成缺口')]))
+        self.update("""UPDATE workflow_v2_iteration_items SET result_json=%s,status='success'
+            WHERE parent_run_id=%s AND item_index=0""", (json.dumps(saved), self.parent))
+        report = self.finish_check_items()
+        with get_conn() as conn:
+            review = reviews.read(conn, self.parent, user_id=self.owner, role='member', item_index=0)['items'][0]
+            reviews.save(conn, self.parent, user_id=self.owner, role='member', item_index=0,
+                         item_key=review['item_key'], item_hash=review['item_hash'],
+                         expected_revision=0, status='resolved', note='合成逐项复核')
+            conn.commit()
+        client = self.batch_report_client()
+        client.app.include_router(chat.router)
+        url = f'/chat/artifacts/{self.parent}/{report["xlsx_path"]}'
+        with patch.object(chat, 'get_conn', get_conn):
+            response = client.get(url)
+            self.assertEqual(response.status_code, 200, response.text[:150] if response.status_code != 200 else '')
+            workbook = load_workbook(BytesIO(response.content))
+            self.addCleanup(workbook.close)
+            self.assertIn('复核处理', workbook.sheetnames)
+            self.assertEqual(workbook['复核处理']['D2'].value, '已处理')
+            self.assertEqual(workbook['复核处理']['E2'].value, '合成逐项复核')
+            with patch('app.services.table_review_service.read_access', return_value=(True, 'revoked')):
+                self.assertEqual(client.get(url).status_code, 404)
+
     def test_saved_report_only_offers_confirmation_to_its_owner_with_write_access(self):
         self.finish_check_items()
         self.assertTrue(self.get()['can_confirm'])
@@ -1246,6 +1280,37 @@ class BatchReportTests(unittest.TestCase):
         self.assertIn('完整内容见明细 Excel', word_text(doc))
         self.assertEqual([row[0] for row in list(book['发现的问题'].values)[1:]], ['第 1 份', '第 2 份'])
 
+    def test_pr2_snapshot_fingerprint_mismatch_has_same_notice_for_owner_and_reader(self):
+        from app.schemas.report_blueprint import blueprint_hash
+        from app.services.report_blueprint_batch import _digest, cells_hash
+
+        profile = self.set_check_items_version()
+        obj, report = self.table_check_report()
+        self.insert_check_items(profile, 0, obj=obj, report=report)
+        saved = self.finish_check_items()
+        with get_conn() as conn:
+            parent, schema, profile = reports._parent(conn, self.parent, user_id=self.owner, role='member')
+            blueprint, snapshot, current_digest = reports._blueprint_snapshot(
+                conn, parent, schema, profile, user_id=self.owner, role='member')
+        pr2_snapshot = _digest([snapshot.summary.snapshot_hash, snapshot.members, snapshot.fields, snapshot.checks,
+                                snapshot.writing, snapshot.base_excel and cells_hash(snapshot.base_excel)])
+        pr2_digest = _digest((3, blueprint_hash(blueprint), pr2_snapshot))
+        self.assertNotEqual(pr2_digest, current_digest)
+        self.update('UPDATE batch_reports SET snapshot_hash=%s WHERE parent_run_id=%s', (pr2_digest, self.parent))
+        for role in ('member', 'viewer'):
+            with self.subTest(role=role), get_conn() as conn:
+                stale = reports.get_report(conn, self.parent, user_id=self.owner, role=role)
+                self.assertEqual(stale['reason'], '报告内容规则已更新，请重新生成')
+                self.assertEqual(stale['failure_code'], 'batch_report_stale')
+                self.assertIsNone(stale['docx_path'])
+                self.assertIsNone(stale['xlsx_path'])
+                self.assertFalse(stale['can_confirm'])
+                self.assertEqual(stale['can_generate'], role == 'member')
+        with get_conn() as conn:
+            with self.assertRaisesRegex(ValueError, 'ARTIFACT_ACCESS_DENIED'):
+                resolve_accessible_artifact_path(conn, run_id=self.parent, artifact_path=saved['xlsx_path'],
+                                                 user_id=self.owner, role='member')
+
     def test_check_items_stale_get_hides_paths_and_regeneration_restores_them(self):
         profile = self.set_check_items_version()
         excerpt = '合成测试中曾被引用的原句'
@@ -1271,7 +1336,7 @@ class BatchReportTests(unittest.TestCase):
         stale = response.json()['data']
         self.assertEqual(stale['status'], 'failed')
         self.assertEqual(stale['failure_code'], 'batch_report_stale')
-        self.assertEqual(stale['reason'], '批量结果有更新，请重新生成汇总报告')
+        self.assertEqual(stale['reason'], '报告内容规则已更新，请重新生成')
         self.assertIsNone(stale['docx_path'])
         self.assertIsNone(stale['xlsx_path'])
         self.assertFalse(stale['confirmed'])

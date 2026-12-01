@@ -69,7 +69,7 @@ def blueprint_download_access(conn, run_id, path, *, user_id, role):
 
 
 def download_scope_reviews(conn, run_id, filename, path, *, user_id, role):
-    """Overlay current reviews for children verified against the downloaded snapshot."""
+    """Overlay current reviews for objects verified against the downloaded snapshot."""
     _, schema, profile = _parent(conn, run_id, user_id=user_id, role=role)
     parent = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR SHARE', (run_id,))
     report = fetch_one(conn, 'SELECT * FROM batch_reports WHERE parent_run_id=%s FOR SHARE', (run_id,))
@@ -77,12 +77,19 @@ def download_scope_reviews(conn, run_id, filename, path, *, user_id, role):
             or not _report_terminal(parent) or _request_precedes_end(report, parent)):
         return None
     contract = schema.get('result_contract') or {}
-    if contract.get('schema_version') != 'check_items/v1':
+    ledger = contract.get('schema_version') == 'check_items/v1'
+    blueprint_export = filename.startswith('exports/batch-blueprint-')
+    include_item_reviews = blueprint_export and path.suffix == '.xlsx'
+    if not ledger and not (include_item_reviews and profile == 'user_table_review/v1'):
         return None
-    if filename.startswith('exports/batch-blueprint-'):
+    verified_table_items = set()
+    if blueprint_export:
         _, snapshot, digest = _blueprint_snapshot(conn, parent, schema, profile, user_id=user_id, role=role,
                                                   lock_children=True)
         summary = snapshot.summary
+        if not ledger:
+            # Legacy table findings are stored on their verified iteration rows.
+            verified_table_items = {member['id'] for member in snapshot.members}
     else:
         # Historical packages used the ledger digest without the outline.
         from app.services.check_items_batch_report import read_summary
@@ -94,11 +101,14 @@ def download_scope_reviews(conn, run_id, filename, path, *, user_id, role):
         digest = summary.snapshot_hash
     if report['snapshot_hash'] != digest or report['row_count'] != len(summary.objects):
         return None
-    verified_children = {version[0] for version in summary.child_versions if len(version) == 5 and version[4]}
-    if not verified_children:
+    verified_children = {version[0] for version in summary.child_versions if len(version) == 5 and version[4]} if ledger else set()
+    if not verified_children and not verified_table_items:
         return None
 
-    from app.services.result_item_review_service import batch_scope_export
+    from app.services.result_item_review_service import batch_scope_export, batch_snapshot_reviews
+    if include_item_reviews:
+        return batch_snapshot_reviews(conn, run_id, path, user_id=user_id, role=role,
+                                      verified_children=verified_children, verified_table_items=verified_table_items)
     return batch_scope_export(conn, run_id, path, user_id=user_id, role=role, verified_children=verified_children)
 
 
@@ -245,7 +255,7 @@ def get_report(conn, run_id, *, user_id, role):
     report = fetch_one(conn, 'SELECT * FROM batch_reports WHERE parent_run_id=%s', (run_id,))
     if report and report['status'] == 'done':
         if not _matching_blueprint(conn, row, schema, profile, report, user_id=user_id, role=role):
-            report = dict(status='failed', reason=STALE_REPORT, failure_code='batch_report_stale')
+            report = dict(status='failed', reason='报告内容规则已更新，请重新生成', failure_code='batch_report_stale')
     elif report and (not _report_terminal(row) or report['status'] == 'not_supported' or _request_precedes_end(report, row)):
         report = None
     # A deployment missed the terminal hook. Do not enqueue from GET; let the user regenerate.

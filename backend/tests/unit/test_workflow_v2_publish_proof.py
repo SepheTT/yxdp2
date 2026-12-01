@@ -215,6 +215,39 @@ class TestTableBatchFollowProof(unittest.TestCase):
                 self.assertIsNone(table_batch_follow_publish_source(MagicMock(), skill_id='batch',
                     version_id='batch-new', workflow_definition=self.new, single_version_id='single-new'))
 
+    def test_inherited_outline_rejected_for_follow_also_needs_manual_publish_confirmation(self):
+        from app.schemas.report_blueprint import default_blueprint
+        from app.services.general_workflow_v2_service import assert_workflow_v2_publish_proof
+
+        blueprint = default_blueprint().model_dump(mode='json')
+        blueprint['batch']['parts'] = [dict(kind='text', id='intro', title='说明', text='新的批量汇总')]
+        self.new['frozen_dependencies']['skills'] = {
+            'judge': dict(skill_id='single', skill_version_id='single-new')}
+        child = dict(is_published=True, output_schema_json=dict(report_blueprint=blueprint))
+        run = _run_row(_proof(self.new))
+
+        def one(conn, sql, params):
+            if 'is_published=1' in sql:
+                return self.published
+            if 'FROM users' in sql:
+                return dict(role='member')
+            return child if 'single-new' in params else {}
+
+        args = dict(skill_id='batch', version_id='batch-new', workflow_definition=self.new, owner_user_id='owner')
+        with patch(f'{_SERVICE}.fetch_one', side_effect=one), \
+             patch(f'{_SERVICE}.fetch_all', return_value=[run]), \
+             patch(f'{_SERVICE}.resolve_workflow_v2_model', return_value=(None, {'used': False})), \
+             patch(f'{_SERVICE}.executed_workflow_skill_nodes', return_value={}), \
+             patch('app.services.managed_external_operation_executor.executed_workflow_write_nodes', return_value={}), \
+             patch('app.services.batch_report_service.report_matches', return_value=False) as reviewed:
+            with self.assertRaisesRegex(ValueError, 'workflow_v2_proof_required'):
+                assert_workflow_v2_publish_proof(MagicMock(), **args, table_batch_follow_single_version_id='single-new')
+            with self.assertRaisesRegex(ValueError, 'workflow_v2_proof_required'):
+                assert_workflow_v2_publish_proof(MagicMock(), **args)
+            reviewed.assert_called_once()
+            reviewed.return_value = True
+            assert_workflow_v2_publish_proof(MagicMock(), **args)
+
     def test_other_execution_changes_cannot_follow(self):
         original = deepcopy(self.new)
         for change in ('prompt', 'concurrency', 'skill', 'unqualified'):

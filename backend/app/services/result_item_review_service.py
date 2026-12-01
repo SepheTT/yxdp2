@@ -355,6 +355,20 @@ def with_export_reviews(data, conn, run_id, *, user_id, role, rows=None):
     return finish_workbook(book)
 
 
+def batch_snapshot_reviews(conn, run_id, path, *, user_id, role, verified_children, verified_table_items):
+    """Overlay live item and scope reviews on a verified batch spreadsheet."""
+    from app.services.skill_result_view_service import batch_rows
+
+    rows, _ = batch_rows(conn, run_id, user_id=user_id, role=role)
+    reviewed_rows = [row for row in rows
+                     if (row.get('review_total') or row.get('scope_reviews'))
+                     and (row.get('child_run_id') in verified_children
+                          or (row.get('review_scope') == 'table_item' and row.get('execution_status') == 'success'
+                              and row['item_index'] in verified_table_items))]
+    return with_export_reviews(path.read_bytes(), conn, run_id, user_id=user_id, role=role,
+                               rows=reviewed_rows) if reviewed_rows else None
+
+
 def batch_scope_export(conn, run_id, path, *, user_id, role, verified_children):
     """Overlay live scope reviews for children verified against this batch snapshot."""
     from io import BytesIO
