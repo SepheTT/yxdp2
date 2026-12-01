@@ -454,6 +454,29 @@ def cap_run_tokens(budget, cap):
     return {**budget, 'C': min(budget['C'], cap), 'C_cap': cap, 'cumulative_usage': 'total_tokens'}
 
 
+def run_cap_total(total, options):
+    """``min(total, caller cap)`` for a pool total frozen outside ``cap_run_tokens``.
+
+    The cap is the run's own ``RUN_TOKEN_CAP_OPTION``; without one the total is
+    returned unchanged.
+    """
+    cap = (options or {}).get(RUN_TOKEN_CAP_OPTION) if isinstance(options, dict) else None
+    return min(total, cap) if type(cap) is int and cap > 0 else total
+
+
+def cap_workflow_limits(limits, cap):
+    """Bound a whole workflow run, and every step it freezes, by the caller cap.
+
+    Steps then count input+output against their own pool or the parent pool
+    (whichever ``reserve_pool`` selects), which is itself at most the cap.
+    No cap leaves the frozen workflow limits unchanged.
+    """
+    if type(cap) is not int or cap <= 0 or not isinstance(limits, dict):
+        return limits
+    return {**limits, 'C': min(limits['C'], cap), 'C_cap': cap,
+        'skills': {key: cap_run_tokens(value, cap) for key, value in (limits.get('skills') or {}).items()}}
+
+
 def record_text_chars(conn, parse_run_id):
     """Text size of one bound record parse; None when its content units are unavailable."""
     from app.core.database import fetch_one
@@ -939,6 +962,10 @@ def freeze_packet_pool(conn, run_id, runtime):
     options = loads_json(row['options_json'], {})
     pool = options.setdefault('_runtime_input_pool', {})
     limits = {k:runtime[k] for k in ('total_token_limit', 'stage_token_limit', 'authorized_batch_token_limit') if runtime.get(k) is not None}
+    cap = options.get(RUN_TOKEN_CAP_OPTION)
+    if type(cap) is int and cap > 0:
+        # Caller cap (hospital batch items): one more ceiling on the same input+output pool.
+        limits['run_token_cap'] = cap
     if 'packet_attempts' in pool:
         if pool['packet_limits'] != limits:
             raise ValueError('packet_pool_limits_changed')

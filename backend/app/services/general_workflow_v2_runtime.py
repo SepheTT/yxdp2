@@ -1402,7 +1402,10 @@ def execute_general_workflow_v2(
         runtime_limits = frozen_options.get('_workflow_runtime_limits')
         if runtime_limits is None:
             inherited=(loads_json(limits_parent['skill_version_snapshot_json'],{}).get('_runtime_limits') or {}).get('workflow')
-            runtime_limits={**(inherited or freeze_workflow_limits(conn,definition,manifest)), 'started_at':utc_now_iso()}
+            from app.services.runtime_limits import RUN_TOKEN_CAP_OPTION, cap_workflow_limits
+            # Optional caller cap (hospital batch items); absent, the frozen limits are unchanged.
+            runtime_limits=cap_workflow_limits({**(inherited or freeze_workflow_limits(conn,definition,manifest)),
+                'started_at':utc_now_iso()}, frozen_options.get(RUN_TOKEN_CAP_OPTION))
             execute(conn, 'UPDATE general_runs SET options_json=%s WHERE run_id=%s',
                 (dumps_json({**frozen_options, '_workflow_runtime_limits':runtime_limits}), parent_run_id))
             conn.commit()
@@ -1510,10 +1513,11 @@ def execute_general_workflow_v2(
             execute(conn,'UPDATE general_runs SET options_json=%s WHERE run_id=%s',(dumps_json(live_options),parent_run_id))
             conn.commit()
     if loads_json((limits_parent or {}).get('skill_version_snapshot_json'), {}).get('_runtime_limits_enabled') and not ((user_table_active or document_active)):
-        from app.services.runtime_limits import freeze_pool, children_cumulative
+        from app.services.runtime_limits import freeze_pool, children_cumulative, run_cap_total
         # A fixed record batch already froze one child per record: its pool is
         # their own caps added up, so a heavy record never starves the later ones.
-        pool_c = max(workflow_limits['C'], children_cumulative(conn, parent_run_id)) if batch_marker else workflow_limits['C']
+        pool_c = run_cap_total(max(workflow_limits['C'], children_cumulative(conn, parent_run_id))
+            if batch_marker else workflow_limits['C'], live_options)
         freeze_pool(conn,parent_run_id,dict(schema_version='runtime-limits/v1',
             **workflow_limits['model_capacity'],T=workflow_limits['T'],C=pool_c))
         conn.commit()
