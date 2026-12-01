@@ -25,11 +25,12 @@ class BatchSnapshot:
     checks: dict
     writing: bool = False
     base_excel: bytes | None = None
+    decision: dict | None = None
 
     @property
     def digest(self):
         return _digest([self.summary.snapshot_hash, self.members, self.fields, self.checks,
-                        self.writing, self.base_excel and cells_hash(self.base_excel)])
+                        self.writing, self.base_excel and cells_hash(self.base_excel), self.decision])
 
 
 def cells_hash(data):
@@ -43,7 +44,9 @@ def inputs_for(parent, profile):
     return marker.get('_table_review' if profile == 'user_table_review/v1' else '_batch_check') or {}
 
 
-def check_access(conn, parent, profile, *, user_id, role):
+def check_access(conn, parent, profile, *, user_id, role, redact_unreadable_records=False):
+    from app.services.workspace_material_binding import WORKSPACE_STEP_UNAVAILABLE
+
     if profile == 'user_table_review/v1':
         from app.services.table_review_service import _require_original_table, read_access
         from fastapi import HTTPException
@@ -52,9 +55,16 @@ def check_access(conn, parent, profile, *, user_id, role):
             _require_original_table(conn, inputs_for(parent, profile), user_id=user_id, role=role)
         except (HTTPException, IndexError) as exc:
             raise ResultViewError('access_denied', 403) from exc
+        allowed, error = read_access(conn, parent['run_id'], user_id)
     else:
-        from app.services.batch_check_service import batch_read_access as read_access
-    allowed, error = read_access(conn, parent['run_id'], user_id)
+        from app.services.batch_check_service import batch_read_access
+
+        allowed, error = batch_read_access(conn, parent['run_id'], user_id,
+                                          redact_unreadable_records=redact_unreadable_records)
+    if allowed and error == WORKSPACE_STEP_UNAVAILABLE:
+        raise ResultViewError('result_not_found', 404)
+    if allowed and error == 'BATCH_PREPARATION_INCOMPLETE':
+        raise ResultViewError('batch_report_batch_running', 409)
     if not allowed or error:
         raise ResultViewError('access_denied', 403)
 
@@ -142,9 +152,11 @@ def check_members(conn, summary, marker, contract, requested, *, user_id, role, 
                 objects = (coverage.get('packet_v2') or {}).get('objects') or []
                 objects_by_id = {obj['object_id']: obj for obj in objects or coverage.get('objects') or []}
                 for pos, entry in enumerate(report['items']):
-                    # Cached content can contain references from the owner's wider grant.
-                    if reader_item(entry) is not entry:
-                        raise ResultViewError('access_denied', 403)
+                    # Project for this reader before hashing. A restriction change
+                    # invalidates the saved package without blocking a new safe one.
+                    projected = reader_item(entry)
+                    restricted = projected is not entry
+                    entry = projected
                     status = ledger._item_status(entry, layered)
                     if status == 'out_of_scope' and entry.get('conclusion_code') == 'not_applicable':
                         status = 'not_applicable'
@@ -170,6 +182,8 @@ def check_members(conn, summary, marker, contract, requested, *, user_id, role, 
                         links_only=links_only,
                         links=sorted(identities), reason=detail[4], conclusion=detail[3],
                         recommendation=detail[5], name=detail[1], basis=detail[6]))
+                    if restricted:
+                        entries[-1]['reference_restricted'] = True
                 unknown |= not coverage.get('object_ids') and not entries
             elif table and checks and not unknown:
                 entries = [dict(id=pos, check=check, status='not_checked', row=frozen.get('item_key'))
@@ -206,17 +220,19 @@ def _verify_manifest(conn, parent, profile, marker, *, lock_children):
     return items, revisions
 
 
-def _other_snapshot(conn, parent, profile, marker, schema, requested, *, user_id, role, lock_children):
+def _other_snapshot(conn, parent, profile, marker, schema, requested, *, user_id, role, lock_children, coverage_notes=None):
     from app.services import report_blueprint_legacy_record as legacy_record
     from app.services.check_items_contract import LABELS
-    from app.services.skill_result_view_service import author_rows_xlsx, batch_rows, row_bucket
+    from app.services.check_result_completion import writing_table_gap_notice
+    from app.services.skill_result_view_service import attention_explanation, author_rows_xlsx, batch_rows, row_bucket
 
     items, revisions = _verify_manifest(conn, parent, profile, marker, lock_children=lock_children)
     rows, shape = batch_rows(conn, parent['run_id'], user_id=user_id, role=role, reader=True)
     if len(rows) != len(items):
         raise ResultViewError('batch_report_ledger_invalid', 409)
+    decision = any(row.get('decision') or row.get('decision_batch') for row in rows)
     writing = bool(rows) and all(row.get('result_kind') == 'writing' for row in rows)
-    legacy = (profile == 'encounter_batch_v1' and not writing
+    legacy = (profile == 'encounter_batch_v1' and not writing and not decision
               and (schema.get('result_contract') or {}).get('kind') == 'patient_record_report')
     ids = [row['child_run_id'] for row in rows if legacy and row.get('child_run_id') and not row.get('result_unverified')]
     sql = """SELECT gr.run_id, gr.status, gr.output_object_json, gr.trace_json, gr.agent_trace_json, gr.output,
@@ -239,13 +255,18 @@ def _other_snapshot(conn, parent, profile, marker, schema, requested, *, user_id
         label = f"第 {row['item_index'] + 1} 份"
         reasons = row.get('reasons') or []
         display = row.get('display') or '未完成'
-        if writing and row.get('summary'):
+        explanation = (writing_table_gap_notice(completion.get('reading') or {}) if writing
+                       else attention_explanation(row.get('view') or {}))
+        if explanation:
+            reasons = [explanation, *reasons]
+        elif writing and row.get('summary'):
             reasons = [row['summary'], *reasons]
         sources = {}
         entries, unknown = [], not writing
         if legacy:
             child = children.get(row.get('child_run_id'))
-            projected = legacy_record.project(conn, item, child) if child and child['status'] == 'success' else None
+            projected = (legacy_record.project(conn, item, child, coverage_notes=coverage_notes)
+                         if child and child['status'] == 'success' else None)
             if projected is not None:
                 entries, unknown, limits, incomplete = projected
                 reasons = [*reasons, *limits]
@@ -277,12 +298,22 @@ def _other_snapshot(conn, parent, profile, marker, schema, requested, *, user_id
         objects.append((label, display, '；'.join(dict.fromkeys(reasons))))
         members.append(dict(id=row['item_index'], sources=sources, entries=entries, unknown=unknown,
                             state=status))
-    base_excel = author_rows_xlsx(schema.get('author_shape') or shape, rows) if schema.get('author_shape') or shape else None
+    projection = None
+    if decision:
+        from app.services.decision_result_presentation import batch_rules, decision_xlsx
+        from app.services.decision_runtime_service import batch_projection
+
+        rules = batch_rules(conn, parent['run_id'], rows)
+        projection = batch_projection(rows, rules=rules)
+        base_excel = decision_xlsx(rows, rules=rules)
+    else:
+        shape = schema.get('author_shape') or shape
+        base_excel = author_rows_xlsx(shape, rows) if shape else None
     aspects = [[legacy_record.LABEL, counts['problem'], records['issue'],
                 records['manual_required'], records['not_checked']]] if records else []
     summary = ledger.Summary(objects, aspects, details, counts, counts['not_finished'], revisions)
     checks = {legacy_record.CHECK: legacy_record.LABEL} if records else {}
-    return BatchSnapshot(summary, members, fields, checks, writing, base_excel)
+    return BatchSnapshot(summary, members, fields, checks, writing, base_excel, projection)
 
 
 def read_snapshot(conn, parent, schema, profile, blueprint, *, user_id, role, lock_children=False):
@@ -293,8 +324,10 @@ def read_snapshot(conn, parent, schema, profile, blueprint, *, user_id, role, lo
     requested = needed_sources(blueprint)
     contract = schema.get('result_contract') or {}
     if contract.get('schema_version') != 'check_items/v1':
+        notes = next((part.coverage_notes for part in blueprint.batch.parts
+                      if isinstance(part, BatchOverview) and part.coverage_notes), None)
         return _other_snapshot(conn, parent, profile, marker, schema, requested, user_id=user_id, role=role,
-                               lock_children=lock_children)
+                               lock_children=lock_children, coverage_notes=notes)
     with reference_viewer(conn, user_id=user_id, is_admin=role == 'admin'):
         summary = ledger.read_summary(conn, parent, contract, profile, user_id=user_id,
                                       lock_children=lock_children, retain_members=True)
@@ -313,7 +346,8 @@ def _delivery(snapshot):
         return ledger._headline(replace(snapshot.summary, counts=counts))
     return (
         f'共 {total} 份，发现问题 {counts["issue"]} 份，待核对 {counts["manual"]} 份，'
-        f'未完成 {counts["not_finished"]} 份，已完成且未见问题 {counts["clear"]} 份。'
+        + (f'运行中 {counts["running"]} 份，' if counts['running'] else '')
+        + f'未完成 {counts["not_finished"]} 份，已完成且未见问题 {counts["clear"]} 份。'
         '详见逐份结果。')
 
 
@@ -364,6 +398,10 @@ def render(blueprint, snapshot, *, analysis=None, limit=None, sample=None, previ
         parts = [*parts, BatchOverview(kind='overview', id='batch-required-overview', title='批量概况')]
     if not any(isinstance(part, BatchOverview) and part.kind == 'delivery' for part in parts):
         parts = [*parts, BatchOverview(kind='delivery', id='batch-required-delivery', title='逐份结论与限制')]
+    if snapshot.decision:
+        from app.services.decision_result_presentation import decision_report_blocks
+
+        blocks.extend(decision_report_blocks(snapshot.decision))
     reference_details = snapshot.summary.details.get(ledger.REFERENCE_REVIEW[0], [])
     for part in parts:
         block = dict(id=part.id, kind=part.kind, title=part.title)
@@ -376,6 +414,12 @@ def render(blueprint, snapshot, *, analysis=None, limit=None, sample=None, previ
                     validate_query(query, snapshot.fields, snapshot.checks, snapshot.members,
                                    selected_checks=part.check_ids, selected_statuses=part.statuses)
                 block.update(metric(part.model_copy(update={'query': query}), snapshot.members, snapshot.fields, snapshot.checks))
+                missing_columns = [column.field.partition(':')[2] for column in query.group_by
+                                   if relation(column.field) and column.field not in snapshot.fields]
+                if missing_columns:
+                    names = '、'.join(missing_columns)
+                    block['note'] = ' '.join(filter(None, (block.get('note'),
+                        f'原始资料缺少可核对的字段：{names}。相应资料归入未记录。')))
             except ValueError as exc:
                 block['note'] = str(exc)
         elif isinstance(part, Ledger):

@@ -310,7 +310,7 @@ class FrozenWorkspacePG:
         conn.execute("UPDATE skills SET status='published' WHERE skill_id=%s", (skill,))
         conn.execute("UPDATE skill_versions SET is_published=1,runtime_status='ready' WHERE skill_version_id=%s", (version,))
         snapshots.create_version_snapshot(conn, skill, version)
-        return {'skill_id': skill, 'version_id': version, 'grouping': 'row', 'summary': '汇总每行结论。'}
+        return {'skill_id': skill, 'version_id': version, 'grouping': 'row'}
 
     def freeze_workflow(self, conn, mode, facts, *, reserve_only=False, incomplete=False, legacy_chain=False):
         actor = CurrentUser(self.user, 'member', '合成作者', 'offline')
@@ -446,21 +446,20 @@ class FrozenWorkspacePG:
 
     def confirm_table_summary(self, conn, run_id):
         """The author generates and confirms this trial's summary, as the publish proof requires."""
-        from io import BytesIO
-        from docx import Document
-        from app.services import batch_report_service as reports
+        from app.services import batch_report_service as reports, general_task_service as tasks
 
         async def queued(*_args, **_kwargs):
             return None
 
-        document = BytesIO()
-        Document().save(document)
-
         with patch.object(reports, 'enqueue_report', queued), patch.object(reports, 'get_conn', self.connection), \
-                patch.object(reports, 'generate_document', return_value=(document.getvalue(), 'synthetic-report')):
+                patch.object(tasks, '_call_llm_with_tools', side_effect=AssertionError('default summary called a model')) as model:
             reports.request_report(conn, run_id, user_id=self.user, role='member')
             reports.run_report(run_id)
             confirmed = reports.confirm_report(conn, run_id, user_id=self.user, role='member')
+        model.assert_not_called()
+        self.assertEqual(confirmed['report_kind'], 'blueprint')
+        self.assertTrue(confirmed['docx_path'].endswith('.docx'), confirmed)
+        self.assertTrue(confirmed['xlsx_path'].endswith('.xlsx'), confirmed)
         self.assertTrue(confirmed['confirmed'], confirmed)
         conn.commit()
 

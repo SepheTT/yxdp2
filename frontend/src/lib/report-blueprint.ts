@@ -16,7 +16,7 @@ export type ReportPart =
   | (Block & { kind: "source_table"; source: "table" | "structured" | "document"; row_type?: string | null; columns: ReportChoice[] })
   | (Block & SelectedChecks & { kind: "ledger"; columns: ReportColumn[]; judgment_columns: ReportChoice[] })
   | (Block & SelectedChecks & { kind: "metric"; query?: ReportMetric | null })
-  | (Block & { kind: "overview" | "aspects" | "delivery" })
+  | (Block & { kind: "overview" | "aspects" | "delivery"; coverage_notes?: { search_terms: string[]; not_found: string; missing_source: string } | null })
   | (Block & SelectedChecks & { kind: "verdict"; match: "any" | "all"; label: string })
   | (Block & { kind: "prose"; requirement: string });
 export type ReportOutlineKey = "single" | "batch";

@@ -18,7 +18,7 @@ const words = { issue: "有问题", manual_required: "需人工核对", no_conce
 type Check = {check_id: string; label: string; instruction: string; source_quote: string;
   supplemental_source_quotes?: string[]; no_concern_basis_roles?: string[]; no_concern_requires_tools?: string[]};
 type GroupingAnswer = "row" | "group" | "unspecified";
-type Settings = {policy: TableInputPolicy; checks: Check[]; labels: typeof words; batch_report: {requirement: string};
+type Settings = {policy: TableInputPolicy; checks: Check[]; labels: typeof words;
   original_grouping?: GroupingAnswer; replace_grouping_quote?: string};
 type TableWorkspace = {settings?: Settings; checks?: Check[]; check_text?: string; file_ids: string[];
   output_sample_count: number; ready: boolean; requirements_confirmed: boolean; base?: WorkspaceTarget; revision_text?: string;
@@ -133,7 +133,6 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
   const [groupKey, setGroupKey] = useState(saved.settings?.policy.group_key_field || "");
   const [continuation, setContinuation] = useState<"previous" | "unconfirmed" | "">(saved.settings?.policy.group_continuation || "");
   const [labels, setLabels] = useState(saved.settings?.labels || words);
-  const [requirement, setRequirement] = useState(saved.settings?.batch_report.requirement || "");
   const [confirmed, setConfirmed] = useState(saved.requirements_confirmed);
   const [judgment, setJudgment] = useState<JudgmentBinding>();
   const [message, setMessage] = useState("");
@@ -339,8 +338,6 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
         <div className="grid grid-cols-2 gap-2" onChange={markEdited}>{Object.entries(words).map(([key, label]) => <label key={key}>{label}的用语
           <Input value={labels[key as keyof typeof words]} onChange={event => setLabels(old => ({...old, [key]: event.target.value}))} />
         </label>)}</div>
-        <label>整表 Word 报告要求（留空使用标准汇总）<Textarea value={requirement}
-          onChange={event => { setRequirement(event.target.value); markEdited(); }} /></label>
         <p className="text-sm">问题、需人工和未完成会列明，正常项计数。需要先计算的表格请提供已有数值，再确认本次可查的列。</p>
         <label className="flex gap-2"><input type="checkbox" checked={confirmed} onChange={event => {
           setConfirmed(event.target.checked); setShape({pending_confirmation: true});
@@ -357,7 +354,7 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
               supplemental_source_quotes: check.supplemental_source_quotes?.filter(quote => quote.trim())}));
             await action("save_requirements", {policy, checks: confirmedChecks, labels, file_ids: saved.file_ids, original_grouping: originalGrouping,
               ...(groupingConflict && useNewGrouping && {replace_grouping_quote: groupingQuote.trim()}),
-              batch_report: {requirement}, confirmed: true,
+              confirmed: true,
               ...(judgment && checks.some(check => check.check_id === judgment.editor_id) && {report_judgment: judgment})}, saved.base);
             setJudgment(undefined);
             setShape(undefined);

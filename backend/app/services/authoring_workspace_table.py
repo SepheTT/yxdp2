@@ -11,7 +11,6 @@ from pydantic import BaseModel, Field, ValidationError, model_validator
 from app.core.database import fetch_one, loads_json
 from app.schemas.report_blueprint import JudgmentBinding
 from app.schemas.authoring_form import AuthoringEntry, AuthoringFormInput
-from app.schemas.author_shape import BatchReportRequirement
 from app.services import authoring_workspace_checking as ledger
 from app.services.authoring_annotation_service import locate_quote
 from app.services.authoring_form_service import AuthoringFormError
@@ -71,7 +70,6 @@ class Requirements(Request):
     checks: list[Check] = Field(min_length=1, max_length=100)
     policy: InputPolicy
     labels: dict[str, str] = Field(min_length=4, max_length=4)
-    batch_report: BatchReportRequirement
     file_ids: list[UUID] = Field(default_factory=list, max_length=100)
     report_judgment: JudgmentBinding | None = None
     discard_output_samples: bool = Field(default=False, strict=True)
@@ -201,15 +199,14 @@ def _settings(form, args, previous):
         if not check.get('supplemental_source_quotes'):
             check.pop('supplemental_source_quotes', None)
     return dict(author_hash=digest(text), checks=checks, policy=policy, labels=labels,
-                original_grouping=original, batch_report=args['batch_report'],
+                original_grouping=original,
                 **({'replace_grouping_quote': replacement} if replacement else {}))
 
 
 def _form(form, settings):
     return form.model_copy(update=dict(purpose='核对表内记录', input='逐组核对原表',
         checks='\n'.join(check['source_quote'] for check in settings['checks']),
-        output='列出有问题、需人工及未完成的检查，正常项计数',
-        batch_report=BatchReportRequirement.model_validate(settings['batch_report'])))
+        output='列出有问题、需人工及未完成的检查，正常项计数', batch_report=None))
 
 
 def policy_for(version):

@@ -26,8 +26,6 @@ ACTIONS = ('confirm_workflow_requirements', 'confirm_workflow_material', 'change
            'cancel_workflow_step_change', 'refresh_review_eligibility')
 READ_ACTIONS = ('inspect_workflow_material', 'available_workflow_record_steps', 'available_workflow_table_steps',
                 'inspect_workflow_table', 'preview_workflow_table')
-# Summary sentence the understanding call offers when the author named none.
-DEFAULT_TABLE_SUMMARY = '汇总每组结论、问题和出处，需人工和没查成的单列。'
 CHAIN_PRIVATE_ONLY = '目前串联只支持在这里新写的步骤。已发布技能可在表格批量或病历批量里逐份调用。'
 
 
@@ -133,11 +131,8 @@ def identify(form, suggestion):
     elif plan.get('object_kind') == 'table':
         if plan.get('unsupported_reason'):
             return IdentificationQuestion('workflow-unsupported', plan['unsupported_reason'])
-        text = form.authoring_entry.original_text
-        summary = plan.get('summary_requirement') or ''
         grouping = plan.get('grouping') if plan.get('grouping') in ('row', 'group') else ''
-        draft = dict(kind=materials.TABLE, grouping=grouping,
-                     summary=summary if summary.strip() and text.count(summary) == 1 else DEFAULT_TABLE_SUMMARY)
+        draft = dict(kind=materials.TABLE, grouping=grouping)
     elif plan.get('object_kind') == 'encounter':
         if plan.get('unsupported_reason'):
             return IdentificationQuestion('workflow-unsupported', plan['unsupported_reason'])
@@ -361,16 +356,15 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
             draft.pop('unplaced_steps', None)
             draft.pop('confirmation_note', None)
             draft.pop('manual_steps', None)
-        elif kind == materials.TABLE and set(payload) == {'skill_id', 'version_id', 'grouping', 'summary'}:
-            grouping, summary = payload['grouping'], payload['summary']
-            if (grouping not in ('row', 'group') or not isinstance(summary, str) or not summary.strip()
-                    or len(summary) > 16000):
+        elif kind == materials.TABLE and set(payload) == {'skill_id', 'version_id', 'grouping'}:
+            grouping = payload['grouping']
+            if grouping not in ('row', 'group'):
                 raise AuthoringFormError('workspace_shape_invalid', 422)
             step = _table_step(conn, ws, payload['skill_id'], payload['version_id'], user_id)
             if step['policy'] and step['policy']['grouping'] != grouping:
                 raise AuthoringFormError('workspace_workflow_grouping_mismatch', 422)
             draft['requirements'] = dict(skill_id=step['skill_id'], version_id=step['version_id'],
-                input_key=step['input_key'], grouping=grouping, summary=summary.strip(), policy=step['policy'])
+                input_key=step['input_key'], grouping=grouping, policy=step['policy'])
         elif kind == materials.RECORDS and set(payload) in (
                 {'skill_id', 'version_id', 'summary_kind'}, {'skill_id', 'version_id', 'summary_kind', 'use_saved_scope'}):
             if payload['summary_kind'] != 'coverage':
@@ -813,9 +807,7 @@ def _table_output_settings(conn, requirements):
 
     child = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
                       (requirements['skill_id'], requirements['version_id']))
-    settings = dict(table_execution_settings(child) or {})
-    settings['batch_report'] = {'requirement': requirements['summary']}
-    return settings
+    return table_execution_settings(child) or {}
 
 
 def prepare_version(conn, source, *, user_id, is_admin):

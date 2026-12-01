@@ -97,14 +97,12 @@ def resolve_accessible_artifact_path(
         from app.services import workspace_material_binding as materials
         from app.services.batch_report_service import require_blueprint_export_access
 
-        require_blueprint_export_access(conn, run_id, user_id=user_id, role=role)
-
         if marker.get('_batch_check'):
             from app.services.batch_check_service import batch_read_access
             _, error = batch_read_access(conn, run_id, user_id)
         elif marker.get('_table_review'):
-            from app.services.table_review_service import read_access
-            _, error = read_access(conn, run_id, user_id)
+            require_blueprint_export_access(conn, run_id, user_id=user_id, role=role)
+            error = None
         elif (saved := materials.saved_row(conn, run_id)) and materials.requires_result_readback(saved):
             # A workspace-bound result is exported from its current readback.
             error = materials.read_access(conn, saved, user_id=user_id)

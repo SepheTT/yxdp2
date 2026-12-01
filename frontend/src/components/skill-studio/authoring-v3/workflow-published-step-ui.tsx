@@ -7,7 +7,6 @@ import { UserTableReviewSummary } from "@/components/skill-run/UserTableReviewSu
 import type { TableInputPolicy, TableInspection, TableMapping, TablePreview } from "@/components/skill-run/table-review-types";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Textarea } from "@/components/ui/textarea";
 import type { SavedVersionPreviewDetail, WorkspaceTarget } from "@/lib/api";
 import type { MaterialChoice, WorkspaceConfigurationProps, WorkspaceRevisionExtrasProps } from "./workspace-ui";
 
@@ -17,10 +16,9 @@ export type PublishedStep = { skill_id: string; version_id: string; label: strin
 export type TableBatchDetails = {
   kind?: string;
   grouping?: "row" | "group" | "";
-  summary?: string;
   table_trial_max?: number;
   table_settings?: { policy: TableInputPolicy | null; grouping: "row" | "group" } | null;
-  requirements?: { skill_id?: string; version_id?: string; grouping?: "row" | "group"; summary?: string };
+  requirements?: { skill_id?: string; version_id?: string; grouping?: "row" | "group" };
   current_requirements?: { skill_id?: string; version_id?: string };
   pinned_step?: { label: string; newer_version_label: string | null };
   step_changes?: { skill_id: string; version_id: string };
@@ -34,7 +32,6 @@ export function TableBatchConfiguration({ data, action, locked }: { data: TableB
   const [options, setOptions] = useState<PublishedStep[]>();
   const [selected, setSelected] = useState(data.requirements?.version_id || "");
   const [grouping, setGrouping] = useState<"row" | "group" | "">(data.requirements?.grouping || data.grouping || "");
-  const [summary, setSummary] = useState(data.requirements?.summary || data.summary || "");
   const [error, setError] = useState("");
   const chosen = options?.find(option => option.version_id === selected);
   const fixedGrouping = chosen?.policy?.grouping;
@@ -50,12 +47,12 @@ export function TableBatchConfiguration({ data, action, locked }: { data: TableB
   }
 
   async function confirm() {
-    if (!chosen || !effectiveGrouping || !summary.trim()) return;
+    if (!chosen || !effectiveGrouping) return;
     setError("");
     try {
       await action("confirm_workflow_requirements", { skill_id: chosen.skill_id, version_id: chosen.version_id,
-        grouping: effectiveGrouping, summary: summary.trim() });
-    } catch { setError("暂时无法确认要求，请核对技能、分组和汇总要求后重试。"); }
+        grouping: effectiveGrouping });
+    } catch { setError("暂时无法确认要求，请核对技能和分组后重试。"); }
   }
 
   return <div className="space-y-3">
@@ -77,11 +74,8 @@ export function TableBatchConfiguration({ data, action, locked }: { data: TableB
           onChange={() => setGrouping("group")} /> 同一编号的多行合为一组</label>
       </>}
     </fieldset>}
-    {chosen && <label className="block text-sm">全部处理后的汇总要求
-      <Textarea aria-label="汇总要求" value={summary} maxLength={16000} onChange={event => setSummary(event.target.value)} />
-    </label>}
-    {chosen && <Button type="button" variant="outline" disabled={locked || !effectiveGrouping || !summary.trim()}
-      onClick={() => void confirm()}>确认技能、分组和汇总要求</Button>}
+    {chosen && <Button type="button" variant="outline" disabled={locked || !effectiveGrouping}
+      onClick={() => void confirm()}>确认技能和分组</Button>}
     {data.requirements?.skill_id && <p role="status" className="text-sm">已保存执行要求。</p>}
     {error && <p role="alert">{error}</p>}
   </div>;

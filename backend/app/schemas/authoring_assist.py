@@ -292,7 +292,6 @@ class DefinitionSection(Tolerant):
 
 
 class OutputDefinitionDraft(Tolerant):
-    batch_report_requirement: str = Field(default='', max_length=262144, description='批量汇总报告要求；不预设业务结论')
     tables: list[DefinitionTable] = Field(default_factory=list)
     sections: list[DefinitionSection] = Field(default_factory=list, description='成文的部分，按出现顺序')
 

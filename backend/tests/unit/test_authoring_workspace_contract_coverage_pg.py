@@ -144,7 +144,7 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
         self.assertEqual([column['label'] for column in selected['columns']], ['编号', '测量值'])
         path.act('save_requirements', dict(policy=dict(grouping='row', check_fields={'value': ['测量值']}),
             checks=[dict(check_id='value', label='测量值', instruction=text, source_quote=text)],
-            labels=table.LABELS, original_grouping='row', batch_report={'requirement': ''}, confirmed=True))
+            labels=table.LABELS, original_grouping='row', confirmed=True))
         mapping = {key: selected['mapping'][key] for key in ('sheet', 'header_rows', 'data_start_row', 'mapping_version')}
         mapping['column_mapping'] = {'测量值': selected['columns'][1]['column']}
         material = dict(file_id=file_id, mapping=mapping)
@@ -214,19 +214,19 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
             self.assertEqual(fetch_one(conn, 'SELECT status FROM batch_reports WHERE parent_run_id=%s', (saved.run,))['status'],
                              'not_supported')
 
-    def test_record_trial_advertises_only_supported_formal_reports(self):
+    def test_record_trial_advertises_formal_reports_for_both_version_shapes(self):
         with self.connection() as conn:
             saved = self.freeze_workflow(conn, materials.RECORDS, CASES['fixed-workflow', materials.RECORDS]['02'])
         client = self.client()
-        for schema, supported in (({}, False), ({'author_shape': {'kind': 'row'}}, True)):
-            with self.subTest(supported=supported), self.connection() as conn:
+        for schema in ({}, {'author_shape': {'kind': 'row'}}):
+            with self.subTest(has_shape='author_shape' in schema), self.connection() as conn:
                 conn.execute('UPDATE skill_versions SET output_schema_json=%s WHERE skill_version_id=%s',
                              (json.dumps(schema), saved.step['skill_version_id']))
                 conn.commit()
                 response = client.get(f'/api/v1/skill-editor/previews/{saved.run}')
                 self.assertEqual(response.status_code, 200, response.text)
                 report = response.json()['workspace_result']['report']
-                self.assertIs(report.get('supports_formal_report'), supported)
+                self.assertIs(report.get('supports_formal_report'), True)
 
     def workflow_coverage(self, variant, facts):
         with self.connection() as conn:

@@ -40,21 +40,22 @@ const options=[
   {skill_id:'s2',version_id:'v2',label:'表格检查',version_label:'V1',private_only:true,policy:{grouping:'group',group_key_field:'处方号',group_continuation:'previous',check_fields:{c:['药品']}}},
 ];
 
-test('author picks a published reviewer, grouping and summary with plain words', async()=>{
+test('author picks a published reviewer and grouping without a free-text report requirement', async()=>{
   const calls:any[]=[];
   const action=async(name:string,payload?:any)=>{calls.push([name,payload]);return name==='available_workflow_table_steps'?{options,preselected:'v1'}:null;};
-  const host=await render(React.createElement(ui.TableBatchConfiguration,{data:{kind:'table_batch',summary:'汇总每行结论。'},action:action as any,locked:false}));
+  const host=await render(React.createElement(ui.TableBatchConfiguration,{data:{kind:'table_batch'},action:action as any,locked:false}));
   await click(button(host,'选择每行使用的已发布技能'));
   const select=host.querySelector('select[aria-label="每行使用的技能"]') as HTMLSelectElement;
   assert.equal(select.value,'v1');
   assert.ok(host.textContent!.includes('表格检查 · V1 · 仅自己可用'));
-  assert.ok(!/skill_id|version_id|policy/.test(host.textContent!));
+  assert.ok(!/skill_id|version_id|policy|汇总要求/.test(host.textContent!));
+  assert.equal(host.querySelector('textarea'), null);
   await choose(host.querySelector('input[name="table-grouping"]') as HTMLInputElement);
-  await click(button(host,'确认技能、分组和汇总要求'));
-  assert.deepEqual(calls.at(-1),['confirm_workflow_requirements',{skill_id:'s1',version_id:'v1',grouping:'row',summary:'汇总每行结论。'}]);
+  await click(button(host,'确认技能和分组'));
+  assert.deepEqual(calls.at(-1),['confirm_workflow_requirements',{skill_id:'s1',version_id:'v1',grouping:'row'}]);
   await choose(select,'v2');
   assert.ok(host.textContent!.includes('这个技能要求同一编号的多行合为一组'));
-  await click(button(host,'确认技能、分组和汇总要求'));
+  await click(button(host,'确认技能和分组'));
   assert.equal(calls.at(-1)[1].grouping,'group');
 });
 
