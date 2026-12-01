@@ -59,6 +59,11 @@ export type DocumentIngestLike = {
   latest_ingest_request_status?: string | null;
   latest_ingest_stage?: string | null;
   parse_strategy?: string | null;
+  /** Optional source-QA summary when the library file carries one. */
+  document_source_qa_summary?: {
+    state?: string | null;
+    reason?: string | null;
+  } | null;
 };
 
 /**
@@ -326,4 +331,113 @@ export function countByAvailability(
   };
   for (const doc of docs) counts[availabilityBucket(doc)] += 1;
   return counts;
+}
+
+/**
+ * 资料详情里的四步处理进度（上传 → 解析 → 建立检索 → 可以问答）。
+ * 只用于展示，不改变任何“能否问答”的判定；判定仍以 availability 与原文问答摘要为准。
+ */
+export type DocumentProcessingStepId = "upload" | "parse" | "index" | "qa";
+export type DocumentProcessingStepStatus = "done" | "active" | "pending" | "failed" | "paused";
+
+export type DocumentProcessingStep = {
+  id: DocumentProcessingStepId;
+  label: string;
+  status: DocumentProcessingStepStatus;
+  statusLabel: string;
+};
+
+const PROCESSING_STEP_STATUS_LABEL: Record<DocumentProcessingStepStatus, string> = {
+  done: "已完成",
+  active: "进行中",
+  failed: "失败",
+  pending: "未开始",
+  paused: "暂缓",
+};
+
+const PARSE_ACTIVE_STAGES = new Set(["", "request_created", "parser_completed"]);
+
+function failureLooksLikeIndexStage(doc: DocumentIngestLike): boolean {
+  const code = String(doc.latest_ingest_failure_code ?? "").toUpperCase();
+  if (code.includes("EMBEDDING") || code.includes("VECTOR") || code.includes("QDRANT")) return true;
+  return String(doc.document_source_qa_summary?.reason ?? "").trim() === "active_projection_unavailable";
+}
+
+function indexSucceeded(doc: DocumentIngestLike): boolean {
+  const state = resolveAvailabilityState(doc);
+  if (state === "ready" || state === "ready_with_warnings") return true;
+  if (doc.is_searchable) return true;
+  return String(doc.index_status ?? "").trim() === "success";
+}
+
+export function resolveDocumentProcessingSteps(
+  doc: DocumentIngestLike | null | undefined,
+): DocumentProcessingStep[] | null {
+  if (!doc) return null;
+  const availability = resolveAvailabilityState(doc);
+  const rawParse = String(doc.parse_status ?? "").trim();
+  const indexStageFailed = failureLooksLikeIndexStage(doc);
+  const parseOk = rawParse === "success" || rawParse === "partial" || indexStageFailed;
+  const parseBad = !indexStageFailed && rawParse === "failed";
+  const overallFailed = availability === "failed";
+  const deferred = availability === "deferred";
+
+  let parseStatus: DocumentProcessingStepStatus;
+  if (parseOk) parseStatus = "done";
+  else if (parseBad || overallFailed) parseStatus = "failed";
+  else if (availability === "processing") parseStatus = "active";
+  else parseStatus = "pending";
+
+  let indexStatus: DocumentProcessingStepStatus;
+  if (parseStatus !== "done") indexStatus = "pending";
+  else if (indexSucceeded(doc)) indexStatus = "done";
+  else if (deferred) indexStatus = "paused";
+  else if (
+    overallFailed
+    // 新一次处理进行中时，上一次留下的失败字段不能把进度卡在“建立检索失败”。
+    || (availability !== "processing" && (indexStageFailed || String(doc.index_status ?? "").trim() === "failed"))
+  ) indexStatus = "failed";
+  else if (availability === "processing") {
+    const stage = String(doc.latest_ingest_stage ?? "").trim();
+    const requestStatus = String(doc.latest_ingest_request_status ?? "").trim();
+    const parsing = (requestStatus === "running" || requestStatus === "queued") && PARSE_ACTIVE_STAGES.has(stage)
+      && rawParse !== "success" && rawParse !== "partial";
+    indexStatus = parsing ? "pending" : "active";
+  } else indexStatus = "pending";
+
+  let qaStatus: DocumentProcessingStepStatus;
+  if (indexStatus === "done" && (availability === "ready" || availability === "ready_with_warnings")) qaStatus = "done";
+  else if (indexStatus === "paused" || deferred) qaStatus = "paused";
+  else if (indexStatus === "done" && availability === "processing") qaStatus = "active";
+  else qaStatus = "pending";
+
+  // 与状态卡同源：原文问答摘要说可问时全部完成；说失败时按原因对齐到对应步骤。
+  const summaryState = String(doc.document_source_qa_summary?.state ?? "").trim();
+  const summaryReason = String(doc.document_source_qa_summary?.reason ?? "").trim();
+  if (summaryState === "available" || summaryState === "available_with_limits") {
+    parseStatus = "done";
+    indexStatus = "done";
+    qaStatus = "done";
+  } else if (summaryState === "processing") {
+    if (qaStatus === "done") qaStatus = "active";
+  } else if (summaryState === "failed") {
+    if (summaryReason === "active_projection_unavailable") {
+      if (parseStatus !== "failed") parseStatus = "done";
+      indexStatus = "failed";
+      qaStatus = "pending";
+    } else if (summaryReason === "parse_not_complete") {
+      parseStatus = "failed";
+      indexStatus = "pending";
+      qaStatus = "pending";
+    } else if (summaryReason !== "document_not_readable" && qaStatus === "done") {
+      qaStatus = "failed";
+    }
+  }
+
+  return ([
+    { id: "upload", label: "上传", status: "done" },
+    { id: "parse", label: "解析", status: parseStatus },
+    { id: "index", label: "建立检索", status: indexStatus },
+    { id: "qa", label: "可以问答", status: qaStatus },
+  ] as const).map((step) => ({ ...step, statusLabel: PROCESSING_STEP_STATUS_LABEL[step.status] }));
 }

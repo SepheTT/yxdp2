@@ -273,3 +273,111 @@
     min-height: 0;
   }
 }
+
+/* 资料详情四步处理进度（二院移植）：只在资料还不能问答时显示。 */
+
+.file-detail-pipeline {
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.file-detail-pipeline-step {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: start;
+  min-height: 26px;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.file-detail-pipeline-rail {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  min-height: 100%;
+  padding-top: 3px;
+}
+
+.file-detail-pipeline-step:not(:last-child) .file-detail-pipeline-rail::after {
+  content: "";
+  position: absolute;
+  top: 15px;
+  bottom: -4px;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: var(--border-faint, rgba(163, 183, 210, 0.46));
+}
+
+.file-detail-pipeline-step[data-status="pending"]:not(:last-child) .file-detail-pipeline-rail::after,
+.file-detail-pipeline-step[data-status="paused"]:not(:last-child) .file-detail-pipeline-rail::after {
+  background: color-mix(in srgb, var(--border-faint, rgba(163, 183, 210, 0.46)) 55%, transparent);
+}
+
+.file-detail-pipeline-dot {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  width: 14px;
+  height: 14px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 12%, var(--surface, #fff));
+}
+
+.file-detail-pipeline-step[data-status="pending"] .file-detail-pipeline-dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 3px;
+  background: var(--border-muted, rgba(148, 170, 200, 0.68));
+  color: transparent;
+}
+
+.file-detail-pipeline-step[data-status="paused"] .file-detail-pipeline-dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 3px;
+  background: color-mix(in srgb, currentColor 55%, var(--surface, #fff));
+}
+
+.file-detail-pipeline-step[data-status="done"] .file-detail-pipeline-dot,
+.file-detail-pipeline-step[data-status="active"] .file-detail-pipeline-dot,
+.file-detail-pipeline-step[data-status="failed"] .file-detail-pipeline-dot {
+  background: color-mix(in srgb, currentColor 14%, var(--surface, #fff));
+}
+
+.file-detail-pipeline-body {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 8px;
+  min-width: 0;
+}
+
+.file-detail-pipeline-step:last-child .file-detail-pipeline-body {
+  padding-bottom: 0;
+}
+
+.file-detail-pipeline-label {
+  color: inherit;
+  font-weight: 500;
+}
+
+.file-detail-pipeline-step[data-status="pending"] .file-detail-pipeline-label {
+  color: var(--text-secondary, #5A6B82);
+  font-weight: 400;
+}
+
+.file-detail-pipeline-status-label {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-secondary, #5A6B82);
+}

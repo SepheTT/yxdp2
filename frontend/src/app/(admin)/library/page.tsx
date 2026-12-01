@@ -48,6 +48,25 @@ export default function LibraryPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const searchParamString = searchParams.toString();
+  // 地址栏的 file_id 跟随当前打开的文件，刷新或转发链接仍回到这份文件。
+  // 自己写入的参数串记下来，页面据此区分“用户选了文件”和“外部跳转改了参数”。
+  const selfWrittenQuery = useRef<string | null>(null);
+  const syncingFromUrl = useRef(false);
+  const searchParamStringRef = useRef(searchParamString);
+  searchParamStringRef.current = searchParamString;
+  const writeFileIdParam = useCallback((fileId: string | null, referenceSource: boolean) => {
+    const params = new URLSearchParams(searchParamStringRef.current);
+    if ((params.get("file_id") || null) === fileId) return;
+    if (fileId) params.set("file_id", fileId);
+    else params.delete("file_id");
+    if (referenceSource) params.set("reference_source", "1");
+    else params.delete("reference_source");
+    const query = params.toString();
+    selfWrittenQuery.current = query;
+    // Next 14.2 起原生 replaceState 会同步到 useSearchParams，且不触发页面导航与重新取数。
+    const path = window.location.pathname;
+    window.history.replaceState(null, "", query ? `${path}?${query}` : path);
+  }, []);
   const { user } = useAuth();
   const canManage = user?.role === "admin" || user?.role === "member";
   const isAdmin = user?.role === "admin";
@@ -117,7 +136,9 @@ export default function LibraryPage() {
     setSelectedFileState(next);
     setSelectedReferenceSource(referenceSource);
     setSelectedDocumentProjection(null);
-  }, []);
+    // 由地址栏回填的选择不回写，免得自己写自己。
+    if (!syncingFromUrl.current) writeFileIdParam(next?.file_id ?? null, referenceSource);
+  }, [writeFileIdParam]);
   // Unfinished-task counts, delivered by the *same* projection response the file
   // table already requested. A second workbench scan per page load was the price
   // of the old standalone activity request.
@@ -130,6 +151,7 @@ export default function LibraryPage() {
   const detailTrigger = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
+    if (searchParamString === selfWrittenQuery.current) return;
     const params = new URLSearchParams(searchParamString);
     const nextCategory = params.get("category");
     const labelAction = params.get("label_action");
@@ -145,7 +167,9 @@ export default function LibraryPage() {
     setSelectedScope(nextScope === "system" ? "system" : "user");
     setSelectedFolderId(params.get("folder_id"));
     setSelectedFolderOwner(undefined);
+    syncingFromUrl.current = true;
     selectFile(null);
+    syncingFromUrl.current = false;
     setFileEntryNotice("");
     setFileEntryFailed(false);
   }, [searchParamString, canManage, isAdmin]);
@@ -155,7 +179,8 @@ export default function LibraryPage() {
   useEffect(() => {
     const params = new URLSearchParams(searchParamString);
     const fileId = (params.get("file_id") || "").trim();
-    if (!fileId) return;
+    // 用户刚选中的文件已在详情里，地址栏只是跟着写了一次，不必再拉。
+    if (!fileId || (searchParamString === selfWrittenQuery.current && fileId === selectedFileIdRef.current)) return;
     let cancelled = false;
     const request = ++fileEntryRequest.current;
     const referenceSource = params.get("reference_source") === "1";
@@ -171,7 +196,9 @@ export default function LibraryPage() {
         setSelectedScope(
           category === "system_knowledge_base" ? "system" : category === "my_files" ? "user" : null,
         );
+        syncingFromUrl.current = true;
         selectFile(detail, referenceSource);
+        syncingFromUrl.current = false;
         if (detail.owner_user_id !== getUserId() && category !== "system_knowledge_base") {
           setFileEntryNotice(
             "已打开搜索命中的可读文件。该文件由他人上传，不在你的个人文件列表中。",

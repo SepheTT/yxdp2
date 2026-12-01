@@ -2,7 +2,7 @@
 
 import { ReferenceSourceContext } from "./ReferenceSourceContext";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, Loader2, MoreHorizontal } from "lucide-react";
+import { Check, ChevronRight, Loader2, MoreHorizontal, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { localTime } from "@/lib/local-time";
@@ -81,6 +81,8 @@ import {
   canReprocessDocument,
   hasNewerFailedAttempt,
   isActivationBlockedDeferred,
+  resolveDocumentProcessingSteps,
+  type DocumentProcessingStepStatus,
   actionableWarningMessages,
 } from "@/lib/document-availability";
 import { getLibraryFileQaAvailability, libraryFileQaLabel, supportsLibraryDocumentSource } from "./file-qa-availability";
@@ -237,6 +239,21 @@ function AdminRow({
       </span>
     </button>
   );
+}
+
+const PIPELINE_STEP_TONE: Record<DocumentProcessingStepStatus, string> = {
+  done: "text-success-fg",
+  active: "text-info-fg",
+  failed: "text-danger-fg",
+  paused: "text-warning-fg",
+  pending: "text-muted-foreground",
+};
+
+function PipelineStepIcon({ status }: { status: DocumentProcessingStepStatus }) {
+  if (status === "done") return <Check className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" />;
+  if (status === "active") return <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />;
+  if (status === "failed") return <X className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" />;
+  return null;
 }
 
 export default function FileDetailPanel({
@@ -724,6 +741,11 @@ export default function FileDetailPanel({
     && !!knowledgeDocumentId;
   const organizationLabel = showDocumentKnowledge ? organizationResultLabel(documentKnowledgeProjection) : null;
   const qaTone = canAskDocument ? "success" : qa.kind === "failed" ? "danger" : "secondary";
+  // 四步进度只在还不能问答时出现（处理中、失败、暂缓），能问答时保持状态卡简洁。
+  const processingSteps =
+    file.doc_id && !file.is_authoring_attachment && (qa.kind === "processing" || qa.kind === "failed" || qa.kind === "deferred")
+      ? resolveDocumentProcessingSteps(file)
+      : null;
   const sourceProblem = fileAvailability.label === "源文件缺失"
     ? "原文件丢失"
     : fileAvailability.label === "待确认"
@@ -1029,6 +1051,26 @@ export default function FileDetailPanel({
             </span>
           ) : null}
         </div>
+        {processingSteps ? (
+          <ol className="file-detail-pipeline" data-testid="file-detail-processing-pipeline" aria-label="文件处理进度">
+            {processingSteps.map((step) => (
+              <li
+                key={step.id}
+                className={cn("file-detail-pipeline-step", PIPELINE_STEP_TONE[step.status])}
+                data-step={step.id}
+                data-status={step.status}
+              >
+                <span className="file-detail-pipeline-rail" aria-hidden="true">
+                  <span className="file-detail-pipeline-dot"><PipelineStepIcon status={step.status} /></span>
+                </span>
+                <span className="file-detail-pipeline-body">
+                  <span className="file-detail-pipeline-label">{step.label}</span>
+                  {step.status !== "pending" ? <span className="file-detail-pipeline-status-label">{step.statusLabel}</span> : null}
+                </span>
+              </li>
+            ))}
+          </ol>
+        ) : null}
         {qaExplanation && <p className="text-xs leading-5 text-muted-foreground" data-testid="file-detail-qa-explanation">{qaExplanation}</p>}
         <div className="flex flex-wrap gap-2 pt-0.5">
           {showReprocessPrimary ? (
