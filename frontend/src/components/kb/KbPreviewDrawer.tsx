@@ -40,7 +40,7 @@ const PARSE_STRATEGY_LABELS: Record<string, string> = {
   fast: "Fast",
   vlm_ocr: "选择性 OCR",
   force_vlm_ocr: "强制全页 OCR",
-  mineru_table_first: "MinerU 精确解析（表格优先）",
+  mineru_table_first: "精确解析（表格优先）",
 };
 
 // ─── Chunk renderer ──────────────────────────────────────────────────

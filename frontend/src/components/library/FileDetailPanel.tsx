@@ -548,10 +548,10 @@ export default function FileDetailPanel({
         targetParseStrategy: "mineru_table_first",
         supplementPreflight: proof,
       });
-      toast.success("已创建 MinerU 精确重建任务");
+      toast.success("已创建精确解析重建任务");
       onFileUpdated();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "MinerU 精确重建失败");
+      toast.error(e instanceof Error ? e.message : "精确解析重建失败");
     } finally {
       setActionLoading(null);
     }
@@ -1309,7 +1309,7 @@ export default function FileDetailPanel({
       <ReparseGuardDialog
         preflight={reparseGuard?.preflight || null}
         onCancel={() => setReparseGuard(null)}
-        title={reparseGuard?.mineru ? "使用 MinerU 精确重建资料库索引？" : "重新解析并重建索引？"}
+        title={reparseGuard?.mineru ? "使用精确解析重建资料库索引？" : "重新解析并重建索引？"}
         onConfirm={() => {
           const guard = reparseGuard!;
           setReparseGuard(null);
