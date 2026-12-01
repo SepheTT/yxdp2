@@ -57,8 +57,11 @@ stub('next/link', {
   ),
 });
 stub('@/components/layout/main', { Main: ({ children }: { children: React.ReactNode }) => <main>{children}</main> });
+const skillLoads: unknown[] = [];
 stub('@/components/medcases/my-skills', {
-  loadMySkills: async () => [],
+  // 可添加智能体只列已发布、可运行的技能。
+  loadMySkills: async (options?: unknown) => { skillLoads.push(options); return []; },
+  duplicateNameDetail: () => () => '',
   formatBeijing: () => '-',
 });
 
@@ -96,6 +99,7 @@ test('带 ?id 打开时展开该组编辑弹窗，取消后清掉参数', async 
 
   await waitFor(() => assert.match(screen.getByRole('dialog').textContent ?? '', /编辑智能体组/));
   await waitFor(() => assert.ok(screen.getByDisplayValue('合成智能体组')));
+  assert.deepEqual(skillLoads.at(-1), { runnableOnly: true });
 
   fireEvent.click(screen.getByRole('button', { name: '取消' }));
   await waitFor(() => assert.deepEqual(replaced, ['/med-cases/agent-groups']));

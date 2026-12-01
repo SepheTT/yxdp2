@@ -732,9 +732,9 @@ function ReportsPageContent() {
                   />
                   <SortableHead
                     label="创建人"
-                    column="created_by"
+                    column="created_by_name"
                     onSort={toggleSort}
-                    icon={<SortIcon column="created_by" />}
+                    icon={<SortIcon column="created_by_name" />}
                   />
                   <SortableHead
                     label="智能体"
@@ -826,7 +826,7 @@ function ReportsPageContent() {
                         {formatBeijing(row.created_at)}
                       </TableCell>
                       <TableCell className="whitespace-nowrap px-3 py-2 font-mono text-xs">
-                        {row.created_by || '-'}
+                        {row.created_by_name || row.created_by || '-'}
                       </TableCell>
                       <TableCell
                         className="whitespace-nowrap px-3 py-2 text-sm"

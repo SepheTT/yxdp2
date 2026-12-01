@@ -7,6 +7,7 @@ import type { SkillItem } from "@/lib/api";
 import type { PatientRecordEncounter } from "@/lib/hospital-api";
 import type { AgentGroup } from "@/lib/hospital-api";
 import { AgentConversation } from "./AgentConversation";
+import { agentKey, pickRemembered, recall, remember } from "./workstation-memory";
 import styles from "./workstation.module.css";
 
 type Props = {
@@ -35,12 +36,21 @@ export function AgentRail({ patient, group, groupLoading, groupError, groupsEmpt
   const [selectedId, setSelectedId] = useState("");
   const memberKey = members.map((member) => member.agent_id).join("|");
 
+  const groupId = group?.id || "";
   useEffect(() => {
     if (!members.length) { setSelectedId(""); return; }
-    if (!members.some((member) => member.agent_id === selectedId)) setSelectedId(members[0].agent_id);
+    // 刷新后回到这个组里上次选的子智能体（本浏览器记住）。
+    if (!members.some((member) => member.agent_id === selectedId)) {
+      setSelectedId(pickRemembered(members, (member) => member.agent_id, groupId ? recall(agentKey(groupId)) : ""));
+    }
     // The member key is the real input; members is a fresh array on empty groups.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [memberKey]);
+  }, [memberKey, groupId]);
+
+  const choose = (agentId: string) => {
+    setSelectedId(agentId);
+    if (groupId) remember(agentKey(groupId), agentId);
+  };
 
   const selected = members.find((member) => member.agent_id === selectedId) || null;
   const skill = selected ? skillById.get(selected.agent_id) : undefined;
@@ -78,7 +88,7 @@ export function AgentRail({ patient, group, groupLoading, groupError, groupsEmpt
                   <label className={styles.agentRailPick}>
                     <span>子智能体</span>
                     <select aria-label="子智能体" value={selectedId}
-                      onChange={(event) => setSelectedId(event.target.value)}>
+                      onChange={(event) => choose(event.target.value)}>
                       {members.map((member) => <option key={member.agent_id} value={member.agent_id}>
                         {skillById.get(member.agent_id)?.skill_name || member.name || "智能体不可用"}
                       </option>)}

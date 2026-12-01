@@ -75,7 +75,8 @@ class HospitalEndpointSmokeTest(unittest.TestCase):
                         url += "?task_id=missing"
                     response = client.request(method, url, **kwargs)
                     if response.status_code == 503 and path.startswith("/api/v1/medcase-import"):
-                        self.assertIn("尚未配置", response.json()["detail"])  # readable, not a crash
+                        # readable, not a crash; members never see the setting name
+                        self.assertIn("尚未开通，请联系管理员", response.json()["detail"])
                         continue
                     self.assertLess(response.status_code, 500, response.text[:300])
 
@@ -98,7 +99,8 @@ class HospitalEndpointSmokeTest(unittest.TestCase):
         with patch.dict(os.environ, env), TestClient(_app(MEMBER), raise_server_exceptions=False) as client:
             response = client.get("/api/v1/medcase-import/tasks")
         self.assertEqual(response.status_code, 503)
-        self.assertIn("尚未配置", response.json()["detail"])
+        self.assertIn("尚未开通，请联系管理员", response.json()["detail"])
+        self.assertNotIn("MEDCASE_", response.json()["detail"])
 
 
 class ImportQueryProxyTest(HospitalEndpointSmokeTest):

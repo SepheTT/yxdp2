@@ -27,6 +27,12 @@ from app.core.database import execute, fetch_one, utc_now_iso
 router = APIRouter(prefix="/medcase-import", tags=["medcase-import"])
 logger = logging.getLogger(__name__)
 NOT_CONFIGURED = "病案导入服务尚未配置，请管理员在后端配置 MEDCASE_IMPORT_API_URL 等参数"
+# 普通药师看不懂配置项名；只有管理员看到上面那句。
+NOT_CONFIGURED_MEMBER = "病案导入服务尚未开通，请联系管理员"
+
+
+def not_configured_message(user: CurrentUser | None) -> str:
+    return NOT_CONFIGURED if user is not None and user.is_admin else NOT_CONFIGURED_MEMBER
 
 
 # The import service address, institution and service token are deployment
@@ -76,17 +82,17 @@ def _signing_key() -> str:
     return _env_or_setting("MEDCASE_CATEGORY_SIGNING_KEY", "medcase_category_signing_key")
 
 
-def _require_config(*, url: str | None = None, signing: bool = False) -> str:
+def _require_config(*, url: str | None = None, signing: bool = False, user: CurrentUser | None = None) -> str:
     """Every value the operation needs, checked before anything is recorded or sent."""
     url = _import_api_url() if url is None else url
     if not url or not ext_token() or not ext_inst_id() or (signing and len(_signing_key()) < 32):
-        raise HTTPException(503, NOT_CONFIGURED)
+        raise HTTPException(503, not_configured_message(user))
     return url
 
 
 @router.post("")
 def submit_import(body: ImportSubmission, user: CurrentUser = Depends(_writer), conn=Depends(get_db)):
-    url = _require_config(signing=True)
+    url = _require_config(signing=True, user=user)
     key = _signing_key()
 
     codes = list(dict.fromkeys(
@@ -212,7 +218,7 @@ def _remote_action(conn, user, body, action):
         raise HTTPException(422, '当前账号未配置医疗外部系统用户 ID')
     if job:
         auto_read.actor(conn, job)
-    url = _require_config(url=job['api_url'] if job else None)
+    url = _require_config(url=job['api_url'] if job else None, user=user)
     path = '/medical-record-import/tasks/' if body.kind == 'inpatient' else '/tasks/'
     task_id = quote(body.task_id, safe='')
     headers = remote_headers(account['external_id'])
@@ -257,7 +263,7 @@ def _remote_action(conn, user, body, action):
 # institution and address from deployment configuration. Responses are passed
 # through unchanged inside the platform's ``ok`` envelope.
 def _proxy_get(conn, user: CurrentUser, path: str, params: dict | None = None):
-    url = _require_config()
+    url = _require_config(user=user)
     account = identity(conn, user.user_id)
     if not account["external_id"]:
         raise HTTPException(422, "当前账号未配置医疗外部系统用户 ID，请联系管理员在用户管理中填写")

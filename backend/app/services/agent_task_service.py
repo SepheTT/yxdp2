@@ -25,6 +25,19 @@ from app.services.skill_runtime_policy import resolve_runtime_policy
 logger = logging.getLogger(__name__)
 
 _RUNNING = frozenset({"queued", "running"})
+
+
+class AgentTaskError(ValueError):
+    """Launch refusal carrying the mainline's plain-language message, if any.
+
+    ``str(exc)`` stays the stable code so callers that map codes keep working.
+    """
+
+    def __init__(self, code: str, message: str | None = None):
+        super().__init__(code)
+        self.code = code
+        self.message = message
+
 _TERMINAL = frozenset({"success", "failed", "cancelled"})
 
 
@@ -100,7 +113,13 @@ def submit_agent_task(
                 refresh_patient_record_source=medcase_id is None,
             )
         except HTTPException as exc:
-            raise ValueError(str(exc.detail or "agent_task_launch_failed")) from exc
+            detail = exc.detail
+            if isinstance(detail, dict):
+                # Mainline record gates answer {code, message}; keep the message
+                # for the batch detail instead of the raw dict text.
+                raise AgentTaskError(str(detail.get("code") or "agent_task_launch_failed"),
+                                     str(detail.get("message") or "").strip() or None) from exc
+            raise AgentTaskError(str(detail or "agent_task_launch_failed")) from exc
         except ValueError:
             raise
 

@@ -1,7 +1,10 @@
 import { listCapabilityLibrary } from "@/lib/api";
 import { listAgentGroups, type AgentGroup } from "@/lib/hospital-api";
 
-export type SkillOption = { skill_id: string; skill_name: string; description?: string | null; category?: string | null };
+export type SkillOption = {
+  skill_id: string; skill_name: string; description?: string | null; category?: string | null;
+  version_label?: string | null; updated_at?: string | null;
+};
 
 export async function loadMySkills({ runnableOnly = false } = {}): Promise<SkillOption[]> {
   const options: SkillOption[] = [];
@@ -15,9 +18,24 @@ export async function loadMySkills({ runnableOnly = false } = {}): Promise<Skill
     options.push(...items.map((item) => ({
       skill_id: item.skill_id, skill_name: item.display.name,
       description: item.display.description, category: item.display.category,
+      version_label: item.lifecycle?.runnable_version_label
+        || (item.lifecycle?.runnable_version_number ? `v${item.lifecycle.runnable_version_number}` : null),
+      updated_at: item.updated_at ?? null,
     })));
     if (!res.items.length || fetched >= res.total) return options;
   }
+}
+
+/** 同名智能体的区分说明（版本、更新时间）；不同名的返回空串。 */
+export function duplicateNameDetail(options: SkillOption[]): (option: SkillOption) => string {
+  const counts = new Map<string, number>();
+  for (const option of options) counts.set(option.skill_name, (counts.get(option.skill_name) || 0) + 1);
+  return (option) => {
+    if ((counts.get(option.skill_name) || 0) < 2) return "";
+    const parts = [option.version_label ? `版本 ${option.version_label}` : "",
+      option.updated_at ? `更新于 ${formatBeijing(option.updated_at)}` : ""].filter(Boolean);
+    return parts.join(" · ") || `编号 ${option.skill_id.slice(0, 8)}`;
+  };
 }
 
 export async function loadEnabledGroups(): Promise<AgentGroup[]> {

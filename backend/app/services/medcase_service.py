@@ -357,6 +357,10 @@ def _clinical_items(row: dict, tab: str, filter_key: str) -> list[dict]:
         return [{**base, "fields": {**order["fields"], "order_type": order["order_type"]}}]
     if tab == "labs":
         fields = _lab_fields(decoded or {})
+        if not fields.get("name") and not fields.get("result"):
+            # 院内导出里有只带送检信息（报告号、送检时间、标本）的检验行，没有项目和结果，
+            # 不作为一行空白显示；条数在 empty_lab_rows 里告诉页面。
+            return []
         if filter_key == "abnormal" and fields.get("abnormal_flag", "").lower() not in ABNORMAL_FLAGS:
             return []
         return [{**base, "fields": fields}]
@@ -433,7 +437,12 @@ def list_clinical_details(conn, user: CurrentUser, medcase_id: str, *, tab: str,
         return {"items": [item for group in groups[offset:offset + ORDER_GROUP_PAGE_SIZE] for item in group],
                 "total": len(items), "total_groups": len(groups), "page_size": ORDER_GROUP_PAGE_SIZE}
     offset = (page - 1) * CLINICAL_PAGE_SIZE
-    if tab == "diagnosis" or (tab == "labs" and filter_key == "abnormal"):
+    if tab == "labs":
+        rows = fetch_all(conn, query, params)
+        items = [item for row in rows for item in _clinical_items(row, tab, filter_key)]
+        empty = sum(1 for row in rows if not _clinical_items(row, tab, "all"))
+        return {"items": items[offset:offset + CLINICAL_PAGE_SIZE], "total": len(items), "empty_lab_rows": empty}
+    if tab == "diagnosis":
         items = [item for row in fetch_all(conn, query, params) for item in _clinical_items(row, tab, filter_key)]
         return {"items": items[offset:offset + CLINICAL_PAGE_SIZE], "total": len(items)}
 

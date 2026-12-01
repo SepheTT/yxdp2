@@ -103,6 +103,25 @@ class AgentTaskServiceTests(unittest.TestCase):
         self.assertEqual(create.call_args.kwargs["skill_version_id"], "ver-1")
         self.assertEqual(create.call_args.kwargs["user_id"], "admin")
 
+    def test_launch_refusal_keeps_the_plain_message_not_the_raw_dict(self) -> None:
+        from fastapi import HTTPException
+        from app.services.agent_task_service import AgentTaskError
+
+        _, context = _conn_context()
+        version = {"skill_version_id": "ver-1",
+                   "input_schema": {"fields": [{"key": "record", "type": "encounter", "required": True}]}}
+        refusal = HTTPException(409, {"code": "PATIENT_RECORD_SOURCE_UNSUPPORTED", "message": "所选病历是早期导入的版本"})
+        with patch("app.services.agent_task_service.get_conn", return_value=context), \
+                patch("app.services.agent_task_service.load_user", return_value=MagicMock()), \
+                patch("app.services.agent_task_service._resolve_hospital_case",
+                      return_value={"encounter_id": "e", "version_id": "v", "hospital_case_id": "1"}), \
+                patch("app.services.agent_task_service._load_runnable_version", return_value=version), \
+                patch("app.services.agent_task_service.create_general_task", side_effect=refusal):
+            with self.assertRaises(AgentTaskError) as raised:
+                submit_agent_task(user_id="admin", skill_id="skill-1", hospital_case_id="1")
+        self.assertEqual(str(raised.exception), "PATIENT_RECORD_SOURCE_UNSUPPORTED")
+        self.assertEqual(raised.exception.message, "所选病历是早期导入的版本")
+
     def test_submit_rejects_non_encounter_skill(self) -> None:
         _, context = _conn_context()
         with patch(

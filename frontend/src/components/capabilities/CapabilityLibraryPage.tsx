@@ -267,6 +267,9 @@ function CapabilityCard({
   // 院内标签行内编辑：能管理（分享/归档）这张卡的人才显示入口，后端再校验。
   const canEditTag = item.lifecycle.can_share || item.lifecycle.can_archive;
   const [tagEditing, setTagEditing] = useState(false);
+  // 院内标签显示在卡片上；保存后就地更新，不必重开编辑框才看到。
+  const [tag, setTag] = useState(() => String((item as CapabilityLibraryItem & { tag?: string | null }).tag || ""));
+  useEffect(() => { setTag(String((item as CapabilityLibraryItem & { tag?: string | null }).tag || "")); }, [item]);
   const glyph = initialGlyph(item.display.name);
   const glyphTone = tone ?? FALLBACK_TONE;
   const hasMenu = showEditMenuItem || canEditTag || item.lifecycle.can_share || item.lifecycle.can_archive || item.lifecycle.can_delete || item.lifecycle.can_uninstall || item.lifecycle.status === "archived";
@@ -309,6 +312,7 @@ function CapabilityCard({
       <div className="mt-2.5 flex flex-1 flex-col items-stretch gap-3">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground" title={metadataLabel}>
           {item.ability_kind === "workflow" && <Badge variant="outline">流程</Badge>}
+          {tag ? <Badge variant="secondary" data-testid="capability-tag">{tag}</Badge> : null}
           <span>{statusLabel(item)}{versionText ? ` ${versionText}` : ""}</span>
           <span>· {formatUpdatedAt(item.updated_at)}</span>
         </div>
@@ -323,7 +327,7 @@ function CapabilityCard({
         </div>
       </div>
       {editBlockedLabel ? <p className="mt-2 text-xs leading-5 text-muted-foreground">{editBlockedLabel}</p> : null}
-      {tagEditing ? <CapabilityTagEditor skillId={item.skill_id} name={item.display.name} onClose={() => setTagEditing(false)} /> : null}
+      {tagEditing ? <CapabilityTagEditor skillId={item.skill_id} name={item.display.name} onSaved={setTag} onClose={() => setTagEditing(false)} /> : null}
     </Card>
   );
 }

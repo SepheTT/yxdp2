@@ -62,4 +62,7 @@ const nextConfig = {
   },
 };
 
+// 院内：内部版本号（见 build-version.js）；拿不到时为空串，页面不显示。
+nextConfig.env = { ...(nextConfig.env || {}), NEXT_PUBLIC_BUILD_VERSION: require("./build-version").buildVersion() };
+
 module.exports = nextConfig;

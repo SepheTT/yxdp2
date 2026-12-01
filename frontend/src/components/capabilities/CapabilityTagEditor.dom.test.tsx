@@ -21,7 +21,8 @@ const { CapabilityTagEditor } = require("./CapabilityTagEditor");
 test("读取失败时不能保存（不会提交空串清标签），重新读取成功后才能保存", async () => {
   const { render, screen, fireEvent, waitFor, cleanup } = await import("@testing-library/react");
   let closed = 0;
-  render(<CapabilityTagEditor skillId="s" name="合成能力" onClose={() => { closed += 1; }} />);
+  const savedTags: string[] = [];
+  render(<CapabilityTagEditor skillId="s" name="合成能力" onClose={() => { closed += 1; }} onSaved={(tag: string) => savedTags.push(tag)} />);
   await waitFor(() => assert.ok(screen.getByRole("alert")));
   assert.equal((screen.getByRole("button", { name: "保存" }) as HTMLButtonElement).disabled, true);
   fireEvent.submit(screen.getByRole("form", { name: "编辑 合成能力 的标签" }));
@@ -32,5 +33,6 @@ test("读取失败时不能保存（不会提交空串清标签），重新读�
   fireEvent.click(screen.getByRole("button", { name: "保存" }));
   await waitFor(() => assert.equal(closed, 1));
   assert.deepEqual(saves, ["新标签"]);
+  assert.deepEqual(savedTags, ["新标签"], "保存后把新标签交回卡片显示");
   cleanup();
 });

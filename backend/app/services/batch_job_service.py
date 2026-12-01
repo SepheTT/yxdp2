@@ -62,13 +62,69 @@ def _medcase_skills(conn, user: CurrentUser, skill_ids: list[str]) -> list[dict]
         row = fetch_one(conn, "SELECT skill_name FROM skills WHERE skill_id=%s", (skill_id,))
         name = row["skill_name"] if row else skill_id
         try:
-            _encounter_field_key(_load_runnable_version(conn, skill_id=skill_id, skill_version_id=None,
-                                                        user_id=user.user_id, is_admin=user.is_admin))
+            version = _load_runnable_version(conn, skill_id=skill_id, skill_version_id=None,
+                                             user_id=user.user_id, is_admin=user.is_admin)
+            _encounter_field_key(version)
         except ValueError as exc:
             reason = "不接收病案输入" if str(exc) == "agent_task_skill_not_encounter" else f"当前不可运行（{exc}）"
             raise HTTPException(422, f"智能体「{name}」{reason}") from exc
-        agents.append({"id": skill_id, "name": name})
+        agents.append({"id": skill_id, "name": name, "version": version})
     return agents
+
+
+def record_blocks(conn, user: CurrentUser, states: dict, agents: list[dict]) -> list[dict]:
+    """Which (病案, 智能体) pairs the mainline launch gate would refuse, with its own message.
+
+    Uses the same checks the run launch applies (record source vs. the skill's
+    declared input, classification facts readiness). Batch items launch without a
+    pre-run refresh, so the source check runs with ``refreshable=False``.
+    """
+    from app.services.patient_record_run_context import source_requirement, version_prerequisite
+
+    blocks = []
+    for agent in agents:
+        version = agent.get("version") or {}
+        for case_id, state in states.items():
+            version_id = (state or {}).get("version_id")
+            if not version_id:
+                continue
+            try:
+                block = (source_requirement(conn, version, [version_id], user_id=user.user_id, refreshable=False)
+                         or version_prerequisite(version, conn=conn, record_version_ids=[version_id],
+                                                 user_id=user.user_id))
+            except HTTPException:
+                block = None  # Unreadable records keep the per-item handling at launch.
+            if block:
+                blocks.append({"medcase_id": case_id, "agent_id": agent["id"], "agent_name": agent["name"],
+                               "code": block.get("code"), "message": block.get("message") or "该病历暂不能由这个智能体运行"})
+    return blocks
+
+
+def _job_targets(conn, user: CurrentUser, payload: dict[str, Any]) -> tuple[list[dict], list[dict], dict]:
+    """Shared by precheck and create: selected patients, runnable agents, read states."""
+    if bool(payload.get("agent_id")) == bool(payload.get("group_id")):
+        raise HTTPException(422, "请选择一个智能体或一个智能体组")
+    medcase_ids = list(dict.fromkeys(payload["medcase_ids"]))
+    patients = fetch_all(conn, "SELECT id, patient_name, mc_code, patient_code FROM mda_medcase_info WHERE id = ANY(%s)",
+                         (medcase_ids,))
+    if len(patients) != len(medcase_ids):
+        raise HTTPException(404, "部分病案不存在")
+    from app.services.medcase_read_state import read_states
+    states = read_states(conn, user.user_id, medcase_ids)
+    patients.sort(key=lambda p: medcase_ids.index(p["id"]))
+    return patients, medcase_ids, states
+
+
+def precheck_job(conn, user: CurrentUser, payload: dict[str, Any]) -> dict:
+    """Before submit: list the pairs that cannot run so the dialog can mark them."""
+    _, medcase_ids, states = _job_targets(conn, user, payload)
+    if payload.get("agent_id"):
+        agents = _medcase_skills(conn, user, [payload["agent_id"]])
+    else:
+        group = groups.get_group(conn, user, payload["group_id"])
+        agents = _medcase_skills(conn, user, [m["agent_id"] for m in group["members"]])
+    unread = [case_id for case_id in medcase_ids if not states.get(case_id, {}).get("version_id")]
+    return {"blocked": record_blocks(conn, user, states, agents), "unread_ids": unread}
 
 
 def create_job(conn, user: CurrentUser, payload: dict[str, Any]) -> dict:
@@ -81,19 +137,10 @@ def create_job(conn, user: CurrentUser, payload: dict[str, Any]) -> dict:
         if previous["request_hash"] != digest:
             raise HTTPException(409, "同一提交标识的参数不一致")
         return owned_job(conn, user, previous["id"])
-    if bool(payload.get("agent_id")) == bool(payload.get("group_id")):
-        raise HTTPException(422, "请选择一个智能体或一个智能体组")
-    medcase_ids = list(dict.fromkeys(payload["medcase_ids"]))
-    patients = fetch_all(conn, "SELECT id, patient_name, mc_code, patient_code FROM mda_medcase_info WHERE id = ANY(%s)",
-                         (medcase_ids,))
-    if len(patients) != len(medcase_ids):
-        raise HTTPException(404, "部分病案不存在")
-    from app.services.medcase_read_state import read_states
-    states = read_states(conn, user.user_id, medcase_ids)
+    patients, medcase_ids, states = _job_targets(conn, user, payload)
     unread_count = sum(not states.get(case_id, {}).get("version_id") for case_id in medcase_ids)
     if unread_count:
         raise HTTPException(409, f"所选病案中有 {unread_count} 份尚未成功读入，请读入并等待整理完成后再提交")
-    patients.sort(key=lambda p: medcase_ids.index(p["id"]))
     if payload.get("agent_id"):
         agents = _medcase_skills(conn, user, [payload["agent_id"]])
         group_id, group_name = uid(), agents[0]["name"]
@@ -117,14 +164,22 @@ def create_job(conn, user: CurrentUser, payload: dict[str, Any]) -> dict:
             (job_id, payload["job_name"].strip(), group_id, group_name, json.dumps(medcase_ids),
              payload["concurrency"], total, payload.get("scheduled_at"), payload.get("scheduled_at") is not None,
              user.user_id, request_id, digest))
+    # Pairs the launch gate would refuse are recorded as not run, with the gate's own
+    # message, instead of being dispatched only to fail later.
+    blocked = {(b["medcase_id"], b["agent_id"]): b["message"] for b in record_blocks(conn, user, states, agents)}
     for patient in patients:
         code = patient.get("mc_code") or patient.get("patient_code")
         execute(conn, """INSERT INTO batch_job_patients (id, job_id, patient_id, patient_name, patient_code, report_id)
             VALUES (%s, %s, %s, %s, %s, %s)""", (uid(), job_id, patient["id"], patient.get("patient_name"), code, uid()))
         for idx, agent in enumerate(agents):
+            reason = blocked.get((patient["id"], agent["id"]))
             execute(conn, """INSERT INTO batch_job_items (id, job_id, patient_id, patient_name, patient_code,
-                agent_id, agent_name, idx) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
-                    (uid(), job_id, patient["id"], patient.get("patient_name"), code, agent["id"], agent["name"], idx))
+                agent_id, agent_name, idx, status, error_msg, completed_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, CASE WHEN %s THEN now() END)""",
+                    (uid(), job_id, patient["id"], patient.get("patient_name"), code, agent["id"], agent["name"], idx,
+                     "已跳过" if reason else "待处理", f"未运行：{reason}" if reason else None, bool(reason)))
+    if blocked:
+        refresh_counts(conn, job_id)
     logger.info("批量任务已创建 job=%s 病案=%d 智能体=%d 明细=%d", job_id, len(patients), len(agents), total)
     return owned_job(conn, user, job_id)
 

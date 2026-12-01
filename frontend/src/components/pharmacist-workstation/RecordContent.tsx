@@ -7,6 +7,7 @@ import { getPatientRecordDirectory, listPatientRecordFacts, type PatientRecordDi
 import type { PatientRecordEncounter } from "@/lib/hospital-api";
 import { patientRecordError } from "@/lib/patient-records";
 import { factText } from "@/lib/pharmacist-workstation-summary";
+import { recordFieldValue } from "@/lib/record-field-labels";
 import { groupOrdersByStartDate, ORDER_GROUP_PAGE_SIZE, orderTimeText } from "@/lib/medication-order-groups";
 import styles from "./workstation.module.css";
 
@@ -63,6 +64,15 @@ const sectionLabels: Record<string, string> = {
   MARITAL_OBSTETRIC_HISTORY: "婚育史", FAMILY_HISTORY: "家族史", PHYSICAL_EXAMINATION: "体格检查",
   BASIC_INFO: "基本信息", PAST_MEDICAL_HISTORY: "既往史",
 };
+
+/** 病历分类资料用“缺”“未记录”标出缺失字段，显示时按空值处理（与主线病历页一致）。 */
+function labValue(fact: PatientRecordFact, ...keys: string[]): string {
+  for (const key of keys) {
+    const value = recordFieldValue(fact.fields[key]);
+    if (value) return value;
+  }
+  return "";
+}
 
 function doseText(fact: PatientRecordFact): string {
   const dose = factText(fact, "dose");
@@ -148,8 +158,13 @@ export function RecordContent({ patient, l1, l2, refresh, recordHref }: Props) {
 
   if (l1 === "labs") {
     const abnormalOnly = l2 === "仅异常";
-    const rows = labs.items.filter((item) => !abnormalOnly || !normalFlags.has(factText(item, "abnormal_flag").toLowerCase()));
-    return <FactsPanel title="检验" subtitle={abnormalOnly ? "仅展示偏高、偏低或异常标记的结果" : "检验结果与参考范围，逐条请核对原文"}
+    // 只有送检信息的检验行（项目、结果都缺）不当空白行显示，在说明里给出条数。
+    const withContent = labs.items.filter((item) => labValue(item, "name", "item_name") || labValue(item, "result", "value"));
+    const emptyRows = labs.items.length - withContent.length;
+    const rows = withContent.filter((item) => !abnormalOnly || !normalFlags.has(factText(item, "abnormal_flag").toLowerCase()));
+    const subtitle = (abnormalOnly ? "仅展示偏高、偏低或异常标记的结果" : "检验结果与参考范围，逐条请核对原文")
+      + (emptyRows ? `；另有 ${emptyRows} 条只有送检信息、没有项目和结果，未列出` : "");
+    return <FactsPanel title="检验" subtitle={subtitle}
       state={labs} total={rows.length} page={page} setPage={setPage} recordHref={recordHref}
       empty={abnormalOnly ? "本版病历未记录异常检验结果。" : "暂无检验资料。请以病历原文为准。"}>
       <table className={styles.miniTable}>
@@ -158,8 +173,8 @@ export function RecordContent({ patient, l1, l2, refresh, recordHref }: Props) {
         <tbody>{rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((item) => {
           const flag = factText(item, "abnormal_flag").toLowerCase();
           return <tr key={item.fact_id}>
-            <td>{factText(item, "name", "item_name") || "未提供"}</td>
-            <td><strong>{factText(item, "result", "value") || "未提供"}</strong>{factText(item, "unit") ? ` ${factText(item, "unit")}` : ""}</td>
+            <td>{labValue(item, "name", "item_name") || "未提供"}</td>
+            <td><strong>{labValue(item, "result", "value") || "未提供"}</strong>{factText(item, "unit") ? ` ${factText(item, "unit")}` : ""}</td>
             <td>{factText(item, "reference_range") || "—"}</td>
             <td>{abnormalLabel[flag] ? <span className={styles.tagHigh}>{abnormalLabel[flag]}</span> : "—"}</td>
             <td className={styles.mono}>{factText(item, "report_time", "sampling_time", "time").slice(0, 10) || "未提供"}</td>
