@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type RefObject } from "react";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TableFrame } from "@/components/ui/table-frame";
@@ -111,9 +112,10 @@ function ClinicalPanel({ caseId, tab }: { caseId: string; tab: MedcaseClinicalTa
       加载资料失败
       <Button size="sm" variant="outline" onClick={() => { setState(null); setRetry(retry + 1); }}>重试</Button>
     </div>}
-    {data && !data.items.length && <p className="py-6 text-center text-sm text-muted-foreground">暂无符合条件的资料</p>}
-    {tab === "labs" && data?.empty_lab_rows ? <p className="text-xs text-muted-foreground" data-testid="empty-lab-rows">
-      另有 {data.empty_lab_rows} 条检验记录只有送检信息、没有项目和结果，未列出；如需核对请查看病历原文。</p> : null}
+    {data && !data.items.length && <p className="py-6 text-center text-sm text-muted-foreground">
+      {tab === "labs" && data.unresolved_total
+        ? `另有 ${data.unresolved_total} 条未整理出结果，请看原文`
+        : "暂无符合条件的资料"}</p>}
     {data && data.items.length > 0 && (tab === "orders"
       ? <div className="space-y-4">
         {groupOrdersByStartDate(data.items, (item) => item.fields).map((group) =>
@@ -150,8 +152,12 @@ function ClinicalPanel({ caseId, tab }: { caseId: string; tab: MedcaseClinicalTa
         </section>)}</div>
       : <div className="min-w-0 space-y-3">
         <ClinicalTable items={data.items} tab={tab} sourceId={sourceId} toggleSource={toggleSource} />
-        {sourceId && <ClinicalSource key={sourceId} caseId={caseId} detailId={sourceId} />}
+        {sourceId && data.items.some((item) => item.detail_id === sourceId) &&
+          <ClinicalSource key={sourceId} caseId={caseId} detailId={sourceId} />}
       </div>)}
+    {tab === "labs" && data?.unresolved_items?.length
+      ? <UnresolvedLabs caseId={caseId} items={data.unresolved_items} sourceId={sourceId} toggleSource={toggleSource} />
+      : null}
     {data && (pageCount > 1 || page > 1) && <nav aria-label="资料分页" className="flex items-center justify-end gap-2 text-sm">
       <span>第 {page} / {pageCount} 页 · 共 {data.total} 条{tab === "orders" ? ` · ${data.total_groups ?? 0} 个日期组` : ""}</span>
       <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => changePage(page - 1)}>上一页</Button>
@@ -178,11 +184,33 @@ function ClinicalTable({ items, tab, sourceId, toggleSource }: {
 function cellText(item: MedcaseClinicalItem, key: string) {
   const fields = item.fields;
   if (key === "time") return orderTimeText(fields);
-  if (item.needs_review && (key === "name" || key === "result") && !fields[key]) return "未整理出，待核对原文";
   if (key === "abnormal_flag" && fields.abnormal_flag) {
     return FLAG_LABEL[fields.abnormal_flag.toLowerCase()] || fields.abnormal_flag;
   }
   return fields[key] || "-";
+}
+
+/** 整理不出项目和结果的检验行：默认折叠，逐条可看原文；不参与主表与“仅异常”。 */
+function UnresolvedLabs({ caseId, items, sourceId, toggleSource }: {
+  caseId: string; items: MedcaseClinicalItem[]; sourceId: string | null; toggleSource: (id: string) => void;
+}) {
+  return <Collapsible className="rounded-md border">
+    <CollapsibleTrigger asChild>
+      <Button variant="ghost" size="sm" className="w-full justify-start text-muted-foreground">
+        另有 {items.length} 条未整理出项目和结果（点开看原文）
+      </Button>
+    </CollapsibleTrigger>
+    <CollapsibleContent>
+      <ul className="divide-y border-t">{items.map((item) => <li key={item.detail_id} className="space-y-2 p-3 text-sm">
+        <div className="flex flex-wrap items-start gap-2">
+          <span className="text-muted-foreground">{item.visit_date || "-"}</span>
+          <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{item.preview || "（该条没有文字内容）"}</span>
+          <SourceButton open={sourceId === item.detail_id} onClick={() => toggleSource(item.detail_id)} />
+        </div>
+        {sourceId === item.detail_id && <ClinicalSource key={item.detail_id} caseId={caseId} detailId={item.detail_id} />}
+      </li>)}</ul>
+    </CollapsibleContent>
+  </Collapsible>;
 }
 
 function SourceButton({ open, onClick }: { open: boolean; onClick: () => void }) {

@@ -339,30 +339,6 @@ def _lab_fields(raw: dict) -> dict:
             if type(raw.get(key)) in (str, int, float) and str(raw[key]).strip()}
 
 
-# 检验行里只描述送检的字段与正文标签；出现其他任何字段或正文行都不能确认“只有送检信息”。
-LAB_RESULT_KEYS = ("item_name", "item_name_raw", "item_value", "item_unit", "reference_range", "abnormal_flag",
-                   "item_code", "content")
-LAB_SUBMISSION_LABELS = {"标本类型", "检验时间", "报告时间", "送检时间", "采样时间", "采集时间", "报告号", "报告单号",
-                         "申请单号", "条码号", "标本号"}
-_CONTENT_LABEL = re.compile(r"^[-*•]?\s*([^:：]{1,20})[:：]")
-
-
-def _lab_submission_only(decoded: Any, status: str, content: Any) -> bool:
-    """True only when both the JSON and the text carry nothing but submission metadata."""
-    if status != "decoded_object" or not isinstance(decoded, dict):
-        return False
-    if any(type(decoded.get(key)) in (str, int, float) and str(decoded[key]).strip() for key in LAB_RESULT_KEYS):
-        return False
-    for line in str(content or "").splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        label = _CONTENT_LABEL.match(line)
-        if not label or label.group(1).strip() not in LAB_SUBMISSION_LABELS:
-            return False
-    return True
-
-
 def _clinical_items(row: dict, tab: str, filter_key: str) -> list[dict]:
     base = _plain({
         "detail_id": row["id"], "visit_date": row["visit_date"],
@@ -381,16 +357,14 @@ def _clinical_items(row: dict, tab: str, filter_key: str) -> list[dict]:
         return [{**base, "fields": {**order["fields"], "order_type": order["order_type"]}}]
     if tab == "labs":
         fields = _lab_fields(decoded or {})
-        needs_review = not fields.get("name") and not fields.get("result")
-        if needs_review and _lab_submission_only(decoded, status, row.get("data_content")):
-            # 院内导出里有只带送检信息（报告号、送检时间、标本）的检验行，正文与结构化字段都没有
-            # 项目和结果，不作为一行空白显示；条数在 empty_lab_rows 里告诉页面。
+        if not fields.get("name") and not fields.get("result"):
+            # 整理不出项目和结果的行一律保留（不按正文猜测“只有送检信息”而隐藏），不进主表，
+            # 放进页面的折叠分组，带原文开头供直接查看；不参与“仅异常”筛选。
+            return [{**base, "fields": fields, "unresolved": True,
+                     "preview": str(row.get("data_content") or "")[:DETAIL_PREVIEW_CHARS]}]
+        if filter_key == "abnormal" and fields.get("abnormal_flag", "").lower() not in ABNORMAL_FLAGS:
             return []
-        flag = fields.get("abnormal_flag", "").lower()
-        # 整理不出项目或结果的行保留原文入口并标待核；它可能是异常结果，“仅异常”里也列出，除非已明确标为正常。
-        if filter_key == "abnormal" and flag not in ABNORMAL_FLAGS and not (needs_review and not flag):
-            return []
-        return [{**base, "fields": fields, **({"needs_review": True} if needs_review else {})}]
+        return [{**base, "fields": fields}]
 
     category = {"primary": "主要诊断", "other": "其他诊断"}.get(filter_key)
     return [{**base, "fields": item["fields"]}
@@ -466,8 +440,10 @@ def list_clinical_details(conn, user: CurrentUser, medcase_id: str, *, tab: str,
     if tab == "labs":
         rows = fetch_all(conn, query, params)
         items = [item for row in rows for item in _clinical_items(row, tab, filter_key)]
-        empty = sum(1 for row in rows if not _clinical_items(row, tab, "all"))
-        return {"items": items[offset:offset + CLINICAL_PAGE_SIZE], "total": len(items), "empty_lab_rows": empty}
+        main = [item for item in items if not item.get("unresolved")]
+        unresolved = [item for item in items if item.get("unresolved")]
+        return {"items": main[offset:offset + CLINICAL_PAGE_SIZE], "total": len(main),
+                "unresolved_items": unresolved, "unresolved_total": len(unresolved)}
     if tab == "diagnosis":
         items = [item for row in fetch_all(conn, query, params) for item in _clinical_items(row, tab, filter_key)]
         return {"items": items[offset:offset + CLINICAL_PAGE_SIZE], "total": len(items)}
