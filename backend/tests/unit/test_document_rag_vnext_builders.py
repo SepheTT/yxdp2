@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from app.services import document_ingest_contract as ingest_contract
+from app.services import document_retrieval_projection_repository_service as projection_repo
 from app.services.document_distillation_scope import canonical_hash, sha256_uri
 from app.services.document_retrieval_projection_repository_service import (
     PROJECTION_FILE,
@@ -1303,6 +1306,48 @@ class DocumentProjectionV3BuilderTests(unittest.TestCase):
 
 
 class DocumentVNextArtifactRepositoryTests(unittest.TestCase):
+    def test_cached_projection_artifact_revalidates_changed_files_and_ir(self):
+        ir = _document_ir()
+        projection = _projection(ir, _annotation(ir))
+        with tempfile.TemporaryDirectory() as raw:
+            saved = persist_retrieval_projection(
+                projection, projection_write_token="cache-test", storage_root=Path(raw))
+            projection_path = Path(saved["record"]["artifact_path"])
+            paths = {"generation_dir": str(projection_path.parent)}
+            with projection_repo.reuse_verified_projection_artifacts(), patch.object(
+                projection_repo, "validate_document_retrieval_projection_v3",
+                wraps=validate_document_retrieval_projection_v3,
+            ) as validate:
+                loaded = verify_retrieval_projection_artifact(paths, document_ir=ir)
+                loaded["chunks"].clear()
+                self.assertEqual(verify_retrieval_projection_artifact(paths, document_ir=ir), projection)
+                self.assertEqual(validate.call_count, 1)
+                with self.assertRaisesRegex(RetrievalProjectionRepositoryError, "record_artifact_mismatch"):
+                    projection_repo.load_retrieval_projection(
+                        {"artifact_path": str(projection_path), "projection_hash": "changed"}, document_ir=ir)
+                self.assertEqual(validate.call_count, 1)
+                with self.assertRaisesRegex(RetrievalProjectionRepositoryError, "projection_document_ir_hash_mismatch"):
+                    verify_retrieval_projection_artifact(paths, document_ir={**ir, "ir_hash": "changed"})
+                self.assertEqual(validate.call_count, 2)
+
+                stamp = projection_path.stat()
+                os.utime(projection_path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 1_000_000_000))
+                self.assertEqual(verify_retrieval_projection_artifact(paths, document_ir=ir), projection)
+                self.assertEqual(validate.call_count, 3)
+
+                stamp = projection_path.stat()
+                original = projection_path.read_bytes()
+                tampered = original.replace(b'"projection_hash": "sha256:', b'"projection_hash": "shb256:', 1)
+                self.assertNotEqual(original, tampered)
+                self.assertEqual(len(original), len(tampered))
+                projection_path.write_bytes(tampered)
+                os.utime(projection_path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+                with self.assertRaisesRegex(RetrievalProjectionRepositoryError, "artifact_hash_mismatch"):
+                    verify_retrieval_projection_artifact(paths, document_ir=ir)
+                projection_path.write_bytes(tampered + b" ")
+                with self.assertRaisesRegex(RetrievalProjectionRepositoryError, "artifact_hash_mismatch"):
+                    verify_retrieval_projection_artifact(paths, document_ir=ir)
+
     def test_annotation_and_projection_artifacts_replay_and_detect_tamper(self):
         ir = _document_ir()
         annotation = _annotation(ir)

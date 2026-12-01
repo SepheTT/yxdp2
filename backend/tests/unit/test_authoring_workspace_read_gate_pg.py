@@ -241,6 +241,12 @@ class ReadGateClosurePG(fixes.TableBatchReviewFixesPG):
         with self.connection() as conn:
             conn.execute("UPDATE skills SET status='archived', archived_at=now()::text WHERE skill_id=%s", (step['skill_id'],))
             conn.commit()
+        page = client.get('/api/v1/skill-runs')
+        self.assertEqual(page.status_code, 200)
+        row, = [row for row in page.json()['data']['items'] if row['run_id'] == formal]
+        self.assertEqual(row['display_subtitle'], '主资料不可用')
+        self.assertIsNone(row['result_status_facts'])
+        self.assertEqual(row['result_completion']['state'], 'coverage_unknown')
         refused = client.get('/api/v1/skill-runs/export', params={'skill_id': run['skill_id']})
         self.assertNotEqual(refused.status_code, 500, refused.text[:200])
         self.assertEqual(refused.status_code, 404, refused.text[:200])

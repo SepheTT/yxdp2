@@ -844,7 +844,10 @@ def list_skill_runs(
     from app.services.saved_run_status import filter_run_result_page, read_authorized_run_status_facts
     from app.services.workspace_material_binding import denied_list_runs
 
-    denied = denied_list_runs(conn, user_id=user_id, role=role, department=department, archived=archived)
+    material_scope = dict(user_id=user_id, role=role, department=department, archived=archived)
+    filter_material = bool(keyword or conclusion or result_status or completion or limit_code or edited)
+    need_all_denied = filter_material or (skill_id and include_filter_choices)
+    denied = denied_list_runs(conn, **material_scope) if need_all_denied else set()
 
     @lru_cache(maxsize=2)
     def record_access(alias):
@@ -860,7 +863,7 @@ def list_skill_runs(
         skill_version_id=skill_version_id, status=status, date_from=date_from, date_to=date_to, keyword=keyword,
         conclusion=conclusion, edited=edited, completion=completion, limit_code=limit_code, archived=archived,
         only_mine=only_mine, record_access=record_access,
-        material_exclusions=denied if keyword or conclusion or result_status or completion or limit_code or edited else ())
+        material_exclusions=denied if filter_material else ())
     base = RUN_LIST_FROM
     # Paging has already applied the same current patient-record and attachment ACL.
     archive_acl_sql = RUN_ARCHIVE_SPECIAL_ACL_SQL if role == 'admin' else 'FALSE'
@@ -900,6 +903,8 @@ def list_skill_runs(
           " LEFT JOIN skill_versions sv ON sv.skill_version_id=gr.skill_version_id AND sv.skill_id=gr.skill_id"
         " ORDER BY gr.created_at DESC,gr.run_id DESC",
         page_params)
+    if not need_all_denied:
+        denied = denied_list_runs(conn, **material_scope, run_ids=[row['run_id'] for row in rows])
     from app.services.published_version_display import published_version_numbers
     from app.services.skill_snapshot_service import get_version_publication_date
     numbers = published_version_numbers(conn, list({row['primary_skill_id'] for row in rows if row['primary_skill_id']}))
@@ -935,12 +940,14 @@ def list_skill_runs(
     result = dict(items=rows, total=total, page=page, page_size=page_size)
     if not include_filter_choices:
         return result
-    # Filter choices follow the data the reader can see: skills over every visible run, conclusions
-    # over the runs of the chosen skill (an author's options differ from skill to skill).
+    # Skills come from the visible runs. Only a selected skill needs data-specific conclusions.
     every, every_params = _run_list_where(conn, user_id=user_id, role=role, department=department, archived=archived,
         only_mine=only_mine, record_access=record_access)
     skills = fetch_all(conn, "SELECT DISTINCT gr.skill_id, COALESCE(NULLIF(s.skill_name,''),gr.skill_id) AS skill_name "
                        + base + every + " ORDER BY skill_name", tuple(every_params))
+    if not skill_id:
+        return {**result, 'skills': skills,
+                'conclusions': [key for key in CONCLUSION_CATEGORIES if key != 'category:batch']}
     scoped, scoped_params = _run_list_where(conn, user_id=user_id, role=role, department=department, skill_id=skill_id,
         skill_version_id=skill_version_id, status=status, date_from=date_from, date_to=date_to, keyword=keyword, archived=archived,
         only_mine=only_mine, record_access=record_access, material_exclusions=denied)
