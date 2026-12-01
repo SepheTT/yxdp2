@@ -461,7 +461,7 @@ def delivery_scope(snapshot, *, analysis_failed=False):
 
 def snapshot_digest(blueprint, snapshot):
     # Cached previews and attachments from an older projection must be regenerated.
-    return _digest((2, blueprint_hash(blueprint), snapshot.digest))
+    return _digest((3, blueprint_hash(blueprint), snapshot.digest))
 
 
 def word(conn, parent, profile, blueprint, view, *, template_version=None):

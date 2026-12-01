@@ -95,12 +95,16 @@ def _visible_header_footer(content, styles):
 
     default_run = styles.find('w:docDefaults/w:rPrDefault/w:rPr', WORD_NS)
     for run in list(content.iter(qn('w:r'))):
+        table = next(run.iterancestors(qn('w:tbl')), None)
+        tstyle = table.find('w:tblPr/w:tblStyle', WORD_NS) if table is not None else None
+        table_id = tstyle.get(qn('w:val')) if tstyle is not None else defaults.get('table')
+        table_properties = style_properties(table_id) if table is not None else []
         paragraph = next(run.iterancestors(qn('w:p')), None)
         pstyle = paragraph.find('w:pPr/w:pStyle', WORD_NS) if paragraph is not None else None
         rstyle = run.find('w:rPr/w:rStyle', WORD_NS)
         paragraph_id = pstyle.get(qn('w:val')) if pstyle is not None else defaults.get('paragraph')
         style_id = rstyle.get(qn('w:val')) if rstyle is not None else defaults.get('character')
-        inherited = style_properties(paragraph_id) + style_properties(style_id)
+        inherited = table_properties + style_properties(paragraph_id) + style_properties(style_id)
         layers = ([default_run] if default_run is not None else []) + inherited
         hidden = _enabled(default_run.find(qn('w:vanish'))) if default_run is not None else False
         # A true style setting toggles vanish. Direct formatting sets its final value.

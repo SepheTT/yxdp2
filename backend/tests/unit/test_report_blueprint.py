@@ -265,3 +265,56 @@ class ReportBlueprintTests(unittest.TestCase):
             for text in ('合成固定页眉', '移动后保留', '插入后保留', '显式可见文字', '移动范围内的可见文字'):
                 self.assertIn(text.encode(), header_xml)
             self.assertIn(b'PAGE', footer_xml)
+
+    def test_prose_backfills_the_cited_check_when_the_declared_check_differs(self):
+        from app.services.report_blueprint_read import _safe_prose
+        from app.services.report_blueprint_service import generate_prose
+
+        raw = default_blueprint().model_dump()
+        raw['single']['parts'].append(dict(kind='prose', id='summary', title='说明', requirement='概述检查'))
+        blueprint = ReportBlueprint.model_validate(raw)
+        report = frozen_report('合成对象', '甲项', '甲项原始记录')
+        report['items'][1]['check_label'] = '乙项'
+        sentences = [dict(text='本次检查见原文。', refs=['P1'],
+                          judgments=[dict(object_id='r1', check_id='beta', status='no_concern')])]
+        saved = generate_prose(blueprint, report,
+                               call_model=lambda _: {'content': json.dumps({'summary': sentences})})
+        view = render(blueprint, report, prose=_safe_prose(report, saved))
+        sentence = view['blocks'][-1]['sentences'][0]
+        self.assertEqual(sentence['checks'], ['甲项：问题'])
+        self.assertIn('与出处不一致', sentence['note'])
+        self.assertIn('甲项原始记录', sentence['refs'][0])
+
+    def test_word_removes_hidden_table_style_text_from_header(self):
+        document = Document()
+        section = document.sections[0]
+        section.header.paragraphs[0].add_run('固定页眉')
+        paragraph_base = document.styles.add_style('Hidden paragraph base', WD_STYLE_TYPE.PARAGRAPH)
+        paragraph_base.font.hidden = True
+        paragraph_style = document.styles.add_style('Hidden paragraph derived', WD_STYLE_TYPE.PARAGRAPH)
+        paragraph_style.base_style = paragraph_base
+        section.header.add_paragraph('段落样式隐藏旧文字', style=paragraph_style)
+        base = document.styles.add_style('Hidden table base', WD_STYLE_TYPE.TABLE)
+        base.font.hidden = True
+        style = document.styles.add_style('Hidden table derived', WD_STYLE_TYPE.TABLE)
+        style.base_style = base
+        table = section.header.add_table(1, 1, Inches(3))
+        table.style = style
+        paragraph = table.cell(0, 0).paragraphs[0]
+        paragraph.add_run('表格样式隐藏旧文字')
+        paragraph.add_run('表格显式可见文字').font.hidden = False
+        field = OxmlElement('w:fldSimple')
+        field.set(qn('w:instr'), 'PAGE')
+        section.footer.paragraphs[0]._p.append(field)
+        data = BytesIO()
+        document.save(data)
+
+        template = sanitize_template(data.getvalue(), 'template.docx')
+        for parts in (unzip(template), unzip(render_word({'blocks': []}, template=template)),
+                      unzip(render_word({'blocks': []}, template=data.getvalue()))):
+            header = parts['word/header1.xml']
+            self.assertNotIn('表格样式隐藏旧文字'.encode(), header)
+            self.assertNotIn('段落样式隐藏旧文字'.encode(), header)
+            self.assertIn('表格显式可见文字'.encode(), header)
+            self.assertIn('固定页眉'.encode(), header)
+            self.assertIn(b'PAGE', parts['word/footer1.xml'])

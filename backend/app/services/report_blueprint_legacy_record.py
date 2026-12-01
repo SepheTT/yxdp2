@@ -28,12 +28,13 @@ def _missing_source(conn, item, child, coverage):
 
     # The saved report has delivery counts. The existing catalogue service owns
     # page and source coverage and reads the run's fixed generation.
-    if not any(block.get('block_id') == 'record.medications' and block.get('withheld') is False
-               for block in coverage.get('blocks', [])):
+    parse_run_id = child.get('parse_run_id')
+    if not parse_run_id or not any(block.get('block_id') == 'record.medications' and block.get('withheld') is False
+                                  for block in coverage.get('blocks', [])):
         return False
     try:
         context, _, _ = start_run_context(conn, child['run_id'])
-        if (context.get('source_kind') == 'mda_medcase' or context.get('parse_run_id') != child['parse_run_id']
+        if (context.get('source_kind') == 'mda_medcase' or context.get('parse_run_id') != parse_run_id
                 or any(context.get(key) != item[key] for key in ('version_id', 'encounter_id'))):
             return False
         catalogue = load_list(context)['coverage']
@@ -110,7 +111,7 @@ def project(conn, item, child):
                  if not note.get('unverified_fact_ids') and note.get('text') in verified_notes]
         if zero_hits:
             reasons.extend(notes or ['有已核全文检索未命中记录。'])
-    if searches and _missing_source(conn, item, child, coverage):
+    if _missing_source(conn, item, child, coverage):
         notice = '缺少所需资料。已核范围内未找到，需人工核对。'
         reasons.append(notice)
         add('manual_required', reason=notice)

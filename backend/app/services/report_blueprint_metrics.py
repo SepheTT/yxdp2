@@ -21,7 +21,7 @@ def relation(field):
 
 
 def uses_ledger(query, fields, checks, statuses):
-    return (query.unit == 'item' or 'automatic' in query.measures
+    return (query.unit == 'item' or 'ratio' in query.measures or 'automatic' in query.measures
             or bool(set(fields).intersection(LEDGER_FIELDS) or checks or statuses))
 
 
@@ -130,7 +130,7 @@ def metric(part, members, fields, checks):
     unlocated_filtered = set()
 
     for member in members:
-        # Object statistics may count the same member in different source groups.
+        # Source-only counts may count the same member in different source groups.
         # Ledger statistics bind source fields through a proven row identity.
         candidates = rows_for(member, origin, part.check_ids, part.statuses, object_unit=object_unit)
         if source_objects:

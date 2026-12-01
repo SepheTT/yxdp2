@@ -45,6 +45,16 @@ class BlueprintBatchTest(unittest.TestCase):
         report = metric(statistic([], unit='item', measures=['automatic']), members, {}, {})
         self.assertIn('1 份应查范围待核对', report['note'])
 
+    def test_source_group_default_object_ratio_uses_only_cited_rows(self):
+        field = 'table:类别'
+        entries = [dict(entry(0, 'issue', 'combined'), links=[2], links_only=True)]
+        members = [member(0, entries, {'table': [source(2, {field: '甲'}), source(3, {field: '乙'})]})]
+        fields = {field: '类别'}
+        ratio = statistic([field], unit='object', measures=['ratio'])
+        self.assertEqual(metric(ratio, members, fields, {})['rows'], [['甲', '100.0%（1/1）']])
+        counts = statistic([field], unit='object', measures=['count'])
+        self.assertCountEqual(metric(counts, members, fields, {})['rows'], [['甲', 1], ['乙', 1]])
+
     def test_record_item_links_only_to_the_cited_member_of_a_combined_object(self):
         field = 'MEDICATION:route'
         report = dict(items=[dict(object_id='combined', check_id='test', conclusion_code='issue',
@@ -134,6 +144,35 @@ class BlueprintBatchTest(unittest.TestCase):
         self.assertNotIn('缺少所需资料', frozen.summary.objects[3][-1])
         self.assertEqual(frozen.members[3]['state'], 'not_finished')
         self.assertIn('合成问题', str(batch.render(default_blueprint(), frozen)))
+
+    def test_legacy_record_catalogue_gap_requires_review_without_whole_search_receipt(self):
+        binding = dict(encounter_id='record', version_id='version')
+        item = dict(binding, item_index=0, child_run_id='run', status='success')
+        coverage = dict(expected_count=2, delivered_count=2, pending_count=0, expected_complete=True,
+                        question_scoped=False, interrupted=False,
+                        blocks=[dict(block_id='record.medications', withheld=False)])
+        report = dict(encounter_ref=binding, facts=[], issues=[], ledger=[], gaps=[],
+                      analysis_completion='completed', material_coverage=coverage)
+        child = dict(run_id='run', status='success', output_object_json=report, trace_json={}, parse_run_id='parse')
+        row = dict(item_index=0, child_run_id='run', state='legacy', display='已完成')
+        page = dict(page_no=1, read=True, failed=False, scan_risk=False, handwriting_risk=False,
+                    catalogue_type_mismatch=False, unrecognised_document=False)
+        catalogue = dict(expected_page_count=1, pages=[page], sources={'order': dict(
+            status='not_found_in_catalogue', completeness='absence_not_verified_by_catalogue_alone', returned_items=0)})
+        with patch.object(batch, '_verify_manifest', return_value=([item], [])), \
+                patch.object(batch, 'fetch_all', return_value=[child]), \
+                patch('app.services.skill_result_view_service.batch_rows', return_value=([row], None)), \
+                patch('app.services.patient_record_run_context.start_run_context',
+                      return_value=(dict(binding, parse_run_id='parse'), {}, {})), \
+                patch('app.services.patient_record_medication_tool.load_list',
+                      return_value=dict(coverage=catalogue)) as load_catalogue:
+            frozen = batch._other_snapshot(None, {'run_id': 'batch'}, 'encounter_batch_v1', {},
+                {'result_contract': {'kind': 'patient_record_report'}}, {}, user_id='user', role='member', lock_children=False)
+        self.assertEqual(frozen.summary.objects[0][1], '待核对')
+        load_catalogue.assert_called_once()
+        self.assertEqual(frozen.summary.counts['clear'], 0)
+        self.assertNotIn('全文检索范围已核对', frozen.summary.objects[0][-1])
+        self.assertIn('缺少所需资料', frozen.summary.details['manual_required'][0][4])
 
     def test_actual_word_and_excel_open_with_the_same_count(self):
         for code in ('problem', 'issue'):
