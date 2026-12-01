@@ -152,6 +152,12 @@ class ReportDetailTests(unittest.TestCase):
 
 
 class SavedReportSourcesTests(unittest.TestCase):
+    def setUp(self):
+        # 这组只验附录投影；读者权限关口另由 test_hospital_report_reader_checks 覆盖。
+        access = patch('app.services.hospital_report_access.can_read_all', return_value=True)
+        access.start()
+        self.addCleanup(access.stop)
+
     def read(self, row, candidates):
         from copy import deepcopy
         original = deepcopy(row)

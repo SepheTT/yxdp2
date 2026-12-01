@@ -7,8 +7,9 @@
   正常项只计数，依据原文用台账里已核对的引文；
 - 都不是时退回运行原文，并写明本项没有逐条出处（声明了作者格式的版本不退回，标“无法核对”）。
 
-逐项台账先过主线运行详情同一道校验（提交回执、原输入、台账契约），不过的单项只标“无法核对”，
-其余单项照发。流式回放、单项报告与综合报告共用这一入口。
+凡运行带逐项台账，先过主线运行详情同一道校验（提交回执、原输入、台账契约），不过的单项只标
+“无法核对”，不再看作者正文或运行原文，其余单项照发。逐行结果单元格里的出处只按该行自己绑定的
+出处解析。流式回放、单项报告与综合报告共用这一入口。
 
 正文里的 ``[S1]`` 与文末“引用原文”附录、``sources_json`` 一一对应，报告页据此展开原文。
 正文只给药师看：不出现运行编号、英文代码或内部提示词。
@@ -122,7 +123,8 @@ class SourceBook:
         return lines
 
     def sources_json(self) -> dict:
-        keep = ('source_kind', 'document_name', 'document_id', 'library_file_id', 'page_no', 'quote', 'source_ref',
+        keep = ('source_kind', 'role', 'provider', 'document_name', 'document_id', 'library_file_id', 'page_no',
+                'quote', 'source_ref',
                 'version_id', 'parse_run_id',
                 'unit_id', 'locator', 'original_locations', 'encounter_id', 'source_date', 'basis_status',
                 'quality', 'scan_origin', 'page_handwriting_signal', 'original_page_url', 'start', 'end')
@@ -151,7 +153,8 @@ def _where(source: dict) -> str:
 
 
 def _source(raw: dict, *, label: str, encounter_id: str | None) -> dict:
-    source = {k: raw.get(k) for k in ('source_kind', 'document_name', 'document_id', 'page_no', 'source_ref', 'version_id',
+    source = {k: raw.get(k) for k in ('source_kind', 'role', 'document_name', 'document_id', 'page_no', 'source_ref',
+                                      'version_id',
                                       'parse_run_id', 'unit_id', 'locator', 'original_locations', 'source_date',
                                       'basis_status', 'quality', 'scan_origin', 'page_handwriting_signal',
                                       'start', 'end')}
@@ -159,8 +162,11 @@ def _source(raw: dict, *, label: str, encounter_id: str | None) -> dict:
     source['version_id'] = source.get('version_id') or locator.get('version_id')
     source['unit_id'] = source.get('unit_id') or locator.get('unit_id')
     source['original_page_url'] = raw.get('original_page_url') or raw.get('original_source_url')
-    # 本院资料（受限）只记资料库文件编号，读取报告时按当前读者重新核对能否查看。
+    # 本院资料（受限）只记资料库文件编号，读取报告时按当前读者重新核对能否查看；
+    # 依据的角色与资料提供方一并记下，读取时据此判定出处是否指向受保护对象。
     source['library_file_id'] = _library_file_id(raw)
+    lookup = raw.get('reference_lookup') if isinstance(raw.get('reference_lookup'), dict) else {}
+    source['provider'] = lookup.get('provider')
     source['quote'] = raw.get('quote') or raw.get('excerpt') or ''
     source['encounter_id'] = encounter_id
     source['label'] = label
@@ -206,13 +212,22 @@ def _author_lines(view: dict, book: SourceBook, *, level: int, encounter_id: str
             numbers[ref_id] = book.add(_source(ref, label=label, encounter_id=encounter_id)) if isinstance(ref, dict) else None
         return numbers[ref_id]
 
-    def cited(text: str, ref_ids) -> str:
-        inline = bool(_INLINE_SOURCES.search(text))
+    def inline(match, allowed) -> str:
+        ids = [r.strip() for r in re.split('[、,，]', match[1]) if r.strip()]
+        if allowed is not None:
+            # 只认本行自己绑定的出处；别处的出处编号不链接，直接去掉。
+            ids = [r for r in ids if r in allowed]
+            if not ids:
+                return ''
+        return book.tags(number(r) for r in ids) or '（出处原文暂未读到，请到运行记录核对）'
+
+    def cited(text: str, ref_ids, *, own_only: bool = False) -> str:
+        inline_marked = bool(_INLINE_SOURCES.search(text))
+        allowed = set(ref_ids or ()) if own_only else None
         # 先处理原有的同形字面标记，再把已核对的【出处：R1】换成本报告的编号。
-        text = _INLINE_SOURCES.sub(lambda m: book.tags(number(r.strip()) for r in re.split('[、,，]', m[1]))
-                                   or '（出处原文暂未读到，请到运行记录核对）', _defuse(text))
+        text = _INLINE_SOURCES.sub(lambda m: inline(m, allowed), _defuse(text))
         text = _clean(text)
-        if not inline:
+        if not inline_marked and not own_only:
             tags = book.tags(number(r) for r in ref_ids or [])
             text = (text + ' ' + tags).strip() if tags else text
         return text
@@ -260,7 +275,7 @@ def _row_lines(view: dict, rows: list, cited, tags) -> list[str]:
         for key, label in fields:
             value = values.get(key)
             value = '、'.join(str(v) for v in value) if isinstance(value, list) else '' if value is None else str(value)
-            cells.append(f"{label}：{cited(value, ()) or '—'}")
+            cells.append(f"{label}：{cited(value, row.get('sources'), own_only=True) or '—'}")
         tag_text = tags(row.get('sources'))
         lines.append(f'{index + 1}. ' + '；'.join(cells) + ('（待人工核对）' if pending else '')
                      + (f' {tag_text}' if tag_text else ''))
@@ -437,6 +452,10 @@ def render_run(conn, run_id: str, book: SourceBook, *, user_id: str | None = Non
     check_items = report.get('schema_version') == 'check_items/v1'
     authored = isinstance(author, dict) and bool(author.get('shape'))
     try:
+        # 带逐项台账的运行先过主线详情同一道校验（不过时主线详情返回 409），不过就整项标无法核对，
+        # 不再看作者正文或运行原文。
+        if check_items and not _check_items_verified(run, report):
+            return dict(lines=[UNVERIFIED], identity=identity, ok=False)
         if authored or check_items:
             role = role or _user_role(conn, user_id)
         if authored:
@@ -450,8 +469,6 @@ def render_run(conn, run_id: str, book: SourceBook, *, user_id: str | None = Non
             if not check_items:
                 return dict(lines=[UNFORMATTED], identity=identity, ok=False)
         if check_items:
-            if not _check_items_verified(run, report):
-                return dict(lines=[UNVERIFIED], identity=identity, ok=False)
             return dict(lines=_check_lines(conn, run, report, book, level=level, user_id=user_id, role=role),
                         identity=identity, ok=True)
         if _declared_shape(run):

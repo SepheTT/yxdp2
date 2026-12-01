@@ -319,7 +319,7 @@ def get_report(conn, user: CurrentUser, report_id: str, kind: str | None = None)
     if not user.is_admin and str(row.get("created_by") or "") != user.user_id:
         raise HTTPException(404, "报告不存在")
     from app.services.hospital_report_access import reader_report
-    # 已保存的原文按当前读者现查权限：失权的出处在正文附录、引用卡与审核稿里都不再给出原文。
+    # 已保存的原文按当前读者现查权限：任一出处无权或无法判定时，整份正文、审核稿与引用来源都不返回。
     return _view(reader_report(conn, user, _with_missing_run_sources(conn, user, row)))
 
 
@@ -330,7 +330,7 @@ def review_report(conn, user: CurrentUser, report_id: str, *, content: str, publ
     正文（content）始终保留 AI 原文，审核内容另存一列，两版都能看。
     """
     kind = kind if kind in REPORT_KINDS else None
-    sql = "SELECT id, created_by FROM mda_medcase_result WHERE id = %s"
+    sql = "SELECT id, created_by, report_kind, sources_json FROM mda_medcase_result WHERE id = %s"
     params: list = [report_id]
     if kind:
         sql += " AND report_kind = %s"
@@ -340,6 +340,10 @@ def review_report(conn, user: CurrentUser, report_id: str, *, content: str, publ
         raise HTTPException(404, "报告不存在")
     if not user.is_admin and str(row.get("created_by") or "") != user.user_id:
         raise HTTPException(404, "报告不存在")
+    from app.services.hospital_report_access import WITHHELD, withheld
+    # 看不到原文的读者也不能改审核稿，否则会把提示语存成定稿。
+    if withheld(conn, user, row):
+        raise HTTPException(403, WITHHELD)
     text = str(content or "").strip()
     if not text:
         raise HTTPException(422, "审核内容不能为空")
@@ -352,7 +356,7 @@ def update_remark(conn, user: CurrentUser, report_id: str, *, remark: str,
                   kind: str | None = None) -> dict:
     """报告页表格行内编辑备注：只改 remark，不动正文和审核状态；发起人或管理员可改。"""
     kind = kind if kind in REPORT_KINDS else None
-    sql = "SELECT id, created_by FROM mda_medcase_result WHERE id = %s"
+    sql = "SELECT id, created_by, report_kind, sources_json FROM mda_medcase_result WHERE id = %s"
     params: list = [report_id]
     if kind:
         sql += " AND report_kind = %s"
@@ -362,6 +366,10 @@ def update_remark(conn, user: CurrentUser, report_id: str, *, remark: str,
         raise HTTPException(404, "报告不存在")
     if not user.is_admin and str(row.get("created_by") or "") != user.user_id:
         raise HTTPException(404, "报告不存在")
+    from app.services.hospital_report_access import WITHHELD, withheld
+    # 看不到原文的读者也不能改审核稿，否则会把提示语存成定稿。
+    if withheld(conn, user, row):
+        raise HTTPException(403, WITHHELD)
     text = str(remark or "").strip()
     execute(conn, "UPDATE mda_medcase_result SET remark = %s, updated_at = now() WHERE id = %s",
             (text, report_id))
