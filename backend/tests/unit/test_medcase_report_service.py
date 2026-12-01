@@ -74,6 +74,16 @@ class ReportListTests(unittest.TestCase):
         self.assertEqual(params, ("u1", "%重点%", 10, 0))
 
 
+    def test_creator_display_name_is_joined_and_sortable(self):
+        with patch.object(service, "fetch_one", return_value={"n": 0}), \
+                patch.object(service, "fetch_all", return_value=[]) as query:
+            service.list_reports(None, user(), {}, page=1, page_size=10, order_by="created_by_name")
+        sql = query.call_args.args[1]
+        self.assertIn("LEFT JOIN users cu ON cu.user_id = r.created_by", sql)
+        self.assertIn("AS created_by_name", sql)
+        self.assertIn("ORDER BY t.created_by_name DESC", sql)
+
+
 class ReportDetailTests(unittest.TestCase):
     def test_other_users_report_is_reported_as_missing(self):
         with patch.object(service, "fetch_one", return_value={"id": "r1", "created_by": "other"}):

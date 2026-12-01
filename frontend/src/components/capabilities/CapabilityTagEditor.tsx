@@ -10,7 +10,9 @@ import { getCapabilityTag, setCapabilityTag } from "@/lib/hospital-api";
  * 院内：能力标签行内编辑（标签是技能级文本，与版本无关，保存不产生新版本）。
  * 打开时读取当前标签；清空保存即清除。
  */
-export function CapabilityTagEditor({ skillId, name, onClose }: { skillId: string; name: string; onClose: () => void }) {
+export function CapabilityTagEditor({ skillId, name, onClose, onSaved }: {
+  skillId: string; name: string; onClose: () => void; onSaved?: (tag: string) => void;
+}) {
   const [value, setValue] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -36,6 +38,7 @@ export function CapabilityTagEditor({ skillId, name, onClose }: { skillId: strin
     try {
       const result = await setCapabilityTag(skillId, value.trim());
       setValue(result.tag || "");
+      onSaved?.(result.tag || "");
       onClose();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "标签保存失败");

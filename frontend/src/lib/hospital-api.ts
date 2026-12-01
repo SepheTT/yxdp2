@@ -500,6 +500,8 @@ export type MedcaseReportRecord = {
   content_size: number | null;
   status: number | null;
   created_by: string | null;
+  /** 创建人显示名（后端按用户表回查，查不到退回用户编号）。 */
+  created_by_name?: string | null;
   created_at: string | null;
   job_id: string | null;
   job_item_id: string | null;
@@ -680,6 +682,8 @@ export type MedcaseClinicalPage = {
   items: MedcaseClinicalItem[];
   total: number;
   total_groups?: number;
+  /** 检验：只有送检信息、没有项目和结果的行数（不在列表里显示）。 */
+  empty_lab_rows?: number;
   page_size?: number;
 };
 
@@ -842,6 +846,22 @@ const batchQuery = (params: Record<string, string | number>) =>
 
 export function createBatchJob(body: BatchJobInput) {
   return requestJson<BatchJob>('/batch-jobs', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+export type BatchJobBlocked = {
+  medcase_id: string;
+  agent_id: string;
+  agent_name: string;
+  code?: string | null;
+  message: string;
+};
+
+/** 提交前检查：哪些病案不能由所选智能体运行（主线运行前同一套检查）。 */
+export function precheckBatchJob(body: { medcase_ids: string[]; agent_id?: string; group_id?: string }) {
+  return requestJson<{ blocked: BatchJobBlocked[]; unread_ids: string[] }>('/batch-jobs/precheck', {
     method: 'POST',
     body: JSON.stringify(body),
   });

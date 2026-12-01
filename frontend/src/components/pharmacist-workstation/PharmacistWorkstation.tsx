@@ -144,8 +144,24 @@ export function PharmacistWorkstation() {
   const patientError = pageState.owner === userKey ? pageState.error : "";
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   useEffect(() => { if (page > pageCount) setPage(pageCount); }, [page, pageCount]);
-  // Options describe the visible page; clinical metadata is only served for loaded rows.
-  const departments = useMemo(() => [...new Set(patients.map((item) => item.clinical_context?.department?.trim()).filter((value): value is string => Boolean(value)))].sort(), [patients]);
+  // Options come from rows loaded so far (clinical metadata is only served for loaded rows).
+  // Keep every department seen for this account, so a search or a department filter that
+  // narrows the page does not make the department box disappear.
+  const owner = userKey || "";
+  const [seenDepartments, setSeenDepartments] = useState<{ owner: string; values: string[] }>({ owner: "", values: [] });
+  const pageDepartments = [...new Set(patients.map((item) => item.clinical_context?.department?.trim()).filter((value): value is string => Boolean(value)))].sort().join("\n");
+  useEffect(() => {
+    const pageValues = pageDepartments ? pageDepartments.split("\n") : [];
+    setSeenDepartments((previous) => {
+      const base = previous.owner === owner ? previous.values : [];
+      const merged = [...new Set([...base, ...pageValues])].sort();
+      return previous.owner === owner && merged.length === base.length ? previous : { owner, values: merged };
+    });
+  }, [pageDepartments, owner]);
+  const departments = useMemo(() => {
+    const known = seenDepartments.owner === owner ? seenDepartments.values : [];
+    return scope.department && !known.includes(scope.department) ? [...known, scope.department].sort() : known;
+  }, [seenDepartments, owner, scope.department]);
   const diseases = useMemo(() => [...new Set(patients.filter((item) => !scope.department || item.clinical_context?.department?.trim() === scope.department).flatMap((item) => item.clinical_context?.diagnoses ?? []).map((value) => value.trim()).filter(Boolean))].sort(), [patients, scope.department]);
   const readyOnPage = patients.filter(patientIsReady);
   const selection = useMemo<PatientSelection[]>(() => [...selected.values()], [selected]);

@@ -35,6 +35,13 @@ class BatchJobCreate(BaseModel):
         return self
 
 
+class BatchJobPrecheck(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    medcase_ids: list[str] = Field(..., min_length=1, max_length=service.MAX_ITEMS)
+    agent_id: str | None = None
+    group_id: str | None = None
+
+
 def _filters(job_name: str = "", group_name: str = "", status: str | None = None,
              is_scheduled: bool | None = None,
              created_from: datetime | None = None, created_to: datetime | None = None,
@@ -47,6 +54,12 @@ def _filters(job_name: str = "", group_name: str = "", status: str | None = None
 @router.post("")
 def create_job(body: BatchJobCreate, user: CurrentUser = Depends(_writer), conn=Depends(get_db)):
     return ok(service.create_job(conn, user, body.model_dump()))
+
+
+@router.post("/precheck")
+def precheck_job(body: BatchJobPrecheck, user: CurrentUser = Depends(_writer), conn=Depends(get_db)):
+    """提交前检查：列出不能由所选智能体运行的病案及原因，供提交框标出。"""
+    return ok(service.precheck_job(conn, user, body.model_dump()))
 
 
 @router.get("")

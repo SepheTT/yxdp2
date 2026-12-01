@@ -437,3 +437,32 @@ test("re-entering a patient re-attaches to the background conversation instead o
   assert.equal(screen.queryByRole("link", { name: /查看完整报告/ }), null,
     "运行详情属于中间过程，不给读者入口");
 });
+
+test("按病案号搜索后科室筛选框仍在（选项保留已见过的科室）", async () => {
+  await open();
+  assert.ok(screen.getByLabelText("按科室筛选"));
+  fireEvent.change(screen.getByLabelText("搜索患者"), { target: { value: "不存在" } });
+  await waitFor(() => assert.ok(screen.getByText("没有符合条件的患者")));
+  const department = screen.getByLabelText("按科室筛选") as HTMLSelectElement;
+  assert.ok([...department.options].some((option) => option.value === "心内科"));
+});
+
+test("刷新后回到上次选的智能体组和子智能体（本浏览器记住）", async () => {
+  localStorage.clear();
+  agentGroups[0].members.push({ agent_id: "denied", name: "无权运行", idx: 1 });
+  try {
+    localStorage.setItem("hospital.workstation.agent.g1", "denied");
+    const first = renderWorkspace("p1");
+    await waitFor(() => assert.equal((screen.getByLabelText("子智能体") as HTMLSelectElement).value, "denied"));
+    fireEvent.change(screen.getByLabelText("子智能体"), { target: { value: "agent" } });
+    assert.equal(localStorage.getItem("hospital.workstation.agent.g1"), "agent");
+    fireEvent.click(screen.getByRole("tab", { name: "药物重整" }));
+    assert.equal(localStorage.getItem("hospital.workstation.group"), "g2");
+    first.unmount();
+    renderWorkspace("p1");
+    await waitFor(() => assert.equal(screen.getByRole("tab", { name: "药物重整" }).getAttribute("aria-selected"), "true"));
+  } finally {
+    agentGroups[0].members.pop();
+    localStorage.clear();
+  }
+});

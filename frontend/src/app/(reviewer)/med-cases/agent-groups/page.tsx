@@ -31,7 +31,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TableFrame } from "@/components/ui/table-frame";
 import { Textarea } from "@/components/ui/textarea";
-import { loadMySkills, type SkillOption } from "@/components/medcases/my-skills";
+import { duplicateNameDetail, loadMySkills, type SkillOption } from "@/components/medcases/my-skills";
 import {
   deleteAgentGroup,
   getAgentGroup,
@@ -123,7 +123,8 @@ function AgentGroupsPageContent() {
     let cancelled = false;
     setSkillsLoading(true);
     setSkillsError("");
-    loadMySkills()
+    // 只列已发布、当前能运行的技能；草稿和不能运行的不出现。
+    loadMySkills({ runnableOnly: true })
       .then((items) => { if (!cancelled) setSkills(items); })
       .catch((error) => { if (!cancelled) setSkillsError(errorMessage(error, "加载智能体失败")); })
       .finally(() => { if (!cancelled) setSkillsLoading(false); });
@@ -134,6 +135,7 @@ function AgentGroupsPageContent() {
     const names = new Map(skills.map((s) => [s.skill_id, s.skill_name]));
     return (id: string) => names.get(id) || memberNames[id] || id;
   }, [skills, memberNames]);
+  const detailOf = useMemo(() => duplicateNameDetail(skills), [skills]);
   const candidates = skills.filter((s) => !form.agent_ids.includes(s.skill_id)
     && s.skill_name.toLowerCase().includes(search.trim().toLowerCase()));
 
@@ -420,7 +422,10 @@ function AgentGroupsPageContent() {
                     <p className="p-3 text-sm text-muted-foreground">加载中…</p>
                   ) : candidates.map((skill) => (
                     <div key={skill.skill_id} className="flex items-center justify-between gap-2 border-b p-2 last:border-b-0">
-                      <span className="min-w-0 break-all text-sm">{skill.skill_name}</span>
+                      <span className="min-w-0 break-all text-sm">
+                        {skill.skill_name}
+                        {detailOf(skill) && <span className="block text-xs text-muted-foreground">{detailOf(skill)}</span>}
+                      </span>
                       <Button size="sm" variant="outline" className="h-7 px-2"
                         onClick={() => setForm({ ...form, agent_ids: [...form.agent_ids, skill.skill_id] })}>添加</Button>
                     </div>

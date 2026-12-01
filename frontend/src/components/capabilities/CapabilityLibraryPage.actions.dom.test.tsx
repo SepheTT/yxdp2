@@ -399,6 +399,18 @@ async function run() {
     assert.ok(otherAuthor.getByText('详情').closest('a'));
     capabilityItems = [];
     cleanup();
+
+    // 院内：技能标签直接显示在卡片上，不必打开编辑框才看到。
+    capabilityItems = [{ ...item({ id: 'tagged', name: '带标签能力', hasPublishedVersion: true, hasUnpublishedChanges: false, canLaunch: true }), tag: '走查标签' },
+      item({ id: 'untagged', name: '无标签能力', hasPublishedVersion: true, hasUnpublishedChanges: false, canLaunch: true })];
+    const tagView = await mount('member', false);
+    await waitFor(() => assert.ok(tagView.getByText('带标签能力')));
+    const tagged = within(tagView.getByText('带标签能力').closest<HTMLElement>('[data-slot="card"]')!);
+    assert.equal(tagged.getByTestId('capability-tag').textContent, '走查标签');
+    const untagged = within(tagView.getByText('无标签能力').closest<HTMLElement>('[data-slot="card"]')!);
+    assert.equal(untagged.queryByTestId('capability-tag'), null);
+    capabilityItems = [];
+    cleanup();
   }
 
   console.log("CapabilityLibraryPage actions DOM test: passed");

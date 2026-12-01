@@ -544,6 +544,9 @@ export default function AdminSettingsPage() {
       <Main>
         <div className="space-y-5">
           <PageHeader title="系统设置" breadcrumbs={[{ label: "管理中心", href: "/platform-config" }]} />
+          {process.env.NEXT_PUBLIC_BUILD_VERSION ? (
+            <p className="text-xs text-muted-foreground">内部版本：{process.env.NEXT_PUBLIC_BUILD_VERSION}</p>
+          ) : null}
           <AdminTechnicalDetails>
             <p>模型路由 {routingStatusLabel}</p>
           </AdminTechnicalDetails>

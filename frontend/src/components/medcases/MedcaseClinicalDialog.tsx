@@ -112,6 +112,8 @@ function ClinicalPanel({ caseId, tab }: { caseId: string; tab: MedcaseClinicalTa
       <Button size="sm" variant="outline" onClick={() => { setState(null); setRetry(retry + 1); }}>重试</Button>
     </div>}
     {data && !data.items.length && <p className="py-6 text-center text-sm text-muted-foreground">暂无符合条件的资料</p>}
+    {tab === "labs" && data?.empty_lab_rows ? <p className="text-xs text-muted-foreground" data-testid="empty-lab-rows">
+      另有 {data.empty_lab_rows} 条检验记录只有送检信息、没有项目和结果，未列出；如需核对请查看病历原文。</p> : null}
     {data && data.items.length > 0 && (tab === "orders"
       ? <div className="space-y-4">
         {groupOrdersByStartDate(data.items, (item) => item.fields).map((group) =>

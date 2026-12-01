@@ -19,7 +19,7 @@ from fastapi import HTTPException
 from app.core.database import execute, fetch_all, fetch_one
 from app.schemas.auth import CurrentUser
 
-SORTABLE = {"mc_code", "patient_name", "title", "created_at", "created_by", "agent_name"}
+SORTABLE = {"mc_code", "patient_name", "title", "created_at", "created_by", "created_by_name", "agent_name"}
 REPORT_KINDS = {"summary", "item"}
 
 # 病案号/姓名按 mcid 回查病案：主键命中优先，其次按病案号匹配（历史数据 mcid 存的是病案号）。
@@ -32,6 +32,7 @@ _PATIENT_JOIN = """
         LIMIT 1
     ) mi ON true
     LEFT JOIN skills s ON s.skill_id = r.agent_id
+    LEFT JOIN users cu ON cu.user_id = r.created_by
 """
 
 
@@ -72,7 +73,9 @@ def _columns(content: bool = False) -> str:
                CASE WHEN r.report_kind = 'summary' AND r.agent_id = 'all' THEN '患者综合报告'
                     ELSE {_agent_name()} END AS agent_name,
                s.agent_product_profile_json->>'short_description' AS agent_description,
-               r.content_size, r.status, r.remark, r.created_by, r.job_id, r.job_item_id,
+               r.content_size, r.status, r.remark, r.created_by,
+               COALESCE(NULLIF(cu.display_name, ''), NULLIF(cu.username, ''), r.created_by) AS created_by_name,
+               r.job_id, r.job_item_id,
                r.created_at AT TIME ZONE current_setting('TimeZone') AS created_at,
                CASE WHEN r.report_kind = 'item' THEN r.id END AS result_id{extra}"""
 

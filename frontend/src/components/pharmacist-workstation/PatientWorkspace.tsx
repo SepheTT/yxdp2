@@ -18,6 +18,7 @@ import {
   type WardPatientSummary,
 } from "@/lib/pharmacist-workstation-summary";
 import { AgentRail } from "./AgentRail";
+import { groupKey, pickRemembered, recall, remember } from "./workstation-memory";
 import { PatientReports } from "./PatientReports";
 import { RecordContent } from "./RecordContent";
 import styles from "./workstation.module.css";
@@ -187,7 +188,7 @@ export function PatientWorkspace({ patient, patients, owner, onSelect, onBack, o
       if (!live) return;
       setGroups({ owner, items, loading: false, error: "" });
       setSelectedGroupId((previous) => items.some((group) => group.id === previous)
-        ? previous : (items[0]?.id || ""));
+        ? previous : pickRemembered(items, (group) => group.id, recall(groupKey())));
     }).catch((reason) => {
       if (!live) return;
       setGroups({ owner, items: [], loading: false, error: errorText(reason, "加载智能体组失败，请刷新重试。") });
@@ -325,7 +326,7 @@ export function PatientWorkspace({ patient, patients, owner, onSelect, onBack, o
             : groups.items.map((group) => <button key={group.id} type="button" role="tab" aria-selected={group.id === selectedGroupId}
               className={`parsed-view-tab ${group.id === selectedGroupId ? `${styles.tabL2} ${styles.tabL2Active}` : styles.tabL2}`}
               title={group.description || group.name}
-              onClick={() => setSelectedGroupId(group.id)}>{group.name}</button>)
+              onClick={() => { setSelectedGroupId(group.id); remember(groupKey(), group.id); }}>{group.name}</button>)
         ) : module.l2.map((item) => <button key={item} type="button" role="tab" aria-selected={l2 === item}
           className={`parsed-view-tab ${l2 === item ? `${styles.tabL2} ${styles.tabL2Active}` : styles.tabL2}`}
           onClick={() => setL2(item)}>{item}</button>)}

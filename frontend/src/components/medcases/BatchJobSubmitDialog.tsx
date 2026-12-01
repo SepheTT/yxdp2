@@ -22,15 +22,19 @@ import { TableFrame } from "@/components/ui/table-frame";
 import {
   createBatchJob,
   getAgentGroup,
+  precheckBatchJob,
   type AgentGroup,
+  type BatchJobBlocked,
   type MedcaseRecord,
 } from "@/lib/hospital-api";
 import { cn } from "@/lib/utils";
-import { beijingISO, loadEnabledGroups, loadMySkills, type SkillOption } from "./my-skills";
+import { beijingISO, duplicateNameDetail, loadEnabledGroups, loadMySkills, type SkillOption } from "./my-skills";
 import { hasUsableMedcaseVersion } from "./medcase-format";
 
 type Mode = "agent" | "group";
-type Option = { id: string; name: string; description?: string | null; category?: string | null; member_count?: number };
+type Option = {
+  id: string; name: string; description?: string | null; category?: string | null; member_count?: number; detail?: string;
+};
 const PREVIEW_SIZE = 20;
 const MAX_ITEMS = 10000;
 
@@ -43,10 +47,14 @@ export function BatchJobSubmitDialog(props: {
   return props.open ? <SubmitForm key={props.mode} {...props} /> : null;
 }
 
-function SubmitForm({ onOpenChange, records, mode }: {
+function SubmitForm({ onOpenChange, records: selectedRecords, mode }: {
   onOpenChange: (open: boolean) => void; records: MedcaseRecord[]; mode: Mode;
 }) {
   const router = useRouter();
+  const [removed, setRemoved] = useState<Set<string>>(() => new Set());
+  const records = selectedRecords.filter((record) => !removed.has(record.id));
+  const [blocked, setBlocked] = useState<BatchJobBlocked[]>([]);
+  const [checking, setChecking] = useState(false);
   const [options, setOptions] = useState<Option[]>([]);
   const [optionsLoading, setOptionsLoading] = useState(true);
   const [optionsError, setOptionsError] = useState("");
@@ -66,9 +74,12 @@ function SubmitForm({ onOpenChange, records, mode }: {
     setOptionsLoading(true);
     setOptionsError("");
     (mode === "agent"
-      ? loadMySkills({ runnableOnly: true }).then((skills: SkillOption[]) => skills.map((s) => ({
-          id: s.skill_id, name: s.skill_name, description: s.description, category: s.category,
-        })))
+      ? loadMySkills({ runnableOnly: true }).then((skills: SkillOption[]) => {
+          const detailOf = duplicateNameDetail(skills);
+          return skills.map((s) => ({
+            id: s.skill_id, name: s.skill_name, description: s.description, category: s.category, detail: detailOf(s),
+          }));
+        })
       : loadEnabledGroups().then((groups: AgentGroup[]) => groups.map((g) => ({
           id: g.id, name: g.name, description: g.description, member_count: g.member_count,
         }))))
@@ -93,6 +104,24 @@ function SubmitForm({ onOpenChange, records, mode }: {
       .finally(() => { if (!cancelled) setMembersLoading(false); });
     return () => { cancelled = true; };
   }, [mode, selectedOption]);
+
+  // 选定执行对象后，用主线运行前同一套检查标出不能运行的病案，不让它们跑起来才失败。
+  const recordIds = records.map((record) => record.id).join(",");
+  useEffect(() => {
+    setBlocked([]);
+    if (!selectedOption || !recordIds) return;
+    let cancelled = false;
+    setChecking(true);
+    precheckBatchJob({ medcase_ids: recordIds.split(","), ...(mode === "agent" ? { agent_id: selectedOption.id } : { group_id: selectedOption.id }) })
+      .then((result) => { if (!cancelled) setBlocked(result.blocked || []); })
+      .catch(() => undefined) // 检查失败不挡提交；提交后不能运行的仍会记为未运行并写明原因。
+      .finally(() => { if (!cancelled) setChecking(false); });
+    return () => { cancelled = true; };
+  }, [mode, selectedOption, recordIds]);
+  const blockedByRecord = new Map<string, BatchJobBlocked[]>();
+  const currentIds = new Set(records.map((record) => record.id));
+  for (const item of blocked.filter((entry) => currentIds.has(entry.medcase_id))) blockedByRecord.set(item.medcase_id, [...(blockedByRecord.get(item.medcase_id) || []), item]);
+  const removeBlocked = () => setRemoved((current) => new Set([...current, ...blockedByRecord.keys()]));
 
   const count = records.length * members.length;
   const unread = records.filter((record) => !hasUsableMedcaseVersion(record)).length;
@@ -148,7 +177,7 @@ function SubmitForm({ onOpenChange, records, mode }: {
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
-                  {["序号", "病案编码", "姓名", "就诊类型", "就诊号", "就诊日期"].map((label) => (
+                  {["序号", "病案编码", "姓名", "就诊类型", "就诊号", "就诊日期", "能否运行"].map((label) => (
                     <TableHead key={label} className="px-3 py-2 text-xs">{label}</TableHead>
                   ))}
                 </TableRow>
@@ -162,6 +191,13 @@ function SubmitForm({ onOpenChange, records, mode }: {
                     <TableCell className="px-3 py-2 text-xs">{visitTypeLabel(record.visit_type)}</TableCell>
                     <TableCell className="px-3 py-2 font-mono text-xs">{record.visit_number || "-"}</TableCell>
                     <TableCell className="px-3 py-2 text-xs">{record.visit_date?.slice(0, 10) || "-"}</TableCell>
+                    <TableCell className="max-w-[320px] px-3 py-2 text-xs">
+                      {blockedByRecord.has(record.id) ? (
+                        <span className="text-destructive" data-testid="record-blocked">
+                          {blockedByRecord.get(record.id)!.map((item) => `「${item.agent_name}」不能运行：${item.message}`).join("；")}
+                        </span>
+                      ) : selectedOption ? (checking ? "检查中…" : "可以运行") : "-"}
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -209,6 +245,7 @@ function SubmitForm({ onOpenChange, records, mode }: {
                       checked={selected === option.id} onChange={() => choose(option)} />
                     <span className="min-w-0 space-y-1">
                       <span className="block break-all text-sm font-medium">{option.name}</span>
+                      {option.detail && <span className="block text-xs text-muted-foreground">{option.detail}</span>}
                       <span className="block text-xs text-primary">{option.category || "未分类"}</span>
                       <span className="line-clamp-2 block break-all text-xs text-muted-foreground">{option.description || "暂无描述"}</span>
                     </span>
@@ -287,6 +324,12 @@ function SubmitForm({ onOpenChange, records, mode }: {
             <p className="text-xs text-muted-foreground">
               每条任务使用本账号已读入并整理完成的病案版本。同一患者有至少两份有效报告时，自动生成综合报告。
             </p>
+            {blockedByRecord.size > 0 && (
+              <div role="alert" className="flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                <span>有 {blockedByRecord.size} 份病案不能由所选智能体运行（原因见上表“能否运行”列）。直接提交时这些会记为“未运行”并写明原因。</span>
+                <Button variant="outline" size="sm" disabled={saving} onClick={removeBlocked}>从本次任务中去掉这些病案</Button>
+              </div>
+            )}
             {unread > 0 ? <p role="alert" className="text-sm text-destructive">所选 {unread} 份病案尚未完成读入，请返回病历管理读入后再提交整批任务。</p> : null}
             {count > MAX_ITEMS && (
               <p role="alert" className="text-sm text-destructive">任务明细不能超过 {MAX_ITEMS} 条，请减少病案或组成员数量。</p>

@@ -60,6 +60,42 @@ class CreateJobTests(unittest.TestCase):
         self.assertEqual(rejected.exception.status_code, 422)
         self.assertIn("通用问答", rejected.exception.detail)
 
+    def test_pairs_the_launch_gate_refuses_are_recorded_as_not_run_with_its_message(self):
+        patients = [{"id": "m1", "patient_name": "甲", "mc_code": "A", "patient_code": None},
+                    {"id": "m2", "patient_name": "乙", "mc_code": "B", "patient_code": None}]
+        blocked = [{"medcase_id": "m1", "agent_id": "s1", "agent_name": "用药审核",
+                    "code": "PATIENT_RECORD_SOURCE_UNSUPPORTED", "message": "所选病历是早期导入的版本"}]
+        with patch.object(service, "execute") as write, \
+                patch.object(service, "fetch_one", side_effect=[None, {"skill_name": "用药审核"}]), \
+                patch.object(service, "fetch_all", return_value=patients), \
+                patch("app.services.medcase_read_state.read_states", return_value={
+                    "m1": {"version_id": "v1"}, "m2": {"version_id": "v2"},
+                }), \
+                patch.object(service, "_load_runnable_version", return_value={}), \
+                patch.object(service, "_encounter_field_key", return_value="encounter"), \
+                patch.object(service, "record_blocks", return_value=blocked), \
+                patch.object(service, "refresh_counts") as counts, \
+                patch.object(service, "owned_job", return_value={"id": "new"}):
+            service.create_job(None, user(), payload(agent_id="s1"))
+        items = {c.args[2][2]: c.args[2] for c in write.call_args_list if "INTO batch_job_items" in c.args[1]}
+        self.assertEqual(items["m1"][8:11], ("已跳过", "未运行：所选病历是早期导入的版本", True))
+        self.assertEqual(items["m2"][8:11], ("待处理", None, False))
+        counts.assert_called_once()
+
+    def test_record_blocks_reuse_mainline_gate_without_prerun_refresh(self):
+        states = {"m1": {"version_id": "v1"}, "m2": {"version_id": None}}
+        agents = [{"id": "s1", "name": "用药审核", "version": {"skill_version_id": "sv"}}]
+        block = {"code": "PATIENT_RECORD_SOURCE_UNSUPPORTED", "message": "早期导入的版本"}
+        with patch("app.services.patient_record_run_context.source_requirement", return_value=block) as source, \
+                patch("app.services.patient_record_run_context.version_prerequisite") as facts:
+            result = service.record_blocks(None, user(), states, agents)
+        self.assertEqual(result, [{"medcase_id": "m1", "agent_id": "s1", "agent_name": "用药审核",
+                                   "code": "PATIENT_RECORD_SOURCE_UNSUPPORTED", "message": "早期导入的版本"}])
+        source.assert_called_once()
+        self.assertEqual(source.call_args.args[2], ["v1"])
+        self.assertIs(source.call_args.kwargs["refreshable"], False)
+        facts.assert_not_called()
+
     def test_missing_medcase_rejects_whole_batch(self):
         with patch.object(service, "execute"), patch.object(service, "fetch_one", return_value=None), \
                 patch.object(service, "fetch_all", return_value=[{"id": "m1"}]):
@@ -101,6 +137,39 @@ class SchedulerTests(unittest.TestCase):
         self.assertIn("当前账号看不到", hidden)
         self.assertIn("045742601", hidden)
         self.assertNotIn("未导入", hidden)
+
+    def test_submit_refusal_message_is_stored_instead_of_raw_detail(self):
+        from app.services.agent_task_service import AgentTaskError
+
+        item = {"id": "i1", "agent_id": "s1", "patient_code": "MC1", "patient_id": "m1", "agent_name": "a"}
+        with patch.object(worker, "execute") as write, \
+                patch.object(worker, "fetch_one", return_value={"role": "member"}), \
+                patch("app.services.agent_task_service.submit_agent_task",
+                      side_effect=AgentTaskError("PATIENT_RECORD_SOURCE_UNSUPPORTED", "所选病历是早期导入的版本")):
+            worker._submit(_Conn(), item, self.job)
+        failed = write.call_args_list[-1].args
+        self.assertIn("status='失败'", failed[1])
+        self.assertEqual(failed[2], ("所选病历是早期导入的版本", "i1"))
+
+    def test_budget_exhausted_marks_remaining_items_not_run(self):
+        with patch.object(worker, "fetch_one", return_value={"one": 1}), \
+                patch("app.services.batch_job_budget.admission", return_value=(0, True)), \
+                patch.object(worker, "refresh_counts"), \
+                patch.object(worker, "execute") as write:
+            self.assertEqual(worker._budget_slots(None, self.job, 5), 0)
+        self.assertIn("status='已跳过'", write.call_args.args[1])
+        self.assertEqual(write.call_args.args[2], ("未运行（超出本批用量上限）", "j1"))
+
+    def test_budget_waits_while_running_items_may_still_spend(self):
+        with patch.object(worker, "fetch_one", return_value={"one": 1}), \
+                patch("app.services.batch_job_budget.admission", return_value=(0, False)), \
+                patch.object(worker, "execute") as write:
+            self.assertEqual(worker._budget_slots(None, self.job, 5), 0)
+        write.assert_not_called()
+        with patch.object(worker, "fetch_one", return_value={"one": 1}), \
+                patch("app.services.batch_job_budget.admission", return_value=(9, False)):
+            self.assertEqual(worker._budget_slots(None, self.job, 3), 3)
+
 
     def test_patient_with_fewer_than_two_reports_skips_summary(self):
         with patch.object(worker, "fetch_all", side_effect=[[], [{"id": "run1", "label": "a", "content": "x" * 40}]]), \
@@ -163,6 +232,30 @@ class SchedulerTests(unittest.TestCase):
                 worker.run_summary_node_sync("n1", "t1")
             self.assertIn(f"status='{expected}'", write.call_args.args[1])
 
+
+class BatchBudgetTests(unittest.TestCase):
+    def test_admission_counts_used_and_unspent_frozen_allowance_of_running_items(self):
+        from app.services import batch_job_budget as budget
+
+        rows = [{"status": "已完成", "used": 200_000, "snapshot": None},
+                {"status": "运行中", "used": 100_000, "snapshot": json.dumps({"_runtime_limits": {"C": 500_000}})},
+                {"status": "运行中", "used": 0, "snapshot": None}]
+        with patch.object(budget, "fetch_all", return_value=rows):
+            usage = budget.job_usage(None, "j1")
+            self.assertEqual(usage, {"used": 300_000, "reserved": 400_000 + 360_000, "running": 2})
+            self.assertEqual(budget.admission(None, "j1", limit=1_800_000), (2, False))
+            self.assertEqual(budget.admission(None, "j1", limit=1_100_000), (0, False))
+        with patch.object(budget, "fetch_all", return_value=rows[:1]):
+            self.assertEqual(budget.admission(None, "j1", limit=500_000), (0, True))
+
+    def test_limit_comes_from_deployment_setting_with_a_derived_default(self):
+        from app.services import batch_job_budget as budget
+
+        with patch.dict("os.environ", {budget.ENV_NAME: "2000000"}):
+            self.assertEqual(budget.token_limit(), 2_000_000)
+        with patch.dict("os.environ", {budget.ENV_NAME: "abc"}):
+            self.assertEqual(budget.token_limit(), budget.DEFAULT_TOKEN_LIMIT)
+        self.assertEqual(budget.DEFAULT_TOKEN_LIMIT, 360_000 * 50)
 
 class _Conn:
     def commit(self):
