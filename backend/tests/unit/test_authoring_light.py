@@ -162,6 +162,23 @@ class AuthoringLightTests(unittest.TestCase):
         light.save_core(s,a);files['doc-b']={**files['doc-a'],'file_id':'doc-b','name':'资料乙','version':'v-b'}
         self.assertEqual(light.errors(s,'C3',files),[])
 
+    def test_reference_standard_confirms_two_documents_without_a_method(self):
+        s = state()
+        answers = fixtures['answers']()
+        file_ids = ['doc-a', 'doc-b']
+        answers['C3']['standards'][0].update(mode='reference', file_ids=file_ids, method='')
+        files = {fid: dict(file_id=fid, name=fid, version='v1', version_label='第一版') for fid in file_ids}
+        for key in ('C1', 'C2'):
+            light.save_core(s, answers[key])
+            confirm(s, key)
+        light.save_core(s, answers['C3'])
+
+        confirm(s, 'C3', files)
+
+        row = next(row for row in project(s, files)['core_questions'] if row['key'] == 'C3')
+        self.assertEqual(row['status'], 'confirmed_author')
+        self.assertEqual(light.used_files(row['confirmation']['core_answer']), file_ids)
+
     def test_bad_standards_cannot_be_confirmed(self):
         for change in (dict(mode=''),dict(mode='reference',file_ids=[]),dict(mode='input',method=''),
                        dict(mode='own',method='随便判断'),dict(mode='own',method='同上。'),dict(mode='combined',parts=['input','own'],method='仅供参考'),
