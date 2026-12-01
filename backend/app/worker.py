@@ -328,7 +328,7 @@ async def run_agent_runtime_tool_job(ctx: dict[str, Any], invocation_id: str) ->
 
 from app.services.source_qa_service import run_source_qa_job, reconcile_source_qa_turns
 from app.services.batch_report_service import run_batch_report_job
-from app.services.batch_job_worker import dispatch_batch_jobs, run_batch_summary_node
+from app.services.batch_job_worker import dispatch_batch_jobs
 from app.services.authoring_bridge_generation_service import (
     dispatch_authoring_bridge_generations, run_authoring_bridge_generation,
 )
@@ -345,7 +345,6 @@ class WorkerSettings:
 
     functions = [
         func(run_batch_report_job, keep_result=0, timeout=960),
-        func(run_batch_summary_node, keep_result=0, timeout=420),
         func(run_authoring_bridge_generation, keep_result=0),
         run_patient_record_identity,
         run_source_qa_job,

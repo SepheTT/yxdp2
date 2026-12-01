@@ -411,7 +411,8 @@ def save_from_run(conn, user: CurrentUser, run_id: str) -> dict:
         raise HTTPException(422, "运行还没成功结束，没有可保存的报告")
     run = fetch_one(conn, "SELECT output, author_result_json, agent_trace_json, trace_json, output_object_json, skill_id "
                           "FROM general_runs WHERE run_id = %s", (run_id,)) or {}
-    text, sources = report_text_and_sources(conn, run_id, str(run.get("output") or ""), row=run)
+    text, sources = report_text_and_sources(conn, run_id, str(run.get("output") or ""), row=run,
+                                            user_id=user.user_id, role=user.role)
     text = str(text or "").strip()
     if not text:
         raise HTTPException(422, "这次运行没有报告正文")

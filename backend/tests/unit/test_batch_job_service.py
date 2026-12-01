@@ -1,4 +1,4 @@
-"""Pure checks for batch job creation, control and the scheduler's patient summary steps; no database."""
+"""Pure checks for batch job creation, control and the scheduler's patient report steps; no database."""
 import json
 import unittest
 from unittest.mock import patch
@@ -102,28 +102,36 @@ class SchedulerTests(unittest.TestCase):
         self.assertIn("045742601", hidden)
         self.assertNotIn("未导入", hidden)
 
-    def test_patient_with_fewer_than_two_reports_skips_summary(self):
-        with patch.object(worker, "fetch_all", side_effect=[[], [{"id": "run1", "label": "a", "content": "x" * 40}]]), \
+    def test_patient_with_no_finished_item_is_skipped_without_a_report(self):
+        with patch("app.services.hospital_summary_report.patient_summary", return_value=None), \
                 patch.object(worker, "execute") as write:
             worker._advance_patient(None, self.patient, self.job)
+        self.assertEqual(len(write.call_args_list), 1)
         self.assertIn("已跳过", write.call_args.args[1])
 
-    def test_four_reports_start_two_map_nodes_with_source_ids(self):
-        reports = [{"id": f"run{i}", "label": f"智能体{i}", "content": "x" * 40} for i in range(4)]
-        with patch.object(worker, "fetch_all", side_effect=[[], reports]), patch.object(worker, "execute") as write:
+    def test_single_finished_item_becomes_the_patient_report_with_sources(self):
+        built = ("# 患者综合报告\n结论 [S1]", {"S1": {"quote": "原文"}})
+        with patch("app.services.hospital_summary_report.patient_summary", return_value=built) as build, \
+                patch.object(worker, "execute") as write:
             worker._advance_patient(None, self.patient, self.job)
-        nodes = [c.args[2] for c in write.call_args_list if "INTO batch_job_summary_nodes" in c.args[1]]
-        self.assertEqual([(n[3], n[5], [i["id"] for i in json.loads(n[6])]) for n in nodes],
-                         [("map", 0, ["run0", "run1", "run2"]), ("map", 1, ["run3"])])
-
-    def test_single_finished_top_node_becomes_the_patient_report(self):
-        nodes = [{"id": "n1", "level": 1, "sequence": 0, "status": "已完成", "content": "综合结论"}]
-        with patch.object(worker, "fetch_all", return_value=nodes), patch.object(worker, "execute") as write:
-            worker._advance_patient(None, self.patient, self.job)
+        build.assert_called_once_with(None, self.job, self.patient)
         insert = write.call_args_list[0].args
         self.assertIn("INSERT INTO mda_medcase_result", insert[1])
         self.assertEqual(insert[2][:2], ("r1", "m1"))
+        self.assertEqual(insert[2][4], built[0])
+        self.assertEqual(json.loads(insert[2][-1]), built[1])
         self.assertIn("已完成", write.call_args_list[1].args[1])
+
+    def test_summary_build_error_fails_only_this_patient(self):
+        with patch("app.services.hospital_summary_report.patient_summary", side_effect=RuntimeError("x")), \
+                patch.object(worker, "execute") as write:
+            worker._advance_patient(None, self.patient, self.job)
+        self.assertIn("status='失败'", write.call_args.args[1])
+        self.assertNotIn("INSERT INTO mda_medcase_result", write.call_args.args[1])
+
+    def test_scheduler_no_longer_calls_a_model_for_summaries(self):
+        self.assertFalse(hasattr(worker, "run_summary_node_sync"))
+        self.assertFalse(hasattr(worker, "summary_prompt"))
 
     def test_finished_item_run_is_copied_into_the_report_table(self):
         items = [{"id": "i1", "job_id": "j1", "patient_id": "m1", "agent_id": "s1",
@@ -150,26 +158,6 @@ class SchedulerTests(unittest.TestCase):
                 patch("app.services.batch_job_service.execute"):
             worker._collect_runs(None)
         self.assertFalse([c for c in write.call_args_list if "INSERT INTO mda_medcase_result" in c.args[1]])
-
-    def test_transport_error_is_retried_then_fails(self):
-        node = {"id": "n1", "stage": "map", "level": 0, "inputs": [{"id": "run1", "label": "a", "content": "b"}],
-                "retry_count": 0}
-        for retry_count, expected in ((0, "待处理"), (3, "失败")):
-            with patch.object(worker, "get_conn") as conn, \
-                    patch.object(worker, "_guarded_node", side_effect=[node, {**node, "retry_count": retry_count}]), \
-                    patch("app.services.general_task_service._call_llm_with_tools", side_effect=TimeoutError("slow")), \
-                    patch.object(worker, "execute") as write:
-                conn.return_value.__enter__.return_value = object.__new__(_Conn)
-                worker.run_summary_node_sync("n1", "t1")
-            self.assertIn(f"status='{expected}'", write.call_args.args[1])
-
-
-class _Conn:
-    def commit(self):
-        pass
-
-    def rollback(self):
-        pass
 
 
 if __name__ == "__main__":

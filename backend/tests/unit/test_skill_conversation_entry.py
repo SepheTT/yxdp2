@@ -115,9 +115,10 @@ class TestConversationTurn(_ConversationApiBase):
 
 
 class TestConversationHistory(_ConversationApiBase):
+    @patch("app.services.hospital_summary_report.fetch_one")
     @patch("app.services.run_report_service.fetch_all")
     @patch("app.services.skill_conversation_service.fetch_all")
-    def test_history_reads_the_conversation_key_in_order(self, mock_fetch_all, mock_material):
+    def test_history_reads_the_conversation_key_in_order(self, mock_fetch_all, mock_material, mock_run):
         turn = {
             "run_id": "run-turn-1",
             "status": "success",
@@ -132,6 +133,7 @@ class TestConversationHistory(_ConversationApiBase):
                     "author_result_json": None, "agent_trace_json": None, "trace_json": None}
         mock_fetch_all.return_value = [turn]
         mock_material.return_value = [material]
+        mock_run.return_value = {**material, "user_id": "u1", "output_object_json": None}
 
         resp = self.client.get(
             "/api/v1/skill-conversations/turns?skill_id=s-record&encounter_id=e1&version_id=pv1"
@@ -141,7 +143,9 @@ class TestConversationHistory(_ConversationApiBase):
         items = resp.json()["data"]["items"]
         self.assertEqual(items[0]["run_id"], "run-turn-1")
         self.assertEqual(items[0]["conclusion"], "未见明显问题")
-        self.assertEqual(items[0]["report"], "病历分析报告\n未见明显问题")
+        # 没有逐条出处的运行照常显示原文，并写明没有出处可展开
+        self.assertTrue(items[0]["report"].startswith("病历分析报告\n未见明显问题"))
+        self.assertIn("没有逐条出处", items[0]["report"])
         self.assertFalse(items[0]["saved"])
         self.assertEqual(items[0]["error"], "")
         params = mock_fetch_all.call_args.args[2]

@@ -1863,7 +1863,7 @@ def get_skill_run_progress(
         report_row = fetch_one(conn, "SELECT output, author_result_json, agent_trace_json, trace_json, output_object_json "
                                      "FROM general_runs WHERE run_id = %s", (run_id,)) or {}
         report_text = report_text_and_sources(
-            conn, run_id, str(report_row.get("output") or ""), row=report_row)[0]
+            conn, run_id, str(report_row.get("output") or ""), row=report_row, user_id=user_id, role=role)[0]
 
     return {
         **({"report_text": report_text} if include_report else {}),
