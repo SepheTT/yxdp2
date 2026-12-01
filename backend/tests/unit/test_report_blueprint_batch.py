@@ -1,0 +1,183 @@
+from collections import Counter
+from io import BytesIO
+import json
+import unittest
+from unittest.mock import Mock, patch
+from zipfile import ZipFile
+
+from openpyxl import load_workbook
+
+from app.schemas.report_blueprint import Count, Outline, Prose, default_blueprint
+from app.services import report_blueprint_analysis as analysis, report_blueprint_batch as batch
+from app.services.report_blueprint_metrics import automatic_rate, metric, validate_query
+from app.services.report_blueprint_word import render_word
+
+
+def entry(key, status, row):
+    return dict(id=key, check='test', status=status, row=row)
+
+
+def source(row, fields, *, scope=None):
+    return dict(row=row, identities=[row], fields=fields, scope=scope)
+
+
+def member(index, entries, sources=None, *, unknown=False):
+    return dict(id=index, entries=entries, sources=sources or {}, unknown=unknown)
+
+
+def snapshot(members, fields=None, *, writing=False, counts=None, checks=None):
+    summary = batch.ledger.Summary([(f'第 {m["id"] + 1} 份', '已保存', '') for m in members],
+                                   [], {}, Counter(counts or {}), 0, [])
+    return batch.BatchSnapshot(summary, members, fields or {}, {'test': '核查内容'} if checks is None else checks, writing)
+
+
+def statistic(groups, **query):
+    return Count(kind='metric', id='stat', title='分布',
+                 query=dict(group_by=[dict(field=field) if isinstance(field, str) else field for field in groups], **query))
+
+
+class BlueprintBatchTest(unittest.TestCase):
+    def test_automatic_rate_counts_known_denominator_and_marks_unknown_objects(self):
+        statuses = ['issue'] * 2 + ['no_concern'] * 3 + ['manual_required', 'not_checked', 'not_checked',
+                                                       'out_of_scope', 'not_applicable']
+        entries = [entry(i, status, i) for i, status in enumerate(statuses)]
+        result = automatic_rate(entries, unknown=1)
+        self.assertEqual(result, '62.5%（5/8）（另有 1 份应查范围待核对）')
+        view = batch.render(default_blueprint(), snapshot([member(0, entries), member(1, [], unknown=True)]))
+        self.assertIn(result, view['blocks'][0]['text'])
+
+    def test_same_source_two_rows_never_cross_pair_even_in_one_object(self):
+        fields = {'MEDICATION:drug_name': '药品', 'MEDICATION:route': '途径'}
+        rows = [source('a', {'MEDICATION:drug_name': '甲', 'MEDICATION:route': '静脉'}),
+                source('b', {'MEDICATION:drug_name': '乙', 'MEDICATION:route': '口服'})]
+        members = [member(0, [entry(0, 'issue', 'a'), entry(1, 'no_concern', 'b')], {'MEDICATION': rows})]
+        part = statistic([*fields, 'status'], unit='object')
+        validate_query(part.query, fields, {'test': '核查内容'}, members)
+        result = metric(part, members, fields, {'test': '核查内容'})
+        self.assertEqual({tuple(row[:2]) for row in result['rows']}, {('甲', '静脉'), ('乙', '口服')})
+        self.assertEqual({row[-1] for row in result['rows']}, {1})
+        other = statistic(['MEDICATION:drug_name', 'CASE_INFO:department'])
+        with self.assertRaisesRegex(ValueError, '来自不同资料行'):
+            validate_query(other.query, {**fields, 'CASE_INFO:department': '科室'}, {}, members)
+        no_link = [member(0, [entry(0, 'issue', 'missing')], {'MEDICATION': rows})]
+        with self.assertRaisesRegex(ValueError, '无法对应'):
+            validate_query(part.query, fields, {'test': '核查内容'}, no_link)
+        rates = statistic(['MEDICATION:route'], unit='object', measures=['automatic'])
+        with self.assertRaisesRegex(ValueError, '无法对应'):
+            validate_query(rates.query, fields, {'test': '核查内容'}, no_link)
+        members[0]['entries'].append(entry(2, 'manual_required', 'b'))
+        self.assertEqual(metric(rates, members, fields, {})['rows'], [
+            ['口服', '50.0%（1/2）'], ['静脉', '100.0%（1/1）']])
+
+    def test_frozen_cases_share_renderer_and_preserve_missing_fields(self):
+        cases = [('CASE_INFO', 'department', '科室', '内科', 'issue', 'member'),
+                 ('table', '收费类目', '收费类目', '治疗项目', 'manual_required', None),
+                 ('LAB_ITEM', 'item', '检验项目', '血钾', 'not_checked', None)]
+        for origin, key, title, value, status, scope in cases:
+            with self.subTest(origin=origin):
+                field = f'{origin}:{key}'
+                members = [member(0, [entry(0, status, '1')], {origin: [source('1', {field: value}, scope=scope)]}),
+                           member(1, [entry(0, 'no_concern', '2')])]
+                part = statistic([field, 'status'])
+                outline = default_blueprint().model_copy(update={'batch': Outline(parts=[part])})
+                view = batch.render(outline, snapshot(members, {field: title}))
+                self.assertEqual(view['blocks'][0]['columns'][0], title)
+                self.assertEqual({(row[0], row[2]) for row in view['blocks'][0]['rows']}, {(value, 1), ('未记录', 1)})
+
+    def test_grouped_table_item_links_only_to_cited_original_rows(self):
+        frozen = dict(item_key='group', rows=[dict(row=2, fields={'类别': '甲'}), dict(row=3, fields={'类别': '乙'})])
+        table = dict(columns=[dict(column='A', field='类别', levels=[dict(text='类别')])], rows=[
+            dict(row=row['row'], cells=[dict(column='A', text=row['fields']['类别'])]) for row in frozen['rows']])
+        report = dict(items=[dict(object_id='group', check_id='test', conclusion_code='issue',
+                                  basis=[dict(role='object_original', source_ref='table_2')])],
+                      coverage_snapshot=dict(object_ids=['group'], objects=[dict(object_id='group', sources=[
+                          dict(unit_id='table_2', row_no=2), dict(unit_id='table_3', row_no=3)])]))
+        summary = snapshot([]).summary
+        summary.members = [(dict(item_index=0), frozen, {}, report, False)]
+        with patch('app.services.table_review_entry_service.frozen_source_table', return_value=table):
+            members, fields, checks = batch.check_members(None, summary, {},
+                dict(checks=[dict(check_id='test', label='核查')]), {}, user_id='user', role='member', table=True)
+        part = statistic(['table:类别', 'status'])
+        self.assertEqual([row[0] for row in metric(part, members, fields, checks)['rows']], ['甲'])
+        members[0]['entries'][0]['links'].clear()
+        with self.assertRaisesRegex(ValueError, '无法对应'):
+            validate_query(part.query, fields, checks, members)
+
+    def test_split_distinct_denominator_and_limit_applied_after_measure(self):
+        field = 'table:部门'
+        members = [
+            member(0, [entry(0, 'issue', 'a')], {'table': [source('a', {field: '甲/乙/甲'})]}),
+            member(1, [entry(0, 'no_concern', 'b')], {'table': [source('b', {field: '甲'})]}),
+            member(2, [entry(0, 'not_checked', 'c')], {'table': [source('c', {field: '乙'})]}),
+            member(3, [entry(0, 'no_concern', 'd')], {'table': [source('d', {field: '丙'})]}),
+        ]
+        part = statistic([dict(field=field, split='/')], unit='object', measures=['count', 'ratio'],
+                         numerator=[dict(field='status', values=['issue'])], sort_by='ratio', limit=1)
+        result = metric(part, members, {field: '部门'}, {'test': '核查内容'})
+        self.assertEqual(result['rows'], [['乙', 2, '100.0%（1/1）', 2]])
+        self.assertIn('4 个不同对象', result['note'])
+        self.assertIn('3 组', result['note'])
+        self.assertIn('截取前', result['note'])
+
+    def test_word_limit_excel_all_rows_and_empty_failed_writing(self):
+        members = [member(i, [entry(0, 'issue', i)]) for i in range(51)]
+        frozen = snapshot(members, counts={'issue': 51})
+        blueprint = default_blueprint()
+        limited = batch.render(blueprint, frozen, limit=50)
+        full = batch.render(blueprint, frozen)
+        self.assertEqual(len(limited['blocks'][2]['rows']), 50)
+        self.assertIn('完整内容见明细 Excel', limited['blocks'][2]['note'])
+        first = render_word(limited)
+        with ZipFile(BytesIO(first)) as doc, ZipFile(BytesIO(render_word(limited))) as again:
+            for path in ('word/document.xml', 'word/styles.xml'):
+                self.assertEqual(doc.read(path), again.read(path))
+        workbook = batch.workbook(frozen, full)
+        self.assertEqual(batch.cells_hash(workbook), batch.cells_hash(batch.workbook(frozen, full)))
+        book = load_workbook(BytesIO(workbook), read_only=True)
+        self.assertEqual(len(list(book['完整检查台账'].values)), 52)
+        self.assertIn('共 0 份', batch.render(blueprint, snapshot([]))['blocks'][0]['text'])
+        failed = snapshot([member(0, [], unknown=True)], counts={'not_finished': 1}, checks={})
+        self.assertIn('未完成 1 份', batch.render(blueprint, failed)['blocks'][0]['text'])
+        writing = snapshot([member(0, []), member(1, []), member(2, [])], writing=True,
+                           counts={'clear': 1, 'partial': 1, 'not_finished': 1}, checks={})
+        self.assertEqual(batch.render(blueprint, writing)['blocks'][0]['text'], '共 3 份，完成 1 份，部分完成 1 份，未完成 1 份。')
+        book.close()
+
+    def test_analysis_exact_references_local_flags_budget_and_call_counts(self):
+        view = dict(blocks=[dict(kind='metric', title='分布', columns=['分组', '数量'],
+                                rows=[['甲组', 2], ['乙组', 2]], group_columns=1)])
+        members = [member(0, [dict(entry(i, 'issue', i), check=f'c{i}') for i in range(30)])]
+        frozen = snapshot(members, checks={f'c{i}': '核查项' * 8 + str(i) for i in range(30)})
+        messages, cells, note = analysis.analysis_input(view, frozen, '给出建议', budget=1250)
+        payload = json.loads(messages[1]['content'])
+        self.assertGreater(len(payload['findings']), 0)
+        self.assertIn('问题数排序后的前', note)
+        self.assertLessEqual(sum(len(item['content'].encode()) for item in messages) + 128, 1250)
+        body = json.dumps(dict(sentences=[
+            dict(text='本次统计显示[S1]。', group='分布 / 甲组'),
+            dict(text='这批共 99 份。', group=''),
+            dict(text='本次统计显示[S1]。', group='分布 / 乙组'),
+            dict(text='建议把这一份改为合格。', group=''),
+            dict(text='建议复核相关流程。', group=''),
+        ]), ensure_ascii=False)
+        replies = analysis.validated_sentences(body, cells)
+        self.assertEqual([reply.get('note') for reply in replies], [
+            None, '数字未能核对', '数字未能核对', '数字未能核对', None])
+        verdict = analysis.validated_sentences(
+            '{"sentences":[{"text":"建议直接改为合格。","group":""}]}', cells)
+        self.assertEqual(verdict[0]['note'], '结论待核对')
+        self.assertIn('甲组 · 数量 2', replies[0]['text'])
+        call = Mock(return_value=dict(content=body))
+        blueprint = default_blueprint()
+        analysis.generate('run', blueprint, frozen, view, call_model=call)
+        call.assert_not_called()
+        blueprint.batch.parts = [Prose(kind='prose', id='prose', title='说明', requirement='给出建议')]
+        result, _ = analysis.generate('run', blueprint, frozen, view, call_model=call)
+        self.assertEqual(len(result['sentences']), 5)
+        call.assert_called_once()
+        self.assertTrue(call.call_args.kwargs['single_attempt'])
+        call.reset_mock(side_effect=True)
+        call.side_effect = TimeoutError()
+        result, _ = analysis.generate('run', blueprint, frozen, view, call_model=call)
+        call.assert_called_once()
+        self.assertEqual(result['note'], analysis.MISSING_ANALYSIS)

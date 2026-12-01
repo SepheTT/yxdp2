@@ -3,11 +3,21 @@ export type ReportColumn = "object" | "check" | "status" | "conclusion" | "reaso
 export type ReportChoice = { key: string; title: string };
 type Block = { id: string; title: string };
 type SelectedChecks = { check_ids: string[]; statuses: ReportStatus[]; labels: Partial<Record<ReportStatus, string>> };
+export type ReportMeasure = "count" | "ratio" | "automatic";
+export type ReportFilter = { field: string; values: string[] };
+export type ReportMetric = {
+  unit: "item" | "object"; group_by: { field: string; split?: string | null }[];
+  measures: ReportMeasure[]; filters: ReportFilter[]; numerator: ReportFilter[]; denominator: ReportFilter[];
+  sort_by?: ReportMeasure | null; descending: boolean; limit?: number | null;
+};
+export type ReportField = ReportChoice & { values: ReportChoice[] };
 export type ReportPart =
   | (Block & { kind: "text"; text: string })
   | (Block & { kind: "source_table"; source: "table" | "structured" | "document"; row_type?: string | null; columns: ReportChoice[] })
   | (Block & SelectedChecks & { kind: "ledger"; columns: ReportColumn[]; judgment_columns: ReportChoice[] })
-  | (Block & SelectedChecks & { kind: "metric" })
+  | (Block & SelectedChecks & { kind: "metric"; query?: ReportMetric | null })
+  | (Block & { kind: "overview" | "aspects" | "delivery" })
+  | (Block & SelectedChecks & { kind: "verdict"; match: "any" | "all"; label: string })
   | (Block & { kind: "prose"; requirement: string });
 export type ReportOutlineKey = "single" | "batch";
 export type ReportBlueprint = {
@@ -21,3 +31,4 @@ export type ReportBlueprintView = {
     note?: string | null; sentences?: { text: string; note?: string | null; refs: string[] }[] })[];
 };
 export type ReportSourceChoice = ReportChoice & { columns: ReportChoice[] };
+export type BatchReportPreview = { view: ReportBlueprintView; fields: ReportField[]; can_generate: boolean };

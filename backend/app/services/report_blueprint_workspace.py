@@ -8,14 +8,23 @@ from pydantic import ValidationError
 
 from app.core.config import get_settings
 from app.core.database import dumps_json, fetch_one, loads_json
-from app.schemas.report_blueprint import Count, Ledger, Prose, SourceColumn, ReportBlueprint, blueprint_hash, default_blueprint, from_version
+from app.schemas.report_blueprint import (
+    BatchVerdict, Count, Ledger, Prose, ReportBlueprint, SourceColumn, blueprint_hash, default_batch_parts,
+    default_blueprint, from_version,
+)
 from app.services.authoring_form_service import AuthoringFormError
 
 ADAPTERS = {'record-checking', 'table-checking'}
 
 
+def batch_capable(ws):
+    adapter = ws.get('adapter_key')
+    return (adapter in ADAPTERS or adapter == 'record-writing' or
+            adapter == 'fixed-workflow' and (ws.get('adapter_draft') or {}).get('kind') in ('encounter_batch', 'table_batch'))
+
+
 def draft_value(ws):
-    if ws.get('adapter_key') not in ADAPTERS:
+    if not batch_capable(ws):
         return None
     raw = ws.get('report_blueprint')
     return ReportBlueprint.model_validate(raw) if raw else default_blueprint()
@@ -45,6 +54,8 @@ def project(conn, ws, *, published):
             checks = [dict(key=stable_id('check', aspect['id']), title=aspect['label'])
                       for aspect in core_answers(checkpoint)['C1']['aspects']]
     return dict(report_blueprint=blueprint.model_dump(mode='json'), report_checks=checks,
+                report_batch_capable=True, report_single_capable=ws['adapter_key'] in ADAPTERS,
+                report_batch_defaults=[part.model_dump(mode='json') for part in default_batch_parts()],
                 report_sources=structured_choices() if ws['adapter_key'] == 'record-checking' else [],
                 report_requires_revision=bool(published and attempt and needs_revision(conn, ws, attempt)),
                 report_templates=ws.get('report_templates', {}))
@@ -69,7 +80,7 @@ def remap_checks(ws, mapping):
     blueprint = draft_value(ws)
     for outline in (blueprint.single, blueprint.batch):
         for part in outline.parts:
-            if isinstance(part, (Ledger, Count)):
+            if isinstance(part, (Ledger, Count, BatchVerdict)):
                 part.check_ids = list(dict.fromkeys(mapping.get(key, key) for key in part.check_ids))
             if isinstance(part, Ledger):
                 for column in part.judgment_columns:
@@ -106,7 +117,7 @@ def needs_revision(conn, ws, attempt):
 
 def confirm(conn, ws, attempt):
     blueprint = draft_value(ws)
-    if blueprint is None:
+    if blueprint is None or not (ws.get('report_blueprint') or ws['adapter_key'] in ADAPTERS):
         return
     version = _version(conn, attempt)
     if (version.get('is_published') or version.get('snapshot_digest')) and blueprint != from_version(version):
@@ -115,7 +126,7 @@ def confirm(conn, ws, attempt):
     checks = {item['check_id'] for item in (schema.get('result_contract') or {}).get('checks', [])}
     for outline in (blueprint.single, blueprint.batch):
         for part in outline.parts:
-            if not isinstance(part, (Ledger, Count)):
+            if not isinstance(part, (Ledger, Count, BatchVerdict)):
                 continue
             selected = set(part.check_ids)
             if isinstance(part, Ledger):
@@ -123,6 +134,18 @@ def confirm(conn, ws, attempt):
             if selected - checks:
                 raise AuthoringFormError('workspace_report_check_missing', 422,
                                          detail='报告引用了已移除的检查项，请更新报告大纲。')
+    if any(isinstance(part, Count) and part.query for part in blueprint.batch.parts):
+        from app.services.report_blueprint_metrics import field_choices, validate_query
+        run = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (attempt['run_id'],))
+        snapshot, _ = _batch_snapshot(conn, run, blueprint, user_id=run['user_id'], role='member')
+        choices = {field['key']: {entry['key'] for entry in field['values']} for field in field_choices(snapshot)}
+        try:
+            for part in blueprint.batch.parts:
+                if isinstance(part, Count) and part.query:
+                    validate_query(part.query, snapshot.fields, snapshot.checks, snapshot.members,
+                                   selected_checks=part.check_ids, selected_statuses=part.statuses, choices=choices)
+        except ValueError as exc:
+            raise AuthoringFormError('workspace_report_stat_invalid', 422, detail=str(exc)) from exc
     ws['review_target']['report_blueprint_hash'] = blueprint_hash(blueprint)
 
 
@@ -206,7 +229,7 @@ def _stage_templates(conn, version, root_id, owner, digests):
 def freeze_for_publish(conn, version, root):
     ws = root['workspace']
     blueprint = draft_value(ws)
-    if blueprint is None:
+    if blueprint is None or not (ws.get('report_blueprint') or ws['adapter_key'] in ADAPTERS):
         return
     target = ws.get('review_target') or {}
     outline_hash = blueprint_hash(blueprint)
@@ -277,3 +300,99 @@ def trial_word(conn, root_id, run_id, actor):
     template = verified_template(_template_path(root_id, digest), digest) if digest else None
     return render_word(detail['report_blueprint_view'], template=template,
         skill_name=detail.get('skill_name') or '', generated_date=str(detail.get('ended_at') or '')[:10])
+
+
+def _batch_snapshot(conn, run, blueprint, *, user_id, role):
+    from collections import Counter
+    from app.services import report_blueprint_batch as batch
+    from app.services.batch_report_service import _report_schema
+    marker = loads_json(run.get('inputs_json'), {}) or {}
+    profile = 'user_table_review/v1' if marker.get('_table_review') else 'encounter_batch_v1' if marker.get('_batch_check') else None
+    if profile in ('encounter_batch_v1', 'user_table_review/v1'):
+        schema = _report_schema(conn, run, profile)
+        return batch.read_snapshot(conn, run, schema, profile, blueprint, user_id=user_id, role=role), None
+    summary = batch.ledger.Summary([], [], {}, Counter(), 0, [])
+    report = loads_json(run.get('output_object_json'), {}) or {}
+    version = fetch_one(conn, 'SELECT output_schema_json FROM skill_versions WHERE skill_version_id=%s',
+                        (run['skill_version_id'],))
+    output_schema = loads_json((version or {}).get('output_schema_json'), {}) or {}
+    contract = output_schema.get('result_contract') or {}
+    if run['status'] == 'success' and report.get('schema_version') == 'check_items/v1' and contract.get('checks'):
+        from app.services.common_result_exit_service import verify_submission
+        from app.services.check_items_contract import validate_saved
+        from app.services.check_result_completion import saved_trace
+
+        result = dict(output=run.get('output') or '', output_object=report, trace=saved_trace(run))
+        if verify_submission(result, run_id=run['run_id'], version_id=run['skill_version_id']):
+            report = validate_saved(report)
+            binding = (loads_json(run.get('options_json'), {}) or {}).get('_table_object_binding') or {}
+            table = binding.get('kind') == 'workspace_trial'
+            source_marker, frozen = {}, {}
+            if table:
+                from app.services.authoring_workspace_table import frozen_run_source
+                source_marker, frozen = frozen_run_source(conn, run['run_id'], binding, user_id=user_id,
+                                                         is_admin=role == 'admin')
+            summary.members = [(dict(item_index=0), frozen, run, report, False)]
+            members, fields, checks = batch.check_members(conn, summary, source_marker, contract,
+                batch.needed_sources(blueprint), user_id=user_id, role=role, table=table)
+            counts = Counter(entry['status'] for entry in members[0]['entries'])
+            for key, title in checks.items():
+                group = Counter(entry['status'] for entry in members[0]['entries'] if entry['check'] == key)
+                summary.aspects.append((title, int(group['issue'] > 0), group['issue'],
+                                        group['manual_required'], group['not_checked']))
+            summary.counts.update(issue=int(counts['issue'] > 0), manual=int(counts['manual_required'] > 0),
+                                  unfinished=int(counts['not_checked'] > 0),
+                                  clear=int(not (counts['issue'] or counts['manual_required'] or counts['not_checked'])))
+            summary.objects.append(('第 1 份', '试跑样本', '只能反映该份材料的结果。'))
+            return batch.BatchSnapshot(summary, members, fields, checks), '这次只试跑了单份。下面用这一份演示汇总。'
+    return batch.BatchSnapshot(summary, [], {}, {}), '这次只试跑了单份。换一批材料试跑后，这里会显示汇总。'
+
+
+def batch_preview(conn, root_id, run_id, actor, *, raw=None, generate_revision=None):
+    from app.services import authoring_workspace_service as workspace
+    from app.services import report_blueprint_analysis as analysis, report_blueprint_batch as batch
+    from app.services.report_blueprint_metrics import field_choices
+    from app.services.skill_result_view_service import ResultViewError
+
+    generate = generate_revision is not None
+    if generate:
+        workspace.require_workspace_writes()
+        if raw is not None:
+            raise HTTPException(422, '请先保存报告大纲，再生成分析预览。')
+    row, ws, _ = workspace._owned(conn, root_id, actor.user_id, lock=generate)
+    blueprint = draft_value(ws)
+    if blueprint is None:
+        raise HTTPException(409, '这个技能没有批量汇总。')
+    attempt = workspace._attempt_for_run(ws, run_id)
+    if not workspace._preview(conn, attempt, user_id=actor.user_id, is_admin=actor.is_admin):
+        raise HTTPException(404, '试跑结果不可用。')
+    if raw is not None:
+        try:
+            blueprint = ReportBlueprint.model_validate(raw)
+        except ValidationError as exc:
+            raise HTTPException(422, '请检查报告大纲的设置。') from exc
+    run = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (run_id,))
+    try:
+        snapshot, note = _batch_snapshot(conn, run, blueprint, user_id=actor.user_id, role=actor.role)
+    except ResultViewError as exc:
+        raise HTTPException(exc.status, '这批试跑结果无法查看。') from exc
+    digest = batch.snapshot_digest(blueprint, snapshot)
+    cached = (ws.get('batch_report_prose') or {}).get(run_id) or {}
+    prose = cached.get('analysis') if cached.get('digest') == digest else None
+    if generate:
+        workspace._expect(ws, generate_revision)
+        if not snapshot.members or not any(isinstance(part, Prose) for part in blueprint.batch.parts):
+            raise HTTPException(409, '请先添加分析段落并用一批材料试跑。')
+        prose, _ = analysis.generate(run_id, blueprint, snapshot, batch.render(blueprint, snapshot, preview=True))
+        try:
+            live_run = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (run_id,))
+            live, _ = _batch_snapshot(conn, live_run, blueprint, user_id=actor.user_id, role=actor.role)
+        except ResultViewError as exc:
+            raise HTTPException(exc.status, '这批试跑结果无法查看。') from exc
+        if batch.snapshot_digest(blueprint, live) != digest:
+            raise HTTPException(409, '试跑结果已变化，请重新打开汇总。')
+        ws.setdefault('batch_report_prose', {})[run_id] = dict(digest=digest, analysis=prose)
+        workspace._write(conn, row, ws)
+        conn.commit()
+    view = batch.render(blueprint, snapshot, analysis=prose, limit=batch.ledger.WORD_LIMIT, sample=note, preview=True)
+    return dict(view=view, fields=field_choices(snapshot), can_generate=bool(snapshot.members))

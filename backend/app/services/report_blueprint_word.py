@@ -216,7 +216,7 @@ def _fill_placeholders(element, values):
                     node.set(qn('xml:space'), 'preserve')
 
 
-def render_word(view, *, template=None, skill_name='', generated_date=''):
+def render_word(view, *, template=None, skill_name='', generated_date='', batch_id='', title=None):
     document = Document(BytesIO(template)) if template else Document()
     heading = _style(document, 'Heading 1', WD_STYLE_TYPE.PARAGRAPH)
     body = _style(document, 'Normal', WD_STYLE_TYPE.PARAGRAPH)
@@ -224,7 +224,9 @@ def render_word(view, *, template=None, skill_name='', generated_date=''):
     if template:
         for rel in document.part.rels.values():
             if rel.reltype.endswith(('/header', '/footer')):
-                _fill_placeholders(rel.target_part.element, {'技能名': skill_name, '生成日期': generated_date, '批次编号': ''})
+                _fill_placeholders(rel.target_part.element, {'技能名': skill_name, '生成日期': generated_date, '批次编号': batch_id})
+    if title:
+        document.add_heading(title, 0)
     if view.get('note'):
         document.add_paragraph(_word_text(view['note']), style=body)
     for block in view['blocks']:

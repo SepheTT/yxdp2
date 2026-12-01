@@ -73,13 +73,19 @@ export function BatchReportCard({ runId, runStatus, canContinue, batchSummary, o
       const next = await getBatchReport(runId);
       if (current.current === runId) { setReport(next); setError(''); }
       return next;
-    } catch (error) { if (current.current === runId) setError(checking && (error as {error_code?:string})?.error_code === 'batch_report_not_batch' ? '' : '读取汇总报告状态失败，请刷新结果重试。'); }
+    } catch (error) {
+      if (current.current === runId) {
+        setReport(prior => prior?.report_kind === 'blueprint' ? null : prior);
+        setError(checking && (error as {error_code?:string})?.error_code === 'batch_report_not_batch' ? '' : '读取汇总报告状态失败，请刷新结果重试。');
+      }
+    }
   }, [runId, checking]);
   useEffect(() => { setReport(null); setError(''); setBusy(false); void refresh(); }, [refresh, runStatus]);
   const generating = report?.status === 'pending' || report?.status === 'running';
   const checkItems = report?.report_kind === 'check_items';
+  const blueprint = report?.report_kind === 'blueprint';
   const authorReport = report?.report_kind === 'author';
-  const firstGeneration = checkItems && report?.failure_code === 'not_requested';
+  const firstGeneration = (checkItems || blueprint) && report?.failure_code === 'not_requested';
   const completionMessage = batchSummary ? batchReportCompletionMessage(batchSummary, canContinue) : null;
   useEffect(() => {
     if (!generating && !(report?.status === 'waiting' && !ended) && !(checking && !report)) return;
@@ -96,7 +102,7 @@ export function BatchReportCard({ runId, runStatus, canContinue, batchSummary, o
   async function download(kind: 'docx' | 'xlsx' | 'snapshot') {
     setBusy(true); setError('');
     try {
-      if (kind === 'xlsx') {
+      if (kind === 'xlsx' && !blueprint) {
         if (onDownloadDetails) await onDownloadDetails();
         else {
           const blob = await downloadResultView(runId);
@@ -104,9 +110,10 @@ export function BatchReportCard({ runId, runStatus, canContinue, batchSummary, o
         }
         return;
       }
-      const latest = checkItems ? await refresh() : report;
+      const latest = checkItems || blueprint ? await refresh() : report;
       if (current.current !== runId || !latest || (latest.status !== 'done' && latest.failure_code !== 'custom_sections_failed')) return;
       if (kind === 'docx' && latest.docx_path) await downloadChatArtifact(runId, latest.docx_path, '汇总报告.docx');
+      if (kind === 'xlsx' && latest.xlsx_path) await downloadChatArtifact(runId, latest.xlsx_path, '汇总明细.xlsx');
       if (kind === 'snapshot' && latest.word_truncated && latest.xlsx_path) await downloadChatArtifact(runId, latest.xlsx_path, '汇总明细.xlsx');
     } catch {
       if (current.current === runId) setError('下载失败，请核对源资料查看权限后重试。');
@@ -117,7 +124,7 @@ export function BatchReportCard({ runId, runStatus, canContinue, batchSummary, o
   return <section className="space-y-3 rounded-md border border-faint p-4" aria-label="汇总报告">
     <h3 className="font-semibold">汇总报告</h3>
     {!authorReport && <RuntimeLimitNotice simple value={report?.runtime_limits} />}
-    {report?.report_kind === 'decision' && report.delivery_scope && <dl className="space-y-1 text-xs text-muted-foreground">
+    {(report?.report_kind === 'decision' || blueprint) && report.delivery_scope && <dl className="space-y-1 text-xs text-muted-foreground">
       <div><dt className="inline font-medium">检查完成情况：</dt><dd className="inline">{report.delivery_scope.check}</dd></div>
       <div><dt className="inline font-medium">汇总完整性：</dt><dd className="inline">{report.delivery_scope.summary}</dd></div>
       <div><dt className="inline font-medium">引用核验限制：</dt><dd className="inline">{report.delivery_scope.verification}</dd></div>
@@ -153,7 +160,8 @@ export function BatchReportCard({ runId, runStatus, canContinue, batchSummary, o
       {report?.docx_path ? <Button variant="outline" disabled={busy} onClick={() => void download('docx')}>
         {report.failure_code === 'custom_sections_failed' ? '下载标准汇总 Word' : '下载汇总 Word'}
       </Button> : null}
-      {report?.xlsx_path || onDownloadDetails || checkItems ? <Button variant="outline" disabled={busy} onClick={() => void download('xlsx')}>导出全部明细 Excel</Button> : null}
+      {report?.xlsx_path || !blueprint && (onDownloadDetails || checkItems)
+        ? <Button variant="outline" disabled={busy} onClick={() => void download('xlsx')}>导出全部明细 Excel</Button> : null}
       {report?.can_generate && !(checkItems && (generating || report.status === 'done')) ? <Button variant="outline" disabled={busy || generating}
         onClick={() => void generate()}>{firstGeneration ? '生成汇总报告' : '重新生成汇总报告'}</Button> : null}
     </div>

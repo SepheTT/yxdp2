@@ -287,6 +287,24 @@ def report_trial_word(form_draft_id: UUID, run_id: UUID, conn=Depends(get_db),
         raise HTTPException(409, 'Word 模板无法读取。') from exc
 
 
+class BatchReportPreviewRequest(BaseModel):
+    outline: dict | None = None
+    expected_workspace_revision: int | None = None
+
+
+@router.post('/forms/{form_draft_id}/workspace/report/{run_id}/batch')
+def report_trial_batch(form_draft_id: UUID, run_id: UUID, payload: BatchReportPreviewRequest,
+                       conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.report_blueprint_workspace import batch_preview
+
+    try:
+        view = batch_preview(conn, str(form_draft_id), str(run_id), current_user, raw=payload.outline,
+                             generate_revision=payload.expected_workspace_revision)
+        return JSONResponse(ok(view), headers={'Cache-Control': 'private, no-store'})
+    except forms.AuthoringFormError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
+
+
 @router.get("/forms")
 def list_forms_endpoint(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
                         conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("member"))):

@@ -4,7 +4,9 @@ import { downloadReportWord } from "@/lib/api";
 import { downloadBlob } from "@/lib/artifact-export";
 import type { ReportBlueprintView as ReportView } from "@/lib/report-blueprint";
 
-export function ReportBlueprintView({ view, runId, draftId, itemIndex }: { view: ReportView; runId: string; draftId?: string; itemIndex?: number }) {
+export function ReportBlueprintView({ view, runId, draftId, itemIndex, batchPreview }: {
+  view: ReportView; runId: string; draftId?: string; itemIndex?: number; batchPreview?: boolean;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -20,10 +22,11 @@ export function ReportBlueprintView({ view, runId, draftId, itemIndex }: { view:
     }
   }
 
-  return <section className="space-y-4" aria-label="单份报告">
+  const title = batchPreview ? "批量汇总预览" : "单份报告";
+  return <section className="space-y-4" aria-label={title}>
     <div className="flex items-center justify-between gap-3">
-      <h2 className="font-semibold">单份报告</h2>
-      <Button type="button" variant="outline" disabled={busy} onClick={() => void download()}>下载 Word</Button>
+      <h2 className="font-semibold">{title}</h2>
+      {!batchPreview && <Button type="button" variant="outline" disabled={busy} onClick={() => void download()}>下载 Word</Button>}
     </div>
     {error && <p role="alert" className="text-sm text-danger-fg">{error}</p>}
     {view.note && <p role="status">{view.note}</p>}

@@ -729,7 +729,7 @@ def _revision_source(conn, ws, adapter, current_attempt, *, user_id, is_admin):
             and reports.needs_revision(conn, ws, current_attempt)):
         source = forms._owned(conn, current_attempt['source_draft_id'], user_id)
         fields = source['generation_json']
-        frozen_keys = ('workspace_checkpoint', 'runtime_bridge', 'confirmed_checklist')
+        frozen_keys = ('workspace_checkpoint', 'runtime_bridge', 'confirmed_checklist', 'workspace_material')
         return form, current_attempt['shape'], prior, {key: fields[key] for key in frozen_keys if key in fields}
     if prepare := getattr(adapter, 'prepare_revision', None):
         prepared, shape, source_fields = prepare(conn, ws, current_attempt, form, text, file_ids, feedback,
@@ -846,7 +846,8 @@ def reserve_attempt(conn, *, root_id, user_id, is_admin, request_key, expected_w
             attempt['source_context_hash'] = previous['source_context_hash']
     else:
         from app.services.report_blueprint_workspace import draft_value
-        if (blueprint := draft_value(ws)) is not None:
+        if (blueprint := draft_value(ws)) is not None and (ws.get('report_blueprint') or
+                ws.get('adapter_key') in ('record-checking', 'table-checking')):
             attempt['report_blueprint'] = blueprint.model_dump(mode='json')
         source = forms.create_form(conn, create_request_id=str(uuid4()), form=prepared,
             user_id=user_id, is_admin=is_admin, _workspace_source=dict(root_id=root_id, request_key=request_key))

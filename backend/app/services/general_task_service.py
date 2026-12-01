@@ -1913,6 +1913,9 @@ def _single_result_json(version, result, *, run_id, record_object_child=False, l
     if blueprint is None:
         return _author_result_json(version, result, run_id=run_id, record_object_child=record_object_child, limits=limits)
     report = result.get('output_object') or {}
+    schema = loads_json(version.get('output_schema') or version.get('output_schema_json'), {}) or {}
+    if report.get('schema_version') != 'check_items/v1' and (schema.get('result_contract') or {}).get('schema_version') != 'check_items/v1':
+        return _author_result_json(version, result, run_id=run_id, record_object_child=record_object_child, limits=limits)
     if report.get('schema_version') != 'check_items/v1' or not any(
         isinstance(part, Prose) for part in blueprint.single.parts
     ):
@@ -5141,6 +5144,7 @@ def _call_llm_with_tools(
     should_stop: Callable[[], bool] | None = None,
     packet_v2_snapshot: dict[str, Any] | None = None,
     packet_transport_check: Callable[[], None] | None = None,
+    single_attempt: bool = False,
 ) -> dict[str, Any]:
     """Call the LLM and return only a fully validated assistant response.
 
@@ -5225,7 +5229,7 @@ def _call_llm_with_tools(
         ),
     }
 
-    attempts = max(1, settings.llm_retry_attempts + 1)
+    attempts = 1 if single_attempt else max(1, settings.llm_retry_attempts + 1)
     last_error: Optional[Exception] = None
     logical_call_id = new_logical_call_id()
     from app.services.material_blocks.run_budget import ACTIVE

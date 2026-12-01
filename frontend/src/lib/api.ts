@@ -1,4 +1,4 @@
-import type { ReportBlueprint, ReportBlueprintView, ReportChoice, ReportOutlineKey, ReportSourceChoice } from "./report-blueprint";
+import type { BatchReportPreview, ReportBlueprint, ReportBlueprintView, ReportChoice, ReportOutlineKey, ReportPart, ReportSourceChoice } from "./report-blueprint";
 import { DEFAULT_PLATFORM_APP_NAME } from "@/lib/branding-defaults";
 import type { DocumentParseProgress } from "@/lib/document-availability";
 import type { WorkflowCardsDisplaySnapshot } from '@/components/skill-studio/authoring/workflow-cards/workflow-card-run-projection';
@@ -4306,6 +4306,9 @@ export type AuthoringWorkspace = {
   identification?: { question: string; key?: string; source_quotes?: string[]; entry_hint?: string | null; answer_separately?: boolean };
   adapter_view?: unknown;
   report_blueprint?: ReportBlueprint;
+  report_batch_capable?: boolean;
+  report_single_capable?: boolean;
+  report_batch_defaults?: ReportPart[];
   report_templates?: Record<string, string>;
   report_checks?: ReportChoice[];
   report_sources?: ReportSourceChoice[];
@@ -4381,6 +4384,12 @@ export function getTrialReport(id: string, runId: string) {
 export function regenerateTrialReport(id: string, runId: string, revision: number) {
   return requestJson<ReportBlueprintView>(
     withQuery(trialReportPath(id, runId) + "/prose", { expected_workspace_revision: revision }), { method: "POST" });
+}
+
+export function previewTrialBatchReport(id: string, runId: string, outline?: ReportBlueprint, revision?: number) {
+  return requestJson<BatchReportPreview>(trialReportPath(id, runId) + "/batch", {
+    method: "POST", body: JSON.stringify({ outline, expected_workspace_revision: revision }), cache: "no-store",
+  });
 }
 
 export async function downloadReportWord(runId: string, draftId?: string, itemIndex?: number) {
@@ -12270,7 +12279,7 @@ export function listPendingEncounterTrials(): Promise<{ items: PendingEncounterT
 }
 
 export type BatchReport = {
-  report_kind?: 'check_items' | 'author' | 'decision';
+  report_kind?: 'check_items' | 'author' | 'decision' | 'blueprint';
   word_truncated?: boolean;
   confirmed?: boolean;
   can_confirm?: boolean;

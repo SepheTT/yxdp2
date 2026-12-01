@@ -51,6 +51,7 @@ const selectedEncounters = ["A", "B"].map(suffix => ({
 const requests: any[] = [];
 const previewReads: string[] = [];
 const authoringReads: string[] = [];
+const reportPreviewRequests: Array<{ outline?: any; revision?: number }> = [];
 mock("@/components/layout/header", { Header: () => null });
 mock("next/navigation", { useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams(window.location.search) });
 mock("@/components/layout/main", { Main: ({ children }: React.PropsWithChildren) => <main>{children}</main> });
@@ -84,6 +85,14 @@ class TestApiRequestError extends Error {
 }
 mock("@/lib/api", {
   ApiRequestError: TestApiRequestError,
+  previewTrialBatchReport: async (_draft: string, _run: string, outline?: any, revision?: number) => {
+    reportPreviewRequests.push({ outline, revision });
+    const group = outline?.batch.parts[0].query.group_by[0];
+    return { can_generate: true, fields: [{ key: "table:类别", title: "类别", values: [] }], view: {
+      blocks: [{ id: "stats", title: "试跑统计", kind: "metric", columns: ["合计"],
+        rows: [[group ? "按类别统计出 2 组" : "共 4 份"]] }],
+    } };
+  },
   listAuthoringForms: async () => ({ items: [], total: 0 }),
   getAuthoringForm: async (id: string) => { authoringReads.push(id); return saved; },
   listRunnableEncounters: async () => ({items: selectedEncounters, total: 2, selectable_count: 2}),
@@ -333,6 +342,34 @@ const { WritingWorkspaceComparison: WorkspaceComparison } = require("./WritingWo
 const { render, screen, fireEvent, cleanup, waitFor, within } = require("@testing-library/react");
 const button = (name: string) => screen.getByRole("button", { name });
 const { CalculationConfiguration } = require("./checking-calculation-ui") as typeof import("./checking-calculation-ui");
+
+test("批量汇总大纲即时预览，生成分析须单独点击", async () => {
+  reportPreviewRequests.length = 0;
+  const { ReportBlueprintEditor } = require("./report-blueprint-ui") as typeof import("./report-blueprint-ui");
+  const workspace = { ...base().workspace, report_single_capable: false, report_blueprint: {
+    schema_version: "report_blueprint/v1", single: { parts: [] }, batch: { parts: [
+      { kind: "metric", id: "stats", title: "按类别", check_ids: [], statuses: [], labels: {},
+        query: { unit: "object", group_by: [], measures: ["count"],
+        filters: [], numerator: [], denominator: [], descending: true } },
+      { kind: "prose", id: "analysis", title: "汇总说明", requirement: "概述" },
+    ] },
+  } } as React.ComponentProps<typeof ReportBlueprintEditor>["workspace"];
+  let layout = workspace.report_blueprint;
+  const { rerender } = render(<ReportBlueprintEditor workspace={workspace} disabled={false} save={value => { layout = value; }}
+    upload={() => {}} batchTrial={{ draftId: "draft", runId: "run" }} />);
+  await screen.findByText("共 4 份");
+  fireEvent.click(button("设置 按类别"));
+  fireEvent.change(screen.getByRole("combobox", { name: "第 1 个分组" }), { target: { value: "table:类别" } });
+  await screen.findByText("按类别统计出 2 组");
+  assert.ok(button("生成分析预览").disabled);
+  assert.equal(reportPreviewRequests.filter(request => request.revision != null).length, 0);
+  fireEvent.click(button("保存报告大纲"));
+  rerender(<ReportBlueprintEditor workspace={{ ...workspace, report_blueprint: layout }} disabled={false}
+    save={() => {}} upload={() => {}} batchTrial={{ draftId: "draft", runId: "run" }} />);
+  await waitFor(() => assert.equal(button("生成分析预览").disabled, false));
+  fireEvent.click(button("生成分析预览"));
+  await waitFor(() => assert.equal(reportPreviewRequests.filter(request => request.revision === 2).length, 1));
+});
 
 function calculationOptions(): React.ComponentProps<typeof CalculationConfiguration>["options"] {
   return {

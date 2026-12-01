@@ -22,7 +22,7 @@ import { ResumeFormsDialog } from "./ResumeFormsDialog";
 import { authorSentences, readableUnitText } from "./workspace-text";
 import { WorkspaceComparison } from "./WorkspaceComparison";
 import { needsInputSampleConfirmation, workspaceUi } from "./workspace-ui-registry";
-import { ReportBlueprintEditor, TrialReport, type ReportEditorOptions } from "./report-blueprint-ui";
+import { HistoricalBatchReport, ReportBlueprintEditor, TrialReport, type ReportEditorOptions } from "./report-blueprint-ui";
 import type { MaterialChoice } from "./workspace-ui";
 
 const RUNNING = new Set(["running", "pending", "queued"]);
@@ -539,9 +539,10 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
     }
   }
 
-  function reportEditor(options?: ReportEditorOptions) {
+  function reportEditor(options?: ReportEditorOptions, batchRun?: string) {
     if (!draft || !workspace?.report_blueprint) return null;
     return <ReportBlueprintEditor workspace={workspace} disabled={busy || !canWrite} options={options}
+      batchTrial={batchRun ? { draftId: draft.form_draft_id, runId: batchRun } : undefined}
       save={report_blueprint => void action(async () => {
         const saved = await updateAuthoringWorkspace(draft.form_draft_id, {
           expected_workspace_revision: workspace.workspace_revision, report_blueprint,
@@ -653,10 +654,13 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
           : shownResult ?? (runInProgress || startingRun && !shownStatus ? <p role="status">正在处理试用材料…</p>
           : shownStatus === "cancelled" ? <p>已停止试跑。</p>
           : <p>{ui?.noResult || "这次没有可查看的结果。"}</p>)}
-        {shownStatus === "success" && workspace?.report_blueprint && draft && <>
-          {isWorkingResult && reportEditor()}
-          <TrialReport draftId={draft.form_draft_id} runId={shownRun} revision={workspace.workspace_revision}
-            canWrite={canWrite && isWorkingResult} hasProse={workspace.report_blueprint.single.parts.some(part => part.kind === "prose")} />
+        {workspace?.report_blueprint && draft && (shownStatus === "success" ||
+          workspace.report_batch_capable && ["partial_failed", "failed", "cancelled"].includes(shownStatus || "")) && <>
+          {isWorkingResult && reportEditor(undefined, workspace.report_batch_capable ? shownRun : undefined)}
+          {!isWorkingResult && workspace.report_batch_capable && <HistoricalBatchReport draftId={draft.form_draft_id} runId={shownRun} />}
+          {shownStatus === "success" && workspace.report_single_capable !== false && <TrialReport
+            draftId={draft.form_draft_id} runId={shownRun} revision={workspace.workspace_revision}
+            canWrite={canWrite && isWorkingResult} hasProse={workspace.report_blueprint.single.parts.some(part => part.kind === "prose")} />}
         </>}
         {usage && !runInProgress && <p className="text-sm text-muted-foreground">{usageText(usage.tokens)}</p>}
         {reservedInitial && <Button disabled={busy || !canWrite || workspace?.writes_enabled === false} onClick={() => void action(async () => {

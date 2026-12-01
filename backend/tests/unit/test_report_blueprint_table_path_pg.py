@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from app.core.database import loads_json
 from app.schemas.report_blueprint import from_version
@@ -94,6 +94,15 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
         template_url = f'/api/v1/general-authoring/forms/{path.root}/workspace/report-template'
         with patch.object(tasks, '_call_llm_with_tools', side_effect=AssertionError('预览调用模型')) as model:
             self.assertEqual(path.ok(path.member.get(url))['blocks'][0]['rows'], [['合成收费']])
+            batch_preview = path.ok(path.member.post(url + '/batch', json={}))
+            self.assertTrue(batch_preview['can_generate'])
+            self.assertIn('只试跑了单份', batch_preview['view']['note'])
+            self.assertIn('table:原金额', {field['key'] for field in batch_preview['fields']})
+            edited_batch = deepcopy(path.workspace['report_blueprint'])
+            edited_batch['batch']['parts'] = [dict(id='grouped', title='按类别和结论', kind='metric',
+                query=dict(group_by=[dict(field='table:类别'), dict(field='status')]))]
+            grouped = path.ok(path.member.post(url + '/batch', json={'outline': edited_batch}))
+            self.assertEqual(grouped['view']['blocks'][0]['rows'][0][0], '合成收费')
             path.draft = path.ok(path.member.post(template_url,
                 params=dict(outline='single', expected_workspace_revision=path.workspace['workspace_revision']),
                 files={'file': ('合成样式.dotx', template_fixture(dotx=True))}))
@@ -108,6 +117,23 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
             self.assertEqual(word.status_code, 200, word.text[:300])
             self.assertIn('原表查看'.encode(), unzip(word.content)['word/document.xml'])
             model.assert_not_called()
+
+        with_analysis = deepcopy(edited)
+        with_analysis['batch']['parts'] = [dict(id='analysis', title='汇总分析', kind='prose',
+                                                requirement='建议后续检查方式。')]
+        path.update(report_blueprint=with_analysis)
+        reply = dict(content=json.dumps(dict(sentences=[dict(text='建议复核填写流程。', group='')])))
+        with patch.object(tasks, '_call_llm_with_tools', return_value=reply) as model:
+            pending = path.ok(path.member.post(url + '/batch', json={}))
+            self.assertEqual(pending['view']['blocks'][0]['note'], '分析未生成，可重新生成')
+            model.assert_not_called()
+            ready = path.ok(path.member.post(url + '/batch',
+                json={'expected_workspace_revision': path.workspace['workspace_revision']}))
+            self.assertEqual(ready['view']['blocks'][0]['sentences'][0]['text'], '建议复核填写流程。')
+            self.assertEqual(path.ok(path.member.post(url + '/batch', json={})), ready)
+            model.assert_called_once()
+            self.assertEqual(model.call_args.kwargs['source_context']['run_id'], trial['run_id'])
+        path.update(report_blueprint=edited)
 
         path.hand_to_admin(trial)
         path.admin_publish()
@@ -153,6 +179,29 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
         self.assertNotIn('旧正文'.encode(), content['word/document.xml'])
         self.assertNotIn('word/comments.xml', content)
         self.assertNotIn('word/embeddings/old.bin', content)
+        from app.api.v1 import chat
+        from app.services import batch_report_service as batch_reports
+
+        batch_url = f'/api/v1/skill-runs/{parent["run_id"]}/batch-report'
+        path.member.app.include_router(chat.router, prefix='/api/v1')
+        self.enterContext(patch.object(chat, 'get_conn', self.connection))
+        with patch.object(batch_reports, 'get_conn', self.connection), \
+                patch.object(batch_reports, 'enqueue_report', AsyncMock()), \
+                patch.object(tasks, '_call_llm_with_tools', side_effect=AssertionError('确定性汇总调用模型')) as model:
+            output = []
+            for _ in range(2):
+                request = path.ok(path.member.post(batch_url))
+                self.assertEqual(request['report_kind'], 'blueprint')
+                batch_reports.run_report(parent['run_id'])
+                result = path.ok(path.member.get(batch_url))
+                self.assertEqual(result['status'], 'done', result)
+                files = [path.member.get(f'/api/v1/chat/artifacts/{parent["run_id"]}/{result[name]}')
+                         for name in ('docx_path', 'xlsx_path')]
+                self.assertEqual([file.status_code for file in files], [200, 200])
+                output.append((unzip(files[0].content)['word/document.xml'], batch_reports.cells_hash(files[1].content),
+                               result['snapshot_hash']))
+            self.assertEqual(output[0], output[1])
+            model.assert_not_called()
         for denied in (item_url, item_url + '/report-word'):
             self.assertIn(self.client(self.other).get(denied).status_code, (403, 404))
         newer_outline = deepcopy(edited)
@@ -167,3 +216,6 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
             conn.execute('UPDATE files SET owner_user_id=%s WHERE file_id=%s', (self.other, file_id))
             conn.commit()
         self.assertIn(path.member.get(item_url + '/report-word').status_code, (403, 404, 409))
+        self.assertEqual(path.member.get(batch_url).status_code, 403)
+        for name in ('docx_path', 'xlsx_path'):
+            self.assertEqual(path.member.get(f'/api/v1/chat/artifacts/{parent["run_id"]}/{result[name]}').status_code, 403)

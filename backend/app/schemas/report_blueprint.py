@@ -81,8 +81,58 @@ class Ledger(CheckBlock):
         return self
 
 
+MetricMeasure = Literal['count', 'ratio', 'automatic']
+
+
+class MetricGroup(BaseModel):
+    model_config = {'extra': 'forbid', 'str_strip_whitespace': True}
+    field: Name
+    split: str | None = Field(default=None, min_length=1, max_length=12)
+
+
+class MetricFilter(BaseModel):
+    model_config = {'extra': 'forbid'}
+    field: Name
+    values: list[Name] = Field(min_length=1, max_length=100)
+
+
+class MetricQuery(BaseModel):
+    model_config = {'extra': 'forbid'}
+    unit: Literal['object', 'item'] = 'item'
+    group_by: list[MetricGroup] = Field(default_factory=list, max_length=3)
+    measures: list[MetricMeasure] = Field(default_factory=lambda: ['count'], min_length=1, max_length=3)
+    filters: list[MetricFilter] = Field(default_factory=list, max_length=12)
+    numerator: list[MetricFilter] = Field(default_factory=list, max_length=2)
+    denominator: list[MetricFilter] = Field(default_factory=list, max_length=2)
+    sort_by: MetricMeasure | None = None
+    descending: bool = True
+    limit: int | None = Field(default=None, ge=1, le=1000)
+
+    @model_validator(mode='after')
+    def valid_measure(self):
+        fields = [entry.field for entry in self.group_by]
+        if len(fields) != len(set(fields)) or len(self.measures) != len(set(self.measures)):
+            raise ValueError('同一个分组字段或统计结果只能选一次。')
+        if self.sort_by and self.sort_by not in self.measures:
+            raise ValueError('请选择表中已有的统计结果排序。')
+        if any(entry.field not in ('check', 'status') for entry in [*self.numerator, *self.denominator]):
+            raise ValueError('占比范围请选择检查项或结论。')
+        return self
+
+
 class Count(CheckBlock):
     kind: Literal['metric']
+    query: MetricQuery | None = None
+
+
+class BatchOverview(Block):
+    kind: Literal['overview', 'aspects', 'delivery']
+
+
+class BatchVerdict(CheckBlock):
+    kind: Literal['verdict']
+    match: Literal['any', 'all'] = 'any'
+    label: Name
 
 
 class Prose(Block):
@@ -90,7 +140,7 @@ class Prose(Block):
     requirement: str = Field(min_length=1, max_length=4000)
 
 
-Part = Annotated[Union[FixedText, SourceTable, Ledger, Count, Prose], Field(discriminator='kind')]
+Part = Annotated[Union[FixedText, SourceTable, Ledger, Count, Prose, BatchOverview, BatchVerdict], Field(discriminator='kind')]
 
 
 class Outline(BaseModel):
@@ -115,7 +165,21 @@ class ReportBlueprint(BaseModel):
     def validate_batch(self):
         if sum(isinstance(part, Prose) for part in self.batch.parts) > 1:
             raise ValueError('批量汇总最多添加一个文字段落。')
+        if any(isinstance(part, (BatchOverview, BatchVerdict)) or isinstance(part, Count) and part.query
+               for part in self.single.parts):
+            raise ValueError('该选项只能用于批量汇总。')
         return self
+
+
+def default_batch_parts():
+    return [
+        BatchOverview(kind='overview', id='batch-overview', title='批量概况'),
+        BatchOverview(kind='aspects', id='batch-aspects', title='按检查项汇总'),
+        Ledger(kind='ledger', id='batch-issues', title='发现的问题', statuses=['issue']),
+        Ledger(kind='ledger', id='batch-manual', title='需人工确认', statuses=['manual_required']),
+        Ledger(kind='ledger', id='batch-pending', title='未完成的检查项', statuses=['not_checked']),
+        BatchOverview(kind='delivery', id='batch-delivery', title='逐份结论与限制'),
+    ]
 
 
 def default_blueprint():

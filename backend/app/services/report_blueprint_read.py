@@ -54,7 +54,7 @@ def structured_choices():
     return list(choices.values())
 
 
-def _structured_rows(conn, run_id, parts, *, user_id):
+def _structured_rows(conn, run_id, parts, *, user_id, with_identity=False):
     from app.services.patient_record_run_access import bound_run_read_access
     from app.services.patient_record_run_context import load_user
     from app.services.patient_record_access import version
@@ -103,7 +103,7 @@ def _structured_rows(conn, run_id, parts, *, user_id):
                 if projected:
                     row.update({key: value.get('value') for key, value in projected['fields'].items()
                                 if key in fields})
-        rows.append(row)
+        rows.append((detail['id'], row) if with_identity else row)
     return tables
 
 
