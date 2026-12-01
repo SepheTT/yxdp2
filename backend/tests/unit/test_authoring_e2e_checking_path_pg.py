@@ -97,7 +97,8 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
         self.enterContext(patch.object(apply_owner, '_runtime_model_ready', return_value=True))
 
     # Steps an author clicks, shared by every checking path.
-    def walk_to_trial(self, standards=None, label=OK, reason='合成理由', check_material_options=None, configure_report=None):
+    def walk_to_trial(self, standards=None, label=OK, reason='合成理由', check_material_options=None,
+                      configure_report=None, recommendation=''):
         record = self.mda_record()
         path = self.path(TEXT, suggestion=SUGGESTION)
         path.identify()
@@ -125,7 +126,7 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
         self.assertNotIn('sample', path.workspace['adapter_view'])
         if configure_report:
             configure_report(path)
-        trial = path.trial(Responder(self.packet_answers(label, reason)))
+        trial = path.trial(Responder(self.packet_answers(label, reason, recommendation)))
         self.assertEqual(trial['status'], 'success', trial.get('error_text'))
         return path, record, trial
 
@@ -148,7 +149,7 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
                  label_categories=dict(ok='no_concern', issue='issue', manual='manual_required'), object_unit='source_row')
         return c
 
-    def packet_answers(self, label=OK, reason='合成理由'):
+    def packet_answers(self, label=OK, reason='合成理由', recommendation=''):
         """A packet model answering every requested pair, citing the target original and any standard window."""
         def reply(messages, tools, **kwargs):
             from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET
@@ -168,7 +169,7 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
                               and check['check_id'] in (m.get('check_ids') or [])]
                     items.append(dict(object_id=target['object_id'], check_id=check['check_id'], label=label,
                         scope_code='applicable', reason=reason if not standards or len(basis) > 1 else '合成理由',
-                        recommendation='', basis=basis))
+                        recommendation=recommendation, basis=basis))
             return dict(content=json.dumps({'items': items}, ensure_ascii=False), finish_reason='stop',
                         usage=dict(prompt_tokens=100, completion_tokens=100))
         return reply
@@ -228,11 +229,13 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
         from app.core.database import loads_json
         from app.services import general_task_service as tasks
         from backend.tests.unit.test_report_blueprint import template_fixture
+        reason = '【问题提示】发现合成差异，依据E0919需人工核对。'
+        recommendation = '有问题'
 
         def answer(messages, tools, **kwargs):
             payload = json.loads(messages[1]['content'])
             if 'parts' not in payload:
-                return self.packet_answers()(messages, tools, **kwargs)
+                return self.packet_answers(ISSUE, reason, recommendation)(messages, tools, **kwargs)
             self.assertEqual([part['id'] for part in payload['parts']], ['overview', 'details'])
             return dict(content=json.dumps({
                 'overview': [dict(text='这句话待核对。', refs=['B999'])],
@@ -258,12 +261,20 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
             path.update(report_blueprint=blueprint)
 
         with patch.object(tasks, '_author_result_json', side_effect=AssertionError('旧整理器')) as old:
-            path, record, trial = self.walk_to_trial(configure_report=configure)
+            path, record, trial = self.walk_to_trial(label=ISSUE, reason=reason, configure_report=configure,
+                                                     recommendation=recommendation)
             url = f'/api/v1/general-authoring/forms/{path.root}/workspace/report/{trial["run_id"]}'
             with patch.object(tasks, '_call_llm_with_tools', side_effect=AssertionError('预览调用模型')) as model:
                 first = path.ok(path.member.get(url))
                 self.assertEqual(first['blocks'][0]['columns'], ['记录字段'])
                 self.assertIn('合成品种', [row[0] for row in first['blocks'][0]['rows']])
+                findings = next(block for block in first['blocks'] if block['id'] == 'findings')
+                self.assertTrue(findings['rows'])
+                for row in findings['rows']:
+                    self.assertEqual(row[findings['columns'].index('建议')], '')
+                    self.assertIn('出处待核对', row[findings['columns'].index('原因')])
+                    for forbidden in ('E0919', '其他材料需人工核对', '【问题提示】', '对象 1'):
+                        self.assertNotIn(forbidden, ' '.join(row))
                 blueprint = deepcopy(path.workspace['report_blueprint'])
                 blueprint['single']['parts'].insert(0, dict(kind='text', id='note', title='本次报告', text='排版修改'))
                 blueprint['single']['parts'].extend([
@@ -319,8 +330,16 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
         result_url = f'/api/v1/skill-runs/{run["run_id"]}'
         downloaded = path.member.get(result_url + '/report-word')
         self.assertEqual(downloaded.status_code, 200, downloaded.text[:300])
+        from docx import Document
+        advice_tables = [table for table in Document(BytesIO(downloaded.content)).tables
+                         if '建议' in [cell.text for cell in table.rows[0].cells]]
+        self.assertTrue(advice_tables)
+        for table in advice_tables:
+            advice_index = [cell.text for cell in table.rows[0].cells].index('建议')
+            self.assertTrue(all(not row.cells[advice_index].text.strip('— ') for row in table.rows[1:]))
         with ZipFile(BytesIO(downloaded.content)) as archive:
             self.assertIn('排版修改'.encode(), archive.read('word/document.xml'))
+            self.assertNotIn('其他材料需人工核对'.encode(), archive.read('word/document.xml'))
             self.assertIn('合成页眉'.encode(), archive.read('word/header1.xml'))
             self.assertIn('合成模板样式'.encode(), archive.read('word/styles.xml'))
             self.assertIn(b'PAGE', archive.read('word/footer1.xml'))

@@ -7,8 +7,30 @@ from pydantic import BaseModel, Field, model_serializer, model_validator
 Status = Literal['issue', 'manual_required', 'not_checked', 'no_concern', 'not_applicable', 'out_of_scope']
 DEFAULT_SHOWN = ('issue', 'manual_required', 'not_checked')
 DEFAULT_COUNTS = ('no_concern', 'not_applicable', 'out_of_scope')
-STATUS_LABELS = dict(issue='有问题', manual_required='需人工', not_checked='没查成', no_concern='未见可疑',
+STATUS_LABELS = dict(issue='有问题', manual_required='需人工核对', not_checked='未完成', no_concern='未见问题',
                      not_applicable='不适用', out_of_scope='范围外')
+_LEGACY_STATUS_WORDS = frozenset(('需人工', '需人工确认', '待人工', '待核对', '没查成', '没查完', '未见可疑',
+                                  '未发现问题', '无问题', '正常', '问题提示'))
+
+
+def status_labels(labels=None, overrides=None):
+    return {**STATUS_LABELS, **(labels or {}), **(overrides or {})}
+
+
+def is_status_word(value, labels=None):
+    word = str(value or '').strip(' \t\r\n。.!！；;：:【】')
+    return word in _LEGACY_STATUS_WORDS or word in status_labels(labels).values()
+
+
+def report_status_labels(report, overrides=None):
+    report = report or {}
+    coverage = report.get('coverage_snapshot') or {}
+    aliases = (((coverage.get('packet_v2') or {}).get('answer_contract') or {}).get('label_aliases') or {})
+    inferred = {code: words[0] for code in STATUS_LABELS
+                if len(words := [word for word, category in aliases.items() if category == code]) == 1
+                and not is_status_word(words[0])}
+    explicit = (report.get('display') or {}).get('labels') or {}
+    return status_labels({**inferred, **explicit}, overrides)
 
 
 def object_label(value, number=1):
@@ -22,8 +44,8 @@ def reader_text(value):
 
 class ResultDisplay(BaseModel):
     model_config = {'extra': 'forbid'}
-    shown: list[Status] = Field(default_factory=lambda: list(DEFAULT_SHOWN), description='逐条列出：默认有问题、需人工和没查成；可加入正常项。')
-    counts: list[Status] = Field(default_factory=lambda: list(DEFAULT_COUNTS), description='只计数：默认正常、不适用、范围外；不展开理由，内部覆盖仍全量记录。')
+    shown: list[Status] = Field(default_factory=lambda: list(DEFAULT_SHOWN), description='逐条列出的状态。')
+    counts: list[Status] = Field(default_factory=lambda: list(DEFAULT_COUNTS), description='只计数的状态，内部覆盖仍全量记录。')
     labels: dict[Status, str] | None = None
 
     @model_serializer(mode='wrap')
@@ -71,7 +93,7 @@ def display_instruction(display=None):
     return ('\n[结果展示规矩] 逐条列出状态：' + '、'.join(policy['shown'])
             + '；只计数状态：' + '、'.join(policy['counts'])
             + '。只计数的状态不要展开写理由；逐项台账照常记录每一项，不得省略覆盖、状态、必要的简短原因或依据。'
-            '有问题、需人工和没查成的项须说明问题、原因、出处和建议；没查成须明说。')
+            '逐条列出的项须说明问题、原因、出处和建议；未完成须明说。')
 
 
 def item_status(item):

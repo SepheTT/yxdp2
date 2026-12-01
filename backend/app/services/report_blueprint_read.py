@@ -10,8 +10,9 @@ from app.core.database import fetch_one, loads_json
 from app.schemas.author_shape import _digest
 from app.schemas.report_blueprint import SourceTable, from_version
 from app.services.report_blueprint_service import (
-    _source_label, coverage_objects, ledger_judgments, material_name, presentation_text, render, status, status_labels,
+    _source_label, coverage_objects, ledger_judgments, material_name, presentation_text, render, status,
 )
+from app.services.result_display import report_status_labels
 
 
 def _table_rows(conn, run_id, parts, *, user_id, role):
@@ -126,7 +127,7 @@ def _safe_prose(report, prose, *, names=None, restricted_context=False):
         for ref_id in check['refs']:
             by_source[digests[ref_id]].append(key)
     items = {(item.get('object_id'), item.get('check_id')): item for item in report.get('items', [])}
-    labels = status_labels((report.get('display') or {}).get('labels'))
+    labels = report_status_labels(report)
     if names is None:
         objects = coverage_objects(report)
         names = {key[0]: material_name(item, objects.get(key[0])) for key, item in items.items()}

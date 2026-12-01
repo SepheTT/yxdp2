@@ -254,7 +254,7 @@ function Configuration({ draft, disabled, setShape, action, renderReport }: Work
         </div>}
         {index === 3 && <label className="mt-4 block text-sm">
           <input type="checkbox" checked={display} onChange={event => { setDisplay(event.target.checked); setShape({ pending_confirmation: true }); }} />
-          {" "}逐条列出问题、需人工和没查成的项目，正常项目只计数
+          {" "}逐条列出需要查看的项目，通过的项目只计数
         </label>}
       </details>)}
       <details className="bl-card space-y-3 p-4" open={saved.needs_calculation_confirmation || calculate || undefined}>

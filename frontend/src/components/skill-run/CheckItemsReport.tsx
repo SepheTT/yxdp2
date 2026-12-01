@@ -37,6 +37,7 @@ export type ReferenceLookupCoverage = {id: string; adapter: string; check_ids?: 
   identities: {object_ids: string[]; state: 'found' | 'unavailable'; sections_missing: string[]; notice: string; review_entry?: ReferenceReviewEntry | null}[]};
 export type CheckItem = {
   object_id: string; check_id: string; object_name: string; object_source_role?: string; check_label: string;
+  reader_name?: string; reader_recommendation?: string;
   conclusion_code: 'issue' | 'no_concern' | 'manual_required' | 'not_checked' | 'not_applicable' | 'out_of_scope';
   origin?: 'model' | 'host_missing' | 'host_scope' | 'host_reference';
   completion_state?: 'done' | 'manual_required' | 'not_checked';
@@ -57,6 +58,7 @@ export type CheckItem = {
 export type CheckItemsReportValue = {
   result_completion?: CheckCompletionValue;
   display?: ResultDisplay;
+  reader_labels?: Record<import('@/lib/report-blueprint').ReportStatus, string>;
   schema_version: 'check_items/v1'; record_reading_contract?: 'bound_document_items_v1';
   table_review_contract?: 'frozen_table_items_v1'; table_ref?: {file_id: string; sheet: string; row_indices: number[]; source_type: string}; overall_verdict?: string;
   evidence_policy?: string;

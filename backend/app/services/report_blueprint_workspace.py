@@ -32,7 +32,9 @@ def draft_value(ws):
 
 def project(conn, ws, *, published):
     from app.services.authoring_runtime_bridge import core_answers, stable_id
+    from app.services.report_blueprint_batch import batch_parts
     from app.services.report_blueprint_read import structured_choices
+    from app.services.result_display import status_labels
 
     blueprint = draft_value(ws)
     if blueprint is None:
@@ -41,9 +43,11 @@ def project(conn, ws, *, published):
     attempt = next((item for item in ws['attempts'].values()
                     if item['run_id'] == (ws.get('current') or {}).get('run_id')), None)
     checks = []
+    labels = None
     if ws['adapter_key'] == 'table-checking':
         settings = draft.get('settings') or (attempt or {}).get('shape') or {}
         checks = [dict(key=check['check_id'], title=check['label']) for check in settings.get('checks', [])]
+        labels = settings.get('labels')
     else:
         checkpoint = draft.get('checkpoint')
         if checkpoint is None and attempt:
@@ -53,9 +57,13 @@ def project(conn, ws, *, published):
         if checkpoint:
             checks = [dict(key=stable_id('check', aspect['id']), title=aspect['label'])
                       for aspect in core_answers(checkpoint)['C1']['aspects']]
-    return dict(report_blueprint=blueprint.model_dump(mode='json'), report_checks=checks,
+            labels = (checkpoint.get('display') or {}).get('labels')
+    public_blueprint = blueprint.model_dump(mode='json')
+    if blueprint.batch.parts:
+        public_blueprint['batch']['parts'] = [part.model_dump(mode='json') for part in batch_parts(blueprint, labels)]
+    return dict(report_blueprint=public_blueprint, report_checks=checks, report_status_labels=status_labels(labels),
                 report_batch_capable=True, report_single_capable=ws['adapter_key'] in ADAPTERS,
-                report_batch_defaults=[part.model_dump(mode='json') for part in default_batch_parts()],
+                report_batch_defaults=[part.model_dump(mode='json') for part in default_batch_parts(labels)],
                 report_sources=structured_choices() if ws['adapter_key'] == 'record-checking' else [],
                 report_requires_revision=bool(published and attempt and needs_revision(conn, ws, attempt)),
                 report_templates=ws.get('report_templates', {}))

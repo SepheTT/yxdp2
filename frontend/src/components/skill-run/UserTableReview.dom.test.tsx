@@ -126,7 +126,7 @@ void(async()=>{
   cleanup();failure=true;
   const failed=render(<UserTableReviewSummary runId="failed-run"/>);
   await waitFor(()=>assert.ok(failed.getByRole('button',{name:/补跑未完成的/})));
-  await waitFor(()=>assert.ok(failed.getByRole('button',{name:'没跑完 1'})));
+  await waitFor(()=>assert.ok(failed.getByRole('button',{name:'未完成 1'})));
   fireEvent.click(failed.getByRole('button',{name:/补跑未完成的/}));
   await waitFor(()=>assert.equal(retries,1));
   await waitFor(()=>assert.equal(failed.queryByRole('button',{name:/补跑未完成的/}),null));

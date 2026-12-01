@@ -14,8 +14,9 @@ from app.services import check_items_batch_report as ledger
 from app.services.batch_export_presentation import append_row, finish_workbook
 from app.services.report_blueprint_metrics import automatic_rate, metric, relation, source_field, validate_query
 from app.services.report_blueprint_service import (
-    PROSE_GAP, batch_material_name, coverage_objects, material_name, presentation_text, status_labels,
+    PROSE_GAP, batch_material_name, coverage_objects, material_name, presentation_text, recommendation_text,
 )
+from app.services.result_display import status_labels
 from app.services.skill_result_view_service import ResultViewError
 
 RECORD_CONTEXT_SOURCE = 'CASE_INFO'
@@ -56,7 +57,7 @@ def inputs_for(parent, profile):
     return marker.get('_table_review' if profile == 'user_table_review/v1' else '_batch_check') or {}
 
 
-def check_access(conn, parent, profile, *, user_id, role, redact_unreadable_records=False, describe_record_denial=False):
+def check_access(conn, parent, profile, *, user_id, role, redact_unreadable_records=False, describe_source_denial=False):
     from app.services.workspace_material_binding import WORKSPACE_STEP_UNAVAILABLE
 
     if profile == 'user_table_review/v1':
@@ -66,12 +67,13 @@ def check_access(conn, parent, profile, *, user_id, role, redact_unreadable_reco
         try:
             _require_original_table(conn, inputs_for(parent, profile), user_id=user_id, role=role)
         except (HTTPException, IndexError) as exc:
-            raise ResultViewError('access_denied', 403) from exc
+            code = 'batch_report_table_unavailable' if describe_source_denial else 'access_denied'
+            raise ResultViewError(code, 403) from exc
         allowed, error = read_access(conn, parent['run_id'], user_id)
     else:
         from app.services.batch_check_service import batch_read_access
 
-        options = {'describe_record_denial': True} if describe_record_denial and profile == 'encounter_batch_v1' else {}
+        options = {'describe_record_denial': True} if describe_source_denial and profile == 'encounter_batch_v1' else {}
         allowed, error = batch_read_access(conn, parent['run_id'], user_id,
                                           redact_unreadable_records=redact_unreadable_records, **options)
     if allowed and error == WORKSPACE_STEP_UNAVAILABLE:
@@ -399,7 +401,7 @@ def _ledger_block(part, snapshot):
             value = dict(entry, object=name, check=snapshot.checks.get(entry['check'], entry['check']),
                          status=verdict, conclusion=verdict,
                          reason=presentation_text(entry.get('reason'), verdict=verdict),
-                         recommendation=presentation_text(entry.get('recommendation')),
+                         recommendation=recommendation_text(entry, labels),
                          basis=presentation_text(entry.get('basis')))
             bound = [next((e for e in member['entries'] if e['check'] == col.key and e['row'] == entry['row']), {})
                      for col in part.judgment_columns]
@@ -419,7 +421,7 @@ def _source_block(part, snapshot):
 
 
 def render(blueprint, snapshot, *, analysis=None, limit=None, sample=None, preview=False):
-    parts = blueprint.batch.parts or default_batch_parts()
+    parts = batch_parts(blueprint, snapshot.labels)
     blocks = []
     if not any(isinstance(part, BatchOverview) and part.kind == 'overview' for part in parts):
         parts = [*parts, BatchOverview(kind='overview', id='batch-required-overview', title='批量概况')]
@@ -451,6 +453,12 @@ def render(blueprint, snapshot, *, analysis=None, limit=None, sample=None, previ
                 block['note'] = str(exc)
         elif isinstance(part, Ledger):
             block.update(_ledger_block(part, snapshot))
+            block['uses_full_ledger'] = (
+                not (part.check_ids or part.labels or part.judgment_columns)
+                and part.id in ('batch-issues', 'batch-manual', 'batch-pending')
+                and part.statuses == {'batch-issues': ['issue'], 'batch-manual': ['manual_required'],
+                                      'batch-pending': ['not_checked']}[part.id]
+                and part.columns == Ledger.model_fields['columns'].get_default(call_default_factory=True))
         elif isinstance(part, SourceTable):
             block.update(_source_block(part, snapshot))
         elif isinstance(part, Prose):
@@ -466,7 +474,7 @@ def render(blueprint, snapshot, *, analysis=None, limit=None, sample=None, previ
         elif part.kind == 'overview':
             block['text'] = _overview(snapshot)
         elif part.kind == 'aspects':
-            block.update(columns=list(ledger.ASPECT_HEADERS), rows=snapshot.summary.aspects,
+            block.update(columns=list(ledger._aspect_headers(snapshot.summary)), rows=snapshot.summary.aspects,
                          note=snapshot.summary.aspect_note())
         else:
             block.update(columns=['资料', '结论', '限制'], rows=snapshot.summary.objects)
@@ -484,6 +492,17 @@ def render(blueprint, snapshot, *, analysis=None, limit=None, sample=None, previ
                            columns=['资料', '对象', '检查项', '结论', '理由', '建议', '出处'], rows=rows,
                            note=note, truncated=bool(note)))
     return dict(schema_version='report_blueprint/v1', blueprint_hash=blueprint_hash(blueprint), blocks=blocks, note=sample)
+
+
+def batch_parts(blueprint, labels):
+    defaults = {part.id: part for part in default_batch_parts(labels)}
+    if not blueprint.batch.parts:
+        return list(defaults.values())
+    default_words = status_labels()
+    old_titles = {'batch-manual': {'需人工确认', default_words['manual_required']},
+                  'batch-pending': {default_words['not_checked'] + '的检查项'}}
+    return [part.model_copy(update={'title': defaults[part.id].title})
+            if part.title in old_titles.get(part.id, ()) else part for part in blueprint.batch.parts]
 
 
 def _sheet_title(title, used):
@@ -514,7 +533,7 @@ def workbook(snapshot, view):
             append_row(full, [member_name(member), entry.get('name') or member_name(member),
                 snapshot.checks.get(entry['check']), verdict, verdict,
                 presentation_text(entry.get('reason'), verdict=verdict),
-                presentation_text(entry.get('recommendation')), presentation_text(entry.get('basis'))])
+                recommendation_text(entry, labels), presentation_text(entry.get('basis'))])
     if snapshot.fields:
         source = book.create_sheet('原始资料明细')
         append_row(source, ['资料', '原行', *snapshot.fields.values()])
@@ -524,11 +543,24 @@ def workbook(snapshot, view):
                     append_row(source, [member_name(member), row.get('row'),
                                         *[row['fields'].get(key) for key in snapshot.fields]])
     used = {name.casefold() for name in book.sheetnames}
+    standard = {part.id: part.title for part in default_batch_parts(snapshot.labels)}
+    standard['batch-reference-review'] = ledger.REFERENCE_REVIEW[1]
+    detail_sheets = dict(ledger._detail_titles(snapshot.summary))
+    base_sheets = {
+        'batch-aspects': '按方面汇总', 'batch-delivery': '逐份结论', 'batch-required-delivery': '逐份结论',
+        'batch-issues': detail_sheets['issue'], 'batch-manual': detail_sheets['manual_required'],
+        'batch-pending': detail_sheets['not_checked'], 'batch-reference-review': detail_sheets['reference_review'],
+    } if not snapshot.base_excel else {}
     for block in view['blocks']:
-        if block['kind'] == 'prose':
+        if block['kind'] == 'prose' or block['id'] in ('batch-overview', 'batch-required-overview'):
+            continue
+        standard_title = standard.get(block['id'], '逐份结论与限制')
+        if (base_sheets.get(block['id']) in book.sheetnames and block['title'] == standard_title
+                and block.get('uses_full_ledger', True)):
             continue
         sheet = book.create_sheet(_sheet_title(block['title'], used))
-        append_row(sheet, [block['title']])
+        if not block.get('columns'):
+            append_row(sheet, [block['title']])
         if block.get('text'):
             append_row(sheet, [block['text']])
         if block.get('columns'):
@@ -547,7 +579,7 @@ def delivery_scope(snapshot, *, analysis_failed=False):
 
 def snapshot_digest(blueprint, snapshot):
     # Cached previews and attachments from an older projection must be regenerated.
-    return _digest((4, blueprint_hash(blueprint), snapshot.digest))
+    return _digest((5, blueprint_hash(blueprint), snapshot.digest))
 
 
 def word(conn, parent, profile, blueprint, view, *, template_version=None):

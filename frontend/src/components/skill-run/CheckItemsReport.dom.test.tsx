@@ -13,10 +13,10 @@ const targets=citationTargets({...source,start:5,end:9});assert.equal(targets.le
 const report:CheckItemsReportValue={schema_version:'check_items/v1',encounter_ref:{encounter_id:'e',version_id:'latest'},clinical_review_status:'pending',completion:{status:'partial',expected_pairs:1,addressed_pairs:1,resolved_pairs:0,model_submitted_pairs:1,host_missing_pairs:0,stop_reason:null,counts:{}},items:[{object_id:'o',check_id:'c',object_name:'合成药物',check_label:'合成检查',conclusion_code:'manual_required',conclusion:'需复核',reason:'缺规范',recommendation:'补资料',basis:[{...source,quote:source.excerpt,role:'object_original'}],basis_status:{object_original:'verified',reference_original:'not_found'},evidence_floor_verdict:'blocked',gap_reasons:['缺规范'],review_reasons:['缺规范'],clinical_review_status:'pending'}]};
 const html=renderToStaticMarkup(<CheckItemsReport report={report}/>);
 assert.match(html,/部分检查项的出处需要核对，请查看对应项。/);
-assert.match(html,/>需人工<\/button>/);
+assert.match(html,/>需人工核对<\/button>/);
 assert.match(html,/本条原文/);
 assert.doesNotMatch(html,/已核实|已核对依据/);
-assert.match(html,/1 项需人工确认/);assert.match(html,/院内明细/);assert.match(html,/version=frozen-v/);assert.match(html,/detail=one/);assert.match(html,/detail=two/);assert.doesNotMatch(html,/page=null|第.*null.*页|version=latest/);
+assert.match(html,/1 项需人工核对/);assert.match(html,/院内明细/);assert.match(html,/version=frozen-v/);assert.match(html,/detail=one/);assert.match(html,/detail=two/);assert.doesNotMatch(html,/page=null|第.*null.*页|version=latest/);
 const old=renderToStaticMarkup(<CheckItemsReport report={{...report,items:[{...report.items[0],basis:[{source_ref:'pdf',excerpt:'旧PDF',quote:'旧PDF',role:'object_original',page_no:22,unit_id:'pdf-u'}]}]}}/>);
 assert.match(old,/page=22/);assert.match(old,/第 22 页/);
 const legacy={encounter_ref:report.encounter_ref,record_evidence_status:'verified',basis_status:'missing',clinical_review_status:'pending',facts:[{fact_id:'f',dimension:'medication',assertion:'合成事实',raw_fields:{},record_refs:[source],record_evidence_status:'verified',basis_status:'missing',clinical_review_status:'pending'}],issues:[],gaps:[],summary_notes:[],ledger:[],ledger_status:'not_applicable'} as PatientRecordReportValue;
@@ -25,7 +25,7 @@ console.log('CheckItemsReport and PatientRecordReport typed originals: passed (4
 
 for (const [code,label] of Object.entries({input_cap:'资料太多，超出一次能处理的量',cumulative_input_cap:'本次检查已达到使用限额',time_cap:'本次检查时间已用完'})) {
  const stopped=renderToStaticMarkup(<CheckItemsReport report={{...report,completion:{...report.completion,stop_reason:code}}}/>);
- assert.match(stopped,/1 项需人工确认/);assert.ok(stopped.includes(label));
+ assert.match(stopped,/1 项需人工核对/);assert.ok(stopped.includes(label));
 }
 const tableStopped=renderToStaticMarkup(<CheckItemsReport report={{...report,table_review_contract:'frozen_table_items_v1',table_ref:{sheet:'合成表',row_indices:[2]},completion:{...report.completion,status:'complete',host_missing_pairs:0,stop_reason:'cumulative_input_cap'}} as CheckItemsReportValue}/>);
 assert.ok(tableStopped.includes('本次检查已达到使用限额（各项结论已全部提交）'));
@@ -76,7 +76,7 @@ const mixed: CheckItemsReportValue = {...report, completion: {...report.completi
 const mixedHtml=renderToStaticMarkup(<PatientRecordReport report={mixed}/>);
 for (const code of ['no_concern','not_applicable','out_of_scope']) assert.ok(mixedHtml.includes(`对象_${code}`));
 assert.match(mixedHtml,/本次检查的对象/);
-assert.match(mixedHtml,/1 项需人工确认/);
+assert.match(mixedHtml,/1 项需人工核对/);
 assert.match(mixedHtml,/class="[^"]*text-muted-foreground" aria-label="对象_no_concern[^"]*未见问题/);
 assert.doesNotMatch(mixedHtml,/全部已检查/);
 assert.equal(mixed.items.length,6);assert.equal(mixed.completion.expected_pairs,6);

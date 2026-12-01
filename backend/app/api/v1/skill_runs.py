@@ -16,7 +16,7 @@ from app.llm.data_stream_format import data_stream_headers
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
 from app.schemas.skill_runs import SkillRunCreateRequest, BatchCheckCreateRequest, ChatRunOrigin
-from app.services.run_result_status_projection import RunResultStatusFilter
+from app.services.run_result_status_projection import RunResultStatusFilter, run_status_labels
 from app.services.skill_run_router_service import (
     SkillRunRouteError,
     cancel_skill_run,
@@ -258,7 +258,7 @@ def list_skill_runs_endpoint(
         )
     except SkillRunRouteError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-    return ok(result)
+    return ok({**result, 'result_status_labels': run_status_labels()})
 
 
 @router.get("/export")

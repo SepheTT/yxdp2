@@ -10,6 +10,7 @@ import type { BatchCompletionSummary } from './batchCompletionCopy';
 import { Button } from '@/components/ui/button';
 import { getTableReviewSummary, getTableReviewItem, downloadTableReview, downloadResultView, cancelSkillRun, rerunFailedTableGroups } from '@/lib/api';
 import { BatchResultTable } from '@/components/result-view/BatchResultTable';
+import { runStatusLabel } from '@/lib/run-result-status';
 import { MarkedText } from '@/components/result-view/MarkedText';
 import type { ReportBlueprintView as ReportView } from '@/lib/report-blueprint';
 import { ReportBlueprintView } from './ReportBlueprintView';
@@ -116,10 +117,10 @@ export function UserTableReviewSummary({ runId, runStatus, embedded = false, tec
     {summary?.coverage_notice && <p role="status">{summary.coverage_notice}</p>}
     {summary?.ledger_counts && <div className="space-y-1 text-sm">
       <p>共 {summary.counts.total} 组，原表 {summary.ledger_counts.physical_rows || 0} 行。</p>
-      <p>{summary.ledger_labels?.issue || '有问题'} {summary.ledger_counts.issue || 0} 组 ·
-        {summary.ledger_labels?.manual_required || '需人工'} {summary.ledger_counts.manual || 0} 组 ·
-        {summary.ledger_labels?.not_checked || '未完成'} {summary.ledger_counts.unfinished || 0} 组 ·
-        {summary.ledger_labels?.no_concern || '未见问题'} {summary.ledger_counts.clear || 0} 组</p>
+      <p>{summary.ledger_labels?.issue || runStatusLabel('issue')} {summary.ledger_counts.issue || 0} 组 ·
+        {summary.ledger_labels?.manual_required || runStatusLabel('manual')} {summary.ledger_counts.manual || 0} 组 ·
+        {summary.ledger_labels?.not_checked || runStatusLabel('unfinished')} {summary.ledger_counts.unfinished || 0} 组 ·
+        {summary.ledger_labels?.no_concern || runStatusLabel('clear')} {summary.ledger_counts.clear || 0} 组</p>
       <p>应查 {summary.ledger_counts.expected_checks || 0} 项 · 自动判定 {summary.ledger_counts.automatic_checks || 0} 项 ·
         归属待核对 {summary.ledger_counts.scope_unconfirmed || 0} 组</p>
     </div>}

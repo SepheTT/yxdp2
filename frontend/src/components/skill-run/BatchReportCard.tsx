@@ -27,6 +27,7 @@ export function BatchReportCard({ runId, runStatus, canContinue, batchSummary, o
         setReport(null);
         const code = (error as {error_code?: string})?.error_code;
         setError(code === 'batch_report_records_unavailable' ? recordsUnavailable
+          : code === 'batch_report_table_unavailable' ? '当前账号无法查看这批检查的原表，因此无法生成或下载整批汇总。你仍可查看有权限的单份结果。'
           : checking && code === 'batch_report_not_batch' ? '' : '读取汇总报告状态失败，请刷新结果重试。');
       }
     }

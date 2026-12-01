@@ -57,19 +57,33 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
         return tool_call('append_table_rows', dict(start_row=0, columns=COLUMNS, complete=True, rows=rows))
 
     def test_blueprint_path_uses_the_published_single_outline_and_current_table_acl(self):
-        original = '逐行核对收费类别是否明确。'
+        from app.services.authoring_form_describe_service import place_sections
+
+        original = '逐行核对收费类别、原行是否填写。'
+        sections, skipped = place_sections(original, {'checks': ['逐行核对收费类别、', '原行是否填写。']})
+        self.assertEqual(skipped, [])
+        self.assertEqual(sections['checks'], original.replace('、', '、\n'))
         path = self.path(original, suggestion=dict(processing='table', multi_step=False, name='合成表格核对',
-                                                   task_intent=dict(kind='checking'), sections={'purpose': original}))
+                                                   task_intent=dict(kind='checking'), sections=sections))
         sample = self.asset('output-sample.csv', '旧版\n仅作示例\n'.encode())
         path.update(form={**path.draft['form'], 'assets': [dict(file_id=sample, role='output_sample')]})
         path.identify()
         self.assertEqual(path.workspace['adapter_key'], table.KEY)
+        prefilled = path.workspace['adapter_view']['check_text']
+        self.assertEqual(prefilled, original)
+        from app.services import general_authoring_session_service as sessions
+        with patch.object(sessions, '_resolve_route', return_value=ROUTE), \
+             patch.object(sessions, 'route_provenance', return_value={}), \
+             patch.object(sessions, 'organize_checks', return_value=[]) as organize:
+            path.act('organize_checks', {'text': prefilled})
+            self.assertEqual(organize.call_args.kwargs['raw'], original)
         outline = deepcopy(path.workspace['report_blueprint'])
         outline['single']['parts'].insert(0, dict(id='source', title='原始数据', kind='source_table', source='table',
                                                 columns=[dict(key='类别', title='类别原值')]))
         findings = next(part for part in outline['single']['parts'] if part['id'] == 'findings')
         findings.update(statuses=['no_concern'], columns=['object', 'status', 'conclusion', 'reason', 'basis'])
         extra_sheet = '合成状态汇总' * 8
+        outline['batch']['parts'] = deepcopy(path.workspace['report_batch_defaults'])
         outline['batch']['parts'].extend([
             dict(id='status-one', title=extra_sheet, kind='metric', query=dict(group_by=[dict(field='status')])),
             dict(id='status-two', title=extra_sheet, kind='metric', query=dict(group_by=[dict(field='status')])),
@@ -250,6 +264,9 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
                 xlsx = load_workbook(BytesIO(files[1].content), read_only=True)
                 self.assertIn(extra_sheet[:31], xlsx.sheetnames)
                 self.assertIn(extra_sheet[:27] + ' (2)', xlsx.sheetnames)
+                for title in ('发现的问题', '需人工核对', '未完成的检查项'):
+                    self.assertEqual(xlsx.sheetnames.count(title), 1)
+                    self.assertNotIn(title + ' (2)', xlsx.sheetnames)
                 xlsx_text = '\n'.join(str(value) for sheet in xlsx for row in sheet.values for value in row if value is not None)
                 xlsx.close()
                 self.assertIn('本列已核实', xlsx_text)
@@ -352,7 +369,9 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
                 self.assertEqual(response.status_code, 403)
                 self.assertNotIn(saved_text, response.text)
         self.assertIn(path.member.get(item_url + '/report-word').status_code, (403, 404, 409))
-        self.assertEqual(path.member.get(batch_url).status_code, 403)
+        denied_summary = path.member.get(batch_url)
+        self.assertEqual(denied_summary.status_code, 403)
+        self.assertEqual(denied_summary.json()['detail'], 'batch_report_table_unavailable')
         for endpoint in [*batch_exports, parent_url + '/batch-check/export',
                          parent_url + '/table-review/export?format=docx']:
             with self.subTest(route=endpoint, revoked='source'):

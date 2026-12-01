@@ -100,7 +100,7 @@ class ReportBlueprintTests(unittest.TestCase):
                               sources={(source, row_type): ({key: '原始值' for key in original}, [original])})
                 self.assertEqual([block['id'] for block in view['blocks']], ['original', 'counts', 'findings'])
                 self.assertEqual(view['blocks'][0]['rows'], [[citation]])
-                self.assertEqual(view['blocks'][1]['rows'], [['需跟进', 1], ['未见可疑', 0]])
+                self.assertEqual(view['blocks'][1]['rows'], [['需跟进', 1], ['未见问题', 0]])
                 self.assertEqual(view['blocks'][2]['rows'][0][1], check)
                 self.assertEqual(view['blocks'][2]['rows'][0][-1], '缺少检查')
                 self.assertIn(citation, view['blocks'][2]['rows'][0][-2])

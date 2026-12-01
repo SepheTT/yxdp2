@@ -177,7 +177,7 @@ class BlueprintBatchTest(unittest.TestCase):
                       return_value=dict(coverage=catalogue)) as load_catalogue:
             frozen = batch._other_snapshot(None, {'run_id': 'batch'}, 'encounter_batch_v1', {},
                 {'result_contract': {'kind': 'patient_record_report'}}, {}, user_id='user', role='member', lock_children=False)
-        self.assertEqual(frozen.summary.objects[0][1], '需人工')
+        self.assertEqual(frozen.summary.objects[0][1], '需人工核对')
         load_catalogue.assert_called_once()
         self.assertEqual(frozen.summary.counts['clear'], 0)
         self.assertNotIn('全文检索范围已核对', frozen.summary.objects[0][-1])
@@ -200,7 +200,7 @@ class BlueprintBatchTest(unittest.TestCase):
     def test_default_word_reuses_the_issue_row_with_local_reference_notice(self):
         check = 'test'
         found = dict(object_id='a', object_name='合成对象', check_id=check, conclusion_code='issue',
-                     reason='保存的理由', basis=[])
+                     reason='保存的理由。依据E0919需人工核对。', recommendation='有问题', basis=[])
         report = dict(items=[found], coverage_snapshot=dict(object_ids=['a']))
         notes = {('a', check): [dict(notice='该检查项的参考资料缺失',
                                     review_entry=dict(label='打开复核', href='/review?file_id=example'))]}
@@ -210,15 +210,29 @@ class BlueprintBatchTest(unittest.TestCase):
                 patch.object(batch.ledger, '_object_result', return_value=(dict(
                     manual_count=0, state='complete', coverage_known=True), [])), \
                 patch('app.services.reference_lookup.gap_notes', return_value=notes):
-            summary = batch.ledger._summarize(contract, [(item, {}, None, None)], retain_members=True)
+            summary = batch.ledger._summarize(contract, [(item, {}, None, None)], retain_members=True, record_names={})
         members, fields, checks = batch.check_members(None, summary, {}, contract, {}, user_id='user', role='member')
         frozen = batch.BatchSnapshot(summary, members, fields, checks)
-        word = Document(BytesIO(render_word(batch.render(default_blueprint(), frozen))))
+        view = batch.render(default_blueprint(), frozen)
+        word = Document(BytesIO(render_word(view)))
         issue_row = next(row for table in word.tables for row in table.rows
                          if any('保存的理由' in cell.text for cell in row.cells))
         text = ' '.join(cell.text for cell in issue_row.cells)
         self.assertIn('该检查项的参考资料缺失', text)
         self.assertIn('/review?file_id=example', text)
+        self.assertIn('（出处待核对）需人工核对', text)
+        self.assertNotIn('其他材料需人工核对', text)
+        self.assertEqual(issue_row.cells[5].text, '')
+        book = load_workbook(BytesIO(batch.workbook(frozen, view)), read_only=True)
+        try:
+            for name in ('发现的问题', '完整检查明细'):
+                headers, row = list(book[name].values)
+                self.assertEqual(row[headers.index('结论')], '有问题')
+                self.assertIsNone(row[headers.index('建议')])
+                self.assertIn('（出处待核对）需人工核对', row[headers.index('理由')])
+                self.assertNotIn('其他材料需人工核对', str(row))
+        finally:
+            book.close()
 
     def test_automatic_rate_counts_known_denominator_and_marks_unknown_objects(self):
         statuses = ['issue'] * 2 + ['no_concern'] * 3 + ['manual_required', 'not_checked', 'not_checked',
@@ -320,7 +334,7 @@ class BlueprintBatchTest(unittest.TestCase):
         self.assertEqual(len(list(book['完整检查明细'].values)), 52)
         self.assertIn('共 0 份', batch.render(blueprint, snapshot([]))['blocks'][0]['text'])
         failed = snapshot([member(0, [], unknown=True)], counts={'not_finished': 1}, checks={})
-        self.assertIn('没查成 1 份', batch.render(blueprint, failed)['blocks'][0]['text'])
+        self.assertIn('未完成 1 份', batch.render(blueprint, failed)['blocks'][0]['text'])
         writing = snapshot([member(0, []), member(1, []), member(2, [])], writing=True,
                            counts={'clear': 1, 'partial': 1, 'not_finished': 1}, checks={})
         self.assertEqual(batch.render(blueprint, writing)['blocks'][0]['text'], '共 3 份，完成 1 份，部分完成 1 份，未完成 1 份。')

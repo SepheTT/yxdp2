@@ -12,12 +12,10 @@ import { previewRunResultDetail } from "@/components/skill-run/runResultDetail";
 import { LegacyRunResult } from "@/components/skill-run/LegacyRunResult";
 import { RunResultRenderer } from "@/components/skill-run/RunResultRenderer";
 import { downloadBlob } from "@/lib/artifact-export";
-import { additionalCheckNote, isPlatformResultState } from "@/lib/run-result-status";
+import { additionalCheckNote, isPlatformResultState, runStatusLabel } from "@/lib/run-result-status";
 
 const PAGE = 50;
-const resultLabel: Record<BatchDisplayBucket, string> = {
-  running: '进行中', problem: '有问题', not_finished: '没跑完', manual: '需人工', clear: '未见问题', completed: '已完成',
-};
+const statusKey = {running: 'running', problem: 'issue', not_finished: 'unfinished', manual: 'manual', clear: 'clear', completed: 'completed'} as const;
 const resultColor = {running: 'info', problem: 'danger', not_finished: 'warning', manual: 'warning', clear: 'success', completed: 'secondary'} as const;
 const CHECK_BUCKETS: BatchDisplayBucket[] = ['running', 'problem', 'not_finished', 'manual', 'clear', 'completed'];
 const WRITING_BUCKETS: BatchDisplayBucket[] = ['running', 'not_finished', 'completed'];
@@ -26,7 +24,9 @@ type StatusLabels = Partial<Record<BatchDisplayBucket, string>>;
 
 export function BatchRowConclusion({row, includeReason = true, statusLabels}: {row: BatchResultRow; includeReason?: boolean; statusLabels?: StatusLabels}) {
   const bucket = row.display_bucket;
-  const label = bucket ? statusLabels?.[bucket] || resultLabel[bucket] : null;
+  const code = bucket && {problem: 'issue', manual: 'manual_required', clear: 'no_concern', not_finished: 'not_checked',
+    running: null, completed: null}[bucket] as import('@/lib/report-blueprint').ReportStatus | null;
+  const label = bucket ? (code && row.check_labels?.[code]) || statusLabels?.[bucket] || runStatusLabel(statusKey[bucket]) : null;
   const author = row.effective_conclusion?.label || (row.view?.state === 'done' ? row.view.conclusion?.value : null);
   const completion = row.result_completion;
   const notes = new Set<string>();
@@ -35,7 +35,9 @@ export function BatchRowConclusion({row, includeReason = true, statusLabels}: {r
   } else if (includeReason && bucket && !['clear', 'completed', 'running'].includes(bucket)) {
     if (bucket === 'problem') {
       const additionalNote = additionalCheckNote(completion?.state === 'incomplete',
-        !!completion?.manual_count || completion?.state === 'coverage_unknown');
+        !!completion?.manual_count || completion?.state === 'coverage_unknown',
+        {unfinished: row.check_labels?.not_checked || statusLabels?.not_finished,
+          manual: row.check_labels?.manual_required || statusLabels?.manual});
       if (additionalNote) notes.add(additionalNote);
     }
     const reason = row.material_gap_notes?.join('。') || completion?.reader_attention?.find(item => item.group === 'coverage')?.text
@@ -162,7 +164,7 @@ export function BatchResultTable({ runId, legacyDetail, legacyDetailAvailable = 
         <tbody>{data.rows.map(row => <tr key={row.item_index} tabIndex={0} className="cursor-pointer border-t border-faint align-top hover:bg-secondary/60"
             onClick={() => setOpen(row)} onKeyDown={e => { if (e.key === "Enter") setOpen(row); }}>
           <td className="whitespace-nowrap px-3 py-2">{row.label}</td>
-          <td className="px-3 py-2 font-medium"><BatchRowConclusion row={row} statusLabels={statusLabels} /></td>
+          <td className="px-3 py-2 font-medium"><BatchRowConclusion row={row} statusLabels={statusLabels || data.status_labels} /></td>
           <td className="px-3 py-2 leading-6">{writing ? row.summary : row.representative_issue}</td>
           {writing && WRITING_COLUMNS.map(([key]) => <td key={key} className="whitespace-nowrap px-3 py-2">{row.view?.writing_metrics?.[key] ?? "—"}</td>)}
           {hasScopeReviews && <td className="whitespace-nowrap px-3 py-2">{row.scope_reviews ? scopeReviewText(row.scope_reviews) : '—'}</td>}
@@ -182,7 +184,7 @@ export function BatchResultTable({ runId, legacyDetail, legacyDetailAvailable = 
       <SheetContent side="right" aria-describedby={undefined} className="w-full gap-0 sm:max-w-[min(1440px,calc(100vw-3rem))]">
         <SheetHeader className="shrink-0 flex-row flex-wrap items-center gap-3 border-b border-[#D3E0EE] pr-12">
           <SheetTitle className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left"><span className="break-words">{open?.label}</span>
-            {open && <BatchRowConclusion row={open} includeReason={false} statusLabels={statusLabels} />}
+            {open && <BatchRowConclusion row={open} includeReason={false} statusLabels={statusLabels || data.status_labels} />}
           </SheetTitle>
           <div className="flex shrink-0 items-center gap-2">
             <Button type="button" variant="outline" size="sm" disabled={openIndex <= 0} onClick={() => setOpen(data.rows[openIndex - 1])}>‹ 上一份</Button>
@@ -213,7 +215,7 @@ export function BatchResultOverview({data, display, pick, statusLabels}: {data: 
     <Button size="sm" aria-pressed={display === null} variant={display === null ? 'default' : 'outline'} onClick={() => pick(null)}>全部 {data.display_total ?? data.total}</Button>
     {buckets.map(bucket => (
       <Button key={bucket} size="sm" aria-pressed={display === bucket} variant={display === bucket ? 'default' : 'outline'} onClick={() => pick(bucket)}>
-        {statusLabels?.[bucket] || resultLabel[bucket]} {counts[bucket] || 0}
+        {statusLabels?.[bucket] || data.status_labels?.[bucket] || runStatusLabel(statusKey[bucket])} {counts[bucket] || 0}
       </Button>
     ))}
   </div>{data.scope_reviews && <p className="text-sm text-muted-foreground">范围未能确认 · {scopeReviewText(data.scope_reviews)}</p>}</div>;

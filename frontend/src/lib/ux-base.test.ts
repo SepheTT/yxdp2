@@ -16,13 +16,13 @@ test("active run, published issue, unfinished, manual and clear have the specifi
   assert.deepEqual(getRunResultStatus({ status: "partial_failed", result_status_facts: problem }), { label: "有问题", variant: "danger" });
   assert.deepEqual(getRunResultStatus({
     status: "success", result_status_facts: { ...problem, has_issues: false },
-  }), { label: "没跑完", variant: "warning" });
+  }), { label: "未完成", variant: "warning" });
   assert.deepEqual(getRunResultStatus({
     status: "success", result_status_facts: { kind: "check", state: "coverage_unknown" },
-  }), { label: "需人工", variant: "warning" });
+  }), { label: "需人工核对", variant: "warning" });
   assert.deepEqual(getRunResultStatus({
     status: "success", result_status_facts: { ...clear, needs_manual: true },
-  }), { label: "需人工", variant: "warning" });
+  }), { label: "需人工核对", variant: "warning" });
   assert.deepEqual(getRunResultStatus({ status: "success", result_status_facts: clear }), { label: "未见问题", variant: "success" });
 });
 
@@ -34,16 +34,16 @@ test("legacy success stays neutral and authored work uses its explicit manual-re
     status: "success", result_status_facts: { kind: "check", state: "complete" },
   })?.detailNote, "这次没有记录检查结论");
   for (const status of ["failed", "cancelled", "partial_failed", "blocked", "stopped", "interrupted"]) {
-    assert.equal(getRunResultStatus({ status, result_status_facts: null })?.label, "没跑完");
+    assert.equal(getRunResultStatus({ status, result_status_facts: null })?.label, "未完成");
   }
   const writing: RunResultFacts = { kind: "other", state: "complete", needs_manual: true };
   assert.deepEqual(getRunResultStatus({ status: "success", result_status_facts: writing }), {
-    label: "需人工", variant: "warning",
+    label: "需人工核对", variant: "warning",
   });
   assert.equal(getRunResultStatus({ status: "queued", result_status_facts: writing })?.label, "进行中");
   assert.equal(getRunResultStatus({
     status: "success", result_status_facts: { ...writing, state: "incomplete" },
-  })?.label, "没跑完");
+  })?.label, "未完成");
 });
 
 test("unavailable and unrecognized lifecycle states return no status even with stale result facts", () => {
@@ -56,7 +56,7 @@ test("unavailable and unrecognized lifecycle states return no status even with s
 test("the saved badge key is the status the server already used for filtering", () => {
   assert.deepEqual(getRunResultStatus({
     status:"success", result_status_facts:{kind:"check",state:"complete",can_claim_clear:true,status_key:"manual"},
-  }), { label:"需人工", variant:"warning" });
+  }), { label:"需人工核对", variant:"warning" });
 });
 
 test("only a known administrator can open authorized technical details", () => {

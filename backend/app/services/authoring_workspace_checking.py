@@ -18,7 +18,7 @@ from app.services import skill_reference_scope_service as reference_scope
 from app.services import authoring_workspace_calculation as calculation
 from app.services.authoring_form_service import AuthoringFormError
 from app.services.authoring_workspace_core import legacy_material_revision, result_units
-from app.services.result_display import ResultDisplay, item_status, object_label, reader_text
+from app.services.result_display import ResultDisplay, item_status, report_status_labels
 from app.services.skill_reference_scope_service import digest
 
 KEY = 'record-checking'
@@ -281,7 +281,7 @@ def _save_requirements(conn, row, draft, payload, *, user_id, is_admin, ws=None)
     elif answers['C8']['mode'] == 'combined':
         errors['C8'].append(dict(field='mode', message=bridge.C8_INDEPENDENT_CONFLICT))
     if args['display_accepted'] is not True:
-        errors['C10'].append(dict(field='display', message='请确认正常项只计数，逐条列出问题、需人工和没查成的项目。'))
+        errors['C10'].append(dict(field='display', message='请确认哪些结果只统计数量，哪些结果需要逐条列出。'))
     preparations = required_preparations(original)
     draft.update(form=form, answers=list(answers.values()), quotes=args['quotes'],
         confirmed=args['confirmed'], errors=errors, independent=args['independent'],
@@ -685,17 +685,25 @@ def _result(preview):
 
 
 def project_preview(run_id, preview):
+    from app.services.report_blueprint_service import (
+        coverage_objects, material_name, presentation_text, recommendation_text, status as report_status,
+    )
+
     report = _result(preview)
+    objects = coverage_objects(report)
+    labels = report_status_labels(report)
     calculations = report.get('calculation_segments') or {}
     segments = {section['object_id']: section for section in calculations.get('objects', [])}
     parts = []
     for item in report.get('items', []):
-        status = item_status(item)
-        name = object_label(item.get('object_name'))
+        status = report_status(item)
+        name = material_name(item, objects.get(item.get('object_id')))
         label = item.get('check_label') or item.get('title') or '检查项'
-        conclusion = item.get('conclusion') or item.get('label') or ''
-        reason = reader_text(item.get('reason')) if status in ('issue', 'manual_required', 'not_checked') else ''
-        advice = reader_text(item.get('recommendation')) if reason and item.get('adoption_status') != 'rejected' else ''
+        conclusion = labels[status]
+        withheld = item.get('adoption_status') in ('rejected', 'not_adopted')
+        reason = ('本项没有可发布的结果。' if withheld else presentation_text(item.get('reason'), item, verdict=conclusion)
+                  if status in ('issue', 'manual_required', 'not_checked') else '')
+        advice = '' if withheld else recommendation_text(item, labels)
         basis = [source for citation in item.get('basis') or []
                  for source in (citation, *(citation.get('calculation_witnesses') or ()))
                  if source.get('excerpt') or source.get('quote')]

@@ -11,7 +11,7 @@ import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
 import { Button } from "@/components/ui/button";
 import { listSkillRuns, type ReviewListItem, type ReviewListResponse } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { getRunResultStatus } from "@/lib/run-result-status";
+import { getRunResultStatusKey } from "@/lib/run-result-status";
 import { getSkillRunDisplayTitle } from "@/lib/skill-run-display";
 import { skillRunDetailHref } from "@/lib/skill-studio-navigation";
 
@@ -97,7 +97,7 @@ export default function HomePage() {
               <RecentRun
                 key={run.run_id}
                 run={run}
-                label={getRunResultStatus(run)?.label === "没跑完" ? "查看未完成原因" : "查看结果"}
+                label={getRunResultStatusKey(run) === "unfinished" ? "查看未完成原因" : "查看结果"}
               />
             )) : <p className="p-5 text-sm text-muted-foreground">暂无待处理的运行。</p>}
           {pending && pending.total > pending.items.length && <div className="flex justify-end px-5 py-2">

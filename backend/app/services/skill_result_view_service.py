@@ -15,6 +15,7 @@ from app.schemas.author_shape import AuthorShape, NOT_CHECKED, PENDING
 from app.services.author_result_edits import author_result_editable, effective, run_edits
 from app.services.check_result_completion import (QUESTION_SCOPE_NOTE, material_gap_notes,
     saved_trace as completion_trace, table_material_coverage)
+from app.services.result_display import report_status_labels, status_labels
 from app.services.runtime_limit_visibility import safe_for_saved_run as for_saved_run
 
 VIEW_SCHEMA = 'result_view/v1'
@@ -93,12 +94,12 @@ def _floor_review_notes(view, report):
 
 def _reader_check_reasons(view, report, completion):
     from app.services.runtime_limits import pending_reason
-    from app.services.author_result_service import STATUS_LABEL
 
     notes = view.get('notes') or []
     items = report.get('items') or []
+    labels = report_status_labels(report)
     counts = {label: sum(i.get('conclusion_code') == code for i in items)
-              for code, label in STATUS_LABEL.items() if code in ('no_concern', 'not_applicable', 'out_of_scope')}
+              for code, label in labels.items() if code in ('no_concern', 'not_applicable', 'out_of_scope')}
     normal = '仅计数，不逐条展开：' + '、'.join(f'{k}{v}项' for k, v in counts.items() if v)
     # Retain recorded counts in the report, without the organizer's instruction.
     if normal in notes:
@@ -892,6 +893,15 @@ def _audience_result_view(value, *, technical, reader):
     if reader and isinstance(value.get('reference_lookups'), list):
         from app.services.reference_lookup import public_coverage
         cleaned['reference_lookups'] = public_coverage(value['reference_lookups'])
+    if reader and value.get('schema_version') == 'check_items/v1' and isinstance(cleaned.get('items'), list):
+        from app.services.report_blueprint_service import coverage_objects, material_name, recommendation_text
+
+        labels = report_status_labels(cleaned)
+        cleaned['reader_labels'] = labels
+        objects = coverage_objects(cleaned)
+        for item in (item for item in cleaned['items'] if isinstance(item, dict)):
+            item['reader_name'] = material_name(item, objects.get(item.get('object_id')))
+            item['reader_recommendation'] = recommendation_text(item, labels)
     if technical:
         return cleaned
     saved_coverage = value.get('coverage_snapshot')
@@ -969,7 +979,7 @@ def workspace_packet_view(preview):
     view = member_result_view(report)
     public = {k: view[k] for k in ('schema_version', 'encounter_ref', 'evidence_policy', 'display',
         'overall_verdict', 'table_review_contract', 'table_ref', 'clinical_review_status',
-        'calculation_segments') if k in view}
+        'calculation_segments', 'reader_labels') if k in view}
     completion = view.get('completion') or {}
     public['completion'] = {k: completion[k] for k in ('status', 'expected_pairs', 'addressed_pairs',
         'resolved_pairs', 'uncompleted_pairs', 'model_pairs', 'host_pairs', 'model_submitted_pairs',
@@ -978,7 +988,7 @@ def workspace_packet_view(preview):
         'verdict', 'completion_state', 'adoption_status', 'origin', 'reason', 'recommendation', 'basis',
         'hard_failures', 'evidence_warnings', 'rejected_citations', 'review_reasons',
         'basis_status', 'clinical_review_status', 'execution_status', 'gap_reasons', 'evidence_floor_verdict',
-        'normalized_label', 'basis_mode', 'policy_applied', 'policy_notice')
+        'normalized_label', 'basis_mode', 'policy_applied', 'policy_notice', 'reader_name', 'reader_recommendation')
     public['items'] = [{**{k: item[k] for k in items if k in item}, 'basis': item.get('basis') or []}
         for item in view.get('items', [])]
     for item, projected in zip(view.get('items', []), public['items']):
@@ -1149,13 +1159,12 @@ TERMINAL = ('success', 'failed', 'error', 'cancelled', 'stopped', 'blocked', 'pa
 
 
 def _object_label(item) -> str:
+    from app.services.report_blueprint_service import batch_material_name, material_name
+
     frozen = loads_json(item.get('frozen_input_json'), {}) or {}
     obj = frozen.get('object') if isinstance(frozen.get('object'), dict) else frozen
-    if obj.get('group_key'):
-        return str(obj['group_key'])
-    if obj.get('row_indices'):
-        return f"第{obj['row_indices'][0]}行"
-    return str(item.get('item_key') or f"第{int(item['item_index']) + 1}份")
+    fallback = material_name(dict(object_name=item.get('item_key')), fallback=f"第 {int(item['item_index']) + 1} 份")
+    return batch_material_name(obj, fallback)
 
 
 LEGACY_DISPLAY = {'合理': '合理', '不合理': '不合理', '需人工': PENDING}
@@ -1507,9 +1516,11 @@ def batch_rows(conn, parent_run_id, *, user_id, role, reader=True, status_only=F
         (row.get('view') or {}).get('writing_metrics') is not None for row in rows))
     status_items = []
     for row in rows:
-        project_batch_row(row, writing_batch=writing_batch, reader=reader)
         child = children.get(row.get('child_run_id'))
         report = display_reports.get(row['item_index'])
+        if row.get('is_check_result') and report and report.get('schema_version') == 'check_items/v1':
+            row['check_labels'] = report_status_labels(report)
+        project_batch_row(row, writing_batch=writing_batch, reader=reader)
         if status_only:
             status_items.append(_batch_status_item(row, report, child, parent_status,
                 readable=row['item_index'] in readable_items, writing=writing_batch))
@@ -1579,6 +1590,8 @@ def batch_status(conn, run_id, *, user_id, role):
         expected_count=batch['expected_count'], result_source='formal_detail')
     facts['status_key'] = get_run_result_status_key(batch['status'], facts)
     visible = [row['facts'] for row in rows if row['facts']]
+    if labels := next((result.get('labels') for result in visible if result.get('labels')), None):
+        facts['labels'] = labels
     if facts['has_issues']:
         summary = next((result.get('summary') for result in visible
                         if result['has_issues'] and result.get('summary')), None)
@@ -1593,7 +1606,13 @@ def batch_status(conn, run_id, *, user_id, role):
     return facts
 
 
-BUCKET_LABELS = dict(problem='有问题', manual='需人工', running='运行中', not_finished='未完成', clear='正常')
+def bucket_labels(labels=None):
+    words = status_labels(labels)
+    return dict(problem=words['issue'], manual=words['manual_required'], running='运行中',
+                not_finished=words['not_checked'], clear=words['no_concern'], completed='已完成')
+
+
+BUCKET_LABELS = {key: value for key, value in bucket_labels().items() if key != 'completed'}
 WRITING_BUCKET_LABELS = dict(clear='已完成', running='进行中', not_finished='未完成')
 DISPLAY_BUCKETS = ('running', 'problem', 'not_finished', 'manual', 'clear', 'completed')
 
@@ -1666,6 +1685,7 @@ def representative_report_item(report, status, object_label=None):
     """First reader-visible object and aspect from a verified report."""
     from app.services.check_runner.ledger import TECHNICAL_GAPS
     from app.services.check_items_batch_report import _item_status
+    from app.services.report_blueprint_service import coverage_objects, material_name
 
     if report.get('schema_version') == 'check_runner/v1':
         matches = {(cell['target_id'], cell['check_id']) for cell in report['cells']
@@ -1679,16 +1699,16 @@ def representative_report_item(report, status, object_label=None):
         return None
 
     coverage = report['coverage_snapshot']
-    objects = {obj['object_id']: obj.get('name') for obj in coverage.get('objects') or []}
+    objects = coverage_objects(report)
     aspects = {check['check_id']: check.get('label') for check in coverage['checks']}
     layered = report.get('evidence_policy') == 'layered_evidence/v1'
     matches = {(item['object_id'], item['check_id']): item for item in report['items'] if _item_status(item, layered) == status}
     for object_id in coverage['object_ids']:
         for check_id in coverage['check_ids']:
             if item := matches.get((object_id, check_id)):
-                for name in (objects.get(object_id), item.get('object_name'), object_label):
-                    if representative := _reader_issue_name(name, aspects.get(check_id) or item.get('check_label')):
-                        return representative
+                name = material_name(item, objects.get(object_id), fallback=object_label)
+                if representative := _reader_issue_name(name, aspects.get(check_id) or item.get('check_label')):
+                    return representative
     return None
 
 
@@ -1816,15 +1836,16 @@ def row_summary(row, *, reader=True):
         stop = completion_reason_summary(reason, reader=reader)
         generic_reason = UNFINISHED_REASONS['result_not_submitted']
         groups = c.get('unfinished_reasons') or []
-        unfinished = '；'.join(f"{g['count']} 项未完成：{stop if stop and g['reason'] == generic_reason else g['reason']}"
+        labels = status_labels(row.get('check_labels'))
+        unfinished = '；'.join(f"{g['count']} 项{labels['not_checked']}：{stop if stop and g['reason'] == generic_reason else g['reason']}"
             for g in groups)
         if not unfinished and c.get('state') == 'incomplete':
-            unfinished = '未完成：' + (stop or '本次尚未完成检查')
+            unfinished = labels['not_checked'] + '：' + (stop or '本次尚未完成检查')
         parts = []
         if row['bucket'] == 'problem':
-            parts.append(f"有问题 {c['issue_count']} 项")
+            parts.append(f"{labels['issue']} {c['issue_count']} 项")
         if c.get('manual_count'):
-            parts.append(f"需人工 {c['manual_count']} 项")
+            parts.append(f"{labels['manual_required']} {c['manual_count']} 项")
         if unfinished:
             parts.append(unfinished)
         return '；'.join(parts)
@@ -1884,7 +1905,7 @@ def project_batch_row(row, *, writing_batch=False, reader=True):
             row['summary'] = '。'.join(filter(None, [row['summary'], notice]))
         return row
     if row.get('is_check_result') or row['bucket'] == 'running':
-        row['display'] = BUCKET_LABELS[row['bucket']]
+        row['display'] = bucket_labels(row.get('check_labels'))[row['bucket']]
     row['summary'] = row_summary(row, reader=reader)
     return row
 
@@ -1936,8 +1957,9 @@ def batch_view(conn, parent_run_id, *, user_id, role, offset=0, limit=50, displa
     rules = batch_rules(conn, parent_run_id, rows) if decision else None
     page = [{**row, 'child_run_id': None} if row.get('reasons') == ['病历不可查看'] else row
             for row in picked[offset:offset + limit]]
+    labels = next((row['check_labels'] for row in rows if row.get('check_labels')), None)
     return dict(**diagnostic, schema=VIEW_SCHEMA, source='batch', run_id=parent_run_id, total=len(rows), counts=counts,
-                display_total=len(eligible), display_counts=display_counts,
+                display_total=len(eligible), display_counts=display_counts, status_labels=bucket_labels(labels),
                 **({'scope_reviews': scope} if any(scope.values()) else {}),
                 **({'result_kind': 'writing'} if any(r.get('result_kind') == 'writing' for r in rows) else {}),
                 **({'decision_projection': batch_projection(rows, rules=rules), 'decision_rules_unavailable': rules is None} if decision else {}),

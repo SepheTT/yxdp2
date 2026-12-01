@@ -559,7 +559,7 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
         store.update_table(conn, item, status='success', commit=False,
                            result={'result': {'verdict': '合理', 'child_run_id': saved.run}})
         store.update_table(conn, store.items(conn, parent)[2], status='failed', commit=False)
-        labels = [obj.get('group_key') or f'第{obj["row_indices"][0]}行' for obj in objects]
+        labels = [obj.get('group_key') or f'第 {obj["row_indices"][0]} 行' for obj in objects]
         return '/table-review/summary', [{'item_key': obj['item_key']} for obj in objects], labels
 
     def delivered_units(self, key, variant, facts):

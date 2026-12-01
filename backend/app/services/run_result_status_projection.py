@@ -8,7 +8,7 @@ from typing_extensions import NotRequired
 
 from app.core.database import fetch_all
 from app.services.check_result_completion import ACTIVE, FAILED, is_check_result, question_report
-from app.services.result_display import is_check_contract
+from app.services.result_display import is_check_contract, status_labels
 
 ResultKind = Literal["check", "other", "unknown"]
 ResultState = Literal["processing", "incomplete", "coverage_unknown", "complete", "unknown"]
@@ -26,6 +26,13 @@ class RunResultFacts(TypedDict):
     can_claim_clear: bool
     summary: NotRequired[str]
     status_key: NotRequired[RunResultStatusKey | None]
+    labels: NotRequired[dict[str, str]]
+
+
+def run_status_labels(labels=None):
+    words = status_labels(labels)
+    return dict(issue=words['issue'], manual=words['manual_required'], unfinished=words['not_checked'],
+                clear=words['no_concern'])
 
 
 def get_run_result_status_key(status: str | None, facts: Mapping | None = None) -> RunResultStatusKey | None:

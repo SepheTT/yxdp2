@@ -3,7 +3,6 @@ import {test} from 'node:test';
 import type {CheckItem, CheckItemsReportValue} from './CheckItemsReport';
 import {item, report} from '../skill-studio/authoring-v3/bridge-fixtures.test-support';
 import {buildPacketResultModel, objectDates, objectHandleLabels, replaceObjectHandles, evidenceWarningText, reportSummary, displayProse, evidenceRefLabels} from './packet-result-model';
-import {packetLabels} from './packet-result-presentation';
 
 function value(items: CheckItem[]): CheckItemsReportValue {
   return {...report('success'), items, completion: {...report('success').completion, expected_pairs: items.length, uncompleted_pairs: undefined}};
@@ -66,7 +65,7 @@ test('evidence numbers in prose become what the reader can find, per adopted cit
     assert.deepEqual([...evidenceRefLabels(it)],[['E0010','本条记录原文'],['E0020','依据原文第1条'],['E0030','作者规则'],['E0040','依据资料《合成指南》'],['E0050','依据原文第4条'],['E0060','依据原文第5条']]);
     const text='见E0010与E0020；根据规则E0030、E0040、E0050和E0060；另见E0999及E0087-E0138、E0001～E0003；E00100不是本页编号。';
     assert.equal(displayProse(text,it,v,objectHandleLabels(v)),
-      '见本条记录原文与依据原文第1条；根据规则作者规则、依据资料《合成指南》、依据原文第4条和依据原文第5条；另见其他材料及多条材料、多条材料；其他材料不是本页编号。');
+      '见本条记录原文与依据原文第1条；根据规则作者规则、依据资料《合成指南》、依据原文第4条和依据原文第5条；（出处待核对）及（出处待核对）、（出处待核对）；（出处待核对）不是本页编号。');
     assert.deepEqual(v,before);
   }
 });
@@ -76,12 +75,13 @@ test('unfinished items number every citation because the detail lists them all',
 });
 test('label codes become the unique author word, otherwise the platform word, never inside other words', () => {
   const it=cited(1,'合成检验'),v=proseReport([it],{需处理:'issue',另一问题词:'issue',符合:'no_concern',待核:'manual_required'});
+  v.display = {shown:['issue','manual_required','not_checked'], counts:['no_concern','not_applicable','out_of_scope'], labels:{manual_required:'待核', no_concern:'符合'}};
   assert.equal(displayProse('故选manual_required；非issue而是no_concern；not_applicable/out_of_scope/not_checked；my_issue_x不变。',it,v,new Map()),
-    '故选待核；非有问题而是符合；不涉及/不涉及/未完成；my_issue_x不变。');
+    '故选待核；非有问题而是符合；不适用/范围外/未完成；my_issue_x不变。');
 });
 test('object handles keep their existing replacement and empty prose stays empty', () => {
   const v=handleReport(),it=v.items[0];
-  assert.equal(displayProse(`同${handleA}，见E0029。`,it,v,objectHandleLabels(v)),'同合成记录甲（05-21），见其他材料。');
+  assert.equal(displayProse(`同${handleA}，见E0029。`,it,v,objectHandleLabels(v)),'同合成记录甲（05-21），（出处待核对）。');
   assert.equal(displayProse('',it,v,new Map()),'');
 });
 
@@ -92,7 +92,7 @@ test('rule handles named in prose but not cited read as the skill rule, never as
   const v=handleReport(),it=v.items[0];
   assert.equal(displayProse('信息不足，依据规则E0172及E0173判定为需人工。',it,v,new Map()),'信息不足，依据技能规则（此条依据未核实）判定为需人工。');
   assert.equal(displayProse('根据规则E0175，一次性记录不计。',it,v,new Map()),'根据技能规则（此条依据未核实），一次性记录不计。');
-  assert.equal(displayProse('见E0029。',it,v,new Map()),'见其他材料。');
+  assert.equal(displayProse('见E0029。',it,v,new Map()),'（出处待核对）。');
 });
 
 test('group keys use display advice, split aspects and preserve original indices',()=>{

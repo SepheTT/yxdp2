@@ -22,8 +22,8 @@ class ResultUXTests(unittest.TestCase):
 
     def test_check_conclusion_uses_same_bucket_for_all_four_results(self):
         for codes, bucket, word in [(['issue','manual_required','not_checked'],'problem','有问题'),
-                (['manual_required','not_checked'],'manual','需人工'),
-                (['not_checked'],'not_finished','未完成'), (['no_concern'],'clear','正常')]:
+                (['manual_required','not_checked'],'manual','需人工核对'),
+                (['not_checked'],'not_finished','未完成'), (['no_concern'],'clear','未见问题')]:
             with self.subTest(codes=codes):
                 row = self.project(codes)
                 self.assertEqual((row['bucket'],row['display']), (bucket,word))

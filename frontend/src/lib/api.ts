@@ -253,6 +253,7 @@ export type SkillRunsMaintenanceStatus = {
 
 export type ReviewListResponse = {
   items: ReviewListItem[];
+  result_status_labels?: import("./run-result-status").RunStatusLabels;
   total: number;
   page: number;
   page_size: number;
@@ -4311,6 +4312,7 @@ export type AuthoringWorkspace = {
   report_batch_defaults?: ReportPart[];
   report_templates?: Record<string, string>;
   report_checks?: ReportChoice[];
+  report_status_labels?: Record<import('./report-blueprint').ReportStatus, string>;
   report_sources?: ReportSourceChoice[];
   report_requires_revision?: boolean;
   materials: Partial<Record<"primary" | "secondary", WorkspaceMaterial | null>>;
@@ -7342,7 +7344,8 @@ export type GeneralTaskAuditItem = {
 export async function listGeneralTaskAudits(
   query?: { status?: string; result_status?: import("./run-result-status").RunResultStatusKey;
     skill_id?: string; skill_version_id?: string; date_from?: string; date_to?: string; page?: number; page_size?: number }
-): Promise<{ items: GeneralTaskAuditItem[]; total: number; page: number; page_size: number }> {
+): Promise<{ items: GeneralTaskAuditItem[]; total: number; page: number; page_size: number;
+  result_status_labels?: import("./run-result-status").RunStatusLabels }> {
   return requestJson(withQuery("/audits/general-tasks", query ?? {}));
 }
 
@@ -11931,12 +11934,12 @@ export type AuthorShapeValue = { kind: 'row' | 'sections'; conclusion: { label: 
 export type BatchResultBucket = 'problem' | 'manual' | 'running' | 'not_finished' | 'clear';
 export type BatchDisplayBucket = BatchResultBucket | 'completed';
 type ScopeReviewCounts = {reviewed: number; unreviewed: number};
-export type BatchResultRow = { scope_reviews?: ScopeReviewCounts; review_scope?: 'run' | 'table_item'; review_pending_count?: number | null; review_total?: number; bucket: BatchResultBucket; review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; effective_conclusion?: {id: string; label: string; reasons: string[]}; reviewed?: boolean; started_at?: string | null; ended_at?: string | null; duration_ms?: number | null; result_completion?: import('./check-result-completion').CheckCompletionValue; item_index: number; label: string; child_run_id: string | null;
+export type BatchResultRow = { check_labels?: Partial<Record<import('./report-blueprint').ReportStatus, string>>; scope_reviews?: ScopeReviewCounts; review_scope?: 'run' | 'table_item'; review_pending_count?: number | null; review_total?: number; bucket: BatchResultBucket; review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; effective_conclusion?: {id: string; label: string; reasons: string[]}; reviewed?: boolean; started_at?: string | null; ended_at?: string | null; duration_ms?: number | null; result_completion?: import('./check-result-completion').CheckCompletionValue; item_index: number; label: string; child_run_id: string | null;
   material_gap_notes?: string[];
   display_bucket?: BatchDisplayBucket | null; representative_issue?: string; result_unverified?: boolean;
   state: 'done' | 'manual_required' | 'not_checked' | 'running' | 'legacy'; display: string; summary?: string;
   reasons?: string[]; view: AuthorResultView | null };
-export type BatchResultView = { decision_rules_unavailable?: boolean; decision_projection?: import('@/components/decision-rules/types').DecisionProjection; completion_counts?: import('./check-result-completion').CheckCompletionCounts; schema: 'result_view/v1'; source: 'batch'; run_id: string; total: number;
+export type BatchResultView = { status_labels?: Partial<Record<BatchDisplayBucket, string>>; decision_rules_unavailable?: boolean; decision_projection?: import('@/components/decision-rules/types').DecisionProjection; completion_counts?: import('./check-result-completion').CheckCompletionCounts; schema: 'result_view/v1'; source: 'batch'; run_id: string; total: number;
   scope_reviews?: ScopeReviewCounts;
   display_counts?: Partial<Record<BatchDisplayBucket, number>>; display_total?: number;
   result_kind?: 'writing';
