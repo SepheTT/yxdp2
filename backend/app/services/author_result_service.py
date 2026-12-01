@@ -135,7 +135,7 @@ def _coverage(unchecked: int, found_problem: bool) -> dict:
 
 def _check_items(obj, refs, *, problems_only=False):
     completion = (obj.get('completion') or {}).get('status')
-    objects, lines, basis_lines = [], [], []
+    objects, lines, basis_lines, checks = [], [], [], []
     codes = []
     for item in obj.get('items') or []:
         withheld = item.get('adoption_status') in ('rejected', 'not_adopted')
@@ -143,13 +143,14 @@ def _check_items(obj, refs, *, problems_only=False):
         codes.append(code)
         if problems_only and code in ('no_concern', 'not_applicable', 'out_of_scope'):
             continue
+        cited = []
+        checks.append(dict(object_id=item.get('object_id'), check_id=item.get('check_id'), refs=cited))
         if withheld:
             # Leave the draft and its source claims in the item review record.
             # The organizer receives only the host's explanation of this gap.
             reason = pending_reason({**item, 'conclusion_code': code})
             lines.append(f"- {item.get('check_label') or item.get('check_id')}｜未检查｜原因：{reason}")
             continue
-        cited = []
         for basis in item.get('basis') or []:
             source = _basis_source(basis)
             if basis.get('source_role') == 'object' or basis.get('source_kind') == 'table_object':
@@ -170,7 +171,7 @@ def _check_items(obj, refs, *, problems_only=False):
                      f"｜结论：{_clean(item.get('conclusion'))}｜原因：{_clean(item.get('reason'))}"
                      f"｜建议：{_clean(item.get('recommendation'))}｜依据：{'、'.join(dict.fromkeys(cited)) or '无'}")
     unchecked = codes.count('not_checked') + (1 if completion == 'not_completed' else 0)
-    return dict(objects=[o[1] for o in objects], records=lines, basis=[b[1] for b in basis_lines],
+    return dict(objects=[o[1] for o in objects], records=lines, basis=[b[1] for b in basis_lines], checks=checks,
                 record_title='逐项检查记录（方面｜状态｜结论｜原因｜建议｜依据）', **_coverage(unchecked, 'issue' in codes))
 
 

@@ -1,6 +1,7 @@
 from tests.support import test_env  # noqa: F401
 
 from copy import deepcopy
+from io import BytesIO
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -8,10 +9,14 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from app.core.database import loads_json
-from app.schemas.report_blueprint import from_version
+from docx import Document
+from openpyxl import Workbook
+
+from app.schemas.report_blueprint import from_version, ReportBlueprint
 from app.services import authoring_workspace_table as table
 from app.services import general_task_service as tasks
 from app.services.check_items_contract import COLUMNS
+from app.services.report_blueprint_service import prose_basis
 from app.services.table_review_entry_service import file_path, inspect_table
 from tests.support.authoring_e2e_path import AuthoringPathPG, Responder, tool_call
 from backend.tests.unit.test_report_blueprint import template_fixture, unzip
@@ -72,7 +77,12 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
             report_judgment=dict(outline='single', part_id='findings', editor_id='category')))
         outline = path.workspace['report_blueprint']
         self.assertEqual(outline['single']['parts'][2]['judgment_columns'], [dict(key='category', title='类别核对')])
-        file_id = self.asset('table-report.csv', '类别,原金额\n合成收费,9\n'.encode())
+        workbook = Workbook()
+        workbook.active.append(['类别', '原金额', '零值', '开关'])
+        workbook.active.append(['合成收费', 9, 0, False])
+        book = BytesIO()
+        workbook.save(book)
+        file_id = self.asset('table-report.xlsx', book.getvalue())
         with self.connection() as conn:
             mapping = inspect_table(Path(file_path(conn, file_id, self.user, False)))['mapping']
         mapping['column_mapping'] = {'类别': 'A'}
@@ -108,11 +118,13 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
                 files={'file': ('合成样式.dotx', template_fixture(dotx=True))}))
             edited = deepcopy(path.workspace['report_blueprint'])
             edited['single']['parts'][0]['title'] = '原表查看'
-            edited['single']['parts'][0]['columns'].append(dict(key='原金额', title='补充的原始列'))
+            edited['single']['parts'][0]['columns'].extend([
+                dict(key='原金额', title='补充的原始列'), dict(key='零值', title='零值'), dict(key='开关', title='开关'),
+            ])
             path.update(report_blueprint=edited)
             current = path.ok(path.member.get(url))
             self.assertEqual(current['blocks'][0]['title'], '原表查看')
-            self.assertEqual(current['blocks'][0]['rows'], [['合成收费', '9']])
+            self.assertEqual(current['blocks'][0]['rows'], [['合成收费', '9', '0', 'False']])
             word = path.member.get(url + '/word')
             self.assertEqual(word.status_code, 200, word.text[:300])
             self.assertIn('原表查看'.encode(), unzip(word.content)['word/document.xml'])
@@ -179,6 +191,15 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
         self.assertNotIn('旧正文'.encode(), content['word/document.xml'])
         self.assertNotIn('word/comments.xml', content)
         self.assertNotIn('word/embeddings/old.bin', content)
+        word_table = Document(BytesIO(word.content)).tables[0]
+        self.assertEqual([cell.text for cell in word_table.rows[1].cells], ['合成收费', '9', '0', 'False'])
+        with self.connection() as conn:
+            child = conn.execute('SELECT run_id,run_purpose FROM general_runs WHERE parent_run_id=%s',
+                                 (parent['run_id'],)).fetchone()
+        self.assertEqual(child['run_purpose'], 'production_review')
+        child_url = f'/api/v1/skill-runs/{child["run_id"]}'
+        self.assertIn('report_blueprint_view', path.ok(path.member.get(child_url)))
+        self.assertEqual(path.member.get(child_url + '/report-word').status_code, 200)
         from app.api.v1 import chat
         from app.services import batch_report_service as batch_reports
 
@@ -212,9 +233,50 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
         self.assertEqual(revised['status'], 'success', revised.get('error_text'))
         self.assertNotEqual(revised['skill_version_id'], path.version_id)
         self.assertEqual(path.ok(path.member.get(item_url))['report_blueprint_view'], current)
+
+        # Exercise readback of a historical child which already has generated text.
+        saved_outline = deepcopy(edited)
+        saved_outline['single']['parts'][2]['statuses'] = ['no_concern']
+        saved_outline['single']['parts'].append(dict(kind='prose', id='summary', title='说明', requirement='描述流程。'))
+        prose_part = ReportBlueprint.model_validate(saved_outline).single.parts[-1]
+        saved_text = '合成段落记录。'
+        prose = {'summary': dict(basis=prose_basis(prose_part),
+                                  sentences=[dict(text=saved_text, refs=[], judgments=[], note='出处待核对')])}
+        with self.connection() as conn:
+            row = conn.execute('SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s',
+                               (child['run_id'],)).fetchone()
+            snapshot = loads_json(row['skill_version_snapshot_json'], {})
+            schema_key = 'output_schema' if snapshot.get('output_schema') else 'output_schema_json'
+            schema = loads_json(snapshot[schema_key], {})
+            snapshot[schema_key] = {**schema, 'report_blueprint': saved_outline}
+            conn.execute('UPDATE general_runs SET skill_version_snapshot_json=%s, author_result_json=%s WHERE run_id=%s',
+                         (json.dumps(snapshot), json.dumps(dict(prose=prose)), child['run_id']))
+            conn.commit()
+        direct = path.ok(path.member.get(child_url))['report_blueprint_view']
+        self.assertTrue(direct['blocks'][2]['rows'])
+        self.assertEqual(direct['blocks'][-1]['sentences'][0]['text'], saved_text)
+        direct_word = path.member.get(child_url + '/report-word')
+        self.assertEqual(direct_word.status_code, 200)
+        self.assertIn(saved_text.encode(), unzip(direct_word.content)['word/document.xml'])
+        with self.connection() as conn:
+            conn.execute('UPDATE general_runs SET user_id=%s WHERE run_id=%s', (self.other, parent['run_id']))
+            conn.commit()
+        direct_urls = (child_url, child_url + '/report-word')
+        for endpoint in direct_urls:
+            with self.subTest(route=endpoint, revoked='parent'):
+                self.assertEqual(path.member.get(endpoint).status_code, 403)
+        with self.connection() as conn:
+            conn.execute('UPDATE general_runs SET user_id=%s WHERE run_id=%s', (self.user, parent['run_id']))
+            conn.commit()
+        self.assertEqual(path.member.get(child_url).status_code, 200)
         with self.connection() as conn:
             conn.execute('UPDATE files SET owner_user_id=%s WHERE file_id=%s', (self.other, file_id))
             conn.commit()
+        for endpoint in direct_urls:
+            with self.subTest(route=endpoint, revoked='source'):
+                response = path.member.get(endpoint)
+                self.assertEqual(response.status_code, 403)
+                self.assertNotIn(saved_text, response.text)
         self.assertIn(path.member.get(item_url + '/report-word').status_code, (403, 404, 409))
         self.assertEqual(path.member.get(batch_url).status_code, 403)
         for name in ('docx_path', 'xlsx_path'):

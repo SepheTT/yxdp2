@@ -1,6 +1,7 @@
 """Authorized single report projections used by result detail and Word."""
-from functools import lru_cache
 import json
+from collections import defaultdict
+from functools import lru_cache
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -8,7 +9,8 @@ from fastapi import HTTPException
 from app.core.database import fetch_one, loads_json
 from app.schemas.author_shape import _digest
 from app.schemas.report_blueprint import SourceTable, from_version
-from app.services.report_blueprint_service import _source_label, render
+from app.services.report_blueprint_service import LABELS, _source_label, render, status
+from app.services.result_display import object_label
 
 
 def _table_rows(conn, run_id, parts, *, user_id, role):
@@ -112,16 +114,53 @@ def _safe_prose(report, prose, *, restricted_context=False):
 
     if not prose:
         return {}
-    _, refs = materials({'output_object': report})
-    available = {_digest(ref): _source_label(ref) for ref in refs.sources.values()} if refs else {}
+    material, refs = materials({'output_object': report})
+    if refs is None:
+        return {}
+    digests = {ref_id: _digest(source) for ref_id, source in refs.sources.items()}
+    available = {digests[ref_id]: _source_label(source) for ref_id, source in refs.sources.items()}
+    by_source = defaultdict(list)
+    for check in material['checks']:
+        key = (check['object_id'], check['check_id'])
+        for ref_id in check['refs']:
+            by_source[digests[ref_id]].append(key)
+    items = {(item.get('object_id'), item.get('check_id')): item for item in report.get('items', [])}
+    labels = {**LABELS, **((report.get('display') or {}).get('labels') or {})}
+    multiple_objects = len({key[0] for key in items}) > 1
     result = {}
     for part_id, part in prose.items():
         sentences = []
         for sentence in part['sentences']:
             if restricted_context or any(ref not in available for ref in sentence['refs']):
                 sentences.append(dict(text='这句话的出处无法读取，待核对。', note='出处待核对', refs=[]))
-            else:
-                sentences.append({**sentence, 'refs': [available[ref] for ref in sentence['refs']]})
+                continue
+            view = {key: sentence.get(key) for key in ('text', 'note')}
+            view['refs'] = [available[ref] for ref in sentence['refs']]
+            judgments = sentence.get('judgments')
+            cited_keys = [key for ref in sentence['refs'] for key in by_source[ref]]
+            declared_keys = []
+            conflict, unverified = False, judgments is None and bool(cited_keys)
+            for claim in judgments or []:
+                key = (claim.get('object_id'), claim.get('check_id'))
+                if key not in items or claim.get('status') not in LABELS:
+                    unverified = True
+                    continue
+                declared_keys.append(key)
+                conflict |= claim['status'] != status(items[key])
+            checks = []
+            for key in dict.fromkeys(declared_keys or cited_keys):
+                item = items[key]
+                label = item.get('check_label') or item.get('check_id') or '检查项'
+                if multiple_objects:
+                    label = object_label(item.get('object_label') or item.get('object_name')) + ' · ' + label
+                checks.append(f'{label}：{labels[status(item)]}')
+            if checks:
+                view['checks'] = checks
+            warning = ('段落判定与台账不一致，以台账为准' if conflict else
+                       '段落判定未经核对，以台账为准' if unverified else None)
+            if warning:
+                view['note'] = ' · '.join(filter(None, (view['note'], warning)))
+            sentences.append(view)
         result[part_id] = {**part, 'sentences': sentences}
     return result
 

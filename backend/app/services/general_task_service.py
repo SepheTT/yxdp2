@@ -1916,7 +1916,7 @@ def _single_result_json(version, result, *, run_id, record_object_child=False, l
     schema = loads_json(version.get('output_schema') or version.get('output_schema_json'), {}) or {}
     if report.get('schema_version') != 'check_items/v1' and (schema.get('result_contract') or {}).get('schema_version') != 'check_items/v1':
         return _author_result_json(version, result, run_id=run_id, record_object_child=record_object_child, limits=limits)
-    if report.get('schema_version') != 'check_items/v1' or not any(
+    if record_object_child or report.get('schema_version') != 'check_items/v1' or not any(
         isinstance(part, Prose) for part in blueprint.single.parts
     ):
         return None

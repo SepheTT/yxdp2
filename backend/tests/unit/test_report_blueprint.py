@@ -124,9 +124,9 @@ class ReportBlueprintTests(unittest.TestCase):
             request = json.loads(messages[1]['content'])
             self.assertEqual([part['id'] for part in request['parts']], ['first', 'second'])
             self.assertEqual(tools, [])
-            return {'content': json.dumps({'first': [{'text': '沿用检查结果。', 'refs': ['P1']},
+            return {'content': json.dumps({'first': [{'text': '沿用检查结果。', 'refs': ['P1'], 'judgments': []},
                                                       {'text': '异常引用 B99。', 'refs': ['B99']}],
-                                            'second': [{'text': '建议保留原始记录。', 'refs': ['P1']}]})}
+                                            'second': [{'text': '建议保留原始记录。', 'refs': ['P1'], 'judgments': []}]})}
 
         callback = Mock(side_effect=model)
         with patch.object(tasks, '_result_text_model', return_value=callback) as prepare, \
@@ -176,3 +176,92 @@ class ReportBlueprintTests(unittest.TestCase):
         for name, data in [('macro.docm', template_fixture()), ('external.docx', template_fixture(external=True))]:
             with self.subTest(name=name), self.assertRaises(WordTemplateError):
                 sanitize_template(data, name)
+
+    def test_source_table_preserves_zero_false_and_empty_text_in_view_and_word(self):
+        raw = default_blueprint().model_dump()
+        raw['single']['parts'] = [dict(kind='source_table', id='original', title='原始资料',
+                                     source='structured', row_type='LAB_ITEM')]
+        blueprint = ReportBlueprint.model_validate(raw)
+        fields = {key: key for key in ('zero', 'false', 'empty', 'null', 'absent')}
+        row = dict(zero=0, false=False, empty='', null=None)
+        view = render(blueprint, frozen_report('合成对象', '合成检查', '合成原文'),
+                      sources={('structured', 'LAB_ITEM'): (fields, [row])})
+        expected = ['0', 'False', '', '待核对', '待核对']
+        self.assertEqual(view['blocks'][0]['rows'], [expected])
+        self.assertEqual(view['blocks'][0]['note'], SOURCE_GAP)
+        document = Document(BytesIO(render_word(view)))
+        self.assertEqual([cell.text for cell in document.tables[0].rows[1].cells], expected)
+
+    def test_valid_source_does_not_authorize_a_conflicting_prose_judgment(self):
+        from app.services.report_blueprint_read import _safe_prose
+        from app.services.report_blueprint_service import generate_prose
+
+        raw = default_blueprint().model_dump()
+        raw['single']['parts'].append(dict(kind='prose', id='summary', title='说明', requirement='概述检查'))
+        blueprint = ReportBlueprint.model_validate(raw)
+        report = frozen_report('合成对象', '合成检查', '可核对的原文')
+        sentences = [
+            dict(text='该项未见问题。', refs=['P1'],
+                 judgments=[dict(object_id='r1', check_id='alpha', status='no_concern')]),
+            dict(text='建议保留原始记录。', refs=['P1'], judgments=[]),
+            dict(text='该项未见问题。', refs=['P1']),
+        ]
+        saved = generate_prose(blueprint, report,
+                               call_model=lambda _: {'content': json.dumps({'summary': sentences})})
+        view = render(blueprint, report, prose=_safe_prose(report, saved))
+        conflict, narrative, legacy = view['blocks'][-1]['sentences']
+        self.assertEqual(conflict['note'], '段落判定与台账不一致，以台账为准')
+        self.assertIn('合成检查：问题', conflict['checks'])
+        self.assertIn('可核对的原文', conflict['refs'][0])
+        self.assertIsNone(narrative['note'])
+        self.assertIn('合成检查：问题', legacy['checks'])
+        self.assertEqual(legacy['note'], '段落判定未经核对，以台账为准')
+        document = Document(BytesIO(render_word(view)))
+        paragraphs = [paragraph.text for paragraph in document.paragraphs]
+        self.assertTrue(any('该项未见问题。' in text and conflict['note'] in text and '合成检查：问题' in text
+                            for text in paragraphs))
+        self.assertTrue(any('建议保留原始记录。' in text and '不一致' not in text for text in paragraphs))
+
+    def test_word_removes_invisible_header_and_footer_content_and_keeps_final_revisions(self):
+        document = Document()
+        section = document.sections[0]
+        header = section.header.paragraphs[0]
+        header.add_run('合成固定页眉')
+        for tag, text in [('moveFrom', '被移出旧文字'), ('del', '已删除旧文字'),
+                          ('moveTo', '移动后保留'), ('ins', '插入后保留')]:
+            revision = OxmlElement('w:' + tag)
+            revision.append(header.add_run(text)._r)
+            header._p.append(revision)
+        start, end = OxmlElement('w:moveFromRangeStart'), OxmlElement('w:moveFromRangeEnd')
+        start.set(qn('w:id'), '7')
+        end.set(qn('w:id'), '7')
+        header._p.append(start)
+        header.add_run('移动范围内的可见文字')
+        header._p.append(end)
+        for tag in ('vanish', 'webHidden'):
+            run = header.add_run('隐藏旧文字' + tag)
+            run._r.get_or_add_rPr().append(OxmlElement('w:' + tag))
+        style = document.styles.add_style('合成隐藏样式', WD_STYLE_TYPE.CHARACTER)
+        style.font.hidden = True
+        derived = document.styles.add_style('合成派生样式', WD_STYLE_TYPE.CHARACTER)
+        derived.base_style = style
+        header.add_run('继承隐藏旧文字', style=derived)
+        visible = header.add_run('显式可见文字', style=derived)
+        visible.font.hidden = False
+        footer = section.footer.paragraphs[0]
+        footer.add_run('隐藏旧页脚').font.hidden = True
+        field = OxmlElement('w:fldSimple')
+        field.set(qn('w:instr'), 'PAGE')
+        footer._p.append(field)
+        data = BytesIO()
+        document.save(data)
+        view = render(default_blueprint(), frozen_report('合成对象', '合成检查', '合成原文'))
+        for template in (sanitize_template(data.getvalue(), 'template.docx'), data.getvalue()):
+            exported = unzip(render_word(view, template=template))
+            header_xml, footer_xml = exported['word/header1.xml'], exported['word/footer1.xml']
+            self.assertFalse('旧文字'.encode() in header_xml)
+            self.assertFalse('旧页脚'.encode() in footer_xml)
+            self.assertNotIn(b'moveFromRange', header_xml)
+            for text in ('合成固定页眉', '移动后保留', '插入后保留', '显式可见文字', '移动范围内的可见文字'):
+                self.assertIn(text.encode(), header_xml)
+            self.assertIn(b'PAGE', footer_xml)

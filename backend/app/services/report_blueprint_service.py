@@ -26,7 +26,7 @@ def _selected(part, items):
 def _text(value):
     if isinstance(value, (list, dict)):
         return json.dumps(value, ensure_ascii=False, sort_keys=True)
-    return reader_text(value) if value is not None else ''
+    return reader_text(str(value)) if value is not None else ''
 
 
 def _references(item):
@@ -87,9 +87,10 @@ def _source(part, frozen):
     if not columns:
         return dict(note=SOURCE_GAP)
     partial = not rows or any(key not in fields for key, _ in columns)
+    values = [[row.get(key) for key, _ in columns] for row in rows]
     return dict(columns=[title for _, title in columns],
-                rows=[[_text(row[key]) if key in row else '待核对' for key, _ in columns] for row in rows],
-                note=SOURCE_GAP if partial or any(key not in row for row in rows for key, _ in columns) else None)
+                rows=[[_text(value) if value is not None else '待核对' for value in row] for row in values],
+                note=SOURCE_GAP if partial or any(None in row for row in values) else None)
 
 
 def prose_basis(part):
@@ -121,9 +122,24 @@ def render(blueprint, report, *, sources=None, prose=None):
                 ('not_completed', 'partial', 'partial_checked', 'not_checked') else None)
 
 
+def _verify_prose_sentence(sentence, sources):
+    from app.services.author_result_service import verify_prose_sentence
+
+    verified = verify_prose_sentence(sentence, sources)
+    judgments = sentence.get('judgments')
+    if isinstance(judgments, list) and verified['note'] != '出处不成立':
+        fields = ('object_id', 'check_id', 'status')
+        verified['judgments'] = [
+            {key: claim[key] for key in fields}
+            if isinstance(claim, dict) and all(isinstance(claim.get(key), str) for key in fields) else {}
+            for claim in judgments[:30]
+        ]
+    return verified
+
+
 def generate_prose(blueprint, report, *, call_model):
     """Collect one submission and check every sentence against issued references."""
-    from app.services.author_result_service import materials, verify_prose_sentence
+    from app.services.author_result_service import materials
 
     parts = [part for part in blueprint.single.parts if isinstance(part, Prose)]
     if not parts:
@@ -132,10 +148,17 @@ def generate_prose(blueprint, report, *, call_model):
     if not packed:
         return {}
     material = {key: packed.get(key, []) for key in ('objects', 'records', 'basis')}
+    material['checks'] = [
+        {**check, 'label': item.get('check_label'), 'status': status(item)}
+        for check, item in zip(packed['checks'], report['items'])
+    ]
     request = dict(parts=[dict(id=part.id, requirement=part.requirement) for part in parts], material=material)
     messages = [
-        dict(role='system', content='仅用已给检查结果及出处撰写文字。不得自行判断、升级或更改结论。'
-             '只交 JSON 对象，键为段落编号，值为句子列表，每句为 {text, refs}，refs 仅填随材料给出的出处编号。'),
+        dict(role='system', content='仅用已给检查结果及出处撰写说明。text 只写叙述、原因或建议。'
+             '逐项判定由系统从台账显示，不能写进 text。只交 JSON 对象，键为段落编号，'
+             '值为句子列表，每句为 {text, refs, judgments}。refs 仅填材料中给出的出处编号。'
+             'judgments 列出本句涉及的已有判定，每项填 checks 中的 {object_id, check_id, status}，'
+             '与判定无关则填空列表。'),
         dict(role='user', content=json.dumps(request, ensure_ascii=False)),
     ]
     response = call_model(messages)
@@ -149,6 +172,6 @@ def generate_prose(blueprint, report, *, call_model):
     if not isinstance(data, dict):
         return {}
     return {part.id: dict(basis=prose_basis(part), sentences=[
-        verify_prose_sentence(sentence, refs.sources) for sentence in data[part.id][:30]
+        _verify_prose_sentence(sentence, refs.sources) for sentence in data[part.id][:30]
         if isinstance(sentence, dict) and isinstance(sentence.get('text'), str) and sentence['text'].strip()
     ]) for part in parts if isinstance(data.get(part.id), list)}

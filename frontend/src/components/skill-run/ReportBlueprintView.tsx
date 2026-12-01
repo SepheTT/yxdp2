@@ -44,6 +44,7 @@ export function ReportBlueprintView({ view, runId, draftId, itemIndex, batchPrev
       </div>}
       {block.sentences?.map((sentence, index) => <div key={index} className="space-y-1">
         <p className="whitespace-pre-wrap">{sentence.text}{sentence.note && <span className="text-warning-fg">（{sentence.note}）</span>}</p>
+        {!!sentence.checks?.length && <p className="text-sm font-medium">台账判定：{sentence.checks.join("、")}</p>}
         {sentence.refs.map((reference, position) => <p key={position} className="text-sm text-muted-foreground">{reference}</p>)}
       </div>)}
       {block.note && <p className="text-sm text-muted-foreground">{block.note}</p>}

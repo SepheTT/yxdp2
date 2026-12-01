@@ -28,7 +28,7 @@ export type ReportBlueprintView = {
   blueprint_hash: string;
   note?: string | null;
   blocks: (Block & { kind: ReportPart["kind"]; text?: string; columns?: string[]; rows?: (string | number)[][];
-    note?: string | null; sentences?: { text: string; note?: string | null; refs: string[] }[] })[];
+    note?: string | null; sentences?: { text: string; note?: string | null; refs: string[]; checks?: string[] }[] })[];
 };
 export type ReportSourceChoice = ReportChoice & { columns: ReportChoice[] };
 export type BatchReportPreview = { view: ReportBlueprintView; fields: ReportField[]; can_generate: boolean };

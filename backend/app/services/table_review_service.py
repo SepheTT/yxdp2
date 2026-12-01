@@ -56,6 +56,42 @@ def read_access(conn, run_id, user_id, *, projection=False):
     return _access(conn, run_id, user_id, verify_material=False, projection=projection)
 
 
+def _require_original_table(conn, marker, *, user_id, role):
+    from app.services.table_review_entry_service import file_path
+
+    try:
+        file_path(conn, marker['inputs']['file'], user_id, role == 'admin')
+    except (HTTPException, KeyError, TypeError, ValueError, OSError):
+        raise HTTPException(403, '主资料不可用') from None
+
+
+def bound_item_read_error(conn, run, *, user_id, role, projection=False):
+    from app.services.workspace_material_binding import LEGACY_KEY
+
+    parent_id = run.get('parent_run_id')
+    if not parent_id:
+        return None
+    options = loads_json(run.get('options_json'), {}) or {}
+    binding = options.get(LEGACY_KEY)
+    if binding is None:
+        return None
+    if not isinstance(binding, dict):
+        return 'TABLE_REVIEW_ACCESS_DENIED'
+    if binding.get('kind') == 'workspace_trial':
+        return None
+    if binding.get('parent_run_id') != parent_id or not binding.get('item_key'):
+        return 'TABLE_REVIEW_ACCESS_DENIED'
+    authorized, error = read_access(conn, parent_id, user_id, projection=projection)
+    if not authorized or error:
+        return error or 'TABLE_REVIEW_ACCESS_DENIED'
+    _, marker = marker_for(conn, parent_id, 'inputs_json')
+    try:
+        _require_original_table(conn, marker, user_id=user_id, role=role)
+    except HTTPException:
+        return 'TABLE_REVIEW_ACCESS_DENIED'
+    return None
+
+
 def execution_access(conn, run_id, user_id):
     return _access(conn, run_id, user_id, verify_material=True)
 
@@ -188,7 +224,6 @@ def item_blueprint(conn, run_id, item, *, user_id, role):
     """Use the existing adopted item and require current access to its original table."""
     from app.schemas.report_blueprint import from_version
     from app.services.report_blueprint_read import render_for_run
-    from app.services.table_review_entry_service import file_path
 
     report = (item.get('result') or {}).get('check_items_report')
     child_id = (item.get('child_run') or {}).get('run_id')
@@ -200,10 +235,7 @@ def item_blueprint(conn, run_id, item, *, user_id, role):
     if not child or from_version(loads_json(child['skill_version_snapshot_json'], {}) or {}) is None:
         return None, None
     _, marker = marker_for(conn, run_id, 'inputs_json')
-    try:
-        file_path(conn, marker['inputs']['file'], user_id, role == 'admin')
-    except (HTTPException, ValueError, OSError):
-        raise HTTPException(403, '主资料不可用') from None
+    _require_original_table(conn, marker, user_id=user_id, role=role)
     view = render_for_run(conn, child, report, user_id=user_id, role=role)
     return child, view
 

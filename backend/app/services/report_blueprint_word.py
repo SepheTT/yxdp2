@@ -22,8 +22,13 @@ PAGE_PROPERTIES = ('pgSz', 'pgMar', 'pgBorders', 'cols', 'docGrid', 'titlePg', '
                    'type', 'lnNumType', 'vAlign', 'textDirection')
 IMAGES = {'.png', '.jpg', '.jpeg', '.gif', '.bmp', '.tif', '.tiff'}
 FORBIDDEN = {'object', 'OLEObject', 'control', 'altChunk', 'subDoc', 'commentRangeStart', 'commentRangeEnd',
-             'commentReference', 'customXml', 'sdt', 'del', 'ins', 'pict', 'hyperlink', 'footnoteReference',
-             'endnoteReference', 'bookmarkStart', 'bookmarkEnd'}
+             'commentReference', 'customXml', 'sdt', 'del', 'delText', 'delInstrText', 'moveFrom',
+             'moveFromRangeStart', 'moveFromRangeEnd', 'moveToRangeStart', 'moveToRangeEnd',
+             'pPrChange', 'rPrChange', 'sectPrChange',
+             'tblPrChange', 'tblGridChange', 'trPrChange', 'tcPrChange', 'tblPrExChange',
+             'pict', 'hyperlink', 'footnoteReference', 'endnoteReference', 'bookmarkStart', 'bookmarkEnd'}
+FINAL_REVISIONS = {qn('w:ins'), qn('w:moveTo')}
+WORD_NS = {'w': 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'}
 
 
 class WordTemplateError(ValueError):
@@ -54,10 +59,62 @@ def _parts(data):
 
 def _clean(element):
     for child in list(element):
-        if etree.QName(child).localname in FORBIDDEN:
+        # A move range or paragraph-mark revision need not move the surrounding runs.
+        if (etree.QName(child).localname in FORBIDDEN
+            or (child.tag == qn('w:tr') and child.find('w:trPr/w:del', WORD_NS) is not None)
+            or (child.tag == qn('w:tc') and child.find('w:tcPr/w:cellDel', WORD_NS) is not None)):
             element.remove(child)
         else:
             _clean(child)
+            if child.tag in FINAL_REVISIONS:
+                for accepted in list(child):
+                    child.addprevious(accepted)
+                element.remove(child)
+
+
+def _enabled(flag):
+    return flag is not None and flag.get(qn('w:val'), 'true').lower() not in ('0', 'false', 'off')
+
+
+def _visible_header_footer(content, styles):
+    _clean(content)
+    styles_by_id = {style.get(qn('w:styleId')): style for style in styles.findall(qn('w:style'))}
+    defaults = {style.get(qn('w:type')): key for key, style in styles_by_id.items()
+                if style.get(qn('w:default')) in ('1', 'true', 'on')}
+
+    def style_properties(style_id):
+        seen = set()
+        chain = []
+        while style_id in styles_by_id and style_id not in seen:
+            seen.add(style_id)
+            style = styles_by_id[style_id]
+            chain.append(style.find(qn('w:rPr')))
+            base = style.find(qn('w:basedOn'))
+            style_id = base.get(qn('w:val')) if base is not None else None
+        return [properties for properties in reversed(chain) if properties is not None]
+
+    default_run = styles.find('w:docDefaults/w:rPrDefault/w:rPr', WORD_NS)
+    for run in list(content.iter(qn('w:r'))):
+        paragraph = next(run.iterancestors(qn('w:p')), None)
+        pstyle = paragraph.find('w:pPr/w:pStyle', WORD_NS) if paragraph is not None else None
+        rstyle = run.find('w:rPr/w:rStyle', WORD_NS)
+        paragraph_id = pstyle.get(qn('w:val')) if pstyle is not None else defaults.get('paragraph')
+        style_id = rstyle.get(qn('w:val')) if rstyle is not None else defaults.get('character')
+        inherited = style_properties(paragraph_id) + style_properties(style_id)
+        layers = ([default_run] if default_run is not None else []) + inherited
+        hidden = _enabled(default_run.find(qn('w:vanish'))) if default_run is not None else False
+        # A true style setting toggles vanish. Direct formatting sets its final value.
+        for properties in inherited:
+            hidden ^= _enabled(properties.find(qn('w:vanish')))
+        direct = run.find('w:rPr/w:vanish', WORD_NS)
+        if direct is not None:
+            hidden = _enabled(direct)
+        web_hidden = run.find('w:rPr/w:webHidden', WORD_NS)
+        if web_hidden is None:
+            web_hidden = next((flag for properties in reversed(layers)
+                               if (flag := properties.find(qn('w:webHidden'))) is not None), None)
+        if hidden or _enabled(web_hidden):
+            run.getparent().remove(run)
 
 
 def _strip_relationships(element):
@@ -89,7 +146,6 @@ def _header_footer(parts, reference, relations, group):
     if path not in parts:
         raise WordTemplateError('Word 模板的页眉或页脚无法读取。')
     content = _xml(parts[path])
-    _clean(content)
     images = _rels(parts, path)
     part = reference.get(qn('w:type'), 'default')
     return content, path, images, part
@@ -176,6 +232,7 @@ def sanitize_template(data, filename):
                         fresh.settings.odd_and_even_pages_header_footer = True
                     destination = getattr(section, prefix + group)
                     destination.is_linked_to_previous = False
+                    _visible_header_footer(content, fresh.styles.element)
                     _copy_header_footer(parts, content, path, images, destination)
         output = BytesIO()
         fresh.save(output)
@@ -224,7 +281,9 @@ def render_word(view, *, template=None, skill_name='', generated_date='', batch_
     if template:
         for rel in document.part.rels.values():
             if rel.reltype.endswith(('/header', '/footer')):
-                _fill_placeholders(rel.target_part.element, {'技能名': skill_name, '生成日期': generated_date, '批次编号': batch_id})
+                content = rel.target_part.element
+                _visible_header_footer(content, document.styles.element)
+                _fill_placeholders(content, {'技能名': skill_name, '生成日期': generated_date, '批次编号': batch_id})
     if title:
         document.add_heading(title, 0)
     if view.get('note'):
@@ -239,9 +298,13 @@ def render_word(view, *, template=None, skill_name='', generated_date='', batch_
                 for cell, value in zip(table.add_row().cells, row):
                     cell.text = _word_text(value)
         for sentence in block.get('sentences', []):
-            text = ' · '.join([sentence['text'], *sentence['refs']])
+            text = sentence['text']
             if sentence.get('note'):
                 text += '（' + sentence['note'] + '）'
+            if checks := sentence.get('checks'):
+                text += '\n台账判定：' + '、'.join(checks)
+            if sentence['refs']:
+                text += ' · ' + ' · '.join(sentence['refs'])
             document.add_paragraph(_word_text(text), style=body)
         if block.get('note'):
             document.add_paragraph(_word_text(block['note']), style=body)
