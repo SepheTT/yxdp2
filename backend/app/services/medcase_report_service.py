@@ -239,7 +239,8 @@ def _with_missing_run_sources(conn, user: CurrentUser, row: dict) -> dict:
     if failure is not None:
         return {**row, 'content': failure, 'content_size': len(failure), 'sources_json': {}}
     from app.services.run_report_service import report_text_and_sources
-    _, candidates = report_text_and_sources(conn, row['id'])
+    # 候选出处按当前读者读取：读者已无权查看的资料不会补进来。
+    _, candidates = report_text_and_sources(conn, row['id'], user_id=user.user_id, role=user.role)
     try:
         trace = run.get('agent_trace_json') or {}
         trace = json.loads(trace) if isinstance(trace, str) else trace
@@ -317,7 +318,9 @@ def get_report(conn, user: CurrentUser, report_id: str, kind: str | None = None)
         raise HTTPException(404, "报告不存在")
     if not user.is_admin and str(row.get("created_by") or "") != user.user_id:
         raise HTTPException(404, "报告不存在")
-    return _view(_with_missing_run_sources(conn, user, row))
+    from app.services.hospital_report_access import reader_report
+    # 已保存的原文按当前读者现查权限：失权的出处在正文附录、引用卡与审核稿里都不再给出原文。
+    return _view(reader_report(conn, user, _with_missing_run_sources(conn, user, row)))
 
 
 def review_report(conn, user: CurrentUser, report_id: str, *, content: str, publish: bool,

@@ -62,6 +62,8 @@ class PatientSummaryTests(unittest.TestCase):
             patch("app.services.check_result_completion.for_saved_run", return_value=STATE),
             patch("app.services.patient_record_report_presentation.record_identity",
                   return_value={"label": "病案号 MC03546"}),
+            # 台账回执校验另有专门测试；这里只看排版。
+            patch.object(summary, "_check_items_verified", return_value=True),
         ]
         for p in self.patches:
             p.start()
