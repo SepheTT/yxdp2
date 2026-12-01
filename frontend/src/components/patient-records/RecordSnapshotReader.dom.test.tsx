@@ -122,6 +122,26 @@ test("bound original link reads both directory and detail from the named parse",
 });
 
 
+test("opened with a located detail, the page scrolls to the cited text once", async () => {
+ const { render, screen, waitFor, cleanup } = await import("@testing-library/react");
+ const { RecordSnapshotReader } = await import("./RecordSnapshotReader");
+ role = "member"; calls = [];
+ const scrolled: string[] = [];
+ const proto = dom.window.HTMLElement.prototype as unknown as { scrollIntoView?: unknown };
+ const previous = proto.scrollIntoView;
+ proto.scrollIntoView = function (this: HTMLElement) { scrolled.push(this.tagName); };
+ try {
+  const view = render(<RecordSnapshotReader versionId="v" detailId="detail:1" highlightStart={1} highlightEnd={3} />);
+  await waitFor(() => assert.ok(screen.getByLabelText("冻结原文")));
+  await waitFor(() => assert.deepEqual(scrolled, ["MARK"]));
+  view.rerender(<RecordSnapshotReader versionId="v" detailId="detail:1" highlightStart={1} highlightEnd={3} />);
+  assert.deepEqual(scrolled, ["MARK"], "no further scroll for the same location");
+ } finally {
+  proto.scrollIntoView = previous;
+  cleanup();
+ }
+});
+
 test("legacy JSON-shaped text shows known fields and verifies a Unicode source highlight", async () => {
  const { render, screen, cleanup } = await import("@testing-library/react");
  const { SnapshotText } = await import("./RecordSnapshotReader");
