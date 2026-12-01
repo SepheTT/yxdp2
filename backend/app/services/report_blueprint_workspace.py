@@ -336,6 +336,15 @@ def _batch_snapshot(conn, run, blueprint, *, user_id, role):
                 from app.services.authoring_workspace_table import frozen_run_source
                 source_marker, frozen = frozen_run_source(conn, run['run_id'], binding, user_id=user_id,
                                                          is_admin=role == 'admin')
+            summary.labels = (report.get('display') or {}).get('labels')
+            if table:
+                label = batch.batch_material_name(frozen, '第 1 份')
+            else:
+                from app.services.patient_record_report_presentation import record_identity
+
+                record = fetch_one(conn, 'SELECT version_id FROM encounter_run_bindings WHERE run_id=%s', (run['run_id'],))
+                label = record_identity(conn, record['version_id'])['label'] if record else '第 1 份'
+            summary.objects.append((label, '试跑样本', '只能反映该份材料的结果。'))
             summary.members = [(dict(item_index=0), frozen, run, report, False)]
             members, fields, checks = batch.check_members(conn, summary, source_marker, contract,
                 batch.needed_sources(blueprint), user_id=user_id, role=role, table=table)
@@ -347,7 +356,6 @@ def _batch_snapshot(conn, run, blueprint, *, user_id, role):
             summary.counts.update(issue=int(counts['issue'] > 0), manual=int(counts['manual_required'] > 0),
                                   unfinished=int(counts['not_checked'] > 0),
                                   clear=int(not (counts['issue'] or counts['manual_required'] or counts['not_checked'])))
-            summary.objects.append(('第 1 份', '试跑样本', '只能反映该份材料的结果。'))
             return batch.BatchSnapshot(summary, members, fields, checks), '这次只试跑了单份。下面用这一份演示汇总。'
     return batch.BatchSnapshot(summary, [], {}, {}), '这次只试跑了单份。换一批材料试跑后，这里会显示汇总。'
 

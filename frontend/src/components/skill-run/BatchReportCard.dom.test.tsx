@@ -13,12 +13,14 @@ let requested = 0; let downloads: any[] = []; let details = 0;
 let tick: (() => void) | undefined;
 let reportReads = 0;
 let accessDenied = false;
+let unreadableMember = false;
 window.setInterval = ((cb: () => void) => { tick = cb; return 1; }) as any;
 window.clearInterval = () => { tick = undefined; };
 const apiId = require.resolve("@/lib/api");
 require.cache[apiId] = { id: apiId, filename: apiId, loaded: true, exports: {
   getBatchReport: async () => {
     reportReads++;
+    if (unreadableMember) throw {error_code: 'batch_report_records_unavailable'};
     if (accessDenied) throw new Error('denied');
     if (notPrepared) throw {error_code:'batch_report_not_batch'};
     return { parent_run_id: 'r', ...state };
@@ -31,7 +33,7 @@ const { BatchReportCard } = require('./BatchReportCard');
 const { render, cleanup, screen, fireEvent, waitFor } = require('@testing-library/react');
 afterEach(() => {
   cleanup(); requested = 0; downloads = []; details = 0; tick = undefined; notPrepared=false; confirmations=0;
-  reportReads = 0; accessDenied = false;
+  reportReads = 0; accessDenied = false; unreadableMember = false;
 });
 test('a saved batch without an authored outline offers first generation', async () => {
   state = { report_kind: 'blueprint', status: 'failed', failure_code: 'not_requested', can_generate: true };
@@ -88,14 +90,23 @@ for (const [buttonName, extension] of [['下载汇总 Word', 'docx'], ['导出�
     await waitFor(() => assert.deepEqual(downloads.map(d => d[1]), [`exports/batch-new.${extension}`]));
   });
 }
-test('a read-only reader gets the same report update notice without a regeneration button', async () => {
+test('a reader of an old batch knows who can regenerate the report', async () => {
   state = { report_kind: 'blueprint', status: 'failed', can_generate: false, failure_code: 'batch_report_stale',
     reason: '报告内容规则已更新，请重新生成' };
   render(<BatchReportCard runId="r" runStatus="success" />);
-  assert.equal((await screen.findByRole('alert')).textContent, '报告内容规则已更新，请重新生成');
+  assert.match((await screen.findByRole('alert')).textContent, /请联系发起这批检查的人重新生成/);
+  assert.equal(requested, 0);
   assert.equal(screen.queryByRole('button', { name: '重新生成汇总报告' }), null);
   assert.equal(screen.queryByRole('button', { name: '下载汇总 Word' }), null);
   assert.equal(screen.queryByRole('button', { name: '导出全部明细 Excel' }), null);
+});
+test('unreadable members block whole-batch exports and explain how to view an individual result', async () => {
+  unreadableMember = true;
+  render(<BatchReportCard runId="r" runStatus="success" onDownloadDetails={async () => { details++; }} />);
+  assert.match((await screen.findByRole('alert')).textContent, /不能生成或下载整批汇总。你仍可查看有权限的单份结果/);
+  assert.equal(screen.queryByRole('button', { name: '导出全部明细 Excel' }), null);
+  assert.equal(requested, 0);
+  assert.equal(details, 0);
 });
 test('a newly launched batch waits for preparation instead of showing a report error',async()=>{
   notPrepared=true;

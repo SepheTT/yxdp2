@@ -6,6 +6,8 @@ import { isTerminalSkillRunStatus } from './skillRunStatus';
 import { batchReportCompletionMessage, type BatchCompletionSummary } from './batchCompletionCopy';
 import { getBatchReport, regenerateBatchReport, confirmBatchReport, downloadChatArtifact, type BatchReport } from '@/lib/api';
 
+const recordsUnavailable = '部分病历无法查看，不能生成或下载整批汇总。你仍可查看有权限的单份结果。';
+
 export function BatchReportCard({ runId, runStatus, canContinue, batchSummary, onDownloadDetails, onConfirmed }: {
   runId: string; runStatus?: string; canContinue?: boolean; batchSummary?: BatchCompletionSummary; onDownloadDetails?: () => Promise<void>; onConfirmed?: () => void;
 }) {
@@ -23,7 +25,9 @@ export function BatchReportCard({ runId, runStatus, canContinue, batchSummary, o
     } catch (error) {
       if (current.current === runId) {
         setReport(null);
-        setError(checking && (error as {error_code?:string})?.error_code === 'batch_report_not_batch' ? '' : '读取汇总报告状态失败，请刷新结果重试。');
+        const code = (error as {error_code?: string})?.error_code;
+        setError(code === 'batch_report_records_unavailable' ? recordsUnavailable
+          : checking && code === 'batch_report_not_batch' ? '' : '读取汇总报告状态失败，请刷新结果重试。');
       }
     }
   }, [runId, checking]);
@@ -76,11 +80,13 @@ export function BatchReportCard({ runId, runStatus, canContinue, batchSummary, o
       ? completionMessage || (canContinue ? '批量已结束，未生成汇总报告。可补跑未完成的，再生成汇总。'
         : '批量已结束，未生成汇总报告。请查看每份结果中的未完成原因。')
       : '批量跑完后自动生成。'}</p> : null}
-    {firstGeneration ? <p role="status">尚未生成汇总报告</p> : null}
+    {firstGeneration ? <p role="status">{report.can_generate ? '尚未生成汇总报告' : '尚未生成汇总报告。请联系发起这批检查的人生成。'}</p> : null}
     {report?.status === 'done' && <p role="status">已生成{typeof report.row_count === 'number' ? ` · ${report.row_count} 个对象` : ''}</p>}
     {report?.status === 'failed' && !firstGeneration ? <p role="alert">{report.failure_code === 'batch_report_children_running'
       ? completionMessage || '生成汇总时还有检查未结束，请刷新结果确认后重新生成汇总报告。'
-      : report.reason || '汇总报告生成失败'}</p> : null}
+      : !report.can_generate && report.failure_code === 'batch_report_stale'
+        ? '这份汇总需要重新生成。请联系发起这批检查的人重新生成。'
+        : report.reason || '汇总报告生成失败'}</p> : null}
     {error ? <p role="alert">{error}</p> : null}
     <div className="flex flex-wrap gap-2">
       {report?.status === 'done' && report.can_confirm && <Button disabled={busy || report.confirmed} onClick={() => void (async () => {
@@ -97,7 +103,7 @@ export function BatchReportCard({ runId, runStatus, canContinue, batchSummary, o
       {report?.status === 'done' && report.docx_path && <Button variant="outline" disabled={busy} onClick={() => void download('docx')}>下载汇总 Word</Button>}
       {report?.status === 'done' && report.xlsx_path
         ? <Button variant="outline" disabled={busy} onClick={() => void download('xlsx')}>导出全部明细 Excel</Button>
-        : onDownloadDetails && <Button variant="outline" disabled={busy} onClick={() => void download('details')}>导出全部明细 Excel</Button>}
+        : onDownloadDetails && error !== recordsUnavailable && <Button variant="outline" disabled={busy} onClick={() => void download('details')}>导出全部明细 Excel</Button>}
       {report?.can_generate && <Button variant="outline" disabled={busy || generating}
         onClick={() => void generate()}>{firstGeneration ? '生成汇总报告' : '重新生成汇总报告'}</Button>}
     </div>

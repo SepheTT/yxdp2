@@ -2,7 +2,7 @@
 from collections import defaultdict
 from itertools import product
 
-from app.services.check_items_contract import LABELS
+from app.services.report_blueprint_service import LABELS, status_labels
 
 LEDGER_FIELDS = {'check': '检查项', 'status': '结论'}
 MISSING = '未记录'
@@ -62,7 +62,7 @@ def linked_rows(entry, rows):
 
 def field_choices(snapshot):
     choices = [{'key': 'status', 'title': LEDGER_FIELDS['status'],
-                'values': [{'key': key, 'title': title} for key, title in LABELS.items()]},
+                'values': [{'key': key, 'title': title} for key, title in snapshot.labels.items()]},
                {'key': 'check', 'title': LEDGER_FIELDS['check'],
                 'values': [{'key': key, 'title': title} for key, title in snapshot.checks.items()]}]
     observed = defaultdict(set)
@@ -117,7 +117,7 @@ def percentage(count, denominator):
     return f'{count / denominator:.1%}（{count}/{denominator}）' if denominator else '—（分母为 0）'
 
 
-def metric(part, members, fields, checks):
+def metric(part, members, fields, checks, *, labels=None):
     query = part.query
     names = [entry.field for entry in [*query.group_by, *query.filters, *query.numerator, *query.denominator]]
     origin = next((relation(field) for field in names if relation(field)), None)
@@ -158,7 +158,7 @@ def metric(part, members, fields, checks):
 
     if not query.group_by:
         groups.setdefault((), [])
-    labels = {**LABELS, **part.labels}
+    labels = status_labels(labels, part.labels)
     output = []
     eligible_objects = set()
     for key, joined in groups.items():

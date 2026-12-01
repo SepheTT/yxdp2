@@ -903,7 +903,7 @@ def batch_parent_access(conn, run_id, user_id):
     return True, None
 
 
-def batch_read_access(conn, run_id, user_id, *, redact_unreadable_records=False):
+def batch_read_access(conn, run_id, user_id, *, redact_unreadable_records=False, describe_record_denial=False):
     """Check every record that an export may contain."""
     batch, error = batch_parent_access(conn, run_id, user_id)
     if not batch or error:
@@ -922,7 +922,7 @@ def batch_read_access(conn, run_id, user_id, *, redact_unreadable_records=False)
             continue
         if redact_unreadable_records and _redactable_record(conn, item, live, actor):
             continue
-        return True, 'BATCH_RECORD_ACCESS_DENIED'
+        return True, 'BATCH_RECORD_MEMBER_UNAVAILABLE' if describe_record_denial else 'BATCH_RECORD_ACCESS_DENIED'
     return True, None
 
 

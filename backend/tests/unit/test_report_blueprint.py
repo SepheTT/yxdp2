@@ -104,7 +104,7 @@ class ReportBlueprintTests(unittest.TestCase):
                 self.assertEqual(view['blocks'][2]['rows'][0][1], check)
                 self.assertEqual(view['blocks'][2]['rows'][0][-1], '缺少检查')
                 self.assertIn(citation, view['blocks'][2]['rows'][0][-2])
-                self.assertIn('原表第 2 行', view['blocks'][2]['rows'][0][-2])
+                self.assertIn('原表 · 第 2 行', view['blocks'][2]['rows'][0][-2])
                 self.assertNotIn('不可发布', str(view))
 
     def test_prose_is_pooled_counted_and_only_marks_the_unverifiable_sentence(self):
@@ -201,7 +201,7 @@ class ReportBlueprintTests(unittest.TestCase):
         blueprint = ReportBlueprint.model_validate(raw)
         report = frozen_report('合成对象', '合成检查', '可核对的原文')
         sentences = [
-            dict(text='该项未见问题。', refs=['P1'],
+            dict(text='台账判定见下。该项未见问题。', refs=['P1'],
                  judgments=[dict(object_id='r1', check_id='alpha', status='no_concern')]),
             dict(text='建议保留原始记录。', refs=['P1'], judgments=[]),
             dict(text='该项未见问题。', refs=['P1']),
@@ -210,16 +210,18 @@ class ReportBlueprintTests(unittest.TestCase):
                                call_model=lambda _: {'content': json.dumps({'summary': sentences})})
         view = render(blueprint, report, prose=_safe_prose(report, saved))
         conflict, narrative, legacy = view['blocks'][-1]['sentences']
-        self.assertEqual(conflict['note'], '段落判定与台账不一致，以台账为准')
-        self.assertIn('合成检查：问题', conflict['checks'])
+        self.assertEqual(conflict['note'], '段落判定与检查结果不一致，以检查结果为准')
+        self.assertIn('合成检查：有问题', conflict['checks'])
         self.assertIn('可核对的原文', conflict['refs'][0])
         self.assertIsNone(narrative['note'])
-        self.assertIn('合成检查：问题', legacy['checks'])
-        self.assertEqual(legacy['note'], '段落判定未经核对，以台账为准')
+        self.assertIn('合成检查：有问题', legacy['checks'])
+        self.assertEqual(legacy['note'], '段落判定未经核对，以检查结果为准')
         document = Document(BytesIO(render_word(view)))
         paragraphs = [paragraph.text for paragraph in document.paragraphs]
-        self.assertTrue(any('该项未见问题。' in text and conflict['note'] in text and '合成检查：问题' in text
+        self.assertTrue(any('该项未见问题。' in text and conflict['note'] in text
                             for text in paragraphs))
+        self.assertIn('合成检查：有问题', paragraphs)
+        self.assertNotIn('台账判定', '\n'.join(paragraphs))
         self.assertTrue(any('建议保留原始记录。' in text and '不一致' not in text for text in paragraphs))
 
     def test_word_removes_invisible_header_and_footer_content_and_keeps_final_revisions(self):
@@ -281,7 +283,7 @@ class ReportBlueprintTests(unittest.TestCase):
                                call_model=lambda _: {'content': json.dumps({'summary': sentences})})
         view = render(blueprint, report, prose=_safe_prose(report, saved))
         sentence = view['blocks'][-1]['sentences'][0]
-        self.assertEqual(sentence['checks'], ['甲项：问题'])
+        self.assertEqual(sentence['checks'], ['甲项：有问题'])
         self.assertIn('与出处不一致', sentence['note'])
         self.assertIn('甲项原始记录', sentence['refs'][0])
 

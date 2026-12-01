@@ -177,7 +177,7 @@ class BlueprintBatchTest(unittest.TestCase):
                       return_value=dict(coverage=catalogue)) as load_catalogue:
             frozen = batch._other_snapshot(None, {'run_id': 'batch'}, 'encounter_batch_v1', {},
                 {'result_contract': {'kind': 'patient_record_report'}}, {}, user_id='user', role='member', lock_children=False)
-        self.assertEqual(frozen.summary.objects[0][1], '待核对')
+        self.assertEqual(frozen.summary.objects[0][1], '需人工')
         load_catalogue.assert_called_once()
         self.assertEqual(frozen.summary.counts['clear'], 0)
         self.assertNotIn('全文检索范围已核对', frozen.summary.objects[0][-1])
@@ -317,10 +317,10 @@ class BlueprintBatchTest(unittest.TestCase):
         workbook = batch.workbook(frozen, full)
         self.assertEqual(batch.cells_hash(workbook), batch.cells_hash(batch.workbook(frozen, full)))
         book = load_workbook(BytesIO(workbook), read_only=True)
-        self.assertEqual(len(list(book['完整检查台账'].values)), 52)
+        self.assertEqual(len(list(book['完整检查明细'].values)), 52)
         self.assertIn('共 0 份', batch.render(blueprint, snapshot([]))['blocks'][0]['text'])
         failed = snapshot([member(0, [], unknown=True)], counts={'not_finished': 1}, checks={})
-        self.assertIn('未完成 1 份', batch.render(blueprint, failed)['blocks'][0]['text'])
+        self.assertIn('没查成 1 份', batch.render(blueprint, failed)['blocks'][0]['text'])
         writing = snapshot([member(0, []), member(1, []), member(2, [])], writing=True,
                            counts={'clear': 1, 'partial': 1, 'not_finished': 1}, checks={})
         self.assertEqual(batch.render(blueprint, writing)['blocks'][0]['text'], '共 3 份，完成 1 份，部分完成 1 份，未完成 1 份。')
@@ -349,7 +349,7 @@ class BlueprintBatchTest(unittest.TestCase):
         verdict = analysis.validated_sentences(
             '{"sentences":[{"text":"建议直接改为合格。","group":""}]}', cells)
         self.assertEqual(verdict[0]['note'], '结论待核对')
-        judgment = dict(text='台账判定见下。', group='')
+        judgment = dict(text='', group='')
         claims = [
             dict(judgment, judgments=[dict(entry_id='J1', status='issue')]),
             dict(judgment, judgments=[dict(entry_id='J1', status='no_concern')]),

@@ -315,7 +315,7 @@ class RecordWritingWindowRecoveryTests(unittest.TestCase):
                 self.assertIn('此项尚未核实', tool_result['material_scope'])
         body = projected_word(rows)
         self.assertIn('共 2 份，完成 1 份，部分完成 1 份', body)
-        self.assertIn('第 1 份\n部分完成\n' + notice, body)
+        self.assertIn('甲\n部分完成\n' + notice, body)
         self.assertNotIn('未发现问题', body)
         sheet = load_workbook(BytesIO(author_rows_xlsx(result['author_result']['shape'], rows, reader=False))).active
         self.assertTrue(any(notice in str(cell.value) for cell in sheet[2]))

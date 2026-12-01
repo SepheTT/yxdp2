@@ -260,6 +260,14 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
 
   async function configurationAction<T>(name: string, payload: Record<string, unknown> = {}, base = pendingRevision) {
     if (!draft) throw new Error("workspace missing");
+    // Reading a table does not change the draft and may finish after a write.
+    if (name === "inspect_material") {
+      const response = await runAuthoringWorkspaceAction<T>(draft.form_draft_id, {
+        action: name, request_id: crypto.randomUUID(), expected_workspace_revision: draft.workspace!.workspace_revision,
+        base, payload,
+      });
+      return response.result;
+    }
     setBusy(true);
     try {
       const response = await requestAction<T>(draft, name, payload, base);

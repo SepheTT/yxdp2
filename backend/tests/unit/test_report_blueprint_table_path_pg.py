@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, patch
 
 from app.core.database import loads_json
 from docx import Document
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 
 from app.schemas.report_blueprint import from_version, ReportBlueprint
 from app.services import authoring_workspace_table as table
@@ -49,11 +49,12 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
             raise AssertionError('未收到冻结原表')
         row = payload['table_originals'][0]
         source = row['source']
-        check = payload['coverage_snapshot']['checks'][0]
-        cells = dict(object_id=source['object_id'], check_id=check['check_id'], conclusion_code='no_concern',
-                     conclusion='未发现问题', reason='【未见可疑】合成原行已记载', recommendation='')
-        return tool_call('append_table_rows', dict(start_row=0, columns=COLUMNS, complete=True,
-            rows=[dict(cells=cells, basis=[dict(source_ref=source['source_ref'], quote=row['text'])])]))
+        rows = [dict(cells=dict(object_id=source['object_id'], check_id=check['check_id'], conclusion_code='no_concern',
+                                conclusion='未发现问题', reason='【未见可疑】依据E0001，原行已记载。\n- 合成字段: 合成原值',
+                                recommendation=''),
+                     basis=[dict(source_ref=source['source_ref'], quote=row['text'])])
+                for check in payload['coverage_snapshot']['checks']]
+        return tool_call('append_table_rows', dict(start_row=0, columns=COLUMNS, complete=True, rows=rows))
 
     def test_blueprint_path_uses_the_published_single_outline_and_current_table_acl(self):
         original = '逐行核对收费类别是否明确。'
@@ -66,17 +67,34 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
         outline = deepcopy(path.workspace['report_blueprint'])
         outline['single']['parts'].insert(0, dict(id='source', title='原始数据', kind='source_table', source='table',
                                                 columns=[dict(key='类别', title='类别原值')]))
+        findings = next(part for part in outline['single']['parts'] if part['id'] == 'findings')
+        findings.update(statuses=['no_concern'], columns=['object', 'status', 'conclusion', 'reason', 'basis'])
+        extra_sheet = '合成状态汇总' * 8
+        outline['batch']['parts'].extend([
+            dict(id='status-one', title=extra_sheet, kind='metric', query=dict(group_by=[dict(field='status')])),
+            dict(id='status-two', title=extra_sheet, kind='metric', query=dict(group_by=[dict(field='status')])),
+        ])
         path.update(report_blueprint=outline)
+        labels = dict(table.LABELS, no_concern='本列已核实')
         requirements = dict(
             checks=[dict(check_id='category', label='类别核对', instruction=original, source_quote=original)],
-            policy=dict(grouping='row', check_fields={'category': ['类别']}), labels=table.LABELS,
+            policy=dict(grouping='row', check_fields={'category': ['类别']}), labels=labels,
             confirmed=True, original_grouping='row')
         path.act('save_requirements', requirements)
         self.assertEqual(path.draft['form']['assets'], [dict(file_id=sample, role='output_sample')])
         path.act('save_requirements', dict(requirements,
             report_judgment=dict(outline='single', part_id='findings', editor_id='category')))
+        new_rule = '类别有内容即符合要求。'
+        judgment = dict(check_id='category-present', label='类别是否有值', instruction=new_rule, source_quote=new_rule)
+        requirements['checks'].append(judgment)
+        requirements['policy']['check_fields']['category-present'] = ['类别']
+        path.act('save_requirements', dict(requirements,
+            report_judgment=dict(outline='single', part_id='findings', editor_id='category-present')))
+        # Saving again without the report editor binding preserves the newly authored rule.
+        path.act('save_requirements', requirements)
         outline = path.workspace['report_blueprint']
-        self.assertEqual(outline['single']['parts'][2]['judgment_columns'], [dict(key='category', title='类别核对')])
+        self.assertEqual(outline['single']['parts'][2]['judgment_columns'], [
+            dict(key='category', title='类别核对'), dict(key='category-present', title='类别是否有值')])
         workbook = Workbook()
         workbook.active.append(['类别', '原金额', '零值', '开关'])
         workbook.active.append(['合成收费', 9, 0, False])
@@ -127,23 +145,31 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
             self.assertEqual(current['blocks'][0]['rows'], [['合成收费', '9', '0', 'False']])
             word = path.member.get(url + '/word')
             self.assertEqual(word.status_code, 200, word.text[:300])
-            self.assertIn('原表查看'.encode(), unzip(word.content)['word/document.xml'])
+            body = unzip(word.content)['word/document.xml'].decode()
+            report_text = json.dumps(current, ensure_ascii=False)
+            for medium in (body, report_text):
+                for forbidden in ('E0001', 'CSV', '台账判定', '可重新生成', '对象 1', '合成字段: 合成原值', '未发现问题'):
+                    self.assertNotIn(forbidden, medium)
+                for visible in ('原表查看', '第 2 行', '本列已核实'):
+                    self.assertIn(visible, medium)
             model.assert_not_called()
 
         with_analysis = deepcopy(edited)
         with_analysis['batch']['parts'] = [dict(id='analysis', title='汇总分析', kind='prose',
                                                 requirement='建议后续检查方式。')]
         path.update(report_blueprint=with_analysis)
-        reply = dict(content=json.dumps(dict(sentences=[dict(text='建议复核填写流程。', group='')])))
+        reply = dict(content=json.dumps(dict(sentences=[dict(text='自由建议会标为待核对。建议复核填写流程。', group='')])))
         with patch.object(tasks, '_call_llm_with_tools', return_value=reply) as model:
             pending = path.ok(path.member.post(url + '/batch', json={}))
-            self.assertEqual(pending['view']['blocks'][0]['note'], '分析未生成，可重新生成')
+            self.assertEqual(pending['view']['blocks'][0]['note'], '本节未生成。')
             model.assert_not_called()
             ready = path.ok(path.member.post(url + '/batch',
                 json={'expected_workspace_revision': path.workspace['workspace_revision']}))
             self.assertEqual(ready['view']['blocks'][0]['sentences'][0]['text'], '建议复核填写流程。')
             self.assertEqual(path.ok(path.member.post(url + '/batch', json={})), ready)
             model.assert_called_once()
+            self.assertNotIn('台账判定', model.call_args.args[0][0]['content'])
+            self.assertNotIn('自由建议会标为待核对', model.call_args.args[0][0]['content'])
             self.assertEqual(model.call_args.kwargs['source_context']['run_id'], trial['run_id'])
         path.update(report_blueprint=edited)
 
@@ -221,6 +247,17 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
                 files = [path.member.get(f'/api/v1/chat/artifacts/{parent["run_id"]}/{result[name]}')
                          for name in ('docx_path', 'xlsx_path')]
                 self.assertEqual([file.status_code for file in files], [200, 200])
+                xlsx = load_workbook(BytesIO(files[1].content), read_only=True)
+                self.assertIn(extra_sheet[:31], xlsx.sheetnames)
+                self.assertIn(extra_sheet[:27] + ' (2)', xlsx.sheetnames)
+                xlsx_text = '\n'.join(str(value) for sheet in xlsx for row in sheet.values for value in row if value is not None)
+                xlsx.close()
+                self.assertIn('本列已核实', xlsx_text)
+                self.assertIn('第 2 行', xlsx_text)
+                docx_text = unzip(files[0].content)['word/document.xml'].decode()
+                for forbidden in ('E0001', 'CSV', '台账判定', '可重新生成', '对象 1', '合成字段: 合成原值', '未发现问题'):
+                    self.assertNotIn(forbidden, xlsx_text)
+                    self.assertNotIn(forbidden, docx_text)
                 output.append((unzip(files[0].content)['word/document.xml'], batch_reports.cells_hash(files[1].content),
                                result['snapshot_hash']))
             self.assertEqual(output[0], output[1])
@@ -233,7 +270,13 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
             with self.subTest(route=endpoint, revoked=False):
                 response = path.member.get(endpoint)
                 self.assertEqual(response.status_code, 200)
-                self.assertTrue(response.content.startswith(b'PK'))
+                xlsx = load_workbook(BytesIO(response.content), read_only=True)
+                try:
+                    cells = str([list(sheet.values) for sheet in xlsx])
+                    for forbidden in ('E0001', 'CSV', '台账判定', '可重新生成', '对象 1', '合成字段: 合成原值', '未发现问题'):
+                        self.assertNotIn(forbidden, cells)
+                finally:
+                    xlsx.close()
         with self.connection() as conn:
             run_row = conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (parent['run_id'],)).fetchone()
         from app.services.workspace_material_binding import requires_result_readback

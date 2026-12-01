@@ -260,7 +260,7 @@ def _review_link(entry):
     return f"{entry['label']} {entry['href']}"
 
 
-def _detail(item, number, name, aspect, status, *, display_packet_refs=False, skill_rules=False, labels=None, notes=()):
+def _detail(item, number, name, aspect, status, *, display_packet_refs=False, skill_rules=False, labels=None, notes=(), report_member=None):
     from app.services.reference_lookup import UNAVAILABLE, reader_item
 
     item = reader_item(item)
@@ -269,15 +269,25 @@ def _detail(item, number, name, aspect, status, *, display_packet_refs=False, sk
     entries = [note.get('review_entry') for note in notes]
     entries.extend((basis.get('reference_lookup') or {}).get('review_entry') for basis in item.get('basis') or [])
     links = '\n'.join(dict.fromkeys(_review_link(entry) for entry in entries if entry))
+    if report_member:
+        from app.services.report_blueprint_service import presentation_text, source_labels, status_labels
+
+        label = status_labels(labels).get(status)
     if status == 'not_checked':
         codes = item_failure_codes(item)
         pending = pending_reason(dict(conclusion_code='not_checked', gap_reasons=codes)) if not notices or set(codes) - {UNAVAILABLE} else ''
         reason = ' '.join(filter(None, [notices, pending]))
-        return (f'第 {number} 份', name, aspect, label or '未完成', reason, '', links)
+        return (report_member or f'第 {number} 份', name, aspect, label or '未完成', reason, '', links)
     reason = _readable(item.get('reason'))
     if status == 'manual_required':
         reason = _manual_reason(item, reason)
     recommendation = _readable(item.get('recommendation'))
+    if report_member:
+        reason = presentation_text(reason, item, verdict=label)
+        recommendation = presentation_text(recommendation, item)
+        locations = '\n'.join([*source_labels(item, include_quote=False),
+                               f'理由与原文见第 {number} 份单份结果。', *filter(None, (links,))])
+        return (report_member, name, aspect, label, ' '.join(filter(None, [reason, notices])), recommendation, locations)
     evidence_labels = _evidence_labels(item, skill_rules)
     render_prose = _display_prose if display_packet_refs else _display_rule_refs
     reason = render_prose(reason, evidence_labels)
@@ -323,7 +333,7 @@ def _preallocated_table_child(item, saved):
             and (saved.get('child_run') or {}).get('status') == 'running')
 
 
-def read_summary(conn, parent, contract, profile, *, user_id, lock_children=False, item_indices=None, retain_members=False):
+def read_summary(conn, parent, contract, profile, *, user_id, lock_children=False, item_indices=None, retain_members=False, blueprint_display=False):
     run_id = parent['run_id']
     inputs = loads_json(parent['inputs_json'], {}) or {}
     is_table = profile == 'user_table_review/v1'
@@ -378,11 +388,18 @@ def read_summary(conn, parent, contract, profile, *, user_id, lock_children=Fals
     entries = zip(items, saved, ids, (children.get(cid) for cid in ids))
     if item_indices is not None:
         entries = (entry for entry in entries if entry[0]['item_index'] in item_indices)
+    record_names = None
+    if blueprint_display:
+        from app.services.patient_record_report_presentation import record_identity
+
+        record_names = {} if is_table else {
+            item['item_index']: record_identity(conn, item['version_id'])['label'] for item in items
+        }
     return _summarize(contract, entries, table_material=bool(marker.get('batch_execution_settings')) and is_table,
-                      retain_members=retain_members)
+                      retain_members=retain_members, record_names=record_names)
 
 
-def table_summary(conn, run_id, *, user_id, item_indices=None):
+def table_summary(conn, run_id, *, user_id, item_indices=None, blueprint_display=False):
     from app.services.batch_report_service import _parent
     from app.services.patient_record_run_context import load_user
 
@@ -392,11 +409,17 @@ def table_summary(conn, run_id, *, user_id, item_indices=None):
     if (profile != 'user_table_review/v1' or contract.get('schema_version') != 'check_items/v1'
             or contract.get('kind') != 'table_review_report'):
         raise ResultViewError('batch_report_ledger_invalid', 409)
-    return read_summary(conn, parent, contract, profile, user_id=user_id, item_indices=item_indices)
+    return read_summary(conn, parent, contract, profile, user_id=user_id, item_indices=item_indices,
+                        blueprint_display=blueprint_display)
 
 
-def _summarize(contract, entries, *, table_material=False, retain_members=False):
+def _summarize(contract, entries, *, table_material=False, retain_members=False, record_names=None):
     from app.services.reference_lookup import gap_notes
+    from app.services.report_blueprint_service import (
+        batch_material_name, coverage_objects, material_name, presentation_text, status_labels,
+    )
+
+    blueprint_display = record_names is not None
 
     aspects = {check['check_id']: [_readable(check['label']), 0, 0, 0, 0] for check in contract.get('checks') or []}
     details = {status: [] for status, _ in DETAILS}
@@ -406,7 +429,7 @@ def _summarize(contract, entries, *, table_material=False, retain_members=False)
     whole_missing = 0
     coverage_flags = []
     use_material_facts = table_material
-    labels = (contract.get('display') or {}).get('labels') if table_material else None
+    labels = (contract.get('display') or {}).get('labels') if table_material or blueprint_display else None
     check_ids = set(aspects)
     members = [] if retain_members else None
     member_details = {} if retain_members else None
@@ -437,6 +460,8 @@ def _summarize(contract, entries, *, table_material=False, retain_members=False)
         composition_gap = bool(gaps or composition)
         number = item.get('item_index', number - 1) + 1
         label = f'第 {number} 份'
+        if blueprint_display and (table_material or new_material or number - 1 in record_names):
+            label = batch_material_name(obj, record_names.get(number - 1, label))
         flags = []
         limits = []
         reference_limits = []
@@ -460,6 +485,7 @@ def _summarize(contract, entries, *, table_material=False, retain_members=False)
             rule_marker = (coverage.get('local_rule_snapshot') or {}).get('skill_rule_basis')
             skill_rules = rule_marker in ('author_check_quote/v1', 'author_check_quote/v2')
             names = {key: index for index, key in enumerate(coverage['object_ids'], 1)}
+            targets = coverage_objects(report) if blueprint_display else {}
             reference_notes = gap_notes((report.get('preparation_coverage') or {}).get('reference_lookups') or [])
             for position, found in enumerate(report['items']):
                 key = found['check_id']
@@ -478,9 +504,13 @@ def _summarize(contract, entries, *, table_material=False, retain_members=False)
                 section = status if status in details else REFERENCE_REVIEW[0] if notes else None
                 if section:
                     name = _readable(object_label(found['object_name'], names[found['object_id']]))
+                    if blueprint_display:
+                        name = obj.get('group_key') or material_name(found, targets.get(found['object_id']),
+                                                                     table_rows=obj.get('row_indices', ()), fallback=label)
                     detail = _detail(found, number, name, aspect[0], status,
                         display_packet_refs=display_packet_refs, skill_rules=skill_rules,
-                        labels=(report.get('display') or {}).get('labels'), notes=notes)
+                        labels=labels or (report.get('display') or {}).get('labels'),
+                        notes=notes, report_member=label if blueprint_display else None)
                     details.setdefault(section, []).append(detail)
                     if member_details is not None:
                         member_details[number - 1, position] = detail
@@ -514,10 +544,17 @@ def _summarize(contract, entries, *, table_material=False, retain_members=False)
             flags = list(dict.fromkeys([*flags, 'manual', 'unfinished']))
         coverage_flags.append(tuple(flags))
         counts.update(flags)
-        verdict = '、'.join(OBJECT_LABELS[f] for f in flags)
+        words = OBJECT_LABELS
+        if blueprint_display:
+            mapped = status_labels(labels)
+            words = {**OBJECT_LABELS, **{key: mapped[code] for key, code in (
+                ('issue', 'issue'), ('manual', 'manual_required'), ('unfinished', 'not_checked'),
+                ('clear', 'no_concern'), ('out_of_scope', 'out_of_scope'))}}
+        verdict = '、'.join(words[f] for f in flags)
         if reference_limits and 'clear' in flags:
-            verdict = '已检查项中未见问题'
-        objects.append((label, verdict, '；'.join(dict.fromkeys(map(_readable, limits)))))
+            verdict = '已检查项中' + words['clear'] if blueprint_display else '已检查项中未见问题'
+        detail_text = presentation_text if blueprint_display else _readable
+        objects.append((label, verdict, '；'.join(dict.fromkeys(map(detail_text, limits)))))
         if members is not None:
             members.append((item, obj, child, report, scope_unknown))
     return Summary(objects, list(aspects.values()), details, counts, whole_missing, child_versions,
