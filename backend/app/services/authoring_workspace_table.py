@@ -159,12 +159,28 @@ def _parse(model, payload):
             code='workspace_action_input_invalid', fields=['.'.join(map(str, e['loc'])) for e in exc.errors()])) from exc
 
 
-def _validate_check_quotes(text, checks, replacement):
+def judgment_source_text(text, settings):
+    ids = set(settings.get('judgment_check_ids', ()))
+    quotes = dict.fromkeys(check['source_quote'] for check in settings.get('checks', ()) if check['check_id'] in ids)
+    return '\n\n'.join([text, *(quote for quote in quotes if quote not in text)])
+
+
+def _validate_check_quotes(text, checks, replacement, judgment_ids=()):
+    augmented = judgment_source_text(text, dict(checks=checks, judgment_check_ids=judgment_ids))
     replaced = locate_quote(text, replacement) if replacement else None
     if replaced and replaced.status != 'unique':
         raise AuthoringFormError('workspace_table_grouping_quote_invalid', 422)
     for check in checks:
-        for quote in [check['source_quote'], *check.get('supplemental_source_quotes', [])]:
+        quotes = [check['source_quote'], *check.get('supplemental_source_quotes', [])]
+        if check['check_id'] in judgment_ids:
+            quote = quotes.pop(0)
+            original = locate_quote(text, quote)
+            if (not quote.strip() or check['instruction'] != '\n'.join([quote, *quotes])
+                    or locate_quote(augmented, quote).status != 'unique'
+                    or (replaced and original.status == 'unique' and original.start_utf16 < replaced.end_utf16
+                        and replaced.start_utf16 < original.end_utf16)):
+                raise AuthoringFormError('workspace_judgment_rule_invalid', 422)
+        for quote in quotes:
             anchor = locate_quote(text, quote)
             if anchor.status != 'unique':
                 raise AuthoringFormError('workspace_check_quote_invalid', 422)
@@ -175,7 +191,7 @@ def _validate_check_quotes(text, checks, replacement):
                     f'「{check["label"]}」引用了要替换的行组规则。请在这一项的原句中只保留仍有效的原话，再确认。')))
 
 
-def _settings(form, args, previous):
+def _settings(form, args, previous, *, judgment_ids=()):
     text = form.authoring_entry.original_text
     checks, policy, labels = args['checks'], args['policy'], args['labels']
     ids = {check['check_id'] for check in checks}
@@ -187,7 +203,12 @@ def _settings(form, args, previous):
     conflicts = original in ('row', 'group') and original != policy['grouping']
     if not original or bool(replacement) != conflicts:
         raise AuthoringFormError('workspace_table_grouping_confirmation_required', 422)
-    _validate_check_quotes(text, checks, replacement)
+    judgment_ids = ids.intersection(judgment_ids)
+    binding = args.get('report_judgment')
+    if binding and binding['editor_id'] in ids and all(
+            check['check_id'] != binding['editor_id'] for check in previous):
+        judgment_ids.add(binding['editor_id'])
+    _validate_check_quotes(text, checks, replacement, judgment_ids)
     old = {check['source_quote']: check['check_id'] for check in previous}
     for check in checks:
         if check['source_quote'] in old and check['check_id'] != old[check['source_quote']]:
@@ -200,6 +221,7 @@ def _settings(form, args, previous):
             check.pop('supplemental_source_quotes', None)
     return dict(author_hash=digest(text), checks=checks, policy=policy, labels=labels,
                 original_grouping=original,
+                **({'judgment_check_ids': sorted(judgment_ids)} if judgment_ids else {}),
                 **({'replace_grouping_quote': replacement} if replacement else {}))
 
 
@@ -298,7 +320,8 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
         args = _parse(Requirements, payload)
         form = form.model_copy(update=dict(basis_file_ids=args['file_ids']))
         forms.validate_file_references(conn, form, user_id=user_id, is_admin=is_admin)
-        settings = _settings(form, args, (settings or {}).get('checks', []))
+        prior = settings or draft.get('prior') or {}
+        settings = _settings(form, args, prior.get('checks', []), judgment_ids=prior.get('judgment_check_ids', ()))
         draft.update(settings=settings, form=_form(form, settings).model_dump())
         if binding := args.get('report_judgment'):
             from app.services.report_blueprint_workspace import bind_judgment
@@ -416,7 +439,8 @@ def _freeze(conn, ws, form, material, draft, *, user_id):
             or settings['author_hash'] != digest(form.authoring_entry.original_text)):
         raise AuthoringFormError('workspace_requirements_unconfirmed', 409)
     if replacement := settings.get('replace_grouping_quote'):
-        _validate_check_quotes(form.authoring_entry.original_text, settings['checks'], replacement)
+        _validate_check_quotes(form.authoring_entry.original_text, settings['checks'], replacement,
+                               settings.get('judgment_check_ids', ()))
     _, receipt, _, _ = _selection(conn, ws, material, user_id)
     if receipt['policy_hash'] != digest(settings['policy']):
         raise AuthoringFormError('workspace_material_mapping_changed', 409)
@@ -482,18 +506,19 @@ def matches_preview_source(version, author_text):
 
 
 def effective_author_text(author_text, settings):
+    text = judgment_source_text(author_text, settings)
     if replacement := settings.get('replace_grouping_quote'):
-        return author_text.replace(replacement, _grouping_text(settings['policy']), 1)
+        return text.replace(replacement, _grouping_text(settings['policy']), 1)
     if settings.get('original_grouping') == 'unspecified':
-        return author_text + '\n\n' + _grouping_text(settings['policy'])
-    return author_text
+        return text + '\n\n' + _grouping_text(settings['policy'])
+    return text
 
 
 def effective_checks(checks, settings, author_text):
     replacement = settings.get('replace_grouping_quote')
     if not replacement:
         return checks
-    _validate_check_quotes(author_text, checks, replacement)
+    _validate_check_quotes(author_text, checks, replacement, settings.get('judgment_check_ids', ()))
     grouping = _grouping_text(settings['policy'])
     return [dict(check, instruction=check['instruction'].replace(replacement, grouping)) for check in checks]
 

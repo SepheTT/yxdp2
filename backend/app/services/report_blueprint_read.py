@@ -9,8 +9,9 @@ from fastapi import HTTPException
 from app.core.database import fetch_one, loads_json
 from app.schemas.author_shape import _digest
 from app.schemas.report_blueprint import SourceTable, from_version
-from app.services.report_blueprint_service import LABELS, _source_label, ledger_judgments, render, status
-from app.services.result_display import object_label
+from app.services.report_blueprint_service import (
+    _source_label, coverage_objects, ledger_judgments, material_name, presentation_text, render, status, status_labels,
+)
 
 
 def _table_rows(conn, run_id, parts, *, user_id, role):
@@ -109,7 +110,7 @@ def _structured_rows(conn, run_id, parts, *, user_id, with_identity=False):
     return tables
 
 
-def _safe_prose(report, prose, *, restricted_context=False):
+def _safe_prose(report, prose, *, names=None, restricted_context=False):
     from app.services.author_result_service import materials
 
     if not prose:
@@ -125,13 +126,16 @@ def _safe_prose(report, prose, *, restricted_context=False):
         for ref_id in check['refs']:
             by_source[digests[ref_id]].append(key)
     items = {(item.get('object_id'), item.get('check_id')): item for item in report.get('items', [])}
-    labels = {**LABELS, **((report.get('display') or {}).get('labels') or {})}
+    labels = status_labels((report.get('display') or {}).get('labels'))
+    if names is None:
+        objects = coverage_objects(report)
+        names = {key[0]: material_name(item, objects.get(key[0])) for key, item in items.items()}
     multiple_objects = len({key[0] for key in items}) > 1
     records = {}
     for key, item in items.items():
         label = item.get('check_label') or item.get('check_id') or '检查项'
         if multiple_objects:
-            label = object_label(item.get('object_label') or item.get('object_name')) + ' · ' + label
+            label = names[key[0]] + ' · ' + label
         code = status(item)
         records[key] = code, f'{label}：{labels[code]}'
     result = {}
@@ -142,7 +146,8 @@ def _safe_prose(report, prose, *, restricted_context=False):
                 sentences.append(dict(text='这句话的出处无法读取，待核对。', note='出处待核对', refs=[]))
                 continue
             view = {key: sentence.get(key) for key in ('text', 'note')}
-            view['refs'] = [available[ref] for ref in sentence['refs']]
+            view['text'] = presentation_text(view['text'])
+            view['refs'] = list(dict.fromkeys(available[ref] for ref in sentence['refs'] if available[ref]))
             judgments = sentence.get('judgments')
             cited_keys = [key for ref in sentence['refs'] for key in by_source[ref]]
             claims = None if judgments is None else [
@@ -184,5 +189,12 @@ def render_for_run(conn, run, report, *, user_id, role, blueprint=None, prose=No
         table = _table_rows(conn, run['run_id'], table_parts, user_id=user_id, role=role)
         if table:
             sources['table', None] = table
-    return render(blueprint, report, sources=sources,
-                  prose=_safe_prose(report, prose, restricted_context=restricted_context))
+    from app.services.patient_record_report_presentation import record_identity
+
+    objects = coverage_objects(report)
+    binding = fetch_one(conn, 'SELECT version_id FROM encounter_run_bindings WHERE run_id=%s', (run['run_id'],))
+    fallback = record_identity(conn, binding['version_id'])['label'] if binding else '资料'
+    names = {item.get('object_id'): material_name(item, objects.get(item.get('object_id')), fallback=fallback)
+             for item in report.get('items') or []}
+    return render(blueprint, report, sources=sources, names=names,
+                  prose=_safe_prose(report, prose, names=names, restricted_context=restricted_context))

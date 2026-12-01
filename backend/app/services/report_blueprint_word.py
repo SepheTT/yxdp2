@@ -302,14 +302,12 @@ def render_word(view, *, template=None, skill_name='', generated_date='', batch_
                 for cell, value in zip(table.add_row().cells, row):
                     cell.text = _word_text(value)
         for sentence in block.get('sentences', []):
-            text = sentence['text']
+            text = sentence['text'] or ''
             if sentence.get('note'):
                 text += '（' + sentence['note'] + '）'
-            if checks := sentence.get('checks'):
-                text += '\n台账判定：' + '、'.join(checks)
-            if sentence['refs']:
-                text += ' · ' + ' · '.join(sentence['refs'])
-            document.add_paragraph(_word_text(text), style=body)
+            paragraphs = [text, '、'.join(sentence.get('checks') or []), ' · '.join(sentence['refs'])]
+            for paragraph in filter(None, paragraphs):
+                document.add_paragraph(_word_text(paragraph), style=body)
         if block.get('note'):
             document.add_paragraph(_word_text(block['note']), style=body)
     result = BytesIO()

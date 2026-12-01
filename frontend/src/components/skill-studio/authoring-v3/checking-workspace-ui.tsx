@@ -10,13 +10,13 @@ import {
   type BridgeManualMaterialItem, type BridgeManualTargetScope, type BridgePreview, type SavedVersionPreviewDetail,
   type WorkspaceTarget,
 } from "@/lib/api";
-import { lightSignature, type CoreAnswer, type MethodReference, type ReferencePackage } from "@/lib/authoring-light";
+import { blankBasis, lightSignature, type CoreAnswer, type MethodReference, type ReferencePackage } from "@/lib/authoring-light";
 import { BridgeGeneratePanel } from "./BridgeGeneratePanel";
 import { bridgeError, bridgeMissing, bridgeRetainScopeReceipts, focusBridgeSection } from "./bridge-model";
 import { LightCoreEditor } from "./LightCoreEditor";
 import { WorkspaceRecordPicker } from "./WorkspaceRecordPicker";
 import type { WorkspaceComparisonProps } from "./WorkspaceComparison";
-import type { JudgmentBinding } from "./report-blueprint-ui";
+import type { JudgmentBinding, JudgmentDraft } from "./report-blueprint-ui";
 import type { WorkspaceConfigurationProps, WorkspaceUi } from "./workspace-ui";
 import { CalculationConfiguration, calculationQuoteLabels, type CalculationOptions, type CalculationQuote } from "./checking-calculation-ui";
 import { lightAuthoringStyles } from "./light-authoring-styles";
@@ -130,6 +130,7 @@ function Configuration({ draft, disabled, setShape, action, renderReport }: Work
   const questions = groups.flatMap(group => group.questions);
   const scopeFields = questions.filter(q => q.confirmed).map(q => q.answer.key);
   const aspects = questions.find(q => q.answer.key === "C1")?.answer;
+  const standards = questions.find(q => q.answer.key === "C3")?.answer;
   const labels = questions.find(q => q.answer.key === "C10")?.answer;
   const records = questions.find(q => q.answer.key === "C4")?.answer;
   const packageWarnings = options?.sources.find(source => source.id === choice?.target.source_id)?.reference_package_warnings;
@@ -176,14 +177,15 @@ function Configuration({ draft, disabled, setShape, action, renderReport }: Work
     }
   }
 
-  function addJudgment(outline: JudgmentBinding["outline"], part_id: string) {
-    if (aspects?.key !== "C1") return;
+  function addJudgment(outline: JudgmentBinding["outline"], part_id: string, { title, rule }: JudgmentDraft) {
+    if (aspects?.key !== "C1" || standards?.key !== "C3") return;
     const editor_id = crypto.randomUUID();
     const part = draft.workspace?.report_blueprint?.[outline].parts.find(item => item.id === part_id);
     setJudgment({ outline, part_id, editor_id, previousColumns: part?.kind === "ledger" ? part.judgment_columns.length : 0 });
-    changeQuestion({ ...aspects, aspects: [...aspects.aspects, { id: editor_id, label: "" }] });
-    goToQuestion("C1");
-    requestAnimationFrame(() => document.getElementById("aspect-" + editor_id)?.focus());
+    changeQuestion({ ...aspects, aspects: [...aspects.aspects, { id: editor_id, label: title }] }, false);
+    changeQuestion({ ...standards, standards: [...standards.standards, { ...blankBasis(editor_id), mode: "own", method: rule }] }, false);
+    goToQuestion("C3");
+    requestAnimationFrame(() => document.getElementById("basis-method-" + editor_id)?.focus());
   }
 
   async function save() {
@@ -210,7 +212,7 @@ function Configuration({ draft, disabled, setShape, action, renderReport }: Work
     {saved.revision_text && <details><summary>修订后的工作说明</summary><p className="whitespace-pre-wrap">{saved.revision_text}</p></details>}
     <fieldset disabled={disabled} className="bl-stack">
       {!!saved.output_sample_count && <p className="text-sm">已保留 {saved.output_sample_count} 份结果示例。</p>}
-      {judgment && <p role="status">请填写新增检查项的名称和判断标准，再保存核对要求。</p>}
+      {judgment && <p role="status">请核对新增检查项和判断标准，再保存核对要求。</p>}
       {groups.map((group, index) => <details key={group.title} className="bl-card p-4" open={index === 0 || undefined}>
         <summary className="cursor-pointer font-semibold">{group.title}</summary>
         {group.questions.map(q => <section key={q.answer.key} id={`workspace-question-${q.answer.key}`} className="mt-4 space-y-2">
@@ -294,7 +296,7 @@ function Configuration({ draft, disabled, setShape, action, renderReport }: Work
       }} />}
     {saved.material_notice && <p role="status">{saved.material_notice}</p>}
     {error && (!options || !choice || error.action === "save_requirements") && <p role="alert" className="text-danger-fg">{error.message}</p>}
-    {renderReport?.({ addCheck: judgment ? undefined : addJudgment })}
+    {renderReport?.({ addCheck: !judgment && aspects?.key === "C1" && standards?.key === "C3" ? addJudgment : undefined })}
     {saved.calculation && <CalculationConfiguration options={saved.calculation}
       aspects={aspects?.key === 'C1' ? aspects.aspects : []}
       labels={labels?.key === 'C10' ? labels.labels : []} disabled={disabled}

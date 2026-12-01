@@ -2,14 +2,19 @@
 from __future__ import annotations
 
 import json
+import re
 
 from app.schemas.report_blueprint import Count, FixedText, Ledger, Prose, SourceTable, blueprint_hash
 from app.services.result_display import DEFAULT_SHOWN, STATUS_LABELS, item_status, object_label, reader_text
 
-LABELS = {**STATUS_LABELS, 'issue': '问题', 'manual_required': '待核对', 'not_checked': '没检查'}
+LABELS = STATUS_LABELS
 COLUMNS = dict(object='对象', check='检查项', status='结果', conclusion='结论', reason='原因', recommendation='建议', basis='出处')
 SOURCE_GAP = '原始资料的行列无法核对，请打开原材料人工核对。'
-PROSE_GAP = '文字段落未生成，请核对原始检查结果。'
+PROSE_GAP = '本节未生成。'
+
+
+def status_labels(labels=None, overrides=None):
+    return {**LABELS, **(labels or {}), **(overrides or {})}
 
 
 def status(item):
@@ -36,9 +41,9 @@ def ledger_judgments(records, claims, *, cited_keys=()):
         conflict |= claimed != records[key][0]
     verified_keys = cited_keys if mismatched_source else declared_keys or cited_keys
     checks = [records[key][1] for key in dict.fromkeys(verified_keys)]
-    warning = ('段落判定与出处不一致，以台账为准' if mismatched_source else
-               '段落判定与台账不一致，以台账为准' if conflict else
-               '段落判定未经核对，以台账为准' if unverified else None)
+    warning = ('段落判定与出处不一致，以检查结果为准' if mismatched_source else
+               '段落判定与检查结果不一致，以检查结果为准' if conflict else
+               '段落判定未经核对，以检查结果为准' if unverified else None)
     return checks, warning
 
 
@@ -52,24 +57,107 @@ def _text(value):
     return reader_text(str(value)) if value is not None else ''
 
 
-def _references(item):
-    from app.services.author_result_service import _basis_source
-    return [_basis_source(basis) for basis in item.get('basis') or []]
+_FORMAT_TOKEN = re.compile(r'(?<![A-Za-z0-9_])(?:CSV|TSV|XLSX?)(?![A-Za-z0-9_])', re.IGNORECASE)
+_RAW_FIELD = re.compile(r'^\s*(?:[-*•]\s*)?[^:：\n。！？；]{1,48}[:：]\s*\S.*$')
+_SYSTEM_COPY = re.compile(r'台账判定见下[。．]?|台账判定[：:]|自由建议会标为待核对[。．]?|分析未生成[，,]可重新生成[。．]?')
+_CODE_LABEL = re.compile(r'(?:编码|代码|标识|编号|型号|代号)\s*[:：]?\s*$')
+_EVIDENCE_LABEL = re.compile(r'(?:证据|出处|依据)(?:编号|标识|代码)?\s*[:：]?\s*$')
 
 
-def _source_label(source):
-    row = source.get('row')
-    parts = [source.get('label') or source.get('document_name') or source.get('source_name'),
-             f"第 {source['page_no']} 页" if source.get('page_no') else '',
-             f'原表第 {row} 行' if type(row) is int and row > 0 else '',
-             source.get('quote')]
+def _reader_refs(value, labels):
+    from app.services.check_items_batch_report import EVIDENCE_RANGE, EVIDENCE_REF
+
+    def replace(match, fallback):
+        prefix = match.string[:match.start()]
+        if _CODE_LABEL.search(prefix) and not _EVIDENCE_LABEL.search(prefix):
+            return match[0]
+        return labels.get(match[0], fallback)
+
+    value = EVIDENCE_RANGE.sub(lambda match: replace(match, '多条材料'), value)
+    return EVIDENCE_REF.sub(lambda match: replace(match, '其他材料'), value)
+
+
+def _source_label(source, *, include_quote=True):
+    location = source.get('location') or {}
+    locator = source.get('locator') or {}
+    row = source.get('row') or source.get('row_no') or location.get('row')
+    page = source.get('page_no') or locator.get('page_no')
+    column = source.get('column_name') or location.get('column_name')
+    lookup = source.get('reference_lookup') or {}
+    name = (source.get('label') or lookup.get('title') or source.get('document_name')
+            or source.get('source_name') or source.get('rule_name') or location.get('sheet'))
+    if not name:
+        name = {'local_rule_original': '判断标准', 'object_original': '原表' if row else '本条原文'}.get(source.get('role'))
+    name = _FORMAT_TOKEN.sub('原表', str(name or ''))
+    quote = ''
+    if include_quote:
+        lines = str(source.get('quote') or '').splitlines()
+        quote = ' '.join(line.strip() for line in lines if not _RAW_FIELD.fullmatch(line))
+        quote = _SYSTEM_COPY.sub('', _reader_refs(quote, {})).strip()
+    parts = [name, lookup.get('section'), f'第 {page} 页' if page else '',
+             f'第 {row} 行' if type(row) is int and row > 0 else '', column, quote]
     return ' · '.join(str(value) for value in parts if value)
 
 
-def _ledger(part, report, items):
+def source_labels(item, *, include_quote=True):
+    return list(dict.fromkeys(filter(None, (_source_label(source, include_quote=include_quote)
+                                           for source in item.get('basis') or []))))
+
+
+def presentation_text(value, item=None, *, verdict=None):
+    value = _SYSTEM_COPY.sub('', reader_text(value))
+    refs = {}
+    for source in (item or {}).get('basis') or []:
+        if source.get('wire_ref') and (label := _source_label(source, include_quote=False)):
+            refs.setdefault(source['wire_ref'], [])
+            if label not in refs[source['wire_ref']]:
+                refs[source['wire_ref']].append(label)
+    value = _reader_refs(value, {key: '、'.join(labels) for key, labels in refs.items()})
+    value = _FORMAT_TOKEN.sub('原表', value)
+    # Packet excerpts can contain formatted key/value lists. Show the source
+    # and position for these rather than repeating the internal representation.
+    value = '\n'.join(line for line in value.splitlines()
+                       if not (line.lstrip().startswith(('- ', '* ', '• ')) and _RAW_FIELD.fullmatch(line)))
+    if verdict:
+        value = re.sub(r'^【(?:有问题|问题提示|问题|待核对|待人工|需人工核对|需人工|未见可疑|未见问题|没查成|未完成)】',
+                       lambda _: f'【{verdict}】', value, count=1)
+    return value.strip()
+
+
+def coverage_objects(report):
+    coverage = report.get('coverage_snapshot') or {}
+    objects = (coverage.get('packet_v2') or {}).get('objects') or coverage.get('objects') or []
+    return {obj['object_id']: obj for obj in objects}
+
+
+def material_name(item, target=None, *, table_rows=(), fallback='资料'):
+    target = target or {}
+    identity = item.get('object_id')
+    for value in (target.get('name'), item.get('object_label'), item.get('object_name')):
+        if value and value != identity and not re.fullmatch(r'对象\s*[0-9]+', str(value)):
+            name = object_label(value)
+            if name != '对象 1':
+                return name
+    rows = list(dict.fromkeys(row for row in [
+        *(source.get('row_no') for source in target.get('sources') or []),
+        *table_rows,
+        *(source.get('row') or (source.get('location') or {}).get('row')
+          for source in item.get('basis') or [] if source.get('role') == 'object_original'),
+    ] if type(row) is int and row > 0))
+    return '第 ' + '、'.join(map(str, rows)) + ' 行' if rows else fallback
+
+
+def batch_material_name(frozen, fallback):
+    group = frozen.get('group_key')
+    if group:
+        return str(group)
+    return material_name({}, table_rows=frozen.get('row_indices', ()), fallback=fallback)
+
+
+def _ledger(part, report, items, names):
     display = report.get('display') or {}
     visible = part.statuses or display.get('shown') or DEFAULT_SHOWN
-    labels = {**LABELS, **(display.get('labels') or {}), **part.labels}
+    labels = status_labels(display.get('labels'), part.labels)
     judgments = {(item.get('object_id'), item.get('check_id')): status(item) for item in items}
     rows = []
     for item in _selected(part, items):
@@ -77,14 +165,14 @@ def _ledger(part, report, items):
         if code not in visible:
             continue
         withheld = item.get('adoption_status') in ('rejected', 'not_adopted')
-        values = dict(object=object_label(item.get('object_label') or item.get('object_name')),
+        values = dict(object=names[item.get('object_id')],
                       check=item.get('check_label') or '检查项', status=labels[code],
-                      conclusion='' if withheld else item.get('conclusion'),
-                      reason='本项没有可发布的结果。' if withheld else item.get('reason'),
-                      recommendation='' if withheld else item.get('recommendation'))
-        refs = [] if withheld else _references(item)
-        row = [_text(values.get(column)) if column != 'basis' else
-               '\n'.join(filter(None, map(_source_label, refs))) for column in part.columns]
+                      conclusion=labels[code],
+                      reason='本项没有可发布的结果。' if withheld else
+                      presentation_text(item.get('reason'), item, verdict=labels[code]),
+                      recommendation='' if withheld else presentation_text(item.get('recommendation'), item),
+                      basis='' if withheld else '\n'.join(source_labels(item)))
+        row = [_text(values.get(column)) for column in part.columns]
         row.extend(labels[judgments.get((item.get('object_id'), column.key), 'not_checked')]
                    for column in part.judgment_columns)
         rows.append(row)
@@ -94,7 +182,7 @@ def _ledger(part, report, items):
 
 def _count(part, report, items):
     selected = _selected(part, items)
-    labels = {**LABELS, **((report.get('display') or {}).get('labels') or {}), **part.labels}
+    labels = status_labels((report.get('display') or {}).get('labels'), part.labels)
     return dict(columns=['结果', '项数'], rows=[
         [labels[code], sum(status(item) == code for item in selected)]
         for code in (part.statuses or list(LABELS))
@@ -121,15 +209,18 @@ def prose_basis(part):
     return _digest(part.requirement)
 
 
-def render(blueprint, report, *, sources=None, prose=None):
+def render(blueprint, report, *, sources=None, prose=None, names=None):
     items = report.get('items') or []
+    if names is None:
+        objects = coverage_objects(report)
+        names = {item.get('object_id'): material_name(item, objects.get(item.get('object_id'))) for item in items}
     blocks = []
     for part in blueprint.single.parts:
         block = dict(id=part.id, title=part.title, kind=part.kind)
         if isinstance(part, FixedText):
             block['text'] = part.text
         elif isinstance(part, Ledger):
-            block.update(_ledger(part, report, items))
+            block.update(_ledger(part, report, items, names))
         elif isinstance(part, Count):
             block.update(_count(part, report, items))
         elif isinstance(part, SourceTable):
@@ -178,7 +269,7 @@ def generate_prose(blueprint, report, *, call_model):
     request = dict(parts=[dict(id=part.id, requirement=part.requirement) for part in parts], material=material)
     messages = [
         dict(role='system', content='仅用已给检查结果及出处撰写说明。text 只写叙述、原因或建议。'
-             '逐项判定由系统从台账显示，不能写进 text。只交 JSON 对象，键为段落编号，'
+             'text 不重复 judgments 中的逐项结论。只交 JSON 对象，键为段落编号，'
              '值为句子列表，每句为 {text, refs, judgments}。refs 仅填材料中给出的出处编号。'
              'judgments 列出本句涉及的已有判定，每项填 checks 中的 {object_id, check_id, status}，'
              '与判定无关则填空列表。'),

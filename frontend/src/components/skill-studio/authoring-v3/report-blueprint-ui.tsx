@@ -10,8 +10,8 @@ import type { BatchReportPreview, ReportBlueprint, ReportBlueprintView as Report
 import { moveOrderedItem, OrderedItemActions } from "./ordered-items";
 
 const statuses: Record<ReportStatus, string> = {
-  issue: "问题", manual_required: "待核对", not_checked: "没检查",
-  no_concern: "未见问题", not_applicable: "不适用", out_of_scope: "范围外",
+  issue: "有问题", manual_required: "需人工", not_checked: "没查成",
+  no_concern: "未见可疑", not_applicable: "不适用", out_of_scope: "范围外",
 };
 const columns: Record<ReportColumn, string> = {
   object: "对象", check: "检查项", status: "结果", conclusion: "结论", reason: "原因", recommendation: "建议", basis: "出处",
@@ -50,8 +50,10 @@ function toggle<T>(items: T[], value: T, checked: boolean) {
 
 export type JudgmentBinding = { outline: ReportOutlineKey; part_id: string; editor_id: string };
 
+export type JudgmentDraft = { title: string; rule: string };
+
 export type ReportEditorOptions = {
-  addCheck?: (outline: ReportOutlineKey, partId: string) => void;
+  addCheck?: (outline: ReportOutlineKey, partId: string, judgment: JudgmentDraft) => void;
   tableColumns?: ReportChoice[];
 };
 
@@ -68,6 +70,7 @@ export function ReportBlueprintEditor({ workspace, disabled, save, upload, optio
   const [outline, setOutline] = useState<ReportOutlineKey>(workspace.report_single_capable === false ? "batch" : "single");
   const [kind, setKind] = useState<ReportPart["kind"]>("text");
   const [expanded, setExpanded] = useState<string>();
+  const [judgment, setJudgment] = useState<(JudgmentDraft & { outline: ReportOutlineKey; partId: string })>();
   const [batchPreview, setBatchPreview] = useState<BatchReportPreview>();
   const [previewError, setPreviewError] = useState("");
   const [generating, setGenerating] = useState(false);
@@ -220,8 +223,19 @@ export function ReportBlueprintEditor({ workspace, disabled, save, upload, optio
                   <option key={check.key} value={check.key}>{check.title}</option>)}
               </select>}
               {options?.addCheck && <Button type="button" variant="outline" disabled={disabled || changed}
-                onClick={() => options.addCheck?.(outline, part.id)}>新增判断列</Button>}
+                onClick={() => setJudgment({ outline, partId: part.id, title: "", rule: "" })}>新增判断列</Button>}
             </div>
+            {options?.addCheck && judgment?.outline === outline && judgment.partId === part.id && <fieldset className="space-y-2" disabled={disabled || changed}>
+              <label className="block">判断列名称<Input autoFocus maxLength={80} value={judgment.title}
+                onChange={event => setJudgment({ ...judgment, title: event.target.value })} /></label>
+              <label className="block">怎么判<Textarea value={judgment.rule} maxLength={2000} rows={2}
+                onChange={event => setJudgment({ ...judgment, rule: event.target.value })} /></label>
+              <Button type="button" variant="outline" disabled={!judgment.title.trim() || !judgment.rule.trim()} onClick={() => {
+                options.addCheck?.(outline, part.id, { title: judgment.title.trim(), rule: judgment.rule.trim() });
+                setJudgment(undefined);
+              }}>加入检查项</Button>
+              <Button type="button" variant="ghost" onClick={() => setJudgment(undefined)}>取消</Button>
+            </fieldset>}
           </>}
         </div>}
       </li>)}

@@ -582,7 +582,7 @@ class BatchSummaryPG(unittest.TestCase):
                 word, workbook = [client.get(path) for path in paths]
                 self.assertEqual((word.status_code, workbook.status_code), (200, 200))
                 self.assertIn('建议复核原始资料'.encode(), unzip(word.content)['word/document.xml'])
-                self.assertIn('完整检查台账', load_workbook(BytesIO(workbook.content)).sheetnames)
+                self.assertIn('完整检查明细', load_workbook(BytesIO(workbook.content)).sheetnames)
             self.assertEqual(model.call_count, 2)
             with self.client(self.other) as reader:
                 self.assertEqual(reader.post(base).status_code, 403)

@@ -28,6 +28,7 @@ const base = () => ({
     current: null, review_target: null, review_eligible: false, views: {}, feedback: {} },
 });
 let saved: any;
+let beforeInspect: (() => Promise<void>) | undefined;
 let suggestion: any;
 let revisionComplete: boolean | undefined;
 let materialComplete: boolean | undefined;
@@ -184,6 +185,7 @@ mock("@/lib/api", {
     }
     if (saved.workspace.adapter_key === "table-checking" && request.action === "inspect_material") {
       requests.push(request);
+      await beforeInspect?.();
       const mapping = {header_rows: [1], data_start_row: 2, column_mapping: {}, mapping_version: "user-table-coordinates/v1"};
       if (request.payload.file_id === "new-book") {
         const sheet = request.payload.sheet || "封面";
@@ -192,6 +194,11 @@ mock("@/lib/api", {
       }
       return { draft: saved, result: { file_name: "合成表.csv", sheets: ["表1"], fields: {}, mapping: { ...mapping, sheet: "表1" },
         columns: [{ column: "A", label: "编号" }, { column: "B", label: "数量" }, { column: "C", label: "单位" }] } };
+    }
+    if (saved.workspace.adapter_key === "table-checking" && request.action === "organize_checks") {
+      requests.push(request);
+      const text = "逐行核对数量。";
+      return { draft: saved, result: { checks: [{ check_id: "quantity", label: "数量", instruction: text, source_quote: text }] } };
     }
     if (saved.workspace.adapter_key === "table-checking" && request.action === "save_requirements") {
       requests.push(request);
@@ -446,7 +453,7 @@ afterEach(() => { cleanup(); saved = undefined; suggestion = undefined; revision
   materialComplete = undefined; interruptRevision = false; selectedMaterial = material; resultViews = {};
   packetResults = {}; interruptRepeat = undefined; documentStatus = "running"; workspaceResult = undefined; libraryPickerFilters = undefined;
   rejectMaterial = undefined;
-  beforeIdentify = undefined; unsupportedQuestion = undefined; authoringReads.length = 0;
+  beforeIdentify = undefined; beforeInspect = undefined; unsupportedQuestion = undefined; authoringReads.length = 0;
   requests.length = 0; previewReads.length = 0; });
 
 test("first creation keeps an in-flight identification after the URL changes and loads a different draft", async () => {
@@ -1397,7 +1404,25 @@ test("走查 P1-3：资料库表格和勾选的列直接用于试跑，缺列时
 });
 
 
-test("报告大纲可增删、改名和排序，并从结果表打开现有检查项编辑器", async () => {
+test("读取表头时第一次点整理直接发请求，表头回来后可继续编辑", async () => {
+  const text = "逐行核对数量。";
+  saved = {...base(), form: {...base().form, processing: "table", authoring_entry: {original_text: text}},
+    workspace: {...base().workspace, adapter_key: "table-checking", materials: {}, adapter_view: {
+      file_ids: [], requirements_confirmed: false, checks: []}}};
+  let finishInspect!: () => void;
+  beforeInspect = () => new Promise<void>(resolve => { finishInspect = resolve; });
+  render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.click(button("从资料库选择表格"));
+  fireEvent.click(button("选试跑文件"));
+  await waitFor(() => assert.equal(requests.filter(request => request.action === "inspect_material").length, 1));
+  await React.act(async () => { (button("整理检查项") as HTMLButtonElement).click(); });
+  assert.equal(requests.filter(request => request.action === "organize_checks").length, 1);
+  await React.act(async () => { finishInspect(); });
+  await screen.findByText(/表头：编号、数量、单位/);
+  assert.equal((screen.getByLabelText("对应的原句") as HTMLTextAreaElement).value, text);
+});
+
+test("报告大纲可增删、改名和排序，并从结果表把判断标准交给检查项编辑器", async () => {
   const text = "逐行核对数量。";
   saved = {...base(), form: {...base().form, processing: "table", authoring_entry: {original_text: text}},
     workspace: {...base().workspace, adapter_key: "table-checking", materials: {}, adapter_view: {
@@ -1417,10 +1442,34 @@ test("报告大纲可增删、改名和排序，并从结果表打开现有检�
     .map((part: {title: string}) => part.title), ["自定义文字", "检查结果"]));
   fireEvent.click(button("设置 检查结果"));
   fireEvent.click(button("新增判断列"));
-  assert.ok(screen.getByLabelText("怎么判（对应的原句）"));
+  fireEvent.change(screen.getByLabelText("判断列名称"), {target: {value: "数量是否为空"}});
+  fireEvent.change(screen.getByLabelText("怎么判"), {target: {value: "数量有值即符合要求。"}});
+  fireEvent.click(button("加入检查项"));
+  assert.equal((screen.getByLabelText("判断标准") as HTMLTextAreaElement).value, "数量有值即符合要求。");
   fireEvent.click(button("移除 自定义文字"));
   assert.equal((screen.getByLabelText("第 1 块标题") as HTMLInputElement).value, "检查结果");
   assert.equal(screen.queryByLabelText("第 2 块标题"), null);
+});
+
+test("记录检查的新增判断列会打开现有编辑器并带入作者的标准", async () => {
+  saved = {...base(), workspace: {...base().workspace, adapter_key: "record-checking", report_blueprint: {
+    schema_version: "report_blueprint/v1", single: {parts: [{id: "findings", kind: "ledger",
+      title: "检查结果", check_ids: [], statuses: [], columns: ["check"], labels: {}, judgment_columns: []}]},
+    batch: {parts: []},
+  }, adapter_view: {groups: [
+    {title: "查什么", questions: [{prompt: "检查项", confirmed: true, errors: [], answer: {key: "C1", aspects: []}}]},
+    {title: "怎么查", questions: [{prompt: "判断标准", confirmed: true, errors: [], answer: {key: "C3", standards: []}}]},
+  ]}}};
+  render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.click(button("设置 检查结果"));
+  fireEvent.click(button("新增判断列"));
+  fireEvent.change(screen.getByLabelText("判断列名称"), {target: {value: "记录是否完整"}});
+  fireEvent.change(screen.getByLabelText("怎么判"), {target: {value: "记录有日期即符合要求。"}});
+  fireEvent.click(button("加入检查项"));
+  const standard = screen.getByLabelText(/写下主要判断标准/) as HTMLTextAreaElement;
+  assert.equal(standard.value, "记录有日期即符合要求。");
+  assert.equal(standard.closest("details")?.open, true);
+  assert.equal((within(document.getElementById("workspace-question-C3")).getByRole("checkbox") as HTMLInputElement).checked, false);
 });
 
 test("换表和工作表会清除消失的列，随后可按新表头确认", async () => {

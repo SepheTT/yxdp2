@@ -247,7 +247,7 @@ def get_report(conn, run_id, *, user_id, role):
         marker = (loads_json(row.get('inputs_json'), {}) or {}).get('_batch_check') or {}
         if not preparation_ready(marker):
             return _view(row, None, user_id=user_id, role=role)
-    check_access(conn, row, profile, user_id=user_id, role=role)
+    check_access(conn, row, profile, user_id=user_id, role=role, describe_record_denial=True)
     # GET is the only recovery owner; no retry cron, no second paid attempt without a click.
     execute(conn, """UPDATE batch_reports SET status='failed',failure_code='interrupted',reason='生成中断',ended_at=%s
         WHERE parent_run_id=%s AND status IN ('pending','running') AND started_at::timestamptz < NOW() - INTERVAL '30 minutes'""",
@@ -387,7 +387,7 @@ def _finish_blueprint_report(parent, claimed, terminal_stamp, owner, schema, pro
         options = dict(user_id=owner.user_id, role=owner.role, snapshot_hash=digest, batch_package=True)
         docx = register_export(conn, run_id, document, filename='汇总报告.docx', mime_type=DOCX_MIME, **options)
         xlsx = register_export(conn, run_id, data, **options)
-        note = analysis.MISSING_ANALYSIS if (prose or {}).get('note') == analysis.MISSING_ANALYSIS else None
+        note = '分析未生成' if (prose or {}).get('note') == analysis.MISSING_ANALYSIS else None
         execute(conn, """UPDATE batch_reports SET status='done',reason=%s,docx_path=%s,xlsx_path=%s,model_name=%s,
             row_count=%s,snapshot_hash=%s,duration_ms=%s,ended_at=%s WHERE parent_run_id=%s""",
             (note, docx.relative_to(root).as_posix(), xlsx.relative_to(root).as_posix(), model, len(snapshot.members), digest,
