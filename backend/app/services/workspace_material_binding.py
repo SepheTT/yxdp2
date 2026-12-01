@@ -420,18 +420,25 @@ def _result_readback(conn, run, *, user_id):
     return result, adapter.author_result_from_readback(result)
 
 
-def denied_list_runs(conn, *, user_id, role, department, archived):
+def denied_list_runs(conn, *, user_id, role, department, archived, run_ids=None):
     from app.core.database import fetch_all
+    from app.services.document_retrieval_projection_repository_service import reuse_verified_projection_artifacts
     from app.services.object_access_policy import build_object_read_where
 
+    if run_ids is not None and not run_ids:
+        return set()
     acl, params = build_object_read_where(user_id=user_id, role=role, department=department,
         table_alias='r', owner_column='user_id')
+    page_where = 'AND r.run_id=ANY(%s)' if run_ids is not None else ''
+    page_params = (run_ids,) if run_ids is not None else ()
     rows = fetch_all(conn, f"""SELECT r.run_id FROM general_runs r WHERE {acl}
+        {page_where}
         AND r.run_purpose='production_review' AND r.parent_run_id IS NULL AND r.external_run_id IS NULL
         AND (r.archived_at IS NOT NULL)=%s
         AND (NULLIF(r.skill_version_snapshot_json,'')::jsonb ? %s OR EXISTS (
           SELECT 1 FROM skill_versions v WHERE v.skill_id=r.skill_id AND v.skill_version_id=r.skill_version_id
           AND NULLIF(v.authoring_meta_json,'')::jsonb->'form_source'->'workspace_material' IS NOT NULL))""",
-        (*params, archived, KEY))
-    return {row['run_id'] for row in rows
-            if (run := saved_row(conn, row['run_id'])) and read_access(conn, run, user_id=user_id)}
+        (*params, *page_params, archived, KEY))
+    with reuse_verified_projection_artifacts():
+        return {row['run_id'] for row in rows
+                if (run := saved_row(conn, row['run_id'])) and read_access(conn, run, user_id=user_id)}

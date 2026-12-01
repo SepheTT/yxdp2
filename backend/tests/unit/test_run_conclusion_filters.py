@@ -5,6 +5,23 @@ from unittest.mock import patch
 
 
 class ConclusionFilters(TestCase):
+    def test_unscoped_choices_are_fixed_and_read_only_the_current_page(self):
+        from app.services import skill_run_router_service as runs
+
+        conn = object()
+        with patch('app.services.patient_record_run_access.bound_run_read_where', return_value=('FALSE', [])), \
+                patch('app.services.workspace_material_binding.denied_list_runs', return_value=set()) as denied, \
+                patch('app.services.saved_run_status.read_authorized_run_status_facts', return_value={}), \
+                patch.object(runs, 'fetch_one', return_value={'total': 0}), \
+                patch.object(runs, 'fetch_all', side_effect=[[], []]) as fetch_all:
+            result = runs.list_skill_runs(conn, user_id='u', role='admin', department=None, is_department_head=False)
+        self.assertEqual(result['conclusions'], [
+            'category:issue', 'category:manual', 'category:clear', 'category:incomplete', 'category:other',
+        ])
+        denied.assert_called_once_with(conn, user_id='u', role='admin', department=None, archived=False, run_ids=[])
+        self.assertEqual(fetch_all.call_count, 2)
+        self.assertTrue(all('visible_conclusions' not in call.args[1] for call in fetch_all.call_args_list))
+
     def test_saved_conclusions_map_to_a_few_categories_without_false_all_clear(self):
         from app.services.run_conclusion_filters import category_sql
         cases = {
