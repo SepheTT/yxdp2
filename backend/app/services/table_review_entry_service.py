@@ -54,8 +54,15 @@ def file_path_and_name(conn, file_id, user_id, is_admin, *, verify_content=False
     return path, str(row.get('original_name') or '')
 
 
+def _header_labels(value, header_rows, width):
+    leaves = [next((value(row, col) for row in reversed(header_rows) if value(row, col)), '')
+              for col in range(1, width + 1)]
+    return [' / '.join(dict.fromkeys(value(row, col) for row in header_rows if value(row, col)))
+            if leaf and leaves.count(leaf) > 1 else leaf for col, leaf in enumerate(leaves, 1)]
+
+
 def inspect_table(path, sheet=None, *, generic=True, confirmed_header_rows=None, source_bytes=None,
-                  confirmed_data_rows=(), confirmed_data_columns=(), allow_empty_sheet=False):
+                  confirmed_data_rows=(), confirmed_data_columns=(), additional_headers=(), allow_empty_sheet=False):
     """Inspect user columns; merged headers resolve from their source anchor."""
     # A creation-time projection must only access explicitly confirmed rows.
     if confirmed_header_rows is not None:
@@ -125,8 +132,13 @@ def inspect_table(path, sheet=None, *, generic=True, confirmed_header_rows=None,
                        for c in range(1, width + 1)]
             if not any(v['text'].strip() or v['formula'] for col in columns for v in col['levels']):
                 raise ValueError('empty_table')
+            if additional_headers:
+                labels = _header_labels(value, confirmed_header_rows, width)
+                for col, label in zip(columns, labels):
+                    if label in additional_headers and labels.count(label) == 1:
+                        col['report_field'] = label
             selected = [(c, col['column']) for c, col in enumerate(columns, 1)
-                        if not confirmed_data_columns or col['column'] in confirmed_data_columns]
+                        if not confirmed_data_columns or col['column'] in confirmed_data_columns or 'report_field' in col]
             return {'sheet': sheet, 'header_rows': list(confirmed_header_rows), 'columns': columns,
                     **({'rows': {r: {column: original(r, c) for c, column in selected}
                                   for r in confirmed_data_rows}} if confirmed_data_rows else {})}
@@ -148,10 +160,8 @@ def inspect_table(path, sheet=None, *, generic=True, confirmed_header_rows=None,
                                          for a in ws.merged_cells.ranges)
               and any(value(r+1,c) for c in range(1,width+1))):
             header_rows.append(r+1)
-        values = [next((value(row,c) for row in reversed(header_rows) if value(row,c)), '') for c in range(1,width+1)]
         # Duplicate leaf names use their parent path; unique leaves stay short.
-        values = [' / '.join(dict.fromkeys(value(row,c) for row in header_rows if value(row,c)))
-                  if v and values.count(v)>1 else v for c,v in enumerate(values,1)]
+        values = _header_labels(value, header_rows, width)
         fields={}
         mapping={}
         for c,v in enumerate(values,1):
@@ -207,7 +217,7 @@ def inspect_table(path, sheet=None, *, generic=True, confirmed_header_rows=None,
         if book: book.close()
 
 
-def frozen_source_table(conn, marker, frozen, *, user_id, is_admin):
+def frozen_source_table(conn, marker, frozen, *, user_id, is_admin, additional_headers=()):
     """Materialize only the mapped, frozen columns and rows with proven physical coordinates."""
     from app.services.table_prescription_material import FORMULA_GAP, frozen_source_identity
     from app.services.table_submission_codec import table_cells, table_row_original
@@ -252,12 +262,15 @@ def frozen_source_table(conn, marker, frozen, *, user_id, is_admin):
             return None
         fields = {col: field for field, col in columns.items()}
         inspected = inspect_table(path, sheet, confirmed_header_rows=header_rows, source_bytes=source_bytes,
-                                  confirmed_data_rows=row_indices, confirmed_data_columns=fields)
+                                  confirmed_data_rows=row_indices, confirmed_data_columns=fields,
+                                  additional_headers=set(additional_headers) - columns.keys())
         headers = [{'column': col['column'], 'field': fields[col['column']],
                     'levels': [{'text': level['text'], 'anchor': level['anchor']} for level in col['levels']]}
                    for col in inspected['columns'] if col['column'] in fields]
         if (len(headers) != len(columns) or not any(level['text'].strip() for col in headers for level in col['levels'])):
             return None
+        report_fields = [{'column': col['column'], 'field': col['report_field'], 'levels': col['levels']}
+                         for col in inspected['columns'] if 'report_field' in col and col['column'] not in fields]
         rows = []
         for row, values in sorted(inspected['rows'].items()):
             shown = []
@@ -278,9 +291,14 @@ def frozen_source_table(conn, marker, frozen, *, user_id, is_admin):
                     return None
                 shown.append({'column': col['column'], 'cell_ref': alias['cell_ref'], 'value': alias['quote'],
                              **{k: physical[k] for k in ('coordinate', 'anchor', 'text')}})
+            for col in report_fields:
+                physical = values[col['column']]
+                anchor_row = int(physical['anchor'].lstrip('ABCDEFGHIJKLMNOPQRSTUVWXYZ'))
+                if not physical['formula'] and anchor_row in frozen_rows:
+                    shown.append({'column': col['column'], 'text': physical['text']})
             rows.append({'row': row, 'reference_text': table_row_original(frozen_rows[row]), 'cells': shown})
         return {'file_id': file_id, 'file_hash': frozen_hash, 'sheet': sheet, 'header_rows': header_rows,
-                'columns': headers, 'rows': rows}
+                'columns': headers + report_fields, 'rows': rows}
     except (AttributeError, BadZipFile, HTTPException, InvalidFileException, KeyError, OSError, TypeError, ValueError):
         return None
 

@@ -1,0 +1,178 @@
+from tests.support import test_env  # noqa: F401
+
+from copy import deepcopy
+from io import BytesIO
+import json
+import unittest
+from unittest.mock import Mock, patch
+from zipfile import ZipFile
+
+from docx import Document
+from docx.enum.style import WD_STYLE_TYPE
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+from docx.shared import Inches
+from PIL import Image
+
+from app.schemas.report_blueprint import ReportBlueprint, default_blueprint
+from app.services import general_task_service as tasks
+from app.services.report_blueprint_service import SOURCE_GAP, render
+from app.services.report_blueprint_word import WordTemplateError, render_word, sanitize_template
+
+
+def template_fixture(*, dotx=False, external=False):
+    document = Document()
+    document.add_paragraph('旧正文')
+    section = document.sections[0]
+    section.top_margin = Inches(1.25)
+    document.styles.add_style('合成模板样式', WD_STYLE_TYPE.PARAGRAPH)
+    document.styles['Heading 1'].font.bold = True
+    header = section.header.paragraphs[0]
+    header.add_run('合成页眉 {{技')
+    header.add_run('能名}} {{生成日期}}').bold = True
+    image = BytesIO()
+    Image.new('RGB', (2, 2), (40, 80, 120)).save(image, format='PNG')
+    image.seek(0)
+    header.add_run().add_picture(image)
+    footer = section.footer.paragraphs[0]
+    footer.text = '合成页脚'
+    field = OxmlElement('w:fldSimple')
+    field.set(qn('w:instr'), 'PAGE')
+    footer._p.append(field)
+    data = BytesIO()
+    document.save(data)
+    parts = unzip(data.getvalue())
+    parts['word/comments.xml'] = b'<comments>Old secret comment</comments>'
+    parts['word/embeddings/old.bin'] = b'Old embedded content'
+    if dotx:
+        parts['[Content_Types].xml'] = parts['[Content_Types].xml'].replace(
+            b'wordprocessingml.document.main+xml', b'wordprocessingml.template.main+xml')
+    if external:
+        parts['word/_rels/document.xml.rels'] = parts['word/_rels/document.xml.rels'].replace(
+            b'</Relationships>', b'<Relationship Id="rId999" Target="https://example.invalid" '
+            b'TargetMode="External" Type="external"/></Relationships>')
+    output = BytesIO()
+    with ZipFile(output, 'w') as archive:
+        for name, value in parts.items():
+            archive.writestr(name, value)
+    return output.getvalue()
+
+
+def unzip(data):
+    with ZipFile(BytesIO(data)) as archive:
+        return {path: archive.read(path) for path in archive.namelist()}
+
+
+def frozen_report(label, check, citation, *, rejected=False):
+    item = dict(object_id='r1', object_label=label, check_id='alpha', check_label=check,
+                conclusion_code='issue', conclusion='需处理', reason='合成原因', recommendation='合成建议',
+                basis=[dict(role='object_original', source_ref='synthetic-ref', source_kind='table_object',
+                            row=2,
+                            source={'source_kind': 'table_object', 'source_ref': 'synthetic-ref',
+                                    'document_name': '合成原件'}, quote=citation)])
+    other = dict(object_id='r1', object_label=label, check_id='beta', check_label='第二项', conclusion_code='no_concern')
+    if rejected:
+        other.update(adoption_status='rejected', reason='不可发布')
+    return dict(schema_version='check_items/v1', items=[item, other], completion={'status': 'complete'})
+
+
+class ReportBlueprintTests(unittest.TestCase):
+    def test_three_frozen_check_results_render_only_saved_conclusions_and_original_fields(self):
+        cases = [
+            ('用药记录', '剂量核对', '原始剂量记录', 'structured', 'MEDICATION', {'dose': '原始剂量记录'}),
+            ('医保收费', '收费核对', '表内原始收费', 'table', None, {'entry': '表内原始收费'}),
+            ('检查检验', '项目上限', '原始检验结果', 'structured', 'LAB_ITEM', {'value': '原始检验结果'}),
+        ]
+        for label, check, citation, source, row_type, original in cases:
+            with self.subTest(source=label):
+                raw = default_blueprint().model_dump()
+                raw['single']['parts'].insert(0, dict(kind='source_table', id='original', title='原始资料',
+                    source=source, row_type=row_type))
+                raw['single']['parts'][1].update(check_ids=['alpha'], statuses=['issue', 'no_concern'],
+                                                labels={'issue': '需跟进'})
+                ledger = raw['single']['parts'][2]
+                ledger.update(judgment_columns=[dict(key='beta', title='第二项结论')], statuses=['issue'],
+                              labels={'not_checked': '缺少检查'})
+                blueprint = ReportBlueprint.model_validate(raw)
+                report = frozen_report(label, check, citation, rejected=True)
+                self.assertEqual(render(blueprint, report)['blocks'][0]['note'], SOURCE_GAP)
+                view = render(blueprint, report,
+                              sources={(source, row_type): ({key: '原始值' for key in original}, [original])})
+                self.assertEqual([block['id'] for block in view['blocks']], ['original', 'counts', 'findings'])
+                self.assertEqual(view['blocks'][0]['rows'], [[citation]])
+                self.assertEqual(view['blocks'][1]['rows'], [['需跟进', 1], ['未见可疑', 0]])
+                self.assertEqual(view['blocks'][2]['rows'][0][1], check)
+                self.assertEqual(view['blocks'][2]['rows'][0][-1], '缺少检查')
+                self.assertIn(citation, view['blocks'][2]['rows'][0][-2])
+                self.assertIn('原表第 2 行', view['blocks'][2]['rows'][0][-2])
+                self.assertNotIn('不可发布', str(view))
+
+    def test_prose_is_pooled_counted_and_only_marks_the_unverifiable_sentence(self):
+        from app.services.report_blueprint_read import _safe_prose
+
+        original = default_blueprint().model_dump()
+        without = dict(output_schema={'report_blueprint': original})
+        report = frozen_report('合成对象', '合成项目', '来自原件的文字')
+
+        raw = deepcopy(original)
+        raw['single']['parts'].extend(dict(kind='prose', id=key, title='合成段落', requirement='说明既有结论')
+                                     for key in ('first', 'second'))
+        version = dict(output_schema={'report_blueprint': raw})
+        blueprint = ReportBlueprint.model_validate(raw)
+
+        def model(messages, tools):
+            request = json.loads(messages[1]['content'])
+            self.assertEqual([part['id'] for part in request['parts']], ['first', 'second'])
+            self.assertEqual(tools, [])
+            return {'content': json.dumps({'first': [{'text': '沿用检查结果。', 'refs': ['P1']},
+                                                      {'text': '异常引用 B99。', 'refs': ['B99']}],
+                                            'second': [{'text': '建议保留原始记录。', 'refs': ['P1']}]})}
+
+        callback = Mock(side_effect=model)
+        with patch.object(tasks, '_result_text_model', return_value=callback) as prepare, \
+                patch.object(tasks, '_author_result_json') as legacy:
+            self.assertIsNone(tasks._single_result_json(without, {'output_object': report}, run_id='offline'))
+            prepare.assert_not_called()
+            saved = json.loads(tasks._single_result_json(version, {'output_object': report}, run_id='offline'))['prose']
+            view = render(blueprint, report, prose=_safe_prose(report, saved))
+            render_word(view)
+            self.assertEqual(view, render(blueprint, report, prose=_safe_prose(report, saved)))
+            self.assertEqual(prepare.call_count, 1)
+            self.assertEqual(callback.call_count, 1)
+            legacy.assert_not_called()
+        good, bad = view['blocks'][2]['sentences']
+        self.assertIsNone(good['note'])
+        self.assertIn('来自原件的文字', good['refs'][0])
+        self.assertEqual(bad['note'], '出处不成立')
+        self.assertIsNone(view['blocks'][3]['sentences'][0]['note'])
+        revoked = _safe_prose({'schema_version': report['schema_version'], 'items': []}, saved)
+        self.assertEqual(revoked['first']['sentences'][0]['note'], '出处待核对')
+        saved['first']['sentences'].append(dict(text='没有出处但包含受限内容。', refs=[], note='出处待核对'))
+        restricted = _safe_prose(report, saved, restricted_context=True)
+        self.assertNotIn('包含受限内容', str(restricted))
+        self.assertTrue(all(not sentence['refs'] for part in restricted.values() for sentence in part['sentences']))
+        changed = blueprint.model_copy(deep=True)
+        changed.single.parts[2].requirement = '新的段落要求'
+        self.assertEqual(render(changed, report, prose=saved)['blocks'][2]['sentences'], [])
+
+    def test_word_uses_a_clean_rebuilt_template_and_stable_page_content(self):
+        view = render(default_blueprint(), frozen_report('合成对象', '合成检查', '合成原文'))
+        for dotx in (False, True):
+            extension = 'dotx' if dotx else 'docx'
+            with self.subTest(extension=extension):
+                clean = sanitize_template(template_fixture(dotx=dotx), f'template.{extension}')
+                exported = unzip(render_word(view, template=clean, skill_name='合成技能'))
+                self.assertEqual(exported, unzip(render_word(view, template=clean, skill_name='合成技能')))
+                self.assertIn('合成模板样式'.encode(), exported['word/styles.xml'])
+                self.assertIn('合成技能'.encode(), exported['word/header1.xml'])
+                self.assertNotIn('{{'.encode(), exported['word/header1.xml'])
+                self.assertIn(b'PAGE', exported['word/footer1.xml'])
+                self.assertIn('检查结果'.encode(), exported['word/document.xml'])
+                self.assertIn(b'w:top="1800"', exported['word/document.xml'])
+                self.assertNotIn('旧正文'.encode(), exported['word/document.xml'])
+                self.assertNotIn('word/comments.xml', exported)
+                self.assertNotIn('word/embeddings/old.bin', exported)
+                self.assertIn('word/media/image1.png', exported)
+        for name, data in [('macro.docm', template_fixture()), ('external.docx', template_fixture(external=True))]:
+            with self.subTest(name=name), self.assertRaises(WordTemplateError):
+                sanitize_template(data, name)

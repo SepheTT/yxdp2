@@ -9,6 +9,8 @@ from tests.support import test_env  # noqa: F401
 
 from copy import deepcopy
 import hashlib
+from io import BytesIO
+from zipfile import ZipFile
 import json
 from types import SimpleNamespace
 import unittest
@@ -95,7 +97,7 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
         self.enterContext(patch.object(apply_owner, '_runtime_model_ready', return_value=True))
 
     # Steps an author clicks, shared by every checking path.
-    def walk_to_trial(self, standards=None, label=OK, reason='合成理由', check_material_options=None):
+    def walk_to_trial(self, standards=None, label=OK, reason='合成理由', check_material_options=None, configure_report=None):
         record = self.mda_record()
         path = self.path(TEXT, suggestion=SUGGESTION)
         path.identify()
@@ -121,6 +123,8 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
         path.act('confirm_material', dict(confirmation=confirmation))
         self.assertIs(path.workspace['adapter_view'].get('ready'), True)
         self.assertNotIn('sample', path.workspace['adapter_view'])
+        if configure_report:
+            configure_report(path)
         trial = path.trial(Responder(self.packet_answers(label, reason)))
         self.assertEqual(trial['status'], 'success', trial.get('error_text'))
         return path, record, trial
@@ -219,6 +223,134 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
         self.assert_reader_clean(run, where='checking formal run detail')
         exported = path.member.get(f'/api/v1/skill-runs/{run["run_id"]}/result-view/export')
         self.assertEqual(exported.status_code, 200, exported.text[:500])
+
+    def test_report_outline_trial_publish_and_download_follow_saved_record(self):
+        from app.core.database import loads_json
+        from app.services import general_task_service as tasks
+        from backend.tests.unit.test_report_blueprint import template_fixture
+
+        def answer(messages, tools, **kwargs):
+            payload = json.loads(messages[1]['content'])
+            if 'parts' not in payload:
+                return self.packet_answers()(messages, tools, **kwargs)
+            self.assertEqual([part['id'] for part in payload['parts']], ['overview', 'details'])
+            return dict(content=json.dumps({
+                'overview': [dict(text='这句话待核对。', refs=['B999'])],
+                'details': [dict(text='这是另一段。', refs=[])],
+            }, ensure_ascii=False))
+
+        def prose_calls(responder):
+            return [request for request in responder.calls if 'parts' in json.loads(request['messages'][1]['content'])]
+
+        def configure(path):
+            available = {group['key']: {column['key'] for column in group['columns']}
+                         for group in path.workspace['report_sources']}
+            self.assertIn('dose', available['MEDICATION'])
+            self.assertIn('item_value', available['LAB_ITEM'])
+            url = f'/api/v1/general-authoring/forms/{path.root}/workspace/report-template'
+            path.draft = path.ok(path.member.post(url, params=dict(outline='single',
+                expected_workspace_revision=path.workspace['workspace_revision']),
+                files={'file': ('合成样式.docx', template_fixture())}))
+            blueprint = deepcopy(path.workspace['report_blueprint'])
+            blueprint['single']['parts'].insert(0, dict(kind='source_table', id='original', title='原始资料',
+                source='structured', row_type='MEDICATION', columns=[dict(key='drug_name', title='记录字段')]))
+            blueprint['batch']['parts'].append(dict(kind='text', id='batch-note', title='批量说明', text='仅保存'))
+            path.update(report_blueprint=blueprint)
+
+        with patch.object(tasks, '_author_result_json', side_effect=AssertionError('旧整理器')) as old:
+            path, record, trial = self.walk_to_trial(configure_report=configure)
+            url = f'/api/v1/general-authoring/forms/{path.root}/workspace/report/{trial["run_id"]}'
+            with patch.object(tasks, '_call_llm_with_tools', side_effect=AssertionError('预览调用模型')) as model:
+                first = path.ok(path.member.get(url))
+                self.assertEqual(first['blocks'][0]['columns'], ['记录字段'])
+                self.assertIn('合成品种', [row[0] for row in first['blocks'][0]['rows']])
+                blueprint = deepcopy(path.workspace['report_blueprint'])
+                blueprint['single']['parts'].insert(0, dict(kind='text', id='note', title='本次报告', text='排版修改'))
+                blueprint['single']['parts'].extend([
+                    dict(kind='prose', id='overview', title='简述', requirement='复述现有结果。'),
+                    dict(kind='prose', id='details', title='另述', requirement='复述另一个结果。'),
+                ])
+                path.update(report_blueprint=blueprint)
+                blueprint = path.workspace['report_blueprint']
+                current = path.ok(path.member.get(url))
+                self.assertEqual(current['blocks'][0]['text'], '排版修改')
+                word = path.member.get(url + '/word')
+                self.assertEqual(word.status_code, 200, word.text[:300])
+                with ZipFile(BytesIO(word.content)) as archive:
+                    self.assertIn('排版修改'.encode(), archive.read('word/document.xml'))
+                    self.assertIn('合成页眉'.encode(), archive.read('word/header1.xml'))
+                    self.assertNotIn('旧正文'.encode(), archive.read('word/document.xml'))
+                model.assert_not_called()
+            regeneration = Responder(answer)
+            with path.model(regeneration):
+                current = path.ok(path.member.post(url + '/prose',
+                    params=dict(expected_workspace_revision=path.workspace['workspace_revision'])))
+            self.assertEqual(len(regeneration.calls), 1)
+            self.assertTrue(current['blocks'][-2]['sentences'][0]['note'])
+            with patch.object(tasks, '_call_llm_with_tools', side_effect=AssertionError('重读调用模型')) as model:
+                self.assertEqual(path.ok(path.member.get(url)), current)
+                self.assertEqual(path.member.get(url + '/word').status_code, 200)
+                model.assert_not_called()
+            path.hand_to_admin(trial)
+            path.admin_publish_record_trial()
+            with self.connection() as conn:
+                version = conn.execute('SELECT output_schema_json FROM skill_versions WHERE skill_version_id=%s',
+                                       (path.version_id,)).fetchone()
+                self.assertEqual(loads_json(version['output_schema_json'], {})['report_blueprint'], blueprint)
+            formal_responder = Responder(answer)
+            run = path.formal_run(formal_responder, general_input={self.record_field(path): record})
+            self.assertEqual(len(prose_calls(formal_responder)), 1)
+            background_responder = Responder(answer)
+            with patch.object(tasks, '_EXECUTOR') as executor, path.model(background_responder):
+                queued = path.ok(path.member.post('/api/v1/skill-runs', json=dict(
+                    skill_id=path.skill_id, skill_version_id=path.version_id,
+                    general_input={self.record_field(path): record}, runtime_options={'stream': False})))
+                self.assertEqual(queued['status'], 'queued')
+                executor.submit.assert_called_once()
+                callback, *args = executor.submit.call_args.args
+                self.assertIs(callback, tasks._run_task)
+                callback(*args)
+            background = path.ok(path.member.get(f'/api/v1/skill-runs/{queued["run_id"]}'))
+            self.assertEqual(background['status'], 'success', background.get('error'))
+            self.assertEqual(background['report_blueprint_view'], current)
+            self.assertEqual(len(prose_calls(background_responder)), 1)
+            old.assert_not_called()
+        self.assertEqual(run['report_blueprint_view'], current)
+        result_url = f'/api/v1/skill-runs/{run["run_id"]}'
+        downloaded = path.member.get(result_url + '/report-word')
+        self.assertEqual(downloaded.status_code, 200, downloaded.text[:300])
+        with ZipFile(BytesIO(downloaded.content)) as archive:
+            self.assertIn('排版修改'.encode(), archive.read('word/document.xml'))
+            self.assertIn('合成页眉'.encode(), archive.read('word/header1.xml'))
+            self.assertIn('合成模板样式'.encode(), archive.read('word/styles.xml'))
+            self.assertIn(b'PAGE', archive.read('word/footer1.xml'))
+            self.assertNotIn('旧正文'.encode(), archive.read('word/document.xml'))
+            self.assertNotIn('word/comments.xml', archive.namelist())
+            self.assertNotIn('word/embeddings/old.bin', archive.namelist())
+        with self.connection() as conn:
+            conn.execute("UPDATE users SET department='独立合成部门' WHERE user_id=%s", (self.other,))
+            conn.commit()
+        for denied in (url, url + '/word', result_url, result_url + '/report-word'):
+            self.assertIn(self.client(self.other).get(denied).status_code, (403, 404), denied)
+
+        # An outline changed after publication still takes the ordinary revision route.
+        updated = deepcopy(blueprint)
+        updated['single']['parts'][0]['text'] = '下一版排版'
+        path.update(report_blueprint=updated)
+        self.assertTrue(path.workspace['report_requires_revision'])
+        revised = path.trial(Responder(answer), purpose='revision', base=trial)
+        self.assertEqual(revised['status'], 'success', revised.get('error_text'))
+        self.assertNotEqual(revised['skill_version_id'], path.version_id)
+        old_view = path.ok(path.member.get(result_url))['report_blueprint_view']
+        self.assertEqual(old_view['blocks'][0]['text'], '排版修改')
+
+        with self.connection() as conn:
+            conn.execute('UPDATE encounters SET uploaded_by=%s WHERE encounter_id=%s',
+                         (self.other, record['encounter_id']))
+            conn.execute('UPDATE encounter_versions SET uploaded_by=%s WHERE version_id=%s',
+                         (self.other, record['version_id']))
+            conn.commit()
+        self.assertIn(path.member.get(result_url + '/report-word').status_code, (403, 404, 409))
 
     def test_hospital_standard_issue_keeps_reason_and_quote_for_a_reader_who_may_open_the_source(self):
         standards = self.package_standards({'合成品种': '一次一份，每日一次。', '合成别名': '一次两份，每日一次。'})

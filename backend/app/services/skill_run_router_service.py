@@ -614,6 +614,10 @@ RUN_LIST_COMPLETION_STATE_SQL = """(CASE WHEN gr.status='success' AND EXISTS (
 RUN_CONCLUSION_SQL = '''CASE
   WHEN EXISTS (SELECT 1 FROM workflow_v2_iteration_items bi WHERE bi.parent_run_id=gr.run_id
                AND bi.profile IN ('user_table_review/v1','encounter_batch_v1')) THEN '批量结果'
+  WHEN CASE WHEN left(gr.author_result_json, 1) = '{' THEN
+         gr.author_result_json::json->>'schema_version' = 'report_blueprint/v1' END
+    THEN CASE WHEN gr.output_object_json LIKE '%%"overall_verdict"%%'
+         THEN NULLIF(gr.output_object_json::json->>'overall_verdict', '') END
   WHEN gr.author_result_json IS NOT NULL THEN COALESCE(
     (SELECT e.after_json::json#>>'{}' FROM result_edits e
       WHERE e.run_id=gr.run_id AND e.path='conclusion' ORDER BY e.revision DESC LIMIT 1),
@@ -1311,6 +1315,8 @@ def get_skill_run_detail(
     role: str,
     department: str | None,
     is_department_head: bool,
+    report_outline=None,
+    report_prose=None,
 ) -> dict[str, Any]:
     base_row = fetch_one(
         conn,
@@ -1482,8 +1488,14 @@ def get_skill_run_detail(
         from app.services.run_model_usage import run_model_usage
         normalized['model_usage'] = run_model_usage(conn, run_id, fetch=fetch_one)
     from app.services.reference_lookup import reference_viewer
+    from app.services.report_blueprint_read import render_for_run
+    blueprint_view = render_for_run(conn, {**detail, **author, 'run_id': run_id}, report, user_id=user_id, role=role,
+                                   blueprint=report_outline, prose=report_prose)
     with reference_viewer(conn, user_id=user_id, is_admin=role == 'admin'):
-        return result_reader_view(normalized, role=role)
+        result = result_reader_view(normalized, role=role)
+    if blueprint_view is not None:
+        result['report_blueprint_view'] = blueprint_view
+    return result
 
 
 def get_skill_run_events(

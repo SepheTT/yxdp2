@@ -184,7 +184,31 @@ def summary_item(conn, run_id, item_index, *, user_id):
     return {**found, 'item_review_report_hash': result_hash(table_report(loads_json((saved or {}).get('result_json'), {})))}
 
 
-def item_source_table(conn, run_id, item_index, *, user_id, role):
+def item_blueprint(conn, run_id, item, *, user_id, role):
+    """Use the existing adopted item and require current access to its original table."""
+    from app.schemas.report_blueprint import from_version
+    from app.services.report_blueprint_read import render_for_run
+    from app.services.table_review_entry_service import file_path
+
+    report = (item.get('result') or {}).get('check_items_report')
+    child_id = (item.get('child_run') or {}).get('run_id')
+    if not report or not child_id:
+        return None, None
+    child = fetch_one(conn, """SELECT run_id, status, skill_id, skill_version_id, run_purpose,
+        author_result_json, skill_version_snapshot_json, ended_at
+        FROM general_runs WHERE run_id=%s AND parent_run_id=%s""", (child_id, run_id))
+    if not child or from_version(loads_json(child['skill_version_snapshot_json'], {}) or {}) is None:
+        return None, None
+    _, marker = marker_for(conn, run_id, 'inputs_json')
+    try:
+        file_path(conn, marker['inputs']['file'], user_id, role == 'admin')
+    except (HTTPException, ValueError, OSError):
+        raise HTTPException(403, '主资料不可用') from None
+    view = render_for_run(conn, child, report, user_id=user_id, role=role)
+    return child, view
+
+
+def item_source_table(conn, run_id, item_index, *, user_id, role, additional_headers=()):
     from app.services.table_review_entry_service import frozen_source_table
 
     child = None
@@ -207,7 +231,8 @@ def item_source_table(conn, run_id, item_index, *, user_id, role):
                 marker, frozen = frozen_run_source(conn, run_id, binding, user_id=user_id, is_admin=role == 'admin')
             except ItemIdentityError:
                 raise HTTPException(404, '对象不存在。') from None
-            source = frozen_source_table(conn, marker, frozen, user_id=user_id, is_admin=role == 'admin')
+            source = frozen_source_table(conn, marker, frozen, user_id=user_id, is_admin=role == 'admin',
+                                         additional_headers=additional_headers)
             return {'source_table': source} if source else {}
         if not child or not child['parent_run_id'] or not child['bound_item_key']:
             raise HTTPException(404, '对象不存在。')
@@ -239,7 +264,8 @@ def item_source_table(conn, run_id, item_index, *, user_id, role):
         if not item:
             raise HTTPException(404, '对象不存在。')
     frozen = loads_json(item['frozen_input_json'], {}) or {}
-    source = frozen_source_table(conn, marker, frozen, user_id=user_id, is_admin=role == 'admin')
+    source = frozen_source_table(conn, marker, frozen, user_id=user_id, is_admin=role == 'admin',
+                                 additional_headers=additional_headers)
     return {'source_table': source} if source else {}
 
 

@@ -537,6 +537,26 @@ def prose_source_ids(text, refs):
     return ids
 
 
+def verify_prose_sentence(sentence, sources):
+    """In a report paragraph, an invented citation invalidates only its sentence."""
+    from app.schemas.author_shape import _digest
+
+    raw = sentence['text'][:3000]
+    declared = sentence.get('refs')
+    explicit = declared if isinstance(declared, list) else []
+    inline = [token for mark in _MARKED_PROSE_IDS.finditer(raw)
+              for token in re.findall(_PROSE_ID, mark[0], re.IGNORECASE)]
+    inline.extend(_EXACT_PROSE_ID.findall(raw))
+    resolved = [_issued_ref(ref, sources) if isinstance(ref, str) else None for ref in [*explicit, *inline]]
+    if None in resolved:
+        return dict(text='这句话的出处不成立，待核对。', note='出处不成立', refs=[])
+    text = _prose(raw, sources)
+    valid = list(dict.fromkeys(resolved))
+    return dict(text=text, note='出处待核对' if _unchecked(text, raw, bad=False, must_cite=True, cited=valid)
+                or any(not sources[ref].get('quote') for ref in valid) else None,
+                refs=[_digest(sources[ref]) for ref in valid])
+
+
 def _base(shape: AuthorShape) -> dict:
     return dict(schema=SCHEMA, shape=shape.model_dump(), shape_hash=shape_hash(shape), organized_at=utc_now_iso())
 

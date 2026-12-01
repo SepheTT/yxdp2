@@ -449,6 +449,9 @@ def build_skill_version_snapshot(version: dict[str, Any], *, conn=None, packet_s
 
     if material := workspace_binding.declaration(version):
         snapshot[workspace_binding.KEY] = deepcopy(material)
+    from app.schemas.report_blueprint import from_version
+    if blueprint := from_version(version):
+        snapshot['output_schema'] = {'report_blueprint': blueprint.model_dump(mode='json')}
     from app.services.skill_rule_basis_service import BOUND_REFERENCES_KEY
     if BOUND_REFERENCES_KEY in version:
         snapshot[BOUND_REFERENCES_KEY] = version[BOUND_REFERENCES_KEY]
@@ -1844,6 +1847,16 @@ def _author_result_json(version: dict, result: dict, *, run_id: str, record_obje
     shape = version_shape(version)
     if shape is None or record_object_child:
         return None
+    call_model = _result_text_model(version, result, run_id=run_id, limits=limits)
+    try:
+        arranged = organize(version, result, call_model=call_model)
+    except Exception as exc:  # never lose the run's own result over the arrangement
+        logger.warning("author_result_failed run_id=%s exception_type=%s", run_id, type(exc).__name__)
+        arranged = not_organized(shape, "manual_required", "没能整理成作者的结果样子，请看原始记录")
+    return dumps_json(arranged)
+
+
+def _result_text_model(version, result, *, run_id, limits=None):
     from app.services.patient_record_publish_service import has_encounter_input
     kwargs: dict[str, Any] = dict(model=_extract_model_config(version).get("model") or "", temperature=0.1, max_tokens=8000,
         source_context={"source_kind": "general_run", "source_id": run_id, "general_run_id": run_id, "run_id": run_id})
@@ -1889,12 +1902,28 @@ def _author_result_json(version: dict, result: dict, *, run_id: str, record_obje
             organize_hit('output_cap', unit='tokens', source='unknown', constraints=organize_output_constraints,
                 used=(response.get('usage') or {}).get('completion_tokens'), measurement='actual')
         return response
+    return call_model
+
+
+def _single_result_json(version, result, *, run_id, record_object_child=False, limits=None):
+    from app.schemas.report_blueprint import Prose, from_version
+    from app.services.report_blueprint_service import generate_prose
+
+    blueprint = from_version(version)
+    if blueprint is None:
+        return _author_result_json(version, result, run_id=run_id, record_object_child=record_object_child, limits=limits)
+    report = result.get('output_object') or {}
+    if report.get('schema_version') != 'check_items/v1' or not any(
+        isinstance(part, Prose) for part in blueprint.single.parts
+    ):
+        return None
     try:
-        arranged = organize(version, result, call_model=call_model)
-    except Exception as exc:  # never lose the run's own result over the arrangement
-        logger.warning("author_result_failed run_id=%s exception_type=%s", run_id, type(exc).__name__)
-        arranged = not_organized(shape, "manual_required", "没能整理成作者的结果样子，请看原始记录")
-    return dumps_json(arranged)
+        prose = generate_prose(blueprint, report,
+            call_model=lambda messages: _result_text_model(version, result, run_id=run_id, limits=limits)(messages, []))
+    except Exception as exc:
+        logger.warning('report_prose_failed run_id=%s exception_type=%s', run_id, type(exc).__name__)
+        prose = {}
+    return dumps_json(dict(schema_version=blueprint.schema_version, prose=prose))
 
 
 def run_skill_sync(
@@ -2649,7 +2678,7 @@ def run_skill_sync(
         if result.get('status') != 'cancelled':
             _validate_general_authoring_result_contract(version, result)
         # Arranged before the cancel check below, so a stop during the model call still wins.
-        author_json = (_author_result_json(version, result, run_id=run_id, record_object_child=bool(frozen_record_object_run_id),
+        author_json = (_single_result_json(version, result, run_id=run_id, record_object_child=bool(frozen_record_object_run_id),
                                            limits=run_limits)
                        if result.get('record_writing_active') is True or _runtime_result_terminal_status(result) == 'success' else None)
         duration_ms = int((time.monotonic() - start_ts) * 1000)
@@ -6549,7 +6578,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             if result.get('status') != 'cancelled':
                 _validate_general_authoring_result_contract(version, result)
             # Arranged before the cancel check below, so a stop during the model call still wins.
-            author_json = (_author_result_json(version, result, run_id=run_id)
+            author_json = (_single_result_json(version, result, run_id=run_id)
                            if result.get('record_writing_active') is True or _runtime_result_terminal_status(result) == 'success' else None)
             duration_ms = int((time.monotonic() - start_ts) * 1000)
             ended_at = utc_now_iso()

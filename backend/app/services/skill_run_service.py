@@ -1493,9 +1493,9 @@ def _finish_streamed_execution(run_id: str, version: dict, runtime_mode: str, ex
         # Cancellation has no final answer to validate against a success contract.
         if result.get("status") != "cancelled":
             _assert_authoring_result_contract(version, result)
-        from app.services.general_task_service import _author_result_json, _runtime_result_terminal_status
+        from app.services.general_task_service import _runtime_result_terminal_status, _single_result_json
         # Arranged before the row lock: the arrangement is a model call.
-        author_json = (_author_result_json(version, result, run_id=run_id)
+        author_json = (_single_result_json(version, result, run_id=run_id)
                        if result.get("record_writing_active") is True or _runtime_result_terminal_status(result) == "success" else None)
         if conn is None:
             _update_run_success(run_id, result, runtime_mode=runtime_mode, author_result_json=author_json)

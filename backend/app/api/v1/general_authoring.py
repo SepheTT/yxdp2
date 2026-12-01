@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.routing import APIRoute
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
@@ -236,6 +236,55 @@ def workspace_action_endpoint(form_draft_id: UUID, payload: WorkspaceAction, con
     from app.services.authoring_workspace_actions import execute_action
     return _form_call(execute_action, conn, current_user, root_id=str(form_draft_id),
                       is_admin=current_user.is_admin, **payload.model_dump(mode='json'))
+
+
+@router.post('/forms/{form_draft_id}/workspace/report-template')
+def upload_report_template(form_draft_id: UUID, expected_workspace_revision: int,
+                           outline: Literal['single', 'batch'], file: UploadFile = File(...),
+                           conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.compatibility_scanner import MAX_SINGLE_FILE_BYTES
+    from app.services.report_blueprint_workspace import save_template
+
+    return _form_call(save_template, conn, current_user, root_id=str(form_draft_id),
+        expected_workspace_revision=expected_workspace_revision, outline=outline,
+        filename=file.filename or '', data=file.file.read(MAX_SINGLE_FILE_BYTES + 1), is_admin=current_user.is_admin)
+
+
+@router.get('/forms/{form_draft_id}/workspace/report/{run_id}')
+def report_trial(form_draft_id: UUID, run_id: UUID, conn=Depends(get_db),
+                 current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.report_blueprint_workspace import preview
+    try:
+        return JSONResponse(ok(preview(conn, str(form_draft_id), str(run_id), current_user)),
+                            headers={'Cache-Control': 'private, no-store'})
+    except forms.AuthoringFormError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
+
+
+@router.post('/forms/{form_draft_id}/workspace/report/{run_id}/prose')
+def report_trial_prose(form_draft_id: UUID, run_id: UUID, expected_workspace_revision: int, conn=Depends(get_db),
+                       current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.report_blueprint_workspace import regenerate
+    try:
+        return JSONResponse(ok(regenerate(conn, str(form_draft_id), str(run_id), current_user, expected_workspace_revision)),
+                            headers={'Cache-Control': 'private, no-store'})
+    except forms.AuthoringFormError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
+
+
+@router.get('/forms/{form_draft_id}/workspace/report/{run_id}/word')
+def report_trial_word(form_draft_id: UUID, run_id: UUID, conn=Depends(get_db),
+                     current_user: CurrentUser = Depends(require_role('member'))):
+    from app.api.v1.skill_runs import report_word_response
+    from app.services.report_blueprint_word import WordTemplateError
+    from app.services.report_blueprint_workspace import trial_word
+
+    try:
+        return report_word_response(trial_word(conn, str(form_draft_id), str(run_id), current_user))
+    except forms.AuthoringFormError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
+    except (OSError, WordTemplateError) as exc:
+        raise HTTPException(409, 'Word 模板无法读取。') from exc
 
 
 @router.get("/forms")

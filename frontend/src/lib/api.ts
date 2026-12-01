@@ -1,3 +1,4 @@
+import type { ReportBlueprint, ReportBlueprintView, ReportChoice, ReportOutlineKey, ReportSourceChoice } from "./report-blueprint";
 import { DEFAULT_PLATFORM_APP_NAME } from "@/lib/branding-defaults";
 import type { DocumentParseProgress } from "@/lib/document-availability";
 import type { WorkflowCardsDisplaySnapshot } from '@/components/skill-studio/authoring/workflow-cards/workflow-card-run-projection';
@@ -1232,6 +1233,7 @@ export type SkillRunProgressResponse = {
 };
 
 export type SkillRunDetail = {
+  report_blueprint_view?: ReportBlueprintView;
   model_usage?: { calls: number; tokens: number } | null;
   result_status_facts?: import("./run-result-status").RunResultFacts | null;
   answer_notice?: string;
@@ -4303,6 +4305,11 @@ export type AuthoringWorkspace = {
   pending_input_file_ids?: string[];
   identification?: { question: string; key?: string; source_quotes?: string[]; entry_hint?: string | null; answer_separately?: boolean };
   adapter_view?: unknown;
+  report_blueprint?: ReportBlueprint;
+  report_templates?: Record<string, string>;
+  report_checks?: ReportChoice[];
+  report_sources?: ReportSourceChoice[];
+  report_requires_revision?: boolean;
   materials: Partial<Record<"primary" | "secondary", WorkspaceMaterial | null>>;
   current: WorkspaceTarget | null; review_target: WorkspaceTarget | null; review_eligible: boolean; review_blocked_reason?: string | null;
   current_published?: boolean; current_previously_published?: boolean;
@@ -4328,7 +4335,7 @@ export type WorkspaceFeedback = {
   stale_mark_ids?: string[];
   diagnoses?: {logical_call_id: string; base_version_id: string; mark_ids: string[]; raw_response: {choices: unknown[]} | null}[];
 };
-export type WorkspaceUpdate = Pick<Partial<AuthoringWorkspace>, "shape" | "materials" | "pending_input_file_ids"> & {
+export type WorkspaceUpdate = Pick<Partial<AuthoringWorkspace>, "shape" | "materials" | "pending_input_file_ids" | "report_blueprint"> & {
   expected_workspace_revision: number; form?: AbilityAuthoringFormInput;
   marks?: WorkspaceMark[]; choices?: Pick<WorkspaceChange, "mark_id" | "choice" | "before" | "self_text" | "answer" | "step">[];
   feedback_run_id?: string; reference_delta?: WorkspaceReferenceDelta; review_run_id?: string; cancel_reserved_key?: string;
@@ -4356,6 +4363,39 @@ export function updateAuthoringWorkspace(id: string, payload: WorkspaceUpdate) {
     method: "PUT", body: JSON.stringify(payload),
   });
 }
+export function uploadReportTemplate(id: string, revision: number, outline: ReportOutlineKey, file: File) {
+  const data = new FormData();
+  data.append("file", file);
+  return requestFormData<AuthoringFormDraft>(
+    withQuery(formPath(id, "workspace/report-template"), { expected_workspace_revision: revision, outline }), data, userHeaders());
+}
+
+function trialReportPath(id: string, runId: string) {
+  return formPath(id, `workspace/report/${encodeURIComponent(runId)}`);
+}
+
+export function getTrialReport(id: string, runId: string) {
+  return requestJson<ReportBlueprintView>(trialReportPath(id, runId), { cache: "no-store" });
+}
+
+export function regenerateTrialReport(id: string, runId: string, revision: number) {
+  return requestJson<ReportBlueprintView>(
+    withQuery(trialReportPath(id, runId) + "/prose", { expected_workspace_revision: revision }), { method: "POST" });
+}
+
+export async function downloadReportWord(runId: string, draftId?: string, itemIndex?: number) {
+  const runPath = `/skill-runs/${encodeURIComponent(runId)}`;
+  const path = draftId ? trialReportPath(draftId, runId) + "/word"
+    : itemIndex === undefined ? runPath + "/report-word" : `${runPath}/table-review/items/${itemIndex}/report-word`;
+  const response = await fetch(`${API_BASE}${path}`, { headers: userHeaders(), cache: "no-store" });
+  if (!response.ok) {
+    if (response.status === 401) handleUnauthorized();
+    const message = getApiErrorInfo(await response.json().catch(() => null)).detail;
+    throw new Error(message || "Word 下载失败，请重试。");
+  }
+  return response.blob();
+}
+
 export function diagnoseAuthoringWorkspace(id: string, payload: { expected_workspace_revision: number; run_id: string; mark_ids: string[] }) {
   return requestJson<AuthoringFormDraft>(`/general-authoring/forms/${encodeURIComponent(id)}/trial-diagnose`, {
     method: "POST", body: JSON.stringify(payload),

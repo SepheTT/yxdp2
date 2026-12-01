@@ -20,6 +20,20 @@ ORDER_SOURCES = ('LONGTERM_ORDER', 'TEMPORARY_ORDER')
 PROCEDURE_TYPES = frozenset(('操作', '手术', '治疗操作', 'procedure', 'surgery'))
 
 
+def structured_field_labels(row_type):
+    kind = row_type.removeprefix('V_')
+    if kind in ('MEDICATION', 'TREATMENT'):
+        fields = ('drug_name', 'dose', 'route') if kind == 'MEDICATION' else ('treatment_name', 'treatment_type')
+        fields += ('frequency', 'order_start_date', 'order_end_date', 'execution_date')
+        return {key: LABELS[key][0] for key in fields}
+    if kind == 'LAB_ITEM':
+        return dict(item_name='项目名称', item_value='结果值', item_unit='结果单位', reference_range='参考范围',
+                    abnormal_flag='异常标记', report_time='报告时间', sampling_time='采样时间', test_time='检测时间')
+    if kind == 'CASE_INFO':
+        return dict(department='科室', age='年龄', gender='性别', height='身高', weight='体重')
+    return {}
+
+
 def map_fields(detail, keys):
     """Bind the complete labelled template value, never a global substring search."""
     raw = detail.get('data_json') or {}

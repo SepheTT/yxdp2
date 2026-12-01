@@ -1,0 +1,169 @@
+from tests.support import test_env  # noqa: F401
+
+from copy import deepcopy
+import json
+from pathlib import Path
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from app.core.database import loads_json
+from app.schemas.report_blueprint import from_version
+from app.services import authoring_workspace_table as table
+from app.services import general_task_service as tasks
+from app.services.check_items_contract import COLUMNS
+from app.services.table_review_entry_service import file_path, inspect_table
+from tests.support.authoring_e2e_path import AuthoringPathPG, Responder, tool_call
+from backend.tests.unit.test_report_blueprint import template_fixture, unzip
+from tests.support.packet_v2 import CAPACITY, ROUTE
+
+
+class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        route = SimpleNamespace(**ROUTE, model_capacity=CAPACITY)
+        self.enterContext(patch('app.llm.registry_runtime.resolve_chat_completion_target', return_value=route))
+        self.enterContext(patch('app.services.general_workflow_v2_runtime._default_conn_factory', self.connection))
+        self.enterContext(patch('app.core.database.get_conn', self.connection))
+
+    def audit_call(self, source, task_name, usage):
+        super().audit_call(source, task_name or 'general_task', usage)
+
+    @staticmethod
+    def model_reply(messages, tools, **kwargs):
+        for message in messages:
+            if message['role'] != 'user':
+                continue
+            try:
+                payload = json.loads(message['content'])
+            except (TypeError, ValueError):
+                continue
+            if isinstance(payload, dict) and payload.get('table_originals'):
+                break
+        else:
+            raise AssertionError('未收到冻结原表')
+        row = payload['table_originals'][0]
+        source = row['source']
+        check = payload['coverage_snapshot']['checks'][0]
+        cells = dict(object_id=source['object_id'], check_id=check['check_id'], conclusion_code='no_concern',
+                     conclusion='未发现问题', reason='【未见可疑】合成原行已记载', recommendation='')
+        return tool_call('append_table_rows', dict(start_row=0, columns=COLUMNS, complete=True,
+            rows=[dict(cells=cells, basis=[dict(source_ref=source['source_ref'], quote=row['text'])])]))
+
+    def test_blueprint_path_uses_the_published_single_outline_and_current_table_acl(self):
+        original = '逐行核对收费类别是否明确。'
+        path = self.path(original, suggestion=dict(processing='table', multi_step=False, name='合成表格核对',
+                                                   task_intent=dict(kind='checking'), sections={'purpose': original}))
+        sample = self.asset('output-sample.csv', '旧版\n仅作示例\n'.encode())
+        path.update(form={**path.draft['form'], 'assets': [dict(file_id=sample, role='output_sample')]})
+        path.identify()
+        self.assertEqual(path.workspace['adapter_key'], table.KEY)
+        outline = deepcopy(path.workspace['report_blueprint'])
+        outline['single']['parts'].insert(0, dict(id='source', title='原始数据', kind='source_table', source='table',
+                                                columns=[dict(key='类别', title='类别原值')]))
+        path.update(report_blueprint=outline)
+        requirements = dict(
+            checks=[dict(check_id='category', label='类别核对', instruction=original, source_quote=original)],
+            policy=dict(grouping='row', check_fields={'category': ['类别']}), labels=table.LABELS,
+            batch_report=dict(requirement=''), confirmed=True, original_grouping='row')
+        path.act('save_requirements', requirements)
+        self.assertEqual(path.draft['form']['assets'], [dict(file_id=sample, role='output_sample')])
+        path.act('save_requirements', dict(requirements,
+            report_judgment=dict(outline='single', part_id='findings', editor_id='category')))
+        outline = path.workspace['report_blueprint']
+        self.assertEqual(outline['single']['parts'][2]['judgment_columns'], [dict(key='category', title='类别核对')])
+        file_id = self.asset('table-report.csv', '类别,原金额\n合成收费,9\n'.encode())
+        with self.connection() as conn:
+            mapping = inspect_table(Path(file_path(conn, file_id, self.user, False)))['mapping']
+        mapping['column_mapping'] = {'类别': 'A'}
+        material = dict(file_id=file_id, mapping={k: v for k, v in mapping.items() if k in table.Mapping.model_fields})
+        preview = path.act('preview_material', material)
+        path.act('confirm_material', dict(material, rows=[2], material_hash=preview['material_hash']))
+
+        with patch.object(tasks, '_author_result_json') as old:
+            trial = path.trial(Responder(self.model_reply))
+            self.assertEqual(trial['status'], 'success', trial.get('error_text'))
+            old.assert_not_called()
+        with self.connection() as conn:
+            row = conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (trial['run_id'],)).fetchone()
+            limits = loads_json(row['skill_version_snapshot_json'], {}).get('_runtime_limits') or {}
+            self.assertEqual(limits.get('model_name'), ROUTE['model_name'])
+            self.assertIsNotNone(table._execution_audit(conn, row), '运行模型使用了冻结路由并留下回执')
+        self.assertTrue(path.workspace['review_eligible'], (trial.get('result_completion'), path.workspace['review_blocked_reason']))
+        url = f'/api/v1/general-authoring/forms/{path.root}/workspace/report/{trial["run_id"]}'
+        template_url = f'/api/v1/general-authoring/forms/{path.root}/workspace/report-template'
+        with patch.object(tasks, '_call_llm_with_tools', side_effect=AssertionError('预览调用模型')) as model:
+            self.assertEqual(path.ok(path.member.get(url))['blocks'][0]['rows'], [['合成收费']])
+            path.draft = path.ok(path.member.post(template_url,
+                params=dict(outline='single', expected_workspace_revision=path.workspace['workspace_revision']),
+                files={'file': ('合成样式.dotx', template_fixture(dotx=True))}))
+            edited = deepcopy(path.workspace['report_blueprint'])
+            edited['single']['parts'][0]['title'] = '原表查看'
+            edited['single']['parts'][0]['columns'].append(dict(key='原金额', title='补充的原始列'))
+            path.update(report_blueprint=edited)
+            current = path.ok(path.member.get(url))
+            self.assertEqual(current['blocks'][0]['title'], '原表查看')
+            self.assertEqual(current['blocks'][0]['rows'], [['合成收费', '9']])
+            word = path.member.get(url + '/word')
+            self.assertEqual(word.status_code, 200, word.text[:300])
+            self.assertIn('原表查看'.encode(), unzip(word.content)['word/document.xml'])
+            model.assert_not_called()
+
+        path.hand_to_admin(trial)
+        path.admin_publish()
+        with self.connection() as conn:
+            schema = conn.execute('SELECT output_schema_json, authoring_meta_json FROM skill_versions WHERE skill_version_id=%s',
+                                  (path.version_id,)).fetchone()
+            self.assertEqual(loads_json(schema['output_schema_json'], {})['report_blueprint'],
+                             path.workspace['report_blueprint'])
+            batch = loads_json(schema['authoring_meta_json'], {})['table_batch_entry']
+        formal = dict(material, skill_id=batch['skill_id'], skill_version_id=batch['skill_version_id'])
+        route = '/api/v1/skill-runs/table-review'
+        preview = path.ok(path.member.post(route + '/preview', json=formal))
+        with patch.object(tasks, '_EXECUTOR') as executor:
+            parent = path.ok(path.member.post(route + '/start', json=dict(formal, material_hash=preview['material_hash'])))
+            executor.submit.assert_called_once()
+        call = executor.submit.call_args
+        run, *args = call.args
+        responder = Responder(self.model_reply)
+        with path.model(responder), patch.object(tasks, '_author_result_json', wraps=tasks._author_result_json) as old, \
+                patch.object(tasks, '_single_result_json', wraps=tasks._single_result_json) as collect:
+            run(*args, **call.kwargs)
+            self.assertEqual([call.args[0]['skill_version_id'] for call in collect.call_args_list
+                              if from_version(call.args[0])], [path.version_id])
+            self.assertFalse(any(from_version(call.args[0]) for call in old.call_args_list))
+        self.assertFalse(any(isinstance(message['content'], str) and '"parts":' in message['content']
+                             for call in responder.calls for message in call['messages'] if message['role'] == 'user'))
+        with self.connection() as conn:
+            current_run = conn.execute('SELECT status,error_text FROM general_runs WHERE run_id=%s',
+                                       (parent['run_id'],)).fetchone()
+            self.assertEqual(current_run['status'], 'success', current_run['error_text'])
+        item_url = f'/api/v1/skill-runs/{parent["run_id"]}/table-review/items/0'
+        with patch.object(tasks, '_call_llm_with_tools', side_effect=AssertionError('重读调用模型')) as model:
+            saved = path.ok(path.member.get(item_url))
+            self.assertEqual(saved['report_blueprint_view'], current)
+            word = path.member.get(item_url + '/report-word')
+            model.assert_not_called()
+        self.assertEqual(word.status_code, 200, word.text[:300])
+        content = unzip(word.content)
+        self.assertIn('原表查看'.encode(), content['word/document.xml'])
+        self.assertIn('合成收费'.encode(), content['word/document.xml'])
+        self.assertIn('合成模板样式'.encode(), content['word/styles.xml'])
+        self.assertIn(b'PAGE', content['word/footer1.xml'])
+        self.assertNotIn('旧正文'.encode(), content['word/document.xml'])
+        self.assertNotIn('word/comments.xml', content)
+        self.assertNotIn('word/embeddings/old.bin', content)
+        for denied in (item_url, item_url + '/report-word'):
+            self.assertIn(self.client(self.other).get(denied).status_code, (403, 404))
+        newer_outline = deepcopy(edited)
+        newer_outline['single']['parts'][0]['title'] = '下一版原表查看'
+        path.update(report_blueprint=newer_outline)
+        self.assertTrue(path.workspace['report_requires_revision'])
+        revised = path.trial(Responder(self.model_reply), purpose='revision', base=trial)
+        self.assertEqual(revised['status'], 'success', revised.get('error_text'))
+        self.assertNotEqual(revised['skill_version_id'], path.version_id)
+        self.assertEqual(path.ok(path.member.get(item_url))['report_blueprint_view'], current)
+        with self.connection() as conn:
+            conn.execute('UPDATE files SET owner_user_id=%s WHERE file_id=%s', (self.other, file_id))
+            conn.commit()
+        self.assertIn(path.member.get(item_url + '/report-word').status_code, (403, 404, 409))

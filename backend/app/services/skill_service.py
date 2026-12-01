@@ -3258,6 +3258,7 @@ def publish_version(
         if managed_graph is None:
             unavailable_references = references.validate_members(conn, reference_basis['members'], user_id=actor_user_id, is_admin=actor_is_admin)
 
+    workspace_report_root = None
     if references.is_workspace_version(version):
         from app.services.authoring_workspace_identity import allowed_review, review_adapter, version_root
 
@@ -3303,6 +3304,7 @@ def publish_version(
             raise ValueError('workspace_review_target_changed')
         elif not version.get('last_dryrun_run_id') or not allowed_review(conn, version, version['last_dryrun_run_id'], lock=True)[0]:
             raise ValueError('workspace_review_target_changed')
+        workspace_report_root = version_root(conn, version)
     elif workspace_review_run_id:
         raise ValueError('workspace_review_target_changed')
 
@@ -3449,6 +3451,15 @@ def publish_version(
         )
     ):
         raise ValueError("publish_restricted_requires_approval_token")
+
+    if workspace_report_root:
+        from app.services.report_blueprint_workspace import freeze_for_publish
+
+        if blueprint_hash := freeze_for_publish(conn, version, workspace_report_root):
+            metadata = {**references.meta(version), 'report_blueprint_hash': blueprint_hash}
+            execute(conn, 'UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s',
+                    (dumps_json(metadata), version_id))
+            version['authoring_meta_json'] = metadata
 
     bundle_assets_meta = loads_json(version.get("authoring_meta_json"), {}) or {}
     if "bundle_assets" in bundle_assets_meta:
