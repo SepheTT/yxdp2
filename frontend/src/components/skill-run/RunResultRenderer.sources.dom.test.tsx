@@ -5,6 +5,7 @@ import {JSDOM} from 'jsdom';
 import type {SkillRunDetail} from '@/lib/api';
 import type {KnowledgeGroundingSource} from '@/lib/knowledge-grounding';
 import type {KnowledgeSourceOwner} from '@/lib/knowledge-source-preview';
+import type {ReportBlueprintView} from '@/lib/report-blueprint';
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>', {url:'http://localhost/skill-runs/r'});
 for (const [key, value] of Object.entries({window:dom.window, document:dom.window.document, navigator:dom.window.navigator,
@@ -54,6 +55,32 @@ function show(sources:KnowledgeGroundingSource[]) {return render(<RunResultRende
 async function openDocument(index:number) {fireEvent.click(screen.getAllByTestId('answer-source-chip')[index]);
   fireEvent.click(await screen.findByTestId('answer-source-open'));}
 afterEach(()=>{cleanup();reads.length=0;downloads.length=0;role='member';allowed=true;});
+
+test('single report places the ledger judgment and warning beside the conflicting sentence', () => {
+  const view: ReportBlueprintView = {schema_version:'report_blueprint/v1', blueprint_hash:'synthetic', blocks:[
+    {id:'summary', title:'说明', kind:'prose', sentences:[
+      {checks:['合成检查：问题'], text:'该项未见问题。', refs:['可核对的原文'], note:'段落判定与台账不一致，以台账为准'},
+      {text:'建议保留原始记录。', refs:[]},
+    ]},
+  ]};
+  render(<RunResultRenderer detail={{run_id:'r', runner_scope:'general', status:'success', events:[],
+    report_blueprint_view:view}}/>);
+  const sentence = screen.getByText('该项未见问题。').parentElement!;
+  assert.match(sentence.textContent || '', /段落判定与台账不一致/);
+  assert.match(sentence.textContent || '', /合成检查：问题/);
+  assert.match(sentence.textContent || '', /可核对的原文/);
+  assert.equal(screen.getByText('建议保留原始记录。').parentElement?.textContent, '建议保留原始记录。');
+});
+
+test('the single report page shows zero and false as source table cell text', () => {
+  const view: ReportBlueprintView = {schema_version:'report_blueprint/v1', blueprint_hash:'synthetic', blocks:[
+    {id:'original', title:'原始资料', kind:'source_table', columns:['零值','布尔值','空文字','缺值'],
+      rows:[['0','False','','待核对']]},
+  ]};
+  render(<RunResultRenderer detail={{run_id:'r', runner_scope:'general', status:'success', events:[],
+    report_blueprint_view:view}}/>);
+  assert.deepEqual(screen.getAllByRole('cell').map(cell => cell.textContent), ['0','False','','待核对']);
+});
 
 test('one label document opens all four adopted chapters',async()=>{
   show(labels);assert.equal(screen.getAllByTestId('answer-source-chip').length,1);

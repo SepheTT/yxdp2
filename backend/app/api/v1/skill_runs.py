@@ -176,10 +176,21 @@ def read_batch_check(run_id: str, conn=Depends(get_db), current_user: CurrentUse
     return JSONResponse(ok(result_reader_view(value, role=current_user.role)), headers={'Cache-Control': 'private, no-store'})
 
 
+def _check_blueprint_export_access(conn, run_id, user):
+    from app.services.batch_report_service import require_blueprint_export_access
+    from app.services.skill_result_view_service import ResultViewError
+
+    try:
+        require_blueprint_export_access(conn, run_id, user_id=user.user_id, role=user.role)
+    except ResultViewError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.code) from exc
+
+
 @router.get("/{run_id}/batch-check/export")
 def export_batch_check(run_id: str, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role('viewer'))):
     from app.services.batch_check_export_service import export_batch
     from app.services.batch_export_presentation import register_export
+    _check_blueprint_export_access(conn, run_id, current_user)
     data = export_batch(conn, run_id, user_id=current_user.user_id, role=current_user.role)
     path = register_export(conn, run_id, data,
                            user_id=current_user.user_id, role=current_user.role, technical=current_user.role == 'admin')
@@ -298,6 +309,25 @@ def get_skill_run_endpoint(
     return JSONResponse(ok(result), headers={'Cache-Control': 'private, no-store'})
 
 
+def report_word_response(content):
+    from fastapi.responses import Response
+    from app.services.report_blueprint_word import WORD_MEDIA_TYPE
+
+    return Response(content, media_type=WORD_MEDIA_TYPE, headers={
+        'Cache-Control': 'private, no-store', 'Content-Disposition': _build_download_disposition('单份报告.docx')})
+
+
+@router.get('/{run_id}/report-word')
+def download_report_word(run_id: str, conn=Depends(get_db),
+                         current_user: CurrentUser = Depends(require_role('viewer'))):
+    from app.services.run_artifact_service import render_run_report_word
+    try:
+        content = render_run_report_word(conn, run_id=run_id, actor=current_user)
+    except SkillRunRouteError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
+    return report_word_response(content)
+
+
 class ResultEditRequest(BaseModel):
     model_config = {'extra': 'forbid'}
     path: str
@@ -340,6 +370,7 @@ def export_result_view_endpoint(run_id: str, display: Optional[str] = None, prob
     from app.services.batch_export_presentation import register_export
     from app.services.skill_result_view_service import ResultViewError, author_rows_xlsx, batch_rows, filter_batch_rows, run_view
     from app.core.database import fetch_one, loads_json
+    _check_blueprint_export_access(conn, run_id, current_user)
     saved = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,))
     inputs = loads_json((saved or {}).get('inputs_json'), {}) or {}
     if inputs.get('_document_sections'):
@@ -760,7 +791,7 @@ def get_table_review_summary_endpoint(run_id: str, conn=Depends(get_db),
 def get_table_review_item_endpoint(run_id: str, item_index: int | Literal['current'], conn=Depends(get_db),
     include_source: bool = False,
     current_user: CurrentUser = Depends(require_role("viewer"))):
-    from app.services.table_review_service import item_source_table, summary_item
+    from app.services.table_review_service import item_blueprint, item_source_table, summary_item
     from app.services.skill_result_view_service import result_reader_view
     if include_source:
         source = item_source_table(conn, run_id, item_index, user_id=current_user.user_id, role=current_user.role)
@@ -770,7 +801,31 @@ def get_table_review_item_endpoint(run_id: str, item_index: int | Literal['curre
     item = summary_item(conn, run_id, item_index, user_id=current_user.user_id)
     if current_user.role != 'admin':
         item = {key: value for key, value in item.items() if key != 'error_code'}
-    return ok(result_reader_view(item, role=current_user.role))
+    visible = result_reader_view(item, role=current_user.role)
+    _, view = item_blueprint(conn, run_id, item, user_id=current_user.user_id, role=current_user.role)
+    if view is not None:
+        visible['report_blueprint_view'] = view
+    return JSONResponse(ok(visible), headers={'Cache-Control': 'private, no-store'})
+
+
+@router.get('/{run_id}/table-review/items/{item_index}/report-word')
+def download_table_item_report_word(run_id: str, item_index: int, conn=Depends(get_db),
+                                    current_user: CurrentUser = Depends(require_role('viewer'))):
+    from app.services.run_artifact_service import render_saved_report_word
+    from app.services.table_review_service import item_blueprint, summary_item
+
+    item = summary_item(conn, run_id, item_index, user_id=current_user.user_id)
+    run, view = item_blueprint(conn, run_id, item, user_id=current_user.user_id, role=current_user.role)
+    if view is None:
+        raise HTTPException(404, '单份报告不存在。')
+    from app.core.database import fetch_one
+    skill = fetch_one(conn, 'SELECT skill_name FROM skills WHERE skill_id=%s', (run['skill_id'],))
+    try:
+        content = render_saved_report_word(conn, run, view, skill_name=(skill or {}).get('skill_name') or '',
+                                           generated_date=str(run.get('ended_at') or '')[:10])
+    except SkillRunRouteError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
+    return report_word_response(content)
 
 
 class TableReviewInspectRequest(BaseModel):
@@ -911,6 +966,7 @@ def export_table_review_endpoint(run_id: str, conn=Depends(get_db),
     from app.services.table_review_service import summary
     from app.services.batch_export_presentation import register_export
     from app.core.database import fetch_one, loads_json
+    _check_blueprint_export_access(conn, run_id, current_user)
     saved = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,)) if conn is not None else None
     inputs = loads_json((saved or {}).get('inputs_json'), {}) or {}
     if format == 'docx' or inputs.get('_document_sections'):

@@ -175,9 +175,10 @@ class FanoutEntriesPG(unittest.TestCase):
         self.calls = {}
         self.budgets = {}
 
-    def exercise(self, failure=None, entry='stream', resume=False):
+    def exercise(self, failure=None, entry='stream', resume=False, object_count=3):
         phase = {'failure':failure}
         reference_trial = failure in ('valid_reference', 'reference_revoked')
+        object_count = 5 if failure == 'preclaim' else object_count
         real_build = runtime._build_tool_runtime_tool_set
         def build(**kwargs):
             tools = real_build(**kwargs)
@@ -185,8 +186,8 @@ class FanoutEntriesPG(unittest.TestCase):
             tools.executors['patient_record_medication_list'] = lambda args: ToolDispatchResult(dict(ok=True,
                 **{k:c[k] for k in ('general_run_id','encounter_id','version_id','parse_run_id')},
                 items=[dict(entry_id=f'o{i}',name='合成病历',source_role='order',
-                    sources=[dict(page_no=1,unit_id='1:blocks:0',char_start=0,char_end=len('合成病历原文：用药信息待核对。'))]) for i in range(5 if failure == 'preclaim' else 3)],
-                total=5 if failure == 'preclaim' else 3,next_cursor=None,status='complete'))
+                    sources=[dict(page_no=1,unit_id='1:blocks:0',char_start=0,char_end=len('合成病历原文：用药信息待核对。'))]) for i in range(object_count)],
+                total=object_count,next_cursor=None,status='complete'))
             if reference_trial:
                 registry = kwargs['dispatch_ctx'].knowledge_receipt_registry
                 def search(args):
@@ -365,17 +366,21 @@ class FanoutEntriesPG(unittest.TestCase):
             return run_id,report
         if resume == 'api':
             failure = None
-        self.assertEqual(c['expected_pairs'],12)
-        self.assertEqual(c['model_submitted_pairs'],8 if failure in ('ordinary','admission_sql') else 12,report['object_execution'])
+        expected = 4 * object_count
+        self.assertEqual(c['expected_pairs'],expected)
+        self.assertEqual(c['model_submitted_pairs'],expected - 4 if failure in ('ordinary','admission_sql') else expected,
+                         report['object_execution'])
         self.assertEqual(c['host_missing_pairs'],4 if failure in ('ordinary','admission_sql') else 0)
-        self.assertEqual(c['resolved_pairs'],0 if failure=='missing_reference' else 8 if failure in ('ordinary','admission_sql','reference_revoked') else 12)
-        self.assertEqual(report['object_execution']['called_objects'],2 if failure=='admission_sql' else 3)
-        self.assertEqual([r['object_id'] for r in report['items']],['o0']*4+['o1']*4+['o2']*4)
+        self.assertEqual(c['resolved_pairs'],0 if failure=='missing_reference' else expected - 4
+                         if failure in ('ordinary','admission_sql','reference_revoked') else expected)
+        self.assertEqual(report['object_execution']['called_objects'],object_count - int(failure=='admission_sql'))
+        self.assertEqual([r['object_id'] for r in report['items']],
+                         [f'o{i}' for i in range(object_count) for _ in range(4)])
         trace=json.loads(row['agent_trace_json'])
         self.assertTrue(verify_submission(dict(output=row['output'],output_object=report,trace=trace),run_id=run_id,
             version_id=self.version_id,original_input=json.loads(row['inputs_json']),check_input=True))
-        self.assertEqual(len(ledger),3)
-        self.assertEqual(len({r['child_run_id'] for r in ledger}),3)
+        self.assertEqual(len(ledger),object_count)
+        self.assertEqual(len({r['child_run_id'] for r in ledger}),object_count)
         for i in report['items']:
             if i['basis']:
                 child = next(r['child_run_id'] for r in ledger if r['item_key']==i['object_id'])
@@ -387,6 +392,33 @@ class FanoutEntriesPG(unittest.TestCase):
         return run_id,report
 
     def test_three_objects_independent_same_version_and_12_pairs(self): self.exercise()
+
+    def test_two_objects_generate_blueprint_prose_only_on_the_parent(self):
+        from unittest.mock import Mock
+
+        from app.schemas.report_blueprint import default_blueprint
+
+        blueprint = default_blueprint().model_dump()
+        blueprint['single']['parts'].append(dict(kind='prose', id='summary', title='说明', requirement='概述检查'))
+        schema = json.loads(self.version['output_schema_json'])
+        schema['report_blueprint'] = blueprint
+        self.version['output_schema_json'] = json.dumps(schema)
+        with self.connection() as conn:
+            conn.execute('UPDATE skill_versions SET output_schema_json=%s WHERE skill_version_id=%s',
+                         (self.version['output_schema_json'], self.version_id))
+            conn.commit()
+        response = {'content': json.dumps({'summary': [dict(text='以上为本次检查。', refs=[], judgments=[])]})}
+        call_model = Mock(return_value=response)
+        with patch.object(tasks, '_result_text_model', return_value=call_model) as prepare:
+            parent_id, _ = self.exercise(object_count=2)
+        self.assertEqual([call.kwargs['run_id'] for call in prepare.call_args_list], [parent_id])
+        call_model.assert_called_once()
+        with self.connection() as conn:
+            parent = conn.execute('SELECT author_result_json FROM general_runs WHERE run_id=%s', (parent_id,)).fetchone()
+            self.assertIn('summary', json.loads(parent['author_result_json'])['prose'])
+            children = conn.execute('SELECT author_result_json FROM general_runs WHERE parent_run_id=%s',
+                                    (parent_id,)).fetchall()
+            self.assertEqual([child['author_result_json'] for child in children], [None, None])
 
     def test_bound_guidelines_pass_all_children_and_parent_adoption(self):
         self.exercise('valid_reference')

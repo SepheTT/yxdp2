@@ -176,7 +176,8 @@ def finish_workbook(book, *, last_sheet=None):
 
 
 def register_export(conn, run_id, data, *, user_id, role, filename='明细总表.xlsx', technical=False,
-                    mime_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', snapshot_hash=None):
+                    mime_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', snapshot_hash=None,
+                    batch_package=False):
     """Use the existing artifact validate/persist and run download gates.
 
     Export is a snapshot of the authorized UI projection, never a new verifier.
@@ -205,7 +206,8 @@ def register_export(conn, run_id, data, *, user_id, role, filename='明细总表
     basis = artifact_basis(conn, run_id, user_id=user_id)
     if basis is not None:
         address.update(basis.encode('ascii'))
-    relative = ('exports/batch-admin-' if technical else 'exports/batch-') + address.hexdigest()[:24] + suffix
+    prefix = 'batch-blueprint-' if batch_package else 'batch-admin-' if technical else 'batch-'
+    relative = 'exports/' + prefix + address.hexdigest()[:24] + suffix
     candidate = {'path': relative, 'name': filename, 'type': 'file',
                  'mime_type': mime_type}
     with TemporaryDirectory(prefix='batch-export-') as tmp:
@@ -225,7 +227,8 @@ def register_export(conn, run_id, data, *, user_id, role, filename='明细总表
     if not any(a.get('path') == relative for a in prior):
         execute(conn, 'UPDATE general_runs SET output_artifacts_json=%s WHERE run_id=%s',
                 (dumps_json([*prior, *artifacts]), run_id))
-    conn.commit()
+    if not batch_package:
+        conn.commit()
     # These bytes were just rendered from the caller's live, item-redacted
     # projection. A later download of the saved snapshot goes through the
     # strict artifact gate (every source still readable), since it may predate

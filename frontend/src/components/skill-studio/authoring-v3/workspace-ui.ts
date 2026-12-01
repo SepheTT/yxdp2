@@ -1,8 +1,9 @@
-import type { ComponentType, ReactElement } from "react";
+import type { ComponentType, ReactElement, ReactNode } from "react";
 import type {
   AuthoringFormDraft, AuthoringWorkspace, SavedVersionPreviewDetail,
   WorkspaceMaterial, WorkspaceResultUnit, WorkspaceTarget, WorkspaceUpdate,
 } from "@/lib/api";
+import type { ReportEditorOptions } from "./report-blueprint-ui";
 import type { WorkspaceComparisonProps } from "./WorkspaceComparison";
 
 export type MaterialChoice = { id: string; revision: string; label: string };
@@ -23,6 +24,7 @@ export type WorkspaceConfigurationProps = {
   onMaterial: (choice: MaterialChoice) => void;
   disabled: boolean;
   locked: boolean;
+  renderReport?: (options?: ReportEditorOptions) => ReactNode;
   action: <T = unknown>(name: string, payload?: Record<string, unknown>, base?: WorkspaceTarget) => Promise<T | null>;
 };
 

@@ -43,6 +43,8 @@ class Summary:
     child_versions: list[tuple]
     object_flags: list[tuple[str, ...]] | None = None
     labels: dict[str, str] | None = None
+    members: list | None = None
+    member_details: dict[tuple[int, int], tuple[str, ...]] | None = None
 
     @property
     def snapshot_hash(self):
@@ -321,7 +323,7 @@ def _preallocated_table_child(item, saved):
             and (saved.get('child_run') or {}).get('status') == 'running')
 
 
-def read_summary(conn, parent, contract, profile, *, user_id, lock_children=False, item_indices=None):
+def read_summary(conn, parent, contract, profile, *, user_id, lock_children=False, item_indices=None, retain_members=False):
     run_id = parent['run_id']
     inputs = loads_json(parent['inputs_json'], {}) or {}
     is_table = profile == 'user_table_review/v1'
@@ -329,7 +331,7 @@ def read_summary(conn, parent, contract, profile, *, user_id, lock_children=Fals
     frozen_records = (marker.get('inputs') or {}).get('encounters')
     expected = marker.get('item_count') if is_table else len(frozen_records) if isinstance(frozen_records, list) else None
     items = store.items(conn, run_id)
-    if (type(expected) is not int or expected <= 0 or len(items) != expected
+    if (type(expected) is not int or expected < (0 if retain_members else 1) or len(items) != expected
             or any(item['profile'] != profile or item['item_index'] != index for index, item in enumerate(items))):
         raise ResultViewError('batch_report_ledger_invalid', 409)
     if not is_table and any(any(item[k] != record.get(k) for k in ('encounter_id', 'version_id'))
@@ -376,7 +378,8 @@ def read_summary(conn, parent, contract, profile, *, user_id, lock_children=Fals
     entries = zip(items, saved, ids, (children.get(cid) for cid in ids))
     if item_indices is not None:
         entries = (entry for entry in entries if entry[0]['item_index'] in item_indices)
-    return _summarize(contract, entries, table_material=bool(marker.get('batch_execution_settings')) and is_table)
+    return _summarize(contract, entries, table_material=bool(marker.get('batch_execution_settings')) and is_table,
+                      retain_members=retain_members)
 
 
 def table_summary(conn, run_id, *, user_id, item_indices=None):
@@ -385,12 +388,13 @@ def table_summary(conn, run_id, *, user_id, item_indices=None):
 
     actor = load_user(conn, user_id)
     parent, schema, profile = _parent(conn, run_id, user_id=user_id, role=actor.role)
-    if profile != 'user_table_review/v1' or _report_kind(schema, profile) != 'check_items':
+    if profile != 'user_table_review/v1' or _report_kind(
+            {key: value for key, value in schema.items() if key != 'report_blueprint'}, profile) != 'check_items':
         raise ResultViewError('batch_report_ledger_invalid', 409)
     return read_summary(conn, parent, schema['result_contract'], profile, user_id=user_id, item_indices=item_indices)
 
 
-def _summarize(contract, entries, *, table_material=False):
+def _summarize(contract, entries, *, table_material=False, retain_members=False):
     from app.services.reference_lookup import gap_notes
 
     aspects = {check['check_id']: [_readable(check['label']), 0, 0, 0, 0] for check in contract.get('checks') or []}
@@ -403,6 +407,8 @@ def _summarize(contract, entries, *, table_material=False):
     use_material_facts = table_material
     labels = (contract.get('display') or {}).get('labels') if table_material else None
     check_ids = set(aspects)
+    members = [] if retain_members else None
+    member_details = {} if retain_members else None
     for number, (item, saved, cid, child) in enumerate(entries, 1):
         obj = loads_json(item['frozen_input_json'], {}) or {}
         adopted = saved.get('result') or {}
@@ -454,7 +460,7 @@ def _summarize(contract, entries, *, table_material=False):
             skill_rules = rule_marker in ('author_check_quote/v1', 'author_check_quote/v2')
             names = {key: index for index, key in enumerate(coverage['object_ids'], 1)}
             reference_notes = gap_notes((report.get('preparation_coverage') or {}).get('reference_lookups') or [])
-            for found in report['items']:
+            for position, found in enumerate(report['items']):
                 key = found['check_id']
                 aspect = aspects[key]
                 status = _item_status(found, layered)
@@ -471,9 +477,12 @@ def _summarize(contract, entries, *, table_material=False):
                 section = status if status in details else REFERENCE_REVIEW[0] if notes else None
                 if section:
                     name = _readable(object_label(found['object_name'], names[found['object_id']]))
-                    details.setdefault(section, []).append(_detail(found, number, name, aspect[0], status,
+                    detail = _detail(found, number, name, aspect[0], status,
                         display_packet_refs=display_packet_refs, skill_rules=skill_rules,
-                        labels=(report.get('display') or {}).get('labels'), notes=notes))
+                        labels=(report.get('display') or {}).get('labels'), notes=notes)
+                    details.setdefault(section, []).append(detail)
+                    if member_details is not None:
+                        member_details[number - 1, position] = detail
                 if status == 'issue':
                     aspect[2] += 1
                     problem_aspects.add(key)
@@ -508,8 +517,10 @@ def _summarize(contract, entries, *, table_material=False):
         if reference_limits and 'clear' in flags:
             verdict = '已检查项中未见问题'
         objects.append((label, verdict, '；'.join(dict.fromkeys(map(_readable, limits)))))
+        if members is not None:
+            members.append((item, obj, child, report, scope_unknown))
     return Summary(objects, list(aspects.values()), details, counts, whole_missing, child_versions,
-                   coverage_flags if use_material_facts else None, labels)
+                   coverage_flags if use_material_facts else None, labels, members, member_details)
 
 
 def _headline(summary):

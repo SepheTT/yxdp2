@@ -1,13 +1,15 @@
 from tests.support import test_env  # noqa: F401
 
+from hashlib import sha256
 from io import BytesIO
 import json
 import unittest
 import uuid
 from unittest.mock import patch
 
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 
+from app.core.config import get_settings
 from app.core.database import execute, get_conn, utc_now_iso
 from app.services import author_result_edits as edits
 from app.services import skill_result_view_service as views
@@ -38,9 +40,26 @@ class ResultViewTests(unittest.TestCase):
         self.wrapper, self.reviewer = str(uuid.uuid4()), str(uuid.uuid4())
         self.children = [str(uuid.uuid4()) for _ in range(4)]
         now = utc_now_iso()
+        file_id = str(uuid.uuid4())
+        storage_key = f'{file_id}.xlsx'
+        workbook_path = get_settings().storage_root / storage_key
+        workbook = Workbook()
+        workbook.active.append(['对象'])
+        for index in range(len(self.children)):
+            workbook.active.append([f'k{index}'])
+        workbook.save(workbook_path)
+        self.addCleanup(workbook_path.unlink, missing_ok=True)
+        original = workbook_path.read_bytes()
+        table_review = dict(kind='user_table_review/v1', inputs=dict(file=file_id), item_count=len(self.children))
         results = [arranged('不适宜处方', '剂量：40mg 超量'), arranged('合理', ''),
                    arranged(None, '缺体重', state='manual_required', reasons=['按记录或规则需人工判断']), None]
         with get_conn() as conn:
+            execute(conn, '''INSERT INTO users(user_id,username,password_hash,role,is_active,created_at,updated_at)
+                VALUES ('u1','u1','fixture','member',TRUE,%s,%s) ON CONFLICT (user_id) DO NOTHING''', (now, now))
+            execute(conn, '''INSERT INTO files(file_id,original_name,storage_key,file_sha256,file_size_bytes,
+                owner_user_id,visibility_scope,lifecycle_status,created_at)
+                VALUES (%s,'合成原表.xlsx',%s,%s,%s,'u1','user','active',%s)''',
+                (file_id, storage_key, sha256(original).hexdigest(), len(original), now))
             execute(conn, '''INSERT INTO skills(skill_id, skill_name, skill_code, skill_category, applicable_review_type, status,
                 created_at, updated_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)''',
                 (self.skill_id, 's', 's_' + self.skill_id[:8], 'drug', 'general', 'published', now, now))
@@ -50,8 +69,10 @@ class ResultViewTests(unittest.TestCase):
             execute(conn, '''INSERT INTO skill_versions(skill_version_id, skill_id, version_label, compiled_dsl_json, created_at)
                 VALUES (%s,%s,%s,%s,%s)''', (self.wrapper, self.skill_id, 'batch', json.dumps(dict(frozen_dependencies=dict(
                     skills=dict(judge=dict(skill_id=self.skill_id, skill_version_id=self.reviewer))))), now))
-            execute(conn, '''INSERT INTO general_runs(run_id, skill_id, skill_version_id, user_id, input_text, status, created_at)
-                VALUES (%s,%s,%s,%s,%s,%s,%s)''', (self.parent, self.skill_id, self.wrapper, 'u1', '', 'running', now))
+            execute(conn, '''INSERT INTO general_runs(run_id, skill_id, skill_version_id, user_id, input_text, status,
+                created_at, inputs_json) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)''',
+                (self.parent, self.skill_id, self.wrapper, 'u1', '', 'running', now,
+                 json.dumps({'_table_review': table_review})))
             for index, (child, result) in enumerate(zip(self.children, results)):
                 execute(conn, '''INSERT INTO general_runs(run_id, skill_id, skill_version_id, user_id, input_text, inputs_json,
                     options_json, status, created_at, parent_run_id, author_result_json) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)''',
@@ -250,11 +271,14 @@ class ResultViewTests(unittest.TestCase):
         self.assertEqual(values[2][:4], ['2026-10-24 08:00 · 批量 · 病历不可查看', '不可查看', None, '病历不可查看'])
 
     def test_single_view_access_and_legacy_fallback(self):
+        legacy_id = str(uuid.uuid4())
         with get_conn() as conn:
-            execute(conn, "UPDATE general_runs SET status='success' WHERE run_id=%s", (self.parent,))
+            execute(conn, '''INSERT INTO general_runs(run_id, skill_id, skill_version_id, user_id, input_text,
+                status, created_at) VALUES (%s,%s,%s,'u1','','success',%s)''',
+                (legacy_id, self.skill_id, self.reviewer, utc_now_iso()))
             self.migrate(conn)
             mine = views.run_view(conn, self.children[0], user_id='u1', role='reviewer')
-            legacy = views.run_view(conn, self.parent, user_id='u1', role='reviewer')
+            legacy = views.run_view(conn, legacy_id, user_id='u1', role='reviewer')
             with self.assertRaises(views.ResultViewError) as denied:
                 views.run_view(conn, self.children[0], user_id='someone', role='reviewer')
         self.assertEqual((mine['source'], mine['editable'], mine['conclusion']['display']), ('author', True, '不适宜处方'))

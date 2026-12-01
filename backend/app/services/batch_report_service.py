@@ -40,8 +40,47 @@ def cells_hash(data):
 
 
 def report_identity(report, schema, *, kind=None):
+    if kind == 'blueprint':
+        return dict(started_at=str(report.get('started_at')), snapshot_hash=report.get('snapshot_hash'),
+                    report_blueprint=True)
     return dict(started_at=str(report.get('started_at')), snapshot_hash=report.get('snapshot_hash'),
                 requirement=_custom_requirement(schema) if kind == 'check_items' else report_requirement(schema))
+
+
+def _blueprint_snapshot(conn, row, schema, profile, *, user_id, role, lock_children=False):
+    from app.schemas.report_blueprint import from_version
+    from app.services.report_blueprint_batch import read_snapshot, snapshot_digest
+
+    blueprint = from_version({'output_schema': schema})
+    snapshot = read_snapshot(conn, row, schema, profile, blueprint, user_id=user_id, role=role,
+                             lock_children=lock_children)
+    return blueprint, snapshot, snapshot_digest(blueprint, snapshot)
+
+
+def _matching_blueprint(conn, row, schema, profile, report, *, user_id, role, lock_children=False):
+    if (not report or report.get('status') != 'done' or not _report_terminal(row, 'blueprint')
+            or _request_precedes_end(report, row, 'blueprint') or not report.get('docx_path') or not report.get('xlsx_path')
+            or not all(report[key].startswith('exports/batch-blueprint-') for key in ('docx_path', 'xlsx_path'))):
+        return False
+    try:
+        _, snapshot, digest = _blueprint_snapshot(conn, row, schema, profile, user_id=user_id, role=role,
+                                                  lock_children=lock_children)
+    except ResultViewError as exc:
+        if exc.status == 403:
+            raise
+        return False
+    return len(snapshot.members) == report['row_count'] and digest == report['snapshot_hash']
+
+
+def blueprint_download_access(conn, run_id, path, *, user_id, role):
+    row, schema, profile = _parent(conn, run_id, user_id=user_id, role=role)
+    if _report_kind(schema, profile) != 'blueprint':
+        return False
+    row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR SHARE', (run_id,))
+    report = fetch_one(conn, 'SELECT * FROM batch_reports WHERE parent_run_id=%s FOR SHARE', (run_id,))
+    return bool(report and path in (report['docx_path'], report['xlsx_path'])
+                and _matching_blueprint(conn, row, schema, profile, report, user_id=user_id, role=role,
+                                        lock_children=True))
 
 
 def _matching_check_items_snapshot(conn, row, contract, profile, *, user_id, row_count, snapshot_hash, lock_children=False):
@@ -94,7 +133,10 @@ def report_matches(conn, run_id, *, user_id, role, require_confirmation=True, lo
     if lock:
         row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR SHARE', (run_id,))
     report = fetch_one(conn, 'SELECT * FROM batch_reports WHERE parent_run_id=%s' + (' FOR SHARE' if lock else ''), (run_id,))
-    if kind == 'check_items':
+    if kind == 'blueprint':
+        if not _matching_blueprint(conn, row, schema, profile, report, user_id=user_id, role=role, lock_children=lock):
+            return False
+    elif kind == 'check_items':
         if not _matching_check_items_report(conn, row, schema, profile, report, user_id=user_id, lock_children=lock):
             return False
     else:
@@ -123,15 +165,19 @@ def confirm_report(conn, run_id, *, user_id, role):
     kind = _report_kind(schema, profile)
     # The deterministic path takes its final parent lock up front. Upgrading a
     # shared lock while a worker holds another share lock can deadlock the pair.
-    if kind != 'check_items' and not report_matches(
+    if kind not in ('check_items', 'blueprint') and not report_matches(
         conn, run_id, user_id=user_id, role=role, require_confirmation=False, lock=True,
     ):
         raise ResultViewError('batch_report_review_stale', 409)
     # Serialize confirmation against regeneration and continuation.
     row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR UPDATE', (run_id,))
     report = fetch_one(conn, 'SELECT * FROM batch_reports WHERE parent_run_id=%s FOR UPDATE', (run_id,))
-    current = (_matching_check_items_report(conn, row, schema, profile, report, user_id=user_id, lock_children=True)
-               if kind == 'check_items' else report_matches(conn, run_id, user_id=user_id, role=role, require_confirmation=False))
+    if kind == 'blueprint':
+        current = _matching_blueprint(conn, row, schema, profile, report, user_id=user_id, role=role, lock_children=True)
+    elif kind == 'check_items':
+        current = _matching_check_items_report(conn, row, schema, profile, report, user_id=user_id, lock_children=True)
+    else:
+        current = report_matches(conn, run_id, user_id=user_id, role=role, require_confirmation=False)
     if not current:
         raise ResultViewError('batch_report_review_stale', 409)
     snapshot = loads_json(row.get('skill_version_snapshot_json'), {}) or {}
@@ -204,6 +250,10 @@ def _report_schema(conn, row, profile):
     version = fetch_one(conn, 'SELECT output_schema_json FROM skill_versions WHERE skill_version_id=%s', (child_id,)) if child_id else None
     schema = loads_json((version or {}).get('output_schema_json'), {}) or {}
     snapshot = loads_json(row.get('skill_version_snapshot_json'), {}) or {}
+    parent_schema = loads_json(snapshot.get('output_schema'), {}) or {}
+    if parent_schema.get('report_blueprint') is not None:
+        schema = {**schema, 'report_blueprint': parent_schema['report_blueprint'],
+                  '_blueprint_template_version': row['skill_version_id']}
     if snapshot.get('batch_report') is not None:
         schema = {**schema, 'batch_report': snapshot['batch_report'],
                   '_child_has_custom_batch_report': bool(_custom_requirement(schema))}
@@ -221,6 +271,10 @@ def _workspace_record_trial(row):
 
 
 def _report_kind(schema, profile):
+    # PR3 cutover: widen this guard to the supported batch profiles when the
+    # remaining consumers and legacy skills have been migrated.
+    if profile in ('encounter_batch_v1', 'user_table_review/v1') and schema.get('report_blueprint') is not None:
+        return 'blueprint'
     if schema.get('decision_rules'):
         return 'decision'
     contract = schema.get('result_contract') or {}
@@ -241,6 +295,20 @@ def supports_formal_report(conn, row, profile):
     return _report_kind(_report_schema(conn, row, profile), profile) is not None
 
 
+def require_blueprint_export_access(conn, run_id, *, user_id, role, parent=None):
+    """Apply live batch/material access to compatibility exports of a blueprint batch."""
+    if conn is None:
+        return
+    from app.services.report_blueprint_batch import check_access
+
+    row = parent if parent is not None else fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (run_id,))
+    marker = loads_json((row or {}).get('inputs_json'), {}) or {}
+    profile = ('user_table_review/v1' if marker.get('_table_review') else
+               'encounter_batch_v1' if marker.get('_batch_check') else None)
+    if profile and _report_kind(_report_schema(conn, row, profile), profile) == 'blueprint':
+        check_access(conn, row, profile, user_id=user_id, role=role)
+
+
 def _terminal(row):
     marker = (loads_json(row.get('inputs_json'), {}) or {}).get('_batch_check')
     if marker:
@@ -258,16 +326,27 @@ def _terminal_stamp(row):
     return row.get('ended_at') or row.get('started_at') or row.get('created_at')
 
 
+def _report_terminal(row, kind):
+    if kind == 'blueprint':
+        from app.services.batch_check_service import preparation_ready
+
+        marker = (loads_json(row.get('inputs_json'), {}) or {}).get('_batch_check')
+        return (not marker or preparation_ready(marker)) and row['status'] in (
+            'success', 'failed', 'partial_failed', 'blocked', 'cancelled')
+    return _terminal(row)
+
+
 def _request_precedes_end(report, row, kind):
     from app.services.patient_record_publish_service import _timestamp
 
-    end = _timestamp(_terminal_stamp(row) if kind == 'check_items' else row.get('ended_at'))
+    end = _timestamp(_terminal_stamp(row) if kind in ('check_items', 'blueprint') else row.get('ended_at'))
     request = _timestamp(report.get('started_at'))
     return bool(end and (not request or request < end))
 
 
 def _view(row, report, schema, *, user_id, role, kind=None):
-    status = report['status'] if report else 'pending' if _terminal(row) else 'waiting'
+    terminal = _report_terminal(row, kind)
+    status = report['status'] if report else 'pending' if terminal else 'waiting'
     has_document = status == 'done' or (kind == 'check_items' and (report or {}).get('failure_code') == 'custom_sections_failed')
     return dict(parent_run_id=row['run_id'], status=status,
         **({'report_kind': kind} if kind else {}),
@@ -278,12 +357,16 @@ def _view(row, report, schema, *, user_id, role, kind=None):
         model_name=(report or {}).get('model_name'), duration_ms=(report or {}).get('duration_ms'),
         confirmed=bool(status == 'done' and (loads_json(row.get('skill_version_snapshot_json'), {}) or {}).get('batch_report_confirmation') == report_identity(report, schema, kind=kind)),
         can_confirm=status == 'done' and role in ('member', 'admin') and row['user_id'] == user_id,
-        can_generate=_terminal(row) and role != 'viewer' and (role == 'admin' or row['user_id'] == user_id))
+        can_generate=terminal and role != 'viewer' and (row['user_id'] == user_id or role == 'admin' and kind != 'blueprint'))
 
 
 def get_report(conn, run_id, *, user_id, role, include_details=False):
     row, schema, profile = _parent(conn, run_id, user_id=user_id, role=role)
     kind = _report_kind(schema, profile)
+    if kind == 'blueprint':
+        from app.services.report_blueprint_batch import check_access
+
+        check_access(conn, row, profile, user_id=user_id, role=role)
     workspace_trial = profile == 'encounter_batch_v1' and _workspace_record_trial(row)
     if workspace_trial:
         report = fetch_one(conn, "SELECT * FROM batch_reports WHERE parent_run_id=%s AND status='done'", (run_id,))
@@ -300,6 +383,9 @@ def get_report(conn, run_id, *, user_id, role, include_details=False):
             (utc_now_iso(), run_id))
         conn.commit()
         report = fetch_one(conn, 'SELECT * FROM batch_reports WHERE parent_run_id=%s', (run_id,))
+    if kind == 'blueprint' and report and report['status'] == 'done':
+        if not _matching_blueprint(conn, row, schema, profile, report, user_id=user_id, role=role):
+            report = dict(status='failed', reason=STALE_REPORT, failure_code='batch_report_stale')
     if kind == 'check_items' and report:
         if report['status'] == 'done' or report.get('failure_code') == 'custom_sections_failed':
             if not _matching_check_items_report(conn, row, schema, profile, dict(report, status='done'), user_id=user_id):
@@ -307,12 +393,12 @@ def get_report(conn, run_id, *, user_id, role, include_details=False):
         elif not _terminal(row) or report['status'] == 'not_supported' or _request_precedes_end(report, row, kind):
             report = None
     # A deployment missed the terminal hook. Do not enqueue from GET; let the user regenerate.
-    if not report and _terminal(row):
+    if not report and _report_terminal(row, kind):
         report = dict(status='failed', reason='尚未生成汇总报告', failure_code='not_requested')
     view = _view(row, report, schema, user_id=user_id, role=role, kind=kind)
     if workspace_trial:
         view['can_generate'] = False
-    if kind != 'check_items' and view.get('confirmed'):
+    if kind not in ('check_items', 'blueprint') and view.get('confirmed'):
         view['confirmed'] = report_matches(conn, run_id, user_id=user_id, role=role)
     payload = {}
     if report and report.get('started_at'):
@@ -324,6 +410,9 @@ def get_report(conn, run_id, *, user_id, role, include_details=False):
             payload = loads_json(event['payload_json'], {})
             if kind == 'check_items':
                 view['word_truncated'] = payload.get('word_truncated') is True
+            elif kind == 'blueprint':
+                view['word_truncated'] = payload.get('word_truncated') is True
+                view['delivery_scope'] = payload.get('delivery_scope')
             else:
                 view['runtime_limits'] = payload.get('runtime_limits')
                 if kind != 'author':
@@ -367,12 +456,19 @@ def request_report(conn, run_id, *, user_id, role, trigger='manual'):
     if profile == 'encounter_batch_v1' and _workspace_record_trial(row):
         return get_report(conn, run_id, user_id=user_id, role=role)
     kind = _report_kind(schema, profile)
+    if kind == 'blueprint':
+        from app.services.report_blueprint_batch import check_access
+
+        if row['user_id'] != user_id:
+            raise ResultViewError('access_denied', 403)
+        check_access(conn, row, profile, user_id=user_id, role=role)
     if not kind:
         return dict(_view(row, None, schema, user_id=user_id, role=role), status='not_supported', can_generate=False,
                     reason=None)
-    if kind == 'check_items':
+    deterministic = kind in ('check_items', 'blueprint')
+    if deterministic:
         row = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR SHARE', (run_id,))
-    if not _terminal(row):
+    if not _report_terminal(row, kind):
         raise ResultViewError('batch_report_batch_running', 409)
     now = utc_now_iso()
     # One SQL arbitration point, no history table or generation IDs. The auto guard also
@@ -386,19 +482,19 @@ def request_report(conn, run_id, *, user_id, role, trigger='manual'):
         WHERE (batch_reports.status NOT IN ('pending','running')
           AND (EXCLUDED.trigger='manual' OR batch_reports.started_at::timestamptz < %s::timestamptz))
           OR (%s AND batch_reports.started_at::timestamptz < %s::timestamptz)
-        RETURNING parent_run_id""", (run_id, trigger, now, user_id, end, kind == 'check_items', end))
+        RETURNING parent_run_id""", (run_id, trigger, now, user_id, end, deterministic, end))
     conn.commit()
     if claimed:
         try:
             from app.services.kb_service import _run_async_blocking
-            args = (run_id, now) if kind == 'check_items' else (run_id,)
+            args = (run_id, now) if deterministic else (run_id,)
             _run_async_blocking(lambda: enqueue_report(*args), timeout_seconds=10)
         except Exception:
             log.exception('batch report enqueue failed: %s', run_id)
             sql = """UPDATE batch_reports SET status='failed',failure_code='enqueue_failed',reason='报告任务投递失败，请重新生成',ended_at=%s
                 WHERE parent_run_id=%s AND status='pending'"""
             params = (utc_now_iso(), run_id)
-            if kind == 'check_items':
+            if deterministic:
                 sql += ' AND started_at=%s'
                 params += (now,)
             execute(conn, sql, params)
@@ -697,6 +793,48 @@ def _check_items_sections(run_id, requirement, summary):
         raise ValueError('batch_report_custom_sections_invalid') from exc
 
 
+def _finish_blueprint_report(parent, claimed, terminal_stamp, owner, schema, profile, blueprint, snapshot, digest, started):
+    from app.core.config import get_settings
+    from app.services import report_blueprint_analysis as analysis, report_blueprint_batch as batch
+    from app.services.batch_export_presentation import register_export
+
+    run_id = parent['run_id']
+    full = batch.render(blueprint, snapshot)
+    prose, model = analysis.generate(run_id, blueprint, snapshot, full) if claimed['trigger'] == 'manual' else (None, None)
+    view = batch.render(blueprint, snapshot, analysis=prose, limit=batch.ledger.WORD_LIMIT)
+    with get_conn() as conn:
+        document = batch.word(conn, parent, profile, blueprint, view,
+                              template_version=schema.get('_blueprint_template_version'))
+    data = batch.workbook(snapshot, full)
+    root = get_settings().storage_root / 'artifacts' / run_id
+    with get_conn() as conn:
+        current = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR UPDATE', (run_id,))
+        live = fetch_one(conn, 'SELECT * FROM batch_reports WHERE parent_run_id=%s FOR UPDATE', (run_id,))
+        if (not current or not _report_terminal(current, 'blueprint') or _terminal_stamp(current) != terminal_stamp
+                or not live or live['status'] != 'running' or live['started_at'] != claimed['started_at']):
+            return
+        live_schema = _report_schema(conn, current, profile)
+        _, _, live_digest = _blueprint_snapshot(conn, current, live_schema, profile, user_id=owner.user_id,
+                                               role=owner.role, lock_children=True)
+        if digest != live_digest:
+            execute(conn, """UPDATE batch_reports SET status='failed',failure_code='batch_report_stale',
+                reason=%s,ended_at=%s WHERE parent_run_id=%s""", (STALE_REPORT, utc_now_iso(), run_id))
+            conn.commit()
+            return
+        options = dict(user_id=owner.user_id, role=owner.role, snapshot_hash=digest, batch_package=True)
+        docx = register_export(conn, run_id, document, filename='汇总报告.docx', mime_type=DOCX_MIME, **options)
+        xlsx = register_export(conn, run_id, data, **options)
+        note = analysis.MISSING_ANALYSIS if (prose or {}).get('note') == analysis.MISSING_ANALYSIS else None
+        execute(conn, """UPDATE batch_reports SET status='done',reason=%s,docx_path=%s,xlsx_path=%s,model_name=%s,
+            row_count=%s,snapshot_hash=%s,duration_ms=%s,ended_at=%s WHERE parent_run_id=%s""",
+            (note, docx.relative_to(root).as_posix(), xlsx.relative_to(root).as_posix(), model, len(snapshot.members), digest,
+             int((time.monotonic() - started) * 1000), utc_now_iso(), run_id))
+        _report_limit_event(conn, run_id, claimed, digest, [], visibility={},
+                            delivery_scope=batch.delivery_scope(snapshot, analysis_failed=bool(note)),
+                            word_truncated=any(block.get('truncated') for block in view['blocks']))
+        conn.commit()
+
+
 def run_report(run_id, request_started_at=None):
     started = time.monotonic()
     with get_conn() as conn:
@@ -729,6 +867,14 @@ def run_report(run_id, request_started_at=None):
                     kind = _report_kind(schema, profile)
                     if not kind:
                         raise ResultViewError('report_shape_missing', 409)
+                    if kind == 'blueprint':
+                        parent = fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s FOR SHARE', (run_id,))
+                        terminal_stamp = _terminal_stamp(parent)
+                        if not _report_terminal(parent, kind) or _request_precedes_end(claimed, parent, kind):
+                            return
+                        blueprint, snapshot, digest = _blueprint_snapshot(
+                            conn, parent, schema, profile, user_id=owner.user_id, role=owner.role)
+                        break
                     if kind == 'check_items':
                         from app.services import check_items_batch_report as items
 
@@ -768,6 +914,10 @@ def run_report(run_id, request_started_at=None):
                     raise
                 log.warning('batch report read retried after a database connection error: %s', run_id)
                 time.sleep(5)
+        if kind == 'blueprint':
+            _finish_blueprint_report(parent, claimed, terminal_stamp, owner, schema, profile,
+                                     blueprint, snapshot, digest, started)
+            return
         if kind == 'check_items':
             _finish_check_items_report(run_id, claimed, terminal_stamp, owner, schema['result_contract'], profile,
                                        check_summary, started,
@@ -801,7 +951,7 @@ def run_report(run_id, request_started_at=None):
                                     delivery_scope=delivery_scope, delivery_facts=delivery_facts)
             conn.commit()
     except Exception as exc:
-        if kind == 'check_items':
+        if kind in ('check_items', 'blueprint'):
             log.warning('check-items batch report failed: %s (%s)', run_id, type(exc).__name__)
         else:
             log.exception('batch report generation failed: %s', run_id)

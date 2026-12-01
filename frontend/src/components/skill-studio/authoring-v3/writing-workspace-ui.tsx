@@ -1,3 +1,4 @@
+import { moveOrderedItem, OrderedItemActions } from "./ordered-items";
 import { AuthorResult } from "@/components/result-view/AuthorResult";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -39,14 +40,9 @@ function Configuration({ draft, shape, setShape, disabled, locked }: WorkspaceCo
         <ol className="space-y-1 pl-6">
           {(section.priority_sources || []).map((id, position, order) => <li key={id}>
             {options.find(option => option.id === id)?.label || "当前无法使用的原文"}
-            <Button type="button" variant="ghost" size="sm" disabled={disabled || locked || position === 0}
-              onClick={() => {
-                const updated = [...order];
-                [updated[position - 1], updated[position]] = [updated[position], updated[position - 1]];
-                edit(index, { priority_sources: updated });
-              }}>前移</Button>
-            <Button type="button" variant="ghost" size="sm" disabled={disabled || locked}
-              onClick={() => edit(index, { priority_sources: order.filter(value => value !== id) })}>移除</Button>
+            <OrderedItemActions disabled={disabled || locked} first={position === 0} upText="前移"
+              onMoveUp={() => edit(index, { priority_sources: moveOrderedItem(order, position, position - 1) })}
+              onRemove={() => edit(index, { priority_sources: order.filter(value => value !== id) })} />
           </li>)}
         </ol>
         <select aria-label={`第 ${index + 1} 部分增加原文来源`} value="" disabled={disabled || locked}

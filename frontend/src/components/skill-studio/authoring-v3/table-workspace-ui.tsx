@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { ApiRequestError, uploadLibraryFiles } from "@/lib/api";
 import { LibraryMaterialPicker } from "@/components/skill-editor/LibraryMaterialPicker";
 import type { AuthoringWorkspace, WorkspaceMaterial, WorkspaceTarget } from "@/lib/api";
+import type { JudgmentBinding } from "./report-blueprint-ui";
 import type { WorkspaceConfigurationProps, WorkspaceUi } from "./workspace-ui";
 
 const words = { issue: "有问题", manual_required: "需人工核对", no_concern: "未见问题", not_checked: "未完成" };
@@ -62,7 +63,6 @@ function requirementError(reason: unknown, checks: Check[]): string {
   if (reason.error_code === "workspace_table_check_quote_replaced") return reason.message;
   if (reason.error_code === "workspace_check_quote_invalid") return "有一项的原句在原要求里找不到或出现了不止一次，请从原要求里原样复制一段只出现一次的原话。";
   if (reason.error_code === "workspace_table_grouping_confirmation_required") return "请对照原要求确认一次查哪几行；与原要求不同时，请粘贴要替换的原句。";
-  if (reason.error_code === "workspace_output_samples_require_confirmation") return "请勾选“本次不采用结果示例”。";
   const detail = reason.raw_detail as {fields?: string[]} | undefined;
   const field = detail?.fields?.find(item => /^checks\.\d+/.test(item));
   if (field) {
@@ -120,7 +120,7 @@ function SelectTable({policy, action, disabled, base, slot, fileId, sheet, prepa
     </details>}</>;
 }
 
-function Configuration({draft, action, disabled, onMaterial, locked, shape, setShape}: WorkspaceConfigurationProps) {
+function Configuration({draft, action, disabled, onMaterial, locked, shape, setShape, renderReport}: WorkspaceConfigurationProps) {
   const saved = view(draft.workspace)!;
   const [checks, setChecks] = useState<Check[]>(saved.settings?.checks || saved.checks || []);
   const [fields, setFields] = useState(() => Object.fromEntries(Object.entries(saved.settings?.policy.check_fields || {})
@@ -135,7 +135,7 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
   const [labels, setLabels] = useState(saved.settings?.labels || words);
   const [requirement, setRequirement] = useState(saved.settings?.batch_report.requirement || "");
   const [confirmed, setConfirmed] = useState(saved.requirements_confirmed);
-  const [discard, setDiscard] = useState(false);
+  const [judgment, setJudgment] = useState<JudgmentBinding>();
   const [message, setMessage] = useState("");
   const text = saved.revision_text || draft.form.authoring_entry?.original_text || "";
   const [checkText, setCheckText] = useState(saved.check_text || "");
@@ -219,6 +219,13 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
     setConfirmed(false);
     setShape({pending_confirmation: true});
   }
+  function addCheck(binding?: Pick<JudgmentBinding, "outline" | "part_id">) {
+    const id = "check-" + crypto.randomUUID();
+    setChecks(items => [...items, {check_id: id, label: "", instruction: "", source_quote: ""}]);
+    if (binding) setJudgment({ ...binding, editor_id: id });
+    markEdited();
+    requestAnimationFrame(() => document.getElementById("table-check-" + id)?.focus());
+  }
   async function apply(fn: () => Promise<void>) {
     setMessage("");
     try { await fn(); } catch (reason) {
@@ -301,8 +308,8 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
           })}>整理检查项</Button>
         </>}
         {checks.map(check => <div key={check.check_id} className="space-y-2 rounded border p-3">
-          <label>检查项名称<Input value={check.label} onChange={event => edit(check.check_id, {label: event.target.value})}/></label>
-          <label>对应的原句<Textarea rows={3} value={check.source_quote}
+          <label>检查项名称<Input id={"table-check-" + check.check_id} value={check.label} onChange={event => edit(check.check_id, {label: event.target.value})}/></label>
+          <label>{judgment?.editor_id === check.check_id ? "怎么判（对应的原句）" : "对应的原句"}<Textarea rows={3} value={check.source_quote}
             onChange={event => editQuotes(check, event.target.value)}/></label>
           {check.supplemental_source_quotes?.map((quote, index, quotes) => <label key={index}>
             补充原句（清空可移除）<Textarea rows={2} value={quote} onChange={event => editQuotes(check,
@@ -322,13 +329,10 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
             setChecks(items => items.filter(item => item.check_id !== check.check_id)); markEdited();
           }}>移除这一项</Button>
         </div>)}
-        <Button variant="outline" onClick={() => {
-          setChecks(items => [...items, {check_id: "check-" + crypto.randomUUID(), label: "", instruction: "", source_quote: ""}]);
-          markEdited();
-        }}>手填一项</Button>
+        <Button variant="outline" onClick={() => addCheck()}>手填一项</Button>
         {saved.file_ids.length > 0 && <p>沿用已选的 {saved.file_ids.length} 份参考资料。</p>}
-        {saved.output_sample_count > 0 && <label className="flex gap-2"><input type="checkbox" checked={discard}
-          onChange={event => setDiscard(event.target.checked)} />我确认本次不采用 {saved.output_sample_count} 份结果示例</label>}
+        {saved.output_sample_count > 0 && <p>已保留 {saved.output_sample_count} 份结果示例。</p>}
+        {judgment && <p role="status">请填写新增检查项的名称、判断原句和要看的列，再确认检查要求。</p>}
       </fieldset>
       <fieldset className="space-y-3" disabled={disabled || inspecting}>
         <legend className="font-semibold">结果怎么写</legend>
@@ -345,8 +349,7 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
         <Button variant="outline" disabled={!checks.length || !confirmed || inspecting || Boolean(table && !headers.length)}
           onClick={() => void apply(async () => {
             const problem = requirementProblem({checks, fields, headers, text, grouping, originalGrouping, groupKey, continuation})
-              || (groupingConflict && (!useNewGrouping || !groupingQuote.trim()) ? "原要求与本次选的“一次查哪几行”不同，请按原要求，或粘贴要替换的原句。" : "")
-              || (saved.output_sample_count && !discard ? "请勾选“本次不采用结果示例”。" : "");
+              || (groupingConflict && (!useNewGrouping || !groupingQuote.trim()) ? "原要求与本次选的“一次查哪几行”不同，请按原要求，或粘贴要替换的原句。" : "");
             if (problem || !policy) { setMessage(problem || "请在“一次查哪几行”里选一项。"); return; }
             const duplicate = table && columnsFor(policy).find(({matches}) => matches.length > 1);
             if (duplicate) { setMessage(`表头有多列叫“${duplicate.name}”。请区分列名后重新选择表格。`); return; }
@@ -354,11 +357,15 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
               supplemental_source_quotes: check.supplemental_source_quotes?.filter(quote => quote.trim())}));
             await action("save_requirements", {policy, checks: confirmedChecks, labels, file_ids: saved.file_ids, original_grouping: originalGrouping,
               ...(groupingConflict && useNewGrouping && {replace_grouping_quote: groupingQuote.trim()}),
-              batch_report: {requirement}, discard_output_samples: discard, confirmed: true}, saved.base);
+              batch_report: {requirement}, confirmed: true,
+              ...(judgment && checks.some(check => check.check_id === judgment.editor_id) && {report_judgment: judgment})}, saved.base);
+            setJudgment(undefined);
             setShape(undefined);
           })}>确认检查要求</Button>
       </fieldset>
     </>}
+    {renderReport?.({ tableColumns: headers.map(key => ({ key, title: key })),
+      addCheck: !locked && !judgment ? (outline, part_id) => addCheck({ outline, part_id }) : undefined })}
     {message && <p role="alert">{message}</p>}
     {saved.selected_rows?.primary && <p>已选原表第 {saved.selected_rows.primary.join("、")} 行。</p>}
     {savedPolicy && (locked || (saved.requirements_confirmed && !shape?.pending_confirmation)) && <>

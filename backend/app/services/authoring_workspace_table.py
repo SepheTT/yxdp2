@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from app.core.database import fetch_one, loads_json
+from app.schemas.report_blueprint import JudgmentBinding
 from app.schemas.authoring_form import AuthoringEntry, AuthoringFormInput
 from app.schemas.author_shape import BatchReportRequirement
 from app.services import authoring_workspace_checking as ledger
@@ -72,6 +73,7 @@ class Requirements(Request):
     labels: dict[str, str] = Field(min_length=4, max_length=4)
     batch_report: BatchReportRequirement
     file_ids: list[UUID] = Field(default_factory=list, max_length=100)
+    report_judgment: JudgmentBinding | None = None
     discard_output_samples: bool = Field(default=False, strict=True)
     confirmed: bool = Field(strict=True)
     original_grouping: Literal['row', 'group', 'unspecified'] | None = None
@@ -297,14 +299,14 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
         if ws.get('current') and not draft.get('base'):
             raise AuthoringFormError('workspace_use_feedback', 409)
         args = _parse(Requirements, payload)
-        assets = [asset for asset in form.assets
-                  if asset.role != 'output_sample' or not args['discard_output_samples']]
-        form = form.model_copy(update=dict(basis_file_ids=args['file_ids'], assets=assets))
-        if any(asset.role == 'output_sample' for asset in form.assets):
-            raise AuthoringFormError('workspace_output_samples_require_confirmation', 422)
+        form = form.model_copy(update=dict(basis_file_ids=args['file_ids']))
         forms.validate_file_references(conn, form, user_id=user_id, is_admin=is_admin)
         settings = _settings(form, args, (settings or {}).get('checks', []))
         draft.update(settings=settings, form=_form(form, settings).model_dump())
+        if binding := args.get('report_judgment'):
+            from app.services.report_blueprint_workspace import bind_judgment
+            check = next((item for item in settings['checks'] if item['check_id'] == binding['editor_id']), None)
+            bind_judgment(ws, binding, binding['editor_id'], (check or {}).get('label'))
         if not draft.get('base'):
             return _form(form, settings), None
         return None, None
@@ -413,7 +415,7 @@ def prepare_form(form, shape):
 
 def _freeze(conn, ws, form, material, draft, *, user_id):
     settings = draft.get('settings')
-    if (not settings or not material or any(asset.role != 'input_sample' for asset in form.assets)
+    if (not settings or not material or any(asset.role not in ('input_sample', 'output_sample') for asset in form.assets)
             or settings['author_hash'] != digest(form.authoring_entry.original_text)):
         raise AuthoringFormError('workspace_requirements_unconfirmed', 409)
     if replacement := settings.get('replace_grouping_quote'):

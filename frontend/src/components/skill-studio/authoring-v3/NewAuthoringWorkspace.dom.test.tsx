@@ -10,7 +10,8 @@ for (const key of ["window", "document", "navigator", "HTMLElement", "HTMLInputE
   Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true });
 }
 Object.assign(globalThis, { React, self: dom.window, IS_REACT_ACT_ENVIRONMENT: true,
-  getComputedStyle: dom.window.getComputedStyle.bind(dom.window) });
+  getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+  requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window) });
 function mock(path: string, exports: unknown) {
   const id = require.resolve(path);
   require.cache[id] = { id, filename: id, loaded: true, exports } as never;
@@ -50,6 +51,7 @@ const selectedEncounters = ["A", "B"].map(suffix => ({
 const requests: any[] = [];
 const previewReads: string[] = [];
 const authoringReads: string[] = [];
+const reportPreviewRequests: Array<{ outline?: any; revision?: number }> = [];
 mock("@/components/layout/header", { Header: () => null });
 mock("next/navigation", { useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams(window.location.search) });
 mock("@/components/layout/main", { Main: ({ children }: React.PropsWithChildren) => <main>{children}</main> });
@@ -83,6 +85,14 @@ class TestApiRequestError extends Error {
 }
 mock("@/lib/api", {
   ApiRequestError: TestApiRequestError,
+  previewTrialBatchReport: async (_draft: string, _run: string, outline?: any, revision?: number) => {
+    reportPreviewRequests.push({ outline, revision });
+    const group = outline?.batch.parts[0].query.group_by[0];
+    return { can_generate: true, fields: [{ key: "table:类别", title: "类别", values: [] }], view: {
+      blocks: [{ id: "stats", title: "试跑统计", kind: "metric", columns: ["合计"],
+        rows: [[group ? "按类别统计出 2 组" : "共 4 份"]] }],
+    } };
+  },
   listAuthoringForms: async () => ({ items: [], total: 0 }),
   getAuthoringForm: async (id: string) => { authoringReads.push(id); return saved; },
   listRunnableEncounters: async () => ({items: selectedEncounters, total: 2, selectable_count: 2}),
@@ -332,6 +342,34 @@ const { WritingWorkspaceComparison: WorkspaceComparison } = require("./WritingWo
 const { render, screen, fireEvent, cleanup, waitFor, within } = require("@testing-library/react");
 const button = (name: string) => screen.getByRole("button", { name });
 const { CalculationConfiguration } = require("./checking-calculation-ui") as typeof import("./checking-calculation-ui");
+
+test("批量汇总大纲即时预览，生成分析须单独点击", async () => {
+  reportPreviewRequests.length = 0;
+  const { ReportBlueprintEditor } = require("./report-blueprint-ui") as typeof import("./report-blueprint-ui");
+  const workspace = { ...base().workspace, report_single_capable: false, report_blueprint: {
+    schema_version: "report_blueprint/v1", single: { parts: [] }, batch: { parts: [
+      { kind: "metric", id: "stats", title: "按类别", check_ids: [], statuses: [], labels: {},
+        query: { unit: "object", group_by: [], measures: ["count"],
+        filters: [], numerator: [], denominator: [], descending: true } },
+      { kind: "prose", id: "analysis", title: "汇总说明", requirement: "概述" },
+    ] },
+  } } as React.ComponentProps<typeof ReportBlueprintEditor>["workspace"];
+  let layout = workspace.report_blueprint;
+  const { rerender } = render(<ReportBlueprintEditor workspace={workspace} disabled={false} save={value => { layout = value; }}
+    upload={() => {}} batchTrial={{ draftId: "draft", runId: "run" }} />);
+  await screen.findByText("共 4 份");
+  fireEvent.click(button("设置 按类别"));
+  fireEvent.change(screen.getByRole("combobox", { name: "第 1 个分组" }), { target: { value: "table:类别" } });
+  await screen.findByText("按类别统计出 2 组");
+  assert.ok(button("生成分析预览").disabled);
+  assert.equal(reportPreviewRequests.filter(request => request.revision != null).length, 0);
+  fireEvent.click(button("保存报告大纲"));
+  rerender(<ReportBlueprintEditor workspace={{ ...workspace, report_blueprint: layout }} disabled={false}
+    save={() => {}} upload={() => {}} batchTrial={{ draftId: "draft", runId: "run" }} />);
+  await waitFor(() => assert.equal(button("生成分析预览").disabled, false));
+  fireEvent.click(button("生成分析预览"));
+  await waitFor(() => assert.equal(reportPreviewRequests.filter(request => request.revision === 2).length, 1));
+});
 
 function calculationOptions(): React.ComponentProps<typeof CalculationConfiguration>["options"] {
   return {
@@ -733,19 +771,13 @@ for (const saveFirst of [true, false]) {
       await waitFor(() => screen.getByText("已选 1 份结果示例"));
     }
     fireEvent.click(button("去试一试"));
-    const discardLabel = /逐项检查无法使用已选的 1 份结果示例/;
-    const discard = await screen.findByRole("checkbox", {name: discardLabel});
+    await screen.findByText("已保留 1 份结果示例。");
     assert.deepEqual(saved.form.basis_file_ids, ["合成参考.pdf"]);
     assert.deepEqual(saved.form.assets, [{file_id: "合成示例.xlsx", role: "output_sample"}]);
     fireEvent.click(button("保存核对要求"));
-    await waitFor(() => assert.equal(requests.at(-1).payload.discard_output_samples, false));
+    await waitFor(() => assert.equal(requests.at(-1).action, "save_requirements"));
+    assert.equal(requests.at(-1).payload.discard_output_samples, undefined);
     assert.equal(saved.form.assets.length, 1);
-    await waitFor(() => assert.equal(discard.disabled, false));
-    fireEvent.click(discard);
-    fireEvent.click(button("保存核对要求"));
-    await waitFor(() => assert.ok(!screen.queryByRole("checkbox", {name: discardLabel})));
-    assert.deepEqual(saved.form.basis_file_ids, ["合成参考.pdf"]);
-    assert.equal(saved.form.assets.length, 0);
   });
 }
 
@@ -1363,6 +1395,32 @@ test("走查 P1-3：资料库表格和勾选的列直接用于试跑，缺列时
   await waitFor(() => assert.ok(requests.some(request => request.purpose === "initial")));
 });
 
+
+test("报告大纲可增删、改名和排序，并从结果表打开现有检查项编辑器", async () => {
+  const text = "逐行核对数量。";
+  saved = {...base(), form: {...base().form, processing: "table", authoring_entry: {original_text: text}},
+    workspace: {...base().workspace, adapter_key: "table-checking", materials: {}, adapter_view: {
+      file_ids: [], output_sample_count: 0, requirements_confirmed: false,
+      checks: [{check_id: "quantity", label: "数量", instruction: text, source_quote: text}]},
+      report_blueprint: {schema_version: "report_blueprint/v1", single: {parts: [{id: "findings", kind: "ledger",
+        title: "检查结果", check_ids: [], statuses: [], columns: ["check"], labels: {}, judgment_columns: []}]},
+        batch: {parts: []}}}};
+  render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.click(button("添加一块"));
+  fireEvent.change(screen.getByLabelText("第 2 块标题"), {target: {value: "自定义文字"}});
+  fireEvent.change(screen.getByLabelText("正文"), {target: {value: "仅显示一次"}});
+  fireEvent.click(button("上移 自定义文字"));
+  assert.equal((screen.getByLabelText("第 1 块标题") as HTMLInputElement).value, "自定义文字");
+  fireEvent.click(button("保存报告大纲"));
+  await waitFor(() => assert.deepEqual(requests.find(request => request.report_blueprint)?.report_blueprint.single.parts
+    .map((part: {title: string}) => part.title), ["自定义文字", "检查结果"]));
+  fireEvent.click(button("设置 检查结果"));
+  fireEvent.click(button("新增判断列"));
+  assert.ok(screen.getByLabelText("怎么判（对应的原句）"));
+  fireEvent.click(button("移除 自定义文字"));
+  assert.equal((screen.getByLabelText("第 1 块标题") as HTMLInputElement).value, "检查结果");
+  assert.equal(screen.queryByLabelText("第 2 块标题"), null);
+});
 
 test("换表和工作表会清除消失的列，随后可按新表头确认", async () => {
   const text = "逐行核对数量。";

@@ -4,7 +4,7 @@ import json
 import copy
 import unittest
 from io import BytesIO
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 from fastapi import HTTPException
 from openpyxl import load_workbook
@@ -550,6 +550,49 @@ class BatchSummaryPG(unittest.TestCase):
             # A snapshot taken while the record was readable may hold its content.
             with self.assertRaisesRegex(ValueError, 'ARTIFACT_ACCESS_DENIED'):
                 resolve_accessible_artifact_path(conn, run_id=self.parent, artifact_path=path, user_id=self.owner, role='member')
+
+    def test_authorized_blueprint_package_and_analysis_are_revoked_as_a_pair(self):
+        from datetime import datetime, timezone
+        from app.api.v1 import chat
+        from app.schemas.report_blueprint import Prose, default_blueprint
+        from app.services import batch_report_service as reports, general_task_service as tasks
+        from tests.unit.test_report_blueprint import unzip
+
+        rows = self.save_reports(2)
+        blueprint = default_blueprint()
+        blueprint.batch.parts.append(Prose(kind='prose', id='analysis', title='分析', requirement='说明后续做法。'))
+        with self.connection() as conn:
+            conn.execute("""UPDATE general_runs SET status='success',ended_at=%s,
+                skill_version_snapshot_json=jsonb_set(COALESCE(skill_version_snapshot_json,'{}')::jsonb,
+                    '{output_schema}',%s::jsonb)::text WHERE run_id=%s""",
+                (datetime.now(timezone.utc).isoformat(), json.dumps({'report_blueprint': blueprint.model_dump(mode='json')}),
+                 self.parent))
+        base = f'/api/v1/skill-runs/{self.parent}/batch-report'
+        response = dict(content=json.dumps({'sentences': [{'text': '建议复核原始资料。', 'group': ''}]}))
+        with self.client() as client, patch.object(reports, 'get_conn', self.connection), \
+                patch.object(chat, 'get_conn', self.connection), patch.object(reports, 'enqueue_report', AsyncMock()), \
+                patch.object(tasks, '_call_llm_with_tools', return_value=response) as model:
+            client.app.include_router(chat.router, prefix='/api/v1')
+            paths = []
+            for _ in range(2):
+                self.assertEqual(client.post(base).status_code, 200)
+                reports.run_report(self.parent)
+                result = client.get(base).json()['data']
+                self.assertEqual(result['status'], 'done', result)
+                paths = [f'/api/v1/chat/artifacts/{self.parent}/' + result[key] for key in ('docx_path', 'xlsx_path')]
+                word, workbook = [client.get(path) for path in paths]
+                self.assertEqual((word.status_code, workbook.status_code), (200, 200))
+                self.assertIn('建议复核原始资料'.encode(), unzip(word.content)['word/document.xml'])
+                self.assertIn('完整检查台账', load_workbook(BytesIO(workbook.content)).sheetnames)
+            self.assertEqual(model.call_count, 2)
+            with self.client(self.other) as reader:
+                self.assertEqual(reader.post(base).status_code, 403)
+            with self.connection() as conn:
+                conn.execute('UPDATE encounters SET uploaded_by=%s WHERE encounter_id=%s', (self.other, rows[1]['encounter_id']))
+            for path in [base, *paths]:
+                self.assertEqual(client.get(path).status_code, 403)
+            self.assertEqual(client.post(base).status_code, 403)
+            self.assertEqual(model.call_count, 2)
 
     def test_parent_never_uses_shared_general_acl(self):
         self.save_reports()

@@ -85,11 +85,19 @@ def resolve_accessible_artifact_path(
 
         if not section_artifact_readable(conn, run_id, user_id=user_id):
             raise ValueError('ARTIFACT_ACCESS_DENIED')
+    elif requested_rel.as_posix().startswith('exports/batch-blueprint-'):
+        from app.services.batch_report_service import blueprint_download_access
+
+        if not blueprint_download_access(conn, run_id, requested_rel.as_posix(), user_id=user_id, role=role):
+            raise ValueError('ARTIFACT_ACCESS_DENIED')
     elif batch_export:
         # Generated batch snapshots inherit the live material ACL used by the
         # summary/export routes. Parent ownership alone cannot bypass revoked
         # encounter/table/child-source access on a later artifact download.
         from app.services import workspace_material_binding as materials
+        from app.services.batch_report_service import require_blueprint_export_access
+
+        require_blueprint_export_access(conn, run_id, user_id=user_id, role=role)
 
         if marker.get('_batch_check'):
             from app.services.batch_check_service import batch_read_access
@@ -288,3 +296,45 @@ def load_previewable_artifact_text(
         artifact_path=artifact_path,
         html_text=raw_text,
     )
+
+
+def render_run_report_word(conn, *, run_id, actor):
+    """Use the same permission-checked projection displayed in the result page."""
+    from app.services.skill_run_router_service import SkillRunRouteError, get_skill_run_detail
+
+    detail = get_skill_run_detail(conn, run_id, user_id=actor.user_id, role=actor.role,
+        department=actor.department, is_department_head=actor.is_department_head)
+    view = detail.get('report_blueprint_view')
+    if view is None:
+        raise SkillRunRouteError(404, '单份报告不存在。')
+    run = fetch_one(conn, '''SELECT skill_id,skill_version_id,run_purpose,skill_version_snapshot_json
+        FROM general_runs WHERE run_id=%s''', (run_id,))
+    if run['run_purpose'] == 'studio_eval':
+        raise SkillRunRouteError(404, '请在试跑结果中下载报告。')
+    return render_saved_report_word(conn, run, view, skill_name=detail.get('skill_name') or '',
+                                    generated_date=str(detail.get('ended_at') or '')[:10])
+
+
+def render_saved_report_word(conn, run, view, *, skill_name='', generated_date='', outline='single', batch_id='', title=None):
+    from app.core.storage import resolve_legacy_stored_path
+    from app.schemas.report_blueprint import from_version
+    from app.services.authoring_form_assembler import safe_asset_path
+    from app.services.report_blueprint_word import WordTemplateError, render_word, verified_template
+    from app.services.skill_run_router_service import SkillRunRouteError
+    from app.services.skill_service import _resolve_version_bundle_root
+
+    blueprint = from_version(loads_json(run['skill_version_snapshot_json'], {}) or {})
+    template = None
+    if digest := getattr(blueprint, outline).template:
+        version = fetch_one(conn, 'SELECT package_id,bundle_root_path FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
+                            (run['skill_id'], run['skill_version_id']))
+        try:
+            root = resolve_legacy_stored_path(_resolve_version_bundle_root(conn, version or {})).resolve(strict=True)
+            path = (root / safe_asset_path(digest + '.docx', 'template')).resolve(strict=True)
+            if not path.is_relative_to(root):
+                raise WordTemplateError('Word 模板无法读取。')
+            template = verified_template(path, digest)
+        except (OSError, ValueError) as exc:
+            raise SkillRunRouteError(409, 'Word 模板无法读取。') from exc
+    return render_word(view, template=template, skill_name=skill_name, generated_date=generated_date,
+                       batch_id=batch_id, title=title)

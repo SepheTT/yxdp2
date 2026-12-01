@@ -1,3 +1,4 @@
+import json
 import unittest
 from unittest.mock import patch
 
@@ -151,10 +152,12 @@ class TableReviewSummaryViewTests(unittest.TestCase):
         item.update(error_code='synthetic_private_code', safe_reason='资料暂时无法读取')
         for role in ('viewer', 'member', 'admin'):
             with self.subTest(role=role), patch.object(table_review_service, 'summary', return_value=full), \
-                    patch.object(table_review_service, 'summary_item', return_value=item):
+                    patch.object(table_review_service, 'summary_item', return_value=item), \
+                    patch.object(table_review_service, 'item_blueprint', return_value=(None, None)):
                 actor = CurrentUser(user_id='reader', display_name='reader', role=role, auth_method='debug')
                 summary = get_table_review_summary_endpoint('r', conn=None, current_user=actor)['data']['items'][0]
-                detail = get_table_review_item_endpoint('r', 0, conn=None, current_user=actor)['data']
+                response = get_table_review_item_endpoint('r', 0, conn=None, current_user=actor)
+                detail = json.loads(response.body)['data']
                 for result in (summary, detail):
                     self.assertEqual('error_code' in result, role == 'admin')
                     self.assertEqual(result['safe_reason'], '资料暂时无法读取')

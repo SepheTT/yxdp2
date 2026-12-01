@@ -135,7 +135,7 @@ def _coverage(unchecked: int, found_problem: bool) -> dict:
 
 def _check_items(obj, refs, *, problems_only=False):
     completion = (obj.get('completion') or {}).get('status')
-    objects, lines, basis_lines = [], [], []
+    objects, lines, basis_lines, checks = [], [], [], []
     codes = []
     for item in obj.get('items') or []:
         withheld = item.get('adoption_status') in ('rejected', 'not_adopted')
@@ -143,13 +143,14 @@ def _check_items(obj, refs, *, problems_only=False):
         codes.append(code)
         if problems_only and code in ('no_concern', 'not_applicable', 'out_of_scope'):
             continue
+        cited = []
+        checks.append(dict(object_id=item.get('object_id'), check_id=item.get('check_id'), refs=cited))
         if withheld:
             # Leave the draft and its source claims in the item review record.
             # The organizer receives only the host's explanation of this gap.
             reason = pending_reason({**item, 'conclusion_code': code})
             lines.append(f"- {item.get('check_label') or item.get('check_id')}｜未检查｜原因：{reason}")
             continue
-        cited = []
         for basis in item.get('basis') or []:
             source = _basis_source(basis)
             if basis.get('source_role') == 'object' or basis.get('source_kind') == 'table_object':
@@ -170,7 +171,7 @@ def _check_items(obj, refs, *, problems_only=False):
                      f"｜结论：{_clean(item.get('conclusion'))}｜原因：{_clean(item.get('reason'))}"
                      f"｜建议：{_clean(item.get('recommendation'))}｜依据：{'、'.join(dict.fromkeys(cited)) or '无'}")
     unchecked = codes.count('not_checked') + (1 if completion == 'not_completed' else 0)
-    return dict(objects=[o[1] for o in objects], records=lines, basis=[b[1] for b in basis_lines],
+    return dict(objects=[o[1] for o in objects], records=lines, basis=[b[1] for b in basis_lines], checks=checks,
                 record_title='逐项检查记录（方面｜状态｜结论｜原因｜建议｜依据）', **_coverage(unchecked, 'issue' in codes))
 
 
@@ -535,6 +536,26 @@ def prose_source_ids(text, refs):
         ids.update(resolved for token in re.findall(_PROSE_ID, marked[0], re.IGNORECASE)
                    if (resolved := _issued_ref(token, refs)) is not None)
     return ids
+
+
+def verify_prose_sentence(sentence, sources):
+    """In a report paragraph, an invented citation invalidates only its sentence."""
+    from app.schemas.author_shape import _digest
+
+    raw = sentence['text'][:3000]
+    declared = sentence.get('refs')
+    explicit = declared if isinstance(declared, list) else []
+    inline = [token for mark in _MARKED_PROSE_IDS.finditer(raw)
+              for token in re.findall(_PROSE_ID, mark[0], re.IGNORECASE)]
+    inline.extend(_EXACT_PROSE_ID.findall(raw))
+    resolved = [_issued_ref(ref, sources) if isinstance(ref, str) else None for ref in [*explicit, *inline]]
+    if None in resolved:
+        return dict(text='这句话的出处不成立，待核对。', note='出处不成立', refs=[])
+    text = _prose(raw, sources)
+    valid = list(dict.fromkeys(resolved))
+    return dict(text=text, note='出处待核对' if _unchecked(text, raw, bad=False, must_cite=True, cited=valid)
+                or any(not sources[ref].get('quote') for ref in valid) else None,
+                refs=[_digest(sources[ref]) for ref in valid])
 
 
 def _base(shape: AuthorShape) -> dict:

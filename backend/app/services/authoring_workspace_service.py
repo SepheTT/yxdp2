@@ -105,10 +105,14 @@ def create_workspace(conn, *, create_request_id, adapter_key, form, user_id, is_
 
 def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspace_revision, form=None,
                      shape=None, materials=None, marks=None, choices=None, feedback_run_id=None,
-                     reference_delta=None, review_run_id=None, cancel_reserved_key=None, pending_input_file_ids=None):
+                     reference_delta=None, review_run_id=None, cancel_reserved_key=None, pending_input_file_ids=None,
+                     report_blueprint=None):
     require_workspace_writes()
     row, ws, adapter = _owned(conn, root_id, user_id, lock=True)
     _expect(ws, expected_workspace_revision)
+    from app.services import report_blueprint_workspace as reports
+    if report_blueprint is not None:
+        reports.save_outline(ws, report_blueprint)
     if any(value is not None for value in (shape, materials, marks, choices, reference_delta, review_run_id,
                                            cancel_reserved_key, feedback_run_id)):
         require_adapter(adapter)
@@ -186,6 +190,7 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
             feedback['reference_delta'] = reference_delta
     if review_ready:
         ws['review_target'] = dict(version_id=review_attempt['version_id'], run_id=review_run_id)
+        reports.confirm(conn, ws, review_attempt)
     if any(value is not None for value in (form, shape, materials, marks, choices, reference_delta)):
         ws['active_attempt_key'] = None
     ws['workspace_revision'] += 1
@@ -415,7 +420,9 @@ def _project_workspace(conn, row, *, user_id, is_admin, advance=True):
     public_ws = dict(ws, materials=materials, pending_input_file_ids=pending)
     if (draft := ws.get('adapter_draft')) and draft.get('form'):
         public_ws['adapter_draft'] = dict(draft, form=project_input_samples(draft['form'], readable))
+    from app.services.report_blueprint_workspace import project as project_report
     return dict(adapter_key=ws['adapter_key'], workspace_revision=ws['workspace_revision'], materials=materials,
+        **project_report(conn, ws, published=published),
         pending_input_file_ids=pending,
         identification=ws.get('identification'),
         writes_enabled=writes_enabled,
@@ -717,6 +724,13 @@ def _revision_source(conn, ws, adapter, current_attempt, *, user_id, is_admin):
     form, text, edits, file_ids, prior, feedback = revision_inputs(
         conn, ws, adapter, current_attempt, user_id=user_id, is_admin=is_admin)
     original = form.authoring_entry.original_text
+    from app.services import report_blueprint_workspace as reports
+    if (not edits and set(file_ids) == set(form.basis_file_ids) and not (ws.get('adapter_draft') or {}).get('base')
+            and reports.needs_revision(conn, ws, current_attempt)):
+        source = forms._owned(conn, current_attempt['source_draft_id'], user_id)
+        fields = source['generation_json']
+        frozen_keys = ('workspace_checkpoint', 'runtime_bridge', 'confirmed_checklist', 'workspace_material')
+        return form, current_attempt['shape'], prior, {key: fields[key] for key in frozen_keys if key in fields}
     if prepare := getattr(adapter, 'prepare_revision', None):
         prepared, shape, source_fields = prepare(conn, ws, current_attempt, form, text, file_ids, feedback,
                                                 user_id=user_id, is_admin=is_admin)
@@ -831,6 +845,10 @@ def reserve_attempt(conn, *, root_id, user_id, is_admin, request_key, expected_w
         if 'source_context_hash' in previous:
             attempt['source_context_hash'] = previous['source_context_hash']
     else:
+        from app.services.report_blueprint_workspace import draft_value
+        if (blueprint := draft_value(ws)) is not None and (ws.get('report_blueprint') or
+                ws.get('adapter_key') in ('record-checking', 'table-checking')):
+            attempt['report_blueprint'] = blueprint.model_dump(mode='json')
         source = forms.create_form(conn, create_request_id=str(uuid4()), form=prepared,
             user_id=user_id, is_admin=is_admin, _workspace_source=dict(root_id=root_id, request_key=request_key))
         attempt['source_draft_id'] = source['form_draft_id']
@@ -873,6 +891,9 @@ def _prepare_version(conn, root_id, request_key, attempt, *, user_id, is_admin):
     readiness = reference_scope.readiness_identity(conn, (basis or {}).get('members', []))
     row, ws, _ = _owned(conn, root_id, user_id, lock=True)
     attempt = ws['attempts'][request_key]
+    if attempt.get('report_blueprint'):
+        from app.services.report_blueprint_workspace import set_version_outline
+        set_version_outline(conn, version, attempt['report_blueprint'])
     attempt.update(version_id=applied['version_id'], skill_id=applied['skill_id'], reference_readiness=readiness)
     _exact_source(conn, ws, attempt, user_id=user_id, is_admin=is_admin)
     _write(conn, row, ws)
