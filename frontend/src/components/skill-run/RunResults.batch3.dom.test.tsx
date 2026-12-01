@@ -215,9 +215,9 @@ test('formal detail keeps one status and preserves the reason and per-item revie
 test('author display hides competing platform labels and keeps the arranged conclusion on a read-only result', () => {
  const saved=result();
  const conclusion={...saved.conclusion!,display:'未发现问题',value:'作者整理出的判断'};
- const view=render(<AuthorResult runId="r" headerStatus="没跑完" view={{...saved,state:'done',editable:false,conclusion}} />);
+ const view=render(<AuthorResult runId="r" headerStatus="未完成" view={{...saved,state:'done',editable:false,conclusion}} />);
  assert.equal(view.queryByText('未发现问题'),null);
- view.rerender(<AuthorResult runId="r" headerStatus="没跑完" view={{
+ view.rerender(<AuthorResult runId="r" headerStatus="未完成" view={{
   ...saved, editable:false, state:'not_checked', result_completion:undefined, conclusion:{...conclusion,display:'未完成'},
  }} />);
  assert.equal(view.queryByText('未完成'),null);
@@ -363,7 +363,7 @@ test('running header shows current action, elapsed time, leave notice and stop; 
  await waitFor(()=>assert.equal((screen.getByRole('button',{name:'停止'}) as HTMLButtonElement).disabled,false));
  fireEvent.click(screen.getByRole('tab',{name:'执行过程'}));assert.equal(document.querySelectorAll('.animate-spin').length,1);
  fireEvent.click(screen.getByRole('button',{name:'停止'}));await waitFor(()=>assert.equal(cancelCount,1));
- await waitFor(()=>assert.ok(screen.getByText('已取消')));assert.equal(document.querySelectorAll('.animate-spin').length,0);assert.match(document.body.textContent||'',/没跑完/);
+ await waitFor(()=>assert.ok(screen.getByText('已取消')));assert.equal(document.querySelectorAll('.animate-spin').length,0);assert.match(document.body.textContent||'',/未完成/);
 });
 
 for(const [tool, text] of [['patient_record_search','正在查找病历内容'],['unknown_step','正在处理其他步骤']]) test(`running header explains ${tool} without a doubled preposition`,async()=>{
@@ -387,19 +387,19 @@ test('batch table has server conclusion counts/filtering, separate manual and co
  rows=batchRows();rows.rows[0].display='待人工判断';
  rows.rows[0].result_completion={state:'incomplete',manual_count:1,reader_attention:[{group:'manual',text:'仍需核对合成依据'}]} as typeof rows.rows[0]['result_completion'];
  render(<BatchResultTable runId="batch" legacyDetail={()=>null}/>);await screen.findByText('病历 A');
- for(const name of ['有问题 1','需人工 1','没跑完 1'])assert.ok(screen.getByRole('button',{name}));
+ for(const name of ['有问题 1','需人工核对 1','未完成 1'])assert.ok(screen.getByRole('button',{name}));
  assert.ok(screen.getByRole('columnheader',{name:'结论'}));
  const problemRow=screen.getByText('病历 A').closest('tr')!;
  assert.ok(within(problemRow).getByText('有问题'));
- assert.ok(within(problemRow).getByText('部分没查完、部分需人工'));
+ assert.ok(within(problemRow).getByText('部分未完成、部分需人工核对'));
  assert.ok(within(problemRow).getByText('主要问题：合成对象·合成方面'));
  assert.ok(screen.getByRole('columnheader',{name:'用时'}));assert.ok(screen.getByText('2 分 10 秒'));
  assert.equal(document.querySelectorAll('tbody tr').length,3);
- fireEvent.click(screen.getByRole('button',{name:'需人工 1'}));await waitFor(()=>assert.equal(document.querySelectorAll('tbody tr').length,1));assert.equal(filters.at(-1),'manual');
+ fireEvent.click(screen.getByRole('button',{name:'需人工核对 1'}));await waitFor(()=>assert.equal(document.querySelectorAll('tbody tr').length,1));assert.equal(filters.at(-1),'manual');
  assert.equal(document.querySelector('tbody tr')?.firstElementChild?.textContent,'病历 B');
  fireEvent.click(screen.getByRole('button',{name:'查看'}));
  const drawer=await screen.findByRole('dialog');
- assert.ok(within(drawer).getByText('需人工'));
+ assert.ok(within(drawer).getByText('需人工核对'));
  assert.equal(within(drawer).queryByText('待人工判断'),null);
 });
 
@@ -420,7 +420,7 @@ test('writing batch page filters by writing status and shows body totals instead
  assert.deepEqual(within(table).getAllByRole('columnheader').map(cell => cell.textContent),
   ['资料', '状态', '结果摘要', '正文字数', '出处数', '待核句数', '用时', '查看']);
  assert.ok(screen.getByRole('button',{name:'已完成 1'}));
- assert.ok(screen.getByRole('button',{name:'没跑完 1'}));
+ assert.ok(screen.getByRole('button',{name:'未完成 1'}));
  assert.doesNotMatch(document.body.textContent || '', /有问题|需人工|正常|判断结论|未处理|本句仅导航材料/);
  const completed = within(table).getByRole('row', {name: /病历 A/});
  assert.deepEqual(within(completed).getAllByRole('cell').slice(1, 7).map(cell => cell.textContent),
@@ -461,7 +461,7 @@ test('the writing batch keeps per-object completion in its result and report', a
  assert.match(within(header).getByText('已完成').className,/bg-surface-subtle/);
  assert.equal(within(header).queryByText('这次没有记录检查结论'),null);
  await screen.findByTestId('batch-result-table');
- assert.ok(within(header).getByRole('button',{name:'没跑完 1'}));
+ assert.ok(within(header).getByRole('button',{name:'未完成 1'}));
  assert.ok(within(screen.getByRole('region', {name: '汇总报告'})).getByText('有 1 份未完成。请查看逐份结果中的未完成原因。'));
 });
 

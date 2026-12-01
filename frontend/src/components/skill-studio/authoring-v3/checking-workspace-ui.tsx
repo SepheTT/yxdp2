@@ -4,7 +4,7 @@ import EnhancedFilePicker from "@/components/skill-editor/EnhancedFilePicker";
 import { PacketCheckItemsReport } from "@/components/skill-run/PacketCheckItemsReport";
 import { buildPacketResultModel } from "@/components/skill-run/packet-result-model";
 import { ItemDetail } from "@/components/skill-run/packet-result/ItemDetail";
-import type { CheckItemsReportValue } from "@/components/skill-run/CheckItemsReport";
+import type { CheckItemsReportValue, PacketReaderReport } from "@/components/skill-run/CheckItemsReport";
 import {
   ApiRequestError, getSavedVersionPreview, type AuthoringBridge, type AuthoringWorkspace, type BridgeConfirmation,
   type BridgeManualMaterialItem, type BridgeManualTargetScope, type BridgePreview, type SavedVersionPreviewDetail,
@@ -254,7 +254,7 @@ function Configuration({ draft, disabled, setShape, action, renderReport }: Work
         </div>}
         {index === 3 && <label className="mt-4 block text-sm">
           <input type="checkbox" checked={display} onChange={event => { setDisplay(event.target.checked); setShape({ pending_confirmation: true }); }} />
-          {" "}逐条列出问题、需人工和没查成的项目，正常项目只计数
+          {" "}逐条列出需要查看的项目，通过的项目只计数
         </label>}
       </details>)}
       <details className="bl-card space-y-3 p-4" open={saved.needs_calculation_confirmation || calculate || undefined}>
@@ -367,10 +367,10 @@ function Configuration({ draft, disabled, setShape, action, renderReport }: Work
   </div>;
 }
 
-function packet(preview: SavedVersionPreviewDetail): CheckItemsReportValue | undefined {
+function packet(preview: SavedVersionPreviewDetail): PacketReaderReport | undefined {
   const result = preview.workspace_result;
   if (result && "schema_version" in result && result.schema_version === "check_items/v1") {
-    return { ...result as CheckItemsReportValue, result_completion: preview.result_completion };
+    return { ...result, packet_presentation: preview.packet_presentation, result_completion: preview.result_completion };
   }
 }
 

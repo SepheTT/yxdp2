@@ -52,12 +52,12 @@ class BatchReportPresentationTests(unittest.TestCase):
                    dict(role='reference_original', wire_ref='E0020', document_name='合成资料', page_no=5)],
         )
         before = deepcopy(item)
-        details = {status: [] for status, _ in summary.DETAILS}
+        details = {status: [] for status in summary.DETAIL_CODES}
         details['manual_required'] = [summary._detail(item, 1, name, '检查方面', 'manual_required', display_packet_refs=True)
                                       for name in ('合成用药', '合成收费项', '合成检验')]
         projected = summary.Summary([('第 1 份', '需人工确认', '')], [], details, Counter(manual=1), 0, [])
-        reason = '根据依据原文第1条 · 合成背景材料标题（病案摘要），参照技能规则原文（1、2）和其他材料，无法形成确定结论。另有技能规则（此条依据未核实）待核对。'
-        advice = '参照技能规则原文（1、2）、本院规则原文、依据资料《合成资料》、多条材料和XE0002。'
+        reason = '根据依据原文第1条 · 合成背景材料标题（病案摘要），参照技能规则原文（1、2）和（出处待核对），无法形成确定结论。另有技能规则（此条依据未核实）待核对。'
+        advice = '参照技能规则原文（1、2）、本院规则原文、依据资料《合成资料》、（出处待核对）和XE0002。'
         location = '依据：技能规则、本院规则、合成资料 · 第 5 页。理由与原文见第 1 份单份结果。'
         doc = Document(BytesIO(summary.document(projected)))
         word = word_text(doc)
@@ -66,7 +66,7 @@ class BatchReportPresentationTests(unittest.TestCase):
         self.assertEqual(word.count(location), 3)
         book = load_workbook(BytesIO(summary.workbook(projected)), read_only=True)
         try:
-            self.assertEqual([row[4:] for row in list(book['需人工确认'].values)[1:]], [(reason, advice, location)] * 3)
+            self.assertEqual([row[4:] for row in list(book['需人工核对'].values)[1:]], [(reason, advice, location)] * 3)
         finally:
             book.close()
         self.assertEqual(item, before)
@@ -573,7 +573,7 @@ class BatchReportTests(unittest.TestCase):
         result = self.finish_check_items()
         doc, book = self.read_check_items_artifacts(result)
         word = word_text(doc)
-        self.assertIn('有问题 1 份，需人工 3 份，没查成 3 份，未见可疑 1 份', word)
+        self.assertIn('有问题 1 份，需人工核对 3 份，未完成 3 份，未见问题 1 份', word)
         self.assertIn('另有 1 份资料整份未完成', word)
         self.assertIn('原表 · 第 7 行', word)
         self.assertIn('理由与原文见第 1 份单份结果', word)
@@ -586,8 +586,8 @@ class BatchReportTests(unittest.TestCase):
         self.assertNotIn('合成摘录', str([list(sheet.values) for sheet in book]))
         self.assertEqual(list(book['按方面汇总'].values)[1], ('检查1', 1, 1, 0, 0))
         self.assertEqual(list(book['发现的问题'].values)[0], ('资料', '对象', '方面', '结论', '理由', '建议', '出处'))
-        self.assertEqual(list(book['需人工确认'].values)[0], list(book['发现的问题'].values)[0])
-        self.assertEqual(list(book['逐份结论'].values)[5][:2], ('第 5 份', '未见可疑'))
+        self.assertEqual(list(book['需人工核对'].values)[0], list(book['发现的问题'].values)[0])
+        self.assertEqual(list(book['逐份结论'].values)[5][:2], ('第 5 份', '未见问题'))
         with get_conn() as conn:
             self.assertTrue(reports.report_matches(conn, self.parent, user_id=self.owner, role='member',
                                                    require_confirmation=False))
@@ -737,7 +737,7 @@ class BatchReportTests(unittest.TestCase):
         doc, book = self.read_check_items_artifacts(self.finish_check_items())
         self.assertIn(reason + conflict + '。', word_text(doc))
         self.assertIn(advice, word_text(doc))
-        self.assertEqual(list(book['需人工确认'].values)[1][4:6], (reason + conflict + '。', advice))
+        self.assertEqual(list(book['需人工核对'].values)[1][4:6], (reason + conflict + '。', advice))
 
     def test_check_items_records_omit_rejected_text_and_respect_scope(self):
         profile = self.set_check_items_version(records=True, count=4)
@@ -749,8 +749,8 @@ class BatchReportTests(unittest.TestCase):
         result = self.finish_check_items()
         doc, book = self.read_check_items_artifacts(result)
         word = word_text(doc)
-        self.assertIn('有问题 1 份，需人工 0 份，没查成 2 份', word)
-        self.assertIn('无适用对象 1 份、全部不涉及 1 份', word)
+        self.assertIn('有问题 1 份，需人工核对 0 份，未完成 2 份', word)
+        self.assertIn('无适用对象 1 份、范围外 1 份', word)
         self.assertIn('样例用药', word)
         self.assertIn('未找到，未采用', word)
         self.assertIn('这份检查结果未能核对', word)
@@ -813,18 +813,18 @@ class BatchReportTests(unittest.TestCase):
         self.assertEqual((summary.counts['clear'], summary.counts['manual'], summary.counts['unfinished']), (2, 0, 0))
         self.assertIn(notice, summary.objects[0][2])
         self.assertIn(entry, summary.objects[0][2])
-        self.assertEqual(summary.objects[1][1:], ('已完成，未发现问题', '部分出处仍需核对，详见单份结果。'))
+        self.assertEqual(summary.objects[1][1:], ('未见问题', '部分出处仍需核对，详见单份结果。'))
         self.assertEqual(summary.aspects[0], ['检查1', 0, 0, 0, 0])
         self.assertIn(entry, summary.details['reference_review'][0][6])
         doc, book = self.read_check_items_artifacts(self.finish_check_items())
         self.addCleanup(book.close)
         rows = list(book['参考资料待核对'].values)[1:]
         self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0][3], '未见可疑')
+        self.assertEqual(rows[0][3], '未见问题')
         self.assertIn(notice, rows[0][4])
         self.assertIn(entry, rows[0][6])
         word = word_text(doc)
-        self.assertIn('未见可疑', word)
+        self.assertIn('未见问题', word)
         self.assertIn(notice, word)
         self.assertIn(entry, word)
 
@@ -1374,8 +1374,8 @@ class BatchReportTests(unittest.TestCase):
             self.insert_check_items(profile, index, obj=obj, report=report)
         _, book = self.read_check_items_artifacts(self.finish_check_items())
         rows = list(book['逐份结论'].values)[1:]
-        self.assertEqual(rows[0][1], '未见可疑')
-        self.assertTrue(all(row[1] == '没查成' and '未能核对' in row[2] for row in rows[1:]), rows)
+        self.assertEqual(rows[0][1], '未见问题')
+        self.assertTrue(all(row[1] == '未完成' and '未能核对' in row[2] for row in rows[1:]), rows)
         self.assertNotIn('检查4', str(list(book['按方面汇总'].values)))
 
     def test_check_items_only_reads_composition_gaps_from_verified_report(self):
@@ -1386,7 +1386,7 @@ class BatchReportTests(unittest.TestCase):
                                     composition_gaps=['group_key_missing'])
         _, book = self.read_check_items_artifacts(self.finish_check_items())
         first, second = list(book['逐份结论'].values)[1:]
-        self.assertEqual(first[1], '没查成')
+        self.assertEqual(first[1], '未完成')
         self.assertNotIn('分组号', first[2])
         self.assertIn('需人工', second[1])
         self.assertIn('分组号', second[2])
@@ -1406,7 +1406,7 @@ class BatchReportTests(unittest.TestCase):
                                                          skill_version_id=self.child_version, status='running')})
         _, book = self.read_check_items_artifacts(self.finish_check_items())
         self.assertEqual(list(book['按方面汇总'].values)[1][1:3], (1, 1))
-        self.assertEqual(list(book['逐份结论'].values)[2][1], '没查成')
+        self.assertEqual(list(book['逐份结论'].values)[2][1], '未完成')
 
     def test_check_items_child_continue_between_rendering_and_publish(self):
         from app.services.report_blueprint_batch import word
@@ -1492,7 +1492,7 @@ class BatchReportTests(unittest.TestCase):
         doc, book = self.read_check_items_artifacts(saved)
         self.assertIn('原表行缺少分组号', word_text(doc))
         self.assertIn('原表行缺少分组号', str(list(book['逐份结论'].values)))
-        self.assertIn('没查成 1 份', saved['delivery_scope']['check'])
+        self.assertIn('未完成 1 份', saved['delivery_scope']['check'])
 
     def test_record_report_download_rechecks_record_source_permissions(self):
         self.update('UPDATE general_runs SET inputs_json=%s WHERE run_id=%s',

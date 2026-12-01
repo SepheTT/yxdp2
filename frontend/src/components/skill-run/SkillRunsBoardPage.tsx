@@ -70,17 +70,16 @@ import {
   isCancellableSkillRunStatus,
   SKILL_RUN_STATUS_META,
 } from "./skillRunStatus";
-import { getRunResultStatus, getRunResultSummary, isRunResultStatusKey, RUN_RESULT_STATUS_OPTIONS, type RunResultStatusFilter } from "@/lib/run-result-status";
+import { getRunResultStatusKey, getRunResultSummary, isRunResultStatusKey, runResultStatusOptions, runStatusLabel, type RunResultStatusFilter, type RunResultStatusKey, type RunStatusLabels } from "@/lib/run-result-status";
 import { executionDuration } from "@/lib/execution-duration";
 
 const ALL_VALUE = "__all__";
 const BATCH_CONCLUSION = "category:batch";
-const CONCLUSION_ORDER = ["进行中", "有问题", "没跑完", "需人工", "未见问题", "已完成"];
-const CONCLUSION_LABELS: Record<string, string> = {
-  'category:issue': '有问题', 'category:manual': '需人工', 'category:clear': '未见问题',
-  'category:incomplete': '没跑完', 'category:other': '其他结论',
+const CONCLUSION_ORDER: RunResultStatusKey[] = ["running", "issue", "unfinished", "manual", "clear", "completed"];
+const CONCLUSION_STATUS: Record<string, RunResultStatusKey> = {
+  'category:issue': 'issue', 'category:manual': 'manual', 'category:clear': 'clear', 'category:incomplete': 'unfinished',
 };
-const COMPLETION_OPTIONS = [['complete','已完成'],['incomplete','没跑完'],
+const COMPLETION_OPTIONS = [['complete','已完成'],['incomplete',runStatusLabel('unfinished')],
   ['coverage_unknown','完成情况未确认'],['processing','处理中'],['success_incomplete','已结束但有未完成项']];
 const LIMIT_OPTIONS = [['input_cap','一次能处理的资料量'],['cumulative_input_cap','累计处理的资料量'],
   ['output_cap','结果篇幅'],['model_attempt_cap','处理尝试次数'],['max_steps','可执行步骤数'],['max_rounds','可处理轮数'],
@@ -155,8 +154,8 @@ function getAdvancedFilterCount(query: ReviewQuery): number {
 }
 
 function conclusionRank(record: ReviewListItem): number {
-  const label = getRunResultStatus(record)?.label;
-  const rank = label ? CONCLUSION_ORDER.indexOf(label) : -1;
+  const status = getRunResultStatusKey(record);
+  const rank = status ? CONCLUSION_ORDER.indexOf(status) : -1;
   return rank === -1 ? CONCLUSION_ORDER.length : rank;
 }
 
@@ -309,6 +308,7 @@ export function SkillRunsBoardPage(): JSX.Element {
   const [editedInput, setEditedInput] = useState(query.edited ?? false);
   const [skillOptions, setSkillOptions] = useState<NonNullable<ReviewListResponse["skills"]>>([]);
   const [conclusionOptions, setConclusionOptions] = useState<string[]>([]);
+  const [statusLabels, setStatusLabels] = useState<RunStatusLabels>();
   const [exporting, setExporting] = useState(false);
   const [dateFromInput, setDateFromInput] = useState(query.date_from ?? "");
   const [dateToInput, setDateToInput] = useState(query.date_to ?? "");
@@ -358,6 +358,7 @@ export function SkillRunsBoardPage(): JSX.Element {
       setLoadedCount({ query, total: result.total });
       setSkillOptions(result.skills ?? []);
       setConclusionOptions(result.conclusions ?? []);
+      setStatusLabels(result.result_status_labels);
     } catch {
       if (loadController.current !== controller || (controller.signal.aborted && !timedOut)) return;
       const message = timedOut ? "筛选请求超时，请重试。" :
@@ -559,7 +560,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                   <SelectContent>
                     <SelectItem value={ALL_VALUE}>全部结果状态</SelectItem>
                     <SelectItem value="attention">待处理</SelectItem>
-                    {RUN_RESULT_STATUS_OPTIONS.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+                    {runResultStatusOptions(statusLabels).map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </ToolbarField>
@@ -573,7 +574,8 @@ export function SkillRunsBoardPage(): JSX.Element {
                     <SelectItem value={ALL_VALUE}>全部结论</SelectItem>
                     {conclusionChoices.map((conclusion) => (
                       <SelectItem key={conclusion} value={conclusion}>
-                        {CONCLUSION_LABELS[conclusion] || "当前结论筛选"}
+                        {CONCLUSION_STATUS[conclusion] ? runStatusLabel(CONCLUSION_STATUS[conclusion], statusLabels)
+                          : conclusion === "category:other" ? "其他结论" : "当前结论筛选"}
                       </SelectItem>
                     ))}
                   </SelectContent>

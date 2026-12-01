@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Query
 from app.api.deps import get_db, require_role
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
-from app.services.run_result_status_projection import RunResultStatusKey
+from app.services.run_result_status_projection import RunResultStatusKey, run_status_labels
 from app.services.audit_service import (
     list_audit_skills,
     list_audits,
@@ -77,11 +77,12 @@ def get_general_task_audits(
     conn=Depends(get_db),
     _current_user: CurrentUser = Depends(require_role("admin")),
 ):
-    return ok(list_general_task_audits(
+    result = list_general_task_audits(
         conn, status=status, result_status=result_status, skill_id=skill_id, skill_version_id=skill_version_id,
         date_from=date_from, date_to=date_to,
         page=page, page_size=page_size, user_id=_current_user.user_id,
-    ))
+    )
+    return ok({**result, 'result_status_labels': run_status_labels()})
 
 
 @router.get("/document-access")

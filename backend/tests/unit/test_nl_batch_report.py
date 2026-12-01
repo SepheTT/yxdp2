@@ -58,7 +58,7 @@ class BatchReportOwnershipTests(unittest.TestCase):
         values = list(book.active.values)
         self.assertIn('结果分类', values[0], 'report must receive the same exclusive buckets as the page')
         column = values[0].index('结果分类')
-        self.assertEqual([r[column] for r in values[1:]], ['有问题', '需人工', '未完成', '正常'])
+        self.assertEqual([r[column] for r in values[1:]], ['有问题', '需人工核对', '未完成', '未见问题'])
         text = ' '.join(str(c) for c in values[1])
         self.assertIn('这份结果还有引用需要对照原文核对。', text)
         self.assertNotIn(message, text)
@@ -70,7 +70,7 @@ class BatchReportOwnershipTests(unittest.TestCase):
             dict(state='done', display='通过', reasons=['说明中提到有 9 份未完成']),
             dict(state='not_checked', display='未完成'),
         ])
-        self.assertIn('有问题 0 份，需人工 0 份，没查成 1 份，未见可疑 1 份', text)
+        self.assertIn('有问题 0 份，需人工核对 0 份，未完成 1 份，未见问题 1 份', text)
         self.assertIn('说明中提到有 9 份未完成', text)
 
     def test_downloads_retain_partial_reference_review_even_when_checks_completed(self):
@@ -97,7 +97,7 @@ class BatchReportOwnershipTests(unittest.TestCase):
 
     def test_word_retains_an_unfinished_objects_reading_scope(self):
         text = projected_word([dict(state='not_checked', display='未完成', reasons=['材料仅核对了可读取的部分'])])
-        self.assertIn('没查成 1 份', text)
+        self.assertIn('未完成 1 份', text)
         self.assertIn('材料仅核对了可读取的部分', text)
 
     def test_frozen_row_grouping_is_checked_before_material_or_model_access(self):
@@ -164,9 +164,9 @@ class BatchReportOwnershipTests(unittest.TestCase):
             dict(state='manual_required', display='待人工判断'),
         ])
         self.assertIn('共 2 份', text)
-        self.assertIn('没查成 1 份', text)
-        self.assertIn('需人工 1 份', text)
-        self.assertIn('第 1 份\n没查成\n材料未准备好', text)
+        self.assertIn('未完成 1 份', text)
+        self.assertIn('需人工核对 1 份', text)
+        self.assertIn('第 1 份\n未完成\n材料未准备好', text)
 
     def test_personal_member_author_and_admin_only(self):
         skill = dict(owner_user_id='u', visibility_scope='user', status='draft')

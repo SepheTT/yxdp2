@@ -81,8 +81,8 @@ test("the audit request and filter display the same manual state as the row", as
   currentFacts = {kind:"other",state:"complete",needs_manual:true,status_key:"manual"};
   window.history.replaceState({}, "", "/audits?result_status=manual");
   const view = render(<Page />);
-  assert.ok(await view.findByRole("cell", {name:"需人工"}));
-  assert.equal(view.getByRole("combobox", {name:"结果状态"}).textContent, "需人工");
+  assert.ok(await view.findByRole("cell", {name:"需人工核对"}));
+  assert.equal(view.getByRole("combobox", {name:"结果状态"}).textContent, "需人工核对");
   assert.equal(calls[0].query?.result_status, "manual");
   assert.equal(view.queryByText("执行成功"), null);
 });
@@ -116,7 +116,7 @@ for (const kind of ["check", "other"] as const) test(`uses the saved ${kind} fac
   currentFacts = { kind, state: "complete", needs_manual: true };
   window.history.replaceState({}, "", "/audits");
   const view = render(<Page />);
-  assert.ok(await view.findByRole("cell", { name:"需人工" }));
+  assert.ok(await view.findByRole("cell", { name:"需人工核对" }));
   fireEvent.click(view.getByRole("button", { name: "查看详情" }));
   await view.findByText("合成运行输出");
   assert.equal(within(view.getByRole("table")).queryByText("已完成"), null);

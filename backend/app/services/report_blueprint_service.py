@@ -5,16 +5,12 @@ import json
 import re
 
 from app.schemas.report_blueprint import Count, FixedText, Ledger, Prose, SourceTable, blueprint_hash
-from app.services.result_display import DEFAULT_SHOWN, STATUS_LABELS, item_status, object_label, reader_text
+from app.services.result_display import DEFAULT_SHOWN, STATUS_LABELS, is_status_word, item_status, reader_text, report_status_labels
 
 LABELS = STATUS_LABELS
 COLUMNS = dict(object='对象', check='检查项', status='结果', conclusion='结论', reason='原因', recommendation='建议', basis='出处')
 SOURCE_GAP = '原始资料的行列无法核对，请打开原材料人工核对。'
 PROSE_GAP = '本节未生成。'
-
-
-def status_labels(labels=None, overrides=None):
-    return {**LABELS, **(labels or {}), **(overrides or {})}
 
 
 def status(item):
@@ -64,17 +60,17 @@ _CODE_LABEL = re.compile(r'(?:编码|代码|标识|编号|型号|代号)\s*[:：
 _EVIDENCE_LABEL = re.compile(r'(?:证据|出处|依据)(?:编号|标识|代码)?\s*[:：]?\s*$')
 
 
-def _reader_refs(value, labels):
-    from app.services.check_items_batch_report import EVIDENCE_RANGE, EVIDENCE_REF
+def reader_refs(value, labels):
+    from app.services.check_items_batch_report import EVIDENCE_MENTION
 
-    def replace(match, fallback):
+    def replace(match):
         prefix = match.string[:match.start()]
         if _CODE_LABEL.search(prefix) and not _EVIDENCE_LABEL.search(prefix):
             return match[0]
-        return labels.get(match[0], fallback)
+        return labels.get(match[0], '（出处待核对）')
 
-    value = EVIDENCE_RANGE.sub(lambda match: replace(match, '多条材料'), value)
-    return EVIDENCE_REF.sub(lambda match: replace(match, '其他材料'), value)
+    value = EVIDENCE_MENTION.sub(replace, value)
+    return re.sub(r'(?:依据|根据|参见|另见|(?<![未可])见)(?:证据|出处)?\s*(?=（出处待核对）)', '', value)
 
 
 def _source_label(source, *, include_quote=True):
@@ -93,7 +89,7 @@ def _source_label(source, *, include_quote=True):
     if include_quote:
         lines = str(source.get('quote') or '').splitlines()
         quote = ' '.join(line.strip() for line in lines if not _RAW_FIELD.fullmatch(line))
-        quote = _SYSTEM_COPY.sub('', _reader_refs(quote, {})).strip()
+        quote = _SYSTEM_COPY.sub('', reader_refs(quote, {})).strip()
     parts = [name, lookup.get('section'), f'第 {page} 页' if page else '',
              f'第 {row} 行' if type(row) is int and row > 0 else '', column, quote]
     return ' · '.join(str(value) for value in parts if value)
@@ -108,41 +104,52 @@ def presentation_text(value, item=None, *, verdict=None):
     value = _SYSTEM_COPY.sub('', reader_text(value))
     refs = {}
     for source in (item or {}).get('basis') or []:
-        if source.get('wire_ref') and (label := _source_label(source, include_quote=False)):
+        if isinstance(source, dict) and source.get('wire_ref') and (label := _source_label(source, include_quote=False)):
             refs.setdefault(source['wire_ref'], [])
             if label not in refs[source['wire_ref']]:
                 refs[source['wire_ref']].append(label)
-    value = _reader_refs(value, {key: '、'.join(labels) for key, labels in refs.items()})
+    value = reader_refs(value, {key: '、'.join(labels) for key, labels in refs.items()})
     value = _FORMAT_TOKEN.sub('原表', value)
     # Packet excerpts can contain formatted key/value lists. Show the source
     # and position for these rather than repeating the internal representation.
     value = '\n'.join(line for line in value.splitlines()
                        if not (line.lstrip().startswith(('- ', '* ', '• ')) and _RAW_FIELD.fullmatch(line)))
     if verdict:
-        value = re.sub(r'^【(?:有问题|问题提示|问题|待核对|待人工|需人工核对|需人工|未见可疑|未见问题|没查成|未完成)】',
-                       lambda _: f'【{verdict}】', value, count=1)
+        tag = re.match(r'^【([^】]+)】\s*', value)
+        if tag and (tag[1] == verdict or is_status_word(tag[1]) or tag[1] == '问题'):
+            value = value[tag.end():]
     return value.strip()
+
+
+def recommendation_text(item, labels=None, *, render=None):
+    value = render(item.get('recommendation')) if render else presentation_text(item.get('recommendation'), item)
+    word = value.strip(' \t\r\n。.!！；;：:【】')
+    return '' if is_status_word(word, labels) or word == item.get('conclusion') else value
 
 
 def coverage_objects(report):
     coverage = report.get('coverage_snapshot') or {}
-    objects = (coverage.get('packet_v2') or {}).get('objects') or coverage.get('objects') or []
-    return {obj['object_id']: obj for obj in objects}
+    objects = [*((coverage.get('packet_v2') or {}).get('objects') or []), *(coverage.get('objects') or [])]
+    targets = {}
+    for obj in objects:
+        if isinstance(obj, dict) and (key := obj.get('object_id')):
+            targets[key] = {**targets.get(key, {}), **obj}
+    return targets
 
 
 def material_name(item, target=None, *, table_rows=(), fallback='资料'):
     target = target or {}
     identity = item.get('object_id')
     for value in (target.get('name'), item.get('object_label'), item.get('object_name')):
-        if value and value != identity and not re.fullmatch(r'对象\s*[0-9]+', str(value)):
-            name = object_label(value)
-            if name != '对象 1':
-                return name
+        name = str(value or '').strip()
+        if (name and (name != identity or name == fallback) and name != '资料'
+                and not re.fullmatch(r'对象\s*[0-9]+|(?:sha256:|rs_)?[a-fA-F0-9-]{20,}', name)):
+            return name
     rows = list(dict.fromkeys(row for row in [
         *(source.get('row_no') for source in target.get('sources') or []),
         *table_rows,
-        *(source.get('row') or (source.get('location') or {}).get('row')
-          for source in item.get('basis') or [] if source.get('role') == 'object_original'),
+        *(source.get('row') or source.get('row_no') or (source.get('location') or {}).get('row')
+          for source in item.get('basis') or [] if isinstance(source, dict) and source.get('role') == 'object_original'),
     ] if type(row) is int and row > 0))
     return '第 ' + '、'.join(map(str, rows)) + ' 行' if rows else fallback
 
@@ -157,7 +164,7 @@ def batch_material_name(frozen, fallback):
 def _ledger(part, report, items, names):
     display = report.get('display') or {}
     visible = part.statuses or display.get('shown') or DEFAULT_SHOWN
-    labels = status_labels(display.get('labels'), part.labels)
+    labels = report_status_labels(report, part.labels)
     judgments = {(item.get('object_id'), item.get('check_id')): status(item) for item in items}
     rows = []
     for item in _selected(part, items):
@@ -170,7 +177,7 @@ def _ledger(part, report, items, names):
                       conclusion=labels[code],
                       reason='本项没有可发布的结果。' if withheld else
                       presentation_text(item.get('reason'), item, verdict=labels[code]),
-                      recommendation='' if withheld else presentation_text(item.get('recommendation'), item),
+                      recommendation='' if withheld else recommendation_text(item, labels),
                       basis='' if withheld else '\n'.join(source_labels(item)))
         row = [_text(values.get(column)) for column in part.columns]
         row.extend(labels[judgments.get((item.get('object_id'), column.key), 'not_checked')]
@@ -182,7 +189,7 @@ def _ledger(part, report, items, names):
 
 def _count(part, report, items):
     selected = _selected(part, items)
-    labels = status_labels((report.get('display') or {}).get('labels'), part.labels)
+    labels = report_status_labels(report, part.labels)
     return dict(columns=['结果', '项数'], rows=[
         [labels[code], sum(status(item) == code for item in selected)]
         for code in (part.statuses or list(LABELS))

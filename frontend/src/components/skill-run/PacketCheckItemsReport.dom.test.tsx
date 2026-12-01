@@ -36,7 +36,7 @@ test('workspace trial keeps a normal result with an incomplete reference openabl
     identities: [{state: 'found', object_ids: [normal[0].object_id],
       sections_missing: ['章节乙'], notice, review_entry: {label: '核对参考资料', href}}]}]};
   render(<>{checkingWorkspaceUi.renderResult({...trial, workspace_result: result})}</>);
-  assert.ok(screen.getByText('正常 2 项'));
+  assert.ok(screen.getByText('未见问题 2 项'));
   assert.equal(matrix().queryByRole('rowheader', {name: '记录2'}), null);
   pick(/记录1.*未见问题.*参考资料待核对/);
   assert.ok(detail().getByText(notice));
@@ -145,7 +145,7 @@ test('real frozen fields label same-day objects; a quiet cell can be read withou
   assert.ok(matrix().getByRole('rowheader',{name:/长期 12-11 → 12-24/}));
   const normal = matrix().getByRole('button',{name:/临时 12-11.*未见问题/});
   assert.doesNotMatch(normal.className,/bg-/);
-  assert.doesNotMatch(matrix().getByRole('button',{name:/不涉及/}).className,/bg-/);
+  assert.doesNotMatch(matrix().getByRole('button',{name:/不适用|范围外/}).className,/bg-/);
   assert.match(matrix().getAllByRole('button',{name:/有问题/})[0].className,/bg-danger/);
   fireEvent.click(normal);
   assert.ok(detail().getByText('正常理由 2'));
@@ -176,7 +176,7 @@ test('outer success does not hide unfinished entries or publish rejected replies
   pick(/记录5.*未完成/);
   assert.ok(screen.getByText('病程整理未完成'));
   assert.ok(detail().getByText('相关病程还没有整理完成，这一项暂时没有结果。'));
-  assert.ok(detail().getByText('可能有问题 其他材料').closest('details'));
+  assert.ok(detail().getByText('可能有问题 （出处待核对）').closest('details'));
   const excerpt=within(detail().getByRole('heading',{name:'药品信息'}).closest('blockquote')!);
   assert.deepEqual(excerpt.getAllByRole('listitem').map(line=>line.textContent),
     ['药品名称: 合成样品','剂量: 40mg','限值： > 5','备注: **原样** &lt;']);
@@ -227,11 +227,18 @@ test('50×6 table keeps findings and incomplete rows in view and can expand the 
 test('author words and soft evidence warnings do not change manual or issue category', () => {
   const v=value([{...item(1,'manual_required'),evidence_warnings:[{code:'literal_claim_unverified'}]},
     {...item(2,'issue'),basis:[]}]);
+  v.display = {shown:['issue','manual_required','not_checked'], counts:['no_concern','not_applicable','out_of_scope'],
+    labels:{manual_required:'待核'}};
   render(<CheckItemsReport report={v}/>);
   assert.ok(detail().getByText(/没有引用被检查记录本身的原文/));
-  pick(/记录1.*需人工/);
+  pick(/记录1.*待核/);
   assert.ok(detail().getByText('待核'));
   assert.ok(detail().getByText('有些说法没能在原文中找到对应文字，请结合原文核对。'));
+});
+test('the issue detail omits a recommendation that only repeats the conclusion', () => {
+  render(<CheckItemsReport report={value([{...item(1,'issue'), recommendation:'有问题。'}])}/>);
+  assert.ok(detail().getByText('有问题'));
+  assert.equal(detail().queryByText('建议'), null);
 });
 test('the old default manual label uses the shared status in the matrix and the original panel', () => {
   const v = value([{...item(1, 'manual_required'), conclusion: '待人工', raw_answer: {label: 'manual_required'}}]);
@@ -239,7 +246,7 @@ test('the old default manual label uses the shared status in the matrix and the 
   const saved = structuredClone(v);
   render(<CheckItemsReport report={v}/>);
   pick(/记录1.*需人工/);
-  assert.ok(detail().getByText('需人工'));
+  assert.ok(detail().getByText('需人工核对'));
   assert.equal(detail().queryByText('待人工'), null);
   assert.deepEqual(v, saved);
 });
@@ -390,8 +397,8 @@ test('manual items retain concrete reasons and the marker when the only text is 
   delete fixture.evidence_policy;
   delete fixture.coverage_snapshot!.packet_v2;
   const view = render(<CheckItemsReport report={fixture}/>);
-  const manual = within(view.getByRole('region',{name:'需人工确认'}));
-  assert.equal(manual.getAllByRole('button',{name:'需人工'}).length, 2);
+  const manual = within(view.getByRole('region',{name:'需人工核对'}));
+  assert.equal(manual.getAllByRole('button',{name:'需人工核对'}).length, 2);
   assert.equal(manual.getAllByText('转人工原因').length, 1);
   assert.ok(manual.getByText(/缺少金额明细/));
   assert.doesNotMatch(view.container.textContent || '', /该项分析仍需人工核查/);
@@ -471,7 +478,7 @@ test('a run without an author view shows coverage and reference gaps alongside o
   assert.equal(referenceLine.tagName,'P');
   assert.notEqual(coverageLine,referenceLine);
   assert.equal(screen.getAllByText(reference).length,1);
-  assert.ok(within(screen.getByRole('region',{name:'需人工确认'})).getByText(new RegExp(manual)));
+  assert.ok(within(screen.getByRole('region',{name:'需人工核对'})).getByText(new RegExp(manual)));
   fireEvent.click(within(screen.getByRole('region',{name:'存在问题'})).getByRole('button',{name:'出处待核'}));
   assert.ok(detail().getByText('这段引文没能在原文中逐字找到，请打开原文核对。'));
 });
@@ -567,8 +574,8 @@ test('author and original headings distinguish all clear from a reference or sco
     original.open = true;
     for (const [index, area] of [within(page.getByTestId('author-result')), within(original)].entries()) {
       const clear = scenario === 'clear';
-      assert.ok(area.getByRole('heading', {name:clear ? '未发现问题' : '已检查项中未见问题'}));
-      assert.equal(area.queryByText(clear ? '已检查项中未见问题' : '未发现问题'), null);
+      assert.ok(area.getByRole('heading', {name:clear ? '未见问题' : '已检查项中未见问题'}));
+      assert.ok(!area.queryByRole('heading', {name:clear ? '已检查项中未见问题' : '未见问题'}));
       assert.equal(area.queryAllByText(evidence).length,
         hasReferenceGap && index === 0 ? 1 : 0);
       assert.equal(area.queryAllByText(scopeNote).length, hasScopeGap ? 1 : 0);
@@ -728,7 +735,7 @@ test('legacy report preserves business codes and shows the reason saved for manu
   delete v.evidence_policy;
   delete v.coverage_snapshot?.packet_v2;
   render(<CheckItemsReport report={v}/>);
-  const finding = within(screen.getByRole('region', {name:'需人工确认'}));
+  const finding = within(screen.getByRole('region', {name:'需人工核对'}));
   assert.ok(finding.getByText(/检查编码 E1234 的业务条件/));
   assert.ok(finding.getByText(/资料未覆盖编码 E1234，需核对原始说明/));
   assert.ok(finding.getByText('请复核项目 E4321'));
@@ -787,9 +794,9 @@ test('walkthrough F7: counted cells say their status and hidden all-clear object
   const quiet = [item(2,'not_applicable'), {...item(4,'no_concern'), object_id:'object-2', object_name:'记录2', check_id:'check-b', check_label:'方面乙'}];
   render(<PacketCheckItemsReport report={value([item(1,'issue'), counted, ...quiet])} readOnly countNormal inProgress={false}/>);
   assert.equal(matrix().getAllByRole('row').length, 2);  // header + the one object with a finding
-  assert.ok(matrix().getByText('不涉及'));
+  assert.ok(matrix().getByText('不适用'));
   assert.equal(matrix().queryByText('—'), null);
-  assert.ok(screen.getByText('另有 1 个对象各方面都是未见问题或不涉及，只计数，没有列在表中。'));
+  assert.ok(screen.getByText('另有 1 个对象的检查结论已计入汇总。'));
   assert.match(screen.getByText(/检查范围/).parentElement?.textContent || '', /2 个对象/);
 });
 test('package standards show their entry and section, and an unavailable lookup gives the adapter wording and entry', () => {
@@ -834,7 +841,7 @@ test('a completed lookup without a standard shows manual review and its source l
   }]}};
   render(<CheckItemsReport report={report}/>);
   assert.ok(screen.getByText('存在问题'));
-  assert.ok(screen.getByText('需人工确认'));
+  assert.ok(screen.getByRole('heading',{name:'需人工核对'}));
   assert.match(screen.getByText(/检查范围/).parentElement?.textContent || '', /全部已检查/);
   pick(/记录2.*需人工/);
   assert.ok(detail().getByText('参考表里没有找到这一项。'));

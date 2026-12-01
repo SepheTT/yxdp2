@@ -119,12 +119,15 @@ def review_report_hash(report):
 
 def enumerate_items(report, *, prefix=''):
     """Enumerate findings and frozen scope decisions without changing execution coverage."""
-    from app.services.result_display import item_status, object_label
+    from app.services.result_display import item_status, object_label, report_status_labels
+    from app.services.report_blueprint_service import coverage_objects, material_name, presentation_text
 
     field = _review_field(report)
     if field is None:
         return []
     schema = report.get('schema_version')
+    labels = report_status_labels(report)
+    names = coverage_objects(report) if schema == 'check_items/v1' else {}
     packet = bool(report.get('evidence_policy') == 'layered_evidence/v1'
                   or (report.get('coverage_snapshot') or {}).get('packet_v2'))
     # Bind to saved content including citations and report context. A changed report cannot inherit
@@ -139,13 +142,21 @@ def enumerate_items(report, *, prefix=''):
         check_label = next((c.get('label') for c in report.get('checks') or [] if c.get('check_id') == item.get('check_id')), None)
         title = item.get('check_label') or check_label or item.get('problem') or item.get('name') or '检查项'
         name = item.get('object_name') or item.get('target_label')
-        if name:
+        if schema == 'check_items/v1':
+            title = material_name(item, names.get(item.get('object_id'))) + ' · ' + title
+        elif name:
             title = object_label(name, index + 1) + ' · ' + title
         conclusion = item.get('conclusion') or item.get('code_label') or item.get('verdict') or item.get('problem') or ''
-        conclusion = {'manual_required':'需人工核对', 'class_confirmation_required':'需人工核对',
-            'partial_checked':'需人工核对', 'issue':'有问题'}.get(conclusion, conclusion)
+        reason = item.get('reason') or item.get('explanation') or item.get('reasoning') or ''
+        if schema == 'check_items/v1':
+            code = item.get('normalized_label') if packet else item_status(item)
+            conclusion = labels.get(code, conclusion)
+            reason = presentation_text(reason, item, verdict=conclusion)
+        else:
+            code = {'class_confirmation_required': 'manual_required', 'partial_checked': 'manual_required'}.get(conclusion, conclusion)
+            conclusion = labels.get(code, conclusion)
         result.append(dict(item_key=key, item_hash=result_hash([digest, key]), report_hash=digest, title=title,
-                           conclusion=conclusion, reason=item.get('reason') or item.get('explanation') or item.get('reasoning') or ''))
+                           conclusion=conclusion, reason=reason))
     for index, item in enumerate(report.get(field) or []):
         if field == 'issues':
             if item.get('record_evidence_status') != 'blocked':

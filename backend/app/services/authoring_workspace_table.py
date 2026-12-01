@@ -1,6 +1,7 @@
 """Author-confirmed table inspection over the existing check-items runtime."""
 from copy import deepcopy
 from pathlib import Path
+import re
 import sys
 from typing import Literal
 from uuid import UUID, uuid4
@@ -15,6 +16,7 @@ from app.services import authoring_workspace_checking as ledger
 from app.services.authoring_annotation_service import locate_quote
 from app.services.authoring_form_service import AuthoringFormError
 from app.services.check_items_contract import ItemIdentityError, normalize_required_reference_tools
+from app.services.result_display import STATUS_LABELS
 from app.services.skill_reference_scope_service import digest
 from app.services import workspace_material_binding as bindings
 
@@ -23,8 +25,7 @@ POLICY_KEY = 'table_input_policy'
 READ_ACTIONS = {'inspect_material', 'preview_material'}
 ACTIONS = READ_ACTIONS | {'organize_checks', 'save_requirements', 'confirm_material', 'confirm_text',
                           'open_revision', 'cancel_revision'}
-LABELS = {'issue': '有问题', 'manual_required': '需人工核对', 'no_concern': '未见问题',
-          'not_checked': '未完成'}
+LABELS = {code: STATUS_LABELS[code] for code in ('issue', 'manual_required', 'no_concern', 'not_checked')}
 REVIEW_ON_PUBLISH = True
 
 
@@ -136,6 +137,22 @@ def editable_form(form):
 ENTRY_ROUTES = ('table',)
 
 
+def _check_excerpt(original, candidate):
+    if not isinstance(candidate, str) or not candidate.strip():
+        return ''
+    if locate_quote(original, candidate).status == 'unique':
+        return candidate
+    # The form suggestion joins independent source spans with newlines.
+    # Recover an exact span only when whitespace is all that separates them.
+    lines = [line.strip() for line in candidate.splitlines() if line.strip()]
+    if len(lines) < 2:
+        return ''
+    pattern = r'\s*'.join(re.escape(line) for line in lines)
+    matches = re.finditer(r'(?=(' + pattern + r'))', original)
+    first = next(matches, None)
+    return first[1] if first is not None and next(matches, None) is None else ''
+
+
 def identify(form, suggestion):
     if suggestion.get('processing') != 'table':
         return None
@@ -148,7 +165,8 @@ def identify(form, suggestion):
             '每组直接按你写的规则检查，还是要调用另一项已有能力？',
             tuple(intent.get('source_quotes') or ()))
     selected = editable_form(form.model_copy(update={'name': suggestion.get('name') or form.name}))
-    return selected, dict(adapter_draft=dict(check_text=suggestion['sections'].get('checks') or ''))
+    original = selected.authoring_entry.original_text
+    return selected, dict(adapter_draft=dict(check_text=_check_excerpt(original, suggestion['sections'].get('checks'))))
 
 
 def _parse(model, payload):
@@ -302,11 +320,12 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
     form = forms.parse_form(draft.get('form') or row['form_json'])
     if action == 'organize_checks':
         from app.services import general_authoring_session_service as sessions
-        raw = payload.get('text') or draft.get('check_text') or form.authoring_entry.original_text
-        if isinstance(raw, str) and locate_quote(form.authoring_entry.original_text, raw).status != 'unique' and not payload.get('text'):
-            raw = form.authoring_entry.original_text
-        if not isinstance(raw, str) or locate_quote(form.authoring_entry.original_text, raw).status != 'unique':
+        original = form.authoring_entry.original_text
+        entered = payload.get('text')
+        raw = _check_excerpt(original, entered or draft.get('check_text'))
+        if entered and not raw:
             raise AuthoringFormError('workspace_check_quote_invalid', 422)
+        raw = raw or original
         route = sessions.route_provenance(conn, sessions._resolve_route(conn))
         proposals = sessions.organize_checks(conn, dict(session_id='table_' + request_id,
             authoring_model_provenance=route), raw=raw, user_id=user_id,
@@ -413,7 +432,8 @@ def project_workspace(conn, row, ws, **actor):
     draft = ws.get('adapter_draft') or {}
     form = draft.get('form') or row['form_json']
     return dict(settings=draft.get('settings') or draft.get('prior') or ws.get('shape'),
-                check_text=draft.get('check_text'), checks=draft.get('checks'), base=draft.get('base'),
+                check_text=_check_excerpt(form['authoring_entry']['original_text'], draft.get('check_text')),
+                checks=draft.get('checks'), base=draft.get('base'),
                 revision_text=form['authoring_entry']['original_text'] if draft.get('base') else None,
                 file_ids=form.get('basis_file_ids', []),
                 output_sample_count=sum(a['role'] == 'output_sample' for a in form.get('assets', [])),

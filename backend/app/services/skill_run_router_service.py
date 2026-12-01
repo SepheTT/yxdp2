@@ -1467,7 +1467,7 @@ def get_skill_run_detail(
     from app.services.saved_run_status import read_authorized_run_detail_status
     normalized['result_status_facts'] = read_authorized_run_detail_status(
         conn, run_id, user_id=user_id, role=role, inputs=detail.get('inputs') or {}, report=report, completion=c)
-    from app.services.skill_result_view_service import result_reader_view
+    from app.services.skill_result_view_service import packet_presentation, result_reader_view
     normalized['technical_access'] = role == 'admin'
     if role != 'admin':
         analysis = normalized['analysis_result']
@@ -1493,6 +1493,8 @@ def get_skill_run_detail(
                                    blueprint=report_outline, prose=report_prose)
     with reference_viewer(conn, user_id=user_id, is_admin=role == 'admin'):
         result = result_reader_view(normalized, role=role)
+    analysis = result['analysis_result']
+    result.update(packet_presentation(analysis.get('patient_record_report_view') or analysis.get('output_object')))
     if blueprint_view is not None:
         result['report_blueprint_view'] = blueprint_view
     return result

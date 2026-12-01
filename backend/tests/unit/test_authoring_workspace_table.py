@@ -440,7 +440,7 @@ class WorkspaceTableTests(unittest.TestCase):
         from app.services.report_blueprint_word import render_word
 
         summary = batch.Summary(objects=[('第 1 份', '需人工', '')], aspects=[['数量', 0, 0, 1, 0]],
-            details={code: [] for code, _ in batch.DETAILS}, counts=Counter(manual=1), whole_missing=0,
+            details={code: [] for code in batch.DETAIL_CODES}, counts=Counter(manual=1), whole_missing=0,
             child_versions=[], labels={'issue': '有差异', 'manual_required': '请复核', 'not_checked': '仍待检', 'no_concern': '吻合'})
         snapshot = blueprint_batch.BatchSnapshot(summary, [{'entries': [], 'unknown': False}], {}, {})
         view = blueprint_batch.render(default_blueprint(), snapshot)
@@ -448,5 +448,5 @@ class WorkspaceTableTests(unittest.TestCase):
         paragraphs = '\n'.join(p.text for p in doc.paragraphs)
         self.assertIn('请复核 1 份', paragraphs)
         self.assertIn('有差异 0 份', paragraphs)
-        self.assertEqual(doc.tables[0].cell(0, 1).text, '有问题份数')
+        self.assertEqual(doc.tables[0].cell(0, 1).text, '有差异份数')
         self.assertEqual([cell.text for cell in doc.tables[0].rows[1].cells[1:4]], ['0', '0', '1'])

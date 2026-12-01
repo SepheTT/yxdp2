@@ -193,13 +193,16 @@ class ReportBlueprint(BaseModel):
         return self
 
 
-def default_batch_parts():
+def default_batch_parts(labels=None):
+    from app.services.result_display import status_labels
+
+    labels = status_labels(labels)
     return [
         BatchOverview(kind='overview', id='batch-overview', title='批量概况'),
         BatchOverview(kind='aspects', id='batch-aspects', title='按检查项汇总'),
         Ledger(kind='ledger', id='batch-issues', title='发现的问题', statuses=['issue']),
-        Ledger(kind='ledger', id='batch-manual', title='需人工确认', statuses=['manual_required']),
-        Ledger(kind='ledger', id='batch-pending', title='未完成的检查项', statuses=['not_checked']),
+        Ledger(kind='ledger', id='batch-manual', title=labels['manual_required'], statuses=['manual_required']),
+        Ledger(kind='ledger', id='batch-pending', title=labels['not_checked'] + '的检查项', statuses=['not_checked']),
         BatchOverview(kind='delivery', id='batch-delivery', title='逐份结论与限制'),
     ]
 

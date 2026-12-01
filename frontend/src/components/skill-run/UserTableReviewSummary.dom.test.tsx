@@ -58,7 +58,7 @@ void(async()=>{
  assert.ok(await view.findByRole('button',{name:'已核对汇总与明细一致'}));
  assert.equal(confirmations,1);
  await waitFor(()=>assert.ok(view.getByRole('button',{name:/补跑未完成的/})));
- await waitFor(()=>assert.ok(view.getByRole('button',{name:'没跑完 1'})));
+ await waitFor(()=>assert.ok(view.getByRole('button',{name:'未完成 1'})));
  fireEvent.click(view.getByRole('button',{name:/补跑未完成的/}));
  await waitFor(()=>assert.equal(failedReruns,1));
  const report=(await openObject('组1')).textContent || '';
@@ -115,14 +115,14 @@ void(async()=>{
     {item_index:1,group_key:'组2',row_indices:[3],status:'pending',execution_status:'pending',attempt:0,tool_calls:[],deliveries:[]}];
   const queued=render(<UserTableReviewSummary runId="run-queued"/>);
   await waitFor(()=>assert.ok(queued.getByRole('button',{name:/补跑未完成的/})));
-  await waitFor(()=>assert.ok(queued.getByRole('button',{name:'没跑完 1'})));
+  await waitFor(()=>assert.ok(queued.getByRole('button',{name:'未完成 1'})));
   assert.ok(queued.getByRole('button',{name:'已完成 1'}));
   fireEvent.click(queued.getByRole('button',{name:/补跑未完成的/}));
   await waitFor(()=>assert.equal(failedReruns,2));
   cleanup();
   itemsOverride=[{...itemsOverride[1],execution_status:'failed',status:'technical_failures',attempt:3}];
   const exhausted=render(<UserTableReviewSummary runId="run-exhausted"/>);
-  await waitFor(()=>assert.ok(exhausted.getByRole('button',{name:'没跑完 1'})));
+  await waitFor(()=>assert.ok(exhausted.getByRole('button',{name:'未完成 1'})));
   assert.equal((exhausted.getByRole('button',{name:/补跑未完成的/}) as HTMLButtonElement).disabled,false);
   // Exhausted failures can still be re-reviewed on their own, after a confirm that keeps successes.
   const prompts:string[]=[];let answer=false;

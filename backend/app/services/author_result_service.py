@@ -15,11 +15,10 @@ from unicodedata import normalize
 
 from app.core.database import utc_now_iso
 from app.schemas.author_shape import AuthorShape, PENDING, shape_hash
+from app.services.result_display import is_status_word, report_status_labels
 from app.services.runtime_limits import pending_reason
 
 SCHEMA = 'author_result/v1'
-STATUS_LABEL = dict(issue='问题提示', no_concern='未见可疑', manual_required='需人工', not_checked='未检查',
-                    not_applicable='不适用', out_of_scope='范围外')
 MARKER = re.compile(r'\[\[source:([^\]\s]+)\]\]')
 # Short source ids belong in _sources; when the model also writes them into prose, drop only those
 # citations: a bracket whose every token is an id this run issued, and which says 依据/出处/来源/见 or
@@ -134,7 +133,10 @@ def _coverage(unchecked: int, found_problem: bool) -> dict:
 
 
 def _check_items(obj, refs, *, problems_only=False):
+    from app.services.report_blueprint_service import recommendation_text
+
     completion = (obj.get('completion') or {}).get('status')
+    labels = report_status_labels(obj)
     objects, lines, basis_lines, checks = [], [], [], []
     codes = []
     for item in obj.get('items') or []:
@@ -149,7 +151,7 @@ def _check_items(obj, refs, *, problems_only=False):
             # Leave the draft and its source claims in the item review record.
             # The organizer receives only the host's explanation of this gap.
             reason = pending_reason({**item, 'conclusion_code': code})
-            lines.append(f"- {item.get('check_label') or item.get('check_id')}｜未检查｜原因：{reason}")
+            lines.append(f"- {item.get('check_label') or '检查项'}｜{labels[code]}｜原因：{reason}")
             continue
         for basis in item.get('basis') or []:
             source = _basis_source(basis)
@@ -167,9 +169,13 @@ def _check_items(obj, refs, *, problems_only=False):
                 if ref_id not in [b[0] for b in basis_lines]:
                     basis_lines.append((ref_id, f"{ref_id}【{where}】{source['quote']}"))
             cited.append(ref_id)
-        lines.append(f"- {item.get('check_label') or item.get('check_id')}｜{STATUS_LABEL.get(item.get('conclusion_code'), item.get('conclusion_code'))}"
-                     f"｜结论：{_clean(item.get('conclusion'))}｜原因：{_clean(item.get('reason'))}"
-                     f"｜建议：{_clean(item.get('recommendation'))}｜依据：{'、'.join(dict.fromkeys(cited)) or '无'}")
+        verdict = labels.get(code, labels['not_checked'])
+        conclusion = _clean(item.get('conclusion'))
+        if not conclusion or is_status_word(conclusion, labels):
+            conclusion = verdict
+        lines.append(f"- {item.get('check_label') or '检查项'}｜{verdict}"
+                     f"｜结论：{conclusion}｜原因：{_clean(item.get('reason'))}"
+                     f"｜建议：{recommendation_text(item, labels)}｜依据：{'、'.join(dict.fromkeys(cited)) or '无'}")
     unchecked = codes.count('not_checked') + (1 if completion == 'not_completed' else 0)
     return dict(objects=[o[1] for o in objects], records=lines, basis=[b[1] for b in basis_lines], checks=checks,
                 record_title='逐项检查记录（方面｜状态｜结论｜原因｜建议｜依据）', **_coverage(unchecked, 'issue' in codes))
@@ -287,8 +293,9 @@ def materials(result, *, problems_only=False, include_identity=False) -> tuple[d
     if obj and obj.get('schema_version') == 'check_items/v1' and isinstance(obj.get('items'), list):
         mats = _check_items(obj, refs, problems_only=problems_only)
         if problems_only:
-            counts = {label: sum(i.get('conclusion_code') == code for i in obj.get('items') or [])
-                      for code, label in STATUS_LABEL.items() if code in ('no_concern', 'not_applicable', 'out_of_scope')}
+            labels = report_status_labels(obj)
+            counts = {labels[code]: sum(i.get('conclusion_code') == code for i in obj.get('items') or [])
+                      for code in ('no_concern', 'not_applicable', 'out_of_scope')}
             if any(counts.values()):
                 mats['notes'].append('仅计数，不逐条展开：' + '、'.join(f'{k}{v}项' for k,v in counts.items() if v))
         return mats, refs

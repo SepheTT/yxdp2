@@ -14,6 +14,7 @@ let tick: (() => void) | undefined;
 let reportReads = 0;
 let accessDenied = false;
 let unreadableMember = false;
+let unreadableTable = false;
 window.setInterval = ((cb: () => void) => { tick = cb; return 1; }) as any;
 window.clearInterval = () => { tick = undefined; };
 const apiId = require.resolve("@/lib/api");
@@ -21,6 +22,7 @@ require.cache[apiId] = { id: apiId, filename: apiId, loaded: true, exports: {
   getBatchReport: async () => {
     reportReads++;
     if (unreadableMember) throw {error_code: 'batch_report_records_unavailable'};
+    if (unreadableTable) throw {error_code: 'batch_report_table_unavailable'};
     if (accessDenied) throw new Error('denied');
     if (notPrepared) throw {error_code:'batch_report_not_batch'};
     return { parent_run_id: 'r', ...state };
@@ -33,7 +35,14 @@ const { BatchReportCard } = require('./BatchReportCard');
 const { render, cleanup, screen, fireEvent, waitFor } = require('@testing-library/react');
 afterEach(() => {
   cleanup(); requested = 0; downloads = []; details = 0; tick = undefined; notPrepared=false; confirmations=0;
-  reportReads = 0; accessDenied = false; unreadableMember = false;
+  reportReads = 0; accessDenied = false; unreadableMember = false; unreadableTable = false;
+});
+test('a reader without access to the original table gets the reason and no report actions', async () => {
+  unreadableTable = true;
+  render(<BatchReportCard runId="r" runStatus="success" />);
+  await screen.findByText(/无法查看这批检查的原表，因此无法生成或下载整批汇总/);
+  assert.equal(screen.queryByText(/请刷新/), null);
+  assert.equal(screen.queryByRole('button', { name: /生成汇总|下载|导出/ }), null);
 });
 test('a saved batch without an authored outline offers first generation', async () => {
   state = { report_kind: 'blueprint', status: 'failed', failure_code: 'not_requested', can_generate: true };

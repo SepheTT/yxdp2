@@ -418,6 +418,9 @@ def _saved_version_preview_projection(
     if workspace_attempt is not None:
         if packet is not None:
             reader_payload['workspace_result'] = packet
+    from app.services.skill_result_view_service import packet_presentation
+    reader_payload.update(packet_presentation(reader_payload.get('patient_record_report_view')
+                                              or reader_payload.get('output_object')))
     reader_payload['warnings'] = warnings if is_admin else reader_warnings
     reader_payload['reader_warnings'] = reader_warnings
     if reader_payload.get('status') not in ('running', 'pending', 'queued'):

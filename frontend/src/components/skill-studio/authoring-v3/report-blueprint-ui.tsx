@@ -9,10 +9,6 @@ import type { BatchReportPreview, ReportBlueprint, ReportBlueprintView as Report
   ReportField, ReportFilter, ReportMeasure, ReportMetric, ReportOutlineKey, ReportPart, ReportStatus } from "@/lib/report-blueprint";
 import { moveOrderedItem, OrderedItemActions } from "./ordered-items";
 
-const statuses: Record<ReportStatus, string> = {
-  issue: "有问题", manual_required: "需人工", not_checked: "没查成",
-  no_concern: "未见可疑", not_applicable: "不适用", out_of_scope: "范围外",
-};
 const columns: Record<ReportColumn, string> = {
   object: "对象", check: "检查项", status: "结果", conclusion: "结论", reason: "原因", recommendation: "建议", basis: "出处",
 };
@@ -28,7 +24,7 @@ function defaultMetric(): ReportMetric {
     denominator: [], descending: true };
 }
 
-function newPart(kind: ReportPart["kind"], table: boolean): ReportPart {
+function newPart(kind: ReportPart["kind"], table: boolean, issueLabel: string): ReportPart {
   const base = { id: crypto.randomUUID(), title: kinds[kind] };
   const selection = { check_ids: [], statuses: [], labels: {} };
   switch (kind) {
@@ -40,7 +36,7 @@ function newPart(kind: ReportPart["kind"], table: boolean): ReportPart {
     case "overview":
     case "aspects":
     case "delivery": return { ...base, kind };
-    case "verdict": return { ...base, ...selection, kind, match: "any", label: "有问题" };
+    case "verdict": return { ...base, ...selection, kind, match: "any", label: issueLabel };
   }
 }
 
@@ -67,6 +63,7 @@ export function ReportBlueprintEditor({ workspace, disabled, save, upload, optio
   batchTrial?: { draftId: string; runId: string };
 }) {
   const [value, setValue] = useState(workspace.report_blueprint);
+  const statuses = workspace.report_status_labels || {} as Partial<Record<ReportStatus, string>>;
   const [outline, setOutline] = useState<ReportOutlineKey>(workspace.report_single_capable === false ? "batch" : "single");
   const [kind, setKind] = useState<ReportPart["kind"]>("text");
   const [expanded, setExpanded] = useState<string>();
@@ -249,7 +246,7 @@ export function ReportBlueprintEditor({ workspace, disabled, save, upload, optio
       <Button type="button" variant="outline" disabled={disabled || selected.parts.length >= 24 ||
         outline === "batch" && kind === "prose" && selected.parts.some(part => part.kind === "prose")}
         onClick={() => {
-          const empty = newPart(kind, isTable);
+          const empty = newPart(kind, isTable, statuses.issue || "");
           const part = empty.kind === "metric" && outline === "batch" ? { ...empty, query: defaultMetric() } : empty;
           update({ ...selected, parts: [...selected.parts, part] }); setExpanded(part.id);
         }}>

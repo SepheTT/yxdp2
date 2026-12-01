@@ -16,7 +16,7 @@ from app.llm.data_stream_format import data_stream_headers
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
 from app.schemas.skill_runs import SkillRunCreateRequest, BatchCheckCreateRequest, ChatRunOrigin
-from app.services.run_result_status_projection import RunResultStatusFilter
+from app.services.run_result_status_projection import RunResultStatusFilter, run_status_labels
 from app.services.skill_run_router_service import (
     SkillRunRouteError,
     cancel_skill_run,
@@ -258,7 +258,7 @@ def list_skill_runs_endpoint(
         )
     except SkillRunRouteError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-    return ok(result)
+    return ok({**result, 'result_status_labels': run_status_labels()})
 
 
 @router.get("/export")
@@ -792,7 +792,7 @@ def get_table_review_item_endpoint(run_id: str, item_index: int | Literal['curre
     include_source: bool = False,
     current_user: CurrentUser = Depends(require_role("viewer"))):
     from app.services.table_review_service import item_blueprint, item_source_table, summary_item
-    from app.services.skill_result_view_service import result_reader_view
+    from app.services.skill_result_view_service import packet_presentation, result_reader_view
     if include_source:
         source = item_source_table(conn, run_id, item_index, user_id=current_user.user_id, role=current_user.role)
         return JSONResponse(ok(source), headers={'Cache-Control': 'private, no-store'})
@@ -802,6 +802,7 @@ def get_table_review_item_endpoint(run_id: str, item_index: int | Literal['curre
     if current_user.role != 'admin':
         item = {key: value for key, value in item.items() if key != 'error_code'}
     visible = result_reader_view(item, role=current_user.role)
+    visible.update(packet_presentation((visible.get('result') or {}).get('check_items_report')))
     _, view = item_blueprint(conn, run_id, item, user_id=current_user.user_id, role=current_user.role)
     if view is not None:
         visible['report_blueprint_view'] = view

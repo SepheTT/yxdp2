@@ -2,7 +2,7 @@
 from collections import defaultdict
 from itertools import product
 
-from app.services.report_blueprint_service import LABELS, status_labels
+from app.services.result_display import STATUS_LABELS as LABELS, status_labels
 
 LEDGER_FIELDS = {'check': '检查项', 'status': '结论'}
 MISSING = '未记录'

@@ -247,7 +247,7 @@ def get_report(conn, run_id, *, user_id, role):
         marker = (loads_json(row.get('inputs_json'), {}) or {}).get('_batch_check') or {}
         if not preparation_ready(marker):
             return _view(row, None, user_id=user_id, role=role)
-    check_access(conn, row, profile, user_id=user_id, role=role, describe_record_denial=True)
+    check_access(conn, row, profile, user_id=user_id, role=role, describe_source_denial=True)
     # GET is the only recovery owner; no retry cron, no second paid attempt without a click.
     execute(conn, """UPDATE batch_reports SET status='failed',failure_code='interrupted',reason='生成中断',ended_at=%s
         WHERE parent_run_id=%s AND status IN ('pending','running') AND started_at::timestamptz < NOW() - INTERVAL '30 minutes'""",

@@ -37,7 +37,7 @@ class RunningBucketTests(unittest.TestCase):
                     sheet = load_workbook(BytesIO(views.author_rows_xlsx(shape, [row]))).active
                     self.assertNotIn('运行中', str(list(sheet.values)))
                     text = projected_word([row])
-                    self.assertIn('没查成 1 份', text)
+                    self.assertIn('未完成 1 份', text)
                     self.assertNotIn('运行中', text)
 
     def test_finished_incomplete_stays_unfinished(self):
@@ -56,7 +56,7 @@ class RunningBucketTests(unittest.TestCase):
         row = views.project_batch_row(dict(label='合成对象', state='running', display='运行中', view=None))
         text = projected_word([row])
         self.assertIn('运行中 1 份', text)
-        self.assertIn('没查成 0 份', text)
+        self.assertIn('未完成 0 份', text)
 
 
 class PlainLanguageTests(unittest.TestCase):
