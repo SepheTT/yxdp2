@@ -4,6 +4,7 @@ import { ChevronDown } from "lucide-react";
 import { Fragment, useEffect, useId, useState } from "react";
 
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
+import { originalSourceLinks } from "@/components/skill-run/ReportSources";
 import type { ReportSource } from "@/lib/hospital-api";
 import { cn } from "@/lib/utils";
 import {
@@ -27,6 +28,18 @@ const citationWhere = (
   [source?.document_name, source?.page_no ? `第${source.page_no}页` : ""]
     .filter(Boolean)
     .join(" ");
+
+/** 跳到病历原文的链接：沿用主线结果页的同一套定位（需要知道是哪份病历）。 */
+const citationLinks = (source?: ReportSource | null) =>
+  source?.encounter_id && source.source_ref
+    ? originalSourceLinks(
+        { ...source, source_ref: source.source_ref, excerpt: source.quote || "",
+          source_kind: source.source_kind || undefined, document_name: source.document_name || undefined,
+          version_id: source.version_id || undefined, unit_id: source.unit_id || undefined,
+          original_page_url: source.original_source_url || source.original_page_url || undefined },
+        { encounter_id: source.encounter_id, version_id: source.version_id || "" },
+      )
+    : [];
 
 /** 收起时的一行摘要：把固定行拍平成一句，让 S1/S2 这种同类引用也能分开。 */
 const citationPreview = (citation: ReportCitation) =>
@@ -183,6 +196,17 @@ function ReportCitationRow({
           ) : (
             <p className="text-xs text-muted-foreground">（本次未取得原文片段）</p>
           )}
+          {citationLinks(source).map(({ url, label }) => (
+            <a
+              key={url}
+              href={url}
+              target="_blank"
+              rel="noreferrer"
+              className="mr-3 mt-2 inline-block text-xs text-primary underline"
+            >
+              {label}
+            </a>
+          ))}
         </div>
       ) : null}
     </article>

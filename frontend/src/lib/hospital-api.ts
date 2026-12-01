@@ -520,6 +520,14 @@ export type ReportSource = {
   quality?: string | null;
   scan_origin?: string | null;
   page_handwriting_signal?: string | null;
+  /** 跳到病历原文用：哪份病历、在哪条明细（与主线结果页的出处定位同一格式）。 */
+  encounter_id?: string | null;
+  original_page_url?: string | null;
+  source_date?: string | null;
+  locator?: import('@/lib/api').SnapshotLocator | null;
+  original_locations?: { locator: import('@/lib/api').SnapshotLocator; start: number; end: number }[];
+  start?: number;
+  end?: number;
 };
 
 export type MedcaseReportDetail = MedcaseReportRecord & {
