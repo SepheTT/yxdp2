@@ -307,7 +307,7 @@ def patient_report(conn, user: CurrentUser, job_id: str, patient_record_id: str)
     if not row:
         raise HTTPException(404, "报告不存在")
     from app.services.hospital_report_access import reader_report
-    # 与报告详情同一道读取关口：当前读者已无权查看的原文不再随正文返回。
+    # 与报告详情同一道读取关口：任一出处当前读者无权查看时，整份正文不返回。
     row = reader_report(conn, user, row)
     row.pop("sources_json", None)
     return _view(row)
