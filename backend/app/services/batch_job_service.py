@@ -292,9 +292,13 @@ def children(conn, user: CurrentUser, job_id: str, table: str, *, page: int, pag
 
 def patient_report(conn, user: CurrentUser, job_id: str, patient_record_id: str) -> dict:
     owned_job(conn, user, job_id)
-    row = fetch_one(conn, """SELECT r.id, r.title, r.content, r.created_at FROM batch_job_patients p
+    row = fetch_one(conn, """SELECT r.id, r.title, r.content, r.created_at, r.sources_json FROM batch_job_patients p
         JOIN mda_medcase_result r ON r.id=p.report_id AND r.job_id=p.job_id
         WHERE p.job_id=%s AND p.id=%s""", (job_id, patient_record_id))
     if not row:
         raise HTTPException(404, "报告不存在")
+    from app.services.hospital_report_access import reader_report
+    # 与报告详情同一道读取关口：当前读者已无权查看的原文不再随正文返回。
+    row = reader_report(conn, user, row)
+    row.pop("sources_json", None)
     return _view(row)

@@ -5,7 +5,10 @@
   只封存了定位的病历出处也在这里读回原文；
 - 逐项检查（check_items/v1）读运行保存的逐项台账：只列有问题、需人工确认、未完成的项，
   正常项只计数，依据原文用台账里已核对的引文；
-- 都不是时退回运行原文，并写明本项没有逐条出处。
+- 都不是时退回运行原文，并写明本项没有逐条出处（声明了作者格式的版本不退回，标“无法核对”）。
+
+逐项台账先过主线运行详情同一道校验（提交回执、原输入、台账契约），不过的单项只标“无法核对”，
+其余单项照发。流式回放、单项报告与综合报告共用这一入口。
 
 正文里的 ``[S1]`` 与文末“引用原文”附录、``sources_json`` 一一对应，报告页据此展开原文。
 正文只给药师看：不出现运行编号、英文代码或内部提示词。
@@ -28,12 +31,19 @@ ROLE_LABELS = dict(object_original='病历原文', background='病历原文（�
                    reference_original='依据资料', calculation='计算依据')
 KIND_LABELS = dict(record='病历原文', record_fact='病历原文', mda_medcase='病历原文', kb='参考资料')
 UNREADABLE = '本项结果暂时无法读取，请到运行记录中查看。'
+UNVERIFIED = '本项结果未通过出处核对，无法核对其结论，请到运行记录中查看。'
+UNFORMATTED = '本项没有按智能体设定的格式整理出结果，无法核对，请到运行记录中查看。'
 NO_SOURCES = '本项结果没有逐条出处，请对照病历原文核对。'
-# 内部编号与英文代码：长十六进制、UUID、带下划线的小写代码。
+# 内部编号与英文代码：长十六进制、UUID、带下划线的代码。按 ASCII 标识符边界识别：
+# Python 的 \b 把汉字当作单词字符，代码紧贴中文时 \b 不成立。
+_A, _Z = r'(?<![A-Za-z0-9_])', r'(?![A-Za-z0-9_])'
 _UUID = re.compile(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}')
-_HEX = re.compile(r'(?:sha256:)?\b[0-9a-fA-F]{24,}\b')
-_CODE = re.compile(r'`?\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b`?')
-_UPPER_CODE = re.compile(r'\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b')
+_HEX = re.compile(r'(?:sha256:)?' + _A + r'[0-9a-fA-F]{24,}' + _Z)
+_CODE = re.compile(r'`?' + _A + r'[a-z][a-z0-9]*(?:_[a-z0-9]+)+' + _Z + r'`?')
+_UPPER_CODE = re.compile(_A + r'[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+' + _Z)
+# 报告页把 [S1] 这类标记渲染成可点击的出处。正文里原有的同形字面标记（主线把未核对的标记
+# 留作普通文本）改成全角括号，可点击编号只来自本模块按已核对结构化引用分配的编号。
+_LITERAL_TAG = re.compile(r'\[(S[0-9]+)\]')
 _INLINE_SOURCES = re.compile(r'【出处：([^】]*)】')
 _EMPTY_BRACKETS = re.compile(r'[（(]\s*[，,、；;]*\s*[）)]')
 
@@ -43,8 +53,16 @@ def _reasons() -> dict[str, str]:
     return ITEM_REASONS
 
 
+def _defuse(text: Any) -> str:
+    return _LITERAL_TAG.sub(r'［\1］', str(text if text is not None else ''))
+
+
 def plain(text: Any) -> str:
-    """药师可读的正文：翻译已知代码，去掉编号和其余英文代码。"""
+    """药师可读的正文：翻译已知代码，去掉编号和其余英文代码；原有的 [S1] 字面标记不可点击。"""
+    return _clean(_defuse(text))
+
+
+def _clean(text: Any) -> str:
     from app.services.result_display import reader_text
     from app.services.skill_result_view_service import attention_text
 
@@ -104,11 +122,23 @@ class SourceBook:
         return lines
 
     def sources_json(self) -> dict:
-        keep = ('source_kind', 'document_name', 'page_no', 'quote', 'source_ref', 'version_id', 'parse_run_id',
+        keep = ('source_kind', 'document_name', 'document_id', 'library_file_id', 'page_no', 'quote', 'source_ref',
+                'version_id', 'parse_run_id',
                 'unit_id', 'locator', 'original_locations', 'encounter_id', 'source_date', 'basis_status',
                 'quality', 'scan_origin', 'page_handwriting_signal', 'original_page_url', 'start', 'end')
         return {number: {k: source.get(k) for k in keep if source.get(k) is not None}
                 for number, source in self.entries}
+
+
+def _library_file_id(raw: dict) -> str | None:
+    from urllib.parse import parse_qs, urlparse
+
+    lookup = raw.get('reference_lookup') if isinstance(raw.get('reference_lookup'), dict) else {}
+    entry = lookup.get('review_entry') if isinstance(lookup.get('review_entry'), dict) else {}
+    if not isinstance(entry.get('href'), str):
+        return None
+    ids = parse_qs(urlparse(entry['href']).query).get('file_id') or []
+    return ids[0] if len(ids) == 1 else None
 
 
 def _where(source: dict) -> str:
@@ -121,7 +151,7 @@ def _where(source: dict) -> str:
 
 
 def _source(raw: dict, *, label: str, encounter_id: str | None) -> dict:
-    source = {k: raw.get(k) for k in ('source_kind', 'document_name', 'page_no', 'source_ref', 'version_id',
+    source = {k: raw.get(k) for k in ('source_kind', 'document_name', 'document_id', 'page_no', 'source_ref', 'version_id',
                                       'parse_run_id', 'unit_id', 'locator', 'original_locations', 'source_date',
                                       'basis_status', 'quality', 'scan_origin', 'page_handwriting_signal',
                                       'start', 'end')}
@@ -129,6 +159,8 @@ def _source(raw: dict, *, label: str, encounter_id: str | None) -> dict:
     source['version_id'] = source.get('version_id') or locator.get('version_id')
     source['unit_id'] = source.get('unit_id') or locator.get('unit_id')
     source['original_page_url'] = raw.get('original_page_url') or raw.get('original_source_url')
+    # 本院资料（受限）只记资料库文件编号，读取报告时按当前读者重新核对能否查看。
+    source['library_file_id'] = _library_file_id(raw)
     source['quote'] = raw.get('quote') or raw.get('excerpt') or ''
     source['encounter_id'] = encounter_id
     source['label'] = label
@@ -176,9 +208,10 @@ def _author_lines(view: dict, book: SourceBook, *, level: int, encounter_id: str
 
     def cited(text: str, ref_ids) -> str:
         inline = bool(_INLINE_SOURCES.search(text))
+        # 先处理原有的同形字面标记，再把已核对的【出处：R1】换成本报告的编号。
         text = _INLINE_SOURCES.sub(lambda m: book.tags(number(r.strip()) for r in re.split('[、,，]', m[1]))
-                                   or '（出处原文暂未读到，请到运行记录核对）', text)
-        text = plain(text)
+                                   or '（出处原文暂未读到，请到运行记录核对）', _defuse(text))
+        text = _clean(text)
         if not inline:
             tags = book.tags(number(r) for r in ref_ids or [])
             text = (text + ' ' + tags).strip() if tags else text
@@ -190,7 +223,11 @@ def _author_lines(view: dict, book: SourceBook, *, level: int, encounter_id: str
     conclusion = view.get('conclusion')
     if isinstance(conclusion, dict):
         lines.append(f"**{conclusion.get('label') or '结论'}**：{plain(conclusion.get('display') or conclusion.get('value'))}")
-    for field in view.get('fields') or []:
+    rows = view.get('table_rows')
+    if isinstance(rows, list):
+        # 逐行结果（与主线结果页同一口径）：每行的值、待人工核对说明与出处。
+        lines.extend(_row_lines(view, rows, cited, lambda ids: book.tags(number(r) for r in ids or [])))
+    for field in [] if isinstance(rows, list) else view.get('fields') or []:
         value = field.get('value')
         value = '、'.join(str(v) for v in value) if isinstance(value, list) else str(value or '')
         text = cited(value, field.get('sources')) or '—'
@@ -208,6 +245,31 @@ def _author_lines(view: dict, book: SourceBook, *, level: int, encounter_id: str
     if notes:
         lines.append('')
         lines.append('提示：' + ''.join(n if n.endswith(('。', '！', '？')) else n + '。' for n in notes))
+    return lines
+
+
+def _row_lines(view: dict, rows: list, cited, tags) -> list[str]:
+    if not rows:
+        return ['没有整理出逐行结果。']
+    fields = [(f.get('key'), f.get('label') or '结果') for f in view.get('fields') or [] if isinstance(f, dict)]
+    lines = []
+    for index, row in enumerate(r for r in rows if isinstance(r, dict)):
+        values = row.get('values') if isinstance(row.get('values'), dict) else {}
+        pending = row.get('state') != 'done'
+        cells = []
+        for key, label in fields:
+            value = values.get(key)
+            value = '、'.join(str(v) for v in value) if isinstance(value, list) else '' if value is None else str(value)
+            cells.append(f"{label}：{cited(value, ()) or '—'}")
+        tag_text = tags(row.get('sources'))
+        lines.append(f'{index + 1}. ' + '；'.join(cells) + ('（待人工核对）' if pending else '')
+                     + (f' {tag_text}' if tag_text else ''))
+        notes = [plain(n) for n in [row.get('coverage_note'), *(row.get('citation_notes') or [])]]
+        notes = [n.rstrip('。') for n in dict.fromkeys(notes) if n]
+        if notes:
+            lines.append('   说明：' + '；'.join(notes) + '。')
+        if not tag_text:
+            lines.append('   出处：本行没有可展开的原文，请对照原文核对。')
     return lines
 
 
@@ -329,11 +391,40 @@ def _named_basis(conn, items: list[dict], *, user_id: str, role: str) -> list[di
 
 # ---- 单个运行 ----
 
+def _declared_shape(run: dict) -> bool:
+    """版本快照里声明了作者输出格式（运行没保存作者结果时也算声明）。"""
+    from app.services.hospital_report_helpers import version_shape
+    try:
+        return version_shape(loads_json(run.get('skill_version_snapshot_json'), {}) or {}) is not None
+    except Exception:  # 快照格式读不懂按声明处理：宁可标无法核对，也不把运行原文当成功正文
+        return True
+
+
+def _check_items_verified(run: dict, report: dict) -> bool:
+    """与主线运行详情同一道校验：提交回执、原输入与回执一致、台账契约。"""
+    from app.services.check_items_contract import validate_saved
+    from app.services.common_result_exit_service import verify_submission
+
+    result = dict(output=run.get('output'), output_object=report,
+                  trace=loads_json(run.get('trace_json'), {}) or {})
+    try:
+        if not verify_submission(result, run_id=run['run_id'], version_id=run.get('skill_version_id'),
+                                 original_input=loads_json(run.get('inputs_json'), {}), check_input=True):
+            return False
+        validate_saved(report)
+    except Exception:
+        return False
+    return True
+
+
 def render_run(conn, run_id: str, book: SourceBook, *, user_id: str | None = None, role: str | None = None,
                level: int = 2, fallback_text: str = '') -> dict:
-    """一次运行的报告段落：{'lines', 'identity', 'ok'}。读不到时 ok=False 并给中文原因。"""
+    """一次运行的报告段落：{'lines', 'identity', 'ok'}。读不到或核对不过时 ok=False 并给中文原因。
+
+    流式回放、单项报告与患者综合报告都走这里，都按当前读者读主线校验后的结果。
+    """
     run = fetch_one(conn, '''SELECT run_id, user_id, status, output, output_object_json, author_result_json,
-        trace_json, agent_trace_json, skill_version_snapshot_json, skill_version_id
+        trace_json, agent_trace_json, skill_version_snapshot_json, skill_version_id, inputs_json
         FROM general_runs WHERE run_id=%s''', (run_id,))
     if not run:
         return dict(lines=[UNREADABLE], identity='', ok=False)
@@ -343,20 +434,29 @@ def render_run(conn, run_id: str, book: SourceBook, *, user_id: str | None = Non
     author = loads_json(run.get('author_result_json'), None)
     identity = _record_label(conn, report)
     encounter_id = (report.get('encounter_ref') or {}).get('encounter_id')
+    check_items = report.get('schema_version') == 'check_items/v1'
+    authored = isinstance(author, dict) and bool(author.get('shape'))
     try:
-        if (isinstance(author, dict) and author.get('shape')) or report.get('schema_version') == 'check_items/v1':
+        if authored or check_items:
             role = role or _user_role(conn, user_id)
-        if isinstance(author, dict) and author.get('shape'):
+        if authored:
             from app.services.skill_result_view_service import run_view
             from app.services.patient_record_access import writing_excerpt_reader
             view = run_view(conn, run_id, user_id=user_id, role=role)
-            if view.get('source') == 'author':
+            if view.get('source') == 'author' and view.get('organized') is not False:
                 return dict(lines=_author_lines(view, book, level=level, encounter_id=encounter_id,
                                                 read_excerpt=writing_excerpt_reader(conn, user_id)),
                             identity=identity, ok=True)
-        if report.get('schema_version') == 'check_items/v1':
+            if not check_items:
+                return dict(lines=[UNFORMATTED], identity=identity, ok=False)
+        if check_items:
+            if not _check_items_verified(run, report):
+                return dict(lines=[UNVERIFIED], identity=identity, ok=False)
             return dict(lines=_check_lines(conn, run, report, book, level=level, user_id=user_id, role=role),
                         identity=identity, ok=True)
+        if _declared_shape(run):
+            # 声明了作者格式却没有有效作者结果：运行原文不是可核对的正文。
+            return dict(lines=[UNFORMATTED], identity=identity, ok=False)
     except Exception:
         logger.exception('院内报告读取运行结果失败 run=%s', run_id)
         return dict(lines=[UNREADABLE], identity=identity, ok=False)
@@ -379,8 +479,15 @@ def run_report(conn, run_id: str, *, user_id: str | None = None, role: str | Non
 
 # ---- 患者综合报告 ----
 
+class NoReadableResult(Exception):
+    """单项都显示已完成，但没有一项能按当前读者读回并通过核对。"""
+
+
 def patient_summary(conn, job: dict, patient: dict) -> tuple[str, dict] | None:
-    """按技能分节拼接一个病人的全部单项结果；一项都没完成时返回 None。"""
+    """按技能分节拼接一个病人的全部单项结果。
+
+    一项都没完成时返回 None；有已完成单项却一项都读不回时抛 NoReadableResult，不出报告。
+    """
     items = fetch_all(conn, """SELECT agent_name, status, error_msg, result_id FROM batch_job_items
         WHERE job_id=%s AND patient_id=%s ORDER BY idx, id""", (job['id'], patient['patient_id']))
     if not any(item['status'] == '已完成' and item.get('result_id') for item in items):
@@ -400,6 +507,8 @@ def patient_summary(conn, job: dict, patient: dict) -> tuple[str, dict] | None:
         identity = identity or part['identity']
         done += part['ok']
         sections.extend(part['lines'])
+    if not done:
+        raise NoReadableResult()
     head = ['# 患者综合报告']
     if identity:
         head.append(identity)

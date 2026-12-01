@@ -93,10 +93,18 @@ def _collect_runs(conn) -> set[str]:
 
 def _advance_patient(conn, patient: dict, job: dict) -> None:
     """单项全部结束后生成患者综合报告：有一份单项结果就出，失败的单项在报告里写明原因。"""
-    from app.services.hospital_summary_report import patient_summary
+    from app.services.hospital_summary_report import NoReadableResult, patient_summary
 
+    # 旧调度留下的模型汇总节点：现在直接拼接单项结果，推进该患者时一并终结并清租约。
+    execute(conn, """UPDATE batch_job_summary_nodes SET status='已跳过', completed_at=now(), updated_at=now(),
+        error_msg='综合报告已改为直接拼接单项结果', execution_token=NULL, lease_until=NULL
+        WHERE patient_record_id=%s AND status IN ('待处理','运行中')""", (patient["id"],))
     try:
         built = patient_summary(conn, job, patient)
+    except NoReadableResult:
+        execute(conn, """UPDATE batch_job_patients SET status='失败', error_msg='单项结果都无法读取或未通过核对，未生成综合报告',
+            completed_at=now() WHERE id=%s""", (patient["id"],))
+        return
     except Exception:
         logger.exception("患者综合报告生成失败 job=%s patient=%s", job["id"], patient["patient_id"])
         execute(conn, """UPDATE batch_job_patients SET status='失败', error_msg='综合报告生成失败，请查看单项报告',

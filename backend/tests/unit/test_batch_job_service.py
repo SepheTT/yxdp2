@@ -175,7 +175,7 @@ class SchedulerTests(unittest.TestCase):
         with patch("app.services.hospital_summary_report.patient_summary", return_value=None), \
                 patch.object(worker, "execute") as write:
             worker._advance_patient(None, self.patient, self.job)
-        self.assertEqual(len(write.call_args_list), 1)
+        self.assertEqual(len(write.call_args_list), 2)  # 旧汇总节点收尾 + 患者状态
         self.assertIn("已跳过", write.call_args.args[1])
 
     def test_single_finished_item_becomes_the_patient_report_with_sources(self):
@@ -184,12 +184,12 @@ class SchedulerTests(unittest.TestCase):
                 patch.object(worker, "execute") as write:
             worker._advance_patient(None, self.patient, self.job)
         build.assert_called_once_with(None, self.job, self.patient)
-        insert = write.call_args_list[0].args
+        insert = write.call_args_list[1].args
         self.assertIn("INSERT INTO mda_medcase_result", insert[1])
         self.assertEqual(insert[2][:2], ("r1", "m1"))
         self.assertEqual(insert[2][4], built[0])
         self.assertEqual(json.loads(insert[2][-1]), built[1])
-        self.assertIn("已完成", write.call_args_list[1].args[1])
+        self.assertIn("已完成", write.call_args_list[2].args[1])
 
     def test_summary_build_error_fails_only_this_patient(self):
         with patch("app.services.hospital_summary_report.patient_summary", side_effect=RuntimeError("x")), \
