@@ -93,7 +93,7 @@ export function activationBlockedReasonLabel(
     case "shadow_mode_no_activation":
       return "已验证，等待启用（统一入库模式为影子模式，需管理员在平台设置中启用）";
     case "ocr_policy_not_configured":
-      return "已验证，等待启用（需管理员保存 MinerU OCR 授权策略后生效）";
+      return "已验证，等待启用（需管理员保存文字识别授权设置后生效）";
     default:
       return "已验证，等待启用";
   }

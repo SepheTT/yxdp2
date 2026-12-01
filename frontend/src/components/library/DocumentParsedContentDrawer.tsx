@@ -880,7 +880,7 @@ export function TableStructureRepairSheet({ fileId, candidate, originalText, ope
 
   const submit = async () => {
     if (matrixValidation.error || payloadTooLarge || submitting || (imageRepair && (!imageConfirmed || !pageAssetHash))) return;
-    if (!window.confirm("将基于当前核对内容生成新的解析和检索版本。原 PDF、MinerU 原始结果和旧版本不会被修改，是否继续？")) return;
+    if (!window.confirm("将基于当前核对内容生成新的解析和检索版本。原 PDF、原始识别结果和旧版本不会被修改，是否继续？")) return;
     const generation = ++pollGeneration.current;
     setSubmitting(true);
     setError(null);
@@ -956,7 +956,7 @@ export function TableStructureRepairSheet({ fileId, candidate, originalText, ope
           <section className="space-y-3">
             <div><h3 className="text-sm font-semibold">原 PDF 区域 · 第 {candidate.page_no ?? "?"} 页</h3><p className="mt-1 text-xs text-muted-foreground">系统仅允许修复这个已定位区域。</p></div>
             {assetUrl ? <><div className="relative"><img src={assetUrl} alt={imageRepair ? "原 PDF 整页，框内为待确认目标表格" : "疑似表格的原 PDF 区域"} className={imageRepair ? "block w-full bg-white" : "max-h-[66vh] w-full rounded-lg border border-border bg-white object-contain"} />{imageRepair && candidate.bbox?.length === 4 ? <div data-testid="repair-target-bbox" className="pointer-events-none absolute border-2 border-primary" style={{ left: `${candidate.bbox[0] / 10}%`, top: `${candidate.bbox[1] / 10}%`, width: `${(candidate.bbox[2] - candidate.bbox[0]) / 10}%`, height: `${(candidate.bbox[3] - candidate.bbox[1]) / 10}%` }} /> : null}</div>{imageRepair ? <a href={assetUrl} target="_blank" rel="noopener noreferrer" className="inline-block text-xs text-primary underline">在新窗口放大原页</a> : null}</> : assetError ? <div className="rounded-lg border border-danger-border bg-danger-bg p-3 text-xs text-danger-fg">{assetError}</div> : <LoadingState />}
-            <details className="rounded-lg border border-faint bg-surface-subtle p-3 text-xs"><summary className="cursor-pointer font-medium">查看 MinerU 原解析文本</summary><pre className="mt-2 max-h-52 overflow-auto whitespace-pre-wrap break-words font-sans text-muted-foreground">{originalText}</pre></details>
+            <details className="rounded-lg border border-faint bg-surface-subtle p-3 text-xs"><summary className="cursor-pointer font-medium">查看原始识别文本</summary><pre className="mt-2 max-h-52 overflow-auto whitespace-pre-wrap break-words font-sans text-muted-foreground">{originalText}</pre></details>
           </section>
           <section className="space-y-4">
             {visualPrefill ? <div className={`rounded-lg border px-3 py-2.5 text-xs ${visualPrefill.suggestionStatus === "suggested" && !visualPrefill.needsHumanReview ? "border-success-border bg-success-bg text-success-fg" : "border-warning-border bg-warning-bg text-warning-fg"}`}><p className="font-semibold">视觉模型已预填 {visualPrefill.rowCount} 行 × {visualPrefill.columnCount} 列</p><p className="mt-1">{visualPrefill.suggestionStatus === "suggested" ? "模型草稿已完成来源 token 对账；token 对账不能证明行列对应正确，仍需逐行核对左图。" : "后端校验要求人工复核；请逐行核对数值、行列对应、合并关系和表注。"}</p></div> : rawOcrPrefill ? <div className="rounded-lg border border-warning-border bg-warning-bg px-3 py-2.5 text-xs text-warning-fg"><p className="font-semibold">未经核验的识别草稿 · 原解析草稿已预填 {rawOcrPrefill.rowCount} 行 × {rawOcrPrefill.columnCount} 列</p><p className="mt-1">这是未经核验的 OCR 草稿；请对照原图逐格核对行列、空白、合并、表题和表注。确认前不进入检索。</p></div> : <div className="rounded-lg border border-warning-border bg-warning-bg px-3 py-2.5 text-xs text-warning-fg"><p className="font-semibold">没有可预填的矩阵</p><p className="mt-1">请对照左侧原图人工录入；当前正文和检索内容保持不变。</p></div>}
@@ -972,7 +972,7 @@ export function TableStructureRepairSheet({ fileId, candidate, originalText, ope
         </div>
         <div className="flex shrink-0 items-center justify-between gap-4 border-t border-faint bg-card px-6 py-4">
           <div>{imageRepair ? <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={imageConfirmed} disabled={!pageAssetHash || submitting} onChange={(event) => setImageConfirmed(event.target.checked)} />我已对照整页原图核对目标表格的全部行、表头、数字、单位、空白及脚注。视觉建议并非已验证原文。</label> : null}
-          <p className="text-xs text-muted-foreground">确认后创建新解析与检索版本；原 PDF、MinerU 原始结果和旧版本保留。</p></div>
+          <p className="text-xs text-muted-foreground">确认后创建新解析与检索版本；原 PDF、原始识别结果和旧版本保留。</p></div>
           <div className="flex gap-2"><Button variant="ghost" disabled={submitting} onClick={() => changeOpen(false)}>取消</Button><Button disabled={Boolean(matrixValidation.error) || payloadTooLarge || submitting || (imageRepair && (!imageConfirmed || !pageAssetHash))} onClick={() => void submit()}>{submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}确认并生成新版本</Button></div>
         </div>
         </div>
