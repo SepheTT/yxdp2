@@ -76,12 +76,14 @@ def _can_read(conn, user: CurrentUser, target: tuple[str, str]) -> bool:
 
 def can_read_all(conn, user: CurrentUser, sources: Any) -> bool:
     """当前读者能否查看报告引用的全部原文。管理员可读全部。"""
-    if user.is_admin or not isinstance(sources, dict):
+    if user.is_admin or not sources:
         return True
+    if not isinstance(sources, dict):
+        return False  # 出处表损坏，无法判定
     cache: dict[tuple[str, str], bool] = {}
     for source in sources.values():
         if not isinstance(source, dict):
-            continue
+            return False  # 出处条目缺失或损坏，无法判定
         if source.get('access_denied'):
             return False
         target = _protected_object(source)

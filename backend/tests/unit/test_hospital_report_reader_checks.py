@@ -447,3 +447,27 @@ class FailClosedAccessTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FallbackStillWithholdsTests(unittest.TestCase):
+    """closure2 第 2 条：补算/格式回退清空出处表时，仍按已保存出处判定；损坏的出处条目按无法判定。"""
+
+    def test_fallback_that_clears_sources_cannot_leak_reviewed_draft(self):
+        row = saved_row()
+        cleared = {**row, "content": "没有按智能体设定的格式整理出结果，无法核对", "sources_json": {}}
+        with patch("app.services.patient_record_access.version",
+                   side_effect=HTTPException(404, "PATIENT_RECORD_VERSION_NOT_FOUND")), \
+                patch("app.services.library_access_service.resolve_readable_doc_ids", return_value=[]), \
+                patch.object(reports, "fetch_one", return_value=row), \
+                patch.object(reports, "_with_missing_run_sources", return_value=cleared):
+            result = reports.get_report(None, user(), "s1", "summary")
+        self.assertIsNone(result["reviewed_content"])
+        self.assertNotIn(RECORD_QUOTE, json.dumps(result, ensure_ascii=False))
+
+    def test_null_or_corrupt_source_entry_is_undecidable(self):
+        from app.services import hospital_report_access as access
+
+        self.assertFalse(access.can_read_all(None, user(), {"S1": None}))
+        self.assertFalse(access.can_read_all(None, user(), ["x"]))
+        self.assertTrue(access.can_read_all(None, user(), {}))
+        self.assertTrue(access.can_read_all(None, user(role="admin"), {"S1": None}))

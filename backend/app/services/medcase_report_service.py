@@ -318,8 +318,11 @@ def get_report(conn, user: CurrentUser, report_id: str, kind: str | None = None)
         raise HTTPException(404, "报告不存在")
     if not user.is_admin and str(row.get("created_by") or "") != user.user_id:
         raise HTTPException(404, "报告不存在")
-    from app.services.hospital_report_access import reader_report
+    from app.services.hospital_report_access import reader_report, withheld
     # 已保存的原文按当前读者现查权限：任一出处无权或无法判定时，整份正文、审核稿与引用来源都不返回。
+    # 先按已保存的出处判定：补算出处或格式回退可能清空出处表，不能借此绕过对审核稿的权限判定。
+    if withheld(conn, user, row):
+        return _view(reader_report(conn, user, row))
     return _view(reader_report(conn, user, _with_missing_run_sources(conn, user, row)))
 
 

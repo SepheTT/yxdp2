@@ -19,13 +19,14 @@ const facts = [
 mock("@/components/pharmacist-workstation/workstation.module.css", { __esModule: true, default: new Proxy({}, { get: (_, key) => String(key) }) });
 mock("next/link", { __esModule: true, default: ({ children, href, ...props }: any) => <a href={href} {...props}>{children}</a> });
 let served = facts;
+let servedTotal: number | null = null;
 mock("@/lib/api", {
-  listPatientRecordFacts: async () => ({ items: served, total: served.length, page: 1, page_size: 200 }),
+  listPatientRecordFacts: async () => ({ items: served, total: servedTotal ?? served.length, page: 1, page_size: 200 }),
 });
 
 const { render, screen, cleanup } = require("@testing-library/react");
 const { RecordContent } = require("./RecordContent");
-afterEach(() => { cleanup(); served = facts; });
+afterEach(() => { cleanup(); served = facts; servedTotal = null; });
 
 function show(l2: string) {
   return render(<RecordContent patient={{ default_readable_version_id: "v1", encounter_id: "e1" } as never}
@@ -59,4 +60,13 @@ test("没有折叠行时仅异常照常说未记录异常检验结果", async ()
   served = [facts[3]];
   show("仅异常");
   await screen.findByText("本版病历未记录异常检验结果。");
+});
+
+
+test("检验很多、只载入前若干页时，仅异常不说未记录异常，并提示其余看原文", async () => {
+  served = [facts[3]];
+  servedTotal = 5000;
+  show("仅异常");
+  await screen.findAllByText(/检验共 5000 条，本页只载入前 10 条/);
+  assert.equal(screen.queryByText("本版病历未记录异常检验结果。"), null);
 });

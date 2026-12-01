@@ -178,18 +178,22 @@ export function RecordContent({ patient, l1, l2, refresh, recordHref }: Props) {
     const rows = labs.items.filter((item) => !labUnresolved(item)
       && (!abnormalOnly || !normalFlags.has(labValue(item, "abnormal_flag").toLowerCase())));
     const subtitle = abnormalOnly ? "仅展示偏高、偏低或异常标记的结果" : "检验结果与参考范围，逐条请核对原文";
-    const empty = unresolved.length ? `另有 ${unresolved.length} 条未整理出结果，请看原文。`
+    // 只载入了前若干页时（检验条数很多），不能据已载入部分说“未记录异常”。
+    const notLoaded = Math.max(0, labs.total - labs.items.length);
+    const empty = notLoaded ? `检验共 ${labs.total} 条，本页只载入前 ${labs.items.length} 条，其余请看原文。`
+      : unresolved.length ? `另有 ${unresolved.length} 条未整理出结果，请看原文。`
       : abnormalOnly ? "本版病历未记录异常检验结果。" : "暂无检验资料。请以病历原文为准。";
+    const loadNote = notLoaded ? <p className={styles.note}>检验共 {labs.total} 条，本页只载入前 {labs.items.length} 条，其余 {notLoaded} 条请打开病历原文查看。</p> : null;
     return <FactsPanel title="检验" subtitle={subtitle}
       state={labs} total={rows.length} page={page} setPage={setPage} recordHref={recordHref} empty={empty}
-      extra={unresolved.length ? <details className={`${styles.courseDetail} ${styles.unresolvedGroup}`}>
+      extra={<>{loadNote}{unresolved.length ? <details className={`${styles.courseDetail} ${styles.unresolvedGroup}`}>
         <summary>另有 {unresolved.length} 条未整理出项目和结果（点开看原文）</summary>
         <ul className={styles.unresolvedList}>{unresolved.map((item) => <li key={item.fact_id}>
             <span className={styles.mono}>{factText(item, "report_time", "sampling_time", "time").slice(0, 10) || "时间未提供"}</span>
             <span className={styles.unresolvedText}>{factExcerpt(item) || "该条没有可显示的原文片段，请打开病历原文核对"}</span>
             <Quality item={{ ...item, quality: "needs_review" }} recordHref={recordHref} />
           </li>)}</ul>
-      </details> : null}>
+      </details> : null}</>}>
       <table className={styles.miniTable}>
         <colgroup><col style={{ width: "34%" }} /><col style={{ width: "18%" }} /><col style={{ width: "20%" }} /><col style={{ width: "12%" }} /><col style={{ width: "16%" }} /></colgroup>
         <thead><tr><th>检验项目</th><th>结果</th><th>参考范围</th><th>异常</th><th>报告时间</th></tr></thead>
