@@ -3452,7 +3452,7 @@ def publish_version(
     ):
         raise ValueError("publish_restricted_requires_approval_token")
 
-    if workspace_report_root:
+    if workspace_report_root is not None:
         from app.services.report_blueprint_workspace import freeze_for_publish
 
         if blueprint_hash := freeze_for_publish(conn, version, workspace_report_root):

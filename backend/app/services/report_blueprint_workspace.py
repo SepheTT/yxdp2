@@ -227,7 +227,11 @@ def _stage_templates(conn, version, root_id, owner, digests):
 
 
 def freeze_for_publish(conn, version, root):
-    ws = root['workspace']
+    ws = root.get('workspace')
+    if not ws:
+        if from_version(version) is not None:
+            raise ValueError('workspace_review_target_changed')
+        return
     blueprint = draft_value(ws)
     if blueprint is None or not (ws.get('report_blueprint') or ws['adapter_key'] in ADAPTERS):
         return
