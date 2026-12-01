@@ -43,6 +43,46 @@ class RunTokenCapTests(unittest.TestCase):
         self.assertFalse(loop.total_token_budget)
 
 
+    def test_packet_pool_adds_the_run_cap_as_one_more_ceiling(self):
+        from unittest.mock import patch
+        import json
+        from app.services import runtime_limits as limits
+
+        written = {}
+        conn = SimpleNamespace(commit=lambda: None)
+        row = {"options_json": json.dumps({limits.RUN_TOKEN_CAP_OPTION: 300_000})}
+        with patch("app.core.database.fetch_one", return_value=row), \
+                patch.object(limits, "execute", side_effect=lambda c, sql, params: written.update(options=params[0])):
+            limits.freeze_packet_pool(conn, "r1", {"total_token_limit": 900_000})
+        pool = json.loads(written["options"])["_runtime_input_pool"]
+        self.assertEqual(pool["packet_limits"], {"total_token_limit": 900_000, "run_token_cap": 300_000})
+        self.assertIsNotNone(limits.packet_budget_block(pool, 300_001))
+        self.assertIsNone(limits.packet_budget_block(pool, 300_000))
+
+    def test_packet_pool_without_cap_is_unchanged(self):
+        from unittest.mock import patch
+        import json
+        from app.services import runtime_limits as limits
+
+        written = {}
+        with patch("app.core.database.fetch_one", return_value={"options_json": "{}"}), \
+                patch.object(limits, "execute", side_effect=lambda c, sql, params: written.update(options=params[0])):
+            limits.freeze_packet_pool(SimpleNamespace(commit=lambda: None), "r1", {"total_token_limit": 900_000})
+        self.assertEqual(json.loads(written["options"])["_runtime_input_pool"]["packet_limits"],
+                         {"total_token_limit": 900_000})
+
+    def test_workflow_pool_and_every_step_are_bounded_by_the_cap(self):
+        from app.services.runtime_limits import RUN_TOKEN_CAP_OPTION, cap_workflow_limits, run_cap_total
+
+        workflow = dict(skills={"a": record_frozen()}, T=7200, C=1_080_000)
+        self.assertIs(cap_workflow_limits(workflow, None), workflow)
+        capped = cap_workflow_limits(workflow, 500_000)
+        self.assertEqual(capped["C"], 500_000)
+        self.assertEqual(capped["skills"]["a"]["C_cap"], 500_000)
+        self.assertEqual(capped["skills"]["a"]["cumulative_usage"], "total_tokens")
+        self.assertEqual(run_cap_total(2_000_000, {RUN_TOKEN_CAP_OPTION: 500_000}), 500_000)
+        self.assertEqual(run_cap_total(2_000_000, {}), 2_000_000)
+
 
 class LaunchWiringTests(unittest.TestCase):
     def test_batch_launch_freezes_the_cap_into_the_run_options(self):

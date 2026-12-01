@@ -684,16 +684,19 @@ export type MedcaseClinicalItem = {
   source_label?: string;
   type_label?: string;
   fields: Partial<Record<string, string>>;
-  /** 检验：整理不出项目或结果、但不能确认只有送检信息的行，需核对原文。 */
-  needs_review?: boolean;
+  /** 检验：整理不出项目和结果的行（不进主表，放在折叠分组里看原文）。 */
+  unresolved?: boolean;
+  /** 检验折叠分组：该行原文开头。 */
+  preview?: string;
 };
 
 export type MedcaseClinicalPage = {
   items: MedcaseClinicalItem[];
   total: number;
   total_groups?: number;
-  /** 检验：正文与结构化字段都只有送检信息的行数（不在列表里显示）。 */
-  empty_lab_rows?: number;
+  /** 检验：整理不出项目和结果的全部行（不受“仅异常”筛选影响）。 */
+  unresolved_items?: MedcaseClinicalItem[];
+  unresolved_total?: number;
   page_size?: number;
 };
 

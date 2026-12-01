@@ -74,20 +74,18 @@ function labValue(fact: PatientRecordFact, ...keys: string[]): string {
   return "";
 }
 
-/** 项目、结果都整理不出来的检验事实（只有送检信息，或字段没能绑定到原文）。 */
+/** 项目、结果都整理不出来的检验事实：不进主表，放在表格下方的折叠分组里看原文。 */
 function labUnresolved(fact: PatientRecordFact): boolean {
   return !labValue(fact, "name", "item_name") && !labValue(fact, "result", "value");
 }
 
-/**
- * 只有能确认“源里就只有送检信息”的检验事实才不列出：项目和结果在分类资料里明确记为源中缺失
- * （不是“未绑定”），也没有异常标记、单位、参考范围。其余整理不出的行保留并标待核对。
- */
-function labSubmissionOnly(fact: PatientRecordFact): boolean {
-  const missing = fact.missing_fields || {};
-  return labUnresolved(fact)
-    && missing.name === "missing" && missing.result === "missing"
-    && ["abnormal_flag", "unit", "reference_range"].every((key) => !labValue(fact, key) && missing[key] !== "source_unbound");
+/** 该事实在病历里的原文片段（有几处取第一处）。 */
+function factExcerpt(fact: PatientRecordFact): string {
+  for (const source of fact.sources || []) {
+    const text = (source.excerpt || source.raw_value || "").trim();
+    if (text) return text;
+  }
+  return "";
 }
 
 function doseText(fact: PatientRecordFact): string {
@@ -174,28 +172,31 @@ export function RecordContent({ patient, l1, l2, refresh, recordHref }: Props) {
 
   if (l1 === "labs") {
     const abnormalOnly = l2 === "仅异常";
-    // 能确认只有送检信息的检验行不当空白行显示，在说明里给出条数；整理不出项目或结果的其余行标待核对，
-    // 它们可能是异常结果，“仅异常”里也列出，除非已明确标为正常。
-    const withContent = labs.items.filter((item) => !labSubmissionOnly(item));
-    const emptyRows = labs.items.length - withContent.length;
-    const rows = withContent.filter((item) => {
-      const flag = labValue(item, "abnormal_flag").toLowerCase();
-      return !abnormalOnly || !normalFlags.has(flag) || (labUnresolved(item) && !flag);
-    });
-    const subtitle = (abnormalOnly ? "仅展示偏高、偏低或异常标记的结果" : "检验结果与参考范围，逐条请核对原文")
-      + (emptyRows ? `；另有 ${emptyRows} 条只有送检信息、没有项目和结果，未列出` : "");
+    // 所有行都保留：整理不出项目和结果的行不进主表，放在表格下方默认折叠的分组里，逐条可看原文；
+    // “仅异常”与“未记录异常”只看主表里的行。
+    const unresolved = labs.items.filter(labUnresolved);
+    const rows = labs.items.filter((item) => !labUnresolved(item)
+      && (!abnormalOnly || !normalFlags.has(labValue(item, "abnormal_flag").toLowerCase())));
+    const subtitle = abnormalOnly ? "仅展示偏高、偏低或异常标记的结果" : "检验结果与参考范围，逐条请核对原文";
+    const empty = unresolved.length ? `另有 ${unresolved.length} 条未整理出结果，请看原文。`
+      : abnormalOnly ? "本版病历未记录异常检验结果。" : "暂无检验资料。请以病历原文为准。";
     return <FactsPanel title="检验" subtitle={subtitle}
-      state={labs} total={rows.length} page={page} setPage={setPage} recordHref={recordHref}
-      empty={abnormalOnly ? "本版病历未记录异常检验结果。" : "暂无检验资料。请以病历原文为准。"}>
+      state={labs} total={rows.length} page={page} setPage={setPage} recordHref={recordHref} empty={empty}
+      extra={unresolved.length ? <details className={`${styles.courseDetail} ${styles.unresolvedGroup}`}>
+        <summary>另有 {unresolved.length} 条未整理出项目和结果（点开看原文）</summary>
+        <ul className={styles.unresolvedList}>{unresolved.map((item) => <li key={item.fact_id}>
+            <span className={styles.mono}>{factText(item, "report_time", "sampling_time", "time").slice(0, 10) || "时间未提供"}</span>
+            <span className={styles.unresolvedText}>{factExcerpt(item) || "该条没有可显示的原文片段，请打开病历原文核对"}</span>
+            <Quality item={{ ...item, quality: "needs_review" }} recordHref={recordHref} />
+          </li>)}</ul>
+      </details> : null}>
       <table className={styles.miniTable}>
         <colgroup><col style={{ width: "34%" }} /><col style={{ width: "18%" }} /><col style={{ width: "20%" }} /><col style={{ width: "12%" }} /><col style={{ width: "16%" }} /></colgroup>
         <thead><tr><th>检验项目</th><th>结果</th><th>参考范围</th><th>异常</th><th>报告时间</th></tr></thead>
         <tbody>{rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((item) => {
           const flag = labValue(item, "abnormal_flag").toLowerCase();
           return <tr key={item.fact_id}>
-            <td>{labUnresolved(item)
-              ? <>未整理出项目和结果 <Quality item={{ ...item, quality: "needs_review" }} recordHref={recordHref} /></>
-              : labValue(item, "name", "item_name") || "未提供"}</td>
+            <td>{labValue(item, "name", "item_name") || "未提供"}</td>
             <td><strong>{labValue(item, "result", "value") || "未提供"}</strong>{factText(item, "unit") ? ` ${factText(item, "unit")}` : ""}</td>
             <td>{factText(item, "reference_range") || "—"}</td>
             <td>{abnormalLabel[flag] ? <span className={styles.tagHigh}>{abnormalLabel[flag]}</span> : "—"}</td>
@@ -263,9 +264,9 @@ export function RecordContent({ patient, l1, l2, refresh, recordHref }: Props) {
   </section>;
 }
 
-function FactsPanel({ title, subtitle, state, total, totalGroups, page, setPage, recordHref, empty, children }: {
+function FactsPanel({ title, subtitle, state, total, totalGroups, page, setPage, recordHref, empty, extra, children }: {
   title: string; subtitle: string; state: FactsState; total: number; page: number;
-  totalGroups?: number;
+  totalGroups?: number; extra?: ReactNode;
   setPage: (value: number) => void; recordHref: string; empty: string; children: ReactNode;
 }) {
   return <section className={styles.factsCard}>
@@ -275,6 +276,7 @@ function FactsPanel({ title, subtitle, state, total, totalGroups, page, setPage,
         : state.error ? <p role="alert" className={styles.message}>{state.error}</p>
         : !total ? <p className={styles.message}>{empty}</p>
         : <div className={styles.tableWrap}>{children}</div>}
+      {!state.loading && !state.error && extra}
       <Pager total={totalGroups ?? total} pageSize={totalGroups === undefined ? PAGE_SIZE : ORDER_GROUP_PAGE_SIZE} page={page} setPage={setPage} />
       <p className={styles.note}>以上为病历整理结果，{state.total > total ? `当前筛选 ${total} / 共 ${state.total} 条。` : `共 ${total} 条。`}逐条请核对原文。</p>
       <div className={styles.panelFoot}><Link href={recordHref}>打开完整病历与原文</Link></div>

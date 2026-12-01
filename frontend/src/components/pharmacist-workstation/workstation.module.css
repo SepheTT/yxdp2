@@ -222,6 +222,10 @@
 .courseHead .quality { margin-left: auto; }
 .courseDetail { margin-top: 5px; }
 .courseDetail summary { cursor: pointer; font-size: 12.5px; color: var(--ws-txt2); line-height: 1.7; }
+.unresolvedGroup { margin-top: 10px; padding: 7px 9px; border: 1px solid var(--ws-line-soft); border-radius: 3px; }
+.unresolvedList { margin: 6px 0 0; padding: 0; list-style: none; }
+.unresolvedList li { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; border-top: 1px solid var(--ws-line-soft); font-size: 12.5px; }
+.unresolvedText { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
 .courseText { margin-top: 6px; font-size: 12.5px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .documentList > a { display: flex; align-items: baseline; gap: 12px; padding: 9px 4px; border-bottom: 1px solid var(--ws-line-soft); font-size: 12.5px; }

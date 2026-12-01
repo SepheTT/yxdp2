@@ -313,6 +313,33 @@ class BatchBudgetTests(unittest.TestCase):
         with patch.object(budget, "fetch_all", return_value=rows[:1]):
             self.assertEqual(budget.admit(None, "j1", 720_000, limit=500_000), "skip")
 
+    def test_running_item_holds_its_hard_cap_not_its_smaller_launch_snapshot(self):
+        """closure 第 5 条：上限 72 万，第一项 18 万字符算出 72 万并作为硬上限启动，启动快照只记 36 万，
+        识别出 6 个对象后运行放宽；第二项（36 万）不得再被放行，两项合计获准不超过上限。"""
+        from types import SimpleNamespace
+
+        from app.services import batch_job_budget as budget
+        from app.services.runtime_limits import (RUN_TOKEN_CAP_OPTION, apply_budget, cap_run_tokens,
+                                                 derive_budget, record_text_budget)
+        from app.services.tool_loop_budget import ToolLoopBudget
+
+        limit = 720_000
+        base = derive_budget(dict(S=100_000, O=8_000, capacity_source="test"), route="record", checks=[])
+        base.update(C_base=base["C"], C_source="original_formula")
+        first_allowance = record_text_budget(base, {"record_text_chars": 180_000})["C"]
+        self.assertEqual(first_allowance, 720_000)
+        launch_snapshot = cap_run_tokens(base, first_allowance)  # per-object runs keep the launch C
+        self.assertEqual(launch_snapshot["C"], 360_000)
+        loop = ToolLoopBudget(SimpleNamespace())
+        apply_budget(loop, launch_snapshot, objects=6)
+        self.assertLessEqual(loop.max_total_input, first_allowance)
+
+        rows = [{"status": "运行中", "used": 0, "snapshot": json.dumps({"_runtime_limits": launch_snapshot}),
+                 "options": json.dumps({RUN_TOKEN_CAP_OPTION: first_allowance})}]
+        with patch.object(budget, "fetch_all", return_value=rows):
+            self.assertEqual(budget.job_usage(None, "j1")["reserved"], 720_000)
+            self.assertEqual(budget.admit(None, "j1", 360_000, limit=limit), "wait")
+
     def test_item_allowance_uses_the_mainline_record_freeze_for_this_record(self):
         from app.services import batch_job_budget as budget
         from app.services.runtime_limits import derive_budget

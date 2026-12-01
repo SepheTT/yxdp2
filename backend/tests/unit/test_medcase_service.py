@@ -281,33 +281,30 @@ class MedcaseClinicalDetailsTests(unittest.TestCase):
             result = service.list_clinical_details(Mock(), READER, "case-a", tab="labs", filter_key="all", page=1)
         self.assertEqual(result["items"][0]["fields"]["result"], "0")
 
-    def test_lab_rows_without_item_or_result_are_counted_not_shown(self):
+    def test_lab_rows_without_item_and_result_are_kept_in_a_separate_group_with_their_text(self):
+        """closure 第 6 条：同一行写着标本、项目、结果时，内容必须可见，不能因换行方式被藏掉。"""
+        one_line = detail("one-line", "LABORATORY_REPORT", "LAB_ITEM", {"specimen_type": "血清"},
+                          content="标本类型：血清；检验项目：合成甲；结果：9")
         header = detail("header", "LABORATORY_REPORT", "LAB_ITEM",
-                        {"order_id": "2610124738", "test_time": "2026-10-12 11:12:22", "specimen_type": "尿"})
-        item = detail("item", "LABORATORY_REPORT", "LAB_ITEM", {"item_name": "肌酐", "item_value": 80})
-        with patch.object(service, "_readable"), patch.object(service, "fetch_all", return_value=[header, item]):
-            result = service.list_clinical_details(Mock(), READER, "case-a", tab="labs", filter_key="all", page=1)
-        self.assertEqual([row["detail_id"] for row in result["items"]], ["item"])
-        self.assertEqual((result["total"], result["empty_lab_rows"]), (1, 1))
-
-    def test_lab_rows_with_results_only_in_text_or_a_flag_are_kept_for_review(self):
-        # Review case: the JSON is empty but the text names the item and its result.
-        text_only = detail("text", "LABORATORY_REPORT", "LAB_ITEM", {},
-                           content="## 检验项目: 肌酐\n- 检验结果: 180 μmol/L [high]\n- 标本类型: 静脉血")
-        flagged = detail("flag", "LABORATORY_REPORT", "LAB_ITEM", {"abnormal_flag": "high", "specimen_type": "尿"})
+                        {"order_id": "2610124738", "test_time": "2026-10-12 11:12:22", "specimen_type": "尿"},
+                        content="- 检验时间: 2026-10-12 11:12:22\n- 标本类型: 尿")
         broken = detail("broken", "LABORATORY_REPORT", "LAB_ITEM", "{not json")
-        header = detail("header", "LABORATORY_REPORT", "LAB_ITEM", {"order_id": "1", "specimen_type": "痰"},
-                        content="- 检验时间: 2026-10-12 11:12:22\n- 标本类型: 痰")
-        rows = [text_only, flagged, broken, header]
+        item = detail("item", "LABORATORY_REPORT", "LAB_ITEM", {"item_name": "肌酐", "item_value": 80})
+        rows = [one_line, header, broken, item]
         with patch.object(service, "_readable"), patch.object(service, "fetch_all", return_value=rows):
             shown = service.list_clinical_details(Mock(), READER, "case-a", tab="labs", filter_key="all", page=1)
             abnormal = service.list_clinical_details(Mock(), READER, "case-a", tab="labs", filter_key="abnormal", page=1)
-        self.assertEqual([row["detail_id"] for row in shown["items"]], ["text", "flag", "broken"])
-        self.assertTrue(all(row["needs_review"] for row in shown["items"]))
-        self.assertEqual(shown["empty_lab_rows"], 1)
-        self.assertEqual([row["detail_id"] for row in abnormal["items"]], ["text", "flag", "broken"])
+        self.assertEqual([row["detail_id"] for row in shown["items"]], ["item"])
+        self.assertEqual(shown["total"], 1)
+        self.assertEqual([row["detail_id"] for row in shown["unresolved_items"]], ["one-line", "header", "broken"])
+        self.assertEqual(shown["unresolved_total"], 3)
+        self.assertIn("合成甲", shown["unresolved_items"][0]["preview"])
+        self.assertIn("结果：9", shown["unresolved_items"][0]["preview"])
+        # “仅异常”只看主表里确有结果的行；折叠分组照样给出，页面据此不说“未记录异常”。
+        self.assertEqual((abnormal["items"], abnormal["total"]), ([], 0))
+        self.assertEqual(abnormal["unresolved_total"], 3)
 
-    def test_lab_query_reads_the_text_needed_to_judge_empty_rows(self):
+    def test_lab_query_reads_the_text_shown_for_unresolved_rows(self):
         with patch.object(service, "_readable"), patch.object(service, "fetch_all", return_value=[]) as query:
             service.list_clinical_details(Mock(), READER, "case-a", tab="labs", filter_key="all", page=1)
         self.assertNotIn("NULL AS data_content", query.call_args.args[1])
