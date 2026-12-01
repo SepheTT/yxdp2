@@ -44,7 +44,9 @@ def inputs_for(parent, profile):
     return marker.get('_table_review' if profile == 'user_table_review/v1' else '_batch_check') or {}
 
 
-def check_access(conn, parent, profile, *, user_id, role):
+def check_access(conn, parent, profile, *, user_id, role, redact_unreadable_records=False):
+    from app.services.workspace_material_binding import WORKSPACE_STEP_UNAVAILABLE
+
     if profile == 'user_table_review/v1':
         from app.services.table_review_service import _require_original_table, read_access
         from fastapi import HTTPException
@@ -53,9 +55,14 @@ def check_access(conn, parent, profile, *, user_id, role):
             _require_original_table(conn, inputs_for(parent, profile), user_id=user_id, role=role)
         except (HTTPException, IndexError) as exc:
             raise ResultViewError('access_denied', 403) from exc
+        allowed, error = read_access(conn, parent['run_id'], user_id)
     else:
-        from app.services.batch_check_service import batch_read_access as read_access
-    allowed, error = read_access(conn, parent['run_id'], user_id)
+        from app.services.batch_check_service import batch_read_access
+
+        allowed, error = batch_read_access(conn, parent['run_id'], user_id,
+                                          redact_unreadable_records=redact_unreadable_records)
+    if allowed and error == WORKSPACE_STEP_UNAVAILABLE:
+        raise ResultViewError('result_not_found', 404)
     if allowed and error == 'BATCH_PREPARATION_INCOMPLETE':
         raise ResultViewError('batch_report_batch_running', 409)
     if not allowed or error:

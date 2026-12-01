@@ -1894,14 +1894,18 @@ def export_skill_runs(conn, *, skill_id, date_from=None, date_to=None, user_id, 
     if not top:
         raise SkillRunRouteError(404, 'no_runs_to_export')
     ids = []
+    denied = False
     for row in top:
         try:
             require_blueprint_export_access(conn, row['run_id'], user_id=user_id, role=role, parent=row)
-        except ResultViewError:
+        except ResultViewError as exc:
+            denied |= exc.status != 404
             continue
         ids.append(row['run_id'])
     if not ids:
-        raise SkillRunRouteError(403, 'access_denied')
+        if denied:
+            raise SkillRunRouteError(403, 'access_denied')
+        raise SkillRunRouteError(404, 'export_runs_not_readable')
     runs = fetch_all(conn, """SELECT gr.run_id, gr.parent_run_id, gr.created_at, gr.skill_version_id, gr.author_result_json,
         gr.output_object_json, gr.status, gr.options_json, gr.skill_version_snapshot_json, gr.cancel_requested_at,
         gr.warnings_json, gr.trace_json, gr.agent_trace_json, gr.input_files_json, gr.output_artifacts_json, gr.output_file_id,

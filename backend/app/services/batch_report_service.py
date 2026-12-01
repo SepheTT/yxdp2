@@ -185,7 +185,7 @@ def _workspace_record_trial(row):
     return row.get('run_purpose') == 'studio_eval' and KEY in (loads_json(row.get('options_json'), {}) or {})
 
 
-def require_blueprint_export_access(conn, run_id, *, user_id, role, parent=None):
+def require_blueprint_export_access(conn, run_id, *, user_id, role, parent=None, redact_unreadable_records=False):
     """Apply live batch/material access to compatibility exports of a blueprint batch."""
     if conn is None:
         return
@@ -194,7 +194,8 @@ def require_blueprint_export_access(conn, run_id, *, user_id, role, parent=None)
     row = parent if parent is not None else fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (run_id,))
     profile = _batch_profile(row)
     if supports_formal_report(profile):
-        check_access(conn, row, profile, user_id=user_id, role=role)
+        check_access(conn, row, profile, user_id=user_id, role=role,
+                     redact_unreadable_records=redact_unreadable_records)
 
 
 def _terminal_stamp(row):

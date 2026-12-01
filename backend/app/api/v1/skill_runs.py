@@ -176,12 +176,13 @@ def read_batch_check(run_id: str, conn=Depends(get_db), current_user: CurrentUse
     return JSONResponse(ok(result_reader_view(value, role=current_user.role)), headers={'Cache-Control': 'private, no-store'})
 
 
-def _check_blueprint_export_access(conn, run_id, user):
+def _check_blueprint_export_access(conn, run_id, user, *, redact_unreadable_records=False):
     from app.services.batch_report_service import require_blueprint_export_access
     from app.services.skill_result_view_service import ResultViewError
 
     try:
-        require_blueprint_export_access(conn, run_id, user_id=user.user_id, role=user.role)
+        require_blueprint_export_access(conn, run_id, user_id=user.user_id, role=user.role,
+                                        redact_unreadable_records=redact_unreadable_records)
     except ResultViewError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.code) from exc
 
@@ -370,7 +371,8 @@ def export_result_view_endpoint(run_id: str, display: Optional[str] = None, prob
     from app.services.batch_export_presentation import register_export
     from app.services.skill_result_view_service import ResultViewError, author_rows_xlsx, batch_rows, filter_batch_rows, run_view
     from app.core.database import fetch_one, loads_json
-    _check_blueprint_export_access(conn, run_id, current_user)
+    # This workbook is rebuilt from batch_rows, which redacts records the reader cannot open.
+    _check_blueprint_export_access(conn, run_id, current_user, redact_unreadable_records=True)
     saved = fetch_one(conn, 'SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,))
     inputs = loads_json((saved or {}).get('inputs_json'), {}) or {}
     if inputs.get('_document_sections'):
@@ -386,7 +388,7 @@ def export_result_view_endpoint(run_id: str, display: Optional[str] = None, prob
         except ResultViewError as exc:
             raise HTTPException(status_code=exc.status, detail=exc.code) from exc
         return _export_table_ledger(conn, run_id, current_user, item_indices={row['item_index'] for row in selected})
-    if (loads_json((saved or {}).get('inputs_json'), {}) or {}).get('_batch_check'):
+    if inputs.get('_batch_check'):
         from app.services.batch_check_service import authorized_parent, require_preparation_ready
         _, marker = authorized_parent(conn, run_id, current_user.user_id, lock=False)
         require_preparation_ready(marker)
@@ -395,7 +397,6 @@ def export_result_view_endpoint(run_id: str, display: Optional[str] = None, prob
         if not rows:
             view = run_view(conn, run_id, user_id=current_user.user_id, role=current_user.role)
             if view['source'] == 'author':
-                from app.core.database import fetch_one, loads_json
                 shape = (loads_json(fetch_one(conn, 'SELECT author_result_json FROM general_runs WHERE run_id=%s',
                                               (run_id,))['author_result_json'], {}) or {}).get('shape')
                 if shape is None:

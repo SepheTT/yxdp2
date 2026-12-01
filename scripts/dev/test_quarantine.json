@@ -31,12 +31,12 @@
     {
       "id": "unit.test_run_completion_persistence.WriteBoundaryAudit.test_all_production_source_writes_use_explicit_projection_boundary",
       "file": "backend/tests/unit/test_run_completion_persistence.py",
-      "reason": "写边界扫描发现 batch_report_service.py:185 的确认快照写入未通过统一完成投影。蓝图分支在上方增加代码，主干 :139 与分支 :185 的同一写库语句经 AST 核对一致。",
+      "reason": "写边界扫描发现 batch_report_service.py:136 的确认快照写入未通过统一完成投影。历史主干 :139、当前主干 :185 与本分支 :136 的同一写库语句经 AST 核对一致。",
       "owner": "fix/v2-result-ux 后续修复（#1342 已合；必要时会同 #1343）",
       "since": "2026-11-10",
       "condition": "相关分支已合但未消除此失败；后续修复后，统一写入完成投影后移出",
       "failure_contains": [
-        "AssertionError: Lists differ: ['services/batch_report_service.py:185'] != []"
+        "AssertionError: Lists differ: ['services/batch_report_service.py:136'] != []"
       ],
       "last_verified": "2026-11-11",
       "verified_revision": "66b9375dd286ce521846b4292377ac74ca1896da"
