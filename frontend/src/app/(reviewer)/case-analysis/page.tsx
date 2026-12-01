@@ -48,7 +48,7 @@ const POLL_MS = 3000;
 const STATUS_STYLE: Record<string, string> = {
   待处理: "bg-slate-100 text-slate-700", 运行中: "bg-sky-50 text-sky-700", 已暂停: "bg-amber-50 text-amber-700",
   已停止: "bg-zinc-100 text-zinc-600", 已完成: "bg-emerald-50 text-emerald-700", 部分完成: "bg-orange-50 text-orange-700",
-  失败: "bg-red-50 text-red-700", 已跳过: "bg-zinc-100 text-zinc-500",
+  失败: "bg-red-50 text-red-700", 已跳过: "bg-zinc-100 text-zinc-500", 未运行: "bg-zinc-100 text-zinc-600",
 };
 
 const EMPTY_FILTERS = {

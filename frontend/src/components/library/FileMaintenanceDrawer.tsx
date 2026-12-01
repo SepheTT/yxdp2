@@ -24,7 +24,7 @@ const PARSE_STRATEGY_LABELS: Record<string, string> = {
   fast: "快速文本解析",
   vlm_ocr: "选择性 OCR",
   force_vlm_ocr: "强制全页 OCR",
-  mineru_table_first: "MinerU 精确解析（表格优先）",
+  mineru_table_first: "精确解析（表格优先）",
 };
 
 /** Raw pipeline states in plain words; anything unknown is shown as-is. */
@@ -287,7 +287,7 @@ export function FileMaintenanceDrawer({
                     disabled={actionLoading === "mineru-rebuild"}
                     onClick={onMineruRebuild}
                   >
-                    使用 MinerU 精确重建
+                    使用精确解析重建
                   </Button>
                 ) : null}
               </div>

@@ -1,21 +1,24 @@
-"""院内批量智能体任务的整批用量上限（模型 tokens）。
+"""院内批量智能体任务的整批用量上限（模型 tokens，输入＋输出）。
 
-复用主线已有的两样东西，不另起一套计量：
+复用主线已有的东西，不另起一套计量：
 - 已用量：与 ``run_model_usage`` 同一口径（llm_call_audit 里该运行及其子运行的
   prompt+completion tokens）。
-- 单份额度：每次运行启动时冻结在快照里的 ``_runtime_limits.C``；还没启动的单项按
-  主线默认单步额度 ``WORKSPACE_TRIAL_STEP_DEFAULT_TOKENS`` 预留。
+- 单项额度：派发前按主线 runtime_limits 为该技能、该病历冻结的额度计算
+  （``freeze_version`` + ``record_text_budget``，与启动时 ``freeze_bound_record_limits``
+  同一公式），并作为运行上限传入（``RUN_TOKEN_CAP_OPTION``）：运行及其子调用按
+  输入＋输出合计受此额度约束，所以已放行的单项不会超出它占用的余额。
 
-派发新单项前要求：已用 + 运行中单项尚未用完的冻结额度 + 新单项预留 ≤ 上限。
-运行中的单项还可能用掉预留时先等；没有运行中的单项仍放不下，剩余单项记为
-“未运行（超出本批用量上限）”，不记失败。患者综合汇总节点不在此计量内
-（单节点输入上限 ``SUMMARY_MAX_INPUT_CHARS``、输出 4096 tokens，且其调用审计不带任务编号）。
+派发新单项前要求：已用 + 运行中单项尚未用完的冻结额度 + 新单项额度 ≤ 上限。
+放不下时，有运行中的单项（可能释放余额）就等待；没有运行中的单项，该单项记为
+“未运行（超出本批用量上限）”，不记失败，再看后面的单项。患者综合报告直接拼接
+单项结果，不调用模型。
 """
 from __future__ import annotations
 
 import os
 
 from app.core.database import fetch_all
+from app.core.log import get_logger
 from app.services.runtime_limits import WORKSPACE_TRIAL_STEP_DEFAULT_TOKENS, _snapshot_step_allowance
 
 ENV_NAME = "HOSPITAL_BATCH_JOB_TOKEN_LIMIT"
@@ -24,6 +27,7 @@ ITEM_RESERVE_TOKENS = WORKSPACE_TRIAL_STEP_DEFAULT_TOKENS
 DEFAULT_ITEMS = 50
 DEFAULT_TOKEN_LIMIT = ITEM_RESERVE_TOKENS * DEFAULT_ITEMS
 OVER_BUDGET_MESSAGE = "未运行（超出本批用量上限）"
+logger = get_logger(__name__)
 
 
 def token_limit() -> int:
@@ -78,14 +82,47 @@ def job_usage(conn, job_id: str) -> dict[str, int]:
     return {"used": used, "reserved": reserved, "running": running}
 
 
-def admission(conn, job_id: str, *, limit: int | None = None) -> tuple[int, bool]:
-    """How many new items may start now, and whether the rest can never fit.
+def item_allowance(conn, job: dict, item: dict) -> int:
+    """Total tokens this item's run is frozen with, computed before launch.
 
-    Returns ``(slots, exhausted)``; ``exhausted`` is True only when nothing is
-    running and not even one more item fits.
+    Same mainline path as the launch freeze: the skill's frozen budget, widened by
+    the bound record's text size. When it cannot be computed (the launch itself
+    will then report why), the default single-step allowance is reserved; the
+    run is capped at whatever is reserved either way.
     """
+    try:
+        with conn.transaction():  # a failed read must not abort the scheduler's transaction
+            allowance = _frozen_allowance(conn, job, item)
+    except Exception:  # noqa: BLE001 - the launch reports the real reason
+        logger.warning("批量单项额度无法预先计算，按默认额度占用 job=%s item=%s", job.get("id"), item.get("id"))
+        return ITEM_RESERVE_TOKENS
+    return allowance if type(allowance) is int and allowance > 0 else ITEM_RESERVE_TOKENS
+
+
+def _frozen_allowance(conn, job: dict, item: dict):
+    from app.services.agent_task_service import _load_runnable_version
+    from app.services.medcase_read_state import read_states
+    from app.services.patient_record_run_context import authorized_version, load_user
+    from app.services.runtime_limits import freeze_version, record_text_budget, record_text_chars
+
+    user = load_user(conn, job["created_by"])
+    version = _load_runnable_version(conn, skill_id=item["agent_id"], skill_version_id=None,
+                                     user_id=user.user_id, is_admin=user.role == "admin")
+    frozen = freeze_version(conn, dict(version), record=True)
+    state = read_states(conn, user.user_id, [item["patient_id"]]).get(item["patient_id"]) or {}
+    if state.get("version_id"):
+        _, run = authorized_version(conn, state["encounter_id"], state["version_id"], user, lock=False)
+        chars = record_text_chars(conn, run["parse_run_id"])
+        if chars is not None:
+            frozen = record_text_budget(frozen, {"record_text_chars": chars})
+    return frozen.get("C")
+
+
+def admit(conn, job_id: str, allowance: int, *, limit: int | None = None) -> str:
+    """``run`` when the item's allowance fits the remaining balance now; otherwise
+    ``wait`` while running items may still release balance, else ``skip``."""
     limit = token_limit() if limit is None else limit
     usage = job_usage(conn, job_id)
-    free = limit - usage["used"] - usage["reserved"]
-    slots = max(0, free // ITEM_RESERVE_TOKENS)
-    return slots, slots == 0 and usage["running"] == 0
+    if usage["used"] + usage["reserved"] + allowance <= limit:
+        return "run"
+    return "wait" if usage["running"] else "skip"

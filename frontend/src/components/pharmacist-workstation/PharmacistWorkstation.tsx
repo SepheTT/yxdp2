@@ -18,6 +18,7 @@ import { workflowV2RunFields } from "@/components/skill-run/workflow-v2-run-form
 import { PatientListView, type StatValues } from "./PatientListView";
 import type { RunKind } from "./RunControls";
 import { useSkillLaunch, useWorkstationAccess, useWorkstationSkills } from "./use-workstation";
+import { departmentsKey, recallList, rememberList } from "./workstation-memory";
 import styles from "./workstation.module.css";
 
 const PAGE_SIZE = WORKSTATION_PAGE_SIZE;
@@ -153,9 +154,11 @@ export function PharmacistWorkstation() {
   useEffect(() => {
     const pageValues = pageDepartments ? pageDepartments.split("\n") : [];
     setSeenDepartments((previous) => {
-      const base = previous.owner === owner ? previous.values : [];
+      const base = previous.owner === owner ? previous.values : (owner ? recallList(departmentsKey(owner)) : []);
       const merged = [...new Set([...base, ...pageValues])].sort();
-      return previous.owner === owner && merged.length === base.length ? previous : { owner, values: merged };
+      if (previous.owner === owner && merged.length === base.length) return previous;
+      if (owner && merged.length !== base.length) rememberList(departmentsKey(owner), merged);
+      return { owner, values: merged };
     });
   }, [pageDepartments, owner]);
   const departments = useMemo(() => {

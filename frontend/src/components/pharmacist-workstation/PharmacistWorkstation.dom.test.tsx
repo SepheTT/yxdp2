@@ -447,6 +447,19 @@ test("按病案号搜索后科室筛选框仍在（选项保留已见过的科�
   assert.ok([...department.options].some((option) => option.value === "心内科"));
 });
 
+test("带病案号打开或刷新后，科室框仍列出本浏览器记住的科室", async () => {
+  localStorage.clear();
+  try {
+    localStorage.setItem("hospital.workstation.departments.pharmacist:member:standard", "肾内科");
+    await open();
+    const department = screen.getByLabelText("按科室筛选") as HTMLSelectElement;
+    assert.ok([...department.options].some((option) => option.value === "肾内科"), "remembered before this page loaded");
+    assert.match(localStorage.getItem("hospital.workstation.departments.pharmacist:member:standard") || "", /心内科/);
+  } finally {
+    localStorage.clear();
+  }
+});
+
 test("刷新后回到上次选的智能体组和子智能体（本浏览器记住）", async () => {
   localStorage.clear();
   agentGroups[0].members.push({ agent_id: "denied", name: "无权运行", idx: 1 });

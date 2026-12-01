@@ -290,6 +290,28 @@ class MedcaseClinicalDetailsTests(unittest.TestCase):
         self.assertEqual([row["detail_id"] for row in result["items"]], ["item"])
         self.assertEqual((result["total"], result["empty_lab_rows"]), (1, 1))
 
+    def test_lab_rows_with_results_only_in_text_or_a_flag_are_kept_for_review(self):
+        # Review case: the JSON is empty but the text names the item and its result.
+        text_only = detail("text", "LABORATORY_REPORT", "LAB_ITEM", {},
+                           content="## 检验项目: 肌酐\n- 检验结果: 180 μmol/L [high]\n- 标本类型: 静脉血")
+        flagged = detail("flag", "LABORATORY_REPORT", "LAB_ITEM", {"abnormal_flag": "high", "specimen_type": "尿"})
+        broken = detail("broken", "LABORATORY_REPORT", "LAB_ITEM", "{not json")
+        header = detail("header", "LABORATORY_REPORT", "LAB_ITEM", {"order_id": "1", "specimen_type": "痰"},
+                        content="- 检验时间: 2026-10-12 11:12:22\n- 标本类型: 痰")
+        rows = [text_only, flagged, broken, header]
+        with patch.object(service, "_readable"), patch.object(service, "fetch_all", return_value=rows):
+            shown = service.list_clinical_details(Mock(), READER, "case-a", tab="labs", filter_key="all", page=1)
+            abnormal = service.list_clinical_details(Mock(), READER, "case-a", tab="labs", filter_key="abnormal", page=1)
+        self.assertEqual([row["detail_id"] for row in shown["items"]], ["text", "flag", "broken"])
+        self.assertTrue(all(row["needs_review"] for row in shown["items"]))
+        self.assertEqual(shown["empty_lab_rows"], 1)
+        self.assertEqual([row["detail_id"] for row in abnormal["items"]], ["text", "flag", "broken"])
+
+    def test_lab_query_reads_the_text_needed_to_judge_empty_rows(self):
+        with patch.object(service, "_readable"), patch.object(service, "fetch_all", return_value=[]) as query:
+            service.list_clinical_details(Mock(), READER, "case-a", tab="labs", filter_key="all", page=1)
+        self.assertNotIn("NULL AS data_content", query.call_args.args[1])
+
     def test_invalid_filter_is_rejected(self):
         with patch.object(service, "_readable"), self.assertRaises(HTTPException) as failure:
             service.list_clinical_details(Mock(), READER, "case-a", tab="labs", filter_key="primary", page=1)

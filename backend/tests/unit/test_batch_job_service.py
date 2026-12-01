@@ -104,6 +104,34 @@ class CreateJobTests(unittest.TestCase):
         self.assertEqual(missing.exception.status_code, 404)
 
 
+class PrecheckTests(unittest.TestCase):
+    patients = [{"id": "m1"}, {"id": "m2"}]
+
+    def _precheck(self, group, states=None):
+        states = states if states is not None else {"m1": {"version_id": "v1"}, "m2": {"version_id": "v2"}}
+        with patch.object(service, "_job_targets", return_value=(self.patients, ["m1", "m2"], states)), \
+                patch.object(service.groups, "get_group", return_value=group), \
+                patch.object(service, "_medcase_skills", side_effect=lambda conn, u, ids: [{"id": i, "name": i} for i in ids]), \
+                patch.object(service, "record_blocks", return_value=[]):
+            return service.precheck_job(None, user(), payload(group_id="g1"))
+
+    def test_precheck_refuses_a_disabled_or_empty_group_like_create(self):
+        for group in ({"status": 0, "members": [{"agent_id": "s1"}]}, {"status": 1, "members": []}):
+            with self.subTest(group=group), self.assertRaises(HTTPException) as refused:
+                self._precheck(group)
+            self.assertEqual(refused.exception.status_code, 422)
+
+    def test_precheck_refuses_too_many_items_like_create(self):
+        group = {"status": 1, "members": [{"agent_id": f"s{i}"} for i in range(service.MAX_ITEMS // 2 + 1)]}
+        with self.assertRaises(HTTPException) as refused:
+            self._precheck(group)
+        self.assertIn("不能超过", refused.exception.detail)
+
+    def test_precheck_lists_records_not_yet_read(self):
+        result = self._precheck({"status": 1, "members": [{"agent_id": "s1"}]}, states={"m1": {"version_id": "v1"}})
+        self.assertEqual(result, {"blocked": [], "unread_ids": ["m2"]})
+
+
 class ControlJobTests(unittest.TestCase):
     def test_cannot_pause_a_finished_job(self):
         with patch.object(service, "owned_job", return_value={"status": "已完成"}), \
@@ -151,25 +179,66 @@ class SchedulerTests(unittest.TestCase):
         self.assertIn("status='失败'", failed[1])
         self.assertEqual(failed[2], ("所选病历是早期导入的版本", "i1"))
 
-    def test_budget_exhausted_marks_remaining_items_not_run(self):
-        with patch.object(worker, "fetch_one", return_value={"one": 1}), \
-                patch("app.services.batch_job_budget.admission", return_value=(0, True)), \
-                patch.object(worker, "refresh_counts"), \
+    def _dispatch(self, items, usages, allowances, limit, capacity=5):
+        """Run the dispatcher with scripted job usage; return (submitted caps, writes)."""
+        submitted = []
+        usage_iter = iter(usages)
+        with patch.object(worker, "fetch_all", return_value=items), \
+                patch("app.services.batch_job_budget.token_limit", return_value=limit), \
+                patch("app.services.batch_job_budget.item_allowance",
+                      side_effect=lambda conn, job, item: allowances[item["id"]]), \
+                patch("app.services.batch_job_budget.job_usage", side_effect=lambda conn, job_id: next(usage_iter)), \
+                patch.object(worker, "_submit",
+                             side_effect=lambda conn, item, job, token_cap=None: submitted.append((item["id"], token_cap))), \
                 patch.object(worker, "execute") as write:
-            self.assertEqual(worker._budget_slots(None, self.job, 5), 0)
-        self.assertIn("status='已跳过'", write.call_args.args[1])
-        self.assertEqual(write.call_args.args[2], ("未运行（超出本批用量上限）", "j1"))
+            worker._dispatch(_Conn(), self.job, capacity)
+        return submitted, write
 
-    def test_budget_waits_while_running_items_may_still_spend(self):
-        with patch.object(worker, "fetch_one", return_value={"one": 1}), \
-                patch("app.services.batch_job_budget.admission", return_value=(0, False)), \
-                patch.object(worker, "execute") as write:
-            self.assertEqual(worker._budget_slots(None, self.job, 5), 0)
+    def test_each_started_item_reserves_its_own_frozen_allowance(self):
+        # Review case: 720k left, two records each frozen at 720k -> only one may start, capped at 720k.
+        items = [{"id": "i1"}, {"id": "i2"}]
+        usages = [{"used": 1_080_000, "reserved": 0, "running": 0},
+                  {"used": 1_080_000, "reserved": 720_000, "running": 1}]
+        submitted, write = self._dispatch(items, usages, {"i1": 720_000, "i2": 720_000}, limit=1_800_000)
+        self.assertEqual(submitted, [("i1", 720_000)])
         write.assert_not_called()
-        with patch.object(worker, "fetch_one", return_value={"one": 1}), \
-                patch("app.services.batch_job_budget.admission", return_value=(9, False)):
-            self.assertEqual(worker._budget_slots(None, self.job, 3), 3)
 
+    def test_item_that_never_fits_is_not_run_and_smaller_later_items_still_start(self):
+        items = [{"id": "big"}, {"id": "small"}]
+        usages = [{"used": 1_500_000, "reserved": 0, "running": 0},
+                  {"used": 1_500_000, "reserved": 0, "running": 0}]
+        submitted, write = self._dispatch(items, usages, {"big": 720_000, "small": 300_000}, limit=1_800_000)
+        self.assertEqual(submitted, [("small", 300_000)])
+        self.assertIn("status='已跳过'", write.call_args.args[1])
+        self.assertEqual(write.call_args.args[2], ("未运行（超出本批用量上限）", "big"))
+
+    def test_budget_waits_while_running_items_may_still_release_balance(self):
+        items = [{"id": "i1"}]
+        usages = [{"used": 0, "reserved": 1_500_000, "running": 1}]
+        submitted, write = self._dispatch(items, usages, {"i1": 720_000}, limit=1_800_000)
+        self.assertEqual(submitted, [])
+        write.assert_not_called()
+
+    def test_submit_passes_the_reserved_allowance_as_the_run_cap(self):
+        item = {"id": "i1", "agent_id": "s1", "patient_code": "MC1", "patient_id": "m1", "agent_name": "a"}
+        with patch.object(worker, "execute"), \
+                patch.object(worker, "fetch_one", return_value={"role": "member"}), \
+                patch("app.services.agent_task_service.submit_agent_task",
+                      return_value={"run_id": "run1"}) as launch:
+            worker._submit(_Conn(), item, self.job, token_cap=720_000)
+        self.assertEqual(launch.call_args.kwargs["token_cap"], 720_000)
+
+    def test_job_where_every_item_was_over_budget_is_not_run_rather_than_failed(self):
+        counts = {"success_count": 0, "failed_count": 0, "skipped_count": 3}
+        with patch.object(worker, "fetch_one", return_value={"n": 3}):
+            self.assertEqual(worker._final_status(None, "j1", counts, 0),
+                             ("未运行", "全部单项未运行（超出本批用量上限）"))
+        with patch.object(worker, "fetch_one", return_value={"n": 1}):
+            self.assertEqual(worker._final_status(None, "j1", counts, 0)[0], "未运行")
+        self.assertEqual(worker._final_status(None, "j1", {"success_count": 0, "failed_count": 2, "skipped_count": 1}, 0),
+                         ("失败", "单项运行失败，请查看明细"))
+        self.assertEqual(worker._final_status(None, "j1", {"success_count": 2, "failed_count": 0, "skipped_count": 0}, 0),
+                         ("已完成", None))
 
     def test_patient_with_no_finished_item_is_skipped_without_a_report(self):
         with patch("app.services.hospital_summary_report.patient_summary", return_value=None), \
@@ -239,10 +308,29 @@ class BatchBudgetTests(unittest.TestCase):
         with patch.object(budget, "fetch_all", return_value=rows):
             usage = budget.job_usage(None, "j1")
             self.assertEqual(usage, {"used": 300_000, "reserved": 400_000 + 360_000, "running": 2})
-            self.assertEqual(budget.admission(None, "j1", limit=1_800_000), (2, False))
-            self.assertEqual(budget.admission(None, "j1", limit=1_100_000), (0, False))
+            self.assertEqual(budget.admit(None, "j1", 720_000, limit=1_800_000), "run")
+            self.assertEqual(budget.admit(None, "j1", 720_000, limit=1_700_000), "wait")
         with patch.object(budget, "fetch_all", return_value=rows[:1]):
-            self.assertEqual(budget.admission(None, "j1", limit=500_000), (0, True))
+            self.assertEqual(budget.admit(None, "j1", 720_000, limit=500_000), "skip")
+
+    def test_item_allowance_uses_the_mainline_record_freeze_for_this_record(self):
+        from app.services import batch_job_budget as budget
+        from app.services.runtime_limits import derive_budget
+
+        frozen = derive_budget(dict(S=100_000, O=8_000, capacity_source="test"), route="record", checks=[])
+        frozen.update(C_base=frozen["C"], C_source="original_formula")
+        reader = CurrentUser(user_id="u1", role="member", display_name="x", auth_method="debug")
+        with patch("app.services.patient_record_run_context.load_user", return_value=reader), \
+                patch("app.services.agent_task_service._load_runnable_version", return_value={"skill_id": "s1"}), \
+                patch("app.services.runtime_limits.freeze_version", return_value=frozen), \
+                patch("app.services.medcase_read_state.read_states",
+                      return_value={"m1": {"encounter_id": "e1", "version_id": "v1"}}), \
+                patch("app.services.patient_record_run_context.authorized_version",
+                      return_value=({}, {"parse_run_id": "pr1"})), \
+                patch("app.services.runtime_limits.record_text_chars", return_value=180_000):
+            allowance = budget.item_allowance(_Conn(), {"id": "j1", "created_by": "u1"},
+                                              {"id": "i1", "agent_id": "s1", "patient_id": "m1"})
+        self.assertEqual(allowance, 720_000)
 
     def test_limit_comes_from_deployment_setting_with_a_derived_default(self):
         from app.services import batch_job_budget as budget
@@ -256,6 +344,10 @@ class BatchBudgetTests(unittest.TestCase):
 class _Conn:
     def commit(self):
         pass
+
+    def transaction(self):
+        from contextlib import nullcontext
+        return nullcontext()
 
     def rollback(self):
         pass

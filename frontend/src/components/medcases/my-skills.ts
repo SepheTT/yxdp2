@@ -18,12 +18,18 @@ export async function loadMySkills({ runnableOnly = false } = {}): Promise<Skill
     options.push(...items.map((item) => ({
       skill_id: item.skill_id, skill_name: item.display.name,
       description: item.display.description, category: item.display.category,
-      version_label: item.lifecycle?.runnable_version_label
-        || (item.lifecycle?.runnable_version_number ? `v${item.lifecycle.runnable_version_number}` : null),
+      version_label: versionLabel(item.lifecycle?.runnable_version_number, item.lifecycle?.runnable_version_label),
       updated_at: item.updated_at ?? null,
     })));
     if (!res.items.length || fetched >= res.total) return options;
   }
+}
+
+/** 给药师看的版本号“vN”；作者写的内部标签（如 authoring-revise、package-…）不显示。 */
+export function versionLabel(number?: number | null, label?: string | null): string | null {
+  if (typeof number === "number" && number > 0) return `v${number}`;
+  const text = (label || "").trim();
+  return /^v?\d+(\.\d+)*$/i.test(text) ? (text.toLowerCase().startsWith("v") ? text.toLowerCase() : `v${text}`) : null;
 }
 
 /** 同名智能体的区分说明（版本、更新时间）；不同名的返回空串。 */

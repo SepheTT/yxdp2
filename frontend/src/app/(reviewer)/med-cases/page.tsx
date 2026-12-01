@@ -398,22 +398,20 @@ function MedCasesPageContent() {
       toast.warning('年龄下限不能大于上限');
       return;
     }
+    // 换搜索条件不清勾选：可以分几次搜索凑齐要一起提交的病案（“已选 N 个病案”旁可清空）。
     setPage(1);
     setAppliedFilters({ ...draftFilters });
-    setSelected(new Map());
   };
 
   const resetSearch = () => {
     setDraftFilters(EMPTY_FILTERS);
     setAppliedFilters(EMPTY_FILTERS);
     setPage(1);
-    setSelected(new Map());
   };
 
   const selectCategory = (id: string) => {
     setCategoryFilter(id);
     setPage(1);
-    setSelected(new Map());
   };
 
   const currentCategory = categories.categories.find(({ id }) => id === categoryFilter);
@@ -1206,6 +1204,11 @@ function MedCasesPageContent() {
         onOpenChange={(open) => !open && setJob(null)}
         records={job?.records || []}
         mode={job?.mode || 'agent'}
+        onRemove={(ids) => setSelected((previous) => {
+          const next = new Map(previous);
+          ids.forEach((id) => next.delete(id));
+          return next;
+        })}
       />
 
       <Dialog open={!!batchResult} onOpenChange={(open) => !open && setBatchResult(null)}>

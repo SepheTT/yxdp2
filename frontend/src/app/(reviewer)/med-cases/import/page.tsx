@@ -59,6 +59,7 @@ import {
   MED_EXT_API,
   importStorageKey,
   isActiveTask,
+  MedImportError,
   mergeImportBatch,
   normalizeImportCodes,
   restoreImportBatch,
@@ -116,6 +117,11 @@ function Status({ value }: { value: string | number }) {
     </Badge>
   );
 }
+/** 导入服务尚未配置（后端 503）：上方已有提示，表格里不再另报“加载失败”。 */
+function importServiceUnavailable(error: Error) {
+  return error instanceof MedImportError && error.status === 503;
+}
+
 function Failure({
   message,
   retry,
@@ -494,7 +500,9 @@ function InpatientImport({
                   className="h-40 text-center text-sm text-muted-foreground"
                 >
                   {history.error
-                    ? "历史记录加载失败，请重试"
+                    ? importServiceUnavailable(history.error)
+                      ? "导入服务开通后，这里会列出导入记录"
+                      : "历史记录加载失败，请重试"
                     : !history.data
                       ? "正在加载历史记录…"
                       : "暂无导入任务，点击“新建导入”开始"}

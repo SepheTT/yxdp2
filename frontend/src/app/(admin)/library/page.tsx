@@ -151,7 +151,10 @@ export default function LibraryPage() {
   const detailTrigger = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
+    // 只跳过 replaceState 自己引起的这一次同步；地址一旦换成别的，旧记录作废，
+    // 之后（如后退）再回到同一串时按外部跳转同步，清掉或换掉当前文件。
     if (searchParamString === selfWrittenQuery.current) return;
+    selfWrittenQuery.current = null;
     const params = new URLSearchParams(searchParamString);
     const nextCategory = params.get("category");
     const labelAction = params.get("label_action");

@@ -210,6 +210,12 @@ select:not([multiple]):not([size]) {
   transition: none !important;
   animation: none !important;
 }
+/* 不全屏时也要放下“原图 + 核对表”两栏：盖过上面 modal 的 560px 居中宽度，否则右侧编辑区被截断。 */
+[data-slot="sheet-content"][data-table-repair-sheet="true"] {
+  width: min(1440px, calc(100vw - 32px)) !important;
+  max-width: calc(100vw - 32px) !important;
+  height: min(920px, 90dvh) !important;
+}
 /* 核对表格识别结果叠在内容抽屉上，层级是 modal。必须盖过上面的居中尺寸。 */
 [data-slot="sheet-content"][data-table-repair-fullscreen="true"] {
   inset: 0 !important;

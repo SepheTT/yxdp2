@@ -115,14 +115,29 @@ def _job_targets(conn, user: CurrentUser, payload: dict[str, Any]) -> tuple[list
     return patients, medcase_ids, states
 
 
-def precheck_job(conn, user: CurrentUser, payload: dict[str, Any]) -> dict:
-    """Before submit: list the pairs that cannot run so the dialog can mark them."""
-    _, medcase_ids, states = _job_targets(conn, user, payload)
+def _job_agents(conn, user: CurrentUser, payload: dict[str, Any], *, lock: bool = False) -> tuple[list[dict], dict | None]:
+    """Shared by precheck and create: the runnable agents, and the group when one was chosen."""
     if payload.get("agent_id"):
-        agents = _medcase_skills(conn, user, [payload["agent_id"]])
-    else:
-        group = groups.get_group(conn, user, payload["group_id"])
-        agents = _medcase_skills(conn, user, [m["agent_id"] for m in group["members"]])
+        return _medcase_skills(conn, user, [payload["agent_id"]]), None
+    group = groups.get_group(conn, user, payload["group_id"], lock=lock)
+    if group["status"] != 1 or not group["members"]:
+        raise HTTPException(422, "请选择启用且包含成员的智能体组")
+    return _medcase_skills(conn, user, [m["agent_id"] for m in group["members"]]), group
+
+
+def _check_item_count(patients: list[dict], agents: list[dict]) -> int:
+    total = len(patients) * len(agents)
+    if total > MAX_ITEMS:
+        raise HTTPException(422, f"任务明细不能超过 {MAX_ITEMS} 条")
+    return total
+
+
+def precheck_job(conn, user: CurrentUser, payload: dict[str, Any]) -> dict:
+    """Before submit, the same read-only checks as create: refusals raise the same errors;
+    pairs that cannot run and records not yet read are listed so the dialog can mark them."""
+    patients, medcase_ids, states = _job_targets(conn, user, payload)
+    agents, _ = _job_agents(conn, user, payload)
+    _check_item_count(patients, agents)
     unread = [case_id for case_id in medcase_ids if not states.get(case_id, {}).get("version_id")]
     return {"blocked": record_blocks(conn, user, states, agents), "unread_ids": unread}
 
@@ -141,22 +156,16 @@ def create_job(conn, user: CurrentUser, payload: dict[str, Any]) -> dict:
     unread_count = sum(not states.get(case_id, {}).get("version_id") for case_id in medcase_ids)
     if unread_count:
         raise HTTPException(409, f"所选病案中有 {unread_count} 份尚未成功读入，请读入并等待整理完成后再提交")
-    if payload.get("agent_id"):
-        agents = _medcase_skills(conn, user, [payload["agent_id"]])
+    agents, group = _job_agents(conn, user, payload, lock=True)
+    total = _check_item_count(patients, agents)
+    if group is None:
         group_id, group_name = uid(), agents[0]["name"]
         execute(conn, """INSERT INTO mda_agent_groups (id, name, status, type, created_by)
             VALUES (%s, %s, 1, %s, %s)""", (group_id, group_name[:255], TEMPORARY_GROUP, user.user_id))
         execute(conn, """INSERT INTO mda_agent_group_members (group_id, agent_id, idx, created_by)
             VALUES (%s, %s, 0, %s)""", (group_id, agents[0]["id"], user.user_id))
     else:
-        group = groups.get_group(conn, user, payload["group_id"], lock=True)
-        if group["status"] != 1 or not group["members"]:
-            raise HTTPException(422, "请选择启用且包含成员的智能体组")
-        agents = _medcase_skills(conn, user, [m["agent_id"] for m in group["members"]])
         group_id, group_name = group["id"], group["name"]
-    total = len(patients) * len(agents)
-    if total > MAX_ITEMS:
-        raise HTTPException(422, f"任务明细不能超过 {MAX_ITEMS} 条")
     job_id = uid()
     execute(conn, """INSERT INTO batch_jobs (id, job_name, group_id, group_name, patient_ids, concurrency,
         total_count, scheduled_at, is_scheduled, created_by, request_id, request_hash)

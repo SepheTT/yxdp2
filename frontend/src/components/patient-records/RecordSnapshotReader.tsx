@@ -37,6 +37,9 @@ export function RecordSnapshotReader({ versionId, parseRunId, detailId, unitId, 
   const [source, setSource] = useState<PatientRecordFactSource | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const allowRaw = useCanViewTechnicalDetails(canReadRaw);
+  // 从引用卡等链接带着明细定位打开时，明细读出后自动滚到被引处（每个定位只滚一次，之后不抢用户的滚动）。
+  const detailView = useRef<HTMLDivElement | null>(null);
+  const scrolledTo = useRef("");
 
   useEffect(() => { if (detailId || unitId) setDocumentsOpen(true); }, [detailId, unitId]);
   useEffect(() => { setSource(null); }, [versionId, progress?.facts?.status, progress?.updated_at]);
@@ -82,6 +85,15 @@ export function RecordSnapshotReader({ versionId, parseRunId, detailId, unitId, 
     return () => { active = false; };
   }, [directory, versionId, parseRunId, selected, documentsOpen]);
   useEffect(() => { setDetailLimit(40); }, [document?.document_id]);
+  useEffect(() => {
+    const key = `${versionId}:${detailId}:${highlightStart ?? ""}:${highlightEnd ?? ""}`;
+    if (!detailId || detail?.detail_id !== detailId || detail.version_id !== versionId || scrolledTo.current === key) return;
+    const view = detailView.current;
+    if (!view) return;
+    scrolledTo.current = key;
+    const target = view.querySelector("mark") ?? view;
+    target.scrollIntoView?.({ block: "center" });
+  }, [detail, detailId, versionId, highlightStart, highlightEnd]);
   function choose(id: string, start = 0, end = 0, uid?: string) {
     const node = directory?.items.find((n): n is PatientRecordSnapshotDocument => n.source_kind === "mda_medcase" && n.detail_ids.includes(id));
     if (!node) return;
@@ -119,7 +131,7 @@ export function RecordSnapshotReader({ versionId, parseRunId, detailId, unitId, 
         </> : null}
         {selected && !detail && !error && !detailError ? <p role="status">正在读取明细…</p> : null}
         {detail?.version_id === versionId && detail.detail_id === selected
-          ? <SnapshotDetailContent key={detail.detail_id} detail={detail} range={range} canReadRaw={allowRaw} /> : null}
+          ? <div ref={detailView} data-testid="located-detail"><SnapshotDetailContent key={detail.detail_id} detail={detail} range={range} canReadRaw={allowRaw} /></div> : null}
       </div>
     </div>
       </> : null}

@@ -158,3 +158,21 @@ test('点击详情也把病案id写进地址栏', async (t) => {
   // 已有列表行就不再多拉一次详情
   assert.equal(calls.some((path) => path.endsWith('/workspace')), false);
 });
+
+test('换搜索条件后之前的勾选仍保留', async (t) => {
+  const { render, screen, waitFor, fireEvent, cleanup } = await import('@testing-library/react');
+  t.after(cleanup);
+  search = '';
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', fetchMock(calls));
+
+  const view = render(<MedCasesPage />);
+  await waitFor(() => assert.ok(screen.getByText('合成患者')));
+  fireEvent.click(screen.getByRole('checkbox', { name: '选择病案 MC001' }));
+  await waitFor(() => assert.ok(screen.getByText(/已选 1 个病案/)));
+  const before = calls.filter((path) => path === '/api/v1/medcases').length;
+  fireEvent.change(screen.getByPlaceholderText('请输入病案编码'), { target: { value: 'MC999' } });
+  fireEvent.submit(view.container.querySelector('form')!);
+  await waitFor(() => assert.ok(calls.filter((path) => path === '/api/v1/medcases').length > before));
+  assert.ok(screen.getByText(/已选 1 个病案/), 'selection survives a new search');
+});

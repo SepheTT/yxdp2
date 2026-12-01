@@ -178,6 +178,7 @@ function ClinicalTable({ items, tab, sourceId, toggleSource }: {
 function cellText(item: MedcaseClinicalItem, key: string) {
   const fields = item.fields;
   if (key === "time") return orderTimeText(fields);
+  if (item.needs_review && (key === "name" || key === "result") && !fields[key]) return "未整理出，待核对原文";
   if (key === "abnormal_flag" && fields.abnormal_flag) {
     return FLAG_LABEL[fields.abnormal_flag.toLowerCase()] || fields.abnormal_flag;
   }
