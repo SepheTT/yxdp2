@@ -56,19 +56,23 @@ SKILL_RUN_REPORT_MAX_SECONDS = 12.0
 _REPORT_BREAKS = "\n 。；，、：！？）"
 
 
+# A citation mark is one unit in the replay, whatever its length: a full
+# 【出处：…】 (or any closed 【…】) and a report reference such as [S12].
+_REPORT_UNITS = re.compile(r"【[^】\n]*】|\[S\d+\]")
+
+
 def _report_cut(paragraph: str) -> int:
     """Where one chunk ends: a line, space or punctuation near the size, never
-    inside a citation mark such as 【出处：R1】."""
+    inside a citation mark such as 【出处：R1】 or [S1]."""
     size = SKILL_RUN_REPORT_CHUNK_CHARS
     cut = max(paragraph.rfind(mark, 0, size) for mark in _REPORT_BREAKS) + 1
     cut = cut if cut > size // 2 else size
-    opened = paragraph.rfind("【", 0, cut)
-    if opened > paragraph.rfind("】", 0, cut):
-        closed = paragraph.find("】", cut)
-        if 0 <= closed < cut + 40:
-            cut = closed + 1
-        elif opened > 0:
-            cut = opened
+    # The mark holding the cut opens at the last 【 or [ before it; the outermost wins.
+    openers = sorted(at for at in (paragraph.rfind("【", 0, cut), paragraph.rfind("[", 0, cut)) if at >= 0)
+    for start in openers:
+        unit = _REPORT_UNITS.match(paragraph, start)
+        if unit and unit.end() > cut:
+            return start if start > 0 else unit.end()
     return cut
 
 
