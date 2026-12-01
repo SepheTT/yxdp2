@@ -10,10 +10,14 @@ import json
 import os
 import shutil
 import uuid
+from collections import OrderedDict
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
+from threading import Lock
 from typing import Any, Callable
 
-from app.services.document_distillation_scope import canonical_hash
+from app.services.document_distillation_scope import canonical_hash, sha256_uri
 from app.services.document_retrieval_projection_service import (
     validate_document_retrieval_projection_v3,
 )
@@ -22,10 +26,23 @@ from app.services.document_retrieval_projection_service import (
 PROJECTION_FILE = "retrieval_projection.json"
 MANIFEST_FILE = "retrieval_projection_manifest.json"
 MANIFEST_SCHEMA_VERSION = "document_retrieval_projection_manifest/v1"
+_REUSE_VERIFICATION = ContextVar("reuse_projection_verification", default=False)
+_VERIFIED_ARTIFACTS = OrderedDict()
+_VERIFIED_ARTIFACTS_LOCK = Lock()
+_VERIFIED_ARTIFACTS_MAX = 128
 
 
 class RetrievalProjectionRepositoryError(ValueError):
     pass
+
+
+@contextmanager
+def reuse_verified_projection_artifacts():
+    token = _REUSE_VERIFICATION.set(True)
+    try:
+        yield
+    finally:
+        _REUSE_VERIFICATION.reset(token)
 
 
 def repository_root() -> Path:
@@ -72,11 +89,23 @@ def _write_json(path: Path, value: Any) -> str:
     return canonical_hash(value)
 
 
-def _read_json(path: Path) -> Any:
+def _read_json(path: Path, raw: bytes | None = None) -> Any:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8") if raw is None else raw.decode("utf-8"))
     except (OSError, TypeError, ValueError) as exc:
         raise RetrievalProjectionRepositoryError(f"artifact_unreadable:{path.name}") from exc
+
+
+def _read_stamped_artifact(path: Path):
+    try:
+        with path.open("rb") as handle:
+            raw = handle.read()
+            stat = os.fstat(handle.fileno())
+    except OSError as exc:
+        raise RetrievalProjectionRepositoryError(f"artifact_unreadable:{path.name}") from exc
+    # Compare the same bytes that will be decoded. Equal timestamps and sizes
+    # alone cannot prove an artifact stayed unchanged.
+    return raw, (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns, sha256_uri(raw))
 
 
 def _callback(fn: Callable[..., Any] | None, conn: Any, *args: Any) -> Any:
@@ -192,13 +221,33 @@ def verify_retrieval_projection_artifact(
     if not raw_generation:
         raise RetrievalProjectionRepositoryError("artifact_paths_missing")
     generation = Path(raw_generation)
-    manifest = _read_json(generation / MANIFEST_FILE)
+    manifest_path = generation / MANIFEST_FILE
+    projection_path = generation / PROJECTION_FILE
+    expected_manifest_hash = str((artifact_paths or {}).get("manifest_hash") or "")
+    key = None
+    manifest_raw = projection_raw = None
+    if _REUSE_VERIFICATION.get():
+        manifest_raw, manifest_stamp = _read_stamped_artifact(manifest_path)
+        projection_raw, projection_stamp = _read_stamped_artifact(projection_path)
+        key = (
+            generation, expected_manifest_hash, manifest_stamp, projection_stamp,
+            None if document_ir is None else canonical_hash(document_ir),
+            None if structure_annotation is None else canonical_hash(structure_annotation),
+        )
+        with _VERIFIED_ARTIFACTS_LOCK:
+            verified = key in _VERIFIED_ARTIFACTS
+            if verified:
+                _VERIFIED_ARTIFACTS.move_to_end(key)
+        if verified:
+            # Return a fresh value. The process keeps only verification keys.
+            return _read_json(projection_path, projection_raw)
+
+    manifest = _read_json(manifest_path, manifest_raw)
     if str(manifest.get("schema_version") or "") != MANIFEST_SCHEMA_VERSION:
         raise RetrievalProjectionRepositoryError("artifact_manifest_schema_mismatch")
-    expected_manifest_hash = str((artifact_paths or {}).get("manifest_hash") or "")
     if expected_manifest_hash and canonical_hash(manifest) != expected_manifest_hash:
         raise RetrievalProjectionRepositoryError("artifact_manifest_hash_mismatch")
-    projection = _read_json(generation / PROJECTION_FILE)
+    projection = _read_json(projection_path, projection_raw)
     expected_file_hash = str((manifest.get("artifact_hashes") or {}).get(PROJECTION_FILE) or "")
     if not expected_file_hash or canonical_hash(projection) != expected_file_hash:
         raise RetrievalProjectionRepositoryError("artifact_hash_mismatch:retrieval_projection.json")
@@ -215,13 +264,20 @@ def verify_retrieval_projection_artifact(
         if str(manifest.get(field) or "") != str(projection.get(field) or ""):
             raise RetrievalProjectionRepositoryError(f"artifact_manifest_mismatch:{field}")
     try:
-        return validate_document_retrieval_projection_v3(
+        validated = validate_document_retrieval_projection_v3(
             projection,
             document_ir=document_ir,
             structure_annotation=structure_annotation,
         )
     except ValueError as exc:
         raise RetrievalProjectionRepositoryError(str(exc)) from exc
+    if key is not None:
+        with _VERIFIED_ARTIFACTS_LOCK:
+            _VERIFIED_ARTIFACTS[key] = None
+            _VERIFIED_ARTIFACTS.move_to_end(key)
+            if len(_VERIFIED_ARTIFACTS) > _VERIFIED_ARTIFACTS_MAX:
+                _VERIFIED_ARTIFACTS.popitem(last=False)
+    return validated
 
 
 def load_retrieval_projection(
