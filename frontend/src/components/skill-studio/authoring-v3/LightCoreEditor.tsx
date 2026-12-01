@@ -69,11 +69,31 @@ export function LightCoreEditor({answer,onChange,aspects,labels,files,confirmedS
           {chosen&&<fieldset className="bl-choices"><legend>取哪些章节？</legend>{chosen.sections.map(section=><label key={section} className="bl-check"><input type="checkbox" checked={choice.sections.includes(section)} onChange={e=>update({package:{...choice,sections:e.target.checked?[...choice.sections,section]:choice.sections.filter(v=>v!==section)}})}/>{section}</label>)}</fieldset>}
           {warning ? <p role="status" className="bl-callout">{warning}</p>
             : <p className="bl-help-text">每条记录按名称各查一次，查到的章节原文作为判断标准。查不到或需要先确认的记录会单独说明，不会当成没有规定。</p>}</div>;
-        function docs(){return <div className="bl-stack">{selected.map(f=><div className="bl-reference" key={f.file_id}><div><strong>将使用：《{f.name}》</strong><p>{f.version_label} · {f.category}</p></div></div>)}
-          {!files.length?<p className="bl-callout">还没有选择资料。<Button variant="link" onClick={onSources}>去选择资料</Button></p>:<details className="bl-help" open={!selected.length||undefined}><summary>{selected.length?'更换':'选择资料'}</summary><div className="bl-stack"><p>更换或添加资料</p>{(s.mode==='combined'?s.file_ids.length?s.file_ids:['']:s.file_ids.length?s.file_ids:['']).map((id,i)=><div key={i} className="bl-row"><Pick id={'basis-file-'+x.id+'-'+i} label={i?'另一份资料':'选择资料'} value={id} empty={i?'选择不同的资料':'请选择资料及版本'} options={files.map(f=>[f.file_id,`${f.name}（${f.version_label}）`])} onChange={fid=>{const ids=[...s.file_ids];ids[i]=fid;update({file_ids:ids});}}/>
-            {s.mode==='combined'&&remove('删除资料 '+(i+1),()=>update({file_ids:s.file_ids.filter((_,j)=>j!==i)}))}</div>)}
-            {s.mode==='combined'&&<Button variant="outline" onClick={()=>{update({file_ids:[...s.file_ids,'']});onAdded('basis-file-'+x.id+'-'+s.file_ids.length);}}>再用一份资料</Button>}
-            <p className="bl-help-text">{s.mode==='combined'?'可以组合两份资料，在下方说明各自怎么用。':'选定资料即可；有特别要求时再补充。'}</p></div></details>}</div>;}
+        function docs(){
+          const combined=s.mode==='combined';
+          const rows=s.file_ids.length?s.file_ids:[''];
+          const rowId=(i:number)=>'basis-file-'+x.id+'-'+i;
+          const summary=combined?'更换':'更换或添加资料';
+          function addFile(){
+            const ids=combined?s.file_ids:rows;
+            update({file_ids:[...ids,'']});
+            if(combined)onAdded(rowId(ids.length));
+            else window.requestAnimationFrame(()=>onAdded(rowId(ids.length)));
+          }
+          return <div className="bl-stack">{selected.map(f=><div className="bl-reference" key={f.file_id}><div><strong>将使用：《{f.name}》</strong><p>{f.version_label} · {f.category}</p></div></div>)}
+            {!files.length?<p className="bl-callout">还没有选择资料。<Button variant="link" onClick={onSources}>去选择资料</Button></p>:<details className="bl-help" open={!selected.length||undefined}>
+              <summary>{selected.length?summary:'选择资料'}</summary><div className="bl-stack">
+                {combined&&<p>更换或添加资料</p>}
+                {rows.map((id,i)=><div key={i} className="bl-row">
+                  <Pick id={rowId(i)} label={i?'另一份资料':'选择资料'} value={id} empty={i?'选择不同的资料':'请选择资料及版本'}
+                    options={files.filter(f=>combined||f.file_id===id||!s.file_ids.includes(f.file_id)).map(f=>[f.file_id,`${f.name}（${f.version_label}）`])}
+                    onChange={fid=>update({file_ids:rows.map((value,j)=>j===i?fid:value)})}/>
+                  {(combined||rows.length>1)&&remove('删除资料 '+(i+1),()=>update({file_ids:s.file_ids.filter((_,j)=>j!==i)}))}
+                </div>)}
+                <Button type="button" variant="outline" disabled={!combined&&rows.length>=files.length} onClick={addFile}>再用一份资料</Button>
+                <p className="bl-help-text">{combined?'可以组合两份资料，在下方说明各自怎么用。':'可以选多份资料，都作为这一方面的标准；有特别要求时再补充。'}</p>
+              </div></details>}</div>;
+        }
         return <section className="bl-subcard" key={x.id}><div className="bl-between"><h3>{x.label||'尚未填写'}</h3><span className="bl-chip">{s.mode?'已选标准来源':'请选择标准来源'}</span></div>
           <Choices id={'basis-'+x.id} title="标准从哪来？" value={s.mode} options={[["reference",plainRecordSources?"看所选资料（如药品说明书）":"使用所选资料"],["input",plainRecordSources?"看病历里有没有写":"使用记录中的标准"],["own","我来写判断标准"],...packageMode,["combined","几种办法一起用"]]} onChange={mode=>update({mode:mode as Basis['mode'],...(mode==='reference'&&!s.file_ids.length&&files.length===1?{file_ids:[files[0].file_id]}:{}),...(mode==='package'&&!s.package?{package:choice}:{})})}/>
           {!s.mode&&!!s.method&&<LightText label="已整理的判断标准（来源待确认）" value={s.method} onChange={method=>update({method})} help="先保留原话里的标准；请在上面确认标准从哪来。"/>}
