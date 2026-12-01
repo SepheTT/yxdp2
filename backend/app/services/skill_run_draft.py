@@ -159,7 +159,15 @@ def visible_text(raw: str) -> str:
     cut = text.rfind("<")
     if cut >= 0 and ">" not in text[cut:]:
         text = text[:cut]
+    # Structured rounds (record writing, per-item checks) answer in JSON that the
+    # host turns into the report afterwards; that is not prose a reader can follow,
+    # so nothing is shown until the checked report is replayed.
+    if text.lstrip().startswith(_STRUCTURED_PREFIXES):
+        return ""
     return text[-MAX_DRAFT_CHARS:]
+
+
+_STRUCTURED_PREFIXES = ("{", "[", "```")
 
 
 class VisibleDraft:

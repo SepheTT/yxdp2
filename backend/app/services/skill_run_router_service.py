@@ -1866,7 +1866,8 @@ def get_skill_run_progress(
             conn, run_id, str(report_row.get("output") or ""), row=report_row, user_id=user_id, role=role)[0]
 
     return {
-        **({"report_text": report_text} if include_report else {}),
+        # live_view tells the hospital stream it may show this run's display-only draft.
+        **({"report_text": report_text, "live_view": hospital_run} if include_report else {}),
         "run_id": run_id,
         "runner_scope": runner_scope or "case",
         "status": run_status,

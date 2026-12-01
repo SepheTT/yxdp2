@@ -46,21 +46,37 @@ _SKILL_RUN_TERMINAL_STATUSES = {
 # A finished run's report is written by the worker in one piece. The subscriber
 # replays it in chunks so the reader sees it being written rather than appearing
 # at once; the chunks are a display cadence, never extra content and never
-# persisted. Chunks break on paragraph/line boundaries so the text never shows a
-# half-word; the whole replay is bounded in time, and the split is deterministic
+# persisted. Chunks break on a line, space or punctuation (never inside a
+# citation mark); the whole replay is bounded in time, and the split is deterministic
 # (same text, same boundaries), so a reconnecting reader resumes with
 # `report_chunk=<last chunk seen>` instead of re-reading.
-SKILL_RUN_REPORT_CHUNK_CHARS = 200
-SKILL_RUN_REPORT_CHUNK_DELAY_SECONDS = 0.1
-SKILL_RUN_REPORT_MAX_SECONDS = 18.0
+SKILL_RUN_REPORT_CHUNK_CHARS = 24
+SKILL_RUN_REPORT_CHUNK_DELAY_SECONDS = 0.04
+SKILL_RUN_REPORT_MAX_SECONDS = 12.0
+_REPORT_BREAKS = "\n 。；，、：！？）"
+
+
+def _report_cut(paragraph: str) -> int:
+    """Where one chunk ends: a line, space or punctuation near the size, never
+    inside a citation mark such as 【出处：R1】."""
+    size = SKILL_RUN_REPORT_CHUNK_CHARS
+    cut = max(paragraph.rfind(mark, 0, size) for mark in _REPORT_BREAKS) + 1
+    cut = cut if cut > size // 2 else size
+    opened = paragraph.rfind("【", 0, cut)
+    if opened > paragraph.rfind("】", 0, cut):
+        closed = paragraph.find("】", cut)
+        if 0 <= closed < cut + 40:
+            cut = closed + 1
+        elif opened > 0:
+            cut = opened
+    return cut
 
 
 def _report_chunks(text: str) -> list[str]:
     chunks: list[str] = []
     for paragraph in re.split(r"(?<=\n\n)", text):
         while len(paragraph) > SKILL_RUN_REPORT_CHUNK_CHARS:
-            cut = paragraph.rfind("\n", 0, SKILL_RUN_REPORT_CHUNK_CHARS)
-            cut = cut if cut > SKILL_RUN_REPORT_CHUNK_CHARS // 2 else SKILL_RUN_REPORT_CHUNK_CHARS
+            cut = _report_cut(paragraph)
             chunks.append(paragraph[:cut])
             paragraph = paragraph[cut:]
         if paragraph:
@@ -656,6 +672,7 @@ async def stream_skill_run_progress_endpoint(
         cursor = after_seq
         next_snapshot_at = 0.0
         last_draft: tuple[int, str] | None = None
+        live_view = False
         while True:
             now = time.monotonic()
             if now >= next_snapshot_at:
@@ -688,6 +705,7 @@ async def stream_skill_run_progress_endpoint(
                 cursor = int(result.get("next_after_seq") or cursor)
                 terminal = status.strip().lower() in _SKILL_RUN_TERMINAL_STATUSES
                 report_text = str(result.get("report_text") or "")
+                live_view = result.get("live_view") is True
                 if events or terminal:
                     yield format_data_part([{
                         "type": "skill_run_progress",
@@ -710,8 +728,9 @@ async def stream_skill_run_progress_endpoint(
                     yield format_finish("stop")
                     return
 
-            # Display-only draft, faster than the durable event poll.
-            draft = await asyncio.to_thread(skill_run_draft.read, run_id)
+            # Display-only draft, faster than the durable event poll; only for runs
+            # launched by hospital pages (an ordinary run never has one to show).
+            draft = await asyncio.to_thread(skill_run_draft.read, run_id) if live_view else None
             if draft:
                 marker = (int(draft.get("round") or 0), str(draft.get("text") or ""))
                 if marker != last_draft and marker[1]:

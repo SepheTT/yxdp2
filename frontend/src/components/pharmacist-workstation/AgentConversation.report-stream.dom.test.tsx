@@ -23,6 +23,7 @@ mock("@/lib/auth-context", { useAuth: () => ({ user: { user_id: "pharmacist", ro
 type StreamOptions = {
   onUpdate: (update: Record<string, unknown>) => void;
   onReportDelta?: (delta: { text: string; seq: number; done: boolean }) => void;
+  onDraft?: (draft: { text: string; round: number }) => void;
 };
 let stream: StreamOptions | null = null;
 // 保存报告是显式动作：用例校验点击才落库。
@@ -84,12 +85,26 @@ test("finished run streams its report body into the conversation, chunk by chunk
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "发送消息" })); });
     await waitFor(() => assert.ok(stream), "订阅建立后用例才有分片可发");
 
+    // 运行中：模型正在写的正文逐字出现，标明"生成中"，不再只有"正在回答…"。
+    await act(async () => { stream!.onDraft?.({ text: "出院带药：碳酸", round: 1 }); });
+    await waitFor(() => assert.ok(screen.getByText(/出院带药：碳酸/)));
+    assert.ok(screen.getByText(/生成中，完成后以核对后的结果为准/));
+    assert.equal(screen.queryByText(/正在回答…/), null);
+    await act(async () => { stream!.onDraft?.({ text: "出院带药：碳酸钙D3片", round: 1 }); });
+    await waitFor(() => assert.ok(screen.getByText(/出院带药：碳酸钙D3片/)));
+
     // 终态已到、正文未到：先显示"正在整理报告"，不能直接跳到"完整结果见报告"。
     await act(async () => {
       stream!.onUpdate({ status: "success", events: [], next_after_seq: 2, event_count: 2, terminal: true, report_chars: 18 });
     });
     await waitFor(() => assert.ok(screen.getByText(/正在整理报告/)));
     assert.equal(screen.queryByText(/第一段报告正文。/), null);
+    // 终态一到草稿就撤下：读者看到的答案只来自核对后的报告。
+    assert.equal(screen.queryByText(/出院带药：碳酸钙D3片/), null);
+    assert.equal(screen.queryByText(/生成中，完成后以核对后的结果为准/), null);
+    // 终态之后迟到的草稿不能再冒出来。
+    await act(async () => { stream!.onDraft?.({ text: "迟到的草稿", round: 2 }); });
+    assert.equal(screen.queryByText(/迟到的草稿/), null);
 
     // 第一个分片到位：正文出现在对话里，并带着"报告整理中"的进行中提示。
     await act(async () => { stream!.onReportDelta?.({ text: "第一段报告正文。", seq: 0, done: false }); });
