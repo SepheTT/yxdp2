@@ -74,6 +74,22 @@ function labValue(fact: PatientRecordFact, ...keys: string[]): string {
   return "";
 }
 
+/** 项目、结果都整理不出来的检验事实（只有送检信息，或字段没能绑定到原文）。 */
+function labUnresolved(fact: PatientRecordFact): boolean {
+  return !labValue(fact, "name", "item_name") && !labValue(fact, "result", "value");
+}
+
+/**
+ * 只有能确认“源里就只有送检信息”的检验事实才不列出：项目和结果在分类资料里明确记为源中缺失
+ * （不是“未绑定”），也没有异常标记、单位、参考范围。其余整理不出的行保留并标待核对。
+ */
+function labSubmissionOnly(fact: PatientRecordFact): boolean {
+  const missing = fact.missing_fields || {};
+  return labUnresolved(fact)
+    && missing.name === "missing" && missing.result === "missing"
+    && ["abnormal_flag", "unit", "reference_range"].every((key) => !labValue(fact, key) && missing[key] !== "source_unbound");
+}
+
 function doseText(fact: PatientRecordFact): string {
   const dose = factText(fact, "dose");
   const unit = factText(fact, "unit");
@@ -158,10 +174,14 @@ export function RecordContent({ patient, l1, l2, refresh, recordHref }: Props) {
 
   if (l1 === "labs") {
     const abnormalOnly = l2 === "仅异常";
-    // 只有送检信息的检验行（项目、结果都缺）不当空白行显示，在说明里给出条数。
-    const withContent = labs.items.filter((item) => labValue(item, "name", "item_name") || labValue(item, "result", "value"));
+    // 能确认只有送检信息的检验行不当空白行显示，在说明里给出条数；整理不出项目或结果的其余行标待核对，
+    // 它们可能是异常结果，“仅异常”里也列出，除非已明确标为正常。
+    const withContent = labs.items.filter((item) => !labSubmissionOnly(item));
     const emptyRows = labs.items.length - withContent.length;
-    const rows = withContent.filter((item) => !abnormalOnly || !normalFlags.has(factText(item, "abnormal_flag").toLowerCase()));
+    const rows = withContent.filter((item) => {
+      const flag = labValue(item, "abnormal_flag").toLowerCase();
+      return !abnormalOnly || !normalFlags.has(flag) || (labUnresolved(item) && !flag);
+    });
     const subtitle = (abnormalOnly ? "仅展示偏高、偏低或异常标记的结果" : "检验结果与参考范围，逐条请核对原文")
       + (emptyRows ? `；另有 ${emptyRows} 条只有送检信息、没有项目和结果，未列出` : "");
     return <FactsPanel title="检验" subtitle={subtitle}
@@ -171,9 +191,11 @@ export function RecordContent({ patient, l1, l2, refresh, recordHref }: Props) {
         <colgroup><col style={{ width: "34%" }} /><col style={{ width: "18%" }} /><col style={{ width: "20%" }} /><col style={{ width: "12%" }} /><col style={{ width: "16%" }} /></colgroup>
         <thead><tr><th>检验项目</th><th>结果</th><th>参考范围</th><th>异常</th><th>报告时间</th></tr></thead>
         <tbody>{rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((item) => {
-          const flag = factText(item, "abnormal_flag").toLowerCase();
+          const flag = labValue(item, "abnormal_flag").toLowerCase();
           return <tr key={item.fact_id}>
-            <td>{labValue(item, "name", "item_name") || "未提供"}</td>
+            <td>{labUnresolved(item)
+              ? <>未整理出项目和结果 <Quality item={{ ...item, quality: "needs_review" }} recordHref={recordHref} /></>
+              : labValue(item, "name", "item_name") || "未提供"}</td>
             <td><strong>{labValue(item, "result", "value") || "未提供"}</strong>{factText(item, "unit") ? ` ${factText(item, "unit")}` : ""}</td>
             <td>{factText(item, "reference_range") || "—"}</td>
             <td>{abnormalLabel[flag] ? <span className={styles.tagHigh}>{abnormalLabel[flag]}</span> : "—"}</td>

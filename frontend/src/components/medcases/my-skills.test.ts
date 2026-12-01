@@ -70,3 +70,12 @@ test("同名智能体附版本与更新时间区分，不同名的不加说明",
   assert.equal(detail(options[1]), "编号 a2");
   assert.equal(detail(options[2]), "");
 });
+
+test("版本标签只显示 vN，不露作者写的内部标签", async () => {
+  const { versionLabel } = await import("./my-skills");
+  assert.equal(versionLabel(4, "authoring-revise"), "v4");
+  assert.equal(versionLabel(null, "authoring-revise"), null);
+  assert.equal(versionLabel(undefined, "package-2026-11-29"), null);
+  assert.equal(versionLabel(null, "3"), "v3");
+  assert.equal(versionLabel(null, "V2"), "v2");
+});

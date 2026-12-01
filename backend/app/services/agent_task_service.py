@@ -50,8 +50,12 @@ def submit_agent_task(
     skill_version_id: str | None = None,
     content: str | None = None,
     medcase_id: str | None = None,
+    token_cap: int | None = None,
 ) -> dict[str, str]:
     """Launch one skill run for one 院内病案号.
+
+    ``token_cap`` (batch items) bounds the run and its child calls to that many
+    input+output tokens through the mainline frozen run limits.
 
     Returns ``{run_id, encounter_id, version_id, hospital_case_id}`` immediately
     (run is queued for workers). ``content`` is optional extra ``input_text``.
@@ -102,6 +106,9 @@ def submit_agent_task(
         }
         if content and str(content).strip():
             payload["input_text"] = str(content).strip()
+        if token_cap is not None:
+            from app.services.runtime_limits import RUN_TOKEN_CAP_OPTION
+            payload["options"][RUN_TOKEN_CAP_OPTION] = int(token_cap)
 
         try:
             created = create_general_task(

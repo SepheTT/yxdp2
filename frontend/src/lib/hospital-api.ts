@@ -684,13 +684,15 @@ export type MedcaseClinicalItem = {
   source_label?: string;
   type_label?: string;
   fields: Partial<Record<string, string>>;
+  /** 检验：整理不出项目或结果、但不能确认只有送检信息的行，需核对原文。 */
+  needs_review?: boolean;
 };
 
 export type MedcaseClinicalPage = {
   items: MedcaseClinicalItem[];
   total: number;
   total_groups?: number;
-  /** 检验：只有送检信息、没有项目和结果的行数（不在列表里显示）。 */
+  /** 检验：正文与结构化字段都只有送检信息的行数（不在列表里显示）。 */
   empty_lab_rows?: number;
   page_size?: number;
 };
@@ -782,6 +784,7 @@ export const BATCH_JOB_STATUSES = [
   '已完成',
   '部分完成',
   '失败',
+  '未运行',
 ] as const;
 
 export const isActiveBatchJob = (status: string) =>

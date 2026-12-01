@@ -179,3 +179,17 @@ test("点任务详情的详情按钮也把任务id写进地址栏", async (t) =>
   await waitFor(() => assert.deepEqual(replaced, ["/med-cases/import?task_id=t-9"]));
   await waitFor(() => assert.ok(screen.getByText("任务详情")));
 });
+
+test("导入服务未配置时只显示未开通提示，历史表不另报加载失败", async (t) => {
+  const { render, screen, waitFor, cleanup } = await import("@testing-library/react");
+  t.after(cleanup);
+  search = "";
+  t.mock.method(globalThis, "fetch", async () => Response.json(
+    { detail: "病案导入服务尚未开通，请联系管理员" }, { status: 503 }));
+
+  render(<MedCaseImport />);
+
+  await waitFor(() => assert.ok(screen.getAllByText(/病案导入服务尚未开通/).length > 0));
+  await waitFor(() => assert.ok(screen.getByText("导入服务开通后，这里会列出导入记录")));
+  assert.equal(screen.queryByText("历史记录加载失败，请重试"), null);
+});

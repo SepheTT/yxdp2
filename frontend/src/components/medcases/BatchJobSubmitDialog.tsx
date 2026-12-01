@@ -43,18 +43,23 @@ const visitTypeLabel = (value: number) => (value === 2 ? "住院" : value === 1 
 
 export function BatchJobSubmitDialog(props: {
   open: boolean; onOpenChange: (open: boolean) => void; records: MedcaseRecord[]; mode: Mode;
+  /** 在提交框里去掉的病案，同步取消背后列表里的勾选。 */
+  onRemove?: (ids: string[]) => void;
 }) {
   return props.open ? <SubmitForm key={props.mode} {...props} /> : null;
 }
 
-function SubmitForm({ onOpenChange, records: selectedRecords, mode }: {
-  onOpenChange: (open: boolean) => void; records: MedcaseRecord[]; mode: Mode;
+function SubmitForm({ onOpenChange, records: selectedRecords, mode, onRemove }: {
+  onOpenChange: (open: boolean) => void; records: MedcaseRecord[]; mode: Mode; onRemove?: (ids: string[]) => void;
 }) {
   const router = useRouter();
   const [removed, setRemoved] = useState<Set<string>>(() => new Set());
   const records = selectedRecords.filter((record) => !removed.has(record.id));
   const [blocked, setBlocked] = useState<BatchJobBlocked[]>([]);
+  const [unreadIds, setUnreadIds] = useState<Set<string>>(() => new Set());
   const [checking, setChecking] = useState(false);
+  const [checkError, setCheckError] = useState("");
+  const [checkRetry, setCheckRetry] = useState(0);
   const [options, setOptions] = useState<Option[]>([]);
   const [optionsLoading, setOptionsLoading] = useState(true);
   const [optionsError, setOptionsError] = useState("");
@@ -107,24 +112,35 @@ function SubmitForm({ onOpenChange, records: selectedRecords, mode }: {
 
   // 选定执行对象后，用主线运行前同一套检查标出不能运行的病案，不让它们跑起来才失败。
   const recordIds = records.map((record) => record.id).join(",");
+  // 检查请求失败时不显示“可以运行”，标为“检查未完成”并可重试；提交时服务端仍按同一套检查拦截。
   useEffect(() => {
     setBlocked([]);
+    setUnreadIds(new Set());
+    setCheckError("");
     if (!selectedOption || !recordIds) return;
     let cancelled = false;
     setChecking(true);
     precheckBatchJob({ medcase_ids: recordIds.split(","), ...(mode === "agent" ? { agent_id: selectedOption.id } : { group_id: selectedOption.id }) })
-      .then((result) => { if (!cancelled) setBlocked(result.blocked || []); })
-      .catch(() => undefined) // 检查失败不挡提交；提交后不能运行的仍会记为未运行并写明原因。
+      .then((result) => {
+        if (cancelled) return;
+        setBlocked(result.blocked || []);
+        setUnreadIds(new Set(result.unread_ids || []));
+      })
+      .catch((error) => { if (!cancelled) setCheckError(error instanceof Error && error.message ? error.message : "检查失败"); })
       .finally(() => { if (!cancelled) setChecking(false); });
     return () => { cancelled = true; };
-  }, [mode, selectedOption, recordIds]);
+  }, [mode, selectedOption, recordIds, checkRetry]);
   const blockedByRecord = new Map<string, BatchJobBlocked[]>();
   const currentIds = new Set(records.map((record) => record.id));
   for (const item of blocked.filter((entry) => currentIds.has(entry.medcase_id))) blockedByRecord.set(item.medcase_id, [...(blockedByRecord.get(item.medcase_id) || []), item]);
-  const removeBlocked = () => setRemoved((current) => new Set([...current, ...blockedByRecord.keys()]));
+  const removeBlocked = () => {
+    const ids = [...blockedByRecord.keys()];
+    setRemoved((current) => new Set([...current, ...ids]));
+    onRemove?.(ids);
+  };
 
   const count = records.length * members.length;
-  const unread = records.filter((record) => !hasUsableMedcaseVersion(record)).length;
+  const unread = records.filter((record) => !hasUsableMedcaseVersion(record) || unreadIds.has(record.id)).length;
   const visibleOptions = options.filter((o) => o.name.toLowerCase().includes(search.trim().toLowerCase()));
   const page = Math.min(previewPage, Math.max(1, Math.ceil(records.length / PREVIEW_SIZE)));
   const preview = records.slice((page - 1) * PREVIEW_SIZE, page * PREVIEW_SIZE);
@@ -196,13 +212,23 @@ function SubmitForm({ onOpenChange, records: selectedRecords, mode }: {
                         <span className="text-destructive" data-testid="record-blocked">
                           {blockedByRecord.get(record.id)!.map((item) => `「${item.agent_name}」不能运行：${item.message}`).join("；")}
                         </span>
-                      ) : selectedOption ? (checking ? "检查中…" : "可以运行") : "-"}
+                      ) : !hasUsableMedcaseVersion(record) || unreadIds.has(record.id) ? (
+                        <span className="text-destructive">尚未读入，请先读入并等待整理完成</span>
+                      ) : selectedOption ? (checking ? "检查中…" : checkError ? (
+                        <span className="text-muted-foreground" data-testid="record-check-incomplete">检查未完成</span>
+                      ) : "可以运行") : "-"}
                     </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
             </TableFrame>
+            {checkError && (
+              <div role="alert" className="flex flex-wrap items-center gap-2 border-t px-4 py-2 text-xs text-destructive">
+                运行前检查未完成：{checkError}
+                <Button variant="outline" size="sm" onClick={() => setCheckRetry((value) => value + 1)}>重新检查</Button>
+              </div>
+            )}
             {records.length > PREVIEW_SIZE && (
               <div className="border-t px-3">
                 <DataTablePagination page={page} pageSize={PREVIEW_SIZE} total={records.length}

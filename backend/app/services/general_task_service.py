@@ -1385,8 +1385,10 @@ def _create_general_task_internal(
         version_snapshot = build_skill_version_snapshot(version, conn=conn, packet_snapshot=task_options.get('_packet_execution'))
         version_snapshot["_runtime_limits_enabled"] = True
         if not resource_workflow and runtime_mode in ("default", "deep_agent"):
-            from app.services.runtime_limits import freeze_version
-            version_snapshot["_runtime_limits"] = freeze_version(conn, version, record=bool(encounter_input))
+            from app.services.runtime_limits import RUN_TOKEN_CAP_OPTION, cap_run_tokens, freeze_version
+            # Optional caller cap (hospital batch items); absent, the frozen budget is unchanged.
+            version_snapshot["_runtime_limits"] = cap_run_tokens(
+                freeze_version(conn, version, record=bool(encounter_input)), task_options.get(RUN_TOKEN_CAP_OPTION))
         skill_version_snapshot_json = dumps_json(version_snapshot)
         inputs_snapshot = build_inputs_snapshot(
             input_text=payload.get("input_text", ""),

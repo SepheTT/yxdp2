@@ -738,6 +738,30 @@ async function run() {
     searchParamString = previousSearchParams;
   }
 
+  // 关闭文件后经同页深链打开另一份，再后退到无 file_id 的地址：详情要跟着关掉，
+  // 只有 replaceState 自己引起的那一次同步可以跳过。
+  {
+    const previousSearchParams = searchParamString;
+    searchParamString = "category=my_files&file_id=file-1";
+    const view = render(<LibraryPage />);
+    await view.findByRole("button", {name: "更多操作"});
+    fireEvent.keyDown(view.getByTestId("library-file-detail-drawer"), {key: "Escape"});
+    await waitFor(() => assert.equal(view.queryByRole("button", {name: "更多操作"}), null));
+    const written = new URLSearchParams(window.location.search).toString();
+    assert.equal(written, "category=my_files");
+    searchParamString = written;  // Next 把 replaceState 同步进 useSearchParams
+    view.rerender(<LibraryPage />);
+    searchParamString = "category=my_files&file_id=file-2";
+    view.rerender(<LibraryPage />);
+    await view.findByTitle("file-2.pdf");
+    searchParamString = written;  // 后退
+    view.rerender(<LibraryPage />);
+    await waitFor(() => assert.equal(view.queryByRole("button", {name: "更多操作"}), null,
+      "back to the address without file_id must close the file opened by the deep link"));
+    cleanup();
+    searchParamString = previousSearchParams;
+  }
+
   console.log("Library document-knowledge entry DOM test: passed");
 }
 

@@ -439,6 +439,32 @@ def derive_budget(capacity, *, route, checks, objects=1, concurrency=1):
         formula='item=clamp(120+max(1,checks)*calls*p95*1.25,route_floor,7200); T=min(432600,ceil(max(1,objects)/concurrency)*item+600); C=max(360000,clamp(objects,1,300)*ceil(max(1,checks)*calls*prompt_p95*1.25+60000))')
 
 
+RUN_TOKEN_CAP_OPTION = '_run_token_cap'
+
+
+def cap_run_tokens(budget, cap):
+    """Optional caller cap on one run's total (input+output) tokens.
+
+    The run and its child calls then count prompt+completion against
+    ``min(C, cap)``. No cap (the default) leaves the budget unchanged. Packet v2
+    runs already reserve input+output against their own frozen total pool.
+    """
+    if type(cap) is not int or cap <= 0 or not isinstance(budget, dict) or budget.get('packet_v2'):
+        return budget
+    return {**budget, 'C': min(budget['C'], cap), 'C_cap': cap, 'cumulative_usage': 'total_tokens'}
+
+
+def record_text_chars(conn, parse_run_id):
+    """Text size of one bound record parse; None when its content units are unavailable."""
+    from app.core.database import fetch_one
+    size = fetch_one(conn, '''SELECT count(*) AS unit_count,
+        sum(char_length(full_text)) AS text_chars
+        FROM document_content_units WHERE parse_run_id=%s''', (parse_run_id,))
+    if size and size['unit_count'] and type(size['text_chars']) is int and size['text_chars'] >= 0:
+        return size['text_chars']
+    return None
+
+
 def single_file_limits(budget):
     return {**budget, 'C': min(budget.get('C', SINGLE_FILE_RUN_TOKEN_LIMIT), SINGLE_FILE_RUN_TOKEN_LIMIT),
             'cumulative_usage': 'total_tokens', 'C_source': 'single_file_run_token_limit'}
@@ -513,7 +539,7 @@ def record_text_budget(frozen, text_basis):
         if 'C=min(1080000,' not in budget['formula']:
             budget['formula'] = budget['formula'].replace('; C=', '; C_base=') + (
                 '; C=min(1080000,max(C_base,ceil(4*record_text_chars)))')
-    return budget
+    return cap_run_tokens(budget, budget.get('C_cap'))
 
 
 def freeze_bound_record_limits(conn, run_id, context):
@@ -538,11 +564,9 @@ def freeze_bound_record_limits(conn, run_id, context):
             record_text_source_kind=context.get('source_kind', 'pdf'))
         try:
             with conn.transaction():
-                size = fetch_one(conn, '''SELECT count(*) AS unit_count,
-                    sum(char_length(full_text)) AS text_chars
-                    FROM document_content_units WHERE parse_run_id=%s''', (context['parse_run_id'],))
-            if size and size['unit_count'] and type(size['text_chars']) is int and size['text_chars'] >= 0:
-                basis.update(record_text_chars=size['text_chars'],
+                chars = record_text_chars(conn, context['parse_run_id'])
+            if chars is not None:
+                basis.update(record_text_chars=chars,
                     record_text_chars_source='document_content_units.full_text:sum(char_length),bound_parse_run_id',
                     record_text_chars_unavailable_reason=None)
             else:
@@ -625,6 +649,7 @@ def apply_budget(loop, frozen, *, objects=None):
         checks=frozen['checks'], objects=objects, concurrency=frozen['concurrency'])
     if objects is not None:
         budget = record_text_budget(budget, frozen)
+    budget = cap_run_tokens(budget, frozen.get('C_cap'))
     loop.max_input = budget['S']
     loop.max_output = budget['O']
     loop.total_token_budget = budget.get('cumulative_usage') == 'total_tokens'

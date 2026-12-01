@@ -116,6 +116,23 @@ def _advance_patient(conn, patient: dict, job: dict) -> None:
     execute(conn, "UPDATE batch_job_patients SET status='已完成', completed_at=now() WHERE id=%s", (patient["id"],))
 
 
+def _final_status(conn, job_id: str, counts: dict, summary_failed: int) -> tuple[str, str | None]:
+    """Finished job status: “未运行” when nothing ran (not a failure), “失败” only when runs failed."""
+    from app.services.batch_job_budget import OVER_BUDGET_MESSAGE
+
+    if counts["success_count"]:
+        if counts["failed_count"] or summary_failed or counts.get("skipped_count"):
+            return "部分完成", "部分单项未运行或失败，请查看明细"
+        return "已完成", None
+    if counts["failed_count"] or summary_failed:
+        return "失败", "单项运行失败，请查看明细"
+    over_budget = fetch_one(conn, """SELECT count(*) AS n FROM batch_job_items WHERE job_id=%s AND status='已跳过'
+        AND error_msg=%s""", (job_id, OVER_BUDGET_MESSAGE))["n"]
+    if over_budget and over_budget == counts.get("skipped_count"):
+        return "未运行", "全部单项未运行（超出本批用量上限）"
+    return "未运行", "全部单项未运行，请查看明细中的原因"
+
+
 def _advance_job(conn, job: dict) -> None:
     for patient in fetch_all(conn, """SELECT p.* FROM batch_job_patients p
             WHERE p.job_id=%s AND p.status IN ('待处理','运行中')
@@ -131,10 +148,9 @@ def _advance_job(conn, job: dict) -> None:
                         (job["id"],))
     summary_failed = fetch_one(conn, "SELECT count(*) AS n FROM batch_job_patients WHERE job_id=%s AND status='失败'",
                                (job["id"],))["n"]
-    status = "失败" if not current["success_count"] else (
-        "部分完成" if current["failed_count"] or summary_failed or current.get("skipped_count") else "已完成")
+    status, message = _final_status(conn, job["id"], current, summary_failed)
     execute(conn, "UPDATE batch_jobs SET status=%s, completed_at=now(), updated_at=now(), error_msg=%s WHERE id=%s",
-            (status, "部分单项未运行或失败，请查看明细" if status != "已完成" else None, job["id"]))
+            (status, message, job["id"]))
     logger.info("分段任务结束 job=%s status=%s 成功=%s 失败=%s",
                 job["id"], status, current["success_count"], current["failed_count"])
 
@@ -144,7 +160,7 @@ def _running(conn, job_id: str | None = None) -> int:
     return fetch_one(conn, "SELECT count(*) AS n FROM batch_job_items WHERE status='运行中'" + clause, params)["n"]
 
 
-def _submit(conn, item: dict, job: dict) -> None:
+def _submit(conn, item: dict, job: dict, token_cap: int | None = None) -> None:
     from app.services.agent_task_service import submit_agent_task
 
     execute(conn, "UPDATE batch_job_items SET status='运行中', started_at=now(), updated_at=now() WHERE id=%s",
@@ -154,7 +170,7 @@ def _submit(conn, item: dict, job: dict) -> None:
         role = (fetch_one(conn, "SELECT role FROM users WHERE user_id=%s", (job["created_by"],)) or {}).get("role")
         created = submit_agent_task(user_id=job["created_by"], user_role=role or "member",
                                     skill_id=item["agent_id"], hospital_case_id=item["patient_code"],
-                                    medcase_id=item["patient_id"])
+                                    medcase_id=item["patient_id"], token_cap=token_cap)
         execute(conn, "UPDATE batch_job_items SET result_id=%s, updated_at=now() WHERE id=%s",
                 (created["run_id"], item["id"]))
     except ValueError as exc:
@@ -166,20 +182,36 @@ def _submit(conn, item: dict, job: dict) -> None:
     conn.commit()
 
 
-def _budget_slots(conn, job: dict, capacity: int) -> int:
-    """New items allowed under the job's total token limit (see batch_job_budget)."""
+def _dispatch(conn, job: dict, capacity: int) -> None:
+    """Start pending items in order while each one's frozen allowance fits the job's token limit.
+
+    Each started run is capped at the allowance it reserved (see batch_job_budget). An item
+    that does not fit waits while running items may release balance; with nothing running
+    it can never fit and is recorded as not run, and later (smaller) items are still tried.
+    """
     from app.services import batch_job_budget as budget
 
-    if not fetch_one(conn, "SELECT 1 AS one FROM batch_job_items WHERE job_id=%s AND status='待处理' LIMIT 1",
-                     (job["id"],)):
-        return 0
-    slots, exhausted = budget.admission(conn, job["id"])
-    if exhausted:
-        execute(conn, """UPDATE batch_job_items SET status='已跳过', error_msg=%s, completed_at=now(), updated_at=now()
-            WHERE job_id=%s AND status='待处理'""", (budget.OVER_BUDGET_MESSAGE, job["id"]))
-        refresh_counts(conn, job["id"])
-        logger.warning("批量任务达到整批用量上限，剩余单项未运行 job=%s", job["id"])
-    return min(capacity, slots)
+    limit = budget.token_limit()
+    started = 0
+    skipped = False
+    for item in fetch_all(conn, """SELECT * FROM batch_job_items WHERE job_id=%s AND status='待处理'
+            ORDER BY created_at, idx, id LIMIT 200""", (job["id"],)):
+        if started >= capacity:
+            break
+        allowance = budget.item_allowance(conn, job, item)
+        decision = budget.admit(conn, job["id"], allowance, limit=limit)
+        if decision == "wait":
+            break
+        if decision == "skip":
+            execute(conn, """UPDATE batch_job_items SET status='已跳过', error_msg=%s, completed_at=now(),
+                updated_at=now() WHERE id=%s AND status='待处理'""", (budget.OVER_BUDGET_MESSAGE, item["id"]))
+            conn.commit()
+            skipped = True
+            continue
+        _submit(conn, item, job, token_cap=allowance)
+        started += 1
+    if skipped:
+        logger.warning("批量任务有单项超出整批用量上限，未运行 job=%s", job["id"])
 
 
 def tick() -> None:
@@ -202,11 +234,7 @@ def tick() -> None:
                     continue
                 capacity = min(job["concurrency"] - _running(conn, job["id"]), GLOBAL_LIMIT - _running(conn))
                 if capacity > 0:
-                    item_slots = _budget_slots(conn, job, capacity)
-                    for item in fetch_all(conn, """SELECT * FROM batch_job_items WHERE job_id=%s AND status='待处理'
-                            ORDER BY created_at, idx, id LIMIT %s""", (job["id"], item_slots)) if item_slots else []:
-                        _submit(conn, item, job)
-                        capacity -= 1
+                    _dispatch(conn, job, capacity)
                     refresh_counts(conn, job["id"])
                     conn.commit()
         finally:
