@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from app.core.database import fetch_one, loads_json
 from app.schemas.author_shape import _digest
 from app.schemas.report_blueprint import SourceTable, from_version
-from app.services.report_blueprint_service import LABELS, _source_label, render, status
+from app.services.report_blueprint_service import LABELS, _source_label, ledger_judgments, render, status
 from app.services.result_display import object_label
 
 
@@ -127,6 +127,13 @@ def _safe_prose(report, prose, *, restricted_context=False):
     items = {(item.get('object_id'), item.get('check_id')): item for item in report.get('items', [])}
     labels = {**LABELS, **((report.get('display') or {}).get('labels') or {})}
     multiple_objects = len({key[0] for key in items}) > 1
+    records = {}
+    for key, item in items.items():
+        label = item.get('check_label') or item.get('check_id') or '检查项'
+        if multiple_objects:
+            label = object_label(item.get('object_label') or item.get('object_name')) + ' · ' + label
+        code = status(item)
+        records[key] = code, f'{label}：{labels[code]}'
     result = {}
     for part_id, part in prose.items():
         sentences = []
@@ -138,26 +145,11 @@ def _safe_prose(report, prose, *, restricted_context=False):
             view['refs'] = [available[ref] for ref in sentence['refs']]
             judgments = sentence.get('judgments')
             cited_keys = [key for ref in sentence['refs'] for key in by_source[ref]]
-            declared_keys = []
-            conflict, unverified = False, judgments is None and bool(cited_keys)
-            for claim in judgments or []:
-                key = (claim.get('object_id'), claim.get('check_id'))
-                if key not in items or claim.get('status') not in LABELS:
-                    unverified = True
-                    continue
-                declared_keys.append(key)
-                conflict |= claim['status'] != status(items[key])
-            checks = []
-            for key in dict.fromkeys(declared_keys or cited_keys):
-                item = items[key]
-                label = item.get('check_label') or item.get('check_id') or '检查项'
-                if multiple_objects:
-                    label = object_label(item.get('object_label') or item.get('object_name')) + ' · ' + label
-                checks.append(f'{label}：{labels[status(item)]}')
+            claims = None if judgments is None else [
+                ((claim.get('object_id'), claim.get('check_id')), claim.get('status')) for claim in judgments]
+            checks, warning = ledger_judgments(records, claims, cited_keys=cited_keys)
             if checks:
                 view['checks'] = checks
-            warning = ('段落判定与台账不一致，以台账为准' if conflict else
-                       '段落判定未经核对，以台账为准' if unverified else None)
             if warning:
                 view['note'] = ' · '.join(filter(None, (view['note'], warning)))
             sentences.append(view)

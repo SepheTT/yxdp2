@@ -19,6 +19,22 @@ def status(item):
     return code if code in LABELS else 'not_checked'
 
 
+def ledger_judgments(records, claims, *, cited_keys=()):
+    """Return saved verdicts for identifiable entries and flag unsupported claims."""
+    declared_keys = []
+    conflict, unverified = False, claims is None and bool(cited_keys)
+    for key, claimed in claims or []:
+        if key not in records or claimed not in LABELS:
+            unverified = True
+            continue
+        declared_keys.append(key)
+        conflict |= claimed != records[key][0]
+    checks = [records[key][1] for key in dict.fromkeys(declared_keys or cited_keys)]
+    warning = ('段落判定与台账不一致，以台账为准' if conflict else
+               '段落判定未经核对，以台账为准' if unverified else None)
+    return checks, warning
+
+
 def _selected(part, items):
     return [item for item in items if not part.check_ids or item.get('check_id') in part.check_ids]
 

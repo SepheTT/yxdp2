@@ -6,6 +6,7 @@ from app.services.check_items_contract import LABELS
 
 LEDGER_FIELDS = {'check': '检查项', 'status': '结论'}
 MISSING = '未记录'
+UNLOCATED = '未定位'
 MEASURE_LABELS = {'count': '数量', 'ratio': '占比', 'automatic': '自动结论率'}
 OUTSIDE = {'out_of_scope', 'not_applicable'}
 AUTOMATIC = {'issue', 'no_concern'}
@@ -49,12 +50,13 @@ def validate_query(query, fields, checks, members=(), *, selected_checks=(), sel
                         selected_statuses and entry['status'] not in selected_statuses or
                         not matches(entry, ledger_filters)):
                     continue
-                if rows and not linked_rows(entry, rows):
-                    raise ValueError('部分原始资料行和检查结果无法对应，请改选能对应的字段。')
+                if not linked_rows(entry, rows):
+                    raise ValueError('有些检查结果无法对应到原始资料的某一行，请改选能对应的字段。')
 
 
 def linked_rows(entry, rows):
-    identities = {entry.get('row'), *entry.get('links', ())} - {None}
+    identity = None if entry.get('links_only') else entry.get('row')
+    identities = {identity, *entry.get('links', ())} - {None}
     return [row for row in rows if row.get('scope') == 'member' or identities.intersection(row.get('identities', ()))]
 
 
@@ -96,7 +98,7 @@ def rows_for(member, origin, check_ids, statuses, *, object_unit):
     else:
         for entry in entries:
             for row in linked_rows(entry, rows) or [{}]:
-                yield entry, row.get('fields', {})
+                yield entry, row.get('fields')
     if object_unit and not entries:
         for row in rows or [{}]:
             yield {}, row.get('fields', {})
@@ -123,6 +125,9 @@ def metric(part, members, fields, checks):
     object_unit = query.unit == 'object'
     source_objects = origin and not uses_ledger(query, names, part.check_ids, part.statuses)
     split = any(group.split for group in query.group_by)
+    ledger_filters = [item for item in query.filters if not relation(item.field)]
+    has_source_filter = len(ledger_filters) != len(query.filters)
+    unlocated_filtered = set()
 
     for member in members:
         # Object statistics may count the same member in different source groups.
@@ -132,34 +137,45 @@ def metric(part, members, fields, checks):
             entries = member['entries'] or [{}]
             candidates = ((entry, row.get('fields', {})) for row in member['sources'].get(origin, []) or [{}] for entry in entries)
         for entry, source in candidates:
-            values = {**source, **entry}
+            unlocated = source is None
+            values = {**(source or {}), **entry}
+            # Without a proven row, there is no evidence for a source filter.
+            if unlocated and has_source_filter:
+                if matches(values, ledger_filters):
+                    unlocated_filtered.add((member['id'], entry['id']))
+                continue
             if not matches(values, query.filters):
                 continue
+            if unlocated:
+                values.update({name: UNLOCATED for name in names if relation(name)})
             axes = []
             for group in query.group_by:
                 value = value_text(values.get(group.field))
                 pieces = value.split(group.split) if group.split else [value]
                 axes.append(list(dict.fromkeys(value_text(piece) for piece in pieces)))
             for key in product(*axes):
-                groups[key].append(((member['id'], entry.get('id')), values, member['unknown']))
+                groups[key].append(((member['id'], entry.get('id')), values))
 
     if not query.group_by:
         groups.setdefault((), [])
     labels = {**LABELS, **part.labels}
     output = []
+    eligible_objects = set()
     for key, joined in groups.items():
-        eligible = lambda entry: matches(entry, query.denominator) if query.denominator else (
-            (object_unit and not entry.get('status')) or entry.get('status') not in OUTSIDE | {'not_checked', None})
+        eligible = [(pair, entry) for pair, entry in joined if entry.get('status')
+                    and (matches(entry, query.denominator) if query.denominator
+                         else entry['status'] not in OUTSIDE | {'not_checked'})]
         key_of = lambda pair: pair[0] if object_unit else pair
-        denominator = {key_of(pair) for pair, entry, _ in joined if eligible(entry)}
-        numerator = {key_of(pair) for pair, entry, _ in joined if eligible(entry) and matches(entry, query.numerator)}
-        entries = {pair: entry for pair, entry, _ in joined if entry.get('status')}.values()
+        denominator = {key_of(pair) for pair, _ in eligible}
+        numerator = {key_of(pair) for pair, entry in eligible if matches(entry, query.numerator)}
+        group_objects = {pair[0] for pair, _ in eligible}
+        eligible_objects.update(group_objects)
+        entries = {pair: entry for pair, entry in joined if entry.get('status')}.values()
         known = [entry for entry in entries if entry.get('status') not in OUTSIDE]
         auto = sum(entry.get('status') in AUTOMATIC for entry in known)
-        unknown = len({pair[0] for pair, _, flag in joined if flag})
-        count = len({key_of(pair) for pair, _, _ in joined})
+        count = len({key_of(pair) for pair, _ in joined})
         values = {'count': count, 'ratio': percentage(len(numerator), len(denominator)),
-                  'automatic': automatic_rate(known, unknown)}
+                  'automatic': automatic_rate(known)}
         orders = {'count': count, 'ratio': len(numerator) / len(denominator) if denominator else -1,
                   'automatic': auto / len(known) if known else -1}
         labels_key = [
@@ -168,7 +184,7 @@ def metric(part, members, fields, checks):
             for group, value in zip(query.group_by, key)
         ]
         output.append((key, labels_key + [values[measure] for measure in query.measures]
-                       + ([len({pair[0] for pair, _, _ in joined})] if split else []), orders))
+                       + ([len(group_objects)] if split else []), orders))
     output.sort(key=lambda row: row[0])
     if query.sort_by:
         output.sort(key=lambda row: row[2][query.sort_by], reverse=query.descending)
@@ -178,10 +194,15 @@ def metric(part, members, fields, checks):
     if split:
         columns.append('对象数（去重）')
     note = []
+    unknown = sum(bool(member['unknown']) for member in members)
+    if unknown:
+        note.append(f'另有 {unknown} 份应查范围待核对。')
+    if unlocated_filtered:
+        note.append(f'未定位 {len(unlocated_filtered)} 项，无法按原始资料筛选。')
     if 'ratio' in query.measures and not query.denominator:
         note.append('占比分母排除没检查、不适用和范围外。原状态见明细。')
     if split:
-        unique = len({pair[0] for group in groups.values() for pair, _, _ in group})
+        unique = len(eligible_objects)
         note.append(f'分组内按对象去重。所有分组合计 {unique} 个不同对象，同一对象可进入多个分组。')
     if query.limit and len(output) > query.limit:
         note.append(f'全部 {len(output)} 组，按所选顺序显示前 {query.limit} 组。占比按截取前的数据计算。')

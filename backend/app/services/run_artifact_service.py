@@ -95,6 +95,9 @@ def resolve_accessible_artifact_path(
         # summary/export routes. Parent ownership alone cannot bypass revoked
         # encounter/table/child-source access on a later artifact download.
         from app.services import workspace_material_binding as materials
+        from app.services.batch_report_service import require_blueprint_export_access
+
+        require_blueprint_export_access(conn, run_id, user_id=user_id, role=role)
 
         if marker.get('_batch_check'):
             from app.services.batch_check_service import batch_read_access

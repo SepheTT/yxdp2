@@ -44,6 +44,7 @@ class Summary:
     object_flags: list[tuple[str, ...]] | None = None
     labels: dict[str, str] | None = None
     members: list | None = None
+    member_details: dict[tuple[int, int], tuple[str, ...]] | None = None
 
     @property
     def snapshot_hash(self):
@@ -407,6 +408,7 @@ def _summarize(contract, entries, *, table_material=False, retain_members=False)
     labels = (contract.get('display') or {}).get('labels') if table_material else None
     check_ids = set(aspects)
     members = [] if retain_members else None
+    member_details = {} if retain_members else None
     for number, (item, saved, cid, child) in enumerate(entries, 1):
         obj = loads_json(item['frozen_input_json'], {}) or {}
         adopted = saved.get('result') or {}
@@ -458,7 +460,7 @@ def _summarize(contract, entries, *, table_material=False, retain_members=False)
             skill_rules = rule_marker in ('author_check_quote/v1', 'author_check_quote/v2')
             names = {key: index for index, key in enumerate(coverage['object_ids'], 1)}
             reference_notes = gap_notes((report.get('preparation_coverage') or {}).get('reference_lookups') or [])
-            for found in report['items']:
+            for position, found in enumerate(report['items']):
                 key = found['check_id']
                 aspect = aspects[key]
                 status = _item_status(found, layered)
@@ -475,9 +477,12 @@ def _summarize(contract, entries, *, table_material=False, retain_members=False)
                 section = status if status in details else REFERENCE_REVIEW[0] if notes else None
                 if section:
                     name = _readable(object_label(found['object_name'], names[found['object_id']]))
-                    details.setdefault(section, []).append(_detail(found, number, name, aspect[0], status,
+                    detail = _detail(found, number, name, aspect[0], status,
                         display_packet_refs=display_packet_refs, skill_rules=skill_rules,
-                        labels=(report.get('display') or {}).get('labels'), notes=notes))
+                        labels=(report.get('display') or {}).get('labels'), notes=notes)
+                    details.setdefault(section, []).append(detail)
+                    if member_details is not None:
+                        member_details[number - 1, position] = detail
                 if status == 'issue':
                     aspect[2] += 1
                     problem_aspects.add(key)
@@ -515,7 +520,7 @@ def _summarize(contract, entries, *, table_material=False, retain_members=False)
         if members is not None:
             members.append((item, obj, child, report, scope_unknown))
     return Summary(objects, list(aspects.values()), details, counts, whole_missing, child_versions,
-                   coverage_flags if use_material_facts else None, labels, members)
+                   coverage_flags if use_material_facts else None, labels, members, member_details)
 
 
 def _headline(summary):

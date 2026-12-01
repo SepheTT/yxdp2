@@ -1885,13 +1885,23 @@ def get_skill_run_progress(
 
 def export_skill_runs(conn, *, skill_id, date_from=None, date_to=None, user_id, role, department) -> bytes:
     """One skill's author-shaped results in a period: one sheet per version, one row per object."""
-    from app.services.skill_result_view_service import author_runs_workbook
+    from app.services.batch_report_service import require_blueprint_export_access
+    from app.services.skill_result_view_service import ResultViewError, author_runs_workbook
     where, params = _run_list_where(conn, user_id=user_id, role=role, department=department, skill_id=skill_id,
                                     date_from=date_from, date_to=date_to)
-    top = fetch_all(conn, "SELECT gr.run_id " + RUN_LIST_FROM + where + " ORDER BY gr.created_at", tuple(params))
-    ids = [r['run_id'] for r in top]
-    if not ids:
+    top = fetch_all(conn, """SELECT gr.run_id, gr.inputs_json, gr.skill_version_id, gr.skill_version_snapshot_json """
+                    + RUN_LIST_FROM + where + " ORDER BY gr.created_at", tuple(params))
+    if not top:
         raise SkillRunRouteError(404, 'no_runs_to_export')
+    ids = []
+    for row in top:
+        try:
+            require_blueprint_export_access(conn, row['run_id'], user_id=user_id, role=role, parent=row)
+        except ResultViewError:
+            continue
+        ids.append(row['run_id'])
+    if not ids:
+        raise SkillRunRouteError(403, 'access_denied')
     runs = fetch_all(conn, """SELECT gr.run_id, gr.parent_run_id, gr.created_at, gr.skill_version_id, gr.author_result_json,
         gr.output_object_json, gr.status, gr.options_json, gr.skill_version_snapshot_json, gr.cancel_requested_at,
         gr.warnings_json, gr.trace_json, gr.agent_trace_json, gr.input_files_json, gr.output_artifacts_json, gr.output_file_id,
@@ -1901,8 +1911,9 @@ def export_skill_runs(conn, *, skill_id, date_from=None, date_to=None, user_id, 
         WHERE (gr.run_id = ANY(%s) OR gr.parent_run_id = ANY(%s)) AND gr.author_result_json IS NOT NULL
         ORDER BY gr.created_at""", (ids, ids))
     runs, skipped = _batch_children_shown(conn, runs, user_id=user_id, role=role)
+    skipped += len(top) - len(ids)
     from app.services.workspace_material_binding import requires_result_readback
-    from app.services.skill_result_view_service import ResultViewError, run_view
+    from app.services.skill_result_view_service import run_view
 
     filtered = []
     for run in runs:

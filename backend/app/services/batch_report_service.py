@@ -295,6 +295,20 @@ def supports_formal_report(conn, row, profile):
     return _report_kind(_report_schema(conn, row, profile), profile) is not None
 
 
+def require_blueprint_export_access(conn, run_id, *, user_id, role, parent=None):
+    """Apply live batch/material access to compatibility exports of a blueprint batch."""
+    if conn is None:
+        return
+    from app.services.report_blueprint_batch import check_access
+
+    row = parent if parent is not None else fetch_one(conn, 'SELECT * FROM general_runs WHERE run_id=%s', (run_id,))
+    marker = loads_json((row or {}).get('inputs_json'), {}) or {}
+    profile = ('user_table_review/v1' if marker.get('_table_review') else
+               'encounter_batch_v1' if marker.get('_batch_check') else None)
+    if profile and _report_kind(_report_schema(conn, row, profile), profile) == 'blueprint':
+        check_access(conn, row, profile, user_id=user_id, role=role)
+
+
 def _terminal(row):
     marker = (loads_json(row.get('inputs_json'), {}) or {}).get('_batch_check')
     if marker:

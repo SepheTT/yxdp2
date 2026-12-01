@@ -1,6 +1,6 @@
 """Batch report projection and exports, backed by the adopted member snapshot."""
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from io import BytesIO
 
 from app.core.database import fetch_all, fetch_one, loads_json
@@ -45,16 +45,13 @@ def inputs_for(parent, profile):
 
 def check_access(conn, parent, profile, *, user_id, role):
     if profile == 'user_table_review/v1':
-        from app.services.table_review_service import read_access
-        from app.services.table_review_entry_service import file_path
+        from app.services.table_review_service import _require_original_table, read_access
         from fastapi import HTTPException
 
-        marker = inputs_for(parent, profile)
-        if file_id := (marker.get('inputs') or {}).get('file'):
-            try:
-                file_path(conn, file_id, user_id, role == 'admin')
-            except (HTTPException, ValueError, OSError, IndexError) as exc:
-                raise ResultViewError('access_denied', 403) from exc
+        try:
+            _require_original_table(conn, inputs_for(parent, profile), user_id=user_id, role=role)
+        except (HTTPException, IndexError) as exc:
+            raise ResultViewError('access_denied', 403) from exc
     else:
         from app.services.batch_check_service import batch_read_access as read_access
     allowed, error = read_access(conn, parent['run_id'], user_id)
@@ -69,7 +66,7 @@ def needed_sources(blueprint):
             columns = result.setdefault((part.source, part.row_type), {})
             columns.update((column.key, column.title) for column in part.columns)
         if isinstance(part, Count) and part.query:
-            for entry in [*part.query.group_by, *part.query.filters]:
+            for entry in [*part.query.group_by, *part.query.filters, *part.query.numerator, *part.query.denominator]:
                 if source := relation(entry.field):
                     key = entry.field.partition(':')[2]
                     result.setdefault(('table', None) if source == 'table' else ('structured', source), {})[key] = ''
@@ -152,17 +149,25 @@ def check_members(conn, summary, marker, contract, requested, *, user_id, role, 
                     if status == 'out_of_scope' and entry.get('conclusion_code') == 'not_applicable':
                         status = 'not_applicable'
                     target = objects_by_id.get(entry['object_id'], {})
-                    identities = {str(member.get('detail_id')) for member in target.get('members', [])
-                                  if member.get('detail_id')}
+                    cited_originals = [basis for basis in entry.get('basis', []) if basis.get('role') == 'object_original']
+                    links_only = False
                     if table:
-                        cited = {basis['source_ref'] for basis in entry.get('basis', [])
-                                 if basis.get('role') == 'object_original' and basis.get('source_ref')}
-                        identities.update(str(source['row_no']) for source in target.get('sources') or []
-                                          if source.get('unit_id') in cited and source.get('row_no') is not None)
-                    detail = ledger._detail(entry, index + 1, entry.get('object_name') or '',
-                                            checks.get(entry['check_id'], ''), status,
-                                            display_packet_refs=layered or bool(objects))
+                        cited = {basis['source_ref'] for basis in cited_originals if basis.get('source_ref')}
+                        identities = {str(source['row_no']) for source in target.get('sources') or []
+                                      if source.get('unit_id') in cited and source.get('row_no') is not None}
+                    else:
+                        target_rows = {str(member['detail_id']) for member in target.get('members', [])
+                                       if member.get('detail_id')}
+                        links_only = len(target_rows) > 1
+                        cited_rows = {str((basis.get('locator') or {}).get('detail_id')) for basis in cited_originals}
+                        identities = target_rows & cited_rows if len(target_rows) > 1 else target_rows
+                    detail = (summary.member_details or {}).get((index, pos))
+                    if detail is None:
+                        detail = ledger._detail(entry, index + 1, entry.get('object_name') or '',
+                                                checks.get(entry['check_id'], ''), status,
+                                                display_packet_refs=layered or bool(objects))
                     entries.append(dict(id=pos, check=entry['check_id'], status=status, row=entry['object_id'],
+                        links_only=links_only,
                         links=sorted(identities), reason=detail[4], conclusion=detail[3],
                         recommendation=detail[5], name=detail[1], basis=detail[6]))
                 unknown |= not coverage.get('object_ids') and not entries
@@ -202,6 +207,8 @@ def _verify_manifest(conn, parent, profile, marker, *, lock_children):
 
 
 def _other_snapshot(conn, parent, profile, marker, schema, requested, *, user_id, role, lock_children):
+    from app.services import report_blueprint_legacy_record as legacy_record
+    from app.services.check_items_contract import LABELS
     from app.services.skill_result_view_service import author_rows_xlsx, batch_rows, row_bucket
 
     items, revisions = _verify_manifest(conn, parent, profile, marker, lock_children=lock_children)
@@ -209,7 +216,18 @@ def _other_snapshot(conn, parent, profile, marker, schema, requested, *, user_id
     if len(rows) != len(items):
         raise ResultViewError('batch_report_ledger_invalid', 409)
     writing = bool(rows) and all(row.get('result_kind') == 'writing' for row in rows)
-    counts = Counter()
+    legacy = (profile == 'encounter_batch_v1' and not writing
+              and (schema.get('result_contract') or {}).get('kind') == 'patient_record_report')
+    ids = [row['child_run_id'] for row in rows if legacy and row.get('child_run_id') and not row.get('result_unverified')]
+    sql = """SELECT gr.run_id, gr.status, gr.output_object_json, gr.trace_json, gr.agent_trace_json, gr.output,
+                    gr.skill_version_id, v.parse_run_id
+             FROM general_runs gr JOIN encounter_run_bindings b ON b.run_id=gr.run_id
+             JOIN encounter_versions v ON v.version_id=b.version_id WHERE gr.run_id=ANY(%s)"""
+    children = {child['run_id']: child for child in fetch_all(
+        conn, sql + (' FOR SHARE OF gr' if lock_children else ''), (ids,))} if ids else {}
+    counts = Counter(not_finished=0)
+    records = Counter()
+    details = {}
     objects = []
     members = []
     fields = {}
@@ -218,25 +236,58 @@ def _other_snapshot(conn, parent, profile, marker, schema, requested, *, user_id
         completion = (row.get('result_completion') or {}).get('record_writing') or {}
         if writing and completion.get('partial_delivery'):
             status = 'partial'
-        counts[status] += 1
         label = f"第 {row['item_index'] + 1} 份"
         reasons = row.get('reasons') or []
+        display = row.get('display') or '未完成'
         if writing and row.get('summary'):
             reasons = [row['summary'], *reasons]
-        objects.append((label, row.get('display') or '未完成', '；'.join(reasons)))
         sources = {}
+        entries, unknown = [], not writing
+        if legacy:
+            child = children.get(row.get('child_run_id'))
+            projected = legacy_record.project(conn, item, child) if child and child['status'] == 'success' else None
+            if projected is not None:
+                entries, unknown, limits, incomplete = projected
+                reasons = [*reasons, *limits]
+                statuses = Counter(entry['status'] for entry in entries)
+                records.update(statuses)
+                if statuses['issue']:
+                    status, display = 'problem', '发现问题'
+                elif statuses['manual_required']:
+                    status, display = 'manual', '待核对'
+                elif statuses['not_checked'] or incomplete or status == 'not_finished':
+                    status, display = 'not_finished', '未完成'
+                elif unknown:
+                    status, display = 'manual', '待核对'
+                else:
+                    status, display = 'clear', '已完成且未见问题'
+                for entry in entries:
+                    if entry['status'] in ('issue', 'manual_required', 'not_checked'):
+                        details.setdefault(entry['status'], []).append(
+                            (label, entry['name'], legacy_record.LABEL, LABELS[entry['status']],
+                             entry['reason'], entry['recommendation'], entry['basis']))
+            else:
+                status, display = 'not_finished', '未完成'
+                reasons = [*reasons, '保存的检查结果或来源无法核对。']
         if profile == 'user_table_review/v1':
             titles, sources['table'] = _table_sources(conn, marker, loads_json(item['frozen_input_json'], {}) or {},
                 requested.get(('table', None), {}), user_id=user_id, role=role)
             fields.update(titles)
-        members.append(dict(id=row['item_index'], sources=sources, entries=[], unknown=not writing,
+        counts[status] += 1
+        objects.append((label, display, '；'.join(dict.fromkeys(reasons))))
+        members.append(dict(id=row['item_index'], sources=sources, entries=entries, unknown=unknown,
                             state=status))
     base_excel = author_rows_xlsx(schema.get('author_shape') or shape, rows) if schema.get('author_shape') or shape else None
-    summary = ledger.Summary(objects, [], {}, counts, counts['not_finished'], revisions)
-    return BatchSnapshot(summary, members, fields, {}, writing, base_excel)
+    aspects = [[legacy_record.LABEL, counts['problem'], records['issue'],
+                records['manual_required'], records['not_checked']]] if records else []
+    summary = ledger.Summary(objects, aspects, details, counts, counts['not_finished'], revisions)
+    checks = {legacy_record.CHECK: legacy_record.LABEL} if records else {}
+    return BatchSnapshot(summary, members, fields, checks, writing, base_excel)
 
 
 def read_snapshot(conn, parent, schema, profile, blueprint, *, user_id, role, lock_children=False):
+    from app.services.reference_lookup import reference_viewer
+
     check_access(conn, parent, profile, user_id=user_id, role=role)
     marker = inputs_for(parent, profile)
     requested = needed_sources(blueprint)
@@ -244,22 +295,35 @@ def read_snapshot(conn, parent, schema, profile, blueprint, *, user_id, role, lo
     if contract.get('schema_version') != 'check_items/v1':
         return _other_snapshot(conn, parent, profile, marker, schema, requested, user_id=user_id, role=role,
                                lock_children=lock_children)
-    summary = ledger.read_summary(conn, parent, contract, profile, user_id=user_id,
-                                  lock_children=lock_children, retain_members=True)
+    with reference_viewer(conn, user_id=user_id, is_admin=role == 'admin'):
+        summary = ledger.read_summary(conn, parent, contract, profile, user_id=user_id,
+                                      lock_children=lock_children, retain_members=True)
     members, fields, checks = check_members(conn, summary, marker, contract, requested, user_id=user_id, role=role,
                                            table=profile == 'user_table_review/v1')
     return BatchSnapshot(summary, members, fields, checks)
 
 
 def _delivery(snapshot):
-    counts = snapshot.summary.counts
+    counts = snapshot.summary.counts.copy()
+    counts['issue'] = max(counts['issue'], counts['problem'])
     total = len(snapshot.members)
     if snapshot.writing:
         return f'共 {total} 份，完成 {counts["clear"]} 份，部分完成 {counts["partial"]} 份，未完成 {counts["not_finished"]} 份。'
-    return ledger._headline(snapshot.summary) if snapshot.checks else (
-        f'共 {total} 份，发现问题 {counts["problem"]} 份，待核对 {counts["manual"]} 份，'
+    if 'not_finished' not in counts:
+        return ledger._headline(replace(snapshot.summary, counts=counts))
+    return (
+        f'共 {total} 份，发现问题 {counts["issue"]} 份，待核对 {counts["manual"]} 份，'
         f'未完成 {counts["not_finished"]} 份，已完成且未见问题 {counts["clear"]} 份。'
         '详见逐份结果。')
+
+
+def _overview(snapshot):
+    text = _delivery(snapshot)
+    if snapshot.writing:
+        return text
+    rate = automatic_rate([entry for member in snapshot.members for entry in member['entries']],
+                          sum(member['unknown'] for member in snapshot.members))
+    return text + f' 自动结论率 {rate}。'
 
 
 def _ledger_block(part, snapshot):
@@ -329,11 +393,7 @@ def render(blueprint, snapshot, *, analysis=None, limit=None, sample=None, previ
                     selected.append([f"第 {member['id'] + 1} 份", part.label])
             block.update(columns=['资料', '汇总结论'], rows=selected)
         elif part.kind == 'overview':
-            block['text'] = _delivery(snapshot)
-            if not snapshot.writing:
-                rate = automatic_rate([entry for member in snapshot.members for entry in member['entries']],
-                                      sum(member['unknown'] for member in snapshot.members))
-                block['text'] += f' 自动结论率 {rate}。'
+            block['text'] = _overview(snapshot)
         elif part.kind == 'aspects':
             block.update(columns=list(ledger.ASPECT_HEADERS), rows=snapshot.summary.aspects,
                          note=snapshot.summary.aspect_note())
@@ -359,6 +419,9 @@ def workbook(snapshot, view):
     from openpyxl import load_workbook
 
     book = load_workbook(BytesIO(snapshot.base_excel or ledger.workbook(snapshot.summary)))
+    overview = book.create_sheet('本次检查', 0) if snapshot.base_excel else book.worksheets[0]
+    book.active = overview
+    overview['A1'] = _overview(snapshot)
     full = book.create_sheet('完整检查台账')
     append_row(full, ['资料', '对象', '检查项', '状态', '结论', '理由', '建议', '出处'])
     from app.services.check_items_contract import LABELS
@@ -397,7 +460,8 @@ def delivery_scope(snapshot, *, analysis_failed=False):
 
 
 def snapshot_digest(blueprint, snapshot):
-    return _digest((blueprint_hash(blueprint), snapshot.digest))
+    # Cached previews and attachments from an older projection must be regenerated.
+    return _digest((2, blueprint_hash(blueprint), snapshot.digest))
 
 
 def word(conn, parent, profile, blueprint, view, *, template_version=None):

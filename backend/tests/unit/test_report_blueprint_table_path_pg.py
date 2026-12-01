@@ -223,6 +223,28 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
                                result['snapshot_hash']))
             self.assertEqual(output[0], output[1])
             model.assert_not_called()
+        parent_url = f'/api/v1/skill-runs/{parent["run_id"]}'
+        artifact_url = f'/api/v1/chat/artifacts/{parent["run_id"]}'
+        batch_exports = [parent_url + '/table-review/export', parent_url + '/result-view/export',
+                         parent_url + '/result-view/export?display_bucket=clear']
+        for endpoint in batch_exports:
+            with self.subTest(route=endpoint, revoked=False):
+                response = path.member.get(endpoint)
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(response.content.startswith(b'PK'))
+        with self.connection() as conn:
+            run_row = conn.execute('SELECT * FROM general_runs WHERE run_id=%s', (parent['run_id'],)).fetchone()
+        from app.services.workspace_material_binding import requires_result_readback
+        self.assertFalse(requires_result_readback(run_row))
+        artifact_exports = [artifact_url + '/' + artifact['path']
+                            for artifact in loads_json(run_row['output_artifacts_json'], [])
+                            if artifact['path'].startswith('exports/batch-')]
+        for endpoint in artifact_exports:
+            with self.subTest(route=endpoint, revoked=False):
+                self.assertEqual(path.member.get(endpoint).status_code, 200)
+        batch_exports.extend(artifact_exports)
+        self.assertTrue(any('/batch-blueprint-' in endpoint for endpoint in batch_exports))
+        self.assertTrue(any('/batch-' in endpoint and '/batch-blueprint-' not in endpoint for endpoint in batch_exports))
         for denied in (item_url, item_url + '/report-word'):
             self.assertIn(self.client(self.other).get(denied).status_code, (403, 404))
         newer_outline = deepcopy(edited)
@@ -279,5 +301,10 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
                 self.assertNotIn(saved_text, response.text)
         self.assertIn(path.member.get(item_url + '/report-word').status_code, (403, 404, 409))
         self.assertEqual(path.member.get(batch_url).status_code, 403)
-        for name in ('docx_path', 'xlsx_path'):
-            self.assertEqual(path.member.get(f'/api/v1/chat/artifacts/{parent["run_id"]}/{result[name]}').status_code, 403)
+        for endpoint in [*batch_exports, parent_url + '/batch-check/export',
+                         parent_url + '/table-review/export?format=docx']:
+            with self.subTest(route=endpoint, revoked='source'):
+                self.assertEqual(path.member.get(endpoint).status_code, 403)
+        # An author-shaped child could otherwise leave through the skill-wide export.
+        skill_export = f'/api/v1/skill-runs/export?skill_id={batch["skill_id"]}'
+        self.assertEqual(path.member.get(skill_export).status_code, 403)
