@@ -3601,14 +3601,24 @@ def match_workflow_v2_proof_runs(
     fixed_batch = fixed_child is not None
     managed_batch = exact and fixed_batch and 'workspace_step' in fixed_child
     from app.services.user_table_review import qualified_definition
-    required_report = None
-    required_grouping = None
-    if fixed_batch or qualified_definition(workflow_definition):
-        current_version = fetch_one(conn, 'SELECT output_schema_json,authoring_meta_json FROM skill_versions WHERE skill_version_id=%s', (version_id,))
-        required_report = (loads_json((current_version or {}).get('output_schema_json'), {}) or {}).get('batch_report')
+    required_blueprint = None
+    requires_review = False
+    required_execution = required_grouping = None
+    table_batch = qualified_definition(workflow_definition)
+    if fixed_batch or table_batch:
+        from app.schemas.report_blueprint import from_version
+        from app.services import workspace_material_binding as binding
         from app.services.fixed_batch_authoring import table_grouping, table_execution_settings
-        required_grouping = table_grouping(current_version or {})
-    required_execution = table_execution_settings(current_version or {}) if fixed_batch or qualified_definition(workflow_definition) else None
+
+        current_version = fetch_one(conn, 'SELECT output_schema_json,authoring_meta_json FROM skill_versions WHERE skill_version_id=%s',
+                                    (version_id,)) or {}
+        blueprint = from_version(current_version)
+        required_blueprint = blueprint.model_dump(mode='json') if blueprint else None
+        required_grouping = table_grouping(current_version)
+        required_execution = table_execution_settings(current_version)
+        material = binding.declaration(current_version) or {}
+        requires_review = (table_batch and material.get('kind') == 'table_batch'
+                           or required_blueprint is not None and not managed_batch)
     matched_runs: list[str] = []
     matched_details: list[dict[str, Any]] = []
     covered_write_nodes: set[str] = set()
@@ -3654,12 +3664,17 @@ def match_workflow_v2_proof_runs(
                           conn, run_id, workflow_definition, actor_id,
                           fixed_child=fixed_child if managed_batch else None)):
             continue
-        if required_execution is not None and (snapshot.get('batch_execution_settings') != required_execution
-                or snapshot.get('batch_grouping') != required_grouping or snapshot.get('batch_report') != required_report):
-            continue
-        if required_report is not None and (required_execution is None or (required_report.get('requirement') or '').strip()):
-            if snapshot.get('batch_report') != required_report or snapshot.get('batch_grouping') != required_grouping:
+        if fixed_batch or table_batch:
+            frozen_schema = snapshot.get('output_schema') or {}
+            if (frozen_schema.get('report_blueprint') != required_blueprint
+                    or snapshot.get('batch_grouping') != required_grouping):
                 continue
+            if required_execution is not None and any(
+                (snapshot.get('batch_execution_settings') or {}).get(key) != value
+                for key, value in required_execution.items()
+            ):
+                continue
+        if requires_review:
             from app.services.batch_report_service import report_matches
             actor = fetch_one(conn, 'SELECT role FROM users WHERE user_id=%s', (actor_id,)) or {}
             if not report_matches(conn, run_id, user_id=actor_id, role=actor.get('role', 'viewer'), lock=True):
@@ -3799,6 +3814,7 @@ def table_batch_follow_publish_source(
     single_version_id: str,
 ) -> dict[str, str] | None:
     """Recheck the exact, previously published table shell; no test flag is trusted."""
+    from app.schemas.report_blueprint import default_blueprint, from_version
     from app.services.user_table_review import qualified_definition, ITERATION_ID
     from app.services.fixed_batch_authoring import table_execution_settings, table_section_settings
 
@@ -3808,6 +3824,7 @@ def table_batch_follow_publish_source(
         WHERE skill_id=%s AND is_published=1''', (skill_id,))
     current_shell = fetch_one(conn, 'SELECT output_schema_json FROM skill_versions WHERE skill_version_id=%s', (version_id,))
     shell_settings = table_execution_settings(current_shell or {})
+    shell_blueprint = from_version(current_shell or {})
     if not published:
         # The first shell has no published baseline. It may follow only when it is exactly the shell the
         # platform writes around this one published single version; anything else still needs a trial.
@@ -3815,7 +3832,10 @@ def table_batch_follow_publish_source(
         if not source:
             return None
         single = fetch_one(conn, 'SELECT output_schema_json FROM skill_versions WHERE skill_version_id=%s', (single_version_id,))
-        return source if table_execution_settings(single or {}) == shell_settings else None
+        if table_execution_settings(single or {}) != shell_settings:
+            return None
+        single_outline = (from_version(single or {}) or default_blueprint()).batch
+        return source if shell_blueprint is None or shell_blueprint.batch == single_outline else None
     if published['skill_version_id'] == version_id:
         return None
     baseline = loads_json(published.get('compiled_dsl_json'), {})
@@ -3836,14 +3856,17 @@ def table_batch_follow_publish_source(
     if not single or not single['is_published']:
         return None
     prior_settings = table_execution_settings(published)
-    if (prior_settings != shell_settings or table_execution_settings(single) != shell_settings):
+    if prior_settings != shell_settings or table_execution_settings(single) != shell_settings:
         return None
-    if shell_settings is not None:
-        previous_single = fetch_one(conn, 'SELECT output_schema_json FROM skill_versions WHERE skill_version_id=%s',
-                                    (previous['config'].get('skill_version_id'),))
-        if (table_execution_settings(previous_single or {}) != prior_settings
-                or table_section_settings(previous_single or {}) != table_section_settings(single)):
-            return None
+    previous_single = fetch_one(conn, 'SELECT output_schema_json FROM skill_versions WHERE skill_version_id=%s',
+                                (previous['config'].get('skill_version_id'),)) or {}
+    if shell_settings is not None and (table_execution_settings(previous_single) != prior_settings
+            or table_section_settings(previous_single) != table_section_settings(single)):
+        return None
+    current_outline = (shell_blueprint or from_version(single) or default_blueprint()).batch
+    previous_outline = (from_version(published) or from_version(previous_single) or default_blueprint()).batch
+    if current_outline != previous_outline:
+        return None
     normalized = deepcopy(workflow_definition)
     judge(normalized)['config']['skill_version_id'] = previous['config'].get('skill_version_id')
     if compute_execution_definition_hash(normalized) != compute_execution_definition_hash(baseline):

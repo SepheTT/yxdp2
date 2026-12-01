@@ -32,6 +32,22 @@ def picked(rows, display=None, problem=None):
             (not problem or bool(((r.get('decision') or {}).get('checks') or {}).get(problem, {}).get('hit_count')))]
 
 
+def decision_report_blocks(projection):
+    conclusions = [[value['label'], value['count']] for value in projection['conclusions'].values()]
+    conclusions.extend([['待人工判断', projection['manual']], ['未完成', projection['unfinished']]])
+    checks = [[value['label'], value['records'], value['occurrences'], value['unknown_records']]
+              for value in projection['checks'].values()]
+    return [
+        dict(id='decision-summary', kind='overview', title='规则执行概况',
+             text=f"共 {projection['total']} 份，已完成 {projection['completed']} 份，"
+                  f"其中 {projection['manual']} 份待人工判断，未完成 {projection['unfinished']} 份。"),
+        dict(id='decision-conclusions', kind='delivery', title='结论分布', columns=['结论', '份数'], rows=conclusions),
+        dict(id='decision-checks', kind='aspects', title='规则命中情况',
+             columns=['质控问题', '涉及病历', '出现次数', '尚未核清病历'], rows=checks,
+             note='一份病历可能有多种问题，“涉及病历”相加会超过总数。出现次数仅计已确认的次数。'),
+    ]
+
+
 def decision_xlsx(rows, *, rules=None):
     from openpyxl import Workbook
     from app.services.batch_export_presentation import append_row, finish_workbook

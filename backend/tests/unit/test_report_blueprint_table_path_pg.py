@@ -70,7 +70,7 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
         requirements = dict(
             checks=[dict(check_id='category', label='类别核对', instruction=original, source_quote=original)],
             policy=dict(grouping='row', check_fields={'category': ['类别']}), labels=table.LABELS,
-            batch_report=dict(requirement=''), confirmed=True, original_grouping='row')
+            confirmed=True, original_grouping='row')
         path.act('save_requirements', requirements)
         self.assertEqual(path.draft['form']['assets'], [dict(file_id=sample, role='output_sample')])
         path.act('save_requirements', dict(requirements,
@@ -210,12 +210,14 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
                 patch.object(batch_reports, 'enqueue_report', AsyncMock()), \
                 patch.object(tasks, '_call_llm_with_tools', side_effect=AssertionError('确定性汇总调用模型')) as model:
             output = []
+            saved_paths = []
             for _ in range(2):
                 request = path.ok(path.member.post(batch_url))
                 self.assertEqual(request['report_kind'], 'blueprint')
                 batch_reports.run_report(parent['run_id'])
                 result = path.ok(path.member.get(batch_url))
                 self.assertEqual(result['status'], 'done', result)
+                saved_paths.append({result['docx_path'], result['xlsx_path']})
                 files = [path.member.get(f'/api/v1/chat/artifacts/{parent["run_id"]}/{result[name]}')
                          for name in ('docx_path', 'xlsx_path')]
                 self.assertEqual([file.status_code for file in files], [200, 200])
@@ -239,10 +241,17 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
         artifact_exports = [artifact_url + '/' + artifact['path']
                             for artifact in loads_json(run_row['output_artifacts_json'], [])
                             if artifact['path'].startswith('exports/batch-')]
+        current_exports = {artifact_url + '/' + filename for filename in saved_paths[-1]}
+        superseded = {artifact_url + '/' + filename for filename in saved_paths[0] - saved_paths[-1]}
         for endpoint in artifact_exports:
             with self.subTest(route=endpoint, revoked=False):
-                self.assertEqual(path.member.get(endpoint).status_code, 200)
-        batch_exports.extend(artifact_exports)
+                status = path.member.get(endpoint).status_code
+                if endpoint in superseded:
+                    self.assertEqual(status, 404)
+                else:
+                    self.assertEqual(status, 200)
+                    current_exports.add(endpoint)
+        batch_exports.extend(current_exports)
         self.assertTrue(any('/batch-blueprint-' in endpoint for endpoint in batch_exports))
         self.assertTrue(any('/batch-' in endpoint and '/batch-blueprint-' not in endpoint for endpoint in batch_exports))
         for denied in (item_url, item_url + '/report-word'):

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, model_serializer, model_validator
 
 from app.schemas.author_shape import _digest
 
@@ -125,8 +125,30 @@ class Count(CheckBlock):
     query: MetricQuery | None = None
 
 
+class CoverageNotes(BaseModel):
+    model_config = {'extra': 'forbid'}
+
+    search_terms: list[Name] = Field(min_length=1, max_length=20)
+    not_found: Name
+    missing_source: Name
+
+
 class BatchOverview(Block):
     kind: Literal['overview', 'aspects', 'delivery']
+    coverage_notes: CoverageNotes | None = None
+
+    @model_serializer(mode='wrap')
+    def omit_empty_notes(self, handler):
+        data = handler(self)
+        if self.coverage_notes is None:
+            data.pop('coverage_notes', None)
+        return data
+
+    @model_validator(mode='after')
+    def notes_require_delivery(self):
+        if self.coverage_notes and self.kind != 'delivery':
+            raise ValueError('覆盖说明只能添加在逐份结论中。')
+        return self
 
 
 class BatchVerdict(CheckBlock):

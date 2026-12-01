@@ -1282,9 +1282,11 @@ def available_wrapper(conn, *, skill_id, version_id, user_id, trial=False):
         definition = loads_json(candidate.get('compiled_dsl_json'), {})
         if entry.get('skill_id') and candidate['skill_id'] != entry['skill_id']:
             continue
-        # Named flows have their own exact-version entry and report requirements.
-        # A shortcut must never silently select one of them for the single skill.
-        if (loads_json(candidate.get('output_schema_json'), {}) or {}).get('batch_report') is not None:
+        # An authored flow has its own entry. Use its declaration, even if
+        # it has no report settings.
+        meta = loads_json(candidate.get('authoring_meta_json'), {}) or {}
+        source = meta.get('form_source') or {}
+        if not entry.get('skill_id') and (source.get('batch_form') or source.get('workspace_material')):
             continue
         frozen = fixed_batch_child(conn, definition)
         if (not frozen or (frozen['skill_id'], frozen['skill_version_id']) != (skill_id, version_id)

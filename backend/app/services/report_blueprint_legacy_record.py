@@ -52,7 +52,7 @@ def _missing_source(conn, item, child, coverage):
                 for i, page in enumerate(pages, 1)))
 
 
-def project(conn, item, child):
+def project(conn, item, child, *, coverage_notes=None):
     from app.services.batch_check_service import project_item
 
     report = loads_json(child.get('output_object_json'), None)
@@ -102,19 +102,22 @@ def project(conn, item, child):
     coverage = report.get('material_coverage') or {}
     searches = _whole_searches(child, item)
     reasons = []
-    if searches:
-        reasons.append('全文检索范围已核对。')
-        zero_hits = [step for step in searches if step.get('zero_hits') is True]
-        verified_notes = {f'在整份病历范围内，未检索到“{word}”的记录。'
-                          for step in zero_hits for word in step.get('keywords', [])}
-        notes = [note['text'] for note in report.get('summary_notes') or []
-                 if not note.get('unverified_fact_ids') and note.get('text') in verified_notes]
-        if zero_hits:
-            reasons.extend(notes or ['有已核全文检索未命中记录。'])
-    if _missing_source(conn, item, child, coverage):
-        notice = '缺少所需资料。已核范围内未找到，需人工核对。'
+    missing = _missing_source(conn, item, child, coverage)
+    if missing:
+        notice = coverage_notes.missing_source if coverage_notes else '缺少所需资料。已核范围内未找到，需人工核对。'
         reasons.append(notice)
         add('manual_required', reason=notice)
+    elif searches:
+        reasons.append('全文检索范围已核对。')
+        zero_words = {word for step in searches if step.get('zero_hits') is True for word in step.get('keywords', [])}
+        hit_words = {word for step in searches if step.get('zero_hits') is False for word in step.get('keywords', [])}
+        notes = {note['text'] for note in report.get('summary_notes') or [] if not note.get('unverified_fact_ids')}
+        verified_notes = {word: f'在整份病历范围内，未检索到“{word}”的记录。' for word in zero_words - hit_words}
+        verified = {word for word, note in verified_notes.items() if note in notes}
+        if coverage_notes and set(coverage_notes.search_terms) <= verified:
+            reasons.append(coverage_notes.not_found)
+        else:
+            reasons.extend(verified_notes[word] for word in sorted(verified))
     expected = coverage.get('expected_count')
     unknown = (coverage.get('question_scoped') is not False or coverage.get('expected_complete') is not True
                or type(expected) is not int or expected <= 0)

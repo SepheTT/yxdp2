@@ -383,15 +383,16 @@ def read_summary(conn, parent, contract, profile, *, user_id, lock_children=Fals
 
 
 def table_summary(conn, run_id, *, user_id, item_indices=None):
-    from app.services.batch_report_service import _parent, _report_kind
+    from app.services.batch_report_service import _parent
     from app.services.patient_record_run_context import load_user
 
     actor = load_user(conn, user_id)
     parent, schema, profile = _parent(conn, run_id, user_id=user_id, role=actor.role)
-    if profile != 'user_table_review/v1' or _report_kind(
-            {key: value for key, value in schema.items() if key != 'report_blueprint'}, profile) != 'check_items':
+    contract = schema.get('result_contract') or {}
+    if (profile != 'user_table_review/v1' or contract.get('schema_version') != 'check_items/v1'
+            or contract.get('kind') != 'table_review_report'):
         raise ResultViewError('batch_report_ledger_invalid', 409)
-    return read_summary(conn, parent, schema['result_contract'], profile, user_id=user_id, item_indices=item_indices)
+    return read_summary(conn, parent, contract, profile, user_id=user_id, item_indices=item_indices)
 
 
 def _summarize(contract, entries, *, table_material=False, retain_members=False):
@@ -568,19 +569,12 @@ def workbook(summary):
     return finish_workbook(book)
 
 
-def document(summary, *, sections=(), notice=None):
+def document(summary):
     from docx import Document
 
     doc = Document()
     doc.add_heading('批量检查汇总报告', 0)
     doc.add_paragraph(_headline(summary))
-    if notice:
-        doc.add_paragraph(notice)
-    for title, indices in sections:
-        doc.add_heading(title, 1)
-        for index in indices:
-            name, problem_objects, issues, manual, unfinished = summary.aspects[index - 1]
-            doc.add_paragraph(f'{name}。有问题 {problem_objects} 份，问题 {issues} 项，需人工 {manual} 项，未完成 {unfinished} 项。')
     doc.add_heading('按方面汇总', 1)
     table = doc.add_table(rows=1, cols=len(ASPECT_HEADERS))
     table.style = 'Table Grid'

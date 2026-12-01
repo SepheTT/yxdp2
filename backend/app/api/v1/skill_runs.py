@@ -438,13 +438,12 @@ def export_result_view_endpoint(run_id: str, display: Optional[str] = None, prob
 
 
 @router.get("/{run_id}/batch-report")
-def get_batch_report_endpoint(run_id: str, include_details: bool = False, conn=Depends(get_db),
+def get_batch_report_endpoint(run_id: str, conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer"))):
     from app.services.batch_report_service import get_report
     from app.services.skill_result_view_service import ResultViewError
     try:
-        value = get_report(conn, run_id, user_id=current_user.user_id, role=current_user.role,
-                           include_details=include_details)
+        value = get_report(conn, run_id, user_id=current_user.user_id, role=current_user.role)
     except ResultViewError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.code) from exc
     return JSONResponse(ok(value), headers={'Cache-Control': 'private, no-store'})

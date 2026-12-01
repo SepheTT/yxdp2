@@ -9,7 +9,6 @@ import json
 import os
 import tempfile
 import unittest
-from contextlib import contextmanager
 from pathlib import Path
 from threading import Event, Lock, local
 from time import monotonic
@@ -34,7 +33,7 @@ from app.services.general_workflow_v2_service import prepare_workflow_v2_run
 from app.services.llm_registry_service import create_model, create_provider
 from app.services.table_review_entry_service import preview
 from tests.support.pg_temp_schema import clear_runtime_caches, set_up_temp_pg_schema
-from tests.unit.test_batch_report_service import SHAPE, docx_bytes
+from tests.unit.test_batch_report_service import SHAPE
 
 
 class PublishedTableQuotaTests(unittest.TestCase):
@@ -264,20 +263,6 @@ class PublishedTableQuotaTests(unittest.TestCase):
             chunk = {'choices': [{'delta': message, 'finish_reason': finish}]}
             return httpx.Response(200, content=f'data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n'.encode())
 
-        @contextmanager
-        def sandbox(**kwargs):
-            session = Mock()
-            session.execute_command.return_value = (0, '', '')
-
-            def collect(directory):
-                output = Path(directory)
-                output.mkdir(exist_ok=True)
-                (output / 'report.docx').write_bytes(docx_bytes())
-                return [{'path': 'report.docx'}]
-
-            session.collect_output_artifacts.side_effect = collect
-            yield session
-
         with patch.object(tasks.httpx, 'Client', side_effect=lambda **kw: real_client(
                 transport=httpx.MockTransport(handle), **kw)), \
              patch.object(quota, 'COOLDOWN_SECONDS', 30), \
@@ -286,8 +271,7 @@ class PublishedTableQuotaTests(unittest.TestCase):
              patch.object(quota.QuotaCircuit, 'admit', new=observe_probe), \
              patch.object(quota.random, 'uniform', new=stagger), \
              patch.object(tasks, 'run_skill_sync', side_effect=observe_child), \
-             patch.object(tool_runtime, 'run_tool_runtime_agent', side_effect=observe_runtime), \
-             patch('app.services.sandbox_backend_adapter.create_sandbox_session', side_effect=sandbox):
+             patch.object(tool_runtime, 'run_tool_runtime_agent', side_effect=observe_runtime):
             worker(self.run_id, payload, version)
             self.assertFalse(any(entry.get('advisory_locks') for entry in observations), observations)
             with get_conn() as conn:
@@ -307,20 +291,18 @@ class PublishedTableQuotaTests(unittest.TestCase):
             asyncio.run(reports.run_batch_report_job({}, self.run_id))
 
         with get_conn() as conn:
-            report = conn.execute('SELECT status,docx_path FROM batch_reports WHERE parent_run_id=%s',
+            report = conn.execute('SELECT status,docx_path,xlsx_path,model_name FROM batch_reports WHERE parent_run_id=%s',
                                   (self.run_id,)).fetchone()
             audit = conn.execute('''SELECT task_name,source_kind,source_id,status_code,error_kind,
                 generation_params_json ? 'budget_attempt_id' AS has_budget_attempt
                 FROM llm_call_audit WHERE provider_id=%s ORDER BY created_at''', (self.provider_id,)).fetchall()
         report_calls = [entry for entry in observations if entry['phase'] == 'report']
-        self.assertEqual(len(report_calls), 1, (report_calls, audit))
-        self.assertFalse(report_calls[0]['open_transaction'], report_calls)
-        self.assertGreater(report_calls[0]['budget'], 0, report_calls)
-        self.assertEqual(report_calls[0]['open_reason'], b'insufficient_quota')
-        self.assertTrue(report_calls[0]['waited'], report_calls)
+        self.assertEqual(report_calls, [])
         self.assertEqual(report['status'], 'done', report)
-        self.assertTrue(report['docx_path'])
-        self.assertTrue(any(row['task_name'] == 'generate_report' and row['status_code'] == 200 for row in audit), audit)
+        self.assertTrue(report['docx_path'].startswith('exports/batch-blueprint-'))
+        self.assertTrue(report['xlsx_path'].startswith('exports/batch-blueprint-'))
+        self.assertIsNone(report['model_name'])
+        self.assertFalse(any(row['task_name'] == 'generate_report' for row in audit), audit)
         return parent, items, observations, audit
 
     def test_healthy_children_and_automatic_report_waiting(self):

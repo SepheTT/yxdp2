@@ -120,14 +120,19 @@ class FormCompilePGTests(unittest.TestCase):
                 create_request_id=str(uuid4()), user_id=self.user, is_admin=True)
         self.assertEqual(reopened['form']['focus_scope_label'], '医保疑点')
 
-    def test_batch_report_create_publish_reopen_roundtrip(self):
+    def test_retired_report_requirement_is_archivable_but_not_compiled(self):
         draft = self.create('table', batch_report={'requirement': '按科室和结论统计'})
         prepared = self.prepare(draft)
         result = self.generate(draft, prepared)
         row = self.row(result)
         expected = {'requirement': '按科室和结论统计'}
-        self.assertEqual(json.loads(row['output_schema_json'])['batch_report'], expected)
+        schema = json.loads(row['output_schema_json'])
+        self.assertNotIn('batch_report', schema)
         with self.connection() as conn:
+            # Simulate a published version created before this field was retired.
+            schema['batch_report'] = expected
+            conn.execute('UPDATE skill_versions SET output_schema_json=%s WHERE skill_version_id=%s',
+                         (json.dumps(schema), result['version_id']))
             from app.services.skill_service import publish_version
             publish_version(conn, result['skill_id'], result['version_id'], None, user_id=self.user, is_admin=True)
             reopened = forms.reopen_version_form(conn, skill_id=result['skill_id'], version_id=result['version_id'],

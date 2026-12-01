@@ -5,10 +5,9 @@ from io import BytesIO
 import re
 import unittest
 
-from docx import Document
 from openpyxl import load_workbook
 from app.services import skill_result_view_service as views
-from app.services.batch_report_service import append_host_accounting
+from tests.unit.test_nl_batch_report import projected_word
 
 
 class RunningBucketTests(unittest.TestCase):
@@ -37,10 +36,8 @@ class RunningBucketTests(unittest.TestCase):
                     self.assertEqual(item, before)
                     sheet = load_workbook(BytesIO(views.author_rows_xlsx(shape, [row]))).active
                     self.assertNotIn('运行中', str(list(sheet.values)))
-                    raw = BytesIO(); Document().save(raw)
-                    doc = Document(BytesIO(append_host_accounting(raw.getvalue(), [row])))
-                    text = '\n'.join(p.text for p in doc.paragraphs)
-                    self.assertIn('未完成 1 个', text)
+                    text = projected_word([row])
+                    self.assertIn('未完成 1 份', text)
                     self.assertNotIn('运行中', text)
 
     def test_finished_incomplete_stays_unfinished(self):
@@ -57,10 +54,9 @@ class RunningBucketTests(unittest.TestCase):
 
     def test_active_export_preserves_running_without_claiming_unfinished(self):
         row = views.project_batch_row(dict(label='合成对象', state='running', display='运行中', view=None))
-        raw = BytesIO(); Document().save(raw)
-        text = '\n'.join(p.text for p in Document(BytesIO(append_host_accounting(raw.getvalue(), [row]))).paragraphs)
-        self.assertIn('运行中 1 个', text)
-        self.assertIn('未完成 0 个', text)
+        text = projected_word([row])
+        self.assertIn('运行中 1 份', text)
+        self.assertIn('未完成 0 份', text)
 
 
 class PlainLanguageTests(unittest.TestCase):

@@ -122,7 +122,7 @@ def pin_status(conn, pins, *, root_id, user_id, accepts, extra=None):
 
 def table_batch_eligible(row):
     """The table batch shell can run and summarise this child (same owners as runtime and report)."""
-    from app.services.batch_report_service import _report_kind
+    from app.services.batch_report_service import supports_formal_report
     from app.services.decision_rules_lifecycle import declaration
 
     if declaration(row) is not None:
@@ -133,5 +133,4 @@ def table_batch_eligible(row):
         definition_for(dict(row), 'table')
     except (ValueError, KeyError, TypeError):
         return False
-    schema = loads_json(row.get('output_schema_json'), {}) or {}
-    return _report_kind({**schema, 'batch_report': {'requirement': '汇总'}}, 'user_table_review/v1') is not None
+    return supports_formal_report('user_table_review/v1')

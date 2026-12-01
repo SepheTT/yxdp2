@@ -713,10 +713,11 @@ test("表格检查引用了已替换的行组规则时可按提示收窄并重�
     workspace: {...base().workspace, adapter_key: "table-checking", materials: {}, adapter_view: {
       file_ids: [], output_sample_count: 0, requirements_confirmed: false,
       settings: {checks: [{check_id: "quantity", label: "数量", instruction: originalText, source_quote: originalText,
-        supplemental_source_quotes: [replaced]}], batch_report: {requirement: ""},
+        supplemental_source_quotes: [replaced]}],
         policy: {grouping: "group", group_key_field: "编号", group_continuation: "previous", check_fields: {quantity: ["数量"]}}},
     }}};
   render(<NewAuthoringWorkspace initial={saved} />);
+  assert.equal(screen.queryByText('整表 Word 报告要求'), null);
   fireEvent.change(screen.getByLabelText(/原要求说一次查哪几行/), {target: {value: "row"}});
   fireEvent.click(screen.getByLabelText("按本次选择，替换原要求中的行组规则"));
   fireEvent.change(screen.getByLabelText("粘贴要替换的完整原句"), {target: {value: replaced}});

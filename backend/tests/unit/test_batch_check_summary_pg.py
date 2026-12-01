@@ -201,19 +201,18 @@ class BatchSummaryPG(unittest.TestCase):
             self.assertEqual(live['version_revision'], item['identity']['version_revision'])
             self.assertTrue(batch.item_record_readable(conn, rows[1], actor, self.owner))
         with self.client() as client, patch('app.services.skill_run_router_service._ensure_general_engine_enabled'):
-            for path in ('', '/batch-check', '/result-view/items', '/result-view/export', '/batch-check/export'):
+            for path in ('', '/batch-check', '/result-view/items'):
                 response = client.get(base + path)
                 self.assertEqual(response.status_code, 200, (path, response.text[:500]))
-                exported = path.endswith('/export')
-                if exported:
-                    book = load_workbook(BytesIO(response.content))
-                    rendered = str([list(sheet.values) for sheet in book])
-                else:
-                    rendered = response.text
+                rendered = response.text
                 self.assertIn(labels[0], rendered, path)
                 self.assertNotIn(labels[1], rendered, path)
                 self.assertNotIn(rows[1]['child_run_id'], rendered, path)
                 self.assertIn('病历不可查看', rendered, path)
+            for path in ('/result-view/export', '/batch-check/export'):
+                response = client.get(base + path)
+                self.assertEqual(response.status_code, 403, path)
+                self.assertNotIn(labels[1], response.text)
 
     def test_saved_record_excel_requires_original_atomic_reuse_receipt(self):
         from app.services.skill_reference_scope_service import digest
@@ -445,10 +444,10 @@ class BatchSummaryPG(unittest.TestCase):
             self.assertIsNone(check_object_read_access(conn, table_name='general_runs', id_column='run_id',
                 id_value=self.parent, user_id=self.owner, role='member', owner_column='user_id'))
         with self.client() as client, patch('app.services.skill_run_router_service._ensure_general_engine_enabled'):
-            for path in [f'/skill-runs/{self.parent}', f'/skill-runs/{self.parent}/batch-check',
-                         f'/skill-runs/{self.parent}/batch-check/export']:
+            for path in [f'/skill-runs/{self.parent}', f'/skill-runs/{self.parent}/batch-check']:
                 response = client.get('/api/v1' + path)
                 self.assertEqual(response.status_code, 200, path)
+            self.assertEqual(client.get(f'/api/v1/skill-runs/{self.parent}/batch-check/export').status_code, 403)
             body = client.get(f'/api/v1/skill-runs/{self.parent}/batch-check').json()['data']
             self.assertEqual(body['items'][1]['error_code'], 'workflow_batch_record_unavailable')
             self.assertEqual(sum('blocked detail' in json.dumps(i) for i in body['items']), 2)

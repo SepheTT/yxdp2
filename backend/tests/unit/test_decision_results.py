@@ -13,7 +13,7 @@ from app.services import batch_check_service as batch, general_task_service as t
 from app.services import skill_result_view_service as views
 from app.services.decision_result_presentation import decision_xlsx
 from app.services.decision_review_service import mark_review
-from app.services.batch_report_service import generate_decision_document
+from app.services.batch_report_service import assemble_decision_document
 
 
 class DecisionPresentationPG(TestCase):
@@ -124,17 +124,17 @@ class DecisionPresentationPG(TestCase):
         self.assertEqual(sheet.cell(2,header.index('结论')+1).value,'待人工判断')
         self.assertTrue(sheet.cell(2,header.index('待人工原因')+1).value)
 
-    def test_word_tables_are_host_owned_even_if_explanation_has_fake_numbers(self):
+    def test_word_tables_keep_rule_totals_with_zero_model_calls(self):
         with self.connection() as conn:
-            p=batch.summary(conn,self.parent,user_id=self.owner)['decision_projection']
-        with patch.object(tasks,'_call_llm_with_tools',return_value=dict(content='解释文字：模型误写 999 份',model_name='fake')) as fake:
-            data,name=generate_decision_document(self.parent,p,'解释原因')
-        self.assertEqual(name,'fake');self.assertEqual(fake.call_args.args[1],[])
-        self.assertIn('"total": 3',fake.call_args.args[0][1]['content'])
-        doc=Document(BytesIO(data)); table=[[c.text for c in row.cells] for row in doc.tables[0].rows]
-        self.assertEqual(table[0],['结论','份数']);self.assertIn(['待人工判断','1'],table);self.assertIn(['未完成','1'],table)
-        self.assertNotIn('999',str([[c.text for c in r.cells] for t in doc.tables for r in t.rows]))
-        self.assertIn('999', '\n'.join(p.text for p in doc.paragraphs))
+            projection = batch.summary(conn, self.parent, user_id=self.owner)['decision_projection']
+        with patch.object(tasks, '_call_llm_with_tools') as model:
+            data = assemble_decision_document(projection)
+            model.assert_not_called()
+        doc = Document(BytesIO(data))
+        table = [[c.text for c in row.cells] for row in doc.tables[0].rows]
+        self.assertEqual(table[0], ['结论', '份数'])
+        self.assertIn(['待人工判断', '1'], table)
+        self.assertIn(['未完成', '1'], table)
 
     def test_api_filter_export_and_open_complete_permissions(self):
         from app.api.v1.skill_runs import router

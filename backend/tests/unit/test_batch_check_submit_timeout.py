@@ -460,7 +460,7 @@ class BatchSubmitAdmissionPG(unittest.TestCase):
         with self.connection() as conn:
             row = conn.execute('SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,)).fetchone()
             self.assertEqual(json.loads(row['inputs_json'])['_batch_submission']['client_request_id'], key)
-            self.assertFalse(reports._terminal(dict(status='cancelled', inputs_json=row['inputs_json'])))
+            self.assertFalse(reports._report_terminal(dict(status='cancelled', inputs_json=row['inputs_json'])))
 
     def test_same_key_is_scoped_to_actor_and_replay_does_not_prepare(self):
         key = str(uuid.uuid4())

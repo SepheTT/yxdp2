@@ -4481,7 +4481,7 @@ export type RequirementReview = { status: "done" | "failed"; reason?: string; el
   job?: { what: string; object: string }; split?: { needed: boolean; parts: string[] };
   written?: Record<string, ReviewWritten>; issues?: ReviewIssue[]; questions?: ReviewQuestion[]; documents?: ReviewDocument[] };
 export type ShapeProposal = { status: "done" | "failed"; reason?: string; elapsed_s: number; revision: number;
-  batch_report_requirement?: string; shape?: AuthorShapeValue; suggestions?: string[]; notes?: string[];
+  shape?: AuthorShapeValue; suggestions?: string[]; notes?: string[];
   /** One example value per item key, for the preview only. */
   examples?: Record<string, string>; assist?: AuthoringAssist };
 export type AuthoringFormSectionKey = "purpose" | "input" | "checks" | "steps" | "output" | "basis" | "notes";
@@ -12279,14 +12279,10 @@ export function listPendingEncounterTrials(): Promise<{ items: PendingEncounterT
 }
 
 export type BatchReport = {
-  report_kind?: 'check_items' | 'author' | 'decision' | 'blueprint';
   word_truncated?: boolean;
   confirmed?: boolean;
   can_confirm?: boolean;
   delivery_scope?: {check: string; summary: string; verification: string} | null;
-  delivery_facts?: {check: 'complete' | 'incomplete' | 'unknown'; summary: 'complete' | 'incomplete' | 'unknown'; verification: 'needs_review' | 'unknown' | 'verified'};
-  delivery_details?: {label: string; item_index: number; child_run_id?: string | null; check?: string; verification?: string}[];
-  runtime_limits?: import('./runtime-limit-visibility').RuntimeLimitVisibility;
   parent_run_id: string;
   status: 'waiting' | 'pending' | 'running' | 'done' | 'failed' | 'not_supported';
   reason?: string | null; failure_code?: string | null;
@@ -12295,8 +12291,8 @@ export type BatchReport = {
   model_name?: string | null; duration_ms?: number | null;
   can_generate: boolean;
 };
-export function getBatchReport(runId: string, includeDetails = false): Promise<BatchReport> {
-  return requestJson(`/skill-runs/${encodeURIComponent(runId)}/batch-report${includeDetails ? '?include_details=true' : ''}`, { cache: 'no-store' });
+export function getBatchReport(runId: string): Promise<BatchReport> {
+  return requestJson(`/skill-runs/${encodeURIComponent(runId)}/batch-report`, { cache: 'no-store' });
 }
 export function regenerateBatchReport(runId: string): Promise<BatchReport> {
   return requestJson(`/skill-runs/${encodeURIComponent(runId)}/batch-report`, { method: 'POST' });

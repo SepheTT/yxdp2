@@ -11,30 +11,30 @@ let notPrepared = false;
 let confirmations = 0;
 let requested = 0; let downloads: any[] = []; let details = 0;
 let tick: (() => void) | undefined;
-const reportReads: boolean[] = [];
-let readDetails: (() => Promise<any>) | undefined;
+let reportReads = 0;
+let accessDenied = false;
 window.setInterval = ((cb: () => void) => { tick = cb; return 1; }) as any;
 window.clearInterval = () => { tick = undefined; };
 const apiId = require.resolve("@/lib/api");
 require.cache[apiId] = { id: apiId, filename: apiId, loaded: true, exports: {
-  getBatchReport: async (_runId: string, includeDetails = false) => {
-    reportReads.push(includeDetails);
+  getBatchReport: async () => {
+    reportReads++;
+    if (accessDenied) throw new Error('denied');
     if (notPrepared) throw {error_code:'batch_report_not_batch'};
-    return { parent_run_id: 'r', ...(includeDetails && readDetails ? await readDetails() : state) };
+    return { parent_run_id: 'r', ...state };
   },
   regenerateBatchReport: async () => { requested++; return { parent_run_id: 'r', status: 'pending', can_generate: true }; },
   downloadChatArtifact: async (...args: any[]) => { downloads.push(args); },
-  downloadResultView: async (runId: string) => { downloads.push([runId, 'live']); return new Blob(); },
   confirmBatchReport: async () => { confirmations++; return { parent_run_id: 'r', ...state, confirmed: true }; },
 } } as any;
 const { BatchReportCard } = require('./BatchReportCard');
 const { render, cleanup, screen, fireEvent, waitFor } = require('@testing-library/react');
 afterEach(() => {
   cleanup(); requested = 0; downloads = []; details = 0; tick = undefined; notPrepared=false; confirmations=0;
-  reportReads.length = 0; readDetails = undefined;
+  reportReads = 0; accessDenied = false;
 });
-test('a saved check-items batch offers first generation as a normal status', async () => {
-  state = { report_kind: 'check_items', status: 'failed', failure_code: 'not_requested', can_generate: true };
+test('a saved batch without an authored outline offers first generation', async () => {
+  state = { report_kind: 'blueprint', status: 'failed', failure_code: 'not_requested', can_generate: true };
   render(<BatchReportCard runId="r" runStatus="success" />);
   await screen.findByText('尚未生成汇总报告');
   assert.equal(screen.queryByRole('alert'), null);
@@ -42,22 +42,20 @@ test('a saved check-items batch offers first generation as a normal status', asy
   fireEvent.click(screen.getByRole('button', { name: '生成汇总报告', exact: true }));
   await waitFor(() => assert.equal(requested, 1));
 });
-test('check-items offers the report snapshot only when Word is shortened', async () => {
-  state = { report_kind: 'check_items', status: 'done', can_generate: true, can_confirm: true, docx_path: 'exports/batch-a.docx',
-    xlsx_path: 'exports/batch-b.xlsx' };
+test('the report Excel comes from the same saved snapshot as the Word', async () => {
+  state = { report_kind: 'blueprint', status: 'done', can_generate: true, can_confirm: true,
+    docx_path: 'exports/batch-a.docx', xlsx_path: 'exports/batch-b.xlsx' };
   const view = render(<BatchReportCard runId="r" runStatus="success" onDownloadDetails={async () => { details++; }} />);
-  await screen.findByRole('button', { name: '下载汇总 Word' });
-  assert.equal(screen.queryByText(/人工修改结果后/), null);
-  assert.equal(screen.queryByRole('button', { name: '下载汇总明细 Excel' }), null);
-  fireEvent.click(screen.getByRole('button', { name: '导出全部明细 Excel' }));
-  await waitFor(() => assert.equal(details, 1));
-  state = { ...state, word_truncated: true };
-  view.rerender(<BatchReportCard runId="r" runStatus="cancelled" onDownloadDetails={async () => { details++; }} />);
-  fireEvent.click(await screen.findByRole('button', { name: '下载汇总明细 Excel' }));
+  fireEvent.click(await screen.findByRole('button', { name: '导出全部明细 Excel' }));
   await waitFor(() => assert.deepEqual(downloads.map(d => d[1]), ['exports/batch-b.xlsx']));
+  assert.equal(details, 0);
+  assert.equal(screen.queryByText(/Word 只列出部分条目/), null);
+  state = { ...state, word_truncated: true };
+  view.rerender(<BatchReportCard runId="r" runStatus="cancelled" />);
+  await screen.findByText(/Word 只列出部分条目/);
 });
 test('a check-items authoring trial can confirm the downloaded summary', async () => {
-  state = { report_kind: 'check_items', status: 'done', can_generate: true, can_confirm: true, docx_path: 'exports/batch-a.docx',
+  state = { report_kind: 'blueprint', status: 'done', can_generate: true, can_confirm: true, docx_path: 'exports/batch-a.docx',
     xlsx_path: 'exports/batch-b.xlsx' };
   let refreshed = 0;
   render(<BatchReportCard runId="trial" onConfirmed={() => { refreshed++; }} />);
@@ -67,21 +65,20 @@ test('a check-items authoring trial can confirm the downloaded summary', async (
   assert.equal(confirmations, 1);
   assert.equal(refreshed, 1);
 });
-for (const [buttonName, extension] of [['下载汇总 Word', 'docx'], ['下载汇总明细 Excel', 'xlsx']]) {
+for (const [buttonName, extension] of [['下载汇总 Word', 'docx'], ['导出全部明细 Excel', 'xlsx']]) {
   test(`report GET hides stale links before ${extension} download and restores regenerated links`, async () => {
-    const completed = { report_kind: 'check_items', status: 'done', can_generate: true,
+    const completed = { report_kind: 'blueprint', status: 'done', can_generate: true,
       docx_path: 'exports/batch-a.docx', xlsx_path: 'exports/batch-a.xlsx', word_truncated: true };
     state = completed;
     render(<BatchReportCard runId="r" runStatus="success" />);
     const download = await screen.findByRole('button', { name: buttonName });
-    state = { report_kind: 'check_items', status: 'failed', can_generate: true, failure_code: 'batch_report_stale',
+    state = { report_kind: 'blueprint', status: 'failed', can_generate: true, failure_code: 'batch_report_stale',
       reason: '批量结果有更新，请重新生成汇总报告', docx_path: null, xlsx_path: null };
     fireEvent.click(download);
     await screen.findByText('批量结果有更新，请重新生成汇总报告');
     assert.deepEqual(downloads, []);
     assert.equal(screen.queryByRole('button', { name: '下载汇总 Word' }), null);
-    assert.equal(screen.queryByRole('button', { name: '下载汇总明细 Excel' }), null);
-    assert.ok(screen.getByRole('button', { name: '导出全部明细 Excel' }));
+    assert.equal(screen.queryByRole('button', { name: '导出全部明细 Excel' }), null);
     fireEvent.click(screen.getByRole('button', { name: '重新生成汇总报告' }));
     await screen.findByText('生成中，完成后可下载。');
     assert.equal(requested, 1);
@@ -101,12 +98,12 @@ test('a newly launched batch waits for preparation instead of showing a report e
   await React.act(async()=>{tick?.();});
   await screen.findByText('批量跑完后自动生成。');
 });
-test('completed summary keeps its Word snapshot and uses the live reader Excel', async () => {
+test('older Word-only summary keeps its Word snapshot and live Excel fallback', async () => {
   state = { status: 'pending', can_generate: true };
   render(<BatchReportCard runId="r" onDownloadDetails={async () => { details++; }} />);
   await screen.findByText('生成中，完成后可下载。');
   assert.equal((screen.getByRole('button', { name: '重新生成汇总报告' }) as HTMLButtonElement).disabled, true);
-  state = { status: 'done', can_generate: true, row_count: 2, docx_path: 'exports/batch-a.docx', xlsx_path: 'exports/batch-b.xlsx' };
+  state = { status: 'done', can_generate: true, row_count: 2, docx_path: 'exports/batch-a.docx' };
   await React.act(async () => { tick?.(); });
   await screen.findByRole('button', { name: '下载汇总 Word' });
   fireEvent.click(screen.getByRole('button', { name: '下载汇总 Word' }));
@@ -115,52 +112,33 @@ test('completed summary keeps its Word snapshot and uses the live reader Excel',
   await waitFor(() => assert.equal(details, 1));
   assert.deepEqual(downloads.map(d => d[1]), ['exports/batch-a.docx']);
 });
-test('authoring without a supplied downloader uses the same live Excel and keeps the publish confirmation', async () => {
-  state = { report_kind: 'author', status: 'done', can_confirm: true, xlsx_path: 'exports/private-snapshot.xlsx' };
-  URL.createObjectURL = () => 'blob:synthetic';
-  URL.revokeObjectURL = () => {};
-  Object.defineProperty(window.HTMLAnchorElement.prototype, 'click', { configurable: true, value: () => {} });
+test('an authoring trial uses its saved Excel and keeps the publish confirmation', async () => {
+  state = { report_kind: 'blueprint', status: 'done', can_confirm: true, xlsx_path: 'exports/private-snapshot.xlsx' };
   render(<BatchReportCard runId="trial" onConfirmed={() => {}} />);
   fireEvent.click(await screen.findByRole('button', { name: '导出全部明细 Excel' }));
-  await waitFor(() => assert.deepEqual(downloads, [['trial', 'live']]));
+  await waitFor(() => assert.deepEqual(downloads, [['trial', 'exports/private-snapshot.xlsx', '汇总明细.xlsx']]));
   assert.ok(screen.getByRole('button', { name: '我已核对汇总与明细一致' }));
 });
 
-test('author details recheck access on each expansion and never render stale row data', async () => {
-  const stale = {item_index:0,label:'不可再看的资料',child_run_id:'revoked',check:'不可再看的原因'};
-  const readable = {item_index:1,label:'合成资料',child_run_id:'synthetic-child',check:'有一项材料没查到',verification:'这句出处仍需核对'};
-  state = {report_kind:'author',status:'done',can_generate:true,
-    delivery_facts:{check:'incomplete',summary:'complete',verification:'needs_review'},
-    delivery_details:[stale]};
+test('report rechecks access before serving Word and clears stale metadata on denial', async () => {
+  state = { report_kind: 'blueprint', status: 'done', can_generate: true,
+    docx_path: 'exports/no-longer-readable.docx',
+    delivery_scope: { check: '上次的检查信息', summary: '已生成', verification: '待核对' } };
   render(<BatchReportCard runId="r" runStatus="success" />);
-  const disclosure = await screen.findByRole('button', { name: '查看详情' });
-  const status = screen.getByRole('status');
-  assert.match(status.textContent || '', /已生成|已汇总/);
-  assert.match(status.textContent || '', /没.*完|未.*全/);
-  assert.equal(disclosure.getAttribute('aria-expanded'), 'false');
-  assert.deepEqual(reportReads, [false]);
-  let resolveDetails!: (value: any) => void;
-  readDetails = () => new Promise(resolve => { resolveDetails = resolve; });
-  fireEvent.click(disclosure);
-  assert.deepEqual(reportReads, [false, true]);
-  assert.ok(screen.getByText('正在核对可查看的详情…'));
-  assert.equal(screen.queryByText(/不可再看的/), null);
-  resolveDetails({ ...state, delivery_details: [readable] });
-  assert.equal((await screen.findByRole('link',{name:'合成资料'})).getAttribute('href'),'/skill-runs/synthetic-child');
-  assert.equal(screen.queryByText(/有一项材料没查到|这句出处仍需核对/), null);
-  assert.equal(screen.queryByText(/不可再看的/), null);
-  fireEvent.click(disclosure);
-  assert.equal(screen.queryByText('合成资料'), null);
-  readDetails = async () => { throw new Error('denied'); };
-  fireEvent.click(disclosure);
+  const download = await screen.findByRole('button', { name: '下载汇总 Word' });
+  assert.equal(reportReads, 1);
+  accessDenied = true;
+  fireEvent.click(download);
   await screen.findByRole('alert');
-  assert.deepEqual(reportReads, [false, true, true]);
-  assert.equal(screen.queryByText('合成资料'), null);
-  assert.ok(screen.getByRole('button',{name:'重新生成汇总报告'}));
+  assert.equal(reportReads, 2);
+  assert.deepEqual(downloads, []);
+  assert.equal(screen.queryByText('上次的检查信息'), null);
+  assert.equal(screen.queryByRole('button', { name: '下载汇总 Word' }), null);
+  assert.equal(screen.queryByRole('button', { name: '查看详情' }), null);
 });
 
 test('the formal author result uses the same confirmation request for an authorized owner', async () => {
-  state = { report_kind: 'author', status: 'done', can_confirm: true, can_generate: true };
+  state = { report_kind: 'blueprint', status: 'done', can_confirm: true, can_generate: true };
   render(<BatchReportCard runId="formal-owner" runStatus="success" />);
   fireEvent.click(await screen.findByRole('button', { name: '我已核对汇总与明细一致' }));
   assert.equal((await screen.findByRole('button', { name: '已核对汇总与明细一致' })).disabled, true);
@@ -173,7 +151,7 @@ test('the formal author result uses the same confirmation request for an authori
 });
 
 test('a rules report keeps all three existing delivery explanations', async () => {
-  state = { report_kind: 'decision', status: 'done', row_count: 4, delivery_scope: {
+  state = { report_kind: 'blueprint', status: 'done', row_count: 4, delivery_scope: {
     check: '实际检查了 4 份资料', summary: '正文仍有一部分没整理全', verification: '两处原文需再核对',
   } };
   render(<BatchReportCard runId="rules" runStatus="success" />);
@@ -215,7 +193,7 @@ test('failed says why, and repeated clicks while pending do not regenerate', asy
   fireEvent.click(screen.getByRole('button', { name: '重新生成汇总报告' }));
   assert.equal(requested, 1);
 });
-test('read-only and old versions have no generation button; live detail fallback remains available', async () => {
+test('a trial without a formal report has no generation button; live detail fallback remains available', async () => {
   state = { status: 'not_supported', can_generate: false };
   render(<BatchReportCard runId="r" onDownloadDetails={async () => { details++; }} />);
   await waitFor(()=>assert.equal(screen.queryByRole('region',{name:'汇总报告'}),null));
@@ -292,14 +270,15 @@ test('a cancelled parent with never-started objects does not tell the user to ke
  assert.match((await screen.findByRole('alert')).textContent||'',/有 2 份未完成/);
 });
 
-test('an author summary states each unknown independently and honours explicit verification', async () => {
-  state = {report_kind:'author',status:'done',
-    delivery_facts:{check:'unknown',summary:'unknown',verification:'unknown'}};
+test('a report shows unknown coverage, completeness and verification independently', async () => {
+  state = { report_kind: 'blueprint', status: 'done', delivery_scope: {
+    check: '检查范围还未确认', summary: '汇总是否齐全还未确认', verification: '请到逐份结果核对引用',
+  } };
   const page = render(<BatchReportCard runId="r" runStatus="success" />);
-  const status = await screen.findByText(/检查范围还未确认/);
-  assert.match(status.textContent || '', /汇总是否齐全还未确认/);
-  assert.match(status.textContent || '', /请到逐份结果核对引用/);
-  state = {...state,delivery_facts:{check:'complete',summary:'complete',verification:'verified'}};
+  await screen.findByText('检查范围还未确认');
+  assert.ok(screen.getByText('汇总是否齐全还未确认'));
+  assert.ok(screen.getByText('请到逐份结果核对引用'));
+  state = { ...state, delivery_scope: { check: '已完成', summary: '齐全', verification: '已核对' } };
   page.rerender(<BatchReportCard runId="r" runStatus="cancelled" />);
-  await screen.findByText('汇总已生成。');
+  await screen.findByText('已核对', { exact: true });
 });

@@ -212,8 +212,6 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
         from app.services.tool_runtime.reference_data_tools import DRUG_INTERACTION_TOOL, DRUG_LABEL_TOOL
         spec['tool_runtime_tools'] += [DRUG_INTERACTION_TOOL, DRUG_LABEL_TOOL]
     spec['tool_runtime_tools'] = (_normalized_draft_tools(spec) or {}).get('enabled_tools', [])
-    if form.processing in ('table', 'encounter') and form.batch_report is not None:
-        spec['output_schema']['batch_report'] = form.batch_report.model_dump()
     if shape:
         spec['output_schema']['author_shape'] = shape.model_dump()
     if workspace_material is not None:

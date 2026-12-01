@@ -130,7 +130,6 @@ def validated_sentences(content, cells, ledger_rows=None):
 
 def generate(run_id, blueprint, snapshot, view, *, call_model=None):
     from app.schemas.report_blueprint import Prose
-    from app.services.batch_report_service import _report_model_context
 
     part = next((part for part in blueprint.batch.parts if isinstance(part, Prose)), None)
     if part is None:
@@ -142,7 +141,9 @@ def generate(run_id, blueprint, snapshot, view, *, call_model=None):
         messages, cells, ledger_rows, note = analysis_input(view, snapshot, part.requirement)
         response = call_model(messages, [], task_name='generate_report', max_tokens=2048,
                               response_format={'type': 'json_object'}, deadline=time.monotonic() + 180,
-                              source_context=_report_model_context(run_id), single_attempt=True)
+                              source_context=dict(source_kind='general_run', source_id=run_id, run_id=run_id,
+                                                  general_run_id=run_id, purpose='batch_report'),
+                              single_attempt=True)
         if response.get('finish_reason') == 'length':
             raise ValueError('analysis_response_truncated')
         sentences = validated_sentences(response.get('content') or '', cells, ledger_rows)
