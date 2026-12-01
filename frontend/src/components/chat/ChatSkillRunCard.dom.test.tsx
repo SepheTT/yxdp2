@@ -45,7 +45,7 @@ test('stop targets formal run ID, never the Pi chat stop endpoint', async () => 
   render(<ChatSkillRunCard sessionId="chat" initialCard={current} />);
   fireEvent.click(screen.getByRole('button', { name: '停止任务' }));
   await waitFor(() => assert.deepEqual(stops, ['FORMAL-RUN']));
-  await waitFor(() => assert.ok(screen.getByText('没跑完')));
+  await waitFor(() => assert.ok(screen.getByText('未完成')));
 });
 test('card badge uses the shared status, while the card keeps the coverage notice', () => {
   const markup = (initialCard: ChatSkillRunCardData) => renderToStaticMarkup(<ChatSkillRunCard sessionId="chat" initialCard={initialCard} />);
@@ -65,7 +65,7 @@ test('card badge uses the shared status, while the card keeps the coverage notic
     assert.doesNotMatch(batch, /这次没有记录检查结论/);
   }
   const unknown = markup({ ...published, status: 'unknown', progress_label: '有问题' });
-  assert.doesNotMatch(unknown, />有问题<|>没跑完<|>已完成<|这次没有记录检查结论/);
+  assert.doesNotMatch(unknown, />有问题<|>未完成<|>已完成<|这次没有记录检查结论/);
   assert.match(unknown, /查看完整报告/);
 });
 test('revoked permission drops patient problems and disables report/export on refresh', async () => {
@@ -85,7 +85,7 @@ test('the exact observed bare failed response survives the real API parser and s
   assert.deepEqual(await api.getChatSkillRunCard('chat', 'FORMAL-RUN'), current);
   render(<ChatSkillRunCard sessionId="chat" initialCard={base} />);
   await waitFor(() => assert.ok(screen.getByText(current.title)));
-  assert.ok(screen.getByText('没跑完'));
+  assert.ok(screen.getByText('未完成'));
   assert.equal(screen.getByRole('link', { name: '查看完整报告' }).getAttribute('href'), '/skill-runs/…');
   assert.equal(screen.queryByText(/无权查看/), null);
   assert.equal(screen.queryByRole('link', { name: '去报告重新运行' }), null);
@@ -93,7 +93,7 @@ test('the exact observed bare failed response survives the real API parser and s
 test('failed cards show reason and reuse report-page rerun or continuation entries', async () => {
   current = { ...base, status: 'failed', progress_label: '覆盖未确认', failure_summary: '运行因服务中断而终止', can_rerun: true };
   const view = render(<ChatSkillRunCard sessionId="chat" initialCard={current} />);
-  assert.ok(screen.getByText('没跑完'));
+  assert.ok(screen.getByText('未完成'));
   assert.ok(screen.getByText('运行因服务中断而终止'));
   assert.equal(screen.getByRole('link', { name: '去报告重新运行' }).getAttribute('href'), base.report_href);
   current = { ...current, can_continue: true };
@@ -135,7 +135,7 @@ test('partial writing shows the saved page gap and its own completion label', ()
   const markup = renderToStaticMarkup(<ChatSkillRunCard sessionId="chat" initialCard={card} />);
   assert.match(markup, />部分完成</);
   assert.ok(markup.includes(notice));
-  assert.doesNotMatch(markup, />已完成<|>没跑完</);
+  assert.doesNotMatch(markup, />已完成<|>未完成</);
 });
 test('null statistics disappear as whole phrases while zero remains visible', async () => {
   current = { ...base, counts: { ...base.counts!, issues: 0, manual: 11, unfinished: null },

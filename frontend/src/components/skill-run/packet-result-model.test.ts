@@ -3,6 +3,7 @@ import {test} from 'node:test';
 import type {CheckItem, CheckItemsReportValue} from './CheckItemsReport';
 import {item, report} from '../skill-studio/authoring-v3/bridge-fixtures.test-support';
 import {buildPacketResultModel, objectDates, objectHandleLabels, replaceObjectHandles, evidenceWarningText, reportSummary, displayProse, evidenceRefLabels} from './packet-result-model';
+import {packetLabel} from './packet-result-presentation';
 
 function value(items: CheckItem[]): CheckItemsReportValue {
   return {...report('success'), items, completion: {...report('success').completion, expected_pairs: items.length, uncompleted_pairs: undefined}};
@@ -19,6 +20,20 @@ test('complete object handles use item names and frozen dates without changing t
   const v=handleReport(),before=structuredClone(v),labels=objectHandleLabels(v);
   assert.equal(replaceObjectHandles(`同${handleA}，请核对。`,labels),'同合成记录甲（05-21），请核对。');
   assert.deepEqual(v,before);
+});
+test('reader presentation keeps names, labels and filtered advice outside the saved items', () => {
+  const ledger = value([{...item(1, 'issue'), recommendation: '有问题'}]);
+  const before = structuredClone(ledger);
+  const report = {...ledger, packet_presentation: {
+    labels: {issue: '需要处理', manual_required: '需人工核对', not_checked: '未完成',
+      no_concern: '未见问题', not_applicable: '不适用', out_of_scope: '范围外'},
+    object_names: {'object-1': '合成项目'}, recommendations: [''],
+  }};
+  const model = buildPacketResultModel(report);
+  assert.equal(model.entries[0].object.name, '合成项目');
+  assert.equal(model.entries[0].recommendation, '');
+  assert.equal(packetLabel(report, 'issue'), '需要处理');
+  assert.deepEqual(ledger, before);
 });
 test('unique truncated prefixes remove both kinds of ellipsis', () => {
   const labels=objectHandleLabels(handleReport());

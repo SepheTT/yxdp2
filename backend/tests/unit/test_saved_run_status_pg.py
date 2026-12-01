@@ -93,8 +93,6 @@ class SavedRunStatusPg(TestCase):
 
     def assert_facts(self, run_id, *, kind, state, issues=False, manual=False, clear=False, summary=None):
         expected = dict(kind=kind, state=state, has_issues=issues, needs_manual=manual, can_claim_clear=clear)
-        if kind == 'check':
-            expected['labels'] = dict(issue='有问题', manual='需人工核对', unfinished='未完成', clear='未见问题')
         if summary:
             expected['summary'] = summary
         row = next(row for row in self.get_list()['items'] if row['run_id'] == run_id)
@@ -120,8 +118,7 @@ class SavedRunStatusPg(TestCase):
     def test_tampered_seal_cannot_publish_an_issue_or_green_opening(self):
         run_id = self.insert_run(codes=('issue',), bad_seal=True)
         self.assertEqual(self.get_list()['items'][0]['result_status_facts'], dict(kind='check', state='unknown',
-            has_issues=False, needs_manual=False, can_claim_clear=False, status_key='completed',
-            labels=dict(issue='有问题', manual='需人工核对', unfinished='未完成', clear='未见问题')))
+            has_issues=False, needs_manual=False, can_claim_clear=False, status_key='completed'))
         with self.assertRaises(SkillRunRouteError) as denied:
             self.get_detail(run_id)
         self.assertEqual(denied.exception.status_code, 409)

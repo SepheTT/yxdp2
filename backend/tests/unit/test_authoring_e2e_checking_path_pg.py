@@ -263,6 +263,11 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
         with patch.object(tasks, '_author_result_json', side_effect=AssertionError('旧整理器')) as old:
             path, record, trial = self.walk_to_trial(label=ISSUE, reason=reason, configure_report=configure,
                                                      recommendation=recommendation)
+            trial_items = trial['workspace_result']['items']
+            self.assertTrue(trial_items)
+            self.assertTrue(all(item['recommendation'] == recommendation for item in trial_items))
+            self.assertEqual(trial['packet_presentation']['recommendations'], [''] * len(trial_items))
+            self.assertEqual(trial['packet_presentation']['labels']['issue'], '需要处理')
             url = f'/api/v1/general-authoring/forms/{path.root}/workspace/report/{trial["run_id"]}'
             with patch.object(tasks, '_call_llm_with_tools', side_effect=AssertionError('预览调用模型')) as model:
                 first = path.ok(path.member.get(url))
@@ -328,6 +333,21 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
             old.assert_not_called()
         self.assertEqual(run['report_blueprint_view'], current)
         result_url = f'/api/v1/skill-runs/{run["run_id"]}'
+        delivered = path.ok(path.member.get(result_url))
+        with self.connection() as conn:
+            row = conn.execute('SELECT output_object_json FROM general_runs WHERE run_id=%s', (run['run_id'],)).fetchone()
+        ledger = json.loads(row['output_object_json'])
+        delivered_ledger = delivered['analysis_result']['patient_record_report_view']
+        # Member readback limits technical source fields, while retaining the original judgments and advice.
+        item_fields = ('object_id', 'check_id', 'conclusion_code', 'recommendation')
+        self.assertEqual([tuple(item.get(key) for key in item_fields) for item in delivered_ledger['items']],
+                         [tuple(item.get(key) for key in item_fields) for item in ledger['items']])
+        for key in ('labels', 'recommendations'):
+            self.assertEqual(delivered['packet_presentation'][key], trial['packet_presentation'][key])
+        self.assertIn('合成品种', delivered['packet_presentation']['object_names'].values())
+        for value in (ledger, delivered_ledger, trial['workspace_result']):
+            self.assertNotIn('packet_presentation', value)
+            self.assertTrue(all(not {'reader_name', 'reader_recommendation'} & item.keys() for item in value['items']))
         downloaded = path.member.get(result_url + '/report-word')
         self.assertEqual(downloaded.status_code, 200, downloaded.text[:300])
         from docx import Document

@@ -893,15 +893,6 @@ def _audience_result_view(value, *, technical, reader):
     if reader and isinstance(value.get('reference_lookups'), list):
         from app.services.reference_lookup import public_coverage
         cleaned['reference_lookups'] = public_coverage(value['reference_lookups'])
-    if reader and value.get('schema_version') == 'check_items/v1' and isinstance(cleaned.get('items'), list):
-        from app.services.report_blueprint_service import coverage_objects, material_name, recommendation_text
-
-        labels = report_status_labels(cleaned)
-        cleaned['reader_labels'] = labels
-        objects = coverage_objects(cleaned)
-        for item in (item for item in cleaned['items'] if isinstance(item, dict)):
-            item['reader_name'] = material_name(item, objects.get(item.get('object_id')))
-            item['reader_recommendation'] = recommendation_text(item, labels)
     if technical:
         return cleaned
     saved_coverage = value.get('coverage_snapshot')
@@ -944,6 +935,30 @@ def member_result_view(value):
     return _audience_result_view(value, technical=False, reader=True)
 
 
+def packet_presentation(report):
+    """Build display values beside an authorized result, in the report's item order."""
+    if (not isinstance(report, dict) or report.get('schema_version') != 'check_items/v1'
+            or not isinstance(report.get('items'), list)):
+        return {}
+    from app.services.report_blueprint_service import coverage_objects, material_name, recommendation_text
+
+    labels = report_status_labels(report)
+    objects = coverage_objects(report)
+    names, recommendations = {}, []
+    for item in report['items']:
+        if not isinstance(item, dict):
+            recommendations.append('')
+            continue
+        object_id = item.get('object_id')
+        if object_id and object_id not in names:
+            name = material_name(item, objects.get(object_id), fallback=None)
+            if name:
+                names[object_id] = name
+        recommendations.append('' if item.get('adoption_status') in ('rejected', 'not_adopted')
+                               else recommendation_text(item, labels))
+    return {'packet_presentation': dict(labels=labels, object_names=names, recommendations=recommendations)}
+
+
 def general_task_reader_view(conn, task, *, user_id, role, technical_access=False):
     from app.services.patient_record_report_presentation import report_view
     from app.services.reference_lookup import reader_item, reference_viewer
@@ -979,7 +994,7 @@ def workspace_packet_view(preview):
     view = member_result_view(report)
     public = {k: view[k] for k in ('schema_version', 'encounter_ref', 'evidence_policy', 'display',
         'overall_verdict', 'table_review_contract', 'table_ref', 'clinical_review_status',
-        'calculation_segments', 'reader_labels') if k in view}
+        'calculation_segments') if k in view}
     completion = view.get('completion') or {}
     public['completion'] = {k: completion[k] for k in ('status', 'expected_pairs', 'addressed_pairs',
         'resolved_pairs', 'uncompleted_pairs', 'model_pairs', 'host_pairs', 'model_submitted_pairs',
@@ -988,7 +1003,7 @@ def workspace_packet_view(preview):
         'verdict', 'completion_state', 'adoption_status', 'origin', 'reason', 'recommendation', 'basis',
         'hard_failures', 'evidence_warnings', 'rejected_citations', 'review_reasons',
         'basis_status', 'clinical_review_status', 'execution_status', 'gap_reasons', 'evidence_floor_verdict',
-        'normalized_label', 'basis_mode', 'policy_applied', 'policy_notice', 'reader_name', 'reader_recommendation')
+        'normalized_label', 'basis_mode', 'policy_applied', 'policy_notice')
     public['items'] = [{**{k: item[k] for k in items if k in item}, 'basis': item.get('basis') or []}
         for item in view.get('items', [])]
     for item, projected in zip(view.get('items', []), public['items']):

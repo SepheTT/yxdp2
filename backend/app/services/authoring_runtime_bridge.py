@@ -10,14 +10,13 @@ import json
 from uuid import uuid4
 
 from app.schemas.authoring_form import BridgeConfirmation
-from app.services.result_display import STATUS_LABELS, display_for
 from app.services.skill_brief import digest
 
 VERSION = 'authoring_runtime_bridge/v1'
 CONTRACT = 'per_check_packet/v2'
 RULES_PATH = 'references/authoring-rules.md'
 PRESERVE = ['肯定与否定', '条件与适用边界', '时间与先后', '计划与已发生的区别', '冲突与更正', '原文出处']
-CATEGORY_LABELS = {code: STATUS_LABELS[code] for code in ('no_concern', 'issue', 'manual_required')}
+CATEGORY_LABELS = dict(no_concern='正常', issue='有问题', manual_required='需人工')
 C8_INDEPENDENT_CONFLICT = '“每条原始记录独立出结果”与“相关记录合在一起判断”冲突。请重新确认判断单位。'
 
 
@@ -403,14 +402,6 @@ def compile_bridge(checkpoint, confirmation, capabilities, *, name, reference_sc
             fail('bridge_label_conflict', '这个结果词有两种不同用法，请在“结果用词”中分开写清楚。', 422)
         alias[label['word']] = code
         segment('结果词归类', label['word']+'：'+label['meaning']+'；显示为'+CATEGORY_LABELS[code]+'。')
-    if core['C10'].get('confirmed_by') != 'system':
-        # A category can have several valid authored words. Only an
-        # unambiguous choice becomes the shared label for counts and columns.
-        authored = {code: words[0] for code in CATEGORY_LABELS
-                    if len(words := [word for word, category in alias.items() if category == code]) == 1}
-        if authored:
-            display = display_for(dict(display=display))
-            display['labels'] = {**authored, **(display.get('labels') or {})}
     checks, policies, combinations, lookups = [], {}, {}, {}
     for item in material_items or ():
         if item.get('definition_basis')=='author_definition':

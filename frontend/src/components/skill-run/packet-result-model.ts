@@ -1,5 +1,5 @@
 import {cleanSourceTitle, readerCitationNotice} from "@/lib/result-markdown";
-import type {CheckItem, CheckItemsReportValue} from './CheckItemsReport';
+import type {CheckItem, CheckItemsReportValue, PacketReaderReport} from './CheckItemsReport';
 import {formatRecordFieldExcerpt, frozenRecordLabel} from '@/lib/record-field-labels';
 import {resultObjectLabel} from '@/lib/result-reader-labels';
 import {resultStatus, resultVisibility} from '@/lib/result-visibility';
@@ -38,7 +38,7 @@ function tableObjectName(items: CheckItem[]) {
   }
 }
 
-function objectsFor(report: CheckItemsReportValue, ids: string[]) {
+function objectsFor(report: PacketReaderReport, ids: string[]) {
   const frozen = new Map(report.coverage_snapshot?.objects?.map(o => [o.object_id, o]));
   const byObject = new Map<string, CheckItem[]>();
   for (const item of report.items) {
@@ -62,7 +62,7 @@ function objectsFor(report: CheckItemsReportValue, ids: string[]) {
       ? `${rows[0]} 至 ${rows.at(-1)}` : rows.join('、');
     const rowLabel = rows.length ? `第 ${rowNames} 行` : undefined;
     const readable = name && name !== id && !/^(?:对象\s*|记录\s+)\d+$/.test(resultObjectLabel(name, index + 1)) ? name : '';
-    const projectedName = items.map(item => item.reader_name).find(Boolean);
+    const projectedName = report.packet_presentation?.object_names[id];
     const displayName = projectedName || (report.table_review_contract ? tableObjectName(items) || readable || rowLabel : name === id ? '' : name);
     return {id, name: resultObjectLabel(displayName || '', index + 1),
       label: report.table_review_contract ? evidencedRows.length && displayName !== rowLabel ? `原表${rowLabel}` : '' : frozenRecordLabel(fields, dates), rowLabel};
@@ -241,7 +241,7 @@ export function displayFindingProse(text: string) {
   return readerCitationNotice(text).replace(/^(\s*(?:【需人工】\s*)?)I\d+\s*[:：]\s*/gm, '$1').trim();
 }
 
-export function buildPacketResultModel(report: CheckItemsReportValue) {
+export function buildPacketResultModel(report: PacketReaderReport) {
   const snapshot = report.coverage_snapshot, target = report.preparation_coverage?.target_selection;
   const scopeDecisions = new Map(target?.schema_version === 'target-selection/v2'
     ? target.decisions?.filter(decision => decision.state === 'unknown').map(decision => [decision.object_id, decision])
@@ -296,7 +296,7 @@ export function buildPacketResultModel(report: CheckItemsReportValue) {
       object: byId.get(item.object_id)!, aspect: aspectById.get(item.check_id)!,
       sourceLabels, reviewReasons, blockedOriginal,
       reason: category === 'manual_required' ? reason.replace(/^\s*【需人工】\s*/, '') : reason,
-      rawReason: showText(raw), recommendation: item.reader_recommendation
+      rawReason: showText(raw), recommendation: report.packet_presentation?.recommendations[itemIndex]
         ?? (isPlatformResultState(adviceWord) || [conclusionWord, item.conclusion].includes(adviceWord) ? '' : advice)};
   });
   const {counts} = resultVisibility(entries, report.display, entry => entry.category);

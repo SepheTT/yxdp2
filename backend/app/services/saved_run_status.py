@@ -4,7 +4,7 @@ from app.core.database import fetch_all, loads_json
 from app.services.check_result_completion import (
     ACTIVE, FAILED, derive, is_published_record_issue, question_report, record_issue_review_item, saved_trace,
 )
-from app.services.result_display import report_status_labels
+from app.services.result_display import report_status_overrides
 from app.services.run_result_status_projection import (
     classify_run_result, get_run_result_status_key, project_batch_result_facts, project_run_result_facts, run_status_labels,
 )
@@ -51,8 +51,8 @@ def project_verified_report(status, kind, report, *, trace, version=None, object
         completion['can_claim_clear'] = False
     facts = project_run_result_facts(status, kind, completion=completion,
                                     has_published_issues=bool(completion['issue_count']), author_completion=author_completion)
-    if kind == 'check':
-        facts['labels'] = run_status_labels(report_status_labels(report))
+    if kind == 'check' and (labels := report_status_overrides(report)):
+        facts['labels'] = run_status_labels(labels)
     summary = None
     if facts['state'] == 'incomplete' and not facts['has_issues']:
         summary = _unfinished_summary(status, completion)
@@ -92,8 +92,8 @@ def _project_saved_run(row):
         declared_kind = 'other'
     if row['is_batch']:
         facts = project_batch_result_facts(row['status'], classify_run_result(contract, declared_kind=declared_kind), [])
-        if facts['kind'] == 'check':
-            facts['labels'] = run_status_labels((contract.get('display') or {}).get('labels'))
+        if facts['kind'] == 'check' and (labels := (contract.get('display') or {}).get('labels')):
+            facts['labels'] = run_status_labels(labels)
         return facts
 
     kind = classify_run_result(contract, report, declared_kind=declared_kind, version=version)
@@ -106,8 +106,8 @@ def _project_saved_run(row):
     # An author result's own saved completion says when nothing usable was finished.
     saved = {'state': 'incomplete'} if (author_completion or {}).get('state') == 'incomplete' else None
     fallback = project_run_result_facts(row['status'], kind, completion=saved, author_completion=author_completion)
-    if kind == 'check':
-        fallback['labels'] = run_status_labels((contract.get('display') or {}).get('labels'))
+    if kind == 'check' and (labels := (contract.get('display') or {}).get('labels')):
+        fallback['labels'] = run_status_labels(labels)
     if fallback['state'] == 'incomplete':
         fallback['summary'] = _unfinished_summary(row['status'], error_stage=row.get('error_stage'))
     record_question = kind == 'other' and question_report(report, version)
@@ -264,8 +264,8 @@ def read_authorized_run_detail_status(conn, run_id, *, user_id, role, inputs, re
 
         try:
             if batch := batch_status(conn, run_id, user_id=user_id, role=role):
-                if batch['kind'] == 'check' and not batch.get('labels'):
-                    batch['labels'] = facts.get('labels') or run_status_labels()
+                if batch['kind'] == 'check' and not batch.get('labels') and facts.get('labels'):
+                    batch['labels'] = facts['labels']
                 return batch
         except ResultViewError:
             pass

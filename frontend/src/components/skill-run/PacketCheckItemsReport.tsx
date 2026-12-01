@@ -6,7 +6,7 @@ import {MarkedText} from '@/components/result-view/MarkedText';
 import {ItemReviewControl, useHasItemReview, useScopeItemReviews} from '@/components/result-view/ItemReviews';
 import {useOptionalAuth} from '@/lib/auth-context';
 import type {ItemReview} from '@/lib/api';
-import type {CheckItemsReportValue, TableSourceOwner} from './CheckItemsReport';
+import type {PacketReaderReport, TableSourceOwner} from './CheckItemsReport';
 import {buildPacketResultModel, reportSummary, type Finding, type ReportItem, type PacketResultSummary} from './packet-result-model';
 import {ItemDetail, reportItemExplanation} from './packet-result/ItemDetail';
 import {CalculationObjects} from './packet-result/CalculationObjects';
@@ -29,7 +29,7 @@ type Selection = {itemIndex: number; sourceIndex?: number};
 type Model = ReturnType<typeof buildPacketResultModel>;
 
 export function PacketCheckItemsReport({report, inProgress, readOnly, tableSource, packetSummary, authorReferenceId, headerStatus, referenceReasonInAuthor, capacityReasonInAuthor, technicalAccess, countNormal = false}: {
-  report: CheckItemsReportValue; inProgress: boolean; readOnly: boolean; tableSource?: TableSourceOwner;
+  report: PacketReaderReport; inProgress: boolean; readOnly: boolean; tableSource?: TableSourceOwner;
   packetSummary?: PacketResultSummary; authorReferenceId?: string; headerStatus?: string; referenceReasonInAuthor?: boolean;
   capacityReasonInAuthor?: boolean;
   technicalAccess?: boolean;

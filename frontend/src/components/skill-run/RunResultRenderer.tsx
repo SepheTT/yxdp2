@@ -136,9 +136,9 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
   const packetActive = detail.result_status_facts?.state === "processing" || detail.status === "running" || detail.status === "cancel_requested";
   const packetSummary = useMemo(() => {
     if (packetReport?.schema_version !== "check_items/v1" || !packetReport.completion || !Array.isArray(packetReport.items)) return undefined;
-    const report = {...packetReport, result_completion: packetCompletion};
+    const report = {...packetReport, packet_presentation: detail.packet_presentation, result_completion: packetCompletion};
     return reportSummary(report, buildPacketResultModel(report), packetActive, authorUnverified);
-  }, [packetReport, packetCompletion, authorUnverified, packetActive]);
+  }, [packetReport, packetCompletion, detail.packet_presentation, authorUnverified, packetActive]);
   const attentionAnchor = useId();
   const authorReferenceId = authorView && !decision && packetSummary?.authorReferenceReview ? attentionAnchor : undefined;
   const composite = !documentSections && !analysis.table_review_summary && !analysis.batch_check_summary && workflowReportParts(detail.workflow_trace).length > 0;
@@ -167,6 +167,7 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
         : runnerReport ? <CheckRunnerReport report={{...runnerReport,result_completion:detail.result_completion}}/>
         : patientReport ? <PatientRecordReport key={detail.run_id} technical={inlineTechnical}
           report={{...patientReport,result_completion:packetSummary ? packetCompletion : originalCompletion}}
+          packetPresentation={detail.packet_presentation}
           runId={detail.run_id} packetSummary={packetSummary} authorReferenceId={authorReferenceId} headerStatus={headerStatus}
           referenceReasonInAuthor={!!authorView && !decision} capacityReasonInAuthor={capacityReasonInAuthor}
           runFailureShown={failedLegacyRecord} /> : hostSealedReport ? null : hasOutput ? (

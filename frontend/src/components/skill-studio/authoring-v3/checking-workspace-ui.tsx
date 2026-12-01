@@ -4,7 +4,7 @@ import EnhancedFilePicker from "@/components/skill-editor/EnhancedFilePicker";
 import { PacketCheckItemsReport } from "@/components/skill-run/PacketCheckItemsReport";
 import { buildPacketResultModel } from "@/components/skill-run/packet-result-model";
 import { ItemDetail } from "@/components/skill-run/packet-result/ItemDetail";
-import type { CheckItemsReportValue } from "@/components/skill-run/CheckItemsReport";
+import type { CheckItemsReportValue, PacketReaderReport } from "@/components/skill-run/CheckItemsReport";
 import {
   ApiRequestError, getSavedVersionPreview, type AuthoringBridge, type AuthoringWorkspace, type BridgeConfirmation,
   type BridgeManualMaterialItem, type BridgeManualTargetScope, type BridgePreview, type SavedVersionPreviewDetail,
@@ -367,10 +367,10 @@ function Configuration({ draft, disabled, setShape, action, renderReport }: Work
   </div>;
 }
 
-function packet(preview: SavedVersionPreviewDetail): CheckItemsReportValue | undefined {
+function packet(preview: SavedVersionPreviewDetail): PacketReaderReport | undefined {
   const result = preview.workspace_result;
   if (result && "schema_version" in result && result.schema_version === "check_items/v1") {
-    return { ...result as CheckItemsReportValue, result_completion: preview.result_completion };
+    return { ...result, packet_presentation: preview.packet_presentation, result_completion: preview.result_completion };
   }
 }
 

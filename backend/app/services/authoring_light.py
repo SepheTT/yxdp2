@@ -361,9 +361,6 @@ def aspects(state):
 
 def record_defaults(state):
     """Use existing valid core shapes so the bridge sees the same ten-rule contract."""
-    from app.services.result_display import status_labels
-
-    labels = status_labels()
     settings = {
         'C4': dict(facts='查阅与检查对象对应的原始记录，分别用能支持该事实的记载核对。',
                    overview='limited', limit='只用于核对明确写出的内容；涉及实际发生情况时查对应原始记录。'),
@@ -373,9 +370,9 @@ def record_defaults(state):
                    enough='只在已确认的标准需要时判断先后或持续时间。时间资料不够计算或核对时，按信息不足处理。'),
         'C8': dict(mode='independent'),
         'C10': dict(labels=[
-            dict(id='general-normal', word=labels['no_concern'], meaning='现有依据支持这项检查未见问题。'),
-            dict(id='general-issue', word=labels['issue'], meaning='现有依据支持这项检查发现问题。'),
-            dict(id='general-manual', word=labels['manual_required'], meaning='现有依据不足以作出确定判断。'),
+            dict(id='general-normal', word='正常', meaning='现有依据支持这项检查未见问题。'),
+            dict(id='general-issue', word='有问题', meaning='现有依据支持这项检查发现问题。'),
+            dict(id='general-manual', word='需人工核对', meaning='现有依据不足以作出确定判断。'),
         ], limit='结论仅适用于本次查到的记录和已确认的检查方面。'),
         'C9': dict(aspect_ids=[a['id'] for a in aspects(state)],
                    common=dict(DEFAULTS['C9']['common'], mode='other',

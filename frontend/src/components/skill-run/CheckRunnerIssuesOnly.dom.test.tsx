@@ -91,7 +91,7 @@ void(async()=>{
  const table=render(<UserTableReviewSummary runId="batch"/>);
  await waitFor(()=>assert.ok(table.getByText('合成组')));
  const rowText=table.getByText('合成组').closest('tr')?.textContent || '';
- assert.match(rowText,/有问题.*部分没查完、部分需人工.*合成组 · 合成问题/);
+ assert.match(rowText,/有问题.*部分未完成、部分需人工核对.*合成组 · 合成问题/);
  assert.doesNotMatch(rowText,/数量超出合成范围/);
  assert.match(table.container.textContent || '',/其余 2 项未见问题/);
  // Saved table findings now open in place so each issue/manual item can be reviewed.

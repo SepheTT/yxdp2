@@ -1235,6 +1235,7 @@ export type SkillRunProgressResponse = {
 
 export type SkillRunDetail = {
   report_blueprint_view?: ReportBlueprintView;
+  packet_presentation?: import("@/components/skill-run/CheckItemsReport").PacketPresentation;
   model_usage?: { calls: number; tokens: number } | null;
   result_status_facts?: import("./run-result-status").RunResultFacts | null;
   answer_notice?: string;
@@ -7229,6 +7230,7 @@ export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/P
   model_usage?: { calls: number; tokens: number } | null;
   workspace_attempt?: { current?: boolean; purpose?: string; legacy_source?: boolean };
   workspace_result?: import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue;
+  packet_presentation?: import("@/components/skill-run/CheckItemsReport").PacketPresentation;
   answer_notice?: string;
   answer_diagnostics?: string[];
   patient_record_report_view?: import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | null;

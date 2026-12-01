@@ -143,7 +143,7 @@ async function batchCase() {
   await waitFor(() => assert.equal(rows().length, 3));
   assert.equal(view.getByRole("tab", { name: "结果" }).getAttribute("aria-selected"), "true");
   await view.findByRole("group", { name: "按结果筛选" });
-  for (const name of ["全部 3", "有问题 1", "没跑完 1", "未见问题 1"]) assert.ok(view.getByRole("button", { name }));
+  for (const name of ["全部 3", "有问题 1", "未完成 1", "未见问题 1"]) assert.ok(view.getByRole("button", { name }));
   assert.doesNotMatch(view.container.textContent || "", /分析结果包含 1 个字段/);
   for (const [i, item] of batchSummary.items.entries()) {
     const sheet = await openRecord(rows()[i]);
@@ -223,7 +223,7 @@ async function queuedBatchCase() {
   await waitFor(() => assert.ok(view.queryByTestId("batch-check-summary")));
   const section = view.getByTestId("batch-check-summary");
   await waitFor(() => assert.equal(section.querySelectorAll("tbody tr").length, 3));
-  await view.findByRole("button", { name: "没跑完 3" });
+  await view.findByRole("button", { name: "未完成 3" });
   assert.match(view.container.textContent || "", /正在逐份处理/);
   for (const row of [...section.querySelectorAll("tbody tr")]) {
     assert.equal(within(await openRecord(row)).queryAllByRole("link", { name: "查看子报告" }).length, 0);
@@ -267,7 +267,7 @@ async function batchProgressCase() {
   await waitFor(() => assert.ok(process.getByText("共用时 50 秒，2 份完成，1 份没跑完。")));
   assert.equal(view.getByTestId("run-workbench-workspace").hidden, true);
   assert.ok(within(view.getByTestId("run-result-header")).getByText("有问题"));
-  assert.ok(view.getByText("部分没查完、部分需人工。"));
+  assert.ok(view.getByText("部分未完成、部分需人工核对。"));
   fireEvent.click(resultTab);
   fireEvent.click(processTab);
   assert.ok(within(view.getByTestId("run-workbench-records")).getByText("共用时 50 秒，2 份完成，1 份没跑完。"));
@@ -317,7 +317,7 @@ void (async () => {
     result_completion:{state:'incomplete',label:'未完成',can_claim_clear:false,coverage_known:true,expected:2,checked:0,manual_count:0,issue_count:0,pending:[],manual:[],stop_reasons:[]}};
   const unfinishedView=render(<SkillRunDetailPage runId={detail.run_id}/>);
   const unfinishedHeader=within(await unfinishedView.findByTestId('run-result-header'));
-  assert.match(unfinishedHeader.getByText('没跑完').className,/bg-warning-bg/);
+  assert.match(unfinishedHeader.getByText('未完成').className,/bg-warning-bg/);
   assert.equal(unfinishedHeader.queryByText('已完成'),null);
   cleanup();
   console.log('PASS successful execution with unfinished check never has a completed page header');
@@ -331,12 +331,12 @@ void (async () => {
     result_status_facts: { kind: 'check', state: 'complete', has_issues: true } };
   const unknownExecution = render(<SkillRunDetailPage runId={detail.run_id} />);
   const unknownHeader = await unknownExecution.findByTestId('run-result-header');
-  assert.doesNotMatch(unknownHeader.textContent || '', /not_a_known_state|有问题|进行中|没跑完|已完成|这次没有记录检查结论|正在准备材料/);
+  assert.doesNotMatch(unknownHeader.textContent || '', /not_a_known_state|有问题|进行中|未完成|已完成|这次没有记录检查结论|正在准备材料/);
   cleanup();
   detail = { ...detail, status: 'cancelled', result_status_facts: undefined };
   const cancelledExecution = render(<SkillRunDetailPage runId={detail.run_id} />);
   const cancelledHeader = within(await cancelledExecution.findByTestId('run-result-header'));
-  assert.match(cancelledHeader.getByText('没跑完').className, /bg-warning-bg/);
+  assert.match(cancelledHeader.getByText('未完成').className, /bg-warning-bg/);
   assert.equal(cancelledHeader.getByText('已取消').tagName, 'P');
   cleanup();
   console.log('PASS neutral success without result facts, unknown execution without a conclusion, and cancellation reason');

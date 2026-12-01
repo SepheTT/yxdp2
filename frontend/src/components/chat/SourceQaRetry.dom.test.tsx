@@ -40,7 +40,7 @@ async function main() {
   assert.equal(sourceQaRetryOrigin(old,history[1],{...progress,"default-agent:duplicate":progress["default-agent:request-one"]}),undefined);
 
   mount(true);
-  assert.equal(screen.getAllByText("没跑完 · 未能查完资料").length,1);
+  assert.equal(screen.getAllByText("未完成 · 未能查完资料").length,1);
   const retry=screen.getByRole("button",{name:"重试"});
   fireEvent.click(retry);fireEvent.click(retry);
   await waitFor(()=>assert.equal(posts.length,1));

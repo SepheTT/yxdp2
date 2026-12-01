@@ -408,7 +408,7 @@ export const tableWorkspaceUi: WorkspaceUi = {
   },
   renderResult: preview => {
     const report = preview.workspace_result as CheckItemsReportValue | undefined;
-    return report?.schema_version === "check_items/v1" ? <CheckItemsReport report={report} readOnly
+    return report?.schema_version === "check_items/v1" ? <CheckItemsReport report={{...report, packet_presentation: preview.packet_presentation}} readOnly
       tableSource={{runId: preview.run_id, itemIndex: "current"}} inProgress={preview.status === "running"} />
       : null;
   },

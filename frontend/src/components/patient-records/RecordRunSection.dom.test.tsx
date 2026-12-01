@@ -51,10 +51,10 @@ test("record results use shared check priority, keep reasons readable and retain
     assert.doesNotMatch(document.body.textContent ?? "", /37 项|旧内部标签/);
     fireEvent.click(screen.getByText("查看全部运行（7）"));
     assert.equal(screen.queryByText("这次没有记录检查结论"), null);
-    assert.ok(screen.getAllByText("没跑完").length);
+    assert.ok(screen.getAllByText("未完成").length);
     for (const name of ["未知状态", "空状态"]) {
       const row = screen.getByText(name).closest("li")!;
-      assert.doesNotMatch(row.textContent ?? "", /进行中|有问题|没跑完|需人工|未见问题|已完成|legacy-status/);
+      assert.doesNotMatch(row.textContent ?? "", /进行中|有问题|未完成|需人工|未见问题|已完成|legacy-status/);
       assert.ok(within(row).getByRole("link", { name: "查看结果" }));
     }
     assert.ok(screen.getAllByText("本次运行已停止").length);

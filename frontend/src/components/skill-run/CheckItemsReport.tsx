@@ -37,7 +37,6 @@ export type ReferenceLookupCoverage = {id: string; adapter: string; check_ids?: 
   identities: {object_ids: string[]; state: 'found' | 'unavailable'; sections_missing: string[]; notice: string; review_entry?: ReferenceReviewEntry | null}[]};
 export type CheckItem = {
   object_id: string; check_id: string; object_name: string; object_source_role?: string; check_label: string;
-  reader_name?: string; reader_recommendation?: string;
   conclusion_code: 'issue' | 'no_concern' | 'manual_required' | 'not_checked' | 'not_applicable' | 'out_of_scope';
   origin?: 'model' | 'host_missing' | 'host_scope' | 'host_reference';
   completion_state?: 'done' | 'manual_required' | 'not_checked';
@@ -55,10 +54,15 @@ export type CheckItem = {
   evidence_warnings?: {code: string; ref?: string; mentions?: unknown}[];
   preparation_warnings?: {code: string; notice?: string; discarded_count?: number; discarded?: {segment_id: string; proposal_index: number; code?: string; relation_gap?: unknown}[]}[];
 };
+export type PacketPresentation = {
+  labels: Record<import('@/lib/report-blueprint').ReportStatus, string>;
+  object_names: Record<string, string>;
+  recommendations: string[];
+};
+
 export type CheckItemsReportValue = {
   result_completion?: CheckCompletionValue;
   display?: ResultDisplay;
-  reader_labels?: Record<import('@/lib/report-blueprint').ReportStatus, string>;
   schema_version: 'check_items/v1'; record_reading_contract?: 'bound_document_items_v1';
   table_review_contract?: 'frozen_table_items_v1'; table_ref?: {file_id: string; sheet: string; row_indices: number[]; source_type: string}; overall_verdict?: string;
   evidence_policy?: string;
@@ -82,8 +86,10 @@ export type CheckItemsReportValue = {
   clinical_review_status: string;
 };
 
+export type PacketReaderReport = CheckItemsReportValue & {packet_presentation?: PacketPresentation};
+
 export function CheckItemsReport({report, inProgress = false, readOnly = false, tableSource, packetSummary, authorReferenceId, headerStatus, referenceReasonInAuthor, capacityReasonInAuthor, technicalAccess}: {
-  report: CheckItemsReportValue; inProgress?: boolean; readOnly?: boolean; tableSource?: TableSourceOwner;
+  report: PacketReaderReport; inProgress?: boolean; readOnly?: boolean; tableSource?: TableSourceOwner;
   packetSummary?: PacketResultSummary; authorReferenceId?: string; headerStatus?: string; referenceReasonInAuthor?: boolean;
   capacityReasonInAuthor?: boolean;
   technicalAccess?: boolean;

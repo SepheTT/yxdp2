@@ -1,10 +1,10 @@
-import type {CheckItem, CheckItemsReportValue} from './CheckItemsReport';
+import type {CheckItem, CheckItemsReportValue, PacketReaderReport} from './CheckItemsReport';
 import {defaultCheckStatusLabel, isPlatformResultState} from '@/lib/run-result-status';
 
 export type PacketCategory = 'no_concern' | 'issue' | 'manual_required' | 'not_checked' | 'not_applicable';
 export const packetCategories = ['no_concern', 'issue', 'manual_required', 'not_checked', 'not_applicable'];
-export function packetLabel(report: CheckItemsReportValue, category: CheckItem['conclusion_code']) {
-  const explicit = report.display?.labels?.[category] || report.reader_labels?.[category];
+export function packetLabel(report: PacketReaderReport, category: CheckItem['conclusion_code']) {
+  const explicit = report.packet_presentation?.labels[category] || report.display?.labels?.[category];
   if (explicit) return explicit;
   const aliases = report.coverage_snapshot?.packet_v2?.answer_contract?.label_aliases || {};
   const words = Object.keys(aliases).filter(word => aliases[word] === category);
