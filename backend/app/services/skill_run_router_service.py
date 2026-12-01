@@ -1835,7 +1835,7 @@ def get_skill_run_progress(
     summary = summarize_general_run_events(conn, run_id, run_status=run_status)
     technical_access = check_run_technical_access(conn, base_row=base_row, user_id=user_id, role=role)
     from app.services.packet_v2_progress import read_progress
-    row = fetch_one(conn, """SELECT run_id,status,skill_version_snapshot_json,options_json,
+    row = fetch_one(conn, """SELECT run_id,status,user_id,skill_version_snapshot_json,options_json,
         CASE WHEN status IN ('success','failed','cancelled') THEN output_object_json END AS output_object_json
         FROM general_runs WHERE run_id=%s""", (run_id,))
     packet = read_progress(conn, row) if row and row.get('skill_version_snapshot_json') else None
@@ -1865,9 +1865,14 @@ def get_skill_run_progress(
         report_text = report_text_and_sources(
             conn, run_id, str(report_row.get("output") or ""), row=report_row, user_id=user_id, role=role)[0]
 
+    # The draft is raw model text from one shared channel, with no per-reader source
+    # check; only the run's launcher (who supplied every material of the run) gets it.
+    # Other readers keep the progress events and the reader-checked terminal body.
+    draft_reader = hospital_run and bool(user_id) and str((row or {}).get('user_id') or '') == str(user_id)
+
     return {
         # live_view tells the hospital stream it may show this run's display-only draft.
-        **({"report_text": report_text, "live_view": hospital_run} if include_report else {}),
+        **({"report_text": report_text, "live_view": draft_reader} if include_report else {}),
         "run_id": run_id,
         "runner_scope": runner_scope or "case",
         "status": run_status,

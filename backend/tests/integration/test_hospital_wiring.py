@@ -249,7 +249,7 @@ class OptionalMainlineHooksTest(unittest.TestCase):
             raise RuntimeError("display failure")
         self.assertEqual(_parse_stream_tool_response(self.STREAM, strip_think=False, on_text_delta=broken), plain)
 
-    def _progress(self, options, *, include_report):
+    def _progress(self, options, *, include_report, reader="u", launcher="u"):
         import json
         from app.services import skill_run_router_service as router
 
@@ -257,7 +257,8 @@ class OptionalMainlineHooksTest(unittest.TestCase):
             if "production_skill_runs_view" in sql:
                 return {"run_id": "r1", "runner_scope": "general", "status": "success", "skill_id": "s1"}
             if "skill_version_snapshot_json" in sql:
-                return {"run_id": "r1", "status": "success", "skill_version_snapshot_json": None,
+                return {"run_id": "r1", "status": "success", "user_id": launcher,
+                        "skill_version_snapshot_json": None,
                         "options_json": json.dumps(options), "output_object_json": None}
             return {"output": "落库正文"}
 
@@ -270,7 +271,7 @@ class OptionalMainlineHooksTest(unittest.TestCase):
                 patch.object(router, "read_business_progress", return_value=[]), \
                 patch("app.services.run_report_service.report_text_and_sources",
                       return_value=("院内报告正文", {})) as assemble:
-            result = router.get_skill_run_progress(None, "r1", after_seq=0, user_id="u", role="member",
+            result = router.get_skill_run_progress(None, "r1", after_seq=0, user_id=reader, role="member",
                                                    department=None, is_department_head=False,
                                                    include_report=include_report)
         return result, assemble
@@ -287,6 +288,18 @@ class OptionalMainlineHooksTest(unittest.TestCase):
         self.assertEqual(hospital["report_text"], "院内报告正文")
         self.assertIs(hospital["live_view"], True)
         assemble.assert_called_once()
+
+    def test_live_draft_only_for_the_run_launcher(self):
+        # Another reader of the same run may lack the launcher's reference-material
+        # rights; the draft is unchecked model text, so only the launcher gets it.
+        other, assemble = self._progress({"hospital_live_view": True}, include_report=True,
+                                         reader="colleague", launcher="u")
+        self.assertIs(other["live_view"], False)
+        self.assertEqual(other["report_text"], "院内报告正文")  # terminal body still read for this reader
+        self.assertEqual(assemble.call_args.kwargs["user_id"], "colleague")
+        admin_like, _ = self._progress({"hospital_live_view": True}, include_report=True,
+                                       reader="", launcher="")
+        self.assertIs(admin_like["live_view"], False)  # unknown identity never matches
 
     def test_refresh_flag_defaults_to_mainline_rule(self):
         from app.services import general_task_service as gts

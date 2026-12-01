@@ -126,6 +126,27 @@ class TestReportReplayCadence(unittest.TestCase):
             self.assertEqual(chunk.count("【"), chunk.count("】"), chunk)
         self.assertEqual(_report_chunks(text), chunks)  # deterministic: reconnect resumes by index
 
+    def test_long_source_mark_and_report_reference_are_never_split(self):
+        from app.api.v1.skill_runs import _report_chunks
+
+        long_mark = "【出处：" + "，".join(f"R{i}" for i in range(1, 40)) + "】"
+        self.assertGreater(len(long_mark), 60)  # beyond the old look-ahead window
+        texts = [
+            "碳酸钙D3片口服" + long_mark + "，左甲状腺素钠片口服。",
+            long_mark + "其后正文继续写一段说明。",
+            "出院带药：碳酸钙D3片，规格600mg，口服[S1]；左甲状腺素钠片，规格100ug，口服[S12]。",
+            "前文" * 9 + "x[S123]后文继续写一段说明，直到超过一块的长度。",
+        ]
+        for text in texts:
+            with self.subTest(text=text[:20]):
+                chunks = _report_chunks(text)
+                self.assertEqual("".join(chunks), text)
+                for chunk in chunks:
+                    self.assertEqual(chunk.count("【"), chunk.count("】"), chunk)
+                    self.assertEqual(chunk.count("[S"), chunk.count("]"), chunk)
+                if long_mark in text:
+                    self.assertIn(long_mark, chunks)  # the whole mark is one piece
+
     def test_long_report_stays_within_the_time_bound(self):
         from app.api.v1 import skill_runs
 
