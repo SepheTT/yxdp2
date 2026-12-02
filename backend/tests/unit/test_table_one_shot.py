@@ -379,6 +379,80 @@ class TableOneShotTests(unittest.TestCase):
             self.assertEqual(items[check_id]['conclusion_code'], 'manual_required')
             self.assertEqual(items[check_id]['basis'], [])
 
+    def test_one_shot_basis_ignores_null_pages_without_weakening_source_checks(self):
+        expected = {
+            'reference_null_page': None,
+            'reference_wrong_page': 'source_page_mismatch',
+            'cell_null_page': None,
+            'cell_same_source': None,
+            'cell_same_object_other_row': None,
+            'cell_wrong_page': 'invalid_basis_claim',
+            'cell_other_source': 'invalid_basis_claim',
+            'cell_other_object': 'invalid_basis_claim',
+            'cell_unknown': 'invalid_basis_claim',
+            'reference_unknown': 'source_ref_unknown',
+            'reference_unsent': 'quote_not_actually_sent',
+        }
+        source, meta = fixture([{'状态': '合格'}, {'状态': '合格'}],
+            [check(check_id, check_id, '核对') for check_id in expected])
+        prepared = self.prepare(source, meta)
+        messages = self.request(prepared)['messages']
+        self.budget.input_sent(messages)
+        data = [json.loads(message['content']) for message in messages if message['role'] == 'user']
+        originals = next(body['table_originals'] for body in data if 'table_originals' in body)
+        first, second = [original['source_ref'] for original in originals]
+        rule = next(w for w in self.acc.registry.delivery_windows.values()
+                    if w['source'].get('channel') == 'read_skill_rules')
+        reference = dict(source_ref=rule['source_ref'], quote=rule['text'])
+        unsent = self.acc.registry.mint(document_id='unsent', document_name='未送达的合成资料',
+            locator_kind='chunk', chunk_id='unsent', usage='citation', runtime_owner='tool_runtime',
+            channel='read_skill_rules', origin_run_id='run', excerpt='合成规范', delivery_window=(0, 4))
+        self.acc.registry.return_window(unsent.source_ref)
+        first_window = next(w for w in self.acc.registry.delivery_windows.values()
+                            if w['source'].get('row') == 2 and w['source']['source_kind'] == 'table_object')
+        other_object = dict(first_window['source'], source_ref='foreign', object_id='other',
+                            table_ref=dict(first_window['source']['table_ref'], item_key='other'))
+        self.acc.registry.prepare_window('foreign', start=0, end=first_window['end'],
+            text=first_window['text'], source=other_object)
+        self.acc.registry.return_window('foreign')
+        self.acc.registry.send_window('foreign', 0, first_window['text'])
+        claims = {
+            'reference_null_page': [dict(cell_ref='c1'), dict(reference, page_no=None)],
+            'reference_wrong_page': [dict(cell_ref='c1'), dict(reference, page_no=99)],
+            'cell_null_page': [dict(cell_ref='c1', page_no=None)],
+            'cell_same_source': [dict(cell_ref='c1', source_ref=first, page_no=None)],
+            'cell_same_object_other_row': [dict(cell_ref='c1', source_ref=second, page_no=None)],
+            'cell_wrong_page': [dict(cell_ref='c1', source_ref=first, page_no=99)],
+            'cell_other_source': [dict(cell_ref='c1', source_ref=rule['source_ref'], page_no=None)],
+            'cell_other_object': [dict(cell_ref='c1', source_ref='foreign', page_no=None)],
+            'cell_unknown': [dict(cell_ref='c999', source_ref=first, page_no=None)],
+            'reference_unknown': [dict(cell_ref='c1'), dict(reference, source_ref='unknown', page_no=None)],
+            'reference_unsent': [dict(cell_ref='c1'), dict(source_ref=unsent.source_ref, quote='合成规范', page_no=None)],
+        }
+        rows = [dict(self.row(check_id, data), basis=basis) for check_id, basis in claims.items()]
+        parsed, _ = one_shot._submission(self.submitted(rows))
+        checkpoint_rows = deepcopy(parsed)
+        pairs = {('one', check_id) for check_id in expected}
+        one_shot._apply_call(dict(response=parsed), self.acc, pairs)
+        self.assertEqual(parsed, checkpoint_rows)
+        self.assertEqual(self.acc.item_rows.keys(), pairs)
+        for check_id, expected_rejection in expected.items():
+            with self.subTest(check_id=check_id):
+                item = self.acc.item_rows['one', check_id]
+                self.assertEqual(item['conclusion_code'], 'manual_required' if expected_rejection else 'no_concern')
+                self.assertEqual([r['code'] for r in item['rejected_citations']],
+                                 [expected_rejection] if expected_rejection else [])
+                if expected_rejection is None:
+                    self.assertEqual({b['role'] for b in item['basis']},
+                        {'object_original', 'reference_original'} if check_id == 'reference_null_page'
+                        else {'object_original'})
+                    self.assertEqual({b['row'] for b in item['basis'] if b['role'] == 'object_original'}, {2})
+
+    def test_one_shot_prompt_separates_cell_and_reference_basis(self):
+        prompt = item_prompt(declaration(version()), one_shot=True)
+        self.assertIn('单元格依据只写 {"cell_ref":"c编号"}', prompt)
+        self.assertIn('页码不知道就省略page_no', prompt)
+
     def test_jsonl_respects_lf_and_rejects_non_strict_or_incomplete_lines(self):
         data = [dict(table_originals=[dict(source_ref='s1', text='原文')])]
         good = self.row('c1', data, '【未见可疑】第一行\n第二行\u2028续')
