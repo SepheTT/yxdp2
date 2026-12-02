@@ -87,6 +87,7 @@
   - `HOSPITAL_BATCH_JOB_TOKEN_LIMIT`（批量任务总用量上限，默认 18000000）
   - `BUILD_GIT_SHA`（可选，前端构建时显示内部版本号；不设则取 git HEAD）
   - 其余沿用主线部署配置。
+- 去密钥的配置模板：`docs/hospital/env/root.env.example`、`docs/hospital/env/backend.env.example`（对应旧部署目录的 root.env、backend.env；所有密钥院内新生成，不沿用旧分叉的值）。
 
 ## 安全
 
