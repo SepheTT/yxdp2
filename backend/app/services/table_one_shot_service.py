@@ -4,7 +4,6 @@ from copy import deepcopy
 from dataclasses import asdict, dataclass, field
 import json
 from itertools import groupby
-import re
 import time
 
 import httpx
@@ -13,8 +12,9 @@ from psycopg import OperationalError
 
 from app.services import document_retrieval_gateway as kb, reference_lookup
 from app.services.check_items_contract import (
-    TABLE_MARKER, authorize_saved_sources, authorize_source, bind_table_input, item_prompt,
+    COLUMNS, TABLE_MARKER, authorize_saved_sources, authorize_source, bind_table_input, item_prompt,
 )
+from app.services.material_blocks.report_json import unique_pairs
 from app.services.material_blocks.skill_input import config
 from app.services.packet_v2_input import input_upper
 from app.services.reference_readiness_service import REASONS as REFERENCE_READINESS_REASONS
@@ -367,46 +367,75 @@ def prepare_table_one_shot(table_rows, obj, *, run_ctx, dispatch, budget, steps,
                          lookup_values=list(mapped_values))
 
 
-def _submission_tool(table_rows):
-    from app.services.tool_runtime.table_rows_tool import builder
+def _submission_tool():
+    from app.services.tool_runtime.table_rows_tool import NAME
 
-    schema = builder(table_rows.item_contract, allow_cell_refs=table_rows.allow_cell_refs).schema
-    function = schema['function']
-    function['description'] = '一次提交本次清单里的全部检查项。修正时只提交列出的待修项。'
-    params = function['parameters']
-    params['required'] = ['rows']
-    params['properties'] = {'rows': params['properties']['rows']}
-    params['properties']['rows']['minItems'] = 1
-    return schema
+    return dict(type='function', function=dict(name=NAME,
+        description='一次提交本次清单里的全部检查项。修正时只提交列出的待修项。',
+        parameters=dict(type='object', additionalProperties=False, required=['rows_jsonl'],
+            properties=dict(rows_jsonl=dict(type='string', minLength=1,
+                description='每行一个完整的扁平 JSON 对象，行间用换行符 LF 分隔，每项自带 basis。')))))
+
+
+def _repair_submission_line(line):
+    line = line.strip(' \t\r')
+    if not line:
+        return None
+    missing_open = not line.startswith('{')
+    if missing_open:
+        line = '{' + line
+    candidates = [line + '}', line + ']}']
+    if missing_open:
+        candidates.append(line)
+    if line.endswith('}'):
+        candidates.append(line[:-1] + ']}')
+
+    # Only a terminal top-level array can use the inserted closing bracket.
+    # The row shape below allows that array only in basis.
+    repaired = None
+    for candidate in candidates:
+        try:
+            row = json.loads(candidate, object_pairs_hook=unique_pairs)
+        except (ValueError, RecursionError):
+            continue
+        if repaired is not None:
+            return None
+        repaired = row
+    return repaired
 
 
 def _decode_submission_rows(text):
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        # Observed: [<complete row>, "object_id": "<id>"}, <next row>].
-        # Only relocate that first row's explicit ID. Keep the entire array
-        # parse strict and let the ledger verify IDs and evidence as usual.
-        from app.services.material_blocks.report_json import unique_pairs
-
-        prefix = re.match(r'\s*\[\s*(?=\{)', text)
-        if not prefix:
-            return None
-        decoder = json.JSONDecoder(object_pairs_hook=unique_pairs)
-        row, end = decoder.raw_decode(text, prefix.end())
-        if (set(row) != {'cells', 'basis'} or not isinstance(row['cells'], dict)
-                or 'object_id' in row['cells'] or not isinstance(row['basis'], list)):
-            return None
-        field = re.compile(r'\s*,\s*"object_id"\s*:\s*').match(text, end)
-        if not field:
-            return None
-        object_id, id_end = decoder.raw_decode(text, field.end())
-        close = re.compile(r'\s*\}').match(text, id_end)
-        if not isinstance(object_id, str) or not close:
-            return None
-        rows = decoder.decode(text[:end] + text[close.end():])
-        rows[0]['cells']['object_id'] = object_id
-        return rows
+    required = (set(COLUMNS) - {'object_id'}) | {'basis'}
+    allowed = required | {'object_id'}
+    by_check = {}
+    repaired_lines = 0
+    for line in text.split('\n'):
+        repaired = False
+        try:
+            row = json.loads(line, object_pairs_hook=unique_pairs)
+        except json.JSONDecodeError:
+            row = _repair_submission_line(line)
+            repaired = True
+        except (ValueError, RecursionError):
+            continue
+        if (not isinstance(row, dict) or not required <= row.keys() <= allowed
+                or not isinstance(row['basis'], list)):
+            continue
+        cells = {key: row[key] for key in COLUMNS if key in row}
+        if not all(isinstance(value, str) for value in cells.values()):
+            continue
+        try:
+            # Compare JSON types and reject values the UTF-8 checkpoint cannot store.
+            signature = json.dumps(row, sort_keys=True, ensure_ascii=False, allow_nan=False).encode('utf-8')
+        except (ValueError, RecursionError):
+            continue
+        repaired_lines += repaired
+        normalized = dict(cells=cells, basis=row['basis'])
+        check_id = cells['check_id']
+        previous = by_check.setdefault(check_id, (signature, normalized))
+        if previous is not None and previous[0] != signature:
+            by_check[check_id] = None
+    return [entry[1] for entry in by_check.values() if entry is not None], repaired_lines
 
 
 def _submission(response):
@@ -414,18 +443,20 @@ def _submission(response):
 
     calls = response.get('tool_calls') or []
     if len(calls) != 1 or response.get('finish_reason') == 'length':
-        return None
+        return None, 0
     function = calls[0].get('function') or {}
     if function.get('name') != NAME:
-        return None
+        return None, 0
     args = function.get('arguments')
     try:
-        args = json.loads(args) if isinstance(args, str) else args
-        rows = args.get('rows') if isinstance(args, dict) else None
-        rows = _decode_submission_rows(rows) if isinstance(rows, str) else rows
+        args = json.loads(args, object_pairs_hook=unique_pairs) if isinstance(args, str) else args
     except (ValueError, RecursionError):
-        return None
-    return rows if isinstance(rows, list) and rows else None
+        return None, 0
+    text = args.get('rows_jsonl') if isinstance(args, dict) else None
+    if not isinstance(text, str):
+        return None, 0
+    rows, repaired_lines = _decode_submission_rows(text)
+    return rows or None, repaired_lines
 
 
 def _raw_submission_calls(response):
@@ -537,7 +568,7 @@ def _repair_material(table_rows, prepared, targets, *, run_ctx, dispatch, steps)
     prompt = item_prompt(narrowed, allow_cell_refs=table_rows.allow_cell_refs, one_shot=True)
     pairs = [dict(object_id=o, check_id=c, gaps=gaps) for (o, c), gaps in targets.items()]
     parts = [('structure', dict(role='system', content=prompt)),
-             ('structure', _message(dict(repair=pairs, notice='只重交repair里的检查项，每项交完整cells与basis。')))]
+             ('structure', _message(dict(repair=pairs, notice='只用rows_jsonl重交repair里的检查项，每项单独一行，依据放在该行basis。')))]
     gaps = deepcopy(prepared.check_input_gaps)
     checked = {}
 
@@ -666,6 +697,7 @@ class _GroupCalls:
 
         usage = {}
         answer = None
+        repaired_lines = 0
         response = None
         try:
             with self.budget.activate():
@@ -676,7 +708,10 @@ class _GroupCalls:
             if stage not in previous:
                 return dict(status='not_dispatched')
             usage = response.get('usage') or {}
-            answer = _submission(response) if tools else str(response.get('content') or '')
+            if tools:
+                answer, repaired_lines = _submission(response)
+            else:
+                answer = str(response.get('content') or '')
             status = 'received' if answer else 'unparseable'
         except ToolCallProtocolError as exc:
             usage = exc.usage or {}
@@ -700,6 +735,7 @@ class _GroupCalls:
                 + (call['output_reserved'] if output_tokens is None else output_tokens),
             wall_ms=round((time.monotonic() - started) * 1000), response=answer)
         if tools:
+            call['repaired_lines'] = repaired_lines
             call['delivery'] = deepcopy(self.table_rows.registry.export_delivery_windows())
             if status == 'unparseable' and response and response.get('tool_calls'):
                 call['raw_tool_calls'] = _raw_submission_calls(response)
@@ -773,7 +809,7 @@ def run(table_rows, obj, *, binding, run_ctx, dispatch, budget, steps, revalidat
         table_rows.item_revalidate()
         table_rows.item_execution_mode = MODE
         table_rows.item_missing_manual = {}
-        tools = [_submission_tool(table_rows)]
+        tools = [_submission_tool()]
         # This adapter sends the planned request unchanged to the delivery observer.
         budget.message_compactor = None
         conn.commit()
@@ -834,7 +870,8 @@ def run(table_rows, obj, *, binding, run_ctx, dispatch, budget, steps, revalidat
         for stage, call in state['calls'].items():
             metric = dict(stage=stage, **{key: call.get(key) for key in (
                 'status', 'input_tokens', 'output_tokens', 'input_estimate', 'output_reserved', 'wall_ms')},
-                charged_tokens=call.get('charged_tokens', call['input_estimate'] + call['output_reserved']))
+                charged_tokens=call.get('charged_tokens', call['input_estimate'] + call['output_reserved']),
+                repaired_lines=call.get('repaired_lines', 0))
             if 'input_calibration' in call:
                 metric['input_calibration'] = call['input_calibration']
             metrics.append(metric)
@@ -842,6 +879,7 @@ def run(table_rows, obj, *, binding, run_ctx, dispatch, budget, steps, revalidat
             input_tokens=sum(m['input_tokens'] for m in metrics) if all(m['input_tokens'] is not None for m in metrics) else None,
             output_tokens=sum(m['output_tokens'] for m in metrics) if all(m['output_tokens'] is not None for m in metrics) else None,
             charged_tokens=sum(m['charged_tokens'] for m in metrics),
+            repaired_lines=sum(m['repaired_lines'] for m in metrics),
             wall_ms=round((time.time() - state['started_at']) * 1000))
         observed_tokens = sum((m['input_tokens'] or 0) + (m['output_tokens'] or 0) for m in metrics)
         if observed_tokens > GROUP_TOKENS_PER_ROW * prepared.row_count:

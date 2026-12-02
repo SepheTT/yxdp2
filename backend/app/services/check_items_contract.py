@@ -74,8 +74,12 @@ def item_prompt(contract, *, allow_cell_refs=True, one_shot=False):
     else:
         basis = '有cell_refs时对象原文可用{cell_ref:列名或c编号}；仍可source_ref+quote，资料用返回编号+逐字quote。'
     return (display_instruction(display_for(contract)) + '\n[逐项检查合同] 每个对象ID×检查项ID必须交代。'
-        + ('使用append_table_rows提交，columns固定为' if one_shot else '使用append_table_rows分批提交，columns固定为')
-        + json.dumps(COLUMNS, ensure_ascii=False) + '（可省略）；单对象cells可省object_id，basis与cells并列。'
+        + ('调用append_table_rows，只传字符串rows_jsonl。每个检查项写成一行完整JSON对象，'
+           '各行用实际换行符LF分隔，字段值内的换行按JSON转义为\\n。不要套数组、加行间逗号或代码围栏。'
+           '每行必填check_id、conclusion_code、conclusion、reason、recommendation、basis；'
+           '前五个字段为字符串，无建议时recommendation填空串，basis为本项依据数组。单对象可省object_id。'
+           if one_shot else '使用append_table_rows分批提交，columns固定为'
+           + json.dumps(COLUMNS, ensure_ascii=False) + '（可省略）；单对象cells可省object_id，basis与cells并列。')
         + basis
         + 'quote逐字复制该编号实际交付原文，page_no可选且须一致。只在reason写原文、导航或页码不能替代basis。'
         '判定标准可引用read_skill_rules返回的技能规则原文（作资料原文依据）；规则只说明标准，不证明对象事实。'
@@ -1064,7 +1068,8 @@ def local_rule_item_prompt(contract, checks, *, allow_cell_refs=True, one_shot=F
     if contract.get('skill_rule_basis') in SKILL_RULE_BASES:
         policy = ('各项必须有表格对象原文；有问题还须显式引用本项关联的技能规则原文或规范资料原文。'
             '技能规则编号和原话复制首轮local_rule_originals，按check_ids适用，不能引用别项规则。'
-            '技能规则也须放进rows[].basis：source_ref复制本项规则的source.source_ref，quote逐字复制同条text；理由正文写规则不算依据。'
+            + ('技能规则也须放进rows_jsonl本项行的basis：' if one_shot else '技能规则也须放进rows[].basis：')
+            + 'source_ref复制本项规则的source.source_ref，quote逐字复制同条text；理由正文写规则不算依据。'
             '未见问题保留该项no_concern_basis_roles要求，技能规则不能替代其资料原文要求。'
             '技能规则只证明判断标准，不能证明表格事实。范围外/不适用仍按scope_basis_roles。')
     else:
