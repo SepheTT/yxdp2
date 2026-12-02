@@ -58,13 +58,14 @@ LOCAL_REFERENCE_ERRORS = frozenset({
 })
 
 
-def item_prompt(contract, *, allow_cell_refs=True):
+def item_prompt(contract, *, allow_cell_refs=True, one_shot=False):
     from app.services.per_check_packet_contract import CHECK_FIELDS
     # Stored packet content is pending metadata. The legacy v1 loop must not
     # consume a new policy/instruction merely because its DTO can preserve it.
     legacy_checks = [{k: v for k, v in c.items() if k not in CHECK_FIELDS} for c in contract['checks']]
     if contract.get('local_rules'):
-        return local_rule_item_prompt(contract, legacy_checks, allow_cell_refs=allow_cell_refs)
+        return local_rule_item_prompt(contract, legacy_checks, allow_cell_refs=allow_cell_refs,
+                                      one_shot=one_shot)
     from app.services.result_display import display_instruction, display_for
     if not allow_cell_refs:
         basis = '对象原文使用实际送达的source_ref与逐字quote；资料原文使用返回编号与逐字quote。'
@@ -72,19 +73,25 @@ def item_prompt(contract, *, allow_cell_refs=True):
         basis = '有cell_refs时，对象原文一律用 cell_ref：{"cell_ref":"c编号"}；不手抄原文，不拼接多个单元格；一个单元格一条basis。资料原文仍用返回编号+逐字quote。'
     else:
         basis = '有cell_refs时对象原文可用{cell_ref:列名或c编号}；仍可source_ref+quote，资料用返回编号+逐字quote。'
-    return (display_instruction(display_for(contract)) + '\n[逐项检查合同] 每个对象ID×检查项ID必须交代。使用append_table_rows分批提交，columns固定为'
+    return (display_instruction(display_for(contract)) + '\n[逐项检查合同] 每个对象ID×检查项ID必须交代。'
+        + ('使用append_table_rows提交，columns固定为' if one_shot else '使用append_table_rows分批提交，columns固定为')
         + json.dumps(COLUMNS, ensure_ascii=False) + '（可省略）；单对象cells可省object_id，basis与cells并列。'
         + basis
         + 'quote逐字复制该编号实际交付原文，page_no可选且须一致。只在reason写原文、导航或页码不能替代basis。'
         '判定标准可引用read_skill_rules返回的技能规则原文（作资料原文依据）；规则只说明标准，不证明对象事实。'
         'conclusion_code仅issue/no_concern/manual_required/not_checked/not_applicable/out_of_scope。'
-        'reason必须以对应conclusion_code的中文标签开头：'+json.dumps({c:'【'+LABELS[c]+'】' for c in CODES},ensure_ascii=False)+'。缺标签或标签不一致降为需人工；每项每种缺口仅提供一次纠正，以回执correction_rows为准。'
-        '结论和原因非空，需人工、问题和未检查须有建议；不适用/范围外须说明理由，只需对象原文依据。'
+        'reason必须以对应conclusion_code的中文标签开头：'+json.dumps({c:'【'+LABELS[c]+'】' for c in CODES},ensure_ascii=False)
+        + ('。' if one_shot else '。缺标签或标签不一致降为需人工；每项每种缺口仅提供一次纠正，以回执correction_rows为准。')
+        + '结论和原因非空，需人工、问题和未检查须有建议；不适用/范围外须说明理由，只需对象原文依据。'
         + ('表格有问题须对象原文与规范原文；未见问题按该项no_concern_basis_roles要求，默认仅对象原文，声明reference_original时还须资料原文。' if contract['object_collection'] == 'table_objects' else
-         '依据角色由宿主确定。有问题和未见可疑都须对象原文与规范原文。') + '每批建议1至10项，start_row按saved_rows。'
-        + '逐项推进：某项依据取得后立即保存该项，再查下一项，不先查完全部检查项再提交；已交付原文可复用于多项，不为同一主题重复检索。'
-        '严格按技能写明的判定口径下结论：口径已给出结论的情形直接按口径判，不改判需人工；不增设技能未写的例外，不推测对象原文以外的情况。'
-        + '单项依据或标签失败先保存待人工；仅correction_rows列出的项允许一次完整重交并重新核验全部依据。可补读并引用对应原文，或改判需人工；仅提交收尾禁止补读。start_row仍按saved_rows；最后仅输出{"complete":true}，不得整份报告JSON。'
+         '依据角色由宿主确定。有问题和未见可疑都须对象原文与规范原文。')
+        + ('使用已交付原文，一次提交本次清单中的全部检查项。原文可复用于多项。'
+           if one_shot else
+           '每批建议1至10项，start_row按saved_rows。逐项推进：某项依据取得后立即保存该项，再查下一项，不先查完全部检查项再提交；已交付原文可复用于多项，不为同一主题重复检索。')
+        + '严格按技能写明的判定口径下结论：口径已给出结论的情形直接按口径判，不改判需人工；不增设技能未写的例外，不推测对象原文以外的情况。'
+        + ('资料不齐时明确写出缺口和需人工核对的内容。提交后由宿主核验并收尾。'
+           if one_shot else
+           '单项依据或标签失败先保存待人工；仅correction_rows列出的项允许一次完整重交并重新核验全部依据。可补读并引用对应原文，或改判需人工；仅提交收尾禁止补读。start_row仍按saved_rows；最后仅输出{"complete":true}，不得整份报告JSON。')
         + json.dumps(legacy_checks, ensure_ascii=False))
 
 
@@ -861,7 +868,8 @@ def table_host_input(conn, run_id, user_input, binding=None):
         raise ItemIdentityError('check_items_table_file_invalid') from exc
 
 
-def bind_table_input(accumulator, obj, *, conn, user_id, budget, steps, version_id, revalidate=None):
+def bind_table_input(accumulator, obj, *, conn, user_id, budget, steps, version_id, revalidate=None,
+                     compact=False):
     """Domain input adapter over the shared registry/delivery/accumulator."""
     from types import SimpleNamespace
     from app.services.tool_runtime.document_delivery import DocumentDelivery
@@ -910,7 +918,14 @@ def bind_table_input(accumulator, obj, *, conn, user_id, budget, steps, version_
     accumulator.bind_budget(budget,steps)
     cell_refs = cell_locators(obj)
     accumulator.allow_cell_refs = bool(cell_refs)
-    return dict(role='user',content=json.dumps(dict(coverage_snapshot=accumulator.item_snapshot,
+    snapshot = accumulator.item_snapshot
+    if compact:
+        # The first-judgment instructions carry check definitions. The full
+        # immutable snapshot stays available to the host and the ledger.
+        snapshot = {key: snapshot[key] for key in ('object_ids', 'check_ids')}
+        originals = [dict(source_ref=entry['source']['source_ref'], row=entry['source']['row'],
+                          text=entry['text']) for entry in originals]
+    return dict(role='user',content=json.dumps(dict(coverage_snapshot=snapshot,
         cell_refs=cell_refs, table_originals=originals,notice='仅table_originals是审核对象原文；检查清单和任务要求不是依据。'),ensure_ascii=False))
 
 
@@ -957,15 +972,18 @@ def qualify_no_concern_reference_checks(snapshot, qualified_items, qualified_fin
         qualified_items[key], qualified_findings[key] = updated, finding
 
 
-def build_check_items_report(snapshot, qualified_items, qualified_findings, missing_reasons=None, completion_metadata=None):
+def build_check_items_report(snapshot, qualified_items, qualified_findings, missing_reasons=None,
+                             completion_metadata=None, *, missing_manual=None, input_gap_notes=None):
     """Pure matrix/report assembly; source qualification belongs to the executor."""
     if snapshot.get('packet_v2') is not None:
         from app.services.packet_layered_evidence import report
         return report(snapshot, qualified_items, qualified_findings, missing_reasons, completion_metadata)
-    from app.services.evidence_floor_service import qualify_item
+    from app.services.evidence_floor_service import REFERENCE_TOOL_GAPS, qualify_item
     from app.services.check_items_contract import table_item_verdict
     validate_snapshot(snapshot)
     missing_reasons = missing_reasons or {}
+    missing_manual = missing_manual or {}
+    input_gap_notes = input_gap_notes or {}
     metadata = completion_metadata or {}
     reason = metadata.get("stop_reason")
     items,findings,missing = [],[],[]
@@ -985,10 +1003,28 @@ def build_check_items_report(snapshot, qualified_items, qualified_findings, miss
                 from app.services.runtime_limits import stop_label
                 if why == 'budget_exhausted':
                     labels[why] = stop_label(reason) + '，停止前没有提交该项'
-                draft=dict(object_id=o,check_id=c,conclusion_code='not_checked',conclusion='未检查',
-                    reason='【未检查】本次未形成该项结果：'+labels.get(why,'该小包未形成可保存的结果，需人工核对'),recommendation='继续读取并检查该项')
+                if (o,c) in missing_manual:
+                    draft = dict(object_id=o,check_id=c,conclusion_code='manual_required',conclusion='需人工',
+                        reason='【需人工】'+missing_manual[o,c],recommendation='核对本项材料并补充结论')
+                else:
+                    draft=dict(object_id=o,check_id=c,conclusion_code='not_checked',conclusion='未检查',
+                        reason='【未检查】本次未形成该项结果：'+labels.get(why,'该小包未形成可保存的结果，需人工核对'),recommendation='继续读取并检查该项')
                 item,finding=qualify_item(draft,checks[c],[],extra_gaps=[why],object_collection=snapshot['object_collection'])
                 item['origin']='host_missing'
+            if notes := input_gap_notes.get(c):
+                depends_on_missing = item['origin'] == 'host_missing' or bool(
+                    {'reference_original_basis_missing', 'normative_original_basis_missing',
+                     'reference_tool_basis_missing', 'reference_tool_unverified'} & set(item['gap_reasons']))
+                for entry in (item, finding):
+                    entry['review_reasons'] = list(dict.fromkeys([*entry['review_reasons'], *notes.values()]))
+                    if depends_on_missing:
+                        entry['gap_reasons'] = list(dict.fromkeys([
+                            *entry['gap_reasons'], *(code for code in notes if code not in REFERENCE_TOOL_GAPS)]))
+                # Keep the conclusion and its citations intact. The existing
+                # reason column also carries the notice for report/export users.
+                note = '\n资料缺口：' + '；'.join(notes.values())
+                item['reason'] += note
+                finding['reason'] += note
             from app.services.result_display import object_label
             item.update(object_name=object_label(objects[o].get('name') or o, snapshot['object_ids'].index(o)+1),object_source_role=objects[o].get('source_role'),check_label=checks[c]['label'])
             item['completion_state'] = ('not_checked' if item['conclusion_code'] == 'not_checked' else
@@ -1015,13 +1051,13 @@ def build_check_items_report(snapshot, qualified_items, qualified_findings, miss
     return report, floor
 
 
-def local_rule_item_prompt(contract, checks, *, allow_cell_refs=True):
+def local_rule_item_prompt(contract, checks, *, allow_cell_refs=True, one_shot=False):
     # Keep the complete ordinary-loop instructions, replacing only role policy.
     legacy = deepcopy(contract)
     legacy.pop('local_rules', None)
     for c in legacy['checks']:
         c.pop('_local_rule_ids', None)
-    prompt = item_prompt(legacy, allow_cell_refs=allow_cell_refs)
+    prompt = item_prompt(legacy, allow_cell_refs=allow_cell_refs, one_shot=one_shot)
     old = ('表格有问题须对象原文与规范原文；未见问题按该项no_concern_basis_roles要求，默认仅对象原文，声明reference_original时还须资料原文。' if contract['object_collection'] == 'table_objects' else
            '依据角色由宿主确定。有问题和未见可疑都须对象原文与规范原文。')
     from app.services.skill_rule_basis_service import SKILL_RULE_BASES

@@ -449,6 +449,9 @@ def build_skill_version_snapshot(version: dict[str, Any], *, conn=None, packet_s
 
     if material := workspace_binding.declaration(version):
         snapshot[workspace_binding.KEY] = deepcopy(material)
+    from app.services.table_one_shot_service import MODE as TABLE_ONE_SHOT, declared as table_one_shot_declared
+    if table_one_shot_declared(version):
+        snapshot['table_execution'] = TABLE_ONE_SHOT
     from app.schemas.report_blueprint import from_version
     if blueprint := from_version(version):
         snapshot['output_schema'] = {'report_blueprint': blueprint.model_dump(mode='json')}
@@ -1825,6 +1828,9 @@ def _author_result_json(version: dict, result: dict, *, run_id: str, record_obje
     output_object are never touched; record per-object children are parts of
     one record and only their parent is arranged.
     """
+    from app.services.table_one_shot_service import executed as table_one_shot_executed
+    if table_one_shot_executed(version, result):
+        return None
     from app.services.workspace_material_binding import provider
 
     if claimed := provider(version):
@@ -1903,6 +1909,9 @@ def _result_text_model(version, result, *, run_id, limits=None):
 
 
 def _single_result_json(version, result, *, run_id, record_object_child=False, limits=None):
+    from app.services.table_one_shot_service import executed as table_one_shot_executed
+    if table_one_shot_executed(version, result):
+        return None
     from app.schemas.report_blueprint import Prose, from_version
     from app.services.report_blueprint_service import generate_prose
 
@@ -5142,6 +5151,8 @@ def _call_llm_with_tools(
     packet_v2_snapshot: dict[str, Any] | None = None,
     packet_transport_check: Callable[[], None] | None = None,
     single_attempt: bool = False,
+    prepare_payload: Callable[[Any, dict], None] | None = None,
+    before_dispatch: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """Call the LLM and return only a fully validated assistant response.
 
@@ -5209,6 +5220,8 @@ def _call_llm_with_tools(
         reasoning_split=settings.llm_reasoning_split,
         legacy_enable_thinking=getattr(settings, "llm_enable_thinking", False),
     )
+    if prepare_payload is not None:
+        prepare_payload(target, payload)
     from app.services.runtime_limits import admit_target_payload
     capacity = admit_target_payload(target, payload)
     generation_params = {
@@ -5312,6 +5325,8 @@ def _call_llm_with_tools(
             status_code: int | None = None
             workspace_reservation = reserve_workspace_trial_attempt(target, payload, f'{logical_call_id}:{attempt}')
             try:
+                if before_dispatch is not None:
+                    before_dispatch()
                 resp = guarded_post(client,
                     target.url, settings=settings, resolved=getattr(target, "resolved", None), api_base=getattr(target, "api_base", target.url),
                     deadline=min(caller_deadlines, default=None), check_wait=check_cancelled if should_stop is not None else None,
