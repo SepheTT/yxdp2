@@ -12,8 +12,10 @@ from psycopg import OperationalError
 
 from app.services import document_retrieval_gateway as kb, reference_lookup
 from app.services.check_items_contract import (
-    COLUMNS, TABLE_MARKER, authorize_saved_sources, authorize_source, bind_table_input, item_prompt,
+    CITATION_CORRECTION_REASONS, COLUMNS, TABLE_MARKER, authorize_saved_sources, authorize_source,
+    bind_table_input, item_prompt, sent_ranges,
 )
+from app.services.evidence_floor_service import ITEM_REASONS
 from app.services.material_blocks.report_json import unique_pairs
 from app.services.material_blocks.skill_input import config
 from app.services.packet_v2_input import input_upper
@@ -23,7 +25,7 @@ from app.services.skill_rule_basis_service import deliver_rule_windows, skill_ru
 from app.services.table_submission_codec import original_ref
 from app.services.tool_loop_budget import ToolLoopBudgetExceeded
 from app.services.tool_runtime import reference_data_tools, skill_rules_tool
-from app.services.tool_runtime.document_delivery import encoded
+from app.services.tool_runtime.document_delivery import encoded, envelope, nodes
 from app.services.tool_runtime.read_skill_kb_section_tool import (
     MAX_CHARS, NAME as SECTION_TOOL, _list, ordered_children,
 )
@@ -38,6 +40,29 @@ RAW_TOOL_NAME_CHARS = 128
 RAW_TOOL_ARGUMENT_CHARS = 8192
 SEARCH_TOOL = 'search_skill_kb'
 MODE = 'one_shot/v1'
+
+REPAIR_REASONS = {
+    **ITEM_REASONS,
+    **CITATION_CORRECTION_REASONS,
+    'object_original_basis_missing': '缺少本项对应的原表依据',
+    'object_original_not_for_object': '所引原表依据不属于本项对象',
+    'reference_window_budget': '首判有资料原文未能在额度内送达',
+    'duplicate_pair': '同一检查项重复提交且内容冲突',
+    'check_items_source_run_invalid': '引用来源不属于本次运行',
+    'check_items_reference_identity_invalid': '引用的资料来源身份未通过核对',
+    'check_items_record_identity_invalid': '引用的对象来源身份未通过核对',
+    'local_rule_source_identity_invalid': '引用的技能规则来源身份未通过核对',
+    'local_rule_not_for_check': '所引技能规则不适用于本检查项',
+    'skill_rule_reference_not_allowed': '须引用本项对应的技能规则原文编号',
+    'table_object_identity_invalid': '引用的原表来源不属于本对象',
+    'check_items_reference_access_or_content_changed': '引用的资料访问权限或原文已变更',
+}
+REPAIR_SOURCE_LABELS = {
+    reference_data_tools.DRUG_LABEL_TOOL: '说明书',
+    'confirmed_label': '说明书',
+    reference_data_tools.DRUG_INTERACTION_TOOL: '相互作用库',
+    skill_rules_tool.NAME: '技能规则',
+}
 
 
 @dataclass
@@ -586,6 +611,88 @@ def _pair_targets(table_rows, all_pairs, prepared):
     return targets
 
 
+def _repair_message(table_rows, targets, materials, *, source_error, has_new_originals):
+    object_id = table_rows.item_input.frozen_object['item_key']
+    refs_by_pair = {pair: {} for pair in targets}
+    shared_refs = {}
+    for body in materials:
+        for item in nodes(body):
+            source = envelope(item)
+            ref = source.get('source_ref')
+            if not isinstance(ref, str) or not isinstance(item.get('text', item.get('content')), str):
+                continue
+            window = table_rows.registry.delivery_windows.get(ref)
+            if not window or not window['actually_sent'] or not sent_ranges(window):
+                continue
+            identity = window['source']
+            role = identity.get('source_role')
+            if role == 'object':
+                if (identity.get('object_id') != object_id
+                        or identity.get('general_run_id') != table_rows.run_id
+                        or identity.get('origin_run_id') != table_rows.run_id):
+                    continue
+                label = '原表'
+            elif role == 'local_rule':
+                label = '技能规则'
+            elif role == 'reference':
+                label = REPAIR_SOURCE_LABELS.get(identity.get('channel'), '知识库')
+            else:
+                continue
+            if source_error(ref) is not None:
+                continue
+            if role == 'local_rule' or label == '知识库':
+                for check_id in identity.get('check_ids', source.get('check_ids', [])):
+                    pair = (object_id, check_id)
+                    if pair in refs_by_pair:
+                        refs_by_pair[pair].setdefault(label, {})[ref] = None
+            else:
+                shared_refs.setdefault(label, {})[ref] = None
+
+    shared = {object_id: {label: list(entries) for label, entries in shared_refs.items()}} if shared_refs else {}
+    skill_rule_checks = {c['check_id'] for c in table_rows.item_contract['checks'] if c.get('_skill_rule_basis')}
+
+    rejected_rows = {}
+    for row in table_rows.item_rejections:
+        pair = (row.get('object_id'), row.get('check_id'))
+        if pair in targets:
+            rejected_rows.setdefault(pair, []).append(row['code'])
+
+    pairs = []
+    for pair, gap_codes in targets.items():
+        object_id, check_id = pair
+        codes = dict.fromkeys([*gap_codes, *rejected_rows.get(pair, [])])
+        reasons = REPAIR_REASONS
+        if check_id in skill_rule_checks:
+            reasons = {**reasons, 'normative_original_basis_missing': '缺少本项技能规则或规范资料原文依据'}
+        gaps = [reasons.get(code, '本项提交未通过核对') for code in codes]
+        refs = {label: list(entries) for label, entries in refs_by_pair[pair].items()}
+        hint = dict(object_id=object_id, check_id=check_id, gaps=gaps, delivered_refs=refs)
+        rejected_basis = []
+        for rejection in table_rows.item_rows.get(pair, {}).get('rejected_citations', []):
+            claim = rejection.get('claim')
+            claim = claim if isinstance(claim, dict) else {}
+            rejected = dict(reason=REPAIR_REASONS.get(rejection['code'], '该引用未通过来源或交付核对'))
+            ref = claim.get('source_ref')
+            current = True
+            if isinstance(ref, str):
+                rejected['source_ref'] = ref
+                if ref in table_rows.registry.delivery_windows:
+                    current = source_error(ref) is None
+            if current and isinstance(claim.get('quote'), str):
+                rejected['quote_preview'] = claim['quote'][:40]
+            rejected_basis.append(rejected)
+        if rejected_basis:
+            hint['rejected_basis'] = rejected_basis
+        pairs.append(hint)
+
+    notice = ('只用rows_jsonl重交repair里的检查项，每项单独一行，依据放在该行basis。'
+              '按技能要求，从shared_delivered_refs中同一object_id的共享编号或本项delivered_refs选取依据，'
+              '复制source_ref并逐字摘录同条原文到quote。原表或单元格仅作对象依据。')
+    if has_new_originals:
+        notice += '本次随附补充原文可按条目标注的检查项引用，照抄该条编号和原文。'
+    return _message(dict(shared_delivered_refs=shared, repair=pairs, notice=notice))
+
+
 def _repair_material(table_rows, prepared, targets, *, run_ctx, dispatch, steps):
     checks = {check_id for _, check_id in targets}
     narrowed = {**table_rows.item_contract, 'checks': [
@@ -593,17 +700,18 @@ def _repair_material(table_rows, prepared, targets, *, run_ctx, dispatch, steps)
     if narrowed.get('local_rules'):
         narrowed['local_rules'] = [rule for rule in narrowed['local_rules'] if checks.intersection(rule['check_ids'])]
     prompt = item_prompt(narrowed, allow_cell_refs=table_rows.allow_cell_refs, one_shot=True)
-    pairs = [dict(object_id=o, check_id=c, gaps=gaps) for (o, c), gaps in targets.items()]
-    parts = [('structure', dict(role='system', content=prompt)),
-             ('structure', _message(dict(repair=pairs, notice='只用rows_jsonl重交repair里的检查项，每项单独一行，依据放在该行basis。')))]
+    parts = [('structure', dict(role='system', content=prompt))]
+    materials = []
     gaps = deepcopy(prepared.check_input_gaps)
     checked = {}
 
-    def authorized(hit):
-        ref = hit['source_ref']
+    def source_error(ref):
         if ref not in checked:
             checked[ref] = _current_source(table_rows, ref)
-        if checked[ref]:
+        return checked[ref]
+
+    def authorized_kb(hit):
+        if source_error(hit['source_ref']) is not None:
             for check_id in hit['check_ids']:
                 reasons = gaps.setdefault(check_id, [])
                 if 'reference_original_unavailable' not in reasons:
@@ -619,22 +727,28 @@ def _repair_material(table_rows, prepared, targets, *, run_ctx, dispatch, steps)
             body['coverage_snapshot']['check_ids'] = [c for c in body['coverage_snapshot']['check_ids'] if c in checks]
         elif category == 'kb':
             body['results'] = [hit for hit in body['results']
-                               if checks.intersection(hit['check_ids']) and authorized(hit)]
+                               if checks.intersection(hit['check_ids']) and authorized_kb(hit)]
             if not body['results']:
                 continue
+        elif category == 'reference_data':
+            body['results'] = [hit for hit in body['results']
+                               if not hit.get('source_ref') or source_error(hit['source_ref']) is None]
         elif 'local_rule_originals' in body:
             body['local_rule_originals'] = [entry for entry in body['local_rule_originals']
                                             if checks.intersection(entry['source']['check_ids'])]
+        materials.append(body)
         parts.append((category, _message(body)))
 
     # Read only known pending checks whose canonical anchors exceeded the first
     # delivery window. Normal misses and unavailable libraries do not broaden scope.
     deferred = [c for c in narrowed['checks']
                 if 'reference_window_budget' in prepared.check_input_gaps.get(c['check_id'], [])]
+    has_new_originals = False
     if deferred:
         results, unresolved = _prepare_kb(dispatch.host_conn, run_ctx, dispatch.version_meta, deferred,
             prepared.lookup_values, table_rows, steps, MAX_CHARS)
         if results:
+            has_new_originals = True
             payload = dict(tool=SECTION_TOOL, ok=True, results=results)
             table_rows.returned(SECTION_TOOL, payload)
             parts.append(('kb', _message(payload)))
@@ -646,6 +760,8 @@ def _repair_material(table_rows, prepared, targets, *, run_ctx, dispatch, steps)
             gaps[check_id] = list(dict.fromkeys([*gaps[check_id], *unresolved.get(check_id, [])]))
     if scoped_gaps := {key: value for key, value in gaps.items() if key in checks and value}:
         parts.append(('structure', _message(dict(check_input_gaps=scoped_gaps))))
+    parts.insert(1, ('structure', _repair_message(table_rows, targets, materials,
+                                                 source_error=source_error, has_new_originals=has_new_originals)))
     return PreparedTable(parts, gaps, prepared.row_count)
 
 

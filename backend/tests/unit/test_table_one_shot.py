@@ -91,12 +91,104 @@ class TableOneShotTests(unittest.TestCase):
                 for w in references:
                     self.assertTrue(w['actually_sent'])
                     self.assertEqual(w['sent_ranges'], [[0, len(w['text'])]])
+                targets = {('one', 'c1'): ['result_not_submitted']}
+                repair = one_shot._repair_material(self.acc, prepared, targets, run_ctx=None,
+                                                  dispatch=self.dispatch, steps=self.steps)
+                hints = json.loads(repair.parts[1][1]['content'])
+                hint, = hints['repair']
+                self.assertEqual(hint['delivered_refs'], {})
+                shared = hints['shared_delivered_refs']['one']
+                self.assertEqual(shared['说明书'],
+                                 [by_channel[tools.DRUG_LABEL_TOOL]['source_ref']])
+                self.assertEqual(shared['相互作用库'],
+                                 [by_channel[tools.DRUG_INTERACTION_TOOL]['source_ref']])
                 calls = [s for s in self.steps if s.get('step') == 'document_delivery_returned'
                          and s['tool'] == tools.DRUG_LABEL_TOOL]
                 self.assertEqual(len(calls), 3)
                 self.assertEqual(self.acc.item_input.frozen_object, source)
                 self.assertEqual(tools._frozen_name('（非集采）合成药片(II)'), '合成药片(II)')
                 self.assertEqual(tools._frozen_name('合成(盐)药片'), '合成(盐)药片')
+
+    def test_repair_excludes_revoked_confirmed_label_from_hints_and_material(self):
+        tool = tools.DRUG_LABEL_TOOL
+        source, meta = fixture([{'通用名称': '合成药片'}], [check('c', '用量', '核对用量')],
+            enabled=[tool], bindings={tool: dict(field_bindings={'name': '通用名称'})})
+        scopes = [one_shot.kb.CanonicalDocumentScope(doc, 'parse', 'projection')
+                  for doc in ('revoked', 'current')]
+        revoked_text, current_text = '已撤权的说明书原文。', '仍可读取的说明书原文。'
+        no_ref = dict(status='unresolved')
+
+        def read_label(args, registry, *, conn, run_id, actor):
+            hits = []
+            for scope, content in zip(scopes, (revoked_text, current_text), strict=True):
+                receipt = registry.mint(document_id=scope.doc_id, document_name='合成说明书',
+                    usage='citation', runtime_owner='tool_runtime', chunk_id='label', excerpt=content,
+                    evidence_text_hash=sha256(content.encode()).hexdigest(), exact_evidence_scope=scope,
+                    origin_run_id=run_id, channel='confirmed_label', delivery_window=(0, len(content)))
+                hits.append(dict(source='本院说明书', source_ref=receipt.source_ref, content=content))
+            return dict(ok=True, results=[*hits, no_ref], reason_codes=[])
+
+        with patch.object(tools, 'label_sections', side_effect=read_label):
+            prepared = self.prepare(source, meta)
+        self.budget.input_sent(self.request(prepared)['messages'])
+        revoked, current, _ = next(json.loads(m['content'])['results']
+                                   for category, m in prepared.parts if category == 'reference_data')
+        revoked_ref = revoked['source_ref']
+        self.assertTrue(self.acc.registry.delivery_windows[revoked_ref]['actually_sent'])
+        pair = ('one', 'c')
+        reason = 'check_items_reference_access_or_content_changed'
+        self.acc.item_rows[pair] = dict(rejected_citations=[dict(code=reason,
+            claim=dict(source_ref=revoked_ref, quote=revoked_text))])
+
+        def live_scope(conn, ctx, requested):
+            allowed = tuple(scope for scope in scopes[1:] if scope.doc_id in requested.requested_doc_ids)
+            return SimpleNamespace(canonical_scopes=allowed, approved_derived_scopes=(), seed_scopes=())
+
+        with patch.object(one_shot.kb, 'resolve_retrieval_scope', side_effect=live_scope) as authorize:
+            repair = one_shot._repair_material(self.acc, prepared, {pair: ['citation_rejected']},
+                run_ctx=None, dispatch=self.dispatch, steps=self.steps)
+        repaired_hits = next(json.loads(m['content'])['results']
+                             for category, m in repair.parts if category == 'reference_data')
+        self.assertEqual(repaired_hits, [current, no_ref])
+        hints = json.loads(repair.parts[1][1]['content'])
+        hint, = hints['repair']
+        self.assertEqual(hint['delivered_refs'], {})
+        self.assertEqual(hints['shared_delivered_refs']['one']['说明书'], [current['source_ref']])
+        self.assertEqual(hint['rejected_basis'], [dict(
+            reason=one_shot.REPAIR_REASONS[reason], source_ref=revoked_ref)])
+        self.assertNotIn(revoked_text, str(repair.parts))
+        self.assertCountEqual([call.args[2].requested_doc_ids for call in authorize.call_args_list],
+                              [('revoked',), ('current',)])
+
+    def test_repair_checks_object_and_run_identity_for_shared_table_refs(self):
+        source, meta = fixture([{'项目': '合成记录'}], [check('c', '核对', '按原表核对')])
+        prepared = self.prepare(source, meta)
+        self.budget.input_sent(self.request(prepared)['messages'])
+        original, = [w for w in self.acc.registry.delivery_windows.values()
+                     if w['source']['source_role'] == 'object']
+        for field in ('object_id', 'general_run_id', 'origin_run_id'):
+            with self.subTest(field=field), patch.dict(original['source'], {field: 'foreign'}):
+                repair = one_shot._repair_material(self.acc, prepared, {('one', 'c'): ['result_not_submitted']},
+                    run_ctx=None, dispatch=self.dispatch, steps=self.steps)
+                hints = json.loads(repair.parts[1][1]['content'])
+                self.assertNotIn('原表', hints['shared_delivered_refs']['one'])
+                self.assertEqual(hints['repair'][0]['delivered_refs'], {})
+
+    def test_repair_keeps_scoped_skill_rules_per_check_and_uses_skill_gap_text(self):
+        from tests.unit.test_table_skill_rule_basis import version as rule_version
+
+        meta = rule_version()
+        source, _ = fixture([{'项目': '合成记录'}], [check('c0', '核对', '按原表核对')])
+        prepared = self.prepare(source, meta)
+        self.budget.input_sent(self.request(prepared)['messages'])
+        repair = one_shot._repair_material(self.acc, prepared, {('one', 'c0'): ['normative_original_basis_missing']},
+            run_ctx=None, dispatch=self.dispatch, steps=self.steps)
+        hints = json.loads(repair.parts[1][1]['content'])
+        rule, = [ref for ref, w in self.acc.registry.delivery_windows.items()
+                 if w['source']['source_role'] == 'local_rule']
+        self.assertNotIn('技能规则', hints['shared_delivered_refs']['one'])
+        self.assertEqual(hints['repair'][0]['delivered_refs'], {'技能规则': [rule]})
+        self.assertEqual(hints['repair'][0]['gaps'], ['缺少本项技能规则或规范资料原文依据'])
 
     def test_unavailable_reference_package_only_marks_declared_check(self):
         source, meta = fixture(
@@ -197,9 +289,22 @@ class TableOneShotTests(unittest.TestCase):
             self.assertIn(dict(step='table_one_shot_search', check_id='empty', status='empty', anchors=0), self.steps)
             for entry in data['results']:
                 self.assertFalse(self.acc.registry.delivery_windows[entry['source_ref']]['actually_sent'])
+            targets = {('one', c): ['result_not_submitted'] for c in ('match', 'empty')}
+            with patch.object(one_shot, '_current_source', return_value=None):
+                repair = one_shot._repair_material(self.acc, prepared, targets, run_ctx=None,
+                                                  dispatch=self.dispatch, steps=self.steps)
+            match, empty = json.loads(repair.parts[1][1]['content'])['repair']
+            self.assertNotIn('知识库', match['delivered_refs'])
+            self.assertNotIn('知识库', empty['delivered_refs'])
             self.budget.input_sent(request['messages'])
             for entry in data['results']:
                 self.assertTrue(self.acc.registry.delivery_windows[entry['source_ref']]['actually_sent'])
+            with patch.object(one_shot, '_current_source', return_value=None):
+                repair = one_shot._repair_material(self.acc, prepared, targets, run_ctx=None,
+                                                  dispatch=self.dispatch, steps=self.steps)
+            match, empty = json.loads(repair.parts[1][1]['content'])['repair']
+            self.assertEqual(match['delivered_refs']['知识库'], [entry['source_ref'] for entry in data['results']])
+            self.assertNotIn('知识库', empty['delivered_refs'])
 
             prepared = self.prepare(source, meta, max_chars=len(texts['a']))
             kb_payload = next(json.loads(m['content']) for category, m in prepared.parts if category == 'kb')
@@ -343,6 +448,48 @@ class TableOneShotTests(unittest.TestCase):
         text = '\n'.join(cls.jsonl_line(row) for row in rows) if isinstance(rows, list) else rows
         return dict(usage=dict(prompt_tokens=1200, completion_tokens=160), tool_calls=[
             dict(function=dict(name='append_table_rows', arguments=json.dumps(dict(rows_jsonl=text, **outer))))])
+
+    def test_repair_explains_missing_basis_and_previously_rejected_citations(self):
+        source, meta = fixture([{'项目': '合成记录'}], [
+            check('c1', '资料核对', '按资料核对',
+                no_concern_basis_roles=['object_original', 'reference_original']),
+            check('c2', '原表核对', '按原表核对')])
+        invoke, _ = self.run_fixture(source, meta)
+        rejected_quote = '错误摘录' * 15
+
+        def model(messages, schemas, **kwargs):
+            data = self.send(messages, schemas, kwargs)
+            original, = next(body['table_originals'] for body in data if 'table_originals' in body)
+            rule_refs = [hit['source_ref'] for body in data if body.get('tool') == 'read_skill_rules'
+                         for hit in body['results']]
+            hints = next((body for body in data if 'repair' in body), None)
+            if hints is None:
+                row = self.row('c1', data)
+                row['cells']['conclusion'] = '合成首判结论'
+                row['basis'].extend([dict(source_ref=rule_refs[0], quote=rejected_quote),
+                                     dict(source_ref='src-unknown', quote='错误编号的摘录')])
+                invalid = self.row('c2', data)
+                invalid['cells']['conclusion'] = ''
+                return self.submitted([row, invalid])
+            c1, c2 = hints['repair']
+            self.assertIn('缺少本项规范资料原文依据', c1['gaps'])
+            self.assertEqual(c1['rejected_basis'], [
+                dict(source_ref=rule_refs[0], reason=one_shot.CITATION_CORRECTION_REASONS[
+                    'quote_not_actually_sent'], quote_preview=rejected_quote[:40]),
+                dict(source_ref='src-unknown', reason=one_shot.CITATION_CORRECTION_REASONS[
+                    'source_ref_unknown'], quote_preview='错误编号的摘录'),
+            ])
+            self.assertEqual(hints['shared_delivered_refs'],
+                {'one': {'原表': [original['source_ref']], '技能规则': rule_refs}})
+            self.assertEqual(c1['delivered_refs'], {})
+            self.assertEqual(c2['delivered_refs'], {})
+            self.assertIn('逐字摘录', hints['notice'])
+            self.assertNotIn('合成首判结论', str(hints))
+            self.assertNotIn(rejected_quote, str(hints))
+            self.assertIn('该项提交格式不合格', c2['gaps'])
+            return self.submitted([self.row('c1', data), self.row('c2', data)])
+
+        invoke(model)
 
     def test_normalized_submission_still_qualifies_evidence(self):
         source, meta = fixture([{'状态': '合格'}],
@@ -591,6 +738,8 @@ class TableOneShotTests(unittest.TestCase):
         def repair(messages, schemas, **kwargs):
             data = self.send(messages, schemas, kwargs)
             self.assertNotIn(excerpt, str(data))
+            hint, = next(body['repair'] for body in data if 'repair' in body)
+            self.assertNotIn('知识库', hint['delivered_refs'])
             self.assertIn(dict(check_input_gaps={'c': ['reference_original_unavailable']}), data)
             return self.submitted([self.row('c', data)])
 
