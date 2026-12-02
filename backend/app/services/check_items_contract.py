@@ -80,15 +80,18 @@ def item_prompt(contract, *, allow_cell_refs=True, one_shot=False):
         + 'quote逐字复制该编号实际交付原文，page_no可选且须一致。只在reason写原文、导航或页码不能替代basis。'
         '判定标准可引用read_skill_rules返回的技能规则原文（作资料原文依据）；规则只说明标准，不证明对象事实。'
         'conclusion_code仅issue/no_concern/manual_required/not_checked/not_applicable/out_of_scope。'
-        'reason必须以对应conclusion_code的中文标签开头：'+json.dumps({c:'【'+LABELS[c]+'】' for c in CODES},ensure_ascii=False)+'。缺标签或标签不一致降为需人工；每项每种缺口仅提供一次纠正，以回执correction_rows为准。'
-        '结论和原因非空，需人工、问题和未检查须有建议；不适用/范围外须说明理由，只需对象原文依据。'
+        'reason必须以对应conclusion_code的中文标签开头：'+json.dumps({c:'【'+LABELS[c]+'】' for c in CODES},ensure_ascii=False)
+        + ('。' if one_shot else '。缺标签或标签不一致降为需人工；每项每种缺口仅提供一次纠正，以回执correction_rows为准。')
+        + '结论和原因非空，需人工、问题和未检查须有建议；不适用/范围外须说明理由，只需对象原文依据。'
         + ('表格有问题须对象原文与规范原文；未见问题按该项no_concern_basis_roles要求，默认仅对象原文，声明reference_original时还须资料原文。' if contract['object_collection'] == 'table_objects' else
          '依据角色由宿主确定。有问题和未见可疑都须对象原文与规范原文。')
-        + ('首判使用已交付原文，一次提交本组所有检查项，start_row为0。原文可复用于多项。'
+        + ('使用已交付原文，一次提交本次清单中的全部检查项。原文可复用于多项。'
            if one_shot else
            '每批建议1至10项，start_row按saved_rows。逐项推进：某项依据取得后立即保存该项，再查下一项，不先查完全部检查项再提交；已交付原文可复用于多项，不为同一主题重复检索。')
         + '严格按技能写明的判定口径下结论：口径已给出结论的情形直接按口径判，不改判需人工；不增设技能未写的例外，不推测对象原文以外的情况。'
-        + '单项依据或标签失败先保存待人工；仅correction_rows列出的项允许一次完整重交并重新核验全部依据。可补读并引用对应原文，或改判需人工；仅提交收尾禁止补读。start_row仍按saved_rows；最后仅输出{"complete":true}，不得整份报告JSON。'
+        + ('资料不齐时明确写出缺口和需人工核对的内容。提交后由宿主核验并收尾。'
+           if one_shot else
+           '单项依据或标签失败先保存待人工；仅correction_rows列出的项允许一次完整重交并重新核验全部依据。可补读并引用对应原文，或改判需人工；仅提交收尾禁止补读。start_row仍按saved_rows；最后仅输出{"complete":true}，不得整份报告JSON。')
         + json.dumps(legacy_checks, ensure_ascii=False))
 
 
@@ -969,15 +972,18 @@ def qualify_no_concern_reference_checks(snapshot, qualified_items, qualified_fin
         qualified_items[key], qualified_findings[key] = updated, finding
 
 
-def build_check_items_report(snapshot, qualified_items, qualified_findings, missing_reasons=None, completion_metadata=None):
+def build_check_items_report(snapshot, qualified_items, qualified_findings, missing_reasons=None,
+                             completion_metadata=None, *, missing_manual=None, input_gap_notes=None):
     """Pure matrix/report assembly; source qualification belongs to the executor."""
     if snapshot.get('packet_v2') is not None:
         from app.services.packet_layered_evidence import report
         return report(snapshot, qualified_items, qualified_findings, missing_reasons, completion_metadata)
-    from app.services.evidence_floor_service import qualify_item
+    from app.services.evidence_floor_service import REFERENCE_TOOL_GAPS, qualify_item
     from app.services.check_items_contract import table_item_verdict
     validate_snapshot(snapshot)
     missing_reasons = missing_reasons or {}
+    missing_manual = missing_manual or {}
+    input_gap_notes = input_gap_notes or {}
     metadata = completion_metadata or {}
     reason = metadata.get("stop_reason")
     items,findings,missing = [],[],[]
@@ -997,10 +1003,28 @@ def build_check_items_report(snapshot, qualified_items, qualified_findings, miss
                 from app.services.runtime_limits import stop_label
                 if why == 'budget_exhausted':
                     labels[why] = stop_label(reason) + '，停止前没有提交该项'
-                draft=dict(object_id=o,check_id=c,conclusion_code='not_checked',conclusion='未检查',
-                    reason='【未检查】本次未形成该项结果：'+labels.get(why,'该小包未形成可保存的结果，需人工核对'),recommendation='继续读取并检查该项')
+                if (o,c) in missing_manual:
+                    draft = dict(object_id=o,check_id=c,conclusion_code='manual_required',conclusion='需人工',
+                        reason='【需人工】'+missing_manual[o,c],recommendation='核对本项材料并补充结论')
+                else:
+                    draft=dict(object_id=o,check_id=c,conclusion_code='not_checked',conclusion='未检查',
+                        reason='【未检查】本次未形成该项结果：'+labels.get(why,'该小包未形成可保存的结果，需人工核对'),recommendation='继续读取并检查该项')
                 item,finding=qualify_item(draft,checks[c],[],extra_gaps=[why],object_collection=snapshot['object_collection'])
                 item['origin']='host_missing'
+            if notes := input_gap_notes.get(c):
+                depends_on_missing = item['origin'] == 'host_missing' or bool(
+                    {'reference_original_basis_missing', 'normative_original_basis_missing',
+                     'reference_tool_basis_missing', 'reference_tool_unverified'} & set(item['gap_reasons']))
+                for entry in (item, finding):
+                    entry['review_reasons'] = list(dict.fromkeys([*entry['review_reasons'], *notes.values()]))
+                    if depends_on_missing:
+                        entry['gap_reasons'] = list(dict.fromkeys([
+                            *entry['gap_reasons'], *(code for code in notes if code not in REFERENCE_TOOL_GAPS)]))
+                # Keep the conclusion and its citations intact. The existing
+                # reason column also carries the notice for report/export users.
+                note = '\n资料缺口：' + '；'.join(notes.values())
+                item['reason'] += note
+                finding['reason'] += note
             from app.services.result_display import object_label
             item.update(object_name=object_label(objects[o].get('name') or o, snapshot['object_ids'].index(o)+1),object_source_role=objects[o].get('source_role'),check_label=checks[c]['label'])
             item['completion_state'] = ('not_checked' if item['conclusion_code'] == 'not_checked' else

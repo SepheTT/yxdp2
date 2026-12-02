@@ -305,7 +305,7 @@ class TableRowAccumulator:
                 notice='续读已暂停，原continuation仍有效。先用append_table_rows保存新行；'
                     '若已读范围没有相关条目，提交rows=[]与no_entries_reason说明原因，禁止编造行。')
 
-    def _review_saved_items(self):
+    def _review_saved_items(self, pairs=None):
         """Once, when every pair is saved: contradicting conclusions go back for one correction."""
         if self.reviewer is None or self.reviewed or self.item_snapshot is None or self.items_remaining() > 0:
             return
@@ -314,7 +314,10 @@ class TableRowAccumulator:
         from app.services.consistency_review_service import checked, reason
         from app.services.runtime_limit_visibility import safe_review_quote_window as review_quote_window
         labels = {c['check_id']: c['label'] for c in self.item_contract.get('checks') or []}
-        names = {f'item{i}': key for i, key in enumerate(self.item_rows)}
+        names = {f'item{i}': key for i, key in enumerate(self.item_rows)
+                 if pairs is None or key in pairs}
+        if not names:
+            return
         conclusions = [dict(key=name, label=labels.get(key[1], key[1]),
             conclusion=LABELS[self.item_rows[key].get('proposed_conclusion_code', self.item_rows[key]['conclusion_code'])],
             reason=self.item_rows[key].get('reason'),
@@ -1159,9 +1162,13 @@ class TableRowAccumulator:
                            'result_not_submitted')
                     missing_reasons[key] = why
         report, floor = build_check_items_report(self.item_snapshot,self.item_rows,self.item_findings,
-            missing_reasons,dict(stop_reason=reason,rejected_rows=self.item_rejections,correction_counts=self.item_correction_counts))
+            missing_reasons,dict(stop_reason=reason,rejected_rows=self.item_rejections,correction_counts=self.item_correction_counts),
+            missing_manual=getattr(self, 'item_missing_manual', None),
+            input_gap_notes=getattr(self, 'item_input_gap_notes', None))
         if getattr(self.item_input, 'object_scope', None) is not None:
             report['execution_mode'] = 'record_per_object/v1'
+        elif (mode := getattr(self, 'item_execution_mode', None)) is not None:
+            report['execution_mode'] = mode
         return report,floor
 
 

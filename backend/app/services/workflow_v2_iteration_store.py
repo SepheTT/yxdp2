@@ -136,6 +136,59 @@ def insert_table(conn, parent_run_id, index, prescription, *, profile, iteration
          'success' if reuse else 'pending', now, now, dumps_json({'reuse': reuse}) if reuse else None))
 
 
+class TableOneShotCheckpoint:
+    """Checkpoint on the existing object's current attempt, bound to its child run."""
+
+    def __init__(self, conn, binding, run_id):
+        self.conn = conn
+        self.parent_id = binding['parent_run_id']
+        self.item_key = binding['item_key']
+        self.run_id = run_id
+        self.attempt = None
+
+    @staticmethod
+    def resumable_child(item):
+        if item.get('profile') != 'user_table_review/v1' or item['status'] not in ('running', 'pending', 'failed'):
+            return None
+        history = loads_json(item['attempts_json'], [])
+        latest = history[-1] if history else {}
+        child = (loads_json(item['result_json'], {}) or {}).get('child_run') or {}
+        run_id = child.get('run_id')
+        if (run_id and latest.get('attempt') == item['attempt']
+                and latest.get('child_run_id') == run_id and latest.get('table_one_shot')):
+            return run_id
+
+    def _load(self, *, lock=False):
+        row = fetch_one(self.conn, """SELECT iteration_node_id,item_index,status,attempt,attempts_json,result_json
+            FROM workflow_v2_iteration_items WHERE parent_run_id=%s AND item_key=%s
+            AND profile='user_table_review/v1'""" + (' FOR UPDATE' if lock else ''),
+            (self.parent_id, self.item_key))
+        child = (loads_json(row['result_json'], {}) or {}).get('child_run', {}) if row else {}
+        history = loads_json(row['attempts_json'], []) if row else []
+        if (not row or row['status'] != 'running' or child.get('run_id') != self.run_id
+                or not history or history[-1].get('attempt') != row['attempt']
+                or self.attempt not in (None, row['attempt'])):
+            raise RuntimeError('workflow_table_attempt_conflict')
+        self.attempt = row['attempt']
+        return row, history
+
+    def read(self):
+        _, history = self._load()
+        return history[-1].get('table_one_shot', {})
+
+    def save(self, state):
+        try:
+            row, history = self._load(lock=True)
+            history[-1].update(child_run_id=self.run_id, table_one_shot=state)
+            execute(self.conn, """UPDATE workflow_v2_iteration_items SET attempts_json=%s,updated_at=%s
+                WHERE parent_run_id=%s AND iteration_node_id=%s AND item_index=%s""",
+                (dumps_json(history), utc_now_iso(), self.parent_id, row['iteration_node_id'], row['item_index']))
+            self.conn.commit()
+        except Exception:
+            self.conn.rollback()
+            raise
+
+
 def update_table(conn, item, *, status, retry=False, quota_pause=False, result=None, cost=None, error_code=None,
                  rejection_diagnostics=None, safe_reason=None, commit=True):
     """Canonical result + terminal state share one commit; late attempt CAS fails."""

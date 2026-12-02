@@ -1,14 +1,18 @@
 from tests.support import test_env  # noqa: F401
 
 from copy import deepcopy
+from dataclasses import asdict
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 import json
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, patch
+from uuid import uuid4
 
-from app.core.database import loads_json
+from app.core.database import dumps_json, loads_json
 from docx import Document
 from openpyxl import Workbook, load_workbook
 
@@ -18,6 +22,7 @@ from app.services import general_task_service as tasks
 from app.services.check_items_contract import COLUMNS
 from app.services.report_blueprint_service import prose_basis
 from app.services.table_review_entry_service import file_path, inspect_table
+from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET
 from tests.support.authoring_e2e_path import AuthoringPathPG, Responder, tool_call
 from backend.tests.unit.test_report_blueprint import template_fixture, unzip
 from tests.support.packet_v2 import CAPACITY, ROUTE
@@ -57,7 +62,203 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
         return tool_call('append_table_rows', dict(start_row=0, columns=COLUMNS, complete=True, rows=rows))
 
     def test_blueprint_path_uses_the_published_single_outline_and_current_table_acl(self):
+        self.exercise_blueprint_path(one_shot=False)
+
+    def test_one_shot_batch_retry_and_blueprint_use_the_same_child_ledger(self):
+        self.exercise_blueprint_path(one_shot=True)
+
+    def test_continue_table_adopts_received_and_started_repair_without_new_attempt(self):
+        for stage in ('received', 'started'):
+            with self.subTest(stage=stage):
+                self.exercise_blueprint_path(one_shot=True, recovery=stage)
+
+    def test_continue_table_recovers_after_batch_cancel_without_resending(self):
+        self.exercise_blueprint_path(one_shot=True, interruption='batch_cancel')
+
+    def test_continue_table_recovers_after_item_timeout_without_resending(self):
+        self.exercise_blueprint_path(one_shot=True, interruption='item_timeout')
+
+    def test_parent_detail_and_export_enforce_revoked_child_only_source(self):
+        self.exercise_blueprint_path(one_shot=True, child_reference=True)
+
+    def assert_one_shot_continues(self, path, parent_id, item_status, attempt, history, final):
+        from app.services import table_review_service
+
+        original, = history
+        child_id = original['child_run_id']
+        repair = original['table_one_shot']['calls']['repair']
+        expired = (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat()
+        with self.connection() as conn:
+            conn.execute("""UPDATE general_runs SET status='running',started_at=%s,
+                last_heartbeat_at=%s,ended_at=NULL WHERE run_id=%s""", (expired, expired, parent_id))
+            # The janitor settles the lost child before re-queueing the parent.
+            conn.execute("UPDATE general_runs SET status='failed' WHERE run_id=%s", (child_id,))
+            conn.execute("""UPDATE workflow_v2_iteration_items SET status=%s,
+                attempts_json=%s,result_json=%s WHERE parent_run_id=%s""",
+                (item_status, dumps_json(history), dumps_json({'child_run': {'run_id': child_id}}), parent_id))
+            conn.commit()
+            with patch.object(tasks, '_EXECUTOR') as executor:
+                resumed = table_review_service.continue_table(conn, parent_id, user_id=self.user, janitor_claimed=True)
+                self.assertEqual(resumed['status'], 'queued')
+                executor.submit.assert_called_once()
+        resume_call = executor.submit.call_args
+        resume, *resume_args = resume_call.args
+        forbidden = Responder(lambda *a, **kw: self.fail('续跑重复调用模型'))
+        with path.model(forbidden):
+            resume(*resume_args, **resume_call.kwargs)
+        self.assertEqual(forbidden.calls, [])
+        with self.connection() as conn:
+            recovered = conn.execute('SELECT * FROM workflow_v2_iteration_items WHERE parent_run_id=%s',
+                                     (parent_id,)).fetchone()
+            parent_run = conn.execute('SELECT status,error_text FROM general_runs WHERE run_id=%s', (parent_id,)).fetchone()
+        self.assertEqual(parent_run['status'], 'success', parent_run['error_text'])
+        self.assertEqual(recovered['attempt'], attempt)
+        saved, = loads_json(recovered['attempts_json'], [])
+        self.assertEqual(saved['child_run_id'], child_id)
+        ledger = saved['table_one_shot']['final']['output_object']
+        audit = saved['table_one_shot']['final']['trace']['table_one_shot']
+        self.assertEqual(audit['calls'], 2)
+        self.assertEqual(audit['attempts'][1]['status'], repair['status'])
+        self.assertEqual(ledger['items'][0], final['output_object']['items'][0])
+        if repair['status'] == 'started':
+            reserved = repair['input_estimate'] + repair['output_reserved']
+            self.assertEqual(audit['attempts'][1]['charged_tokens'], reserved)
+            self.assertEqual(audit['charged_tokens'], original['table_one_shot']['calls']['first']['charged_tokens'] + reserved)
+            self.assertEqual(ledger['items'][1]['conclusion_code'], 'manual_required')
+        else:
+            self.assertEqual(ledger['items'], final['output_object']['items'])
+
+    def assert_interrupted_one_shot_continues(self, path, parent_id, call, reply, interruption):
+        from app.services import table_one_shot_service as one_shot, user_table_review, workflow_item_dispatch
+
+        batch_cancel = interruption == 'batch_cancel'
+        received, child_cancelled = Event(), Event()
+        child_settled, items_settled = Event(), Event()
+        completed_results = []
+        group_call, run_one_shot = one_shot._GroupCalls.call, one_shot.run
+        run_skill_sync, execute_items = tasks.run_skill_sync, user_table_review.execute_items
+        dispatch_items = workflow_item_dispatch.dispatch_items
+        url = f'/api/v1/skill-runs/{parent_id}'
+
+        def interrupt_after_repair(group, stage, *args, **kwargs):
+            result = group_call(group, stage, *args, **kwargs)
+            if stage == 'repair':
+                self.assertEqual(result['status'], 'received')
+                received.set()
+                if batch_cancel:
+                    self.assertTrue(path.ok(path.member.post(url + '/cancel'))['cancel_requested'])
+                self.assertTrue(child_cancelled.wait(5), '未收到子运行取消信号')
+            return result
+
+        def observe_result(*args, **kwargs):
+            result = run_one_shot(*args, **kwargs)
+            completed_results.append(result)
+            return result
+
+        def settle_child(*args, **kwargs):
+            result = run_skill_sync(*args, **kwargs)
+            child_settled.set()
+            return result
+
+        def settle_items(ctx, callback, **kwargs):
+            def after_child(index, item_ctx):
+                try:
+                    return callback(index, item_ctx)
+                finally:
+                    # Exercise the failed-item path with a terminal child when the item is persisted.
+                    if received.is_set():
+                        self.assertTrue(child_settled.wait(5), '子运行未落库结束')
+            try:
+                return execute_items(ctx, after_child, **kwargs)
+            finally:
+                items_settled.set()
+
+        def dispatch_with_interruption(items, *, start, cancel, tick, **kwargs):
+            active = []
+
+            def remember(row, pool):
+                task = start(row, pool)
+                active.append(task)
+                return task
+
+            def expire():
+                tick()
+                if not batch_cancel and received.is_set():
+                    for task in active:
+                        task.timeout_seconds = 0
+
+            def notify(task, timed_out):
+                self.assertEqual(timed_out, not batch_cancel)
+                cancel(task, timed_out)
+                child_cancelled.set()
+
+            return dispatch_items(items, start=remember, cancel=notify, tick=expire, **kwargs)
+
+        first_run = Responder(reply)
+        run, *args = call.args
+        with path.model(first_run), patch.object(one_shot._GroupCalls, 'call', interrupt_after_repair), \
+                patch.object(one_shot, 'run', observe_result), \
+                patch.object(tasks, 'run_skill_sync', settle_child), \
+                patch.object(user_table_review, 'execute_items', settle_items), \
+                patch.object(workflow_item_dispatch, 'dispatch_items', dispatch_with_interruption):
+            run(*args, **call.kwargs)
+            self.assertTrue(items_settled.wait(10), '批次对象未落库结束')
+        self.assertEqual(len(first_run.calls), 2)
+        cancelled_result, = completed_results
+        self.assertEqual(cancelled_result['status'], 'cancelled')
+        with self.connection() as conn:
+            item = conn.execute('SELECT * FROM workflow_v2_iteration_items WHERE parent_run_id=%s', (parent_id,)).fetchone()
+            self.assertEqual(item['status'], 'failed')
+            history = loads_json(item['attempts_json'], [])
+            attempt, = history
+            child_id = attempt['child_run_id']
+            child = conn.execute('SELECT status,cancel_requested_at FROM general_runs WHERE run_id=%s', (child_id,)).fetchone()
+            self.assertEqual(child['status'], 'cancelled')
+            self.assertIsNotNone(child['cancel_requested_at'])
+            state = attempt['table_one_shot']
+            saved_final = state.get('final')
+            if batch_cancel:
+                # A checkpoint written before the fix may still contain a sealed cancellation.
+                state['final'] = cancelled_result
+                conn.execute('UPDATE workflow_v2_iteration_items SET attempts_json=%s WHERE parent_run_id=%s',
+                             (dumps_json(history), parent_id))
+                conn.commit()
+
+        with patch.object(tasks, '_EXECUTOR') as executor:
+            self.assertEqual(path.ok(path.member.post(url + '/continue'))['status'], 'queued')
+            executor.submit.assert_called_once()
+        resume_call = executor.submit.call_args
+        resume, *resume_args = resume_call.args
+        forbidden = Responder(lambda *a, **kw: self.fail('续跑重复调用模型'))
+        with path.model(forbidden):
+            resume(*resume_args, **resume_call.kwargs)
+        self.assertEqual(forbidden.calls, [])
+        with self.connection() as conn:
+            parent = conn.execute('SELECT status FROM general_runs WHERE run_id=%s', (parent_id,)).fetchone()
+            child = conn.execute('SELECT status,cancel_requested_at FROM general_runs WHERE run_id=%s', (child_id,)).fetchone()
+            recovered = conn.execute('SELECT * FROM workflow_v2_iteration_items WHERE parent_run_id=%s', (parent_id,)).fetchone()
+        self.assertEqual(recovered['status'], 'success', recovered['safe_reason'])
+        self.assertEqual(parent['status'], 'success')
+        self.assertEqual(child, dict(status='success', cancel_requested_at=None))
+        self.assertEqual(recovered['attempt'], item['attempt'])
+        saved, = loads_json(recovered['attempts_json'], [])
+        self.assertEqual(saved['child_run_id'], child_id)
+        checkpoint = saved['table_one_shot']
+        self.assertEqual(checkpoint['calls'], state['calls'])
+        self.assertEqual(checkpoint['final']['status'], 'success')
+        self.assertGreater(checkpoint['final']['trace']['table_one_shot']['charged_tokens'], 0)
+        self.assertEqual(checkpoint['final']['trace']['table_one_shot']['charged_tokens'],
+                         cancelled_result['trace']['table_one_shot']['charged_tokens'])
+        self.assertEqual([item['conclusion_code'] for item in checkpoint['final']['output_object']['items']],
+                         ['no_concern', 'no_concern'])
+        self.assertIsNone(saved_final)
+
+    def exercise_blueprint_path(self, *, one_shot, recovery=None, child_reference=False, interruption=None):
         from app.services.authoring_form_describe_service import place_sections
+        from app.services import table_one_shot_service, table_review_service
+        from app.services.tool_runtime.tool_authority import normalize_tool_runtime_tools
+
+        excerpt = '只交付给子技能的合成参考原文。'
 
         original = '逐行核对收费类别、原行是否填写。'
         sections, skipped = place_sections(original, {'checks': ['逐行核对收费类别、', '原行是否填写。']})
@@ -195,6 +396,24 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
             self.assertEqual(loads_json(schema['output_schema_json'], {})['report_blueprint'],
                              path.workspace['report_blueprint'])
             batch = loads_json(schema['authoring_meta_json'], {})['table_batch_entry']
+            if one_shot:
+                conn.execute("""UPDATE skill_versions SET skill_config_json =
+                    (skill_config_json::jsonb || '{"table_execution":"one_shot/v1"}'::jsonb)::text
+                    WHERE skill_version_id=%s""", (path.version_id,))
+                if child_reference:
+                    from tests.unit.test_document_organize_route import canonical_pages
+                    ref_file, doc_id = self.reference_file(conn)
+                    chunk_id, = canonical_pages(conn, ref_file, doc_id, user_id=self.user,
+                                                texts=[excerpt], page_start=1)
+                    conn.execute("""INSERT INTO skill_kb_bindings
+                        (binding_id,skill_id,doc_id,binding_role,binding_scope,enabled,priority,created_at)
+                        VALUES(%s,%s,%s,'reference','specific_skill',true,0,'test')""",
+                        (str(uuid4()), path.skill_id, doc_id))
+                    configured = normalize_tool_runtime_tools([table_one_shot_service.SEARCH_TOOL],
+                        runtime_mode='deep_agent', execution_protocol='tool_runtime_v1')
+                    conn.execute('UPDATE skill_versions SET tool_runtime_tools_json=%s WHERE skill_version_id=%s',
+                                 (dumps_json(configured), path.version_id))
+                conn.commit()
         formal = dict(material, skill_id=batch['skill_id'], skill_version_id=batch['skill_version_id'])
         route = '/api/v1/skill-runs/table-review'
         preview = path.ok(path.member.post(route + '/preview', json=formal))
@@ -203,13 +422,119 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
             executor.submit.assert_called_once()
         call = executor.submit.call_args
         run, *args = call.args
-        responder = Responder(self.model_reply)
+
+        def one_shot_reply(messages, tools, *, fail=False, partial=False, **kwargs):
+            self.assertEqual([t['function']['name'] for t in tools], ['append_table_rows'])
+            payload = dict(model=ROUTE['model_name'], messages=messages, tools=tools, max_tokens=kwargs['max_tokens'])
+            kwargs['prepare_payload'](SimpleNamespace(resolved=SimpleNamespace(model_capacity=CAPACITY)), payload)
+            kwargs['before_dispatch']()
+            ACTIVE_TOOL_LOOP_BUDGET.get().input_sent(payload['messages'])
+            if fail:
+                return dict(tool_calls=[], content='无逐项结果')
+            data = next(json.loads(m['content']) for m in messages if m['role'] == 'user'
+                        and '"table_originals"' in m['content'])
+            original = data['table_originals'][0]
+            rows = [dict(cells=dict(check_id=check_id, conclusion_code='no_concern',
+                conclusion='未发现问题', reason='【未见可疑】依据E0001，原行已记载。\n- 合成字段: 合成原值',
+                recommendation=''), basis=[dict(source_ref=original['source_ref'], quote=original['text'])])
+                for check_id in data['coverage_snapshot']['check_ids']]
+            if child_reference:
+                reference = next(json.loads(m['content'])['results'][0] for m in messages
+                    if m['role'] == 'user' and '"source_chunk_id"' in m['content'])
+                self.assertEqual(reference['content'], excerpt)
+                rows[0]['basis'].append(dict(source_ref=reference['source_ref'], quote=excerpt))
+            if partial and not any('"repair"' in m['content'] for m in messages if m['role'] == 'user'):
+                rows.pop()
+            return tool_call('append_table_rows', dict(rows=rows))
+
+        if interruption:
+            self.assert_interrupted_one_shot_continues(path, parent['run_id'], call,
+                lambda *a, **kw: one_shot_reply(*a, partial=True, **kw), interruption)
+            return
+
+        if recovery:
+            interrupted = Responder(lambda *a, **kw: one_shot_reply(*a, partial=True, **kw))
+            with path.model(interrupted):
+                run(*args, **call.kwargs)
+            self.assertEqual(len(interrupted.calls), 2)
+            with self.connection() as conn:
+                item = conn.execute('SELECT * FROM workflow_v2_iteration_items WHERE parent_run_id=%s',
+                                    (parent['run_id'],)).fetchone()
+                history = loads_json(item['attempts_json'], [])
+                checkpoint = history[-1]['table_one_shot']
+                final = checkpoint.pop('final')
+                repair = checkpoint['calls']['repair']
+                self.assertEqual(repair['status'], 'received')
+                if recovery == 'started':
+                    checkpoint['calls']['repair'] = {key: repair[key] for key in
+                        ('input_estimate', 'output_reserved', 'pairs', 'material')}
+                    checkpoint['calls']['repair']['status'] = 'started'
+            statuses = ('running', 'pending', 'failed') if recovery == 'started' else ('running',)
+            for status in statuses:
+                with self.subTest(item_status=status):
+                    self.assert_one_shot_continues(path, parent['run_id'], status, item['attempt'], history, final)
+            return
+
+        if child_reference:
+            gateway = table_one_shot_service.kb
+
+            def search(conn, *, authorization_context, requested_scope, **kwargs):
+                scope = gateway.resolve_retrieval_scope(conn, authorization_context, requested_scope)
+                exact, = scope.canonical_scopes
+                return SimpleNamespace(resolved_scope=scope, receipt={}, candidates=[
+                    dict(doc_id=doc_id, chunk_id=chunk_id, exact_evidence_scope=asdict(exact))])
+
+            responder = Responder(one_shot_reply)
+            with path.model(responder), patch.object(gateway, 'search', side_effect=search):
+                run(*args, **call.kwargs)
+            root = f'/api/v1/skill-runs/{parent["run_id"]}/table-review'
+            detail_url, export_url = root + '/items/0', root + '/export'
+            self.assertIn(excerpt, path.member.get(detail_url).text)
+            export = path.member.get(export_url)
+            self.assertEqual(export.status_code, 200, export.text[:200])
+            with self.connection() as conn:
+                self.assertEqual([entry['document_id'] for entry in table_review_service.cited_sources(
+                    conn, parent['run_id'])], [doc_id])
+                conn.execute('UPDATE kb_documents SET owner_user_id=%s WHERE doc_id=%s', (self.admin, doc_id))
+                conn.execute('UPDATE files SET owner_user_id=%s,uploaded_by=%s WHERE file_id=%s',
+                             (self.admin, self.admin, ref_file))
+                conn.commit()
+            for endpoint in (detail_url, export_url):
+                denied = path.member.get(endpoint)
+                self.assertEqual(denied.status_code, 403, denied.text[:200])
+                self.assertNotIn(excerpt, denied.text)
+            return
+
+        if one_shot:
+            broken = Responder(lambda *a, **kw: one_shot_reply(*a, fail=True, **kw))
+            with path.model(broken):
+                run(*args, **call.kwargs)
+            self.assertEqual(len(broken.calls), 2)
+            with patch.object(tasks, '_EXECUTOR') as executor:
+                restarted = path.ok(path.member.post(f'{route.rsplit("/", 1)[0]}/{parent["run_id"]}/table-review/rerun-failed'))
+                self.assertEqual(restarted['status'], 'queued')
+                executor.submit.assert_called_once()
+            call = executor.submit.call_args
+            run, *args = call.args
+        responder = Responder(one_shot_reply if one_shot else self.model_reply)
         with path.model(responder), patch.object(tasks, '_author_result_json', wraps=tasks._author_result_json) as old, \
                 patch.object(tasks, '_single_result_json', wraps=tasks._single_result_json) as collect:
             run(*args, **call.kwargs)
             self.assertEqual([call.args[0]['skill_version_id'] for call in collect.call_args_list
                               if from_version(call.args[0])], [path.version_id])
             self.assertFalse(any(from_version(call.args[0]) for call in old.call_args_list))
+        if one_shot:
+            self.assertEqual([r['tools'] for r in responder.calls], [['append_table_rows']])
+            with self.connection() as conn:
+                item = conn.execute('SELECT attempts_json FROM workflow_v2_iteration_items WHERE parent_run_id=%s',
+                                    (parent['run_id'],)).fetchone()
+                first, reset, retry = loads_json(item['attempts_json'], [])
+                self.assertEqual(reset['kind'], 'manual_rerun_failed')
+                self.assertEqual(reset['previous_child_run_id'], first['child_run_id'])
+                self.assertNotEqual(first['child_run_id'], retry['child_run_id'])
+                audits = [a['table_one_shot']['final']['trace']['table_one_shot'] for a in (first, retry)]
+                self.assertEqual([(a['calls'], a['input_tokens'], a['output_tokens']) for a in audits],
+                                 [(2, 2000, 200), (1, 1000, 100)])
         self.assertFalse(any(isinstance(message['content'], str) and '"parts":' in message['content']
                              for call in responder.calls for message in call['messages'] if message['role'] == 'user'))
         with self.connection() as conn:
@@ -234,8 +559,15 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
         word_table = Document(BytesIO(word.content)).tables[0]
         self.assertEqual([cell.text for cell in word_table.rows[1].cells], ['合成收费', '9', '0', 'False'])
         with self.connection() as conn:
-            child = conn.execute('SELECT run_id,run_purpose FROM general_runs WHERE parent_run_id=%s',
-                                 (parent['run_id'],)).fetchone()
+            if one_shot:
+                child = conn.execute('SELECT run_id,run_purpose FROM general_runs WHERE run_id=%s',
+                                     (retry['child_run_id'],)).fetchone()
+                snapshot = conn.execute('SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s',
+                                        (child['run_id'],)).fetchone()
+                self.assertEqual(loads_json(snapshot['skill_version_snapshot_json'], {})['table_execution'], 'one_shot/v1')
+            else:
+                child = conn.execute('SELECT run_id,run_purpose FROM general_runs WHERE parent_run_id=%s',
+                                     (parent['run_id'],)).fetchone()
         self.assertEqual(child['run_purpose'], 'production_review')
         child_url = f'/api/v1/skill-runs/{child["run_id"]}'
         self.assertIn('report_blueprint_view', path.ok(path.member.get(child_url)))
