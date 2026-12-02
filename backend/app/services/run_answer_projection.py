@@ -20,7 +20,7 @@ _MISSING_KEYS_CODE = 'authoring_result_json_missing_keys'
 _FAILURE_MESSAGES = {
     'retrieval_deadline_exceeded': '知识库检索超时，请稍后重新提问。',
     'provider_quota_exhausted': '模型账号额度不足，已暂停，充值后可继续',
-    'writing_full_source_too_large': '这份病历太长，当前写作方式一次读不完',
+    'writing_full_source_too_large': '这份资料太长，当前写作方式一次读不完。请缩小资料范围后重试。',
     'record_writing_incomplete': '本次写作未完成，已生成的正文保留。',
     # The saved preview previously translated these codes in the browser.
     'workflow_encounter_batch_size_invalid': '请重新选择至少一份可运行的病历，再开始试跑。',
@@ -202,7 +202,7 @@ def _business_reason(content):
     return content if _CHINESE.search(content) and not _TECHNICAL_ERROR.search(content) else None
 
 
-def _failure_message(error, stage, receipts):
+def reader_failure_message(error, stage=None, receipts=()):
     if not isinstance(error, str) or not error.strip():
         return _FAILURE_MESSAGES.get(stage) if isinstance(stage, str) else None
     error = error.strip()
@@ -227,7 +227,7 @@ def _failure_message(error, stage, receipts):
 def _project_failure(payload, carrier, result, receipts, technical_access):
     stage = result.get('error_stage') or payload.get('error_stage')
     error = result.get('error_text') or result.get('error') or carrier.get('error')
-    reader_error = _failure_message(error, stage, receipts)
+    reader_error = reader_failure_message(error, stage, receipts)
     if error in ('record_writing_incomplete', 'writing_draft_empty'):
         from app.services.material_blocks.record_writing import DRAFT_EMPTY, DRAFT_EMPTY_MESSAGE, empty_draft_report
         report = result.get('output_object')
@@ -255,9 +255,9 @@ def _reader_workflow_trace(workflow, receipts):
         projected = dict(node)
         code = projected.pop('error_code', None)
         if code or 'error_message' in node:
-            projected['error_message'] = _failure_message(node.get('error_message') or code, code, receipts)
+            projected['error_message'] = reader_failure_message(node.get('error_message') or code, code, receipts)
         if 'error' in node:
-            projected['error'] = _failure_message(node['error'], code, receipts)
+            projected['error'] = reader_failure_message(node['error'], code, receipts)
         public_nodes.append(projected)
     return {**workflow, 'nodes': public_nodes} if isinstance(workflow, dict) else public_nodes
 

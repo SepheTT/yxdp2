@@ -56,7 +56,7 @@ class RunningBucketTests(unittest.TestCase):
         row = views.project_batch_row(dict(label='合成对象', state='running', display='运行中', view=None))
         text = projected_word([row])
         self.assertIn('运行中 1 份', text)
-        self.assertIn('未完成 0 份', text)
+        self.assertNotIn('未完成 0 份', text)
 
 
 class PlainLanguageTests(unittest.TestCase):

@@ -38,6 +38,27 @@ def statistic(groups, **query):
 
 
 class BlueprintBatchTest(unittest.TestCase):
+    def test_writing_word_uses_the_same_source_label_as_the_single_reader(self):
+        from app.schemas.auth import CurrentUser
+        from app.services.skill_result_view_service import with_record_source_labels, writing_source_labels
+
+        view = dict(writing_metrics={}, refs={'R1': dict(source_kind='mda_medcase', locator=dict(
+            kind='snapshot_detail', version_id='v', parse_run_id='p', detail_id='d', record_document_id='doc'))})
+        directory = dict(items=[dict(document_id='doc', detail_ids=['d'], document_type='合成记录',
+                                     detail_labels={'d': {'date': '2026-08-12'}})])
+        actor = CurrentUser(user_id='reader', role='member', display_name='', auth_method='test')
+        with patch('app.services.patient_record_run_context.load_user', return_value=actor), \
+                patch('app.services.patient_record_access.parse_binding', return_value=({'source_kind': 'mda_medcase'}, {})), \
+                patch('app.services.patient_record_snapshots.snapshot_directory', return_value=directory):
+            single = with_record_source_labels(None, view, user_id='reader', role='member')
+        labels = writing_source_labels(single['refs'])
+        self.assertEqual(labels, {'R1': '合成记录 · 08-12'})
+        self.assertNotIn('reader_label', single['refs']['R1'])
+        section = dict(title='摘要', text='内容',
+            reader_parts=[dict(text='### 小标题\n- **内容**【出处：R1】', reason='细节尚未核实')])
+        self.assertEqual(batch._writing_paragraph(section, single['refs'], labels),
+                         '摘要\n小标题\n• 内容（出处：合成记录 · 08-12）（待核）')
+
     def test_empty_unconfirmed_member_is_not_a_ratio_denominator(self):
         members = [member(0, [], unknown=True)]
         ratio = statistic([], unit='object', measures=['ratio'])

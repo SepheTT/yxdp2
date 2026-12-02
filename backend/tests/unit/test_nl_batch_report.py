@@ -70,7 +70,8 @@ class BatchReportOwnershipTests(unittest.TestCase):
             dict(state='done', display='通过', reasons=['说明中提到有 9 份未完成']),
             dict(state='not_checked', display='未完成'),
         ])
-        self.assertIn('有问题 0 份，需人工核对 0 份，未完成 1 份，未见问题 1 份', text)
+        self.assertIn('未完成 1 份，未见问题 1 份', text)
+        self.assertNotIn(' 0 份', text)
         self.assertIn('说明中提到有 9 份未完成', text)
 
     def test_downloads_retain_partial_reference_review_even_when_checks_completed(self):

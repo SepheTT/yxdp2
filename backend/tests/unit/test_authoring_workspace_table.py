@@ -447,6 +447,6 @@ class WorkspaceTableTests(unittest.TestCase):
         doc = Document(BytesIO(render_word(view)))
         paragraphs = '\n'.join(p.text for p in doc.paragraphs)
         self.assertIn('请复核 1 份', paragraphs)
-        self.assertIn('有差异 0 份', paragraphs)
+        self.assertNotIn('有差异 0 份', paragraphs)
         self.assertEqual(doc.tables[0].cell(0, 1).text, '有差异份数')
         self.assertEqual([cell.text for cell in doc.tables[0].rows[1].cells[1:4]], ['0', '0', '1'])
