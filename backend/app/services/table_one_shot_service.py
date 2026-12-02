@@ -1,16 +1,22 @@
-"""Prepare first-judgment inputs for one frozen table object, without dispatching a model."""
+"""Prepare and check one frozen table object in a bounded number of calls."""
 
-from dataclasses import asdict, dataclass
+from copy import deepcopy
+from dataclasses import asdict, dataclass, field
 import json
 from itertools import groupby
+import time
 
+import httpx
 from jsonschema import Draft7Validator
 from psycopg import OperationalError
 
 from app.services import document_retrieval_gateway as kb, reference_lookup
-from app.services.check_items_contract import TABLE_MARKER, bind_table_input, item_prompt
+from app.services.check_items_contract import (
+    TABLE_MARKER, authorize_saved_sources, authorize_source, bind_table_input, item_prompt,
+)
 from app.services.material_blocks.skill_input import config
 from app.services.packet_v2_input import input_upper
+from app.services.reference_readiness_service import REASONS as REFERENCE_READINESS_REASONS
 from app.services.skill_reference_scope_service import resolve_run_doc_ids
 from app.services.skill_rule_basis_service import deliver_rule_windows, skill_rule_contract
 from app.services.tool_loop_budget import ToolLoopBudgetExceeded
@@ -26,6 +32,7 @@ FIRST_INPUT_CAP = 18_000
 FIRST_OUTPUT_CAP = 8192
 GROUP_TOKENS_PER_ROW = 15_000
 SEARCH_TOOL = 'search_skill_kb'
+MODE = 'one_shot/v1'
 
 
 @dataclass
@@ -33,9 +40,10 @@ class PreparedTable:
     parts: list[tuple[str, dict]]
     check_input_gaps: dict[str, list[str]]
     row_count: int
+    lookup_values: list[str] = field(default_factory=list)
 
     def first_request(self, budget, *, tools, model='', temperature=None, tokenizer=None,
-                      used_group_tokens=0, output_cap=FIRST_OUTPUT_CAP):
+                      used_group_tokens=0, output_cap=FIRST_OUTPUT_CAP, payload=None):
         """Count the entire first request and reserve output from the remaining group budget.
 
         The receiving runtime owns attempt accounting and must use its observed usage
@@ -46,8 +54,11 @@ class PreparedTable:
         messages = [message for _, message in self.parts]
         # Include transport and submission schema with the maximum candidate
         # output setting. Reducing that setting only reduces the serialized size.
-        payload = budget.payload(messages, tools, dict(
-            model=model, temperature=temperature, max_tokens=FIRST_OUTPUT_CAP))
+        if payload is None:
+            payload = budget.payload(messages, tools, dict(
+                model=model, temperature=temperature, max_tokens=FIRST_OUTPUT_CAP))
+        else:
+            messages = payload['messages']
         structure = {'content': encoded({k: v for k, v in payload.items() if k != 'messages'})}
         counted = [structure, *messages]
         estimate = input_upper(counted, tokenizer)
@@ -69,6 +80,23 @@ class PreparedTable:
         breakdown['structure'] = breakdown.get('structure', 0) + last
         return dict(messages=messages, tools=tools, model=model, temperature=temperature,
                     max_tokens=max_tokens, input_tokens=estimate, input_breakdown=breakdown)
+
+
+def declared(version):
+    capability = config(version)
+    return (capability.get('table_review_contract') == TABLE_MARKER
+            and capability.get('table_execution') == MODE)
+
+
+def enabled(version, obj, binding):
+    return (binding is not None and binding.get('kind') is None
+            and declared(version) and has_frozen_columns(version, obj))
+
+
+def executed(version, result):
+    report = result.get('output_object') or {}
+    return ((declared(version) or version.get('table_execution') == MODE)
+            and isinstance(report, dict) and report.get('execution_mode') == MODE)
 
 
 def has_frozen_columns(version, obj):
@@ -301,6 +329,12 @@ def prepare_table_one_shot(table_rows, obj, *, run_ctx, dispatch, budget, steps,
                     gaps.setdefault(check['check_id'], []).append('reference_tool_unverified')
 
     if SEARCH_TOOL in enabled:
+        frozen_gaps = list(dict.fromkeys(ref['reason_code'] for ref in version.get('_unavailable_references') or []))
+        # Every check searches the same bound scope. Its frozen gaps still apply
+        # when no document in that scope is currently readable.
+        if frozen_gaps:
+            for check in checks:
+                gaps.setdefault(check['check_id'], []).extend(frozen_gaps)
         results, kb_gaps = _prepare_kb(dispatch.host_conn, run_ctx, version, checks, mapped_values,
                                        table_rows, steps, max_chars)
         for check_id, reasons in kb_gaps.items():
@@ -311,4 +345,430 @@ def prepare_table_one_shot(table_rows, obj, *, run_ctx, dispatch, budget, steps,
             parts.append(('kb', _message(payload)))
     if gaps:
         parts.append(('structure', _message(dict(check_input_gaps=gaps))))
-    return PreparedTable(parts=parts, check_input_gaps=gaps, row_count=len(obj['rows']))
+    return PreparedTable(parts=parts, check_input_gaps=gaps, row_count=len(obj['rows']),
+                         lookup_values=list(mapped_values))
+
+
+def _submission_tool(table_rows):
+    from app.services.tool_runtime.table_rows_tool import builder
+
+    schema = builder(table_rows.item_contract, allow_cell_refs=table_rows.allow_cell_refs).schema
+    function = schema['function']
+    function['description'] = '一次提交本次清单里的全部检查项。修正时只提交列出的待修项。'
+    params = function['parameters']
+    params['required'] = ['rows']
+    params['properties'] = {'rows': params['properties']['rows']}
+    params['properties']['rows']['minItems'] = 1
+    return schema
+
+
+def _submission(response):
+    from app.services.tool_runtime.table_rows_tool import NAME
+
+    calls = response.get('tool_calls') or []
+    if len(calls) != 1 or response.get('finish_reason') == 'length':
+        return None
+    function = calls[0].get('function') or {}
+    if function.get('name') != NAME:
+        return None
+    args = function.get('arguments')
+    try:
+        args = json.loads(args) if isinstance(args, str) else args
+        rows = args.get('rows') if isinstance(args, dict) else None
+        rows = json.loads(rows) if isinstance(rows, str) else rows
+    except (ValueError, RecursionError):
+        return None
+    return rows if isinstance(rows, list) and rows else None
+
+
+def _save_material(table_rows, prepared):
+    return dict(prepared=asdict(prepared), coverage=deepcopy(table_rows.item_snapshot),
+        windows=deepcopy(table_rows.registry.export_delivery_windows()),
+        receipts=[r.to_public() for r in table_rows.registry.receipts],
+        called=sorted(table_rows.reference_tools_called), hits=sorted(table_rows.reference_tools_hit),
+        unverified=table_rows.reference_tools_unverified)
+
+
+def _restore_material(table_rows, material):
+    from app.services.check_items_contract import validate_snapshot
+    from app.services.skill_rule_basis_service import restore_rule_snapshot
+
+    coverage = material['coverage']
+    validate_snapshot(coverage)
+    if coverage['object_generation'] != table_rows.item_snapshot['object_generation']:
+        raise ValueError('table_one_shot_input_changed')
+    table_rows.item_snapshot = deepcopy(coverage)
+    table_rows.registry.restore_delivery_windows(material['windows'])
+    for receipt in material['receipts']:
+        table_rows.registry.restore_public(receipt)
+    restore_rule_snapshot(table_rows.registry, coverage.get('local_rule_snapshot'))
+    table_rows.reference_tools_called = set(material['called'])
+    table_rows.reference_tools_hit = set(material['hits'])
+    table_rows.reference_tools_unverified = deepcopy(material['unverified'])
+    return PreparedTable(**material['prepared'])
+
+
+def _submit_rows(table_rows, rows, targets):
+    from app.services.check_items_contract import ItemIdentityError
+
+    # The host supplies the offset. Check IDs omitted from the repair scope are
+    # removed here, before they can hit the legacy duplicate/conflict handler.
+    for row in rows or []:
+        cells = row.get('cells') if isinstance(row, dict) else None
+        if not isinstance(cells, dict):
+            continue
+        object_id = cells.get('object_id', table_rows.item_snapshot['object_ids'][0])
+        check_id = cells.get('check_id')
+        if not isinstance(object_id, str) or not isinstance(check_id, str) or (object_id, check_id) not in targets:
+            continue
+        args = dict(start_row=len(table_rows.item_rows), rows=[row])
+        try:
+            receipt = table_rows.append(args)
+        except ItemIdentityError as exc:
+            if str(exc) not in ('check_items_source_run_invalid', 'check_items_reference_identity_invalid',
+                               'check_items_record_identity_invalid', 'local_rule_source_identity_invalid'):
+                raise
+            table_rows.item_rejections.append(dict(object_id=object_id, check_id=check_id, code=str(exc)))
+            continue
+        table_rows.returned('append_table_rows', receipt, args)
+
+
+def _pair_targets(table_rows, all_pairs, prepared):
+    from app.services.check_items_contract import CORRECTABLE_ITEM_GAPS
+
+    def eligible_window(window, role, check_id):
+        source = window['source']
+        return (window['returned'] and source.get('source_role') in role
+                and (source.get('source_role') != 'local_rule' or check_id in source.get('check_ids', [])))
+
+    targets = {}
+    for pair in all_pairs:
+        deferred = 'reference_window_budget' in prepared.check_input_gaps.get(pair[1], [])
+        item = table_rows.item_rows.get(pair)
+        if item is None:
+            targets[pair] = ['result_not_submitted']
+            continue
+        gaps = set(item['gap_reasons'])
+        if 'input_gap' in gaps:
+            continue
+        repairable = gaps & (CORRECTABLE_ITEM_GAPS | {'reason_missing', 'recommendation_missing'})
+        if deferred and item['conclusion_code'] == 'manual_required':
+            repairable.add('reference_window_budget')
+        if repairable and gaps & {'reference_original_basis_missing', 'normative_original_basis_missing',
+                                  'reference_tool_basis_missing'}:
+            roles = (('reference', 'local_rule') if 'normative_original_basis_missing' in gaps else ('reference',))
+            if (not any(eligible_window(w, roles, pair[1]) for w in table_rows.registry.delivery_windows.values())
+                    and not deferred):
+                continue
+        if repairable:
+            targets[pair] = sorted(repairable)
+    return targets
+
+
+def _repair_material(table_rows, prepared, targets, *, run_ctx, dispatch, steps):
+    checks = {check_id for _, check_id in targets}
+    narrowed = {**table_rows.item_contract, 'checks': [
+        check for check in table_rows.item_contract['checks'] if check['check_id'] in checks]}
+    if narrowed.get('local_rules'):
+        narrowed['local_rules'] = [rule for rule in narrowed['local_rules'] if checks.intersection(rule['check_ids'])]
+    prompt = item_prompt(narrowed, allow_cell_refs=table_rows.allow_cell_refs, one_shot=True)
+    pairs = [dict(object_id=o, check_id=c, gaps=gaps) for (o, c), gaps in targets.items()]
+    parts = [('structure', dict(role='system', content=prompt)),
+             ('structure', _message(dict(repair=pairs, notice='只重交repair里的检查项，每项交完整cells与basis。')))]
+    gaps = deepcopy(prepared.check_input_gaps)
+    checked = {}
+
+    def authorized(hit):
+        ref = hit['source_ref']
+        if ref not in checked:
+            checked[ref] = _current_source(table_rows, ref)
+        if checked[ref]:
+            for check_id in hit['check_ids']:
+                reasons = gaps.setdefault(check_id, [])
+                if 'reference_original_unavailable' not in reasons:
+                    reasons.append('reference_original_unavailable')
+            return False
+        return True
+
+    for category, message in prepared.parts:
+        if category == 'structure':
+            continue
+        body = json.loads(message['content'])
+        if category == 'rows':
+            body['coverage_snapshot']['check_ids'] = [c for c in body['coverage_snapshot']['check_ids'] if c in checks]
+        elif category == 'kb':
+            body['results'] = [hit for hit in body['results']
+                               if checks.intersection(hit['check_ids']) and authorized(hit)]
+            if not body['results']:
+                continue
+        elif 'local_rule_originals' in body:
+            body['local_rule_originals'] = [entry for entry in body['local_rule_originals']
+                                            if checks.intersection(entry['source']['check_ids'])]
+        parts.append((category, _message(body)))
+
+    # Read only known pending checks whose canonical anchors exceeded the first
+    # delivery window. Normal misses and unavailable libraries do not broaden scope.
+    deferred = [c for c in narrowed['checks']
+                if 'reference_window_budget' in prepared.check_input_gaps.get(c['check_id'], [])]
+    if deferred:
+        results, unresolved = _prepare_kb(dispatch.host_conn, run_ctx, dispatch.version_meta, deferred,
+            prepared.lookup_values, table_rows, steps, MAX_CHARS)
+        if results:
+            payload = dict(tool=SECTION_TOOL, ok=True, results=results)
+            table_rows.returned(SECTION_TOOL, payload)
+            parts.append(('kb', _message(payload)))
+        found = {check for hit in results for check in hit['check_ids']}
+        for check in deferred:
+            check_id = check['check_id']
+            if check_id in found and check_id not in unresolved:
+                gaps[check_id].remove('reference_window_budget')
+            gaps[check_id] = list(dict.fromkeys([*gaps[check_id], *unresolved.get(check_id, [])]))
+    if scoped_gaps := {key: value for key, value in gaps.items() if key in checks and value}:
+        parts.append(('structure', _message(dict(check_input_gaps=scoped_gaps))))
+    return PreparedTable(parts, gaps, prepared.row_count)
+
+
+def _current_source(table_rows, ref):
+    window = table_rows.registry.delivery_windows[ref]
+    item_input = table_rows.item_input
+    return authorize_source(window['source'], ref, registry=table_rows.registry,
+        run_id=table_rows.run_id, context=item_input.context, conn=item_input.conn, delivery=item_input.delivery)
+
+
+def _served_kb_sources(table_rows):
+    from app.services.evidence_floor_service import delivered_sources
+
+    # The parent ACL consumes document IDs. Tool packages and local rules have
+    # separate authorization and do not identify knowledge-base documents.
+    refs = {ref for ref, window in table_rows.registry.delivery_windows.items()
+            if window['source'].get('channel') == SECTION_TOOL
+            and table_rows.registry.window_allows(ref, window['start'], window['end'])}
+    return delivered_sources(table_rows.registry, refs)
+
+
+def _tokens(usage, name):
+    value = usage.get(name)
+    return value if type(value) is int and value >= 0 else None
+
+
+class _GroupCalls:
+    def __init__(self, checkpoint, state, budget, table_rows, model, kwargs, cancelled):
+        self.checkpoint, self.state, self.budget = checkpoint, state, budget
+        self.table_rows, self.model, self.kwargs, self.cancelled = table_rows, model, kwargs, cancelled
+
+    def call(self, stage, prepared, tools, *, pairs=None):
+        from app.services.packet_tokenizer_assets import resolve_tokenizer_asset
+        from app.services.tool_call_protocol import ToolCallProtocolError
+
+        request = {}
+        previous = self.state['calls']
+        charged = sum(call.get('charged_tokens', call['input_estimate'] + call['output_reserved'])
+                      for call in previous.values())
+
+        def size_payload(target, payload):
+            capacity = getattr(getattr(target, 'resolved', None), 'model_capacity', None) or {}
+            reference = (capacity.get('packet_v2') or {}).get('platform_tokenizer')
+            if tools:
+                payload['tool_choice'] = dict(type='function', function=dict(name=tools[0]['function']['name']))
+            estimate = prepared.first_request(self.budget, tools=tools, payload=payload,
+                tokenizer=resolve_tokenizer_asset(reference) if reference else None,
+                used_group_tokens=charged, output_cap=self.budget.output_limit(
+                    FIRST_OUTPUT_CAP if tools else 3000))
+            payload['max_tokens'] = estimate['max_tokens']
+            request.update(input_estimate=estimate['input_tokens'], output_reserved=estimate['max_tokens'])
+
+        started = time.monotonic()
+
+        def begin():
+            previous[stage] = dict(request, status='started',
+                **({'pairs': [[*pair, reasons] for pair, reasons in pairs.items()]} if pairs is not None else {}))
+            if tools:
+                previous[stage]['material'] = _save_material(self.table_rows, prepared)
+            self.checkpoint.save(self.state)
+
+        usage = {}
+        answer = None
+        try:
+            with self.budget.activate():
+                response = self.model([message for _, message in prepared.parts], tools,
+                    **self.kwargs, max_tokens=FIRST_OUTPUT_CAP if tools else 3000,
+                    single_attempt=True, should_stop=self.cancelled,
+                    prepare_payload=size_payload, before_dispatch=begin)
+            if stage not in previous:
+                return dict(status='not_dispatched')
+            usage = response.get('usage') or {}
+            answer = _submission(response) if tools else str(response.get('content') or '')
+            status = 'received' if answer else 'unparseable'
+        except ToolCallProtocolError as exc:
+            usage = exc.usage or {}
+            status = 'unparseable'
+        except ToolLoopBudgetExceeded as exc:
+            status = exc.reason
+        except (httpx.HTTPError, TimeoutError):
+            status = 'transport_unavailable'
+        except RuntimeError as exc:
+            if str(exc) != 'llm_call_stopped' or not self.cancelled():
+                raise
+            status = 'cancelled'
+        if stage not in previous:
+            return dict(status=status)
+
+        call = previous[stage]
+        input_tokens, output_tokens = _tokens(usage, 'prompt_tokens'), _tokens(usage, 'completion_tokens')
+        call.update(status=status, input_tokens=input_tokens, output_tokens=output_tokens,
+            charged_tokens=(call['input_estimate'] if input_tokens is None else input_tokens)
+                + (call['output_reserved'] if output_tokens is None else output_tokens),
+            wall_ms=round((time.monotonic() - started) * 1000), response=answer)
+        if tools:
+            call['delivery'] = deepcopy(self.table_rows.registry.export_delivery_windows())
+        self.checkpoint.save(self.state)
+        return call
+
+
+def _apply_call(call, table_rows, targets):
+    if call.get('material'):
+        _restore_material(table_rows, call['material'])
+    if call.get('delivery'):
+        table_rows.registry.restore_delivery_windows(call['delivery'])
+    _submit_rows(table_rows, call.get('response'), targets)
+    authorize_saved_sources(table_rows)
+
+
+def _manual_reasons(table_rows, all_pairs, prepared, outcome):
+    from app.services.runtime_limits import stop_label
+    notes = dict(REFERENCE_READINESS_REASONS, reference_search_unavailable='资料检索暂不可用',
+        reference_original_unavailable='定位到的资料原文暂不可用',
+        reference_window_budget='定位到的资料原文未能在额度内送达',
+        reference_tool_unverified='关联参考资料暂不可核实')
+    rejected = {(row.get('object_id'), row.get('check_id')): row['code'] for row in table_rows.item_rejections}
+    table_rows.item_input_gap_notes = {
+        check_id: {code: notes.get(code, stop_label(code)) for code in gaps}
+        for check_id, gaps in prepared.check_input_gaps.items() if gaps
+    }
+    for (object_id, check_id) in all_pairs:
+        pair = (object_id, check_id)
+        if pair in table_rows.item_rows:
+            continue
+        label = {
+            'started': '调用中断，未收到可核对的提交',
+            'unparseable': '模型返回无法解析，未收到可核对的逐项提交',
+            'transport_unavailable': '调用中断，未收到可核对的提交',
+            'not_dispatched': '本次未发出模型调用',
+        }.get(outcome)
+        if label is None:
+            label = stop_label(outcome) if outcome != 'received' else '未收到该项的有效提交'
+        if rejected.get(pair, '').endswith('_identity_invalid') or rejected.get(pair) == 'check_items_source_run_invalid':
+            label += '；该项引用与本次来源不符'
+        table_rows.item_missing_manual[pair] = label
+
+
+def run(table_rows, obj, *, binding, run_ctx, dispatch, budget, steps, revalidate,
+        call_model, kwargs, cancelled, original_input, progress):
+    from app.services import workflow_v2_iteration_store as store
+    from app.services.common_result_exit_service import submit_result, verify_submission
+
+    version, conn, run_id = dispatch.version_meta, dispatch.host_conn, run_ctx.run_id
+    checkpoint = store.TableOneShotCheckpoint(conn, binding, run_id)
+    with store.executor_lock(conn, run_id) as acquired:
+        if not acquired:
+            raise RuntimeError('table_one_shot_already_running')
+        state = checkpoint.read() or dict(calls={}, started_at=time.time())
+        final = state.get('final') or {}
+        if final.get('status') == 'success':
+            if not verify_submission(final, run_id=run_id, version_id=version['skill_version_id'],
+                                     original_input=original_input, check_input=True):
+                raise ValueError('table_one_shot_checkpoint_invalid')
+            return final
+
+        first = state['calls'].get('first')
+        if first:
+            bind_table_input(table_rows, obj, conn=conn, user_id=run_ctx.user_id,
+                budget=budget, steps=steps, version_id=version['skill_version_id'], revalidate=revalidate, compact=True)
+            prepared = _restore_material(table_rows, first['material'])
+        else:
+            prepared = prepare_table_one_shot(table_rows, obj, run_ctx=run_ctx, dispatch=dispatch,
+                budget=budget, steps=steps, revalidate=revalidate)
+        table_rows.item_revalidate()
+        table_rows.item_execution_mode = MODE
+        table_rows.item_missing_manual = {}
+        tools = [_submission_tool(table_rows)]
+        # This adapter sends the planned request unchanged to the delivery observer.
+        budget.message_compactor = None
+        conn.commit()
+        calls = _GroupCalls(checkpoint, state, budget, table_rows, call_model, kwargs, cancelled)
+
+        all_pairs = [(o, c) for o in table_rows.item_snapshot['object_ids'] for c in table_rows.item_snapshot['check_ids']]
+        first = first or calls.call('first', prepared, tools)
+        _apply_call(first, table_rows, set(all_pairs))
+        repair = state['calls'].get('repair')
+        outcome = first['status']
+        if repair:
+            targets = {(o, c): gaps for o, c, gaps in repair['pairs']}
+        else:
+            targets = (_pair_targets(table_rows, all_pairs, prepared)
+                       if first['status'] in ('received', 'unparseable', 'started', 'transport_unavailable') else {})
+            # A valid response can still omit checks. Both a full re-submit and
+            # a partial correction spend the same single repair slot.
+        if targets and (repair or ('review' not in state['calls'] and not cancelled())):
+            for pair, reasons in targets.items():
+                if pair in table_rows.item_rows and pair not in table_rows.item_correction_pending:
+                    table_rows.item_correction_pending[pair] = reasons
+                    table_rows._count_item_correction(pair, reasons)
+            if not repair:
+                fix = _repair_material(table_rows, prepared, targets, run_ctx=run_ctx, dispatch=dispatch, steps=steps)
+                conn.commit()
+                repair = calls.call('repair', fix, tools, pairs=targets)
+                prepared = fix
+            _apply_call(repair, table_rows, set(targets))
+            if repair.get('material'):
+                prepared = PreparedTable(**repair['material']['prepared'])
+            outcome = repair['status']
+
+        if config(version).get('table_one_shot_reviewer') is True and 'repair' not in state['calls'] and not cancelled():
+            saved_review = state['calls'].get('review')
+            # The optional review checks actionable findings. It is not a
+            # second pass over checks that have already passed.
+            review_pairs = ({(o, c): reasons for o, c, reasons in saved_review.get('pairs', ())}
+                if saved_review else {pair: ['issue'] for pair, item in table_rows.item_rows.items()
+                                      if item['conclusion_code'] == 'issue'})
+            if review_pairs:
+                review_used = False
+
+                def review(messages):
+                    nonlocal review_used
+                    # The shared reviewer can split its input into several requests.
+                    if review_used:
+                        return dict(content='')
+                    review_used = True
+                    request = PreparedTable([('structure', m) for m in messages], {}, prepared.row_count)
+                    saved = saved_review or calls.call('review', request, [], pairs=review_pairs)
+                    return dict(content=saved.get('response') or '')
+                table_rows.reviewer = review
+                table_rows.review_rules = str(version.get('logic_notes') or '')
+                table_rows._review_saved_items(review_pairs)
+
+        _manual_reasons(table_rows, all_pairs, prepared, outcome)
+        metrics = []
+        for stage, call in state['calls'].items():
+            metrics.append(dict(stage=stage, **{key: call.get(key) for key in (
+                'status', 'input_tokens', 'output_tokens', 'input_estimate', 'output_reserved', 'wall_ms')},
+                charged_tokens=call.get('charged_tokens', call['input_estimate'] + call['output_reserved'])))
+        audit = dict(mode=MODE, physical_rows=prepared.row_count, calls=len(metrics), attempts=metrics,
+            input_tokens=sum(m['input_tokens'] for m in metrics) if all(m['input_tokens'] is not None for m in metrics) else None,
+            output_tokens=sum(m['output_tokens'] for m in metrics) if all(m['output_tokens'] is not None for m in metrics) else None,
+            charged_tokens=sum(m['charged_tokens'] for m in metrics),
+            wall_ms=round((time.time() - state['started_at']) * 1000))
+        steps.append(dict(step='table_one_shot', **audit))
+        status = 'cancelled' if cancelled() else 'success'
+        result = submit_result(dict(status=status, output='{"complete":true}', warnings=[],
+            trace=dict(steps=steps, table_one_shot=audit,
+                       knowledge_grounding_audit=dict(served_sources=_served_kb_sources(table_rows)))),
+            version=version, original_input=original_input,
+            registry=table_rows.registry, run_id=run_id, item_accumulator=table_rows,
+            item_stop_reason=('cancelled' if status == 'cancelled' else
+                              outcome if outcome in ('input_cap', 'cumulative_input_cap') else None))
+        if result['status'] == 'success':
+            state['final'] = result
+            checkpoint.save(state)
+        progress('table_one_shot', 'done', '已生成逐项检查结果', payload=audit)
+        return result
