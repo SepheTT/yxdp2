@@ -447,7 +447,8 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
                 rows[0]['basis'].append(dict(source_ref=reference['source_ref'], quote=excerpt))
             if partial and not any('"repair"' in m['content'] for m in messages if m['role'] == 'user'):
                 rows.pop()
-            return tool_call('append_table_rows', dict(rows=rows))
+            return tool_call('append_table_rows', dict(rows_jsonl='\n'.join(
+                json.dumps({**row['cells'], 'basis': row['basis']}, ensure_ascii=False) for row in rows)))
 
         if interruption:
             self.assert_interrupted_one_shot_continues(path, parent['run_id'], call,

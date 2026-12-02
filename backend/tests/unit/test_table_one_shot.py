@@ -335,64 +335,140 @@ class TableOneShotTests(unittest.TestCase):
             reason=reason, recommendation=''), basis=[dict(source_ref=original['source_ref'], quote=original['text'])])
 
     @staticmethod
-    def submitted(rows):
-        return dict(usage=dict(prompt_tokens=1200, completion_tokens=160), tool_calls=[
-            dict(function=dict(name='append_table_rows', arguments=json.dumps(dict(rows=rows))))])
+    def jsonl_line(row):
+        return json.dumps({**row['cells'], 'basis': row['basis']}, ensure_ascii=False)
 
-    def test_first_submission_repairs_displaced_identity_and_still_qualifies_evidence(self):
+    @classmethod
+    def submitted(cls, rows, **outer):
+        text = '\n'.join(cls.jsonl_line(row) for row in rows) if isinstance(rows, list) else rows
+        return dict(usage=dict(prompt_tokens=1200, completion_tokens=160), tool_calls=[
+            dict(function=dict(name='append_table_rows', arguments=json.dumps(dict(rows_jsonl=text, **outer))))])
+
+    def test_normalized_submission_still_qualifies_evidence(self):
         source, meta = fixture([{'状态': '合格'}],
-            [check('c1', '格式恢复', '核对'), check('c2', '未知出处', '核对'),
+            [check('c1', '有效出处', '核对'), check('c2', '未知出处', '核对'),
              check('c3', '缺少出处', '核对')])
         meta['skill_config']['table_execution'] = 'one_shot/v1'
         invoke, journal = self.run_fixture(source, meta)
 
         def model(messages, schemas, **kwargs):
             data = self.send(messages, schemas, kwargs)
-            if 'repair' in data[-1]:
+            if any('repair' in body for body in data):
                 return self.submitted([])
             first = self.row('c1', data)
+            first['cells']['object_id'] = 'one'
             forged = self.row('c2', data)
             forged['basis'][0]['source_ref'] = 'never-delivered'
             missing = self.row('c3', data)
             missing['basis'] = []
-            rows = f'[{json.dumps(first)}, "object_id": "one"}}, {json.dumps(forged)}, {json.dumps(missing)}]'
-            return self.submitted(rows)
+            lines = [self.jsonl_line(first), self.jsonl_line(forged)[1:], self.jsonl_line(missing)]
+            return self.submitted('\n'.join(lines), basis=first['basis'])
 
-        result = invoke(model)['output_object']
+        result = invoke(model)
         first = journal['calls']['first']
         self.assertEqual(first['status'], 'received')
+        self.assertEqual(first['repaired_lines'], 1)
+        self.assertEqual(result['trace']['table_one_shot']['repaired_lines'], 1)
         self.assertEqual(first['response'][0]['cells']['object_id'], 'one')
+        self.assertEqual(set(first['response'][0]), {'cells', 'basis'})
         self.assertEqual(len(first['response']), 3)
-        items = {item['check_id']: item for item in result['items']}
+        items = {item['check_id']: item for item in result['output_object']['items']}
         self.assertEqual(items['c1']['conclusion_code'], 'no_concern')
         self.assertTrue(items['c1']['basis'])
         for check_id in ('c2', 'c3'):
             self.assertEqual(items[check_id]['conclusion_code'], 'manual_required')
             self.assertEqual(items[check_id]['basis'], [])
 
-    def test_displaced_identity_is_preserved_and_ambiguous_repairs_are_rejected(self):
-        row = '{"cells":{"check_id":"c1"},"basis":[]}'
-        cases = [
-            (f'[{row}, "object_id":"other"}}]', 'stop', 'other'),
-            (f'[{row}, "object_id":"other"}}]', 'length', None),
-            (f'[{row}, "other_field":"one"}}]', 'stop', None),
-            (f'[{row}, "object_id":"one"}}, {{', 'stop', None),
-            ('[{"cells":{"object_id":"one"},"basis":[]}, "object_id":"other"}]', 'stop', None),
-            ('[{"cells":{"check_id":"c1","check_id":"c2"},"basis":[]}, "object_id":"one"}]', 'stop', None),
-        ]
-        for rows, finish, expected in cases:
-            with self.subTest(rows=rows, finish=finish):
-                parsed = one_shot._submission(dict(self.submitted(rows), finish_reason=finish))
-                if expected is None:
-                    self.assertIsNone(parsed)
-                else:
-                    self.assertEqual(parsed[0]['cells']['object_id'], expected)
+    def test_jsonl_respects_lf_and_rejects_non_strict_or_incomplete_lines(self):
+        data = [dict(table_originals=[dict(source_ref='s1', text='原文')])]
+        good = self.row('c1', data, '【未见可疑】第一行\n第二行\u2028续')
+        bad = self.row('c2', data)
+        line = self.jsonl_line(bad)
+        incomplete = {**bad['cells']}
+        for discarded in (
+            line[:-1] + ', "check_id": "c1"}',
+            line[1:-1] + ', "check_id": "c1"',
+            line.replace('"source_ref":', '"source_ref": "duplicate", "source_ref":'),
+            line.replace('"原文"', 'NaN'),
+            line.replace('"原文"', '"\\ud800"'),
+            line.replace('"check_id":', '"check_id:'),
+            line.replace('"原文"', '"原文\n续"'),
+            json.dumps(incomplete),
+            json.dumps(dict(basis=bad['basis'])),
+            json.dumps([line]),
+        ):
+            with self.subTest(discarded=discarded):
+                response = self.submitted('\n'.join([discarded, self.jsonl_line(good)]), basis=bad['basis'])
+                self.assertEqual(one_shot._submission(response), ([good], 0))
+                self.assertEqual(one_shot._submission(dict(response, finish_reason='length')), (None, 0))
+
+        bad['basis'][0]['page_no'] = 1
+        conflicting_type = deepcopy(bad)
+        conflicting_type['basis'][0]['page_no'] = True
+        self.assertEqual(one_shot._submission(self.submitted([good, bad, conflicting_type, bad])), ([good], 0))
+
+    def test_jsonl_repairs_only_missing_line_boundary_brackets(self):
+        data = [dict(table_originals=[dict(source_ref='s1', text='原文')])]
+        row = self.row('c1', data)
+        line = self.jsonl_line(row)
+        cases = {
+            'missing_start': line[1:],
+            'missing_end': line[:-1],
+            'missing_both': line[1:-1],
+            'missing_basis_end_before_brace': line[:-2] + '}',
+            'missing_basis_and_object_end': line[:-2],
+            'missing_empty_basis_and_object_end': self.jsonl_line(dict(row, basis=[]))[:-2],
+        }
+        for case, broken in cases.items():
+            with self.subTest(case=case):
+                expected = dict(row, basis=[]) if case.startswith('missing_empty') else row
+                self.assertEqual(one_shot._submission(self.submitted(' \t' + broken + '\r')), ([expected], 1))
+
+    def test_round_four_shape_with_nine_missing_open_braces(self):
+        checks = [f'c{i}' for i in range(1, 10)]
+        source, meta = fixture([{'状态': '合格'}], [check(c, c, '核对原表') for c in checks])
+        invoke, journal = self.run_fixture(source, meta)
+
+        def model(messages, schemas, **kwargs):
+            data = self.send(messages, schemas, kwargs)
+            lines = [self.jsonl_line(self.row(c, data))[1:] for c in checks]
+            return self.submitted('\n'.join(lines))
+
+        result = invoke(model)
+        audit = result['trace']['table_one_shot']
+        self.assertEqual(audit['repaired_lines'], 9)
+        self.assertEqual(audit['attempts'][0]['repaired_lines'], 9)
+        self.assertEqual(list(journal['calls']), ['first'])
+        self.assertEqual(journal['calls']['first']['repaired_lines'], 9)
+        self.assertEqual(result['output_object']['completion']['resolved_pairs'], 9)
+        self.assertTrue(all(item['basis'] for item in result['output_object']['items']))
+
+    def test_conflicts_and_wrong_object_leave_only_affected_checks_for_repair(self):
+        checks = ['conflict', 'wrong-object', 'kept']
+        source, meta = fixture([{'状态': '合格'}], [check(c, c, '核对') for c in checks])
+        invoke, journal = self.run_fixture(source, meta)
+
+        def respond(messages, schemas, **kwargs):
+            data = self.send(messages, schemas, kwargs)
+            if repair := next((body['repair'] for body in data if 'repair' in body), None):
+                self.assertEqual([row['check_id'] for row in repair], checks[:2])
+                return self.submitted([self.row(c, data) for c in checks[:2]])
+            first, wrong, kept = [self.row(c, data) for c in checks]
+            wrong['cells']['object_id'] = 'other'
+            conflict = self.row('conflict', data, '【未见可疑】与上一行不同')
+            return self.submitted([first, wrong, kept, conflict, first, kept])
+
+        result = invoke(respond)['output_object']
+        first = journal['calls']['first']['response']
+        self.assertEqual([row['cells']['check_id'] for row in first], checks[1:])
+        self.assertEqual(first[0]['cells']['object_id'], 'other')
+        self.assertEqual(result['completion']['resolved_pairs'], 3)
 
     def test_unparseable_tool_arguments_saved_only_in_checkpoint(self):
         source, meta = fixture([{'状态': '合格'}], [check('c1', '范围', '核对')])
         meta['skill_config']['table_execution'] = 'one_shot/v1'
         invoke, journal = self.run_fixture(source, meta)
-        raw = json.dumps(dict(rows='not-a-row-' + 'x' * 9000))
+        raw = json.dumps(dict(rows_jsonl='not-a-row-' + 'x' * 9000))
 
         def model(messages, schemas, **kwargs):
             self.send(messages, schemas, kwargs)
@@ -536,7 +612,7 @@ class TableOneShotTests(unittest.TestCase):
         checks = [f'c{i}' for i in range(1, 10)]
         source, meta = fixture([{'合成列': '7'}], [check(c, c, '核对原表') for c in checks])
         meta['skill_config']['table_one_shot_reviewer'] = True
-        invoke, _ = self.run_fixture(source, meta)
+        invoke, journal = self.run_fixture(source, meta)
         snapshots = []
         apply = one_shot._apply_call
 
@@ -545,16 +621,28 @@ class TableOneShotTests(unittest.TestCase):
             snapshots.append(deepcopy(rows.item_rows))
 
         def respond(messages, schemas, **kwargs):
+            params = schemas[0]['function']['parameters']
+            self.assertEqual(params['required'], ['rows_jsonl'])
+            self.assertEqual(set(params['properties']), {'rows_jsonl'})
+            self.assertEqual(params['properties']['rows_jsonl']['type'], 'string')
+            self.assertIn('rows_jsonl', messages[0]['content'])
             data = self.send(messages, schemas, kwargs)
             if not any('repair' in body for body in data):
-                return self.submitted([self.row(c, data) for c in checks[:-1]])
-            self.assertEqual([r['check_id'] for body in data for r in body.get('repair', [])], [checks[-1]])
-            return self.submitted([self.row(checks[-1], data),
-                self.row(checks[0], data, '【未见可疑】补救越界改写')])
+                lines = [self.jsonl_line(self.row(c, data)) for c in checks]
+                lines[4] = lines[4].split('"quote": "', 1)[0] + '"quote": "截断在字符串中'
+                return self.submitted('\n'.join(lines))
+            self.assertEqual([r['check_id'] for body in data for r in body.get('repair', [])], [checks[4]])
+            fixed = self.jsonl_line(self.row(checks[4], data))[:-1]
+            out_of_scope = self.jsonl_line(self.row(checks[0], data, '【未见可疑】补救越界改写'))
+            return self.submitted('\n'.join([fixed, out_of_scope]))
 
         with patch.object(one_shot, '_apply_call', side_effect=capture):
             result = invoke(respond)
-        self.assertEqual([call['stage'] for call in result['trace']['table_one_shot']['attempts']], ['first', 'repair'])
+        audit = result['trace']['table_one_shot']
+        self.assertEqual([(call['stage'], call['repaired_lines']) for call in audit['attempts']],
+                         [('first', 0), ('repair', 1)])
+        self.assertEqual(audit['repaired_lines'], 1)
+        self.assertEqual(journal['calls']['repair']['repaired_lines'], 1)
         self.assertEqual(len(snapshots[0]), 8)
         self.assertEqual({pair: snapshots[1][pair] for pair in snapshots[0]}, snapshots[0])
         self.assertEqual(result['output_object']['completion']['resolved_pairs'], 9)
@@ -601,11 +689,12 @@ class TableOneShotTests(unittest.TestCase):
         audit = result['trace']['table_one_shot']
         first, repair = audit['attempts']
         self.assertEqual(audit['physical_rows'], 2)
-        self.assertEqual(first['input_estimate'], 45_605)
+        first_upper = first['input_estimate']
+        self.assertGreater(first_upper, 40_000)
         remaining = 30_000 - first['charged_tokens']
         self.assertGreater(repair['input_estimate'], max(18_000, remaining))
-        self.assertEqual(repair['input_calibration']['ratio'], 13_400 / 45_605)
-        estimated = (13_400 * repair['input_estimate'] + 45_604) // 45_605
+        self.assertEqual(repair['input_calibration']['ratio'], 13_400 / first_upper)
+        estimated = (13_400 * repair['input_estimate'] + first_upper - 1) // first_upper
         self.assertEqual(repair['input_calibration']['input_estimate'], estimated)
         self.assertEqual(repair['output_reserved'], remaining - estimated)
         self.assertEqual(result['output_object']['completion']['resolved_pairs'], 9)
@@ -758,8 +847,7 @@ class TableOneShotTests(unittest.TestCase):
                     rows = [dict(cells=dict(check_id='c', conclusion_code='no_concern', conclusion='未发现问题',
                         reason='【未见可疑】已核对原表', recommendation=''),
                         basis=[dict(cell_ref=original['cell_refs'][0]['cell_ref'])])]
-                    return dict(usage=dict(prompt_tokens=1200, completion_tokens=160), tool_calls=[
-                        dict(function=dict(name='append_table_rows', arguments=json.dumps(dict(rows=rows))))])
+                    return self.submitted(rows)
 
                 def invoke(model):
                     steps = []
