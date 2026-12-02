@@ -121,8 +121,8 @@ void(async()=>{
   const conclusionSelect=selects.find((el)=>el.textContent?.includes('全部结论'))!;
   const completionSelect=selects.find((el)=>el.textContent?.includes('已结束但有未完成项'))!;
   assert.equal(skillSelect.querySelector('option[value="skill-old"]')?.textContent,'未命名能力');
-  assert.equal(completionSelect.querySelector('option[value="incomplete"]')?.textContent,'没跑完');
-  assert.deepEqual(Array.from(conclusionSelect.options).map((o)=>o.textContent),['全部结论','有问题','需人工','未见问题','没跑完','其他结论']);
+  assert.equal(completionSelect.querySelector('option[value="incomplete"]')?.textContent,'未完成');
+  assert.deepEqual(Array.from(conclusionSelect.options).map((o)=>o.textContent),['全部结论','有问题','需人工核对','未见问题','未完成','其他结论']);
   fireEvent.change(conclusionSelect,{target:{value:'category:issue'}});
   fireEvent.change(skillSelect,{target:{value:'skill-a'}});
   assert.equal(conclusionSelect.value,'__all__','choosing a skill resets the conclusion choice');
@@ -182,13 +182,13 @@ void(async()=>{
   user={...user,user_id:'legacy'};
   const unknownHome=render(<HomePage/>);
   const resume=await unknownHome.findByRole('link',{name:/状态未知.*接着查看/});
-  assert.doesNotMatch(resume.textContent ?? '',/not_a_known_state|进行中|没跑完|已完成/);
+  assert.doesNotMatch(resume.textContent ?? '',/not_a_known_state|进行中|未完成|已完成/);
   assert.ok(unknownHome.getByText('暂无待处理的运行。'));
   cleanup();
   const knownList=render(<SkillRunsBoardPage/>);
   const issueLink=await knownList.findByRole('link',{name:'合成药品 · 给药途径'});
   assert.ok(within(issueLink.closest('tr')!).getByText('有问题'));
-  assert.ok(within(knownList.getByRole('link',{name:'合成检验 · 采样时间'}).closest('tr')!).getByText('需人工'));
+  assert.ok(within(knownList.getByRole('link',{name:'合成检验 · 采样时间'}).closest('tr')!).getByText('需人工核对'));
   const orderedNames=()=>Array.from(knownList.container.querySelectorAll('tbody tr'),row=>row.querySelector('td')?.textContent);
   assert.deepEqual(orderedNames(),['状态未知','缺少状态','合成运行 1','合成运行 0']);
   for (const name of ['状态未知','缺少状态']) {
@@ -233,18 +233,18 @@ void(async()=>{
   user={...user,role:'member'};
   const scenarios: Array<{ status:string; facts:RunResultFacts; label:string }> = [
    {status:'success',facts:{kind:'check',state:'incomplete',has_issues:true,needs_manual:true},label:'有问题'},
-   {status:'success',facts:{kind:'check',state:'coverage_unknown'},label:'需人工'},
+   {status:'success',facts:{kind:'check',state:'coverage_unknown'},label:'需人工核对'},
    {status:'success',facts:{kind:'check',state:'complete',can_claim_clear:true},label:'未见问题'},
    {status:'success',facts:{kind:'other',state:'complete'},label:'已完成'},
-   {status:'success',facts:{kind:'other',state:'complete',needs_manual:true,status_key:'manual'},label:'需人工'},
-   {status:'failed',facts:{kind:'other',state:'incomplete'},label:'没跑完'},
+   {status:'success',facts:{kind:'other',state:'complete',needs_manual:true,status_key:'manual'},label:'需人工核对'},
+   {status:'failed',facts:{kind:'other',state:'incomplete'},label:'未完成'},
   ];
   for (const {status,facts,label} of scenarios) {
    const run=Object.assign(records[0],{status,result_status_facts:facts});
    const home=render(<HomePage/>);
    const resume=await home.findByRole('link',{name:/合成运行 0.*接着查看/});
-   if (label === '需人工' || label === '没跑完') {
-     assert.ok(await home.findByRole('link',{name:new RegExp(`合成运行 0.*${label==='没跑完'?'查看未完成原因':'查看结果'}`)}));
+   if (label === '需人工核对' || label === '未完成') {
+     assert.ok(await home.findByRole('link',{name:new RegExp(`合成运行 0.*${label==='未完成'?'查看未完成原因':'查看结果'}`)}));
    }
    const homeBadge=within(resume).getByText(label);
    const badgeClass=homeBadge.className;
@@ -260,7 +260,7 @@ void(async()=>{
    const detail=render(<SkillRunDetailPage runId={run.run_id}/>);
    const detailHeader=within(await detail.findByTestId('run-result-header'));
    assert.equal(detailHeader.getByText(label).className,badgeClass);
-   if (facts.has_issues) assert.ok(detailHeader.getByText('部分没查完、部分需人工。'));
+   if (facts.has_issues) assert.ok(detailHeader.getByText('部分未完成、部分需人工核对。'));
    if (facts.kind==='other') assert.equal(detailHeader.queryByText('这次没有记录检查结论'),null);
    cleanup();
   }
@@ -292,7 +292,7 @@ void(async()=>{
    navigate('/skill-runs');
    records.splice(0,records.length,...backup);
   }
-  console.log('PASS same run on home, run board and detail: 有问题 / 需人工 / 未见问题 / 已完成 / 没跑完');
+  console.log('PASS same run on home, run board and detail: 有问题 / 需人工 / 未见问题 / 已完成 / 未完成');
  }
  records.splice(0,records.length,{...records[0],runner_scope:'general',status:'success'});user={...user,role:'member'};
  Object.assign(records[0],{result_completion:{state:'incomplete',label:'还有内容未完成'}});

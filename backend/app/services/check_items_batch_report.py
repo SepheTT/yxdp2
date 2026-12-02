@@ -11,17 +11,14 @@ from app.services import check_result_completion as completion, workflow_v2_iter
 from app.services.batch_export_presentation import append_row, finish_workbook
 from app.services.check_items_contract import SCHEMA, TABLE_MARKER, digest, validate_saved
 from app.services.common_result_exit_service import verify_submission
-from app.services.result_display import object_label, reader_text
+from app.services.result_display import object_label, reader_text, status_labels
 from app.services.runtime_limits import item_failure_codes, pending_reason
 from app.services.skill_result_view_service import ResultViewError, _child_matches, _frozen_child_versions
 
 HEADERS = ('资料', '对象', '方面', '结论', '理由', '建议', '出处')
-ASPECT_HEADERS = ('方面', '有问题份数', '问题项数', '需人工项数', '已知未完成项数')
 WORD_LIMIT = 50
-DETAILS = (('issue', '发现的问题'), ('manual_required', '需人工确认'), ('not_checked', '未完成的检查项'))
+DETAIL_CODES = ('issue', 'manual_required', 'not_checked')
 REFERENCE_REVIEW = ('reference_review', '参考资料待核对')
-OBJECT_LABELS = dict(issue='有问题', manual='需人工确认', unfinished='未完成或覆盖待核对',
-                     clear='已完成，未发现问题', empty='无适用对象', out_of_scope='全部不涉及')
 INVALID_RESULT = '这份检查结果未能核对，请查看单份结果。'
 MISSING_RESULT = '这份检查没有可用结果，请查看单份结果。'
 GROUP_GAP = '原表行缺少分组号，检查范围未判定。'
@@ -29,6 +26,7 @@ MANUAL_PLACEHOLDERS = {'需要人工核对，原因见该项', '模型判为需�
 # Match the evidence-number boundaries and ranges in packet-result-model.ts.
 EVIDENCE_RANGE = re.compile(r'(?<![A-Za-z0-9_])E[0-9]{3,6}\s*(?:-|~|～|—|–|至|到)\s*E?[0-9]{3,6}(?![0-9])')
 EVIDENCE_REF = re.compile(r'(?<![A-Za-z0-9_])E[0-9]{3,6}(?![0-9])')
+EVIDENCE_MENTION = re.compile(f'{EVIDENCE_RANGE.pattern}|{EVIDENCE_REF.pattern}')
 # "依据规则E0172及E0173": rule handles named in prose but not cited as basis.
 RULE_REFS = re.compile(r'规则\s*E[0-9]{3,6}(?![0-9])(?:\s*(?:及|和|与|、|，|,)\s*E[0-9]{3,6}(?![0-9]))*')
 
@@ -43,6 +41,8 @@ class Summary:
     child_versions: list[tuple]
     object_flags: list[tuple[str, ...]] | None = None
     labels: dict[str, str] | None = None
+    members: list | None = None
+    member_details: dict[tuple[int, int], tuple[str, ...]] | None = None
 
     @property
     def snapshot_hash(self):
@@ -212,8 +212,9 @@ def _display_rule_refs(text, labels):
 
 
 def _display_prose(text, labels):
-    text = _display_rule_refs(EVIDENCE_RANGE.sub('多条材料', text), labels)
-    return EVIDENCE_REF.sub(lambda match: labels.get(match[0], '其他材料'), text)
+    from app.services.report_blueprint_service import reader_refs
+
+    return reader_refs(_display_rule_refs(text, labels), labels)
 
 
 def _manual_reason(item, reason):
@@ -258,11 +259,12 @@ def _review_link(entry):
     return f"{entry['label']} {entry['href']}"
 
 
-def _detail(item, number, name, aspect, status, *, display_packet_refs=False, skill_rules=False, labels=None, notes=()):
+def _detail(item, number, name, aspect, status, *, display_packet_refs=False, skill_rules=False, labels=None, notes=(), report_member=None):
     from app.services.reference_lookup import UNAVAILABLE, reader_item
+    from app.services.report_blueprint_service import presentation_text, recommendation_text, source_labels
 
     item = reader_item(item)
-    label = (labels or {}).get(status)
+    label = status_labels(labels)[status]
     notices = ' '.join(dict.fromkeys(note['notice'] for note in notes))
     entries = [note.get('review_entry') for note in notes]
     entries.extend((basis.get('reference_lookup') or {}).get('review_entry') for basis in item.get('basis') or [])
@@ -271,18 +273,22 @@ def _detail(item, number, name, aspect, status, *, display_packet_refs=False, sk
         codes = item_failure_codes(item)
         pending = pending_reason(dict(conclusion_code='not_checked', gap_reasons=codes)) if not notices or set(codes) - {UNAVAILABLE} else ''
         reason = ' '.join(filter(None, [notices, pending]))
-        return (f'第 {number} 份', name, aspect, label or '未完成', reason, '', links)
+        return (report_member or f'第 {number} 份', name, aspect, label, reason, '', links)
     reason = _readable(item.get('reason'))
     if status == 'manual_required':
         reason = _manual_reason(item, reason)
-    recommendation = _readable(item.get('recommendation'))
+    if report_member:
+        reason = presentation_text(reason, item, verdict=label)
+        recommendation = recommendation_text(item, labels)
+        locations = '\n'.join([*source_labels(item, include_quote=False),
+                               f'理由与原文见第 {number} 份单份结果。', *filter(None, (links,))])
+        return (report_member, name, aspect, label, ' '.join(filter(None, [reason, notices])), recommendation, locations)
     evidence_labels = _evidence_labels(item, skill_rules)
     render_prose = _display_prose if display_packet_refs else _display_rule_refs
     reason = render_prose(reason, evidence_labels)
-    recommendation = render_prose(recommendation, evidence_labels)
+    recommendation = recommendation_text(item, labels, render=lambda value: render_prose(_readable(value), evidence_labels))
     locations = '\n'.join(filter(None, [_locations(item, number, skill_rules), links]))
-    fallback = {'issue': '有问题', 'manual_required': '需人工确认', 'no_concern': '未见问题', 'out_of_scope': '不涉及'}
-    return (f'第 {number} 份', name, aspect, label or _readable(item.get('conclusion')) or fallback.get(status, '需人工确认'),
+    return (f'第 {number} 份', name, aspect, label,
             ' '.join(filter(None, [reason, notices])), recommendation, locations)
 
 
@@ -321,7 +327,7 @@ def _preallocated_table_child(item, saved):
             and (saved.get('child_run') or {}).get('status') == 'running')
 
 
-def read_summary(conn, parent, contract, profile, *, user_id, lock_children=False, item_indices=None):
+def read_summary(conn, parent, contract, profile, *, user_id, lock_children=False, item_indices=None, retain_members=False, blueprint_display=False):
     run_id = parent['run_id']
     inputs = loads_json(parent['inputs_json'], {}) or {}
     is_table = profile == 'user_table_review/v1'
@@ -329,7 +335,7 @@ def read_summary(conn, parent, contract, profile, *, user_id, lock_children=Fals
     frozen_records = (marker.get('inputs') or {}).get('encounters')
     expected = marker.get('item_count') if is_table else len(frozen_records) if isinstance(frozen_records, list) else None
     items = store.items(conn, run_id)
-    if (type(expected) is not int or expected <= 0 or len(items) != expected
+    if (type(expected) is not int or expected < (0 if retain_members else 1) or len(items) != expected
             or any(item['profile'] != profile or item['item_index'] != index for index, item in enumerate(items))):
         raise ResultViewError('batch_report_ledger_invalid', 409)
     if not is_table and any(any(item[k] != record.get(k) for k in ('encounter_id', 'version_id'))
@@ -376,33 +382,51 @@ def read_summary(conn, parent, contract, profile, *, user_id, lock_children=Fals
     entries = zip(items, saved, ids, (children.get(cid) for cid in ids))
     if item_indices is not None:
         entries = (entry for entry in entries if entry[0]['item_index'] in item_indices)
-    return _summarize(contract, entries, table_material=bool(marker.get('batch_execution_settings')) and is_table)
+    record_names = None
+    if blueprint_display:
+        from app.services.patient_record_report_presentation import record_identity
+
+        record_names = {} if is_table else {
+            item['item_index']: record_identity(conn, item['version_id'])['label'] for item in items
+        }
+    return _summarize(contract, entries, table_material=bool(marker.get('batch_execution_settings')) and is_table,
+                      retain_members=retain_members, record_names=record_names)
 
 
-def table_summary(conn, run_id, *, user_id, item_indices=None):
-    from app.services.batch_report_service import _parent, _report_kind
+def table_summary(conn, run_id, *, user_id, item_indices=None, blueprint_display=False):
+    from app.services.batch_report_service import _parent
     from app.services.patient_record_run_context import load_user
 
     actor = load_user(conn, user_id)
     parent, schema, profile = _parent(conn, run_id, user_id=user_id, role=actor.role)
-    if profile != 'user_table_review/v1' or _report_kind(schema, profile) != 'check_items':
+    contract = schema.get('result_contract') or {}
+    if (profile != 'user_table_review/v1' or contract.get('schema_version') != 'check_items/v1'
+            or contract.get('kind') != 'table_review_report'):
         raise ResultViewError('batch_report_ledger_invalid', 409)
-    return read_summary(conn, parent, schema['result_contract'], profile, user_id=user_id, item_indices=item_indices)
+    return read_summary(conn, parent, contract, profile, user_id=user_id, item_indices=item_indices,
+                        blueprint_display=blueprint_display)
 
 
-def _summarize(contract, entries, *, table_material=False):
+def _summarize(contract, entries, *, table_material=False, retain_members=False, record_names=None):
     from app.services.reference_lookup import gap_notes
+    from app.services.report_blueprint_service import (
+        batch_material_name, coverage_objects, material_name, presentation_text,
+    )
+
+    blueprint_display = record_names is not None
 
     aspects = {check['check_id']: [_readable(check['label']), 0, 0, 0, 0] for check in contract.get('checks') or []}
-    details = {status: [] for status, _ in DETAILS}
+    details = {status: [] for status in DETAIL_CODES}
     counts = Counter()
     objects = []
     child_versions = []
     whole_missing = 0
     coverage_flags = []
     use_material_facts = table_material
-    labels = (contract.get('display') or {}).get('labels') if table_material else None
+    labels = (contract.get('display') or {}).get('labels')
     check_ids = set(aspects)
+    members = [] if retain_members else None
+    member_details = {} if retain_members else None
     for number, (item, saved, cid, child) in enumerate(entries, 1):
         obj = loads_json(item['frozen_input_json'], {}) or {}
         adopted = saved.get('result') or {}
@@ -430,6 +454,8 @@ def _summarize(contract, entries, *, table_material=False):
         composition_gap = bool(gaps or composition)
         number = item.get('item_index', number - 1) + 1
         label = f'第 {number} 份'
+        if blueprint_display and (table_material or new_material or number - 1 in record_names):
+            label = batch_material_name(obj, record_names.get(number - 1, label))
         flags = []
         limits = []
         reference_limits = []
@@ -453,8 +479,9 @@ def _summarize(contract, entries, *, table_material=False):
             rule_marker = (coverage.get('local_rule_snapshot') or {}).get('skill_rule_basis')
             skill_rules = rule_marker in ('author_check_quote/v1', 'author_check_quote/v2')
             names = {key: index for index, key in enumerate(coverage['object_ids'], 1)}
+            targets = coverage_objects(report) if blueprint_display else {}
             reference_notes = gap_notes((report.get('preparation_coverage') or {}).get('reference_lookups') or [])
-            for found in report['items']:
+            for position, found in enumerate(report['items']):
                 key = found['check_id']
                 aspect = aspects[key]
                 status = _item_status(found, layered)
@@ -471,9 +498,16 @@ def _summarize(contract, entries, *, table_material=False):
                 section = status if status in details else REFERENCE_REVIEW[0] if notes else None
                 if section:
                     name = _readable(object_label(found['object_name'], names[found['object_id']]))
-                    details.setdefault(section, []).append(_detail(found, number, name, aspect[0], status,
+                    if blueprint_display:
+                        name = obj.get('group_key') or material_name(found, targets.get(found['object_id']),
+                                                                     table_rows=obj.get('row_indices', ()), fallback=label)
+                    detail = _detail(found, number, name, aspect[0], status,
                         display_packet_refs=display_packet_refs, skill_rules=skill_rules,
-                        labels=(report.get('display') or {}).get('labels'), notes=notes))
+                        labels=labels or (report.get('display') or {}).get('labels'),
+                        notes=notes, report_member=label if blueprint_display else None)
+                    details.setdefault(section, []).append(detail)
+                    if member_details is not None:
+                        member_details[number - 1, position] = detail
                 if status == 'issue':
                     aspect[2] += 1
                     problem_aspects.add(key)
@@ -504,22 +538,26 @@ def _summarize(contract, entries, *, table_material=False):
             flags = list(dict.fromkeys([*flags, 'manual', 'unfinished']))
         coverage_flags.append(tuple(flags))
         counts.update(flags)
-        verdict = '、'.join(OBJECT_LABELS[f] for f in flags)
+        words = _object_labels(labels)
+        verdict = '、'.join(words[f] for f in flags)
         if reference_limits and 'clear' in flags:
-            verdict = '已检查项中未见问题'
-        objects.append((label, verdict, '；'.join(dict.fromkeys(map(_readable, limits)))))
+            verdict = '已检查项中' + words['clear']
+        detail_text = presentation_text if blueprint_display else _readable
+        objects.append((label, verdict, '；'.join(dict.fromkeys(map(detail_text, limits)))))
+        if members is not None:
+            members.append((item, obj, child, report, scope_unknown))
     return Summary(objects, list(aspects.values()), details, counts, whole_missing, child_versions,
-                   coverage_flags if use_material_facts else None, labels)
+                   coverage_flags if use_material_facts else None, labels, members, member_details)
 
 
 def _headline(summary):
     c = summary.counts
-    labels = summary.labels or {}
-    headline = (f'共 {len(summary.objects)} 份资料。{labels.get("issue", "有问题")} {c["issue"]} 份，'
-            f'{labels.get("manual_required", "需人工确认")} {c["manual"]} 份，'
-            f'{labels.get("not_checked", "未完成或覆盖待核对")} {c["unfinished"]} 份，'
-            f'{labels.get("no_concern", "检查完成且未发现问题")} {c["clear"]} 份'
-            f'（另计无适用对象 {c["empty"]} 份、全部不涉及 {c["out_of_scope"]} 份）。'
+    labels = _object_labels(summary.labels)
+    headline = (f'共 {len(summary.objects)} 份资料。{labels["issue"]} {c["issue"]} 份，'
+            f'{labels["manual"]} {c["manual"]} 份，'
+            f'{labels["unfinished"]} {c["unfinished"]} 份，'
+            f'{labels["clear"]} {c["clear"]} 份'
+            f'（另计{labels["empty"]} {c["empty"]} 份、{labels["out_of_scope"]} {c["out_of_scope"]} 份）。'
             '同一份资料可能涉及多项情况。')
     if c['reference_review']:
         headline += f'有 {c["reference_review"]} 份资料存在参考资料缺口，见逐份检查限制与对应明细。'
@@ -531,8 +569,27 @@ def _headline(summary):
     return headline
 
 
+def _object_labels(labels):
+    words = status_labels(labels)
+    return dict(issue=words['issue'], manual=words['manual_required'], unfinished=words['not_checked'],
+                clear=words['no_concern'], empty='无适用对象', out_of_scope=words['out_of_scope'])
+
+
+def _detail_titles(summary):
+    labels = status_labels(summary.labels)
+    return [('issue', '发现的问题'), ('manual_required', labels['manual_required']),
+            ('not_checked', labels['not_checked'] + '的检查项'), REFERENCE_REVIEW]
+
+
+def _aspect_headers(summary):
+    labels = status_labels(summary.labels)
+    return ('方面', labels['issue'] + '份数', '问题项数', labels['manual_required'] + '项数',
+            '已知' + labels['not_checked'] + '项数')
+
+
 def workbook(summary):
     from openpyxl import Workbook
+    from app.services.report_blueprint_batch import _sheet_title
 
     book = Workbook()
     book.active.title = '本次检查'
@@ -542,45 +599,40 @@ def workbook(summary):
     for row in summary.objects:
         append_row(overview, row)
     aspects = book.create_sheet('按方面汇总')
-    append_row(aspects, ASPECT_HEADERS)
+    append_row(aspects, _aspect_headers(summary))
     for row in summary.aspects:
         append_row(aspects, row)
     if summary.aspect_note():
         append_row(aspects, (summary.aspect_note(),))
-    for status, title in (*DETAILS, REFERENCE_REVIEW):
+    used = {name.casefold() for name in book.sheetnames}
+    for status, title in _detail_titles(summary):
         if status not in summary.details:
             continue
-        sheet = book.create_sheet(title)
+        sheet = book.create_sheet(_sheet_title(title, used))
         append_row(sheet, HEADERS)
         for row in summary.details[status]:
             append_row(sheet, row)
     return finish_workbook(book)
 
 
-def document(summary, *, sections=(), notice=None):
+def document(summary):
     from docx import Document
 
     doc = Document()
     doc.add_heading('批量检查汇总报告', 0)
     doc.add_paragraph(_headline(summary))
-    if notice:
-        doc.add_paragraph(notice)
-    for title, indices in sections:
-        doc.add_heading(title, 1)
-        for index in indices:
-            name, problem_objects, issues, manual, unfinished = summary.aspects[index - 1]
-            doc.add_paragraph(f'{name}。有问题 {problem_objects} 份，问题 {issues} 项，需人工 {manual} 项，未完成 {unfinished} 项。')
     doc.add_heading('按方面汇总', 1)
-    table = doc.add_table(rows=1, cols=len(ASPECT_HEADERS))
+    headers = _aspect_headers(summary)
+    table = doc.add_table(rows=1, cols=len(headers))
     table.style = 'Table Grid'
-    for cell, value in zip(table.rows[0].cells, ASPECT_HEADERS):
+    for cell, value in zip(table.rows[0].cells, headers):
         cell.text = value
     for row in summary.aspects:
         for cell, value in zip(table.add_row().cells, row):
             cell.text = str(value)
     if summary.aspect_note():
         doc.add_paragraph(summary.aspect_note())
-    for status, title in (*DETAILS, REFERENCE_REVIEW):
+    for status, title in _detail_titles(summary):
         rows = summary.details.get(status)
         if not rows:
             continue
@@ -592,7 +644,8 @@ def document(summary, *, sections=(), notice=None):
                     doc.add_paragraph(text)
         if len(rows) > WORD_LIMIT:
             doc.add_paragraph(f'共 {len(rows)} 项，此处列出前 {WORD_LIMIT} 项，完整清单见汇总明细 Excel。')
-    count_only = {OBJECT_LABELS[key] for key in ('clear', 'empty', 'out_of_scope')}
+    words = _object_labels(summary.labels)
+    count_only = {words[key] for key in ('clear', 'empty', 'out_of_scope')}
     notable = [row for row in summary.objects if row[2] or row[1] not in count_only]
     if notable:
         doc.add_heading('逐份结论与检查限制', 1)

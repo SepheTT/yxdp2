@@ -7,8 +7,36 @@ from pydantic import BaseModel, Field, model_serializer, model_validator
 Status = Literal['issue', 'manual_required', 'not_checked', 'no_concern', 'not_applicable', 'out_of_scope']
 DEFAULT_SHOWN = ('issue', 'manual_required', 'not_checked')
 DEFAULT_COUNTS = ('no_concern', 'not_applicable', 'out_of_scope')
-STATUS_LABELS = dict(issue='有问题', manual_required='需人工', not_checked='没查成', no_concern='未见可疑',
+LEGACY_REPORT_WORDS = dict(issue='有问题', manual_required='需人工', not_checked='没查成', no_concern='未见可疑',
+                           not_applicable='不适用', out_of_scope='范围外')
+STATUS_LABELS = dict(issue='有问题', manual_required='需人工核对', not_checked='未完成', no_concern='未见问题',
                      not_applicable='不适用', out_of_scope='范围外')
+_LEGACY_STATUS_WORDS = frozenset(('需人工', '需人工确认', '待人工', '待核对', '没查成', '没查完', '未见可疑',
+                                  '未发现问题', '无问题', '正常', '问题提示'))
+
+
+def status_labels(labels=None, overrides=None):
+    return {**STATUS_LABELS, **(labels or {}), **(overrides or {})}
+
+
+def is_status_word(value, labels=None):
+    word = str(value or '').strip(' \t\r\n。.!！；;：:【】')
+    return word in _LEGACY_STATUS_WORDS or word in status_labels(labels).values()
+
+
+def report_status_overrides(report):
+    report = report or {}
+    coverage = report.get('coverage_snapshot') or {}
+    aliases = (((coverage.get('packet_v2') or {}).get('answer_contract') or {}).get('label_aliases') or {})
+    inferred = {code: words[0] for code in STATUS_LABELS
+                if len(words := [word for word, category in aliases.items() if category == code]) == 1
+                and not is_status_word(words[0])}
+    explicit = (report.get('display') or {}).get('labels') or {}
+    return {**inferred, **explicit}
+
+
+def report_status_labels(report, overrides=None):
+    return status_labels(report_status_overrides(report), overrides)
 
 
 def object_label(value, number=1):

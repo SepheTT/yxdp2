@@ -172,12 +172,12 @@ test('同一后端结论用于病历、逐项、作者页面与 Word，不能从
     const page = render(<Component report={{...sample.report,result_completion:c}} />);
     if (items) {
       if (c.manual_count) {
-        assert.ok(page.getByRole('heading',{level:2,name:'未发现问题，2 项需人工确认'}));
+        assert.ok(page.getByRole('heading',{level:2,name:'未见问题，2 项需人工核对'}));
         assert.doesNotMatch(page.container.textContent || '',/检查未完成/);
       } else if (c.state === 'incomplete') {
         assert.ok(page.getByRole('heading',{name:'未完成的检查'}));
         assert.doesNotMatch(page.container.textContent || '',/全部已检查|未发现问题/);
-      } else assert.ok(page.getByRole('heading',{name:'未发现问题'}));
+      } else assert.ok(page.getByRole('heading',{name:'未见问题'}));
     } else assert.ok(page.getAllByText(c.label).length);
     if (sample.name === 'question_completed') {
       assert.doesNotMatch(page.container.textContent || '', /未见问题|通过|全部检查完成/);

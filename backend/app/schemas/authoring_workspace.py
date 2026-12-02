@@ -83,6 +83,7 @@ class WorkspaceUpdate(WorkspaceRequest):
     feedback_run_id: UUID | None = None
     reference_delta: WorkspaceReferenceDelta | None = None
     review_run_id: UUID | None = None
+    report_blueprint: dict[str, object] | None = None
     cancel_reserved_key: UUID | None = None
 
 

@@ -111,6 +111,8 @@ class BatchPageStateCopyTests(unittest.TestCase):
                 self.assertEqual(projected['counts']['not_completed'], 1)
 
     def test_failed_parent_without_report_reproduces_waiting_api_state(self):
-        view = reports._view(dict(run_id='p', status='failed', user_id='u'), None, {}, user_id='u', role='member')
+        parent = dict(run_id='p', status='failed', user_id='u',
+                      inputs_json={'_batch_check': {'preparation_state': 'source_updated'}})
+        view = reports._view(parent, None, user_id='u', role='member')
         self.assertEqual(view['status'], 'waiting')
         self.assertFalse(view['can_generate'])

@@ -3,7 +3,7 @@ from tests.support import test_env  # noqa: F401
 from copy import deepcopy
 import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from app.services import skill_result_view_service as views
 from app.services.check_result_completion import derive
@@ -22,8 +22,8 @@ class ResultUXTests(unittest.TestCase):
 
     def test_check_conclusion_uses_same_bucket_for_all_four_results(self):
         for codes, bucket, word in [(['issue','manual_required','not_checked'],'problem','有问题'),
-                (['manual_required','not_checked'],'manual','需人工'),
-                (['not_checked'],'not_finished','未完成'), (['no_concern'],'clear','正常')]:
+                (['manual_required','not_checked'],'manual','需人工核对'),
+                (['not_checked'],'not_finished','未完成'), (['no_concern'],'clear','未见问题')]:
             with self.subTest(codes=codes):
                 row = self.project(codes)
                 self.assertEqual((row['bucket'],row['display']), (bucket,word))
@@ -79,12 +79,17 @@ class ResultUXTests(unittest.TestCase):
         # Preserve the old unledgered loop's retry contract.
         self.assertIsNone(retry_block_reason(dict(completion=dict(stop_reason='input_cap'))))
 
-    def test_unavailable_summary_has_no_false_user_facing_explanation_or_dispatch(self):
+    def test_old_finished_batch_without_a_report_can_generate_without_dispatch_on_read(self):
         from app.services import batch_report_service as reports
-        parent=dict(run_id='synthetic',status='success',user_id='owner')
-        with patch.object(reports,'_parent',return_value=(parent,{},'encounter_batch_v1')),patch.object(reports,'execute') as write:
-            result=reports.get_report(None,'synthetic',user_id='owner',role='member')
-            self.assertEqual(result['status'],'not_supported')
-            self.assertIsNone(result['reason'])
-            self.assertFalse(result['can_generate'])
-            write.assert_not_called()
+        parent = dict(run_id='synthetic', status='success', user_id='owner')
+        with patch.object(reports, '_parent', return_value=(parent, {}, 'encounter_batch_v1')), \
+                patch('app.services.report_blueprint_batch.check_access'), \
+                patch.object(reports, 'fetch_one', return_value=None), \
+                patch.object(reports, 'execute') as write:
+            result = reports.get_report(MagicMock(), 'synthetic', user_id='owner', role='member')
+            self.assertEqual(result['failure_code'], 'not_requested')
+            self.assertEqual(result['report_kind'], 'blueprint')
+            self.assertTrue(result['can_generate'])
+            self.assertIsNone(result['docx_path'])
+            write.assert_called_once()
+            self.assertTrue(write.call_args.args[1].lstrip().startswith('UPDATE batch_reports'))

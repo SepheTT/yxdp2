@@ -1,6 +1,7 @@
 """Author-confirmed table inspection over the existing check-items runtime."""
 from copy import deepcopy
 from pathlib import Path
+import re
 import sys
 from typing import Literal
 from uuid import UUID, uuid4
@@ -9,12 +10,13 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from app.core.database import fetch_one, loads_json
+from app.schemas.report_blueprint import JudgmentBinding
 from app.schemas.authoring_form import AuthoringEntry, AuthoringFormInput
-from app.schemas.author_shape import BatchReportRequirement
 from app.services import authoring_workspace_checking as ledger
 from app.services.authoring_annotation_service import locate_quote
 from app.services.authoring_form_service import AuthoringFormError
 from app.services.check_items_contract import ItemIdentityError, normalize_required_reference_tools
+from app.services.result_display import STATUS_LABELS
 from app.services.skill_reference_scope_service import digest
 from app.services import workspace_material_binding as bindings
 
@@ -23,8 +25,7 @@ POLICY_KEY = 'table_input_policy'
 READ_ACTIONS = {'inspect_material', 'preview_material'}
 ACTIONS = READ_ACTIONS | {'organize_checks', 'save_requirements', 'confirm_material', 'confirm_text',
                           'open_revision', 'cancel_revision'}
-LABELS = {'issue': '有问题', 'manual_required': '需人工核对', 'no_concern': '未见问题',
-          'not_checked': '未完成'}
+LABELS = {code: STATUS_LABELS[code] for code in ('issue', 'manual_required', 'no_concern', 'not_checked')}
 REVIEW_ON_PUBLISH = True
 
 
@@ -70,8 +71,8 @@ class Requirements(Request):
     checks: list[Check] = Field(min_length=1, max_length=100)
     policy: InputPolicy
     labels: dict[str, str] = Field(min_length=4, max_length=4)
-    batch_report: BatchReportRequirement
     file_ids: list[UUID] = Field(default_factory=list, max_length=100)
+    report_judgment: JudgmentBinding | None = None
     discard_output_samples: bool = Field(default=False, strict=True)
     confirmed: bool = Field(strict=True)
     original_grouping: Literal['row', 'group', 'unspecified'] | None = None
@@ -136,6 +137,22 @@ def editable_form(form):
 ENTRY_ROUTES = ('table',)
 
 
+def _check_excerpt(original, candidate):
+    if not isinstance(candidate, str) or not candidate.strip():
+        return ''
+    if locate_quote(original, candidate).status == 'unique':
+        return candidate
+    # The form suggestion joins independent source spans with newlines.
+    # Recover an exact span only when whitespace is all that separates them.
+    lines = [line.strip() for line in candidate.splitlines() if line.strip()]
+    if len(lines) < 2:
+        return ''
+    pattern = r'\s*'.join(re.escape(line) for line in lines)
+    matches = re.finditer(r'(?=(' + pattern + r'))', original)
+    first = next(matches, None)
+    return first[1] if first is not None and next(matches, None) is None else ''
+
+
 def identify(form, suggestion):
     if suggestion.get('processing') != 'table':
         return None
@@ -148,7 +165,8 @@ def identify(form, suggestion):
             '每组直接按你写的规则检查，还是要调用另一项已有能力？',
             tuple(intent.get('source_quotes') or ()))
     selected = editable_form(form.model_copy(update={'name': suggestion.get('name') or form.name}))
-    return selected, dict(adapter_draft=dict(check_text=suggestion['sections'].get('checks') or ''))
+    original = selected.authoring_entry.original_text
+    return selected, dict(adapter_draft=dict(check_text=_check_excerpt(original, suggestion['sections'].get('checks'))))
 
 
 def _parse(model, payload):
@@ -159,12 +177,28 @@ def _parse(model, payload):
             code='workspace_action_input_invalid', fields=['.'.join(map(str, e['loc'])) for e in exc.errors()])) from exc
 
 
-def _validate_check_quotes(text, checks, replacement):
+def judgment_source_text(text, settings):
+    ids = set(settings.get('judgment_check_ids', ()))
+    quotes = dict.fromkeys(check['source_quote'] for check in settings.get('checks', ()) if check['check_id'] in ids)
+    return '\n\n'.join([text, *(quote for quote in quotes if quote not in text)])
+
+
+def _validate_check_quotes(text, checks, replacement, judgment_ids=()):
+    augmented = judgment_source_text(text, dict(checks=checks, judgment_check_ids=judgment_ids))
     replaced = locate_quote(text, replacement) if replacement else None
     if replaced and replaced.status != 'unique':
         raise AuthoringFormError('workspace_table_grouping_quote_invalid', 422)
     for check in checks:
-        for quote in [check['source_quote'], *check.get('supplemental_source_quotes', [])]:
+        quotes = [check['source_quote'], *check.get('supplemental_source_quotes', [])]
+        if check['check_id'] in judgment_ids:
+            quote = quotes.pop(0)
+            original = locate_quote(text, quote)
+            if (not quote.strip() or check['instruction'] != '\n'.join([quote, *quotes])
+                    or locate_quote(augmented, quote).status != 'unique'
+                    or (replaced and original.status == 'unique' and original.start_utf16 < replaced.end_utf16
+                        and replaced.start_utf16 < original.end_utf16)):
+                raise AuthoringFormError('workspace_judgment_rule_invalid', 422)
+        for quote in quotes:
             anchor = locate_quote(text, quote)
             if anchor.status != 'unique':
                 raise AuthoringFormError('workspace_check_quote_invalid', 422)
@@ -175,7 +209,7 @@ def _validate_check_quotes(text, checks, replacement):
                     f'「{check["label"]}」引用了要替换的行组规则。请在这一项的原句中只保留仍有效的原话，再确认。')))
 
 
-def _settings(form, args, previous):
+def _settings(form, args, previous, *, judgment_ids=()):
     text = form.authoring_entry.original_text
     checks, policy, labels = args['checks'], args['policy'], args['labels']
     ids = {check['check_id'] for check in checks}
@@ -187,7 +221,12 @@ def _settings(form, args, previous):
     conflicts = original in ('row', 'group') and original != policy['grouping']
     if not original or bool(replacement) != conflicts:
         raise AuthoringFormError('workspace_table_grouping_confirmation_required', 422)
-    _validate_check_quotes(text, checks, replacement)
+    judgment_ids = ids.intersection(judgment_ids)
+    binding = args.get('report_judgment')
+    if binding and binding['editor_id'] in ids and all(
+            check['check_id'] != binding['editor_id'] for check in previous):
+        judgment_ids.add(binding['editor_id'])
+    _validate_check_quotes(text, checks, replacement, judgment_ids)
     old = {check['source_quote']: check['check_id'] for check in previous}
     for check in checks:
         if check['source_quote'] in old and check['check_id'] != old[check['source_quote']]:
@@ -199,15 +238,15 @@ def _settings(form, args, previous):
         if not check.get('supplemental_source_quotes'):
             check.pop('supplemental_source_quotes', None)
     return dict(author_hash=digest(text), checks=checks, policy=policy, labels=labels,
-                original_grouping=original, batch_report=args['batch_report'],
+                original_grouping=original,
+                **({'judgment_check_ids': sorted(judgment_ids)} if judgment_ids else {}),
                 **({'replace_grouping_quote': replacement} if replacement else {}))
 
 
 def _form(form, settings):
     return form.model_copy(update=dict(purpose='核对表内记录', input='逐组核对原表',
         checks='\n'.join(check['source_quote'] for check in settings['checks']),
-        output='列出有问题、需人工及未完成的检查，正常项计数',
-        batch_report=BatchReportRequirement.model_validate(settings['batch_report'])))
+        output='列出有问题、需人工及未完成的检查，正常项计数', batch_report=None))
 
 
 def policy_for(version):
@@ -281,11 +320,12 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
     form = forms.parse_form(draft.get('form') or row['form_json'])
     if action == 'organize_checks':
         from app.services import general_authoring_session_service as sessions
-        raw = payload.get('text') or draft.get('check_text') or form.authoring_entry.original_text
-        if isinstance(raw, str) and locate_quote(form.authoring_entry.original_text, raw).status != 'unique' and not payload.get('text'):
-            raw = form.authoring_entry.original_text
-        if not isinstance(raw, str) or locate_quote(form.authoring_entry.original_text, raw).status != 'unique':
+        original = form.authoring_entry.original_text
+        entered = payload.get('text')
+        raw = _check_excerpt(original, entered or draft.get('check_text'))
+        if entered and not raw:
             raise AuthoringFormError('workspace_check_quote_invalid', 422)
+        raw = raw or original
         route = sessions.route_provenance(conn, sessions._resolve_route(conn))
         proposals = sessions.organize_checks(conn, dict(session_id='table_' + request_id,
             authoring_model_provenance=route), raw=raw, user_id=user_id,
@@ -297,14 +337,15 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
         if ws.get('current') and not draft.get('base'):
             raise AuthoringFormError('workspace_use_feedback', 409)
         args = _parse(Requirements, payload)
-        assets = [asset for asset in form.assets
-                  if asset.role != 'output_sample' or not args['discard_output_samples']]
-        form = form.model_copy(update=dict(basis_file_ids=args['file_ids'], assets=assets))
-        if any(asset.role == 'output_sample' for asset in form.assets):
-            raise AuthoringFormError('workspace_output_samples_require_confirmation', 422)
+        form = form.model_copy(update=dict(basis_file_ids=args['file_ids']))
         forms.validate_file_references(conn, form, user_id=user_id, is_admin=is_admin)
-        settings = _settings(form, args, (settings or {}).get('checks', []))
+        prior = settings or draft.get('prior') or {}
+        settings = _settings(form, args, prior.get('checks', []), judgment_ids=prior.get('judgment_check_ids', ()))
         draft.update(settings=settings, form=_form(form, settings).model_dump())
+        if binding := args.get('report_judgment'):
+            from app.services.report_blueprint_workspace import bind_judgment
+            check = next((item for item in settings['checks'] if item['check_id'] == binding['editor_id']), None)
+            bind_judgment(ws, binding, binding['editor_id'], (check or {}).get('label'))
         if not draft.get('base'):
             return _form(form, settings), None
         return None, None
@@ -391,7 +432,8 @@ def project_workspace(conn, row, ws, **actor):
     draft = ws.get('adapter_draft') or {}
     form = draft.get('form') or row['form_json']
     return dict(settings=draft.get('settings') or draft.get('prior') or ws.get('shape'),
-                check_text=draft.get('check_text'), checks=draft.get('checks'), base=draft.get('base'),
+                check_text=_check_excerpt(form['authoring_entry']['original_text'], draft.get('check_text')),
+                checks=draft.get('checks'), base=draft.get('base'),
                 revision_text=form['authoring_entry']['original_text'] if draft.get('base') else None,
                 file_ids=form.get('basis_file_ids', []),
                 output_sample_count=sum(a['role'] == 'output_sample' for a in form.get('assets', [])),
@@ -413,11 +455,12 @@ def prepare_form(form, shape):
 
 def _freeze(conn, ws, form, material, draft, *, user_id):
     settings = draft.get('settings')
-    if (not settings or not material or any(asset.role != 'input_sample' for asset in form.assets)
+    if (not settings or not material or any(asset.role not in ('input_sample', 'output_sample') for asset in form.assets)
             or settings['author_hash'] != digest(form.authoring_entry.original_text)):
         raise AuthoringFormError('workspace_requirements_unconfirmed', 409)
     if replacement := settings.get('replace_grouping_quote'):
-        _validate_check_quotes(form.authoring_entry.original_text, settings['checks'], replacement)
+        _validate_check_quotes(form.authoring_entry.original_text, settings['checks'], replacement,
+                               settings.get('judgment_check_ids', ()))
     _, receipt, _, _ = _selection(conn, ws, material, user_id)
     if receipt['policy_hash'] != digest(settings['policy']):
         raise AuthoringFormError('workspace_material_mapping_changed', 409)
@@ -483,18 +526,19 @@ def matches_preview_source(version, author_text):
 
 
 def effective_author_text(author_text, settings):
+    text = judgment_source_text(author_text, settings)
     if replacement := settings.get('replace_grouping_quote'):
-        return author_text.replace(replacement, _grouping_text(settings['policy']), 1)
+        return text.replace(replacement, _grouping_text(settings['policy']), 1)
     if settings.get('original_grouping') == 'unspecified':
-        return author_text + '\n\n' + _grouping_text(settings['policy'])
-    return author_text
+        return text + '\n\n' + _grouping_text(settings['policy'])
+    return text
 
 
 def effective_checks(checks, settings, author_text):
     replacement = settings.get('replace_grouping_quote')
     if not replacement:
         return checks
-    _validate_check_quotes(author_text, checks, replacement)
+    _validate_check_quotes(author_text, checks, replacement, settings.get('judgment_check_ids', ()))
     grouping = _grouping_text(settings['policy'])
     return [dict(check, instruction=check['instruction'].replace(replacement, grouping)) for check in checks]
 

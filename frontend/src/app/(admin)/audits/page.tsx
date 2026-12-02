@@ -51,7 +51,7 @@ import { Main } from "@/components/layout/main";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { RunResultStatusBadge } from "@/components/shared/RunResultStatusBadge";
-import { getRunResultStatus, getRunResultStatusKey, isRunResultStatusKey, RUN_RESULT_STATUS_OPTIONS,
+import { getRunResultStatus, getRunResultStatusKey, isRunResultStatusKey, runResultStatusOptions, type RunStatusLabels,
   type RunResultStatusInput, type RunResultStatusKey } from "@/lib/run-result-status";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
@@ -483,6 +483,7 @@ function auditQuery(filters: AuditFilters, page: number) {
 
 function GeneralTaskAuditTab() {
   const [items, setItems] = useState<GeneralTaskAuditItem[]>([]);
+  const [statusLabels, setStatusLabels] = useState<RunStatusLabels>();
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -534,6 +535,7 @@ function GeneralTaskAuditTab() {
     }).then((result) => {
       if (!live) return;
       setItems(result.items ?? []);
+      setStatusLabels(result.result_status_labels);
       setTotal(result.total ?? 0);
     }).catch(() => {
       if (live) setLoadFailed(true);
@@ -590,7 +592,7 @@ function GeneralTaskAuditTab() {
             <SelectTrigger aria-label="结果状态" className="w-36"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value={ALL}>全部状态</SelectItem>
-              {RUN_RESULT_STATUS_OPTIONS.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+              {runResultStatusOptions(statusLabels).map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>

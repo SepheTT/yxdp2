@@ -54,6 +54,12 @@ export type CheckItem = {
   evidence_warnings?: {code: string; ref?: string; mentions?: unknown}[];
   preparation_warnings?: {code: string; notice?: string; discarded_count?: number; discarded?: {segment_id: string; proposal_index: number; code?: string; relation_gap?: unknown}[]}[];
 };
+export type PacketPresentation = {
+  labels: Record<import('@/lib/report-blueprint').ReportStatus, string>;
+  object_names: Record<string, string>;
+  recommendations: string[];
+};
+
 export type CheckItemsReportValue = {
   result_completion?: CheckCompletionValue;
   display?: ResultDisplay;
@@ -80,8 +86,10 @@ export type CheckItemsReportValue = {
   clinical_review_status: string;
 };
 
+export type PacketReaderReport = CheckItemsReportValue & {packet_presentation?: PacketPresentation};
+
 export function CheckItemsReport({report, inProgress = false, readOnly = false, tableSource, packetSummary, authorReferenceId, headerStatus, referenceReasonInAuthor, capacityReasonInAuthor, technicalAccess}: {
-  report: CheckItemsReportValue; inProgress?: boolean; readOnly?: boolean; tableSource?: TableSourceOwner;
+  report: PacketReaderReport; inProgress?: boolean; readOnly?: boolean; tableSource?: TableSourceOwner;
   packetSummary?: PacketResultSummary; authorReferenceId?: string; headerStatus?: string; referenceReasonInAuthor?: boolean;
   capacityReasonInAuthor?: boolean;
   technicalAccess?: boolean;

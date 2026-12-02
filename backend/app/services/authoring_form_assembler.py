@@ -184,7 +184,10 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
                 from app.services.skill_rule_basis_service import SKILL_RULE_BASIS, SKILL_RULE_BASIS_V2, AUTHOR_CHECKS_PATH, author_check_rules
                 if any(f['path'] == AUTHOR_CHECKS_PATH for f in spec['bundle_files']):
                     raise ValueError('skill_rule_original_path_conflict')
-                rule_text = author_text if confirmed_checklist is not None else form.checks
+                from app.services.authoring_workspace_table import judgment_source_text
+
+                rule_text = (judgment_source_text(author_text, confirmed_checklist)
+                             if confirmed_checklist is not None else form.checks)
                 spec['local_rules'] = author_check_rules(execution_checks, rule_text)
                 spec['bundle_files'].append(dict(path=AUTHOR_CHECKS_PATH, content=rule_text))
                 contract['skill_rule_basis'] = (SKILL_RULE_BASIS_V2
@@ -212,8 +215,6 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
         from app.services.tool_runtime.reference_data_tools import DRUG_INTERACTION_TOOL, DRUG_LABEL_TOOL
         spec['tool_runtime_tools'] += [DRUG_INTERACTION_TOOL, DRUG_LABEL_TOOL]
     spec['tool_runtime_tools'] = (_normalized_draft_tools(spec) or {}).get('enabled_tools', [])
-    if form.processing in ('table', 'encounter') and form.batch_report is not None:
-        spec['output_schema']['batch_report'] = form.batch_report.model_dump()
     if shape:
         spec['output_schema']['author_shape'] = shape.model_dump()
     if workspace_material is not None:

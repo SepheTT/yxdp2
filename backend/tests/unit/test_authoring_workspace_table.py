@@ -165,7 +165,7 @@ class WorkspaceTableTests(unittest.TestCase):
                     mode='json', exclude_none=True)
                 checks = [dict(check_id='check_1', label=field, instruction=instruction, source_quote=instruction)]
                 settings = table._settings(form, dict(checks=checks, policy=policy, labels=table.LABELS,
-                    confirmed=True, original_grouping='row', batch_report={'requirement': ''}), [])
+                    confirmed=True, original_grouping='row'), [])
                 ws = dict(adapter_draft=dict(settings=settings), materials={})
                 args = dict(file_id=file_id, mapping={**self._mapping(), 'sheet': 'CSV', 'column_mapping': {key: 'A', field: 'B'}})
                 def act(action, payload):
@@ -221,7 +221,7 @@ class WorkspaceTableTests(unittest.TestCase):
         policy = table.InputPolicy(grouping='group', group_key_field='编号', group_continuation='previous',
             check_fields={'check_1': ['数量']}).model_dump(mode='json', exclude_none=True)
         args = dict(confirmed=True, checks=[dict(check_id='check_1', label='数量', instruction=check, source_quote=check)],
-                    policy=policy, labels=table.LABELS, batch_report={'requirement': ''})
+                    policy=policy, labels=table.LABELS)
 
         def form_for(rule):
             return AuthoringFormInput(name='数量核对', processing='table',
@@ -261,7 +261,7 @@ class WorkspaceTableTests(unittest.TestCase):
             authoring_entry=AuthoringEntry(original_text=text, route='table'))
         policy = table.InputPolicy(grouping='group', group_key_field='编号', group_continuation='previous',
             check_fields={'check_1': ['数量']}).model_dump(mode='json', exclude_none=True)
-        args = dict(confirmed=True, policy=policy, labels=table.LABELS, batch_report={'requirement': ''},
+        args = dict(confirmed=True, policy=policy, labels=table.LABELS,
                     original_grouping='row', replace_grouping_quote=original)
         item = dict(check_id='check_1', label='数量', instruction=original + check, source_quote=check)
 
@@ -418,40 +418,35 @@ class WorkspaceTableTests(unittest.TestCase):
         self.assertEqual([row['coverage_flags'] for row in summary_view(derived)['items']], summary.object_flags)
 
     def test_custom_word_dispatch_and_reference_validation(self):
-        from types import SimpleNamespace
+        import json
         from app.services import batch_report_service as reports
+        from app.services.report_blueprint_analysis import validated_sentences
 
-        schema = dict(table_input_policy=dict(grouping='row'), author_shape={'kind': 'row'},
-                      batch_report={'requirement': '栏目为检查结果'},
-                      result_contract={'schema_version': 'check_items/v1', 'kind': 'table_review_report'})
-        kind = reports._report_kind(schema, 'user_table_review/v1')
-        self.assertEqual(kind, 'check_items')
-        self.assertEqual(reports.report_identity({}, schema, kind=kind)['requirement'], '栏目为检查结果')
-        self.assertEqual(reports._report_kind({k: v for k, v in schema.items() if k != 'table_input_policy'},
-                                             'user_table_review/v1'), 'author')
-        target = 'app.services.general_task_service._call_llm_with_tools'
-        for indices in ([1], [2], [True]):
-            with self.subTest(indices=indices), patch(target, return_value=dict(content=__import__('json').dumps(
-                    dict(sections=[dict(title='检查结果', aspects=indices)])))):
-                if indices == [1] and type(indices[0]) is int:
-                    self.assertEqual(reports._check_items_sections('test', '栏目为检查结果',
-                        SimpleNamespace(aspects=[['数量']]))[0], [('检查结果', (1,))])
-                else:
-                    with self.assertRaisesRegex(ValueError, 'batch_report_custom_sections_invalid'):
-                        reports._check_items_sections('test', '栏目为检查结果', SimpleNamespace(aspects=[['数量']]))
+        self.assertTrue(reports.supports_formal_report('user_table_review/v1'))
+        self.assertFalse(reports.supports_formal_report('document_sections_v1'))
+        cells = {'S1': dict(group='项目甲', measure='数量', value=4)}
+        for reference, group, safe in (('[S1]', '项目甲', True), ('[S2]', '项目甲', False),
+                                        ('[S1]', '项目乙', False), ('4 项', '项目甲', False)):
+            with self.subTest(reference=reference, group=group):
+                result, = validated_sentences(json.dumps({'sentences': [{'text': reference, 'group': group}]}), cells)
+                self.assertEqual(result['text'], '项目甲 · 数量 4' if safe else '这句分析中的数字无法核对。')
 
     def test_report_overview_uses_frozen_labels_and_word_counts_problem_objects(self):
         from collections import Counter
         from io import BytesIO
         from docx import Document
-        from app.services import check_items_batch_report as batch
+        from app.schemas.report_blueprint import default_blueprint
+        from app.services import check_items_batch_report as batch, report_blueprint_batch as blueprint_batch
+        from app.services.report_blueprint_word import render_word
 
         summary = batch.Summary(objects=[('第 1 份', '需人工', '')], aspects=[['数量', 0, 0, 1, 0]],
-            details={code: [] for code, _ in batch.DETAILS}, counts=Counter(manual=1), whole_missing=0,
+            details={code: [] for code in batch.DETAIL_CODES}, counts=Counter(manual=1), whole_missing=0,
             child_versions=[], labels={'issue': '有差异', 'manual_required': '请复核', 'not_checked': '仍待检', 'no_concern': '吻合'})
-        doc = Document(BytesIO(batch.document(summary, sections=[('人工栏目', (1,))])))
-        self.assertIn('请复核 1 份', doc.paragraphs[1].text)
-        self.assertIn('有差异 0 份', doc.paragraphs[1].text)
-        self.assertIn('数量。有问题 0 份，问题 0 项，需人工 1 项', doc.paragraphs[3].text)
-        self.assertEqual(doc.tables[0].cell(0, 1).text, '有问题份数')
+        snapshot = blueprint_batch.BatchSnapshot(summary, [{'entries': [], 'unknown': False}], {}, {})
+        view = blueprint_batch.render(default_blueprint(), snapshot)
+        doc = Document(BytesIO(render_word(view)))
+        paragraphs = '\n'.join(p.text for p in doc.paragraphs)
+        self.assertIn('请复核 1 份', paragraphs)
+        self.assertIn('有差异 0 份', paragraphs)
+        self.assertEqual(doc.tables[0].cell(0, 1).text, '有差异份数')
         self.assertEqual([cell.text for cell in doc.tables[0].rows[1].cells[1:4]], ['0', '0', '1'])

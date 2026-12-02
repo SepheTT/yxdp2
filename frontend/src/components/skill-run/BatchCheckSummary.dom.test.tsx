@@ -79,11 +79,11 @@ void (async () => {
   }
   await waitFor(() => assert.equal(rows(), 2));
   const overview = within(view.getByRole("group", { name: "按结果筛选" }));
-  assert.deepEqual(overview.getAllByRole("button").map((button: HTMLElement) => button.textContent), ["全部 2", "没跑完 1", "已完成 1"]);
+  assert.deepEqual(overview.getAllByRole("button").map((button: HTMLElement) => button.textContent), ["全部 2", "未完成 1", "已完成 1"]);
   const completed = within(view.getByText("1217263").closest("tr")!);
   assert.ok(completed.getByText("已完成"));
   const unfinished = within(view.getByText("1223249").closest("tr")!);
-  assert.match(unfinished.getAllByRole("cell")[1].textContent ?? "", /没跑完.*这份病历没有全部查完/);
+  assert.match(unfinished.getAllByRole("cell")[1].textContent ?? "", /未完成.*这份病历没有全部查完/);
 
   const unchecked = await openRecord("1223249");
   assert.match(unchecked.textContent ?? "", /需人工确认药物类别：3/);
@@ -111,7 +111,7 @@ void (async () => {
   await waitFor(() => assert.equal(timers.size, 1));
   assert.deepEqual([...timerDelays.values()], [4000]);
   const table = running.getByTestId('batch-result-table');
-  fireEvent.click(running.getByRole('button', {name: '没跑完 1'}));
+  fireEvent.click(running.getByRole('button', {name: '未完成 1'}));
   await waitFor(() => assert.equal(running.container.querySelectorAll('tbody tr').length, 1));
   assert.equal(resultReads.at(-1), 'not_finished');
   assert.ok(running.getByText('1223249'));

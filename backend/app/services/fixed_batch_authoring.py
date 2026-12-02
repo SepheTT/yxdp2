@@ -11,8 +11,7 @@ def table_execution_settings(version):
 
     if (policy := policy_for(version)) is None:
         return None
-    schema = version.get('output_schema') or loads_json(version.get('output_schema_json'), {}) or {}
-    return {POLICY_KEY: policy, **({'batch_report': schema['batch_report']} if 'batch_report' in schema else {})}
+    return {POLICY_KEY: policy}
 
 
 def table_section_settings(version):

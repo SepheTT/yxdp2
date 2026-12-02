@@ -6,11 +6,11 @@ import {MarkedText} from '@/components/result-view/MarkedText';
 import {ItemReviewControl, useHasItemReview, useScopeItemReviews} from '@/components/result-view/ItemReviews';
 import {useOptionalAuth} from '@/lib/auth-context';
 import type {ItemReview} from '@/lib/api';
-import type {CheckItemsReportValue, TableSourceOwner} from './CheckItemsReport';
+import type {PacketReaderReport, TableSourceOwner} from './CheckItemsReport';
 import {buildPacketResultModel, reportSummary, type Finding, type ReportItem, type PacketResultSummary} from './packet-result-model';
 import {ItemDetail, reportItemExplanation} from './packet-result/ItemDetail';
 import {CalculationObjects} from './packet-result/CalculationObjects';
-import {packetLabels, tableCapacityAttention, tableCapacityStop} from './packet-result-presentation';
+import {packetLabel, tableCapacityAttention, tableCapacityStop} from './packet-result-presentation';
 import {NotesLine} from './packet-result/NotesLine';
 import {RuntimeLimitNotice} from './RuntimeLimitNotice';
 import {isPlatformResultState} from '@/lib/run-result-status';
@@ -29,7 +29,7 @@ type Selection = {itemIndex: number; sourceIndex?: number};
 type Model = ReturnType<typeof buildPacketResultModel>;
 
 export function PacketCheckItemsReport({report, inProgress, readOnly, tableSource, packetSummary, authorReferenceId, headerStatus, referenceReasonInAuthor, capacityReasonInAuthor, technicalAccess, countNormal = false}: {
-  report: CheckItemsReportValue; inProgress: boolean; readOnly: boolean; tableSource?: TableSourceOwner;
+  report: PacketReaderReport; inProgress: boolean; readOnly: boolean; tableSource?: TableSourceOwner;
   packetSummary?: PacketResultSummary; authorReferenceId?: string; headerStatus?: string; referenceReasonInAuthor?: boolean;
   capacityReasonInAuthor?: boolean;
   technicalAccess?: boolean;
@@ -37,6 +37,8 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
 }) {
   const model = useMemo(() => buildPacketResultModel(report), [report]);
   const summary = packetSummary || reportSummary(report, model, inProgress);
+  const manualLabel = packetLabel(report, 'manual_required');
+  const pendingLabel = packetLabel(report, 'not_checked');
   const referenceReason = referenceReasonInAuthor ? null : summary.referenceReason;
   const detailHeading = useId();
   const [selection, select] = useState<Selection>();
@@ -104,7 +106,7 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
                 : summary.complete && !summary.empty && !summary.excluded ? '，全部已检查' : ''}
           </p>
           {countNormal && <p className="text-sm text-muted-foreground">
-            正常 {model.entries.filter(entry => entry.category === 'no_concern').length} 项
+            {packetLabel(report, 'no_concern')} {model.entries.filter(entry => entry.category === 'no_concern').length} 项
           </p>}
           {scopeNote && <p className="text-sm text-muted-foreground">{scopeNote}</p>}
           <RuntimeLimitNotice simple value={runtimeLimit} hideMessage={hideLimitMessage}/>
@@ -121,22 +123,22 @@ export function PacketCheckItemsReport({report, inProgress, readOnly, tableSourc
         </details>}
         {!!model.objects.length && <CoverageMatrix model={model} current={current} detailHeading={detailHeading} select={select} countNormal={countNormal}/>}
         <FindingSection title="存在问题" groups={model.issues} readOnly={readOnly} select={select} table={table}/>
-        <FindingSection title="需人工确认" groups={model.manual} readOnly={readOnly} select={select} table={table}/>
+        <FindingSection title={manualLabel} groups={model.manual} readOnly={readOnly} select={select} table={table}/>
         {model.scopeUnconfirmed.length > 0 && <ScopeReviewSection rows={model.scopeUnconfirmed}
           encounter={report.encounter_ref?.encounter_id} readOnly={readOnly}/>}
         {report.preparation_coverage?.target_selection?.schema_version === 'target-selection/v1'
           && !!report.preparation_coverage.target_selection.counts?.unknown && <p className="text-sm text-muted-foreground">
             这份历史结果采用当时的检查范围口径，逐项结果按原记录显示。
           </p>}
-        {!table && model.unfinishedCount > 0 && <section aria-label="未完成的检查">
-          <h3 className="mb-2 font-semibold">未完成的检查</h3>
+        {!table && model.unfinishedCount > 0 && <section aria-label={pendingLabel + '的检查'}>
+          <h3 className="mb-2 font-semibold">{pendingLabel}的检查</h3>
           <ul className="space-y-2 text-sm">
             {[...unfinishedGroups.values()].map(({explanation, entries}) => <li key={entries[0].itemIndex}>
-              {!causeShownAbove(explanation) && <p>{entries.length > 1 ? `${entries.length} 项未完成 · ` : ''}{explanation.title}</p>}
+              {!causeShownAbove(explanation) && <p>{entries.length > 1 ? `${entries.length} 项${pendingLabel} · ` : ''}{explanation.title}</p>}
               {entries.map(entry => <button type="button" key={entry.itemIndex} className="block text-primary underline"
                 onClick={() => select({itemIndex: entry.itemIndex})}>
                 {table && entry.object.rowLabel ? entry.object.rowLabel : `${entry.object.name} · ${entry.object.label}`} · {entry.aspect.label}
-                {causeShownAbove(explanation) && ' · 未完成'}
+                {causeShownAbove(explanation) && ' · ' + pendingLabel}
               </button>)}
             </li>)}
           </ul>
@@ -237,7 +239,7 @@ function CoverageMatrix({model, current, detailHeading, select, countNormal}: {
           {model.aspects.map(aspect => {
             const entry = model.rows.get(object.id)?.get(aspect.id);
             if (!entry) return <td key={aspect.id}><span className="text-xs text-muted-foreground">没有结果</span></td>;
-            const label = packetLabels[entry.category];
+            const label = entry.conclusionWord;
             const referenceReview = entry.referenceNotes.length > 0;
             return <td key={aspect.id}>{countNormal && countOnly(entry)
               ? <span className="text-xs text-muted-foreground">{label}</span>
@@ -253,7 +255,7 @@ function CoverageMatrix({model, current, detailHeading, select, countNormal}: {
       </table>
     </div>
     {countNormal && quiet.length > 0 && <p className="mt-2 text-sm text-muted-foreground">
-      另有 {quiet.length} 个对象各方面都是{packetLabels.no_concern}或{packetLabels.not_applicable}，只计数，没有列在表中。
+      另有 {quiet.length} 个对象的检查结论已计入汇总。
     </p>}
     {!countNormal && quiet.length > 0 && <Button type="button" variant="outline" size="sm" className="mt-2"
       aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
@@ -279,7 +281,7 @@ function FindingSection({title, groups, readOnly, select, table}: {
           {(entry.category === 'manual_required' || entry.item.evidence_warnings?.length
             || entry.item.rejected_citations?.length) ? <button type="button" className="text-xs text-warning-fg underline"
               onClick={() => select({itemIndex: entry.itemIndex})}>
-                {entry.category === 'manual_required' ? '需人工' : '出处待核'}
+                {entry.category === 'manual_required' ? entry.conclusionWord : '出处待核'}
               </button> : null}
           {entry.reviewReasons.some(reason => reason !== entry.reason) && <p className="whitespace-pre-wrap text-muted-foreground">
             <strong>转人工原因 </strong><MarkedText text={entry.reviewReasons.filter(reason => reason !== entry.reason).join('；')}/>

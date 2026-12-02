@@ -197,6 +197,15 @@ class TableBatchWorkspacePG(pg.FrozenWorkspacePG, unittest.TestCase):
             preview = self.advance(conn, root, request, run_id)
             self.assertEqual(preview['workspace_result']['kind'], materials.TABLE)
             self.assertTrue(preview['workspace_result']['complete'])
+            from app.services.patient_record_run_context import load_user
+            from app.services.report_blueprint_workspace import batch_preview
+
+            with patch.object(tasks, '_call_llm_with_tools') as summary_model:
+                report_view = batch_preview(conn, root, run_id, load_user(conn, self.user))
+                self.assertTrue(report_view['can_generate'])
+                self.assertIn('共 2 份', report_view['view']['blocks'][0]['text'])
+                self.assertIn('逐份结论与限制', {block['title'] for block in report_view['view']['blocks']})
+                summary_model.assert_not_called()
             # Before the author confirms this trial's summary, it cannot be submitted for review.
             self.assertFalse(workflow.assess_review(conn, run['skill_id'], run['skill_version_id'], run_id))
             _, ws, _ = workspace._owned(conn, root, self.user)
@@ -215,7 +224,8 @@ class TableBatchWorkspacePG(pg.FrozenWorkspacePG, unittest.TestCase):
             version = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (run['skill_version_id'],)).fetchone()
             self.assertEqual(version['is_published'], 1)
             schema = loads_json(version['output_schema_json'], {})
-            self.assertEqual(schema['batch_report'], {'requirement': '汇总每行结论。'})
+            self.assertNotIn('batch_report', schema)
+            self.assertTrue(reports.supports_formal_report('user_table_review/v1'))
             source = conn.execute('SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,)).fetchone()
         # The ordinary table run page starts a formal run: preview, confirmed hash, start.
         inputs = loads_json(source['inputs_json'], {})['_table_review']['inputs']
@@ -402,8 +412,7 @@ class TableBatchWorkspacePG(pg.FrozenWorkspacePG, unittest.TestCase):
                 user_id=self.user, accepts=published.TEXT, extra=published.table_batch_eligible)
             self.assertEqual(admitted['input_key'], 'input')
             cases = {}
-            cases['workspace_workflow_step_result_unsupported'] = self.workflow_table_step(
-                conn, name='合成无结果形状', output_schema={})
+            unshaped = self.workflow_table_step(conn, name='合成无结果形状', output_schema={})
             sealed = self.workflow_table_step(conn, name='合成未封存')
             conn.execute("UPDATE skill_versions SET snapshot_digest=NULL WHERE skill_version_id=%s", (sealed['version_id'],))
             cases['workspace_workflow_step_unavailable'] = sealed
@@ -423,7 +432,7 @@ class TableBatchWorkspacePG(pg.FrozenWorkspacePG, unittest.TestCase):
                         user_id=self.user, accepts=published.TEXT, extra=published.table_batch_eligible)
             offered = {option['version_id'] for option in published.candidates(conn, root_id=root, user_id=self.user,
                        accepts=published.TEXT, extra=published.table_batch_eligible)}
-            self.assertIn(good['version_id'], offered)
+            self.assertTrue({good['version_id'], unshaped['version_id']} <= offered)
             self.assertFalse(offered & {step['version_id'] for step in cases.values()})
 
 

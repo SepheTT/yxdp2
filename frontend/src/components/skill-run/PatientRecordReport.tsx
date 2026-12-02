@@ -3,7 +3,7 @@ import {ItemReviewControl} from "@/components/result-view/ItemReviews";
 import {CheckCompletion, repeatsFailureNotice} from "./CheckCompletion";
 import type {CheckCompletionValue} from "@/lib/check-result-completion";
 import {resultVisibility, resultVisibilityNotice, type ResultDisplay} from "@/lib/result-visibility";
-import { CheckItemsReport, type CheckItemsReportValue } from "./CheckItemsReport";
+import { CheckItemsReport, type CheckItemsReportValue, type PacketPresentation } from "./CheckItemsReport";
 import type { PacketResultSummary } from "./packet-result-model";
 
 import { ReportSources, type OriginalSource } from "./ReportSources";
@@ -105,12 +105,12 @@ function issueText(report: PatientRecordReportValue, issue: Issue, field: "probl
   });
 }
 
-export function PatientRecordReport({ report, technical, runId, packetSummary, authorReferenceId, headerStatus, referenceReasonInAuthor, capacityReasonInAuthor, runFailureShown }: {
+export function PatientRecordReport({ report, technical, runId, packetSummary, packetPresentation, authorReferenceId, headerStatus, referenceReasonInAuthor, capacityReasonInAuthor, runFailureShown }: {
   report: PatientRecordReportValue | CheckItemsReportValue; technical?: boolean; runId?: string;
-  packetSummary?: PacketResultSummary; authorReferenceId?: string; headerStatus?: string; referenceReasonInAuthor?: boolean;
+  packetSummary?: PacketResultSummary; packetPresentation?: PacketPresentation; authorReferenceId?: string; headerStatus?: string; referenceReasonInAuthor?: boolean;
   capacityReasonInAuthor?: boolean; runFailureShown?: boolean;
 }) {
-  if ('schema_version' in report && report.schema_version === 'check_items/v1') return <CheckItemsReport report={report}
+  if ('schema_version' in report && report.schema_version === 'check_items/v1') return <CheckItemsReport report={{...report, packet_presentation:packetPresentation}}
     tableSource={runId ? {runId, itemIndex: 'current'} : undefined} packetSummary={packetSummary} authorReferenceId={authorReferenceId}
     headerStatus={headerStatus} referenceReasonInAuthor={referenceReasonInAuthor} capacityReasonInAuthor={capacityReasonInAuthor}
     technicalAccess={technical} />;

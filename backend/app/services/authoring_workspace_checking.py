@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field, ValidationError
 
 from app.core.database import loads_json
+from app.schemas.report_blueprint import JudgmentBinding
 from app.schemas.authoring_form import (
     AuthoringEntry, AuthoringFormInput, PreviewBridgeRequest, SaveBridgeRequest,
     SuggestBridgeMaterialsRequest, SuggestBridgeReferencesRequest, SuggestBridgeTargetsRequest,
@@ -17,7 +18,7 @@ from app.services import skill_reference_scope_service as reference_scope
 from app.services import authoring_workspace_calculation as calculation
 from app.services.authoring_form_service import AuthoringFormError
 from app.services.authoring_workspace_core import legacy_material_revision, result_units
-from app.services.result_display import ResultDisplay, item_status, object_label, reader_text
+from app.services.result_display import ResultDisplay, item_status, report_status_labels
 from app.services.skill_reference_scope_service import digest
 
 KEY = 'record-checking'
@@ -149,6 +150,7 @@ class Requirements(Request):
     independent: bool | None = None
     calculation_quotes: dict[str, str] | None = Field(default=None, max_length=6)
     display_accepted: bool | None = None
+    report_judgment: JudgmentBinding | None = None
     discard_output_samples: bool = Field(default=False, strict=True)
     retain_aspect_ids: list[str] = Field(default_factory=list, max_length=100)
 
@@ -239,9 +241,10 @@ def _bind_aspects(answers, previous_ids, retained):
     for item in (answers['C5'], answers['C9'], *answers['C9']['diffs']):
         if 'aspect_ids' in item:
             item['aspect_ids'] = [ids.get(value, value) for value in item['aspect_ids']]
+    return ids
 
 
-def _save_requirements(conn, row, draft, payload, *, user_id, is_admin):
+def _save_requirements(conn, row, draft, payload, *, user_id, is_admin, ws=None):
     args = _parse(Requirements, payload)
     draft.pop('capabilities_hash', None)
     answers = {answer['key']: answer for answer in args['answers']}
@@ -278,12 +281,7 @@ def _save_requirements(conn, row, draft, payload, *, user_id, is_admin):
     elif answers['C8']['mode'] == 'combined':
         errors['C8'].append(dict(field='mode', message=bridge.C8_INDEPENDENT_CONFLICT))
     if args['display_accepted'] is not True:
-        errors['C10'].append(dict(field='display', message='请确认正常项只计数，逐条列出问题、需人工和没查成的项目。'))
-    if form.get('assets'):
-        if args['discard_output_samples']:
-            form['assets'] = [asset for asset in form['assets'] if asset['role'] != 'output_sample']
-        else:
-            errors['C10'].append(dict(field='output_sample', message='请确认本次检查不使用已选的结果示例。'))
+        errors['C10'].append(dict(field='display', message='请确认哪些结果只统计数量，哪些结果需要逐条列出。'))
     preparations = required_preparations(original)
     draft.update(form=form, answers=list(answers.values()), quotes=args['quotes'],
         confirmed=args['confirmed'], errors=errors, independent=args['independent'],
@@ -303,7 +301,7 @@ def _save_requirements(conn, row, draft, payload, *, user_id, is_admin):
     defaults = light.record_defaults(state)
     system_defaults = {key for key in draft.get('platform_defaults', [])
                        if not args['quotes'].get(key) and answers[key] == defaults.get(key)}
-    _bind_aspects(answers, previous_ids, args['retain_aspect_ids'])
+    ids = _bind_aspects(answers, previous_ids, args['retain_aspect_ids'])
     core = [dict(key=key, core_answer=answers[key], effective_answer=light.effective_answer(state, key),
                  adopted_text=light.render(state, key, files), confirmed_by='system' if key in system_defaults else user_id,
                  confirmed_at=_question_now(),
@@ -324,6 +322,16 @@ def _save_requirements(conn, row, draft, payload, *, user_id, is_admin):
     else:
         draft.pop('bridge', None)
     draft.update(checkpoint=checkpoint, answers=list(answers.values()))
+    if ws and ws.get('report_blueprint'):
+        from app.services.report_blueprint_workspace import remap_checks
+
+        remap_checks(ws, {bridge.stable_id('check', old): bridge.stable_id('check', new)
+                          for old, new in ids.items() if old in previous_ids and old != new})
+    if binding := args['report_judgment']:
+        from app.services.report_blueprint_workspace import bind_judgment
+        aspect_id = ids.get(binding['editor_id'])
+        title = next((item['label'] for item in answers['C1']['aspects'] if item['id'] == aspect_id), None)
+        bind_judgment(ws, binding, bridge.stable_id('check', aspect_id) if aspect_id else None, title)
 
 
 def _draft_for_action(ws, base):
@@ -347,7 +355,7 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
         return None, None
     draft = _draft_for_action(ws, base)
     if action == 'save_requirements':
-        _save_requirements(conn, row, draft, payload, **actor)
+        _save_requirements(conn, row, draft, payload, ws=ws, **actor)
         return (editable_form(AuthoringFormInput.model_validate(draft['form'])) if base is None else None), None
     if not draft.get('calculation_quotes'):
         if notice := _form_preparation_notice(draft.get('form') or row['form_json']):
@@ -524,7 +532,7 @@ def _freeze(conn, ws, form, material, draft, *, user_id, is_admin):
     if not calculation.requested(draft.get('checkpoint') or {}):
         if notice := preparation_notice(required_preparations(form.authoring_entry.original_text)):
             bridge.fail('workspace_preparation_unsupported', notice)
-    if form.assets or not draft.get('checkpoint') or not draft.get('bridge', {}).get('workspace_confirmed'):
+    if not draft.get('checkpoint') or not draft.get('bridge', {}).get('workspace_confirmed'):
         bridge.fail('workspace_requirements_unconfirmed', '请核对四组要求和试跑材料。')
     actor = dict(user_id=user_id, is_admin=is_admin)
     context = BridgeDraft(conn, dict(form_draft_id=ws['root_id'], revision=0), draft, **actor)
@@ -543,7 +551,7 @@ def _freeze(conn, ws, form, material, draft, *, user_id, is_admin):
     if not material or material['material_revision'] not in c['target']['sample_version_ids']:
         bridge.fail('bridge_preview_sample_required', '请把已核对的病历设为这次试跑材料。')
     frozen_form = editable_form(AuthoringFormInput.model_validate(draft['form']))
-    return frozen_form, dict(checkpoint_hash=state['checkpoint_hash'], confirmation_hash=state['confirmation_hash']), dict(
+    return frozen_form.model_copy(update={'assets': []}), dict(checkpoint_hash=state['checkpoint_hash'], confirmation_hash=state['confirmation_hash']), dict(
         generations=[], workspace_checkpoint=deepcopy(checkpoint), runtime_bridge=deepcopy(state))
 
 
@@ -677,17 +685,25 @@ def _result(preview):
 
 
 def project_preview(run_id, preview):
+    from app.services.report_blueprint_service import (
+        coverage_objects, material_name, presentation_text, recommendation_text, status as report_status,
+    )
+
     report = _result(preview)
+    objects = coverage_objects(report)
+    labels = report_status_labels(report)
     calculations = report.get('calculation_segments') or {}
     segments = {section['object_id']: section for section in calculations.get('objects', [])}
     parts = []
     for item in report.get('items', []):
-        status = item_status(item)
-        name = object_label(item.get('object_name'))
+        status = report_status(item)
+        name = material_name(item, objects.get(item.get('object_id')))
         label = item.get('check_label') or item.get('title') or '检查项'
-        conclusion = item.get('conclusion') or item.get('label') or ''
-        reason = reader_text(item.get('reason')) if status in ('issue', 'manual_required', 'not_checked') else ''
-        advice = reader_text(item.get('recommendation')) if reason and item.get('adoption_status') != 'rejected' else ''
+        conclusion = labels[status]
+        withheld = item.get('adoption_status') in ('rejected', 'not_adopted')
+        reason = ('本项没有可发布的结果。' if withheld else presentation_text(item.get('reason'), item, verdict=conclusion)
+                  if status in ('issue', 'manual_required', 'not_checked') else '')
+        advice = '' if withheld else recommendation_text(item, labels)
         basis = [source for citation in item.get('basis') or []
                  for source in (citation, *(citation.get('calculation_witnesses') or ()))
                  if source.get('excerpt') or source.get('quote')]

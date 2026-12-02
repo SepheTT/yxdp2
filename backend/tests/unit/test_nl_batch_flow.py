@@ -17,11 +17,14 @@ def batch_form(requirement='按科室统计', version='batch-single-version'):
 
 
 class BatchFlowSchemaTests(unittest.TestCase):
-    def test_report_setting_is_only_for_a_fixed_batch_shell(self):
+    def test_legacy_report_setting_is_not_copied_to_a_new_workflow_version(self):
         from app.services.general_authoring_service import _v2_version_payload
-        with self.assertRaisesRegex(ValueError, 'batch_flow_fixed_wrapper_required'):
-            _v2_version_payload({'workflow_spec':{'batch_report':{'requirement':'汇总'}}},
-                label='test', frozen={'format':'general_workflow_v2','nodes':[],'edges':[]})
+        historical = {'draft_id': 'historical-test', 'request_id': 'historical-request',
+                      'workflow_spec': {'batch_report': {'requirement': '汇总'}}}
+        payload = _v2_version_payload(historical, label='test',
+            frozen={'format': 'general_workflow_v2', 'nodes': [], 'edges': []})
+        self.assertNotIn('batch_report', payload['output_schema'])
+        self.assertEqual(historical['workflow_spec']['batch_report']['requirement'], '汇总')
 
     def test_plain_words_and_summary_roundtrip_without_graph_authoring(self):
         f = batch_form()

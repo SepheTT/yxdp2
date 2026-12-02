@@ -467,8 +467,8 @@ class OrganizeTests(unittest.TestCase):
             text = messages[1]['content']
             self.assertIn('发现合法问题', text)
             self.assertIn('建议合成方面甲', text)
-            self.assertIn('合成方面乙｜未检查｜原因：', text)
-            self.assertIn('合成方面丙｜未检查｜原因：', text)
+            self.assertIn('合成方面乙｜未完成｜原因：', text)
+            self.assertIn('合成方面丙｜未完成｜原因：', text)
             self.assertNotRegex(text, r'硬拦(?:理由|建议|出处)样本|未采纳(?:原理由|理由|建议)样本')
             return reply({'本次结果': '发现合法问题，另有未完成项。', '_sources': {}})
 

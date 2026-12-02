@@ -75,7 +75,7 @@ test('batch counts, filters, export and explicit persistent review',async()=>{
   assert.equal(screen.getAllByRole('group',{name:'按结果筛选'}).length,1);
   assert.ok(screen.getByText('主要问题：住院号 0418·复制雷同'));
   assert.equal(screen.getAllByText('未核对').length,3);assert.equal(calls.some(c=>c[0]==='review'),false);
-  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'需人工 1'})));assert.equal(screen.getAllByText('未核对').length,1);
+  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'需人工核对 1'})));assert.equal(screen.getAllByText('未核对').length,1);
   await act(async()=>fireEvent.click(screen.getByRole('button',{name:'导出筛选明细'})));assert.deepEqual(calls.find(c=>c[0]==='export')?.[1],{display:'',display_bucket:'manual',problem:''});
   await act(async()=>fireEvent.click(screen.getByRole('button',{name:'全部 3'})));
   await act(async()=>fireEvent.click(screen.getByRole('button',{name:'1 份'})));assert.ok(screen.getByRole('button',{name:'住院号 0418'}));

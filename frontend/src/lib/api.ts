@@ -1,3 +1,4 @@
+import type { BatchReportPreview, ReportBlueprint, ReportBlueprintView, ReportChoice, ReportOutlineKey, ReportPart, ReportSourceChoice } from "./report-blueprint";
 import { DEFAULT_PLATFORM_APP_NAME } from "@/lib/branding-defaults";
 import type { DocumentParseProgress } from "@/lib/document-availability";
 import type { WorkflowCardsDisplaySnapshot } from '@/components/skill-studio/authoring/workflow-cards/workflow-card-run-projection';
@@ -252,6 +253,7 @@ export type SkillRunsMaintenanceStatus = {
 
 export type ReviewListResponse = {
   items: ReviewListItem[];
+  result_status_labels?: import("./run-result-status").RunStatusLabels;
   total: number;
   page: number;
   page_size: number;
@@ -1232,6 +1234,8 @@ export type SkillRunProgressResponse = {
 };
 
 export type SkillRunDetail = {
+  report_blueprint_view?: ReportBlueprintView;
+  packet_presentation?: import("@/components/skill-run/CheckItemsReport").PacketPresentation;
   model_usage?: { calls: number; tokens: number } | null;
   result_status_facts?: import("./run-result-status").RunResultFacts | null;
   answer_notice?: string;
@@ -4303,6 +4307,15 @@ export type AuthoringWorkspace = {
   pending_input_file_ids?: string[];
   identification?: { question: string; key?: string; source_quotes?: string[]; entry_hint?: string | null; answer_separately?: boolean };
   adapter_view?: unknown;
+  report_blueprint?: ReportBlueprint;
+  report_batch_capable?: boolean;
+  report_single_capable?: boolean;
+  report_batch_defaults?: ReportPart[];
+  report_templates?: Record<string, string>;
+  report_checks?: ReportChoice[];
+  report_status_labels?: Record<import('./report-blueprint').ReportStatus, string>;
+  report_sources?: ReportSourceChoice[];
+  report_requires_revision?: boolean;
   materials: Partial<Record<"primary" | "secondary", WorkspaceMaterial | null>>;
   current: WorkspaceTarget | null; review_target: WorkspaceTarget | null; review_eligible: boolean; review_blocked_reason?: string | null;
   current_published?: boolean; current_previously_published?: boolean;
@@ -4328,7 +4341,7 @@ export type WorkspaceFeedback = {
   stale_mark_ids?: string[];
   diagnoses?: {logical_call_id: string; base_version_id: string; mark_ids: string[]; raw_response: {choices: unknown[]} | null}[];
 };
-export type WorkspaceUpdate = Pick<Partial<AuthoringWorkspace>, "shape" | "materials" | "pending_input_file_ids"> & {
+export type WorkspaceUpdate = Pick<Partial<AuthoringWorkspace>, "shape" | "materials" | "pending_input_file_ids" | "report_blueprint"> & {
   expected_workspace_revision: number; form?: AbilityAuthoringFormInput;
   marks?: WorkspaceMark[]; choices?: Pick<WorkspaceChange, "mark_id" | "choice" | "before" | "self_text" | "answer" | "step">[];
   feedback_run_id?: string; reference_delta?: WorkspaceReferenceDelta; review_run_id?: string; cancel_reserved_key?: string;
@@ -4356,6 +4369,45 @@ export function updateAuthoringWorkspace(id: string, payload: WorkspaceUpdate) {
     method: "PUT", body: JSON.stringify(payload),
   });
 }
+export function uploadReportTemplate(id: string, revision: number, outline: ReportOutlineKey, file: File) {
+  const data = new FormData();
+  data.append("file", file);
+  return requestFormData<AuthoringFormDraft>(
+    withQuery(formPath(id, "workspace/report-template"), { expected_workspace_revision: revision, outline }), data, userHeaders());
+}
+
+function trialReportPath(id: string, runId: string) {
+  return formPath(id, `workspace/report/${encodeURIComponent(runId)}`);
+}
+
+export function getTrialReport(id: string, runId: string) {
+  return requestJson<ReportBlueprintView>(trialReportPath(id, runId), { cache: "no-store" });
+}
+
+export function regenerateTrialReport(id: string, runId: string, revision: number) {
+  return requestJson<ReportBlueprintView>(
+    withQuery(trialReportPath(id, runId) + "/prose", { expected_workspace_revision: revision }), { method: "POST" });
+}
+
+export function previewTrialBatchReport(id: string, runId: string, outline?: ReportBlueprint, revision?: number) {
+  return requestJson<BatchReportPreview>(trialReportPath(id, runId) + "/batch", {
+    method: "POST", body: JSON.stringify({ outline, expected_workspace_revision: revision }), cache: "no-store",
+  });
+}
+
+export async function downloadReportWord(runId: string, draftId?: string, itemIndex?: number) {
+  const runPath = `/skill-runs/${encodeURIComponent(runId)}`;
+  const path = draftId ? trialReportPath(draftId, runId) + "/word"
+    : itemIndex === undefined ? runPath + "/report-word" : `${runPath}/table-review/items/${itemIndex}/report-word`;
+  const response = await fetch(`${API_BASE}${path}`, { headers: userHeaders(), cache: "no-store" });
+  if (!response.ok) {
+    if (response.status === 401) handleUnauthorized();
+    const message = getApiErrorInfo(await response.json().catch(() => null)).detail;
+    throw new Error(message || "Word 下载失败，请重试。");
+  }
+  return response.blob();
+}
+
 export function diagnoseAuthoringWorkspace(id: string, payload: { expected_workspace_revision: number; run_id: string; mark_ids: string[] }) {
   return requestJson<AuthoringFormDraft>(`/general-authoring/forms/${encodeURIComponent(id)}/trial-diagnose`, {
     method: "POST", body: JSON.stringify(payload),
@@ -4432,7 +4484,7 @@ export type RequirementReview = { status: "done" | "failed"; reason?: string; el
   job?: { what: string; object: string }; split?: { needed: boolean; parts: string[] };
   written?: Record<string, ReviewWritten>; issues?: ReviewIssue[]; questions?: ReviewQuestion[]; documents?: ReviewDocument[] };
 export type ShapeProposal = { status: "done" | "failed"; reason?: string; elapsed_s: number; revision: number;
-  batch_report_requirement?: string; shape?: AuthorShapeValue; suggestions?: string[]; notes?: string[];
+  shape?: AuthorShapeValue; suggestions?: string[]; notes?: string[];
   /** One example value per item key, for the preview only. */
   examples?: Record<string, string>; assist?: AuthoringAssist };
 export type AuthoringFormSectionKey = "purpose" | "input" | "checks" | "steps" | "output" | "basis" | "notes";
@@ -7178,6 +7230,7 @@ export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/P
   model_usage?: { calls: number; tokens: number } | null;
   workspace_attempt?: { current?: boolean; purpose?: string; legacy_source?: boolean };
   workspace_result?: import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue;
+  packet_presentation?: import("@/components/skill-run/CheckItemsReport").PacketPresentation;
   answer_notice?: string;
   answer_diagnostics?: string[];
   patient_record_report_view?: import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | null;
@@ -7293,7 +7346,8 @@ export type GeneralTaskAuditItem = {
 export async function listGeneralTaskAudits(
   query?: { status?: string; result_status?: import("./run-result-status").RunResultStatusKey;
     skill_id?: string; skill_version_id?: string; date_from?: string; date_to?: string; page?: number; page_size?: number }
-): Promise<{ items: GeneralTaskAuditItem[]; total: number; page: number; page_size: number }> {
+): Promise<{ items: GeneralTaskAuditItem[]; total: number; page: number; page_size: number;
+  result_status_labels?: import("./run-result-status").RunStatusLabels }> {
   return requestJson(withQuery("/audits/general-tasks", query ?? {}));
 }
 
@@ -11882,12 +11936,12 @@ export type AuthorShapeValue = { kind: 'row' | 'sections'; conclusion: { label: 
 export type BatchResultBucket = 'problem' | 'manual' | 'running' | 'not_finished' | 'clear';
 export type BatchDisplayBucket = BatchResultBucket | 'completed';
 type ScopeReviewCounts = {reviewed: number; unreviewed: number};
-export type BatchResultRow = { scope_reviews?: ScopeReviewCounts; review_scope?: 'run' | 'table_item'; review_pending_count?: number | null; review_total?: number; bucket: BatchResultBucket; review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; effective_conclusion?: {id: string; label: string; reasons: string[]}; reviewed?: boolean; started_at?: string | null; ended_at?: string | null; duration_ms?: number | null; result_completion?: import('./check-result-completion').CheckCompletionValue; item_index: number; label: string; child_run_id: string | null;
+export type BatchResultRow = { check_labels?: Partial<Record<import('./report-blueprint').ReportStatus, string>>; scope_reviews?: ScopeReviewCounts; review_scope?: 'run' | 'table_item'; review_pending_count?: number | null; review_total?: number; bucket: BatchResultBucket; review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; effective_conclusion?: {id: string; label: string; reasons: string[]}; reviewed?: boolean; started_at?: string | null; ended_at?: string | null; duration_ms?: number | null; result_completion?: import('./check-result-completion').CheckCompletionValue; item_index: number; label: string; child_run_id: string | null;
   material_gap_notes?: string[];
   display_bucket?: BatchDisplayBucket | null; representative_issue?: string; result_unverified?: boolean;
   state: 'done' | 'manual_required' | 'not_checked' | 'running' | 'legacy'; display: string; summary?: string;
   reasons?: string[]; view: AuthorResultView | null };
-export type BatchResultView = { decision_rules_unavailable?: boolean; decision_projection?: import('@/components/decision-rules/types').DecisionProjection; completion_counts?: import('./check-result-completion').CheckCompletionCounts; schema: 'result_view/v1'; source: 'batch'; run_id: string; total: number;
+export type BatchResultView = { status_labels?: Partial<Record<BatchDisplayBucket, string>>; decision_rules_unavailable?: boolean; decision_projection?: import('@/components/decision-rules/types').DecisionProjection; completion_counts?: import('./check-result-completion').CheckCompletionCounts; schema: 'result_view/v1'; source: 'batch'; run_id: string; total: number;
   scope_reviews?: ScopeReviewCounts;
   display_counts?: Partial<Record<BatchDisplayBucket, number>>; display_total?: number;
   result_kind?: 'writing';
@@ -12230,14 +12284,10 @@ export function listPendingEncounterTrials(): Promise<{ items: PendingEncounterT
 }
 
 export type BatchReport = {
-  report_kind?: 'check_items' | 'author' | 'decision';
   word_truncated?: boolean;
   confirmed?: boolean;
   can_confirm?: boolean;
   delivery_scope?: {check: string; summary: string; verification: string} | null;
-  delivery_facts?: {check: 'complete' | 'incomplete' | 'unknown'; summary: 'complete' | 'incomplete' | 'unknown'; verification: 'needs_review' | 'unknown' | 'verified'};
-  delivery_details?: {label: string; item_index: number; child_run_id?: string | null; check?: string; verification?: string}[];
-  runtime_limits?: import('./runtime-limit-visibility').RuntimeLimitVisibility;
   parent_run_id: string;
   status: 'waiting' | 'pending' | 'running' | 'done' | 'failed' | 'not_supported';
   reason?: string | null; failure_code?: string | null;
@@ -12246,8 +12296,8 @@ export type BatchReport = {
   model_name?: string | null; duration_ms?: number | null;
   can_generate: boolean;
 };
-export function getBatchReport(runId: string, includeDetails = false): Promise<BatchReport> {
-  return requestJson(`/skill-runs/${encodeURIComponent(runId)}/batch-report${includeDetails ? '?include_details=true' : ''}`, { cache: 'no-store' });
+export function getBatchReport(runId: string): Promise<BatchReport> {
+  return requestJson(`/skill-runs/${encodeURIComponent(runId)}/batch-report`, { cache: 'no-store' });
 }
 export function regenerateBatchReport(runId: string): Promise<BatchReport> {
   return requestJson(`/skill-runs/${encodeURIComponent(runId)}/batch-report`, { method: 'POST' });

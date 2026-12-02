@@ -252,7 +252,7 @@ test("历史任务迟到的删除响应按当前筛选刷新列表", async () =>
 
   const currentRow = v.queryByRole("row", { name: /当前任务甲/ });
   assert.ok(currentRow, `当前任务行消失，请求筛选顺序：${listStatuses.join(" → ")}`);
-  assert.ok(within(currentRow).getByText("没跑完"));
+  assert.ok(within(currentRow).getByText("未完成"));
   assert.ok(v.getByText("定时任务列表"));
   assert.ok(!v.queryByRole("row", { name: /已下线任务/ }));
   assert.deepEqual(listStatuses, ["current", "history", "current", "current"]);

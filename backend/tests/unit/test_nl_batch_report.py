@@ -8,6 +8,21 @@ from app.services import fixed_batch_authoring as authority
 from app.services import skill_result_view_service as views
 
 
+def projected_word(rows):
+    from app.schemas.report_blueprint import default_blueprint
+    from app.services import report_blueprint_batch as blueprint
+    from app.services.report_blueprint_word import render_word
+    from tests.unit.test_batch_report_service import word_text
+    from docx import Document
+
+    rows = [dict(row, item_index=i) for i, row in enumerate(rows)]
+    with patch.object(blueprint, '_verify_manifest', return_value=([{} for _ in rows], [])), \
+         patch.object(views, 'batch_rows', return_value=(rows, {})):
+        snapshot = blueprint._other_snapshot(None, {'run_id': 'r'}, 'encounter_batch_v1', {}, {}, {},
+                                              user_id='u', role='member', lock_children=False)
+    return word_text(Document(BytesIO(render_word(blueprint.render(default_blueprint(), snapshot)))))
+
+
 class BatchReportOwnershipTests(unittest.TestCase):
     def test_cancelled_object_uses_plain_language_on_page_and_in_export(self):
         from openpyxl import load_workbook
@@ -43,22 +58,22 @@ class BatchReportOwnershipTests(unittest.TestCase):
         values = list(book.active.values)
         self.assertIn('结果分类', values[0], 'report must receive the same exclusive buckets as the page')
         column = values[0].index('结果分类')
-        self.assertEqual([r[column] for r in values[1:]], ['有问题', '需人工', '未完成', '正常'])
+        self.assertEqual([r[column] for r in values[1:]], ['有问题', '需人工核对', '未完成', '未见问题'])
         text = ' '.join(str(c) for c in values[1])
         self.assertIn('这份结果还有引用需要对照原文核对。', text)
         self.assertNotIn(message, text)
         # Limits describe what still needs review; they do not erase an already found problem.
         self.assertEqual([views.BUCKET_LABELS[views.row_bucket(r)] for r in rows], [r[column] for r in values[1:]])
 
-    def test_report_prompt_does_not_infer_exclusive_counts_from_limit_text(self):
-        system = (reports.PROMPTS / 'batch_report_system.md').read_text()
-        self.assertIn('结果分类', system)
-        self.assertIn('互不重叠', system)
-        self.assertIn('不能根据', system)
-        self.assertIn('检查完成情况', system)
+    def test_report_does_not_infer_exclusive_counts_from_limit_text(self):
+        text = projected_word([
+            dict(state='done', display='通过', reasons=['说明中提到有 9 份未完成']),
+            dict(state='not_checked', display='未完成'),
+        ])
+        self.assertIn('有问题 0 份，需人工核对 0 份，未完成 1 份，未见问题 1 份', text)
+        self.assertIn('说明中提到有 9 份未完成', text)
 
     def test_downloads_retain_partial_reference_review_even_when_checks_completed(self):
-        from docx import Document
         from openpyxl import load_workbook
         message = '一致性复核只查看了部分引用，尚未核对完整依据；请人工核对完整原文。'
         shape = dict(version=1,kind='row',conclusion=dict(label='结论',options=['通过']),fields=[],sections=[])
@@ -73,24 +88,17 @@ class BatchReportOwnershipTests(unittest.TestCase):
         text = ' '.join(str(c) for r in sheet.values for c in r)
         self.assertIn(public, text)
         self.assertNotIn(message, text)
-        raw=BytesIO(); Document().save(raw)
-        doc=Document(BytesIO(reports.append_host_accounting(raw.getvalue(),rows)))
-        text = '\n'.join(p.text for p in doc.paragraphs)
+        text = projected_word(rows)
         self.assertIn(public, text)
         self.assertNotIn(message, text)
         self.assertEqual(views.row_bucket(rows[0]),'manual','unverified coverage must not count as clear')
         completion['runtime_limits'] = dict(message='曾省略的内容已在本次运行内补齐。',hits=[{'effect':'continued'}])
         self.assertEqual(views.row_bucket(rows[0]),'clear','recovered delivery does not leave a coverage gap')
 
-    def test_word_retains_the_report_generators_own_unfinished_reading(self):
-        from docx import Document
-        raw=BytesIO(); Document().save(raw)
-        hits=[]
-        reports._report_hit(hits,'r','time_cap','seconds',900,'seconds')
-        doc=Document(BytesIO(reports.append_host_accounting(raw.getvalue(),[],report_limit_hits=hits)))
-        text='\n'.join(p.text for p in doc.paragraphs)
-        self.assertIn('汇总整理限制',text)
-        self.assertIn('未完成',text)
+    def test_word_retains_an_unfinished_objects_reading_scope(self):
+        text = projected_word([dict(state='not_checked', display='未完成', reasons=['材料仅核对了可读取的部分'])])
+        self.assertIn('未完成 1 份', text)
+        self.assertIn('材料仅核对了可读取的部分', text)
 
     def test_frozen_row_grouping_is_checked_before_material_or_model_access(self):
         from app.services import user_table_review as table
@@ -107,34 +115,43 @@ class BatchReportOwnershipTests(unittest.TestCase):
             authority.validate_table_grouping('group',{'group_key_field':None})
 
     def test_report_proof_expires_on_edits_count_changes_continuation_and_regeneration(self):
-        schema = {'author_shape': {'version':1,'kind':'row','conclusion':{'label':'结论','options':['通过']},'fields':[],'sections':[]},
-                  'batch_report': {'requirement':'按科室统计'}}
-        rows = [dict(label='001', display='通过')]
-        report = dict(status='done', row_count=1, started_at='2026-11-06T10:01:00+00:00',
-                      snapshot_hash=reports.cells_hash(reports.author_rows_xlsx(schema['author_shape'], rows)))
+        from types import SimpleNamespace
+
+        report = dict(status='done', row_count=1, started_at='2026-11-06T10:01:00+00:00', snapshot_hash='first',
+                      docx_path='exports/batch-blueprint-report.docx', xlsx_path='exports/batch-blueprint-report.xlsx')
         row = dict(status='success', ended_at='2026-11-06T10:00:00+00:00', skill_version_snapshot_json={
-            'batch_report_confirmation': reports.report_identity(report, schema)})
-        with patch.object(reports, '_parent', return_value=(row,schema,'user_table_review/v1')), patch.object(reports, 'batch_rows', return_value=(rows,schema['author_shape'])), patch.object(reports, 'fetch_one', side_effect=lambda c,q,p: {'n':1} if 'count(*)' in q else report):
-            self.assertTrue(reports.report_matches(None,'r',user_id='u',role='member'))
-            rows[0]['display'] = '待人工判断'
-            self.assertFalse(reports.report_matches(None,'r',user_id='u',role='member'))
-            rows[0]['display'] = '通过'
+            'batch_report_confirmation': reports.report_identity(report)})
+        def matches():
+            return reports.report_matches(None, 'r', user_id='u', role='member')
+        with patch.object(reports, '_parent', return_value=(row, {}, 'user_table_review/v1')), \
+             patch.object(reports, 'fetch_one', return_value=report), \
+             patch.object(reports, '_blueprint_snapshot', return_value=(None, SimpleNamespace(members=[{}]), 'first')) as current:
+            self.assertTrue(matches())
+            current.return_value = (None, SimpleNamespace(members=[{}]), 'changed')
+            self.assertFalse(matches())
+            current.return_value = (None, SimpleNamespace(members=[{}]), 'first')
             report['row_count'] = 2
-            self.assertFalse(reports.report_matches(None,'r',user_id='u',role='member'))
+            self.assertFalse(matches())
             report['row_count'] = 1
             row['ended_at'] = '2026-11-06T10:02:00+00:00'
-            self.assertFalse(reports.report_matches(None,'r',user_id='u',role='member'))
+            self.assertFalse(matches())
             row['ended_at'] = '2026-11-06T10:00:00+00:00'
             report['started_at'] = '2026-11-06T10:03:00+00:00'
-            self.assertFalse(reports.report_matches(None,'r',user_id='u',role='member'))
+            self.assertFalse(matches())
 
-    def test_frozen_parent_requirement_wins_over_shared_single(self):
-        run = dict(run_id='r', user_id='u', inputs_json={'_table_review': {}},
-                   skill_version_snapshot_json={'batch_report': {'requirement': '按科室统计'}})
-        run['inputs_json']['_table_review'] = {'kind': 'table'}
-        with patch.object(reports, 'ensure_run_read_access'), patch.object(reports, '_frozen_child_versions', return_value={'user_table_review/v1': 'c'}), patch.object(reports, 'fetch_one', side_effect=[run, {'output_schema_json': {'author_shape': {}, 'batch_report': {'requirement': '旧要求'}}}]):
+    def test_frozen_parent_blueprint_wins_over_shared_single(self):
+        from app.schemas.report_blueprint import default_blueprint
+
+        blueprint = default_blueprint().model_dump(mode='json')
+        run = dict(run_id='r', user_id='u', skill_version_id='batch-v', inputs_json={'_table_review': {'kind': 'table'}},
+                   skill_version_snapshot_json={'output_schema': {'report_blueprint': blueprint}})
+        child_schema = {'result_contract': {}, 'batch_report': {'requirement': '旧要求'}}
+        with patch.object(reports, 'ensure_run_read_access'), \
+             patch.object(reports, '_frozen_child_versions', return_value={'user_table_review/v1': 'c'}), \
+             patch.object(reports, 'fetch_one', side_effect=[run, {'output_schema_json': child_schema}]):
             _, schema, _ = reports._parent(None, 'r', user_id='u', role='member')
-        self.assertEqual(reports.report_requirement(schema), '按科室统计')
+        self.assertEqual(schema['report_blueprint'], blueprint)
+        self.assertEqual(schema['_blueprint_template_version'], 'batch-v')
 
     def test_child_version_comes_from_run_even_when_draft_changed(self):
         with patch('app.core.database.fetch_one', return_value={'skill_version_snapshot_json': {'batch_child_versions': {'judge': 'old'}}}) as read:
@@ -142,17 +159,14 @@ class BatchReportOwnershipTests(unittest.TestCase):
             self.assertEqual(read.call_count, 1)
 
     def test_docx_always_retains_host_counts_and_limitations(self):
-        from docx import Document
-        doc = Document(); doc.add_paragraph('模型写的报告')
-        raw = BytesIO(); doc.save(raw)
-        rows = [dict(label='第一份', state='not_checked', display='没查成', reasons=['材料未准备好']),
-                dict(label='第二份', state='manual_required', display='待人工判断')]
-        result = Document(BytesIO(reports.append_host_accounting(raw.getvalue(), rows)))
-        text = '\n'.join(p.text for p in result.paragraphs)
-        self.assertIn('对象共 2 个', text)
-        self.assertIn('未完成 1 个', text)
-        self.assertIn('需人工 1 个', text)
-        self.assertIn('第一份：材料未准备好', text)
+        text = projected_word([
+            dict(state='not_checked', display='没查成', reasons=['材料未准备好']),
+            dict(state='manual_required', display='待人工判断'),
+        ])
+        self.assertIn('共 2 份', text)
+        self.assertIn('未完成 1 份', text)
+        self.assertIn('需人工核对 1 份', text)
+        self.assertIn('第 1 份\n未完成\n材料未准备好', text)
 
     def test_personal_member_author_and_admin_only(self):
         skill = dict(owner_user_id='u', visibility_scope='user', status='draft')

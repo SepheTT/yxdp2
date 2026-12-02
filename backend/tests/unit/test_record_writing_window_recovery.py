@@ -290,9 +290,8 @@ class RecordWritingWindowRecoveryTests(unittest.TestCase):
 
     def test_table_gap_batch_exports_and_conversation_use_same_saved_scope(self):
         from io import BytesIO
-        from docx import Document
         from openpyxl import load_workbook
-        from app.services.batch_report_service import append_host_accounting
+        from tests.unit.test_nl_batch_report import projected_word
         from app.services.chat_inline_artifact_service import build_skill_tool_result
         from app.services.skill_result_view_service import author_rows_xlsx, project_batch_row
         from app.services.skill_run_card_presentation import present_card
@@ -314,12 +313,9 @@ class RecordWritingWindowRecoveryTests(unittest.TestCase):
                 tool_result = build_skill_tool_result('试跑', dict(result, run_id='run'))
                 self.assertTrue(tool_result['output'].startswith(notice))
                 self.assertIn('此项尚未核实', tool_result['material_scope'])
-        word = BytesIO()
-        Document().save(word)
-        document = Document(BytesIO(append_host_accounting(word.getvalue(), rows)))
-        body = '\n'.join(p.text for p in document.paragraphs)
-        self.assertIn('共 2 份，1 份完成，1 份部分完成', body)
-        self.assertIn('甲：部分完成。' + notice, body)
+        body = projected_word(rows)
+        self.assertIn('共 2 份，完成 1 份，部分完成 1 份', body)
+        self.assertIn('甲\n部分完成\n' + notice, body)
         self.assertNotIn('未发现问题', body)
         sheet = load_workbook(BytesIO(author_rows_xlsx(result['author_result']['shape'], rows, reader=False))).active
         self.assertTrue(any(notice in str(cell.value) for cell in sheet[2]))

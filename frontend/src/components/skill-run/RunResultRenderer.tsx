@@ -1,5 +1,6 @@
 "use client";
 
+import { ReportBlueprintView } from "./ReportBlueprintView";
 import { LegacyRunResult } from "./LegacyRunResult";
 import { getSkillRunDetailTitle } from "@/lib/skill-run-display";
 import { RunFailureMessage, runFailurePresentation } from './RunFailureMessage';
@@ -135,9 +136,9 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
   const packetActive = detail.result_status_facts?.state === "processing" || detail.status === "running" || detail.status === "cancel_requested";
   const packetSummary = useMemo(() => {
     if (packetReport?.schema_version !== "check_items/v1" || !packetReport.completion || !Array.isArray(packetReport.items)) return undefined;
-    const report = {...packetReport, result_completion: packetCompletion};
+    const report = {...packetReport, packet_presentation: detail.packet_presentation, result_completion: packetCompletion};
     return reportSummary(report, buildPacketResultModel(report), packetActive, authorUnverified);
-  }, [packetReport, packetCompletion, authorUnverified, packetActive]);
+  }, [packetReport, packetCompletion, detail.packet_presentation, authorUnverified, packetActive]);
   const attentionAnchor = useId();
   const authorReferenceId = authorView && !decision && packetSummary?.authorReferenceReview ? attentionAnchor : undefined;
   const composite = !documentSections && !analysis.table_review_summary && !analysis.batch_check_summary && workflowReportParts(detail.workflow_trace).length > 0;
@@ -166,6 +167,7 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
         : runnerReport ? <CheckRunnerReport report={{...runnerReport,result_completion:detail.result_completion}}/>
         : patientReport ? <PatientRecordReport key={detail.run_id} technical={inlineTechnical}
           report={{...patientReport,result_completion:packetSummary ? packetCompletion : originalCompletion}}
+          packetPresentation={detail.packet_presentation}
           runId={detail.run_id} packetSummary={packetSummary} authorReferenceId={authorReferenceId} headerStatus={headerStatus}
           referenceReasonInAuthor={!!authorView && !decision} capacityReasonInAuthor={capacityReasonInAuthor}
           runFailureShown={failedLegacyRecord} /> : hostSealedReport ? null : hasOutput ? (
@@ -286,7 +288,7 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
       : <BatchCheckSummary {...batchProps} />;
     return failed ? <>{summary}{reminders}{failedDiagnostics}</> : summary;
   }
-  if (legacy && !patientReport && !runnerReport && !documentSections) {
+  if (legacy && !patientReport && !runnerReport && !documentSections && !detail.report_blueprint_view) {
     return <><RuntimeLimitNotice technical={detail.technical_access} value={publicLimits} />
       <LegacyRunResult {...legacyResultProps} />{answerNotice && <p className="text-sm text-muted-foreground">{answerNotice}</p>}
       {answerDiagnostics}{reminders}</>;
@@ -320,7 +322,13 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
         </div>
       ) : null}
 
-      {composite ? original : decision ? <DecisionResultView decision={decision} view={authorView} objectLabel={detail.object_display_name || "本次对象"} >{authorView?.editable ? <details><summary>人工修改结果</summary><AuthorResult runId={detail.run_id} view={authorView} warnings={warnings} technicalAccess={inlineTechnical} showExport={!headerExports} onChange={view => { setAuthorView({ runId: detail.run_id, view }); onAuthorViewChange?.(view); }} /></details> : null}</DecisionResultView> : authorView ? <>
+      {detail.report_blueprint_view ? <>
+        <ReportBlueprintView key={detail.run_id} view={detail.report_blueprint_view} runId={detail.run_id} />
+        <details className="rounded-[10px] border border-faint px-4 py-3">
+          <summary className="cursor-pointer text-sm">查看逐项检查与原文</summary>
+          <div className="mt-4 space-y-6">{original}</div>
+        </details>
+      </> : composite ? original : decision ? <DecisionResultView decision={decision} view={authorView} objectLabel={detail.object_display_name || "本次对象"} >{authorView?.editable ? <details><summary>人工修改结果</summary><AuthorResult runId={detail.run_id} view={authorView} warnings={warnings} technicalAccess={inlineTechnical} showExport={!headerExports} onChange={view => { setAuthorView({ runId: detail.run_id, view }); onAuthorViewChange?.(view); }} /></details> : null}</DecisionResultView> : authorView ? <>
         <AuthorResult key={detail.run_id} runId={detail.run_id} view={authorView} warnings={warnings} technicalAccess={inlineTechnical}
           packetSummary={packetSummary} attentionId={authorReferenceId} headerStatus={headerStatus} showExport={!headerExports}
           exportName={getSkillRunDetailTitle(detail)} onChange={view => { setAuthorView({ runId: detail.run_id, view }); onAuthorViewChange?.(view); }} />

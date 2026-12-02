@@ -13,7 +13,7 @@ class ProseRuleRefTests(unittest.TestCase):
     def test_cited_handles_keep_their_own_labels(self):
         labels = {'E0001': '病历原文第1条', 'E0172': '作者规则'}
         self.assertEqual(_display_prose('原文E0001；依据规则E0172。', labels), '原文病历原文第1条；依据规则作者规则。')
-        self.assertEqual(_display_prose('见E0029。', {}), '见其他材料。')
+        self.assertEqual(_display_prose('见E0029。', {}), '（出处待核对）。')
 
 
 if __name__ == '__main__':

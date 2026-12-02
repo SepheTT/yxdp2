@@ -258,7 +258,7 @@ class CheckingWorkspaceTests(unittest.TestCase):
                     with self.assertRaisesRegex(AuthoringFormError, 'workspace_requirements_unconfirmed'):
                         checking.bridge.compile_bridge(checkpoint, choice, caps, name=form.name)
 
-    def test_unbound_selection_survives_identification_until_author_discards_output_sample(self):
+    def test_unbound_selection_and_output_sample_remain_after_requirements_save(self):
         reference, example = str(uuid4()), str(uuid4())
         form = AuthoringFormInput(name='逐项核对', basis_file_ids=[reference],
             assets=[dict(file_id=example, role='output_sample')],
@@ -276,10 +276,10 @@ class CheckingWorkspaceTests(unittest.TestCase):
         with patch.object(light, 'method_sources', return_value={}):
             pending, _ = checking.perform_action(None, row, ws, 'save_requirements', dict(answers=[], file_ids=[reference]), **args)
             self.assertEqual(pending.assets, form.assets)
-            self.assertIn('结果示例', ws['adapter_draft']['errors']['C10'][-1]['message'])
+            self.assertNotIn('结果示例', str(ws['adapter_draft']['errors']))
             confirmed, _ = checking.perform_action(None, row, ws, 'save_requirements',
                 dict(answers=[], file_ids=[reference], discard_output_samples=True), **args)
-        self.assertEqual(confirmed.assets, [])
+        self.assertEqual(confirmed.assets, form.assets)
         self.assertEqual(confirmed.basis_file_ids, [reference])
 
     def test_confirmation_does_not_fill_unanswered_modes_or_result_terms(self):

@@ -82,7 +82,7 @@ class BatchRouteTests(unittest.TestCase):
                 with patch('app.services.authoring_form_describe_service.draft_form_from_text', return_value=suggestion):
                     actions._identify(None, row, ws, user_id='u', is_admin=True)
                 self.assertEqual(ws.get('adapter_key'), workflow.KEY)
-                self.assertEqual(ws.get('adapter_draft'), dict(kind=workflow.materials.TABLE, grouping='row', summary=summary))
+                self.assertEqual(ws.get('adapter_draft'), dict(kind=workflow.materials.TABLE, grouping='row'))
                 self.assertNotIn('identification', ws)
 
     def test_copying_a_chain_of_published_skills_reports_the_current_limit(self):

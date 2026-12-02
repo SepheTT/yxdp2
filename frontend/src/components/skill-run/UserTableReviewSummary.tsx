@@ -10,14 +10,17 @@ import type { BatchCompletionSummary } from './batchCompletionCopy';
 import { Button } from '@/components/ui/button';
 import { getTableReviewSummary, getTableReviewItem, downloadTableReview, downloadResultView, cancelSkillRun, rerunFailedTableGroups } from '@/lib/api';
 import { BatchResultTable } from '@/components/result-view/BatchResultTable';
+import { runStatusLabel } from '@/lib/run-result-status';
 import { MarkedText } from '@/components/result-view/MarkedText';
-import { CheckItemsReport, type CheckItemsReportValue } from './CheckItemsReport';
+import type { ReportBlueprintView as ReportView } from '@/lib/report-blueprint';
+import { ReportBlueprintView } from './ReportBlueprintView';
+import { CheckItemsReport, type CheckItemsReportValue, type PacketPresentation } from './CheckItemsReport';
 import { FindingEvidence } from './EvidenceFloorPanel';
 import { CheckRunnerReport, type CheckRunnerReportValue } from './CheckRunnerReport';
 import { CheckRunnerSummary, type CheckRunnerSummaryValue } from './CheckRunnerSummary';
 type Basis = { kind: 'record'; row: number; column_name: string; value: string; quote: string } | { kind?: 'kb'; source_ref: string; document_name: string; page_no: number; quote: string };
 type Finding = { verdict: string; reason: string; basis?: Basis[]; [key: string]: unknown };
-type Item = { item_review_report_hash?: string; retry_available?: boolean; retry_block_reason?: string | null; verdict?: string | null; item_index: number; group_key: string | null; row_indices: number[]; status: string; execution_status?: string; attempt?: number; error_code?: string; unchecked_checks?: {label: string; reason: string}[]; cell_refs?: Record<string,{file_id:string; file_hash:string; sheet:string; coordinate:string}>; result?: { display?: ResultDisplay; verdict?: string; findings: Finding[]; check_items_report?: CheckItemsReportValue; check_runner_report?: CheckRunnerReportValue }; child_run?: { run_id: string; skill_id: string; skill_version_id: string; source_refs?: unknown[] } | null; tool_calls?: unknown[]; deliveries?: unknown[] };
+type Item = { packet_presentation?: PacketPresentation; report_blueprint_view?: ReportView; item_review_report_hash?: string; retry_available?: boolean; retry_block_reason?: string | null; verdict?: string | null; item_index: number; group_key: string | null; row_indices: number[]; status: string; execution_status?: string; attempt?: number; error_code?: string; unchecked_checks?: {label: string; reason: string}[]; cell_refs?: Record<string,{file_id:string; file_hash:string; sheet:string; coordinate:string}>; result?: { display?: ResultDisplay; verdict?: string; findings: Finding[]; check_items_report?: CheckItemsReportValue; check_runner_report?: CheckRunnerReportValue }; child_run?: { run_id: string; skill_id: string; skill_version_id: string; source_refs?: unknown[] } | null; tool_calls?: unknown[]; deliveries?: unknown[] };
 type Summary = { can_continue?: boolean; completion_counts?: import("@/lib/check-result-completion").CheckCompletionCounts; owner_user_id?: string; completion?: {notice:string}; check_runner_summary?: CheckRunnerSummaryValue; status: string; counts: Record<string, number>; items: Item[];
   ledger_counts?: Record<string, number>; ledger_labels?: ResultDisplay['labels']; coverage_notice?: string };
 export function tableReviewDownloadName(date = new Date()) {
@@ -114,10 +117,10 @@ export function UserTableReviewSummary({ runId, runStatus, embedded = false, tec
     {summary?.coverage_notice && <p role="status">{summary.coverage_notice}</p>}
     {summary?.ledger_counts && <div className="space-y-1 text-sm">
       <p>共 {summary.counts.total} 组，原表 {summary.ledger_counts.physical_rows || 0} 行。</p>
-      <p>{summary.ledger_labels?.issue || '有问题'} {summary.ledger_counts.issue || 0} 组 ·
-        {summary.ledger_labels?.manual_required || '需人工'} {summary.ledger_counts.manual || 0} 组 ·
-        {summary.ledger_labels?.not_checked || '未完成'} {summary.ledger_counts.unfinished || 0} 组 ·
-        {summary.ledger_labels?.no_concern || '未见问题'} {summary.ledger_counts.clear || 0} 组</p>
+      <p>{summary.ledger_labels?.issue || runStatusLabel('issue')} {summary.ledger_counts.issue || 0} 组 ·
+        {summary.ledger_labels?.manual_required || runStatusLabel('manual')} {summary.ledger_counts.manual || 0} 组 ·
+        {summary.ledger_labels?.not_checked || runStatusLabel('unfinished')} {summary.ledger_counts.unfinished || 0} 组 ·
+        {summary.ledger_labels?.no_concern || runStatusLabel('clear')} {summary.ledger_counts.clear || 0} 组</p>
       <p>应查 {summary.ledger_counts.expected_checks || 0} 项 · 自动判定 {summary.ledger_counts.automatic_checks || 0} 项 ·
         归属待核对 {summary.ledger_counts.scope_unconfirmed || 0} 组</p>
     </div>}
@@ -158,8 +161,9 @@ function TableObjectReport({ runId, item, technicalAccess }: { runId: string; it
   return <div className="space-y-3">
     {!checkItems && <p className="text-sm text-muted-foreground">原表第 {item.row_indices.join('、')} 行</p>}
     {failed ? <p role="alert">读取该对象结果失败，请关闭后重试。</p> : !i ? <p role="status">正在读取…</p> : <>
+      {i.report_blueprint_view && <ReportBlueprintView view={i.report_blueprint_view} runId={runId} itemIndex={item.item_index} />}
       <ItemReviewProvider runId={runId} itemIndex={item.item_index} reportHash={i.item_review_report_hash} hidePendingCount={checkItems}>
-      {i.result?.check_runner_report?.schema_version === 'check_runner/v1' ? <CheckRunnerReport report={i.result.check_runner_report} frozenRefs={i.cell_refs}/> : i.result?.check_items_report ? <CheckItemsReport report={i.result.check_items_report} inProgress={processing}
+      {i.result?.check_runner_report?.schema_version === 'check_runner/v1' ? <CheckRunnerReport report={i.result.check_runner_report} frozenRefs={i.cell_refs}/> : itemReport ? <CheckItemsReport report={{...itemReport, packet_presentation: i.packet_presentation}} inProgress={processing}
         tableSource={{runId, itemIndex: i.item_index}} technicalAccess={technicalAccess} /> : i.result && <GenericCheckFindings findings={i.result.findings} display={i.result.display} />}
       </ItemReviewProvider>
       {!!i.unchecked_checks?.length && <section aria-label="未完成的检查" className="space-y-1">

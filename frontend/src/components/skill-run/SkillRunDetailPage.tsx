@@ -10,7 +10,7 @@ import { pairProcessCalls, runDuration } from "./runProcess";
 import {serviceInterrupted} from "@/lib/run-interruption";
 import { RunControls } from "./RunControls";
 import { batchProcessProgress, type BatchCompletionSummary } from './batchCompletionCopy';
-import { additionalCheckNote, getRunResultStatus } from "@/lib/run-result-status";
+import { additionalCheckNote, getRunResultStatus, getRunResultStatusKey } from "@/lib/run-result-status";
 import { getSkillRunDetailTitle } from "@/lib/skill-run-display";
 import { formatVersionDisplay } from "@/lib/version-label";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -168,10 +168,11 @@ function SkillRunDetailContent({ runId }: SkillRunDetailPageProps): JSX.Element 
   const documentSections = (detail.analysis_result?.output_object as { kind?: string } | undefined)?.kind === "document_sections/v1";
   const resultFacts = detail.result_status_facts;
   const resultStatus = getRunResultStatus(detail);
-  const active = resultStatus?.label === "进行中";
-  const additionalNote = resultStatus?.label === "有问题"
+  const statusKey = getRunResultStatusKey(detail);
+  const active = statusKey === "running";
+  const additionalNote = statusKey === "issue"
     ? additionalCheckNote(resultFacts?.state === "incomplete",
-        resultFacts?.needs_manual === true || resultFacts?.state === "coverage_unknown")
+        resultFacts?.needs_manual === true || resultFacts?.state === "coverage_unknown", resultFacts?.labels)
     : "";
   const statusNote = (!batchKind && resultStatus?.detailNote) || (additionalNote && `${additionalNote}。`)
     || (detail.status === "cancelled" ? "已取消" : undefined);

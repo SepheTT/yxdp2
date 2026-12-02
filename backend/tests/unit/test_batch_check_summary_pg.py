@@ -4,7 +4,7 @@ import json
 import copy
 import unittest
 from io import BytesIO
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 from fastapi import HTTPException
 from openpyxl import load_workbook
@@ -201,19 +201,18 @@ class BatchSummaryPG(unittest.TestCase):
             self.assertEqual(live['version_revision'], item['identity']['version_revision'])
             self.assertTrue(batch.item_record_readable(conn, rows[1], actor, self.owner))
         with self.client() as client, patch('app.services.skill_run_router_service._ensure_general_engine_enabled'):
-            for path in ('', '/batch-check', '/result-view/items', '/result-view/export', '/batch-check/export'):
+            for path in ('', '/batch-check', '/result-view/items'):
                 response = client.get(base + path)
                 self.assertEqual(response.status_code, 200, (path, response.text[:500]))
-                exported = path.endswith('/export')
-                if exported:
-                    book = load_workbook(BytesIO(response.content))
-                    rendered = str([list(sheet.values) for sheet in book])
-                else:
-                    rendered = response.text
+                rendered = response.text
                 self.assertIn(labels[0], rendered, path)
                 self.assertNotIn(labels[1], rendered, path)
                 self.assertNotIn(rows[1]['child_run_id'], rendered, path)
                 self.assertIn('病历不可查看', rendered, path)
+            for path in ('/result-view/export', '/batch-check/export'):
+                response = client.get(base + path)
+                self.assertEqual(response.status_code, 403, path)
+                self.assertNotIn(labels[1], response.text)
 
     def test_saved_record_excel_requires_original_atomic_reuse_receipt(self):
         from app.services.skill_reference_scope_service import digest
@@ -445,10 +444,10 @@ class BatchSummaryPG(unittest.TestCase):
             self.assertIsNone(check_object_read_access(conn, table_name='general_runs', id_column='run_id',
                 id_value=self.parent, user_id=self.owner, role='member', owner_column='user_id'))
         with self.client() as client, patch('app.services.skill_run_router_service._ensure_general_engine_enabled'):
-            for path in [f'/skill-runs/{self.parent}', f'/skill-runs/{self.parent}/batch-check',
-                         f'/skill-runs/{self.parent}/batch-check/export']:
+            for path in [f'/skill-runs/{self.parent}', f'/skill-runs/{self.parent}/batch-check']:
                 response = client.get('/api/v1' + path)
                 self.assertEqual(response.status_code, 200, path)
+            self.assertEqual(client.get(f'/api/v1/skill-runs/{self.parent}/batch-check/export').status_code, 403)
             body = client.get(f'/api/v1/skill-runs/{self.parent}/batch-check').json()['data']
             self.assertEqual(body['items'][1]['error_code'], 'workflow_batch_record_unavailable')
             self.assertEqual(sum('blocked detail' in json.dumps(i) for i in body['items']), 2)
@@ -550,6 +549,49 @@ class BatchSummaryPG(unittest.TestCase):
             # A snapshot taken while the record was readable may hold its content.
             with self.assertRaisesRegex(ValueError, 'ARTIFACT_ACCESS_DENIED'):
                 resolve_accessible_artifact_path(conn, run_id=self.parent, artifact_path=path, user_id=self.owner, role='member')
+
+    def test_authorized_blueprint_package_and_analysis_are_revoked_as_a_pair(self):
+        from datetime import datetime, timezone
+        from app.api.v1 import chat
+        from app.schemas.report_blueprint import Prose, default_blueprint
+        from app.services import batch_report_service as reports, general_task_service as tasks
+        from tests.unit.test_report_blueprint import unzip
+
+        rows = self.save_reports(2)
+        blueprint = default_blueprint()
+        blueprint.batch.parts.append(Prose(kind='prose', id='analysis', title='分析', requirement='说明后续做法。'))
+        with self.connection() as conn:
+            conn.execute("""UPDATE general_runs SET status='success',ended_at=%s,
+                skill_version_snapshot_json=jsonb_set(COALESCE(skill_version_snapshot_json,'{}')::jsonb,
+                    '{output_schema}',%s::jsonb)::text WHERE run_id=%s""",
+                (datetime.now(timezone.utc).isoformat(), json.dumps({'report_blueprint': blueprint.model_dump(mode='json')}),
+                 self.parent))
+        base = f'/api/v1/skill-runs/{self.parent}/batch-report'
+        response = dict(content=json.dumps({'sentences': [{'text': '建议复核原始资料。', 'group': ''}]}))
+        with self.client() as client, patch.object(reports, 'get_conn', self.connection), \
+                patch.object(chat, 'get_conn', self.connection), patch.object(reports, 'enqueue_report', AsyncMock()), \
+                patch.object(tasks, '_call_llm_with_tools', return_value=response) as model:
+            client.app.include_router(chat.router, prefix='/api/v1')
+            paths = []
+            for _ in range(2):
+                self.assertEqual(client.post(base).status_code, 200)
+                reports.run_report(self.parent)
+                result = client.get(base).json()['data']
+                self.assertEqual(result['status'], 'done', result)
+                paths = [f'/api/v1/chat/artifacts/{self.parent}/' + result[key] for key in ('docx_path', 'xlsx_path')]
+                word, workbook = [client.get(path) for path in paths]
+                self.assertEqual((word.status_code, workbook.status_code), (200, 200))
+                self.assertIn('建议复核原始资料'.encode(), unzip(word.content)['word/document.xml'])
+                self.assertIn('完整检查明细', load_workbook(BytesIO(workbook.content)).sheetnames)
+            self.assertEqual(model.call_count, 2)
+            with self.client(self.other) as reader:
+                self.assertEqual(reader.post(base).status_code, 403)
+            with self.connection() as conn:
+                conn.execute('UPDATE encounters SET uploaded_by=%s WHERE encounter_id=%s', (self.other, rows[1]['encounter_id']))
+            for path in [base, *paths]:
+                self.assertEqual(client.get(path).status_code, 403)
+            self.assertEqual(client.post(base).status_code, 403)
+            self.assertEqual(model.call_count, 2)
 
     def test_parent_never_uses_shared_general_acl(self):
         self.save_reports()

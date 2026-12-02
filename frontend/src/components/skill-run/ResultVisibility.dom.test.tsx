@@ -4,7 +4,8 @@ import React from 'react';
 import {JSDOM} from 'jsdom';
 import {readdirSync, readFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {DEFAULT_RESULT_DISPLAY, resultVisibility} from '@/lib/result-visibility';
+import {DEFAULT_RESULT_DISPLAY, resultVisibility, type ResultStatus} from '@/lib/result-visibility';
+import {defaultCheckStatusLabel} from '@/lib/run-result-status';
 const dom = new JSDOM('<html><body></body></html>',{url:'http://localhost/',pretendToBeVisual:true});
 for (const key of ['window','document','navigator','HTMLElement','Element','Node','MutationObserver'] as const) Object.defineProperty(globalThis,key,{value:dom.window[key],configurable:true});
 Object.assign(globalThis,{React,IS_REACT_ACT_ENVIRONMENT:true,getComputedStyle:dom.window.getComputedStyle.bind(dom.window)});
@@ -56,10 +57,11 @@ test('items shows normal and excluded cells without listing their reasons, regar
   if (all) saved.display={...saved.display,labels:{no_concern:'作者确认的正常用词'}};
   const view=render(<CheckItemsReport report={saved}/>);
   const table=view.getByRole('table',{name:'本次检查的对象'});
-  assert.match(table.textContent,/项目_no_concern.*未见问题/);
-  assert.match(table.textContent,/项目_not_applicable.*不涉及/);
+  const clear = all ? '作者确认的正常用词' : '未见问题';
+  assert.match(table.textContent,new RegExp(`项目_no_concern.*${clear}`));
+  assert.match(table.textContent,/项目_not_applicable.*不适用/);
   assert.equal(view.queryByText(/原因_no_concern/),null);
-  fireEvent.click(view.getByRole('button',{name:/项目_no_concern.*未见问题/}));
+  fireEvent.click(view.getByRole('button',{name:new RegExp(`项目_no_concern.*${clear}`)}));
   const detail=view.getByRole('complementary',{name:'原文'});
   assert.match(detail.textContent,/原因_no_concern/);
   if (all) assert.match(detail.textContent,/作者确认的正常用词/);
@@ -117,4 +119,7 @@ test('backend and frontend default policy cannot drift',()=>{
   const statuses=[...definition.matchAll(/'([^']+)'/g)].map(m=>m[1]);
   assert.deepEqual(statuses,values,name);
  }
+ const words = Object.fromEntries([...source.match(/STATUS_LABELS = dict\(([^)]+)\)/)![1].matchAll(/(\w+)='([^']+)'/g)]
+   .map(([,key,word]) => [key,word]));
+ assert.deepEqual(Object.fromEntries(statuses.map(status => [status, defaultCheckStatusLabel(status as ResultStatus)])),words);
 });

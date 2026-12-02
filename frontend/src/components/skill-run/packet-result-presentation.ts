@@ -1,7 +1,16 @@
-import type {CheckItem, CheckItemsReportValue} from './CheckItemsReport';
+import type {CheckItem, CheckItemsReportValue, PacketReaderReport} from './CheckItemsReport';
+import {defaultCheckStatusLabel, isPlatformResultState} from '@/lib/run-result-status';
 
 export type PacketCategory = 'no_concern' | 'issue' | 'manual_required' | 'not_checked' | 'not_applicable';
-export const packetLabels: Record<PacketCategory, string> = {no_concern:'未见问题',issue:'有问题',manual_required:'需人工',not_checked:'未完成',not_applicable:'不涉及'};
+export const packetCategories = ['no_concern', 'issue', 'manual_required', 'not_checked', 'not_applicable'];
+export function packetLabel(report: PacketReaderReport, category: CheckItem['conclusion_code']) {
+  const explicit = report.packet_presentation?.labels[category] || report.display?.labels?.[category];
+  if (explicit) return explicit;
+  const aliases = report.coverage_snapshot?.packet_v2?.answer_contract?.label_aliases || {};
+  const words = Object.keys(aliases).filter(word => aliases[word] === category);
+  if (words.length === 1 && !isPlatformResultState(words[0]) && words[0] !== '待人工') return words[0];
+  return defaultCheckStatusLabel(category);
+}
 /** The saved adoption and execution receipt owns completion; an outer HTTP/run status never does. */
 export function packetCategory(item: CheckItem): PacketCategory {
   if (item.adoption_status !== 'adopted' || !['completed','host_completed'].includes(item.execution_status || '')) return 'not_checked';
@@ -9,16 +18,6 @@ export function packetCategory(item: CheckItem): PacketCategory {
   const label=item.normalized_label;
   if (label === 'not_applicable' || label === 'out_of_scope') return 'not_applicable';
   return label === 'no_concern' || label === 'issue' || label === 'manual_required' ? label : 'not_checked';
-}
-export function packetAuthorWord(item: CheckItem, report: CheckItemsReportValue) {
-  const category=packetCategory(item), aliases=report.coverage_snapshot?.packet_v2?.answer_contract?.label_aliases || {};
-  const raw=item.raw_answer?.label;
-  if (raw && aliases[raw] === category) return {word:raw,corresponding:[]};
-  const words=Object.entries(aliases).filter(([,code])=>code===category).map(([word])=>word);
-  if (words.length === 1 && !(category === 'manual_required' && words[0] === '待人工')) {
-    return {word:words[0],corresponding:[]};
-  }
-  return {word:packetLabels[category],corresponding:words};
 }
 /** The saved basis_mode is derived from adopted citation roles; a cited author rule or bound reference is not "general". Saved results without the field keep the old rule. */
 export function usesGeneralPolicy(item: CheckItem) {

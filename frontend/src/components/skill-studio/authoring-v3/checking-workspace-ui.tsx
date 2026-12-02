@@ -4,18 +4,19 @@ import EnhancedFilePicker from "@/components/skill-editor/EnhancedFilePicker";
 import { PacketCheckItemsReport } from "@/components/skill-run/PacketCheckItemsReport";
 import { buildPacketResultModel } from "@/components/skill-run/packet-result-model";
 import { ItemDetail } from "@/components/skill-run/packet-result/ItemDetail";
-import type { CheckItemsReportValue } from "@/components/skill-run/CheckItemsReport";
+import type { CheckItemsReportValue, PacketReaderReport } from "@/components/skill-run/CheckItemsReport";
 import {
   ApiRequestError, getSavedVersionPreview, type AuthoringBridge, type AuthoringWorkspace, type BridgeConfirmation,
   type BridgeManualMaterialItem, type BridgeManualTargetScope, type BridgePreview, type SavedVersionPreviewDetail,
   type WorkspaceTarget,
 } from "@/lib/api";
-import { lightSignature, type CoreAnswer, type MethodReference, type ReferencePackage } from "@/lib/authoring-light";
+import { blankBasis, lightSignature, type CoreAnswer, type MethodReference, type ReferencePackage } from "@/lib/authoring-light";
 import { BridgeGeneratePanel } from "./BridgeGeneratePanel";
 import { bridgeError, bridgeMissing, bridgeRetainScopeReceipts, focusBridgeSection } from "./bridge-model";
 import { LightCoreEditor } from "./LightCoreEditor";
 import { WorkspaceRecordPicker } from "./WorkspaceRecordPicker";
 import type { WorkspaceComparisonProps } from "./WorkspaceComparison";
+import type { JudgmentBinding, JudgmentDraft } from "./report-blueprint-ui";
 import type { WorkspaceConfigurationProps, WorkspaceUi } from "./workspace-ui";
 import { CalculationConfiguration, calculationQuoteLabels, type CalculationOptions, type CalculationQuote } from "./checking-calculation-ui";
 import { lightAuthoringStyles } from "./light-authoring-styles";
@@ -79,12 +80,12 @@ function materialError(reason: unknown) {
   return bridgeError(reason, undefined, reason.message);
 }
 
-function Configuration({ draft, disabled, setShape, action }: WorkspaceConfigurationProps) {
+function Configuration({ draft, disabled, setShape, action, renderReport }: WorkspaceConfigurationProps) {
   const saved = view(draft.workspace);
   const [groups, setGroups] = useState(saved?.groups || []);
   const [independent, setIndependent] = useState(saved?.independent === true);
   const [display, setDisplay] = useState(saved?.display_accepted === true);
-  const [discardOutputSamples, setDiscardOutputSamples] = useState(false);
+  const [judgment, setJudgment] = useState<JudgmentBinding & { previousColumns: number }>();
   const [references, setReferences] = useState<MethodReference[]>(saved?.references || []);
   const [fileIds, setFileIds] = useState(saved?.file_ids || []);
   const [pickFiles, setPickFiles] = useState(false);
@@ -109,6 +110,12 @@ function Configuration({ draft, disabled, setShape, action }: WorkspaceConfigura
     setCalculationQuotes(saved?.calculation_quotes || {});
   }, [saved?.groups, saved?.references, saved?.file_ids, saved?.independent, saved?.display_accepted, saved?.calculation_quotes]);
 
+  useEffect(() => {
+    if (!judgment || !draft.workspace?.report_blueprint) return;
+    const part = draft.workspace.report_blueprint[judgment.outline].parts.find(item => item.id === judgment.part_id);
+    if (part?.kind === "ledger" && part.judgment_columns.length > judgment.previousColumns) setJudgment(undefined);
+  }, [draft.workspace?.report_blueprint, judgment]);
+
   const description = saved?.material_options;
   useEffect(() => {
     if (!description) { setChoice(undefined); setOptions(undefined); return; }
@@ -123,6 +130,7 @@ function Configuration({ draft, disabled, setShape, action }: WorkspaceConfigura
   const questions = groups.flatMap(group => group.questions);
   const scopeFields = questions.filter(q => q.confirmed).map(q => q.answer.key);
   const aspects = questions.find(q => q.answer.key === "C1")?.answer;
+  const standards = questions.find(q => q.answer.key === "C3")?.answer;
   const labels = questions.find(q => q.answer.key === "C10")?.answer;
   const records = questions.find(q => q.answer.key === "C4")?.answer;
   const packageWarnings = options?.sources.find(source => source.id === choice?.target.source_id)?.reference_package_warnings;
@@ -169,6 +177,17 @@ function Configuration({ draft, disabled, setShape, action }: WorkspaceConfigura
     }
   }
 
+  function addJudgment(outline: JudgmentBinding["outline"], part_id: string, { title, rule }: JudgmentDraft) {
+    if (aspects?.key !== "C1" || standards?.key !== "C3") return;
+    const editor_id = crypto.randomUUID();
+    const part = draft.workspace?.report_blueprint?.[outline].parts.find(item => item.id === part_id);
+    setJudgment({ outline, part_id, editor_id, previousColumns: part?.kind === "ledger" ? part.judgment_columns.length : 0 });
+    changeQuestion({ ...aspects, aspects: [...aspects.aspects, { id: editor_id, label: title }] }, false);
+    changeQuestion({ ...standards, standards: [...standards.standards, { ...blankBasis(editor_id), mode: "own", method: rule }] }, false);
+    goToQuestion("C3");
+    requestAnimationFrame(() => document.getElementById("basis-method-" + editor_id)?.focus());
+  }
+
   async function save() {
     const aspectIds = aspects?.key === "C1" ? aspects.aspects.map(item => item.id) : [];
     await request("save_requirements", {
@@ -179,9 +198,11 @@ function Configuration({ draft, disabled, setShape, action }: WorkspaceConfigura
       file_ids: fileIds, independent: calculate ? false : independent, display_accepted: display,
       ...(calculate ? {calculation_quotes: Object.fromEntries(Object.entries(calculationQuotes).filter(([, quote]) => quote.trim()))} : {}),
       retain_aspect_ids: retained.filter(id => aspectIds.includes(id)),
-      discard_output_samples: discardOutputSamples,
+      ...(judgment && aspectIds.includes(judgment.editor_id) && { report_judgment: {
+        outline: judgment.outline, part_id: judgment.part_id, editor_id: judgment.editor_id,
+      } }),
     });
-    setDiscardOutputSamples(false);
+
     setRequirementsChanged(false);
     setShape(undefined);
   }
@@ -190,10 +211,8 @@ function Configuration({ draft, disabled, setShape, action }: WorkspaceConfigura
     <style>{lightAuthoringStyles}{bridgeStyles}</style>
     {saved.revision_text && <details><summary>修订后的工作说明</summary><p className="whitespace-pre-wrap">{saved.revision_text}</p></details>}
     <fieldset disabled={disabled} className="bl-stack">
-      {!!saved.output_sample_count && <label className="block text-sm">
-        <input type="checkbox" checked={discardOutputSamples} onChange={event => setDiscardOutputSamples(event.target.checked)} />
-        {" "}逐项检查无法使用已选的 {saved.output_sample_count} 份结果示例。确认从本草稿移除示例，继续核对要求。
-      </label>}
+      {!!saved.output_sample_count && <p className="text-sm">已保留 {saved.output_sample_count} 份结果示例。</p>}
+      {judgment && <p role="status">请核对新增检查项和判断标准，再保存核对要求。</p>}
       {groups.map((group, index) => <details key={group.title} className="bl-card p-4" open={index === 0 || undefined}>
         <summary className="cursor-pointer font-semibold">{group.title}</summary>
         {group.questions.map(q => <section key={q.answer.key} id={`workspace-question-${q.answer.key}`} className="mt-4 space-y-2">
@@ -235,7 +254,7 @@ function Configuration({ draft, disabled, setShape, action }: WorkspaceConfigura
         </div>}
         {index === 3 && <label className="mt-4 block text-sm">
           <input type="checkbox" checked={display} onChange={event => { setDisplay(event.target.checked); setShape({ pending_confirmation: true }); }} />
-          {" "}逐条列出问题、需人工和没查成的项目，正常项目只计数
+          {" "}逐条列出需要查看的项目，通过的项目只计数
         </label>}
       </details>)}
       <details className="bl-card space-y-3 p-4" open={saved.needs_calculation_confirmation || calculate || undefined}>
@@ -277,6 +296,7 @@ function Configuration({ draft, disabled, setShape, action }: WorkspaceConfigura
       }} />}
     {saved.material_notice && <p role="status">{saved.material_notice}</p>}
     {error && (!options || !choice || error.action === "save_requirements") && <p role="alert" className="text-danger-fg">{error.message}</p>}
+    {renderReport?.({ addCheck: !judgment && aspects?.key === "C1" && standards?.key === "C3" ? addJudgment : undefined })}
     {saved.calculation && <CalculationConfiguration options={saved.calculation}
       aspects={aspects?.key === 'C1' ? aspects.aspects : []}
       labels={labels?.key === 'C10' ? labels.labels : []} disabled={disabled}
@@ -347,10 +367,10 @@ function Configuration({ draft, disabled, setShape, action }: WorkspaceConfigura
   </div>;
 }
 
-function packet(preview: SavedVersionPreviewDetail): CheckItemsReportValue | undefined {
+function packet(preview: SavedVersionPreviewDetail): PacketReaderReport | undefined {
   const result = preview.workspace_result;
   if (result && "schema_version" in result && result.schema_version === "check_items/v1") {
-    return { ...result as CheckItemsReportValue, result_completion: preview.result_completion };
+    return { ...result, packet_presentation: preview.packet_presentation, result_completion: preview.result_completion };
   }
 }
 

@@ -938,8 +938,8 @@ def summary(conn,run_id,*,user_id,projection=False):
             projection['coverage_notice'] = '这批结果的统计凭证暂时无法核对。'
         else:
             projection['ledger_counts'] = dict(facts.counts)
-            if facts.labels:
-                projection['ledger_labels'] = facts.labels
+            from app.services.result_display import status_labels
+            projection['ledger_labels'] = status_labels(facts.labels)
             for item, flags in zip(items, facts.object_flags or ()):
                 item['coverage_flags'] = flags
     from app.services.runtime_limit_visibility import safe_table_projection as table_projection

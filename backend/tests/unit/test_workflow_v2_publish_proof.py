@@ -159,7 +159,7 @@ class TestTableBatchFollowProof(unittest.TestCase):
     def source(self, *, published=True, single_published=True, single_version_id='single-new'):
         from app.services.general_workflow_v2_service import table_batch_follow_publish_source
         with patch(f'{_SERVICE}.fetch_one', side_effect=[self.published if published else None,
-                {}, dict(is_published=single_published)]):
+                {}, dict(is_published=single_published), {}]):
             return table_batch_follow_publish_source(MagicMock(), skill_id='batch', version_id='batch-new',
                 workflow_definition=self.new, single_version_id=single_version_id)
 
@@ -167,7 +167,7 @@ class TestTableBatchFollowProof(unittest.TestCase):
         from app.services.general_workflow_v2_service import assert_workflow_v2_publish_proof
         expected = dict(single_version_id='single-new', replaced_batch_version_id='batch-old')
         self.assertEqual(self.source(), expected)
-        with patch(f'{_SERVICE}.fetch_one', side_effect=[self.published, {}, dict(is_published=True)]), \
+        with patch(f'{_SERVICE}.fetch_one', side_effect=[self.published, {}, dict(is_published=True), {}]), \
              patch(f'{_SERVICE}.execute') as save, \
              patch(f'{_SERVICE}.match_workflow_v2_proof_runs') as runs:
             source = assert_workflow_v2_publish_proof(MagicMock(), skill_id='batch', version_id='batch-new',
@@ -184,10 +184,12 @@ class TestTableBatchFollowProof(unittest.TestCase):
         self.assertIsNone(self.source(single_version_id='another-single'))
 
     def test_frozen_table_policy_must_follow_both_exact_children(self):
+        from app.schemas.report_blueprint import default_blueprint
         from app.services.general_workflow_v2_service import table_batch_follow_publish_source
 
         spec = dict(table_input_policy=dict(grouping='group', group_key_field='编号', group_continuation='previous'),
-                    batch_report=dict(requirement='问题与处理建议'), result_contract=dict(display=dict(labels={'issue': '需处理'})))
+                    report_blueprint=default_blueprint().model_dump(mode='json'),
+                    result_contract=dict(display=dict(labels={'issue': '需处理'})))
         args = dict(skill_id='batch', version_id='batch-new', workflow_definition=self.new, single_version_id='single-new')
         mutations = (None, ('group_continuation', 'unconfirmed'), ('group_key_field', '订单号'), ('calculation_mapping', True))
         for change in mutations:
@@ -199,6 +201,52 @@ class TestTableBatchFollowProof(unittest.TestCase):
                         {**self.published, 'output_schema_json': spec}, {'output_schema_json': next_spec},
                         {'is_published': True, 'output_schema_json': next_spec}, {'output_schema_json': spec}]):
                     self.assertEqual(bool(table_batch_follow_publish_source(MagicMock(), **args)), change is None)
+
+    def test_changed_batch_outline_requires_trial_even_without_table_policy(self):
+        from app.schemas.report_blueprint import default_blueprint
+        from app.services.general_workflow_v2_service import table_batch_follow_publish_source
+
+        blueprint = default_blueprint().model_dump(mode='json')
+        blueprint['batch']['parts'] = [dict(kind='text', id='intro', title='说明', text='新的汇总正文')]
+        outlined = {'output_schema_json': {'report_blueprint': blueprint}}
+        for shell, single in ((outlined, {}), ({}, outlined)):
+            with self.subTest(from_shell=bool(shell)), patch(f'{_SERVICE}.fetch_one', side_effect=[
+                    self.published, shell, {'is_published': True, **single}, {}]):
+                self.assertIsNone(table_batch_follow_publish_source(MagicMock(), skill_id='batch',
+                    version_id='batch-new', workflow_definition=self.new, single_version_id='single-new'))
+
+    def test_inherited_outline_rejected_for_follow_also_needs_manual_publish_confirmation(self):
+        from app.schemas.report_blueprint import default_blueprint
+        from app.services.general_workflow_v2_service import assert_workflow_v2_publish_proof
+
+        blueprint = default_blueprint().model_dump(mode='json')
+        blueprint['batch']['parts'] = [dict(kind='text', id='intro', title='说明', text='新的批量汇总')]
+        self.new['frozen_dependencies']['skills'] = {
+            'judge': dict(skill_id='single', skill_version_id='single-new')}
+        child = dict(is_published=True, output_schema_json=dict(report_blueprint=blueprint))
+        run = _run_row(_proof(self.new))
+
+        def one(conn, sql, params):
+            if 'is_published=1' in sql:
+                return self.published
+            if 'FROM users' in sql:
+                return dict(role='member')
+            return child if 'single-new' in params else {}
+
+        args = dict(skill_id='batch', version_id='batch-new', workflow_definition=self.new, owner_user_id='owner')
+        with patch(f'{_SERVICE}.fetch_one', side_effect=one), \
+             patch(f'{_SERVICE}.fetch_all', return_value=[run]), \
+             patch(f'{_SERVICE}.resolve_workflow_v2_model', return_value=(None, {'used': False})), \
+             patch(f'{_SERVICE}.executed_workflow_skill_nodes', return_value={}), \
+             patch('app.services.managed_external_operation_executor.executed_workflow_write_nodes', return_value={}), \
+             patch('app.services.batch_report_service.report_matches', return_value=False) as reviewed:
+            with self.assertRaisesRegex(ValueError, 'workflow_v2_proof_required'):
+                assert_workflow_v2_publish_proof(MagicMock(), **args, table_batch_follow_single_version_id='single-new')
+            with self.assertRaisesRegex(ValueError, 'workflow_v2_proof_required'):
+                assert_workflow_v2_publish_proof(MagicMock(), **args)
+            reviewed.assert_called_once()
+            reviewed.return_value = True
+            assert_workflow_v2_publish_proof(MagicMock(), **args)
 
     def test_other_execution_changes_cannot_follow(self):
         original = deepcopy(self.new)

@@ -162,6 +162,10 @@ def check_object_read_access(
         bound, error = _bound_run_access(conn, row, user_id=user_id, projection=projection)
         if error:
             return error
+        if row.get('parent_run_id'):
+            from app.services.table_review_service import bound_item_read_error
+            if error := bound_item_read_error(conn, row, user_id=user_id, role=role, projection=projection):
+                return error
         if studio:
             return _studio_material_error(conn, row, user_id=user_id, role=role)
         if bound:

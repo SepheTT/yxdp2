@@ -614,6 +614,10 @@ RUN_LIST_COMPLETION_STATE_SQL = """(CASE WHEN gr.status='success' AND EXISTS (
 RUN_CONCLUSION_SQL = '''CASE
   WHEN EXISTS (SELECT 1 FROM workflow_v2_iteration_items bi WHERE bi.parent_run_id=gr.run_id
                AND bi.profile IN ('user_table_review/v1','encounter_batch_v1')) THEN '批量结果'
+  WHEN CASE WHEN left(gr.author_result_json, 1) = '{' THEN
+         gr.author_result_json::json->>'schema_version' = 'report_blueprint/v1' END
+    THEN CASE WHEN gr.output_object_json LIKE '%%"overall_verdict"%%'
+         THEN NULLIF(gr.output_object_json::json->>'overall_verdict', '') END
   WHEN gr.author_result_json IS NOT NULL THEN COALESCE(
     (SELECT e.after_json::json#>>'{}' FROM result_edits e
       WHERE e.run_id=gr.run_id AND e.path='conclusion' ORDER BY e.revision DESC LIMIT 1),
@@ -1311,6 +1315,8 @@ def get_skill_run_detail(
     role: str,
     department: str | None,
     is_department_head: bool,
+    report_outline=None,
+    report_prose=None,
 ) -> dict[str, Any]:
     base_row = fetch_one(
         conn,
@@ -1461,7 +1467,7 @@ def get_skill_run_detail(
     from app.services.saved_run_status import read_authorized_run_detail_status
     normalized['result_status_facts'] = read_authorized_run_detail_status(
         conn, run_id, user_id=user_id, role=role, inputs=detail.get('inputs') or {}, report=report, completion=c)
-    from app.services.skill_result_view_service import result_reader_view
+    from app.services.skill_result_view_service import packet_presentation, result_reader_view
     normalized['technical_access'] = role == 'admin'
     if role != 'admin':
         analysis = normalized['analysis_result']
@@ -1482,8 +1488,16 @@ def get_skill_run_detail(
         from app.services.run_model_usage import run_model_usage
         normalized['model_usage'] = run_model_usage(conn, run_id, fetch=fetch_one)
     from app.services.reference_lookup import reference_viewer
+    from app.services.report_blueprint_read import render_for_run
+    blueprint_view = render_for_run(conn, {**detail, **author, 'run_id': run_id}, report, user_id=user_id, role=role,
+                                   blueprint=report_outline, prose=report_prose)
     with reference_viewer(conn, user_id=user_id, is_admin=role == 'admin'):
-        return result_reader_view(normalized, role=role)
+        result = result_reader_view(normalized, role=role)
+    analysis = result['analysis_result']
+    result.update(packet_presentation(analysis.get('patient_record_report_view') or analysis.get('output_object')))
+    if blueprint_view is not None:
+        result['report_blueprint_view'] = blueprint_view
+    return result
 
 
 def get_skill_run_events(
@@ -1895,13 +1909,27 @@ def get_skill_run_progress(
 
 def export_skill_runs(conn, *, skill_id, date_from=None, date_to=None, user_id, role, department) -> bytes:
     """One skill's author-shaped results in a period: one sheet per version, one row per object."""
-    from app.services.skill_result_view_service import author_runs_workbook
+    from app.services.batch_report_service import require_blueprint_export_access
+    from app.services.skill_result_view_service import ResultViewError, author_runs_workbook
     where, params = _run_list_where(conn, user_id=user_id, role=role, department=department, skill_id=skill_id,
                                     date_from=date_from, date_to=date_to)
-    top = fetch_all(conn, "SELECT gr.run_id " + RUN_LIST_FROM + where + " ORDER BY gr.created_at", tuple(params))
-    ids = [r['run_id'] for r in top]
-    if not ids:
+    top = fetch_all(conn, """SELECT gr.run_id, gr.inputs_json, gr.skill_version_id, gr.skill_version_snapshot_json """
+                    + RUN_LIST_FROM + where + " ORDER BY gr.created_at", tuple(params))
+    if not top:
         raise SkillRunRouteError(404, 'no_runs_to_export')
+    ids = []
+    denied = False
+    for row in top:
+        try:
+            require_blueprint_export_access(conn, row['run_id'], user_id=user_id, role=role, parent=row)
+        except ResultViewError as exc:
+            denied |= exc.status != 404
+            continue
+        ids.append(row['run_id'])
+    if not ids:
+        if denied:
+            raise SkillRunRouteError(403, 'access_denied')
+        raise SkillRunRouteError(404, 'export_runs_not_readable')
     runs = fetch_all(conn, """SELECT gr.run_id, gr.parent_run_id, gr.created_at, gr.skill_version_id, gr.author_result_json,
         gr.output_object_json, gr.status, gr.options_json, gr.skill_version_snapshot_json, gr.cancel_requested_at,
         gr.warnings_json, gr.trace_json, gr.agent_trace_json, gr.input_files_json, gr.output_artifacts_json, gr.output_file_id,
@@ -1911,8 +1939,9 @@ def export_skill_runs(conn, *, skill_id, date_from=None, date_to=None, user_id, 
         WHERE (gr.run_id = ANY(%s) OR gr.parent_run_id = ANY(%s)) AND gr.author_result_json IS NOT NULL
         ORDER BY gr.created_at""", (ids, ids))
     runs, skipped = _batch_children_shown(conn, runs, user_id=user_id, role=role)
+    skipped += len(top) - len(ids)
     from app.services.workspace_material_binding import requires_result_readback
-    from app.services.skill_result_view_service import ResultViewError, run_view
+    from app.services.skill_result_view_service import run_view
 
     filtered = []
     for run in runs:

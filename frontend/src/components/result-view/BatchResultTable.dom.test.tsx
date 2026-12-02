@@ -93,7 +93,7 @@ test('one group filters the four display buckets and exports the same selection'
   assert.ok(screen.getByRole('button', {name:'全部 4'}));
   assert.equal(screen.queryByRole('button', {name:'进行中 0'}), null);
   assert.equal(screen.queryByText('前端不应选取的字段'),null);
-  for(const [bucket,label,i] of [['problem','有问题',0],['manual','需人工',1],['not_finished','没跑完',2],['clear','未见问题',3]] as const){
+  for(const [bucket,label,i] of [['problem','有问题',0],['manual','需人工核对',1],['not_finished','未完成',2],['clear','未见问题',3]] as const){
     fireEvent.click(screen.getByRole('button',{name:`${label} 1`}));await act(async()=>calls.at(-1)!.finish());
     assert.equal(calls.at(-1)!.display,bucket);assert.equal(document.querySelectorAll('tbody tr').length,1);
     assert.ok(screen.getByText(`对象${i}`));
@@ -125,7 +125,7 @@ test('active objects are counted and filtered as running, then move to unfinishe
   rerender(<BatchResultTable runId="b" refreshKey={1} legacyDetail={()=>null}/>);
   await act(async()=>calls.at(-1)!.finish());
   assert.equal(screen.getByRole('button',{name:'进行中 0'}).getAttribute('aria-pressed'), 'true');
-  assert.ok(screen.getByRole('button',{name:'没跑完 2'}));
+  assert.ok(screen.getByRole('button',{name:'未完成 2'}));
 });
 
 function headerRows() {

@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
   ApiRequestError, cancelSavedVersionPreview, createAuthoringWorkspace, diagnoseAuthoringWorkspace, getAuthoringForm, getLibraryFile, runAuthoringWorkspaceAction,
-  getSavedVersionPreview, startAuthoringWorkspaceRun, updateAuthoringWorkspace, uploadLibraryFiles,
+  getSavedVersionPreview, startAuthoringWorkspaceRun, updateAuthoringWorkspace, uploadLibraryFiles, uploadReportTemplate,
   type AbilityAuthoringFormInput, type AuthoringFormDraft, type SavedVersionPreviewDetail,
   type WorkspaceChange, type WorkspaceMark, type WorkspaceMaterial, type WorkspaceResultUnit,
   type WorkspaceRun, type WorkspaceTarget, type WorkspaceUpdate,
@@ -22,6 +22,7 @@ import { ResumeFormsDialog } from "./ResumeFormsDialog";
 import { authorSentences, readableUnitText } from "./workspace-text";
 import { WorkspaceComparison } from "./WorkspaceComparison";
 import { needsInputSampleConfirmation, workspaceUi } from "./workspace-ui-registry";
+import { HistoricalBatchReport, ReportBlueprintEditor, TrialReport, type ReportEditorOptions } from "./report-blueprint-ui";
 import type { MaterialChoice } from "./workspace-ui";
 
 const RUNNING = new Set(["running", "pending", "queued"]);
@@ -259,6 +260,14 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
 
   async function configurationAction<T>(name: string, payload: Record<string, unknown> = {}, base = pendingRevision) {
     if (!draft) throw new Error("workspace missing");
+    // Reading a table does not change the draft and may finish after a write.
+    if (name === "inspect_material") {
+      const response = await runAuthoringWorkspaceAction<T>(draft.form_draft_id, {
+        action: name, request_id: crypto.randomUUID(), expected_workspace_revision: draft.workspace!.workspace_revision,
+        base, payload,
+      });
+      return response.result;
+    }
     setBusy(true);
     try {
       const response = await requestAction<T>(draft, name, payload, base);
@@ -538,6 +547,22 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
     }
   }
 
+  function reportEditor(options?: ReportEditorOptions, batchRun?: string) {
+    if (!draft || !workspace?.report_blueprint) return null;
+    return <ReportBlueprintEditor workspace={workspace} disabled={busy || !canWrite} options={options}
+      batchTrial={batchRun ? { draftId: draft.form_draft_id, runId: batchRun } : undefined}
+      save={report_blueprint => void action(async () => {
+        const saved = await updateAuthoringWorkspace(draft.form_draft_id, {
+          expected_workspace_revision: workspace.workspace_revision, report_blueprint,
+        });
+        setDraft(saved);
+      })}
+      upload={(outline, file) => void action(async () => {
+        setDraft(await uploadReportTemplate(draft.form_draft_id, workspace.workspace_revision, outline, file));
+      })}
+      onStartRevision={workspace.current ? () => void action(() => launchRevision(draft, workspace.current!)) : undefined} />;
+  }
+
   return <>
     <Header breadcrumbs={[{ label: "创作中心", href: returnTo }, { label: "新建技能" }]} />
     <Main className="max-w-[1060px] space-y-5">
@@ -593,7 +618,7 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
         <Button disabled={busy || !canWrite} onClick={() => void action(copyDraft)}>复制工作说明去新建</Button>
       </Card>}
       {!copyToNew && step === "materials" && Configuration && draft && workspace && ui && <Card className="space-y-4 p-5">
-        <h2 className="text-lg font-semibold">{pendingRevision ? "核对这批改动" : "这次拿什么试"}</h2>
+        <h2 className="text-lg font-semibold">{pendingRevision ? "核对这批改动" : workspace.report_blueprint ? "核对要求" : "这次拿什么试"}</h2>
         {startingRun && <p role="status">正在准备试跑…</p>}
         {(!ui.configOwnsMaterial || materialVersion && !ui.configOwnsSwap) && !pendingRevision && <div className="flex items-center gap-2">
           <Button variant="outline" disabled={busy || !canWrite} onClick={() => setPicker("primary")}>
@@ -603,7 +628,8 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
         </div>}
         {(!ui.configOwnsMaterial || !materialVersion || ui.configOwnsSwap) && <Configuration draft={draft} shape={configurationShape}
           setShape={setShape} material={materials.primary} onMaterial={value => choose("primary", value)}
-          disabled={busy || !canWrite} locked={Boolean(materialVersion)} action={configurationAction} />}
+          disabled={busy || !canWrite} locked={Boolean(materialVersion)} action={configurationAction} renderReport={reportEditor} />}
+        {ui.configOwnsMaterial && materialVersion && !ui.configOwnsSwap && reportEditor()}
         <div className="flex gap-2">
           <Button variant="ghost" disabled={busy} onClick={() => setStep(materialBaseRun || currentVersion || pendingRevision ? "result" : "request")}>
             {materialBaseRun || currentVersion || pendingRevision ? "返回结果" : "返回工作说明"}
@@ -636,6 +662,14 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
           : shownResult ?? (runInProgress || startingRun && !shownStatus ? <p role="status">正在处理试用材料…</p>
           : shownStatus === "cancelled" ? <p>已停止试跑。</p>
           : <p>{ui?.noResult || "这次没有可查看的结果。"}</p>)}
+        {workspace?.report_blueprint && draft && (shownStatus === "success" ||
+          workspace.report_batch_capable && ["partial_failed", "failed", "cancelled"].includes(shownStatus || "")) && <>
+          {isWorkingResult && reportEditor(undefined, workspace.report_batch_capable ? shownRun : undefined)}
+          {!isWorkingResult && workspace.report_batch_capable && <HistoricalBatchReport draftId={draft.form_draft_id} runId={shownRun} />}
+          {shownStatus === "success" && workspace.report_single_capable !== false && <TrialReport
+            draftId={draft.form_draft_id} runId={shownRun} revision={workspace.workspace_revision}
+            canWrite={canWrite && isWorkingResult} hasProse={workspace.report_blueprint.single.parts.some(part => part.kind === "prose")} />}
+        </>}
         {usage && !runInProgress && <p className="text-sm text-muted-foreground">{usageText(usage.tokens)}</p>}
         {reservedInitial && <Button disabled={busy || !canWrite || workspace?.writes_enabled === false} onClick={() => void action(async () => {
           await refreshRun(draft!, { request_key: reservedInitial.request_key,

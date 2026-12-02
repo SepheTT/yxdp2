@@ -26,15 +26,17 @@ class BatchReportContractTests(unittest.TestCase):
         self.assertEqual([c.value for c in sheet[2]][-3:], ['0012', '内科；外科', '0'])
         self.assertTrue(all(c.data_type == 's' for row in sheet for c in row if c.value is not None))
 
-    def test_requirement_survives_candidate_normalization_and_content_projection(self):
+    def test_only_historical_requirement_survives_content_projection(self):
         form = AuthoringFormInput(name='汇总', purpose='统计汇总', processing='encounter', output='输出结果', batch_report={'requirement': '按科室统计'})
         shape = AuthorShape.model_validate(SHAPE)
         form.author_shape = shape
         form.author_shape_confirmation = ShapeConfirmation(shape_hash=shape_hash(shape), output_hash=output_hash(form.output, form.batch_report))
         spec = assemble_form_candidate(form, checks=[], bundle_files=[dict(path="README.md", content="使用说明")], resources=[])['skill_spec']
         normalized = _output_schema(spec)
-        self.assertEqual(AuthoringOutputSchema.model_validate(normalized).batch_report.requirement, '按科室统计')
-        p = fixture(); p['version']['output_schema'] = normalized
+        self.assertNotIn('batch_report', normalized)
+        historical = {**normalized, 'batch_report': {'requirement': '按科室统计'}}
+        self.assertEqual(AuthoringOutputSchema.model_validate(historical).batch_report.requirement, '按科室统计')
+        p = fixture(); p['version']['output_schema'] = historical
         self.assertEqual(project_general_skill_content(p)['version']['output_schema']['batch_report'], {'requirement': '按科室统计'})
         changed = deepcopy(p); changed['version']['output_schema']['batch_report']['requirement'] = '按状态统计'
         self.assertNotEqual(general_skill_content_hash(p), general_skill_content_hash(changed))

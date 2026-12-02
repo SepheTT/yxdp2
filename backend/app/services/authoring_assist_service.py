@@ -102,8 +102,7 @@ DEFINITION_INSTRUCTION = (
     '作者要求的每一项都要落到某张表的列或某一节；不增不减，不改作者的用词。'
     '“检查项/判断规则/处理步骤”里的检查步骤是做事的方法，不是列；只有作者要求在结果里写出来的才是列。'
     '以下由平台自动完成，不要做成列或节：每格的原文出处链接（作者明确要求写出“依据在哪”这类文字时可以保留为列）、'
-    '批量跑完自动生成汇总 Word 和明细 Excel；作者可写报告要求，空白用默认汇总。患者或处方抬头由平台提供。'
-    '表格或病历技能请根据作者需求起草 batch_report_requirement；要统计的分类最好定义成结果选项列。其他输入留空。'
+    '批量汇总与明细导出由报告大纲控制。'
     '不要自己加“需人工”“待人工判断”选项，平台会统一加；作者自己写了就照抄。'
     '说明里对平台格式的写法（facts、issues、notes、JSON、宿主、台账字段、cells/basis 等）不是作者要的列，'
     '按作者真正要给读者看的内容整理。'
@@ -115,7 +114,7 @@ DEFINITION_INSTRUCTION = (
     '每个检查项做成一列（列名用检查项名，options 用作者给的结论词）；没有这样要求时，检查项只是做事的方法，不做成列，查出的问题写进“存在问题”这类列。'
     '不要做“检查项、结论、理由”这种一个检查项一行的表。'
     '只处理一份材料或一份病历时，材料里的明细（如每种药一行、每个条款一行）也不是处理对象：写成成文的一节（节里可以逐条列出），不要做成表。'
-    '（5）汇总报告要求放 batch_report_requirement；导出、正常的只计数、引用原文不是列或节。'
+    '（5）导出、正常的只计数、引用原文的链接由平台提供。'
     '（6）结果有哪些项，以“输出要求”一段为准：只有输出要求里要的、或作者在别处明确说“结果/报告里写出”的才做成列或节。'
     '“信息提取”“提取以下信息”“逐一校验以下维度”这类是做事的方法：提取的数据、逐项的判断过程都不做成列；查出的问题写进“存在问题”这类列。'
 )
@@ -582,7 +581,6 @@ def propose_shape(conn, form, *, user_id, change_request=None, base=None, llm_cl
     if change_request and base:
         shape = _keep_author_choices(shape, base)
     return dict(status='done', elapsed_s=round(time.monotonic() - started, 1), shape=shape.model_dump(),
-                batch_report_requirement=str(out.get('batch_report_requirement') or '') if form.processing in ('table', 'encounter') else '',
                 notes=notes)
 
 

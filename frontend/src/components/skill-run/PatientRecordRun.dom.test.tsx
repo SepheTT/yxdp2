@@ -237,7 +237,7 @@ async function run() {
 
   render(React.createElement(RecordRunResults, { encounterId: "e1" }));
   await waitFor(() => assert.equal(screen.getAllByRole("link", { name: "查看结果" }).length, 2));
-  assert.ok(screen.getByText("没跑完"));
+  assert.ok(screen.getByText("未完成"));
   assert.match(document.body.textContent || "", /部分结果/);
   assert.ok(screen.getByText("引用的病历版本已作废"));
   assert.equal(screen.getAllByRole("link", { name: "查看结果" }).length, 2);

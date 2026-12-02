@@ -903,8 +903,8 @@ def batch_parent_access(conn, run_id, user_id):
     return True, None
 
 
-def batch_read_access(conn, run_id, user_id):
-    """All-or-nothing gate for saved export snapshots, which may embed any record."""
+def batch_read_access(conn, run_id, user_id, *, redact_unreadable_records=False, describe_record_denial=False):
+    """Check every record that an export may contain."""
     batch, error = batch_parent_access(conn, run_id, user_id)
     if not batch or error:
         return batch, error
@@ -915,10 +915,36 @@ def batch_read_access(conn, run_id, user_id):
     actor = load_user(conn, user_id)
     items = store.items(conn, run_id)
     live = batch_result_binding(conn, run_id, user_id)
-    if ((live is not None and len(items) != len(marker['inputs']['encounters']))
-            or not all(record_result_access(conn, item, live, actor, user_id)[0] for item in items)):
+    if live is not None and len(items) != len(marker['inputs']['encounters']):
         return True, 'BATCH_RECORD_ACCESS_DENIED'
+    for item in items:
+        if record_result_access(conn, item, live, actor, user_id)[0]:
+            continue
+        if redact_unreadable_records and _redactable_record(conn, item, live, actor):
+            continue
+        return True, 'BATCH_RECORD_MEMBER_UNAVAILABLE' if describe_record_denial else 'BATCH_RECORD_ACCESS_DENIED'
     return True, None
+
+
+def _redactable_record(conn, item, live, actor):
+    """Allow a checked placeholder for a workspace record that is no longer readable."""
+    if not live:
+        return False
+    frozen = live[2]['private']['selection']['objects']
+    current = live[3]['objects']
+    index = item['item_index']
+    if (not 0 <= index < min(len(frozen), len(current)) or current[index] is not None
+            or frozen[index]['resource'] != {key: item[key] for key in ('encounter_id', 'version_id')}):
+        return False
+
+    from app.services import patient_record_access as access
+
+    try:
+        access.encounter(conn, item['encounter_id'], actor)
+        access.version(conn, item['version_id'], actor)
+    except HTTPException as exc:
+        return exc.status_code == 404
+    return False
 
 
 def batch_result_binding(conn, run_id, user_id):
@@ -1282,9 +1308,11 @@ def available_wrapper(conn, *, skill_id, version_id, user_id, trial=False):
         definition = loads_json(candidate.get('compiled_dsl_json'), {})
         if entry.get('skill_id') and candidate['skill_id'] != entry['skill_id']:
             continue
-        # Named flows have their own exact-version entry and report requirements.
-        # A shortcut must never silently select one of them for the single skill.
-        if (loads_json(candidate.get('output_schema_json'), {}) or {}).get('batch_report') is not None:
+        # An authored flow has its own entry. Use its declaration, even if
+        # it has no report settings.
+        meta = loads_json(candidate.get('authoring_meta_json'), {}) or {}
+        source = meta.get('form_source') or {}
+        if not entry.get('skill_id') and (source.get('batch_form') or source.get('workspace_material')):
             continue
         frozen = fixed_batch_child(conn, definition)
         if (not frozen or (frozen['skill_id'], frozen['skill_version_id']) != (skill_id, version_id)
