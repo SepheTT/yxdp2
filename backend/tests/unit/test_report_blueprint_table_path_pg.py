@@ -288,6 +288,8 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
         outline['batch']['parts'].extend([
             dict(id='status-one', title=extra_sheet, kind='metric', query=dict(group_by=[dict(field='status')])),
             dict(id='status-two', title=extra_sheet, kind='metric', query=dict(group_by=[dict(field='status')])),
+            dict(id='original-groups', title='按原表分组', kind='metric',
+                 query=dict(group_by=[dict(field='table:原金额')])),
         ])
         path.update(report_blueprint=outline)
         labels = dict(table.LABELS, no_concern='本列已核实')
@@ -596,14 +598,24 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
                 xlsx = load_workbook(BytesIO(files[1].content), read_only=True)
                 self.assertIn(extra_sheet[:31], xlsx.sheetnames)
                 self.assertIn(extra_sheet[:27] + ' (2)', xlsx.sheetnames)
+                original = list(xlsx['原始资料明细'].values)
+                self.assertEqual([row[original[0].index('原金额')] for row in original[1:]], ['9'])
+                groups = list(xlsx['按原表分组'].values)
+                self.assertEqual(groups[1][0], '9')
                 for title in ('发现的问题', '需人工核对', '未完成的检查项'):
                     self.assertEqual(xlsx.sheetnames.count(title), 1)
                     self.assertNotIn(title + ' (2)', xlsx.sheetnames)
+                for title in ('需人工核对', '未完成的检查项'):
+                    self.assertEqual(list(xlsx[title].values), [('本批没有符合本节条件的检查项。',)])
                 xlsx_text = '\n'.join(str(value) for sheet in xlsx for row in sheet.values for value in row if value is not None)
                 xlsx.close()
                 self.assertIn('本列已核实', xlsx_text)
                 self.assertIn('第 2 行', xlsx_text)
                 docx_text = unzip(files[0].content)['word/document.xml'].decode()
+                tables = Document(BytesIO(files[0].content)).tables
+                self.assertTrue(any([cell.text for cell in row.cells][0] == '9' for table in tables for row in table.rows))
+                self.assertNotIn('原始资料缺少可核对的字段', docx_text)
+                self.assertIn('本批没有符合本节条件的检查项。', docx_text)
                 for forbidden in ('E0001', 'CSV', '台账判定', '可重新生成', '对象 1', '合成字段: 合成原值', '未发现问题'):
                     self.assertNotIn(forbidden, xlsx_text)
                     self.assertNotIn(forbidden, docx_text)
@@ -611,6 +623,10 @@ class TableReportPathPG(AuthoringPathPG, unittest.TestCase):
                                result['snapshot_hash']))
             self.assertEqual(output[0], output[1])
             model.assert_not_called()
+        with patch('app.services.table_review_entry_service.file_path', return_value=Path('/dev/null/not-a-table.xlsx')):
+            for response in (path.member.get(batch_url), path.member.post(batch_url)):
+                self.assertEqual(response.status_code, 409)
+                self.assertEqual(response.json()['detail'], 'batch_report_table_missing')
         parent_url = f'/api/v1/skill-runs/{parent["run_id"]}'
         artifact_url = f'/api/v1/chat/artifacts/{parent["run_id"]}'
         batch_exports = [parent_url + '/table-review/export', parent_url + '/result-view/export',

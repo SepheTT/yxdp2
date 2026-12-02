@@ -345,7 +345,7 @@ class RecordWritingWindowRecoveryTests(unittest.TestCase):
         self.assertTrue(any('已送达但尚未整理 5 字' in scope for scope in projected['unfinished_scope']))
         row = project_batch_row(dict(state='not_checked', execution_status='success',
             result_completion=projected['result_completion'], view=author_view(result['author_result'])), writing_batch=True)
-        self.assertEqual((row['bucket'], row['display']), ('not_finished', '部分完成'))
+        self.assertEqual((row['bucket'], row['display']), ('partial', '部分完成'))
 
     def test_partial_does_not_mask_cancellation_evidence_rejection_or_blocked_only(self):
         for case, status in [('cancelled', 'cancelled'), ('unknown', 'failed'), ('rejected', 'failed'), ('blocked', 'failed')]:

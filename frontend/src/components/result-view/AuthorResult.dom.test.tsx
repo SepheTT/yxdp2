@@ -374,8 +374,11 @@ test("the same frozen citation appears once per paragraph and distinct originals
   assert.equal(screen.queryByText("另一个位置的原文"), null);
   fireEvent.click(screen.getAllByRole("button", {name:"病程记录 · 2026-04-08"})[1]);
   assert.ok(screen.getByText("另一个位置的原文"));
-  page.rerender(<AuthorResult runId="r" view={{...report, refs: {...report.refs, R4: undefined}}} />);
+  page.rerender(<AuthorResult runId="r" view={{...report, refs: {...report.refs, R4: undefined},
+    reader_source_labels: {R3: "保存时的资料标题 · 2025-04-08"}}} />);
   assert.equal(screen.queryByText("另一个位置的原文"), null);
+  assert.ok(screen.getByRole("button", {name: "保存时的资料标题 · 2025-04-08"}));
+  assert.equal(report.refs.R3.document_name, "病程记录");
 });
 
 test("Markdown leaves citations inside links, code and raw HTML inert on page and Word", () => {

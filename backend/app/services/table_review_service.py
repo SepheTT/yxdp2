@@ -60,7 +60,7 @@ def _require_original_table(conn, marker, *, user_id, role):
     from app.services.table_review_entry_service import file_path
 
     try:
-        file_path(conn, marker['inputs']['file'], user_id, role == 'admin')
+        return file_path(conn, marker['inputs']['file'], user_id, role == 'admin')
     except (HTTPException, KeyError, TypeError, ValueError, OSError):
         raise HTTPException(403, '主资料不可用') from None
 

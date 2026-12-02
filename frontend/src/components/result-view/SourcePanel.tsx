@@ -86,7 +86,9 @@ function recordSourceLabel(source: ResultSource, id: string, loc: Location, refs
   const number = refs && loc.kind === "snapshot_detail" ? Object.entries(refs).filter(([, ref]) => ref?.source_kind === source.source_kind)
     .findIndex(([ref]) => ref === id) + 1 : 0;
   const page = pageNumber(loc.page_no);
-  return [source.document_name ? cleanSourceTitle(source.document_name) : `病历原文${number > 0 ? ` ${number}` : ""}`, date ? (crossYear ? date : date.slice(5)) : '', page ? `第${page}页` : '', row].filter(Boolean).join(' · ');
+  const name = source.document_name ? cleanSourceTitle(source.document_name) : `病历原文${number > 0 ? ` ${number}` : ""}`;
+  const datedName = source.reader_label || [name, date ? (crossYear ? date : date.slice(5)) : ''].filter(Boolean).join(' · ');
+  return [datedName, page ? `第${page}页` : '', row].filter(Boolean).join(' · ');
 }
 
 export function sourceLabel(source: ResultSource | undefined, id: string, refs?: Record<string, ResultSource>): string {

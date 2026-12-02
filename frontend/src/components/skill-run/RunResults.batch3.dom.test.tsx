@@ -403,28 +403,29 @@ test('batch table has server conclusion counts/filtering, separate manual and co
  assert.equal(within(drawer).queryByText('待人工判断'),null);
 });
 
-test('writing batch page filters by writing status and shows body totals instead of annotation text', async () => {
+test('writing batch page filters by writing status and shows a reader summary', async () => {
  const writingView = {...result(), kind: 'sections' as const, conclusion: null, fields: [],
   sections: [{key: 's1', title: '第一节', text: '合成正文。（待核：本句仅导航材料不能作为事实出处）', cited: true, sources: [], unverified: false}],
   writing_metrics: {section_count: 1, character_count: 5, source_count: 0, pending_sentence_count: 1}};
  const writingRows = {...batchRows(), result_kind: 'writing' as const, unfinished: true,
+  status_labels: {completed: '完成', running: '进行中', not_finished: '未完成'},
   counts: {clear: 1, running: 1, not_finished: 1}, display_counts: {completed:1,running:1,not_finished:1}, rows: [
-   {...batchRows().rows[0], state: 'done' as const, bucket: 'clear' as const, display_bucket:'completed' as const, display: '已完成', summary: '共 1 节、5 字', view: writingView, review_pending_count: 1},
-   {...batchRows().rows[1], state: 'running' as const, bucket: 'running' as const, display: '进行中'},
-   {...batchRows().rows[2], display: '未完成'}]};
+   {...batchRows().rows[0], result_kind: 'writing' as const, state: 'done' as const, bucket: 'clear' as const, display_bucket:'completed' as const, display: '完成', summary: '已生成正文。', view: writingView, review_pending_count: 1},
+   {...batchRows().rows[1], result_kind: 'writing' as const, state: 'running' as const, bucket: 'running' as const, display: '进行中'},
+   {...batchRows().rows[2], result_kind: 'writing' as const, display: '未完成'}]};
  rows = writingRows;
  batch = {owner_user_id: 'owner', kind: 'encounter_batch_summary_v1', status: 'running', counts: {}, items: []};
  detail = {...run(), run_id: 'batch', status: 'running', result_view: null, analysis_result: {batch_check_summary: batch}};
  render(<SkillRunDetailPage runId="batch" />);
  const table = await screen.findByRole('table');
  assert.deepEqual(within(table).getAllByRole('columnheader').map(cell => cell.textContent),
-  ['资料', '状态', '结果摘要', '正文字数', '出处数', '待核句数', '用时', '查看']);
- assert.ok(screen.getByRole('button',{name:'已完成 1'}));
+  ['资料', '状态', '结果摘要', '用时', '查看']);
+ assert.ok(screen.getByRole('button',{name:'完成 1'}));
  assert.ok(screen.getByRole('button',{name:'未完成 1'}));
- assert.doesNotMatch(document.body.textContent || '', /有问题|需人工|正常|判断结论|未处理|本句仅导航材料/);
+ assert.doesNotMatch(document.body.textContent || '', /有问题|需人工|正常|判断结论|未处理|本句仅导航材料|共 1 节|5 字/);
  const completed = within(table).getByRole('row', {name: /病历 A/});
- assert.deepEqual(within(completed).getAllByRole('cell').slice(1, 7).map(cell => cell.textContent),
-  ['已完成', '共 1 节、5 字', '5', '0', '1', '2 分 10 秒']);
+ assert.deepEqual(within(completed).getAllByRole('cell').slice(1, 4).map(cell => cell.textContent),
+  ['完成', '已生成正文。', '2 分 10 秒']);
  fireEvent.click(screen.getByRole('button', {name: '进行中 1'}));
  await waitFor(() => assert.equal(within(table).getAllByRole('row').length, 2));
  assert.equal(filters.at(-1), 'running');
@@ -462,7 +463,7 @@ test('the writing batch keeps per-object completion in its result and report', a
  assert.equal(within(header).queryByText('这次没有记录检查结论'),null);
  await screen.findByTestId('batch-result-table');
  assert.ok(within(header).getByRole('button',{name:'未完成 1'}));
- assert.ok(within(screen.getByRole('region', {name: '汇总报告'})).getByText('有 1 份未完成。请查看逐份结果中的未完成原因。'));
+ assert.ok(within(screen.getByRole('region', {name: '汇总报告'})).getByText('未完成 1 份。请查看逐份结果中的未完成原因。'));
 });
 
 for(const kind of ['record','table'])test(`${kind} retry uses server eligibility, never manual/coverage status, and correct existing endpoint`,async()=>{

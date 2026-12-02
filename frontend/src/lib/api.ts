@@ -11896,7 +11896,7 @@ export async function downloadSkillRunsExport(query: { skill_id: string; date_fr
 }
 
 // One projection of a run's result for every page and export (backend skill_result_view_service).
-export type ResultSource = { source_kind?: string; source_ref?: string; document_name?: string; document_id?: string;
+export type ResultSource = { source_kind?: string; source_ref?: string; document_name?: string; document_id?: string; reader_label?: string;
   ordinal?: number; locator_kind?: string;
   source_date?: string | null;
   file_id?: string; page_no?: number | string; row?: number | string; row_no?: number | null; column_name?: string; unit_id?: string;
@@ -11922,6 +11922,7 @@ export type AuthorResultView = {
   supplementary_notes?: string[];
   item_review_report_hash?: string | null; review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; supplementary_sections?: {key: string; title: string; text: string; sources: string[]}[]; attention?: { text: string; sources: string[]; group?: 'coverage' | 'manual'; originals?: string[]; targets?: string[] }[]; warning_messages?: string[]; attention_technical?: string[]; result_completion?: import('./check-result-completion').CheckCompletionValue; schema: 'result_view/v1'; source: 'author'; kind: 'row' | 'sections'; show: string;
   writing_metrics?: { section_count: number; character_count: number; source_count: number; pending_sentence_count: number };
+  reader_source_labels?: Record<string, string>;
   state: 'done' | 'manual_required' | 'not_checked'; state_label: string; reasons: string[]; notes: string[];
   conclusion: { label: string; options: string[]; value: string | null; display: string; edit?: ResultEditMark | null } | null;
   fields: ResultFieldView[]; sections: ResultSectionView[]; refs: Record<string, ResultSource>; revision: number;
@@ -11933,10 +11934,10 @@ export type ResultView = AuthorResultView | LegacyResultView;
 export type AuthorShapeValue = { kind: 'row' | 'sections'; conclusion: { label: string; options: string[] } | null;
   fields: { key: string; label: string; type: string; options: string[]; multi: boolean }[];
   sections: { key: string; title: string; cited: boolean }[]; show: string };
-export type BatchResultBucket = 'problem' | 'manual' | 'running' | 'not_finished' | 'clear';
+export type BatchResultBucket = 'problem' | 'manual' | 'running' | 'not_finished' | 'clear' | 'partial' | 'failed';
 export type BatchDisplayBucket = BatchResultBucket | 'completed';
 type ScopeReviewCounts = {reviewed: number; unreviewed: number};
-export type BatchResultRow = { check_labels?: Partial<Record<import('./report-blueprint').ReportStatus, string>>; scope_reviews?: ScopeReviewCounts; review_scope?: 'run' | 'table_item'; review_pending_count?: number | null; review_total?: number; bucket: BatchResultBucket; review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; effective_conclusion?: {id: string; label: string; reasons: string[]}; reviewed?: boolean; started_at?: string | null; ended_at?: string | null; duration_ms?: number | null; result_completion?: import('./check-result-completion').CheckCompletionValue; item_index: number; label: string; child_run_id: string | null;
+export type BatchResultRow = { result_kind?: 'writing'; check_labels?: Partial<Record<import('./report-blueprint').ReportStatus, string>>; scope_reviews?: ScopeReviewCounts; review_scope?: 'run' | 'table_item'; review_pending_count?: number | null; review_total?: number; bucket: BatchResultBucket; review_hash?: string; decision?: import('@/components/decision-rules/types').DecisionResult; effective_conclusion?: {id: string; label: string; reasons: string[]}; reviewed?: boolean; started_at?: string | null; ended_at?: string | null; duration_ms?: number | null; result_completion?: import('./check-result-completion').CheckCompletionValue; item_index: number; label: string; child_run_id: string | null;
   material_gap_notes?: string[];
   display_bucket?: BatchDisplayBucket | null; representative_issue?: string; result_unverified?: boolean;
   state: 'done' | 'manual_required' | 'not_checked' | 'running' | 'legacy'; display: string; summary?: string;

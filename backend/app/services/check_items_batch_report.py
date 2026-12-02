@@ -553,19 +553,29 @@ def _summarize(contract, entries, *, table_material=False, retain_members=False,
 def _headline(summary):
     c = summary.counts
     labels = _object_labels(summary.labels)
-    headline = (f'共 {len(summary.objects)} 份资料。{labels["issue"]} {c["issue"]} 份，'
-            f'{labels["manual"]} {c["manual"]} 份，'
-            f'{labels["unfinished"]} {c["unfinished"]} 份，'
-            f'{labels["clear"]} {c["clear"]} 份'
-            f'（另计{labels["empty"]} {c["empty"]} 份、{labels["out_of_scope"]} {c["out_of_scope"]} 份）。'
-            '同一份资料可能涉及多项情况。')
+    headline = f'共 {len(summary.objects)} 份资料。'
+    results = [f'{labels[key]} {c[key]} 份' for key in ('issue', 'manual', 'unfinished', 'clear') if c[key]]
+    other = [f'{labels[key]} {c[key]} 份' for key in ('empty', 'out_of_scope') if c[key]]
+    breakdown = '，'.join(results)
+    if other:
+        breakdown += '（另计' + '、'.join(other) + '）' if results else '、'.join(other)
+    if breakdown:
+        headline += breakdown + '。'
+    headline += '同一份资料可能涉及多项情况。'
     if c['reference_review']:
         headline += f'有 {c["reference_review"]} 份资料存在参考资料缺口，见逐份检查限制与对应明细。'
     if summary.object_flags is not None:
-        headline += (f'原表 {c["physical_rows"]} 行，其中 {c["scope_unconfirmed"]} 组、'
-                     f'{c["scope_unconfirmed_rows"]} 行归属待核，未纳入应查项数。'
-                     f'应查 {c["expected_checks"]} 项，已有结果 {c["addressed_checks"]} 项，'
-                     f'自动判定 {c["automatic_checks"]} 项，确认不涉及 {c["out_of_scope_checks"]} 项。')
+        headline += f'原表 {c["physical_rows"]} 行'
+        unresolved = [f'{c[key]} {unit}' for key, unit in
+                      (('scope_unconfirmed', '组'), ('scope_unconfirmed_rows', '行')) if c[key]]
+        if unresolved:
+            headline += '，其中 ' + '、'.join(unresolved) + '归属待核，未纳入应查项数'
+        headline += '。'
+        progress = [f'{label} {c[key]} 项' for key, label in
+                    (('expected_checks', '应查'), ('addressed_checks', '已有结果'),
+                     ('automatic_checks', '自动判定'), ('out_of_scope_checks', '确认不涉及')) if c[key]]
+        if progress:
+            headline += '，'.join(progress) + '。'
     return headline
 
 
