@@ -20,6 +20,7 @@ from app.services.packet_v2_input import input_upper
 from app.services.reference_readiness_service import REASONS as REFERENCE_READINESS_REASONS
 from app.services.skill_reference_scope_service import resolve_run_doc_ids
 from app.services.skill_rule_basis_service import deliver_rule_windows, skill_rule_contract
+from app.services.table_submission_codec import original_ref
 from app.services.tool_loop_budget import ToolLoopBudgetExceeded
 from app.services.tool_runtime import reference_data_tools, skill_rules_tool
 from app.services.tool_runtime.document_delivery import encoded
@@ -502,8 +503,27 @@ def _restore_material(table_rows, material):
     return PreparedTable(**material['prepared'])
 
 
+def _normalize_basis_claim(claim, registry, sent_original_refs):
+    if not isinstance(claim, dict):
+        return claim
+    claim = dict(claim)
+    if claim.get('page_no') is None:
+        claim.pop('page_no', None)
+    ref = claim.get('source_ref')
+    if 'cell_ref' in claim and isinstance(ref, str) and original_ref(registry, ref) in sent_original_refs:
+        claim.pop('source_ref')
+    return claim
+
+
 def _submit_rows(table_rows, rows, targets):
     from app.services.check_items_contract import ItemIdentityError
+
+    current_object_id = table_rows.item_snapshot['object_ids'][0]
+    registry = table_rows.registry
+    originals = table_rows.item_input.delivery.expected[current_object_id]['sources']
+    sent_original_refs = {source['unit_id'] for source in originals}.intersection(
+        ref for ref, window in registry.delivery_windows.items()
+        if window['actually_sent'] and window['sent_ranges'])
 
     # The host supplies the offset. Check IDs omitted from the repair scope are
     # removed here, before they can hit the legacy duplicate/conflict handler.
@@ -511,10 +531,17 @@ def _submit_rows(table_rows, rows, targets):
         cells = row.get('cells') if isinstance(row, dict) else None
         if not isinstance(cells, dict):
             continue
-        object_id = cells.get('object_id', table_rows.item_snapshot['object_ids'][0])
+        object_id = cells.get('object_id', current_object_id)
         check_id = cells.get('check_id')
         if not isinstance(object_id, str) or not isinstance(check_id, str) or (object_id, check_id) not in targets:
             continue
+        basis = row.get('basis')
+        if isinstance(basis, list):
+            # For a cell claim, the delivered original confirms the object.
+            # The codec still locates the exact cell and authorizes its row.
+            row = dict(row, basis=[
+                _normalize_basis_claim(claim, registry, sent_original_refs) for claim in basis
+            ])
         args = dict(start_row=len(table_rows.item_rows), rows=[row])
         try:
             receipt = table_rows.append(args)

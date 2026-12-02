@@ -69,6 +69,9 @@ def item_prompt(contract, *, allow_cell_refs=True, one_shot=False):
     from app.services.result_display import display_instruction, display_for
     if not allow_cell_refs:
         basis = '对象原文使用实际送达的source_ref与逐字quote；资料原文使用返回编号与逐字quote。'
+    elif one_shot:
+        basis = ('对象单元格依据只写 {"cell_ref":"c编号"}，每个单元格一条basis。'
+                 '资料原文依据写返回的source_ref和逐字quote。')
     elif contract['object_collection'] == 'table_objects':
         basis = '有cell_refs时，对象原文一律用 cell_ref：{"cell_ref":"c编号"}；不手抄原文，不拼接多个单元格；一个单元格一条basis。资料原文仍用返回编号+逐字quote。'
     else:
@@ -81,7 +84,10 @@ def item_prompt(contract, *, allow_cell_refs=True, one_shot=False):
            if one_shot else '使用append_table_rows分批提交，columns固定为'
            + json.dumps(COLUMNS, ensure_ascii=False) + '（可省略）；单对象cells可省object_id，basis与cells并列。')
         + basis
-        + 'quote逐字复制该编号实际交付原文，page_no可选且须一致。只在reason写原文、导航或页码不能替代basis。'
+        + 'quote逐字复制该编号实际交付原文，'
+        + ('有据可核的资料页码才填整数page_no，页码不知道就省略page_no。'
+           if one_shot else 'page_no可选且须一致。')
+        + '只在reason写原文、导航或页码不能替代basis。'
         '判定标准可引用read_skill_rules返回的技能规则原文（作资料原文依据）；规则只说明标准，不证明对象事实。'
         'conclusion_code仅issue/no_concern/manual_required/not_checked/not_applicable/out_of_scope。'
         'reason必须以对应conclusion_code的中文标签开头：'+json.dumps({c:'【'+LABELS[c]+'】' for c in CODES},ensure_ascii=False)
