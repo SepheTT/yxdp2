@@ -214,12 +214,62 @@ class TableOneShotTests(unittest.TestCase):
         request = prepared.first_request(budget, tools=[])
         self.assertEqual(request['max_tokens'], 8192)
         self.assertEqual(sum(request['input_breakdown'].values()), request['input_tokens'])
-        reduced = prepared.first_request(budget, tools=[], used_group_tokens=30_000 - request['input_tokens'] - 17)
+        reduced = prepared.first_request(budget, tools=[], followup=True,
+                                         used_group_tokens=30_000 - request['input_tokens'] - 17)
         self.assertEqual(reduced['max_tokens'], 17)
         with self.assertRaisesRegex(ToolLoopBudgetExceeded, 'cumulative_input_cap'):
-            prepared.first_request(budget, tools=[], used_group_tokens=30_000 - request['input_tokens'])
+            prepared.first_request(budget, tools=[], followup=True,
+                                   used_group_tokens=30_000 - request['input_tokens'])
         with self.assertRaisesRegex(ToolLoopBudgetExceeded, '^input_cap$'):
-            prepared.first_request(budget, tools=[dict(description='字' * 6000)])
+            prepared.first_request(budget, tools=[dict(description='字' * 6000)], followup=True)
+
+    def test_calibrated_first_request_keeps_input_cap_and_budget_reservation(self):
+        budget = ToolLoopBudget(SimpleNamespace())
+        prepared = one_shot.PreparedTable([('rows', dict(role='user', content='row'))], {}, 2)
+        tokenizer = object()
+        with patch.object(one_shot, 'input_upper', return_value=18_000):
+            request = prepared.first_request(budget, tools=[], tokenizer=tokenizer, used_group_tokens=11_983)
+        self.assertEqual(request['max_tokens'], 17)
+        with patch.object(one_shot, 'input_upper', return_value=18_001):
+            with self.assertRaisesRegex(ToolLoopBudgetExceeded, '^input_cap$'):
+                prepared.first_request(budget, tools=[], tokenizer=tokenizer)
+
+    def test_first_request_without_tokenizer_accepts_sample_window_scale(self):
+        # SAMPLE-DONE-r2: the projected rule and KB windows alone used 21,660 UTF-8 bytes.
+        content = '原' * (21_660 // 3)
+        prepared = one_shot.PreparedTable([('rules', dict(role='user', content=content))], {}, 1)
+        budget = ToolLoopBudget(SimpleNamespace(skill_tool_loop_max_input_tokens=84_000))
+        request = prepared.first_request(budget, tools=[])
+        self.assertGreater(request['input_tokens'], one_shot.FIRST_INPUT_CAP)
+        self.assertEqual(request['max_tokens'], one_shot.FIRST_OUTPUT_CAP)
+        self.assertEqual(sum(request['input_breakdown'].values()), request['input_tokens'])
+        budget.max_input = request['input_tokens'] - 1
+        with self.assertRaisesRegex(ToolLoopBudgetExceeded, '^input_cap$'):
+            prepared.first_request(budget, tools=[])
+
+    def test_followup_calibration_keeps_context_cost_and_group_caps(self):
+        prepared = one_shot.PreparedTable([('rows', dict(role='user', content='row'))], {}, 2)
+        for estimate, context_cap, charged, tokenizer, reason in (
+            (20_001, 20_000, 0, None, 'input_cap'),
+            (36_001, 60_000, 0, None, 'input_cap'),
+            (20_001, 60_000, 19_999, None, 'cumulative_input_cap'),
+            (18_001, 60_000, 0, object(), 'input_cap'),
+        ):
+            with self.subTest(estimate=estimate, context_cap=context_cap, charged=charged, tokenizer=bool(tokenizer)):
+                budget = ToolLoopBudget(SimpleNamespace(skill_tool_loop_max_input_tokens=context_cap))
+                with patch.object(one_shot, 'input_upper', return_value=estimate):
+                    with self.assertRaisesRegex(ToolLoopBudgetExceeded, f'^{reason}$'):
+                        prepared.first_request(budget, tools=[], tokenizer=tokenizer, followup=True,
+                            used_group_tokens=charged, first_input_measurement=(1, 2))
+
+    def test_first_request_rejects_invalid_calibration_measurements(self):
+        prepared = one_shot.PreparedTable([('rows', dict(role='user', content='row'))], {}, 1)
+        budget = ToolLoopBudget(SimpleNamespace())
+        for invalid in (0, -1, True, 1.0, '1', None):
+            for measurement in ((invalid, 10), (10, invalid)):
+                with self.subTest(measurement=measurement):
+                    with self.assertRaisesRegex(ValueError, '^table_one_shot_input_calibration_invalid$'):
+                        prepared.first_request(budget, tools=[], followup=True, first_input_measurement=measurement)
 
     def test_legacy_first_messages_byte_identical_to_main(self):
         acc = TableRowAccumulator(run_id='run', item_contract=declaration(version()))
@@ -271,8 +321,8 @@ class TableOneShotTests(unittest.TestCase):
         return invoke, journal
 
     @staticmethod
-    def send(messages, schemas, kwargs):
-        payload = dict(messages=messages, tools=schemas, max_tokens=kwargs['max_tokens'])
+    def send(messages, schemas, kwargs, **payload_fields):
+        payload = dict(messages=messages, tools=schemas, max_tokens=kwargs['max_tokens'], **payload_fields)
         kwargs['prepare_payload'](SimpleNamespace(), payload)
         kwargs['before_dispatch']()
         ACTIVE_TOOL_LOOP_BUDGET.get().input_sent(messages)
@@ -439,6 +489,144 @@ class TableOneShotTests(unittest.TestCase):
         self.assertEqual(len(snapshots[0]), 8)
         self.assertEqual({pair: snapshots[1][pair] for pair in snapshots[0]}, snapshots[0])
         self.assertEqual(result['output_object']['completion']['resolved_pairs'], 9)
+
+    def _no_tokenizer_repair_fixture(self, *, first_usage, repair_model='fixture-a'):
+        checks = [f'c{i}' for i in range(1, 10)]
+        source, meta = fixture([{'合成列': '7'}, {'合成列': '8'}],
+            [check(c, c, '核对原表') for c in checks])
+        meta['skill_config']['table_one_shot_reviewer'] = True
+        invoke, journal = self.run_fixture(source, meta)
+        dispatched = []
+
+        def respond(messages, schemas, **kwargs):
+            model = repair_model if dispatched else 'fixture-a'
+            # Pad the simulated transport to the frozen first-request byte estimate.
+            data = self.send(messages, schemas, kwargs, model=model, metadata={'fixture': 'a' * 34_386})
+            repair = [target for body in data for target in body.get('repair', [])]
+            dispatched.append('repair' if repair else 'first')
+            if repair:
+                self.assertEqual([target['check_id'] for target in repair], [checks[-1]])
+                return self.submitted([self.row(checks[-1], data)])
+            bad = self.row(checks[-1], data)
+            bad['basis'][0]['quote'] = '伪造的原文'
+            response = self.submitted([self.row(c, data) for c in checks[:-1]] + [bad])
+            response.pop('usage')
+            if first_usage is not None:
+                response['usage'] = first_usage
+            return response
+
+        return invoke, journal, respond, dispatched
+
+    def _pause_before_repair(self, invoke, respond, journal):
+        with patch.object(one_shot, '_repair_material', side_effect=InterruptedError):
+            with self.assertRaises(InterruptedError):
+                invoke(respond)
+        self.assertEqual(list(journal['calls']), ['first'])
+        self.assertEqual(journal['calls']['first']['status'], 'received')
+
+    def test_no_tokenizer_repair_uses_first_provider_input_measurement(self):
+        invoke, _, respond, dispatched = self._no_tokenizer_repair_fixture(
+            first_usage=dict(prompt_tokens=13_400, completion_tokens=500))
+        result = invoke(respond)
+        self.assertEqual(dispatched, ['first', 'repair'])
+        audit = result['trace']['table_one_shot']
+        first, repair = audit['attempts']
+        self.assertEqual(audit['physical_rows'], 2)
+        self.assertEqual(first['input_estimate'], 45_605)
+        remaining = 30_000 - first['charged_tokens']
+        self.assertGreater(repair['input_estimate'], max(18_000, remaining))
+        self.assertEqual(repair['input_calibration']['ratio'], 13_400 / 45_605)
+        estimated = (13_400 * repair['input_estimate'] + 45_604) // 45_605
+        self.assertEqual(repair['input_calibration']['input_estimate'], estimated)
+        self.assertEqual(repair['output_reserved'], remaining - estimated)
+        self.assertEqual(result['output_object']['completion']['resolved_pairs'], 9)
+
+    def test_no_tokenizer_repair_without_first_usage_is_still_blocked(self):
+        invoke, _, respond, dispatched = self._no_tokenizer_repair_fixture(first_usage=None)
+        result = invoke(respond)
+        self.assertEqual(dispatched, ['first'])
+        first, = result['trace']['table_one_shot']['attempts']
+        self.assertIsNone(first['input_tokens'])
+        self.assertNotIn('input_calibration', first)
+        self.assertEqual(result['output_object']['completion']['resolved_pairs'], 8)
+
+    def test_no_tokenizer_repair_with_zero_prompt_tokens_is_charged_conservatively_and_blocked(self):
+        invoke, _, respond, dispatched = self._no_tokenizer_repair_fixture(
+            first_usage=dict(prompt_tokens=0, completion_tokens=500))
+        result = invoke(respond)
+        self.assertEqual(dispatched, ['first'])
+        first, = result['trace']['table_one_shot']['attempts']
+        self.assertIsNone(first['input_tokens'])
+        self.assertEqual(first['charged_tokens'], first['input_estimate'] + 500)
+        self.assertEqual(result['output_object']['completion']['resolved_pairs'], 8)
+
+    def test_resumed_repair_reuses_new_checkpoint_calibration_only_for_the_same_model(self):
+        for repair_model in ('fixture-a', 'fixture-b'):
+            with self.subTest(repair_model=repair_model):
+                invoke, journal, respond, dispatched = self._no_tokenizer_repair_fixture(
+                    first_usage=dict(prompt_tokens=13_400, completion_tokens=500), repair_model=repair_model)
+                self._pause_before_repair(invoke, respond, journal)
+                saved = deepcopy(journal['calls']['first'])
+                result = invoke(respond)
+                self.assertIs(saved['input_estimate_is_byte_upper'], True)
+                self.assertEqual(saved['model'], 'fixture-a')
+                self.assertEqual(journal['calls']['first'], saved)
+                attempts = result['trace']['table_one_shot']['attempts']
+                if repair_model == saved['model']:
+                    self.assertEqual(dispatched, ['first', 'repair'])
+                    self.assertEqual(attempts[1]['input_calibration']['ratio'], 13_400 / saved['input_estimate'])
+                    self.assertEqual(result['output_object']['completion']['resolved_pairs'], 9)
+                else:
+                    self.assertEqual(dispatched, ['first'])
+                    self.assertEqual(len(attempts), 1)
+                    self.assertEqual(result['output_object']['completion']['resolved_pairs'], 8)
+
+    def test_resumed_repair_conservatively_blocks_legacy_or_invalid_checkpoint_calibration(self):
+        invoke, journal, respond, dispatched = self._no_tokenizer_repair_fixture(
+            first_usage=dict(prompt_tokens=13_400, completion_tokens=500))
+        self._pause_before_repair(invoke, respond, journal)
+        saved = deepcopy(journal)
+        for missing, invalid in (
+            (('input_estimate_is_byte_upper', 'model'), {}),
+            (('model',), {}),
+            ((), dict(input_estimate_is_byte_upper=1, model='fixture-a')),
+            ((), dict(input_tokens=True, model='fixture-a')),
+            ((), dict(input_estimate=0, model='fixture-a')),
+        ):
+            with self.subTest(missing=missing, invalid=invalid):
+                del dispatched[1:]
+                journal.clear()
+                journal.update(deepcopy(saved))
+                first = journal['calls']['first']
+                for key in missing:
+                    first.pop(key, None)
+                first.update(invalid)
+                result = invoke(respond)
+                self.assertEqual(dispatched, ['first'])
+                self.assertEqual(len(result['trace']['table_one_shot']['attempts']), 1)
+                self.assertEqual(result['output_object']['completion']['resolved_pairs'], 8)
+
+    def test_first_usage_over_group_budget_is_reported_and_blocks_followups(self):
+        source, meta = fixture([{'合成列': '7'}], [
+            check('valid', '已完成', '核对原表'), check('missing', '遗漏', '核对原表')])
+        meta['skill_config']['table_one_shot_reviewer'] = True
+        invoke, _ = self.run_fixture(source, meta)
+        dispatched = []
+
+        def respond(messages, schemas, **kwargs):
+            data = self.send(messages, schemas, kwargs)
+            dispatched.append(data)
+            self.assertEqual(len(dispatched), 1)
+            response = self.submitted([self.row('valid', data)])
+            response['usage'] = dict(prompt_tokens=14_900, completion_tokens=101)
+            return response
+
+        result = invoke(respond)
+        audit = result['trace']['table_one_shot']
+        self.assertEqual(len(dispatched), 1)
+        self.assertEqual((audit['calls'], audit['charged_tokens']), (1, 15_001))
+        self.assertTrue(audit['group_budget_exceeded'])
+        self.assertEqual(result['output_object']['completion']['resolved_pairs'], 1)
 
     def test_optional_review_only_sends_the_first_chunk_of_designated_items(self):
         checks = ['issue1', 'normal', 'issue2']
