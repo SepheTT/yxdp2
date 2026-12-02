@@ -362,7 +362,7 @@ def _finish_blueprint_report(parent, claimed, terminal_stamp, owner, schema, pro
     from app.services.batch_export_presentation import register_export
 
     run_id = parent['run_id']
-    full = batch.render(blueprint, snapshot)
+    full = batch.render(blueprint, snapshot, for_workbook=True)
     prose, model = analysis.generate(run_id, blueprint, snapshot, full) if claimed['trigger'] == 'manual' else (None, None)
     view = batch.render(blueprint, snapshot, analysis=prose, limit=batch.ledger.WORD_LIMIT)
     with get_conn() as conn:

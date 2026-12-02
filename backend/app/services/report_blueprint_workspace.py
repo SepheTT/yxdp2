@@ -365,7 +365,8 @@ def _batch_snapshot(conn, run, blueprint, *, user_id, role):
                                   unfinished=int(counts['not_checked'] > 0),
                                   clear=int(not (counts['issue'] or counts['manual_required'] or counts['not_checked'])))
             return batch.BatchSnapshot(summary, members, fields, checks), '这次只试跑了单份。下面用这一份演示汇总。'
-    return batch.BatchSnapshot(summary, [], {}, {}), '这次只试跑了单份。换一批材料试跑后，这里会显示汇总。'
+    return (batch.BatchSnapshot(summary, [], {}, {}, deliveries=None if blueprint.batch.parts else []),
+            '这次只试跑了单份。换一批材料试跑后，这里会显示汇总。')
 
 
 def batch_preview(conn, root_id, run_id, actor, *, raw=None, generate_revision=None):

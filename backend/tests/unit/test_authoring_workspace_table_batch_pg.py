@@ -203,8 +203,13 @@ class TableBatchWorkspacePG(pg.FrozenWorkspacePG, unittest.TestCase):
             with patch.object(tasks, '_call_llm_with_tools') as summary_model:
                 report_view = batch_preview(conn, root, run_id, load_user(conn, self.user))
                 self.assertTrue(report_view['can_generate'])
-                self.assertIn('共 2 份', report_view['view']['blocks'][0]['text'])
-                self.assertIn('逐份结论与限制', {block['title'] for block in report_view['view']['blocks']})
+                overview, *groups = report_view['view']['blocks']
+                self.assertIn('共 2 份', overview['text'])
+                self.assertEqual([block['title'] for block in groups], ['第 1 份 · 第 2 行', '第 2 份 · 第 3 行'])
+                for group in groups:
+                    self.assertEqual(group['text'], '结论：待人工判断')
+                    self.assertIn('这次没能整理成报告，请查看原始结果。', group['note'])
+                    self.assertNotIn('submit_result', group['note'])
                 summary_model.assert_not_called()
             # Before the author confirms this trial's summary, it cannot be submitted for review.
             self.assertFalse(workflow.assess_review(conn, run['skill_id'], run['skill_version_id'], run_id))
