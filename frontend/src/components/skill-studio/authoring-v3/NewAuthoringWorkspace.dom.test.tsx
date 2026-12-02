@@ -1079,6 +1079,34 @@ test("刷新后用原预留键续办，未入库时可返回材料并停止", as
   assert.ok(button("回到试用材料"));
 });
 
+test("行组试跑尚未开始时说明两个操作为何禁用，停止预留后可进入各自页面", async () => {
+  saved = base();
+  const current = { run_id: "run-v1", version_id: "v1" };
+  Object.assign(saved.workspace, { adapter_key: "table-checking", adapter_view: {}, materials: {}, current,
+    attempts: [{ ...current, request_key: "previous-key", status: "success" }, {
+      run_id: "reserved-run", version_id: "v1", base_run_id: "run-v1", request_key: "material-key",
+      status: "pending", reserved: true, active: true, purpose: "material", expected_workspace_revision: 1,
+    }] });
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await waitFor(() => assert.ok(previewReads.includes("run-v1")));
+  assert.ok(screen.getByText("这次试跑还没开始。请先停止这次试跑，再继续操作。"));
+  for (const name of ["换一份行组", "最后检查"]) {
+    assert.equal((button(name) as HTMLButtonElement).disabled, true);
+    fireEvent.click(button(name));
+    assert.ok(screen.getByRole("heading", { name: "试跑结果" }));
+  }
+  assert.deepEqual(requests, []);
+  fireEvent.click(button("停止试跑"));
+  await waitFor(() => assert.equal((button("最后检查") as HTMLButtonElement).disabled, false));
+  assert.deepEqual(requests.at(-1), { expected_workspace_revision: 2, cancel_reserved_key: "material-key" });
+  fireEvent.click(button("最后检查"));
+  assert.ok(screen.getByRole("heading", { name: "最后检查" }));
+  fireEvent.click(button("返回当前版试跑结果"));
+  assert.equal((button("换一份行组") as HTMLButtonElement).disabled, false);
+  fireEvent.click(button("换一份行组"));
+  assert.ok(screen.getByRole("heading", { name: "这次拿什么试" }));
+});
+
 test("写作试跑没有正文后可返回材料并另选样例", async () => {
   saved = base();
   saved.workspace.attempts = [{ run_id: "failed-run", version_id: "v1", request_key: "first", status: "failed" }];

@@ -89,8 +89,9 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
   const shownPreview = preview?.run_id === shownRun ? preview : undefined;
   const shownStatus = shownPreview?.status || shownAttempt?.status || "";
   const runInProgress = !shownAttempt?.reserved && RUNNING.has(shownStatus);
-  const reservedInitial = shownAttempt?.active && shownAttempt.purpose === "initial" && shownAttempt.reserved
-    ? shownAttempt : undefined;
+  const reservation = active?.active && active.reserved ? active : undefined;
+  const reservedInitial = reservation?.purpose === "initial" && reservation.run_id === shownRun ? reservation : undefined;
+  const resultActionsBlocked = Boolean(reservation && !reservedInitial);
   const revisionBaseVersion = currentRun ? (shownRun === currentRun ? currentVersion : undefined)
     : shownAttempt?.can_revise ? shownAttempt.version_id : undefined;
   const materialBase = currentRun ? undefined : workspace?.attempts.find(
@@ -535,15 +536,16 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
 
   async function cancel() {
     if (shownRun) {
-      if (reservedInitial) {
-        await updateAuthoringWorkspace(draft!.form_draft_id, {
-          expected_workspace_revision: workspace!.workspace_revision, cancel_reserved_key: reservedInitial.request_key,
+      if (reservation) {
+        const saved = await updateAuthoringWorkspace(draft!.form_draft_id, {
+          expected_workspace_revision: workspace!.workspace_revision, cancel_reserved_key: reservation.request_key,
         });
         pending.current = undefined;
+        setDraft(saved);
       } else {
         await cancelSavedVersionPreview(shownRun);
+        setDraft(await getAuthoringForm(draft!.form_draft_id));
       }
-      setDraft(await getAuthoringForm(draft!.form_draft_id));
     }
   }
 
@@ -676,12 +678,15 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
             expected_workspace_revision: reservedInitial.expected_workspace_revision, purpose: "initial" });
           pending.current = undefined;
         })}>继续这次试跑</Button>}
-        {(reservedInitial || runInProgress) &&
-          <Button variant="outline" disabled={!!reservedInitial && busy} onClick={() => void action(cancel)}>停止试跑</Button>}
+        {(reservation || runInProgress) &&
+          <Button variant="outline" disabled={Boolean(reservation && (busy || !canWrite))}
+            onClick={() => void action(cancel)}>停止试跑</Button>}
+        {resultActionsBlocked && <p role="status">这次试跑还没开始。请先停止这次试跑，再继续操作。</p>}
         {canRepeatBatch && !runInProgress &&
           <Button variant="outline" disabled={busy || !canWrite || Boolean(active && !active.reserved && RUNNING.has(active.status))}
             onClick={() => void action(() => followUp("repeat", true))}>用同一批再跑一次</Button>}
-        {currentRun && !busy && <Button variant="outline" onClick={() => setStep("check")}>最后检查</Button>}
+        {currentRun && currentVersion && !busy &&
+          <Button variant="outline" disabled={resultActionsBlocked} onClick={() => setStep("check")}>最后检查</Button>}
         {ui?.RevisionExtras && workspace && currentRun && currentVersion && shownRun === currentRun && !runInProgress &&
           <ui.RevisionExtras workspace={workspace} current={{ run_id: currentRun, version_id: currentVersion }}
             action={configurationAction} disabled={busy || !canWrite}
@@ -691,7 +696,8 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
         {shownRun === currentRun && workspace?.comparison && ui && <WorkspaceComparison
           key={`${workspace.comparison.before_run_id}:${workspace.comparison.after_run_id}`}
           View={ui.Comparison} comparison={workspace.comparison} views={workspace.views} />}
-        {!busy && (shownAttempt?.reserved || !RUNNING.has(shownAttempt?.status || "")) && <Button variant="outline" onClick={() => {
+        {!busy && (shownAttempt?.reserved || !RUNNING.has(shownAttempt?.status || "")) && <Button variant="outline"
+          disabled={resultActionsBlocked} onClick={() => {
           setMaterialBaseRun(currentRun || (revisionBaseVersion ? shownRun : undefined));
           setStep("materials");
         }}>{currentRun || revisionBaseVersion ? `换一份${materialName}` : "回到试用材料"}</Button>}
