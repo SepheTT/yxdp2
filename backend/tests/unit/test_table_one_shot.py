@@ -339,6 +339,75 @@ class TableOneShotTests(unittest.TestCase):
         return dict(usage=dict(prompt_tokens=1200, completion_tokens=160), tool_calls=[
             dict(function=dict(name='append_table_rows', arguments=json.dumps(dict(rows=rows))))])
 
+    def test_first_submission_repairs_displaced_identity_and_still_qualifies_evidence(self):
+        source, meta = fixture([{'状态': '合格'}],
+            [check('c1', '格式恢复', '核对'), check('c2', '未知出处', '核对'),
+             check('c3', '缺少出处', '核对')])
+        meta['skill_config']['table_execution'] = 'one_shot/v1'
+        invoke, journal = self.run_fixture(source, meta)
+
+        def model(messages, schemas, **kwargs):
+            data = self.send(messages, schemas, kwargs)
+            if 'repair' in data[-1]:
+                return self.submitted([])
+            first = self.row('c1', data)
+            forged = self.row('c2', data)
+            forged['basis'][0]['source_ref'] = 'never-delivered'
+            missing = self.row('c3', data)
+            missing['basis'] = []
+            rows = f'[{json.dumps(first)}, "object_id": "one"}}, {json.dumps(forged)}, {json.dumps(missing)}]'
+            return self.submitted(rows)
+
+        result = invoke(model)['output_object']
+        first = journal['calls']['first']
+        self.assertEqual(first['status'], 'received')
+        self.assertEqual(first['response'][0]['cells']['object_id'], 'one')
+        self.assertEqual(len(first['response']), 3)
+        items = {item['check_id']: item for item in result['items']}
+        self.assertEqual(items['c1']['conclusion_code'], 'no_concern')
+        self.assertTrue(items['c1']['basis'])
+        for check_id in ('c2', 'c3'):
+            self.assertEqual(items[check_id]['conclusion_code'], 'manual_required')
+            self.assertEqual(items[check_id]['basis'], [])
+
+    def test_displaced_identity_is_preserved_and_ambiguous_repairs_are_rejected(self):
+        row = '{"cells":{"check_id":"c1"},"basis":[]}'
+        cases = [
+            (f'[{row}, "object_id":"other"}}]', 'stop', 'other'),
+            (f'[{row}, "object_id":"other"}}]', 'length', None),
+            (f'[{row}, "other_field":"one"}}]', 'stop', None),
+            (f'[{row}, "object_id":"one"}}, {{', 'stop', None),
+            ('[{"cells":{"object_id":"one"},"basis":[]}, "object_id":"other"}]', 'stop', None),
+            ('[{"cells":{"check_id":"c1","check_id":"c2"},"basis":[]}, "object_id":"one"}]', 'stop', None),
+        ]
+        for rows, finish, expected in cases:
+            with self.subTest(rows=rows, finish=finish):
+                parsed = one_shot._submission(dict(self.submitted(rows), finish_reason=finish))
+                if expected is None:
+                    self.assertIsNone(parsed)
+                else:
+                    self.assertEqual(parsed[0]['cells']['object_id'], expected)
+
+    def test_unparseable_tool_arguments_saved_only_in_checkpoint(self):
+        source, meta = fixture([{'状态': '合格'}], [check('c1', '范围', '核对')])
+        meta['skill_config']['table_execution'] = 'one_shot/v1'
+        invoke, journal = self.run_fixture(source, meta)
+        raw = json.dumps(dict(rows='not-a-row-' + 'x' * 9000))
+
+        def model(messages, schemas, **kwargs):
+            self.send(messages, schemas, kwargs)
+            return dict(tool_calls=[dict(function=dict(name='append_table_rows', arguments=raw))])
+
+        result = invoke(model)
+        call = journal['calls']['first']
+        self.assertEqual(call['status'], 'unparseable')
+        self.assertIsNone(call['response'])
+        saved, = call['raw_tool_calls']
+        self.assertEqual(saved['name'], 'append_table_rows')
+        self.assertEqual(saved['arguments'], raw[:8192])
+        self.assertEqual(saved['arguments_length'], len(raw))
+        self.assertNotIn('not-a-row-', json.dumps(result))
+
     def test_repair_reauthorizes_exact_source_restored_from_checkpoint(self):
         source, meta = fixture([{'合成列': '7'}], [
             check('c', '范围', '按原表核对', no_concern_basis_roles=['object_original', 'reference_original'])],

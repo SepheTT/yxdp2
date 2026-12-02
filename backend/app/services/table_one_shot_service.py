@@ -4,6 +4,7 @@ from copy import deepcopy
 from dataclasses import asdict, dataclass, field
 import json
 from itertools import groupby
+import re
 import time
 
 import httpx
@@ -31,6 +32,9 @@ from app.services.tool_runtime.tool_authority import load_tool_runtime_tools
 FIRST_INPUT_CAP = 18_000
 FIRST_OUTPUT_CAP = 8192
 GROUP_TOKENS_PER_ROW = 15_000
+RAW_TOOL_CALLS_LIMIT = 2
+RAW_TOOL_NAME_CHARS = 128
+RAW_TOOL_ARGUMENT_CHARS = 8192
 SEARCH_TOOL = 'search_skill_kb'
 MODE = 'one_shot/v1'
 
@@ -376,6 +380,35 @@ def _submission_tool(table_rows):
     return schema
 
 
+def _decode_submission_rows(text):
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        # Observed: [<complete row>, "object_id": "<id>"}, <next row>].
+        # Only relocate that first row's explicit ID. Keep the entire array
+        # parse strict and let the ledger verify IDs and evidence as usual.
+        from app.services.material_blocks.report_json import unique_pairs
+
+        prefix = re.match(r'\s*\[\s*(?=\{)', text)
+        if not prefix:
+            return None
+        decoder = json.JSONDecoder(object_pairs_hook=unique_pairs)
+        row, end = decoder.raw_decode(text, prefix.end())
+        if (set(row) != {'cells', 'basis'} or not isinstance(row['cells'], dict)
+                or 'object_id' in row['cells'] or not isinstance(row['basis'], list)):
+            return None
+        field = re.compile(r'\s*,\s*"object_id"\s*:\s*').match(text, end)
+        if not field:
+            return None
+        object_id, id_end = decoder.raw_decode(text, field.end())
+        close = re.compile(r'\s*\}').match(text, id_end)
+        if not isinstance(object_id, str) or not close:
+            return None
+        rows = decoder.decode(text[:end] + text[close.end():])
+        rows[0]['cells']['object_id'] = object_id
+        return rows
+
+
 def _submission(response):
     from app.services.tool_runtime.table_rows_tool import NAME
 
@@ -389,10 +422,26 @@ def _submission(response):
     try:
         args = json.loads(args) if isinstance(args, str) else args
         rows = args.get('rows') if isinstance(args, dict) else None
-        rows = json.loads(rows) if isinstance(rows, str) else rows
+        rows = _decode_submission_rows(rows) if isinstance(rows, str) else rows
     except (ValueError, RecursionError):
         return None
     return rows if isinstance(rows, list) and rows else None
+
+
+def _raw_submission_calls(response):
+    # Private attempt checkpoint only. Raw arguments can include original text.
+    raw = []
+    for call in (response.get('tool_calls') or [])[:RAW_TOOL_CALLS_LIMIT]:
+        function = call.get('function') or {}
+        name, arguments = function.get('name'), function.get('arguments')
+        entry = {}
+        for key, value, limit in (('name', name, RAW_TOOL_NAME_CHARS),
+                                  ('arguments', arguments, RAW_TOOL_ARGUMENT_CHARS)):
+            if isinstance(value, str):
+                entry[key + '_length'] = len(value)
+                entry[key] = value[:limit].encode('utf-8', errors='backslashreplace').decode('utf-8')
+        raw.append(entry)
+    return raw
 
 
 def _save_material(table_rows, prepared):
@@ -617,6 +666,7 @@ class _GroupCalls:
 
         usage = {}
         answer = None
+        response = None
         try:
             with self.budget.activate():
                 response = self.model([message for _, message in prepared.parts], tools,
@@ -651,6 +701,8 @@ class _GroupCalls:
             wall_ms=round((time.monotonic() - started) * 1000), response=answer)
         if tools:
             call['delivery'] = deepcopy(self.table_rows.registry.export_delivery_windows())
+            if status == 'unparseable' and response and response.get('tool_calls'):
+                call['raw_tool_calls'] = _raw_submission_calls(response)
         self.checkpoint.save(self.state)
         return call
 
