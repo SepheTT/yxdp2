@@ -315,7 +315,20 @@ def receipt_current(receipt, *, require_package_pin=False):
     return False
 
 
-def build_reference_tool(name):
+def _frozen_name(value):
+    # Imported cells can include a leading administrative tag and trailing
+    # annotations. Keep product qualifiers and internal name components.
+    from app.services.material_blocks.label_catalog import unresolved_name_notes
+    from app.services.patient_record_medication_vocabulary import normalize_width, strip_name_notes
+
+    normalized = normalize_width(value)
+    leading, bracket, stem = normalized.partition(')')
+    if normalized.startswith('(') and bracket and stem.strip() and not unresolved_name_notes([leading + bracket]):
+        normalized = stem.strip()
+    return strip_name_notes(normalized)[0]
+
+
+def build_reference_tool(name, *, frozen_fields=False):
     execute = interactions if name == DRUG_INTERACTION_TOOL else label_sections
     title = '查药物相互作用' if name == DRUG_INTERACTION_TOOL else '查说明书'
 
@@ -328,6 +341,11 @@ def build_reference_tool(name):
                 return ToolDispatchResult(dict(ok=True, results=[], reason_codes=list(gap['reason_codes']),
                     notice=gap['notice'], reference_package_short_circuit=True, retry_count=retries,
                     **(dict(stop_reason='tool_call_repeated') if retries > MAX_UNAVAILABLE_RETRIES else {})))
+            if frozen_fields:
+                if name == DRUG_LABEL_TOOL:
+                    args = dict(args, name=_frozen_name(args['name']))
+                else:
+                    args = dict(args, drugs=[_frozen_name(value) for value in args['drugs']])
             payload = execute(args, dispatch.knowledge_receipt_registry, **(
                 dict(conn=dispatch.host_conn, run_id=run_ctx.run_id, actor=run_ctx.user_id)
                 if name == DRUG_LABEL_TOOL else {}))
