@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 
 import httpx
 
+from app.core.config import get_settings
 from app.core.forbidden_models import assert_api_base_allowed, assert_model_allowed
 
 # A provider behind a load balancer with one stalled upstream hangs every other
@@ -32,7 +33,10 @@ class RemoteReranker:
         assert_api_base_allowed(api_base, where="remote reranker")
         assert_model_allowed(model, where="remote reranker")
         parsed = urlparse(api_base.rstrip("/"))
-        if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        scheme_ok = parsed.scheme == "https" or (
+            parsed.scheme == "http" and getattr(get_settings(), "llm_registry_allow_http", False)
+        )
+        if not scheme_ok or not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment:
             raise ValueError("remote reranker requires an HTTPS API base")
         if not api_key:
             raise ValueError("remote reranker API key is required")
