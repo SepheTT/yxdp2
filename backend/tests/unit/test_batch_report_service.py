@@ -543,6 +543,85 @@ class BatchReportTests(unittest.TestCase):
         self.assertIn('完成 ', word_text(doc))
         self.assertNotIn('未发现问题', word_text(doc))
 
+    def test_default_batch_report_delivers_saved_writing_in_word_and_preview(self):
+        from types import SimpleNamespace
+        from app.schemas.author_shape import _digest
+        from app.schemas.report_blueprint import default_blueprint
+        from app.services.author_result_service import project_record_writing
+        from app.services.report_blueprint_workspace import batch_preview
+        from app.services.skill_result_view_service import batch_rows
+        from tests.unit.test_record_writing_presentation import saved_report
+
+        profile = self.set_check_items_version(records=True, count=2)
+        version, report = saved_report()
+        self.update("UPDATE skill_versions SET output_schema_json='{}' WHERE skill_version_id=%s", (self.child_version,))
+        children = [self.insert_check_items(profile, i, report=report, trace_floor={}) for i in range(2)]
+        for i, child in enumerate(children):
+            self.make_record_binding(i, child)
+            self.update("UPDATE files SET source_channel='patient_record_upload' WHERE file_id=%s", (child + '-file',))
+        self.update('UPDATE general_runs SET author_result_json=%s WHERE run_id=%s',
+                    (json.dumps(project_record_writing(version, report)), children[0]))
+        self.update("UPDATE general_runs SET status='failed',error_text='资料尚未整理完成' WHERE run_id=%s", (children[1],))
+
+        doc, book = self.read_check_items_artifacts(self.finish_check_items())
+        actor = SimpleNamespace(user_id=self.owner, role='member', is_admin=False)
+        outline = default_blueprint()
+        with get_conn() as conn, \
+                patch('app.services.authoring_workspace_service._owned', return_value=({}, {}, None)), \
+                patch('app.services.authoring_workspace_service._attempt_for_run'), \
+                patch('app.services.authoring_workspace_service._preview'), \
+                patch('app.services.report_blueprint_workspace.draft_value', return_value=outline):
+            preview = batch_preview(conn, 'draft', self.parent, actor)['view']
+            rows, _ = batch_rows(conn, self.parent, user_id=self.owner, role='member')
+        overview, first, second = preview['blocks']
+        self.assertEqual(first['title'], f"第 1 份 · {rows[0]['label']}")
+        self.assertEqual(second['title'], f"第 2 份 · {rows[1]['label']}")
+        sections = rows[0]['view']['sections']
+        self.assertEqual([section['title'] for section in sections], ['活动背景', '票务安排', '场地交接'])
+        self.assertEqual(first['text'], '\n\n'.join(f"{section['title']}\n{section['text']}" for section in sections))
+        self.assertIn('用药日期2025-07-26，持续16天。', first['text'])
+        self.assertIn('失败 1 份', overview['text'])
+        self.assertIn('未完成 1 份', overview['text'])
+        self.assertIn('资料尚未整理完成', second['note'])
+        self.assertEqual([p.text for p in doc.paragraphs], ['批量汇总报告'] + [
+            block[key] for block in preview['blocks'] for key in ('title', 'text', 'note') if block.get(key)])
+        self.assertEqual(len(doc.tables), 0)
+        self.assertNotRegex(word_text(doc), r'发现的问题|未完成的检查项|按检查项汇总|逐份结论与限制|共\s*\d+\s*节、\s*\d+\s*字')
+        try:
+            # Main 4418d6dcb, including the existing detail sheet and workbook summary sheets.
+            self.assertEqual(_digest([(sheet.title, list(sheet.values)) for sheet in book]),
+                             '9121e4a75b34cb3664796f42cf8723a73c587c520fd6f43e8b1040d5439597f8')
+        finally:
+            book.close()
+
+    def test_default_batch_report_with_ledger_matches_main_word_and_workbook(self):
+        from app.schemas.author_shape import _digest
+
+        profile = self.set_check_items_version()
+        obj, report = self.table_check_report('合成对象甲', codes=('issue', 'manual_required', None))
+        self.insert_check_items(profile, 0, obj=obj, report=report)
+        doc, book = self.read_check_items_artifacts(self.finish_check_items())
+        try:
+            # Main 4418d6dcb, with data in each of the three check detail sections.
+            self.assertEqual(hashlib.sha256(doc.element.xml.encode()).hexdigest(),
+                             '5f6bf550febfd46a8678da9a31229f09ca0d1c97c31db0f5ec68b6d96e429700')
+            self.assertEqual(_digest([(sheet.title, list(sheet.values)) for sheet in book]),
+                             '69c8a440861fb1d47e4dd625dd0d7205f9df05027068b92efd7f6a4302858a79')
+        finally:
+            book.close()
+
+    def test_default_batch_report_explains_empty_check_sections(self):
+        profile = self.set_check_items_version()
+        obj, report = self.table_check_report(codes=('no_concern',) * 3)
+        self.insert_check_items(profile, 0, obj=obj, report=report)
+        doc, book = self.read_check_items_artifacts(self.finish_check_items())
+        book.close()
+        self.assertEqual(len(doc.tables), 2)
+        self.assertTrue(all(len(table.rows) > 1 for table in doc.tables))
+        self.assertIn('本批暂无已记录的问题。', word_text(doc))
+        self.assertIn('本批没有标记为“需人工核对”的检查项。', word_text(doc))
+        self.assertIn('本批没有已记录的未完成检查项。', word_text(doc))
+
     def finish_check_items(self):
         with patch('app.services.general_task_service._call_llm_with_tools') as model:
             self.request()
