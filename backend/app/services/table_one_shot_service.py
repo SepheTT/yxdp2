@@ -43,8 +43,9 @@ class PreparedTable:
     lookup_values: list[str] = field(default_factory=list)
 
     def first_request(self, budget, *, tools, model='', temperature=None, tokenizer=None,
-                      used_group_tokens=0, output_cap=FIRST_OUTPUT_CAP, payload=None):
-        """Count the entire first request and reserve output from the remaining group budget.
+                      used_group_tokens=0, output_cap=FIRST_OUTPUT_CAP, payload=None, followup=False,
+                      first_input_measurement=None):
+        """Check the whole request against context capacity and plan the output reservation.
 
         The receiving runtime owns attempt accounting and must use its observed usage
         (or retain the reservation) before admitting a retry or a repair.
@@ -62,10 +63,23 @@ class PreparedTable:
         structure = {'content': encoded({k: v for k, v in payload.items() if k != 'messages'})}
         counted = [structure, *messages]
         estimate = input_upper(counted, tokenizer)
-        if estimate > min(FIRST_INPUT_CAP, budget.max_input):
+        if estimate > budget.max_input:
             raise ToolLoopBudgetExceeded('input_cap')
-        max_tokens = min(FIRST_OUTPUT_CAP, output_cap,
-                         GROUP_TOKENS_PER_ROW * self.row_count - used_group_tokens - estimate)
+        calibration = {}
+        cost_estimate = estimate
+        if followup and not tokenizer and first_input_measurement is not None:
+            actual, byte_upper = first_input_measurement
+            if type(actual) is not int or type(byte_upper) is not int or actual <= 0 or byte_upper <= 0:
+                raise ValueError('table_one_shot_input_calibration_invalid')
+            # Round the measured ratio times the new bound up with integer arithmetic.
+            cost_estimate = (actual * estimate + byte_upper - 1) // byte_upper
+            calibration['input_calibration'] = dict(ratio=actual / byte_upper, input_estimate=cost_estimate)
+        remaining = GROUP_TOKENS_PER_ROW * self.row_count - used_group_tokens
+        if tokenizer or followup:
+            if cost_estimate > FIRST_INPUT_CAP:
+                raise ToolLoopBudgetExceeded('input_cap')
+            remaining -= cost_estimate
+        max_tokens = min(FIRST_OUTPUT_CAP, output_cap, remaining)
         if max_tokens <= 0:
             raise ToolLoopBudgetExceeded('cumulative_input_cap')
         # Marginal counts reconcile exactly to the whole estimate, including
@@ -79,7 +93,7 @@ class PreparedTable:
             last = remaining
         breakdown['structure'] = breakdown.get('structure', 0) + last
         return dict(messages=messages, tools=tools, model=model, temperature=temperature,
-                    max_tokens=max_tokens, input_tokens=estimate, input_breakdown=breakdown)
+                    max_tokens=max_tokens, input_tokens=estimate, input_breakdown=breakdown, **calibration)
 
 
 def declared(version):
@@ -546,9 +560,9 @@ def _served_kb_sources(table_rows):
     return delivered_sources(table_rows.registry, refs)
 
 
-def _tokens(usage, name):
+def _tokens(usage, name, *, minimum=0):
     value = usage.get(name)
-    return value if type(value) is int and value >= 0 else None
+    return value if type(value) is int and value >= minimum else None
 
 
 class _GroupCalls:
@@ -564,18 +578,33 @@ class _GroupCalls:
         previous = self.state['calls']
         charged = sum(call.get('charged_tokens', call['input_estimate'] + call['output_reserved'])
                       for call in previous.values())
+        first = previous.get('first', {})
+        first_actual = _tokens(first, 'input_tokens', minimum=1)
+        first_byte_upper = _tokens(first, 'input_estimate', minimum=1)
 
         def size_payload(target, payload):
             capacity = getattr(getattr(target, 'resolved', None), 'model_capacity', None) or {}
             reference = (capacity.get('packet_v2') or {}).get('platform_tokenizer')
+            tokenizer = resolve_tokenizer_asset(reference) if reference else None
+            model = payload.get('model')
+            first_input_measurement = None
+            if (first.get('input_estimate_is_byte_upper') is True
+                    and first_actual is not None and first_byte_upper is not None
+                    and model and first.get('model') == model):
+                first_input_measurement = (first_actual, first_byte_upper)
             if tools:
                 payload['tool_choice'] = dict(type='function', function=dict(name=tools[0]['function']['name']))
             estimate = prepared.first_request(self.budget, tools=tools, payload=payload,
-                tokenizer=resolve_tokenizer_asset(reference) if reference else None,
-                used_group_tokens=charged, output_cap=self.budget.output_limit(
-                    FIRST_OUTPUT_CAP if tools else 3000))
+                tokenizer=tokenizer, used_group_tokens=charged, output_cap=self.budget.output_limit(
+                    FIRST_OUTPUT_CAP if tools else 3000), followup=stage != 'first',
+                first_input_measurement=first_input_measurement)
             payload['max_tokens'] = estimate['max_tokens']
             request.update(input_estimate=estimate['input_tokens'], output_reserved=estimate['max_tokens'])
+            if stage == 'first' and not tokenizer:
+                request['input_estimate_is_byte_upper'] = True
+                request['model'] = model
+            if 'input_calibration' in estimate:
+                request['input_calibration'] = estimate['input_calibration']
 
         started = time.monotonic()
 
@@ -614,7 +643,8 @@ class _GroupCalls:
             return dict(status=status)
 
         call = previous[stage]
-        input_tokens, output_tokens = _tokens(usage, 'prompt_tokens'), _tokens(usage, 'completion_tokens')
+        input_tokens = _tokens(usage, 'prompt_tokens', minimum=1)
+        output_tokens = _tokens(usage, 'completion_tokens')
         call.update(status=status, input_tokens=input_tokens, output_tokens=output_tokens,
             charged_tokens=(call['input_estimate'] if input_tokens is None else input_tokens)
                 + (call['output_reserved'] if output_tokens is None else output_tokens),
@@ -750,14 +780,20 @@ def run(table_rows, obj, *, binding, run_ctx, dispatch, budget, steps, revalidat
         _manual_reasons(table_rows, all_pairs, prepared, outcome)
         metrics = []
         for stage, call in state['calls'].items():
-            metrics.append(dict(stage=stage, **{key: call.get(key) for key in (
+            metric = dict(stage=stage, **{key: call.get(key) for key in (
                 'status', 'input_tokens', 'output_tokens', 'input_estimate', 'output_reserved', 'wall_ms')},
-                charged_tokens=call.get('charged_tokens', call['input_estimate'] + call['output_reserved'])))
+                charged_tokens=call.get('charged_tokens', call['input_estimate'] + call['output_reserved']))
+            if 'input_calibration' in call:
+                metric['input_calibration'] = call['input_calibration']
+            metrics.append(metric)
         audit = dict(mode=MODE, physical_rows=prepared.row_count, calls=len(metrics), attempts=metrics,
             input_tokens=sum(m['input_tokens'] for m in metrics) if all(m['input_tokens'] is not None for m in metrics) else None,
             output_tokens=sum(m['output_tokens'] for m in metrics) if all(m['output_tokens'] is not None for m in metrics) else None,
             charged_tokens=sum(m['charged_tokens'] for m in metrics),
             wall_ms=round((time.time() - state['started_at']) * 1000))
+        observed_tokens = sum((m['input_tokens'] or 0) + (m['output_tokens'] or 0) for m in metrics)
+        if observed_tokens > GROUP_TOKENS_PER_ROW * prepared.row_count:
+            audit['group_budget_exceeded'] = True
         steps.append(dict(step='table_one_shot', **audit))
         status = 'cancelled' if cancelled() else 'success'
         result = submit_result(dict(status=status, output='{"complete":true}', warnings=[],
