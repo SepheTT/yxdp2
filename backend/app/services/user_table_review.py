@@ -644,13 +644,15 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
     from app.services import workflow_v2_iteration_store as store
     with ctx.conn_factory() as conn: rows=store.items(conn,ctx.parent_run_id)
     contexts = {}
+    resuming = (getattr(ctx, 'runtime_options', None) or {}).get('_user_table_resume') == 'continue'
     def run_row(row, stop):
         if row['status'] == 'success':
             return {'item_index': row['item_index'], 'status': 'success', **loads_json(row['result_json'], {})}
         frozen = loads_json(row.get('frozen_input_json'), {})
+        resume_child = store.TableOneShotCheckpoint.resumable_child(row) if resuming else None
         # A local cell gap limits the affected checks, not the first execution.
         # An unassigned row has no confirmed object to execute, even on its first attempt.
-        blocked = table_retry_block_reason(row) if frozen.get('group_unknown') or row['attempt'] else None
+        blocked = table_retry_block_reason(row) if frozen.get('group_unknown') or row['attempt'] and not resume_child else None
         if blocked:
             code = 'table_group_unknown' if frozen.get('group_unknown') else row.get('error_code')
             if row['status'] != 'failed':
@@ -658,7 +660,7 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
                     store.update_table(conn, row, status='failed', error_code=code, safe_reason=blocked)
             return {'item_index': row['item_index'], 'status': 'failed', 'error_code': code,
                     'safe_reason': blocked, **loads_json(row.get('result_json'), {})}
-        if row['attempt'] >= MAX_ITEM_ATTEMPTS:
+        if not resume_child and row['attempt'] >= MAX_ITEM_ATTEMPTS:
             if row['status'] != 'failed':
                 # Persist the end state; otherwise the object reads as queued forever.
                 with ctx.conn_factory() as conn:
@@ -676,6 +678,7 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
         item_ctx.user_table_passages=()
         item_ctx.user_table_deliveries=()
         item_ctx.user_table_child={}
+        item_ctx.user_table_resume_child = resume_child
         item_ctx.user_table_stop=stop
         contexts[row["item_index"]] = item_ctx
         def check_item():
@@ -687,7 +690,7 @@ def execute_items(ctx, callback, *, control_conn=None, definition=None, iteratio
         item_ctx.cancel_probe = lambda: item_ctx.user_table_stop.is_set() or time.monotonic() >= item_ctx.table_item_deadline or bool(parent_probe and parent_probe())
         item_ctx.user_table_calls=[]
         try:
-            with ctx.conn_factory() as conn: row=store.update_table(conn,row,status='running',retry=True)
+            with ctx.conn_factory() as conn: row=store.update_table(conn,row,status='running',retry=not resume_child)
             item_ctx.user_table_item=row
             if ctx.llm_invoke_factory:
                 item_ctx.llm_invoke=ctx.llm_invoke_factory(item_ctx)
@@ -990,7 +993,11 @@ def _requeue(conn, run_id, *, user_id, janitor_claimed=False, failed_only=False)
         if failed_only and not failed and not incomplete and not any(r['status'] in ('pending','running') and not table_retry_block_reason(r) for r in rows):
             raise HTTPException(409, 'TABLE_REVIEW_NO_FAILED_ITEMS')
         # A stranded run may have lost only its summary; it is finished again.
-        if not failed_only and row['status'] != 'running' and not incomplete and not any(r['status'] != 'success' and r['attempt'] < MAX_ITEM_ATTEMPTS and not table_retry_block_reason(r) for r in rows):
+        if not failed_only and row['status'] != 'running' and not incomplete and not any(
+            store.TableOneShotCheckpoint.resumable_child(r) or
+            (r['status'] != 'success' and r['attempt'] < MAX_ITEM_ATTEMPTS and not table_retry_block_reason(r))
+            for r in rows
+        ):
             raise HTTPException(409, 'TABLE_REVIEW_NO_RETRYABLE_ITEMS')
         # Do not overlap a timed-out child that has not settled yet.
         for item in rows:
@@ -1008,7 +1015,7 @@ def _requeue(conn, run_id, *, user_id, janitor_claimed=False, failed_only=False)
         payload = {'skill_id': row['skill_id'], 'input_text': row['input_text'],
                    'input_files': loads_json(row['input_files_json'], []),
                    'options': {**loads_json(row['options_json'], {}), '_workflow_inputs': marker['inputs'],
-                               '_user_table_resume': True}}
+                               '_user_table_resume': True if failed_only else 'continue'}}
         options = loads_json(row['options_json'], {}) or {}
         if not janitor_claimed and options.get('_workflow_runtime_limits'):
             # A user's rerun of unfinished objects gets a fresh workflow clock, matching the
@@ -1016,6 +1023,13 @@ def _requeue(conn, run_id, *, user_id, janitor_claimed=False, failed_only=False)
             # rerun after a long pause with no time at all. Janitor resumes keep the clock.
             options['_workflow_runtime_limits'] = {**options['_workflow_runtime_limits'], 'started_at': utc_now_iso()}
             execute(conn, 'UPDATE general_runs SET options_json=%s WHERE run_id=%s', (dumps_json(options), run_id))
+        if not failed_only:
+            resumed_children = [child for item in rows if (child := store.TableOneShotCheckpoint.resumable_child(item))]
+            if resumed_children:
+                # Clear prior stop intent before the resumed parent can accept a new one.
+                execute(conn, '''UPDATE general_runs SET cancel_requested_at=NULL
+                    WHERE run_id=ANY(%s) AND parent_run_id=%s AND cancel_requested_at IS NOT NULL''',
+                    (resumed_children, run_id))
         # started_at restarts the queued age clock (see continue_batch).
         execute(conn, "UPDATE general_runs SET status='queued',cancel_requested_at=NULL,ended_at=NULL,error_text=NULL,error_stage=NULL,started_at=%s WHERE run_id=%s", (utc_now_iso(), run_id))
         conn.commit()

@@ -12,12 +12,15 @@ from app.schemas.report_blueprint import (
 )
 from app.services import check_items_batch_report as ledger
 from app.services.batch_export_presentation import append_row, finish_workbook
-from app.services.report_blueprint_metrics import automatic_rate, metric, relation, source_field, validate_query
+from app.services.report_blueprint_metrics import UNLOCATED, automatic_rate, metric, relation, source_field, validate_query
 from app.services.report_blueprint_service import (
     PROSE_GAP, batch_material_name, coverage_objects, material_name, presentation_text, recommendation_text,
 )
 from app.services.result_display import status_labels
-from app.services.skill_result_view_service import ResultViewError
+from app.services.skill_result_view_service import (
+    WRITING_BUCKET_LABELS, ResultViewError, completion_reason_summary, first_completion_reason, writing_section_text,
+    writing_source_labels,
+)
 
 RECORD_CONTEXT_SOURCE = 'CASE_INFO'
 
@@ -31,6 +34,7 @@ class BatchSnapshot:
     writing: bool = False
     base_excel: bytes | None = None
     decision: dict | None = None
+    deliveries: list | None = None
 
     @property
     def labels(self):
@@ -38,8 +42,11 @@ class BatchSnapshot:
 
     @property
     def digest(self):
-        return _digest([self.summary.snapshot_hash, self.members, self.fields, self.checks,
-                        self.writing, self.base_excel and cells_hash(self.base_excel), self.decision])
+        contents = [self.summary.snapshot_hash, self.members, self.fields, self.checks,
+                    self.writing, self.base_excel and cells_hash(self.base_excel), self.decision]
+        if self.deliveries is not None:
+            contents.append(self.deliveries)
+        return _digest(contents)
 
 
 def member_name(member):
@@ -65,7 +72,7 @@ def check_access(conn, parent, profile, *, user_id, role, redact_unreadable_reco
         from fastapi import HTTPException
 
         try:
-            _require_original_table(conn, inputs_for(parent, profile), user_id=user_id, role=role)
+            path = _require_original_table(conn, inputs_for(parent, profile), user_id=user_id, role=role)
         except (HTTPException, IndexError) as exc:
             code = 'batch_report_table_unavailable' if describe_source_denial else 'access_denied'
             raise ResultViewError(code, 403) from exc
@@ -84,6 +91,12 @@ def check_access(conn, parent, profile, *, user_id, role, redact_unreadable_reco
         raise ResultViewError('batch_report_records_unavailable', 403)
     if not allowed or error:
         raise ResultViewError('access_denied', 403)
+    if profile == 'user_table_review/v1':
+        try:
+            with path.open('rb'):
+                pass
+        except OSError as exc:
+            raise ResultViewError('batch_report_table_missing', 409) from exc
 
 
 def needed_sources(blueprint):
@@ -238,14 +251,99 @@ def _verify_manifest(conn, parent, profile, marker, *, lock_children):
     return items, revisions
 
 
-def _other_snapshot(conn, parent, profile, marker, schema, requested, *, user_id, role, lock_children, coverage_notes=None):
+def _writing_paragraph(section, refs, source_labels):
+    def source(match):
+        labels = {}
+        for ref in re.split(r'\s*[、,，;；]\s*', match[1].strip()):
+            if value := refs.get(ref):
+                name = source_labels.get(ref) or value.get('document_name') or '资料出处'
+                loc = value.get('locator') or {}
+                page = value.get('page_no') or loc.get('page_no')
+                row = value.get('row_no', loc.get('row_no'))
+                place = [name, f'第{page}页' if page else '', f'第{row + 1}行' if type(row) is int and row >= 0 else '']
+                labels[' · '.join(filter(None, place))] = None
+        names = '；'.join(filter(None, labels))
+        return f'（出处：{names}）' if names else ''
+
+    text = writing_section_text(section)
+    if not text:
+        return ''
+    if parts := section.get('reader_parts'):
+        text = ''.join(part['text'] + ('（待核）' if part.get('reason') else '') for part in parts)
+    else:
+        text = re.sub(r'（待核：[^\n]*?）', '（待核）', text)
+    text = re.sub(r'【出处[：:]([PBRFS0-9、,，;； \t]+)】', source, text)
+    text = re.sub(r'(?m)^[ \t]{0,3}#{1,6}[ \t]+', '', text)
+    text = re.sub(r'(?m)^([ \t]*)[-*+][ \t]+', r'\1• ', text)
+    text = re.sub(r'(\*\*|__)([^\n]+?)\1', r'\2', text)
+    return f"{section['title']}\n{text.strip()}"
+
+
+def _member_delivery(row, label, status, explanation):
+    view = row.get('view') or {}
+    sections = [*(view.get('sections') or []), *(view.get('supplementary_sections') or [])]
+    position = f"第 {row['item_index'] + 1} 份"
+    title = f'{position} · {label}' if label != position else position
+    block = dict(id=f"batch-member-{row['item_index']}", kind='text', title=title)
+    if row.get('result_kind') == 'writing':
+        refs = view.get('refs') or {}
+        labels = writing_source_labels(refs)
+        paragraphs = [text for section in sections if (text := _writing_paragraph(section, refs, labels))]
+        notes = [WRITING_BUCKET_LABELS[status] + '。']
+        if status == 'failed' or not paragraphs:
+            if row.get('summary'):
+                notes.append(row['summary'])
+            if not paragraphs:
+                notes.append('未生成正文。')
+        else:
+            if missing := len(sections) - len(paragraphs):
+                notes.append(f'有 {missing} 节正文未生成。')
+            if explanation:
+                notes.append(explanation)
+            notes.extend(view.get('supplementary_notes') or [])
+            notes.extend(message['text'] for message in (view.get('attention') or [])
+                         if message['group'] in ('coverage', 'manual')
+                         and not re.fullmatch(r'有 \d+ 节正文尚未写完。', message['text']))
+        return dict(block, text='\n\n'.join(paragraphs), note=' '.join(dict.fromkeys(notes)), state=status)
+    paragraphs = [f"{section['title']}\n{section['text']}" for section in sections if section.get('text')]
+    conclusion = view.get('conclusion') or {}
+    if conclusion.get('value'):
+        paragraphs.insert(0, f"{conclusion['label']}：{conclusion['display']}")
+    elif row.get('state') == 'legacy' and row.get('result_kind') != 'writing' and row.get('summary'):
+        paragraphs.append(presentation_text(row['summary']))
+    completion = row.get('result_completion') or {}
+    if row['execution_status'] == 'failed':
+        status = 'failed'
+    elif row['execution_status'] != 'success':
+        status = 'not_finished'
+    elif status in ('problem', 'manual') and paragraphs:
+        status = 'clear' if completion.get('state') == 'complete' else 'partial'
+    elif status not in ('clear', 'partial'):
+        status = 'not_finished'
+    reasons = [explanation, *(row.get('reasons') or []), *(view.get('supplementary_notes') or [])]
+    reasons.extend(message['text'] for message in (view.get('attention') or [])
+                   if message['group'] in ('coverage', 'manual'))
+    if status != 'clear' and not any(reasons):
+        reasons.append(completion_reason_summary(first_completion_reason(completion)))
+    reasons = ['这次没能整理成报告，请查看原始结果。' if reason.startswith('没能整理成作者的结果样子') else reason
+               for reason in reasons if reason]
+    labels = {'partial': '部分完成。', 'failed': '本份处理失败。', 'not_finished': '本份尚未完成。'}
+    if not paragraphs and status in ('clear', 'partial'):
+        reasons.append('本份没有可展示的正文。')
+    note = ' '.join(dict.fromkeys(map(presentation_text, reasons)))
+    return dict(block, text='\n\n'.join(paragraphs), note=' '.join(filter(None, (labels.get(status), note))), state=status)
+
+
+def _other_snapshot(conn, parent, profile, marker, schema, requested, *, user_id, role, lock_children,
+                    coverage_notes=None, include_delivery=False):
     from app.services import report_blueprint_legacy_record as legacy_record
     from app.services.check_result_completion import writing_table_gap_notice
     from app.services.skill_result_view_service import attention_explanation, author_rows_xlsx, batch_rows, row_bucket
 
     labels = status_labels(((schema.get('result_contract') or {}).get('display') or {}).get('labels'))
     items, revisions = _verify_manifest(conn, parent, profile, marker, lock_children=lock_children)
-    rows, shape = batch_rows(conn, parent['run_id'], user_id=user_id, role=role, reader=True)
+    rows, shape = batch_rows(conn, parent['run_id'], user_id=user_id, role=role, reader=True,
+                             writing_sources=include_delivery)
     if len(rows) != len(items):
         raise ResultViewError('batch_report_ledger_invalid', 409)
     decision = any(row.get('decision') or row.get('decision_batch') for row in rows)
@@ -265,17 +363,18 @@ def _other_snapshot(conn, parent, profile, marker, schema, requested, *, user_id
     objects = []
     members = []
     fields = {}
+    deliveries = [] if include_delivery and not decision else None
     for row, item in zip(rows, items):
-        status = row_bucket(row)
+        status = row['bucket'] if writing else row_bucket(row)
         completion = (row.get('result_completion') or {}).get('record_writing') or {}
-        if writing and completion.get('partial_delivery'):
-            status = 'partial'
         label = row.get('label') or f"第 {row['item_index'] + 1} 份"
         reasons = row.get('reasons') or []
         display = row.get('display') or '未完成'
         explanation = (writing_table_gap_notice(completion.get('reading') or {}) if writing
                        else attention_explanation(row.get('view') or {}))
-        if explanation:
+        if writing and status not in ('clear', 'partial'):
+            reasons = [row['summary']] if row['summary'] else []
+        elif explanation:
             reasons = [explanation, *reasons]
         elif writing and row.get('summary'):
             reasons = [row['summary'], *reasons]
@@ -323,6 +422,8 @@ def _other_snapshot(conn, parent, profile, marker, schema, requested, *, user_id
         objects.append((label, display, '；'.join(dict.fromkeys(map(presentation_text, reasons)))))
         members.append(dict(id=row['item_index'], name=label, sources=sources, entries=entries, unknown=unknown,
                             state=status))
+        if deliveries is not None:
+            deliveries.append(_member_delivery(row, label, status, explanation if writing else ''))
     projection = None
     if decision:
         from app.services.decision_result_presentation import batch_rules, decision_xlsx
@@ -338,7 +439,8 @@ def _other_snapshot(conn, parent, profile, marker, schema, requested, *, user_id
                 records['manual_required'], records['not_checked']]] if records else []
     summary = ledger.Summary(objects, aspects, details, counts, counts['not_finished'], revisions, labels=labels)
     checks = {legacy_record.CHECK: legacy_record.LABEL} if records else {}
-    return BatchSnapshot(summary, members, fields, checks, writing, base_excel, projection)
+    return BatchSnapshot(summary, members, fields, checks, writing, base_excel, projection,
+                         deliveries=None if checks else deliveries)
 
 
 def read_snapshot(conn, parent, schema, profile, blueprint, *, user_id, role, lock_children=False):
@@ -352,7 +454,7 @@ def read_snapshot(conn, parent, schema, profile, blueprint, *, user_id, role, lo
         notes = next((part.coverage_notes for part in blueprint.batch.parts
                       if isinstance(part, BatchOverview) and part.coverage_notes), None)
         return _other_snapshot(conn, parent, profile, marker, schema, requested, user_id=user_id, role=role,
-                               lock_children=lock_children, coverage_notes=notes)
+                               lock_children=lock_children, coverage_notes=notes, include_delivery=not blueprint.batch.parts)
     with reference_viewer(conn, user_id=user_id, is_admin=role == 'admin'):
         summary = ledger.read_summary(conn, parent, contract, profile, user_id=user_id,
                                       lock_children=lock_children, retain_members=True, blueprint_display=True)
@@ -366,15 +468,15 @@ def _delivery(snapshot):
     counts['issue'] = max(counts['issue'], counts['problem'])
     total = len(snapshot.members)
     if snapshot.writing:
-        return f'共 {total} 份，完成 {counts["clear"]} 份，部分完成 {counts["partial"]} 份，未完成 {counts["not_finished"]} 份。'
+        phrases = [f'{label} {counts[key]} 份' for key, label in WRITING_BUCKET_LABELS.items() if counts[key]]
+        return '，'.join([f'共 {total} 份', *phrases]) + '。'
     labels = snapshot.labels
     if 'not_finished' not in counts:
         return ledger._headline(replace(snapshot.summary, counts=counts, labels=labels))
-    return (
-        f'共 {total} 份，{labels["issue"]} {counts["issue"]} 份，{labels["manual_required"]} {counts["manual"]} 份，'
-        + (f'运行中 {counts["running"]} 份，' if counts['running'] else '')
-        + f'{labels["not_checked"]} {counts["not_finished"]} 份，{labels["no_concern"]} {counts["clear"]} 份。'
-        '详见逐份结果。')
+    categories = {'issue': labels['issue'], 'manual': labels['manual_required'], 'running': '运行中',
+                  'not_finished': labels['not_checked'], 'clear': labels['no_concern']}
+    phrases = [f'{label} {counts[key]} 份' for key, label in categories.items() if counts[key]]
+    return '，'.join([f'共 {total} 份', *phrases]) + '。详见逐份结果。'
 
 
 def _overview(snapshot):
@@ -384,6 +486,12 @@ def _overview(snapshot):
     rate = automatic_rate([entry for member in snapshot.members for entry in member['entries']],
                           sum(member['unknown'] for member in snapshot.members))
     return text + f' 自动结论率 {rate}。'
+
+
+def _delivery_overview(deliveries):
+    counts = Counter(delivery['state'] for delivery in deliveries)
+    phrases = [f'{label} {counts[key]} 份' for key, label in WRITING_BUCKET_LABELS.items() if counts[key]]
+    return '，'.join([f'共 {len(deliveries)} 份', *phrases]) + '。'
 
 
 def _ledger_block(part, snapshot):
@@ -420,8 +528,15 @@ def _source_block(part, snapshot):
                 note='' if rows else '没有可核对的原始行，请人工确认。')
 
 
-def render(blueprint, snapshot, *, analysis=None, limit=None, sample=None, preview=False):
+def render(blueprint, snapshot, *, analysis=None, limit=None, sample=None, preview=False, for_workbook=False):
     parts = batch_parts(blueprint, snapshot.labels)
+    use_default = not blueprint.batch.parts and not for_workbook
+    if use_default and snapshot.deliveries is not None:
+        overview = dict(id=parts[0].id, kind='overview', title=parts[0].title,
+                        text=_delivery(snapshot) if snapshot.writing else _delivery_overview(snapshot.deliveries))
+        blocks = [overview, *[{key: value for key, value in delivery.items() if key != 'state'}
+                              for delivery in snapshot.deliveries]]
+        return dict(schema_version='report_blueprint/v1', blueprint_hash=blueprint_hash(blueprint), blocks=blocks, note=sample)
     blocks = []
     if not any(isinstance(part, BatchOverview) and part.kind == 'overview' for part in parts):
         parts = [*parts, BatchOverview(kind='overview', id='batch-required-overview', title='批量概况')]
@@ -430,7 +545,8 @@ def render(blueprint, snapshot, *, analysis=None, limit=None, sample=None, previ
     if snapshot.decision:
         from app.services.decision_result_presentation import decision_report_blocks
 
-        blocks.extend(decision_report_blocks(snapshot.decision))
+        blocks.extend(block for block in decision_report_blocks(snapshot.decision)
+                      if not use_default or not block.get('columns') or block['rows'])
     reference_details = snapshot.summary.details.get(ledger.REFERENCE_REVIEW[0], [])
     for part in parts:
         block = dict(id=part.id, kind=part.kind, title=part.title)
@@ -448,7 +564,9 @@ def render(blueprint, snapshot, *, analysis=None, limit=None, sample=None, previ
                 if missing_columns:
                     names = '、'.join(missing_columns)
                     block['note'] = ' '.join(filter(None, (block.get('note'),
-                        f'原始资料缺少可核对的字段：{names}。相应资料归入未记录。')))
+                        f'原始资料缺少可核对的字段：{names}。',
+                        f'无法对应原始行的结果归入{UNLOCATED}。'
+                        if any(UNLOCATED in row for row in block.get('rows', ())) else '')))
             except ValueError as exc:
                 block['note'] = str(exc)
         elif isinstance(part, Ledger):
@@ -478,6 +596,22 @@ def render(blueprint, snapshot, *, analysis=None, limit=None, sample=None, previ
                          note=snapshot.summary.aspect_note())
         else:
             block.update(columns=['资料', '结论', '限制'], rows=snapshot.summary.objects)
+        if snapshot.writing and for_workbook and block.get('columns') and not block['rows'] and isinstance(part, (Ledger, BatchOverview)):
+            continue
+        if (use_default or (blueprint.batch.parts and isinstance(part, Ledger))) and block.get('columns') and not block['rows']:
+            block.pop('columns')
+            empty_note = {
+                'batch-issues': '本批暂无已记录的问题。',
+                'batch-manual': f'本批没有标记为“{part.title}”的检查项。',
+                'batch-pending': '本批没有已记录的未完成检查项。',
+                'batch-aspects': '本批没有可汇总的检查项。',
+            }.get(part.id) if use_default else '本批没有符合本节条件的检查项。'
+            if empty_note:
+                if part.id == 'batch-aspects' and snapshot.summary.whole_missing:
+                    block['note'] = f'另有 {snapshot.summary.whole_missing} 份资料整份未完成。'
+                block['note'] = ' '.join(filter(None, (empty_note, block.get('note'))))
+            elif not block.get('note'):
+                continue
         if limit and len(block.get('rows', ())) > limit:
             count = len(block['rows'])
             block['rows'] = block['rows'][:limit]
@@ -518,14 +652,19 @@ def _sheet_title(title, used):
 
 
 def workbook(snapshot, view):
-    from openpyxl import load_workbook
+    from openpyxl import Workbook, load_workbook
 
-    book = load_workbook(BytesIO(snapshot.base_excel or ledger.workbook(snapshot.summary)))
+    if snapshot.writing and not snapshot.base_excel:
+        book = Workbook()
+        book.active.title = '本次检查'
+    else:
+        book = load_workbook(BytesIO(snapshot.base_excel or ledger.workbook(snapshot.summary)))
     overview = book.create_sheet('本次检查', 0) if snapshot.base_excel else book.worksheets[0]
     book.active = overview
     overview['A1'] = _overview(snapshot)
-    full = book.create_sheet('完整检查明细')
-    append_row(full, ['资料', '对象', '检查项', '状态', '结论', '理由', '建议', '出处'])
+    if not snapshot.writing or any(member['entries'] for member in snapshot.members):
+        full = book.create_sheet('完整检查明细')
+        append_row(full, ['资料', '对象', '检查项', '状态', '结论', '理由', '建议', '出处'])
     labels = snapshot.labels
     for member in snapshot.members:
         for entry in member['entries']:
@@ -555,8 +694,12 @@ def workbook(snapshot, view):
         if block['kind'] == 'prose' or block['id'] in ('batch-overview', 'batch-required-overview'):
             continue
         standard_title = standard.get(block['id'], '逐份结论与限制')
-        if (base_sheets.get(block['id']) in book.sheetnames and block['title'] == standard_title
+        base_sheet = base_sheets.get(block['id'])
+        if (base_sheet in book.sheetnames and block['title'] == standard_title
                 and block.get('uses_full_ledger', True)):
+            if block.get('note') and not block.get('columns') and book[base_sheet].max_row == 1:
+                book[base_sheet].delete_rows(1)
+                append_row(book[base_sheet], [block['note']])
             continue
         sheet = book.create_sheet(_sheet_title(block['title'], used))
         if not block.get('columns'):
@@ -573,13 +716,15 @@ def workbook(snapshot, view):
 
 
 def delivery_scope(snapshot, *, analysis_failed=False):
-    return dict(check=_delivery(snapshot), summary='汇总报告已生成。' + ('分析未生成，可重新生成。' if analysis_failed else ''),
+    check = (_delivery_overview(snapshot.deliveries) if snapshot.deliveries is not None and not snapshot.writing
+             else _delivery(snapshot))
+    return dict(check=check, summary='汇总报告已生成。' + ('分析未生成，可重新生成。' if analysis_failed else ''),
                 verification='理由与原文见对应的单份结果。')
 
 
 def snapshot_digest(blueprint, snapshot):
     # Cached previews and attachments from an older projection must be regenerated.
-    return _digest((5, blueprint_hash(blueprint), snapshot.digest))
+    return _digest((7, blueprint_hash(blueprint), snapshot.digest))
 
 
 def word(conn, parent, profile, blueprint, view, *, template_version=None):

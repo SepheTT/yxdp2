@@ -52,15 +52,15 @@ def saved_inline_question(source='2025-07-25甲项待核及后续记录。', can
 
 
 class WritingPresentationTests(unittest.TestCase):
-    def test_batch_summary_uses_written_body_counts_even_when_sentences_need_review(self):
+    def test_batch_summary_uses_reader_status_even_when_sentences_need_review(self):
         version, report = saved_report()
         projected = author.project_record_writing(version, report)
         view = author_view(projected)
         row = project_batch_row(dict(state='done', display='完成', execution_status='success',
             view=view, result_completion=view['result_completion']))
         self.assertEqual(row['bucket'], 'clear')
-        self.assertEqual(row['display'], '已完成')
-        self.assertEqual(row['summary'], '共 3 节、63 字')
+        self.assertEqual(row['display'], '完成')
+        self.assertEqual(row['summary'], '已生成正文。')
         self.assertEqual(view['writing_metrics'], dict(section_count=3, character_count=63,
             source_count=1, pending_sentence_count=3))
 
@@ -73,6 +73,12 @@ class WritingPresentationTests(unittest.TestCase):
         self.assertEqual([i['text'] for i in view['attention'] if i['group'] == 'coverage'],
             ['有 3 节正文尚未写完。'])
         self.assertEqual(view['writing_metrics']['character_count'], 0)
+        row = project_batch_row(dict(state='not_checked', execution_status='success', view=view,
+            result_completion=dict(state='incomplete', pending=[dict(reason='正文的支持关系尚未核对')])))
+        self.assertEqual((row['display'], row['summary']), ('未完成', '请查看逐份结果后重试。'))
+        unreadable = project_batch_row(dict(state='not_checked', execution_status='failed', view=None,
+            reasons=['病历不可查看']), writing_batch=True, writing_error='仅有权用户可见的失败详情')
+        self.assertEqual((unreadable['display'], unreadable['summary']), ('未完成', '无法查看原始资料，请核对访问权限。'))
 
     def test_neutral_headings_partition_losslessly_across_three_objects(self):
         labels = ['**患者基本情况**', '**1. 抗感染治疗监护**', '* **疗效监测**：',

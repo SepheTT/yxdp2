@@ -4562,6 +4562,30 @@ def run_tool_runtime_agent(
                     prompt += ('\n本版只使用已提供的原表值。需要先做固定换算或跨对象计算的，'
                                '说明缺少哪个已核实值，保留相应项待人工。')
                 table_rows.registry = dispatch_ctx.knowledge_receipt_registry
+                from app.services import table_one_shot_service
+                if packet_snapshot is None and table_one_shot_service.enabled(version_meta, obj, table_object_binding):
+                    if loop_budget.frozen_limits is not None and run_id:
+                        from app.services.runtime_limits import freeze_pool
+                        freeze_pool(host_conn, run_id, loop_budget.frozen_limits)
+                        host_conn.commit()
+                    result = table_one_shot_service.run(table_rows, obj, binding=table_object_binding, run_ctx=run_tool_context,
+                        dispatch=dispatch_ctx, budget=loop_budget, steps=trace_steps,
+                        revalidate=lambda: {**table_host_input(host_conn,run_id,user_input,table_object_binding),
+                            **({'check_fields': policy['check_fields']} if policy else {})},
+                        call_model=_call_llm_with_tools,
+                        kwargs={**{k:v for k,v in llm_kwargs.items() if k != 'max_tokens'},
+                                'source_context': dict(source_kind='general_run', source_id=run_id, general_run_id=run_id, run_id=run_id)},
+                        cancelled=lambda: _general_run_cancel_requested(host_conn, run_id),
+                        original_input=original_input_records, progress=emit)
+                    candidates = table_artifact(result['output_object'])
+                    valid, rejected = _filter_invalid_output_artifacts(output_dir, candidates)
+                    if rejected or not valid:
+                        raise DeepAgentError('structured_table_artifact_invalid', partial_trace=result['trace'])
+                    result['artifacts'] = _persist_artifacts(run_id, output_dir, valid)
+                    if not result['artifacts']:
+                        raise DeepAgentError('structured_table_artifact_missing', partial_trace=result['trace'])
+                    result['trace']['persist_receipt'] = build_persist_receipt(valid, result['artifacts'], rejected=rejected)
+                    return result
                 table_original_message = bind_table_input(table_rows,obj,conn=host_conn,
                     user_id=run_tool_context.user_id,budget=loop_budget,steps=trace_steps,
                     version_id=version_meta.get('skill_version_id'),

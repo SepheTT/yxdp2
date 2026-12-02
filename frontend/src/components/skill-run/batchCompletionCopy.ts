@@ -1,7 +1,7 @@
 import type { CheckCompletionCounts, CheckCompletionValue } from '@/lib/check-result-completion';
 import { isTerminalSkillRunStatus } from './skillRunStatus';
 
-export type BatchWritingCounts = { completed: number; running: number; unfinished: number };
+export type BatchWritingCounts = { completed: number; running: number; unfinished: number; partial?: number; failed?: number };
 
 // Both existing batch summaries expose these persisted completion/execution facts.
 export type BatchCompletionSummary = {
@@ -48,19 +48,29 @@ export function batchProcessProgress(runStatus: string, summary?: BatchCompletio
     ...summary, status: summary.status || runStatus,
   });
   const writing = summary.writing_counts;
+  if (writing) {
+    const { completed, running, unfinished, partial = 0, failed = 0 } = writing;
+    if (completed && !running && !unfinished && !partial && !failed) {
+      return { completion: `${completed} 份全部完成` };
+    }
+    const groups = [[completed, '完成'], [partial, '部分完成'], [failed, '失败'], [unfinished, '未完成'], [running, '进行中']] as const;
+    const parts = groups.filter(([count]) => count > 0).map(([count, label]) => `${count} 份${label}`);
+    return { completion: parts.join('，') || '这次没有记录完成份数',
+      reason: partial || failed || unfinished ? '可在逐份结果里查看原因。' : undefined };
+  }
   // The table summary returns per-group completion receipts rather than aggregate completion counts.
   const items = summary.items ?? [];
-  const tableItems = !counts && !writing && summary.counts?.total === items.length
+  const tableItems = !counts && summary.counts?.total === items.length
     && items.every(item => item.result_completion) ? items : null;
-  const completed = writing?.completed ?? counts?.completed
+  const completed = counts?.completed
     ?? tableItems?.filter(item => item.result_completion?.state === "complete").length;
-  const active = writing?.running ?? (tableItems?.filter(item => item.result_completion?.state === "processing").length ?? running);
-  const unfinished = writing?.unfinished ?? (tableItems?.filter(item => item.result_completion?.state === "incomplete").length ?? incomplete);
-  const unknown = writing ? 0 : counts?.coverage_unknown
+  const active = tableItems?.filter(item => item.result_completion?.state === "processing").length ?? running;
+  const unfinished = tableItems?.filter(item => item.result_completion?.state === "incomplete").length ?? incomplete;
+  const unknown = counts?.coverage_unknown
     ?? tableItems?.filter(item => item.result_completion?.state === "coverage_unknown").length ?? 0;
-  const manual = writing ? 0 : counts?.manual
+  const manual = counts?.manual
     ?? tableItems?.filter(item => item.result_completion?.state === "complete" && item.result_completion.manual_count > 0).length ?? 0;
-  const total = writing ? writing.completed + writing.running + writing.unfinished : counts?.total ?? tableItems?.length;
+  const total = counts?.total ?? tableItems?.length;
   const valid = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
   const hasCounts = valid(total) && valid(completed) && [active, unfinished, unknown].every(valid)
     && valid(manual) && manual <= completed && completed + active + unfinished + unknown === total;
@@ -93,10 +103,12 @@ export function batchProcessProgress(runStatus: string, summary?: BatchCompletio
 
 export function batchReportCompletionMessage(summary: BatchCompletionSummary, canContinue?: boolean) {
   if (summary.writing_counts) {
-    const {running, unfinished} = summary.writing_counts;
+    const {running, unfinished, partial = 0, failed = 0} = summary.writing_counts;
     if (running || summary.status && !isTerminalSkillRunStatus(summary.status))
       return '正在逐份整理，结束后可生成汇总报告。';
-    if (unfinished) return `有 ${unfinished} 份未完成。` + (canContinue
+    const remaining = [[partial, '部分完成'], [failed, '失败'], [unfinished, '未完成']] as const;
+    if (partial || failed || unfinished) return remaining.filter(([count]) => count > 0)
+      .map(([count, label]) => `${label} ${count} 份`).join('，') + '。' + (canContinue
       ? '可点击“补跑未完成的”，完成后重新生成汇总报告。'
       : '请查看逐份结果中的未完成原因。');
     return '整理已结束，可重新生成汇总报告。';

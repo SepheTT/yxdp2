@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { resultAttention, attentionGroups, readerAttentionLines } from "./resultAttention";
 import { resultExcerptMarkdown, resultTextList } from "@/lib/result-markdown";
 import { markdownExcerptText } from "@/lib/markdown-utils";
@@ -257,6 +257,11 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
   exportName?: string;
 }) {
   const editable = !readOnly && !!view.editable;
+  const sourceRefs = useMemo(() => view.reader_source_labels
+    ? Object.fromEntries(Object.entries(view.refs).map(([id, source]) =>
+        [id, source && view.reader_source_labels?.[id]
+          ? { ...source, reader_label: view.reader_source_labels[id] } : source]))
+    : view.refs, [view.refs, view.reader_source_labels]);
   const [citation, setCitation] = useState<{runId: string; ids: string[]} | null>(null);
   const group = citation?.runId === runId ? citation.ids.filter(id => view.refs[id]) : [];
   const selected = group[0] || null;
@@ -447,7 +452,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
             {editable && editing?.path !== path ? <button type="button" className="shrink-0 text-xs text-primary underline opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" onClick={() =>
               setEditing({ path, value: section.text, reason: "" })}>修改此段</button> : null}</div>
           {editing?.path === path ? editor(path) : <div className="prose prose-sm max-w-none break-words text-[15px] leading-8 dark:prose-invert [&_p]:whitespace-pre-wrap [&_pre]:overflow-x-auto">
-            <AuthorResultBody text={sectionBody(section)} refs={view.refs} fallbackSources={section.sources} writing={writing}
+            <AuthorResultBody text={sectionBody(section)} refs={sourceRefs} fallbackSources={section.sources} writing={writing}
               floor={!!view.evidence_review && !section.edit}
               selected={group.join(",")} onSelect={setGroup} oneSourcePerBlock={!writing && !section.edit} />
           </div>}
@@ -469,7 +474,7 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
       {view.supplementary_notes?.length ? <section aria-label="补充说明" className="space-y-2">
         <h2 className="text-base font-semibold">补充说明</h2>
         <ul className="list-disc space-y-1 pl-5 text-sm">{view.supplementary_notes.map((note, i) =>
-          <li key={i}><AuthorResultBody text={note} refs={view.refs} selected={group.join(",")} onSelect={setGroup}
+          <li key={i}><AuthorResultBody text={note} refs={sourceRefs} selected={group.join(",")} onSelect={setGroup}
             oneSourcePerBlock reportFactIds /></li>)}</ul>
       </section> : null}
       {view.show === "problems_only" && view.kind === "row" ? <p className="border-t border-faint pt-3 text-xs text-muted-foreground">按作者设定只写有问题的方面。</p> : null}
@@ -480,8 +485,8 @@ export function AuthorResult({ runId, view, onChange, showExport = true, warning
     </div>
     {(hasSourceButtons || group.length > 0) && <aside key={writing ? group.join(",") : undefined}
       className={`sticky top-4 max-h-[calc(100vh-2rem)] min-w-0 self-start overflow-y-auto rounded-md border border-faint p-4 ${writing ? "flex-[1_1_280px]" : "flex-[2_1_420px]"}`} aria-label="出处">
-      {group.length > 1 ? <SourceGroupPanel ids={group} refs={view.refs} runId={runId} />
-        : <SourcePanel id={writing ? group[0] || null : selected} source={view.refs[writing ? group[0] : selected || ""]} refs={view.refs} runId={runId} />}
+      {group.length > 1 ? <SourceGroupPanel ids={group} refs={sourceRefs} runId={runId} />
+        : <SourcePanel id={writing ? group[0] || null : selected} source={sourceRefs[writing ? group[0] : selected || ""]} refs={sourceRefs} runId={runId} />}
     </aside>}
   </div>;
 }

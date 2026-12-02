@@ -42,6 +42,25 @@ function view(display: string | null): any {
 }
 afterEach(() => { cleanup(); calls.length = 0; responseOverride = null; responseForQuery = null; childReads = 0; exportsCalled.length = 0; });
 
+test('writing rows and counts use reader labels without technical statistics', async () => {
+  const status_labels = {completed: '完成', partial: '部分完成', failed: '失败', not_finished: '未完成'};
+  responseOverride = {...view(null), result_kind: 'writing', total: 4, status_labels,
+    counts: {completed: 1, partial: 1, failed: 1, not_finished: 1},
+    rows: Object.entries(status_labels).map(([bucket, display], item_index) => ({
+      item_index, label: `资料 ${item_index + 1}`, bucket, display, result_kind: 'writing', state: 'done',
+      summary: '请查看本份结果。', view: {sections: [], fields: [],
+        writing_metrics: {section_count: 2, character_count: 300}},
+    }))};
+  render(<BatchResultTable runId="writing" legacyDetail={() => null}/>);
+  await act(async () => calls[0].finish());
+  for (const label of Object.values(status_labels)) {
+    assert.ok(screen.getByRole('button', {name: `${label} 1`}));
+    assert.ok(screen.getByRole('cell', {name: label}));
+  }
+  assert.ok(screen.getByRole('columnheader', {name: '结果摘要'}));
+  assert.equal(screen.queryByText(/共.*节|300 字|字数|节数/), null);
+});
+
 test('batch displays per-record and aggregate scope reviews and refreshes after a save', async () => {
   responseOverride = {...view(null), scope_reviews:{reviewed:5,unreviewed:3},
     rows:[{...view(null).rows[0],scope_reviews:{reviewed:1,unreviewed:2}}]};

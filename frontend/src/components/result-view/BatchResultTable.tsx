@@ -15,17 +15,19 @@ import { downloadBlob } from "@/lib/artifact-export";
 import { additionalCheckNote, isPlatformResultState, runStatusLabel } from "@/lib/run-result-status";
 
 const PAGE = 50;
-const statusKey = {running: 'running', problem: 'issue', not_finished: 'unfinished', manual: 'manual', clear: 'clear', completed: 'completed'} as const;
-const resultColor = {running: 'info', problem: 'danger', not_finished: 'warning', manual: 'warning', clear: 'success', completed: 'secondary'} as const;
+const statusKey = {running: 'running', problem: 'issue', not_finished: 'unfinished', manual: 'manual', clear: 'clear', completed: 'completed', partial: 'unfinished', failed: 'unfinished'} as const;
+const resultColor = {running: 'info', problem: 'danger', not_finished: 'warning', manual: 'warning', clear: 'success', completed: 'secondary', partial: 'warning', failed: 'danger'} as const;
 const CHECK_BUCKETS: BatchDisplayBucket[] = ['running', 'problem', 'not_finished', 'manual', 'clear', 'completed'];
-const WRITING_BUCKETS: BatchDisplayBucket[] = ['running', 'not_finished', 'completed'];
-const WRITING_COLUMNS = [['character_count', '正文字数'], ['source_count', '出处数'], ['pending_sentence_count', '待核句数']] as const;
+const WRITING_BUCKETS: BatchDisplayBucket[] = ['completed', 'partial', 'failed', 'not_finished', 'running'];
 type StatusLabels = Partial<Record<BatchDisplayBucket, string>>;
 
 export function BatchRowConclusion({row, includeReason = true, statusLabels}: {row: BatchResultRow; includeReason?: boolean; statusLabels?: StatusLabels}) {
   const bucket = row.display_bucket;
+  if (row.result_kind === 'writing') {
+    return <Badge variant={bucket ? resultColor[bucket] : 'secondary'}>{row.display}</Badge>;
+  }
   const code = bucket && {problem: 'issue', manual: 'manual_required', clear: 'no_concern', not_finished: 'not_checked',
-    running: null, completed: null}[bucket] as import('@/lib/report-blueprint').ReportStatus | null;
+    running: null, completed: null, partial: null, failed: null}[bucket] as import('@/lib/report-blueprint').ReportStatus | null;
   const label = bucket ? (code && row.check_labels?.[code]) || statusLabels?.[bucket] || runStatusLabel(statusKey[bucket]) : null;
   const author = row.effective_conclusion?.label || (row.view?.state === 'done' ? row.view.conclusion?.value : null);
   const completion = row.result_completion;
@@ -126,6 +128,7 @@ export function BatchResultTable({ runId, legacyDetail, legacyDetailAvailable = 
   useEffect(() => {
     onWritingCountsChange?.(data?.result_kind === 'writing' ? {
       completed: data.counts.clear || 0, running: data.counts.running || 0, unfinished: data.counts.not_finished || 0,
+      partial: data.counts.partial || 0, failed: data.counts.failed || 0,
     } : null);
   }, [data, onWritingCountsChange]);
   useEffect(() => () => onWritingCountsChange?.(null), [onWritingCountsChange]);
@@ -157,7 +160,6 @@ export function BatchResultTable({ runId, legacyDetail, legacyDetailAvailable = 
           <th className="whitespace-nowrap px-3 py-2">资料</th>
           <th className="whitespace-nowrap px-3 py-2">{writing ? '状态' : '结论'}</th>
           <th className="px-3 py-2">{writing ? '结果摘要' : '主要问题'}</th>
-          {writing && WRITING_COLUMNS.map(([key, label]) => <th key={key} className="whitespace-nowrap px-3 py-2">{label}</th>)}
           {hasScopeReviews && <th className="whitespace-nowrap px-3 py-2">范围未能确认</th>}
           {hasReviewCounts && <th className="whitespace-nowrap px-3 py-2">未处理</th>}<th className="whitespace-nowrap px-3 py-2">用时</th><th className="px-3 py-2"><span className="sr-only">查看</span></th>
         </tr></thead>
@@ -166,7 +168,6 @@ export function BatchResultTable({ runId, legacyDetail, legacyDetailAvailable = 
           <td className="whitespace-nowrap px-3 py-2">{row.label}</td>
           <td className="px-3 py-2 font-medium"><BatchRowConclusion row={row} statusLabels={statusLabels || data.status_labels} /></td>
           <td className="px-3 py-2 leading-6">{writing ? row.summary : row.representative_issue}</td>
-          {writing && WRITING_COLUMNS.map(([key]) => <td key={key} className="whitespace-nowrap px-3 py-2">{row.view?.writing_metrics?.[key] ?? "—"}</td>)}
           {hasScopeReviews && <td className="whitespace-nowrap px-3 py-2">{row.scope_reviews ? scopeReviewText(row.scope_reviews) : '—'}</td>}
           {hasReviewCounts && <td className="whitespace-nowrap px-3 py-2">{typeof row.review_pending_count === "number" ? `${row.review_pending_count} 条` : "—"}</td>}<td className="whitespace-nowrap px-3 py-2">{runDuration(row.duration_ms)}</td>
           <td className="whitespace-nowrap px-3 py-2"><button type="button" className="text-primary underline" onClick={e => { e.stopPropagation(); setOpen(row); }}>查看</button>{edited(row) ? <span className="ml-2 text-xs text-warning-fg">已修改</span> : null}</td>
@@ -215,7 +216,8 @@ export function BatchResultOverview({data, display, pick, statusLabels}: {data: 
     <Button size="sm" aria-pressed={display === null} variant={display === null ? 'default' : 'outline'} onClick={() => pick(null)}>全部 {data.display_total ?? data.total}</Button>
     {buckets.map(bucket => (
       <Button key={bucket} size="sm" aria-pressed={display === bucket} variant={display === bucket ? 'default' : 'outline'} onClick={() => pick(bucket)}>
-        {statusLabels?.[bucket] || data.status_labels?.[bucket] || runStatusLabel(statusKey[bucket])} {counts[bucket] || 0}
+        {(data.result_kind === 'writing' ? data.status_labels?.[bucket] : statusLabels?.[bucket] || data.status_labels?.[bucket])
+          || runStatusLabel(statusKey[bucket])} {counts[bucket] || 0}
       </Button>
     ))}
   </div>{data.scope_reviews && <p className="text-sm text-muted-foreground">范围未能确认 · {scopeReviewText(data.scope_reviews)}</p>}</div>;

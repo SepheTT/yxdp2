@@ -1814,7 +1814,7 @@ def exec_skill(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueResol
     skill_limits = getattr(ctx, 'skill_runtime_limits', {})
     frozen_limits = (user_limits.get(node_id) if isinstance(user_limits,dict) else None) or (skill_limits.get(node_id) if isinstance(skill_limits,dict) else None)
 
-    child_run_id = str(uuid.uuid4())
+    child_run_id = getattr(ctx, 'user_table_resume_child', None) or str(uuid.uuid4())
     if ctx.user_table_item is not None:
         ctx.user_table_child = {'run_id': child_run_id, 'skill_id': frozen['skill_id'],
                                 'skill_version_id': frozen['skill_version_id'], 'status': 'running'}
