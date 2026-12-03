@@ -24,7 +24,7 @@ type Settings = {policy: TableInputPolicy; checks: Check[]; labels: Labels;
 type TableWorkspace = {settings?: Settings; checks?: Check[]; check_text?: string; file_ids: string[];
   output_sample_count: number; ready: boolean; requirements_confirmed: boolean; base?: WorkspaceTarget; revision_text?: string;
   selected_rows?: Record<string, number[]>; selected_files?: Record<string, string>;
-  selected_sheets?: Record<string, string | null>; input_sample_id?: string};
+  selected_sheets?: Record<string, string | null>; table_selection?: {file_id: string; sheet?: string}; input_sample_id?: string};
 const view = (workspace?: AuthoringWorkspace) => workspace?.adapter_view as TableWorkspace | undefined;
 const tableExtensions = [".xlsx", ".csv", ".tsv"];
 const splitColumns = (value: string) => value.split(/[、,，]/).map(item => item.trim()).filter(Boolean);
@@ -64,17 +64,26 @@ export function requirementProblem({checks, fields, headers, text, grouping, ori
 function requirementError(reason: unknown, checks: Check[]): string {
   if (!(reason instanceof ApiRequestError)) return "没能保存检查要求，请稍后重试。";
   if (reason.error_code === "workspace_table_check_quote_replaced") return reason.message;
-  if (reason.error_code === "workspace_check_quote_invalid") return "有一项的原句在原要求里找不到或出现了不止一次，请从原要求里原样复制一段只出现一次的原话。";
   if (reason.error_code === "workspace_table_grouping_confirmation_required") return "请对照原要求确认一次查哪几行；与原要求不同时，请粘贴要替换的原句。";
   const detail = reason.raw_detail as {fields?: string[]} | undefined;
-  const field = detail?.fields?.find(item => /^checks\.\d+/.test(item));
+  if (reason.error_code === "workspace_table_grouping_quote_invalid" || detail?.fields?.includes("replace_grouping_quote")) {
+    return "请在“一次查哪几行”里，从原要求原样复制一段只出现一次的行组规则。";
+  }
+  const field = detail?.fields?.find(item => /^checks\.\d+(?:\.|$)/.test(item));
+  if (reason.error_code === "workspace_check_quote_invalid") {
+    const index = field ? Number(field.split(".")[1]) : undefined;
+    const label = index === undefined ? "" : checks[index]?.label.trim();
+    const name = label ? `「${label}」` : index === undefined ? "有一项" : `第 ${index + 1} 项`;
+    const quote = field?.includes(".supplemental_source_quotes.") ? "补充原句" : "原句";
+    return `${name}的${quote}在原要求里找不到或出现了不止一次，请原样复制一段只出现一次的原话。`;
+  }
   if (field) {
     const index = Number(field.split(".")[1]);
     const name = checks[index]?.label.trim() ? `「${checks[index].label.trim()}」` : `第 ${index + 1} 项`;
     return `${name}的内容不完整或太长，请核对名称、原句和要看的列。`;
   }
   if (detail?.fields?.some(item => item.startsWith("policy"))) return "请核对一次查哪几行、编号列和每项要看的列。";
-  if (detail?.fields?.some(item => item.startsWith("labels"))) return "结果用语不能为空，也不能超过 80 个字。";
+  if (detail?.fields?.some(item => item.startsWith("labels"))) return "“结果怎么写”里的用语不能为空，也不能超过 80 个字。";
   if (reason.error_code === "workspace_judgment_rule_invalid") return "请写一句新的判断标准，并确认没有和已有原句重复。";
   return "没能保存检查要求，请核对后重试。";
 }
@@ -144,8 +153,9 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
   const [message, setMessage] = useState("");
   const text = saved.revision_text || draft.form.authoring_entry?.original_text || "";
   const [checkText, setCheckText] = useState(saved.check_text || "");
-  const sampleFile = saved.selected_files?.primary || saved.input_sample_id;
-  const sampleSheet = saved.selected_sheets?.primary || undefined;
+  const selectedFile = saved.selected_files?.primary;
+  const sampleFile = selectedFile || saved.table_selection?.file_id || saved.input_sample_id;
+  const sampleSheet = (selectedFile ? saved.selected_sheets?.primary : saved.table_selection?.sheet) || undefined;
   const [table, setTable] = useState<{id: string; name: string; inspection: TableInspection}>();
   const [tablePicker, setTablePicker] = useState(false);
   const [tableError, setTableError] = useState("");
@@ -363,6 +373,7 @@ function Configuration({draft, action, disabled, onMaterial, locked, shape, setS
             await action("save_requirements", {policy, checks: confirmedChecks, labels, file_ids: saved.file_ids, original_grouping: originalGrouping,
               ...(groupingConflict && useNewGrouping && {replace_grouping_quote: groupingQuote.trim()}),
               confirmed: true,
+              ...(table && {table_selection: {file_id: table.id, sheet: table.inspection.mapping.sheet}}),
               ...(judgment && checks.some(check => check.check_id === judgment.editor_id) && {report_judgment: judgment})}, saved.base);
             setJudgment(undefined);
             setShape(undefined);

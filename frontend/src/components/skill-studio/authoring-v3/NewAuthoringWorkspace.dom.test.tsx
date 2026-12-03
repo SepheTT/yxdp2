@@ -43,6 +43,7 @@ let previewUsage: {calls: number; tokens: number} | undefined;
 let failDocumentRead = false;
 let libraryPickerFilters: {authoringBindableOnly?: boolean} | undefined;
 let rejectMaterial: TestApiRequestError | undefined;
+let rejectRequirements: TestApiRequestError | undefined;
 let beforeIdentify: (() => Promise<void>) | undefined;
 let unsupportedQuestion: string | undefined;
 const selectedEncounters = ["A", "B"].map(suffix => ({
@@ -202,12 +203,13 @@ mock("@/lib/api", {
     }
     if (saved.workspace.adapter_key === "table-checking" && request.action === "save_requirements") {
       requests.push(request);
+      if (rejectRequirements) throw rejectRequirements;
       const [item] = request.payload.checks;
       if (item.source_quote !== "逐行核对数量。" || item.supplemental_source_quotes?.length) {
         throw new TestApiRequestError("「数量」引用了要替换的行组规则。请在这一项的原句中只保留仍有效的原话，再确认。",
           "workspace_table_check_quote_replaced");
       }
-      updateView({requirements_confirmed: true, settings: request.payload});
+      updateView({requirements_confirmed: true, settings: request.payload, table_selection: request.payload.table_selection});
       return { draft: saved, result: null };
     }
     if (saved.workspace.adapter_key === "table-checking" && request.action === "preview_material") {
@@ -452,7 +454,7 @@ test("明确列出本次无法交付的背景，要求作者修改后才能试�
 afterEach(() => { cleanup(); saved = undefined; suggestion = undefined; revisionComplete = undefined;
   materialComplete = undefined; interruptRevision = false; selectedMaterial = material; resultViews = {};
   packetResults = {}; interruptRepeat = undefined; documentStatus = "running"; workspaceResult = undefined; libraryPickerFilters = undefined;
-  rejectMaterial = undefined;
+  rejectMaterial = undefined; rejectRequirements = undefined;
   beforeIdentify = undefined; beforeInspect = undefined; unsupportedQuestion = undefined; authoringReads.length = 0;
   requests.length = 0; previewReads.length = 0; });
 
@@ -1448,6 +1450,30 @@ test("走查 P1-3：资料库表格和勾选的列直接用于试跑，缺列时
 });
 
 
+test("保存表格检查要求时把 422 指向行组原句、具体检查项或结果用语", async () => {
+  const text = "逐行核对数量。";
+  saved = {...base(), form: {...base().form, processing: "table", authoring_entry: {original_text: text}},
+    workspace: {...base().workspace, adapter_key: "table-checking", materials: {}, adapter_view: {
+      file_ids: [], requirements_confirmed: false, checks: [{check_id: "quantity", label: "数量",
+        instruction: text, source_quote: text}]}}};
+  render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.change(screen.getByLabelText(/原要求说一次查哪几行/), {target: {value: "row"}});
+  fireEvent.change(screen.getByLabelText("一次查哪几行"), {target: {value: "row"}});
+  fireEvent.change(screen.getByLabelText(/要看的列（先选好表格/), {target: {value: "数量"}});
+  fireEvent.click(screen.getByLabelText("我已核对行组、检查项、依据和结果用语"));
+  const cases = [
+    ["workspace_table_grouping_quote_invalid", "replace_grouping_quote", /原样复制一段只出现一次的行组规则/],
+    ["workspace_check_quote_invalid", "checks.0.supplemental_source_quotes.0", /「数量」的补充原句/],
+    ["workspace_requirements_unconfirmed", "labels.issue", /“结果怎么写”里的用语不能为空/],
+  ] as const;
+  for (const [code, field, hint] of cases) {
+    rejectRequirements = new TestApiRequestError(code, code, 422, {code, fields: [field]});
+    fireEvent.click(button("确认检查要求"));
+    await waitFor(() => assert.match(screen.getByRole("alert").textContent || "", hint));
+  }
+  assert.equal(requests.filter(request => request.action === "save_requirements").length, cases.length);
+});
+
 test("读取表头时第一次点整理直接发请求，表头回来后可继续编辑", async () => {
   const text = "逐行核对数量。";
   saved = {...base(), form: {...base().form, processing: "table", authoring_entry: {original_text: text}},
@@ -1544,7 +1570,16 @@ test("换表和工作表会清除消失的列，随后可按新表头确认", as
   fireEvent.click(button("确认检查要求"));
   await waitFor(() => assert.deepEqual(requests.find(item => item.action === "save_requirements")?.payload.policy.check_fields,
     {quantity: ["标记"]}));
+  assert.deepEqual(requests.find(item => item.action === "save_requirements")?.payload.table_selection,
+    {file_id: "new-book", sheet: "清单"});
+  cleanup();
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await screen.findByText(/表头：编号、标记/);
   assert.deepEqual(requests.filter(item => item.action === "inspect_material").at(-1)?.payload, {file_id: "new-book", sheet: "清单"});
+  assert.equal((screen.getByLabelText("工作表") as HTMLSelectElement).value, "清单");
+  assert.equal((screen.getByLabelText("一次查哪几行") as HTMLSelectElement).value, "row");
+  assert.equal((columns().getByLabelText("标记") as HTMLInputElement).checked, true);
+  assert.ok(!screen.queryByText(/已选原表第/));
 });
 
 test("走查 H1：在“修改意见”里打字不会给结果组件换一份新的结果对象", async () => {
