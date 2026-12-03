@@ -126,19 +126,19 @@ class ChainFollowupHTTP(FrozenWorkspacePG, unittest.TestCase):
             self.assertEqual((state['current'] or {}).get('run_id'), run_id, response.text[:1000])
         return state
 
-    def test_model_failure_keeps_the_question_and_every_structured_answer(self):
+    def test_model_failure_keeps_the_structured_answer_when_retrying_without_more_input(self):
         calls = self.stub_model(dict(clarification_question=QUESTION), RuntimeError('synthetic failure'),
-                                dict(steps=chain_steps(STEPS)))
+                                RuntimeError('synthetic failure'), dict(steps=chain_steps(STEPS)))
         self.create()
         self.assertTrue(self.action('identify')['identification']['answer_separately'])
         failed = self.action('identify', {'answer': '取第二步写的摘要。'})
-        self.assertEqual(failed['identification']['question'], QUESTION)
-        self.assertTrue(self.read()['identification']['answer_separately'])
-        result = self.action('identify', {'answer': ANSWER})
+        self.assertEqual(failed['identification']['key'], 'model-failed')
+        self.assertEqual(self.read()['identification'], failed['identification'])
+        result = self.action('identify')
         self.assertEqual(result['adapter_key'], 'fixed-workflow')
         context = calls.call_args.kwargs['context']
         self.assertEqual(context['user_text'], ORIGINAL)
-        expected = [dict(question=QUESTION, answer=answer) for answer in ('取第二步写的摘要。', ANSWER)]
+        expected = [dict(question=QUESTION, answer='取第二步写的摘要。')]
         self.assertEqual(context['clarification_answers'], expected)
         self.assertEqual(self.draft['form']['authoring_entry']['original_text'], ORIGINAL)
         with self.connection() as conn:
@@ -148,7 +148,7 @@ class ChainFollowupHTTP(FrozenWorkspacePG, unittest.TestCase):
 
     def test_saved_answers_keep_separate_reply_mode_without_the_old_question_flag(self):
         calls = self.stub_model(dict(clarification_question=QUESTION), RuntimeError('synthetic failure'),
-                                dict(steps=chain_steps(STEPS)))
+                                RuntimeError('synthetic failure'), dict(steps=chain_steps(STEPS)))
         self.create()
         self.action('identify')
         self.action('identify', {'answer': ANSWER})
@@ -166,7 +166,7 @@ class ChainFollowupHTTP(FrozenWorkspacePG, unittest.TestCase):
 
     def test_editing_the_work_description_starts_a_new_identification(self):
         calls = self.stub_model(dict(clarification_question=QUESTION), RuntimeError('synthetic failure'),
-                                dict(steps=chain_steps(STEPS)))
+                                RuntimeError('synthetic failure'), dict(steps=chain_steps(STEPS)))
         self.create()
         self.action('identify')
         self.action('identify', {'answer': ANSWER})

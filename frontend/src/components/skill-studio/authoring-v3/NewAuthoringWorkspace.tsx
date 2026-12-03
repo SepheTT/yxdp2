@@ -601,7 +601,8 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
           && (!workspace.identification.answer_separately || draft?.form.authoring_entry?.original_text === text)
           && <div className="space-y-2">
           <p>{workspace.identification.question}</p>
-          {workspace.identification.key === "workflow-unsupported" ? <p>请修改工作说明后重试。</p> : <>
+          {workspace.identification.key === "workflow-unsupported" ? <p>请修改工作说明后重试。</p> :
+            workspace.identification.key !== "model-failed" && <>
             <Textarea aria-label="补充回答" value={clarification} disabled={busy || !canWrite}
               onChange={event => setClarification(event.target.value)} />
             <Button variant="outline" disabled={busy || !canWrite || !clarification.trim()}
