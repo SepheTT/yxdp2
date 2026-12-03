@@ -46,6 +46,7 @@ MODE = 'one_shot/v1'
 REPAIR_REASONS = {
     **ITEM_REASONS,
     **CITATION_CORRECTION_REASONS,
+    'not_checked': '本项首判未给出结论，请依据已送达原文核对；确实无法判断时请标需人工并说明原因',
     'object_original_basis_missing': '缺少本项对应的原表依据',
     'object_original_not_for_object': '所引原表依据不属于本项对象',
     'reference_window_budget': '首判有资料原文未能在额度内送达',
@@ -593,7 +594,8 @@ def _pair_targets(table_rows, all_pairs, prepared):
 
     targets = {}
     for pair in all_pairs:
-        deferred = 'reference_window_budget' in prepared.check_input_gaps.get(pair[1], [])
+        check_input_gaps = prepared.check_input_gaps.get(pair[1], [])
+        deferred = 'reference_window_budget' in check_input_gaps
         item = table_rows.item_rows.get(pair)
         if item is None:
             targets[pair] = ['result_not_submitted']
@@ -610,6 +612,8 @@ def _pair_targets(table_rows, all_pairs, prepared):
             if (not any(eligible_window(w, roles, pair[1]) for w in table_rows.registry.delivery_windows.values())
                     and not deferred):
                 continue
+        if item['conclusion_code'] == 'not_checked' and not check_input_gaps:
+            repairable.add('not_checked')
         if repairable:
             targets[pair] = sorted(repairable)
     return targets
