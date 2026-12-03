@@ -319,25 +319,44 @@ class TableOneShotTests(unittest.TestCase):
         request = prepared.first_request(budget, tools=[])
         self.assertEqual(request['max_tokens'], 8192)
         self.assertEqual(sum(request['input_breakdown'].values()), request['input_tokens'])
+        floor = 1024
         reduced = prepared.first_request(budget, tools=[], followup=True,
-                                         used_group_tokens=30_000 - request['input_tokens'] - 17)
-        self.assertEqual(reduced['max_tokens'], 17)
-        with self.assertRaisesRegex(ToolLoopBudgetExceeded, 'cumulative_input_cap'):
-            prepared.first_request(budget, tools=[], followup=True,
-                                   used_group_tokens=30_000 - request['input_tokens'])
+                                         used_group_tokens=30_000 - request['input_tokens'] - floor)
+        self.assertEqual(reduced['max_tokens'], floor)
+        for spare_tokens in (0, floor - 1):
+            with self.assertRaisesRegex(ToolLoopBudgetExceeded, '^cumulative_input_cap$'):
+                prepared.first_request(budget, tools=[], followup=True,
+                    used_group_tokens=30_000 - request['input_tokens'] - spare_tokens)
+        budget.max_input = request['input_tokens']
         with self.assertRaisesRegex(ToolLoopBudgetExceeded, '^input_cap$'):
-            prepared.first_request(budget, tools=[dict(description='字' * 6000)], followup=True)
+            prepared.first_request(budget, tools=[dict(description='字')], followup=True)
 
-    def test_calibrated_first_request_keeps_input_cap_and_budget_reservation(self):
-        budget = ToolLoopBudget(SimpleNamespace())
-        prepared = one_shot.PreparedTable([('rows', dict(role='user', content='row'))], {}, 2)
+    def test_tokenized_first_request_uses_context_limit_and_full_output_allowance(self):
+        budget = ToolLoopBudget(SimpleNamespace(skill_tool_loop_max_input_tokens=20_000))
         tokenizer = object()
-        with patch.object(one_shot, 'input_upper', return_value=18_000):
-            request = prepared.first_request(budget, tools=[], tokenizer=tokenizer, used_group_tokens=11_983)
-        self.assertEqual(request['max_tokens'], 17)
-        with patch.object(one_shot, 'input_upper', return_value=18_001):
+        for rows, estimate in ((1, 14_000), (1, 15_001), (3, 19_400)):
+            with self.subTest(rows=rows, estimate=estimate):
+                prepared = one_shot.PreparedTable([], {}, rows)
+                with patch.object(one_shot, 'input_upper', return_value=estimate):
+                    request = prepared.first_request(budget, tools=[], tokenizer=tokenizer)
+                    self.assertEqual(request['max_tokens'], 8192)
+                    limited = prepared.first_request(budget, tools=[], tokenizer=tokenizer, output_cap=4096)
+                    self.assertEqual(limited['max_tokens'], 4096)
+        with patch.object(one_shot, 'input_upper', return_value=20_001):
             with self.assertRaisesRegex(ToolLoopBudgetExceeded, '^input_cap$'):
                 prepared.first_request(budget, tools=[], tokenizer=tokenizer)
+
+    def test_followup_above_old_input_cap_scales_with_physical_rows(self):
+        budget = ToolLoopBudget(SimpleNamespace())
+        for tokenizer, estimate in ((object(), 19_400), (None, 38_800)):
+            with self.subTest(tokenizer=bool(tokenizer)):
+                kwargs = dict(tools=[], tokenizer=tokenizer, used_group_tokens=20_000,
+                              followup=True, first_input_measurement=(10_000, 20_000))
+                with patch.object(one_shot, 'input_upper', return_value=estimate):
+                    request = one_shot.PreparedTable([], {}, 3).first_request(budget, **kwargs)
+                    self.assertEqual(request['max_tokens'], 5_600)
+                    with self.assertRaisesRegex(ToolLoopBudgetExceeded, '^cumulative_input_cap$'):
+                        one_shot.PreparedTable([], {}, 2).first_request(budget, **kwargs)
 
     def test_first_request_without_tokenizer_accepts_sample_window_scale(self):
         # SAMPLE-DONE-r2: the projected rule and KB windows alone used 21,660 UTF-8 bytes.
@@ -345,7 +364,7 @@ class TableOneShotTests(unittest.TestCase):
         prepared = one_shot.PreparedTable([('rules', dict(role='user', content=content))], {}, 1)
         budget = ToolLoopBudget(SimpleNamespace(skill_tool_loop_max_input_tokens=84_000))
         request = prepared.first_request(budget, tools=[])
-        self.assertGreater(request['input_tokens'], one_shot.FIRST_INPUT_CAP)
+        self.assertGreater(request['input_tokens'], one_shot.GROUP_TOKENS_PER_ROW)
         self.assertEqual(request['max_tokens'], one_shot.FIRST_OUTPUT_CAP)
         self.assertEqual(sum(request['input_breakdown'].values()), request['input_tokens'])
         budget.max_input = request['input_tokens'] - 1
@@ -356,9 +375,8 @@ class TableOneShotTests(unittest.TestCase):
         prepared = one_shot.PreparedTable([('rows', dict(role='user', content='row'))], {}, 2)
         for estimate, context_cap, charged, tokenizer, reason in (
             (20_001, 20_000, 0, None, 'input_cap'),
-            (36_001, 60_000, 0, None, 'input_cap'),
+            (20_001, 20_000, 0, object(), 'input_cap'),
             (20_001, 60_000, 19_999, None, 'cumulative_input_cap'),
-            (18_001, 60_000, 0, object(), 'input_cap'),
         ):
             with self.subTest(estimate=estimate, context_cap=context_cap, charged=charged, tokenizer=bool(tokenizer)):
                 budget = ToolLoopBudget(SimpleNamespace(skill_tool_loop_max_input_tokens=context_cap))
@@ -426,9 +444,9 @@ class TableOneShotTests(unittest.TestCase):
         return invoke, journal
 
     @staticmethod
-    def send(messages, schemas, kwargs, **payload_fields):
+    def send(messages, schemas, kwargs, *, target=None, **payload_fields):
         payload = dict(messages=messages, tools=schemas, max_tokens=kwargs['max_tokens'], **payload_fields)
-        kwargs['prepare_payload'](SimpleNamespace(), payload)
+        kwargs['prepare_payload'](target or SimpleNamespace(), payload)
         kwargs['before_dispatch']()
         ACTIVE_TOOL_LOOP_BUDGET.get().input_sent(messages)
         return [json.loads(message['content']) for message in messages if message['role'] == 'user']
@@ -915,7 +933,7 @@ class TableOneShotTests(unittest.TestCase):
         first_upper = first['input_estimate']
         self.assertGreater(first_upper, 40_000)
         remaining = 30_000 - first['charged_tokens']
-        self.assertGreater(repair['input_estimate'], max(18_000, remaining))
+        self.assertGreater(repair['input_estimate'], remaining)
         self.assertEqual(repair['input_calibration']['ratio'], 13_400 / first_upper)
         estimated = (13_400 * repair['input_estimate'] + first_upper - 1) // first_upper
         self.assertEqual(repair['input_calibration']['input_estimate'], estimated)
@@ -987,27 +1005,36 @@ class TableOneShotTests(unittest.TestCase):
                 self.assertEqual(len(result['trace']['table_one_shot']['attempts']), 1)
                 self.assertEqual(result['output_object']['completion']['resolved_pairs'], 8)
 
-    def test_first_usage_over_group_budget_is_reported_and_blocks_followups(self):
+    def test_first_usage_controls_group_budget_and_preserves_verified_rows(self):
         source, meta = fixture([{'合成列': '7'}], [
             check('valid', '已完成', '核对原表'), check('missing', '遗漏', '核对原表')])
         meta['skill_config']['table_one_shot_reviewer'] = True
-        invoke, _ = self.run_fixture(source, meta)
-        dispatched = []
+        # Use the same input estimate from the pinned tokenizer for every complete
+        # payload in this test. Only the provider usage varies after dispatch.
+        tokenizer = object()
+        target = SimpleNamespace(resolved=SimpleNamespace(model_capacity={
+            'packet_v2': {'platform_tokenizer': 'fixture-tokenizer'}}))
+        for first_charge, exceeded in ((7_977, False), (15_001, True)):
+            with self.subTest(first_charge=first_charge):
+                invoke, journal = self.run_fixture(source, meta)
+                dispatched = []
 
-        def respond(messages, schemas, **kwargs):
-            data = self.send(messages, schemas, kwargs)
-            dispatched.append(data)
-            self.assertEqual(len(dispatched), 1)
-            response = self.submitted([self.row('valid', data)])
-            response['usage'] = dict(prompt_tokens=14_900, completion_tokens=101)
-            return response
+                def respond(messages, schemas, **kwargs):
+                    data = self.send(messages, schemas, kwargs, target=target)
+                    dispatched.append(journal['calls']['first']['output_reserved'])
+                    response = self.submitted([self.row('valid', data)])
+                    response['usage'] = dict(prompt_tokens=first_charge - 101, completion_tokens=101)
+                    return response
 
-        result = invoke(respond)
-        audit = result['trace']['table_one_shot']
-        self.assertEqual(len(dispatched), 1)
-        self.assertEqual((audit['calls'], audit['charged_tokens']), (1, 15_001))
-        self.assertTrue(audit['group_budget_exceeded'])
-        self.assertEqual(result['output_object']['completion']['resolved_pairs'], 1)
+                with patch('app.services.packet_tokenizer_assets.resolve_tokenizer_asset', return_value=tokenizer), \
+                        patch.object(one_shot, 'input_upper', return_value=6_000):
+                    result = invoke(respond)
+                audit = result['trace']['table_one_shot']
+                self.assertEqual(dispatched, [8192])
+                self.assertEqual(list(journal['calls']), ['first'])
+                self.assertEqual((audit['calls'], audit['charged_tokens']), (1, first_charge))
+                self.assertEqual(audit.get('group_budget_exceeded', False), exceeded)
+                self.assertEqual(result['output_object']['completion']['resolved_pairs'], 1)
 
     def test_optional_review_only_sends_the_first_chunk_of_designated_items(self):
         checks = ['issue1', 'normal', 'issue2']
