@@ -32,9 +32,11 @@ from app.services.tool_runtime.read_skill_kb_section_tool import (
 from app.services.tool_runtime.tool_authority import load_tool_runtime_tools
 
 
-FIRST_INPUT_CAP = 18_000
 FIRST_OUTPUT_CAP = 8192
 GROUP_TOKENS_PER_ROW = 15_000
+# Frozen round-seven rows_jsonl entries with quoted evidence used up to 457 tokens
+# per line. Leave room for a longer correction and its tool-call wrapper.
+MIN_GROUP_OUTPUT_TOKENS = 1024
 RAW_TOOL_CALLS_LIMIT = 2
 RAW_TOOL_NAME_CHARS = 128
 RAW_TOOL_ARGUMENT_CHARS = 8192
@@ -44,6 +46,7 @@ MODE = 'one_shot/v1'
 REPAIR_REASONS = {
     **ITEM_REASONS,
     **CITATION_CORRECTION_REASONS,
+    'not_checked': '本项首判未给出结论，请依据已送达原文核对；确实无法判断时请标需人工并说明原因',
     'object_original_basis_missing': '缺少本项对应的原表依据',
     'object_original_not_for_object': '所引原表依据不属于本项对象',
     'reference_window_budget': '首判有资料原文未能在额度内送达',
@@ -73,7 +76,7 @@ class PreparedTable:
     lookup_values: list[str] = field(default_factory=list)
 
     def first_request(self, budget, *, tools, model='', temperature=None, tokenizer=None,
-                      used_group_tokens=0, output_cap=FIRST_OUTPUT_CAP, payload=None, followup=False,
+                      used_group_tokens=0, output_cap=FIRST_OUTPUT_CAP, payload=None, stage='first',
                       first_input_measurement=None):
         """Check the whole request against context capacity and plan the output reservation.
 
@@ -95,23 +98,25 @@ class PreparedTable:
         estimate = input_upper(counted, tokenizer)
         if estimate > budget.max_input:
             raise ToolLoopBudgetExceeded('input_cap')
-        calibration = {}
+        request_details = {}
         cost_estimate = estimate
-        if followup and not tokenizer and first_input_measurement is not None:
+        if stage != 'first' and not tokenizer and first_input_measurement is not None:
             actual, byte_upper = first_input_measurement
             if type(actual) is not int or type(byte_upper) is not int or actual <= 0 or byte_upper <= 0:
                 raise ValueError('table_one_shot_input_calibration_invalid')
             # Round the measured ratio times the new bound up with integer arithmetic.
             cost_estimate = (actual * estimate + byte_upper - 1) // byte_upper
-            calibration['input_calibration'] = dict(ratio=actual / byte_upper, input_estimate=cost_estimate)
-        remaining = GROUP_TOKENS_PER_ROW * self.row_count - used_group_tokens
-        if tokenizer or followup:
-            if cost_estimate > FIRST_INPUT_CAP:
-                raise ToolLoopBudgetExceeded('input_cap')
-            remaining -= cost_estimate
-        max_tokens = min(FIRST_OUTPUT_CAP, output_cap, remaining)
-        if max_tokens <= 0:
-            raise ToolLoopBudgetExceeded('cumulative_input_cap')
+            request_details['input_calibration'] = dict(ratio=actual / byte_upper, input_estimate=cost_estimate)
+        # Tokenizer availability changes how we measure context, not when we
+        # charge the first attempt. Its actual usage determines the followup budget.
+        max_tokens = min(FIRST_OUTPUT_CAP, output_cap)
+        if stage == 'repair' and self.row_count == 1:
+            request_details['single_row_repair_exception'] = True
+        elif stage != 'first':
+            remaining = GROUP_TOKENS_PER_ROW * self.row_count - used_group_tokens - cost_estimate
+            max_tokens = min(max_tokens, remaining)
+            if max_tokens < MIN_GROUP_OUTPUT_TOKENS:
+                raise ToolLoopBudgetExceeded('cumulative_input_cap')
         # Marginal counts reconcile exactly to the whole estimate, including
         # the tokenizer's own fixed request margin and fallback framing.
         breakdown = {}
@@ -123,7 +128,7 @@ class PreparedTable:
             last = remaining
         breakdown['structure'] = breakdown.get('structure', 0) + last
         return dict(messages=messages, tools=tools, model=model, temperature=temperature,
-                    max_tokens=max_tokens, input_tokens=estimate, input_breakdown=breakdown, **calibration)
+                    max_tokens=max_tokens, input_tokens=estimate, input_breakdown=breakdown, **request_details)
 
 
 def declared(version):
@@ -589,7 +594,8 @@ def _pair_targets(table_rows, all_pairs, prepared):
 
     targets = {}
     for pair in all_pairs:
-        deferred = 'reference_window_budget' in prepared.check_input_gaps.get(pair[1], [])
+        check_input_gaps = prepared.check_input_gaps.get(pair[1], [])
+        deferred = 'reference_window_budget' in check_input_gaps
         item = table_rows.item_rows.get(pair)
         if item is None:
             targets[pair] = ['result_not_submitted']
@@ -606,6 +612,8 @@ def _pair_targets(table_rows, all_pairs, prepared):
             if (not any(eligible_window(w, roles, pair[1]) for w in table_rows.registry.delivery_windows.values())
                     and not deferred):
                 continue
+        if item['conclusion_code'] == 'not_checked' and not check_input_gaps:
+            repairable.add('not_checked')
         if repairable:
             targets[pair] = sorted(repairable)
     return targets
@@ -819,7 +827,7 @@ class _GroupCalls:
                 payload['tool_choice'] = dict(type='function', function=dict(name=tools[0]['function']['name']))
             estimate = prepared.first_request(self.budget, tools=tools, payload=payload,
                 tokenizer=tokenizer, used_group_tokens=charged, output_cap=self.budget.output_limit(
-                    FIRST_OUTPUT_CAP if tools else 3000), followup=stage != 'first',
+                    FIRST_OUTPUT_CAP if tools else 3000), stage=stage,
                 first_input_measurement=first_input_measurement)
             payload['max_tokens'] = estimate['max_tokens']
             request.update(input_estimate=estimate['input_tokens'], output_reserved=estimate['max_tokens'])
@@ -828,6 +836,8 @@ class _GroupCalls:
                 request['model'] = model
             if 'input_calibration' in estimate:
                 request['input_calibration'] = estimate['input_calibration']
+            if estimate.get('single_row_repair_exception'):
+                request['single_row_repair_exception'] = True
 
         started = time.monotonic()
 
@@ -1027,6 +1037,8 @@ def run(table_rows, obj, *, binding, run_ctx, dispatch, budget, steps, revalidat
         observed_tokens = sum((m['input_tokens'] or 0) + (m['output_tokens'] or 0) for m in metrics)
         if observed_tokens > GROUP_TOKENS_PER_ROW * prepared.row_count:
             audit['group_budget_exceeded'] = True
+        if state['calls'].get('repair', {}).get('single_row_repair_exception'):
+            audit['single_row_repair_exception'] = True
         steps.append(dict(step='table_one_shot', **audit))
         status = 'cancelled' if cancelled() else 'success'
         result = submit_result(dict(status=status, output='{"complete":true}', warnings=[],

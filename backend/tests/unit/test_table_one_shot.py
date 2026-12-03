@@ -319,25 +319,44 @@ class TableOneShotTests(unittest.TestCase):
         request = prepared.first_request(budget, tools=[])
         self.assertEqual(request['max_tokens'], 8192)
         self.assertEqual(sum(request['input_breakdown'].values()), request['input_tokens'])
-        reduced = prepared.first_request(budget, tools=[], followup=True,
-                                         used_group_tokens=30_000 - request['input_tokens'] - 17)
-        self.assertEqual(reduced['max_tokens'], 17)
-        with self.assertRaisesRegex(ToolLoopBudgetExceeded, 'cumulative_input_cap'):
-            prepared.first_request(budget, tools=[], followup=True,
-                                   used_group_tokens=30_000 - request['input_tokens'])
+        floor = 1024
+        reduced = prepared.first_request(budget, tools=[], stage='repair',
+                                         used_group_tokens=30_000 - request['input_tokens'] - floor)
+        self.assertEqual(reduced['max_tokens'], floor)
+        for spare_tokens in (0, floor - 1):
+            with self.assertRaisesRegex(ToolLoopBudgetExceeded, '^cumulative_input_cap$'):
+                prepared.first_request(budget, tools=[], stage='repair',
+                    used_group_tokens=30_000 - request['input_tokens'] - spare_tokens)
+        budget.max_input = request['input_tokens']
         with self.assertRaisesRegex(ToolLoopBudgetExceeded, '^input_cap$'):
-            prepared.first_request(budget, tools=[dict(description='字' * 6000)], followup=True)
+            prepared.first_request(budget, tools=[dict(description='字')], stage='repair')
 
-    def test_calibrated_first_request_keeps_input_cap_and_budget_reservation(self):
-        budget = ToolLoopBudget(SimpleNamespace())
-        prepared = one_shot.PreparedTable([('rows', dict(role='user', content='row'))], {}, 2)
+    def test_tokenized_first_request_uses_context_limit_and_full_output_allowance(self):
+        budget = ToolLoopBudget(SimpleNamespace(skill_tool_loop_max_input_tokens=20_000))
         tokenizer = object()
-        with patch.object(one_shot, 'input_upper', return_value=18_000):
-            request = prepared.first_request(budget, tools=[], tokenizer=tokenizer, used_group_tokens=11_983)
-        self.assertEqual(request['max_tokens'], 17)
-        with patch.object(one_shot, 'input_upper', return_value=18_001):
+        for rows, estimate in ((1, 14_000), (1, 15_001), (3, 19_400)):
+            with self.subTest(rows=rows, estimate=estimate):
+                prepared = one_shot.PreparedTable([], {}, rows)
+                with patch.object(one_shot, 'input_upper', return_value=estimate):
+                    request = prepared.first_request(budget, tools=[], tokenizer=tokenizer)
+                    self.assertEqual(request['max_tokens'], 8192)
+                    limited = prepared.first_request(budget, tools=[], tokenizer=tokenizer, output_cap=4096)
+                    self.assertEqual(limited['max_tokens'], 4096)
+        with patch.object(one_shot, 'input_upper', return_value=20_001):
             with self.assertRaisesRegex(ToolLoopBudgetExceeded, '^input_cap$'):
                 prepared.first_request(budget, tools=[], tokenizer=tokenizer)
+
+    def test_followup_above_old_input_cap_scales_with_physical_rows(self):
+        budget = ToolLoopBudget(SimpleNamespace())
+        for tokenizer, estimate in ((object(), 19_400), (None, 38_800)):
+            with self.subTest(tokenizer=bool(tokenizer)):
+                kwargs = dict(tools=[], tokenizer=tokenizer, used_group_tokens=20_000,
+                              stage='repair', first_input_measurement=(10_000, 20_000))
+                with patch.object(one_shot, 'input_upper', return_value=estimate):
+                    request = one_shot.PreparedTable([], {}, 3).first_request(budget, **kwargs)
+                    self.assertEqual(request['max_tokens'], 5_600)
+                    with self.assertRaisesRegex(ToolLoopBudgetExceeded, '^cumulative_input_cap$'):
+                        one_shot.PreparedTable([], {}, 2).first_request(budget, **kwargs)
 
     def test_first_request_without_tokenizer_accepts_sample_window_scale(self):
         # SAMPLE-DONE-r2: the projected rule and KB windows alone used 21,660 UTF-8 bytes.
@@ -345,7 +364,7 @@ class TableOneShotTests(unittest.TestCase):
         prepared = one_shot.PreparedTable([('rules', dict(role='user', content=content))], {}, 1)
         budget = ToolLoopBudget(SimpleNamespace(skill_tool_loop_max_input_tokens=84_000))
         request = prepared.first_request(budget, tools=[])
-        self.assertGreater(request['input_tokens'], one_shot.FIRST_INPUT_CAP)
+        self.assertGreater(request['input_tokens'], one_shot.GROUP_TOKENS_PER_ROW)
         self.assertEqual(request['max_tokens'], one_shot.FIRST_OUTPUT_CAP)
         self.assertEqual(sum(request['input_breakdown'].values()), request['input_tokens'])
         budget.max_input = request['input_tokens'] - 1
@@ -356,15 +375,14 @@ class TableOneShotTests(unittest.TestCase):
         prepared = one_shot.PreparedTable([('rows', dict(role='user', content='row'))], {}, 2)
         for estimate, context_cap, charged, tokenizer, reason in (
             (20_001, 20_000, 0, None, 'input_cap'),
-            (36_001, 60_000, 0, None, 'input_cap'),
+            (20_001, 20_000, 0, object(), 'input_cap'),
             (20_001, 60_000, 19_999, None, 'cumulative_input_cap'),
-            (18_001, 60_000, 0, object(), 'input_cap'),
         ):
             with self.subTest(estimate=estimate, context_cap=context_cap, charged=charged, tokenizer=bool(tokenizer)):
                 budget = ToolLoopBudget(SimpleNamespace(skill_tool_loop_max_input_tokens=context_cap))
                 with patch.object(one_shot, 'input_upper', return_value=estimate):
                     with self.assertRaisesRegex(ToolLoopBudgetExceeded, f'^{reason}$'):
-                        prepared.first_request(budget, tools=[], tokenizer=tokenizer, followup=True,
+                        prepared.first_request(budget, tools=[], tokenizer=tokenizer, stage='repair',
                             used_group_tokens=charged, first_input_measurement=(1, 2))
 
     def test_first_request_rejects_invalid_calibration_measurements(self):
@@ -374,7 +392,7 @@ class TableOneShotTests(unittest.TestCase):
             for measurement in ((invalid, 10), (10, invalid)):
                 with self.subTest(measurement=measurement):
                     with self.assertRaisesRegex(ValueError, '^table_one_shot_input_calibration_invalid$'):
-                        prepared.first_request(budget, tools=[], followup=True, first_input_measurement=measurement)
+                        prepared.first_request(budget, tools=[], stage='repair', first_input_measurement=measurement)
 
     def test_legacy_first_messages_byte_identical_to_main(self):
         acc = TableRowAccumulator(run_id='run', item_contract=declaration(version()))
@@ -426,9 +444,9 @@ class TableOneShotTests(unittest.TestCase):
         return invoke, journal
 
     @staticmethod
-    def send(messages, schemas, kwargs, **payload_fields):
+    def send(messages, schemas, kwargs, *, target=None, **payload_fields):
         payload = dict(messages=messages, tools=schemas, max_tokens=kwargs['max_tokens'], **payload_fields)
-        kwargs['prepare_payload'](SimpleNamespace(), payload)
+        kwargs['prepare_payload'](target or SimpleNamespace(), payload)
         kwargs['before_dispatch']()
         ACTIVE_TOOL_LOOP_BUDGET.get().input_sent(messages)
         return [json.loads(message['content']) for message in messages if message['role'] == 'user']
@@ -870,6 +888,68 @@ class TableOneShotTests(unittest.TestCase):
         self.assertEqual({pair: snapshots[1][pair] for pair in snapshots[0]}, snapshots[0])
         self.assertEqual(result['output_object']['completion']['resolved_pairs'], 9)
 
+    def test_model_not_checked_joins_one_repair_without_retrying_input_gaps(self):
+        checks = ['check_3', 'check_7', 'check_8', 'field_gap', 'reference_gap', 'done']
+        source, meta = fixture([{'合成列': '7'}], [check(c, c, '核对原表') for c in checks],
+            enabled=[one_shot.SEARCH_TOOL], gaps=[dict(field='缺值列', reason='合成输入缺值')])
+        source['check_fields'] = {c: ['缺值列' if c == 'field_gap' else '合成列'] for c in checks}
+        invoke, journal = self.run_fixture(source, meta)
+        repair_hints = []
+        first_items = {}
+        select_targets = one_shot._pair_targets
+
+        def capture_first_items(table_rows, pairs, prepared):
+            first_items.update(deepcopy(table_rows.item_rows))
+            return select_targets(table_rows, pairs, prepared)
+
+        def unchecked(check_id, data, reason='首判未完成核对'):
+            row = self.row(check_id, data)
+            row['cells'].update(conclusion_code='not_checked', conclusion='未检查',
+                reason='【未检查】' + reason, recommendation='继续核对本项')
+            return row
+
+        def respond(messages, schemas, **kwargs):
+            data = self.send(messages, schemas, kwargs)
+            hints = [hint for body in data for hint in body.get('repair', [])]
+            if hints:
+                repair_hints.extend(hints)
+                return self.submitted([unchecked(c, data, '补救后仍未完成核对') if c == 'check_8'
+                    else self.row(c, data) for c in [hint['check_id'] for hint in hints]])
+            missing_basis = self.row('check_7', data)
+            missing_basis['basis'] = []
+            return self.submitted([missing_basis, self.row('done', data), *(
+                unchecked(c, data) for c in ('check_3', 'check_8', 'field_gap', 'reference_gap'))])
+
+        with patch.object(one_shot, '_prepare_kb', return_value=([], {
+                    'reference_gap': ['reference_original_unavailable']})), \
+             patch.object(one_shot, '_pair_targets', side_effect=capture_first_items):
+            result = invoke(respond)
+
+        self.assertEqual(journal['calls']['first']['status'], 'received')
+        for check_id in ('check_3', 'check_8'):
+            item = first_items['one', check_id]
+            self.assertEqual((item['conclusion_code'], item['gap_reasons']), ('not_checked', ['not_checked']))
+        self.assertIn('input_gap', first_items['one', 'field_gap']['gap_reasons'])
+        self.assertEqual([hint['check_id'] for hint in repair_hints], ['check_3', 'check_7', 'check_8'])
+        self.assertIn('首判未给出结论', repair_hints[0]['gaps'][0])
+        self.assertEqual(list(journal['calls']), ['first', 'repair'])
+        self.assertEqual(journal['calls']['repair']['pairs'], [
+            ['one', 'check_3', ['not_checked']], ['one', 'check_7', ['object_original_basis_missing']],
+            ['one', 'check_8', ['not_checked']],
+        ])
+        self.assertEqual(invoke(respond), result)
+        ledger = result['output_object']
+        items = {item['check_id']: item for item in ledger['items']}
+        self.assertEqual(items['check_3']['conclusion_code'], 'no_concern')
+        self.assertTrue(items['check_3']['basis'])
+        self.assertEqual(items['check_7']['conclusion_code'], 'no_concern')
+        self.assertEqual(items['check_8']['conclusion_code'], 'not_checked')
+        self.assertEqual(items['check_8']['reason'], '【未检查】补救后仍未完成核对')
+        self.assertEqual(items['field_gap']['conclusion_code'], 'not_checked')
+        self.assertEqual(items['reference_gap']['conclusion_code'], 'not_checked')
+        self.assertEqual(ledger['completion']['correction_counts']['not_checked'],
+            dict(offered=2, attempts=2, successes=1))
+
     def _no_tokenizer_repair_fixture(self, *, first_usage, repair_model='fixture-a'):
         checks = [f'c{i}' for i in range(1, 10)]
         source, meta = fixture([{'合成列': '7'}, {'合成列': '8'}],
@@ -915,7 +995,7 @@ class TableOneShotTests(unittest.TestCase):
         first_upper = first['input_estimate']
         self.assertGreater(first_upper, 40_000)
         remaining = 30_000 - first['charged_tokens']
-        self.assertGreater(repair['input_estimate'], max(18_000, remaining))
+        self.assertGreater(repair['input_estimate'], remaining)
         self.assertEqual(repair['input_calibration']['ratio'], 13_400 / first_upper)
         estimated = (13_400 * repair['input_estimate'] + first_upper - 1) // first_upper
         self.assertEqual(repair['input_calibration']['input_estimate'], estimated)
@@ -987,27 +1067,80 @@ class TableOneShotTests(unittest.TestCase):
                 self.assertEqual(len(result['trace']['table_one_shot']['attempts']), 1)
                 self.assertEqual(result['output_object']['completion']['resolved_pairs'], 8)
 
-    def test_first_usage_over_group_budget_is_reported_and_blocks_followups(self):
-        source, meta = fixture([{'合成列': '7'}], [
-            check('valid', '已完成', '核对原表'), check('missing', '遗漏', '核对原表')])
+    def test_only_single_row_repair_can_exceed_group_budget(self):
+        tokenizer = object()
+        target = SimpleNamespace(resolved=SimpleNamespace(model_capacity={
+            'packet_v2': {'platform_tokenizer': 'fixture-tokenizer'}}))
+        for physical_rows, first_charge, repair_input, stop_reason in (
+            (1, 16_329, 6_000, None),
+            (2, 30_001, 6_000, 'cumulative_input_cap'),
+            (1, 16_329, 60_001, 'input_cap'),
+        ):
+            with self.subTest(physical_rows=physical_rows, stop_reason=stop_reason):
+                source, meta = fixture([{'合成列': str(i)} for i in range(physical_rows)], [
+                    check('valid', '已完成', '核对原表'), check('missing', '遗漏', '核对原表')])
+                meta['skill_config']['table_one_shot_reviewer'] = True
+                invoke, journal = self.run_fixture(source, meta)
+                dispatched = []
+
+                def respond(messages, schemas, **kwargs):
+                    stage = 'repair' if dispatched else 'first'
+                    estimate = repair_input if stage == 'repair' else 6_000
+                    with patch.object(one_shot, 'input_upper', return_value=estimate):
+                        data = self.send(messages, schemas, kwargs, target=target)
+                    dispatched.append((stage, journal['calls'][stage]['output_reserved']))
+                    if stage == 'repair':
+                        self.assertEqual([item['check_id'] for body in data for item in body.get('repair', [])],
+                                         ['missing'])
+                        return self.submitted([self.row('missing', data)])
+                    response = self.submitted([self.row('valid', data)])
+                    response['usage'] = dict(prompt_tokens=first_charge - 1_650, completion_tokens=1_650)
+                    return response
+
+                with patch('app.services.packet_tokenizer_assets.resolve_tokenizer_asset', return_value=tokenizer):
+                    result = invoke(respond)
+                    self.assertEqual(invoke(respond), result)
+                audit = result['trace']['table_one_shot']
+                self.assertEqual(audit['attempts'][0]['charged_tokens'], first_charge)
+                self.assertIs(audit['group_budget_exceeded'], True)
+                if stop_reason:
+                    self.assertEqual(dispatched, [('first', 8192)])
+                    self.assertEqual(list(journal['calls']), ['first'])
+                    self.assertNotIn('single_row_repair_exception', audit)
+                    self.assertEqual(result['output_object']['completion']['resolved_pairs'], 1)
+                    self.assertEqual(result['output_object']['completion']['stop_reason'], stop_reason)
+                else:
+                    self.assertEqual(dispatched, [('first', 8192), ('repair', 8192)])
+                    self.assertEqual([attempt['stage'] for attempt in audit['attempts']], ['first', 'repair'])
+                    self.assertIs(audit['single_row_repair_exception'], True)
+                    self.assertEqual(result['output_object']['completion']['resolved_pairs'], 2)
+
+    def test_single_row_review_still_obeys_group_budget(self):
+        source, meta = fixture([{'合成列': '7'}], [check('issue', '问题', '核对原表')])
         meta['skill_config']['table_one_shot_reviewer'] = True
         invoke, _ = self.run_fixture(source, meta)
-        dispatched = []
+        finished = []
 
         def respond(messages, schemas, **kwargs):
-            data = self.send(messages, schemas, kwargs)
-            dispatched.append(data)
-            self.assertEqual(len(dispatched), 1)
-            response = self.submitted([self.row('valid', data)])
-            response['usage'] = dict(prompt_tokens=14_900, completion_tokens=101)
+            try:
+                data = self.send(messages, schemas, kwargs)
+            except ToolLoopBudgetExceeded as exc:
+                finished.append(('review', exc.reason))
+                raise
+            self.assertTrue(schemas)
+            finished.append(('first', 'dispatched'))
+            row = self.row('issue', data, '【问题提示】已核对原表')
+            row['cells'].update(conclusion_code='issue', conclusion='需要复核', recommendation='核对原值')
+            reference = next(body['results'][0] for body in data if body.get('tool') == 'read_skill_rules')
+            row['basis'].append(dict(source_ref=reference['source_ref'], quote='按已写明的条件核对。'))
+            response = self.submitted([row])
+            response['usage'] = dict(prompt_tokens=14_679, completion_tokens=1_650)
             return response
 
-        result = invoke(respond)
-        audit = result['trace']['table_one_shot']
-        self.assertEqual(len(dispatched), 1)
-        self.assertEqual((audit['calls'], audit['charged_tokens']), (1, 15_001))
-        self.assertTrue(audit['group_budget_exceeded'])
-        self.assertEqual(result['output_object']['completion']['resolved_pairs'], 1)
+        audit = invoke(respond)['trace']['table_one_shot']
+        self.assertEqual(finished, [('first', 'dispatched'), ('review', 'cumulative_input_cap')])
+        self.assertEqual([attempt['stage'] for attempt in audit['attempts']], ['first'])
+        self.assertNotIn('single_row_repair_exception', audit)
 
     def test_optional_review_only_sends_the_first_chunk_of_designated_items(self):
         checks = ['issue1', 'normal', 'issue2']
