@@ -75,7 +75,7 @@ class PreparedTable:
     lookup_values: list[str] = field(default_factory=list)
 
     def first_request(self, budget, *, tools, model='', temperature=None, tokenizer=None,
-                      used_group_tokens=0, output_cap=FIRST_OUTPUT_CAP, payload=None, followup=False,
+                      used_group_tokens=0, output_cap=FIRST_OUTPUT_CAP, payload=None, stage='first',
                       first_input_measurement=None):
         """Check the whole request against context capacity and plan the output reservation.
 
@@ -97,19 +97,21 @@ class PreparedTable:
         estimate = input_upper(counted, tokenizer)
         if estimate > budget.max_input:
             raise ToolLoopBudgetExceeded('input_cap')
-        calibration = {}
+        request_details = {}
         cost_estimate = estimate
-        if followup and not tokenizer and first_input_measurement is not None:
+        if stage != 'first' and not tokenizer and first_input_measurement is not None:
             actual, byte_upper = first_input_measurement
             if type(actual) is not int or type(byte_upper) is not int or actual <= 0 or byte_upper <= 0:
                 raise ValueError('table_one_shot_input_calibration_invalid')
             # Round the measured ratio times the new bound up with integer arithmetic.
             cost_estimate = (actual * estimate + byte_upper - 1) // byte_upper
-            calibration['input_calibration'] = dict(ratio=actual / byte_upper, input_estimate=cost_estimate)
+            request_details['input_calibration'] = dict(ratio=actual / byte_upper, input_estimate=cost_estimate)
         # Tokenizer availability changes how we measure context, not when we
         # charge the first attempt. Its actual usage determines the followup budget.
         max_tokens = min(FIRST_OUTPUT_CAP, output_cap)
-        if followup:
+        if stage == 'repair' and self.row_count == 1:
+            request_details['single_row_repair_exception'] = True
+        elif stage != 'first':
             remaining = GROUP_TOKENS_PER_ROW * self.row_count - used_group_tokens - cost_estimate
             max_tokens = min(max_tokens, remaining)
             if max_tokens < MIN_GROUP_OUTPUT_TOKENS:
@@ -125,7 +127,7 @@ class PreparedTable:
             last = remaining
         breakdown['structure'] = breakdown.get('structure', 0) + last
         return dict(messages=messages, tools=tools, model=model, temperature=temperature,
-                    max_tokens=max_tokens, input_tokens=estimate, input_breakdown=breakdown, **calibration)
+                    max_tokens=max_tokens, input_tokens=estimate, input_breakdown=breakdown, **request_details)
 
 
 def declared(version):
@@ -821,7 +823,7 @@ class _GroupCalls:
                 payload['tool_choice'] = dict(type='function', function=dict(name=tools[0]['function']['name']))
             estimate = prepared.first_request(self.budget, tools=tools, payload=payload,
                 tokenizer=tokenizer, used_group_tokens=charged, output_cap=self.budget.output_limit(
-                    FIRST_OUTPUT_CAP if tools else 3000), followup=stage != 'first',
+                    FIRST_OUTPUT_CAP if tools else 3000), stage=stage,
                 first_input_measurement=first_input_measurement)
             payload['max_tokens'] = estimate['max_tokens']
             request.update(input_estimate=estimate['input_tokens'], output_reserved=estimate['max_tokens'])
@@ -830,6 +832,8 @@ class _GroupCalls:
                 request['model'] = model
             if 'input_calibration' in estimate:
                 request['input_calibration'] = estimate['input_calibration']
+            if estimate.get('single_row_repair_exception'):
+                request['single_row_repair_exception'] = True
 
         started = time.monotonic()
 
@@ -1029,6 +1033,8 @@ def run(table_rows, obj, *, binding, run_ctx, dispatch, budget, steps, revalidat
         observed_tokens = sum((m['input_tokens'] or 0) + (m['output_tokens'] or 0) for m in metrics)
         if observed_tokens > GROUP_TOKENS_PER_ROW * prepared.row_count:
             audit['group_budget_exceeded'] = True
+        if state['calls'].get('repair', {}).get('single_row_repair_exception'):
+            audit['single_row_repair_exception'] = True
         steps.append(dict(step='table_one_shot', **audit))
         status = 'cancelled' if cancelled() else 'success'
         result = submit_result(dict(status=status, output='{"complete":true}', warnings=[],
