@@ -888,6 +888,68 @@ class TableOneShotTests(unittest.TestCase):
         self.assertEqual({pair: snapshots[1][pair] for pair in snapshots[0]}, snapshots[0])
         self.assertEqual(result['output_object']['completion']['resolved_pairs'], 9)
 
+    def test_model_not_checked_joins_one_repair_without_retrying_input_gaps(self):
+        checks = ['check_3', 'check_7', 'check_8', 'field_gap', 'reference_gap', 'done']
+        source, meta = fixture([{'合成列': '7'}], [check(c, c, '核对原表') for c in checks],
+            enabled=[one_shot.SEARCH_TOOL], gaps=[dict(field='缺值列', reason='合成输入缺值')])
+        source['check_fields'] = {c: ['缺值列' if c == 'field_gap' else '合成列'] for c in checks}
+        invoke, journal = self.run_fixture(source, meta)
+        repair_hints = []
+        first_items = {}
+        select_targets = one_shot._pair_targets
+
+        def capture_first_items(table_rows, pairs, prepared):
+            first_items.update(deepcopy(table_rows.item_rows))
+            return select_targets(table_rows, pairs, prepared)
+
+        def unchecked(check_id, data, reason='首判未完成核对'):
+            row = self.row(check_id, data)
+            row['cells'].update(conclusion_code='not_checked', conclusion='未检查',
+                reason='【未检查】' + reason, recommendation='继续核对本项')
+            return row
+
+        def respond(messages, schemas, **kwargs):
+            data = self.send(messages, schemas, kwargs)
+            hints = [hint for body in data for hint in body.get('repair', [])]
+            if hints:
+                repair_hints.extend(hints)
+                return self.submitted([unchecked(c, data, '补救后仍未完成核对') if c == 'check_8'
+                    else self.row(c, data) for c in [hint['check_id'] for hint in hints]])
+            missing_basis = self.row('check_7', data)
+            missing_basis['basis'] = []
+            return self.submitted([missing_basis, self.row('done', data), *(
+                unchecked(c, data) for c in ('check_3', 'check_8', 'field_gap', 'reference_gap'))])
+
+        with patch.object(one_shot, '_prepare_kb', return_value=([], {
+                    'reference_gap': ['reference_original_unavailable']})), \
+             patch.object(one_shot, '_pair_targets', side_effect=capture_first_items):
+            result = invoke(respond)
+
+        self.assertEqual(journal['calls']['first']['status'], 'received')
+        for check_id in ('check_3', 'check_8'):
+            item = first_items['one', check_id]
+            self.assertEqual((item['conclusion_code'], item['gap_reasons']), ('not_checked', ['not_checked']))
+        self.assertIn('input_gap', first_items['one', 'field_gap']['gap_reasons'])
+        self.assertEqual([hint['check_id'] for hint in repair_hints], ['check_3', 'check_7', 'check_8'])
+        self.assertIn('首判未给出结论', repair_hints[0]['gaps'][0])
+        self.assertEqual(list(journal['calls']), ['first', 'repair'])
+        self.assertEqual(journal['calls']['repair']['pairs'], [
+            ['one', 'check_3', ['not_checked']], ['one', 'check_7', ['object_original_basis_missing']],
+            ['one', 'check_8', ['not_checked']],
+        ])
+        self.assertEqual(invoke(respond), result)
+        ledger = result['output_object']
+        items = {item['check_id']: item for item in ledger['items']}
+        self.assertEqual(items['check_3']['conclusion_code'], 'no_concern')
+        self.assertTrue(items['check_3']['basis'])
+        self.assertEqual(items['check_7']['conclusion_code'], 'no_concern')
+        self.assertEqual(items['check_8']['conclusion_code'], 'not_checked')
+        self.assertEqual(items['check_8']['reason'], '【未检查】补救后仍未完成核对')
+        self.assertEqual(items['field_gap']['conclusion_code'], 'not_checked')
+        self.assertEqual(items['reference_gap']['conclusion_code'], 'not_checked')
+        self.assertEqual(ledger['completion']['correction_counts']['not_checked'],
+            dict(offered=2, attempts=2, successes=1))
+
     def _no_tokenizer_repair_fixture(self, *, first_usage, repair_model='fixture-a'):
         checks = [f'c{i}' for i in range(1, 10)]
         source, meta = fixture([{'合成列': '7'}, {'合成列': '8'}],
