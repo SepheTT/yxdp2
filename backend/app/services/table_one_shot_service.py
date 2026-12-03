@@ -32,9 +32,11 @@ from app.services.tool_runtime.read_skill_kb_section_tool import (
 from app.services.tool_runtime.tool_authority import load_tool_runtime_tools
 
 
-FIRST_INPUT_CAP = 18_000
 FIRST_OUTPUT_CAP = 8192
 GROUP_TOKENS_PER_ROW = 15_000
+# Frozen round-seven rows_jsonl entries with quoted evidence used up to 457 tokens
+# per line. Leave room for a longer correction and its tool-call wrapper.
+MIN_GROUP_OUTPUT_TOKENS = 1024
 RAW_TOOL_CALLS_LIMIT = 2
 RAW_TOOL_NAME_CHARS = 128
 RAW_TOOL_ARGUMENT_CHARS = 8192
@@ -104,14 +106,14 @@ class PreparedTable:
             # Round the measured ratio times the new bound up with integer arithmetic.
             cost_estimate = (actual * estimate + byte_upper - 1) // byte_upper
             calibration['input_calibration'] = dict(ratio=actual / byte_upper, input_estimate=cost_estimate)
-        remaining = GROUP_TOKENS_PER_ROW * self.row_count - used_group_tokens
-        if tokenizer or followup:
-            if cost_estimate > FIRST_INPUT_CAP:
-                raise ToolLoopBudgetExceeded('input_cap')
-            remaining -= cost_estimate
-        max_tokens = min(FIRST_OUTPUT_CAP, output_cap, remaining)
-        if max_tokens <= 0:
-            raise ToolLoopBudgetExceeded('cumulative_input_cap')
+        # Tokenizer availability changes how we measure context, not when we
+        # charge the first attempt. Its actual usage determines the followup budget.
+        max_tokens = min(FIRST_OUTPUT_CAP, output_cap)
+        if followup:
+            remaining = GROUP_TOKENS_PER_ROW * self.row_count - used_group_tokens - cost_estimate
+            max_tokens = min(max_tokens, remaining)
+            if max_tokens < MIN_GROUP_OUTPUT_TOKENS:
+                raise ToolLoopBudgetExceeded('cumulative_input_cap')
         # Marginal counts reconcile exactly to the whole estimate, including
         # the tokenizer's own fixed request margin and fallback framing.
         breakdown = {}
