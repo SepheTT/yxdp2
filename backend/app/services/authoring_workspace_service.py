@@ -327,8 +327,11 @@ def _project_workspace(conn, row, *, user_id, is_admin, advance=True):
     pending = [file_id for file_id in ws.get('pending_input_file_ids', []) if file_id in readable]
     if adapter is None:
         identification = ws.get('identification')
-        if identification and ws.get('chain_answers') and identification['key'] != 'workflow-unsupported':
+        if identification and ws.get('chain_answers') and identification.get('key') != 'workflow-unsupported':
             identification = dict(identification, answer_separately=True)
+        if identification and identification.get('fallback_reason') == 'model_failed':
+            identification = dict(identification, key='model-failed',
+                                  question='系统这次没能识别你的工作说明，内容已保留，无需补写，请再点一次“去试一试”。')
         return dict(adapter_key=ws['adapter_key'], workspace_revision=ws['workspace_revision'],
                     pending_input_file_ids=pending, writes_enabled=writes_enabled, identification=identification,
                     attempts=[], materials={}, shape=None, current=None, review_target=None, feedback={}, views={}), readable

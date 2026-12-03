@@ -501,6 +501,22 @@ test("an old chain can copy its steps to the workspace, which asks to rewrite un
   assert.equal(requests.filter(request => request.form).length, 1);
 });
 
+test("识别失败保留工作说明，可以直接点去试一试重试", async () => {
+  const question = "系统这次没能识别你的工作说明，内容已保留，无需补写，请再点一次“去试一试”。";
+  saved = { ...base(), workspace: { ...base().workspace, adapter_key: null, shape: null, materials: {},
+    identification: { key: "model-failed", question } } };
+  render(<NewAuthoringWorkspace initial={saved} />);
+  assert.ok(screen.getByText(question));
+  assert.equal(screen.queryByLabelText("补充回答"), null);
+  assert.equal(screen.queryByRole("button", { name: "提交补充回答" }), null);
+  assert.equal((screen.getByLabelText("工作说明") as HTMLTextAreaElement).value, original);
+
+  fireEvent.click(button("去试一试"));
+  await screen.findByRole("heading", { name: "这次拿什么试" });
+  assert.equal(saved.form.authoring_entry.original_text, original);
+  assert.equal(screen.queryByText(question), null);
+});
+
 test("单文件确认页预填作者写明的三列和每次提供的主资料", async () => {
   const columns = ["项目", "原文写法", "原文位置"];
   const source = "每次给你一份说明书";

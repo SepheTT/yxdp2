@@ -36,11 +36,9 @@ def _identify(conn, row, ws, *, user_id, is_admin):
         suggestion = {**suggestion, 'clarification_answers': answers}
     if asked.get('key') == 'chain-steps' and asked.get('source_quotes'):
         suggestion = {**suggestion, 'prior_unassigned_quotes': asked['source_quotes']}
-    if suggestion.get('fallback') and chain_question:
-        ws['identification'] = dict(key=asked.get('key', 'chain-steps'),
-            question=asked.get('question') or '请补充每一步要做什么。', entry_hint='workflow',
-            source_quotes=asked.get('source_quotes', []),
-            **(dict(answer_separately=True) if asked.get('key') != 'workflow-unsupported' else {}))
+    if suggestion.get('fallback_reason') == 'model_failed':
+        # Keep the chain question and source quotes available for the next attempt.
+        ws['identification'] = dict(asked if chain_question else {}, fallback_reason='model_failed')
         return None, None
     candidates, questions = [], []
     # An author's explicit route choice (e.g. 改做批量) limits identification to the adapters that declare it.
@@ -75,29 +73,34 @@ def _identify(conn, row, ws, *, user_id, is_admin):
     return None, None
 
 
-_GENERIC_QUESTION = '要处理哪份材料，希望得到什么结果？'
-_RESULT_WORDS = dict(checking='逐项检查并列出问题', writing='整理成文字')
+_LEGACY_GENERIC_QUESTION = '要处理哪份材料，希望得到什么结果？'
+_MATERIAL_QUESTION = '这次要处理什么材料？例如一份指南、一张处方表，还是住院病历？'
+_RESULT_QUESTION = '最后想拿到什么？是列出检查发现的问题（如处方点评的问题清单），还是写一份文字说明（如病历摘要或指南要点）？'
+_RESULT_WORDS = dict(checking='一份问题清单（如处方点评）', writing='一份文字说明（如病历摘要或指南要点）')
+_DOCUMENT_QUESTION = '是读完整份文件后写一份总结，还是每章先写要点，再把各章要点汇成一份？'
 _HOW_WORDS = dict(
-    material='这份材料是整份读完一次整理，还是按章节逐段整理后再合并',
-    document='这份材料是整份读完一次整理，还是按章节逐段整理后再合并',
-    table='每行直接按你写的规则检查，还是每行调用另一项已有能力再汇总',
-    encounter='只看一份病历，还是一批病历每份处理后再汇总')
+    material=_DOCUMENT_QUESTION,
+    document=_DOCUMENT_QUESTION,
+    table='这张表是按你写的规则逐行检查（如逐行核对收费金额），'
+          '还是每行交给一个已经建好的助手检查，再汇总全表（如用处方点评助手检查每张处方）？',
+    encounter='这次只检查一份住院病历（如核对这位患者的用药），'
+              '还是每份都检查，最后汇总一批病历的问题（如统计一个病区的问题）？')
 
 
 def _understand_question(suggestion, previous):
     """Name what was understood and the one thing still missing, instead of repeating one generic line."""
     intent = suggestion.get('task_intent') or {}
     asked = intent.get('clarification_question') or ''
-    if asked and asked != _GENERIC_QUESTION:
+    if asked and asked != _LEGACY_GENERIC_QUESTION:
         return asked
     result = _RESULT_WORDS.get(intent.get('kind'))
     how = _HOW_WORDS.get(suggestion.get('processing'))
     if result and how:
-        return f'已看出结果要{result}，还缺一点：{how}？'
-    if previous and previous.startswith((_GENERIC_QUESTION, '还缺')):
-        return ('还缺：' + ('要处理的是哪类材料（一份文件、一张表格，还是病历）' if not how else how)
-                + ('，以及希望得到的结果（逐项检查出问题，还是整理成文字）' if not result else '') + '？请用一两句话补充。')
-    return _GENERIC_QUESTION
+        return f'你希望得到{result}。{how}'
+    followup = '再确认一下。'
+    if previous and previous.startswith((_LEGACY_GENERIC_QUESTION, _MATERIAL_QUESTION, '还缺', followup)):
+        return followup + (how or _MATERIAL_QUESTION) + ('' if result else f' {_RESULT_QUESTION}')
+    return f'{_MATERIAL_QUESTION} {_RESULT_QUESTION}'
 
 
 def _action_available(ws, adapter, action):

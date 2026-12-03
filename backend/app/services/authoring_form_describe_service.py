@@ -333,12 +333,16 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None, work
             '如果无法区分作者是要先计算、合并记录，还是要把相关记录作为参考，'
             '用 task_intent 的 clarify 提出一个具体的澄清问题。'
             + _DRAFT_INSTRUCTION)
-        try:
-            output, _ = client.call_structured_exact(task_name=sessions.GENERAL_AUTHORING_TASK, resolved=resolved,
-                output_model=WorkspaceDescribeOutput, source_context=source, context=context, max_attempts=1)
-        except Exception as exc:
-            logger.warning('workspace_describe_failed exception_type=%s', type(exc).__name__)
-            output = None
+        output = None
+        # Transport retries do not cover tool arguments decoding or schema validation.
+        for _ in range(2):
+            try:
+                output, _ = client.call_structured_exact(task_name=sessions.GENERAL_AUTHORING_TASK, resolved=resolved,
+                    output_model=WorkspaceDescribeOutput, source_context=source, context=context, max_attempts=1)
+            except Exception as exc:
+                logger.warning('workspace_describe_failed exception_type=%s', type(exc).__name__)
+            if output is not None:
+                break
         if output is None:
             result = _result(None, {key: text if key == 'purpose' else '' for key in SECTION_KEYS},
                              fallback_reason='model_failed', original_text=text, workspace=True)
