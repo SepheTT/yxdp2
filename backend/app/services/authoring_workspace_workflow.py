@@ -632,18 +632,71 @@ def revision_step_cuts(shape):
     return edit_cuts(None, shape) if chains.is_v2(shape) else None
 
 
+def self_edit_scopes(version, shape, text, unit_id):
+    from app.services.authoring_workspace_core import edit_scope
+    from app.services.workspace_workflow_result import chain_unit_id
+
+    declared = bindings.declaration(version) or {}
+    if declared.get('kind') == materials.SECTIONS:
+        return {'organize': edit_scope('分段整理要求', [(0, len(text))])}
+    if declared.get('kind') != materials.CHAIN or not chains.is_v2(shape):
+        return {}
+    scopes = {}
+    start = 0
+    for index, step in enumerate(chains.steps(shape)):
+        end = start + len(step['text'])
+        if unit_id is None or unit_id == chain_unit_id(step['node']):
+            scopes[step['node']] = edit_scope(chains.title(index), [(start, end)], step=index + 1)
+        start = end
+    return scopes
+
+
+def self_edit_instructions(conn, version, targets):
+    declared = bindings.declaration(version) or {}
+    graph = loads_json(version['compiled_dsl_json'], {})
+    nodes = graph.get('nodes', [])
+    writer_targets = set()
+    if declared.get('kind') == materials.CHAIN and chains.matches(graph, declared['requirements']):
+        steps = chains.steps(declared['requirements'])
+        labels = {step['node']: chains.title(index)
+                  for index, step in enumerate(steps)}
+        writer_targets = {step['node'] for step in steps if step['role'] == chains.WRITER}
+    elif declared.get('kind') == materials.SECTIONS and sections.qualified_definition(graph):
+        nodes = nodes[2]['config']['body']['nodes']
+        labels = {'organize': '分段整理要求'}
+    else:
+        return {}
+    instructions = {}
+    for node in nodes:
+        target = node['id']
+        if target in targets and target in labels:
+            config = node['config']
+            child = fetch_one(conn, 'SELECT logic_notes FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s',
+                              (config['skill_id'], config['skill_version_id']))
+            if child:
+                instruction = child['logic_notes']
+                if target in writer_targets:
+                    # Read the actual compiler's author requirements, excluding the host instructions.
+                    heading = _WRITER_REQUIREMENTS_HEADING.format(title=labels[target])
+                    instruction = (instruction or '').partition('\n' + heading)[2]
+                instructions[target] = (labels[target], instruction)
+    return instructions
+
+
 def _amended_steps(steps, feedback, *, step_cuts=None):
     """Locate edits in the confirmed steps in order, using their frozen lengths."""
     from app.services.authoring_annotation_service import utf16_length
-    from app.services.authoring_workspace_core import apply_edits, confirmed_edits
+    from app.services.authoring_workspace_core import active_self_edits, apply_edits, confirmed_edits
 
-    edits = confirmed_edits(''.join(step['text'] for step in steps), feedback.get('changes', []), step_cuts=step_cuts)
+    changes = feedback.get('changes', [])
+    edits = confirmed_edits(''.join(step['text'] for step in steps), changes, step_cuts=step_cuts)
+    bound_steps = {mark: edit['step'] for mark, edit in active_self_edits(changes)}
     amended, start = [], 0
-    for step in steps:
+    for index, step in enumerate(steps, 1):
         end = start + utf16_length(step['text'])
         local = []
         for left, right, after, mark in edits:
-            if start <= left < end:
+            if bound_steps.get(mark, index if start <= left < end else None) == index:
                 if right > end:
                     raise AuthoringFormError('workspace_workflow_revision_needs_confirmation', 409)
                 local.append((left - start, right - start, after, mark))
@@ -735,11 +788,13 @@ def _reader_draft(source_id, name, step):
 
 _HANDED = {chains.READER: '已核对交付的内容（JSON，units 里每项的 cells 与 quotes 的文字）',
            chains.WRITER: '已核对的段落（JSON，paragraphs 里每段的 text 与 basis）'}
+_WRITER_REQUIREMENTS_HEADING = '作者对{title}的要求：'
 
 
 def _writer_draft(source_id, name, step, *, index=1, previous=chains.READER):
     """A private writer step reads only what the previous step hands on and cites it verbatim."""
     here, before = chains.title(index), chains.title(index - 1)
+    heading = _WRITER_REQUIREMENTS_HEADING.format(title=here)
     prompt = (f'你在执行作者工作流的{here}。输入只有{before}{_HANDED[previous]}，'
               f'不要读取或编造其他资料，不补充{before}之外的事实或判断。\n'
               f'每段正文都在 basis 中逐字复制所依据的{before}文字，与{before}完全相同；依据有多条时用“' + BASIS_SEPARATOR
@@ -747,7 +802,7 @@ def _writer_draft(source_id, name, step, *, index=1, previous=chains.READER):
               'known_gaps 列出上游无法核对的位置。有缺口时，只写可由已交付内容支持的结论。'
               '若段落涉及全文或整体未见，分别标为 whole_document 或 absence；其他段落标为 local。\n'
               '最终直接输出JSON：{"paragraphs":[{"text":"一段正文","basis":"逐字依据","conclusion_type":"local"}]}。\n'
-              f'作者对{here}的要求：' + step['text'])
+              f'{heading}' + step['text'])
     candidate = dict(object_type='skill', display_name=((name or '') + '·' + here)[:60] or here,
         description=f'依据{before}交付整理作者要求的结果。',
         skill_spec=dict(runtime_mode='deep_agent', execution_protocol='tool_runtime_v1',

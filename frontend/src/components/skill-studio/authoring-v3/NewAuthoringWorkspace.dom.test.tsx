@@ -31,6 +31,7 @@ let saved: any;
 let beforeInspect: (() => Promise<void>) | undefined;
 let suggestion: any;
 let revisionComplete: boolean | undefined;
+let readbackLanded = false;
 let materialComplete: boolean | undefined;
 let interruptRevision = false;
 let selectedMaterial = material;
@@ -112,6 +113,11 @@ mock("@/lib/api", {
   },
   createAuthoringForm: async (request: any) => { requests.push({ legacy: request.form }); throw new Error('stop before navigation'); },
   runAuthoringWorkspaceAction: async (_: string, request: any) => {
+    if (request.action === "self_edit_options") {
+      const steps = saved.workspace.adapter_key === "fixed-workflow";
+      return { draft: saved, result: [{ key: steps ? "step-2" : "purpose", label: steps ? "第2步" : "工作要求",
+        anchors: [{ id: "original", text: steps ? "用短句交付。" : "合成要求。" }] }] };
+    }
     if (request.action === "identify") {
       if (beforeIdentify) await beforeIdentify();
       if (unsupportedQuestion) {
@@ -247,11 +253,14 @@ mock("@/lib/api", {
     if (request.feedback_run_id) {
       const run = request.feedback_run_id;
       const prior = feedback[run] || { marks: [], changes: [] };
-      feedback[run] = { marks: [...prior.marks, ...(request.marks || [])],
-        changes: prior.changes.map((change: any) => ({
-          ...change, ...request.choices?.filter((choice: any) => choice.mark_id === change.mark_id).map(
-            ({ before, ...choice }: any) => choice.choice === "self" ? { ...choice, self_before: before } : choice)[0],
-        })) };
+      const changes = new Map(prior.changes.map((change: any) => [change.mark_id, change]));
+      for (const choice of request.choices || []) {
+        const previous: any = changes.get(choice.mark_id) || {};
+        const bound = choice.choice === "self" && choice.operation
+          ? { self_edit: choice, self_before: choice.anchor_id ? "合成要求。" : undefined } : {};
+        changes.set(choice.mark_id, { ...previous, ...choice, ...bound });
+      }
+      feedback[run] = { marks: [...prior.marks, ...(request.marks || [])], changes: [...changes.values()] };
     }
     const attempts = saved.workspace.attempts.map((attempt: any) => attempt.request_key === request.cancel_reserved_key
       ? { ...attempt, status: "cancelled", active: false, reserved: false } : attempt);
@@ -342,6 +351,24 @@ mock("@/lib/api", {
         status: prior ? "failed" : "success" }, ...saved.workspace.attempts.filter(
           (attempt: any) => attempt.request_key !== request.request_key)] } };
     return new Response(null, { headers: { "X-Run-Id": runId } });
+  },
+  previewAuthoringWorkspaceRevision: async (_: string, request: any) => {
+    requests.push({ ...request, previewRevision: true });
+    const feedback = saved.workspace.feedback[request.base_run_id];
+    const edits = feedback.changes.map((change: any) => {
+      const quote = { quote: change.self_text, start_utf16: 8, end_utf16: 8 + change.self_text.length };
+      return {
+        mark_id: change.mark_id, text: change.self_text, label: "对应要求", landed: readbackLanded,
+        body: { ...quote, context_before: "原文前一句。\n", context_after: "\n## 输出示例" },
+        instruction: readbackLanded
+          ? { ...quote, context_before: "章节要求。\n", context_after: "\n下一项要求。" }
+          : null,
+      };
+    });
+    saved = { ...saved, workspace: { ...saved.workspace,
+      attempts: [{ ...request, active: true, reserved: true, run_id: "reserved-run",
+        version_id: "reserved-version", status: "reserved" }, ...saved.workspace.attempts] } };
+    return { request_key: request.request_key, run_id: "reserved-run", version_id: "reserved-version", edits };
   },
 });
 
@@ -452,6 +479,7 @@ test("明确列出本次无法交付的背景，要求作者修改后才能试�
 });
 
 afterEach(() => { cleanup(); saved = undefined; suggestion = undefined; revisionComplete = undefined;
+  readbackLanded = false;
   materialComplete = undefined; interruptRevision = false; selectedMaterial = material; resultViews = {};
   packetResults = {}; interruptRepeat = undefined; documentStatus = "running"; workspaceResult = undefined; libraryPickerFilters = undefined;
   rejectMaterial = undefined; rejectRequirements = undefined;
@@ -1151,11 +1179,11 @@ test("从自改切回采用时展示和提交模型原句及改句", async () =>
       changes: [{ mark_id: "m1", before: "甲", after: "建议" }] } } });
   render(<NewAuthoringWorkspace initial={saved} />);
   await waitFor(() => button("采用"));
-  fireEvent.click(screen.getByText("填写自己的改法"));
-  fireEvent.change(screen.getByLabelText("我想改的原句"), { target: { value: "乙" } });
-  fireEvent.change(screen.getByLabelText("我想改成"), { target: { value: "手改" } });
+  fireEvent.click(button("我要补充或修改要求"));
+  fireEvent.change(await screen.findByLabelText("从工作说明里选一句"), { target: { value: "original" } });
+  fireEvent.change(screen.getByLabelText("我想写"), { target: { value: "手改" } });
   fireEvent.click(button("按我写的改"));
-  await waitFor(() => assert.deepEqual(screen.getAllByRole("definition").map((item: HTMLElement) => item.textContent), ["乙", "手改"]));
+  await waitFor(() => assert.deepEqual(screen.getAllByRole("definition").map((item: HTMLElement) => item.textContent), ["合成要求。", "手改"]));
   fireEvent.click(button("采用"));
   await waitFor(() => assert.deepEqual(screen.getAllByRole("definition").map((item: HTMLElement) => item.textContent), ["甲", "建议"]));
   assert.deepEqual(requests.at(-1).choices, [{ mark_id: "m1", choice: "apply" }]);
@@ -1228,12 +1256,77 @@ test("串联中重复的原句按选中的步骤提交", async () => {
       changes: [{ mark_id: "m1", before_step: 3, before: repeated, after: "用三句话。" }] } } } };
   render(<NewAuthoringWorkspace initial={saved} />);
   await screen.findByText("第3步 · 建议改的原句");
-  fireEvent.change(screen.getByLabelText("要改哪一步"), { target: { value: "2" } });
-  fireEvent.change(screen.getByLabelText("从已确认的步骤里选一句"), { target: { value: repeated } });
-  fireEvent.change(screen.getByLabelText("我想改成"), { target: { value: "用两句话。" } });
+  fireEvent.click(button("我要补充或修改要求"));
+  fireEvent.change(await screen.findByLabelText("从工作说明里选一句"), { target: { value: "original" } });
+  fireEvent.change(screen.getByLabelText("我想写"), { target: { value: "用两句话。" } });
   fireEvent.click(button("按我写的改"));
   await waitFor(() => assert.deepEqual(requests.find(request => request.choices)?.choices, [{
-    mark_id: "m1", choice: "self", before: repeated, self_text: "用两句话。", step: 2,
+    mark_id: "m1", choice: "self", operation: "replace", base_version_id: "v1",
+    target: "step-2", anchor_id: "original", self_text: "用两句话。",
+  }]));
+});
+
+test("无诊断建议也可补写漏项，未找到对应要求时不能启动", async () => {
+  saved = base();
+  const current = { run_id: "run-v1", version_id: "v1" };
+  Object.assign(saved.workspace, { current, attempts: [{ ...current, request_key: "first", status: "success" }],
+    views: { "run-v1": { result_digest: "digest", units: [] } },
+    feedback: { "run-v1": { marks: [{ mark_id: "m1", text: "漏了一条", unit_id: null }], changes: [] } } });
+  render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.click(await screen.findByRole("button", { name: "我要补充或修改要求" }));
+  await screen.findByLabelText("怎么改");
+  assert.equal(screen.queryByLabelText("从工作说明里选一句"), null);
+  fireEvent.change(screen.getByLabelText("我想写"), { target: { value: "保留原来的顺序。" } });
+  fireEvent.click(button("按我写的改"));
+  await waitFor(() => assert.deepEqual(requests.find(item => item.choices)?.choices, [{
+    mark_id: "m1", choice: "self", operation: "insert", target: "purpose", base_version_id: "v1", self_text: "保留原来的顺序。",
+  }]));
+  fireEvent.click(button("查看新版中的改动"));
+  await screen.findByText(/这条改法未写到对应位置/);
+  assert.equal(screen.getByText("已找到原话").closest("div")?.querySelector("dt")?.textContent, "新版工作说明");
+  assert.equal(screen.getByText("未写入").closest("div")?.querySelector("dt")?.textContent, "对应要求");
+  assert.equal(screen.getByText("未写入").closest("div")?.querySelector("mark"), null);
+  assert.equal((button("开始试跑新版") as HTMLButtonElement).disabled, true);
+  assert.equal(requests.filter(item => item.purpose === "revision").length, 1);
+  assert.equal(requests.at(-1)?.previewRevision, true);
+});
+
+test("读回分别高亮正文和对应要求的原句，并展示各自前后文", async () => {
+  readbackLanded = true;
+  saved = base();
+  const current = { run_id: "run-v1", version_id: "v1" };
+  const quote = "保留原来的顺序。";
+  Object.assign(saved.workspace, { current, attempts: [{ ...current, request_key: "first", status: "success" }],
+    views: { "run-v1": { result_digest: "digest", units: [] } },
+    feedback: { "run-v1": { marks: [{ mark_id: "m1", text: "保存过的改法", unit_id: null }],
+      changes: [{ mark_id: "m1", choice: "self", self_before: "原来的顺序", self_text: quote }] } } });
+  render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.click(await screen.findByRole("button", { name: "查看新版中的改动" }));
+  const body = (await screen.findByText("新版工作说明")).closest("div");
+  const instruction = screen.getByText("对应要求", { selector: "dt" }).closest("div");
+  assert.equal(body?.querySelector("mark")?.textContent, quote);
+  assert.equal(instruction?.querySelector("mark")?.textContent, quote);
+  assert.equal(body?.querySelector("mark")?.parentElement?.textContent, `原文前一句。\n${quote}\n## 输出示例`);
+  assert.equal(instruction?.querySelector("mark")?.parentElement?.textContent, `章节要求。\n${quote}\n下一项要求。`);
+  assert.equal((button("开始试跑新版") as HTMLButtonElement).disabled, false);
+});
+
+test("从可读结果直接提交在原句后另起一行", async () => {
+  saved = base();
+  const current = { run_id: "run-v1", version_id: "v1" };
+  Object.assign(saved.workspace, { current, attempts: [{ ...current, request_key: "first", status: "success" }],
+    views: { "run-v1": { result_digest: "digest", units: [{ unit_id: "u", unit_digest: "d", text: "当前结论" }] } },
+    feedback: { "run-v1": { marks: [{ mark_id: "m1", text: "补充要求", unit_id: "u" }], changes: [] } } });
+  render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.click(await screen.findByRole("button", { name: "我要补充或修改要求" }));
+  fireEvent.change(await screen.findByLabelText("怎么改"), { target: { value: "append" } });
+  fireEvent.change(screen.getByLabelText("从工作说明里选一句"), { target: { value: "original" } });
+  fireEvent.change(screen.getByLabelText("补在哪里"), { target: { value: "line" } });
+  fireEvent.change(screen.getByLabelText("我想写"), { target: { value: "逐句保留。" } });
+  fireEvent.click(button("按我写的改"));
+  await waitFor(() => assert.deepEqual(requests.find(item => item.choices)?.choices, [{
+    mark_id: "m1", choice: "self", operation: "append", placement: "line", target: "purpose",
+    base_version_id: "v1", anchor_id: "original", self_text: "逐句保留。",
   }]));
 });
 
@@ -1251,14 +1344,13 @@ test("走查 F3/F4/E5：位置下拉不露出处标记，自填改法可从工�
     render(<NewAuthoringWorkspace initial={saved} />);
     await waitFor(() => screen.getByText("报告正文 run-v1"));
     const options = Array.from(screen.getByLabelText(/指出位置/).querySelectorAll("option")).map((node: any) => node.textContent);
-    assert.deepEqual(options, ["整份报告或漏写内容", "合成结论一句。"]);
+    assert.deepEqual(options, ["整份报告或漏了一条", "合成结论一句。"]);
     await waitFor(() => screen.getByText("本次试跑的模型用量约为 6.4 万 tokens。"));
     assert.equal(screen.queryByText(/原始返回|技术详情/), null);
+    fireEvent.click(button("我要补充或修改要求"));
+    fireEvent.change(await screen.findByLabelText("怎么改"), { target: { value: "replace" } });
     const picker = screen.getByLabelText("从工作说明里选一句");
-    assert.deepEqual(Array.from(picker.querySelectorAll("option")).map((node: any) => node.value), ["", "合成要求。"]);
-    fireEvent.change(picker, { target: { value: "合成要求。" } });
-    assert.equal(screen.getByLabelText("我想改的原句").value, "合成要求。");
-    assert.equal(screen.getByLabelText("我想改成").value, "合成要求。");
+    assert.deepEqual(Array.from(picker.querySelectorAll("option")).map((node: any) => node.textContent), ["请选择原句", "合成要求。"]);
   } finally { previewUsage = undefined; }
 });
 

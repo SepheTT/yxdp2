@@ -475,6 +475,8 @@ class ChainFollowupHTTP(FrozenWorkspacePG, unittest.TestCase):
         self.assertEqual([step['text'] for step in state['shape']['steps']],
                          [authored[0], '用三句话交付。', '用两句话交付。'])
         self.assertEqual(len(prompts), 2)
+        self.assertIn('作者对第二步的要求：用三句话交付。', prompts[0])
+        self.assertIn('作者对第三步的要求：用两句话交付。', prompts[1])
 
     def test_realrun_description_opens_confirmation_in_one_identification(self):
         calls = self.stub_model(dict(steps=chain_steps(STEPS)))

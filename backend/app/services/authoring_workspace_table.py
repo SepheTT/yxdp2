@@ -559,6 +559,20 @@ def effective_checks(checks, settings, author_text):
     return [dict(check, instruction=check['instruction'].replace(replacement, grouping)) for check in checks]
 
 
+def self_edit_scopes(_version, shape, text, unit_id):
+    from app.services.authoring_workspace_core import check_edit_scopes
+
+    checks = [(check['check_id'], check['label'], [check['source_quote'], *check.get('supplemental_source_quotes', [])])
+              for check in shape['checks']]
+    return check_edit_scopes(text, checks, unit_id)
+
+
+def self_edit_instructions(_conn, version, _targets):
+    from app.services.authoring_workspace_core import check_instructions
+
+    return check_instructions(version)
+
+
 def _grouping_text(policy):
     if policy['grouping'] == 'row':
         return '每个物理行分别给出结论。'

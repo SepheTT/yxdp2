@@ -117,6 +117,14 @@ def _check_capacity(ws):
 def execute_action(conn, *, root_id, action, request_id, expected_workspace_revision, base, payload,
                    user_id, is_admin):
     workspace.require_workspace_writes()
+    if action == 'self_edit_options':
+        _, ws, adapter = workspace._owned(conn, root_id, user_id)
+        workspace.require_adapter(adapter)
+        workspace._expect(ws, expected_workspace_revision)
+        result = workspace.self_edit_options(conn, ws, adapter, base, payload.get('mark_id'),
+                                             user_id=user_id, is_admin=is_admin)
+        return dict(draft=forms.get_form(conn, form_draft_id=root_id, user_id=user_id, is_admin=is_admin,
+                                        advance_workspace=False), result=result)
     if action == 'revision_impact':
         row, ws, adapter = workspace._owned(conn, root_id, user_id)
         workspace._expect(ws, expected_workspace_revision)

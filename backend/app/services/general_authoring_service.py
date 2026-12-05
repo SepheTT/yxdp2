@@ -1729,6 +1729,12 @@ def _apply_session_candidate(
                 result = _apply_default_skill(conn, draft=draft, user_id=user_id, is_admin=is_admin)
         else:
             base = session.get("base") if isinstance(session.get("base"), dict) else {}
+            form_source = draft.get('form_source') or {}
+            if form_source.get('workspace_root_id'):
+                from app.services.authoring_workspace_service import revalidate_self_edits_before_version_insert
+
+                revalidate_self_edits_before_version_insert(conn, form_source, base['skill_id'],
+                    user_id=user_id, is_admin=is_admin)
             _assert_baseline_unchanged(conn, base=base, user_id=user_id, is_admin=is_admin, bundle_asset_state=session.get("bundle_asset_state"),
                 allow_publication_relocation=bool(draft.get('form_source')))
             # revise never writes skill-level bindings: they are shared with the

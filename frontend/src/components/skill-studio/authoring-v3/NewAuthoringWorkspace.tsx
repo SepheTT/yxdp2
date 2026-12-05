@@ -12,14 +12,15 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
   ApiRequestError, cancelSavedVersionPreview, createAuthoringWorkspace, diagnoseAuthoringWorkspace, getAuthoringForm, getLibraryFile, runAuthoringWorkspaceAction,
-  getSavedVersionPreview, startAuthoringWorkspaceRun, updateAuthoringWorkspace, uploadLibraryFiles, uploadReportTemplate,
+  getSavedVersionPreview, previewAuthoringWorkspaceRevision, startAuthoringWorkspaceRun, updateAuthoringWorkspace, uploadLibraryFiles, uploadReportTemplate,
   type AbilityAuthoringFormInput, type AuthoringFormDraft, type SavedVersionPreviewDetail,
-  type WorkspaceChange, type WorkspaceMark, type WorkspaceMaterial, type WorkspaceResultUnit,
-  type WorkspaceRun, type WorkspaceTarget, type WorkspaceUpdate,
+  type WorkspaceChange, type WorkspaceChoice, type WorkspaceEditLocation, type WorkspaceEditOperation,
+  type WorkspaceEditTarget, type WorkspaceMark,
+  type WorkspaceMaterial, type WorkspaceResultUnit, type WorkspaceRevisionPreview, type WorkspaceRun, type WorkspaceTarget, type WorkspaceUpdate,
 } from "@/lib/api";
 import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { ResumeFormsDialog } from "./ResumeFormsDialog";
-import { authorSentences, readableUnitText } from "./workspace-text";
+import { readableUnitText } from "./workspace-text";
 import { WorkspaceComparison } from "./WorkspaceComparison";
 import { needsInputSampleConfirmation, workspaceUi } from "./workspace-ui-registry";
 import { HistoricalBatchReport, ReportBlueprintEditor, TrialReport, type ReportEditorOptions } from "./report-blueprint-ui";
@@ -29,6 +30,16 @@ const RUNNING = new Set(["running", "pending", "queued"]);
 const MATERIAL_UNCHANGED = "试用资料没有变化。请选择另一批，或用同一批再跑一次。";
 const blank: AbilityAuthoringFormInput = { mode: "ability", processing: "material", name: "未命名技能",
   purpose: "", input: "", checks: "", steps: "", output: "", basis: "", notes: "", assets: [], basis_file_ids: [] };
+
+function EditReadbackLocation({ label, location }: { label: string; location: WorkspaceEditLocation | null }) {
+  return <div>
+    <dt className="inline">{label}</dt>
+    <dd className="ml-2 inline">{location ? "已找到原话" : "未写入"}</dd>
+    {location && <dd className="whitespace-pre-wrap break-words text-muted-foreground">
+      {location.context_before}<mark className="rounded-sm bg-amber-200 px-0.5 text-amber-950">{location.quote}</mark>{location.context_after}
+    </dd>}
+  </div>;
+}
 
 /** The one place to create a skill; `notice` explains a retired entry the author arrived from. */
 export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
@@ -63,6 +74,7 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
   const [revisionImpact, setRevisionImpact] = useState<{
     runId: string; revision: number; digest: string; message: string;
   }>();
+  const [revisionPreview, setRevisionPreview] = useState<WorkspaceRevisionPreview>();
   const revisionKey = useRef<{stamp: string; request_key: string}>();
   const followUpKey = useRef<WorkspaceRun>();
   const selectedVersion = typeof window === "undefined" ? null : new URL(window.location.href).searchParams.get("version_id");
@@ -90,6 +102,8 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
   const shownStatus = shownPreview?.status || shownAttempt?.status || "";
   const runInProgress = !shownAttempt?.reserved && RUNNING.has(shownStatus);
   const reservation = active?.active && active.reserved ? active : undefined;
+  const readback = reservation && revisionPreview?.request_key === reservation.request_key ? revisionPreview : undefined;
+  const unplacedEdit = readback?.edits.some(edit => !edit.landed);
   const reservedInitial = reservation?.purpose === "initial" && reservation.run_id === shownRun ? reservation : undefined;
   const resultActionsBlocked = Boolean(reservation && !reservedInitial);
   const revisionBaseVersion = currentRun ? (shownRun === currentRun ? currentVersion : undefined)
@@ -118,14 +132,8 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
   const feedback = shownRun ? workspace?.feedback[shownRun] : undefined;
   const view = shownRun ? workspace?.views[shownRun] : undefined;
   const markable = view?.units.filter(unit => ui?.markable?.(unit) ?? true) || [];
-  const revisionShape = workspace?.adapter_key === "fixed-workflow"
-    ? ((currentVersion ? workspace.shape : shownAttempt?.shape) as { version?: number; steps?: { text: string }[] } | undefined)
-    : undefined;
-  const revisionSteps = revisionShape?.steps;
-  const stepSentences = revisionShape?.version === 2 ? revisionSteps?.map(step => authorSentences(step.text)) : undefined;
-  const sentences = revisionSteps ? revisionSteps.flatMap(step => authorSentences(step.text))
-    : authorSentences(text, ((shape as { sections?: { source_quotes?: string[] }[] } | undefined)?.sections || [])
-      .flatMap(section => section.source_quotes || []));
+  const hasSelfEdit = (runId?: string) => Boolean(runId && workspace?.feedback[runId]?.changes?.some(
+    change => change.choice === "self"));
   const usage = shownPreview?.model_usage;
   const isWorkingResult = defaultRun === shownRun;
   const delta = feedback?.reference_delta || { add_file_ids: [], remove_file_ids: [] };
@@ -193,6 +201,14 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
       const messages: Record<string, string> = {
         workspace_diagnosis_unavailable: "暂时没能给出修改建议。标记已保存，可再次查看建议。",
         workspace_result_changed: "试跑结果有变化。请重新确认受影响的位置，其他已选改动仍然保留。",
+        workspace_mark_not_found: "这条标记已变化。请重新指出要改的位置。",
+        workspace_edit_required: "请填入要写的原话，并选择写到哪里。",
+        workspace_edit_anchor_changed: "这句原话已变动，或在同一处出现了多次。请重新打开并选择一句。",
+        workspace_edit_target_mismatch: "你选的要求与这条结果不对应，请重新选择。",
+        workspace_edit_already_exists: "这句话已在工作说明中，请填写需要补充的新内容。",
+        workspace_self_edit_unsupported: "暂时无法从这条结果找到可修改的要求。请从对应的要求或步骤修改。",
+        workspace_edits_overlap: "两条改法动到了同一句。请把它们合成一条。",
+        workspace_edit_not_landed: "有改法未写进对应要求。请返回检查改法后再试跑。",
         workspace_workflow_columns_need_confirmation: "这次改动涉及结果栏目。请保留已确认的栏目，或用新栏目新建工作说明并确认后试跑。",
         workspace_chain_confirmation_changed: "步骤的确认版本有变化，请核对后再试跑。",
         workspace_workflow_attachment_roles_required: "请重新选择主 PDF，并确认随附资料的用途。",
@@ -464,16 +480,40 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
     if (revisionKey.current?.stamp !== stamp || (resumable && revisionKey.current.request_key !== resumable.request_key)) {
       revisionKey.current = { stamp, request_key: resumable?.request_key || crypto.randomUUID() };
     }
-    await refreshRun(saved, { request_key: revisionKey.current.request_key, expected_workspace_revision: revision,
+    const payload: WorkspaceRun = { request_key: revisionKey.current.request_key, expected_workspace_revision: revision,
       base_version_id: base.version_id, base_run_id: base.run_id, purpose: "revision",
-      expected_impact_digest: resumable?.impact_digest || impactDigest });
+      expected_impact_digest: resumable?.impact_digest || impactDigest };
+    if (ws.feedback[base.run_id]?.changes?.some(change => change.choice === "self")
+      && (!readback || readback.request_key !== payload.request_key)) {
+      const prepared = await previewAuthoringWorkspaceRevision(saved.form_draft_id, payload);
+      if (!prepared.no_change) {
+        setDraft(await getAuthoringForm(saved.form_draft_id));
+        setRevisionPreview(prepared);
+        return;
+      }
+    }
+    await refreshRun(saved, payload);
+    setRevisionPreview(undefined);
     revisionKey.current = undefined;
+  }
+
+  function openSelfEdit(markId: string, onReady: (targets: WorkspaceEditTarget[]) => void) {
+    if (!draft || !revisionBaseVersion || !shownRun) return;
+    void action(async () => {
+      const { result } = await requestAction<WorkspaceEditTarget[]>(draft, "self_edit_options", { mark_id: markId },
+        { version_id: revisionBaseVersion, run_id: shownRun });
+      if (result?.length) onReady(result);
+    });
   }
 
   async function revise(base?: WorkspaceTarget) {
     if (!draft || !workspace) return;
     base ??= revisionBaseVersion && shownRun ? { run_id: shownRun, version_id: revisionBaseVersion } : undefined;
     if (!base) return;
+    if (readback && reservation?.base_run_id === base.run_id) {
+      await launchRevision(draft, base);
+      return;
+    }
     if (ui?.revisionAction) {
       if (pendingRevision?.run_id !== base.run_id || pendingRevision?.version_id !== base.version_id) {
         await requestAction(draft, ui.revisionAction, {}, base);
@@ -642,15 +682,28 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
           {!materialVersion && !materialBaseRun && !pendingRevision && !ui.configOwnsMaterial && <Button variant="outline"
             disabled={busy || !canWrite} onClick={() => void action(async () => { await save(ui.savedShape(shape), true); })}>保存待试跑</Button>}
           {(!ui.configOwnsMaterial || materialVersion || readyToTrial) && <Button
-            disabled={busy || !canWrite || (!pendingRevision && !materials.primary) || Boolean(materialBaseRun && !materialVersion)
+            disabled={busy || !canWrite || unplacedEdit || (!pendingRevision && !materials.primary) || Boolean(materialBaseRun && !materialVersion)
               || (!materialVersion && !readyToTrial)}
-            onClick={() => void action(start)}>{pendingRevision ? "开始试跑新版" : "开始试跑"}</Button>}
+            onClick={() => void action(start)}>{pendingRevision
+              ? hasSelfEdit(pendingRevision.run_id) && !readback ? "查看新版中的改动" : "开始试跑新版"
+              : "开始试跑"}</Button>}
           {recordBatch && error === MATERIAL_UNCHANGED && materialBaseRun === currentRun && currentRun && currentVersion &&
             <Button variant="outline" disabled={busy || !canWrite}
               onClick={() => void action(() => followUp("repeat", true))}>
               用同一批再跑一次
             </Button>}
         </div>
+      </Card>}
+      {readback && (step === "materials" || step === "result") && <Card className="space-y-3 p-5">
+        <h2 className="font-semibold">新版中的改动</h2>
+        {readback.edits.map(edit => <div key={edit.mark_id} className="space-y-1 border-t pt-2 text-sm">
+          <p className="whitespace-pre-wrap">{edit.text}</p>
+          <dl className="space-y-2">
+            <EditReadbackLocation label="新版工作说明" location={edit.body} />
+            <EditReadbackLocation label={edit.label || "对应要求"} location={edit.instruction} />
+          </dl>
+          {!edit.landed && <p role="status">这条改法未写到对应位置。请检查改法后再试跑。</p>}
+        </div>)}
       </Card>}
       {step === "result" && workspace && workspace.attempts.length > 1 && <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" onClick={() => setHistoryRun(defaultRun)}>继续上次结果</Button>
@@ -681,8 +734,8 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
         })}>继续这次试跑</Button>}
         {(reservation || runInProgress) &&
           <Button variant="outline" disabled={Boolean(reservation && (busy || !canWrite))}
-            onClick={() => void action(cancel)}>停止试跑</Button>}
-        {resultActionsBlocked && <p role="status">这次试跑还没开始。请先停止这次试跑，再继续操作。</p>}
+            onClick={() => void action(cancel)}>{readback ? "取消这次试跑准备" : "停止试跑"}</Button>}
+        {resultActionsBlocked && !readback && <p role="status">这次试跑还没开始。请先停止这次试跑，再继续操作。</p>}
         {canRepeatBatch && !runInProgress &&
           <Button variant="outline" disabled={busy || !canWrite || Boolean(active && !active.reserved && RUNNING.has(active.status))}
             onClick={() => void action(() => followUp("repeat", true))}>用同一批再跑一次</Button>}
@@ -708,7 +761,7 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
           <label className="block text-sm">指出位置
             <select className="ml-2 max-w-md rounded border bg-background p-1" value={unitId}
               onChange={event => setUnitId(event.target.value)} disabled={busy || !canWrite}>
-              <option value="">整份报告或漏写内容</option>
+              <option value="">整份报告或漏了一条</option>
               {markable.map(unit => <option key={unit.unit_id} value={unit.unit_id}>{readableUnitText(unit.text)}</option>)}
             </select>
           </label>
@@ -724,9 +777,8 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
                     skipped={change?.choice === "skip"} disabled={busy || !canWrite}
                     onConfirm={mark => void action(() => updateFeedback({ marks: [mark] }))}
                     onSkip={() => void action(() => updateFeedback({ choices: [{ mark_id: mark.mark_id, choice: "skip" }] }))} />
-                : <FeedbackItem key={mark.mark_id} text={mark.text} disabled={busy || !canWrite} change={change}
-                    sentences={sentences} stepSentences={stepSentences}
-                    sentenceLabel={revisionSteps ? "从已确认的步骤里选一句" : undefined}
+                : <FeedbackItem key={mark.mark_id} mark={mark} disabled={busy || !canWrite} change={change}
+                    baseVersion={revisionBaseVersion ?? undefined} onOpen={onReady => openSelfEdit(mark.mark_id, onReady)}
                     onChoice={change => void action(() => updateFeedback({ choices: [change] }))} />;
             })}
             <Button variant="outline" disabled={busy || !canWrite || feedback.marks.length === feedback.changes?.length}
@@ -753,9 +805,11 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
               <Button disabled={busy || !canWrite || Boolean(feedback.stale_mark_ids?.length)}
                 onClick={() => void action(revise)}>{revisionImpact?.revision === workspace?.workspace_revision ? "确认重跑"
                   : feedback.marks.some(mark => mark.unit_id === null) ? "核对全部重跑范围" : "核对标记项重跑范围"}</Button> :
-              <Button disabled={busy || !canWrite || (!feedback?.reference_delta && !feedback?.changes?.some(change => change.choice && change.choice !== "skip"))
+              <Button disabled={busy || !canWrite || unplacedEdit || (!feedback?.reference_delta && !feedback?.changes?.some(change => change.choice && change.choice !== "skip"))
                 || Boolean(feedback?.marks?.some(mark => !feedback.changes?.find(change => change.mark_id === mark.mark_id)?.choice))}
-                onClick={() => void action(revise)}>{ui?.revisionAction || ui?.showRevisionImpact && revisionImpact?.revision !== workspace?.workspace_revision ? "核对这批改动" : "确认这批改动，再试一次"}</Button>}
+                onClick={() => void action(revise)}>{readback ? "开始试跑新版"
+                  : ui?.revisionAction || ui?.showRevisionImpact && revisionImpact?.revision !== workspace?.workspace_revision
+                    ? "核对这批改动" : hasSelfEdit(shownRun) ? "查看新版中的改动" : "确认这批改动，再试一次"}</Button>}
           </>}
         </div>}
       </Card>}
@@ -823,65 +877,98 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
 
 export { usageText };
 
-function FeedbackItem({ text, change, disabled, onChoice, sentences = [], stepSentences, sentenceLabel = "从工作说明里选一句" }: {
-  text: string; change?: WorkspaceChange; disabled: boolean; sentences?: string[]; stepSentences?: string[][]; sentenceLabel?: string;
-  onChoice: (change: Pick<WorkspaceChange, "mark_id" | "choice" | "before" | "self_text" | "answer" | "step">) => void;
+function FeedbackItem({ mark, change, disabled, baseVersion, onOpen, onChoice }: {
+  mark: WorkspaceMark; change?: WorkspaceChange; disabled: boolean; baseVersion?: string;
+  onOpen: (onReady: (targets: WorkspaceEditTarget[]) => void) => void;
+  onChoice: (change: WorkspaceChoice) => void;
 }) {
-  const [before, setBefore] = useState(change?.self_before || change?.before || "");
-  const [step, setStep] = useState(change?.self_step ?? change?.before_step);
-  const [after, setAfter] = useState(change?.self_text || change?.after || "");
+  const [targets, setTargets] = useState<WorkspaceEditTarget[]>();
+  const [target, setTarget] = useState("");
+  const [anchor, setAnchor] = useState("");
+  const [operation, setOperation] = useState<WorkspaceEditOperation>("replace");
+  const [placement, setPlacement] = useState<"inline" | "line">("line");
+  const [after, setAfter] = useState("");
   const [answer, setAnswer] = useState(change?.answer || "");
-  useEffect(() => {
-    setBefore(change?.self_before || change?.before || ""); setAfter(change?.self_text || change?.after || ""); setAnswer(change?.answer || "");
-    setStep(change?.self_before ? change.self_step : change?.before_step);
-  }, [change?.self_before, change?.before, change?.self_text, change?.after, change?.answer, change?.self_step, change?.before_step]);
   const own = change?.choice === "self";
   const selectedStep = own ? change.self_step : change?.before_step;
-  const availableSentences = stepSentences ? (step ? stepSentences[step - 1] || [] : []) : sentences;
+  const selectedTarget = targets?.find(item => item.key === target);
+  const missing = mark.unit_id === null;
+  const canSave = Boolean(baseVersion && selectedTarget && after.trim()
+    && (operation === "insert" || selectedTarget.anchors.some(item => item.id === anchor)));
+
+  function showEditor() {
+    onOpen(options => {
+      setTargets(options);
+      setTarget(change?.self_edit?.target || (options.length === 1 ? options[0].key : ""));
+      setAnchor(change?.self_edit?.anchor_id || "");
+      setOperation(change?.self_edit?.operation || (missing ? "insert" : "replace"));
+      setPlacement(change?.self_edit?.placement || "line");
+      setAfter(change?.self_text || "");
+    });
+  }
+
   return <Card className="space-y-2 p-3">
-    <p className="font-medium">{text}</p>
-    {change && <>
-      {change.evidence && <p className="text-sm">{change.evidence}</p>}
-      {change.disposition === "reference" && <p>可以补充参考资料，再试一次。</p>}
-      {change.disposition === "material" && <p>可以换一份材料试试。</p>}
-      {change.question && <label className="block text-sm">{change.question}
-        <Input value={answer} disabled={disabled} onChange={event => setAnswer(event.target.value)} />
-        <Button variant="outline" disabled={disabled || !answer.trim()} onClick={() => onChoice({ mark_id: change.mark_id, answer })}>保存答复</Button>
+    <p className="font-medium">{mark.text}</p>
+    {change?.evidence && <p className="text-sm">{change.evidence}</p>}
+    {change?.disposition === "reference" && <p>可以补充参考资料，再试一次。</p>}
+    {change?.disposition === "material" && <p>可以换一份材料试试。</p>}
+    {change?.question && <label className="block text-sm">{change.question}
+      <Input value={answer} disabled={disabled} onChange={event => setAnswer(event.target.value)} />
+      <Button variant="outline" disabled={disabled || !answer.trim()} onClick={() => onChoice({ mark_id: mark.mark_id, answer })}>保存答复</Button>
+    </label>}
+    {change && change.choice !== "skip" && (own || change.before && change.after) && <dl className="grid grid-cols-2 gap-2 text-sm">
+      {(!own || change.self_before) && <div>
+        <dt>{selectedStep && `第${selectedStep}步 · `}{change.choice ? "已确认的原句" : "建议改的原句"}</dt>
+        <dd className="whitespace-pre-wrap">{own ? change.self_before : change.before}</dd>
+      </div>}
+      <div><dt>{change.choice ? "已确认的改法" : "建议改句"}</dt><dd className="whitespace-pre-wrap">{own ? change.self_text : change.after}</dd></div>
+    </dl>}
+    {baseVersion && !targets && <Button variant="outline" disabled={disabled} onClick={showEditor}>我要补充或修改要求</Button>}
+    {baseVersion && targets && <div className="space-y-2">
+      {targets.length === 1 && <p className="text-sm">修改「{targets[0].label}」</p>}
+      {targets.length > 1 && <label className="block text-sm">要补充或修改哪项要求
+        <select className="ml-2 rounded border bg-background p-1" value={target} disabled={disabled}
+          onChange={event => { setTarget(event.target.value); setAnchor(""); }}>
+          <option value="">请选择</option>
+          {targets.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
+        </select>
       </label>}
-      {change.choice !== "skip" && (own || change.before && change.after) && <dl className="grid grid-cols-2 gap-2 text-sm">
-        <div><dt>{selectedStep && `第${selectedStep}步 · `}{change.choice ? "已确认的原句" : "建议改的原句"}</dt><dd className="whitespace-pre-wrap">{own ? change.self_before : change.before}</dd></div>
-        <div><dt>{change.choice ? "已确认的改句" : "建议改句"}</dt><dd className="whitespace-pre-wrap">{own ? change.self_text : change.after}</dd></div>
-      </dl>}
-      <details className="space-y-2">
-        <summary className="cursor-pointer text-sm">填写自己的改法</summary>
-        {stepSentences && <label className="block text-sm">要改哪一步
-          <select className="ml-2 rounded border bg-background p-1" value={step ?? ""} disabled={disabled}
-            onChange={event => { setStep(Number(event.target.value) || undefined); setBefore(""); }}>
-            <option value="">请选择步骤</option>
-            {stepSentences.map((_, index) => <option key={index} value={index + 1}>第{index + 1}步</option>)}
-          </select>
-        </label>}
-        {availableSentences.length > 0 && <label className="block text-sm">{sentenceLabel}
-          <select className="ml-2 max-w-md rounded border bg-background p-1" value={availableSentences.includes(before) ? before : ""} disabled={disabled}
-            onChange={event => { const picked = event.target.value; setBefore(picked); if (!after.trim()) setAfter(picked); }}>
-            <option value="">请选择要改的原句</option>
-            {availableSentences.map(sentence => <option key={sentence} value={sentence}>{sentence.length > 85 ? sentence.slice(0, 85) + "…" : sentence}</option>)}
-          </select>
-        </label>}
-        <div className="grid grid-cols-2 gap-2">
-          <label className="text-sm">我想改的原句 <Textarea value={before} disabled={disabled} onChange={event => setBefore(event.target.value)} /></label>
-          <label className="text-sm">我想改成 <Textarea value={after} disabled={disabled} onChange={event => setAfter(event.target.value)} /></label>
-        </div>
-        <Button variant={own ? "default" : "outline"} disabled={disabled || !before.trim() || !after.trim() || Boolean(stepSentences && !step)}
-          onClick={() => onChoice({ mark_id: change.mark_id, choice: "self", before, self_text: after, step })}>按我写的改</Button>
-      </details>
-      <div className="flex gap-2">
-        <Button variant={change.choice === "apply" ? "default" : "outline"} disabled={disabled || !change.before || !change.after}
-          onClick={() => onChoice({ mark_id: change.mark_id, choice: "apply" })}>采用</Button>
-        <Button variant={change.choice === "skip" ? "default" : "outline"} disabled={disabled}
-          onClick={() => onChoice({ mark_id: change.mark_id, choice: "skip" })}>不采用</Button>
-      </div>
-    </>}
+      <label className="block text-sm">怎么改
+        <select className="ml-2 rounded border bg-background p-1" value={operation} disabled={disabled}
+          onChange={event => setOperation(event.target.value as WorkspaceEditOperation)}>
+          <option value="replace">替换原句</option>
+          <option value="append">在原句后补充</option>
+          {missing && <option value="insert">补写漏掉的要求</option>}
+        </select>
+      </label>
+      {operation !== "insert" && selectedTarget && <label className="block text-sm">从工作说明里选一句
+        <select className="ml-2 max-w-md rounded border bg-background p-1" value={anchor} disabled={disabled}
+          onChange={event => setAnchor(event.target.value)}>
+          <option value="">{selectedTarget.anchors.length ? "请选择原句" : "这项要求暂无可选原句"}</option>
+          {selectedTarget.anchors.map(item => <option key={item.id} value={item.id}>{item.text}</option>)}
+        </select>
+      </label>}
+      {operation === "append" && <label className="block text-sm">补在哪里
+        <select className="ml-2 rounded border bg-background p-1" value={placement} disabled={disabled}
+          onChange={event => setPlacement(event.target.value as "inline" | "line")}>
+          <option value="inline">接在原句末尾</option>
+          <option value="line">另起一行</option>
+        </select>
+      </label>}
+      <label className="block text-sm">我想写
+        <Textarea value={after} disabled={disabled} onChange={event => setAfter(event.target.value)} />
+      </label>
+      <Button variant={own ? "default" : "outline"} disabled={disabled || !canSave}
+        onClick={() => onChoice({ mark_id: mark.mark_id, choice: "self", operation, target,
+          base_version_id: baseVersion, self_text: after, ...(operation !== "insert" && { anchor_id: anchor }),
+          ...(operation === "append" && { placement }) })}>按我写的改</Button>
+    </div>}
+    {(baseVersion || change) && <div className="flex gap-2">
+      {change?.before && change.after && <Button variant={change.choice === "apply" ? "default" : "outline"} disabled={disabled}
+        onClick={() => onChoice({ mark_id: mark.mark_id, choice: "apply" })}>采用</Button>}
+      <Button variant={change?.choice === "skip" ? "default" : "outline"} disabled={disabled}
+        onClick={() => onChoice({ mark_id: mark.mark_id, choice: "skip" })}>不采用</Button>
+    </div>}
   </Card>;
 }
 

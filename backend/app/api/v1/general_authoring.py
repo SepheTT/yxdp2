@@ -230,6 +230,14 @@ async def run_workspace_endpoint(form_draft_id: UUID, payload: WorkspaceRun, con
                                                     headers=_saved_version_preview_headers(run_id))
 
 
+@router.post('/forms/{form_draft_id}/workspace/revision-preview')
+def preview_workspace_revision_endpoint(form_draft_id: UUID, payload: WorkspaceRun, conn=Depends(get_db),
+                                        current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.authoring_workspace_service import prepare_revision_preview
+    return _form_call(prepare_revision_preview, conn, current_user, root_id=str(form_draft_id),
+                      is_admin=current_user.is_admin, **payload.model_dump(mode='json'))
+
+
 @router.post('/forms/{form_draft_id}/workspace/actions')
 def workspace_action_endpoint(form_draft_id: UUID, payload: WorkspaceAction, conn=Depends(get_db),
                               current_user: CurrentUser = Depends(require_role('member'))):

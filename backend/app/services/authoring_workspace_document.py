@@ -331,6 +331,15 @@ def project_preview(run_id, preview):
     return result_units(run_id, parts)
 
 
+def self_edit_scopes(_version, _shape, text, _unit_id):
+    from app.services.authoring_workspace_core import edit_scope
+    return {'document': edit_scope('文书要求', [(0, len(text))])}
+
+
+def self_edit_instructions(_conn, version, _targets):
+    return {'document': ('文书要求', version['logic_notes'])}
+
+
 def compare_results(before, after):
     left = {unit['unit_id']: unit for unit in before}
     right = {unit['unit_id']: unit for unit in after}

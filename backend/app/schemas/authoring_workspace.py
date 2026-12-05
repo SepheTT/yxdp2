@@ -46,6 +46,11 @@ class WorkspaceChoice(WorkspaceRequest):
     step: int | None = Field(default=None, ge=1, le=4, strict=True)
     self_text: str | None = Field(default=None, max_length=8000)
     answer: str | None = Field(default=None, max_length=2000)
+    operation: Literal['replace', 'append', 'insert'] | None = None
+    placement: Literal['inline', 'line'] | None = None
+    base_version_id: UUID | None = None
+    target: str | None = Field(default=None, min_length=1, max_length=160)
+    anchor_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$')
 
 
 class WorkspaceReferenceDelta(WorkspaceRequest):

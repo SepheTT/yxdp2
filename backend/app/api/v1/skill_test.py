@@ -599,16 +599,18 @@ async def start_saved_version_preview(conn, skill_id, version_id, req, *, curren
         raise HTTPException(status_code=404, detail="Skill version not found")
     from app.services import managed_workflow
     _reject_private_workflow_step(version)
-    if managed_workflow.definition(version) is not None and not (reserved_run_id and workspace_material_binding):
-        raise HTTPException(status_code=409, detail='workspace_workflow_trial_in_workspace')
     from app.services.skill_reference_scope_service import is_workspace_version
     if is_workspace_version(version):
         from app.services.authoring_form_service import AuthoringFormError
-        from app.services.authoring_workspace_service import require_workspace_writes
+        from app.services.authoring_workspace_service import require_workspace_writes, validate_saved_version_self_edits
         try:
             require_workspace_writes()
+            validate_saved_version_self_edits(conn, version, user_id=current_user.user_id,
+                                              is_admin=current_user.role == 'admin')
         except AuthoringFormError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    if managed_workflow.definition(version) is not None and not (reserved_run_id and workspace_material_binding):
+        raise HTTPException(status_code=409, detail='workspace_workflow_trial_in_workspace')
     # Studio-only host snapshot. Never trust a client-supplied historical identity.
     from app.services import decision_trial_authoring_service as decision_trials
     req.inputs = public_payload(req.inputs)
