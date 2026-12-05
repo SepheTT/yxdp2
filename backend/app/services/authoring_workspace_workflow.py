@@ -33,8 +33,14 @@ def check_entry(*, is_admin):
     pass
 
 
+def execution_marks(feedback):
+    choices = feedback.get('review_choices')
+    return [mark for mark in feedback.get('marks', ())
+            if choices is None or (choices.get(mark['mark_id']) or {}).get('route') == 'execution']
+
+
 def retry_marked_feedback(feedback):
-    return bool(feedback.get('marks') and not feedback.get('changes') and not feedback.get('reference_delta'))
+    return bool(execution_marks(feedback) and not feedback.get('changes') and not feedback.get('reference_delta'))
 
 
 def retires_form(form, *, assist=None):
@@ -606,7 +612,7 @@ def prepare_revision(conn, ws, previous, form, text, file_ids, feedback, *, user
             requirements['steps'] = amended_steps if amended_steps is not None else _amended_steps(requirements['steps'], feedback)
     source = _source(amended, kind, requirements)
     if retry_marked:
-        units = {mark['unit_id'] for mark in feedback['marks']}
+        units = {mark['unit_id'] for mark in execution_marks(feedback)}
         if None in units:
             source['retry_all_objects'] = True
         else:
@@ -1221,12 +1227,6 @@ def feedback_scope(preview, units):
     if not has_unavailable_objects(preview):
         visible.add(None)
     return visible
-
-
-def diagnostic_summary(preview):
-    # Diagnosis already receives each marked unit. The saved parent trace may
-    # contain evidence from an object outside the requested marks.
-    return {}
 
 
 def compare_results(before, after):

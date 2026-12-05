@@ -394,21 +394,8 @@ class ChainFollowupHTTP(FrozenWorkspacePG, unittest.TestCase):
                                 unit_digest=unit['unit_digest'], text='第一步写成三栏。')])
         replacement = authored[0].replace('二栏', '三栏')
 
-        def diagnose(**kwargs):
-            context = kwargs['context']
-            anchor = next(item for item in context['author_sentences'] if '列成二栏' in item['text'])
-            self.assertIn(authored[3], context['author_text'])
-            return dict(suggestions=[dict(mark_id='M1', disposition='edit', sentence_id=anchor['sentence_id'],
-                                         replacement=anchor['text'].replace('二栏', '三栏'), reason_source='author', evidence='作者要求')]), {}
-
-        with patch('app.services.authoring_assist_service.LLMClient.call_structured_exact', side_effect=diagnose) as suggest:
-            response = self.http.post(self.path + '/trial-diagnose', json=dict(
-                expected_workspace_revision=self.draft['workspace']['workspace_revision'], run_id=base['run_id'],
-                mark_ids=[mark_id]))
-        self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(suggest.call_count, 1)
-        self.draft = response.json()['data']
-        self.update(choices=[dict(mark_id=mark_id, choice='apply')], feedback_run_id=base['run_id'])
+        self.update(choices=[dict(mark_id=mark_id, choice='self', step=1,
+                                  before=authored[0], self_text=replacement)], feedback_run_id=base['run_id'])
         impact = self.action('revision_impact', base=base, result=True)
         state = self.trial([], purpose='revision', base_version_id=base['version_id'], base_run_id=base['run_id'],
                            expected_impact_digest=impact['impact_digest'])
@@ -453,19 +440,8 @@ class ChainFollowupHTTP(FrozenWorkspacePG, unittest.TestCase):
                  unit_digest=state['views'][base['run_id']]['result_digest'], text=note)
             for mark_id, note in zip(mark_ids, ('第三步用两句。', '第二步改成交付三句。'))])
 
-        def diagnose(**kwargs):
-            matching = [item for item in kwargs['context']['author_sentences'] if item['text'] == repeated]
-            self.assertEqual([item['step'] for item in matching], [2, 3])
-            return dict(suggestions=[dict(mark_id='M1', disposition='edit', sentence_id=matching[1]['sentence_id'],
-                                         replacement='用两句话交付。', reason_source='author', evidence='作者要求')]), {}
-
-        with patch('app.services.authoring_assist_service.LLMClient.call_structured_exact', side_effect=diagnose):
-            response = self.http.post(self.path + '/trial-diagnose', json=dict(
-                expected_workspace_revision=self.draft['workspace']['workspace_revision'], run_id=base['run_id'],
-                mark_ids=mark_ids))
-        self.assertEqual(response.status_code, 200, response.text[:400])
-        self.draft = response.json()['data']
-        self.update(choices=[dict(mark_id=mark_ids[0], choice='apply'),
+        self.update(choices=[dict(mark_id=mark_ids[0], choice='self', step=3, before=repeated,
+                                  self_text='用两句话交付。'),
                              dict(mark_id=mark_ids[1], choice='self', step=2, before=repeated,
                                   self_text='用三句话交付。')], feedback_run_id=base['run_id'])
         impact = self.action('revision_impact', base=base, result=True)

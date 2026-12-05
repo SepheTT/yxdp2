@@ -189,7 +189,7 @@ def save_trial_rounds(conn, *, form_draft_id, user_id, rounds, is_admin=False) -
     """Each round: the version that ran, the materials it ran on and what the author marked. A run new to
     the record must be the caller's own readable trial of this draft, on the version its round names."""
     from app.services import authoring_form_service as forms
-    from app.services.authoring_trial_diagnose_service import draft_trial_row
+    from app.services.authoring_trial_source import draft_trial_row
     if not isinstance(rounds, list) or len(rounds) > MAX_TRIAL_ROUNDS:
         raise forms.AuthoringFormError('assist_trial_invalid', 422)
     clean = []

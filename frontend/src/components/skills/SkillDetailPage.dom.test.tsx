@@ -33,6 +33,7 @@ let trialView: any = null;
 let previewDelay: (() => Promise<any>) | null = null;
 let trialVersion = "v1";
 let readiness: any;
+let workspaceReadiness: any;
 let recent: any[];
 let failure: Error | null = null;
 let redirects: string[] = [];
@@ -86,6 +87,7 @@ mock("@/lib/api", { ...original,
     if (readiness instanceof Error) throw readiness;
     return readiness;
   },
+  getWorkspaceReviewReadiness: async () => workspaceReadiness,
   approveEncounterTrial: async (...args: any[]) => { calls.push(["approve", ...args]); readiness = { ...readiness, approved: true }; },
   createRecordBatchDraft: async (...args: any[]) => { calls.push(['batch-retry', ...args]); return batchRetryFailure
     ? {record_batch_entry:null,record_batch_message:'批量草稿暂未生成：生成服务暂时不可用，可在能力详情点「生成批量草稿」重试'}
@@ -151,6 +153,7 @@ const TrialPage = require("@/app/skills/[skillId]/trials/[runId]/page").default;
 const Studio = require("@/app/(admin)/skill-studio/page").default;
 function reset() {
   readiness = { trial_valid: true, approved: true, can_approve: false };
+  workspaceReadiness = undefined;
   recent = [];
   usageUnavailable = false;
   usageRecord = false;
@@ -178,6 +181,27 @@ function importedDraft() {
   versions[1] = { ...versions[1], snapshot_digest: null, published_version_number: null, authoring_meta: null };
   editorOverride = { editor_kind: "none", editor_url: null, blocked_reason: "imported_read_only", trial_import_version_id: "v2" };
 }
+
+test("B1 较早复跑交审有效，管理员仍看到第三跑独有的收费变化与出处", async () => {
+  reset();
+  params.set("version_id", "v2");
+  versions[1] = { ...versions[1], snapshot_digest: null, published_version_number: null,
+    authoring_meta: { form_source: { form_draft_id: "draft", workspace_root_id: "root" } } };
+  const once = {value: "按一次收费", basis: [{key: "once", quote: "每项计费一次。"}]};
+  const twice = {value: "按两次收费", basis: [{key: "twice", quote: "每项计费两次。"}]};
+  workspaceReadiness = {ready: true, run_id: "preview", message: "已提交试跑。", before_version_number: 1,
+    changed_items: [{key: "fee", label: "收费频次", verdict: "changed", reason: "结果或出处有变化，请核对。",
+      before: once, runs: [once, once, twice]}]};
+  await mount();
+  await tab("版本");
+  const list = within(screen.getByRole("region", {name: "待你核对"}));
+  assert.ok(list.getByText("收费频次 · 有变化待核"));
+  assert.equal(list.getAllByText("按一次收费").length, 3);
+  assert.equal(list.getAllByText("每项计费一次。").length, 3);
+  assert.ok(list.getByText("按两次收费"));
+  assert.ok(list.getByText("每项计费两次。"));
+  assert.equal(list.queryByText(/需人工/), null);
+});
 
 test("an imported draft shows the exact-version trial and explains the unmet publish gate", async () => {
   reset();

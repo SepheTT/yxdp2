@@ -13,7 +13,7 @@ from app.services import decision_rules_lifecycle as lifecycle
 from app.services.decision_rules import rules_hash
 from app.services.decision_rules.common import data
 from app.services.decision_runtime_service import fact_snapshot, input_signature, recompute_example
-from app.services.authoring_trial_diagnose_service import draft_trial_row
+from app.services.authoring_trial_source import draft_trial_row
 from app.services.decision_request_export import digest
 
 

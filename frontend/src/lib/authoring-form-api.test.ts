@@ -50,3 +50,11 @@ test("reopening a saved version posts only the exact version and request id", as
     assert.deepEqual(JSON.parse(String(calls[0].init.body)), { skill_id: "s 1", version_id: "v1", create_request_id: "r1" });
   });
 });
+
+// The shared requirements review still compiles when the retired trial diagnosis is absent.
+// @ts-expect-error Retired workspace-only export.
+export type RetiredTrialDiagnosis = import("./api").TrialDiagnosis;
+const requirementsReview: import("./api").RequirementReview = { status: "done", revision: 1, elapsed_s: 1 };
+test("the requirements review remains available without the retired trial diagnosis", () => {
+  assert.equal(requirementsReview.status, "done");
+});

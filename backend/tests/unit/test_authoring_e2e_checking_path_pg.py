@@ -20,6 +20,7 @@ from uuid import uuid4
 
 from app.services import authoring_light as light
 from app.services import authoring_workspace_checking as checking
+from app.services import authoring_workspace_service as workspace_service
 from app.services import general_authoring_service as apply_owner
 from app.services import packet_v2_contract as packet
 from app.services import reference_lookup as lookup
@@ -274,16 +275,79 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
         self.assertEqual(ws['current']['run_id'], trial['run_id'])
         self.assertTrue(ws['review_eligible'])
         self.assertIsNone(ws['review_blocked_reason'])
-        # Simulate a partial display result while retaining the real run and its
-        # signed review proof, so the read and write decisions can be compared.
-        with patch.object(checking, 'assess_run', return_value=False):
-            repeated = path.trial(Responder(self.packet_answers()), purpose='repeat', base=trial)
-            attempt = next(a for a in path.workspace['attempts'] if a['run_id'] == repeated['run_id'])
-            self.assertFalse(attempt['complete'])
-            ws = path.update(review_run_id=repeated['run_id'])
-            self.assertEqual(ws['review_target']['run_id'], repeated['run_id'])
-            self.assertTrue(attempt.get('review_eligible'))
-        path.hand_to_admin(trial)
+        mark_id = str(uuid4())
+        unit = ws['views'][trial['run_id']]['units'][0]
+        ws = path.update(feedback_run_id=trial['run_id'], marks=[dict(
+            mark_id=mark_id, run_id=trial['run_id'], unit_id=unit['unit_id'],
+            unit_digest=unit['unit_digest'], text='B1-作者待核')])
+        fact = ws['feedback'][trial['run_id']]['facts'][mark_id]
+        item = fact['items'][0]
+        ws = path.update(feedback_run_id=trial['run_id'], review_choice=dict(
+            mark_id=mark_id, route='materials', item_key=item['key'],
+            material_note=dict(action='scope', text=' B1-核对合成材料第2页 ')))
+        saved_note = path.reload()['feedback'][trial['run_id']]['review_choices'][mark_id]['material_note']
+        self.assertEqual(saved_note, dict(action='scope', text='B1-核对合成材料第2页'))
+        self.assertEqual(ws['review_loop']['states'][0]['status'], 'awaiting_material')
+        self.assertIn('B1-核对合成材料第2页', ws['review_loop']['states'][0]['reason'])
+        repeated = path.trial(Responder(self.packet_answers()), purpose='repeat', base=trial)
+        ws = path.reload()
+        repeat_id = repeated['run_id']
+        repeat_mark = str(uuid4())
+        unit = ws['views'][repeat_id]['units'][0]
+        ws = path.update(feedback_run_id=repeat_id, marks=[dict(
+            mark_id=repeat_mark, run_id=repeat_id, unit_id=unit['unit_id'],
+            unit_digest=unit['unit_digest'], text='B1-复跑独有待人工')])
+        item = ws['feedback'][repeat_id]['facts'][repeat_mark]['items'][0]
+        ws = path.update(feedback_run_id=repeat_id, review_choice=dict(
+            mark_id=repeat_mark, route='execution', item_key=item['key'], expectation=dict(contains=['逐条列出'])))
+        manual, = ws['review_loop']['manual_items']
+        self.assertEqual(manual['run_id'], repeat_id)
+        self.assertEqual(manual['trial_purpose'], 'repeat')
+        self.assertIsNotNone(manual['material_id'])
+        self.assertEqual(manual['source_version'], 1)
+        path.update(review_run_id=repeat_id)
+        version = trial['skill_version_id']
+        readiness_path = f'/api/v1/skills/{trial["skill_id"]}/versions/{version}/workspace-review-readiness'
+
+        def readiness():
+            return path.ok(path.admin.get(readiness_path))
+
+        ready = readiness()
+        self.assertTrue(ready['ready'], ready)
+        self.assertEqual(ready['run_id'], repeat_id)
+        self.assertEqual(ready['manual_items'], [manual])
+        self.assertEqual(len(ready['limits']), 2)
+
+        ws = path.update(feedback_run_id=repeat_id, review_choice=dict(
+            mark_id=repeat_mark, route='saved', item_key=item['key']))
+        self.assertEqual(ws['review_target']['status'], 'needs_update')
+        self.assertFalse(readiness()['ready'])
+        self.assertEqual(readiness()['manual_items'], [])
+        path.update(review_run_id=repeat_id)
+
+        # Keep the saved proof intact and exercise the later incomplete projection.
+        late = path.trial(Responder(self.packet_answers()), purpose='repeat', base=trial)
+        preview = workspace_service._preview
+
+        def incomplete_late(conn, attempt, **kwargs):
+            result = preview(conn, attempt, **kwargs)
+            if attempt['run_id'] == late['run_id']:
+                return dict(result, result_completion=dict(state='incomplete',
+                    parts=[dict(title='B1-未交付部分', state='incomplete')]))
+            return result
+
+        with patch.object(workspace_service, '_preview', side_effect=incomplete_late):
+            ws = path.reload()
+            self.assertEqual(ws['review_target']['status'], 'needs_update')
+            self.assertIn('B1-未交付部分', ws['review_target']['message'])
+            self.assertIn('请补跑', ws['review_loop']['next_step'])
+            read = readiness()
+            self.assertFalse(read['ready'])
+            self.assertEqual(read['message'], ws['review_target']['message'])
+            late_try = path.member.put(f'/api/v1/general-authoring/forms/{path.root}/workspace', json=dict(
+                expected_workspace_revision=ws['workspace_revision'], review_run_id=late['run_id']))
+            self.assertEqual(late_try.status_code, 409)
+        path.update(review_run_id=repeat_id)
         path.admin_publish_record_trial()
 
         run = path.formal_run(Responder(self.packet_answers()), general_input={self.record_field(path): record})

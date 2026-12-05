@@ -5,7 +5,6 @@ import re
 from uuid import UUID
 
 from app.services.authoring_annotation_service import locate_quote, utf16_length, utf16_slice
-from app.services.authoring_assist_store import CHOICES
 from app.services.authoring_form_service import AuthoringFormError
 from app.services.skill_reference_scope_service import digest
 
@@ -97,14 +96,6 @@ def _edit_step(text, start_utf16, step_cuts):
     if step_cuts is not None:
         return 1 + sum(start_utf16 >= utf16_length(text[:cut]) for cut in step_cuts)
     return None
-
-
-def revision_sentences(text, cuts=(), *, step_cuts=None):
-    if step_cuts is None:
-        return {key: (quote, None) for key, (quote, _, _) in sentence_anchors(text, cuts).items()}
-    return {f'{step}:{key}': (quote, step)
-            for step, (start, end) in enumerate(_step_ranges(text, step_cuts), 1)
-            for key, (quote, _, _) in sentence_anchors(text[start:end]).items()}
 
 
 def _edit_span(text, before, step=None, step_cuts=None):
@@ -290,7 +281,7 @@ def self_edit_readback_plan(original, changes, edits, *, step_cuts=None, instruc
     bound = dict(active_self_edits(changes))
     if not bound:
         return []
-    # Keep the same ordered edits as apply_edits, including adopted diagnostics.
+    # Keep the same ordered edits as apply_edits.
     plan, shift = [], 0
     final = apply_edits(original, edits)
     ranges = _step_ranges(original, step_cuts) if step_cuts is not None else []
@@ -384,112 +375,21 @@ def edit_readback(body, instructions, edits):
     return places
 
 
-DIAGNOSIS_ISSUES = {
-    'response_unusable': '这次没能给出修改建议。',
-    'mark_unmatched': '这条意见这次没能给出改法。',
-    'mark_conflict': '这条意见得到了几种不同的改法，没法自动选定。',
-    'suggestion_unusable': '这条意见的改法不完整。',
-    'sentence_missing': '这条改法没指明要改工作说明里的哪一句。',
-    'sentence_unknown': '这条改法要改的句子在当前工作说明里找不到。',
-    'replacement_invalid': '这条改法没有给出改后的句子。',
-    'replacement_too_long': '这条改法给出的句子太长，没法保存。',
-    'replacement_unchanged': '这条改法和原句一样，没有改动。',
-    'span_invalid': '这条改法涉及的句子跨过了几处设置，没法直接替换。',
-    'edit_overlap': '这条改法和另一条改法改的是同一处。',
-}
-
-
-def _diagnostic_edit(text, sentences, suggestion, validate_edit_span, step_cuts):
-    item = dict(suggestion)
-    if item.get('disposition') == 'edit' or 'sentence_id' in item:
-        key = item.pop('sentence_id', None)
-        replacement = item.pop('replacement', None)
-        target = sentences.get(key) if isinstance(key, str) else None
-        if target is None:
-            return item, None, 'sentence_missing' if key is None or key == '' else 'sentence_unknown'
-        item.update(before=target[0], after=replacement)
-        if target[1] is not None:
-            item['before_step'] = target[1]
-    if 'before' not in item and 'after' not in item:
-        return item, None, item.get('diagnosis_issue')
-    span = _edit_span(text, item.get('before'), item.get('before_step'), step_cuts)
-    if not span or (validate_edit_span is not None and not validate_edit_span(text, *span)):
-        return item, None, 'span_invalid'
-    replacement = item.get('after')
-    if not isinstance(replacement, str) or not replacement.strip():
-        return item, None, 'replacement_invalid'
-    if len(replacement) > 8000:
-        return item, None, 'replacement_too_long'
-    if replacement == item['before']:
-        return item, None, 'replacement_unchanged'
-    return item, span, None
-
-
-def merge_changes(text, marks, suggestions, *, old=(), validate_edit_span=None, cuts=(), step_cuts=None):
-    sentences = revision_sentences(text, cuts, step_cuts=step_cuts)
-    occupied = []
-    for change in old:
-        choice = change.get('choice')
-        if choice != 'skip':
-            if choice == 'self':
-                before, step = change.get('self_before'), change.get('self_step')
-            else:
-                before, step = change.get('before'), change.get('before_step')
-            bound = change.get('self_edit') if choice == 'self' else None
-            span = tuple(bound['span']) if bound else _edit_span(text, before, step, step_cuts)
-            if span:
-                occupied.append(span)
-    changes = []
-    spans = {}
-    for mark in marks:
-        mark_id = mark['mark_id']
-        matches = [_diagnostic_edit(text, sentences, suggestion, validate_edit_span, step_cuts)
-                   for suggestion in suggestions if suggestion['mark_id'] == mark_id]
-        edits = {(span, item['after']): item for item, span, issue in matches if span and not issue}
-        if len(edits) == 1:
-            ((span, _), item), = edits.items()
-            spans[mark_id] = span
-        elif len(matches) == 1:
-            item, _, issue = matches[0]
-            if issue:
-                item['diagnosis_issue'] = issue
-        else:
-            item = dict(diagnosis_issue='mark_conflict' if matches else 'mark_unmatched')
-        changes.append(dict(item, mark_id=mark_id, choice=None))
-    for item in changes:
-        mark_id = item['mark_id']
-        span = spans.get(mark_id)
-        if span and (any(_overlap(span, prior) for prior in occupied)
-                or any(other != mark_id and _overlap(span, candidate) for other, candidate in spans.items())):
-            item['diagnosis_issue'] = 'edit_overlap'
-        if issue := item.get('diagnosis_issue'):
-            item.pop('before', None)
-            item.pop('before_step', None)
-            item.pop('after', None)
-            item['evidence'] = ' '.join(filter(None, (item.get('evidence'),
-                DIAGNOSIS_ISSUES[issue], '可以在下面“填写自己的改法”里选一句来改，或选不采用。')))
-    return changes
-
-
 def confirmed_edits(text, changes, *, step_cuts=None):
     edits = []
     steps = {}
     for change in changes:
         choice = change.get('choice')
-        if choice not in CHOICES:
+        if choice not in ('self', 'skip'):
             raise AuthoringFormError('workspace_choice_required', 409)
         if choice == 'skip':
             continue
-        if choice == 'self':
-            if bound := change.get('self_edit'):
-                edits.append((*bound['span'], bound['after'], change['mark_id']))
-                steps[change['mark_id']] = bound['step']
-                continue
-            before, after = change.get('self_before'), change.get('self_text')
-            step = change.get('self_step')
-        else:
-            before, after = change.get('before'), change.get('after')
-            step = change.get('before_step')
+        if bound := change.get('self_edit'):
+            edits.append((*bound['span'], bound['after'], change['mark_id']))
+            steps[change['mark_id']] = bound['step']
+            continue
+        before, after = change.get('self_before'), change.get('self_text')
+        step = change.get('self_step')
         if not before or not isinstance(after, str):
             raise AuthoringFormError('workspace_edit_required', 409)
         span = _edit_span(text, before, step, step_cuts)

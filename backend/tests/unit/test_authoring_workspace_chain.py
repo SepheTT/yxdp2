@@ -45,7 +45,7 @@ class ChainIdentification(unittest.TestCase):
 class ChainRevision(unittest.TestCase):
     steps = [dict(text=FIRST, columns=['要点']), dict(text=SECOND)]
     def amend(self, before, after):
-        change = dict(mark_id='m', choice='apply', before=before, after=after)
+        change = dict(mark_id='m', choice='self', self_before=before, self_text=after)
         return workflow._amended_steps(self.steps, dict(changes=[change]))
 
     def test_an_edit_inside_the_second_step_keeps_the_first_step_exactly(self):

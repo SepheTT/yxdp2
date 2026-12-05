@@ -11,17 +11,16 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  ApiRequestError, cancelSavedVersionPreview, createAuthoringWorkspace, diagnoseAuthoringWorkspace, getAuthoringForm, getLibraryFile, runAuthoringWorkspaceAction,
+  ApiRequestError, cancelSavedVersionPreview, createAuthoringWorkspace, getAuthoringForm, getLibraryFile, runAuthoringWorkspaceAction,
   getSavedVersionPreview, previewAuthoringWorkspaceRevision, startAuthoringWorkspaceRun, updateAuthoringWorkspace, uploadLibraryFiles, uploadReportTemplate,
   type AbilityAuthoringFormInput, type AuthoringFormDraft, type SavedVersionPreviewDetail,
   type WorkspaceChange, type WorkspaceChoice, type WorkspaceEditLocation, type WorkspaceEditOperation,
-  type WorkspaceEditTarget, type WorkspaceMark,
+  type WorkspaceEditTarget, type WorkspaceMark, type WorkspaceMarkFacts, type WorkspaceReviewChoice,
   type WorkspaceMaterial, type WorkspaceResultUnit, type WorkspaceRevisionPreview, type WorkspaceRun, type WorkspaceTarget, type WorkspaceUpdate,
 } from "@/lib/api";
-import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { ResumeFormsDialog } from "./ResumeFormsDialog";
 import { readableUnitText } from "./workspace-text";
-import { WorkspaceComparison } from "./WorkspaceComparison";
+import { ReviewChoice, ReviewSummary, useReviewDraft } from "./WorkspaceReviewLoop";
 import { needsInputSampleConfirmation, workspaceUi } from "./workspace-ui-registry";
 import { HistoricalBatchReport, ReportBlueprintEditor, TrialReport, type ReportEditorOptions } from "./report-blueprint-ui";
 import type { MaterialChoice } from "./workspace-ui";
@@ -70,7 +69,6 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
   const [historyRun, setHistoryRun] = useState<string>();
   const [materialBaseRun, setMaterialBaseRun] = useState<string>();
   const [unitId, setUnitId] = useState("");
-  const [feedbackText, setFeedbackText] = useState("");
   const [revisionImpact, setRevisionImpact] = useState<{
     runId: string; revision: number; digest: string; message: string;
   }>();
@@ -97,6 +95,7 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
   const partialBase = retryBase || workspace?.attempts.find(attempt => attempt.can_revise);
   const defaultRun = currentRun || (active && RUNNING.has(active.status) ? active.run_id : partialBase?.run_id || active?.run_id);
   const shownRun = historyRun || versionRun || defaultRun;
+  const [feedbackText, setFeedbackText] = useReviewDraft(shownRun && `${shownRun}:mark`, "");
   const shownAttempt = workspace?.attempts.find(attempt => attempt.run_id === shownRun);
   const shownPreview = preview?.run_id === shownRun ? preview : undefined;
   const shownStatus = shownPreview?.status || shownAttempt?.status || "";
@@ -113,7 +112,8 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
   const materialVersion = materialBaseRun === currentRun ? currentVersion : materialBase ? materialBase.version_id : undefined;
   const configurationShape = materialBase?.shape || shape;
   const readyToTrial = Boolean(workspace && ui?.ready(workspace, shape));
-  const reviewSent = workspace?.review_target?.version_id === currentVersion && Boolean(currentVersion);
+  const reviewNeedsUpdate = workspace?.review_target?.status === "needs_update";
+  const reviewSent = !reviewNeedsUpdate && workspace?.review_target?.version_id === currentVersion && Boolean(currentVersion);
   const released = workspace?.current_published || workspace?.current_previously_published;
   const currentAttempt = workspace?.attempts.find(attempt => attempt.run_id === currentRun);
   const recordBatch = workspace?.adapter_key === "fixed-workflow"
@@ -128,7 +128,7 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
   const shownResult = step === "result" && shownPreview ? ui?.renderResult(shownPreview, { onReviseCurrent,
     action: canWrite ? configurationAction : undefined, current: workspace?.current, adapterView: workspace?.adapter_view }) : null;
   const workingFeedback = currentRun ? workspace?.feedback[currentRun] : undefined;
-  const unhandled = workingFeedback?.marks?.filter(mark => workingFeedback.changes?.find(change => change.mark_id === mark.mark_id)?.choice !== "skip").length || 0;
+  const unhandled = workingFeedback?.marks?.filter(mark => !workingFeedback.review_choices?.[mark.mark_id] && !workingFeedback.changes?.find(change => change.mark_id === mark.mark_id)?.choice).length || 0;
   const feedback = shownRun ? workspace?.feedback[shownRun] : undefined;
   const view = shownRun ? workspace?.views[shownRun] : undefined;
   const markable = view?.units.filter(unit => ui?.markable?.(unit) ?? true) || [];
@@ -182,7 +182,7 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
     // A new working version carries its saved configuration.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentVersion]);
-  useEffect(() => { setUnitId(""); setFeedbackText(""); }, [shownRun]);
+  useEffect(() => { setUnitId(""); }, [shownRun]);
 
   useEffect(() => {
     if (!referenceListKey) return;
@@ -199,7 +199,6 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
     try { await task(); } catch (reason) {
       const code = reason instanceof ApiRequestError ? reason.error_code : undefined;
       const messages: Record<string, string> = {
-        workspace_diagnosis_unavailable: "暂时没能给出修改建议。标记已保存，可再次查看建议。",
         workspace_result_changed: "试跑结果有变化。请重新确认受影响的位置，其他已选改动仍然保留。",
         workspace_mark_not_found: "这条标记已变化。请重新指出要改的位置。",
         workspace_edit_required: "请填入要写的原话，并选择写到哪里。",
@@ -458,17 +457,7 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
     const unit = view.units.find(item => item.unit_id === unitId);
     await updateFeedback({ marks: [{ mark_id: crypto.randomUUID(), run_id: shownRun, unit_id: unit?.unit_id || null,
       unit_digest: unit?.unit_digest || view.result_digest, text: feedbackText }] });
-    setFeedbackText("");
-  }
-
-  async function diagnose() {
-    if (!draft || !workspace || !shownRun || !feedback?.marks?.length) return;
-    const existing = new Set(feedback.changes?.map(change => change.mark_id));
-    const markIds = feedback.marks.filter(mark => !existing.has(mark.mark_id)).map(mark => mark.mark_id);
-    if (!markIds.length) return;
-    setDraft(await diagnoseAuthoringWorkspace(draft.form_draft_id, {
-      expected_workspace_revision: workspace.workspace_revision, run_id: shownRun, mark_ids: markIds,
-    }));
+    setFeedbackText("", true);
   }
 
   async function launchRevision(saved: AuthoringFormDraft, base: WorkspaceTarget, impactDigest?: string) {
@@ -747,9 +736,6 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
             impactMessage={revisionImpact?.runId === currentRun && revisionImpact?.revision === workspace.workspace_revision
               ? revisionImpact.message : undefined}
             onRevise={() => void action(() => revise({ run_id: currentRun, version_id: currentVersion }))} />}
-        {shownRun === currentRun && workspace?.comparison && ui && <WorkspaceComparison
-          key={`${workspace.comparison.before_run_id}:${workspace.comparison.after_run_id}`}
-          View={ui.Comparison} comparison={workspace.comparison} views={workspace.views} />}
         {!busy && (shownAttempt?.reserved || !RUNNING.has(shownAttempt?.status || "")) && <Button variant="outline"
           disabled={resultActionsBlocked} onClick={() => {
           setMaterialBaseRun(currentRun || (revisionBaseVersion ? shownRun : undefined));
@@ -765,7 +751,7 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
               {markable.map(unit => <option key={unit.unit_id} value={unit.unit_id}>{readableUnitText(unit.text)}</option>)}
             </select>
           </label>
-          <Textarea aria-label="修改意见" placeholder={ui?.markPlaceholder} value={feedbackText}
+          <Textarea aria-label="修改意见" placeholder="例：材料没有明示时，希望这里写「未标注」。" value={feedbackText}
             disabled={busy || !canWrite} onChange={event => setFeedbackText(event.target.value)} />
           <Button variant="outline" disabled={busy || !canWrite || !feedbackText.trim()} onClick={() => void action(addMark)}>记下这处</Button>
           {feedback?.marks?.length ? <div className="space-y-3">
@@ -779,40 +765,41 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
                     onSkip={() => void action(() => updateFeedback({ choices: [{ mark_id: mark.mark_id, choice: "skip" }] }))} />
                 : <FeedbackItem key={mark.mark_id} mark={mark} disabled={busy || !canWrite} change={change}
                     baseVersion={revisionBaseVersion ?? undefined} onOpen={onReady => openSelfEdit(mark.mark_id, onReady)}
-                    onChoice={change => void action(() => updateFeedback({ choices: [change] }))} />;
+                    facts={feedback.facts?.[mark.mark_id]} saved={feedback.review_choices?.[mark.mark_id]}
+                    onRoute={choice => updateFeedback({ review_choice: { ...choice, mark_id: mark.mark_id } })}
+                    runAction={action}
+                    onChoice={change => updateFeedback({ choices: [change] })} />;
             })}
-            <Button variant="outline" disabled={busy || !canWrite || feedback.marks.length === feedback.changes?.length}
-              onClick={() => void action(diagnose)}>看修改建议</Button>
-            {feedback.diagnoses?.filter(item => item.raw_response).map(item =>
-              <AdminTechnicalDetails key={item.logical_call_id} title={`修改建议的技术详情（${item.mark_ids.length} 条意见）`}>
-                <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words">
-                  {JSON.stringify(item.raw_response, null, 2)}
-                </pre>
-              </AdminTechnicalDetails>)}
           </div> : null}
           {revisionBaseVersion && <>
-            {ui?.showRevisionReferences !== false && <>
+            {Object.values(feedback?.review_choices || {}).some(choice => choice.route === "materials") && <>
+              <p className="text-sm text-muted-foreground">参考资料章节送达与引用未验证。</p>
+              {ui?.showRevisionReferences !== false && <>
               <label className="block text-sm">补参考资料 <input aria-label="补参考资料" type="file" multiple disabled={busy || !canWrite}
                 onChange={event => void action(() => addReference(event.target.files))} /></label>
               <Button variant="outline" disabled={busy || !canWrite} onClick={() => setReferencePicker(true)}>从资料库补充</Button>
               {referenceList}
               {!!(feedback?.reference_delta?.add_file_ids.length || feedback?.reference_delta?.remove_file_ids.length) &&
                 <p className="text-sm">本次参考资料改动已保存。</p>}
+              </>}
             </>}
             {revisionImpact?.runId === shownRun && revisionImpact?.revision === workspace?.workspace_revision &&
               <p role="status" className="text-sm">{revisionImpact.message}</p>}
-            {ui?.retryMarked && feedback?.marks?.length && !feedback.changes?.length && !feedback.reference_delta ?
-              <Button disabled={busy || !canWrite || Boolean(feedback.stale_mark_ids?.length)}
+            {ui?.retryMarked && Object.values(feedback?.review_choices || {}).some(choice => choice.route === "execution") && !feedback?.changes?.length && !feedback?.reference_delta ?
+              <Button disabled={busy || !canWrite || Boolean(feedback?.stale_mark_ids?.length)}
                 onClick={() => void action(revise)}>{revisionImpact?.revision === workspace?.workspace_revision ? "确认重跑"
-                  : feedback.marks.some(mark => mark.unit_id === null) ? "核对全部重跑范围" : "核对标记项重跑范围"}</Button> :
+                  : feedback?.marks?.some(mark => mark.unit_id === null) ? "核对全部重跑范围" : "核对标记项重跑范围"}</Button> :
               <Button disabled={busy || !canWrite || unplacedEdit || (!feedback?.reference_delta && !feedback?.changes?.some(change => change.choice && change.choice !== "skip"))
-                || Boolean(feedback?.marks?.some(mark => !feedback.changes?.find(change => change.mark_id === mark.mark_id)?.choice))}
+                || Boolean(feedback?.marks?.some(mark => !feedback.review_choices?.[mark.mark_id] && !feedback.changes?.find(change => change.mark_id === mark.mark_id)?.choice))}
                 onClick={() => void action(revise)}>{readback ? "开始试跑新版"
                   : ui?.revisionAction || ui?.showRevisionImpact && revisionImpact?.revision !== workspace?.workspace_revision
                     ? "核对这批改动" : hasSelfEdit(shownRun) ? "查看新版中的改动" : "确认这批改动，再试一次"}</Button>}
           </>}
         </div>}
       </Card>}
+      {workspace?.review_loop && (step === "check" || step === "result" && shownRun
+        && (workspace.review_loop.trial_ids || [workspace.review_loop.run_id]).includes(shownRun))
+        && <ReviewSummary loop={workspace.review_loop} reviewSent={reviewSent} reviewMessage={workspace.review_target?.message} />}
       {step === "check" && currentRun && currentVersion && <>
         <Card className="space-y-4 p-5">
           <h2 className="text-lg font-semibold">最后检查</h2>
@@ -839,16 +826,16 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
           <h2 className="text-lg font-semibold">发布</h2>
           <p role="status">{workspace?.current_published ? "这一版已发布。" : workspace?.current_previously_published
             ? "这一版曾发布，可在版本记录查看当前使用的版本。" : reviewSent ? "这一版已试跑，等管理员核对后发布。"
-              : "请选择这一版的试跑结果，交给管理员核对。"}</p>
+              : workspace?.review_target?.message || "请选择这一版的试跑结果，交给管理员核对。"}</p>
           {!released && !reviewSent && workspace?.review_blocked_reason && !followUps.some(attempt => attempt.review_eligible)
             && <p className="text-sm text-warning-fg">{workspace.review_blocked_reason}</p>}
           {unhandled > 0 && <p className="text-sm text-warning-fg">当前版还有 {unhandled} 处标记未处理，可以返回改动清单。</p>}
           <div className="flex flex-wrap gap-2">
             <Button variant="ghost" disabled={busy || !canWrite} onClick={() => { setHistoryRun(currentRun); setStep("result"); }}>返回当前版试跑结果</Button>
-            {workspace?.review_eligible && !released && <Button variant="outline" disabled={busy || !canWrite || workspace.review_target?.run_id === currentRun}
+            {workspace?.review_eligible && workspace.review_loop?.can_review !== false && !released && <Button variant="outline" disabled={busy || !canWrite || reviewSent && workspace.review_target?.run_id === currentRun}
               onClick={() => void action(() => updateFeedback({ review_run_id: currentRun }))}>用当前结果交给管理员</Button>}
-            {!released && followUps.filter(attempt => attempt.review_eligible).map(attempt => <Button key={attempt.run_id} variant="outline"
-              disabled={busy || !canWrite || workspace?.review_target?.run_id === attempt.run_id}
+            {!released && workspace?.review_loop?.can_review !== false && followUps.filter(attempt => attempt.review_eligible).map(attempt => <Button key={attempt.run_id} variant="outline"
+              disabled={busy || !canWrite || reviewSent && workspace?.review_target?.run_id === attempt.run_id}
               onClick={() => void action(() => updateFeedback({ review_run_id: attempt.run_id }))}>
               {attempt.purpose === "secondary" ? "用第二份结果交给管理员" : "用同份复跑结果交给管理员"}
             </Button>)}
@@ -877,20 +864,23 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
 
 export { usageText };
 
-function FeedbackItem({ mark, change, disabled, baseVersion, onOpen, onChoice }: {
+function FeedbackItem({ mark, change, disabled, baseVersion, onOpen, onChoice, facts, saved, onRoute, runAction }: {
   mark: WorkspaceMark; change?: WorkspaceChange; disabled: boolean; baseVersion?: string;
   onOpen: (onReady: (targets: WorkspaceEditTarget[]) => void) => void;
-  onChoice: (change: WorkspaceChoice) => void;
+  onChoice: (change: WorkspaceChoice) => Promise<void>;
+  facts?: WorkspaceMarkFacts;
+  saved?: Omit<WorkspaceReviewChoice, "mark_id">;
+  onRoute: (choice: Omit<WorkspaceReviewChoice, "mark_id">) => Promise<void>;
+  runAction: (task: () => Promise<void>) => Promise<void>;
 }) {
   const [targets, setTargets] = useState<WorkspaceEditTarget[]>();
   const [target, setTarget] = useState("");
   const [anchor, setAnchor] = useState("");
   const [operation, setOperation] = useState<WorkspaceEditOperation>("replace");
   const [placement, setPlacement] = useState<"inline" | "line">("line");
-  const [after, setAfter] = useState("");
-  const [answer, setAnswer] = useState(change?.answer || "");
+  const draftId = `${mark.run_id}:${mark.mark_id}`;
+  const [after, setAfter] = useReviewDraft(`${draftId}:edit`, change?.self_text || "");
   const own = change?.choice === "self";
-  const selectedStep = own ? change.self_step : change?.before_step;
   const selectedTarget = targets?.find(item => item.key === target);
   const missing = mark.unit_id === null;
   const canSave = Boolean(baseVersion && selectedTarget && after.trim()
@@ -903,28 +893,24 @@ function FeedbackItem({ mark, change, disabled, baseVersion, onOpen, onChoice }:
       setAnchor(change?.self_edit?.anchor_id || "");
       setOperation(change?.self_edit?.operation || (missing ? "insert" : "replace"));
       setPlacement(change?.self_edit?.placement || "line");
-      setAfter(change?.self_text || "");
     });
   }
 
   return <Card className="space-y-2 p-3">
     <p className="font-medium">{mark.text}</p>
-    {change?.evidence && <p className="text-sm">{change.evidence}</p>}
-    {change?.disposition === "reference" && <p>可以补充参考资料，再试一次。</p>}
-    {change?.disposition === "material" && <p>可以换一份材料试试。</p>}
-    {change?.question && <label className="block text-sm">{change.question}
-      <Input value={answer} disabled={disabled} onChange={event => setAnswer(event.target.value)} />
-      <Button variant="outline" disabled={disabled || !answer.trim()} onClick={() => onChoice({ mark_id: mark.mark_id, answer })}>保存答复</Button>
-    </label>}
-    {change && change.choice !== "skip" && (own || change.before && change.after) && <dl className="grid grid-cols-2 gap-2 text-sm">
-      {(!own || change.self_before) && <div>
-        <dt>{selectedStep && `第${selectedStep}步 · `}{change.choice ? "已确认的原句" : "建议改的原句"}</dt>
-        <dd className="whitespace-pre-wrap">{own ? change.self_before : change.before}</dd>
-      </div>}
-      <div><dt>{change.choice ? "已确认的改法" : "建议改句"}</dt><dd className="whitespace-pre-wrap">{own ? change.self_text : change.after}</dd></div>
+    <details open className="space-y-2">
+      <summary className="text-sm">核对这处结果</summary>
+      <ReviewChoice facts={facts} saved={saved} disabled={disabled} missing={missing} draftId={`${draftId}:expectation`} onSelect={(choice, onSaved) => {
+        void runAction(async () => { await onRoute(choice); onSaved(); });
+      }} />
+    </details>
+    {own && <dl className="grid grid-cols-2 gap-2 text-sm">
+      {change.self_before && <div><dt>已确认的原句</dt><dd className="whitespace-pre-wrap">{change.self_before}</dd></div>}
+      <div><dt>已确认的改法</dt><dd className="whitespace-pre-wrap">{change.self_text}</dd></div>
     </dl>}
-    {baseVersion && !targets && <Button variant="outline" disabled={disabled} onClick={showEditor}>我要补充或修改要求</Button>}
-    {baseVersion && targets && <div className="space-y-2">
+    {saved?.route === "requirements" && baseVersion && !targets &&
+      <Button variant="outline" disabled={disabled} onClick={showEditor}>填写自己的要求</Button>}
+    {saved?.route === "requirements" && baseVersion && targets && <div className="space-y-2">
       {targets.length === 1 && <p className="text-sm">修改「{targets[0].label}」</p>}
       {targets.length > 1 && <label className="block text-sm">要补充或修改哪项要求
         <select className="ml-2 rounded border bg-background p-1" value={target} disabled={disabled}
@@ -956,18 +942,18 @@ function FeedbackItem({ mark, change, disabled, baseVersion, onOpen, onChoice }:
         </select>
       </label>}
       <label className="block text-sm">我想写
-        <Textarea value={after} disabled={disabled} onChange={event => setAfter(event.target.value)} />
+        <Textarea value={after} disabled={disabled} onChange={event => setAfter(event.target.value)}
+          placeholder="例：原文没有明示时写「未标注」。只用指定页，照录原文，逐条列出。" />
       </label>
+      <Button variant="ghost" disabled={disabled || Boolean(after.trim())}
+        onClick={() => setAfter("只用第 2 页。按原文逐条列出。原文没明示的字段写「未标注」。")}>用这个例子</Button>
       <Button variant={own ? "default" : "outline"} disabled={disabled || !canSave}
-        onClick={() => onChoice({ mark_id: mark.mark_id, choice: "self", operation, target,
-          base_version_id: baseVersion, self_text: after, ...(operation !== "insert" && { anchor_id: anchor }),
-          ...(operation === "append" && { placement }) })}>按我写的改</Button>
-    </div>}
-    {(baseVersion || change) && <div className="flex gap-2">
-      {change?.before && change.after && <Button variant={change.choice === "apply" ? "default" : "outline"} disabled={disabled}
-        onClick={() => onChoice({ mark_id: mark.mark_id, choice: "apply" })}>采用</Button>}
-      <Button variant={change?.choice === "skip" ? "default" : "outline"} disabled={disabled}
-        onClick={() => onChoice({ mark_id: mark.mark_id, choice: "skip" })}>不采用</Button>
+        onClick={() => void runAction(async () => {
+          await onChoice({ mark_id: mark.mark_id, choice: "self", operation, target,
+            base_version_id: baseVersion, self_text: after, ...(operation !== "insert" && { anchor_id: anchor }),
+            ...(operation === "append" && { placement }) });
+          setAfter(after, true);
+        })}>按我写的改</Button>
     </div>}
   </Card>;
 }

@@ -189,13 +189,13 @@ class ReadGateClosurePG(fixes.TableBatchReviewFixesPG):
         detail = clients['member'].get(f'/api/v1/skill-runs/{formal}')
         self.assertIn(WORKSPACE_STEP_UNAVAILABLE, detail.text)
 
-    def test_trial_diagnosis_and_examples_really_reach_the_gate(self):
-        """Every caller of a draft's trial row (diagnosis, examples, assist rounds, decision trials) goes
+    def test_trial_source_and_examples_really_reach_the_gate(self):
+        """Every caller of a draft's trial row (examples, assist rounds, decision trials) goes
         through draft_trial_row. Over HTTP a workspace's source drafts are hidden and its root has no
         generated version, so the gate is reached on the source draft through the services themselves."""
         from app.services import authoring_examples_service as examples
         from app.services import authoring_form_service as forms
-        from app.services import authoring_trial_diagnose_service as diagnosis
+        from app.services import authoring_trial_source as trial_source
 
         with self.connection() as conn:
             root, request, run_id, step, _ = self.published_trial(conn)
@@ -203,12 +203,12 @@ class ReadGateClosurePG(fixes.TableBatchReviewFixesPG):
             source_id = workspace._attempt_for_run(ws, run_id)['source_draft_id']
             draft = forms._owned(conn, source_id, self.user)
             # Before: the trial is this draft's own and readable.
-            self.assertEqual(diagnosis.draft_trial_row(conn, draft, run_id, user_id=self.user, is_admin=False)['run_id'], run_id)
+            self.assertEqual(trial_source.draft_trial_row(conn, draft, run_id, user_id=self.user, is_admin=False)['run_id'], run_id)
             conn.execute("UPDATE skills SET status='archived', archived_at=now()::text WHERE skill_id=%s", (step['skill_id'],))
             conn.commit()
             for is_admin in (False, True):
                 with self.subTest(admin=is_admin), self.assertRaisesRegex(forms.AuthoringFormError, 'trial_run_not_found'):
-                    diagnosis.draft_trial_row(conn, draft, run_id, user_id=self.user, is_admin=is_admin)
+                    trial_source.draft_trial_row(conn, draft, run_id, user_id=self.user, is_admin=is_admin)
             with self.assertRaisesRegex(forms.AuthoringFormError, 'trial_run_not_found'):
                 examples.save_example(conn, form_draft_id=source_id, user_id=self.user, is_admin=False, run_id=run_id,
                                       label='例', input={'a': 1}, conclusion='合理')
@@ -216,12 +216,9 @@ class ReadGateClosurePG(fixes.TableBatchReviewFixesPG):
         client = self.client()
         for draft_id in (root, source_id):
             form = f'/api/v1/general-authoring/forms/{draft_id}'
-            for response in (client.post(form + '/examples', json={'run_id': run_id, 'label': '例', 'input': {'a': 1}}),
-                             client.post(form + '/trial-diagnose', json={'run_id': run_id, 'kind': 'conclusion', 'text': '结论不对'})):
-                with self.subTest(url=str(response.url)):
-                    # The examples route and the old diagnosis body retired with the old form (batch 3).
-                    self.assertIn(response.status_code, (404, 409, 422), response.text[:200])
-                    self.assertNotIn(REVIEW_TEXT, response.text)
+            response = client.post(form + '/examples', json={'run_id': run_id, 'label': '例', 'input': {'a': 1}})
+            self.assertIn(response.status_code, (404, 409, 422), response.text[:200])
+            self.assertNotIn(REVIEW_TEXT, response.text)
 
     def test_list_export_of_formal_runs_skips_withdrawn_batches_and_never_500s(self):
         from io import BytesIO

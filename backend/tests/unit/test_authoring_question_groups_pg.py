@@ -224,7 +224,6 @@ class AuthoringQuestionGroupsPGTests(unittest.TestCase):
         for endpoint,payload in [('prepare',dict(expected_revision=draft['revision'])),
             ('generate',dict(expected_revision=draft['revision'],prepared_hash='x',checks_review_hash='x')),
             ('requirement-review',dict(expected_revision=draft['revision'])),('shape-proposal',dict(expected_revision=draft['revision'])),
-            ('trial-diagnose',dict(run_id='synthetic',kind='other',text='示意')),
             ('analyses',dict(expected_revision=draft['revision'],request_id='synthetic',mode='ability'))]:
             # requirement-review, shape-proposal, the old diagnosis body and analyses retired with the old form (batch 3).
             self.assertIn(self.client().post(self.path(draft)+'/'+endpoint,json=payload).status_code,(404,409,422))

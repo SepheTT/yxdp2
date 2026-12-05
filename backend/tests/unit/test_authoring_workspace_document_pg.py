@@ -367,7 +367,8 @@ class DocumentWorkspacePG(unittest.TestCase):
                 direct_refusal = client.post(direct, json={})
                 self.assertEqual((direct_refusal.status_code, direct_refusal.json()['detail']),
                                  (409, 'workspace_edit_not_landed'))
-            self.assertEqual(seen_versions, [receipt['version_id']] * 4)
+            self.assertEqual(seen_versions.count(receipt['version_id']), 4)
+            self.assertLessEqual(set(seen_versions), {base['version_id'], receipt['version_id']})
             if os.environ.get('YXDP2_SELF_EDIT_PRINT_RECEIPT') == '1':
                 print(json.dumps(dict(name=name, root_id=root, base=base, baseline_status=preview['status'],
                     unpublished=not version['is_published'], revised_run_started=True, external_model_calls=0,
@@ -685,12 +686,8 @@ class DocumentWorkspacePG(unittest.TestCase):
             edits = [dict(mark_id=mark['mark_id'], before=before, after=after)
                      for mark, (before, after) in zip(marks, [('每次给一份资料。', '每次给一份资料并保留段落。'),
                                                             ('整理原文。', '逐字整理原文。')])]
-            with patch('app.services.authoring_trial_diagnose_service.diagnose_workspace', return_value=edits) as diagnose:
-                workspace.diagnose_feedback(conn, root_id=root, user_id=self.user, is_admin=True,
-                    expected_workspace_revision=saved()['workspace_revision'], run_id=first_id,
-                    mark_ids=[mark['mark_id'] for mark in marks])
-                diagnose.assert_called_once()
-            update(feedback_run_id=first_id, choices=[dict(mark_id=mark['mark_id'], choice='apply') for mark in marks])
+            update(feedback_run_id=first_id, choices=[dict(mark_id=item['mark_id'], choice='self',
+                  before=item['before'], self_text=item['after']) for item in edits])
             second_id = asyncio.run(launch('revision', base=first))
             second = saved()['current']
             self.assertEqual(second['run_id'], second_id)

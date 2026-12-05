@@ -214,7 +214,10 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
             ws['review_target'] = {'run_id': saved.run, 'version_id': saved.version}
             workspace._write(conn, row, ws)
             conn.commit()
-            self.assertEqual(identity.allowed_review(conn, basis, run_id=saved.run), (True, saved.run))
+            # Only the document and workflow cases install a valid signed trial
+            # for publishing. A hand-written review target proves identity alone.
+            self.assertEqual(identity.allowed_review(conn, basis, run_id=saved.run),
+                             (key in ('document-file', workflow.KEY), saved.run))
             unrelated = str(uuid4())
             self.assertFalse(identity.allowed_review(conn, basis, run_id=unrelated)[0])
             with self.assertRaisesRegex(ValueError, facts['publish_error']):
@@ -333,10 +336,21 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
         units = workflow.project_preview(saved.run, saved.preview)
         # A chain reuses the first step when only the second step is marked.
         first = units[1] if variant == materials.CHAIN else units[0]
-        workspace.update_workspace(conn, root_id=saved.root, **identity,
+        retry_mark = dict(mark_id=str(uuid4()), run_id=saved.run, unit_id=first['unit_id'],
+                          unit_digest=first['unit_digest'], text='只重跑这一项')
+        marks = [retry_mark]
+        if variant == materials.CHAIN:
+            saved_mark = dict(mark_id=str(uuid4()), run_id=saved.run, unit_id=None,
+                              unit_digest=reviewed['views'][saved.run]['result_digest'], text='仅暂存整份报告标记')
+            marks.append(saved_mark)
+        noted = workspace.update_workspace(conn, root_id=saved.root, **identity,
             expected_workspace_revision=reviewed['workspace_revision'], feedback_run_id=saved.run,
-            marks=[dict(mark_id=str(uuid4()), run_id=saved.run, unit_id=first['unit_id'],
-                        unit_digest=first['unit_digest'], text='只重跑这一项')])
+            marks=marks)['workspace']
+        if variant == materials.CHAIN:
+            for mark, route in ((retry_mark, 'execution'), (saved_mark, 'saved')):
+                noted = workspace.update_workspace(conn, root_id=saved.root, **identity,
+                    expected_workspace_revision=noted['workspace_revision'], feedback_run_id=saved.run,
+                    review_choice=dict(mark_id=mark['mark_id'], route=route))['workspace']
         _, state, _ = workspace._owned(conn, saved.root, self.user)
         impact = workspace.revision_impact(conn, state, workflow, base, **identity)
         args = dict(root_id=saved.root, base_version_id=saved.version, base_run_id=saved.run,
@@ -364,6 +378,9 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
         expected = ({materials.CHAIN_READER} if variant == materials.CHAIN
                     else {saved.selection['objects'][1]['item_key']})
         self.assertEqual(set(attempt['revision_plan']['reuse']), expected)
+        if variant == materials.CHAIN:
+            preview = workspace.prepare_revision_preview(conn, **args, **identity)
+            self.assertEqual(preview['run_id'], attempt['run_id'])
         response, run_id = asyncio.run(workspace.start_attempt(conn, actor=actor, **args))
         self.assertEqual((response.status_code, run_id), (200, attempt['run_id']))
         self.deliver_workflow(conn, run_id, facts['text'])

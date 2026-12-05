@@ -773,13 +773,6 @@ def assess_revision_base(conn, preview):
         and any(item_status(item) != 'not_checked' or item.get('basis') for item in _result(preview).get('items', [])))
 
 
-def diagnostic_summary(preview):
-    result = _result(preview)
-    completion = result.get('completion') or {}
-    return dict(coverage={key: completion[key] for key in ('expected_pairs', 'addressed_pairs',
-        'assessed_pairs', 'scope_checked_pairs', 'host_missing_pairs') if isinstance(completion.get(key), int)})
-
-
 def assess_review(conn, skill_id, version_id, run_id):
     from fastapi import HTTPException
     from app.services.patient_record_publish_service import trial_proof

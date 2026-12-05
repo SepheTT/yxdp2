@@ -6,6 +6,7 @@ import { DecisionRulesView } from "@/components/decision-rules/DecisionRulesView
 import type { DecisionRules } from "@/components/decision-rules/types";
 import { getDecisionRules, getWorkspaceReviewReadiness, publishSkillVersion } from "@/lib/api";
 import Link from "next/link";
+import { ChangedReviewList, ManualReviewList } from "@/components/skill-studio/authoring-v3/WorkspaceReviewLoop";
 import { EncounterTrialReview } from "./EncounterTrialReview";
 import { ImportedSkillTrial } from "./ImportedSkillTrial";
 import { RecordBatchDraft, RecordBatchStatus } from "./RecordBatchDraft";
@@ -46,8 +47,8 @@ const message = (error: unknown) => error instanceof ApiRequestError
   : "暂时无法加载，请稍后重试。";
 const versionState = (version: SkillVersion) => version.is_published ? "当前发布" : (version.published_version_number || version.snapshot_digest || version.published_at) ? "历史发布" : "草稿";
 
-function WorkspaceApproval({skillId, versionId, reportHref, onPublished}: {
-  skillId: string; versionId: string; reportHref: (runId: string) => string; onPublished: () => void;
+function WorkspaceApproval({skillId, versionId, reportHref, onPublished, showPublish = true}: {
+  skillId: string; versionId: string; reportHref: (runId: string) => string; onPublished: () => void; showPublish?: boolean;
 }) {
   const [ready, setReady] = useState<Awaited<ReturnType<typeof getWorkspaceReviewReadiness>>>();
   const [error, setError] = useState("");
@@ -63,8 +64,12 @@ function WorkspaceApproval({skillId, versionId, reportHref, onPublished}: {
     <h2 className="font-medium">发布前核对试跑</h2>
     <p>{ready.message}</p>
     {ready.run_id && <Link className="text-primary underline" href={reportHref(ready.run_id)}>查看提交的试跑</Link>}
+    <ManualReviewList items={ready.manual_items || []} citationDowngrades={ready.citation_downgrades}
+      beforeVersion={ready.before_version_number} />
+    <ChangedReviewList items={ready.changed_items || []} beforeVersion={ready.before_version_number} />
+    {ready.limits?.map(limit => <p key={limit} className="text-sm text-muted-foreground">{limit}</p>)}
     {error && <p role="alert">{error}</p>}
-    {ready.ready && ready.run_id && <Button disabled={busy} onClick={() => {
+    {showPublish && ready.ready && ready.run_id && <Button disabled={busy} onClick={() => {
       setBusy(true);
       setError("");
       void publishSkillVersion(skillId, versionId, undefined, ready.run_id).then(result => {
@@ -469,8 +474,8 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
             </Card>}
             {canAuthor && hasEncounterInput && !canTrialImport && <EncounterTrialReview
               key={`${user?.user_id}:${versionId}`} skillId={skillId} versionId={versionId} summaryOnly reportHref={runId => trialHref(runId)} />}
-            {!readOnly && isAdmin && version && !version.is_published && !version.snapshot_digest && workspaceVersion(version) && !hasEncounterInput &&
-              <WorkspaceApproval key={versionId} skillId={skillId} versionId={versionId} reportHref={trialHref}
+            {!readOnly && isAdmin && version && !version.is_published && !version.snapshot_digest && workspaceVersion(version) &&
+              <WorkspaceApproval key={versionId} skillId={skillId} versionId={versionId} reportHref={trialHref} showPublish={!hasEncounterInput}
                 onPublished={() => window.location.reload()} />}
           </TabsContent>}
           <TabsContent value="runs" className="space-y-3">
