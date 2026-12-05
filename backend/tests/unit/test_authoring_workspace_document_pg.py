@@ -5,6 +5,7 @@ import asyncio
 from dataclasses import replace
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -65,8 +66,9 @@ class DocumentWorkspacePG(unittest.TestCase):
         return dict(content='', tool_calls=[dict(id='offline-submit', type='function',
             function=dict(name='submit_file_result', arguments=json.dumps(args, ensure_ascii=False)))])
 
-    def build_draft(self, conn, policy, *, text='每次给一份资料。读完整份，整理原文。', shape=None):
-        form = AuthoringFormInput(name='整篇资料整理', authoring_entry=AuthoringEntry(original_text=text))
+    def build_draft(self, conn, policy, *, text='每次给一份资料。读完整份，整理原文。', shape=None,
+                    name='整篇资料整理'):
+        form = AuthoringFormInput(name=name, authoring_entry=AuthoringEntry(original_text=text))
         draft = workspace.create_workspace(conn, create_request_id=str(uuid4()), adapter_key=None,
                                            form=form, user_id=self.user, is_admin=True)
         root = draft['form_draft_id']
@@ -206,6 +208,170 @@ class DocumentWorkspacePG(unittest.TestCase):
             opened.path.write_bytes(b'replaced')
             self.assertEqual(check_object_read_access(conn, table_name='general_runs', id_column='run_id', id_value=run_id,
                 user_id=self.user, role='admin', owner_column='user_id'), 'access_denied')
+
+    def test_p0_self_edit_reads_persisted_unpublished_version_before_run(self):
+        self._check_self_edit_revision()
+
+    def test_p0_resumed_reservation_rejects_changed_result_before_creating_a_version(self):
+        self._check_self_edit_revision(change_result_at='reservation')
+
+    def test_p0_form_apply_revalidates_the_result_after_compiler_commits(self):
+        self._check_self_edit_revision(change_result_at='apply')
+
+    def _check_self_edit_revision(self, *, change_result_at=None):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        from app.api.deps import get_current_user
+        from app.api.v1 import general_authoring as api, skill_test
+
+        text = '每次给一份资料。读完整份，整理原文。\n\n示例：用短句。'
+        own_text = '保留每段原来的顺序。'
+        with (
+            self.connection() as conn,
+            patch.object(tasks, '_call_llm_with_tools', side_effect=self.receipts) as model,
+            patch.object(skill_test, 'get_settings', return_value=replace(self.settings, feature_skill_studio=True)),
+            TestClient(FastAPI()) as client,
+        ):
+            name = 'P0-文书自写落点'
+            self.file_id = self.asset('P0-合成资料.txt', '第一条原文。\n\n第二条原文。'.encode())
+            root, _ = self.build_draft(conn, 'per_run', name=name, text=text)
+            app = client.app
+            app.include_router(api.router, prefix='/api/v1')
+            app.include_router(skill_test.router, prefix='/api/v1')
+
+            def isolated_db():
+                with self.connection() as request_conn:
+                    yield request_conn
+
+            app.dependency_overrides.update({api.get_db: isolated_db, get_current_user: lambda: self.actor})
+            url = f'/api/v1/general-authoring/forms/{root}'
+
+            def data(response):
+                self.assertEqual(response.status_code, 200, response.text)
+                return response.json()['data']
+
+            def saved():
+                return data(client.get(url))['workspace']
+
+            def update(**payload):
+                return client.put(url + '/workspace', json=dict(
+                    expected_workspace_revision=saved()['workspace_revision'], **payload))
+
+            first = client.post(url + '/workspace/runs', json=dict(
+                expected_workspace_revision=saved()['workspace_revision'], request_key=str(uuid4()), purpose='initial'))
+            self.assertEqual(first.status_code, 200, first.text)
+            base = saved()['current']
+            run_id = base['run_id']
+            preview = _project_saved_version_preview(conn, run_id, user_id=self.user, is_admin=True)
+            self.assertEqual(preview['result_completion']['state'], 'complete')
+            view = saved()['views'][run_id]
+            mark_id = str(uuid4())
+            mark = dict(mark_id=mark_id, run_id=run_id, unit_id=None, unit_digest=view['result_digest'], text='漏了一条')
+            data(update(feedback_run_id=run_id, marks=[mark]))
+            self.assertEqual(saved()['feedback'][run_id]['changes'], [])
+            options = data(client.post(url + '/workspace/actions', json=dict(
+                action='self_edit_options', request_id=str(uuid4()), expected_workspace_revision=saved()['workspace_revision'],
+                base=base, payload={'mark_id': mark_id})))['result']
+            choice = dict(mark_id=mark_id, choice='self', operation='insert', target=options[0]['key'],
+                          self_text=own_text, base_version_id=base['version_id'])
+            stale = update(feedback_run_id=run_id, choices=[dict(choice, base_version_id=str(uuid4()))])
+            self.assertEqual((stale.status_code, stale.json()['detail']), (409, 'workspace_result_changed'))
+            data(update(feedback_run_id=run_id, choices=[choice]))
+            request = dict(request_key=str(uuid4()), expected_workspace_revision=saved()['workspace_revision'],
+                           purpose='revision', base_version_id=base['version_id'], base_run_id=run_id)
+
+            if change_result_at:
+                from app.services import authoring_form_compile_service as compiler
+
+                def count_versions():
+                    return conn.execute('SELECT count(*) AS n FROM skill_versions WHERE skill_id=%s',
+                                        (preview['skill_id'],)).fetchone()['n']
+
+                def change_result():
+                    row = conn.execute('SELECT trace_json FROM general_runs WHERE run_id=%s', (run_id,)).fetchone()
+                    trace = loads_json(row['trace_json'], {})
+                    trace['knowledge_grounding']['sources'][0]['receipt_seal'] = 'invalid'
+                    conn.execute('UPDATE general_runs SET trace_json=%s WHERE run_id=%s', (json.dumps(trace), run_id))
+                    conn.commit()
+
+                before = count_versions()
+                if change_result_at == 'reservation':
+                    reserved = workspace.reserve_attempt(conn, root_id=root, user_id=self.user, is_admin=True, **request)
+                    self.assertNotIn('version_id', reserved)
+                    change_result()
+                    with patch.object(document, 'prepare_version', wraps=document.prepare_version) as generate:
+                        refused = client.post(url + '/workspace/revision-preview', json=request)
+                    generate.assert_not_called()
+                else:
+                    generate_form = compiler.generate_form
+
+                    def after_prepare(*args, **kwargs):
+                        change_result()
+                        return generate_form(*args, **kwargs)
+
+                    with patch.object(compiler, 'generate_form', side_effect=after_prepare):
+                        refused = client.post(url + '/workspace/revision-preview', json=request)
+                self.assertEqual((refused.status_code, refused.json()['detail']),
+                                 (409, dict(code='workspace_result_changed', mark_ids=[mark_id])))
+                self.assertEqual(count_versions(), before)
+                self.assertEqual(model.call_count, 1)
+                return
+
+            with patch.object(document, 'self_edit_instructions', return_value={}):
+                missing = data(client.post(url + '/workspace/revision-preview', json=request))
+                self.assertFalse(missing['edits'][0]['landed'])
+                self.assertIsNone(missing['edits'][0]['instruction'])
+                refused = client.post(url + '/workspace/runs', json=request)
+                self.assertEqual((refused.status_code, refused.json()['detail']), (409, 'workspace_edit_not_landed'))
+            receipt = data(client.post(url + '/workspace/revision-preview', json=request))
+            self.assertEqual(receipt, data(client.post(url + '/workspace/revision-preview', json=request)))
+            (place,) = receipt['edits']
+            self.assertTrue(place['landed'], place)
+            self.assertEqual(place['body']['quote'], own_text)
+            self.assertEqual(place['instruction']['quote'], own_text)
+            version = conn.execute('SELECT logic_notes,is_published FROM skill_versions WHERE skill_version_id=%s',
+                                   (receipt['version_id'],)).fetchone()
+            self.assertIn(own_text + '\n示例：', version['logic_notes'])
+            self.assertFalse(version['is_published'])
+            self.assertIsNone(bindings.saved_row(conn, receipt['run_id']))
+            self.assertEqual(saved()['current'], base)
+            self.assertEqual(model.call_count, 1)
+            launched = client.post(url + '/workspace/runs', json=request)
+            self.assertEqual(launched.status_code, 200, launched.text)
+            revised = saved()['current']
+            self.assertEqual(revised, dict(version_id=receipt['version_id'], run_id=receipt['run_id']))
+            other_material = self.asset('P0-换试跑资料.txt', '一条合成原文。'.encode())
+            data(update(materials={
+                slot: dict(adapter_key=document.KEY, material_id=other_material, material_revision='current')
+                for slot in ('primary', 'secondary')
+            }))
+            direct = f'/api/v1/skill-editor/{preview["skill_id"]}/versions/{receipt["version_id"]}/preview-stream'
+            original_instructions = document.self_edit_instructions
+            seen_versions = []
+
+            def missing_on_revised(conn, version, targets):
+                seen_versions.append(str(version['skill_version_id']))
+                return {} if seen_versions[-1] == receipt['version_id'] else original_instructions(conn, version, targets)
+
+            with patch.object(document, 'self_edit_instructions', side_effect=missing_on_revised):
+                for purpose in ('repeat', 'material', 'secondary'):
+                    with self.subTest(purpose=purpose):
+                        before = model.call_count
+                        no_launch = client.post(url + '/workspace/runs', json=dict(
+                            request_key=str(uuid4()), expected_workspace_revision=saved()['workspace_revision'],
+                            purpose=purpose, base_version_id=revised['version_id'], base_run_id=revised['run_id']))
+                        self.assertEqual((no_launch.status_code, no_launch.json()['detail']),
+                                         (409, 'workspace_edit_not_landed'))
+                        self.assertEqual(model.call_count, before)
+                direct_refusal = client.post(direct, json={})
+                self.assertEqual((direct_refusal.status_code, direct_refusal.json()['detail']),
+                                 (409, 'workspace_edit_not_landed'))
+            self.assertEqual(seen_versions, [receipt['version_id']] * 4)
+            if os.environ.get('YXDP2_SELF_EDIT_PRINT_RECEIPT') == '1':
+                print(json.dumps(dict(name=name, root_id=root, base=base, baseline_status=preview['status'],
+                    unpublished=not version['is_published'], revised_run_started=True, external_model_calls=0,
+                    **receipt), ensure_ascii=False), flush=True)
 
     def test_formal_launches_share_binding_and_resume_from_saved_inputs(self):
         async def collect(stream):

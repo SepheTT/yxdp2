@@ -724,6 +724,20 @@ def project_preview(run_id, preview):
     return result_units(run_id, parts)
 
 
+def self_edit_scopes(version, _shape, text, unit_id):
+    from app.services.authoring_workspace_core import check_edit_scopes, check_instructions
+
+    checks = [(key, label, [instruction.removeprefix(label + '\n'), *instruction.splitlines()[1:]])
+              for key, (label, instruction) in check_instructions(version).items()]
+    return check_edit_scopes(text, checks, unit_id)
+
+
+def self_edit_instructions(_conn, version, _targets):
+    from app.services.authoring_workspace_core import check_instructions
+
+    return check_instructions(version)
+
+
 def compare_results(before, after):
     from app.services.authoring_workspace_calculation import compare_segments
 

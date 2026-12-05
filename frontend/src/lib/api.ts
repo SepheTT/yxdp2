@@ -4331,9 +4331,23 @@ export type WorkspaceMark = {
 };
 export type WorkspaceChange = {
   mark_id: string; before?: string; after?: string; self_before?: string; self_text?: string;
-  before_step?: number; self_step?: number; step?: number;
+  before_step?: number; self_step?: number | null; step?: number;
   choice?: "apply" | "skip" | "self" | null;
   disposition?: "edit" | "reference" | "material" | "clarify"; evidence?: string; question?: string; answer?: string;
+  self_edit?: { operation: WorkspaceEditOperation; placement: "inline" | "line" | null; target: string; anchor_id: string | null };
+};
+export type WorkspaceEditOperation = "replace" | "append" | "insert";
+export type WorkspaceChoice = Pick<WorkspaceChange, "mark_id" | "choice" | "self_text" | "answer"> & {
+  operation?: WorkspaceEditOperation; placement?: "inline" | "line"; target?: string; base_version_id?: string; anchor_id?: string;
+};
+export type WorkspaceEditTarget = { key: string; label: string; anchors: { id: string; text: string }[] };
+export type WorkspaceEditLocation = {
+  quote: string; start_utf16: number; end_utf16: number; context_before: string; context_after: string;
+};
+export type WorkspaceRevisionPreview = {
+  request_key?: string; run_id: string; version_id?: string; no_change?: boolean;
+  edits: { mark_id: string; text: string; label: string | null; body: WorkspaceEditLocation | null;
+    instruction: WorkspaceEditLocation | null; landed: boolean }[];
 };
 export type WorkspaceReferenceDelta = { add_file_ids: string[]; remove_file_ids: string[] };
 export type WorkspaceFeedback = {
@@ -4343,7 +4357,7 @@ export type WorkspaceFeedback = {
 };
 export type WorkspaceUpdate = Pick<Partial<AuthoringWorkspace>, "shape" | "materials" | "pending_input_file_ids" | "report_blueprint"> & {
   expected_workspace_revision: number; form?: AbilityAuthoringFormInput;
-  marks?: WorkspaceMark[]; choices?: Pick<WorkspaceChange, "mark_id" | "choice" | "before" | "self_text" | "answer" | "step">[];
+  marks?: WorkspaceMark[]; choices?: WorkspaceChoice[];
   feedback_run_id?: string; reference_delta?: WorkspaceReferenceDelta; review_run_id?: string; cancel_reserved_key?: string;
 };
 export type WorkspaceRun = {
@@ -4367,6 +4381,11 @@ export function runAuthoringWorkspaceAction<T = unknown>(id: string, request: Wo
 export function updateAuthoringWorkspace(id: string, payload: WorkspaceUpdate) {
   return requestJson<AuthoringFormDraft>(`/general-authoring/forms/${encodeURIComponent(id)}/workspace`, {
     method: "PUT", body: JSON.stringify(payload),
+  });
+}
+export function previewAuthoringWorkspaceRevision(id: string, payload: WorkspaceRun) {
+  return requestJson<WorkspaceRevisionPreview>(formPath(id, "workspace/revision-preview"), {
+    method: "POST", body: JSON.stringify(payload),
   });
 }
 export function uploadReportTemplate(id: string, revision: number, outline: ReportOutlineKey, file: File) {

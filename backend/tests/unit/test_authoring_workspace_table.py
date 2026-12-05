@@ -335,7 +335,8 @@ class WorkspaceTableTests(unittest.TestCase):
         base = dict(version_id='v1', run_id='first')
         attempt = dict(purpose='revision', base=base, source_draft_id='private-source', run_id='pending-run',
                        shape={}, material={'material_id': 'receipt'}, changes_digest=table.digest({}))
-        ws = dict(active_attempt_key='reserved', workspace_revision=4, attempts={'reserved': attempt, 'first': base}, current=base,
+        ws = dict(active_attempt_key='reserved', workspace_revision=4,
+                  attempts={'reserved': attempt, 'first': dict(base, skill_id='skill')}, current=base,
                   skill_id='skill', adapter_key=table.KEY, materials={}, shape={})
         conn = MagicMock()
         source = {'form_draft_id': 'private-source', 'assist_json': {'workspace_source': {'root_id': 'root', 'request_key': 'reserved'}}}

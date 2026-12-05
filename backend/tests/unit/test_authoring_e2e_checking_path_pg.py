@@ -12,9 +12,11 @@ import hashlib
 from io import BytesIO
 from zipfile import ZipFile
 import json
+import os
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+from uuid import uuid4
 
 from app.services import authoring_light as light
 from app.services import authoring_workspace_checking as checking
@@ -98,9 +100,9 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
 
     # Steps an author clicks, shared by every checking path.
     def walk_to_trial(self, standards=None, label=OK, reason='合成理由', check_material_options=None,
-                      configure_report=None, recommendation=''):
+                      configure_report=None, recommendation='', text=TEXT, suggestion=SUGGESTION):
         record = self.mda_record()
-        path = self.path(TEXT, suggestion=SUGGESTION)
+        path = self.path(text, suggestion=suggestion)
         path.identify()
         self.assertEqual(path.workspace['adapter_key'], checking.KEY)
         a = answers('medication')
@@ -130,7 +132,7 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
         self.assertEqual(trial['status'], 'success', trial.get('error_text'))
         return path, record, trial
 
-    def scope(self, path, source_id):
+    def scope(self, path, source_id, *, base=None):
         """The scope suggestion is a model call: replace it with the author's own range."""
         from app.services import authoring_runtime_bridge as bridge
         from app.services import authoring_target_scope as target_owner
@@ -141,13 +143,80 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
                 nonmatching_policy='retain_unrecognized', nonmatching_author_quote=None))
 
         with patch.object(target_owner, 'make_suggestion', side_effect=advice):
-            suggested = path.act('suggest_scope', {})
+            suggested = path.act('suggest_scope', {}, base=base)
         c = deepcopy(suggested['suggestions'])
         c['columns'] = c['columns'] or [dict(id=bridge.stable_id('column', a['id']), title=a['label'] + '相关记载',
             purpose='整理与' + a['label'] + '有关的记载。', aspect_ids=[a['id']]) for a in suggested['aspects']]
         c.update(background_source_ids=[], background_mode='all',
                  label_categories=dict(ok='no_concern', issue='issue', manual='manual_required'), object_unit='source_row')
         return c
+
+    def test_p0_self_edit_reads_frozen_author_text_and_real_compiled_check_instruction(self):
+        from app.services import authoring_workspace_service as workspace
+
+        old = answers('medication')['C3']['standards'][0]['method']
+        new = '逐条保留所用依据的原始出处。'
+        text = TEXT + '\n' + old
+        name = 'P0-病历检查自写读回'
+        path, record, first = self.walk_to_trial(text=text, suggestion=dict(SUGGESTION, name=name))
+        base = path.workspace['current']
+        view = path.workspace['views'][base['run_id']]
+        with self.connection() as conn:
+            version = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',
+                                   (base['version_id'],)).fetchone()
+            check_id = next(key for key, (_, instruction) in checking.self_edit_instructions(conn, version, set()).items()
+                            if old in instruction)
+        unit = next(item for item in view['units'] if item['unit_id'].endswith(':' + check_id))
+        mark_id = str(uuid4())
+        path.update(feedback_run_id=base['run_id'], marks=[dict(mark_id=mark_id, run_id=base['run_id'],
+            unit_id=unit['unit_id'], unit_digest=unit['unit_digest'], text='明确保留出处')])
+        target, = path.act('self_edit_options', dict(mark_id=mark_id), base=base)
+        self.assertEqual(target['key'], check_id)
+        anchor = next(item['id'] for item in target['anchors'] if item['text'] == old)
+        path.update(feedback_run_id=base['run_id'], choices=[dict(mark_id=mark_id, choice='self',
+            operation='replace', target=check_id, anchor_id=anchor, self_text=new, base_version_id=base['version_id'])])
+        path.act('open_revision', {}, base=base)
+        revised_answers = [q['answer'] for group in path.workspace['adapter_view']['groups'] for q in group['questions']]
+        by_key = {answer['key']: answer for answer in revised_answers}
+        by_key['C3']['standards'][0]['method'] = new
+        path.act('save_requirements', dict(answers=revised_answers, confirmed=list(light.ORDER),
+            retain_aspect_ids=[item['id'] for item in by_key['C1']['aspects']],
+            independent=True, display_accepted=True), base=base)
+        confirmed = self.scope(path, 'MEDICATION', base=base)
+        confirmed['target']['sample_version_ids'] = [record['version_id']]
+        path.act('select_sample', dict(version_id=record['version_id']), base=base)
+        path.act('preview_scope', dict(sample_version_id=record['version_id'], confirmation=confirmed), base=base)
+        path.act('confirm_material', dict(confirmation=confirmed), base=base)
+        request = dict(request_key=str(uuid4()), expected_workspace_revision=path.workspace['workspace_revision'],
+            purpose='revision', base_version_id=base['version_id'], base_run_id=base['run_id'])
+        url = f'/api/v1/general-authoring/forms/{path.root}/workspace'
+        receipt = path.ok(path.member.post(url + '/revision-preview', json=request))
+        place, = receipt['edits']
+        self.assertTrue(place['landed'], place)
+        self.assertEqual(place['body']['quote'], new)
+        self.assertEqual(place['instruction']['quote'], new)
+        with self.connection() as conn:
+            _, ws, _ = workspace._owned(conn, path.root, self.user)
+            attempt = ws['attempts'][request['request_key']]
+            version = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',
+                                   (receipt['version_id'],)).fetchone()
+            self.assertFalse(version['is_published'])
+            form, _ = workspace._exact_source(conn, ws, attempt, user_id=self.user, is_admin=False)
+            self.assertEqual(form.authoring_entry.original_text, TEXT + '\n' + new)
+            self.assertGreaterEqual(version['logic_notes'].count(new), 2)
+            instruction = checking.self_edit_instructions(conn, version, {check_id})[check_id][1]
+            self.assertIn(new, instruction)
+        responder = Responder(self.packet_answers(OK, '合成依据'))
+        with path.model(responder):
+            trial = path.member.post(url + '/runs', json=request)
+        self.assertEqual(trial.status_code, 200, trial.text[:1000])
+        self.assertEqual(trial.headers['X-Run-Id'], receipt['run_id'])
+        preview = path.ok(path.member.get(f'/api/v1/skill-editor/previews/{receipt["run_id"]}'))
+        self.assertEqual(preview['status'], 'success')
+        if os.environ.get('YXDP2_SELF_EDIT_PRINT_RECEIPT') == '1':
+            print(json.dumps(dict(name=name, root_id=path.root, check_id=check_id,
+                baseline_status=first['status'], revised_status=preview['status'], external_model_calls=0,
+                compiled_prompt_occurrences=version['logic_notes'].count(new), **receipt), ensure_ascii=False), flush=True)
 
     def packet_answers(self, label=OK, reason='合成理由', recommendation=''):
         """A packet model answering every requested pair, citing the target original and any standard window."""
