@@ -8,8 +8,8 @@ from __future__ import annotations
 import json
 import logging
 
-from pydantic import BaseModel, Field, PrivateAttr, ValidationError, WithJsonSchema, field_validator, model_serializer, model_validator
-from typing import Annotated, Any, Literal
+from pydantic import BaseModel, Field, PrivateAttr, ValidationError, field_validator, model_serializer, model_validator
+from typing import Literal
 
 OBJECTS = ['单个病人病历', '一批病人或处方', '一份表格', '一份材料', '对话问答', '运营数据', '其他']
 ISSUE_KINDS = ['前后矛盾', '复制残留', '应由程序计算', '每次运行会变的内容', '平台做不到', '需要病历以外的数据',
@@ -294,37 +294,3 @@ class DefinitionSection(Tolerant):
 class OutputDefinitionDraft(Tolerant):
     tables: list[DefinitionTable] = Field(default_factory=list)
     sections: list[DefinitionSection] = Field(default_factory=list, description='成文的部分，按出现顺序')
-
-
-
-# Why a trial went wrong, in the author's words, and the code each one maps to.
-TRIAL_CAUSES = {
-    '规则没写清': 'rule_gap', '依据资料缺': 'missing_basis', '病历或材料里没写或没读到': 'material_gap',
-    '结果样子不合适': 'shape', '偶发': 'flaky', '证据不足': 'not_enough_evidence',
-}
-
-
-class TrialDiagnosisOutput(Tolerant):
-    cause: str = Field(description='从这些里选一个：' + '、'.join(TRIAL_CAUSES))
-    evidence: str = Field(description='一两句大白话说明依据，引用原文要逐字')
-    missing: str = Field(default='', description='证据不足时：还缺什么证据才能判断；否则留空')
-    edit: ReviewEdit | None = Field(default=None, description='规则没写清时的改法；其他原因留空')
-    action: str = Field(default='', description='不是规则问题时的下一步：select_basis / edit_shape / rerun / check_material；否则留空')
-
-
-class WorkspaceDiagnosisSuggestion(BaseModel):
-    model_config = {'extra': 'forbid'}
-    mark_id: str = Field(max_length=64, description='逐字抄这条作者标记的短编号，例如 M1')
-    sentence_id: str | None = Field(default=None, max_length=64,
-        description='从 context.author_sentences 选要修改的一句的编号，无法定位就留空')
-    replacement: str | None = Field(default=None, max_length=8000,
-        description='替换所选原句的完整文字，保留不需修改的内容')
-    disposition: Literal['edit', 'material', 'reference', 'clarify']
-    reason_source: Literal['author', 'run', 'version']
-    evidence: str = Field(max_length=500)
-    question: str | None = Field(default=None, max_length=300)
-
-
-class WorkspaceDiagnosisOutput(BaseModel):
-    # Advertise the full wire shape; the workspace resolves each item independently.
-    suggestions: list[Annotated[Any, WithJsonSchema(WorkspaceDiagnosisSuggestion.model_json_schema())]]

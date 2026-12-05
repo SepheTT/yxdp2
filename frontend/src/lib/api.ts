@@ -4317,12 +4317,13 @@ export type AuthoringWorkspace = {
   report_sources?: ReportSourceChoice[];
   report_requires_revision?: boolean;
   materials: Partial<Record<"primary" | "secondary", WorkspaceMaterial | null>>;
-  current: WorkspaceTarget | null; review_target: WorkspaceTarget | null; review_eligible: boolean; review_blocked_reason?: string | null;
+  current: WorkspaceTarget | null; review_target: (WorkspaceTarget & {status?: "needs_update"; message?: string}) | null; review_eligible: boolean; review_blocked_reason?: string | null;
   current_published?: boolean; current_previously_published?: boolean;
   writes_enabled?: boolean;
   attempts: WorkspaceAttempt[];
   views: Record<string, { units: WorkspaceResultUnit[]; result_digest: string }>;
   feedback: Record<string, WorkspaceFeedback>;
+  review_loop?: WorkspaceReviewLoop | null;
   comparison?: { before_run_id: string; after_run_id: string;
     groups: { key: string; rows: { before: string[]; after: string[]; changed: boolean }[] }[] } | null;
 };
@@ -4330,14 +4331,12 @@ export type WorkspaceMark = {
   mark_id: string; run_id: string; unit_id: string | null; unit_digest: string; text: string;
 };
 export type WorkspaceChange = {
-  mark_id: string; before?: string; after?: string; self_before?: string; self_text?: string;
-  before_step?: number; self_step?: number | null; step?: number;
-  choice?: "apply" | "skip" | "self" | null;
-  disposition?: "edit" | "reference" | "material" | "clarify"; evidence?: string; question?: string; answer?: string;
+  mark_id: string; self_before?: string; self_text?: string; self_step?: number | null;
+  choice?: "skip" | "self" | null;
   self_edit?: { operation: WorkspaceEditOperation; placement: "inline" | "line" | null; target: string; anchor_id: string | null };
 };
 export type WorkspaceEditOperation = "replace" | "append" | "insert";
-export type WorkspaceChoice = Pick<WorkspaceChange, "mark_id" | "choice" | "self_text" | "answer"> & {
+export type WorkspaceChoice = Pick<WorkspaceChange, "mark_id" | "choice" | "self_text"> & {
   operation?: WorkspaceEditOperation; placement?: "inline" | "line"; target?: string; base_version_id?: string; anchor_id?: string;
 };
 export type WorkspaceEditTarget = { key: string; label: string; anchors: { id: string; text: string }[] };
@@ -4350,14 +4349,50 @@ export type WorkspaceRevisionPreview = {
     instruction: WorkspaceEditLocation | null; landed: boolean }[];
 };
 export type WorkspaceReferenceDelta = { add_file_ids: string[]; remove_file_ids: string[] };
+export type WorkspaceExpectation = {
+  contains?: string[]; excludes?: string[]; allowed_sources?: string[]; match?: string[]; coverage_reviewed?: boolean;
+  source_location?: {page?: number; version_id?: string; section?: string} | null;
+};
+export type WorkspaceReviewChoice = {
+  mark_id: string; route: "requirements" | "execution" | "materials" | "saved";
+  item_key?: string | null; expectation?: WorkspaceExpectation;
+  material_note?: {action: "change" | "missing" | "scope"; text: string};
+};
+export type WorkspaceBasis = {key: string; quote: string; ref?: string; material_ref?: string; page?: number; name?: string};
+export type WorkspaceReviewItem = {
+  key?: string; label: string; value: string; basis: WorkspaceBasis[]; delivered?: boolean;
+  delivery?: {kind: string; entries: {ref?: string; label?: string; page?: number; ranges?: number[][]; shared?: boolean; phase?: string}[]};
+};
+export type WorkspaceMarkFacts = {
+  requirements: {text: string; status: "exact" | "related"}[];
+  items: WorkspaceReviewItem[];
+};
+export type WorkspaceReviewState = {
+  key: string; label: string; status: string; reason: string; source_version?: number;
+  run_id?: string; material_id?: string | null; trial_number?: number; trial_purpose?: WorkspaceAttempt["purpose"];
+};
+export type WorkspaceComparisonRow = {
+  key: string; label: string; verdict: string; reason: string; manual?: boolean; target?: boolean;
+  citation_downgrade?: boolean; lost_sentences?: string[];
+  missing_runs?: number[]; before: WorkspaceReviewItem | null; runs: (WorkspaceReviewItem | null)[];
+};
+export type WorkspaceReviewLoop = {
+  version_id: string; run_id: string; complete: boolean; run_count: number; comparable: boolean; can_review: boolean;
+  version_number?: number; before_version_number?: number | null;
+  trial_ids?: string[];
+  next_step: string; states: WorkspaceReviewState[]; manual_items: WorkspaceReviewState[]; limits: string[];
+  rows: WorkspaceComparisonRow[]; changed_items?: WorkspaceComparisonRow[];
+};
 export type WorkspaceFeedback = {
-  unavailable?: boolean; marks?: WorkspaceMark[]; changes?: WorkspaceChange[]; reference_delta?: WorkspaceReferenceDelta;
+  unavailable?: boolean; marks?: WorkspaceMark[]; changes?: WorkspaceChange[]; reference_delta?: WorkspaceReferenceDelta | null;
   stale_mark_ids?: string[];
-  diagnoses?: {logical_call_id: string; base_version_id: string; mark_ids: string[]; raw_response: {choices: unknown[]} | null}[];
+  facts?: Record<string, WorkspaceMarkFacts>;
+  review_choices?: Record<string, Omit<WorkspaceReviewChoice, "mark_id">>;
 };
 export type WorkspaceUpdate = Pick<Partial<AuthoringWorkspace>, "shape" | "materials" | "pending_input_file_ids" | "report_blueprint"> & {
   expected_workspace_revision: number; form?: AbilityAuthoringFormInput;
   marks?: WorkspaceMark[]; choices?: WorkspaceChoice[];
+  review_choice?: WorkspaceReviewChoice;
   feedback_run_id?: string; reference_delta?: WorkspaceReferenceDelta; review_run_id?: string; cancel_reserved_key?: string;
 };
 export type WorkspaceRun = {
@@ -4427,11 +4462,6 @@ export async function downloadReportWord(runId: string, draftId?: string, itemIn
   return response.blob();
 }
 
-export function diagnoseAuthoringWorkspace(id: string, payload: { expected_workspace_revision: number; run_id: string; mark_ids: string[] }) {
-  return requestJson<AuthoringFormDraft>(`/general-authoring/forms/${encodeURIComponent(id)}/trial-diagnose`, {
-    method: "POST", body: JSON.stringify(payload),
-  });
-}
 export async function startAuthoringWorkspaceRun(id: string, payload: WorkspaceRun) {
   const response = await fetch(`${API_BASE}/general-authoring/forms/${encodeURIComponent(id)}/workspace/runs`, {
     method: "POST", headers: { ...userHeaders(), "Content-Type": "application/json" },
@@ -4541,9 +4571,6 @@ export type DecisionFact = { status: 'value' | 'absent' | 'incomplete' | 'unread
 export type DecisionCalculation = { conclusion: { id: string; label: string; reasons: string[] }; explanation: string;
   scores: { label: string; value: number | null | unknown[] }[] };
 export type DecisionPublishGate = { ready: boolean; items: { code: string; passed: boolean; message: string; blocking?: boolean }[]; mismatched_example_ids?: string[] };
-export type TrialDiagnosis = { status: "done" | "failed"; reason?: string; run_id?: string;
-  cause?: "rule_gap" | "missing_basis" | "material_gap" | "shape" | "flaky" | "not_enough_evidence"; cause_label?: string;
-  evidence?: string; missing?: string; edit?: ReviewEdit | null; action?: "" | "select_basis" | "edit_shape" | "rerun" | "check_material"; revision?: number };
 export type AuthoringExample = { example_id: string; skill_id: string; label: string; input: Record<string, unknown>;
   expected: { conclusion: string; note: string; calculations?: Record<string, unknown>; decision_facts?: unknown }; source_run_id?: string | null; created_at: string };
 export function getCapabilityEditor(skillId: string, versionId?: string): Promise<CapabilityLibraryItem['authoring']> {
@@ -5893,7 +5920,9 @@ export async function publishSkillVersion(
 }
 
 export function getWorkspaceReviewReadiness(skillId: string, versionId: string) {
-  return requestJson<{ready: boolean; run_id?: string; message: string; trial_ended_at?: string}>(
+  return requestJson<{ready: boolean; run_id?: string; message: string; trial_ended_at?: string;
+    manual_items?: WorkspaceReviewState[]; changed_items?: WorkspaceComparisonRow[];
+    citation_downgrades?: WorkspaceComparisonRow[]; before_version_number?: number | null; limits?: string[]}>(
     `/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/workspace-review-readiness`);
 }
 

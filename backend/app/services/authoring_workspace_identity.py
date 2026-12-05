@@ -10,7 +10,7 @@ def version_root(conn, version, *, lock=False, allow_legacy_read=False):
     root_id = source.get('workspace_root_id')
     if not root_id:
         return None
-    root = fetch_one(conn, '''SELECT root.form_draft_id,root.owner_user_id,root.state,root.assist_json
+    root = fetch_one(conn, '''SELECT root.form_draft_id,root.owner_user_id,root.state,root.assist_json,root.form_json
         FROM authoring_form_drafts root JOIN authoring_form_drafts source
           ON source.assist_json->'workspace_source'->>'root_id'=root.form_draft_id::text
          AND source.owner_user_id=root.owner_user_id
@@ -69,7 +69,20 @@ def allowed_review(conn, version, run_id=None, *, lock=False):
     allowed = (run and run['user_id'] == root['owner_user_id'] and run['skill_id'] == version['skill_id']
         and run['skill_version_id'] == version['skill_version_id'] and run['run_purpose'] == 'studio_eval'
         and not run['parent_run_id'] and not run['external_run_id'])
-    return bool(allowed), run_id
+    if not allowed:
+        return False, run_id
+    effective, _ = _review_state(conn, root)
+    return bool(effective and effective.get('status') != 'needs_update'), run_id
+
+
+def _review_state(conn, root):
+    from app.services.authoring_workspace_service import _project_workspace
+    from app.services.workspace_workflow_material import read_once
+
+    actor = fetch_one(conn, 'SELECT role FROM users WHERE user_id=%s', (root['owner_user_id'],)) or {}
+    with read_once():
+        return _project_workspace(conn, root, user_id=root['owner_user_id'],
+                                  is_admin=actor.get('role') == 'admin', advance=False, review_only=True)
 
 
 def review_adapter(conn, version):
@@ -83,18 +96,29 @@ def review_adapter(conn, version):
 
 
 def review_readiness(conn, version):
-    adapter = review_adapter(conn, version)
-    if adapter is None:
+    root = version_root(conn, version)
+    if not root:
         return None
-    chosen, run_id = allowed_review(conn, version)
-    result = dict(run_id=run_id, ready=False, message='请作者选择本版本的一次试跑提交核对。')
-    if chosen:
-        result['ready'] = adapter.assess_review(conn, version['skill_id'], version['skill_version_id'], run_id)
-        result['message'] = ('已核对检查覆盖、结果出处和试跑材料。' if result['ready'] else
-                             '试跑凭证不完整或材料已变化，请作者核对后重试。')
-        row = fetch_one(conn, 'SELECT ended_at FROM general_runs WHERE run_id=%s', (run_id,))
-        result['trial_ended_at'] = (row or {}).get('ended_at')
-    return result
+    from app.services.authoring_review_compare import LIMITS
+    from app.services.authoring_review_loop import review_evidence
+
+    ws = root['workspace']
+    submitted = ws.get('review_target') or {}
+    if (root['state'] == 'archived' or submitted.get('version_id') != version['skill_version_id']
+            or (ws.get('current') or {}).get('version_id') != version['skill_version_id']):
+        return dict(run_id=None, ready=False, message='请作者选择本版本的一次完整试跑提交核对。')
+    target, loop = _review_state(conn, root)
+    run_id = submitted['run_id']
+    row = fetch_one(conn, 'SELECT ended_at FROM general_runs WHERE run_id=%s', (run_id,))
+    ready = bool(target and target.get('status') != 'needs_update')
+    return dict(run_id=run_id, ready=ready, trial_ended_at=(row or {}).get('ended_at'), limits=LIMITS,
+                message='已核对检查覆盖、结果出处和试跑材料。' if ready else
+                (target or {}).get('message', '交审待更新。请作者选择一次完整试跑重新提交。'),
+                manual_items=(loop or {}).get('manual_items', []),
+                changed_items=(loop or {}).get('changed_items', []),
+                citation_downgrades=[review_evidence(row) for row in (loop or {}).get('rows', [])
+                                     if row.get('citation_downgrade')],
+                before_version_number=(loop or {}).get('before_version_number'))
 
 
 def preview_attempt(conn, row, *, include_adapter=False):

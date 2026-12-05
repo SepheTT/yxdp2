@@ -41,11 +41,10 @@ class WorkspaceMark(WorkspaceRequest):
 
 class WorkspaceChoice(WorkspaceRequest):
     mark_id: UUID
-    choice: Literal['apply', 'skip', 'self'] | None = None
+    choice: Literal['skip', 'self'] | None = None
     before: str | None = Field(default=None, min_length=1, max_length=4000)
     step: int | None = Field(default=None, ge=1, le=4, strict=True)
     self_text: str | None = Field(default=None, max_length=8000)
-    answer: str | None = Field(default=None, max_length=2000)
     operation: Literal['replace', 'append', 'insert'] | None = None
     placement: Literal['inline', 'line'] | None = None
     base_version_id: UUID | None = None
@@ -58,10 +57,32 @@ class WorkspaceReferenceDelta(WorkspaceRequest):
     remove_file_ids: list[UUID] = Field(default_factory=list, max_length=100)
 
 
-class WorkspaceDiagnosis(WorkspaceRequest):
-    expected_workspace_revision: int = Field(ge=0, strict=True)
-    run_id: UUID
-    mark_ids: list[UUID] = Field(min_length=1, max_length=30)
+class WorkspaceSourceLocation(WorkspaceRequest):
+    page: int | None = Field(default=None, ge=1)
+    version_id: str | None = Field(default=None, min_length=1, max_length=100)
+    section: str | None = Field(default=None, min_length=1, max_length=200)
+
+
+class WorkspaceExpectation(WorkspaceRequest):
+    contains: list[str] = Field(default_factory=list, max_length=10)
+    excludes: list[str] = Field(default_factory=list, max_length=10)
+    allowed_sources: list[str] = Field(default_factory=list, max_length=10)
+    source_location: WorkspaceSourceLocation | None = None
+    match: list[str] = Field(default_factory=list, max_length=10)
+    coverage_reviewed: bool = False
+
+
+class WorkspaceMaterialNote(WorkspaceRequest):
+    action: Literal['change', 'missing', 'scope']
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class WorkspaceReviewChoice(WorkspaceRequest):
+    mark_id: UUID
+    route: Literal['requirements', 'execution', 'materials', 'saved']
+    item_key: str | None = Field(default=None, max_length=250)
+    expectation: WorkspaceExpectation = Field(default_factory=WorkspaceExpectation)
+    material_note: WorkspaceMaterialNote | None = None
 
 
 class WorkspaceBase(WorkspaceRequest):
@@ -85,6 +106,7 @@ class WorkspaceUpdate(WorkspaceRequest):
     materials: dict[Literal['primary', 'secondary'], WorkspaceMaterial | None] | None = None
     marks: list[WorkspaceMark] | None = Field(default=None, max_length=30)
     choices: list[WorkspaceChoice] | None = Field(default=None, max_length=30)
+    review_choice: WorkspaceReviewChoice | None = None
     feedback_run_id: UUID | None = None
     reference_delta: WorkspaceReferenceDelta | None = None
     review_run_id: UUID | None = None

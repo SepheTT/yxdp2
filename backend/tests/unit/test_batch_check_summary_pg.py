@@ -287,7 +287,6 @@ class BatchSummaryPG(unittest.TestCase):
                     download()
 
     def test_partial_record_revocation_removes_only_feedback_with_unavailable_context(self):
-        from psycopg.types.json import Jsonb
         from app.services import authoring_workspace_service as workspace, authoring_workspace_workflow as workflow
         from app.services.workspace_workflow_result import from_preview
 
@@ -305,37 +304,23 @@ class BatchSummaryPG(unittest.TestCase):
                     for index, (unit, text) in enumerate(zip(units, ('保留的合成标记', '撤权的合成标记'))))
             global_mark = dict(mark_id='whole', run_id=self.parent, unit_id=None,
                 unit_digest=workspace.result_digest(self.parent, units), text='整份合成引用')
-            refs = []
-            for key, marks in (('allowed', [a]), ('hidden', [b]), ('mixed', [a, b]), ('whole', [global_mark])):
-                source = f"general_authoring:trial_diagnosis:{binding['root_id']}:{key}"
-                conn.execute('''INSERT INTO llm_call_audit(audit_call_id,logical_call_id,source_kind,source_id,user_id,run_id,
-                    task_name,capability,provider_id,provider_name,api_base_fingerprint,model_id,model_alias,model_name,
-                    config_version,generation_params_json)
-                    VALUES(%s,%s,'sandbox',%s,%s,%s,'trial_diagnosis','chat','fixture','fixture','fixture',
-                           'fixture','fixture','fixture',1,%s)''',
-                    (str(uuid4()), key, source, self.owner, self.parent,
-                     Jsonb({'workspace_diagnosis_response': {'text': f'audit-{key}'}})))
-                refs.append(dict(source_id=source, mark_ids=[mark['mark_id'] for mark in marks],
-                                 base_version_id=self.wrapper_id,
-                                 **({'object_scoped': True} if key != 'allowed' else {})))
             ws = dict(root_id=binding['root_id'], adapter_key=workflow.KEY, workspace_revision=1,
                 current=None, active_attempt_key=None, shape=None, review_target=None, materials={},
                 attempts={'saved': dict(run_id=self.parent, version_id=self.wrapper_id, skill_id=self.sid,
-                                        sequence=1, purpose='initial')},
+                                        sequence=1, purpose='initial', material={})},
                 feedback={self.parent: dict(marks=[a, b, global_mark],
-                    changes=[dict(mark_id=b['mark_id'], after='撤权的合成建议')], diagnosis_audit_refs=refs)})
+                    changes=[dict(mark_id=b['mark_id'], choice='self', self_text='撤权的合成改法')])})
             row = {'form_json': {'assets': []}, 'assist_json': {'workspace': ws}}
             with patch.object(workspace, '_preview', side_effect=preview), \
                     patch.object(workspace, '_partial_revision_bases', return_value={}):
                 before, _ = workspace.project_workspace(conn, row, user_id=self.owner, is_admin=False, advance=False)
-                self.assertEqual(len(before['feedback'][self.parent]['diagnoses']), 4)
+                self.assertEqual(before['feedback'][self.parent]['marks'], [a, b, global_mark])
                 conn.execute('UPDATE encounters SET uploaded_by=%s WHERE encounter_id=%s',
                              (self.other, rows[1]['encounter_id']))
                 after, _ = workspace.project_workspace(conn, row, user_id=self.owner, is_admin=False, advance=False)
             shown = after['feedback'][self.parent]
             self.assertEqual(shown['marks'], [a])
             self.assertEqual(shown['changes'], [])
-            self.assertEqual([call['raw_response'] for call in shown['diagnoses']], [{'text': 'audit-allowed'}])
             self.assertEqual(len(after['views'][self.parent]['units']), 1)
 
     def test_export_uses_registered_validated_file_and_existing_download_gate(self):

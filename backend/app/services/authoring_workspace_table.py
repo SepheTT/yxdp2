@@ -114,7 +114,6 @@ check_entry = ledger.check_entry
 project_preview = ledger.project_preview
 assess_revision_base = ledger.assess_revision_base
 compare_results = ledger.compare_results
-diagnostic_summary = ledger.diagnostic_summary
 validate_trial_basis = ledger.validate_trial_basis
 
 

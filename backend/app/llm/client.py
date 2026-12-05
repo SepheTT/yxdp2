@@ -788,11 +788,10 @@ class LLMClient:
         response_json_schema = output_model.model_json_schema()
         structured_tool_name: str | None = None
         json_array_output = False
-        audit_workspace_response = False
         if task_name == "general_capability_authoring_v1":
             from app.schemas.authoring_assist import (
                 MaterialSuggestionOutput, OutputDefinitionDraft, ReferenceSuggestionOutput,
-                RequirementReviewOutput, TrialDiagnosisOutput, WorkspaceDiagnosisOutput,
+                RequirementReviewOutput,
             )
             from app.schemas.authoring_form import FormDescribeOutput, WorkspaceDescribeOutput
             from app.schemas.general_authoring import GeneralAuthoringModelDraft, TableChecksOrganizeOutput, CheckLabelsOutput
@@ -863,9 +862,8 @@ class LLMClient:
                     task_prompt = ('按 context.instruction 和 context.request 的身份、类别及原文逐条核对。'
                         '用 submit_target_scope_sample_v1 提交 items；每项用 identity_id、class_id、state、reason、basis。'
                         'basis 每条用 source_id 和 quote。出处不足时保留为 unknown。')
-            elif output_model in (RequirementReviewOutput, OutputDefinitionDraft, TrialDiagnosisOutput,
-                                   WorkspaceDiagnosisOutput, ReferenceSuggestionOutput):
-                # The creation assistant's review, result-shape proposal and trial diagnosis: each its
+            elif output_model in (RequirementReviewOutput, OutputDefinitionDraft, ReferenceSuggestionOutput):
+                # The creation assistant's review, result-shape and reference proposals: each its
                 # own small schema, tool and short task prompt.
                 definitions = response_json_schema.get("$defs") if isinstance(response_json_schema.get("$defs"), dict) else {}
                 response_json_schema = _expand_local_json_schema_refs(response_json_schema, definitions=definitions)
@@ -876,10 +874,6 @@ class LLMClient:
                 elif output_model is OutputDefinitionDraft:
                     structured_tool_name = "submit_output_definition_v1"
                     task_prompt = load_prompt("tasks", "authoring_output_definition_v1")
-                elif output_model in (TrialDiagnosisOutput, WorkspaceDiagnosisOutput):
-                    structured_tool_name = "submit_trial_diagnosis_v1"
-                    task_prompt = load_prompt("tasks", "authoring_trial_diagnosis_v1")
-                    audit_workspace_response = output_model is WorkspaceDiagnosisOutput
                 else:
                     structured_tool_name = "submit_reference_scope_v1"
                     task_prompt = load_prompt("tasks", "authoring_reference_scope_v1")
@@ -938,7 +932,6 @@ class LLMClient:
                 request_admission=request_admission,
                 max_attempts=max_attempts,
                 json_array_output=json_array_output,
-                **({"audit_workspace_response": True} if audit_workspace_response else {}),
                 **({"evaluation_capture_receipt": capture_receipt} if capture_receipt is not None else {}),
             )
             decoded = _decode_stringified_containers(raw, output_model)
@@ -1175,7 +1168,6 @@ class LLMClient:
         max_attempts: int | None = None,
         json_array_output: bool = False,
         evaluation_capture_receipt: dict[str, Any] | None = None,
-        audit_workspace_response: bool = False,
     ) -> tuple[dict[str, Any], List[dict[str, Any]], List[str]]:
         tools = [
             {
@@ -1368,8 +1360,6 @@ class LLMClient:
                     model_name=payload["model"],
                     generation_controls={**controls, "max_tokens": max_tokens, **qwen36_meta},
                     force_audit=force_audit,
-                    **({"workspace_response": {"choices": body.get("choices", [])}}
-                       if audit_workspace_response else {}),
                 )
                 last_error = None
                 break
@@ -1456,21 +1446,6 @@ class LLMClient:
             return parsed, [], _extract_reasoning_details(message)
         parsed: Dict[str, Any] = {}
         raw_tool_calls = message.get("tool_calls", []) or []
-        if audit_workspace_response:
-            # A provider can return several submissions in one response. Preserve
-            # their suggestions for independent mark resolution in the workspace.
-            submissions = [call["function"].get("arguments") for call in raw_tool_calls
-                           if call.get("function", {}).get("name") == structured_output_tool_name]
-            combined = []
-            for submission in submissions or [content]:
-                try:
-                    value = _loads_jsonish_object(submission) if isinstance(submission, str) else submission
-                    value = _decode_stringified_containers(value, output_model)
-                except (TypeError, ValueError):
-                    continue
-                if isinstance(value, dict) and isinstance(value.get("suggestions"), list):
-                    combined.append(value["suggestions"])
-            return {"suggestions": [item for group in combined for item in group]}, [], _extract_reasoning_details(message)
         arguments = None
         if structured_output_tool_name:
             structured_call = next(
@@ -1560,7 +1535,6 @@ class LLMClient:
         model_name: str,
         generation_controls: dict[str, Any],
         force_audit: bool = False,
-        workspace_response: dict[str, Any] | None = None,
     ) -> None:
         if resolved is None or (
             not force_audit
@@ -1570,7 +1544,7 @@ class LLMClient:
         source_kind = str(source.get("source_kind") or "unknown")
         try:
             with get_conn() as conn:
-                audit_id = record_llm_call_with_policy(
+                record_llm_call_with_policy(
                     conn,
                     source_kind=source_kind,
                     original_error=error,
@@ -1611,19 +1585,13 @@ class LLMClient:
                         "qwen36_thinking_source": generation_controls.get("qwen36_thinking_source"),
                         "qwen36_thinking_injected": generation_controls.get("qwen36_thinking_injected"),
                         "qwen36_thinking_transport": generation_controls.get("qwen36_thinking_transport"),
-                        **({"workspace_diagnosis_response": workspace_response}
-                           if workspace_response is not None else {}),
                     },
                     llm_seed_support="unknown" if generation_controls.get("seed") is not None else "not_requested",
                 )
-                if workspace_response is not None and not audit_id:
-                    raise AuditWriteFailed("workspace diagnosis audit write failed")
                 conn.commit()
         except AuditWriteFailed:
             raise
         except Exception as exc:  # noqa: BLE001
-            if workspace_response is not None:
-                raise AuditWriteFailed("workspace diagnosis audit write failed", original_error=error) from exc
             if source_kind in {"review_run", "qc_run"}:
                 raise AuditWriteFailed("clinical llm audit write failed", original_error=error) from exc
 

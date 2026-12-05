@@ -368,6 +368,7 @@ class ManagedWorkflowPG(unittest.TestCase):
         from app.services import general_task_service as tasks, skill_run_service as streaming
         from app.services.authoring_workspace_adapters import ADAPTERS
         from app.services.workspace_material_binding import trial_binding
+        from app.schemas.authoring_form import AuthoringFormInput
 
         declaration = {'adapter': 'synthetic_workflow'}
         adapter = SimpleNamespace(KEY=declaration['adapter'], REVIEW_ON_PUBLISH=True,
@@ -377,7 +378,8 @@ class ManagedWorkflowPG(unittest.TestCase):
             freeze_child_material=lambda *_, **__: {'input_files': [], 'supplementary_files': []},
             verify_child_material=lambda *_, **__: True,
             validate_preview_material_binding=lambda *_, **__: (True, {}),
-            assess_review=lambda *_: True, accept_runtime_result=lambda result, **_: result,
+            assess_review=lambda *_: True, assess_run=lambda preview: preview['status'] == 'success',
+            project_preview=lambda *_: [], accept_runtime_result=lambda result, **_: result,
             project_author_result=lambda *_: None,
             # Like every real adapter, the bound result is read back for readers (and the stream).
             read_material_result=lambda run, *_: dict(output=run.get('output'), output_object=None,
@@ -401,15 +403,16 @@ class ManagedWorkflowPG(unittest.TestCase):
             version_id = version['skill_version_id']
             run_id = str(uuid4())
             attempt = dict(run_id=run_id, skill_id=self.skill, version_id=version_id, source_draft_id=str(uuid4()),
-                           execution_scope='full', material={'material_id': 'synthetic'}, purpose='initial')
+                           execution_scope='full', material={'material_id': 'synthetic'}, purpose='initial', sequence=1)
             ws = dict(root_id=self.root, skill_id=self.skill, adapter_key=adapter.KEY,
-                      attempts={'selected': attempt}, active_attempt_key='selected',
+                      attempts={'selected': attempt}, materials={}, active_attempt_key='selected',
                       current=dict(version_id=version_id, run_id=run_id),
                       review_target=dict(version_id=version_id, run_id=run_id))
             binding = trial_binding(ws, attempt, attempt['material'], actor_id=self.user,
                                     attempt_key='selected', private={})
             actor = SimpleNamespace(user_id=self.user, role='member')
-            root = dict(owner_user_id=self.user, state='editing', workspace=ws, attempts=[attempt])
+            root = dict(owner_user_id=self.user, state='editing', workspace=ws, attempts=[attempt],
+                        assist_json={'workspace': ws}, form_json=AuthoringFormInput().model_dump(mode='json'))
             with patch.object(identity, 'version_root', return_value=root):
                 async def finish(options):
                     response = await skill_test.start_saved_version_preview(conn, self.skill, version_id,
