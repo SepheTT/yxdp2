@@ -4382,7 +4382,7 @@ export type WorkspaceComparisonRow = {
   choice: WorkspaceRecheckChoice["choice"] | null; evidence_digest: string;
   review_reasons: ("unfixed" | "execution" | "undecided" | "changed")[];
   result_changed: boolean; pairing_changed: boolean; source_changed: boolean; row_source_changed: boolean; row_sources_unbound: boolean;
-  paired_by_order?: boolean; no_complete_result?: boolean;
+  paired_by_order?: boolean; no_complete_result?: boolean; choice_reset?: "result" | "feedback";
   before: WorkspaceReviewColumn | null; runs: WorkspaceReviewColumn[]; other_runs: WorkspaceReviewColumn[];
 };
 export type WorkspaceReviewLoop = {

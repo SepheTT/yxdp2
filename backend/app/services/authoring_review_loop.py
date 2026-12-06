@@ -67,6 +67,7 @@ def save_recheck(ws, loop, choice):
         saved[row['key']] = dict(choice=decision, evidence_digest=row['evidence_digest'],
                                  material_digest=loop['_materials'][row['key']],
                                  before_run_id=(row['before'] or {}).get('run_id'),
+                                 feedback_digest=digest(row['feedback']),
                                  run_ids=[column['run_id'] for column in (*row['runs'], *row['other_runs'])])
 
 
@@ -163,6 +164,10 @@ def _comparison_rows(ws, baselines, primary, main, trials, groups, run, versions
         decision = saved.get('choice') if (saved.get('evidence_digest') == row['evidence_digest']
                                             and saved.get('material_digest') == current_material) else None
         row['choice'] = decision or ('undecided' if entries else None)
+        if saved and decision is None and saved.get('material_digest') == current_material:
+            # Say why an earlier choice no longer applies instead of clearing it silently.
+            row['choice_reset'] = ('feedback' if 'feedback_digest' in saved
+                                   and saved['feedback_digest'] != digest(entries) else 'result')
         reasons = []
         if entries:
             if decision == 'unfixed':

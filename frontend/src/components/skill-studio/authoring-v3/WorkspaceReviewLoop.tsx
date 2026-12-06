@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -79,6 +79,8 @@ function Facts({ facts, item }: { facts?: WorkspaceMarkFacts; item?: WorkspaceRe
 export function useReviewDraft<T>(id: string | undefined, original: T) {
   const [value, setValue] = useState(original);
   const key = id && `authoring-review:${id}`;
+  const current = useRef(key);
+  current.current = key;
   useEffect(() => {
     try {
       const stored = key && window.sessionStorage.getItem(key);
@@ -99,16 +101,30 @@ export function useReviewDraft<T>(id: string | undefined, original: T) {
       // Text stays open if browser storage is disabled.
     }
   }
-  return [value, update] as const;
+  // Clear a submitted draft by its own id; the page keeps whatever draft is open now.
+  function discard(submitted: string | undefined, cleared: T) {
+    const target = submitted && `authoring-review:${submitted}`;
+    if (!target) return;
+    try { window.sessionStorage.removeItem(target); } catch { /* storage disabled */ }
+    if (current.current === target) setValue(cleared);
+  }
+  return [value, update, discard] as const;
 }
 
-export function ReviewChoice({ facts, saved, disabled, missing, draftId, onSelect, onItem }: {
+// Feedback written as "项目名：……" names its item; preselect it only when exactly one item has that name.
+export function itemFromFeedback(text: string | undefined, items: WorkspaceReviewItem[] = []) {
+  const name = text?.match(/^\s*([^：:\n]+?)\s*[：:]/)?.[1];
+  const matches = name ? items.filter(item => (item.item_name || item.label) === name) : [];
+  return matches.length === 1 ? matches[0].key ?? "" : "";
+}
+
+export function ReviewChoice({ facts, saved, disabled, missing, draftId, feedbackText, onSelect, onItem }: {
   facts?: WorkspaceMarkFacts; saved?: Omit<WorkspaceReviewChoice, "mark_id">; disabled: boolean;
-  missing: boolean; draftId?: string;
+  missing: boolean; draftId?: string; feedbackText?: string;
   onSelect: (choice: Omit<WorkspaceReviewChoice, "mark_id">, onSaved: () => void) => void;
   onItem?: (label?: string) => void;
 }) {
-  const [itemKey, setItemKey] = useReviewDraft(draftId, saved?.item_key ?? "");
+  const [itemKey, setItemKey] = useReviewDraft(draftId, saved ? saved.item_key ?? "" : itemFromFeedback(feedbackText, facts?.items));
   const [material, setMaterial] = useReviewDraft(draftId && `${draftId}:materials`, saved?.material_note);
   const item = facts?.items.find(candidate => candidate.key === itemKey) ??
     (!missing && facts?.items.length === 1 ? facts.items[0] : undefined);
@@ -160,6 +176,11 @@ const choiceLabels = {
 
 const reasonLabels = {
   execution: routeLabels.execution,
+} as const;
+
+const resetLabels = {
+  result: "复跑后这一项的结果变了，之前的选择已清空，请重新看一下。",
+  feedback: "这一项有新的反馈，之前的选择已清空，请重新看一下。",
 } as const;
 
 function trialLabel(trial: {version_number?: number | null; trial_number?: number | null}) {
@@ -239,6 +260,7 @@ function ComparisonItem({ row, onChoose, disabled }: {
       <p className="text-muted-foreground">{changeText(row)}</p>
     </header>
     {showExecutionReason && <p>{reasonLabels.execution}</p>}
+    {onChoose && row.choice_reset && <p role="note">{resetLabels[row.choice_reset]}</p>}
     {hasFeedback && !choosing && <p>作者选择 <span className="font-medium">{choiceLabels[choice]}</span></p>}
     {hasFeedback && <ul className="space-y-2">
       {row.feedback.map(entry => <li key={entry.mark_id}>

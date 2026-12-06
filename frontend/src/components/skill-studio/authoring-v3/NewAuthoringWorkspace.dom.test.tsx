@@ -393,7 +393,7 @@ mock("@/lib/api", {
 const { NewAuthoringWorkspace } = require("./NewAuthoringWorkspace");
 const { AuthoringCreatePage } = require("./AuthoringCreatePage") as typeof import("./AuthoringCreatePage");
 const { WritingWorkspaceComparison: WorkspaceComparison } = require("./WritingWorkspaceComparison");
-const { render, screen, fireEvent, cleanup, waitFor, within } = require("@testing-library/react");
+const { render, screen, fireEvent, cleanup, waitFor, within, act } = require("@testing-library/react");
 const button = (name: string) => screen.getByRole("button", { name });
 
 const firstColumn = (result: WorkspaceReviewItem | null): WorkspaceReviewColumn =>
@@ -715,6 +715,97 @@ test("刷新恢复已选核对位置，保存去向后清掉本标签页临时�
   assert.ok(screen.getByText("这次的资料原文暂时无法查看。"));
   fireEvent.click(button("暂时说不准，先保存"));
   assert.equal(window.sessionStorage.getItem("authoring-review:B1-reload"), null);
+});
+
+test("未提交的修改意见连同指出位置在刷新后恢复，记下后清掉暂存", async () => {
+  saved = base();
+  const current = { run_id: "run-reload", version_id: "v1" };
+  Object.assign(saved.workspace, { current, attempts: [{ ...current, request_key: "first", status: "success" }],
+    views: { "run-reload": { result_digest: "digest", units: [{ unit_id: "u", unit_digest: "d", text: "当前结论" }] } } });
+  const first = render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.change(await screen.findByLabelText(/指出位置/), { target: { value: "u" } });
+  fireEvent.change(screen.getByLabelText("修改意见"), { target: { value: "还没提交的意见" } });
+  first.unmount();
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await waitFor(() => assert.equal((screen.getByLabelText("修改意见") as HTMLTextAreaElement).value, "还没提交的意见"));
+  assert.equal((screen.getByLabelText(/指出位置/) as HTMLSelectElement).value, "u");
+  fireEvent.click(button("记下这处"));
+  await waitFor(() => assert.equal(requests.find(item => item.marks)?.marks?.[0]?.unit_id, "u"));
+  await waitFor(() => assert.equal(window.sessionStorage.getItem("authoring-review:run-reload:mark"), null));
+  assert.equal(window.sessionStorage.getItem("authoring-review:run-reload:unit"), null);
+});
+
+test("反馈以“项目名：”开头时预选同名的唯一一项，同名多项或已保存时不猜", () => {
+  const { ReviewChoice, itemFromFeedback } = require("./WorkspaceReviewLoop");
+  const items = [{...reviewResult("结果", "出处"), key: "a", label: "1 · 用法用量", item_name: "用法用量"},
+    {...reviewResult("结果", "出处"), key: "b", label: "1 · 检验项目", item_name: "检验项目"}];
+  assert.equal(itemFromFeedback("用法用量：应照录原文", items), "a");
+  assert.equal(itemFromFeedback(" 检验项目: 漏了一项", items), "b");
+  assert.equal(itemFromFeedback("收费项目：不在本行", items), "");
+  assert.equal(itemFromFeedback("这一行用法用量写错了", items), "");
+  assert.equal(itemFromFeedback("用法用量：重复", [...items, {...items[0], key: "c"}]), "");
+  const open = (saved?: unknown) => render(<ReviewChoice missing={false} disabled={false} feedbackText="检验项目：漏了一项"
+    saved={saved} facts={{requirements: [], items}} onSelect={() => undefined} />);
+  const page = open();
+  assert.equal((screen.getByRole("combobox", {name: "这次核对哪一项"}) as HTMLSelectElement).value, "b");
+  page.unmount();
+  open({route: "saved"});
+  assert.equal((screen.getByRole("combobox", {name: "这次核对哪一项"}) as HTMLSelectElement).value, "");
+});
+
+test("复跑让作者的选择失效时，就地说明原因", () => {
+  const { ReviewSummary } = require("./WorkspaceReviewLoop");
+  render(<ReviewSummary onChoose={() => undefined} loop={reviewLoop({recheck_rows: [reviewRow({feedback: reviewFeedback,
+    choice: "undecided", choice_reset: "result", result_changed: true,
+    before: firstColumn(reviewResult("改前结果", "改前出处")), runs: [nextColumn(reviewResult("新结果", "新出处"))]})]})} />);
+  assert.ok(screen.getByText("复跑后这一项的结果变了，之前的选择已清空，请重新看一下。"));
+});
+
+test("暂存的位置已失效时保留意见、要求重选，不会挂到整份报告", async () => {
+  saved = base();
+  const current = { run_id: "run-stale", version_id: "v1" };
+  Object.assign(saved.workspace, { current, attempts: [{ ...current, request_key: "first", status: "success" }],
+    views: { "run-stale": { result_digest: "digest", units: [{ unit_id: "u", unit_digest: "d", text: "当前结论" }] } } });
+  window.sessionStorage.setItem("authoring-review:run-stale:unit", JSON.stringify("gone"));
+  window.sessionStorage.setItem("authoring-review:run-stale:mark", JSON.stringify("保留的意见"));
+  const before = requests.length;
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await screen.findByText("之前选的位置在这次结果里找不到了，意见已保留，请重新选一下位置。");
+  assert.equal((screen.getByLabelText("修改意见") as HTMLTextAreaElement).value, "保留的意见");
+  assert.equal((button("记下这处") as HTMLButtonElement).disabled, true);
+  assert.equal(requests.slice(before).some(item => item.marks), false);
+  fireEvent.change(screen.getByLabelText(/指出位置/), { target: { value: "u" } });
+  assert.equal((button("记下这处") as HTMLButtonElement).disabled, false);
+  fireEvent.change(screen.getByLabelText(/指出位置/), { target: { value: "" } });
+  fireEvent.click(button("记下这处"));
+  await waitFor(() => assert.equal(requests.slice(before).find(item => item.marks)?.marks?.[0]?.unit_id, null));
+});
+
+test("提交成功只清理提交时那份草稿，页面上已切换的草稿不受影响", () => {
+  const { useReviewDraft } = require("./WorkspaceReviewLoop");
+  window.sessionStorage.setItem("authoring-review:乙", JSON.stringify("乙的意见"));
+  let discard: (id: string, cleared: string) => void = () => undefined;
+  function Probe({ id }: { id: string }) {
+    const [value, , drop] = useReviewDraft(id, "");
+    discard = drop;
+    return <p>{`值:${value}`}</p>;
+  }
+  window.sessionStorage.setItem("authoring-review:甲", JSON.stringify("甲的意见"));
+  const page = render(<Probe id="甲" />);
+  page.rerender(<Probe id="乙" />);
+  act(() => discard("甲", ""));
+  assert.ok(screen.getByText("值:乙的意见"));
+  assert.equal(window.sessionStorage.getItem("authoring-review:甲"), null);
+  assert.equal(window.sessionStorage.getItem("authoring-review:乙"), JSON.stringify("乙的意见"));
+});
+
+test("选择失效的原因在还没有新试跑时也显示，长项目名也能预选", () => {
+  const { ReviewSummary, itemFromFeedback } = require("./WorkspaceReviewLoop");
+  render(<ReviewSummary onChoose={() => undefined} loop={reviewLoop({recheck_rows: [reviewRow({feedback: reviewFeedback,
+    choice: "undecided", choice_reset: "feedback", before: firstColumn(reviewResult("新版结果", "新版出处"))})]})} />);
+  assert.ok(screen.getByText("这一项有新的反馈，之前的选择已清空，请重新看一下。"));
+  const name = "合成长项目名".repeat(6);
+  assert.equal(itemFromFeedback(`${name}：照录`, [{...reviewResult("结果", "出处"), key: "long", item_name: name}]), "long");
 });
 
 const { CalculationConfiguration } = require("./checking-calculation-ui") as typeof import("./checking-calculation-ui");
@@ -1652,7 +1743,8 @@ test("从可读结果直接提交在原句后另起一行", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "填写自己的要求" }));
   fireEvent.change(await screen.findByLabelText("怎么改"), { target: { value: "append" } });
   fireEvent.change(screen.getByLabelText("从工作说明里选一句"), { target: { value: "original" } });
-  fireEvent.change(screen.getByLabelText("补在哪里"), { target: { value: "line" } });
+  // 补充默认另起一行，不并进原句末尾。
+  assert.equal((screen.getByLabelText("补在哪里") as HTMLSelectElement).value, "line");
   const draft = screen.getByLabelText("我想写") as HTMLTextAreaElement;
   assert.equal(draft.value, "补充要求");
   assert.equal(draft.placeholder, "例：贮藏照录资料原文。");
