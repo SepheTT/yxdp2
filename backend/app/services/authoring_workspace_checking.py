@@ -321,10 +321,14 @@ def _save_requirements(conn, row, draft, payload, *, user_id, is_admin, ws=None)
     if prior and bridge.effective_checkpoint_hash(prior) == bridge.effective_checkpoint_hash(checkpoint):
         checkpoint = prior
     else:
-        draft.pop('bridge', None)
+        current = draft.pop('bridge', None)
         draft.pop('rebind_notice', None)
         if source := draft.get('revision_source'):
-            _carry_bridge(conn, draft, source['bridge'], checkpoint, user_id=user_id, is_admin=is_admin)
+            # First re-bind starts from the trial; afterwards from this draft's latest confirmed choices.
+            if prior and (current or {}).get('workspace_confirmed') and (
+                    current.get('checkpoint_hash') == bridge.effective_checkpoint_hash(prior)):
+                source = dict(checkpoint=prior, bridge=current)
+            _carry_bridge(conn, draft, source, checkpoint, user_id=user_id, is_admin=is_admin)
     draft.update(checkpoint=checkpoint, answers=list(answers.values()))
     if ws and ws.get('report_blueprint'):
         from app.services.report_blueprint_workspace import remap_checks
@@ -590,9 +594,14 @@ def _open_revision(conn, row, ws, base, *, user_id, is_admin):
     raw = form.model_copy(update=dict(authoring_entry=AuthoringEntry(original_text=text, route='encounter'),
                                       basis_file_ids=file_ids)).model_dump()
     quotes = deepcopy((checkpoint.get('declarations') or {}).get('quotes', {}))
+    trial_bridge = source['generation_json'].get('runtime_bridge') or {}
     changes = None
-    if edits and set(file_ids) == set(form.basis_file_ids) and not calculation.requested(checkpoint):
-        changes = _locate_edits(form.authoring_entry.original_text, edits, answers, quotes)
+    operations = {c['mark_id']: (c.get('self_edit') or {}).get('operation') for c in feedback.get('changes', [])}
+    if (len(edits) == 1 and operations.get(edits[0][3]) == 'replace'
+            and set(file_ids) == set(form.basis_file_ids) and not calculation.requested(checkpoint)):
+        change = _locate_edit(form.authoring_entry.original_text, text, edits[0], answers, quotes,
+                              (trial_bridge.get('confirmation') or {}).get('columns') or [])
+        changes = change and [change]
     draft = dict(base=base, feedback_digest=digest(feedback), form=raw, answers=list(answers.values()),
         quotes={k: quote for k, quote in quotes.items() if quote in text},
         confirmed=[key for key in light.ORDER if key not in {c['key'] for c in changes}] if changes else [],
@@ -605,7 +614,7 @@ def _open_revision(conn, row, ws, base, *, user_id, is_admin):
         # Only the requirement holding the edited sentence needs a new look; the
         # confirmed trial choices are re-validated against the revised version on save.
         draft.update(revision_changes=changes,
-                     revision_source=dict(bridge=deepcopy(source['generation_json'].get('runtime_bridge') or {})))
+                     revision_source=dict(checkpoint=deepcopy(checkpoint), bridge=deepcopy(trial_bridge)))
     # Exact replay of an unchanged revision keeps its in-progress confirmations.
     existing = ws.get('adapter_draft') or {}
     if existing.get('base') != base or existing.get('feedback_digest') != draft['feedback_digest']:
@@ -624,43 +633,65 @@ def _text_fields(value):
             yield from _text_fields(item)
 
 
-def _locate_edits(original, edits, answers, quotes):
-    """Map each replaced sentence to the one requirement field that literally holds it.
+# Requirements read by the trial choices (scope suggestion C1/C2/C5/C6, background
+# C4, result words C10). An edit to them always goes back to the full form.
+MATERIAL_DEPENDENCIES = ('C1', 'C2', 'C4', 'C5', 'C6', 'C10')
 
-    Deterministic only: the old text must occur exactly once across all
-    requirement fields and must not touch another requirement's quote. Anything
-    else returns None and the author re-checks the whole form. Mutates answers
+
+def _locate_edit(original, text, edit, answers, quotes, columns):
+    """Prove that one replaced sentence lies inside one requirement's own quote.
+
+    Deterministic only. The requirement must not feed the trial choices, its
+    quote must occur once and contain the edited span at the same position, the
+    old text must occur once across all requirement fields and in no course-note
+    column purpose, and the revised quote must read back at that position.
+    Returns None otherwise (the author re-checks the full form); mutates answers
     and quotes only on success.
     """
-    located, fields, revised = [], deepcopy(answers), deepcopy(quotes)
-    for start, end, after, _ in edits:
-        before = utf16_slice(original, start, end)
-        if not before.strip():
-            return None
-        found = [(key, box, name) for key in light.ORDER for box, name in _text_fields(fields[key]) if before in box[name]]
-        if len(found) != 1 or found[0][1][found[0][2]].count(before) != 1:
-            return None
-        key, box, name = found[0]
-        for owner, quote in quotes.items():
-            index = original.find(quote) if quote else -1
-            while index >= 0:
-                q0 = utf16_length(original[:index])
-                q1 = q0 + utf16_length(quote)
-                if q0 < end and start < q1 and (owner != key or not q0 <= start <= end <= q1):
-                    return None
-                index = original.find(quote, index + 1)
-        if key in revised:
-            if revised[key].count(before) != 1:
+    start, end, after, _ = edit
+    before = utf16_slice(original, start, end)
+    fields = deepcopy(answers)
+    found = [(key, box, name) for key in light.ORDER for box, name in _text_fields(fields[key]) if before in box[name]]
+    if not before.strip() or len(found) != 1 or found[0][1][found[0][2]].count(before) != 1:
+        return None
+    key, box, name = found[0]
+    quote = quotes.get(key) or ''
+    if (key in MATERIAL_DEPENDENCIES or original.count(quote) != 1 or quote.count(before) != 1
+            or any(before in column.get('purpose', '') for column in columns)):
+        return None
+    q0 = utf16_length(original[:original.index(quote)])
+    if start - q0 != utf16_length(quote[:quote.index(before)]):
+        return None
+    for owner, other in quotes.items():
+        index = original.find(other) if other and owner != key else -1
+        while index >= 0:
+            o0 = utf16_length(original[:index])
+            if o0 < end and start < o0 + utf16_length(other):
                 return None
-            revised[key] = revised[key].replace(before, after)
-        box[name] = box[name].replace(before, after)
-        located.append(dict(key=key, before=before, after=after))
+            index = original.find(other, index + 1)
+    revised = quote.replace(before, after)
+    if utf16_slice(text, q0, q0 + utf16_length(revised)) != revised:
+        return None
+    box[name] = box[name].replace(before, after)
     answers.update(fields)
-    quotes.update(revised)
-    return located
+    quotes[key] = revised
+    return dict(key=key, before=before, after=after)
 
 
-def _carry_bridge(conn, draft, state, checkpoint, *, user_id, is_admin):
+def _material_inputs_changed(old, new, columns):
+    before, after = bridge.core_answers(old), bridge.core_answers(new)
+    if any(before[key] != after[key] for key in MATERIAL_DEPENDENCIES):
+        return True
+    standards = {s['aspect_id']: s for s in after['C3']['standards']}
+    for standard in before['C3']['standards']:
+        texts = [standard.get(k) for k in ('method', 'note')
+                 if standard.get(k) and standard.get(k) != (standards.get(standard['aspect_id']) or {}).get(k)]
+        if any(t in column.get('purpose', '') for t in texts for column in columns):
+            return True
+    return False
+
+
+def _carry_bridge(conn, draft, source, checkpoint, *, user_id, is_admin):
     """Re-bind the trial choices confirmed for the previous version to the revised one.
 
     Every dependency is re-validated (scope quote and fields, background sources,
@@ -669,6 +700,7 @@ def _carry_bridge(conn, draft, state, checkpoint, *, user_id, is_admin):
     author re-checks the sample and confirms again.
     """
     from app.services import authoring_target_scope as target_scope
+    state = source['bridge']
     if not state.get('workspace_confirmed') or calculation.requested(checkpoint):
         return
     state = deepcopy(state)
@@ -679,6 +711,8 @@ def _carry_bridge(conn, draft, state, checkpoint, *, user_id, is_admin):
     c = state['confirmation']
     c['checkpoint_id'] = checkpoint['checkpoint_id']
     try:
+        if _material_inputs_changed(source['checkpoint'], checkpoint, c.get('columns') or []):
+            bridge.fail('bridge_material_inputs_changed', '检查范围、参考记录、结果用词或病程栏目依据已修改，请重新核对试跑材料。')
         caps = bridge.load_capabilities(conn, user_id=user_id, is_admin=is_admin)
         if saved := state.get('target_suggestion'):
             output = {k: deepcopy(saved[k]) for k in target_scope.TargetScopeOutput.model_fields if k in saved}
