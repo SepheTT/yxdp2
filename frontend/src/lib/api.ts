@@ -4317,7 +4317,8 @@ export type AuthoringWorkspace = {
   report_sources?: ReportSourceChoice[];
   report_requires_revision?: boolean;
   materials: Partial<Record<"primary" | "secondary", WorkspaceMaterial | null>>;
-  current: WorkspaceTarget | null; review_target: (WorkspaceTarget & {status?: "needs_update"; message?: string}) | null; review_eligible: boolean; review_blocked_reason?: string | null;
+  current: WorkspaceTarget | null; review_target: (WorkspaceTarget & {status?: "needs_update"; message?: string;
+    review_items?: WorkspaceComparisonRow[]}) | null; review_eligible: boolean; review_blocked_reason?: string | null;
   current_published?: boolean; current_previously_published?: boolean;
   writes_enabled?: boolean;
   attempts: WorkspaceAttempt[];
@@ -4376,7 +4377,8 @@ export type WorkspaceReviewColumn = {
 export type WorkspaceComparisonRow = {
   key: string; label: string;
   feedback: {mark_id: string; text: string; route?: WorkspaceReviewChoice["route"]; run_id: string;
-    version_number?: number | null; trial_number?: number | null; unit_id?: string | null}[];
+    version_number?: number | null; trial_number?: number | null; unit_id?: string | null;
+    material_note?: WorkspaceReviewChoice["material_note"]; result?: WorkspaceReviewItem}[];
   choice: WorkspaceRecheckChoice["choice"] | null; evidence_digest: string;
   review_reasons: ("unfixed" | "execution" | "undecided" | "changed")[];
   result_changed: boolean; pairing_changed: boolean; source_changed: boolean; row_source_changed: boolean; row_sources_unbound: boolean;
@@ -5919,17 +5921,19 @@ export async function publishSkillVersion(
   skillId: string,
   versionId: string,
   releaseNote?: string,
-  workspaceReviewRunId?: string
+  workspaceReviewRunId?: string,
+  workspaceReviewDigest?: string
 ): Promise<{ skill_id: string; version_id: string; status: string; warnings?: string[] } & RecordBatchDraftResult> {
   return requestJson<{ skill_id: string; version_id: string; status: string; warnings?: string[] } & RecordBatchDraftResult>(`/skills/${skillId}/publish`, {
     method: "POST",
-    body: JSON.stringify({ version_id: versionId, release_note: releaseNote, workspace_review_run_id: workspaceReviewRunId })
+    body: JSON.stringify({ version_id: versionId, release_note: releaseNote, workspace_review_run_id: workspaceReviewRunId,
+      workspace_review_digest: workspaceReviewDigest })
   });
 }
 
 export function getWorkspaceReviewReadiness(skillId: string, versionId: string) {
   return requestJson<{ready: boolean; run_id?: string; message: string; trial_ended_at?: string;
-    review_items?: WorkspaceComparisonRow[]; legacy_notice?: string; limits?: string[]}>(
+    review_digest?: string; review_items?: WorkspaceComparisonRow[]; legacy_notice?: string; limits?: string[]}>(
     `/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/workspace-review-readiness`);
 }
 
@@ -12320,14 +12324,15 @@ export type EncounterTrialReadiness = {
   run_id: string | null; trial_valid: boolean; reason: string | null; message_zh: string | null;
   publish_reason: string | null; publish_message_zh: string | null;
   can_approve: boolean; approved: boolean; workspace_review_current?: boolean;
+  review_digest?: string; review_items?: WorkspaceComparisonRow[];
   approval?: { run_id?: string; note?: string | null } | null;
 };
 export function getEncounterTrialReadiness(skillId: string, versionId: string, runId?: string | null): Promise<EncounterTrialReadiness> {
   return requestJson(`/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/encounter-trial-readiness${runId ? `?run_id=${encodeURIComponent(runId)}` : ''}`);
 }
-export function approveEncounterTrial(skillId: string, versionId: string, runId: string, note?: string): Promise<unknown> {
+export function approveEncounterTrial(skillId: string, versionId: string, runId: string, note?: string, reviewDigest?: string): Promise<unknown> {
   return requestJson(`/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/encounter-trial-approval`, {
-    method: 'POST', body: JSON.stringify({ run_id: runId, note: note || null }),
+    method: 'POST', body: JSON.stringify({ run_id: runId, note: note || null, review_digest: reviewDigest }),
   });
 }
 export type PendingEncounterTrial = {

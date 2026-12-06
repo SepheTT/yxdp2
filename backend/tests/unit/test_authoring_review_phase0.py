@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from app.services import authoring_review_facts as facts
+from app.services import authoring_workspace_checking as checking
 from app.services import authoring_review_loop as loop
 from app.services import authoring_workspace_document as document
 from app.services.authoring_workspace_core import result_digest
@@ -62,6 +63,7 @@ class Replay:
         self.conn = Mock()
         self.conn.execute.side_effect = self.fetch_run
         self.previews = {}
+        self.published = False
         self.state = dict(root_id='root', skill_id='skill', adapter_key=adapter.KEY, workspace_revision=0,
                           materials={}, active_attempt_key=None, shape=None, attempts={}, feedback=feedback or {},
                           current=None, review_target=None)
@@ -127,7 +129,8 @@ class Replay:
         context.enter_context(patch.object(workspace, '_review_eligible', side_effect=lambda _conn, ws, adapter,
             attempt, preview: attempt['version_id'] == ws['current']['version_id'] and loop.complete(adapter, preview)))
         context.enter_context(patch.object(workspace, 'get_settings', return_value=Mock(feature_authoring_workspace_writes=True)))
-        context.enter_context(patch.object(workspace, 'fetch_one', return_value=None))
+        context.enter_context(patch.object(workspace, 'fetch_one', side_effect=lambda _, sql, *__:
+            {'is_published': 1} if self.published and 'SELECT is_published' in sql else None))
         # The minimized archive lacks the version source form and original ACL rows.
         context.enter_context(patch.object(workspace, '_resolve_attempt_source', side_effect=KeyError('source form')))
         context.enter_context(patch('app.services.report_blueprint_workspace.project', return_value={}))
@@ -305,6 +308,109 @@ class ReviewPhase0(unittest.TestCase):
         sentence, = [claim for claim in after['result']['claims'] if claim['unit_id'] == after['matched_unit_id']]
         self.assertIn('包含出院用药及服用时点信息。', sentence['text'])
         self.assertEqual(citation_pairs(sentence['basis']), {(1, ORIGINALS[0])})
+
+    def test_two_writing_feedbacks_keep_their_own_paragraph_and_sentence_sources(self):
+        old, new, repeat = 'B-write-old1', 'B-write-new1', 'B-write-new2'
+        replay = Replay(writing, old, new, repeat)
+        expected = [(old, 'S3：出院用药信息', ORIGINALS[2]), (new, '包含出院用药及服用时点信息。', ORIGINALS[0])]
+        for tag, sentence, _ in expected:
+            unit, = [unit for unit in writing.project_preview(tag, replay.previews[tag]) if sentence in unit['text']]
+            replay.save_feedback(tag, saved_feedback(mark(tag, unit['unit_id'], '核对本段')))
+        rows = replay.read()['review_loop']['review_items']
+        card, = [row for row in self.assert_submitted(replay, new, rows) if row['key'] == 'part:material']
+        self.assertEqual([entry['run_id'] for entry in card['feedback']], [old, new])
+        for entry, (tag, sentence, original) in zip(card['feedback'], expected):
+            self.assertEqual(entry['result']['unit_id'], entry['unit_id'])
+            self.assert_sentence(entry, sentence, 1, original)
+
+    def test_fixed_workflow_ignores_citation_order_in_step_two(self):
+        tag = 'B-chain-seeded-new1'
+        before = fixed_workflow_preview(tag)
+        after = deepcopy(before)
+        new_refs = after['workspace_result']['report']['steps'][1]['paragraphs'][0]['source_refs']
+        self.assertGreater(len(new_refs), 1)
+        new_refs.reverse()
+        replay = Replay(workflow, tag, 'reordered', previews={tag: before, 'reordered': after})
+        unit_id = workflow.project_preview(tag, before)[-1]['unit_id']
+        replay.save_feedback(tag, saved_feedback(mark('step', unit_id, '核对第二步')))
+        row, = replay.read()['review_loop']['review_items']
+        self.assertFalse(row['result_changed'])
+        self.assertFalse(row['source_changed'])
+        self.assertNotEqual(row['before']['result']['value'], row['runs'][0]['result']['value'])
+        self.assertEqual([part['text'] for part in row['before']['result']['claims']],
+                         [part['text'] for part in row['runs'][0]['result']['claims']])
+
+    def assert_same_check_with_different_reasons(self, adapter):
+        first, second = '原文有合成标签。', '从原文可找到合成标签。'
+        report = dict(schema_version='check_items/v1', completion={'expected_pairs': 1},
+            display={'labels': {'manual_required': '未标记'}},
+            items=[dict(object_id='object', check_id='label', check_label='合成检查',
+                conclusion_code='manual_required', reason=first, basis=[dict(page=1, quote='合成标签丙')])])
+        before = dict(status='success', output_object=report, workspace_result=report,
+                      result_completion={'state': 'complete', 'coverage_known': True})
+        after = deepcopy(before)
+        after['workspace_result']['items'][0]['reason'] = second
+        replay = Replay(adapter, 'before', 'after', previews={'before': before, 'after': after})
+        replay.save_feedback('before', saved_feedback(mark('check', 'object:label', '核对结论')))
+        row, = replay.read()['review_loop']['review_items']
+        left, right = row['before']['result'], row['runs'][0]['result']
+        self.assertFalse(row['result_changed'])
+        self.assertFalse(row['source_changed'])
+        self.assertIn('未标记', left['value'])
+        self.assertIn('未标记', right['value'])
+        self.assertIn(first, left['value'])
+        self.assertIn(second, right['value'])
+        self.assertEqual(citation_pairs(right['basis']), {(1, '合成标签丙')})
+        after['workspace_result']['items'][0]['conclusion_code'] = 'issue'
+        changed, = replay.read()['review_loop']['review_items']
+        self.assertTrue(changed['result_changed'])
+        self.assertFalse(changed['source_changed'])
+
+    def test_record_checking_only_compares_conclusion_and_original(self):
+        self.assert_same_check_with_different_reasons(checking)
+
+    def test_table_checking_only_compares_conclusion_and_original(self):
+        self.assert_same_check_with_different_reasons(table)
+
+    def test_document_ignores_explanation_outside_cell_value_and_keeps_originals(self):
+        tag = 'B-doc-new1'
+        before = deepcopy(FROZEN[tag])
+        after = deepcopy(before)
+        for unit in after['output_object']['units']:
+            for source in unit.get('citations', []):
+                source['document_name'] = '新版查看说明'
+        replay = Replay(document, tag, 'relabelled', previews={tag: before, 'relabelled': after})
+        old_items = replay.read()['review_loop']['review_items']
+        self.assertEqual(old_items, [])
+        unit_id = document.project_preview(tag, replay.previews[tag])[0]['unit_id']
+        replay.save_feedback(tag, saved_feedback(mark('cell', unit_id, '核对结果')))
+        rows = replay.read()['review_loop']['review_items']
+        self.assertTrue(rows)
+        for row in rows:
+            self.assertFalse(row['result_changed'])
+            self.assertFalse(row['source_changed'])
+
+    def test_writing_ignores_reference_labels_with_same_sentence_and_original(self):
+        tag = 'B-write-new1'
+        before = deepcopy(FROZEN[tag])
+        after = deepcopy(before)
+        view = after['result_view']
+        renamed = {ref: f'copy-{ref}' for ref in view['refs']}
+        view['refs'] = {renamed[ref]: source for ref, source in view['refs'].items()}
+        for section in view['sections']:
+            for part in section.get('reader_parts', []):
+                ids = part.get('source_ids') or []
+                if ids:
+                    updated = [renamed[ref] for ref in ids]
+                    part['text'] = part['text'].replace(f"【出处：{'、'.join(ids)}】", f"【出处：{'、'.join(updated)}】")
+                    part['source_ids'] = updated
+        replay = Replay(writing, tag, 'renamed', previews={tag: before, 'renamed': after})
+        unit, = [unit for unit in writing.project_preview(tag, before) if '包含出院用药及服用时点信息。' in unit['text']]
+        replay.save_feedback(tag, saved_feedback(mark('paragraph', unit['unit_id'], '核对原文')))
+        row, = replay.read()['review_loop']['review_items']
+        self.assertFalse(row['result_changed'])
+        self.assertFalse(row['source_changed'])
+        self.assertNotEqual(row['before']['result']['value'], row['runs'][0]['result']['value'])
 
     def test_eight_frozen_document_cells_survive_row_binding_change_without_false_flags(self):
         previous, current = ('B-doc-new1', 'B-doc-new2')

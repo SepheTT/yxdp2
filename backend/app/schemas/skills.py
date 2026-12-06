@@ -115,6 +115,7 @@ class PublishSkillRequest(BaseModel):
     release_note: Optional[str] = None
     approval_token_id: Optional[str] = None
     workspace_review_run_id: UUID | None = None
+    workspace_review_digest: str | None = Field(default=None, max_length=64)
 
 
 class RollbackSkillRequest(BaseModel):

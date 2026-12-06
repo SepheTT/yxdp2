@@ -872,8 +872,11 @@ class FormCompilePGTests(unittest.TestCase):
             with self.assertRaisesRegex(forms.AuthoringFormError, 'workspace_review_target_changed'):
                 update(review_run_id=v2['run_id'])
             conn.rollback()
-            self.assertEqual(update(review_run_id=swapped['run_id'])['review_target'],
-                             dict(read()['current'], review_items=[]))
+            target = update(review_run_id=swapped['run_id'])['review_target']
+            self.assertEqual({key: target[key] for key in ('version_id', 'run_id')}, read()['current'])
+            # The earlier material's feedback still reaches the administrator after the swap.
+            row, = target['review_items']
+            self.assertEqual([(entry['run_id'], entry['text']) for entry in row['feedback']], [(first_id, '分列')])
 
     def test_failed_apply_can_be_reprepared_or_corrected_in_new_revision(self):
         draft = self.create()

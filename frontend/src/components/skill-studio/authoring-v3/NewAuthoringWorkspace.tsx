@@ -130,10 +130,15 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
   const reviewSent = !reviewNeedsUpdate && workspace?.review_target?.version_id === currentVersion && Boolean(currentVersion);
   const released = workspace?.current_published || workspace?.current_previously_published;
   const reviewLoop = workspace?.review_loop;
+  // A submitted or released list is the saved snapshot; before release the author can still change choices on the result step.
+  const reviewChecklist = (released || step === "check") && reviewLoop ? {
+    title: !released && reviewNeedsUpdate ? "重新提交的清单预览" : "交审清单",
+    items: released || reviewSent ? workspace?.review_target?.review_items ?? [] : reviewLoop.review_items,
+  } : undefined;
   const showReviewSummary = Boolean(reviewLoop && (step === "check" || step === "result" && shownRun
     && (reviewLoop.trial_ids || [reviewLoop.run_id]).includes(shownRun)));
   const staleReviewMessage = reviewNeedsUpdate && (reviewLoop?.incomplete_trials?.length
-    ? `交审待更新。${reviewLoop.next_step}` : workspace?.review_target?.message);
+    ? `交审待更新。${reviewLoop.next_step}` : workspace?.review_target?.message?.replace("请作者重新提交", "请你重新提交"));
   const reviewMessage = workspace?.current_published ? "这一版已发布。" : workspace?.current_previously_published
     ? "这一版曾发布，可在版本记录查看当前使用的版本。" : reviewSent ? "已交给管理员核对。"
       : staleReviewMessage || undefined;
@@ -637,6 +642,13 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
       onStartRevision={workspace.current ? () => void action(() => launchRevision(draft, workspace.current!)) : undefined} />;
   }
 
+  const submitCurrentReview = workspace?.review_eligible && reviewLoop?.can_review !== false && !released && currentRun &&
+    <Button variant="outline" disabled={reviewActionsDisabled || reviewSent && workspace.review_target?.run_id === currentRun}
+      onClick={() => void action(async () => {
+        await updateFeedback({ review_run_id: currentRun });
+        setStep("check");
+      })}>用当前结果交给管理员</Button>;
+
   return <>
     <Header breadcrumbs={[{ label: "创作中心", href: returnTo }, { label: "新建技能" }]} />
     <Main className="max-w-[1060px] space-y-5">
@@ -832,10 +844,10 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
         </div>}
       </Card>}
       {reviewLoop && showReviewSummary && <ReviewSummary loop={reviewLoop} message={reviewMessage}
-        checklistTitle={step === "check" ? reviewNeedsUpdate ? "重新提交的清单预览" : "交审清单" : undefined}
+        checklist={reviewChecklist} submit={submitCurrentReview || undefined}
         disabled={reviewActionsDisabled} repeatDisabled={repeatDisabled}
         onChoose={choice => void action(() => saveRecheckChoice(choice))}
-        onRepeat={currentRun && currentVersion ? () => void action(() => followUp("repeat", true)) : undefined} />}
+        onRepeat={!released && currentRun && currentVersion ? () => void action(() => followUp("repeat", true)) : undefined} />}
       {step === "check" && currentRun && currentVersion && <>
         <Card className="space-y-4 p-5">
           <h2 className="text-lg font-semibold">最后检查</h2>
@@ -864,8 +876,7 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
           {unhandled > 0 && <p className="text-sm text-warning-fg">当前版还有 {unhandled} 处标记未处理，可以返回改动清单。</p>}
           <div className="flex flex-wrap gap-2">
             <Button variant="ghost" disabled={busy || !canWrite} onClick={() => { setHistoryRun(currentRun); setStep("result"); }}>返回当前版试跑结果</Button>
-            {workspace?.review_eligible && workspace.review_loop?.can_review !== false && !released && <Button variant="outline" disabled={busy || !canWrite || reviewSent && workspace.review_target?.run_id === currentRun}
-              onClick={() => void action(() => updateFeedback({ review_run_id: currentRun }))}>用当前结果交给管理员</Button>}
+            {submitCurrentReview}
             {!released && workspace?.review_loop?.can_review !== false && followUps.filter(attempt => attempt.review_eligible).map(attempt => <Button key={attempt.run_id} variant="outline"
               disabled={busy || !canWrite || reviewSent && workspace?.review_target?.run_id === attempt.run_id}
               onClick={() => void action(() => updateFeedback({ review_run_id: attempt.run_id }))}>

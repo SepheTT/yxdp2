@@ -27,7 +27,7 @@ def original_sources(basis):
 def result_signature(item):
     if item is None:
         return None
-    value = writing_body(item) if item.get('writing') else item['value']
+    value = writing_body(item) if item.get('writing') else item.get('_comparison_text', item['value'])
     return value.strip(), original_sources(item.get('_row_basis', item['basis']))
 
 

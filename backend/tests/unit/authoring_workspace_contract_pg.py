@@ -620,11 +620,16 @@ class FrozenWorkspacePG:
         conn.commit()
 
     def publish_workflow(self, conn, saved):
+        from app.services.authoring_workspace_identity import review_readiness
+
         _, ws, _ = workspace._owned(conn, saved.root, self.user)
         workspace.update_workspace(conn, root_id=saved.root, user_id=self.user,
             expected_workspace_revision=ws['workspace_revision'], review_run_id=saved.run)
+        version = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (saved.version,)).fetchone()
+        reviewed = review_readiness(conn, version)
         skill_service.publish_version(conn, saved.skill, saved.version, '合成离线发布',
-                                     user_id=self.admin, is_admin=True, workspace_review_run_id=saved.run)
+                                     user_id=self.admin, is_admin=True, workspace_review_run_id=saved.run,
+                                     workspace_review_digest=reviewed['review_digest'])
         conn.commit()
 
     def launch_workflow(self, saved, *, inputs=None, options=None):

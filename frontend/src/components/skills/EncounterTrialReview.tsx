@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { previewRunResultDetail } from "@/components/skill-run/runResultDetail";
 import { RunResultRenderer } from '@/components/skill-run/RunResultRenderer';
+import { ReviewChecklist } from '@/components/skill-studio/authoring-v3/WorkspaceReviewLoop';
 import { generalRunKnowledgeSourceOwner } from '@/lib/knowledge-source-preview';
 import { approveEncounterTrial, getEncounterTrialReadiness, getPublishGateReadinessFromError, getSavedVersionPreview, publishSkillVersion,
   type EncounterTrialReadiness, type SavedVersionPreviewDetail } from '@/lib/api';
@@ -52,7 +53,7 @@ export function EncounterTrialReview({ id, skillId, versionId, runId, revision, 
     if (!state?.trial_valid || !state.can_approve || !state.run_id || disabled || busy || summaryOnly || !exactApproval || (showResult && !result)) return;
     const source = identity; setBusy(true); setError('');
     try {
-      await approveEncounterTrial(skillId, versionId, state.run_id, note);
+      await approveEncounterTrial(skillId, versionId, state.run_id, note, state.review_digest);
       if (source === current.current) setRefresh(value => value + 1);
     } catch (reason) {
       if (source === current.current) setError(getPublishGateReadinessFromError(reason)?.message_zh || '核对批准未完成，请刷新状态后重试。');
@@ -60,11 +61,12 @@ export function EncounterTrialReview({ id, skillId, versionId, runId, revision, 
   }
   async function publish() {
     if (!workspacePublish || !exactApproval || !state?.workspace_review_current
-      || !state.approved || state.approval?.run_id !== runId || disabled || busy || isPublished || published) return;
+      || !state.approved || !state.review_digest || !state.run_id || state.run_id !== runId || state.approval?.run_id !== runId
+      || disabled || busy || isPublished || published) return;
     const source = identity;
     setBusy(true); setError('');
     try {
-      await publishSkillVersion(skillId, versionId);
+      await publishSkillVersion(skillId, versionId, undefined, state.run_id, state.review_digest);
       if (source === current.current) setPublished(true);
     } catch (reason) {
       if (source === current.current) setError(getPublishGateReadinessFromError(reason)?.message_zh || '发布未完成，请刷新核对状态后重试。');
@@ -85,6 +87,7 @@ export function EncounterTrialReview({ id, skillId, versionId, runId, revision, 
   return <section id={id} tabIndex={id ? -1 : undefined} aria-label="试跑核对" className="scroll-mt-20 space-y-3 rounded-md border p-3">
     <h3 className="font-medium">试跑核对</h3>
     {result && <RunResultRenderer markdownOutput sourceOwner={generalRunKnowledgeSourceOwner(result.run_id)} detail={previewRunResultDetail(result)} />}
+    {exactApproval && state?.review_items && <ReviewChecklist items={state.review_items} />}
     {error && <p role="alert">{error}</p>}
     {!state ? !error && <p role="status">正在读取核对状态…</p> : <>
       {(!state.trial_valid || exactApproval) && <p role="status">{!state.trial_valid ? state.message_zh || '这次试跑未通过核对。'
@@ -95,7 +98,7 @@ export function EncounterTrialReview({ id, skillId, versionId, runId, revision, 
         <label className="block text-sm">核对说明（选填）<Textarea aria-label="核对说明" maxLength={2000} value={note} disabled={busy || disabled} onChange={e => setNote(e.target.value)} /></label>
         <Button disabled={busy || disabled || (showResult && !result)} onClick={() => void approve()}>我已核对病历事实与出处，批准用于发布</Button>
       </>}
-      {workspacePublish && state.workspace_review_current && exactApproval && state.approved && state.approval?.run_id === runId && !disabled && (
+      {workspacePublish && state.workspace_review_current && exactApproval && state.approved && state.review_digest && state.approval?.run_id === runId && !disabled && (
         isPublished || published ? <p role="status">这一版已发布。</p>
           : <Button disabled={busy} onClick={() => void publish()}>发布这一版</Button>)}
     </>}

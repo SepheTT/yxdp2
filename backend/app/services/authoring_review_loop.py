@@ -76,7 +76,7 @@ def _origin(attempt, versions):
 
 
 def _feedback_groups(attempts, feedback, run, versions):
-    groups, states = {}, []
+    groups = {}
     for attempt in attempts:
         run_id = attempt['run_id']
         saved = feedback.get(run_id) or {}
@@ -106,25 +106,12 @@ def _feedback_groups(attempts, feedback, run, versions):
                     group['anchor']['unique'] = False
             entry = dict(mark_id=mark_id, text=mark['text'], route=route, unit_id=mark['unit_id'],
                          **_origin(attempt, versions))
+            if note := choice.get('material_note'):
+                entry['material_note'] = note
+            if item and item.get('writing'):
+                entry['result'] = facts.public_result(item)
             group['entries'].append(entry)
-            if route:
-                status, reason = {
-                    'requirements': ('awaiting_write', '已保存修改方向，写入要求后再试。'),
-                    'execution': ('manual', '作者确认要求已写清，这次没有做到。'),
-                    'materials': ('awaiting_material', '请核对或补充资料，再试一次。'),
-                    'saved': ('saved', '已保存，等你再看。'),
-                }[route]
-                if route == 'materials' and (note := choice.get('material_note')):
-                    prompt = {'change': '要换的资料', 'missing': '缺少的原件', 'scope': '还要看的部分'}.get(note.get('action'))
-                    if prompt:
-                        reason = f"{prompt}：{note['text']}。补齐后再试。"
-                if route == 'requirements' and any(change['mark_id'] == mark_id and change.get('choice') == 'self'
-                                                   for change in saved.get('changes', ())):
-                    status, reason = 'awaiting_trial', '已保存你写的要求，请核对写入后再试。'
-                states.append(dict(key=mark_id, label=(item or {}).get('label') or mark['text'], status=status,
-                                   reason=reason, source_version=versions[attempt['version_id']],
-                                   material_id=(attempt.get('material') or {}).get('material_id'), **_origin(attempt, versions)))
-    return groups, states
+    return groups
 
 
 def _alternatives(origin, main, trials, *, material):
@@ -138,21 +125,20 @@ def _alternatives(origin, main, trials, *, material):
     return later, extra
 
 
-def _comparison_rows(ws, base, primary, main, trials, groups, run, versions):
-    same_material = bool(base and primary.get('material') and base.get('material') == primary.get('material'))
-    material_key = digest(primary.get('material'))
-    baseline = base if same_material else primary
-    material_trials = [attempt for attempt in trials if attempt.get('material') == primary.get('material')]
-    # Compare all known item keys for the material, even keys seen only on an older repeat.
-    coordinates = {(material_key, key): None
-                   for attempt in (baseline, *material_trials) for key in run(attempt)}
+def _comparison_rows(ws, baselines, primary, main, trials, groups, run, versions, *, opening):
+    # Row keys stay put when the author switches the active material.
+    material_key = digest(opening.get('material'))
+    coordinates = {}
+    for attempt in (*baselines.values(), *trials):
+        current_material = digest(attempt.get('material'))
+        coordinates.update(((current_material, key), None) for key in run(attempt))
     coordinates.update(groups)
     chosen = ws.get('rechecks') or {}
     decisions = chosen.get('choices', {}) if chosen.get('version_id') == primary['version_id'] else {}
     changed_source_rows = set()
     rows, materials = [], {}
     for (current_material, scope), group in coordinates.items():
-        origin = group['origin'] if group else baseline
+        origin = group['origin'] if group else baselines[current_material]
         anchor = group['anchor'] if group else None
         later, extra = _alternatives(origin, main, trials, material=origin.get('material'))
         entries = group['entries'] if group else []
@@ -196,19 +182,24 @@ def _stored_evidence_readable(target, by_run, run, feedback):
     readable_marks = {(run_id, mark['mark_id']) for run_id, saved in feedback.items() if run_id in by_run
                       for mark in saved.get('marks', ()) if mark['mark_id'] not in saved.get('stale_mark_ids', ())}
     signatures = {}
-    for row in target.get('review_items') or ():
-        if any((entry['run_id'], entry['mark_id']) not in readable_marks for entry in row['feedback']):
+
+    def readable(column):
+        if not column or not column.get('result'):
+            return True
+        run_id = column['run_id']
+        if run_id not in by_run:
             return False
-        for column in (row.get('before'), *row['runs'], *row['other_runs']):
-            if not column or not column['result']:
-                continue
-            run_id = column['run_id']
-            if run_id not in by_run:
-                return False
-            if run_id not in signatures:
-                signatures[run_id] = {digest(facts.public_result(item)) for item in run(by_run[run_id]).values()}
-            if digest(column['result']) not in signatures[run_id]:
-                return False
+        if run_id not in signatures:
+            signatures[run_id] = {digest(facts.public_result(part)) for item in run(by_run[run_id]).values()
+                                  for part in (item, *item.get('paragraphs', ()))}
+        return digest(column['result']) in signatures[run_id]
+
+    for row in target.get('review_items') or ():
+        if any((entry['run_id'], entry['mark_id']) not in readable_marks or not readable(entry)
+               for entry in row['feedback']):
+            return False
+        if not all(readable(column) for column in (row.get('before'), *row['runs'], *row['other_runs'])):
+            return False
     return True
 
 
@@ -240,9 +231,11 @@ def project(conn, ws, adapter, previews, views, feedback, *, user_id, review_rea
         selected = active
     primary = next((trial for trial in reversed(current_trials)
                     if trial['purpose'] not in ('secondary', 'repeat')), active)
+    # The trial that created this version names the previous version's run, whichever material is now active.
+    opening = next((trial for trial in current_trials if trial['purpose'] in ('initial', 'revision')), primary)
     versions = {version_id: index for index, version_id in enumerate(dict.fromkeys(
         attempt['version_id'] for attempt in history if attempt.get('version_id')), 1)}
-    base = by_run.get((primary.get('base') or {}).get('run_id'))
+    base = by_run.get((opening.get('base') or {}).get('run_id'))
     material = primary.get('material')
     terminal = [attempt for attempt in current_trials if previews[attempt['run_id']]['status'] not in RUNNING]
     completed = {trial['run_id']: complete(adapter, previews[trial['run_id']]) for trial in terminal}
@@ -257,6 +250,7 @@ def project(conn, ws, adapter, previews, views, feedback, *, user_id, review_rea
     else:
         selected_repeat = repeats[-1] if repeats else None
     main = [trial for trial in (primary, selected_repeat) if trial and trial in observed]
+    # Switching material is how an author leaves an incomplete material behind.
     latest = {digest(trial.get('material')): trial for trial in terminal if trial.get('execution_scope') != 'partial'
               and (trial.get('material') == material or trial['sequence'] > primary['sequence'])}
     incomplete = []
@@ -270,12 +264,19 @@ def project(conn, ws, adapter, previews, views, feedback, *, user_id, review_rea
                 parts.extend(item['label'] for item in run(trial).values() if not item['delivered'])
             incomplete.append(dict(run_id=run_id, parts=list(dict.fromkeys(part for part in parts if part))))
 
-    origins = [trial for trial in attempts if trial['version_id'] == version or
-               (base and trial['version_id'] == base['version_id'] and trial.get('material') == base.get('material')
-                and trial['sequence'] < primary['sequence'])]
-    groups, states = _feedback_groups(origins, feedback, run, versions)
-    rows, materials = _comparison_rows(ws, base, primary, main, observed, groups, run, versions)
-    items = [row for row in rows if row['review_reasons']]
+    baselines = {}
+    for trial in observed:
+        baselines.setdefault(digest(trial.get('material')), trial)
+    previous = [trial for trial in attempts if base and trial['version_id'] == base['version_id']
+                and trial['sequence'] < opening['sequence'] and digest(trial.get('material')) in baselines]
+    for trial in previous:
+        if previews[trial['run_id']]['status'] == 'success':
+            baselines[digest(trial.get('material'))] = trial
+    if base and digest(base.get('material')) in baselines:
+        baselines[digest(base.get('material'))] = base
+    groups = _feedback_groups([*previous, *current_trials], feedback, run, versions)
+    rows, materials = _comparison_rows(ws, baselines, primary, main, observed, groups, run, versions, opening=opening)
+    items = [row for row in rows if row['feedback'] or row['review_reasons']]
     is_complete = not incomplete and any(completed[trial['run_id']] and trial.get('execution_scope') != 'partial'
                                          for trial in terminal)
     can_review = bool(review_ready and version == current.get('version_id') and is_complete)
@@ -288,7 +289,7 @@ def project(conn, ws, adapter, previews, views, feedback, *, user_id, review_rea
     elif can_review:
         next_step = f'这一版已完整试跑 {count} 次。可以同份再跑一次，或直接标记后交给管理员。'
     elif is_complete:
-        next_step = '这一版已试跑完成。凭证暂时无法核对，请重新试跑后再提交。'
+        next_step = '这次试跑的记录不完整，请再试跑一次后提交。'
     else:
         next_step = '请完整试跑这一版，再交给管理员核对。'
     limits = [TABLE_LIMIT] if adapter.KEY == 'table-checking' else []
@@ -305,7 +306,7 @@ def project(conn, ws, adapter, previews, views, feedback, *, user_id, review_rea
                                     for row in rows]])
     return dict(version_id=version, version_number=versions[version],
                 trial_ids=[trial['run_id'] for trial in current_trials], run_id=primary['run_id'],
-                run_count=count, complete=is_complete, states=states, can_review=can_review, next_step=next_step,
+                run_count=count, complete=is_complete, can_review=can_review, next_step=next_step,
                 incomplete_trials=incomplete, incomplete_trial_sequences=[trial['sequence'] for trial in terminal
                     if trial.get('execution_scope') != 'partial' and not completed[trial['run_id']]],
                 comparable=bool(base and material and base.get('material') == material),

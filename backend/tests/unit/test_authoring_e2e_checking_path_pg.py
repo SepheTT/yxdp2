@@ -287,8 +287,10 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
             material_note=dict(action='scope', text=' B1-核对合成材料第2页 ')))
         saved_note = path.reload()['feedback'][trial['run_id']]['review_choices'][mark_id]['material_note']
         self.assertEqual(saved_note, dict(action='scope', text='B1-核对合成材料第2页'))
-        self.assertEqual(ws['review_loop']['states'][0]['status'], 'awaiting_material')
-        self.assertIn('B1-核对合成材料第2页', ws['review_loop']['states'][0]['reason'])
+        feedback, = [entry for row in ws['review_loop']['review_items']
+                     for entry in row['feedback'] if entry['mark_id'] == mark_id]
+        self.assertEqual(feedback['material_note'], saved_note)
+        self.assertNotIn('states', ws['review_loop'])
         repeated = path.trial(Responder(self.packet_answers()), purpose='repeat', base=trial)
         ws = path.reload()
         repeat_id = repeated['run_id']

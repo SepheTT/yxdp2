@@ -225,6 +225,10 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
         return loop or {}
 
     if recheck_choice is not None:
+        release = fetch_one(conn, 'SELECT is_published,authoring_meta_json FROM skill_versions WHERE skill_version_id=%s',
+                            ((ws.get('current') or {}).get('version_id'),)) or {}
+        if release.get('is_published') or reference_scope.meta(release).get('published_reference_basis'):
+            raise forms.AuthoringFormError('workspace_review_target_changed', 409)
         review_loop.save_recheck(ws, pending_review(), recheck_choice)
     if review_ready:
         loop = pending_review(review_run_id)
@@ -465,7 +469,7 @@ def _project_workspace(conn, row, *, user_id, is_admin, advance=True, review_onl
     eligible = {item['run_id'] for item in attempts if item.get('review_eligible')}
     loop = review_loop.project(conn, ws, adapter, authorized_previews, views, feedback,
                                user_id=user_id, review_ready=bool(eligible), review_run_id=review_run_id)
-    target = review_loop.effective_target(ws['review_target'], loop, eligible, published=published)
+    target = review_loop.effective_target(ws['review_target'], loop, eligible, published=published or previously_published)
     if review_only:
         return target, loop
     if loop:

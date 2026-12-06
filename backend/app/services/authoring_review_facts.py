@@ -307,7 +307,7 @@ def items(adapter_key, preview, units, *, read_excerpt=None, check_snapshot=None
                 pairable = True
             result[key] = _item(key, f"{part['name']} · {part['label']}", unit['text'], basis,
                 unit_id=unit['unit_id'], status=part['status'], object_id=object_id, check_id=check_id,
-                item_name=part['label'], pairable=pairable)
+                item_name=part['label'], pairable=pairable, _comparison_text=part['conclusion'])
     elif adapter_key == 'document-file':
         labels = {field['key']: field['label'] for field in view.get('fields') or ()}
         document_rows = list(_document_rows(output.get('units') or []))
@@ -355,6 +355,7 @@ def items(adapter_key, preview, units, *, read_excerpt=None, check_snapshot=None
                     parts.append(claim)
         basis = list({ref: refs[ref] for unit in group for ref in unit['source_ids'] if ref in refs}.values())
         completion = writing.get(scope, {})
+        comparison_fields = {}
         if adapter_key == 'fixed-workflow':
             from app.services.workspace_workflow_result import _chain_entries, chain_unit_id
             step = next((step for step in workflow_steps if chain_unit_id(step['key']) == scope), {})
@@ -365,12 +366,16 @@ def items(adapter_key, preview, units, *, read_excerpt=None, check_snapshot=None
                 parts = [dict(text=text, unit_id=scope, basis=[source_fact(value_sources[ref], ref) for ref in ids
                                                if ref in value_sources]) for text, ids in _chain_entries(step)]
                 basis = list({source['key']: source for part in parts for source in part['basis']}.values())
+                entries = step.get('rows') if 'rows' in step else step.get('paragraphs')
+                comparison_fields['_comparison_text'] = '\n'.join(
+                    part['text'] if entry['state'] == 'verified' else '待人工核对。'
+                    for entry, part in zip(entries or (), parts))
         delivered = bool(group) and completion.get('completed') is not False and completion.get('status') not in (
             'missing', 'not_delivered', 'not_started', 'undelivered', 'failed')
         key = f'part:{scope}'
         result[key] = _item(key, section.get('title') or scope, '\n'.join(unit['text'] for unit in group),
             basis, delivered=delivered, unit_id=group[0]['unit_id'] if len(group) == 1 else None,
-            claims=parts, unit_ids=[unit['unit_id'] for unit in group])
+            claims=parts, unit_ids=[unit['unit_id'] for unit in group], **comparison_fields)
         if adapter_key == 'record-writing':
             result[key]['writing'] = True
             paragraphs = []

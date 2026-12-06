@@ -97,7 +97,7 @@ class ManagedWorkflowPG(unittest.TestCase):
 
     def publish(self, conn, version, run_id):
         return skill_service.publish_version(conn, self.skill, version['skill_version_id'], '离线验收',
-            user_id=self.user, is_admin=True, workspace_review_run_id=run_id)
+            user_id=self.user, is_admin=True, workspace_review_run_id=run_id, workspace_review_digest='f' * 64)
 
     def pointer(self, conn):
         row = conn.execute('SELECT skill_version_id FROM skill_versions WHERE skill_id=%s AND is_published=1',
@@ -451,8 +451,10 @@ class ManagedWorkflowPG(unittest.TestCase):
                 saved_root = workspace.forms._owned(conn, self.root, self.user)
                 root.update(saved_root, workspace=saved_root['assist_json']['workspace'])
                 with patch.object(identity, 'allowed_review', side_effect=REAL_ALLOWED_REVIEW):
+                    digest = identity.review_readiness(conn, version)['review_digest']
                     skill_service.publish_version(conn, self.skill, version_id, '离线验收',
-                        user_id=approver, is_admin=True, workspace_review_run_id=run_id)
+                        user_id=approver, is_admin=True, workspace_review_run_id=run_id,
+                        workspace_review_digest=digest)
             self.assertEqual(self.pointer(conn), version_id)
 
     def test_packet_transport_admits_frozen_output_and_stops_at_parent_total(self):

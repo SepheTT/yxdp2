@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -154,14 +154,12 @@ export function ReviewChoice({ facts, saved, disabled, missing, draftId, onSelec
 
 const choiceLabels = {
   fixed: "改好了",
-  unfixed: "没改好，交给管理员看",
+  unfixed: "没改好",
   undecided: "先不定",
 } as const;
 
 const reasonLabels = {
-  unfixed: choiceLabels.unfixed,
   execution: routeLabels.execution,
-  undecided: choiceLabels.undecided,
 } as const;
 
 function trialLabel(trial: {version_number?: number | null; trial_number?: number | null}) {
@@ -179,11 +177,11 @@ function changeText(row: WorkspaceComparisonRow) {
     missing && "这一项在新版里找不到对应",
   ].filter(Boolean);
   if (row.row_sources_unbound && !row.source_changed && !missing) {
-    const result = row.result_changed ? "格值变了" : "格值没变";
+    const result = row.result_changed ? "结果变了" : "结果没变";
     return row.row_source_changed ? `${result}；本次未逐项对应` : `${result}，本行出处没变；本次未逐项对应`;
   }
   if (differences.length) return differences.join(" · ");
-  return row.row_source_changed ? "格值没变" : "结果和出处都没变";
+  return row.row_source_changed ? "结果没变" : "结果和出处都没变";
 }
 
 function ComparisonColumn({ trial, title, includeRowSources, feedbackUnits = [] }: {
@@ -226,8 +224,8 @@ function ComparisonItem({ row, onChoose, disabled }: {
   const hasFeedback = row.feedback.length > 0;
   const choosing = Boolean(onChoose && row.runs.length > 0);
   const includeRowSources = row.source_changed && row.row_source_changed;
-  const reasons = row.review_reasons.filter(reason => reason !== "changed")
-    .filter(reason => reason === "execution" ? !row.feedback.some(entry => entry.route === "execution") : !choosing);
+  const choice = row.choice === "seen" || !row.choice ? "undecided" : row.choice;
+  const showExecutionReason = row.review_reasons.includes("execution") && !row.feedback.some(entry => entry.route === "execution");
   const save = (choice: WorkspaceRecheckChoice["choice"]) =>
     onChoose?.({key: row.key, evidence_digest: row.evidence_digest, choice});
   return <article className="space-y-3 rounded-md border p-3 text-sm" aria-label={row.label}>
@@ -235,13 +233,22 @@ function ComparisonItem({ row, onChoose, disabled }: {
       <h3 className="font-medium">{row.label}</h3>
       <p className="text-muted-foreground">{changeText(row)}</p>
     </header>
-    {reasons.length > 0 && <ul className="space-y-1">
-      {reasons.map(reason => <li key={reason}>{reasonLabels[reason]}</li>)}
-    </ul>}
-    {hasFeedback && <ul className="space-y-1 rounded-md border-l-2 pl-3">
+    {showExecutionReason && <p>{reasonLabels.execution}</p>}
+    {hasFeedback && !choosing && <p>作者选择 <span className="font-medium">{choiceLabels[choice]}</span></p>}
+    {hasFeedback && <ul className="space-y-2">
       {row.feedback.map(entry => <li key={entry.mark_id}>
-        <span className="text-muted-foreground">{trialLabel(entry)}的反馈{entry.route && ` · ${routeLabels[entry.route]}`}：</span>
-        <span className="whitespace-pre-wrap break-words">{entry.text}</span>
+        <p className="text-muted-foreground">{trialLabel(entry)}的反馈{entry.route && ` · ${routeLabels[entry.route]}`}</p>
+        <p className="whitespace-pre-wrap break-words">{entry.text}</p>
+        {entry.material_note && <p className="whitespace-pre-wrap break-words">
+          <span className="text-muted-foreground">{materialLabels[entry.material_note.action]} </span>{entry.material_note.text}
+        </p>}
+        {entry.result && (row.feedback.length > 1 || !row.before) && <details className="space-y-1">
+          <summary>反馈对应的原段与出处</summary>
+          {entry.result.claims?.length ? entry.result.claims.map((claim, index) => <div key={index}>
+            <p className="whitespace-pre-wrap break-words">{claim.text}</p>
+            <BasisList basis={claim.basis} />
+          </div>) : <><p className="whitespace-pre-wrap break-words">{entry.result.value}</p><BasisList basis={entry.result.basis} /></>}
+        </details>}
       </li>)}
     </ul>}
     <div className={row.runs.length > 1 ? "grid grid-cols-3 gap-3" : "grid grid-cols-2 gap-3"}>
@@ -257,10 +264,11 @@ function ComparisonItem({ row, onChoose, disabled }: {
     </details>}
     {choosing && (hasFeedback
       ? <div role="group" aria-label={`核对 ${row.label}`} className="flex flex-wrap gap-2">
-        {(Object.keys(choiceLabels) as (keyof typeof choiceLabels)[]).map(choice => {
-          const selected = (row.choice ?? "undecided") === choice;
-          return <Button key={choice} type="button" variant={selected ? "secondary" : "outline"} size="sm"
-            aria-pressed={selected} disabled={disabled || selected} onClick={() => save(choice)}>{choiceLabels[choice]}</Button>;
+        {(Object.keys(choiceLabels) as (keyof typeof choiceLabels)[]).map(option => {
+          const selected = choice === option;
+          return <Button key={option} type="button" variant={selected ? "default" : "outline"} size="sm"
+            aria-pressed={selected} disabled={disabled} onClick={() => { if (!selected) save(option); }}>
+            {option === "unfixed" ? "没改好，交给管理员看" : choiceLabels[option]}</Button>;
         })}
       </div>
       : <Button type="button" variant="outline" size="sm" disabled={disabled} aria-pressed={row.choice === "seen"}
@@ -271,8 +279,8 @@ function ComparisonItem({ row, onChoose, disabled }: {
 }
 
 export function ReviewChecklist({ items, title = "交审清单" }: { items: WorkspaceComparisonRow[]; title?: string }) {
-  const feedback = items.filter(row => row.review_reasons.some(reason => reason !== "changed"));
-  const other = items.filter(row => !feedback.includes(row));
+  const feedback = items.filter(row => row.feedback.length > 0);
+  const other = items.filter(row => row.feedback.length === 0);
   return <section className="space-y-3" aria-label={title}>
     <h3 className="font-medium">{title}</h3>
     {feedback.length > 0 && <section className="space-y-2" aria-label="作者要核对或先不定">
@@ -286,8 +294,9 @@ export function ReviewChecklist({ items, title = "交审清单" }: { items: Work
   </section>;
 }
 
-export function ReviewSummary({ loop, message, checklistTitle, onChoose, onRepeat, disabled, repeatDisabled }: {
-  loop: WorkspaceReviewLoop; message?: string; checklistTitle?: string; disabled?: boolean; repeatDisabled?: boolean;
+export function ReviewSummary({ loop, message, checklist, onChoose, onRepeat, submit, disabled, repeatDisabled }: {
+  loop: WorkspaceReviewLoop; message?: string; checklist?: {title: string; items: WorkspaceComparisonRow[]};
+  submit?: ReactNode; disabled?: boolean; repeatDisabled?: boolean;
   onChoose?: (value: WorkspaceRecheckChoice) => void; onRepeat?: () => void;
 }) {
   const targets = loop.recheck_rows.filter(row => row.feedback.length > 0);
@@ -297,10 +306,11 @@ export function ReviewSummary({ loop, message, checklistTitle, onChoose, onRepea
     <p role="status">{message || loop.next_step}</p>
     {loop.legacy_notice && <p className="text-sm text-muted-foreground">{loop.legacy_notice}</p>}
     {loop.limits.map(limit => <p key={limit} className="text-sm text-muted-foreground">{limit}</p>)}
-    {checklistTitle ? <ReviewChecklist items={loop.review_items} title={checklistTitle} /> : <>
+    {checklist ? <ReviewChecklist {...checklist} /> : <>
       {targets.length > 0 && <section className="space-y-2" aria-label="你反馈的项目">
         <h3 className="font-medium">你反馈的项目</h3>
         {targets.map(row => <ComparisonItem key={row.key} row={row} onChoose={onChoose} disabled={disabled} />)}
+        {submit}
       </section>}
       {other.length > 0 && <details className="space-y-2">
         <summary>其他变化（{other.length}）</summary>

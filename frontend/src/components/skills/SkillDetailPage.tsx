@@ -68,10 +68,10 @@ function WorkspaceApproval({skillId, versionId, reportHref, onPublished, showPub
     {ready.review_items && (!ready.legacy_notice || ready.review_items.length > 0) && <ReviewChecklist items={ready.review_items} />}
     {ready.limits?.map(limit => <p key={limit} className="text-sm text-muted-foreground">{limit}</p>)}
     {error && <p role="alert">{error}</p>}
-    {showPublish && ready.ready && ready.run_id && <Button disabled={busy} onClick={() => {
+    {showPublish && ready.ready && ready.run_id && ready.review_digest && <Button disabled={busy} onClick={() => {
       setBusy(true);
       setError("");
-      void publishSkillVersion(skillId, versionId, undefined, ready.run_id).then(result => {
+      void publishSkillVersion(skillId, versionId, undefined, ready.run_id, ready.review_digest).then(result => {
         if (result.warnings?.length) setError(result.warnings.join("。"));
         onPublished();
       }).catch(() => setError("提交的试跑已变化或发布未完成，请刷新后核对。")).finally(() => setBusy(false));

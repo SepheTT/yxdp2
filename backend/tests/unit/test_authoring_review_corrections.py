@@ -177,14 +177,14 @@ class AuthoringReviewCorrections(unittest.TestCase):
         fixed, = state['recheck_rows']
         self.assertEqual(fixed['choice'], 'fixed')
         self.assertEqual(fixed['feedback'], pending['feedback'])
-        self.assertEqual(state['review_items'], [])
+        self.assertEqual(state['review_items'], [fixed])
         replay.update(review_run_id='new')
         self.assertTrue(replay.admin()['ready'])
         replay.update(recheck_choice=recheck_choice(fixed, 'undecided'))
         self.assertEqual(replay.read()['review_loop']['review_items'], [pending])
         admin = replay.admin()
         self.assertFalse(admin['ready'])
-        self.assertEqual(admin['review_items'], [])
+        self.assertEqual(admin['review_items'], [fixed])
 
     def test_new_feedback_on_same_item_requires_review_after_its_own_trial(self):
         key = 'field:same-row:value'
@@ -193,7 +193,8 @@ class AuthoringReviewCorrections(unittest.TestCase):
         first, = replay.read()['review_loop']['review_items']
         replay.update(recheck_choice=recheck_choice(first, 'fixed'))
         replay.update(review_run_id='new')
-        self.assertEqual(replay.admin()['review_items'], [])
+        submitted, = replay.admin()['review_items']
+        self.assertEqual(submitted['choice'], 'fixed')
 
         new_unit, = replay.read()['views']['new']['units']
         state = replay.update(feedback_run_id='new', marks=[dict(
@@ -285,13 +286,68 @@ class AuthoringReviewCorrections(unittest.TestCase):
 
     def test_review_pairs_only_later_trials_on_the_same_material(self):
         replay = document_replay(document_preview('原值'), document_preview('原值'))
-        replay.add('repeat', version=2, purpose='repeat', base='new', preview=document_preview('同材料'),
-                   material={'material_id': 'other', 'material_revision': 'r1'})
+        replay.add('repeat', version=2, purpose='repeat', base='new', preview=document_preview('原值'))
         replay.add('secondary', version=2, purpose='secondary', base='new', preview=document_preview('其他材料'),
                    material={'material_id': 'other', 'material_revision': 'r1'})
         state = replay.read()['review_loop']
         self.assertTrue(state['can_review'])
         self.assertEqual(state['review_items'], [])
+
+    def test_secondary_material_repeat_invalidates_receipt_and_reaches_admin(self):
+        replay = document_replay(document_preview('A'), document_preview('A'))
+        material = {'material_id': 'second', 'material_revision': 'r1'}
+        replay.add('second-first', version=2, purpose='secondary', base='new', preview=document_preview('X'), material=material)
+        replay.update(review_run_id='new')
+        self.assertTrue(replay.admin()['ready'])
+        self.assertEqual(replay.admin()['review_items'], [])
+        replay.add('second-next', version=2, purpose='secondary', base='new', preview=document_preview('Y'), material=material)
+        self.assertFalse(replay.admin()['ready'])
+        row, = replay.read()['review_loop']['review_items']
+        self.assertEqual((row['before']['run_id'], row['runs'][0]['run_id']), ('second-first', 'second-next'))
+        self.assertTrue(row['result_changed'])
+        replay.update(review_run_id='new')
+        self.assertEqual(replay.admin()['review_items'], [row])
+
+    def test_switching_active_material_keeps_prior_material_execution_feedback(self):
+        replay = document_replay(document_preview('A'), document_preview('A'))
+        replay.save_feedback('old', saved_feedback(mark('one', 'same-row', '原材料要带上', item_key='field:same-row:value'),
+                                                   route='execution'))
+        original, = replay.read()['review_loop']['review_items']
+        replay.add('switch', version=2, purpose='material', base='new', preview=document_preview('X'),
+                   material={'material_id': 'second', 'material_revision': 'r1'})
+        replay.state['current'] = dict(run_id='switch', version_id='v2')
+        replay.update(review_run_id='switch')
+        self.assertEqual(replay.admin()['review_items'], [original])
+
+    def test_material_note_is_submitted_and_editing_it_invalidates_same_run_receipt(self):
+        replay = document_replay(document_preview('A'), document_preview('A'), feedback={
+            'old': saved_feedback(mark('one', 'same-row', '请补资料', item_key='field:same-row:value'))})
+        choice = dict(mark_id='one', route='materials', item_key='field:same-row:value')
+        for text in ('原文甲', '原文乙'):
+            note = dict(action='missing', text=text)
+            replay.update(feedback_run_id='old', review_choice=dict(choice, material_note=note))
+            live = replay.read()['review_loop']
+            self.assertNotIn('states', live)
+            row, = live['review_items']
+            self.assertEqual(row['feedback'][0]['material_note'], note)
+            if text == '原文乙':
+                self.assertFalse(replay.admin()['ready'])
+                self.assertEqual(replay.admin()['review_items'][0]['feedback'][0]['material_note']['text'], '原文甲')
+            replay.update(review_run_id='new')
+            self.assertEqual(replay.admin()['review_items'], [row])
+
+    def test_published_snapshot_matches_admin_and_rejects_recheck(self):
+        replay = document_replay(document_preview('A'), document_preview('B'))
+        original, = replay.read()['review_loop']['review_items']
+        replay.update(review_run_id='new')
+        replay.update(recheck_choice=recheck_choice(original, 'seen'))
+        replay.published = True
+        author = replay.read()
+        self.assertEqual(author['review_loop']['review_items'], [])
+        self.assertEqual(author['review_target']['review_items'], [original])
+        self.assertEqual(author['review_target']['review_items'], replay.admin()['review_items'])
+        with self.assertRaisesRegex(AuthoringFormError, 'workspace_review_target_changed'):
+            replay.update(recheck_choice=recheck_choice(original, 'undecided'))
 
     def test_feedback_on_second_repeat_uses_its_result_and_waits_for_a_later_same_material_trial(self):
         replay = document_replay(document_preview('初稿'), document_preview('初跑'))

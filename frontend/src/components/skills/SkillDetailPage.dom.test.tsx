@@ -107,7 +107,11 @@ mock("@/lib/api", { ...original,
     calls.push(["start-import-preview", skillId, versionId, payload]);
     return new Response("", { headers: { "X-Run-Id": "preview" } });
   },
-  publishSkillVersion: async (skillId: string, versionId: string) => {
+  publishSkillVersion: async (skillId: string, versionId: string, _note?: string, runId?: string, digest?: string) => {
+    if (runId) {
+      calls.push(["publish-workspace", skillId, versionId, runId, digest]);
+      throw new Error("fixture response");
+    }
     calls.push(["publish-import", skillId, versionId]);
     versions = versions.map(v => ({ ...v, is_published: v.skill_version_id === versionId }));
     return { status: "published" };
@@ -196,18 +200,18 @@ test("管理员读取原交审清单，保留作者原因、逐句依据及第�
     other_runs: [column("third", 2, 3, twice)]};
   const old = {value: "改前", basis: [], claims: [{text: "旧版原句。", basis: [{key: "old", quote: "原有整句依据。", page: 1}]}]};
   const next = {value: "改后", basis: [], claims: [{text: "新版原句。", basis: [{key: "new", quote: "只剩标题。", page: 1}]}]};
-  const manual = {key: "sentence", label: "资料范围", result_changed: true, source_changed: true, review_reasons: ["execution", "unfixed"],
+  const manual = {key: "sentence", label: "资料范围", result_changed: true, source_changed: true, choice: "unfixed", review_reasons: ["execution", "unfixed"],
     feedback: [{mark_id: "m", text: "原文要照录。", route: "execution", run_id: "old", version_number: 1, trial_number: 1}],
     before: column("old", 1, 1, old), runs: [column("preview", 2, 2, next)], other_runs: []};
   const reference = "补充的参考资料是否被逐章看到和引用，系统暂时还核对不了";
-  workspaceReadiness = {ready: true, run_id: "preview", message: "已提交试跑。", limits: [reference], review_items: [manual, different]};
+  workspaceReadiness = {ready: true, run_id: "preview", review_digest: "review-digest", message: "已提交试跑。", limits: [reference], review_items: [manual, different]};
   await mount();
   await tab("版本");
   assert.ok(screen.getByText(reference));
   assert.equal(screen.queryByText(/表格的试跑方式/), null);
   const list = within(screen.getByRole("region", {name: "交审清单"}));
   const authors = within(list.getByRole("region", {name: "作者要核对或先不定"}));
-  for (const text of ["没改好，交给管理员看", "原文要照录。", "旧版原句。", "原有整句依据。", "新版原句。", "只剩标题。"]) {
+  for (const text of ["没改好", "原文要照录。", "旧版原句。", "原有整句依据。", "新版原句。", "只剩标题。"]) {
     assert.ok(authors.getByText(text));
   }
   assert.ok(authors.getByText(/要求已写清，这次没做到/));
@@ -222,6 +226,9 @@ test("管理员读取原交审清单，保留作者原因、逐句依据及第�
   assert.ok(fees.getByText("按两次收费"));
   assert.ok(fees.getByText("每项计费两次。"));
   assert.equal(list.queryByRole("button"), null);
+  fireEvent.click(screen.getByRole("button", {name: "确认并发布本版"}));
+  await screen.findByText("提交的试跑已变化或发布未完成，请刷新后核对。");
+  assert.deepEqual(calls.find(call => call[0] === "publish-workspace"), ["publish-workspace", "s", "v2", "preview", "review-digest"]);
 });
 
 test("管理员打开旧凭证，能查看已提交试跑并看到重新提交提示", async () => {

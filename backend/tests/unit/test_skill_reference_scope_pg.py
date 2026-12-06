@@ -281,8 +281,13 @@ class ReferenceScopePGTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'workspace_review_target_changed'):
                 gate.approve_encounter_trial(conn, skill_id=v2['skill_id'], version_id=v2['version_id'],
                                             run_id=v2['run_id'], user_id=self.user)
+            with self.assertRaisesRegex(ValueError, 'workspace_review_target_changed'):
+                gate.approve_encounter_trial(conn, skill_id=v1['skill_id'], version_id=v1['version_id'],
+                                            run_id=v1['run_id'], user_id=self.user, review_digest='0' * 64)
+            ready = gate.encounter_trial_readiness(conn, skill_id=v1['skill_id'], version_id=v1['version_id'],
+                version=self.row(v1), role='admin', run_id=v1['run_id'])
             gate.approve_encounter_trial(conn, skill_id=v1['skill_id'], version_id=v1['version_id'],
-                                        run_id=v1['run_id'], user_id=self.user)
+                                        run_id=v1['run_id'], user_id=self.user, review_digest=ready['review_digest'])
             conn.commit()
             self.assertIsNone(gate.encounter_publish_readiness(conn, v1['skill_id'], v1['version_id'], self.row(v1)))
             subject = {'user_id': self.user, 'role': 'admin'}

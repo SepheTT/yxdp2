@@ -249,6 +249,7 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
         conn.rollback()
         snapshot = conn.execute('SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s',
                                 (saved.run,)).fetchone()['skill_version_snapshot_json']
+        review_digest = state['review_target']['review_digest']
         for invalid in ({'execution_scope': 'partial'}, {'reused': ['synthetic-neighbour']}):
             changed = json.loads(snapshot)
             changed['workflow_v2_proof'].update(invalid)
@@ -256,7 +257,8 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
                          (json.dumps(changed), saved.run))
             with self.assertRaisesRegex(ValueError, WORKFLOW_V2_PROOF_REQUIRED.split(' — ', 1)[0]):
                 skill_service.publish_version(conn, saved.skill, saved.version, '合成发布',
-                    user_id=self.admin, is_admin=True, workspace_review_run_id=saved.run)
+                    user_id=self.admin, is_admin=True, workspace_review_run_id=saved.run,
+                    workspace_review_digest=review_digest)
             conn.rollback()
             self.assertEqual(self.version_row(conn, saved), before)
         self.publish_workflow(conn, saved)

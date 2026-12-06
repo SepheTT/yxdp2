@@ -48,7 +48,7 @@ def editor(conn, version, *, user_id, explicit):
     return dict(editor_kind='form', editor_url='/skill-studio/create?' + urlencode(params), blocked_reason=None)
 
 
-def allowed_review(conn, version, run_id=None, *, lock=False):
+def allowed_review(conn, version, run_id=None, *, lock=False, review_digest=None):
     root = version_root(conn, version, lock=lock)
     if root is None:
         return True, run_id
@@ -72,7 +72,8 @@ def allowed_review(conn, version, run_id=None, *, lock=False):
     if not allowed:
         return False, run_id
     effective, _ = _review_state(conn, root)
-    return bool(effective and effective.get('status') != 'needs_update'), run_id
+    return bool(effective and effective.get('status') != 'needs_update' and (
+        not lock or review_digest and target.get('review_digest') == review_digest)), run_id
 
 
 def _review_state(conn, root):
@@ -123,6 +124,7 @@ def review_readiness(conn, version):
                or (LEGACY_RECEIPT if legacy else '交审待更新。请作者选择一次完整试跑重新提交。'))
     return dict(run_id=run_id, ready=ready, trial_ended_at=(row or {}).get('ended_at'),
                 limits=submitted.get('limits', []), message=message, review_items=(target or {}).get('review_items', []),
+                **({'review_digest': submitted['review_digest']} if ready else {}),
                 **({'legacy_notice': LEGACY_RECEIPT} if legacy else {}))
 
 
