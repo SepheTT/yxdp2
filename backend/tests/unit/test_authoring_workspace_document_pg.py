@@ -24,6 +24,7 @@ from app.schemas.authoring_form import AuthoringEntry, AuthoringFormInput
 from app.schemas.skills import RollbackSkillRequest
 from app.services import authoring_workspace_actions as actions
 from app.services import authoring_workspace_document as document
+from app.services import authoring_workspace_identity as identity
 from app.services import authoring_workspace_service as workspace
 from app.services import general_task_service as tasks
 from app.services import skill_run_router_service as router
@@ -397,8 +398,33 @@ class DocumentWorkspacePG(unittest.TestCase):
                 expected_workspace_revision=ready['workspace_revision'], review_run_id=trial_id)
             skill_id = conn.execute('SELECT skill_id FROM general_runs WHERE run_id=%s', (trial_id,)).fetchone()['skill_id']
             version_id = current['version_id']
+            version = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (version_id,)).fetchone()
+            old_page = identity.review_readiness(conn, version)
+            self.assertTrue(old_page['ready'])
+            self.assertEqual(old_page['review_items'], [])
+            updated = get_form(conn, form_draft_id=root, user_id=self.user, is_admin=True)['workspace']
+            marked = workspace.update_workspace(conn, root_id=root, user_id=self.user, is_admin=True,
+                expected_workspace_revision=updated['workspace_revision'], feedback_run_id=trial_id,
+                marks=[dict(mark_id=str(uuid4()), run_id=trial_id, unit_id=None,
+                    unit_digest=updated['views'][trial_id]['result_digest'], text='请核对合成结果')])
+            workspace.update_workspace(conn, root_id=root, user_id=self.user, is_admin=True,
+                expected_workspace_revision=marked['workspace']['workspace_revision'], review_run_id=trial_id)
+            new_page = identity.review_readiness(conn, version)
+            self.assertTrue(new_page['ready'])
+            self.assertEqual(old_page['run_id'], new_page['run_id'])
+            self.assertEqual(len(new_page['review_items']), 1)
+            self.assertNotEqual(old_page['review_digest'], new_page['review_digest'])
+            conn.commit()
+            with self.assertRaisesRegex(ValueError, 'workspace_review_target_changed'):
+                skill_service.publish_version(conn, skill_id, version_id, '隔离验收',
+                    user_id=self.user, is_admin=True, workspace_review_run_id=trial_id,
+                    workspace_review_digest=old_page['review_digest'])
+            conn.rollback()
+            self.assertFalse(conn.execute('SELECT is_published FROM skill_versions WHERE skill_version_id=%s',
+                (version_id,)).fetchone()['is_published'])
             skill_service.publish_version(conn, skill_id, version_id, '隔离验收', user_id=self.user, is_admin=True,
-                                          workspace_review_run_id=trial_id)
+                                          workspace_review_run_id=trial_id,
+                                          workspace_review_digest=new_page['review_digest'])
             conn.commit()
             self.assertEqual(runner.get_run_config_v2(conn, skill_id, user_id=self.user, is_admin=True)['material_policy']['required'], False)
             skill = conn.execute('SELECT * FROM skills WHERE skill_id=%s', (skill_id,)).fetchone()
@@ -669,8 +695,11 @@ class DocumentWorkspacePG(unittest.TestCase):
 
         def publish(run_id, skill_id, version_id):
             update(review_run_id=run_id)
+            version = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s', (version_id,)).fetchone()
+            reviewed = identity.review_readiness(conn, version)
             skill_service.publish_version(conn, skill_id, version_id, '隔离验收', user_id=self.user, is_admin=True,
-                                          workspace_review_run_id=run_id)
+                                          workspace_review_run_id=run_id,
+                                          workspace_review_digest=reviewed['review_digest'])
             conn.commit()
 
         with self.connection() as conn, patch.object(tasks, '_call_llm_with_tools', side_effect=self.receipts):

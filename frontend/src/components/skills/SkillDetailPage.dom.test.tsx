@@ -107,7 +107,11 @@ mock("@/lib/api", { ...original,
     calls.push(["start-import-preview", skillId, versionId, payload]);
     return new Response("", { headers: { "X-Run-Id": "preview" } });
   },
-  publishSkillVersion: async (skillId: string, versionId: string) => {
+  publishSkillVersion: async (skillId: string, versionId: string, _note?: string, runId?: string, digest?: string) => {
+    if (runId) {
+      calls.push(["publish-workspace", skillId, versionId, runId, digest]);
+      throw new Error("fixture response");
+    }
     calls.push(["publish-import", skillId, versionId]);
     versions = versions.map(v => ({ ...v, is_published: v.skill_version_id === versionId }));
     return { status: "published" };
@@ -182,44 +186,64 @@ function importedDraft() {
   editorOverride = { editor_kind: "none", editor_url: null, blocked_reason: "imported_read_only", trial_import_version_id: "v2" };
 }
 
-test("B1 较早复跑交审有效，管理员仍看到第三跑独有的收费变化与出处", async () => {
+test("管理员读取原交审清单，保留作者原因、逐句依据及第三跑变动", async () => {
   reset();
   params.set("version_id", "v2");
   versions[1] = { ...versions[1], snapshot_digest: null, published_version_number: null,
     authoring_meta: { form_source: { form_draft_id: "draft", workspace_root_id: "root" } } };
   const once = {value: "按一次收费", basis: [{key: "once", quote: "每项计费一次。"}]};
   const twice = {value: "按两次收费", basis: [{key: "twice", quote: "每项计费两次。"}]};
+  const column = (run_id: string, version_number: number, trial_number: number, result: unknown) =>
+    ({run_id, version_number, trial_number, result});
+  const different = {key: "fee", label: "收费频次", result_changed: true, source_changed: true, review_reasons: ["changed"],
+    feedback: [], before: column("old", 1, 1, once), runs: [column("current", 2, 1, once), column("preview", 2, 2, once)],
+    other_runs: [column("third", 2, 3, twice)]};
+  const old = {value: "改前", basis: [], claims: [{text: "旧版原句。", basis: [{key: "old", quote: "原有整句依据。", page: 1}]}]};
+  const next = {value: "改后", basis: [], claims: [{text: "新版原句。", basis: [{key: "new", quote: "只剩标题。", page: 1}]}]};
+  const manual = {key: "sentence", label: "资料范围", result_changed: true, source_changed: true, choice: "unfixed", review_reasons: ["execution", "unfixed"],
+    feedback: [{mark_id: "m", text: "原文要照录。", route: "execution", run_id: "old", version_number: 1, trial_number: 1}],
+    before: column("old", 1, 1, old), runs: [column("preview", 2, 2, next)], other_runs: []};
   const reference = "补充的参考资料是否被逐章看到和引用，系统暂时还核对不了";
-  workspaceReadiness = {ready: true, run_id: "preview", message: "已提交试跑。", before_version_number: 1,
-    limits: [reference], manual_items: [{key: "manual", label: "资料范围", reason: "请复核。", status: "manual"}],
-    changed_items: [{key: "fee", label: "收费频次", verdict: "changed", reason: "结果或出处有变化，请核对。",
-      before: once, runs: [once, once, twice]}]};
+  workspaceReadiness = {ready: true, run_id: "preview", review_digest: "review-digest", message: "已提交试跑。", limits: [reference], review_items: [manual, different]};
   await mount();
   await tab("版本");
-  assert.ok(screen.getByRole("heading", {name: "待人工核对"}));
   assert.ok(screen.getByText(reference));
-  assert.equal(screen.queryByRole("heading", {name: "待你核对"}), null);
   assert.equal(screen.queryByText(/表格的试跑方式/), null);
-  const list = within(screen.getByRole("region", {name: "作者待核对（有变化）"}));
-  assert.ok(list.getByText("收费频次 · 有变化待核"));
-  assert.equal(list.getAllByText("按一次收费").length, 3);
-  assert.equal(list.getAllByText("每项计费一次。").length, 3);
-  assert.ok(list.getByText("按两次收费"));
-  assert.ok(list.getByText("每项计费两次。"));
-  assert.equal(list.queryByText(/需人工/), null);
+  const list = within(screen.getByRole("region", {name: "交审清单"}));
+  const authors = within(list.getByRole("region", {name: "作者要核对或先不定"}));
+  for (const text of ["没改好", "原文要照录。", "旧版原句。", "原有整句依据。", "新版原句。", "只剩标题。"]) {
+    assert.ok(authors.getByText(text));
+  }
+  assert.ok(authors.getByText(/要求已写清，这次没做到/));
+  const other = list.getByText("其他变化（1）").closest("details")!;
+  assert.equal(other.open, false);
+  other.open = true;
+  const fees = within(other);
+  assert.equal(fees.getAllByText("按一次收费").length, 3);
+  assert.equal(fees.getAllByText("每项计费一次。").length, 3);
+  assert.ok(fees.getByText("其他有变化的复跑（1 次）"));
+  assert.ok(fees.getByText("第 2 版 · 第 3 次试跑"));
+  assert.ok(fees.getByText("按两次收费"));
+  assert.ok(fees.getByText("每项计费两次。"));
+  assert.equal(list.queryByRole("button"), null);
+  fireEvent.click(screen.getByRole("button", {name: "确认并发布本版"}));
+  await screen.findByText("提交的试跑已变化或发布未完成，请刷新后核对。");
+  assert.deepEqual(calls.find(call => call[0] === "publish-workspace"), ["publish-workspace", "s", "v2", "preview", "review-digest"]);
 });
 
-test("走查 管理员看到作者需要重新提交交审的提示", async () => {
+test("管理员打开旧凭证，能查看已提交试跑并看到重新提交提示", async () => {
   reset();
   params.set("version_id", "v2");
   versions[1] = { ...versions[1], snapshot_digest: null, published_version_number: null,
     authoring_meta: { form_source: { form_draft_id: "draft", workspace_root_id: "root" } } };
-  const authorMessage = "交审待更新。待你核对的项目有变化，请重新提交。";
-  workspaceReadiness = {ready: false, run_id: "preview", message: authorMessage};
+  const notice = "这次交审使用旧清单，请作者重新提交。";
+  workspaceReadiness = {ready: false, run_id: "preview", message: notice, legacy_notice: notice, review_items: []};
   await mount();
   await tab("版本");
-  assert.ok(screen.getByText("交审待更新。作者待核对的项目有变化，请作者重新提交。"));
-  assert.equal(screen.queryByText(authorMessage), null);
+  assert.ok(screen.getByText(notice));
+  assert.ok(screen.getByRole("link", {name: "查看提交的试跑"}));
+  assert.equal(screen.queryByRole("region", {name: "交审清单"}), null);
+  assert.equal(screen.queryByRole("button", {name: "确认并发布本版"}), null);
 });
 
 test("an imported draft shows the exact-version trial and explains the unmet publish gate", async () => {

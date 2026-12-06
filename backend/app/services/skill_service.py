@@ -3169,6 +3169,7 @@ def publish_version(
     table_batch_follow_single_version_id: Optional[str] = None,
     record_batch_follow_single_version_id: Optional[str] = None,
     workspace_review_run_id: Optional[str] = None,
+    workspace_review_digest: Optional[str] = None,
 ) -> list[str]:
     from app.services.launch_contract_service import infer_launch_contract
     from app.services.skill_normalizer.publish_gate import validate_skill_publish
@@ -3226,6 +3227,12 @@ def publish_version(
 
     from app.services import skill_reference_scope_service as references
     from app.services import managed_workflow
+    from app.services.patient_record_publish_service import APPROVAL_KEY
+
+    requested_review = (workspace_review_run_id, workspace_review_digest)
+    version_meta = references.meta(version)
+    review_approval = version_meta.get('workspace_review_approval') or {}
+    encounter_approval = version_meta.get(APPROVAL_KEY) or {}
     managed_workflow.reject_independent_step(version)
     managed_graph = managed_workflow.definition(version)
     managed_steps = {}
@@ -3235,10 +3242,9 @@ def publish_version(
             raise ValueError('workspace_review_admin_required')
         if not workspace_review_run_id or table_batch_follow_single_version_id or record_batch_follow_single_version_id:
             raise ValueError('workspace_review_target_changed')
-        original = references.meta(version).get('workspace_review_approval')
-        if original:
-            if (not version['is_published'] or original.get('run_id') != workspace_review_run_id
-                    or original.get('approver_user_id') != actor_user_id):
+        if review_approval:
+            if (not version['is_published'] or requested_review != (review_approval.get('run_id'), review_approval.get('review_digest'))
+                    or review_approval.get('approver_user_id') != actor_user_id):
                 raise ValueError('workspace_review_target_changed')
             managed_workflow.approved_reactivation(conn, version)
             return []
@@ -3249,8 +3255,9 @@ def publish_version(
         if references.meta(version).get('published_reference_basis'):
             if (version['is_published'] and live['version_id'] == version_id and references.same_scope(conn, live, reference_basis)
                     and references.meta(version)['published_reference_basis'] == reference_basis):
-                if (references.meta(version).get('workspace_review_approval') or workspace_review_run_id) and (
-                        workspace_review_run_id != version.get('last_dryrun_run_id')):
+                approved_review = review_approval or (encounter_approval if encounter_approval.get('review_digest') else {})
+                if (approved_review or any(requested_review)) and requested_review != (
+                        version.get('last_dryrun_run_id'), approved_review.get('review_digest')):
                     raise ValueError('workspace_review_target_changed')
                 return []  # Exact committed retry, including a lost response.
             raise ValueError('reference_candidate_already_published')
@@ -3270,13 +3277,14 @@ def publish_version(
 
             if not workspace_review_run_id or not lock_reference_run(conn, workspace_review_run_id):
                 raise ValueError('workspace_review_target_changed')
-            if (not allowed_review(conn, version, workspace_review_run_id, lock=True)[0]
+            if (not allowed_review(conn, version, workspace_review_run_id, lock=True, review_digest=workspace_review_digest)[0]
                     or not adapter.assess_review(conn, skill_id, version_id, workspace_review_run_id)):
                 raise ValueError('workspace_review_target_changed')
             actor = fetch_one(conn, 'SELECT role,is_active FROM users WHERE user_id=%s FOR SHARE', (actor_user_id,))
             if not actor or actor['role'] != 'admin' or not actor['is_active']:
                 raise ValueError('workspace_review_admin_required')
-            approval = dict(run_id=workspace_review_run_id, approver_user_id=actor_user_id, approved_at=utc_now_iso())
+            approval = dict(run_id=workspace_review_run_id, review_digest=workspace_review_digest,
+                            approver_user_id=actor_user_id, approved_at=utc_now_iso())
             if managed_graph is not None:
                 from app.services.general_workflow_v2_service import assert_workflow_v2_publish_proof
 
@@ -3291,7 +3299,8 @@ def publish_version(
                 step_snapshots = {key: managed_workflow.seal_step_snapshot(conn, step)['content_digest']
                                   for key, step in managed_steps.items()}
                 approval = managed_workflow.approval(conn, version, workspace_review_run_id,
-                    author_id=author_id, approver_id=actor_user_id, graph=managed_graph, step_snapshots=step_snapshots)
+                    author_id=author_id, approver_id=actor_user_id, graph=managed_graph, step_snapshots=step_snapshots,
+                    review_digest=workspace_review_digest)
             metadata = {**references.meta(version), 'workspace_review_approval': approval}
             execute(conn, '''INSERT INTO nl_authoring_events(event_id,event_type,skill_version_id,payload_json,success,created_at)
                 VALUES(%s,'workspace_review_approved',%s,%s,TRUE,%s)''',
@@ -3300,12 +3309,11 @@ def publish_version(
                 WHERE skill_version_id=%s''', (dumps_json(metadata), workspace_review_run_id, approval['approved_at'], version_id))
             version.update(authoring_meta_json=metadata, last_dryrun_run_id=workspace_review_run_id,
                            dryrun_approved_at=approval['approved_at'])
-        elif workspace_review_run_id or managed_graph is not None:
-            raise ValueError('workspace_review_target_changed')
-        elif not version.get('last_dryrun_run_id') or not allowed_review(conn, version, version['last_dryrun_run_id'], lock=True)[0]:
+        elif (not all(requested_review) or requested_review != (version.get('last_dryrun_run_id'), encounter_approval.get('review_digest'))
+                or not allowed_review(conn, version, workspace_review_run_id, lock=True, review_digest=workspace_review_digest)[0]):
             raise ValueError('workspace_review_target_changed')
         workspace_report_root = version_root(conn, version)
-    elif workspace_review_run_id:
+    elif any(requested_review):
         raise ValueError('workspace_review_target_changed')
 
     from app.services.per_check_packet_contract import validate_packet_declaration

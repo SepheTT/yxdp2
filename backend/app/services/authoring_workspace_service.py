@@ -108,7 +108,7 @@ def create_workspace(conn, *, create_request_id, adapter_key, form, user_id, is_
 def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspace_revision, form=None,
                      shape=None, materials=None, marks=None, choices=None, feedback_run_id=None,
                      reference_delta=None, review_run_id=None, cancel_reserved_key=None, pending_input_file_ids=None,
-                     report_blueprint=None, review_choice=None):
+                     report_blueprint=None, review_choice=None, recheck_choice=None):
     require_workspace_writes()
     row, ws, adapter = _owned(conn, root_id, user_id, lock=True)
     _expect(ws, expected_workspace_revision)
@@ -116,7 +116,7 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
     if report_blueprint is not None:
         reports.save_outline(ws, report_blueprint)
     if any(value is not None for value in (shape, materials, marks, choices, reference_delta, review_run_id,
-                                           cancel_reserved_key, feedback_run_id, review_choice)):
+                                           cancel_reserved_key, feedback_run_id, review_choice, recheck_choice)):
         require_adapter(adapter)
     if cancel_reserved_key is not None:
         attempt = ws['attempts'].get(cancel_reserved_key)
@@ -216,20 +216,33 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
         if reference_delta is not None:
             feedback['reference_delta'] = reference_delta
         if review_choice is not None:
-            review_loop.save_choice(conn, ws, adapter, attempt, preview, units, feedback, review_choice, stale,
+            review_loop.save_choice(conn, adapter, attempt, preview, units, feedback, review_choice, stale,
                                     user_id=user_id)
+    def pending_review(run_id=None):
+        draft = dict(row, assist_json=dict(row['assist_json'], workspace=ws))
+        _, loop = _project_workspace(conn, draft, user_id=user_id, is_admin=is_admin, advance=False,
+                                     review_only=True, review_run_id=run_id)
+        return loop or {}
+
+    if recheck_choice is not None or review_ready:
+        # A released version keeps the list its administrator approved.
+        release = fetch_one(conn, 'SELECT is_published,authoring_meta_json FROM skill_versions WHERE skill_version_id=%s',
+                            ((ws.get('current') or {}).get('version_id'),)) or {}
+        if release.get('is_published') or reference_scope.meta(release).get('published_reference_basis'):
+            raise forms.AuthoringFormError('workspace_review_target_changed', 409)
+    if recheck_choice is not None:
+        review_loop.save_recheck(ws, pending_review(), recheck_choice)
     if review_ready:
-        projected, _ = _project_workspace(conn, dict(row, assist_json=dict(row['assist_json'], workspace=ws)),
-                                         user_id=user_id, is_admin=is_admin, advance=False, review_run_id=review_run_id)
-        loop = projected.get('review_loop') or {}
+        loop = pending_review(review_run_id)
         if loop.get('version_id') != review_attempt['version_id'] or not loop.get('can_review'):
             raise forms.AuthoringFormError('workspace_review_target_changed', 409)
         ws['review_target'] = dict(version_id=review_attempt['version_id'], run_id=review_run_id,
-                                   **({'manual_items': loop['manual_items']} if loop['manual_items'] else {}))
-        if loop['changed_items']:
-            ws['review_target']['changed_items_digest'] = digest(loop['changed_items'])
+                                   review_items=loop['review_items'], review_digest=loop['_review_digest'],
+                                   limits=loop['limits'],
+                                   incomplete_trial_sequences=loop['incomplete_trial_sequences'],
+                                   comparison_repeat_id=loop['_comparison_repeat_id'])
         # A reserved/running trial has no outcome to acknowledge yet.
-        ws['review_submission_incomplete_trials'] = loop['incomplete_trial_sequences']
+        ws.pop('review_submission_incomplete_trials', None)
         ws.pop('review_submission_sequence', None)
         reports.confirm(conn, ws, review_attempt)
     if any(value is not None for value in (form, shape, materials, marks, choices, reference_delta)):
@@ -458,9 +471,7 @@ def _project_workspace(conn, row, *, user_id, is_admin, advance=True, review_onl
     eligible = {item['run_id'] for item in attempts if item.get('review_eligible')}
     loop = review_loop.project(conn, ws, adapter, authorized_previews, views, feedback,
                                user_id=user_id, review_ready=bool(eligible), review_run_id=review_run_id)
-    target = ws['review_target'] if published else review_loop.effective_target(
-        ws['review_target'], loop, eligible, submitted_incomplete_trials=ws.get('review_submission_incomplete_trials'),
-        submitted_sequence=ws.get('review_submission_sequence'))
+    target = review_loop.effective_target(ws['review_target'], loop, eligible, published=published or previously_published)
     if review_only:
         return target, loop
     if loop:
@@ -477,7 +488,9 @@ def _project_workspace(conn, row, *, user_id, is_admin, advance=True, review_onl
             item.get('review_eligible') for item in attempts if item['run_id'] == (ws.get('current') or {}).get('run_id')),
         review_blocked_reason=_review_blocked_reason(adapter, ws, authorized_previews, published),
         attempts=attempts,
-        feedback=feedback, views=views, comparison=comparison, review_loop=loop, current_published=published,
+        feedback=feedback, views=views, comparison=comparison,
+        review_loop={key: value for key, value in loop.items() if not key.startswith('_')} if loop else None,
+        current_published=published,
         current_previously_published=previously_published), readable
 
 
@@ -490,9 +503,10 @@ def _readable_feedback(conn, adapter, preview, units, saved, *, run_id):
     changes = [{field: change[field] for field in fields if field in change}
                for change in saved.get('changes', []) if change['mark_id'] in mark_ids
                and change.get('choice') in ('self', 'skip')]
+    choice_fields = ('route', 'item_key', 'material_note', 'paragraph')
     return dict(marks=marks, changes=changes, reference_delta=saved.get('reference_delta'),
-                review_choices={mark_id: choice for mark_id, choice in (saved.get('review_choices') or {}).items()
-                                if mark_id in mark_ids})
+                review_choices={mark_id: {field: choice[field] for field in choice_fields if field in choice}
+                                for mark_id, choice in (saved.get('review_choices') or {}).items() if mark_id in mark_ids})
 
 
 def _project_feedback_facts(conn, ws, adapter, previews, views, feedback, *, user_id, is_admin):

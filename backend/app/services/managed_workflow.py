@@ -195,7 +195,7 @@ def seal_step_snapshot(conn, version):
     return manifest
 
 
-def approval(conn, version, run_id, *, author_id, approver_id, graph, step_snapshots):
+def approval(conn, version, run_id, *, author_id, approver_id, graph, step_snapshots, review_digest):
     from app.services.general_workflow_v2_service import workflow_v2_hashes
     from app.services.skill_snapshot_service import strict_snapshot_metadata
     from app.services.workspace_material_binding import KEY, declaration
@@ -205,7 +205,7 @@ def approval(conn, version, run_id, *, author_id, approver_id, graph, step_snaps
     proof = loads_json(row['skill_version_snapshot_json'], {})['workflow_v2_proof']
     binding = loads_json(row['options_json'], {})[KEY]
     hashes = workflow_v2_hashes(graph)
-    value = dict(version_id=version['skill_version_id'], run_id=run_id, author_user_id=author_id,
+    value = dict(version_id=version['skill_version_id'], run_id=run_id, review_digest=review_digest, author_user_id=author_id,
         approver_user_id=approver_id, approved_at=utc_now_iso(), trial_ended_at=str(row['ended_at']),
         hashes={key: hashes[key] for key in ('execution_definition_hash', 'dependency_manifest_hash', 'input_schema_hash')},
         proof_digest=references.digest(proof), material_digest=references.digest(binding),

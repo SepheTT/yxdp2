@@ -97,7 +97,7 @@ class ManagedWorkflowPG(unittest.TestCase):
 
     def publish(self, conn, version, run_id):
         return skill_service.publish_version(conn, self.skill, version['skill_version_id'], '离线验收',
-            user_id=self.user, is_admin=True, workspace_review_run_id=run_id)
+            user_id=self.user, is_admin=True, workspace_review_run_id=run_id, workspace_review_digest='f' * 64)
 
     def pointer(self, conn):
         row = conn.execute('SELECT skill_version_id FROM skill_versions WHERE skill_id=%s AND is_published=1',
@@ -368,7 +368,7 @@ class ManagedWorkflowPG(unittest.TestCase):
         from app.services import general_task_service as tasks, skill_run_service as streaming
         from app.services.authoring_workspace_adapters import ADAPTERS
         from app.services.workspace_material_binding import trial_binding
-        from app.schemas.authoring_form import AuthoringFormInput
+        from app.schemas.authoring_form import AuthoringEntry, AuthoringFormInput
 
         declaration = {'adapter': 'synthetic_workflow'}
         adapter = SimpleNamespace(KEY=declaration['adapter'], REVIEW_ON_PUBLISH=True,
@@ -405,14 +405,18 @@ class ManagedWorkflowPG(unittest.TestCase):
             attempt = dict(run_id=run_id, skill_id=self.skill, version_id=version_id, source_draft_id=str(uuid4()),
                            execution_scope='full', material={'material_id': 'synthetic'}, purpose='initial', sequence=1)
             ws = dict(root_id=self.root, skill_id=self.skill, adapter_key=adapter.KEY,
-                      attempts={'selected': attempt}, materials={}, active_attempt_key='selected',
-                      current=dict(version_id=version_id, run_id=run_id),
-                      review_target=dict(version_id=version_id, run_id=run_id))
+                      workspace_revision=0, attempts={'selected': attempt}, materials={}, shape=None,
+                      active_attempt_key='selected', current=dict(version_id=version_id, run_id=run_id),
+                      review_target=None)
             binding = trial_binding(ws, attempt, attempt['material'], actor_id=self.user,
                                     attempt_key='selected', private={})
             actor = SimpleNamespace(user_id=self.user, role='member')
-            root = dict(owner_user_id=self.user, state='editing', workspace=ws, attempts=[attempt],
-                        assist_json={'workspace': ws}, form_json=AuthoringFormInput().model_dump(mode='json'))
+            form = AuthoringFormInput(authoring_entry=AuthoringEntry(original_text='试跑已保存的工作流'))
+            root = conn.execute('''INSERT INTO authoring_form_drafts
+                (form_draft_id,owner_user_id,create_request_id,form_json,assist_json)
+                VALUES(%s,%s,%s,%s,%s) RETURNING *''', (self.root, self.user, str(uuid4()),
+                form.model_dump_json(), dumps_json({'workspace': ws}))).fetchone()
+            root.update(workspace=ws, attempts=[attempt])
             with patch.object(identity, 'version_root', return_value=root):
                 async def finish(options):
                     response = await skill_test.start_saved_version_preview(conn, self.skill, version_id,
@@ -441,9 +445,16 @@ class ManagedWorkflowPG(unittest.TestCase):
                     references.resume_trial(conn, run_id=run_id, skill_id=self.skill, version=version,
                         user_id=approver, is_admin=True, run_purpose='studio_eval', parent_run_id=None,
                         options={references.RUN_KEY: receipt})
+                reviewed = workspace.update_workspace(conn, root_id=self.root, user_id=self.user,
+                    expected_workspace_revision=0, review_run_id=run_id)
+                self.assertEqual(reviewed['workspace']['review_target']['run_id'], run_id)
+                saved_root = workspace.forms._owned(conn, self.root, self.user)
+                root.update(saved_root, workspace=saved_root['assist_json']['workspace'])
                 with patch.object(identity, 'allowed_review', side_effect=REAL_ALLOWED_REVIEW):
+                    digest = identity.review_readiness(conn, version)['review_digest']
                     skill_service.publish_version(conn, self.skill, version_id, '离线验收',
-                        user_id=approver, is_admin=True, workspace_review_run_id=run_id)
+                        user_id=approver, is_admin=True, workspace_review_run_id=run_id,
+                        workspace_review_digest=digest)
             self.assertEqual(self.pointer(conn), version_id)
 
     def test_packet_transport_admits_frozen_output_and_stops_at_parent_total(self):

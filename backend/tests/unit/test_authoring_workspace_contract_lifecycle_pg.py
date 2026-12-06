@@ -214,10 +214,13 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
             ws['review_target'] = {'run_id': saved.run, 'version_id': saved.version}
             workspace._write(conn, row, ws)
             conn.commit()
-            # Only the document and workflow cases install a valid signed trial
-            # for publishing. A hand-written review target proves identity alone.
-            self.assertEqual(identity.allowed_review(conn, basis, run_id=saved.run),
-                             (key in ('document-file', workflow.KEY), saved.run))
+            self.assertEqual(identity.allowed_review(conn, basis, run_id=saved.run), (False, saved.run))
+            if key in ('document-file', workflow.KEY):
+                current = forms.get_form(conn, form_draft_id=saved.root, user_id=self.user)['workspace']
+                self.assertIn('重新提交', current['review_target']['message'])
+                workspace.update_workspace(conn, root_id=saved.root, user_id=self.user,
+                    expected_workspace_revision=current['workspace_revision'], review_run_id=saved.run)
+                self.assertEqual(identity.allowed_review(conn, basis, run_id=saved.run), (True, saved.run))
             unrelated = str(uuid4())
             self.assertFalse(identity.allowed_review(conn, basis, run_id=unrelated)[0])
             with self.assertRaisesRegex(ValueError, facts['publish_error']):
@@ -246,6 +249,7 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
         conn.rollback()
         snapshot = conn.execute('SELECT skill_version_snapshot_json FROM general_runs WHERE run_id=%s',
                                 (saved.run,)).fetchone()['skill_version_snapshot_json']
+        review_digest = state['review_target']['review_digest']
         for invalid in ({'execution_scope': 'partial'}, {'reused': ['synthetic-neighbour']}):
             changed = json.loads(snapshot)
             changed['workflow_v2_proof'].update(invalid)
@@ -253,7 +257,8 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
                          (json.dumps(changed), saved.run))
             with self.assertRaisesRegex(ValueError, WORKFLOW_V2_PROOF_REQUIRED.split(' — ', 1)[0]):
                 skill_service.publish_version(conn, saved.skill, saved.version, '合成发布',
-                    user_id=self.admin, is_admin=True, workspace_review_run_id=saved.run)
+                    user_id=self.admin, is_admin=True, workspace_review_run_id=saved.run,
+                    workspace_review_digest=review_digest)
             conn.rollback()
             self.assertEqual(self.version_row(conn, saved), before)
         self.publish_workflow(conn, saved)
@@ -332,7 +337,7 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
         _, state, _ = workspace._owned(conn, saved.root, self.user)
         reviewed = workspace.update_workspace(conn, root_id=saved.root, **identity,
             expected_workspace_revision=state['workspace_revision'], review_run_id=saved.run)['workspace']
-        self.assertEqual(reviewed['review_target'], base)
+        self.assertEqual(reviewed['review_target'], dict(base, review_items=[]))
         units = workflow.project_preview(saved.run, saved.preview)
         # A chain reuses the first step when only the second step is marked.
         first = units[1] if variant == materials.CHAIN else units[0]

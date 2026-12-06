@@ -772,7 +772,17 @@ def _append_sources(lines, source_ids, sources):
             'locator', 'locators', 'original_locations', 'original_page_url') if key in source}))
 
 
-def _section_units(report):
+def _rendered(entries):
+    """Each entry is (lines, sources): the lines a reader sees, then the originals they cite."""
+    for key, parts in entries:
+        lines, source_ids = [], []
+        for texts, sources in parts:
+            lines.extend(texts)
+            _append_sources(lines, source_ids, sources)
+        yield key, '\n'.join(lines), source_ids
+
+
+def _section_entries(report):
     rows = {}
     for row in report.get('rows', []):
         for key in dict.fromkeys(origin['item_key'] for origin in row.get('origins', [])):
@@ -780,35 +790,32 @@ def _section_units(report):
     for item in report.get('sections', []):
         if item.get('result_unavailable'):
             continue
-        lines = [f"第 {item['section_index']} 段 · 整理 · {item['row_count']} 行"]
-        lines.extend(text for text in (item.get('notice'), item.get('no_entries_reason')) if text)
-        source_ids = []
+        parts = [([f"第 {item['section_index']} 段 · 整理 · {item['row_count']} 行",
+                   *(text for text in (item.get('notice'), item.get('no_entries_reason')) if text)], [])]
         for row in rows.get(item['item_key'], []):
-            lines.append(' · '.join(f"{column}：{row['cells'].get(column, '')}" for column in report['columns']))
-            lines.extend(row.get('review_reasons') or [])
-            _append_sources(lines, source_ids, row.get('basis') or [])
-        yield unit_id(materials.SECTIONS, item['item_key']), '\n'.join(lines), source_ids
+            parts.append(([' · '.join(f"{column}：{row['cells'].get(column, '')}" for column in report['columns']),
+                           *(row.get('review_reasons') or [])], row.get('basis') or []))
+        yield unit_id(materials.SECTIONS, item['item_key']), parts
 
 
-def _record_units(report):
+def _record_entries(report):
     for item in report.get('items', []):
         if not item.get('encounter_id'):
             continue
         count = item.get('issue_count')
-        lines = [f"第 {item['item_index'] + 1} 份 · 检查 · "
-                 + (item.get('safe_reason') or ('问题数未知' if count is None else f'{count} 个问题'))]
-        source_ids = []
         conclusion = item.get('effective_conclusion') or (item.get('decision') or {}).get('conclusion') or {}
-        lines.extend(text for text in [conclusion.get('label'), *item.get('summary_notes', [])] if text)
+        parts = [([f"第 {item['item_index'] + 1} 份 · 检查 · "
+                   + (item.get('safe_reason') or ('问题数未知' if count is None else f'{count} 个问题')),
+                   *(text for text in [conclusion.get('label'), *item.get('summary_notes', [])] if text)], [])]
         for issue in item.get('issues', []):
-            lines.extend(issue[key] for key in ('problem', 'trigger', 'reasoning', 'recommendation') if issue.get(key))
-            _append_sources(lines, source_ids, issue.get('original_sources') or [])
+            parts.append(([issue[key] for key in ('problem', 'trigger', 'reasoning', 'recommendation') if issue.get(key)],
+                          issue.get('original_sources') or []))
         for check in item.get('check_items', []):
             if check.get('conclusion_code') in ('manual_required', 'not_checked'):
-                lines.extend(check[key] for key in ('check_label', 'conclusion', 'reason') if check.get(key))
-                _append_sources(lines, source_ids, check.get('basis') or [])
+                parts.append(([check[key] for key in ('check_label', 'conclusion', 'reason') if check.get(key)],
+                              check.get('basis') or []))
         item_key = digest({key: item[key] for key in ('encounter_id', 'version_id')})
-        yield unit_id(materials.RECORDS, item_key), '\n'.join(lines), source_ids
+        yield unit_id(materials.RECORDS, item_key), parts
 
 
 TABLE_PROFILE = 'user_table_review/v1'
@@ -875,25 +882,23 @@ def _table_report(conn, run, *, user_id):
 _TABLE_VERDICTS = {'合理': '未见问题', '不合理': '有问题', '需人工': '需人工核对'}
 
 
-def _table_units(report):
+def _table_entries(report):
     """One unit per group: problems and manual items with their basis; normal items only counted."""
     for item in report.get('items') or []:
         result = item.get('result') or {}
         verdict = result.get('verdict')
         rows = '、'.join(str(row) for row in item.get('row_indices') or [])
-        lines = [f"第 {item['item_index'] + 1} 组（第 {rows} 行） · "
-                 + (item.get('safe_reason') or _TABLE_VERDICTS.get(verdict, verdict or '未完成'))]
-        source_ids = []
+        parts = [([f"第 {item['item_index'] + 1} 组（第 {rows} 行） · "
+                   + (item.get('safe_reason') or _TABLE_VERDICTS.get(verdict, verdict or '未完成'))], [])]
         normal = 0
         for finding in result.get('findings') or []:
             if finding.get('verdict') == '合理':
                 normal += 1
                 continue
-            lines.extend(str(finding[key]) for key in ('verdict', 'reason') if finding.get(key))
-            _append_sources(lines, source_ids, finding.get('basis') or [])
+            parts.append(([str(finding[key]) for key in ('verdict', 'reason') if finding.get(key)], finding.get('basis') or []))
         if normal:
-            lines.append(f'未见问题 {normal} 项')
-        yield unit_id(materials.TABLE, item['item_key']), '\n'.join(lines), source_ids
+            parts.append(([f'未见问题 {normal} 项'], []))
+        yield unit_id(materials.TABLE, item['item_key']), parts
 
 
 def _chain_units(report):
@@ -909,18 +914,20 @@ def _chain_units(report):
         yield chain_unit_id(step['key']), '\n'.join(lines), source_ids
 
 
-def preview_units(preview):
+def preview_entries(preview):
+    """Batch results as (lines, sources) entries per unit; step chains carry their own entries."""
     packet = preview.get('workspace_result') or {}
     report = packet.get('report') or {}
+    builder = {materials.SECTIONS: _section_entries, materials.RECORDS: _record_entries,
+               materials.TABLE: _table_entries}.get(packet.get('kind'))
+    return list(builder(report)) if builder else []
+
+
+def preview_units(preview):
+    packet = preview.get('workspace_result') or {}
     if packet.get('kind') == materials.CHAIN:
-        return list(_chain_units(report))
-    if packet.get('kind') == materials.SECTIONS:
-        return list(_section_units(report))
-    if packet.get('kind') == materials.RECORDS:
-        return list(_record_units(report))
-    if packet.get('kind') == materials.TABLE:
-        return list(_table_units(report))
-    return []
+        return list(_chain_units(packet.get('report') or {}))
+    return list(_rendered(preview_entries(preview)))
 
 
 CHAIN_STEP_PROFILE = 'step_chain_step/v1'

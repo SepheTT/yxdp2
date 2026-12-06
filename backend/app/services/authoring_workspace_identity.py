@@ -48,7 +48,7 @@ def editor(conn, version, *, user_id, explicit):
     return dict(editor_kind='form', editor_url='/skill-studio/create?' + urlencode(params), blocked_reason=None)
 
 
-def allowed_review(conn, version, run_id=None, *, lock=False):
+def allowed_review(conn, version, run_id=None, *, lock=False, review_digest=None):
     root = version_root(conn, version, lock=lock)
     if root is None:
         return True, run_id
@@ -72,7 +72,8 @@ def allowed_review(conn, version, run_id=None, *, lock=False):
     if not allowed:
         return False, run_id
     effective, _ = _review_state(conn, root)
-    return bool(effective and effective.get('status') != 'needs_update'), run_id
+    return bool(effective and effective.get('status') != 'needs_update' and (
+        not lock or review_digest and target.get('review_digest') == review_digest)), run_id
 
 
 def _review_state(conn, root):
@@ -96,29 +97,35 @@ def review_adapter(conn, version):
 
 
 def review_readiness(conn, version):
-    root = version_root(conn, version)
+    root = version_root(conn, version, allow_legacy_read=True)
     if not root:
         return None
-    from app.services.authoring_review_loop import review_evidence
+    from app.services.authoring_review_loop import LEGACY_RECEIPT
 
     ws = root['workspace']
     submitted = ws.get('review_target') or {}
-    if (root['state'] == 'archived' or submitted.get('version_id') != version['skill_version_id']
-            or (ws.get('current') or {}).get('version_id') != version['skill_version_id']):
+    current_receipt = (root['state'] != 'archived'
+                       and submitted.get('version_id') == version['skill_version_id']
+                       and (ws.get('current') or {}).get('version_id') == version['skill_version_id'])
+    legacy = 'review_digest' not in submitted
+    if root.get('legacy_source'):
+        run_id = submitted.get('run_id')
+        if current_receipt and legacy and any(attempt['run_id'] == run_id for attempt in root['attempts']):
+            return dict(run_id=run_id, ready=False, message=LEGACY_RECEIPT, legacy_notice=LEGACY_RECEIPT,
+                        review_items=[])
+        return None
+    if not current_receipt:
         return dict(run_id=None, ready=False, message='请作者选择本版本的一次完整试跑提交核对。')
-    target, loop = _review_state(conn, root)
+    target, _ = _review_state(conn, root)
     run_id = submitted['run_id']
     row = fetch_one(conn, 'SELECT ended_at FROM general_runs WHERE run_id=%s', (run_id,))
     ready = bool(target and target.get('status') != 'needs_update')
+    message = ('作者已提交本版本的核对清单。' if ready else (target or {}).get('message')
+               or (LEGACY_RECEIPT if legacy else '交审待更新。请作者选择一次完整试跑重新提交。'))
     return dict(run_id=run_id, ready=ready, trial_ended_at=(row or {}).get('ended_at'),
-                limits=(loop or {}).get('limits', []),
-                message='已核对检查覆盖、结果出处和试跑材料。' if ready else
-                (target or {}).get('message', '交审待更新。请作者选择一次完整试跑重新提交。'),
-                manual_items=(loop or {}).get('manual_items', []),
-                changed_items=(loop or {}).get('changed_items', []),
-                citation_downgrades=[review_evidence(row) for row in (loop or {}).get('rows', [])
-                                     if row.get('citation_downgrade')],
-                before_version_number=(loop or {}).get('before_version_number'))
+                limits=submitted.get('limits', []), message=message, review_items=(target or {}).get('review_items', []),
+                **({'review_digest': submitted['review_digest']} if ready else {}),
+                **({'legacy_notice': LEGACY_RECEIPT} if legacy else {}))
 
 
 def preview_attempt(conn, row, *, include_adapter=False):

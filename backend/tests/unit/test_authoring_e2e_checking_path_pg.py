@@ -287,8 +287,10 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
             material_note=dict(action='scope', text=' B1-核对合成材料第2页 ')))
         saved_note = path.reload()['feedback'][trial['run_id']]['review_choices'][mark_id]['material_note']
         self.assertEqual(saved_note, dict(action='scope', text='B1-核对合成材料第2页'))
-        self.assertEqual(ws['review_loop']['states'][0]['status'], 'awaiting_material')
-        self.assertIn('B1-核对合成材料第2页', ws['review_loop']['states'][0]['reason'])
+        feedback, = [entry for row in ws['review_loop']['review_items']
+                     for entry in row['feedback'] if entry['mark_id'] == mark_id]
+        self.assertEqual(feedback['material_note'], saved_note)
+        self.assertNotIn('states', ws['review_loop'])
         repeated = path.trial(Responder(self.packet_answers()), purpose='repeat', base=trial)
         ws = path.reload()
         repeat_id = repeated['run_id']
@@ -299,12 +301,14 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
             unit_digest=unit['unit_digest'], text='B1-复跑独有待人工')])
         item = ws['feedback'][repeat_id]['facts'][repeat_mark]['items'][0]
         ws = path.update(feedback_run_id=repeat_id, review_choice=dict(
-            mark_id=repeat_mark, route='execution', item_key=item['key'], expectation=dict(contains=['逐条列出'])))
-        manual, = ws['review_loop']['manual_items']
-        self.assertEqual(manual['run_id'], repeat_id)
-        self.assertEqual(manual['trial_purpose'], 'repeat')
-        self.assertIsNotNone(manual['material_id'])
-        self.assertEqual(manual['source_version'], 1)
+            mark_id=repeat_mark, route='execution', item_key=item['key']))
+        manual, = [row for row in ws['review_loop']['review_items'] if 'execution' in row['review_reasons']]
+        origin, = [origin for origin in manual['feedback'] if origin['mark_id'] == repeat_mark]
+        self.assertEqual(origin['run_id'], repeat_id)
+        self.assertEqual(origin['trial_purpose'], 'repeat')
+        self.assertEqual(origin['version_number'], 1)
+        self.assertEqual(origin['text'], 'B1-复跑独有待人工')
+        submitted = ws['review_loop']['review_items']
         path.update(review_run_id=repeat_id)
         version = trial['skill_version_id']
         readiness_path = f'/api/v1/skills/{trial["skill_id"]}/versions/{version}/workspace-review-readiness'
@@ -315,7 +319,8 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
         ready = readiness()
         self.assertTrue(ready['ready'], ready)
         self.assertEqual(ready['run_id'], repeat_id)
-        self.assertEqual(ready['manual_items'], [manual])
+        self.assertIn(manual, ready['review_items'])
+        self.assertEqual(ready['review_items'], submitted)
         self.assertEqual(ready['limits'], [])
         self.assertEqual(ready['limits'], ws['review_loop']['limits'])
 
@@ -323,7 +328,8 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
             mark_id=repeat_mark, route='saved', item_key=item['key']))
         self.assertEqual(ws['review_target']['status'], 'needs_update')
         self.assertFalse(readiness()['ready'])
-        self.assertEqual(readiness()['manual_items'], [])
+        self.assertEqual(readiness()['review_items'], submitted)
+        self.assertFalse(any('execution' in row['review_reasons'] for row in ws['review_loop']['review_items']))
         path.update(review_run_id=repeat_id)
 
         # Keep the saved proof intact and exercise the later incomplete projection.
@@ -341,7 +347,7 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
             ws = path.reload()
             self.assertEqual(ws['review_target']['status'], 'needs_update')
             self.assertIn('B1-未交付部分', ws['review_target']['message'])
-            self.assertIn('请补跑', ws['review_loop']['next_step'])
+            self.assertIn('补跑', ws['review_loop']['next_step'])
             read = readiness()
             self.assertFalse(read['ready'])
             self.assertEqual(read['message'], ws['review_target']['message'])

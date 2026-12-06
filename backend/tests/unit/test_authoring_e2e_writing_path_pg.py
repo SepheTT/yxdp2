@@ -70,14 +70,8 @@ class WritingPathPG(AuthoringPathPG, unittest.TestCase):
 
     def admin_approves_record_trial(self, path, run_id):
         """Record skills: the administrator approves the handed-off trial, then publishes (EncounterTrialReview)."""
-        current = path.workspace['current']
-        skill_id = next(a['skill_id'] for a in path.workspace['attempts'] if a['run_id'] == current['run_id'])
-        base = f'/api/v1/skills/{skill_id}/versions/{current["version_id"]}'
-        ready = path.ok(path.admin.get(base + '/encounter-trial-readiness', params={'run_id': run_id}))
-        self.assertTrue(ready.get('can_approve', ready.get('ready', True)), ready)
-        path.ok(path.admin.post(base + '/encounter-trial-approval', json={'run_id': run_id}))
-        path.ok(path.admin.post(f'/api/v1/skills/{skill_id}/publish', json={'version_id': current['version_id']}))
-        path.skill_id, path.version_id = skill_id, current['version_id']
+        self.assertEqual(path.workspace['review_target']['run_id'], run_id)
+        path.admin_publish_record_trial()
 
     def saved_error(self, run_id, responder=None):
         with self.connection() as conn:
