@@ -244,10 +244,11 @@ def _document_rows(units):
 def align_rows(reference, projected, *, skip=()):
     """Pair one trial's document rows with the reference trial's rows on the same material.
 
-    1. Keep rows whose own key matches and did not come from a field the author asked to change.
-    2. Pair remaining rows by any other field whose value is unique on both sides and equal.
-    3. Only if both sides have the same number of rows left, pair those by order and say so.
-    Rows still left keep their own key and show as unmatched.
+    One whole-group rule, no local matching: take the first identity (the runtime's own row id,
+    then each field the author did not ask to change, in a fixed order) whose values are unique
+    on both sides and cover every row of the smaller side; pair all rows by it. Failing that,
+    pair by order only when both sides have the same number of rows, and say so. Rows left over
+    show as added or unmatched.
     """
     def rows(items):
         grouped = {}
@@ -256,42 +257,35 @@ def align_rows(reference, projected, *, skip=()):
                 grouped.setdefault(item['_row_index'], {})[item['_field']] = (key, item)
         return [grouped[index] for index in sorted(grouped)]
 
-    def stable(fields):
+    def identity(fields, name):
         item = next(iter(fields.values()))[1]
-        return item['_row_key'] if item.get('_key_field') is not None and item['_key_field'] not in skip else None
+        if name is None:
+            return item['_row_key'] if item.get('_key_field') == '' else None
+        return fields[name][1]['value'].strip() if name in fields else None
 
     ref_rows, own_rows = rows(reference), rows(projected)
     if not ref_rows or not own_rows:
         return projected
-    ref_stable = {key: index for index, fields in enumerate(ref_rows) if (key := stable(fields))}
-    pairs = {index: ref_stable[key] for index, fields in enumerate(own_rows) if (key := stable(fields)) in ref_stable}
-    for field in sorted({field for fields in (*ref_rows, *own_rows) for field in fields} - set(skip)):
-        values = []
-        for side, used in ((ref_rows, set(pairs.values())), (own_rows, set(pairs))):
-            found = {}
-            for index, fields in enumerate(side):
-                if index not in used and field in fields:
-                    found.setdefault(fields[field][1]['value'].strip(), []).append(index)
-            values.append(found)
-        for value, (left,) in ((value, found) for value, found in values[0].items() if len(found) == 1):
-            if len(right := values[1].get(value, ())) == 1:
-                pairs[right[0]] = left
-    left = [index for index in range(len(ref_rows)) if index not in pairs.values()]
-    right = [index for index in range(len(own_rows)) if index not in pairs]
-    by_order = set(right) if left and len(left) == len(right) else set()
-    pairs.update(zip(right, left) if by_order else ())
+    pairs, by_order = {}, False
+    for name in (None, *sorted({field for fields in (*ref_rows, *own_rows) for field in fields} - set(skip))):
+        left, right = [identity(fields, name) for fields in ref_rows], [identity(fields, name) for fields in own_rows]
+        smaller, larger = sorted((left, right), key=len)
+        if (None not in left + right and len(set(left)) == len(left) and len(set(right)) == len(right)
+                and set(smaller) <= set(larger)):
+            pairs = {index: left.index(value) for index, value in enumerate(right) if value in left}
+            break
+    else:
+        if len(ref_rows) == len(own_rows):
+            pairs, by_order = dict(enumerate(range(len(own_rows)))), True
     result = {key: item for key, item in projected.items() if '_field' not in item}
     # An unmatched row must not meet a reference row through a key nobody vouched for.
     taken = {key for fields in ref_rows for key, _ in fields.values()}
     for index, fields in enumerate(own_rows):
         target = ref_rows[pairs[index]] if index in pairs else {}
         for field, (key, item) in fields.items():
-            if field in target:
-                aligned = target[field][0]
-            else:
-                aligned = key if key not in taken else f'{key}:unmatched'
+            aligned = target[field][0] if field in target else key if key not in taken else f'{key}:unmatched'
             result[aligned] = dict(item, scope=aligned, _raw_key=key, _aligned=field in target,
-                                   **({'paired_by_order': True} if index in by_order else {}))
+                                   **({'paired_by_order': True} if by_order else {}))
     return result
 
 

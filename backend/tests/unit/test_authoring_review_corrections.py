@@ -441,12 +441,22 @@ class AuthoringReviewCorrections(unittest.TestCase):
         name = '灭菌注射用水'
         rows = self.document_rows_replay(
             [(dict(name=name, spec='100ml'), 'k'), (dict(name=name, spec='500ml'), 'k')],
-            [(dict(name=name, spec='500ml'), 'k'), (dict(name=name, spec='(1)100ml'), 'k')], target=(0, 'name'))
-        row = rows['1 · spec']
-        self.assertEqual((row['before']['result']['value'], row['runs'][0]['result']['value']), ('100ml', '(1)100ml'))
-        self.assertTrue(row['paired_by_order'])
-        self.assertFalse(any(item['pairing_changed'] for item in rows.values()))
-        self.assertNotIn('2 · spec', rows)
+            [(dict(name=name, spec='500ml'), 'k'), (dict(name=name, spec='100ml'), 'moved')], target=(0, 'name'))
+        target, = [row for row in rows.values() if row['feedback']]
+        # The 100ml row moved to second place and its original moved; it still meets the old 100ml row.
+        self.assertEqual(target['runs'][0]['result']['label'], '2 · name')
+        self.assertFalse(target.get('paired_by_order', False))
+        self.assertFalse(any(row['pairing_changed'] or row['result_changed'] for row in rows.values()))
+
+    def test_whole_group_name_match_wins_over_one_coincidentally_equal_form(self):
+        rows = self.document_rows_replay(
+            [(dict(code='A1', name='甲', form='片'), 'k'), (dict(code='A2', name='乙', form='液'), 'k')],
+            [(dict(code='B1', name='甲', form='丸'), 'k'), (dict(code='B2', name='乙', form='片'), 'k')],
+            target=(0, 'code'))
+        code = rows['1 · code']
+        self.assertEqual((code['before']['result']['value'], code['runs'][0]['result']['value']), ('A1', 'B1'))
+        self.assertEqual(rows['1 · form']['runs'][0]['result']['value'], '丸')
+        self.assertFalse(any(row.get('paired_by_order') or row['pairing_changed'] for row in rows.values()))
 
     def test_added_row_leaves_uniquely_named_rows_paired(self):
         rows = self.document_rows_replay(
