@@ -207,6 +207,16 @@ def _stored_evidence_readable(target, by_run, run, feedback):
     return True
 
 
+def _proof_missing(conn, adapter, material):
+    """Say what the trial lacks to count as review proof, and how to supply it."""
+    from app.core.database import fetch_one
+    if adapter.KEY in ('record-checking', 'record-writing') and material and (fetch_one(conn,
+            'SELECT source_kind FROM encounter_versions WHERE version_id=%s',
+            (material.get('material_revision'),)) or {}).get('source_kind') == 'pdf':
+        return '这次试跑用的是上传的 PDF 病历，交给管理员需要用院内系统导入的病历试跑。请换一份院内导入的病历完整试跑一次后提交。'
+    return '这次试跑没能留下可交给管理员的完整记录（例如试跑后材料有更新）。请用当前材料完整重跑一次后提交。'
+
+
 def project(conn, ws, adapter, previews, views, feedback, *, user_id, review_ready, review_run_id=None):
     if not previews:
         return None
@@ -310,7 +320,7 @@ def project(conn, ws, adapter, previews, views, feedback, *, user_id, review_rea
     elif can_review:
         next_step = f'这一版已完整试跑 {count} 次。可以同份再跑一次，或直接标记后交给管理员。'
     elif is_complete:
-        next_step = '这次试跑的记录不完整，请再试跑一次后提交。'
+        next_step = _proof_missing(conn, adapter, (by_run.get(current.get('run_id')) or {}).get('material'))
     else:
         next_step = '请完整试跑这一版，再交给管理员核对。'
     limits = [TABLE_LIMIT] if adapter.KEY == 'table-checking' else []

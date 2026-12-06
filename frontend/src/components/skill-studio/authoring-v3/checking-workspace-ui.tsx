@@ -29,6 +29,7 @@ type Question = {
 type CheckingDraft = {
   base?: WorkspaceTarget;
   revision_text?: string;
+  revision_changes?: { key: string; title: string; before: string; after: string }[];
   groups: { title: string; questions: Question[] }[];
   file_ids: string[];
   output_sample_count?: number;
@@ -188,16 +189,17 @@ function Configuration({ draft, disabled, setShape, action, renderReport }: Work
     requestAnimationFrame(() => document.getElementById("basis-method-" + editor_id)?.focus());
   }
 
-  async function save() {
+  // confirmChange: the author confirms the one located edit; every other item keeps its confirmation.
+  async function save(confirmChange = false) {
     const aspectIds = aspects?.key === "C1" ? aspects.aspects.map(item => item.id) : [];
     await request("save_requirements", {
       answers: questions.map(({ answer }) => answer.key === "C3"
         ? { ...answer, standards: answer.standards.filter(rule => aspectIds.includes(rule.aspect_id)) } : answer),
-      confirmed: scopeFields,
+      confirmed: confirmChange ? questions.map(q => q.answer.key) : scopeFields,
       quotes: Object.fromEntries(questions.flatMap(q => q.original_quote ? [[q.answer.key, q.original_quote]] : [])),
       file_ids: fileIds, independent: calculate ? false : independent, display_accepted: display,
       ...(calculate ? {calculation_quotes: Object.fromEntries(Object.entries(calculationQuotes).filter(([, quote]) => quote.trim()))} : {}),
-      retain_aspect_ids: retained.filter(id => aspectIds.includes(id)),
+      retain_aspect_ids: confirmChange ? aspectIds : retained.filter(id => aspectIds.includes(id)),
       ...(judgment && aspectIds.includes(judgment.editor_id) && { report_judgment: {
         outline: judgment.outline, part_id: judgment.part_id, editor_id: judgment.editor_id,
       } }),
@@ -207,9 +209,12 @@ function Configuration({ draft, disabled, setShape, action, renderReport }: Work
     setShape(undefined);
   }
 
-  return <div className="bl-stack [--bl-border:var(--border)] [--bl-muted:var(--muted-foreground)] [--bl-raised:#F4F8FE]">
-    <style>{lightAuthoringStyles}{bridgeStyles}</style>
-    {saved.revision_text && <details><summary>修订后的工作说明</summary><p className="whitespace-pre-wrap">{saved.revision_text}</p></details>}
+  // A revision whose edit was located in one item: only that item waits; the full form stays one click away.
+  const changes = saved.revision_changes || [];
+  const pendingQuestions = saved.groups.flatMap(group => group.questions).filter(q => !q.confirmed || q.errors.length);
+  const changeIssues = pendingQuestions.flatMap(q => q.errors.filter(issue => issue.field !== "confirmed"));
+  const located = changes.length > 0 && pendingQuestions.every(q => changes.some(change => change.key === q.answer.key));
+  const requirementsForm = (
     <fieldset disabled={disabled} className="bl-stack">
       {!!saved.output_sample_count && <p className="text-sm">已保留 {saved.output_sample_count} 份结果示例。</p>}
       {judgment && <p role="status">请核对新增检查项和判断标准，再保存核对要求。</p>}
@@ -285,6 +290,26 @@ function Configuration({ draft, disabled, setShape, action, renderReport }: Work
       </details>
       <Button type="button" variant="outline" onClick={() => void save().catch(() => undefined)}>保存核对要求</Button>
     </fieldset>
+  );
+
+  return <div className="bl-stack [--bl-border:var(--border)] [--bl-muted:var(--muted-foreground)] [--bl-raised:#F4F8FE]">
+    <style>{lightAuthoringStyles}{bridgeStyles}</style>
+    {saved.revision_text && <details><summary>修订后的工作说明</summary><p className="whitespace-pre-wrap">{saved.revision_text}</p></details>}
+    {located && <section aria-label="核对这处改动" className="bl-card space-y-3 p-4">
+      <h3 className="font-semibold">这次只改了“{changes.map(change => change.title).join("”“")}”，其余检查要求保持原样</h3>
+      {changes.map((change, index) => <div key={index} className="space-y-1 text-sm">
+        <p><span className="font-medium">改前：</span>{change.before}</p>
+        <p><span className="font-medium">改后：</span>{change.after}</p>
+      </div>)}
+      {changeIssues.length > 0 && <ul className="text-sm text-warning-fg">
+        {changeIssues.map((issue, index) => <li key={index}>{issue.message}</li>)}
+      </ul>}
+      {pendingQuestions.length === 0 ? <p role="status" className="text-sm">已确认这处改动。</p>
+        : requirementsChanged ? <p className="text-sm">你已在下方修改了要求，请在下方核对后保存。</p>
+        : <Button type="button" disabled={disabled} onClick={() => void save(true).catch(() => undefined)}>请确认这处改动</Button>}
+    </section>}
+    {located ? <details className="bl-card p-4" open={changeIssues.length > 0 || undefined}><summary className="cursor-pointer font-semibold">查看或修改全部检查要求</summary>{requirementsForm}</details>
+      : requirementsForm}
     {pickFiles && <EnhancedFilePicker open referenceDocumentsOnly authoringBindableOnly maxFiles={100}
       excludeFileIds={new Set(fileIds)} onClose={() => setPickFiles(false)} onConfirm={selection => {
         setReferences(old => [...old, ...selection.map(({ file }) => ({

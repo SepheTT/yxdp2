@@ -17,6 +17,7 @@ from app.services import authoring_light as light, authoring_runtime_bridge as b
 from app.services import skill_reference_scope_service as reference_scope
 from app.services import authoring_workspace_calculation as calculation
 from app.services.authoring_form_service import AuthoringFormError
+from app.services.authoring_annotation_service import utf16_length, utf16_slice
 from app.services.authoring_workspace_core import legacy_material_revision, result_units
 from app.services.result_display import ResultDisplay, item_status, report_status_labels
 from app.services.skill_reference_scope_service import digest
@@ -247,6 +248,8 @@ def _bind_aspects(answers, previous_ids, retained):
 def _save_requirements(conn, row, draft, payload, *, user_id, is_admin, ws=None):
     args = _parse(Requirements, payload)
     draft.pop('capabilities_hash', None)
+    # The trial's choices may be carried once per revision: on its first save only.
+    trial = draft.pop('revision_source', None)
     answers = {answer['key']: answer for answer in args['answers']}
     if len(answers) != len(args['answers']):
         raise AuthoringFormError('workspace_action_input_invalid')
@@ -320,7 +323,18 @@ def _save_requirements(conn, row, draft, payload, *, user_id, is_admin, ws=None)
     if prior and bridge.effective_checkpoint_hash(prior) == bridge.effective_checkpoint_hash(checkpoint):
         checkpoint = prior
     else:
-        draft.pop('bridge', None)
+        current = draft.pop('bridge', None)
+        draft.pop('rebind_notice', None)
+        if trial:
+            _carry_bridge(conn, draft, trial, checkpoint, user_id=user_id, is_admin=is_admin)
+        elif draft.get('base') and prior and (current or {}).get('workspace_confirmed') and (
+                current.get('checkpoint_hash') == bridge.effective_checkpoint_hash(prior)):
+            # Later saves carry only choices the author confirmed in this draft.
+            _carry_bridge(conn, draft, dict(checkpoint=prior, bridge=current), checkpoint,
+                          user_id=user_id, is_admin=is_admin)
+        elif draft.get('base') and (current or {}).get('confirmation'):
+            current['confirmation']['checkpoint_id'] = checkpoint['checkpoint_id']
+            draft.update(bridge=current, rebind_notice=REBIND_NOTICE + '。')
     draft.update(checkpoint=checkpoint, answers=list(answers.values()))
     if ws and ws.get('report_blueprint'):
         from app.services.report_blueprint_workspace import remap_checks
@@ -430,6 +444,7 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
         else:
             ws['materials']['primary'] = material
         draft.pop('sample_version_id', None)
+        draft.pop('rebind_notice', None)
         saved['workspace_confirmed'] = True
     elif action == 'preview_scope':
         vid = clean.get('sample_version_id') or clean['confirmation']['target']['sample_version_ids'][0]
@@ -502,6 +517,9 @@ def project_workspace(conn, row, ws, *, user_id, is_admin):
         public['references'] = [file for file in files.values() if file]
     if draft.get('base'):
         public['revision_text'] = draft['form']['authoring_entry']['original_text']
+        public['revision_changes'] = [dict(change, title=light.TITLES[change['key']])
+                                      for change in draft.get('revision_changes', [])]
+    public['material_notice'] = draft.get('rebind_notice')
     if draft.get('checkpoint') and not public['unsupported'] and not conflict:
         try:
             context = BridgeDraft(conn, row, draft, user_id=user_id, is_admin=is_admin)
@@ -572,7 +590,7 @@ def _open_revision(conn, row, ws, base, *, user_id, is_admin):
             not workspace._editable_partial_source(conn, ws, sys.modules[__name__], attempt,
                 user_id=user_id, is_admin=is_admin)):
         raise AuthoringFormError('workspace_attempt_invalid', 409)
-    form, text, _, file_ids, _, feedback = workspace.revision_inputs(
+    form, text, edits, file_ids, _, feedback = workspace.revision_inputs(
         conn, ws, sys.modules[__name__], attempt, user_id=user_id, is_admin=is_admin)
     source = forms._owned(conn, attempt['source_draft_id'], user_id)
     checkpoint = source['generation_json']['workspace_checkpoint']
@@ -581,17 +599,154 @@ def _open_revision(conn, row, ws, base, *, user_id, is_admin):
         standard['file_ids'] = [file_id for file_id in standard['file_ids'] if file_id in file_ids]
     raw = form.model_copy(update=dict(authoring_entry=AuthoringEntry(original_text=text, route='encounter'),
                                       basis_file_ids=file_ids)).model_dump()
+    quotes = deepcopy((checkpoint.get('declarations') or {}).get('quotes', {}))
+    trial_bridge = source['generation_json'].get('runtime_bridge') or {}
+    changes = None
+    operations = {c['mark_id']: (c.get('self_edit') or {}).get('operation') for c in feedback.get('changes', [])}
+    if (len(edits) == 1 and operations.get(edits[0][3]) == 'replace'
+            and set(file_ids) == set(form.basis_file_ids) and not calculation.requested(checkpoint)):
+        change = _locate_edit(form.authoring_entry.original_text, text, edits[0], answers, quotes,
+                              (trial_bridge.get('confirmation') or {}).get('columns') or [])
+        changes = change and [change]
     draft = dict(base=base, feedback_digest=digest(feedback), form=raw, answers=list(answers.values()),
-        quotes={k: quote for k, quote in (checkpoint.get('declarations') or {}).get('quotes', {}).items() if quote in text},
-        confirmed=[], base_aspect_ids=[a['id'] for a in answers['C1']['aspects']],
+        quotes={k: quote for k, quote in quotes.items() if quote in text},
+        confirmed=[key for key in light.ORDER if key not in {c['key'] for c in changes}] if changes else [],
+        base_aspect_ids=[a['id'] for a in answers['C1']['aspects']],
         independent=not calculation.requested(checkpoint), display_accepted=True, preparations=required_preparations(text),
         calculation_quotes={role: quote for role, quote in checkpoint['declarations'].get('calculation_quotes', {}).items()
                             if quote in text} if calculation.requested(checkpoint) else None,
         calculation_choices=(source['generation_json'].get('runtime_bridge') or {}).get('calculation_choices'))
+    if changes:
+        # Only the requirement holding the edited sentence needs a new look; the
+        # confirmed trial choices are re-validated against the revised version on save.
+        draft.update(revision_changes=changes,
+                     revision_source=dict(checkpoint=deepcopy(checkpoint), bridge=deepcopy(trial_bridge)))
     # Exact replay of an unchanged revision keeps its in-progress confirmations.
     existing = ws.get('adapter_draft') or {}
     if existing.get('base') != base or existing.get('feedback_digest') != draft['feedback_digest']:
         ws['adapter_draft'] = draft
+
+
+_ID_FIELDS = {'key', 'id', 'aspect_id', 'mode', 'label_id', 'overview', 'adapter'}
+
+
+def _text_fields(value):
+    items = value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else ()
+    for name, item in items:
+        if isinstance(item, str) and isinstance(name, str) and name not in _ID_FIELDS:
+            yield value, name
+        elif isinstance(item, (dict, list)):
+            yield from _text_fields(item)
+
+
+# Requirements read by the trial choices (scope suggestion C1/C2/C5/C6, background
+# C4, result words C10). An edit to them always goes back to the full form.
+MATERIAL_DEPENDENCIES = ('C1', 'C2', 'C4', 'C5', 'C6', 'C10')
+
+
+def _locate_edit(original, text, edit, answers, quotes, columns):
+    """Prove that one replaced sentence lies inside one requirement's own quote.
+
+    Deterministic only. The requirement must not feed the trial choices, its
+    quote must occur once and contain the edited span at the same position, the
+    old text must occur once across all requirement fields, no course-note column
+    may be bound to the edited judgement standard, and the revised quote must read
+    back at that position.
+    Returns None otherwise (the author re-checks the full form); mutates answers
+    and quotes only on success.
+    """
+    start, end, after, _ = edit
+    before = utf16_slice(original, start, end)
+    fields = deepcopy(answers)
+    found = [(key, box, name) for key in light.ORDER for box, name in _text_fields(fields[key]) if before in box[name]]
+    if not before.strip() or len(found) != 1 or found[0][1][found[0][2]].count(before) != 1:
+        return None
+    key, box, name = found[0]
+    quote = quotes.get(key) or ''
+    if (key in MATERIAL_DEPENDENCIES or original.count(quote) != 1 or quote.count(before) != 1
+            or key == 'C3' and any(box.get('aspect_id') in column.get('aspect_ids', []) for column in columns)):
+        return None
+    q0 = utf16_length(original[:original.index(quote)])
+    if start - q0 != utf16_length(quote[:quote.index(before)]):
+        return None
+    for owner, other in quotes.items():
+        index = original.find(other) if other and owner != key else -1
+        while index >= 0:
+            o0 = utf16_length(original[:index])
+            if o0 < end and start < o0 + utf16_length(other):
+                return None
+            index = original.find(other, index + 1)
+    revised = quote.replace(before, after)
+    if utf16_slice(text, q0, q0 + utf16_length(revised)) != revised:
+        return None
+    box[name] = box[name].replace(before, after)
+    answers.update(fields)
+    quotes[key] = revised
+    return dict(key=key, before=before, after=after)
+
+
+def _material_inputs_changed(old, new, columns):
+    before, after = bridge.core_answers(old), bridge.core_answers(new)
+    if any(before[key] != after[key] for key in MATERIAL_DEPENDENCIES):
+        return True
+    # Columns are bound to aspects; any change to a bound judgement standard means re-check.
+    standards = {s['aspect_id']: s for s in after['C3']['standards']}
+    changed = {s['aspect_id'] for s in before['C3']['standards'] if standards.get(s['aspect_id']) != s}
+    return any(changed & set(column.get('aspect_ids', [])) for column in columns)
+
+
+REBIND_NOTICE = '原来的试跑设置已保留，这处改动后需要重新核对'
+
+
+def _carry_bridge(conn, draft, source, checkpoint, *, user_id, is_admin):
+    """Re-bind the trial choices confirmed for the previous version to the revised one.
+
+    Every dependency is re-validated (scope quote and fields, background sources,
+    result words, reference and material choices, sample content and access). If
+    all still hold the choices stay confirmed; otherwise they stay visible but the
+    author re-checks the sample and confirms again.
+    """
+    from app.services import authoring_target_scope as target_scope
+    state = source['bridge']
+    if not state.get('workspace_confirmed') or calculation.requested(checkpoint):
+        return
+    state = deepcopy(state)
+    for key in ('workspace_confirmed', 'workspace_sample_reviews'):
+        state.pop(key, None)
+    state['revision'] += 1
+    draft['bridge'] = state
+    c = state['confirmation']
+    c['checkpoint_id'] = checkpoint['checkpoint_id']
+    try:
+        if _material_inputs_changed(source['checkpoint'], checkpoint, c.get('columns') or []):
+            bridge.fail('bridge_material_inputs_changed', '检查范围、参考记录、结果用词或病程栏目依据已修改，请重新核对试跑材料。')
+        caps = bridge.load_capabilities(conn, user_id=user_id, is_admin=is_admin)
+        if saved := state.get('target_suggestion'):
+            output = {k: deepcopy(saved[k]) for k in target_scope.TargetScopeOutput.model_fields if k in saved}
+            if 'nonmatching_policy' not in output and 'nonmatching_author_quote' not in output:
+                output.update(nonmatching_policy='retain_unrecognized', nonmatching_author_quote=None)
+            try:
+                resealed = target_scope.proposal(checkpoint, caps, output)
+            except ValueError:
+                bridge.fail('bridge_target_scope_changed', '检查范围的要求已变化，请重新理解范围。')
+            state['target_suggestion'] = resealed
+            for box in (c['target'], state.get('last_author_scope_samples') or {}):
+                if box.get('scope_proposal_hash') == saved['proposal_hash']:
+                    box['scope_proposal_hash'] = resealed['proposal_hash']
+        valid = bridge.validate_confirmation(checkpoint, c, caps, complete=True,
+                                             target_suggestion=state.get('target_suggestion'))
+        resolved = bridge._resolve_confirmed_inputs(conn, checkpoint, caps, valid, state, user_id=user_id, complete=True)
+        samples = bridge.validate_samples(conn, valid, caps, user_id=user_id, is_admin=is_admin, prior=state['samples'],
+            checkpoint=checkpoint, target_suggestion=state.get('target_suggestion'), state=state, resolved_inputs=resolved)
+    except (AuthoringFormError, HTTPException) as exc:
+        message = exc.detail.get('message') if isinstance(exc.detail, dict) else None
+        draft['rebind_notice'] = REBIND_NOTICE + (f'：{message}' if message else '。')
+        return
+    state.update(confirmation=valid, samples=samples, workspace_confirmed=True,
+        confirmation_hash=digest(bridge.effective_confirmation(valid, checkpoint)),
+        checkpoint_hash=bridge.effective_checkpoint_hash(checkpoint),
+        workspace_sample_reviews={r['version_id']: dict(scope=_sample_scope(valid), identity=r['identity'])
+                                  for r in samples})
 
 
 def prepare_revision(conn, ws, previous, form, text, file_ids, feedback, **actor):

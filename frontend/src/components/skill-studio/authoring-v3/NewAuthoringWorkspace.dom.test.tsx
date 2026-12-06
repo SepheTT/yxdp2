@@ -1834,6 +1834,27 @@ test("逐项检查可恢复样例，采用范围后带判断单位确认，接�
   assert.equal((await screen.findByRole("button", {name: "开始试跑"})).disabled, false);
 });
 
+test("检查修订只改一句时只需确认这一处，全部要求收起备查", async () => {
+  suggestion = {task_intent: {kind: "checking"}, processing: "encounter"};
+  const question = (answer: any, confirmed: boolean) => ({title: answer.key, prompt: answer.key === "C1" ? "检查方面" : "判断标准",
+    answer, confirmed, errors: confirmed ? [] : [{field: "confirmed", message: "待你确认这一项。"}]});
+  const c1 = {key: "C1", aspects: [{id: "aspect", label: "确认状态"}], advanced_question_ids: []};
+  const c3 = {key: "C3", advanced_question_ids: [], standards: [{aspect_id: "aspect", mode: "own", method: "原文没写状态时写未标记。",
+    note: "", parts: [], file_ids: []}]};
+  saved = {...base(), workspace: {...base().workspace, adapter_key: "record-checking", materials: {}, adapter_view: {
+    groups: [{title: "逐条核对什么", questions: [question(c1, true), question(c3, false)]}], file_ids: [],
+    independent: true, display_accepted: true,
+    revision_changes: [{key: "C3", title: "判断标准", before: "第三条未标记时保留结论。", after: "原文没写状态时写未标记。"}]}}};
+  render(<NewAuthoringWorkspace initial={saved} />);
+  assert.ok(screen.getByText(/这次只改了“判断标准”/));
+  assert.ok(screen.getByText("第三条未标记时保留结论。"));
+  assert.equal(button("保存核对要求").closest("details")?.open, false);
+  fireEvent.click(button("请确认这处改动"));
+  await waitFor(() => assert.equal(requests.at(-1)?.action, "save_requirements"));
+  assert.deepEqual(requests.at(-1).payload.confirmed, ["C1", "C3"]);
+  assert.deepEqual(requests.at(-1).payload.retain_aspect_ids, ["aspect"]);
+});
+
 test("走查 P1-3：资料库表格和勾选的列直接用于试跑，缺列时指明是哪一项", async () => {
   const text = "逐行核对数量。";
   saved = {...base(), form: {...base().form, processing: "table", authoring_entry: {original_text: text}},

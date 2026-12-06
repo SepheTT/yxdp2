@@ -330,6 +330,85 @@ class CheckingWorkspaceTests(unittest.TestCase):
                 self.assertEqual(saved['checkpoint']['general_policy_binding'], partial)
                 self.assertIs(new_view.checkpoint, checkpoint)
 
+    def test_revision_edit_is_located_only_inside_one_independent_requirements_own_quote(self):
+        old, new = '第三条未标记时注明原文缺少状态。', '原文没写状态时写未标记。'
+        scope, rule = '检查每条合成诊断。', '明确写已确认的判为已确认。'
+        original = scope + rule + old + '另附说明。'
+        answers = deepcopy(light.DEFAULTS)
+        answers['C1']['aspects'] = [dict(id='a', label='确认状态')]
+        answers['C2'].update(range=scope, unit='逐条')
+        answers['C3']['standards'] = [dict(aspect_id='a', mode='own', method=rule + old)]
+        quotes = dict(C2=scope, C3=rule + old)
+        length = checking.utf16_length
+
+        def edit(text, at, after=new):
+            start = length(text[:at])
+            return start, start + length(old), after, 'mark'
+
+        def locate(text, span, fields=answers, held=quotes, columns=()):
+            revised = text[:span[0]] + span[2] + text[span[0] + len(old):] if span[1] > span[0] else text
+            return checking._locate_edit(text, revised, span, fields, held, list(columns))
+
+        located_answers, located_quotes = deepcopy(answers), deepcopy(quotes)
+        at = original.index(old)
+        self.assertEqual(locate(original, edit(original, at), located_answers, located_quotes),
+                         dict(key='C3', before=old, after=new))
+        self.assertEqual(located_answers['C3']['standards'][0]['method'], rule + new)
+        self.assertEqual(located_quotes, dict(C2=scope, C3=rule + new))
+
+        duplicated = deepcopy(answers)
+        duplicated['C7']['enough'] = old
+        scope_fields = deepcopy(answers)
+        scope_fields['C2']['note'] = old
+        scope_fields['C3']['standards'][0]['method'] = rule
+        twice = original + old  # Review P1-4: the same sentence twice; the edit hits the copy outside the quote.
+        crossing = (length(original[:3]), length(original[:at + 2]), new, 'mark')
+        for label, args in (
+                ('held by two requirements', dict(text=original, span=edit(original, at), fields=duplicated)),
+                ('crosses another quote', dict(text=original, span=crossing)),
+                ('insertion', dict(text=original, span=(length(original[:at]),) * 2 + (new, 'mark'))),
+                ('requirement without a quote', dict(text=original, span=edit(original, at), held=dict(C2=scope))),
+                ('requirement read by trial choices', dict(text=original, span=edit(original, at), fields=scope_fields,
+                                                           held=dict(C2=scope + rule + old))),
+                ('course-note column bound to the standard', dict(text=original, span=edit(original, at),
+                                                                  columns=[dict(purpose='整理相关记载。', aspect_ids=['a'])])),
+                ('same sentence outside the quote', dict(text=twice, span=edit(twice, len(original))))):
+            with self.subTest(label):
+                fields = deepcopy(args.pop('fields', answers))
+                held = deepcopy(args.pop('held', quotes))
+                before = deepcopy((fields, held))
+                self.assertIsNone(locate(fields=fields, held=held, **args))
+                self.assertEqual((fields, held), before)
+
+    def test_trial_choices_are_not_carried_when_their_inputs_changed(self):
+        answers = FIX['answers']('medication')
+        old = dict(core_rules=[dict(key=k, effective_answer=v) for k, v in answers.items()])
+        method = answers['C3']['standards'][0]['method']
+        for label, change, columns, expected in (
+                ('judgement sentence only', lambda a: a['C3']['standards'][0].update(method='新的判断标准。'), [], False),
+                ('result word', lambda a: a['C10']['labels'][0].update(word='需要紧急处理'), [], True),
+                ('background', lambda a: a['C4'].update(facts='只用护理记录。'), [], True),
+                ('column bound to the changed standard, purpose quoting only part of it',
+                 lambda a: a['C3']['standards'][0].update(method=method + '新增一句。'),
+                 [dict(purpose='只摘一句。', aspect_ids=[answers['C3']['standards'][0]['aspect_id']])], True),
+                ('column bound to another standard',
+                 lambda a: a['C3']['standards'][0].update(method='新的判断标准。'),
+                 [dict(purpose=method, aspect_ids=[answers['C3']['standards'][1]['aspect_id']])], False)):
+            with self.subTest(label):
+                revised = deepcopy(answers)
+                change(revised)
+                new = dict(core_rules=[dict(key=k, effective_answer=v) for k, v in revised.items()])
+                self.assertIs(checking._material_inputs_changed(old, new, columns), expected)
+
+    def test_review_proof_message_names_the_pdf_record_and_how_to_fix_it(self):
+        from app.services.authoring_review_loop import _proof_missing
+        material = dict(adapter_key=checking.KEY, material_id='encounter', material_revision='version')
+        for kind, expected in (('pdf', '院内系统导入的病历'), ('mda_medcase', '完整重跑一次')):
+            with self.subTest(kind), patch('app.core.database.fetch_one', return_value=dict(source_kind=kind)):
+                message = _proof_missing(object(), checking, material)
+                self.assertIn(expected, message)
+                self.assertNotIn('记录不完整', message)
+
     def test_adapters_compare_stable_keys_without_reading_rejected_answer(self):
         items = [
             dict(object_id='one', object_name='记录甲', check_id='aspect', check_label='方面甲', conclusion='需核对',
