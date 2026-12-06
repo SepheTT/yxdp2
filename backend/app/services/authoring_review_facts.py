@@ -22,7 +22,8 @@ def source_fact(source, ref=None):
     if not locator:
         locator = {'quote': quote} if quote else {}
     return dict(key=digest([locator, quote]) if locator else '', quote=quote, ref=ref or source.get('source_ref'),
-                page=source.get('page_no') or source.get('page'), name=source.get('document_name') or '',
+                page=source.get('page_no') or source.get('page') or locator.get('page_no') or locator.get('page'),
+                name=source.get('document_name') or '',
                 locator=locator)
 
 
@@ -78,24 +79,12 @@ def _delivery_label(source):
     return name
 
 
-def _fragment_role(source):
-    """Use the material's classification, independent of the quoted text."""
-    kind = source.get('block_kind')
-    heading = source.get('heading_only')
-    if kind in ('paragraph', 'body'):
-        return 'body' if heading is not True else None
-    if kind in ('heading', 'section_heading', 'title') or heading is True:
-        return 'heading' if heading is not False else None
-    return None
-
-
 def _windows(windows):
     return [dict(ref=window['source_ref'], ranges=window['sent_ranges'],
                  page=window.get('page_no') or (window.get('locator') or {}).get('page_no')
                  or (window.get('source') or {}).get('page_no'),
                  label=_delivery_label(window.get('source') or {}),
                  locator=source_fact(window.get('source') or {})['locator'],
-                 _fragment_role=_fragment_role(window.get('source') or {}),
                  _originals=_window_originals(window))
             for window in windows if window.get('source_ref') and window.get('actually_sent') is True
             and window.get('sent_ranges')]
@@ -122,10 +111,6 @@ def document_delivery(trace, *, complete=False, run_id=None):
                 stored['label'] = entry.get('label') or stored.get('label')
                 if entry.get('locator'):
                     stored['locator'] = entry['locator']
-                if '_fragment_role' not in stored:
-                    stored['_fragment_role'] = entry['_fragment_role']
-                elif stored['_fragment_role'] != entry['_fragment_role']:
-                    stored['_fragment_role'] = None
                 for field in ('ranges', '_originals'):
                     stored[field].extend(value for value in entry[field] if value not in stored[field])
         elif step.get('step') == 'document_delivery_actual_send':
@@ -190,7 +175,6 @@ def _packet_delivery(conn, row, report):
                         entries.append(dict(ref=ref, ranges=[[span['start'], span['end']] for span in spans],
                             page=source.get('page_no'), label=_delivery_label(source), shared=checks != [pair[1]],
                             locator=source_fact(source)['locator'],
-                            _fragment_role=_fragment_role(source),
                             _originals=[material['text']] if isinstance(material.get('text'), str) else [],
                             coordinate='request'))
                     result[pair] = delivery_fact('packet_v2', entries)
@@ -222,12 +206,13 @@ def _document_row_keys(rows):
     candidates = []
     for row in rows:
         identities = {}
-        for field, claim in row.get('cell_claims', {}).items():
-            value = claim.get('text')
-            cites = [(len(source['quote']), anchor) for source in claim.get('citations') or ()
+        for field, cell in row['cell_claims'].items():
+            value = cell.get('text')
+            # Use the same material anchors for both submission shapes.
+            cites = [(len(source['quote']), anchor) for source in row['citations']
                     if value and value in (source.get('quote') or '')
                     and (anchor := source.get('unit_key') or source.get('unit_id'))]
-            if claim.get('state') == 'verified' and cites:
+            if cell.get('state') == 'verified' and cites:
                 shortest = min(size for size, _ in cites)
                 identities[field] = digest([field, value, sorted({anchor for size, anchor in cites if size == shortest})])
         candidates.append(identities)
@@ -237,21 +222,21 @@ def _document_row_keys(rows):
     common = set.intersection(*(set(identities) for identities in candidates)) if candidates else set()
     field = next((name for name in sorted(common)
                   if all(counts[identities[name]] == 1 for identities in candidates)), None)
-    return [row['unit_id'] if row.get('pairable') else identities.get(field)
+    ids = Counter(row['unit_id'] for row in rows)
+    return [None if ids[row['unit_id']] != 1 else row['unit_id'] if row.get('pairable') else identities.get(field)
             for row, identities in zip(rows, candidates)]
 
 
 def _document_rows(units):
     for row in units:
         if 'cell_claims' in row:
-            yield row
+            citations = row.get('citations') or [source for cell in row['cell_claims'].values()
+                                                 for source in cell.get('citations') or ()]
+            yield dict(row, citations=citations)
         elif row.get('cells'):
-            # Preserve literal support for comparison of older row-level results.
-            # The row's citations were never explicitly bound to individual fields.
-            yield dict(row, _row_citations_only=True, cell_claims={field: dict(text=value, state=row['state'],
-                citations=[source for source in row.get('citations') or ()
-                           if value and str(value) in (source.get('quote') or '')])
-                for field, value in row['cells'].items()})
+            yield dict(row, citations=row.get('citations') or [], basis_scope='row',
+                       cell_claims={field: dict(text=value, state=row['state'])
+                                    for field, value in row['cells'].items()})
 
 
 def _check_object_keys(snapshot):
@@ -282,7 +267,7 @@ def _check_object_keys(snapshot):
 
 
 def _item(scope, label, value, basis=(), **fields):
-    return dict(scope=scope, label=label, value=value, basis=list(basis), **fields)
+    return dict(scope=scope, label=label, value=value, basis=list(basis), item_name=fields.pop('item_name', label), **fields)
 
 
 def items(adapter_key, preview, units, *, read_excerpt=None, check_snapshot=None):
@@ -300,6 +285,7 @@ def items(adapter_key, preview, units, *, read_excerpt=None, check_snapshot=None
         object_keys = _check_object_keys(snapshot)
         raw_items = {(item['object_id'], item['check_id']): item for item in report.get('items', [])
                      if 'object_id' in item and 'check_id' in item}
+        duplicate_keys = set()
         for unit in units:
             object_id, check_id = unit['unit_id'].rsplit(':', 1)
             raw = raw_items.get((object_id, check_id))
@@ -310,25 +296,32 @@ def items(adapter_key, preview, units, *, read_excerpt=None, check_snapshot=None
             key = 'check:' + digest([object_key, check_id])
             basis = _basis(raw.get('basis') or ())
             if key in result:
-                result[key]['stable'] = False
-                continue
+                first = result.pop(key)
+                first_key = f"{key}:{first['unit_id']}"
+                result[first_key] = dict(first, scope=first_key, pairable=False)
+                duplicate_keys.add(key)
+            if key in duplicate_keys:
+                key = f"{key}:{unit['unit_id']}"
+                pairable = False
+            else:
+                pairable = True
             result[key] = _item(key, f"{part['name']} · {part['label']}", unit['text'], basis,
                 unit_id=unit['unit_id'], status=part['status'], object_id=object_id, check_id=check_id,
-                delivered=part['status'] != 'not_checked',
-                evidence_ok=bool(basis) and not raw.get('hard_failures') and not raw.get('rejected_citations'))
+                item_name=part['label'], pairable=pairable)
     elif adapter_key == 'document-file':
         labels = {field['key']: field['label'] for field in view.get('fields') or ()}
         document_rows = list(_document_rows(output.get('units') or []))
         for index, (row, object_key) in enumerate(zip(document_rows, _document_row_keys(document_rows)), 1):
-            for field, cell in row.get('cell_claims', {}).items():
-                basis = _basis(cell.get('citations') or ())
-                key = f'field:{object_key}:{field}' if object_key else f'field:unpaired:{row["unit_id"]}:{field}'
-                item = _item(key, f'{index} · {labels.get(field, field)}', cell.get('text') or '',
-                    basis, unit_id=row['unit_id'], delivered=cell.get('state') in ('verified', 'unverified'),
-                    stable=object_key is not None, evidence_ok=cell.get('state') == 'verified' and bool(basis))
-                if row.get('_row_citations_only'):
-                    item['_display_basis'] = []
-                result[key] = item
+            row_basis = _basis(row['citations'])
+            basis_scope = row.get('basis_scope', 'item')
+            for field, cell in row['cell_claims'].items():
+                basis = row_basis if basis_scope == 'row' else _basis(cell.get('citations') or ())
+                key = (f'field:{object_key}:{field}' if object_key else
+                       f'field:unpaired:{preview.get("run_id", "")}:{row["unit_id"]}:{index}:{field}')
+                label = labels.get(field, field)
+                result[key] = _item(key, f'{index} · {label}', cell.get('text') or '',
+                    basis, unit_id=row['unit_id'], pairable=object_key is not None, basis_scope=basis_scope,
+                    item_name=label, _row_key=object_key or row['unit_id'], _row_basis=row_basis)
     if result:
         return result
     by_id = {}
@@ -377,7 +370,7 @@ def items(adapter_key, preview, units, *, read_excerpt=None, check_snapshot=None
         key = f'part:{scope}'
         result[key] = _item(key, section.get('title') or scope, '\n'.join(unit['text'] for unit in group),
             basis, delivered=delivered, unit_id=group[0]['unit_id'] if len(group) == 1 else None,
-            evidence_ok=any(source['quote'] for source in basis), claims=parts, unit_ids=[unit['unit_id'] for unit in group])
+            claims=parts, unit_ids=[unit['unit_id'] for unit in group])
         if adapter_key == 'record-writing':
             result[key]['writing'] = True
             paragraphs = []
@@ -385,8 +378,8 @@ def items(adapter_key, preview, units, *, read_excerpt=None, check_snapshot=None
                 claims = [part for part in parts if part['unit_id'] == unit['unit_id']]
                 citations = [refs[ref] for ref in unit['source_ids'] if ref in refs and refs[ref]['quote']]
                 paragraphs.append(_item(key, f"{result[key]['label']} · 第 {index} 段", unit['text'], citations,
-                    delivered=delivered, unit_id=unit['unit_id'], evidence_ok=bool(citations), claims=claims,
-                    writing=True))
+                    delivered=delivered, unit_id=unit['unit_id'], claims=claims,
+                    item_name=result[key]['label'], writing=True))
             result[key]['paragraphs'] = paragraphs
     return result
 
@@ -512,7 +505,6 @@ def _writing_delivery(writing, sections, row, *, resolve, segments=None):
             entries[ref] = dict(ref=ref, ranges=[[bounds['start'], bounds['end']]],
                 page=canonical.get('page_no') or loc.get('page_no'),
                 label=_delivery_label(canonical), locator=source_fact(canonical)['locator'],
-                _fragment_role=_fragment_role(canonical),
                 _originals=[canonical['excerpt']] if canonical.get('excerpt') else [])
     return delivery_fact('writing' if entries else 'unavailable', entries.values(), complete=bool(entries) and full)
 
@@ -645,7 +637,27 @@ def selected_items(projected, unit_id):
             yield key, item
 
 
-def mark_facts(projected, unit_id):
-    from app.services.authoring_review_compare import _public
+def public_result(item, *, include_delivery=False):
+    if item is None:
+        return None
+    fields = ('label', 'value', 'basis', 'unit_id', 'basis_scope', 'status', 'item_name')
+    result = {field: item[field] for field in fields if field in item}
+    if item.get('claims'):
+        result['claims'] = [dict(text=part.get('body', part['text']), basis=part['basis'], unit_id=part['unit_id'])
+                            for part in item['claims']]
+    if '_row_basis' in item:
+        result['row_basis'] = item['_row_basis']
+    if include_delivery and (delivery := item.get('delivery')):
+        entries = []
+        for entry in delivery['entries']:
+            original = next((text.strip() for text in entry.get('_originals', ()) if text.strip()), '')
+            if original:
+                entries.append(dict({key: value for key, value in entry.items() if not key.startswith('_')},
+                                    excerpt=original[:40] + ('…' if len(original) > 40 else '')))
+        result['delivery'] = dict(delivery, entries=entries)
+    return result
 
-    return [dict(_public(item), key=key) for key, item in selected_items(projected, unit_id)]
+
+def mark_facts(projected, unit_id):
+    return [dict(public_result(item, include_delivery=True), key=key)
+            for key, item in selected_items(projected, unit_id)]

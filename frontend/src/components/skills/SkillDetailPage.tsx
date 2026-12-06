@@ -6,7 +6,7 @@ import { DecisionRulesView } from "@/components/decision-rules/DecisionRulesView
 import type { DecisionRules } from "@/components/decision-rules/types";
 import { getDecisionRules, getWorkspaceReviewReadiness, publishSkillVersion } from "@/lib/api";
 import Link from "next/link";
-import { ChangedReviewList, ManualReviewList } from "@/components/skill-studio/authoring-v3/WorkspaceReviewLoop";
+import { ReviewChecklist } from "@/components/skill-studio/authoring-v3/WorkspaceReviewLoop";
 import { EncounterTrialReview } from "./EncounterTrialReview";
 import { ImportedSkillTrial } from "./ImportedSkillTrial";
 import { RecordBatchDraft, RecordBatchStatus } from "./RecordBatchDraft";
@@ -60,15 +60,12 @@ function WorkspaceApproval({skillId, versionId, reportHref, onPublished, showPub
     return () => { alive = false; };
   }, [skillId, versionId]);
   if (!ready) return null;
-  const reviewMessage = ready.message === "交审待更新。待你核对的项目有变化，请重新提交。"
-    ? "交审待更新。作者待核对的项目有变化，请作者重新提交。" : ready.message;
   return <Card className="space-y-3 p-4">
     <h2 className="font-medium">发布前核对试跑</h2>
-    <p>{reviewMessage}</p>
+    <p>{ready.message}</p>
     {ready.run_id && <Link className="text-primary underline" href={reportHref(ready.run_id)}>查看提交的试跑</Link>}
-    <ManualReviewList items={ready.manual_items || []} citationDowngrades={ready.citation_downgrades}
-      beforeVersion={ready.before_version_number} />
-    <ChangedReviewList title="作者待核对（有变化）" items={ready.changed_items || []} beforeVersion={ready.before_version_number} />
+    {ready.legacy_notice && ready.legacy_notice !== ready.message && <p className="text-sm text-muted-foreground">{ready.legacy_notice}</p>}
+    {ready.review_items && (!ready.legacy_notice || ready.review_items.length > 0) && <ReviewChecklist items={ready.review_items} />}
     {ready.limits?.map(limit => <p key={limit} className="text-sm text-muted-foreground">{limit}</p>)}
     {error && <p role="alert">{error}</p>}
     {showPublish && ready.ready && ready.run_id && <Button disabled={busy} onClick={() => {

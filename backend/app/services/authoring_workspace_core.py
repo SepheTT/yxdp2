@@ -337,8 +337,11 @@ def edit_readback(body, instructions, edits):
     def place(text, index, quote):
         left = utf16_length(text[:index])
         end = index + len(quote)
+        before, after = text[:index], text[end:]
+        boundary = _SENTENCE_BREAK.search(after, len(after) - len(after.lstrip()))
         return dict(start_utf16=left, end_utf16=left + utf16_length(quote), quote=quote,
-                    context_before=text[max(0, index - 40):index], context_after=text[end:end + 40])
+                    context_before=_SENTENCE_BREAK.split(before)[-1],
+                    context_after=after[:boundary.end()] if boundary else after)
 
     def instruction_place(text, edit):
         fragment = edit.get('instruction_fragment')

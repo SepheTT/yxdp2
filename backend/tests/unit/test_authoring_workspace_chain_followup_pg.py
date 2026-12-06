@@ -7,6 +7,7 @@ from unittest.mock import patch
 from uuid import uuid4
 from psycopg.types.json import Jsonb
 
+from app.api.v1 import skills
 from app.services import general_task_service as tasks
 from app.services import general_authoring_session_service as sessions
 from app.services import authoring_workspace_service as workspace
@@ -301,6 +302,10 @@ class ChainFollowupHTTP(FrozenWorkspacePG, unittest.TestCase):
             snapshot[bindings.KEY] = declared
             conn.execute('UPDATE general_runs SET skill_version_snapshot_json=%s WHERE run_id=%s',
                          (json.dumps(snapshot), base['run_id']))
+            conn.execute("""UPDATE authoring_form_drafts SET assist_json=jsonb_set(
+                assist_json, '{workspace,review_target}', %s) WHERE form_draft_id=%s""",
+                (Jsonb(dict(version_id=base['version_id'], run_id=base['run_id'], manual_items=[])),
+                 self.draft['form_draft_id']))
         preview_path = '/api/v1/skill-editor/previews/' + base['run_id']
         response = self.http.get(preview_path)
         self.assertEqual(response.status_code, 200, response.text[:400])
@@ -312,7 +317,9 @@ class ChainFollowupHTTP(FrozenWorkspacePG, unittest.TestCase):
         response = self.http.post(reopen_path, json=reopen)
         self.assertEqual(response.status_code, 200, response.text[:400])
         self.assertEqual(response.json()['data']['form_draft_id'], self.draft['form_draft_id'])
-        self.assertEqual(response.json()['data']['workspace']['attempts'][0]['status'], 'success')
+        reopened = response.json()['data']['workspace']
+        self.assertEqual(reopened['attempts'][0]['status'], 'success')
+        self.assertEqual(reopened['review_target']['status'], 'needs_update')
         other = self.client(user_id=self.other)
         self.assertEqual(other.get(preview_path).status_code, 404)
         self.assertEqual(other.post(reopen_path, json=reopen).status_code, 404)
@@ -321,6 +328,29 @@ class ChainFollowupHTTP(FrozenWorkspacePG, unittest.TestCase):
             purpose='repeat', base_version_id=base['version_id'], base_run_id=base['run_id']))
         self.assertEqual(response.status_code, 409, response.text[:400])
         self.assertIn('workspace_source_changed', response.text)
+
+        from app.services.authoring_review_loop import LEGACY_RECEIPT
+        from app.services.authoring_workspace_identity import allowed_review
+
+        admin = self.client(user_id=self.admin, role='admin')
+        admin.app.include_router(skills.router, prefix='/api/v1')
+        readiness = f"/api/v1/skills/{preview['skill_id']}/versions/{base['version_id']}/workspace-review-readiness"
+        response = admin.get(readiness)
+        self.assertEqual(response.status_code, 200, response.text[:400])
+        target = response.json()['data']
+        self.assertFalse(target['ready'])
+        self.assertEqual(target['run_id'], base['run_id'])
+        self.assertEqual(target['review_items'], [])
+        self.assertEqual(target['message'], LEGACY_RECEIPT)
+        self.assertEqual(target['legacy_notice'], LEGACY_RECEIPT)
+        with self.connection() as conn:
+            version = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',
+                                   (base['version_id'],)).fetchone()
+            self.assertEqual(allowed_review(conn, version, base['run_id']), (False, base['run_id']))
+            source['workspace_material']['author_hash'] = digest('未核验的来源')
+            conn.execute('UPDATE skill_versions SET authoring_meta_json=%s WHERE skill_version_id=%s',
+                         (json.dumps(meta), base['version_id']))
+        self.assertEqual(admin.get(readiness).status_code, 404)
 
     def test_revision_impact_without_feedback_reports_no_change(self):
         self.stub_model(dict(steps=chain_steps(STEPS)))

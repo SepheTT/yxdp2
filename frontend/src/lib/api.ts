@@ -4349,41 +4349,46 @@ export type WorkspaceRevisionPreview = {
     instruction: WorkspaceEditLocation | null; landed: boolean }[];
 };
 export type WorkspaceReferenceDelta = { add_file_ids: string[]; remove_file_ids: string[] };
-export type WorkspaceExpectation = {
-  contains?: string[]; excludes?: string[]; allowed_sources?: string[]; match?: string[]; coverage_reviewed?: boolean;
-  source_location?: {page?: number; version_id?: string; section?: string} | null;
-};
 export type WorkspaceReviewChoice = {
   mark_id: string; route: "requirements" | "execution" | "materials" | "saved";
-  item_key?: string | null; expectation?: WorkspaceExpectation;
+  item_key?: string | null;
   material_note?: {action: "change" | "missing" | "scope"; text: string};
 };
 export type WorkspaceBasis = {key: string; quote: string; ref?: string; material_ref?: string; page?: number; name?: string};
 export type WorkspaceReviewItem = {
-  key?: string; label: string; value: string; basis: WorkspaceBasis[]; delivered?: boolean;
-  delivery?: {kind: string; entries: {ref?: string; label?: string; page?: number; ranges?: number[][]; shared?: boolean; phase?: string}[]};
+  key?: string; label: string; item_name?: string; value: string; basis: WorkspaceBasis[]; unit_id?: string;
+  basis_scope?: "row" | "item";
+  row_basis?: WorkspaceBasis[];
+  claims?: {text: string; basis: WorkspaceBasis[]; unit_id?: string}[];
+  delivery?: {kind: string; entries: {label?: string; page?: number; excerpt?: string}[]};
 };
 export type WorkspaceMarkFacts = {
   requirements: {text: string; status: "exact" | "related"}[];
   items: WorkspaceReviewItem[];
 };
-export type WorkspaceReviewState = {
-  key: string; label: string; status: string; reason: string; source_version?: number;
-  run_id?: string; material_id?: string | null; trial_number?: number; trial_purpose?: WorkspaceAttempt["purpose"];
+export type WorkspaceRecheckChoice = {
+  key: string; evidence_digest: string; choice: "fixed" | "unfixed" | "undecided" | "seen";
+};
+export type WorkspaceReviewColumn = {
+  run_id: string; version_number?: number | null; trial_number?: number | null; trial_purpose?: WorkspaceAttempt["purpose"];
+  result: WorkspaceReviewItem | null; section_fallback?: boolean; matched_unit_id?: string;
 };
 export type WorkspaceComparisonRow = {
-  key: string; label: string; verdict: string; reason: string; manual?: boolean; target?: boolean;
-  before_version_number?: number;
-  citation_downgrade?: boolean; lost_sentences?: string[];
-  missing_runs?: number[]; before: WorkspaceReviewItem | null; runs: (WorkspaceReviewItem | null)[];
+  key: string; label: string;
+  feedback: {mark_id: string; text: string; route?: WorkspaceReviewChoice["route"]; run_id: string;
+    version_number?: number | null; trial_number?: number | null; unit_id?: string | null}[];
+  choice: WorkspaceRecheckChoice["choice"] | null; evidence_digest: string;
+  review_reasons: ("unfixed" | "execution" | "undecided" | "changed")[];
+  result_changed: boolean; pairing_changed: boolean; source_changed: boolean; row_source_changed: boolean; row_sources_unbound: boolean;
+  before: WorkspaceReviewColumn | null; runs: WorkspaceReviewColumn[]; other_runs: WorkspaceReviewColumn[];
 };
 export type WorkspaceReviewLoop = {
   version_id: string; run_id: string; complete: boolean; run_count: number; comparable: boolean; can_review: boolean;
-  version_number?: number; before_version_number?: number | null;
+  version_number?: number;
   trial_ids?: string[];
-  next_step: string; states: WorkspaceReviewState[]; manual_items: WorkspaceReviewState[]; limits: string[];
-  rows: WorkspaceComparisonRow[]; changed_items?: WorkspaceComparisonRow[];
-  has_feedback?: boolean; recheck_rows?: WorkspaceComparisonRow[];
+  incomplete_trials?: {run_id: string; parts: string[]}[];
+  next_step: string; limits: string[]; legacy_notice?: string;
+  recheck_rows: WorkspaceComparisonRow[]; review_items: WorkspaceComparisonRow[];
 };
 export type WorkspaceFeedback = {
   unavailable?: boolean; marks?: WorkspaceMark[]; changes?: WorkspaceChange[]; reference_delta?: WorkspaceReferenceDelta | null;
@@ -4395,6 +4400,7 @@ export type WorkspaceUpdate = Pick<Partial<AuthoringWorkspace>, "shape" | "mater
   expected_workspace_revision: number; form?: AbilityAuthoringFormInput;
   marks?: WorkspaceMark[]; choices?: WorkspaceChoice[];
   review_choice?: WorkspaceReviewChoice;
+  recheck_choice?: WorkspaceRecheckChoice;
   feedback_run_id?: string; reference_delta?: WorkspaceReferenceDelta; review_run_id?: string; cancel_reserved_key?: string;
 };
 export type WorkspaceRun = {
@@ -5923,8 +5929,7 @@ export async function publishSkillVersion(
 
 export function getWorkspaceReviewReadiness(skillId: string, versionId: string) {
   return requestJson<{ready: boolean; run_id?: string; message: string; trial_ended_at?: string;
-    manual_items?: WorkspaceReviewState[]; changed_items?: WorkspaceComparisonRow[];
-    citation_downgrades?: WorkspaceComparisonRow[]; before_version_number?: number | null; limits?: string[]}>(
+    review_items?: WorkspaceComparisonRow[]; legacy_notice?: string; limits?: string[]}>(
     `/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/workspace-review-readiness`);
 }
 

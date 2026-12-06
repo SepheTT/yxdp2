@@ -339,7 +339,8 @@ def publish_gate(conn, version):
                 except ValueError:
                     pass
     check('actual_trial_confirmed', accepted, '已用实际材料试跑并核对' if accepted else '请用当前版本和实际材料试跑，再核对结果')
-    examples = fetch_all(conn, 'SELECT * FROM authoring_examples WHERE skill_id=%s AND archived_at IS NULL', (sid,)) if sid else []
+    examples = fetch_all(conn, """SELECT * FROM authoring_examples WHERE skill_id=%s AND archived_at IS NULL
+        AND NOT (input_json ? 'workspace_review')""", (sid,)) if sid else []
     mismatches = []
     for example in examples:
         runs = fetch_all(conn, 'SELECT * FROM general_runs WHERE skill_id=%s AND skill_version_id=%s AND user_id=%s',

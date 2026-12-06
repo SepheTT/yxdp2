@@ -214,10 +214,13 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
             ws['review_target'] = {'run_id': saved.run, 'version_id': saved.version}
             workspace._write(conn, row, ws)
             conn.commit()
-            # Only the document and workflow cases install a valid signed trial
-            # for publishing. A hand-written review target proves identity alone.
-            self.assertEqual(identity.allowed_review(conn, basis, run_id=saved.run),
-                             (key in ('document-file', workflow.KEY), saved.run))
+            self.assertEqual(identity.allowed_review(conn, basis, run_id=saved.run), (False, saved.run))
+            if key in ('document-file', workflow.KEY):
+                current = forms.get_form(conn, form_draft_id=saved.root, user_id=self.user)['workspace']
+                self.assertIn('重新提交', current['review_target']['message'])
+                workspace.update_workspace(conn, root_id=saved.root, user_id=self.user,
+                    expected_workspace_revision=current['workspace_revision'], review_run_id=saved.run)
+                self.assertEqual(identity.allowed_review(conn, basis, run_id=saved.run), (True, saved.run))
             unrelated = str(uuid4())
             self.assertFalse(identity.allowed_review(conn, basis, run_id=unrelated)[0])
             with self.assertRaisesRegex(ValueError, facts['publish_error']):
@@ -332,7 +335,7 @@ class WorkspaceFrozenLifecycleContract(pg.FrozenWorkspacePG, unittest.TestCase):
         _, state, _ = workspace._owned(conn, saved.root, self.user)
         reviewed = workspace.update_workspace(conn, root_id=saved.root, **identity,
             expected_workspace_revision=state['workspace_revision'], review_run_id=saved.run)['workspace']
-        self.assertEqual(reviewed['review_target'], base)
+        self.assertEqual(reviewed['review_target'], dict(base, review_items=[]))
         units = workflow.project_preview(saved.run, saved.preview)
         # A chain reuses the first step when only the second step is marked.
         first = units[1] if variant == materials.CHAIN else units[0]
