@@ -244,11 +244,11 @@ def _document_rows(units):
 def align_rows(reference, projected, *, skip=()):
     """Pair one trial's document rows with the reference trial's rows on the same material.
 
-    One whole-group rule, no local matching: take the first identity (the runtime's own row id,
-    then each field the author did not ask to change, in a fixed order) whose values are unique
-    on both sides and cover every row of the smaller side; pair all rows by it. Failing that,
-    pair by order only when both sides have the same number of rows, and say so. Rows left over
-    show as added or unmatched.
+    One whole-group rule, no local matching: an identity (the runtime's own row id, or a field
+    the author did not ask to change) qualifies when its values are unique on both sides and
+    cover every row of the smaller side. If every qualifying identity gives the same pairing,
+    use it. If none qualifies or they disagree, pair by order only when both sides have the
+    same number of rows, and say so. Rows left over show as added or unmatched.
     """
     def rows(items):
         grouped = {}
@@ -266,17 +266,19 @@ def align_rows(reference, projected, *, skip=()):
     ref_rows, own_rows = rows(reference), rows(projected)
     if not ref_rows or not own_rows:
         return projected
-    pairs, by_order = {}, False
+    candidates = []
     for name in (None, *sorted({field for fields in (*ref_rows, *own_rows) for field in fields} - set(skip))):
         left, right = [identity(fields, name) for fields in ref_rows], [identity(fields, name) for fields in own_rows]
         smaller, larger = sorted((left, right), key=len)
         if (None not in left + right and len(set(left)) == len(left) and len(set(right)) == len(right)
                 and set(smaller) <= set(larger)):
-            pairs = {index: left.index(value) for index, value in enumerate(right) if value in left}
-            break
-    else:
-        if len(ref_rows) == len(own_rows):
-            pairs, by_order = dict(enumerate(range(len(own_rows)))), True
+            pairing = {index: left.index(value) for index, value in enumerate(right) if value in left}
+            if pairing not in candidates:
+                candidates.append(pairing)
+    # Identities that disagree leave the program unable to tell; never pick one silently.
+    pairs, by_order = (candidates[0], False) if len(candidates) == 1 else ({}, False)
+    if len(candidates) != 1 and len(ref_rows) == len(own_rows):
+        pairs, by_order = dict(enumerate(range(len(own_rows)))), True
     result = {key: item for key, item in projected.items() if '_field' not in item}
     # An unmatched row must not meet a reference row through a key nobody vouched for.
     taken = {key for fields in ref_rows for key, _ in fields.values()}

@@ -458,6 +458,16 @@ class AuthoringReviewCorrections(unittest.TestCase):
         self.assertEqual(rows['1 · form']['runs'][0]['result']['value'], '丸')
         self.assertFalse(any(row.get('paired_by_order') or row['pairing_changed'] for row in rows.values()))
 
+    def test_conflicting_whole_group_identities_never_pair_silently(self):
+        rows = self.document_rows_replay(
+            [(dict(code='A1', name='甲', form='片'), 'k'), (dict(code='A2', name='乙', form='液'), 'k')],
+            [(dict(code='B1', name='甲', form='液'), 'k'), (dict(code='B2', name='乙', form='片'), 'k')],
+            target=(0, 'code'))
+        # Name pairs the rows straight, form pairs them crosswise: fall back to order and say so.
+        code = rows['1 · code']
+        self.assertEqual((code['before']['result']['value'], code['runs'][0]['result']['value']), ('A1', 'B1'))
+        self.assertTrue(all(row.get('paired_by_order') for row in rows.values() if row['runs']))
+
     def test_added_row_leaves_uniquely_named_rows_paired(self):
         rows = self.document_rows_replay(
             [(dict(code='A1', name='甲'), 'k'), (dict(code='A2', name='乙'), 'k')],
