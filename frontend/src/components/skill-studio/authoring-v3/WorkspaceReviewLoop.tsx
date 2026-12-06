@@ -102,13 +102,20 @@ export function useReviewDraft<T>(id: string | undefined, original: T) {
   return [value, update] as const;
 }
 
-export function ReviewChoice({ facts, saved, disabled, missing, draftId, onSelect, onItem }: {
+// Feedback written as "项目名：……" names its item; preselect it only when exactly one item has that name.
+export function itemFromFeedback(text: string | undefined, items: WorkspaceReviewItem[] = []) {
+  const name = text?.match(/^\s*([^：:\n]{1,30}?)\s*[：:]/)?.[1];
+  const matches = name ? items.filter(item => (item.item_name || item.label) === name) : [];
+  return matches.length === 1 ? matches[0].key ?? "" : "";
+}
+
+export function ReviewChoice({ facts, saved, disabled, missing, draftId, feedbackText, onSelect, onItem }: {
   facts?: WorkspaceMarkFacts; saved?: Omit<WorkspaceReviewChoice, "mark_id">; disabled: boolean;
-  missing: boolean; draftId?: string;
+  missing: boolean; draftId?: string; feedbackText?: string;
   onSelect: (choice: Omit<WorkspaceReviewChoice, "mark_id">, onSaved: () => void) => void;
   onItem?: (label?: string) => void;
 }) {
-  const [itemKey, setItemKey] = useReviewDraft(draftId, saved?.item_key ?? "");
+  const [itemKey, setItemKey] = useReviewDraft(draftId, saved ? saved.item_key ?? "" : itemFromFeedback(feedbackText, facts?.items));
   const [material, setMaterial] = useReviewDraft(draftId && `${draftId}:materials`, saved?.material_note);
   const item = facts?.items.find(candidate => candidate.key === itemKey) ??
     (!missing && facts?.items.length === 1 ? facts.items[0] : undefined);
@@ -160,6 +167,11 @@ const choiceLabels = {
 
 const reasonLabels = {
   execution: routeLabels.execution,
+} as const;
+
+const resetLabels = {
+  result: "复跑后这一项的结果变了，之前的选择已清空，请重新看一下。",
+  feedback: "这一项有新的反馈，之前的选择已清空，请重新看一下。",
 } as const;
 
 function trialLabel(trial: {version_number?: number | null; trial_number?: number | null}) {
@@ -239,6 +251,7 @@ function ComparisonItem({ row, onChoose, disabled }: {
       <p className="text-muted-foreground">{changeText(row)}</p>
     </header>
     {showExecutionReason && <p>{reasonLabels.execution}</p>}
+    {choosing && row.choice_reset && <p role="note">{resetLabels[row.choice_reset]}</p>}
     {hasFeedback && !choosing && <p>作者选择 <span className="font-medium">{choiceLabels[choice]}</span></p>}
     {hasFeedback && <ul className="space-y-2">
       {row.feedback.map(entry => <li key={entry.mark_id}>

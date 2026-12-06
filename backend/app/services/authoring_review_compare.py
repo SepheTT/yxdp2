@@ -87,6 +87,8 @@ def compare_columns(key, scope, origin, later, extra, projected, versions, *, an
                row_sources_unbound=mixed,
                **({'paired_by_order': True} if any(result and result.get('paired_by_order')
                                                    for result in (*after_items, *extra_items)) else {}),
+               # A repeat that reproduces an already shown result must not discard the author's choice.
                evidence_digest=digest([
-                   key, origin['run_id'] if origin else None, before_column, evidence_columns]))
+                   key, origin['run_id'] if origin else None, before_column,
+                   sorted({digest(column['result']) for column in evidence_columns})]))
     return row, row_key

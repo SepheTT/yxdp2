@@ -82,7 +82,6 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
   const [preview, setPreview] = useState<SavedVersionPreviewDetail>();
   const [historyRun, setHistoryRun] = useState<string>();
   const [materialBaseRun, setMaterialBaseRun] = useState<string>();
-  const [unitId, setUnitId] = useState("");
   const [revisionImpact, setRevisionImpact] = useState<{
     runId: string; revision: number; digest: string; message: string;
   }>();
@@ -110,6 +109,8 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
   const defaultRun = currentRun || (active && RUNNING.has(active.status) ? active.run_id : partialBase?.run_id || active?.run_id);
   const shownRun = historyRun || versionRun || defaultRun;
   const [feedbackText, setFeedbackText] = useReviewDraft(shownRun && `${shownRun}:mark`, "");
+  // The chosen position is part of the unsaved feedback and survives a reload with its text.
+  const [unitId, setUnitId] = useReviewDraft(shownRun && `${shownRun}:unit`, "");
   const shownAttempt = workspace?.attempts.find(attempt => attempt.run_id === shownRun);
   const shownPreview = preview?.run_id === shownRun ? preview : undefined;
   const shownStatus = shownPreview?.status || shownAttempt?.status || "";
@@ -216,7 +217,6 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
     // A new working version carries its saved configuration.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentVersion]);
-  useEffect(() => { setUnitId(""); }, [shownRun]);
 
   useEffect(() => {
     if (!referenceListKey) return;
@@ -491,6 +491,7 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
     await updateFeedback({ marks: [{ mark_id: crypto.randomUUID(), run_id: shownRun, unit_id: markedUnit?.unit_id || null,
       unit_digest: markedUnit?.unit_digest || view.result_digest, text: feedbackText }] });
     setFeedbackText("", true);
+    setUnitId("", true);
   }
 
   async function saveRecheckChoice(choice: WorkspaceRecheckChoice) {
@@ -944,7 +945,8 @@ function FeedbackItem({ mark, change, disabled, baseVersion, onOpen, onChoice, f
     <p className="font-medium">{mark.text}</p>
     <details open className="space-y-2">
       <summary className="text-sm">核对这处结果</summary>
-      <ReviewChoice facts={facts} saved={saved} disabled={disabled} missing={missing} draftId={`${draftId}:item`} onItem={setItemLabel} onSelect={(choice, onSaved) => {
+      <ReviewChoice facts={facts} saved={saved} disabled={disabled} missing={missing} draftId={`${draftId}:item`}
+        feedbackText={mark.text} onItem={setItemLabel} onSelect={(choice, onSaved) => {
         void runAction(async () => { await onRoute(choice); onSaved(); });
       }} />
     </details>

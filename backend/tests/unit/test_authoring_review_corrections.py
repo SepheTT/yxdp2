@@ -187,6 +187,22 @@ class AuthoringReviewCorrections(unittest.TestCase):
         self.assertFalse(admin['ready'])
         self.assertEqual(admin['review_items'], [fixed])
 
+    def test_identical_repeat_keeps_author_choice_and_changed_repeat_says_why(self):
+        key = 'field:same-row:value'
+        feedback = {'old': saved_feedback(mark('one', 'same-row', '原意见', item_key=key))}
+        replay = document_replay(document_preview('原值'), document_preview('新值'), feedback=feedback)
+        pending, = replay.read()['review_loop']['review_items']
+        replay.update(recheck_choice=recheck_choice(pending, 'fixed'))
+        replay.add('same', version=2, purpose='repeat', base='new', preview=document_preview('新值'))
+        kept, = replay.read()['review_loop']['recheck_rows']
+        self.assertEqual([column['run_id'] for column in kept['runs']], ['new', 'same'])
+        self.assertEqual(kept['choice'], 'fixed')
+        self.assertNotIn('choice_reset', kept)
+        replay.add('changed', version=2, purpose='repeat', base='new', preview=document_preview('别的值'))
+        reset, = replay.read()['review_loop']['recheck_rows']
+        self.assertEqual(reset['choice'], 'undecided')
+        self.assertEqual(reset['choice_reset'], 'result')
+
     def test_new_feedback_on_same_item_requires_review_after_its_own_trial(self):
         key = 'field:same-row:value'
         feedback = {'old': saved_feedback(mark('first', 'same-row', '原意见', item_key=key))}
@@ -215,6 +231,7 @@ class AuthoringReviewCorrections(unittest.TestCase):
         replay.add('later', version=2, purpose='repeat', base='new', preview=document_preview('C'))
         pending, = replay.read()['review_loop']['review_items']
         self.assertEqual([column['run_id'] for column in pending['runs']], ['later'])
+        self.assertEqual(pending['choice_reset'], 'feedback')
         replay.update(review_run_id='later')
         self.assertEqual(replay.admin()['review_items'], [pending])
 
