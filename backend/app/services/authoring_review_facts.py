@@ -223,7 +223,9 @@ def _document_row_keys(rows):
     field = next((name for name in sorted(common)
                   if all(counts[identities[name]] == 1 for identities in candidates)), None)
     ids = Counter(row['unit_id'] for row in rows)
-    return [None if ids[row['unit_id']] != 1 else row['unit_id'] if row.get('pairable') else identities.get(field)
+    # Each key also names the field it came from ('' for the runtime's own row id).
+    return [(None, None) if ids[row['unit_id']] != 1 else (row['unit_id'], '') if row.get('pairable')
+            else (identities.get(field), field if field in identities else None)
             for row, identities in zip(rows, candidates)]
 
 
@@ -242,10 +244,10 @@ def _document_rows(units):
 def align_rows(reference, projected, *, skip=()):
     """Pair one trial's document rows with the reference trial's rows on the same material.
 
-    Per-trial keys come from a field that tells rows apart; when the author changed exactly
-    that field, the two trials disagree. Look at both trials together: use a field whose
-    values match one to one (never the field the author asked to change), else the row order
-    when both have the same rows count. Otherwise leave rows unmatched.
+    1. Keep rows whose own key matches and did not come from a field the author asked to change.
+    2. Pair remaining rows by any other field whose value is unique on both sides and equal.
+    3. Only if both sides have the same number of rows left, pair those by order and say so.
+    Rows still left keep their own key and show as unmatched.
     """
     def rows(items):
         grouped = {}
@@ -254,28 +256,42 @@ def align_rows(reference, projected, *, skip=()):
                 grouped.setdefault(item['_row_index'], {})[item['_field']] = (key, item)
         return [grouped[index] for index in sorted(grouped)]
 
+    def stable(fields):
+        item = next(iter(fields.values()))[1]
+        return item['_row_key'] if item.get('_key_field') is not None and item['_key_field'] not in skip else None
+
     ref_rows, own_rows = rows(reference), rows(projected)
-    ref_keys = {key for fields in ref_rows for key, _ in fields.values()}
-    if not ref_rows or not own_rows or all(key in ref_keys for fields in own_rows for key, _ in fields.values()):
+    if not ref_rows or not own_rows:
         return projected
-    mapping, by_order = None, False
-    common = set.intersection(*(set(fields) for fields in (*ref_rows, *own_rows))) - set(skip)
-    for field in sorted(common):
-        left = [fields[field][1]['value'].strip() for fields in ref_rows]
-        right = [fields[field][1]['value'].strip() for fields in own_rows]
-        if len(set(left)) == len(left) == len(right) and set(left) == set(right):
-            mapping = [left.index(value) for value in right]
-            break
-    if mapping is None and len(ref_rows) == len(own_rows):
-        mapping, by_order = list(range(len(own_rows))), True
-    if mapping is None:
-        return projected
+    ref_stable = {key: index for index, fields in enumerate(ref_rows) if (key := stable(fields))}
+    pairs = {index: ref_stable[key] for index, fields in enumerate(own_rows) if (key := stable(fields)) in ref_stable}
+    for field in sorted({field for fields in (*ref_rows, *own_rows) for field in fields} - set(skip)):
+        values = []
+        for side, used in ((ref_rows, set(pairs.values())), (own_rows, set(pairs))):
+            found = {}
+            for index, fields in enumerate(side):
+                if index not in used and field in fields:
+                    found.setdefault(fields[field][1]['value'].strip(), []).append(index)
+            values.append(found)
+        for value, (left,) in ((value, found) for value, found in values[0].items() if len(found) == 1):
+            if len(right := values[1].get(value, ())) == 1:
+                pairs[right[0]] = left
+    left = [index for index in range(len(ref_rows)) if index not in pairs.values()]
+    right = [index for index in range(len(own_rows)) if index not in pairs]
+    by_order = set(right) if left and len(left) == len(right) else set()
+    pairs.update(zip(right, left) if by_order else ())
     result = {key: item for key, item in projected.items() if '_field' not in item}
-    for fields, target in zip(own_rows, (ref_rows[index] for index in mapping)):
+    # An unmatched row must not meet a reference row through a key nobody vouched for.
+    taken = {key for fields in ref_rows for key, _ in fields.values()}
+    for index, fields in enumerate(own_rows):
+        target = ref_rows[pairs[index]] if index in pairs else {}
         for field, (key, item) in fields.items():
-            aligned = target[field][0] if field in target else key
-            result[aligned] = dict(item, scope=aligned, _raw_key=key, _aligned=True,
-                                   **({'paired_by_order': True} if by_order else {}))
+            if field in target:
+                aligned = target[field][0]
+            else:
+                aligned = key if key not in taken else f'{key}:unmatched'
+            result[aligned] = dict(item, scope=aligned, _raw_key=key, _aligned=field in target,
+                                   **({'paired_by_order': True} if index in by_order else {}))
     return result
 
 
@@ -353,7 +369,7 @@ def items(adapter_key, preview, units, *, read_excerpt=None, check_snapshot=None
     elif adapter_key == 'document-file':
         labels = {field['key']: field['label'] for field in view.get('fields') or ()}
         document_rows = list(_document_rows(output.get('units') or []))
-        for index, (row, object_key) in enumerate(zip(document_rows, _document_row_keys(document_rows)), 1):
+        for index, (row, (object_key, key_field)) in enumerate(zip(document_rows, _document_row_keys(document_rows)), 1):
             row_basis = _basis(row['citations'])
             basis_scope = row.get('basis_scope', 'item')
             for field, cell in row['cell_claims'].items():
@@ -364,7 +380,7 @@ def items(adapter_key, preview, units, *, read_excerpt=None, check_snapshot=None
                 result[key] = _item(key, f'{index} · {label}', cell.get('text') or '',
                     basis, unit_id=row['unit_id'], pairable=object_key is not None, basis_scope=basis_scope,
                     item_name=label, _row_key=object_key or row['unit_id'], _row_basis=row_basis,
-                    _field=field, _row_index=index)
+                    _field=field, _row_index=index, _key_field=key_field)
     if result:
         return result
     by_id = {}

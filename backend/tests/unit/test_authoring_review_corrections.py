@@ -407,6 +407,61 @@ class AuthoringReviewCorrections(unittest.TestCase):
         self.assert_rows_follow_unchanged_field([row('A1', '甲'), row('A2', '乙')], [row('B2', '乙'), row('B1', '甲')],
                                                 item_key_field='code', expected='B1', by_order=False)
 
+    def document_rows_replay(self, before, after, *, target):
+        """Rows are (cells, anchor); every cell cites one quote carrying its value at that anchor."""
+        def preview(rows, run):
+            units = [dict(unit_id=f'{run}-{index}', pairable=False, state='verified', cells=cells,
+                          citations=[dict(page_no=1, quote=f'{field}：{value}', unit_key=f'{anchor}{field}')
+                                     for field, value in cells.items()])
+                     for index, (cells, anchor) in enumerate(rows)]
+            return dict(status='success', output_object=dict(units=units), result_completion=dict(state='complete'),
+                        result_view=dict(state='done', fields=[dict(key=key, label=key) for key in rows[0][0]]))
+        replay = document_replay(preview(before, 'old'), preview(after, 'new'))
+        with ExitStack() as context:
+            replay.mock_store(context)
+            projected = facts.run_facts(replay.conn, document, replay.state['attempts']['old'],
+                                        replay.previews['old'], [], user_id='author')
+        row_index, field = target
+        key, = [key for key, item in projected.items() if item['unit_id'] == f'old-{row_index}' and item['_field'] == field]
+        replay.save_feedback('old', saved_feedback(mark('row', f'old-{row_index}', '照录原文', item_key=key)))
+        return {(row['before'] or {}).get('result', {}).get('label') if row['before'] else row['runs'][0]['result']['label']: row
+                for row in replay.read()['review_loop']['recheck_rows']}
+
+    def test_swapped_target_values_do_not_pair_rows_by_the_changed_field(self):
+        rows = self.document_rows_replay(
+            [(dict(code='A1', name='甲'), 'k'), (dict(code='A2', name='乙'), 'k')],
+            [(dict(code='A2', name='甲'), 'k'), (dict(code='A1', name='乙'), 'k')], target=(0, 'code'))
+        row = rows['1 · code']
+        self.assertEqual((row['before']['result']['value'], row['runs'][0]['result']['value']), ('A1', 'A2'))
+        self.assertTrue(row['result_changed'])
+        self.assertFalse(row.get('paired_by_order', False))
+        self.assertNotIn('1 · name', rows)
+
+    def test_reordered_rows_keep_the_row_whose_original_did_not_move(self):
+        name = '灭菌注射用水'
+        rows = self.document_rows_replay(
+            [(dict(name=name, spec='100ml'), 'k'), (dict(name=name, spec='500ml'), 'k')],
+            [(dict(name=name, spec='500ml'), 'k'), (dict(name=name, spec='(1)100ml'), 'k')], target=(0, 'name'))
+        row = rows['1 · spec']
+        self.assertEqual((row['before']['result']['value'], row['runs'][0]['result']['value']), ('100ml', '(1)100ml'))
+        self.assertTrue(row['paired_by_order'])
+        self.assertFalse(any(item['pairing_changed'] for item in rows.values()))
+        self.assertNotIn('2 · spec', rows)
+
+    def test_added_row_leaves_uniquely_named_rows_paired(self):
+        rows = self.document_rows_replay(
+            [(dict(code='A1', name='甲'), 'k'), (dict(code='A2', name='乙'), 'k')],
+            [(dict(code='B1', name='甲'), 'k'), (dict(code='B2', name='乙'), 'k'), (dict(code='B3', name='丙'), 'k')],
+            target=(0, 'code'))
+        self.assertEqual((rows['1 · code']['before']['result']['value'], rows['1 · code']['runs'][0]['result']['value']),
+                         ('A1', 'B1'))
+        self.assertEqual(rows['2 · code']['runs'][0]['result']['value'], 'B2')
+        added = rows['3 · name']
+        self.assertIsNone(added['before'])
+        self.assertTrue(added['pairing_changed'])
+        self.assertFalse(any(row['pairing_changed'] for label, row in rows.items() if not label.startswith('3 ·')))
+        self.assertFalse(any(row.get('paired_by_order') for row in rows.values()))
+
     def test_ordinary_file_delivery_reads_sent_text_from_the_same_file_revision(self):
         preview = document_preview('A')
         preview['output_object']['coverage'] = dict(expected=1, delivered=1, gaps=[], units=[dict(
