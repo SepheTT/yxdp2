@@ -246,9 +246,9 @@ def _document_rows(units):
         if 'cell_claims' in row:
             yield row
         elif row.get('cells'):
-            # Old results cited the entire row. Carry forward literal support
-            # only when the original actually contains this cell's value.
-            yield dict(row, cell_claims={field: dict(text=value, state=row['state'],
+            # Preserve literal support for comparison of older row-level results.
+            # The row's citations were never explicitly bound to individual fields.
+            yield dict(row, _row_citations_only=True, cell_claims={field: dict(text=value, state=row['state'],
                 citations=[source for source in row.get('citations') or ()
                            if value and str(value) in (source.get('quote') or '')])
                 for field, value in row['cells'].items()})
@@ -323,9 +323,12 @@ def items(adapter_key, preview, units, *, read_excerpt=None, check_snapshot=None
             for field, cell in row.get('cell_claims', {}).items():
                 basis = _basis(cell.get('citations') or ())
                 key = f'field:{object_key}:{field}' if object_key else f'field:unpaired:{row["unit_id"]}:{field}'
-                result[key] = _item(key, f'{index} · {labels.get(field, field)}', cell.get('text') or '',
+                item = _item(key, f'{index} · {labels.get(field, field)}', cell.get('text') or '',
                     basis, unit_id=row['unit_id'], delivered=cell.get('state') in ('verified', 'unverified'),
                     stable=object_key is not None, evidence_ok=cell.get('state') == 'verified' and bool(basis))
+                if row.get('_row_citations_only'):
+                    item['_display_basis'] = []
+                result[key] = item
     if result:
         return result
     by_id = {}

@@ -6,6 +6,8 @@ from app.services.authoring_form_service import AuthoringFormError
 from app.services.skill_reference_scope_service import digest
 
 RUNNING = ('pending', 'queued', 'running')
+TABLE_LIMIT = '表格的试跑方式和正式运行还不完全一样，结果仅供参考'
+REFERENCE_LIMIT = '补充的参考资料是否被逐章看到和引用，系统暂时还核对不了'
 
 
 def complete(adapter, preview):
@@ -16,6 +18,12 @@ def complete(adapter, preview):
 def _example_args(ws, attempt, user_id):
     return dict(root_id=ws['root_id'], skill_id=attempt['skill_id'], user_id=user_id,
                 material=attempt['material'])
+
+
+def _paragraph_anchor(item, section):
+    body = comparison.writing_body(item)
+    return dict(unit_id=item['unit_id'], body_hash=digest(body), unique=sum(
+        comparison.writing_body(part) == body for part in section['paragraphs']) == 1)
 
 
 def save_choice(conn, ws, adapter, attempt, preview, units, feedback, choice, stale, *, user_id):
@@ -56,9 +64,7 @@ def save_choice(conn, ws, adapter, attempt, preview, units, feedback, choice, st
                        if all(text in claim['text'] for text in selectors)]
             if len(matches) != 1 or matches[0][0] != item['unit_id']:
                 raise AuthoringFormError('workspace_expectation_invalid', 422)
-        body = comparison.writing_body(item)
-        entry['paragraph'] = dict(unit_id=item['unit_id'], body_hash=digest(body),
-                                  unique=sum(comparison.writing_body(part) == body for part in paragraphs) == 1)
+        entry['paragraph'] = _paragraph_anchor(item, projected[scope])
     changes = {key: entry}
     if (old_key := previous.get('expectation_key')) and old_key != key:
         changes[old_key] = {'remove_mark_id': mark_id}
@@ -75,8 +81,8 @@ def save_choice(conn, ws, adapter, attempt, preview, units, feedback, choice, st
 def project(conn, ws, adapter, previews, views, feedback, *, user_id, review_ready, review_run_id=None):
     if not previews:
         return None
-    attempts = sorted((attempt for attempt in ws['attempts'].values() if attempt['run_id'] in previews),
-                      key=lambda attempt: attempt['sequence'])
+    history = sorted(ws['attempts'].values(), key=lambda attempt: attempt['sequence'])
+    attempts = [attempt for attempt in history if attempt['run_id'] in previews]
     by_run = {attempt['run_id']: attempt for attempt in attempts}
     runs = {}
     def run(attempt):
@@ -97,16 +103,23 @@ def project(conn, ws, adapter, previews, views, feedback, *, user_id, review_rea
         return None
     current_trials = [attempt for attempt in attempts if attempt['version_id'] == primary['version_id']]
     version_numbers = {version: index for index, version in enumerate(dict.fromkeys(
-        attempt['version_id'] for attempt in sorted(ws['attempts'].values(), key=lambda item: item['sequence'])
-        if attempt.get('version_id')), 1)}
+        attempt['version_id'] for attempt in history if attempt.get('version_id')), 1)}
     run_id = primary['run_id']
     material = primary.get('material')
-    base = by_run.get((primary.get('base') or {}).get('run_id'))
+    base_run_id = (primary.get('base') or {}).get('run_id')
+    base = by_run.get(base_run_id)
     same_material = bool(material and base and base.get('material') == material)
     visible = {(run_id, mark['mark_id']) for run_id, saved in feedback.items() for mark in saved.get('marks', [])
                if mark['mark_id'] not in saved.get('stale_mark_ids', []) and mark['mark_id'] in saved.get('review_choices', {})}
-    saved_expectations = workspace_expectations(conn, **_example_args(ws, base, user_id),
-                                                run_id=base['run_id']) if same_material and visible else {}
+    expectations = {}
+
+    def expectations_for(attempt):
+        trial_id = attempt['run_id']
+        if trial_id not in expectations:
+            expectations[trial_id] = workspace_expectations(conn, **_example_args(ws, attempt, user_id), run_id=trial_id)
+        return expectations[trial_id]
+
+    saved_expectations = expectations_for(base) if same_material and visible else {}
     expected = {key: entry for key, entry in saved_expectations.items()
                 if (entry['run_id'], entry.get('mark_id')) in visible}
     selected_run = review_run_id or (ws.get('review_target') or {}).get('run_id')
@@ -141,22 +154,29 @@ def project(conn, ws, adapter, previews, views, feedback, *, user_id, review_rea
             incomplete.append(dict(run_id=run_id, parts=list(dict.fromkeys(part for part in parts if part))))
     result = dict(rows=[], run_count=0,
                   complete=not incomplete and all(completed.get(attempt['run_id']) for attempt in after))
+    other_trials = []
     if base and primary['purpose'] in ('revision', 'material'):
+        other_trials = [attempt for attempt in repeats if attempt not in after and completed.get(attempt['run_id'])]
         other_runs = [comparison.with_expectations(run(attempt), expected, run_id=attempt['run_id'])
-                      for attempt in repeats if attempt not in after and completed.get(attempt['run_id'])]
+                      for attempt in other_trials]
         result = comparison.compare(comparison.with_expectations(run(base), expected, run_id=base['run_id']) if same_material else {},
             [comparison.with_expectations(run(attempt), expected, run_id=attempt['run_id']) for attempt in after],
             expected, complete=result['complete'], material_changed=not same_material, other_runs=other_runs)
     additional_changes = result.pop('additional_changes', {})
     state = {}
+    marked = {}
+    has_feedback = False
     for attempt in [base, *current_trials]:
         if not attempt:
             continue
         saved = feedback.get(attempt['run_id']) or {}
         stale = saved.get('stale_mark_ids') or []
         for mark in saved.get('marks', []):
+            if mark['mark_id'] in stale:
+                continue
+            has_feedback = True
             choice = (saved.get('review_choices') or {}).get(mark['mark_id'])
-            if not choice or mark['mark_id'] in stale:
+            if not choice:
                 continue
             key = choice['expectation_key']
             route = choice['route']
@@ -173,8 +193,9 @@ def project(conn, ws, adapter, previews, views, feedback, *, user_id, review_rea
             if route == 'requirements' and any(change['mark_id'] == mark['mark_id'] and change.get('choice') == 'self'
                                                for change in saved.get('changes', [])):
                 status, reason = 'awaiting_trial', '已保存你写的要求，请核对写入后再试。'
-            item = next((item for candidate, item in facts.selected_items(run(attempt), mark['unit_id'])
-                         if candidate == choice.get('item_key')), None)
+            item = dict(facts.selected_items(run(attempt), mark['unit_id'])).get(choice.get('item_key'))
+            if material and attempt.get('material') == material:
+                marked[key] = (attempt, item, choice)
             state[key] = dict(key=key, label=(item or {}).get('label') or mark['text'],
                               status=status, reason=reason, **_origin(attempt, version_numbers))
     for item in result['rows']:
@@ -196,6 +217,21 @@ def project(conn, ws, adapter, previews, views, feedback, *, user_id, review_rea
     # The decision group still drives the manual list and citation downgrades.
     result['rows'] = [additional_changes.get(item['key'], item) if item['verdict'] == 'kept' else item
                       for item in result['rows']]
+    comparable = same_material and primary['purpose'] == 'revision'
+    recheck_rows, scopes, paragraphs = _feedback_rows(marked, run, current_trials, completed,
+                                                     expectations_for, version_numbers)
+    if comparable:
+        recheck_rows.extend(_other_recheck_rows(result['rows'], scopes, paragraphs, run, base, after,
+                                               other_trials, complete=result['complete']))
+    limits = [TABLE_LIMIT] if adapter.KEY == 'table-checking' else []
+    revision = next((attempt for attempt in history if attempt.get('version_id') == primary['version_id']
+                     and attempt['purpose'] == 'revision'), None)
+    prior_revision_base = (revision.get('base') or {}).get('run_id') if revision else None
+    prior = next((attempt for attempt in history if attempt['run_id'] == prior_revision_base), None)
+    if (prior and prior['version_id'] != revision['version_id']
+            and 'reference_readiness' in prior and 'reference_readiness' in revision
+            and prior['reference_readiness'] != revision['reference_readiness']):
+        limits.append(REFERENCE_LIMIT)
     review_ready = bool(review_ready and primary['version_id'] == (ws.get('current') or {}).get('version_id'))
     partial = not review_ready and any(attempt.get('execution_scope') == 'partial' for attempt in after)
     if not result['complete']:
@@ -218,7 +254,86 @@ def project(conn, ws, adapter, previews, views, feedback, *, user_id, review_rea
                 incomplete_trial_sequences=[attempt['sequence'] for attempt in current_trials
                     if attempt.get('execution_scope') != 'partial'
                     and completed.get(attempt['run_id']) is False],
-                comparable=same_material and primary['purpose'] == 'revision', limits=comparison.LIMITS)
+                comparable=comparable, limits=limits, has_feedback=has_feedback, recheck_rows=recheck_rows)
+
+
+def _feedback_rows(marked, run, trials, completed, expectations_for, version_numbers):
+    rows = []
+    scopes = set(marked)
+    paragraphs = {}
+    for key, (origin, item, choice) in marked.items():
+        run_id = origin['run_id']
+        entry = expectations_for(origin).get(key) or {}
+        if not item and not entry:
+            continue
+        scope = item['scope'] if item else entry.get('scope')
+        single_paragraph = False
+        if item and item.get('writing') and choice['item_key'] != scope:
+            section = run(origin)[scope]
+            entry = dict(entry, scope=scope, run_id=run_id,
+                         paragraph=entry.get('paragraph') or _paragraph_anchor(item, section),
+                         match=(choice.get('expectation') or entry).get('match'))
+            single_paragraph = len(section['paragraphs']) == 1
+            paragraphs.setdefault(scope, {})[key] = dict(entry, single_paragraph=single_paragraph)
+        elif scope:
+            scopes.add(scope)
+
+        def project(attempt):
+            items = run(attempt)
+            if entry:
+                return comparison.with_expectations(items, {key: entry}, run_id=attempt['run_id']).get(key)
+            return items.get(scope)
+
+        later = [attempt for attempt in trials if attempt['sequence'] > origin['sequence']
+                 and attempt.get('material') == origin['material'] and attempt['run_id'] in completed]
+        left, right = project(origin), [project(attempt) for attempt in later]
+        if later:
+            outcome = comparison.compare_item(left, right, expected=entry,
+                                              complete=all(completed[attempt['run_id']] for attempt in later))
+        else:
+            outcome = dict(verdict='insufficient', reason='改完后用同一份材料再试，这里会显示这一项前后对比')
+        if single_paragraph:
+            # The section's sole result belongs in this group even when the
+            # saved anchor can no longer verify a paragraph match.
+            for index, attempt in enumerate(later):
+                parts = (run(attempt).get(scope) or {}).get('paragraphs') or []
+                if right[index] is None and len(parts) == 1:
+                    right[index] = parts[0]
+        rows.append(dict(key=key, label=entry.get('label') or item['label'], target=True,
+                         before_version_number=version_numbers[origin['version_id']], before=comparison._public(left or item),
+                         runs=[comparison._public(part) for part in right], **outcome))
+    return rows, scopes, paragraphs
+
+
+def _other_recheck_rows(rows, scopes, paragraphs, run, base, after, other_trials, *, complete):
+    def remaining(attempt):
+        items = run(attempt)
+        result = {}
+        for scope, entries in paragraphs.items():
+            section = items.get(scope)
+            if not section:
+                continue
+            if len(section['paragraphs']) == 1 and any(entry['single_paragraph'] for entry in entries.values()):
+                continue
+            selected = comparison.with_expectations({scope: section}, entries, run_id=attempt['run_id'])
+            excluded = {entry['paragraph']['unit_id'] if entry['run_id'] == attempt['run_id'] else
+                        (selected.get(key) or {}).get('unit_id') for key, entry in entries.items()}
+            parts = [part for part in section['paragraphs'] if part['unit_id'] not in excluded]
+            if parts:
+                basis = list({(source['key'], source['ref']): source
+                              for part in parts for source in part['basis']}.values())
+                result[scope] = dict(section, value='\n'.join(part['value'] for part in parts), basis=basis,
+                                     evidence_ok=bool(basis), claims=[claim for part in parts for claim in part['claims']])
+        return result
+
+    replacements = {}
+    if paragraphs:
+        narrowed = comparison.compare(remaining(base), [remaining(attempt) for attempt in after], {},
+                                      complete=complete, other_runs=[remaining(attempt) for attempt in other_trials])
+        replacements = {row['key']: narrowed['additional_changes'].get(row['key'], row)
+                        if row['verdict'] == 'kept' else row for row in narrowed['rows']}
+    return [replacements.get(row['key'], row) for row in rows if not row['target'] and row['key'] not in scopes
+            and (row['key'] not in paragraphs or row['key'] in replacements)]
 
 
 def _origin(attempt, version_numbers):

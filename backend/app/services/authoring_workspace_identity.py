@@ -99,7 +99,6 @@ def review_readiness(conn, version):
     root = version_root(conn, version)
     if not root:
         return None
-    from app.services.authoring_review_compare import LIMITS
     from app.services.authoring_review_loop import review_evidence
 
     ws = root['workspace']
@@ -111,7 +110,8 @@ def review_readiness(conn, version):
     run_id = submitted['run_id']
     row = fetch_one(conn, 'SELECT ended_at FROM general_runs WHERE run_id=%s', (run_id,))
     ready = bool(target and target.get('status') != 'needs_update')
-    return dict(run_id=run_id, ready=ready, trial_ended_at=(row or {}).get('ended_at'), limits=LIMITS,
+    return dict(run_id=run_id, ready=ready, trial_ended_at=(row or {}).get('ended_at'),
+                limits=(loop or {}).get('limits', []),
                 message='已核对检查覆盖、结果出处和试跑材料。' if ready else
                 (target or {}).get('message', '交审待更新。请作者选择一次完整试跑重新提交。'),
                 manual_items=(loop or {}).get('manual_items', []),

@@ -37,6 +37,220 @@ def writing_result(*paragraphs):
 
 
 class AuthoringReviewCorrections(unittest.TestCase):
+    def test_document_fields_display_every_explicitly_bound_citation(self):
+        name = dict(quote='通用名称：合成名称', page_no=1)
+        second_name = dict(quote='通用名称：另一合成名称', page_no=2)
+        rows = [dict(unit_id=f'r{index}', pairable=True, citations=[source], cell_claims={
+            'name': dict(text=value, citations=[source], state='verified'),
+            'form': dict(text='未标注', citations=[source], state='verified'),
+            'other': dict(text='缺项', state='unverified'),
+        }) for index, (value, source) in enumerate((('合成名称', name), ('另一合成名称', second_name)), 1)]
+        labels = [dict(key=key, label=label) for key, label in (
+            ('name', '通用名称'), ('form', '剂型'), ('other', '其他'))]
+        preview = dict(output_object=dict(units=rows), result_view=dict(fields=labels))
+        projected = facts.items('document-file', preview, [])
+        for index, source in enumerate((name, second_name), 1):
+            with self.subTest(row=index):
+                items = facts.mark_facts(projected, f'r{index}')
+                self.assertEqual([[cite['quote'] for cite in item['basis']] for item in items],
+                                 [[source['quote']], [source['quote']], []])
+
+    def test_legacy_document_row_citations_are_not_displayed_as_field_bindings(self):
+        row = dict(unit_id='r1', pairable=True, state='verified',
+                   cells={'name': '合成名称', 'form': '未标注'}, citations=[dict(quote='通用名称：合成名称')])
+        projected = facts.items('document-file', dict(output_object=dict(units=[row])), [])
+        self.assertTrue(projected['field:r1:name']['evidence_ok'])
+        self.assertEqual([item['basis'] for item in facts.mark_facts(projected, 'r1')], [[], []])
+
+    def test_document_fields_keep_shared_quote_for_source_and_converted_values(self):
+        citation = dict(quote='1000克', page_no=1)
+        row = dict(unit_id='row', pairable=True, cell_claims={
+            'source': dict(text='1000克', state='verified', citations=[citation]),
+            'converted': dict(text='1 kg', state='verified', citations=[citation]),
+        })
+        projected = facts.items('document-file', dict(output_object=dict(units=[row])), [])
+        self.assertEqual([[source['quote'] for source in item['basis']]
+                          for item in facts.mark_facts(projected, 'row')], [['1000克'], ['1000克']])
+
+    def test_document_field_keeps_bound_quote_with_transformed_value_and_sibling_name(self):
+        name = dict(quote='样品甲', page_no=1)
+        weight = dict(quote='样品甲净重1000克', page_no=1)
+        row = dict(unit_id='row', pairable=True, cell_claims={
+            'name': dict(text='样品甲', state='verified', citations=[name]),
+            'weight': dict(text='1 kg', state='verified', citations=[weight]),
+        })
+        preview = dict(output_object=dict(units=[row]))
+        for shared in (False, True):
+            with self.subTest(shared=shared):
+                if shared:
+                    row['cell_claims']['name']['citations'].append(weight)
+                    row['cell_claims']['weight']['citations'].insert(0, name)
+                items = facts.items('document-file', preview, [])
+                self.assertEqual([source['quote'] for source in compare._public(items['field:row:weight'])['basis']],
+                                 [name['quote'], weight['quote']] if shared else [weight['quote']])
+                self.assertEqual([source['quote'] for source in facts.mark_facts(items, 'row')[0]['basis']],
+                                 [name['quote'], weight['quote']] if shared else [name['quote']])
+
+    def test_current_and_base_feedback_rows_are_scoped_without_duplicate_other_rows(self):
+        material = dict(material_id='sample')
+        old = dict(run_id='old', version_id='v1', purpose='initial', sequence=0, material=material, skill_id='sample')
+        new = dict(run_id='new', version_id='v2', purpose='revision', sequence=1, material=material, skill_id='sample',
+                   base={'run_id': 'old'})
+        repeat = dict(run_id='repeat', version_id='v2', purpose='repeat', sequence=2, material=material,
+                      base={'run_id': 'new'})
+        attempts = {attempt['run_id']: attempt for attempt in (old, new, repeat)}
+        previews = {run_id: dict(status='success') for run_id in attempts}
+        views = {run_id: dict(units=[]) for run_id in attempts}
+        adapter = SimpleNamespace(KEY='document-file', assess_run=lambda preview: True)
+        ws = dict(attempts=attempts, current=new, root_id='sample')
+
+        def feedback(scope, run_id, route):
+            key = compare.expectation_key(scope, run_id, 'mark')
+            return key, dict(marks=[dict(mark_id='mark', unit_id='row', text='合成反馈')],
+                review_choices={'mark': dict(item_key=scope, route=route, expectation_key=key)})
+
+        def project_run(conn, adapter, attempt, *args, **kwargs):
+            return {field: dict(scope=field, unit_id='row', label=field, delivered=True, evidence_ok=True,
+                        value=f'{field}-{attempt["run_id"]}', basis=[facts.source_fact(dict(quote=f'{field}出处'))])
+                    for field in ('甲项', '乙项', '丙项')}
+
+        old_key, old_feedback = feedback('甲项', 'old', 'saved')
+        _, new_feedback = feedback('乙项', 'new', 'execution')
+        expected = {old_key: dict(scope='甲项', label='甲项', run_id='old', mark_id='mark', target=False)}
+        with patch.object(facts, 'run_facts', side_effect=project_run), patch.object(
+                loop, 'workspace_expectations', return_value=expected):
+            state = loop.project(None, ws, adapter, previews, views, {'old': old_feedback, 'new': new_feedback},
+                                 user_id='author', review_ready=True)
+            waiting = loop.project(None, dict(ws, attempts={'old': old}, current=old), adapter,
+                                   {'old': previews['old']}, views, {'old': old_feedback},
+                                   user_id='author', review_ready=False)
+        self.assertTrue(state['has_feedback'])
+        self.assertTrue(waiting['has_feedback'])
+        self.assertEqual(waiting['recheck_rows'][0]['runs'], [])
+        self.assertIn('同一份材料再试', waiting['recheck_rows'][0]['reason'])
+        self.assertEqual([row['label'] for row in state['recheck_rows']], ['甲项', '乙项', '丙项'])
+        self.assertEqual([row['label'] for row in state['recheck_rows'] if row['target']], ['甲项', '乙项'])
+        current = state['recheck_rows'][1]
+        self.assertEqual(current['before']['value'], '乙项-new')
+        self.assertEqual(current['before_version_number'], 2)
+        self.assertEqual([item['value'] for item in current['runs']], ['乙项-repeat'])
+        self.assertEqual(current['before']['basis'][0]['quote'], '乙项出处')
+        self.assertEqual(current['verdict'], 'changed')
+        self.assertFalse(next(row for row in state['rows'] if row['key'] == '乙项')['target'])
+
+    def test_feedback_on_second_repeat_uses_its_result_and_waits_for_a_later_same_material_trial(self):
+        sample = dict(material_id='sample')
+        old = dict(run_id='old', version_id='v1', purpose='initial', sequence=0, material=sample, skill_id='skill')
+        revision = dict(old, run_id='revision', version_id='v2', purpose='revision', sequence=1, base={'run_id': 'old'})
+        first = dict(revision, run_id='first', purpose='repeat', sequence=2, base={'run_id': 'revision'})
+        second = dict(first, run_id='second', sequence=3)
+        different = dict(first, run_id='different', sequence=4, purpose='secondary', material={'material_id': 'other'})
+        later = dict(first, run_id='later', sequence=5)
+        attempts = {attempt['run_id']: attempt for attempt in (old, revision, first, second, different, later)}
+        previews = {run_id: dict(status='success' if run_id != 'later' else 'running') for run_id in attempts}
+        views = {run_id: dict(units=[]) for run_id in attempts}
+        adapter = SimpleNamespace(KEY='document-file', assess_run=lambda preview: True)
+        ws = dict(attempts=attempts, current=revision, root_id='root', review_target={'run_id': 'first', 'version_id': 'v2'})
+        key = compare.expectation_key('field', 'second', 'mark')
+        feedback = {'second': dict(marks=[dict(mark_id='mark', unit_id='row', text='核对字段')],
+            review_choices={'mark': dict(item_key='field', route='execution', expectation_key=key)})}
+        expected = {key: dict(scope='field', run_id='second', mark_id='mark', label='字段', target=True,
+                             contains=['later'])}
+
+        def project_run(conn, adapter, attempt, *args, **kwargs):
+            run_id = attempt['run_id']
+            return {'field': dict(scope='field', unit_id='row', label='字段', delivered=True, evidence_ok=True,
+                                  value=run_id, basis=[facts.source_fact(dict(quote=run_id))])}
+
+        with patch.object(facts, 'run_facts', side_effect=project_run), patch.object(
+                loop, 'workspace_expectations', side_effect=lambda *args, run_id, **kw:
+                expected if run_id == 'second' else {}):
+            waiting = loop.project(None, ws, adapter, previews, views, feedback, user_id='author', review_ready=True)
+            previews['later']['status'] = 'success'
+            rechecked = loop.project(None, ws, adapter, previews, views, feedback, user_id='author', review_ready=True)
+        row, = [row for row in waiting['recheck_rows'] if row['target']]
+        self.assertEqual(row['before']['value'], 'second')
+        self.assertEqual(row['before']['basis'][0]['quote'], 'second')
+        self.assertEqual(row['runs'], [])
+        self.assertIn('同一份材料再试', row['reason'])
+        row, = [row for row in rechecked['recheck_rows'] if row['target']]
+        self.assertEqual([item['value'] for item in row['runs']], ['later'])
+        self.assertEqual(row['reason'], '请用同一份材料再试一次。')
+        self.assertEqual([item['value'] for item in rechecked['rows'][0]['runs']], ['revision', 'first'])
+
+    def test_feedback_paragraph_is_excluded_from_other_section_results(self):
+        material = dict(material_id='sample')
+        old = dict(run_id='old', version_id='v1', purpose='initial', sequence=0, material=material, skill_id='skill')
+        new = dict(old, run_id='new', version_id='v2', purpose='revision', sequence=1, base={'run_id': 'old'})
+        ws = dict(attempts={'old': old, 'new': new}, current=new, root_id='root')
+        previews = {run_id: dict(status='success') for run_id in ws['attempts']}
+        views = {run_id: dict(units=[]) for run_id in previews}
+        key = compare.expectation_key('part:material', 'old', 'mark')
+        feedback = {'old': dict(marks=[dict(mark_id='mark', unit_id='material:0', text='反馈')],
+            review_choices={'mark': dict(item_key='material:0', route='saved', expectation_key=key)})}
+        expected = {key: dict(scope='part:material', run_id='old', mark_id='mark', label='首段', target=False,
+                             paragraph=dict(unit_id='material:0', unique=True, body_hash=compare.digest('正文甲')))}
+        cases = [((), (), '正文甲'), ((), (), '正文甲已改'),
+                 (('正文乙', '正文丙'), ('正文丁', '正文丙'), '正文甲')]
+        for other_before, other_after, revised_text in cases:
+            with self.subTest(other_before=other_before, revised_text=revised_text):
+                projected = {'old': writing_result('正文甲', *other_before),
+                             'new': writing_result(*other_after, revised_text)}
+                with patch.object(facts, 'run_facts', side_effect=lambda conn, adapter, attempt, *a, **kw:
+                        projected[attempt['run_id']]), patch.object(loop, 'workspace_expectations', return_value=expected):
+                    result = loop.project(None, ws, writing, previews, views, feedback, user_id='author', review_ready=True)
+                target, = [row for row in result['recheck_rows'] if row['target']]
+                self.assertEqual(target['before']['value'], '正文甲')
+                self.assertEqual(target['runs'][0]['value'], revised_text)
+                if revised_text != '正文甲':
+                    self.assertEqual(target['verdict'], 'insufficient')
+                other = [row for row in result['recheck_rows'] if not row['target']]
+                if other_before:
+                    row, = other
+                    self.assertEqual(row['before']['value'], '\n'.join(other_before))
+                    self.assertEqual(row['runs'][0]['value'], '\n'.join(other_after))
+                    self.assertEqual(row['verdict'], 'changed')
+                else:
+                    self.assertEqual(other, [])
+
+    def test_review_limits_follow_actual_version_references_and_adapter(self):
+        material = dict(material_id='sample')
+        old = dict(run_id='old', version_id='v1', purpose='initial', sequence=0, material=material,
+                   reference_readiness={'file': 'old'})
+        primary = dict(run_id='new', version_id='v2', purpose='revision', sequence=1, material=material,
+                       base={'run_id': 'old'})
+        previews = {run_id: dict(status='success') for run_id in ('old', 'new', 'swap', 'swap-again')}
+        views = {run_id: dict(units=[]) for run_id in previews}
+        for key in ('table-checking', 'document-file', 'record-checking', 'record-writing', 'fixed-workflow'):
+            for references in ({'file': 'old'}, {'file': 'new'}, {'file': 'old', 'added': 'ready'}, {}):
+                with self.subTest(adapter=key, references=references):
+                    new = dict(primary, reference_readiness=references)
+                    ws = dict(attempts={'old': old, 'new': new}, current=new,
+                              review_target=dict(run_id='new', version_id='v2'))
+                    adapter = SimpleNamespace(KEY=key, assess_run=lambda preview: True)
+                    unused_delta = {'new': dict(reference_delta={'add_file_ids': ['draft']})}
+                    with patch.object(facts, 'run_facts', return_value={}):
+                        state = loop.project(None, ws, adapter, previews, views, unused_delta,
+                                             user_id='author', review_ready=True)
+                    expected = [loop.TABLE_LIMIT] if key == 'table-checking' else []
+                    if references != old['reference_readiness']:
+                        expected.append(loop.REFERENCE_LIMIT)
+                    self.assertEqual(state['limits'], expected)
+                    swap = dict(new, run_id='swap', purpose='material', sequence=2, base={'run_id': 'new'},
+                                material={'material_id': 'replacement'})
+                    swap_again = dict(swap, run_id='swap-again', sequence=3, base={'run_id': 'swap'},
+                                      material={'material_id': 'third'})
+                    with patch.object(facts, 'run_facts', return_value={}):
+                        attempts = {**ws['attempts'], 'swap': swap, 'swap-again': swap_again}
+                        after_swap = loop.project(None, dict(ws, current=swap_again, attempts=attempts), adapter,
+                            previews, views, unused_delta, user_id='author', review_ready=True)
+                    self.assertEqual(after_swap['limits'], expected)
+                    with patch.object(identity, 'version_root', return_value=dict(workspace=ws, state='draft')), \
+                         patch.object(identity, '_review_state', return_value=(ws['review_target'], state)), \
+                         patch.object(identity, 'fetch_one', return_value=None):
+                        readiness = identity.review_readiness(None, {'skill_version_id': 'v2'})
+                    self.assertEqual(readiness['limits'], expected)
+
     def test_two_marks_in_one_section_remain_distinct_and_other_paragraph_cannot_fix_selected(self):
         original = writing_result('甲项：缺失。', '乙项：待补。')
         revised = writing_result('甲项：缺失。', '乙项：已补。')

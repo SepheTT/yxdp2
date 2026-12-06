@@ -4373,6 +4373,7 @@ export type WorkspaceReviewState = {
 };
 export type WorkspaceComparisonRow = {
   key: string; label: string; verdict: string; reason: string; manual?: boolean; target?: boolean;
+  before_version_number?: number;
   citation_downgrade?: boolean; lost_sentences?: string[];
   missing_runs?: number[]; before: WorkspaceReviewItem | null; runs: (WorkspaceReviewItem | null)[];
 };
@@ -4382,6 +4383,7 @@ export type WorkspaceReviewLoop = {
   trial_ids?: string[];
   next_step: string; states: WorkspaceReviewState[]; manual_items: WorkspaceReviewState[]; limits: string[];
   rows: WorkspaceComparisonRow[]; changed_items?: WorkspaceComparisonRow[];
+  has_feedback?: boolean; recheck_rows?: WorkspaceComparisonRow[];
 };
 export type WorkspaceFeedback = {
   unavailable?: boolean; marks?: WorkspaceMark[]; changes?: WorkspaceChange[]; reference_delta?: WorkspaceReferenceDelta | null;

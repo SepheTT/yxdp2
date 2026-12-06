@@ -3,7 +3,6 @@ from app.services.skill_reference_scope_service import digest
 
 AUTO = {'no_concern', 'issue', 'out_of_scope'}
 MANUAL = {'manual_required', 'not_checked'}
-LIMITS = ('表格生产等价试跑未验证', '参考资料章节送达与引用未验证')
 CHANGE_REASON = '结果或出处有变化，请核对。'
 SHRINK_MIN_CHARS = 20
 SHRINK_MIN_PERCENT = 25
@@ -276,7 +275,9 @@ def _public(item):
     if not item:
         return None
     internal = {'claims', 'unit_deliveries', 'paragraphs', 'scope', 'unit_ids', 'writing'}
-    public = {key: value for key, value in item.items() if key not in internal}
+    public = {key: value for key, value in item.items() if key not in internal and not key.startswith('_')}
+    if '_display_basis' in item:
+        public['basis'] = item['_display_basis']
     if item.get('writing'):
         basis = []
         for source in item['basis']:
