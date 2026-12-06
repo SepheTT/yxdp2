@@ -114,6 +114,7 @@ class RecordDerivedDeploymentTests(unittest.TestCase):
         from tests.unit.test_patient_record_p2m1_pg import PatientRecordM1PGTests
         from tests.unit.test_patient_record_api import _pdf
         record_fixture = PatientRecordM1PGTests()
+        self.addCleanup(record_fixture.doCleanups)
         record_fixture.owner, record_fixture.other = 'crwrap-member', 'pr3-owner'
         record_fixture.connection, record_fixture.pdf = get_conn, _pdf()
         self.conn.commit()
