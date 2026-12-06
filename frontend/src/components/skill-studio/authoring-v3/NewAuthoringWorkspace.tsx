@@ -108,9 +108,9 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
   const partialBase = retryBase || workspace?.attempts.find(attempt => attempt.can_revise);
   const defaultRun = currentRun || (active && RUNNING.has(active.status) ? active.run_id : partialBase?.run_id || active?.run_id);
   const shownRun = historyRun || versionRun || defaultRun;
-  const [feedbackText, setFeedbackText] = useReviewDraft(shownRun && `${shownRun}:mark`, "");
+  const [feedbackText, setFeedbackText, discardFeedbackText] = useReviewDraft(shownRun && `${shownRun}:mark`, "");
   // The chosen position is part of the unsaved feedback and survives a reload with its text.
-  const [unitId, setUnitId] = useReviewDraft(shownRun && `${shownRun}:unit`, "");
+  const [unitId, setUnitId, discardUnitId] = useReviewDraft(shownRun && `${shownRun}:unit`, "");
   const shownAttempt = workspace?.attempts.find(attempt => attempt.run_id === shownRun);
   const shownPreview = preview?.run_id === shownRun ? preview : undefined;
   const shownStatus = shownPreview?.status || shownAttempt?.status || "";
@@ -164,6 +164,7 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
   const view = shownRun ? workspace?.views[shownRun] : undefined;
   const markable = view?.units.filter(unit => ui?.markable?.(unit) ?? true) || [];
   const markedUnit = markable.find(unit => unit.unit_id === unitId);
+  const staleUnit = Boolean(unitId && view && !markedUnit);
   const markedPart = markedUnit?.reader_parts;
   const markedName = markedPart && typeof markedPart === "object" && "label" in markedPart && typeof markedPart.label === "string"
     ? markedPart.label : undefined;
@@ -487,11 +488,13 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
   }
 
   async function addMark() {
-    if (!shownRun || !view) return;
-    await updateFeedback({ marks: [{ mark_id: crypto.randomUUID(), run_id: shownRun, unit_id: markedUnit?.unit_id || null,
+    // A remembered position that is no longer offered must be chosen again, never widened to the whole report.
+    if (!shownRun || !view || staleUnit) return;
+    const run = shownRun;
+    await updateFeedback({ marks: [{ mark_id: crypto.randomUUID(), run_id: run, unit_id: markedUnit?.unit_id || null,
       unit_digest: markedUnit?.unit_digest || view.result_digest, text: feedbackText }] });
-    setFeedbackText("", true);
-    setUnitId("", true);
+    discardFeedbackText(`${run}:mark`, "");
+    discardUnitId(`${run}:unit`, "");
   }
 
   async function saveRecheckChoice(choice: WorkspaceRecheckChoice) {
@@ -795,12 +798,14 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
             <select className="ml-2 max-w-md rounded border bg-background p-1" value={unitId}
               onChange={event => setUnitId(event.target.value)} disabled={busy || !canWrite}>
               <option value="">整份报告或漏了一条</option>
+              {staleUnit && <option value={unitId}>原位置已变化，请重新选择</option>}
               {markable.map(unit => <option key={unit.unit_id} value={unit.unit_id}>{readableUnitText(unit.text)}</option>)}
             </select>
           </label>
           <Textarea aria-label="修改意见" placeholder={feedbackExample(markedName)} value={feedbackText}
             disabled={busy || !canWrite} onChange={event => setFeedbackText(event.target.value)} />
-          <Button variant="outline" disabled={busy || !canWrite || !feedbackText.trim()} onClick={() => void action(addMark)}>记下这处</Button>
+          {staleUnit && <p className="text-sm text-destructive">之前选的位置在这次结果里找不到了，意见已保留，请重新选一下位置。</p>}
+          <Button variant="outline" disabled={busy || !canWrite || !feedbackText.trim() || staleUnit} onClick={() => void action(addMark)}>记下这处</Button>
           {feedback?.marks?.length ? <div className="space-y-3">
             <h3 className="font-semibold">改动清单</h3>
             {feedback.marks.map(mark => {

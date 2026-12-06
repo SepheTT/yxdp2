@@ -203,6 +203,52 @@ class AuthoringReviewCorrections(unittest.TestCase):
         self.assertEqual(reset['choice'], 'undecided')
         self.assertEqual(reset['choice_reset'], 'result')
 
+    def test_choice_follows_the_latest_result_when_a_repeat_goes_back(self):
+        key = 'field:same-row:value'
+        feedback = {'old': saved_feedback(mark('one', 'same-row', '原意见', item_key=key))}
+        for wrong, right, label in ((document_preview('错'), document_preview('对'), 'value'),
+                                    (document_preview('同', citations=[dict(page_no=1, quote='旧原文')]),
+                                     document_preview('同', citations=[dict(page_no=1, quote='新原文')]), 'source')):
+            with self.subTest(label):
+                replay = document_replay(document_preview('原值'), wrong, feedback=deepcopy(feedback))
+                replay.add('right', version=2, purpose='repeat', base='new', preview=right)
+                row, = replay.read()['review_loop']['review_items']
+                replay.update(recheck_choice=recheck_choice(row, 'fixed'))
+                replay.add('wrong-again', version=2, purpose='repeat', base='new', preview=deepcopy(wrong))
+                row, = replay.read()['review_loop']['review_items']
+                self.assertEqual(row['choice'], 'undecided')
+                self.assertEqual(row['choice_reset'], 'result')
+                replay.update(review_run_id='wrong-again')
+                submitted, = replay.admin()['review_items']
+                self.assertEqual(submitted['choice'], 'undecided')
+
+    def test_reference_number_alone_does_not_clear_choice_but_new_page_does(self):
+        key = 'field:same-row:value'
+        feedback = {'old': saved_feedback(mark('one', 'same-row', '原意见', item_key=key))}
+        cite = lambda ref, page=1: [dict(page_no=page, quote='合成正文', source_ref=ref)]
+        replay = document_replay(document_preview('原值'), document_preview('新值', citations=cite('R1')),
+                                 feedback=feedback)
+        row, = replay.read()['review_loop']['review_items']
+        replay.update(recheck_choice=recheck_choice(row, 'fixed'))
+        replay.add('renumbered', version=2, purpose='repeat', base='new',
+                   preview=document_preview('新值', citations=cite('R9')))
+        self.assertEqual(replay.read()['review_loop']['review_items'][0]['choice'], 'fixed')
+        replay.add('moved', version=2, purpose='repeat', base='new',
+                   preview=document_preview('新值', citations=cite('R9', page=2)))
+        self.assertEqual(replay.read()['review_loop']['review_items'][0]['choice'], 'undecided')
+
+    def test_reset_reason_reads_feedback_content(self):
+        key = 'field:same-row:value'
+        replay = document_replay(document_preview('A'), document_preview('B'), feedback={
+            'old': saved_feedback(mark('one', 'same-row', '请补资料', item_key=key))})
+        choice = dict(mark_id='one', route='materials', item_key=key)
+        replay.update(feedback_run_id='old', review_choice=dict(choice, material_note=dict(action='missing', text='甲')))
+        row, = replay.read()['review_loop']['review_items']
+        replay.update(recheck_choice=recheck_choice(row, 'fixed'))
+        replay.update(feedback_run_id='old', review_choice=dict(choice, material_note=dict(action='missing', text='乙')))
+        row, = replay.read()['review_loop']['review_items']
+        self.assertEqual((row['choice'], row['choice_reset']), ('undecided', 'feedback'))
+
     def test_new_feedback_on_same_item_requires_review_after_its_own_trial(self):
         key = 'field:same-row:value'
         feedback = {'old': saved_feedback(mark('first', 'same-row', '原意见', item_key=key))}
