@@ -255,12 +255,12 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
         path.act('open_revision', {}, base=base)
         return path, record, base, before, old, new
 
-    def confirm_all(self, path, base, edit=None):
+    def confirm_all(self, path, base, edit=None, confirmed=light.ORDER):
         revised = [q['answer'] for q in self.questions(path.workspace['adapter_view'])]
         if edit:
             edit({a['key']: a for a in revised})
         aspects = next(a for a in revised if a['key'] == 'C1')['aspects']
-        return path.act('save_requirements', dict(answers=revised, confirmed=list(light.ORDER),
+        return path.act('save_requirements', dict(answers=revised, confirmed=list(confirmed),
             retain_aspect_ids=[a['id'] for a in aspects], independent=True, display_accepted=True,
             quotes={q['answer']['key']: q['original_quote'] for q in self.questions(path.workspace['adapter_view'])
                     if q.get('original_quote')}), base=base)
@@ -384,6 +384,22 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
         self.assertFalse(view.get('ready'))
         self.assertIn('需要重新核对', view['material_notice'])
         self.assertEqual(view['material_options']['confirmation']['label_categories']['ok'], 'manual_required')
+
+    def test_unticking_and_reticking_does_not_bring_back_the_trial_choices(self):
+        # Review r3 P1-6: a save with an item unticked drops the checkpoint; ticking it again must not
+        # re-read the trial's choices. They are carried once per revision, on its first save only.
+        path, record, base, before, _, _ = self.revise_one_sentence()
+        self.confirm_all(path, base)
+        confirmation = deepcopy(path.workspace['adapter_view']['material_options']['confirmation'])
+        confirmation['label_categories'] = {**confirmation['label_categories'], 'ok': 'manual_required'}
+        path.act('preview_scope', dict(sample_version_id=record['version_id'], confirmation=confirmation), base=base)
+        path.act('confirm_material', dict(confirmation=confirmation), base=base)
+        self.confirm_all(path, base, confirmed=[key for key in light.ORDER if key != 'C2'])
+        self.confirm_all(path, base)
+        view = path.reload()['adapter_view']
+        self.assertFalse(view.get('ready'))
+        kept = view['material_options']['confirmation']
+        self.assertTrue(kept is None or kept['label_categories']['ok'] == 'manual_required')
 
     def packet_answers(self, label=OK, reason='合成理由', recommendation=''):
         """A packet model answering every requested pair, citing the target original and any standard window."""

@@ -248,6 +248,8 @@ def _bind_aspects(answers, previous_ids, retained):
 def _save_requirements(conn, row, draft, payload, *, user_id, is_admin, ws=None):
     args = _parse(Requirements, payload)
     draft.pop('capabilities_hash', None)
+    # The trial's choices may be carried once per revision: on its first save only.
+    trial = draft.pop('revision_source', None)
     answers = {answer['key']: answer for answer in args['answers']}
     if len(answers) != len(args['answers']):
         raise AuthoringFormError('workspace_action_input_invalid')
@@ -323,19 +325,16 @@ def _save_requirements(conn, row, draft, payload, *, user_id, is_admin, ws=None)
     else:
         current = draft.pop('bridge', None)
         draft.pop('rebind_notice', None)
-        if source := draft.get('revision_source'):
-            # The trial's choices are carried only until a re-check was asked; afterwards
-            # only choices the author confirmed again in this draft are carried.
-            if prior and (current or {}).get('workspace_confirmed') and (
-                    current.get('checkpoint_hash') == bridge.effective_checkpoint_hash(prior)):
-                _carry_bridge(conn, draft, dict(checkpoint=prior, bridge=current), checkpoint,
-                              user_id=user_id, is_admin=is_admin)
-            elif draft.get('rebind_failed'):
-                if (current or {}).get('confirmation'):
-                    current['confirmation']['checkpoint_id'] = checkpoint['checkpoint_id']
-                    draft.update(bridge=current, rebind_notice=REBIND_NOTICE + '。')
-            else:
-                _carry_bridge(conn, draft, source, checkpoint, user_id=user_id, is_admin=is_admin)
+        if trial:
+            _carry_bridge(conn, draft, trial, checkpoint, user_id=user_id, is_admin=is_admin)
+        elif draft.get('base') and prior and (current or {}).get('workspace_confirmed') and (
+                current.get('checkpoint_hash') == bridge.effective_checkpoint_hash(prior)):
+            # Later saves carry only choices the author confirmed in this draft.
+            _carry_bridge(conn, draft, dict(checkpoint=prior, bridge=current), checkpoint,
+                          user_id=user_id, is_admin=is_admin)
+        elif draft.get('base') and (current or {}).get('confirmation'):
+            current['confirmation']['checkpoint_id'] = checkpoint['checkpoint_id']
+            draft.update(bridge=current, rebind_notice=REBIND_NOTICE + '。')
     draft.update(checkpoint=checkpoint, answers=list(answers.values()))
     if ws and ws.get('report_blueprint'):
         from app.services.report_blueprint_workspace import remap_checks
@@ -741,7 +740,7 @@ def _carry_bridge(conn, draft, source, checkpoint, *, user_id, is_admin):
             checkpoint=checkpoint, target_suggestion=state.get('target_suggestion'), state=state, resolved_inputs=resolved)
     except (AuthoringFormError, HTTPException) as exc:
         message = exc.detail.get('message') if isinstance(exc.detail, dict) else None
-        draft.update(rebind_failed=True, rebind_notice=REBIND_NOTICE + (f'：{message}' if message else '。'))
+        draft['rebind_notice'] = REBIND_NOTICE + (f'：{message}' if message else '。')
         return
     state.update(confirmation=valid, samples=samples, workspace_confirmed=True,
         confirmation_hash=digest(bridge.effective_confirmation(valid, checkpoint)),
