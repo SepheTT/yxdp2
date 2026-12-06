@@ -330,6 +330,38 @@ class CheckingWorkspaceTests(unittest.TestCase):
                 self.assertEqual(saved['checkpoint']['general_policy_binding'], partial)
                 self.assertIs(new_view.checkpoint, checkpoint)
 
+    def test_revision_edit_is_located_only_when_one_requirement_literally_holds_it(self):
+        old, new = '第三条未标记时注明原文缺少状态。', '原文没写状态时写未标记。'
+        scope = '检查每条合成诊断。'
+        original = scope + '明确写已确认的判为已确认。' + old + '另附说明。'
+        answers = deepcopy(light.DEFAULTS)
+        answers['C1']['aspects'] = [dict(id='a', label='确认状态')]
+        answers['C2'].update(range=scope, unit='逐条')
+        answers['C3']['standards'] = [dict(aspect_id='a', mode='own', method='明确写已确认的判为已确认。' + old)]
+        quotes = dict(C2=scope, C3='明确写已确认的判为已确认。' + old)
+        start = checking.utf16_length(original[:original.index(old)])
+        edit = (start, start + checking.utf16_length(old), new, 'mark')
+
+        located_answers, located_quotes = deepcopy(answers), deepcopy(quotes)
+        self.assertEqual(checking._locate_edits(original, [edit], located_answers, located_quotes),
+                         [dict(key='C3', before=old, after=new)])
+        self.assertEqual(located_answers['C3']['standards'][0]['method'], '明确写已确认的判为已确认。' + new)
+        self.assertEqual(located_quotes, dict(C2=scope, C3='明确写已确认的判为已确认。' + new))
+
+        duplicated = deepcopy(answers)
+        duplicated['C7']['enough'] = old
+        crossing_start = checking.utf16_length(original[:original.index(scope) + 3])
+        for label, args in (
+                ('held by two requirements', (original, [edit], duplicated, quotes)),
+                ('crosses another quote', (original, [(crossing_start, start + 2, new, 'mark')], deepcopy(answers), quotes)),
+                ('insertion', (original, [(start, start, new, 'mark')], deepcopy(answers), quotes)),
+                ('held by no requirement', (original, [(checking.utf16_length(original) - 5,
+                                                        checking.utf16_length(original), new, 'mark')], deepcopy(answers), {}))):
+            with self.subTest(label):
+                before = deepcopy(args[2])
+                self.assertIsNone(checking._locate_edits(*args))
+                self.assertEqual(args[2], before)
+
     def test_adapters_compare_stable_keys_without_reading_rejected_answer(self):
         items = [
             dict(object_id='one', object_name='记录甲', check_id='aspect', check_label='方面甲', conclusion='需核对',

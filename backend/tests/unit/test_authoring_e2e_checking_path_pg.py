@@ -219,6 +219,99 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
                 baseline_status=first['status'], revised_status=preview['status'], external_model_calls=0,
                 compiled_prompt_occurrences=version['logic_notes'].count(new), **receipt), ensure_ascii=False), flush=True)
 
+    def revise_one_sentence(self, new='逐条保留所用依据的原始出处。'):
+        """Trial, then replace the C3 sentence through a result's feedback and open the revision."""
+        old = answers('medication')['C3']['standards'][0]['method']
+        path, record, _ = self.walk_to_trial(text=TEXT + '\n' + old)
+        base = path.workspace['current']
+        view = path.workspace['views'][base['run_id']]
+        with self.connection() as conn:
+            version = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',
+                                   (base['version_id'],)).fetchone()
+            check_id = next(key for key, (_, instruction) in checking.self_edit_instructions(conn, version, set()).items()
+                            if old in instruction)
+        unit = next(item for item in view['units'] if item['unit_id'].endswith(':' + check_id))
+        mark_id = str(uuid4())
+        path.update(feedback_run_id=base['run_id'], marks=[dict(mark_id=mark_id, run_id=base['run_id'],
+            unit_id=unit['unit_id'], unit_digest=unit['unit_digest'], text='明确保留出处')])
+        target, = path.act('self_edit_options', dict(mark_id=mark_id), base=base)
+        anchor = next(item['id'] for item in target['anchors'] if item['text'] == old)
+        path.update(feedback_run_id=base['run_id'], choices=[dict(mark_id=mark_id, choice='self',
+            operation='replace', target=check_id, anchor_id=anchor, self_text=new, base_version_id=base['version_id'])])
+        with self.connection() as conn:
+            _, ws, _ = workspace_service._owned(conn, path.root, self.user)
+            source = next(a['source_draft_id'] for a in ws['attempts'].values() if a['run_id'] == base['run_id'])
+            before = conn.execute('SELECT generation_json FROM authoring_form_drafts WHERE form_draft_id=%s',
+                                  (source,)).fetchone()['generation_json']['runtime_bridge']['confirmation']
+        path.act('open_revision', {}, base=base)
+        return path, record, base, before, old, new
+
+    @staticmethod
+    def questions(view):
+        return [q for group in view['groups'] for q in group['questions']]
+
+    def test_revising_one_sentence_keeps_other_confirmations_and_trial_choices(self):
+        from app.services import authoring_target_scope as target_owner
+        path, record, base, before, old, new = self.revise_one_sentence()
+        view = path.workspace['adapter_view']
+        pending = [q['answer']['key'] for q in self.questions(view) if not q['confirmed']]
+        self.assertEqual(pending, ['C3'])
+        self.assertEqual(view['revision_changes'], [dict(key='C3', title='判断标准', before=old, after=new)])
+        c3 = next(q['answer'] for q in self.questions(view) if q['answer']['key'] == 'C3')
+        self.assertEqual(c3['standards'][0]['method'], new)
+        self.assertEqual(path.reload()['adapter_view']['groups'], view['groups'])
+        # One click: confirm the changed item with the answers as shown. No scope model call, no sample re-pick.
+        revised = [q['answer'] for q in self.questions(view)]
+        aspects = next(a for a in revised if a['key'] == 'C1')['aspects']
+        with patch.object(target_owner, 'make_suggestion', side_effect=AssertionError('no model call')):
+            path.act('save_requirements', dict(answers=revised, confirmed=list(light.ORDER),
+                retain_aspect_ids=[a['id'] for a in aspects], independent=True, display_accepted=True), base=base)
+        restored = path.reload()['adapter_view']
+        self.assertIs(restored['ready'], True)
+        self.assertIsNone(restored.get('material_notice'))
+        after = restored['material_options']['confirmation']
+        for key in ('background_source_ids', 'background_mode', 'label_categories', 'columns', 'object_unit'):
+            self.assertEqual(after[key], before[key], key)
+        self.assertEqual({k: v for k, v in after['target'].items() if k != 'scope_proposal_hash'},
+                         {k: v for k, v in before['target'].items() if k != 'scope_proposal_hash'})
+        self.assertEqual(after['target']['sample_version_ids'], [record['version_id']])
+        request = dict(request_key=str(uuid4()), expected_workspace_revision=path.workspace['workspace_revision'],
+            purpose='revision', base_version_id=base['version_id'], base_run_id=base['run_id'])
+        url = f'/api/v1/general-authoring/forms/{path.root}/workspace'
+        receipt = path.ok(path.member.post(url + '/revision-preview', json=request))
+        self.assertEqual(receipt['edits'][0]['instruction']['quote'], new)
+        with path.model(Responder(self.packet_answers(OK, '合成依据'))):
+            trial = path.member.post(url + '/runs', json=request)
+        self.assertEqual(trial.status_code, 200, trial.text[:1000])
+        preview = path.ok(path.member.get(f'/api/v1/skill-editor/previews/{receipt["run_id"]}'))
+        self.assertEqual(preview['status'], 'success')
+
+    def test_revision_that_changes_scope_or_sample_asks_to_check_trial_choices_again(self):
+        from app.services import authoring_runtime_bridge as bridge
+        for case in ('scope', 'sample'):
+            with self.subTest(case=case):
+                path, record, base, before, _, _ = self.revise_one_sentence()
+                revised = [q['answer'] for q in self.questions(path.workspace['adapter_view'])]
+                aspects = next(a for a in revised if a['key'] == 'C1')['aspects']
+                payload = dict(answers=revised, confirmed=list(light.ORDER),
+                    retain_aspect_ids=[a['id'] for a in aspects], independent=True, display_accepted=True)
+                read = bridge.read_sample
+                if case == 'scope':
+                    next(a for a in revised if a['key'] == 'C2')['range'] = '本次住院中每条静脉用药记录。'
+                    path.act('save_requirements', payload, base=base)
+                else:
+                    def changed(*args, **kwargs):
+                        rows = read(*args, **kwargs)
+                        return dict(rows, identity='changed-' + str(rows['identity']))
+                    with patch.object(bridge, 'read_sample', side_effect=changed):
+                        path.act('save_requirements', payload, base=base)
+                view = path.reload()['adapter_view']
+                self.assertFalse(view.get('ready'))
+                self.assertIn('需要重新核对', view['material_notice'])
+                kept = view['material_options']['confirmation']
+                self.assertEqual(kept['label_categories'], before['label_categories'])
+                self.assertEqual(kept['target']['sample_version_ids'], [record['version_id']])
+
     def packet_answers(self, label=OK, reason='合成理由', recommendation=''):
         """A packet model answering every requested pair, citing the target original and any standard window."""
         def reply(messages, tools, **kwargs):
