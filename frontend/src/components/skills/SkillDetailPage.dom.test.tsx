@@ -33,6 +33,7 @@ let trialView: any = null;
 let previewDelay: (() => Promise<any>) | null = null;
 let trialVersion = "v1";
 let readiness: any;
+let workspaceReadiness: any;
 let recent: any[];
 let failure: Error | null = null;
 let redirects: string[] = [];
@@ -86,6 +87,7 @@ mock("@/lib/api", { ...original,
     if (readiness instanceof Error) throw readiness;
     return readiness;
   },
+  getWorkspaceReviewReadiness: async () => workspaceReadiness,
   approveEncounterTrial: async (...args: any[]) => { calls.push(["approve", ...args]); readiness = { ...readiness, approved: true }; },
   createRecordBatchDraft: async (...args: any[]) => { calls.push(['batch-retry', ...args]); return batchRetryFailure
     ? {record_batch_entry:null,record_batch_message:'批量草稿暂未生成：生成服务暂时不可用，可在能力详情点「生成批量草稿」重试'}
@@ -105,7 +107,11 @@ mock("@/lib/api", { ...original,
     calls.push(["start-import-preview", skillId, versionId, payload]);
     return new Response("", { headers: { "X-Run-Id": "preview" } });
   },
-  publishSkillVersion: async (skillId: string, versionId: string) => {
+  publishSkillVersion: async (skillId: string, versionId: string, _note?: string, runId?: string, digest?: string) => {
+    if (runId) {
+      calls.push(["publish-workspace", skillId, versionId, runId, digest]);
+      throw new Error("fixture response");
+    }
     calls.push(["publish-import", skillId, versionId]);
     versions = versions.map(v => ({ ...v, is_published: v.skill_version_id === versionId }));
     return { status: "published" };
@@ -151,6 +157,7 @@ const TrialPage = require("@/app/skills/[skillId]/trials/[runId]/page").default;
 const Studio = require("@/app/(admin)/skill-studio/page").default;
 function reset() {
   readiness = { trial_valid: true, approved: true, can_approve: false };
+  workspaceReadiness = undefined;
   recent = [];
   usageUnavailable = false;
   usageRecord = false;
@@ -178,6 +185,66 @@ function importedDraft() {
   versions[1] = { ...versions[1], snapshot_digest: null, published_version_number: null, authoring_meta: null };
   editorOverride = { editor_kind: "none", editor_url: null, blocked_reason: "imported_read_only", trial_import_version_id: "v2" };
 }
+
+test("管理员读取原交审清单，保留作者原因、逐句依据及第三跑变动", async () => {
+  reset();
+  params.set("version_id", "v2");
+  versions[1] = { ...versions[1], snapshot_digest: null, published_version_number: null,
+    authoring_meta: { form_source: { form_draft_id: "draft", workspace_root_id: "root" } } };
+  const once = {value: "按一次收费", basis: [{key: "once", quote: "每项计费一次。"}]};
+  const twice = {value: "按两次收费", basis: [{key: "twice", quote: "每项计费两次。"}]};
+  const column = (run_id: string, version_number: number, trial_number: number, result: unknown) =>
+    ({run_id, version_number, trial_number, result});
+  const different = {key: "fee", label: "收费频次", result_changed: true, source_changed: true, review_reasons: ["changed"],
+    feedback: [], before: column("old", 1, 1, once), runs: [column("current", 2, 1, once), column("preview", 2, 2, once)],
+    other_runs: [column("third", 2, 3, twice)]};
+  const old = {value: "改前", basis: [], claims: [{text: "旧版原句。", basis: [{key: "old", quote: "原有整句依据。", page: 1}]}]};
+  const next = {value: "改后", basis: [], claims: [{text: "新版原句。", basis: [{key: "new", quote: "只剩标题。", page: 1}]}]};
+  const manual = {key: "sentence", label: "资料范围", result_changed: true, source_changed: true, choice: "unfixed", review_reasons: ["execution", "unfixed"],
+    feedback: [{mark_id: "m", text: "原文要照录。", route: "execution", run_id: "old", version_number: 1, trial_number: 1}],
+    before: column("old", 1, 1, old), runs: [column("preview", 2, 2, next)], other_runs: []};
+  const reference = "补充的参考资料是否被逐章看到和引用，系统暂时还核对不了";
+  workspaceReadiness = {ready: true, run_id: "preview", review_digest: "review-digest", message: "已提交试跑。", limits: [reference], review_items: [manual, different]};
+  await mount();
+  await tab("版本");
+  assert.ok(screen.getByText(reference));
+  assert.equal(screen.queryByText(/表格的试跑方式/), null);
+  const list = within(screen.getByRole("region", {name: "交审清单"}));
+  const authors = within(list.getByRole("region", {name: "作者要核对或先不定"}));
+  for (const text of ["没改好", "原文要照录。", "旧版原句。", "原有整句依据。", "新版原句。", "只剩标题。"]) {
+    assert.ok(authors.getByText(text));
+  }
+  assert.ok(authors.getByText(/要求已写清，这次没做到/));
+  const other = list.getByText("其他变化（1）").closest("details")!;
+  assert.equal(other.open, false);
+  other.open = true;
+  const fees = within(other);
+  assert.equal(fees.getAllByText("按一次收费").length, 3);
+  assert.equal(fees.getAllByText("每项计费一次。").length, 3);
+  assert.ok(fees.getByText("其他有变化的复跑（1 次）"));
+  assert.ok(fees.getByText("第 2 版 · 第 3 次试跑"));
+  assert.ok(fees.getByText("按两次收费"));
+  assert.ok(fees.getByText("每项计费两次。"));
+  assert.equal(list.queryByRole("button"), null);
+  fireEvent.click(screen.getByRole("button", {name: "确认并发布本版"}));
+  await screen.findByText("提交的试跑已变化或发布未完成，请刷新后核对。");
+  assert.deepEqual(calls.find(call => call[0] === "publish-workspace"), ["publish-workspace", "s", "v2", "preview", "review-digest"]);
+});
+
+test("管理员打开旧凭证，能查看已提交试跑并看到重新提交提示", async () => {
+  reset();
+  params.set("version_id", "v2");
+  versions[1] = { ...versions[1], snapshot_digest: null, published_version_number: null,
+    authoring_meta: { form_source: { form_draft_id: "draft", workspace_root_id: "root" } } };
+  const notice = "这次交审使用旧清单，请作者重新提交。";
+  workspaceReadiness = {ready: false, run_id: "preview", message: notice, legacy_notice: notice, review_items: []};
+  await mount();
+  await tab("版本");
+  assert.ok(screen.getByText(notice));
+  assert.ok(screen.getByRole("link", {name: "查看提交的试跑"}));
+  assert.equal(screen.queryByRole("region", {name: "交审清单"}), null);
+  assert.equal(screen.queryByRole("button", {name: "确认并发布本版"}), null);
+});
 
 test("an imported draft shows the exact-version trial and explains the unmet publish gate", async () => {
   reset();

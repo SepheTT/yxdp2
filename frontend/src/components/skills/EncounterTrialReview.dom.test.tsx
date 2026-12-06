@@ -18,6 +18,8 @@ let publications: unknown[][]=[];
 mock('@/lib/api',{...api,
   getEncounterTrialReadiness:async()=>({run_id:'run',trial_valid:valid,approved,can_approve:admin&&valid,
     workspace_review_current: publicationTarget === null ? undefined : currentReview,
+    review_digest: publicationTarget && currentReview ? "receipt-digest" : undefined,
+    review_items: publicationTarget && currentReview ? [] : undefined,
     approval: publicationTarget ? {run_id:publicationTarget} : null,
     reason:valid?null:'encounter_trial_version_changed',message_zh:valid?null:'试跑后内容已修改，请重新试跑。',
     publish_reason:'encounter_trial_run_required',publish_message_zh:'等待管理员核对批准。'}),
@@ -40,7 +42,7 @@ test('admin reads trial, adds note, approves exact version and sees refreshed st
   fireEvent.change(screen.getByLabelText('核对说明'),{target:{value:'已核对原件'}});
   fireEvent.click(screen.getByRole('button',{name:'我已核对病历事实与出处，批准用于发布'}));await settle();
   assert.equal(approvals.length,1);
-  assert.deepEqual(approvals[0],['s','v','run','已核对原件']);
+  assert.deepEqual(approvals[0],['s','v','run','已核对原件',undefined]);
   assert.ok(screen.queryByText('管理员已核对批准，可以发布。'));
   assert.equal(ready,true);
 });
@@ -100,6 +102,6 @@ test('publishes only the approved version and exact report selected for workspac
   await settle();
   fireEvent.click(screen.getByRole('button',{name:'发布这一版'}));
   await settle();
-  assert.deepEqual(publications,[['s','v']]);
+  assert.deepEqual(publications,[['s','v',undefined,'run','receipt-digest']]);
   assert.ok(screen.getByText('这一版已发布。'));
 });

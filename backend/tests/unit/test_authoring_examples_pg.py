@@ -7,6 +7,8 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
+from psycopg.types.json import Jsonb
+
 from app.core.database import execute, get_conn, utc_now_iso
 from app.schemas.authoring_form import AuthoringFormInput
 from app.services import authoring_examples_service as examples
@@ -92,6 +94,58 @@ class ExamplesTests(unittest.TestCase):
             with self.subTest(code=code), self.assertRaises(forms.AuthoringFormError) as caught:
                 self.save(**overrides)
             self.assertEqual(caught.exception.code, code)
+
+    def test_legacy_workspace_expectations_stay_out_of_user_examples_and_decision_gates(self):
+        from app.services import decision_rules_lifecycle as lifecycle
+        from app.services import decision_trial_authoring_service as decision
+        from app.services import run_process_retention as retention
+
+        self.generated()
+        workspace_key = dict(root=str(uuid4()), material='frozen-material')
+        legacy_run = str(uuid4())
+        archived_shapes = [workspace_key, dict(workspace_key, run_id=legacy_run)]
+        legacy_ids = []
+        with get_conn() as conn:
+            execute(conn, '''INSERT INTO general_runs(run_id, skill_id, skill_version_id, user_id, input_text, status,
+                created_at, run_purpose) VALUES (%s,%s,%s,'u1','','success',%s,'studio_eval')''',
+                (legacy_run, self.skill, self.version, utc_now_iso()))
+            for key in archived_shapes:
+                legacy_id = str(uuid4())
+                legacy_ids.append(legacy_id)
+                execute(conn, '''INSERT INTO authoring_examples
+                    (example_id,skill_id,owner_user_id,label,input_json,expected_json,source_run_id)
+                    VALUES (%s,%s,'u1','历史工作台期望',%s,%s,%s)''', (legacy_id, self.skill,
+                    Jsonb({'workspace_review': key}), Jsonb({'items': {'one': {'contains': ['旧期望']}}}), legacy_run))
+            conn.commit()
+        self.assertEqual(self.listed(), [])
+        with patch.object(examples, 'MAX_EXAMPLES', 1):
+            ordinary = self.save()
+        self.assertEqual([item['example_id'] for item in self.listed()], [ordinary['example_id']])
+
+        version = dict(skill_id=self.skill, skill_version_id=self.version)
+        with get_conn() as conn, patch.object(decision, 'context', return_value=({'revision': 1}, {}, version)), \
+                patch.object(decision, 'rules_hash', return_value='rules'), \
+                patch.object(decision, 'replay_input', return_value=None), \
+                patch.object(decision, 'recomputed', return_value={'status': 'unchanged'}):
+            self.assertFalse(retention.protected(conn, [legacy_run], []))
+            self.assertTrue(retention.protected(conn, [self.run], []))
+            args = dict(user_id='u1', version_id=self.version, form_draft_id=self.id)
+            read = decision.recompute_examples(conn, **args)
+            self.assertEqual([item['example_id'] for item in read['examples']], [ordinary['example_id']])
+            for legacy_id in legacy_ids:
+                with self.assertRaisesRegex(forms.AuthoringFormError, 'example_not_found'):
+                    examples.archive_example(conn, form_draft_id=self.id, user_id='u1', example_id=legacy_id)
+                with self.assertRaisesRegex(forms.AuthoringFormError, 'example_not_found'):
+                    decision.accept_example(conn, example_id=legacy_id, expected_rules_hash='rules', **args)
+            examples.archive_example(conn, form_draft_id=self.id, user_id='u1', example_id=ordinary['example_id'])
+            with patch.object(lifecycle, 'declaration', return_value={'sha256': 'rules'}), \
+                    patch.object(lifecycle, 'read_bundle_rules', return_value={}):
+                gate = lifecycle.publish_gate(conn, version)
+            self.assertEqual(gate['mismatched_example_ids'], [])
+            saved = conn.execute('SELECT example_id, archived_at, source_run_id FROM authoring_examples WHERE '
+                                 'skill_id=%s AND archived_at IS NULL', (self.skill,)).fetchall()
+            self.assertEqual({str(row['example_id']): str(row['source_run_id']) for row in saved},
+                             dict.fromkeys(legacy_ids, legacy_run))
 
 
 if __name__ == '__main__':

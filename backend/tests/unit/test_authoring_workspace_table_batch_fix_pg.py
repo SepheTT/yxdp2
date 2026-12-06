@@ -106,7 +106,7 @@ class TableBatchReviewFixesPG(base.TableBatchWorkspacePG):
         self.assertTrue(items and all(item['status'] == 'unavailable' for item in items))
         self.assertEqual(self.client().get(f'/api/v1/general-authoring/forms/{root}').status_code, 200)
 
-    # Route enumeration, trial diagnosis/examples and list export: test_authoring_workspace_read_gate_pg.
+    # Route enumeration, trial sources/examples and list export: test_authoring_workspace_read_gate_pg.
 
     def test_formal_run_with_calculation_columns_runs_without_freeze_drift(self):
         with self.connection() as conn:

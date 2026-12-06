@@ -67,6 +67,11 @@ class Check(Request):
     no_concern_requires_tools: list[str] | None = Field(default=None, max_length=10)
 
 
+class Inspect(Request):
+    file_id: UUID
+    sheet: str | None = Field(default=None, max_length=200)
+
+
 class Requirements(Request):
     checks: list[Check] = Field(min_length=1, max_length=100)
     policy: InputPolicy
@@ -77,11 +82,7 @@ class Requirements(Request):
     confirmed: bool = Field(strict=True)
     original_grouping: Literal['row', 'group', 'unspecified'] | None = None
     replace_grouping_quote: str | None = Field(default=None, min_length=1, max_length=4000)
-
-
-class Inspect(Request):
-    file_id: UUID
-    sheet: str | None = Field(default=None, max_length=200)
+    table_selection: Inspect | None = None
 
 
 class Mapping(Request):
@@ -113,7 +114,6 @@ check_entry = ledger.check_entry
 project_preview = ledger.project_preview
 assess_revision_base = ledger.assess_revision_base
 compare_results = ledger.compare_results
-diagnostic_summary = ledger.diagnostic_summary
 validate_trial_basis = ledger.validate_trial_basis
 
 
@@ -187,21 +187,26 @@ def _validate_check_quotes(text, checks, replacement, judgment_ids=()):
     augmented = judgment_source_text(text, dict(checks=checks, judgment_check_ids=judgment_ids))
     replaced = locate_quote(text, replacement) if replacement else None
     if replaced and replaced.status != 'unique':
-        raise AuthoringFormError('workspace_table_grouping_quote_invalid', 422)
-    for check in checks:
-        quotes = [check['source_quote'], *check.get('supplemental_source_quotes', [])]
+        code = 'workspace_table_grouping_quote_invalid'
+        raise AuthoringFormError(code, detail=dict(code=code, fields=['replace_grouping_quote']))
+    for index, check in enumerate(checks):
+        quotes = [('source_quote', check['source_quote']), *(
+            (f'supplemental_source_quotes.{position}', quote)
+            for position, quote in enumerate(check.get('supplemental_source_quotes', []))
+        )]
         if check['check_id'] in judgment_ids:
-            quote = quotes.pop(0)
+            _, quote = quotes.pop(0)
             original = locate_quote(text, quote)
-            if (not quote.strip() or check['instruction'] != '\n'.join([quote, *quotes])
+            if (not quote.strip() or check['instruction'] != '\n'.join([quote, *(value for _, value in quotes)])
                     or locate_quote(augmented, quote).status != 'unique'
                     or (replaced and original.status == 'unique' and original.start_utf16 < replaced.end_utf16
                         and replaced.start_utf16 < original.end_utf16)):
                 raise AuthoringFormError('workspace_judgment_rule_invalid', 422)
-        for quote in quotes:
-            anchor = locate_quote(text, quote)
-            if anchor.status != 'unique':
-                raise AuthoringFormError('workspace_check_quote_invalid', 422)
+        for field, quote in quotes:
+            anchor = locate_quote(text, quote) if quote else None
+            if not anchor or anchor.status != 'unique':
+                code = 'workspace_check_quote_invalid'
+                raise AuthoringFormError(code, detail=dict(code=code, fields=[f'checks.{index}.{field}']))
             if (replaced and anchor.start_utf16 < replaced.end_utf16
                     and replaced.start_utf16 < anchor.end_utf16):
                 code = 'workspace_table_check_quote_replaced'
@@ -213,9 +218,14 @@ def _settings(form, args, previous, *, judgment_ids=()):
     text = form.authoring_entry.original_text
     checks, policy, labels = args['checks'], args['policy'], args['labels']
     ids = {check['check_id'] for check in checks}
-    if (not args['confirmed'] or ids != policy['check_fields'].keys() or len(ids) != len(checks)
-            or labels.keys() != LABELS.keys() or any(not text.strip() or len(text) > 80 for text in labels.values())):
+    if not args['confirmed'] or ids != policy['check_fields'].keys() or len(ids) != len(checks):
         raise AuthoringFormError('workspace_requirements_unconfirmed', 422)
+    if labels.keys() != LABELS.keys():
+        code = 'workspace_requirements_unconfirmed'
+        raise AuthoringFormError(code, detail=dict(code=code, fields=['labels']))
+    if invalid_labels := [f'labels.{code}' for code, label in labels.items() if not label.strip() or len(label) > 80]:
+        code = 'workspace_requirements_unconfirmed'
+        raise AuthoringFormError(code, detail=dict(code=code, fields=invalid_labels))
     original = args.get('original_grouping')
     replacement = args.get('replace_grouping_quote')
     conflicts = original in ('row', 'group') and original != policy['grouping']
@@ -341,6 +351,10 @@ def perform_action(conn, row, ws, action, payload, *, base, request_id, user_id,
         forms.validate_file_references(conn, form, user_id=user_id, is_admin=is_admin)
         prior = settings or draft.get('prior') or {}
         settings = _settings(form, args, prior.get('checks', []), judgment_ids=prior.get('judgment_check_ids', ()))
+        if selection := args.get('table_selection'):
+            from app.services.table_review_entry_service import file_path
+            file_path(conn, selection['file_id'], user_id, is_admin)
+            draft['table_selection'] = selection
         draft.update(settings=settings, form=_form(form, settings).model_dump())
         if binding := args.get('report_judgment'):
             from app.services.report_blueprint_workspace import bind_judgment
@@ -436,6 +450,7 @@ def project_workspace(conn, row, ws, **actor):
                 checks=draft.get('checks'), base=draft.get('base'),
                 revision_text=form['authoring_entry']['original_text'] if draft.get('base') else None,
                 file_ids=form.get('basis_file_ids', []),
+                table_selection=draft.get('table_selection'),
                 output_sample_count=sum(a['role'] == 'output_sample' for a in form.get('assets', [])),
                 input_sample_id=next((a['file_id'] for a in form.get('assets', []) if a['role'] == 'input_sample'), None),
                 selected_rows={k: ws['adapter_materials'][ref['material_id']]['rows']
@@ -541,6 +556,20 @@ def effective_checks(checks, settings, author_text):
     _validate_check_quotes(author_text, checks, replacement, settings.get('judgment_check_ids', ()))
     grouping = _grouping_text(settings['policy'])
     return [dict(check, instruction=check['instruction'].replace(replacement, grouping)) for check in checks]
+
+
+def self_edit_scopes(_version, shape, text, unit_id):
+    from app.services.authoring_workspace_core import check_edit_scopes
+
+    checks = [(check['check_id'], check['label'], [check['source_quote'], *check.get('supplemental_source_quotes', [])])
+              for check in shape['checks']]
+    return check_edit_scopes(text, checks, unit_id)
+
+
+def self_edit_instructions(_conn, version, _targets):
+    from app.services.authoring_workspace_core import check_instructions
+
+    return check_instructions(version)
 
 
 def _grouping_text(policy):

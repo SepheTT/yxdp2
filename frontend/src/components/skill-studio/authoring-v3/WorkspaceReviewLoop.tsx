@@ -1,0 +1,327 @@
+"use client";
+
+import { useEffect, useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Textarea } from "@/components/ui/textarea";
+import type { WorkspaceBasis, WorkspaceComparisonRow, WorkspaceMarkFacts, WorkspaceRecheckChoice,
+  WorkspaceReviewChoice, WorkspaceReviewColumn, WorkspaceReviewItem, WorkspaceReviewLoop } from "@/lib/api";
+
+const routeLabels = {
+  requirements: "我要补充或修改要求",
+  execution: "要求已写清，这次没做到",
+  materials: "我想核对或补充资料",
+  saved: "暂时说不准，先保存",
+} as const;
+const materialLabels = {
+  change: "要换哪份资料",
+  missing: "缺哪份原件",
+  scope: "还要让它看哪些部分",
+} as const;
+const deliveryLabels: Record<string, string> = {
+  packet_v1: "这一项收到的资料",
+  packet_v2: "这次作答收到的资料",
+  one_shot: "本组共同收到的资料和本项资料",
+  checker: "本组共同收到的资料",
+  ledger: "这条记录和对应章节",
+  object: "这个对象收到的资料",
+  whole_run: "这次试用共同收到的资料",
+  writing: "写这段内容时收到的资料",
+  document: "这次收到的原文范围",
+  workflow_step: "这一步收到的资料",
+};
+function BasisList({ basis, empty = "这一项没有引用原文。" }: { basis: WorkspaceBasis[]; empty?: string }) {
+  const originals = basis.filter(source => source.quote);
+  return originals.length ? <ul className="space-y-1">{originals.map((source, index) =>
+    <li key={source.key + index} className="whitespace-pre-wrap break-words">
+      {(source.name || source.page) && <span className="text-muted-foreground">{source.name} {source.page ? `第 ${source.page} 页 ` : ""}</span>}
+      {source.material_ref && <span className="text-muted-foreground">{source.material_ref} · </span>}
+      {source.quote}
+    </li>)}</ul> : <p>{empty}</p>;
+}
+
+function Facts({ facts, item }: { facts?: WorkspaceMarkFacts; item?: WorkspaceReviewItem }) {
+  const rules = facts?.requirements || [];
+  const name = item?.item_name || item?.label;
+  const primary = rules.filter(rule => name ? rule.text.includes(name) : rule.status === "exact");
+  const rest = rules.filter(rule => !primary.includes(rule));
+  const delivery = item?.delivery;
+  const excerpts = delivery?.entries.filter(entry => entry.excerpt?.trim()) || [];
+  return <div className="grid gap-3 rounded-md border bg-muted/30 p-3 text-sm md:grid-cols-3">
+    <div className="space-y-1">
+      <h4 className="font-medium">当时写的要求</h4>
+      {primary.map(rule => <p className="whitespace-pre-wrap break-words" key={rule.text}>{rule.text}</p>)}
+      {rest.length > 0 && <details>
+        <summary>其余要求（{rest.length} 句）</summary>
+        {rest.map(rule => <p className="whitespace-pre-wrap break-words" key={rule.text}>{rule.text}</p>)}
+      </details>}
+      {rules.length === 0 && <p>没有可定位的要求。</p>}
+    </div>
+    <div className="space-y-1">
+      <h4 className="font-medium">这次提供的资料</h4>
+      {excerpts.length ? <details open>
+        <summary>{deliveryLabels[delivery?.kind || ""] || "收到的原文片段"}</summary>
+        <ul className="max-h-44 space-y-1 overflow-auto">{excerpts.map((entry, index) => <li className="break-words" key={index}>
+          {(entry.label || entry.page) && <span className="text-muted-foreground">
+            {entry.label}{entry.page ? ` 第 ${entry.page} 页` : ""} · </span>}
+          {entry.excerpt}
+        </li>)}</ul>
+      </details> : <p>这次的资料原文暂时无法查看。</p>}
+    </div>
+    <div className="space-y-1">
+      <h4 className="font-medium">结果引用的原文</h4>
+      {item?.basis_scope === "row" && <p className="text-muted-foreground">本行引用，未逐项对应</p>}
+      <BasisList basis={item?.basis || []} empty={item ? "这一项没有引用原文" : undefined} />
+    </div>
+  </div>;
+}
+
+export function useReviewDraft<T>(id: string | undefined, original: T) {
+  const [value, setValue] = useState(original);
+  const key = id && `authoring-review:${id}`;
+  useEffect(() => {
+    try {
+      const stored = key && window.sessionStorage.getItem(key);
+      setValue(stored ? JSON.parse(stored) as T : original);
+    } catch {
+      setValue(original);
+    }
+    // Only switch drafts when the owning result or mark changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  function update(next: T, committed = false) {
+    setValue(next);
+    if (!key) return;
+    try {
+      if (committed) window.sessionStorage.removeItem(key);
+      else window.sessionStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      // Text stays open if browser storage is disabled.
+    }
+  }
+  return [value, update] as const;
+}
+
+export function ReviewChoice({ facts, saved, disabled, missing, draftId, onSelect, onItem }: {
+  facts?: WorkspaceMarkFacts; saved?: Omit<WorkspaceReviewChoice, "mark_id">; disabled: boolean;
+  missing: boolean; draftId?: string;
+  onSelect: (choice: Omit<WorkspaceReviewChoice, "mark_id">, onSaved: () => void) => void;
+  onItem?: (label?: string) => void;
+}) {
+  const [itemKey, setItemKey] = useReviewDraft(draftId, saved?.item_key ?? "");
+  const [material, setMaterial] = useReviewDraft(draftId && `${draftId}:materials`, saved?.material_note);
+  const item = facts?.items.find(candidate => candidate.key === itemKey) ??
+    (!missing && facts?.items.length === 1 ? facts.items[0] : undefined);
+  const itemName = item?.item_name || item?.label;
+  useEffect(() => { onItem?.(itemName); }, [itemName, onItem]);
+  const selectable = !disabled && (missing || (facts?.items?.length ?? 0) < 2 || Boolean(item));
+  function save(route: WorkspaceReviewChoice["route"]) {
+    onSelect({ route, item_key: item?.key,
+      material_note: route === "materials" && material?.text.trim() ? material : undefined,
+    }, () => {
+      setItemKey(itemKey, true);
+      if (route === "materials") setMaterial(material, true);
+    });
+  }
+  return <div className="space-y-3">
+    {Boolean(facts?.items?.length && (missing || facts.items.length > 1)) && <label className="block text-sm">这次核对哪一项
+      <select className="ml-2 rounded border bg-background p-1" disabled={disabled} value={itemKey} onChange={event => setItemKey(event.target.value)}>
+        <option value="">{missing ? "整份报告或暂不指定" : "请选择"}</option>
+        {facts?.items.map(entry => <option key={entry.key} value={entry.key}>{entry.label}</option>)}
+      </select>
+    </label>}
+    <Facts facts={facts} item={item} />
+    <div className="flex flex-wrap gap-2">
+      {Object.entries(routeLabels).map(([route, label]) => <Button key={route} type="button"
+        variant={route === saved?.route ? "default" : "outline"}
+        disabled={!selectable} onClick={() => save(route as WorkspaceReviewChoice["route"])}>{label}</Button>)}
+    </div>
+    {saved?.route === "materials" && <div className="space-y-2 rounded-md border p-3">
+      <div className="flex flex-wrap gap-2">
+        {(Object.keys(materialLabels) as (keyof typeof materialLabels)[]).map(action =>
+          <Button key={action} type="button" variant="outline" size="sm" disabled={disabled}
+            aria-pressed={material?.action === action}
+            onClick={() => setMaterial({action, text: material?.text ?? ""})}>{materialLabels[action]}</Button>)}
+      </div>
+      {material && <>
+        <Textarea aria-label={materialLabels[material.action]} disabled={disabled} maxLength={2000} value={material.text}
+          onChange={event => setMaterial({...material, text: event.target.value})} />
+        <Button variant="outline" disabled={!selectable || !material.text.trim()} onClick={() => save("materials")}>保存资料核对事项</Button>
+      </>}
+    </div>}
+  </div>;
+}
+
+const choiceLabels = {
+  fixed: "改好了",
+  unfixed: "没改好",
+  undecided: "先不定",
+} as const;
+
+const reasonLabels = {
+  execution: routeLabels.execution,
+} as const;
+
+function trialLabel(trial: {version_number?: number | null; trial_number?: number | null}) {
+  const version = trial.version_number ? `第 ${trial.version_number} 版 · ` : "";
+  return version + (trial.trial_number ? `第 ${trial.trial_number} 次试跑` : "试跑");
+}
+
+function changeText(row: WorkspaceComparisonRow) {
+  const text = comparisonText(row);
+  return row.paired_by_order ? `${text} · 按行顺序对应` : text;
+}
+
+function comparisonText(row: WorkspaceComparisonRow) {
+  if (!row.runs.length) return row.no_complete_result ? "新版在这份材料上没有完整结果" : "等待再跑一次";
+  if (row.pairing_changed && !row.before?.result) return "改前结果没有可对应的项";
+  const missing = row.pairing_changed || [...row.runs, ...row.other_runs].some(run => !run.result);
+  const differences = [
+    row.result_changed && "结果变了",
+    row.source_changed && (row.row_source_changed ? "本行出处变了" : "出处变了"),
+    missing && "这一项在新版里找不到对应",
+  ].filter(Boolean);
+  if (row.row_sources_unbound && !row.source_changed && !missing) {
+    const result = row.result_changed ? "结果变了" : "结果没变";
+    return row.row_source_changed ? `${result}；本次未逐项对应` : `${result}，本行出处没变；本次未逐项对应`;
+  }
+  if (differences.length) return differences.join(" · ");
+  return row.row_source_changed ? "结果没变" : "结果和出处都没变";
+}
+
+function ComparisonColumn({ trial, title, includeRowSources, feedbackUnits = [] }: {
+  trial: WorkspaceReviewColumn; title: string; includeRowSources: boolean; feedbackUnits?: string[];
+}) {
+  const result = trial.result;
+  return <div className="min-w-0 space-y-2 rounded-md bg-muted/30 p-3" data-run-id={trial.run_id}>
+    <div>
+      <h4 className="font-medium">{title}</h4>
+      <p className="text-muted-foreground">{trialLabel(trial)}</p>
+    </div>
+    {trial.section_fallback && <p className="text-muted-foreground">无法唯一对应到原段落，下面展示新版同节内容。</p>}
+    {!result ? <p>{title === "改前" ? "没有可对应的结果。" : "这一项在新版里找不到对应。"}</p>
+      : result.claims?.length ? <ul className="divide-y">
+        {result.claims.map((claim, index) => {
+          const anchored = claim.unit_id && (claim.unit_id === trial.matched_unit_id || feedbackUnits.includes(claim.unit_id));
+          return <li key={index} title={anchored ? title === "改前" ? "反馈对应的原段" : "与原段对应的位置" : undefined}
+            className={anchored ? "space-y-1 border-l-2 border-primary/40 px-2 py-2" : "space-y-1 py-2"}>
+            <p className="whitespace-pre-wrap break-words">{claim.text}</p>
+            <div className="border-l pl-2 text-muted-foreground"><BasisList basis={claim.basis} /></div>
+          </li>;
+        })}
+      </ul> : <>
+        <p className="whitespace-pre-wrap break-words">{result.value || "结果为空。"}</p>
+        <div className="space-y-1 border-t pt-2 text-muted-foreground">
+          <p className="font-medium">{result.basis_scope === "row" ? "本行引用，未逐项对应" : "引用原文"}</p>
+          <BasisList basis={result.basis} />
+        </div>
+        {includeRowSources && result.basis_scope !== "row" && result.row_basis && <div className="space-y-1 border-t pt-2 text-muted-foreground">
+          <p className="font-medium">本行全部引用</p>
+          <BasisList basis={result.row_basis} />
+        </div>}
+      </>}
+  </div>;
+}
+
+function ComparisonItem({ row, onChoose, disabled }: {
+  row: WorkspaceComparisonRow; onChoose?: (value: WorkspaceRecheckChoice) => void; disabled?: boolean;
+}) {
+  const hasFeedback = row.feedback.length > 0;
+  const choosing = Boolean(onChoose && row.runs.length > 0);
+  const includeRowSources = row.source_changed && row.row_source_changed;
+  const choice = row.choice === "seen" || !row.choice ? "undecided" : row.choice;
+  const showExecutionReason = row.review_reasons.includes("execution") && !row.feedback.some(entry => entry.route === "execution");
+  const save = (choice: WorkspaceRecheckChoice["choice"]) =>
+    onChoose?.({key: row.key, evidence_digest: row.evidence_digest, choice});
+  return <article className="space-y-3 rounded-md border p-3 text-sm" aria-label={row.label}>
+    <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <h3 className="font-medium">{row.label}</h3>
+      <p className="text-muted-foreground">{changeText(row)}</p>
+    </header>
+    {showExecutionReason && <p>{reasonLabels.execution}</p>}
+    {hasFeedback && !choosing && <p>作者选择 <span className="font-medium">{choiceLabels[choice]}</span></p>}
+    {hasFeedback && <ul className="space-y-2">
+      {row.feedback.map(entry => <li key={entry.mark_id}>
+        <p className="text-muted-foreground">{trialLabel(entry)}的反馈{entry.route && ` · ${routeLabels[entry.route]}`}</p>
+        <p className="whitespace-pre-wrap break-words">{entry.text}</p>
+        {entry.material_note && <p className="whitespace-pre-wrap break-words">
+          <span className="text-muted-foreground">{materialLabels[entry.material_note.action]} </span>{entry.material_note.text}
+        </p>}
+        {entry.result && (row.feedback.length > 1 || !row.before) && <details className="space-y-1">
+          <summary>反馈对应的原段与出处</summary>
+          {entry.result.claims?.length ? entry.result.claims.map((claim, index) => <div key={index}>
+            <p className="whitespace-pre-wrap break-words">{claim.text}</p>
+            <BasisList basis={claim.basis} />
+          </div>) : <><p className="whitespace-pre-wrap break-words">{entry.result.value}</p><BasisList basis={entry.result.basis} /></>}
+        </details>}
+      </li>)}
+    </ul>}
+    <div className={row.runs.length > 1 ? "grid grid-cols-3 gap-3" : "grid grid-cols-2 gap-3"}>
+      {row.before && <ComparisonColumn trial={row.before} title="改前" includeRowSources={includeRowSources}
+        feedbackUnits={row.feedback.flatMap(entry => entry.unit_id && entry.run_id === row.before?.run_id ? [entry.unit_id] : [])} />}
+      {row.runs.map((run, index) => <ComparisonColumn key={run.run_id} trial={run}
+        includeRowSources={includeRowSources} title={run.trial_purpose === "repeat" || index > 0 ? "同份复跑" : "新版本次"} />)}
+    </div>
+    {row.other_runs.length > 0 && <details className="space-y-2">
+      <summary>其他有变化的复跑（{row.other_runs.length} 次）</summary>
+      <div className="grid grid-cols-2 gap-3">{row.other_runs.map(run =>
+        <ComparisonColumn key={run.run_id} trial={run} title="同份复跑" includeRowSources={includeRowSources} />)}</div>
+    </details>}
+    {choosing && (hasFeedback
+      ? <div role="group" aria-label={`核对 ${row.label}`} className="flex flex-wrap gap-2">
+        {(Object.keys(choiceLabels) as (keyof typeof choiceLabels)[]).map(option => {
+          const selected = choice === option;
+          return <Button key={option} type="button" variant={selected ? "default" : "outline"} size="sm"
+            aria-pressed={selected} disabled={disabled} onClick={() => { if (!selected) save(option); }}>
+            {option === "unfixed" ? "没改好，交给管理员看" : choiceLabels[option]}</Button>;
+        })}
+      </div>
+      : <Button type="button" variant="outline" size="sm" disabled={disabled} aria-pressed={row.choice === "seen"}
+        onClick={() => save(row.choice === "seen" ? "undecided" : "seen")}>
+        {row.choice === "seen" ? "撤回看过" : "看过，没问题"}
+      </Button>)}
+  </article>;
+}
+
+export function ReviewChecklist({ items, title = "交审清单" }: { items: WorkspaceComparisonRow[]; title?: string }) {
+  const feedback = items.filter(row => row.feedback.length > 0);
+  const other = items.filter(row => row.feedback.length === 0);
+  return <section className="space-y-3" aria-label={title}>
+    <h3 className="font-medium">{title}</h3>
+    {feedback.length > 0 && <section className="space-y-2" aria-label="作者要核对或先不定">
+      {feedback.map(row => <ComparisonItem key={row.key} row={row} />)}
+    </section>}
+    {other.length > 0 && <details className="space-y-2">
+      <summary>其他变化（{other.length}）</summary>
+      {other.map(row => <ComparisonItem key={row.key} row={row} />)}
+    </details>}
+    {items.length === 0 && <p className="text-sm text-muted-foreground">没有需要管理员额外核对的项目。</p>}
+  </section>;
+}
+
+export function ReviewSummary({ loop, message, checklist, onChoose, onRepeat, submit, disabled, repeatDisabled }: {
+  loop: WorkspaceReviewLoop; message?: string; checklist?: {title: string; items: WorkspaceComparisonRow[]};
+  submit?: ReactNode; disabled?: boolean; repeatDisabled?: boolean;
+  onChoose?: (value: WorkspaceRecheckChoice) => void; onRepeat?: () => void;
+}) {
+  const targets = loop.recheck_rows.filter(row => row.feedback.length > 0);
+  const other = loop.recheck_rows.filter(row => row.feedback.length === 0);
+  return <Card className="space-y-3 p-5">
+    <h2 className="text-lg font-semibold">这一版的情况</h2>
+    <p role="status">{message || loop.next_step}</p>
+    {loop.legacy_notice && <p className="text-sm text-muted-foreground">{loop.legacy_notice}</p>}
+    {loop.limits.map(limit => <p key={limit} className="text-sm text-muted-foreground">{limit}</p>)}
+    {checklist ? <ReviewChecklist {...checklist} /> : <>
+      {targets.length > 0 && <section className="space-y-2" aria-label="你反馈的项目">
+        <h3 className="font-medium">你反馈的项目</h3>
+        {targets.map(row => <ComparisonItem key={row.key} row={row} onChoose={onChoose} disabled={disabled} />)}
+        {submit}
+      </section>}
+      {other.length > 0 && <details className="space-y-2">
+        <summary>其他变化（{other.length}）</summary>
+        {other.map(row => <ComparisonItem key={row.key} row={row} onChoose={onChoose} disabled={disabled} />)}
+      </details>}
+    </>}
+    {onRepeat && <Button type="button" variant="outline" disabled={repeatDisabled} onClick={onRepeat}>同一份再跑一次</Button>}
+  </Card>;
+}

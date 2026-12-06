@@ -312,7 +312,6 @@ class AuthoringQuestionsPGTests(unittest.TestCase):
             ('generate',{'expected_revision':draft['revision'],'prepared_hash':'x','checks_review_hash':'x'}),
             ('requirement-review',{'expected_revision':draft['revision']}),
             ('shape-proposal',{'expected_revision':draft['revision']}),
-            ('trial-diagnose',{'run_id':'synthetic-run','kind':'other','text':'示意'}),
             ('analyses',{'expected_revision':draft['revision'],'request_id':'synthetic-analysis','mode':'ability'}),
         ]:
             response=self.client().post(self.path(draft)+'/'+endpoint,json=payload)

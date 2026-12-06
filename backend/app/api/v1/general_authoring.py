@@ -38,7 +38,7 @@ from app.schemas.authoring_form import (AdoptRecordQuestionnaireRequest, CreateA
     PrepareAuthoringFormRequest, GenerateAuthoringFormRequest,
     DraftFormFromTextRequest, DraftLightFromTextRequest,
     SaveBridgeRequest, StartBridgeGenerationRequest, PreviewBridgeRequest, SuggestBridgeReferencesRequest, SuggestBridgeMaterialsRequest, SuggestBridgeTargetsRequest)
-from app.schemas.authoring_workspace import WorkspaceAction, WorkspaceCreate, WorkspaceDiagnosis, WorkspaceRun, WorkspaceUpdate
+from app.schemas.authoring_workspace import WorkspaceAction, WorkspaceCreate, WorkspaceRun, WorkspaceUpdate
 from app.schemas.authoring_writing import INVALID_WRITING_SOURCE_PRIORITIES
 from app.services import authoring_form_compile_service as form_compile
 from app.services import authoring_form_describe_service as form_describe
@@ -230,6 +230,14 @@ async def run_workspace_endpoint(form_draft_id: UUID, payload: WorkspaceRun, con
                                                     headers=_saved_version_preview_headers(run_id))
 
 
+@router.post('/forms/{form_draft_id}/workspace/revision-preview')
+def preview_workspace_revision_endpoint(form_draft_id: UUID, payload: WorkspaceRun, conn=Depends(get_db),
+                                        current_user: CurrentUser = Depends(require_role('member'))):
+    from app.services.authoring_workspace_service import prepare_revision_preview
+    return _form_call(prepare_revision_preview, conn, current_user, root_id=str(form_draft_id),
+                      is_admin=current_user.is_admin, **payload.model_dump(mode='json'))
+
+
 @router.post('/forms/{form_draft_id}/workspace/actions')
 def workspace_action_endpoint(form_draft_id: UUID, payload: WorkspaceAction, conn=Depends(get_db),
                               current_user: CurrentUser = Depends(require_role('member'))):
@@ -417,14 +425,6 @@ class ShapeConfirmRequest(BaseModel):
     expected_revision: int = Field(ge=0, strict=True)
     shape: dict
     group_confirmation: ConfirmQuestionGroupRequest | None = None
-
-
-@router.post('/forms/{form_draft_id}/trial-diagnose')
-def trial_diagnose_endpoint(form_draft_id: UUID, payload: WorkspaceDiagnosis, conn=Depends(get_db),
-                            current_user: CurrentUser = Depends(require_role('member'))):
-    from app.services.authoring_workspace_service import diagnose_feedback
-    return _form_call(diagnose_feedback, conn, current_user, root_id=str(form_draft_id),
-                      is_admin=current_user.is_admin, **payload.model_dump(mode='json'))
 
 
 @router.post('/forms/{form_draft_id}/shape-confirm')

@@ -15,7 +15,7 @@ TERMINAL = ('success', 'succeeded', 'done', 'failed', 'error', 'cancelled', 'blo
 TRACE_PROCESS = ('steps', 'messages', 'llm_messages', 'raw_messages')
 REFERENCES = (
     ('batch_reports', 'parent_run_id'), ('patient_record_report_drafts', 'run_id'),
-    ('record_narrative_preparations', 'owner_run_id'), ('authoring_examples', 'source_run_id'),
+    ('record_narrative_preparations', 'owner_run_id'),
     ('skill_versions', 'last_dryrun_run_id'), ('library_saved_artifacts', 'run_id'),
     ('session_artifacts', 'source_run_id'), ('chat_skill_run_links', 'run_id'),
     ('result_edits', 'run_id'), ('scheduled_tasks', 'current_run_id'), ('scheduled_tasks', 'last_run_id'),
@@ -121,6 +121,9 @@ def protected(conn, ids, exclusions):
     for table, column in REFERENCES:
         if fetch_one(conn, f'SELECT 1 AS found FROM {table} WHERE {column}=ANY(%s) LIMIT 1', (ids,)):
             return True
+    if fetch_one(conn, """SELECT 1 AS found FROM authoring_examples WHERE source_run_id=ANY(%s)
+        AND NOT (input_json ? 'workspace_review') LIMIT 1""", (ids,)):
+        return True
     # Old JSON-only children are protected conservatively. Never expand and
     # delete arbitrary JSON subtrees: the ledger is retained, not migrated here.
     if fetch_one(conn, '''SELECT 1 AS found FROM workflow_v2_iteration_items

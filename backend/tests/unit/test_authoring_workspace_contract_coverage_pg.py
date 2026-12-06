@@ -719,7 +719,8 @@ class WorkspaceCoverageContract(pg.FrozenWorkspacePG, unittest.TestCase):
             saved = self.freeze(conn, key, variant=variant, text=facts['text'], shape=facts['shape'],
                                 purpose='production_review', run_identifier=legacy_id)
             studio = self.freeze(conn, key, variant=variant, text=facts['text'], shape=facts['shape'])
-            self.assertEqual(client.get(form_path + '/' + studio.root).status_code, 200)
+            response = client.get(form_path + '/' + studio.root)
+            self.assertEqual(response.status_code, 200, response.text)
             self.assertEqual(self.client(self.other).get(form_path + '/' + studio.root).status_code, 404)
             formal = client.get('/api/v1/general-tasks/' + legacy_id)
             self.assertEqual(formal.status_code, 200, formal.text)

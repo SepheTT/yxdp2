@@ -100,6 +100,19 @@ def project_preview(run_id, preview):
     return project_result(run_id, preview.get('result_view') or {})
 
 
+def _section_requirement(original, section):
+    if not section['source_quotes']:
+        raise AuthoringFormError('workspace_sections_required', 409)
+    ranges = []
+    for quote in section['source_quotes']:
+        anchor = locate_quote(original, quote, platform=True)
+        if anchor.status != 'unique':
+            raise AuthoringFormError('workspace_section_quote_changed', 409, detail={
+                'code': 'workspace_section_quote_changed', 'section': section['title']})
+        ranges.append((anchor.start_utf16, anchor.end_utf16))
+    return '\n'.join(utf16_slice(original, start, end) for start, end in sorted(set(ranges)))
+
+
 def prepare_form(form, shape):
     original = form.authoring_entry.original_text
     try:
@@ -113,16 +126,7 @@ def prepare_form(form, shape):
     shape_sections = []
     for index, section in enumerate(sections, 1):
         key = section['key'] = section.get('key') or f'section_{index}'
-        if not section['source_quotes']:
-            raise AuthoringFormError('workspace_sections_required', 409)
-        ranges = []
-        for quote in section['source_quotes']:
-            anchor = locate_quote(original, quote, platform=True)
-            if anchor.status != 'unique':
-                raise AuthoringFormError('workspace_section_quote_changed', 409, detail={
-                    'code': 'workspace_section_quote_changed', 'section': section['title']})
-            ranges.append((anchor.start_utf16, anchor.end_utf16))
-        requirements[key] = '\n'.join(utf16_slice(original, start, end) for start, end in sorted(set(ranges)))
+        requirements[key] = _section_requirement(original, section)
         shape_sections.append(dict(key=key, title=section['title'], cited=True))
     try:
         shape = AuthorShape(kind='sections', sections=shape_sections)
@@ -269,39 +273,60 @@ def _crosses_quote(start, end, quote_start, quote_end):
     return start < quote_end and end > quote_start and (start < quote_start or end > quote_end)
 
 
-def edit_cuts(original, shape):
-    """Section quotes are kept apart from the surrounding sentence, so a suggested
-    edit can land inside exactly one of them."""
-    cuts = []
-    for section in shape.get('sections') or []:
-        for quote in section.get('source_quotes') or []:
-            start = original.find(quote) if quote else -1
-            if start >= 0 and original.find(quote, start + 1) < 0:
-                cuts += [start, start + len(quote)]
-    return cuts
+def self_edit_scopes(_version, shape, text, unit_id):
+    from app.services.authoring_workspace_core import edit_scope, quote_ranges
+
+    section_key = unit_id.rsplit(':', 1)[0] if unit_id is not None else None
+    sections = shape['sections']
+    ranges_by_key = {section['key']: quote_ranges(text, section['source_quotes']) for section in sections}
+    scopes = {}
+    for section in sections:
+        key = section['key']
+        if section_key is not None and section_key != key:
+            continue
+        ranges = [span for span in ranges_by_key[key] if not any(
+            span[0] < right and left < span[1] for other, ranges in ranges_by_key.items() if other != key
+            for left, right in ranges)]
+        if ranges:
+            scopes[key] = edit_scope(section['title'], ranges)
+    return scopes
 
 
-def validate_edit_span(original, shape, start, end):
-    try:
-        return not any(_crosses_quote(start, end, *_section_quote_span(original, quote))
-                       for section in shape['sections'] for quote in section['source_quotes'])
-    except AuthoringFormError:
-        return False
+def self_edit_instruction_sources(shape, text, targets):
+    return {section['key']: _section_requirement(text, section)
+            for section in shape['sections'] if section['key'] in targets}
 
 
-def revise_form(form, shape, text, edits, file_ids):
+def self_edit_instructions(_conn, version, _targets):
+    from app.core.database import loads_json
+    from app.services.material_blocks.skill_input import config
+
+    requirements = config(version).get('writing_section_requirements') or {}
+    raw = loads_json(version.get('output_schema_json'), {}) or {}
+    sections = (raw.get('author_shape') or {}).get('sections', [])
+    return {section['key']: (section['title'], requirements.get(section['key'], '')) for section in sections}
+
+
+def revise_form(form, shape, text, edits, file_ids, *, feedback=None):
+    from app.services.authoring_workspace_core import active_self_edits
+
     original = form.authoring_entry.original_text
+    targets = {mark: edit['target'] for mark, edit in active_self_edits((feedback or {}).get('changes', []))}
     updated_sections = []
     for section in shape['sections']:
         quotes = []
+        inserted = set()
         for quote in section['source_quotes']:
             start, end = _section_quote_span(original, quote)
             contained = []
             for a, b, after, mark_id in edits:
-                if a < end and b > start:
+                insertion = a == b and start <= a <= end and targets.get(mark_id) == section['key']
+                if a < end and b > start or (insertion and mark_id not in inserted):
                     if _crosses_quote(a, b, start, end):
                         raise AuthoringFormError('workspace_section_quote_changed', 409)
                     contained.append((a - start, b - start, after, mark_id))
+                    if insertion:
+                        inserted.add(mark_id)
             revised_quote = apply_edits(quote, contained)
             if revised_quote.strip():
                 quotes.append(revised_quote)

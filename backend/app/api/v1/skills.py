@@ -142,6 +142,7 @@ class _EncounterTrialApprovalRequest(_BaseModel):
     model_config = {"extra": "forbid"}
     run_id: str = Field(min_length=1, max_length=160)
     note: Optional[str] = Field(default=None, max_length=2000)
+    review_digest: Optional[str] = Field(default=None, max_length=64)
 
 
 @router.post("/{skill_id}/versions/{version_id}/encounter-trial-approval")
@@ -150,7 +151,8 @@ def encounter_trial_approval(skill_id: str, version_id: str, payload: _Encounter
     from app.services.patient_record_publish_service import approve_encounter_trial
     try:
         return ok(approve_encounter_trial(conn, skill_id=skill_id, version_id=version_id,
-            run_id=payload.run_id, user_id=current_user.user_id, note=payload.note))
+            run_id=payload.run_id, user_id=current_user.user_id, note=payload.note,
+            **({'review_digest': payload.review_digest} if payload.review_digest else {})))
     except PermissionError as exc:
         raise HTTPException(403, readiness_http_detail_for_publish_gate_error(exc)) from exc
     except ValueError as exc:
@@ -3451,6 +3453,7 @@ def publish_skill_version(
             approval_token_id=payload.approval_token_id,
             caller="skills_publish",
             **({'workspace_review_run_id': str(payload.workspace_review_run_id)} if payload.workspace_review_run_id else {}),
+            **({'workspace_review_digest': payload.workspace_review_digest} if payload.workspace_review_digest else {}),
         )
     except ValueError as exc:
         _raise_for_value_error(exc)

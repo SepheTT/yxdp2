@@ -253,6 +253,48 @@ class WorkspaceTableTests(unittest.TestCase):
         confirmed = table._settings(consistent, {**args, 'original_grouping': 'group'}, [])
         self.assertEqual(compile_for(consistent, confirmed)['system_prompt'], consistent.authoring_entry.original_text)
 
+    def test_save_requirements_reports_the_location_of_rejected_input(self):
+        rule = '同号的行合为一组。'
+        quote = '1. **核对数量**：数量不能为空。'
+        repeated = '检查数量'
+        form = AuthoringFormInput(processing='table', authoring_entry=AuthoringEntry(
+            original_text=f'{rule}\n{quote}\n{repeated}。{repeated}。', route='table'))
+        check = dict(check_id='quantity', label='数量', instruction=quote, source_quote=quote)
+        payload = dict(confirmed=True, original_grouping='group', labels=table.LABELS, checks=[check],
+            policy=dict(grouping='group', group_key_field='编号', group_continuation='previous',
+                        check_fields={'quantity': ['数量']}))
+        cases = (
+            (dict(original_grouping='row', replace_grouping_quote='每行单独检查。'),
+             'workspace_table_grouping_quote_invalid', 'replace_grouping_quote'),
+            (dict(checks=[{**check, 'source_quote': repeated}]),
+             'workspace_check_quote_invalid', 'checks.0.source_quote'),
+            (dict(checks=[{**check, 'supplemental_source_quotes': [repeated]}]),
+             'workspace_check_quote_invalid', 'checks.0.supplemental_source_quotes.0'),
+            (dict(labels={**table.LABELS, 'issue': ' '}),
+             'workspace_requirements_unconfirmed', 'labels.issue'),
+        )
+        with patch('app.services.authoring_form_service.validate_file_references'):
+            for changes, code, field in cases:
+                with self.subTest(field=field):
+                    with self.assertRaises(AuthoringFormError) as error:
+                        table.perform_action(None, {'form_json': form.model_dump()}, {}, 'save_requirements',
+                            {**payload, **changes}, base=None, request_id='save', user_id='author', is_admin=False)
+                    self.assertEqual(error.exception.status_code, 422)
+                    self.assertEqual(error.exception.code, code)
+                    self.assertEqual(error.exception.detail, {'code': code, 'fields': [field]})
+            selection = dict(file_id=str(uuid4()), sheet='明细')
+            ws = dict(materials={})
+            with patch('app.services.table_review_entry_service.file_path') as resolve:
+                saved, _ = table.perform_action(None, {'form_json': form.model_dump()}, ws, 'save_requirements',
+                    {**payload, 'table_selection': selection}, base=None, request_id='save', user_id='author', is_admin=False)
+            resolve.assert_called_once_with(None, selection['file_id'], 'author', False)
+            self.assertEqual(saved.checks, quote)
+            view = table.project_workspace(None, {'form_json': saved.model_dump()}, ws)
+            self.assertTrue(view['requirements_confirmed'])
+            self.assertFalse(view['ready'])
+            self.assertEqual(view['table_selection'], selection)
+            self.assertEqual(view['selected_rows'], {})
+
     def test_replaced_grouping_rule_cannot_be_part_of_a_confirmed_check_quote(self):
         original = '每个物理行独立出结论，不合并同号行。'
         check = '逐行核对数量。'
@@ -293,7 +335,8 @@ class WorkspaceTableTests(unittest.TestCase):
         base = dict(version_id='v1', run_id='first')
         attempt = dict(purpose='revision', base=base, source_draft_id='private-source', run_id='pending-run',
                        shape={}, material={'material_id': 'receipt'}, changes_digest=table.digest({}))
-        ws = dict(active_attempt_key='reserved', workspace_revision=4, attempts={'reserved': attempt, 'first': base}, current=base,
+        ws = dict(active_attempt_key='reserved', workspace_revision=4,
+                  attempts={'reserved': attempt, 'first': dict(base, skill_id='skill')}, current=base,
                   skill_id='skill', adapter_key=table.KEY, materials={}, shape={})
         conn = MagicMock()
         source = {'form_draft_id': 'private-source', 'assist_json': {'workspace_source': {'root_id': 'root', 'request_key': 'reserved'}}}

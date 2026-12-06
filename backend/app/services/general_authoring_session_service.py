@@ -2958,13 +2958,18 @@ def apply_session(
             if not expected <= {r['doc_id'] for r in bound}:
                 raise ValueError('binding_persistence_failed')
     except Exception as exc:  # noqa: BLE001
+        from app.services.authoring_form_service import AuthoringFormError
         from app.services.general_authoring_service import _reason_code
 
-        reason = getattr(exc, "reason_code", None) or _reason_code(exc)
+        workspace_conflict = (isinstance(exc, AuthoringFormError)
+                              and (session.get('form_source') or {}).get('workspace_root_id'))
+        reason = exc.code if workspace_conflict else getattr(exc, "reason_code", None) or _reason_code(exc)
         try:
             session_store.fail_session_apply(user_id=user_id, session_id=session_id, reason_code=reason)
         except Exception:  # noqa: BLE001
             pass
+        if workspace_conflict:
+            raise
         raise AuthoringError(reason, str(exc)) from exc
     updated = session_store.finish_session_apply(
         user_id=user_id,

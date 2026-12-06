@@ -13,7 +13,7 @@ from app.services import decision_rules_lifecycle as lifecycle
 from app.services.decision_rules import rules_hash
 from app.services.decision_rules.common import data
 from app.services.decision_runtime_service import fact_snapshot, input_signature, recompute_example
-from app.services.authoring_trial_diagnose_service import draft_trial_row
+from app.services.authoring_trial_source import draft_trial_row
 from app.services.decision_request_export import digest
 
 
@@ -326,7 +326,8 @@ def recomputed(conn, example, rules):
 def recompute_examples(conn, **kwargs):
     row, rules, version = context(conn, **kwargs)
     rows = fetch_all(conn, '''SELECT * FROM authoring_examples WHERE skill_id=%s AND owner_user_id=%s
-        AND archived_at IS NULL ORDER BY created_at''', (version['skill_id'], kwargs['user_id']))
+        AND archived_at IS NULL AND NOT (input_json ? 'workspace_review')
+        ORDER BY created_at''', (version['skill_id'], kwargs['user_id']))
     projected = []
     for e in rows:
         expected = loads_json(e['expected_json'], {}) or {}
@@ -348,7 +349,8 @@ def accept_example(conn, *, example_id, expected_rules_hash, **kwargs):
     if rules_hash(rules) != expected_rules_hash:
         raise forms.AuthoringFormError('规则已经变化，请重新核对对照例子', 409)
     example = fetch_one(conn, '''SELECT * FROM authoring_examples WHERE example_id=%s AND skill_id=%s
-        AND owner_user_id=%s AND archived_at IS NULL FOR UPDATE''', (example_id, version['skill_id'], kwargs['user_id']))
+        AND owner_user_id=%s AND archived_at IS NULL AND NOT (input_json ? 'workspace_review')
+        FOR UPDATE''', (example_id, version['skill_id'], kwargs['user_id']))
     if not example:
         raise forms.AuthoringFormError('example_not_found', 404)
     comparison = recomputed(conn, example, rules)

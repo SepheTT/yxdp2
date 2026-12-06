@@ -41,11 +41,15 @@ class WorkspaceMark(WorkspaceRequest):
 
 class WorkspaceChoice(WorkspaceRequest):
     mark_id: UUID
-    choice: Literal['apply', 'skip', 'self'] | None = None
+    choice: Literal['skip', 'self'] | None = None
     before: str | None = Field(default=None, min_length=1, max_length=4000)
     step: int | None = Field(default=None, ge=1, le=4, strict=True)
     self_text: str | None = Field(default=None, max_length=8000)
-    answer: str | None = Field(default=None, max_length=2000)
+    operation: Literal['replace', 'append', 'insert'] | None = None
+    placement: Literal['inline', 'line'] | None = None
+    base_version_id: UUID | None = None
+    target: str | None = Field(default=None, min_length=1, max_length=160)
+    anchor_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$')
 
 
 class WorkspaceReferenceDelta(WorkspaceRequest):
@@ -53,10 +57,22 @@ class WorkspaceReferenceDelta(WorkspaceRequest):
     remove_file_ids: list[UUID] = Field(default_factory=list, max_length=100)
 
 
-class WorkspaceDiagnosis(WorkspaceRequest):
-    expected_workspace_revision: int = Field(ge=0, strict=True)
-    run_id: UUID
-    mark_ids: list[UUID] = Field(min_length=1, max_length=30)
+class WorkspaceMaterialNote(WorkspaceRequest):
+    action: Literal['change', 'missing', 'scope']
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class WorkspaceReviewChoice(WorkspaceRequest):
+    mark_id: UUID
+    route: Literal['requirements', 'execution', 'materials', 'saved']
+    item_key: str | None = Field(default=None, max_length=250)
+    material_note: WorkspaceMaterialNote | None = None
+
+
+class WorkspaceRecheckChoice(WorkspaceRequest):
+    key: str = Field(min_length=1, max_length=320)
+    evidence_digest: str = Field(pattern=r'^[a-f0-9]{64}$')
+    choice: Literal['fixed', 'unfixed', 'undecided', 'seen']
 
 
 class WorkspaceBase(WorkspaceRequest):
@@ -80,6 +96,8 @@ class WorkspaceUpdate(WorkspaceRequest):
     materials: dict[Literal['primary', 'secondary'], WorkspaceMaterial | None] | None = None
     marks: list[WorkspaceMark] | None = Field(default=None, max_length=30)
     choices: list[WorkspaceChoice] | None = Field(default=None, max_length=30)
+    review_choice: WorkspaceReviewChoice | None = None
+    recheck_choice: WorkspaceRecheckChoice | None = None
     feedback_run_id: UUID | None = None
     reference_delta: WorkspaceReferenceDelta | None = None
     review_run_id: UUID | None = None

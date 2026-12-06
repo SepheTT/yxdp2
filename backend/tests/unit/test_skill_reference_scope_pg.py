@@ -134,10 +134,15 @@ class ReferenceScopePGTests(unittest.TestCase):
         original = ' \n报告写这一节。\n '
         form = AuthoringFormInput(processing='encounter', name='合成报告', basis_file_ids=[a],
                                   authoring_entry={'original_text': original, 'route': 'encounter'})
+        incomplete_runs = set()
 
         def read_preview(conn, attempt, **kwargs):
             row = conn.execute('SELECT status FROM general_runs WHERE run_id=%s', (attempt['run_id'],)).fetchone()
-            return {'status': row['status'], 'result_completion': {'state': 'complete'}} if row else None
+            if not row:
+                return None
+            completion = dict(state='incomplete', parts=[dict(title='第一节', state='incomplete')]) if (
+                attempt['run_id'] in incomplete_runs) else dict(state='complete')
+            return dict(status=row['status'], result_completion=completion)
 
         def proof(conn, skill_id, version_id, run_id, **kwargs):
             if not run_id:
@@ -171,42 +176,69 @@ class ReferenceScopePGTests(unittest.TestCase):
             save_run(conn, v1, 'success')
             state = read()
             first_target = dict(version_id=v1['version_id'], run_id=v1['run_id'])
+            first_receipt = dict(first_target, review_items=[])
             self.assertEqual(state['current'], first_target)
             self.assertTrue(state['review_eligible'])
             ws.update_workspace(conn, **actor, expected_workspace_revision=state['workspace_revision'], review_run_id=v1['run_id'])
             state = read()
-            self.assertEqual(state['review_target'], first_target)
+            self.assertEqual(state['review_target'], first_receipt)
             other = dict(material, material_id=str(uuid4()), material_revision=str(uuid4()), source_revision=str(uuid4()))
             state = ws.update_workspace(conn, **actor, expected_workspace_revision=state['workspace_revision'],
                 materials={'primary': material, 'secondary': other})['workspace']
-            for purpose, expected_material, status in [('secondary', other, 'success'), ('repeat', material, 'failed')]:
+            for purpose, expected_material, complete in [('secondary', other, True), ('repeat', material, False)]:
                 follow = ws.reserve_attempt(conn, **actor, request_key=str(uuid4()), purpose=purpose,
                     base_version_id=v1['version_id'], base_run_id=v1['run_id'],
                     expected_workspace_revision=state['workspace_revision'])
                 self.assertEqual(follow['material'], expected_material)
                 self.assertEqual(follow['version_id'], v1['version_id'])
                 self.assertNotEqual(follow['run_id'], v1['run_id'])
-                save_run(conn, follow, status)
+                if complete:
+                    save_run(conn, follow, 'success')
+                else:
+                    save_run(conn, follow, 'running')
+                    state = read()
+                    self.assertEqual(state['attempts'][0]['status'], 'running')
+                    state = ws.update_workspace(conn, **actor, expected_workspace_revision=state['workspace_revision'],
+                                                review_run_id=v1['run_id'])['workspace']
+                    self.assertEqual(state['review_target'], first_receipt)
+                    incomplete_runs.add(follow['run_id'])
+                    conn.execute("UPDATE general_runs SET status='success' WHERE run_id=%s", (follow['run_id'],))
                 state = read()
                 self.assertEqual(state['current'], first_target)
-                self.assertEqual(state['review_target'], first_target)
-                self.assertEqual(bool(state['attempts'][0].get('review_eligible')), status == 'success')
+                if complete:
+                    self.assertEqual(state['review_target'], first_receipt)
+                else:
+                    self.assertEqual({key: state['review_target'][key] for key in first_target}, first_target)
+                    self.assertEqual(state['review_target']['status'], 'needs_update')
+                    self.assertIn('第一节', state['review_target']['message'])
+                    self.assertIn('补跑', state['review_target']['message'])
+                self.assertEqual(bool(state['attempts'][0].get('review_eligible')), complete)
+            repair = ws.reserve_attempt(conn, **actor, request_key=str(uuid4()), purpose='repeat',
+                base_version_id=v1['version_id'], base_run_id=v1['run_id'],
+                expected_workspace_revision=state['workspace_revision'])
+            save_run(conn, repair, 'success')
+            state = read()
+            self.assertEqual(state['review_target']['status'], 'needs_update')
+            self.assertIn('重新提交', state['review_target']['message'])
+            state = ws.update_workspace(conn, **actor, expected_workspace_revision=state['workspace_revision'],
+                                        review_run_id=v1['run_id'])['workspace']
+            self.assertEqual(state['review_target'], first_receipt)
             mark_ids = [str(uuid4()), str(uuid4())]
             for identity in mark_ids:
                 ws.update_workspace(conn, **actor, expected_workspace_revision=state['workspace_revision'],
                     feedback_run_id=v1['run_id'], marks=[dict(mark_id=identity, run_id=v1['run_id'], unit_id=None,
                         unit_digest=state['views'][v1['run_id']]['result_digest'], text='合成意见')])
                 state = read()
-            with patch('app.services.authoring_trial_diagnose_service.diagnose_workspace',
-                       return_value=[dict(mark_id=mark_ids[0], before='报告写这一节。', after='逐点写这一节。')]) as diagnose:
-                ws.diagnose_feedback(conn, **actor, expected_workspace_revision=state['workspace_revision'],
-                                      run_id=v1['run_id'], mark_ids=mark_ids)
-                diagnose.assert_called_once()
-            state = read()
             ws.update_workspace(conn, **actor, expected_workspace_revision=state['workspace_revision'],
                 feedback_run_id=v1['run_id'], reference_delta={'add_file_ids': [b], 'remove_file_ids': [a]},
-                choices=[dict(mark_id=mark_ids[0], choice='apply'), dict(mark_id=mark_ids[1], choice='skip')])
+                choices=[dict(mark_id=mark_ids[0], choice='self', before='报告写这一节。', self_text='逐点写这一节。'), dict(mark_id=mark_ids[1], choice='skip')])
             state = read()
+            self.assertEqual(state['review_target']['status'], 'needs_update')
+            state = ws.update_workspace(conn, **actor, expected_workspace_revision=state['workspace_revision'],
+                                        review_run_id=v1['run_id'])['workspace']
+            receipt = state['review_target']
+            self.assertEqual({entry['mark_id'] for item in receipt['review_items'] for entry in item['feedback']},
+                             set(mark_ids))
             key2 = str(uuid4())
             revision = dict(**actor, request_key=key2, expected_workspace_revision=state['workspace_revision'],
                             purpose='revision', base_version_id=v1['version_id'], base_run_id=v1['run_id'])
@@ -222,6 +254,7 @@ class ReferenceScopePGTests(unittest.TestCase):
             self.assertEqual(json.loads(revised['skill_config_json'])['writing_section_requirements'], {'section_1': '逐点写这一节。'})
             save_run(conn, v2, 'failed')
             self.assertEqual(read()['current'], first_target)
+            self.assertEqual(read()['review_target'], receipt)
             self.assertEqual([m['doc_id'] for m in scopes.candidate(self.row(v2))['members']], [doc_b])
             self.assertEqual(forms.bound_basis_file_ids(conn, v1['skill_id']), [a])
             with self.assertRaisesRegex(forms.AuthoringFormError, 'workspace_source_read_only'):
@@ -240,6 +273,7 @@ class ReferenceScopePGTests(unittest.TestCase):
                 feedback_run_id=v1['run_id'], reference_delta={'add_file_ids': [], 'remove_file_ids': []})
             conn.execute("UPDATE general_runs SET status='success' WHERE run_id=%s", (v2['run_id'],))
             self.assertEqual(read()['current'], first_target)
+            self.assertEqual(read()['review_target'], receipt)
             self.assertEqual([item['run_id'] for item in gate.pending_encounter_trials(conn)
                               if item['skill_id'] == v1['skill_id']], [v1['run_id']])
             self.assertFalse(gate.encounter_trial_readiness(conn, skill_id=v2['skill_id'], version_id=v2['version_id'],
@@ -247,8 +281,13 @@ class ReferenceScopePGTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'workspace_review_target_changed'):
                 gate.approve_encounter_trial(conn, skill_id=v2['skill_id'], version_id=v2['version_id'],
                                             run_id=v2['run_id'], user_id=self.user)
+            with self.assertRaisesRegex(ValueError, 'workspace_review_target_changed'):
+                gate.approve_encounter_trial(conn, skill_id=v1['skill_id'], version_id=v1['version_id'],
+                                            run_id=v1['run_id'], user_id=self.user, review_digest='0' * 64)
+            ready = gate.encounter_trial_readiness(conn, skill_id=v1['skill_id'], version_id=v1['version_id'],
+                version=self.row(v1), role='admin', run_id=v1['run_id'])
             gate.approve_encounter_trial(conn, skill_id=v1['skill_id'], version_id=v1['version_id'],
-                                        run_id=v1['run_id'], user_id=self.user)
+                                        run_id=v1['run_id'], user_id=self.user, review_digest=ready['review_digest'])
             conn.commit()
             self.assertIsNone(gate.encounter_publish_readiness(conn, v1['skill_id'], v1['version_id'], self.row(v1)))
             subject = {'user_id': self.user, 'role': 'admin'}
@@ -421,8 +460,6 @@ class ReferenceScopePGTests(unittest.TestCase):
                     (client.post, '/api/v1/general-authoring/forms/workspaces',
                      dict(create_request_id=str(uuid4()), adapter_key='record-writing', form=form.model_dump(mode='json'))),
                     (client.put, base + '/workspace', dict(expected_workspace_revision=0)),
-                    (client.post, base + '/trial-diagnose',
-                     dict(expected_workspace_revision=0, run_id=run_id, mark_ids=[str(uuid4())])),
                     (client.post, base + '/workspace/runs', request),
                     (client.post, f"/api/v1/skill-editor/{reservation['skill_id']}/versions/{reservation['version_id']}/preview-stream",
                      dict(inputs={})),

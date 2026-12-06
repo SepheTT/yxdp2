@@ -325,7 +325,7 @@ def assert_encounter_publish_ready(conn, version):
         raise ValueError(reason)
 
 
-def approve_encounter_trial(conn, *, skill_id, version_id, run_id, user_id, note=None):
+def approve_encounter_trial(conn, *, skill_id, version_id, run_id, user_id, note=None, review_digest=None):
     if note is not None and (not isinstance(note, str) or len(note) > 2000):
         raise ValueError('encounter_trial_note_invalid')
     # Re-read role from DB; an ordinary member cannot supply is_admin=True.
@@ -336,14 +336,17 @@ def approve_encounter_trial(conn, *, skill_id, version_id, run_id, user_id, note
     fetch_one(conn, 'SELECT skill_id FROM skills WHERE skill_id=%s FOR UPDATE', (skill_id,))
     fetch_one(conn, 'SELECT skill_version_id FROM skill_versions WHERE skill_version_id=%s FOR UPDATE', (version_id,))
     from app.services.run_process_retention import lock_reference_run
+    from app.services.skill_reference_scope_service import is_workspace_version
     lock_reference_run(conn, run_id)
     from app.services.authoring_workspace_identity import allowed_review
     version = fetch_one(conn, 'SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s', (skill_id, version_id))
-    if version and not allowed_review(conn, version, run_id, lock=True)[0]:
+    if version and not allowed_review(conn, version, run_id, lock=True, review_digest=review_digest)[0]:
         raise ValueError('workspace_review_target_changed')
     version, proof = trial_proof(conn, skill_id, version_id, run_id)
     approval = {**proof, 'approved_by': user_id, 'approver_role': 'admin', 'approved_at': utc_now_iso(),
                 'scope': APPROVAL_SCOPE, 'audit_event_id': str(uuid.uuid4())}
+    if review_digest and is_workspace_version(version):
+        approval['review_digest'] = review_digest
     approval['note'] = (note or '').strip() or None
     meta = loads_json(version.get('authoring_meta_json'), {}) or {}
     meta[APPROVAL_KEY] = approval
@@ -359,7 +362,7 @@ def approve_encounter_trial(conn, *, skill_id, version_id, run_id, user_id, note
 def encounter_trial_readiness(conn, *, skill_id, version_id, version, role, run_id=None):
     """Read-only UI projection of the existing trial and publish gates."""
     from app.services.skill_normalizer.publish_gate_errors import readiness_for_publish_gate_error
-    from app.services.authoring_workspace_identity import allowed_review
+    from app.services.authoring_workspace_identity import allowed_review, review_readiness
     can_select, run_id = allowed_review(conn, version, run_id)
     meta = loads_json(version.get('authoring_meta_json'), {}) or {}
     workspace_review = bool((meta.get('form_source') or {}).get('workspace_root_id'))
@@ -381,13 +384,24 @@ def encounter_trial_readiness(conn, *, skill_id, version_id, version, role, run_
         publish_reason = reason if reason is not None else _approval_readiness(conn, version_id, *verified)
     else:
         publish_reason = encounter_publish_readiness(conn, skill_id, version_id, version, lock=False)
+    review = {}
+    approval = meta.get(APPROVAL_KEY) or {}
+    if workspace_review and role == 'admin':
+        receipt = review_readiness(conn, version) or {}
+        if can_select and receipt.get('ready') and receipt.get('run_id') == run_id:
+            review = {key: receipt[key] for key in ('review_digest', 'review_items')}
+        can_select = bool(review)
+    approved = publish_reason is None and (not workspace_review or historical)
+    if review and approval.get('review_digest') != review['review_digest'] and not version.get('is_published'):
+        approved = False
     return dict(run_id=run_id, trial_valid=reason is None, reason=reason,
         message_zh=readiness_for_publish_gate_error(ValueError(reason))['message_zh'] if reason else None,
         publish_reason=publish_reason,
         publish_message_zh=readiness_for_publish_gate_error(ValueError(publish_reason))['message_zh'] if publish_reason else None,
         can_approve=role == 'admin' and can_select and reason is None,
-        approved=publish_reason is None and (not workspace_review or historical),
+        approved=approved,
         approval=meta.get(APPROVAL_KEY),
+        **review,
         **({'workspace_review_current': can_select} if workspace_review else {}))
 
 

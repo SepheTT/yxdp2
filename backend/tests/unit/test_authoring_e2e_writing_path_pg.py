@@ -6,6 +6,7 @@ import re
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+from uuid import uuid4
 
 from app.services import authoring_workspace_writing as writing
 from tests.support.authoring_e2e_path import AuthoringPathPG, Responder
@@ -69,14 +70,8 @@ class WritingPathPG(AuthoringPathPG, unittest.TestCase):
 
     def admin_approves_record_trial(self, path, run_id):
         """Record skills: the administrator approves the handed-off trial, then publishes (EncounterTrialReview)."""
-        current = path.workspace['current']
-        skill_id = next(a['skill_id'] for a in path.workspace['attempts'] if a['run_id'] == current['run_id'])
-        base = f'/api/v1/skills/{skill_id}/versions/{current["version_id"]}'
-        ready = path.ok(path.admin.get(base + '/encounter-trial-readiness', params={'run_id': run_id}))
-        self.assertTrue(ready.get('can_approve', ready.get('ready', True)), ready)
-        path.ok(path.admin.post(base + '/encounter-trial-approval', json={'run_id': run_id}))
-        path.ok(path.admin.post(f'/api/v1/skills/{skill_id}/publish', json={'version_id': current['version_id']}))
-        path.skill_id, path.version_id = skill_id, current['version_id']
+        self.assertEqual(path.workspace['review_target']['run_id'], run_id)
+        path.admin_publish_record_trial()
 
     def saved_error(self, run_id, responder=None):
         with self.connection() as conn:
@@ -147,6 +142,46 @@ class WritingPathPG(AuthoringPathPG, unittest.TestCase):
         self.assert_reader_clean(trial, where='writing trial with no relevant content')
         path.hand_to_admin(trial)
         self.admin_approves_record_trial(path, trial['run_id'])
+
+    def test_p0_direct_writing_preview_checks_rebound_legacy_edit_for_the_saved_version(self):
+        sample = self.mda_record()
+        path = self.path(TEXT, suggestion=dict(SUGGESTION, name='P0-成文自写直达'))
+        path.identify()
+        path.update(shape={'sections': SECTIONS}, materials={'primary': dict(adapter_key=writing.KEY,
+            material_id=sample['encounter_id'], material_revision=sample['version_id'])})
+        trial = path.trial(Responder(budgeted(write)))
+        self.assertEqual(trial['status'], 'success', self.saved_error(trial['run_id']))
+        base = path.workspace['current']
+        view = path.workspace['views'][base['run_id']]
+        mark_id = str(uuid4())
+        path.update(feedback_run_id=base['run_id'], marks=[dict(mark_id=mark_id, run_id=base['run_id'],
+            unit_id=None, unit_digest=view['result_digest'], text='补上出处')])
+        new = '入院经过和原始出处'
+        path.update(feedback_run_id=base['run_id'], choices=[dict(mark_id=mark_id, choice='self',
+            before='本次入院情况', self_text=new)])
+        url = f'/api/v1/general-authoring/forms/{path.root}/workspace'
+        request = dict(request_key=str(uuid4()), expected_workspace_revision=path.workspace['workspace_revision'],
+            purpose='revision', base_version_id=base['version_id'], base_run_id=base['run_id'])
+        receipt = path.ok(path.member.post(url + '/revision-preview', json=request))
+        edit, = receipt['edits']
+        self.assertTrue(edit['landed'], edit)
+        self.assertEqual(edit['body']['quote'], new)
+        self.assertEqual(edit['instruction']['quote'], new)
+
+        with self.connection() as conn:
+            version = conn.execute('SELECT * FROM skill_versions WHERE skill_version_id=%s',
+                                   (receipt['version_id'],)).fetchone()
+            config = json.loads(version['skill_config_json'])
+            self.assertNotIn('workspace_material_binding', config)
+            requirements = config['writing_section_requirements']
+            target, = [key for key, instruction in requirements.items() if new in instruction]
+            requirements[target] = SECTIONS[0]['source_quotes'][0]
+            conn.execute('UPDATE skill_versions SET skill_config_json=%s WHERE skill_version_id=%s',
+                         (json.dumps(config, ensure_ascii=False), receipt['version_id']))
+            conn.commit()
+        direct = f'/api/v1/skill-editor/{trial["skill_id"]}/versions/{receipt["version_id"]}/preview-stream'
+        refused = path.member.post(direct, json={})
+        self.assertEqual((refused.status_code, refused.json()['detail']), (409, 'workspace_edit_not_landed'))
 
 
 if __name__ == '__main__':

@@ -6,6 +6,7 @@ import { DecisionRulesView } from "@/components/decision-rules/DecisionRulesView
 import type { DecisionRules } from "@/components/decision-rules/types";
 import { getDecisionRules, getWorkspaceReviewReadiness, publishSkillVersion } from "@/lib/api";
 import Link from "next/link";
+import { ReviewChecklist } from "@/components/skill-studio/authoring-v3/WorkspaceReviewLoop";
 import { EncounterTrialReview } from "./EncounterTrialReview";
 import { ImportedSkillTrial } from "./ImportedSkillTrial";
 import { RecordBatchDraft, RecordBatchStatus } from "./RecordBatchDraft";
@@ -46,8 +47,8 @@ const message = (error: unknown) => error instanceof ApiRequestError
   : "暂时无法加载，请稍后重试。";
 const versionState = (version: SkillVersion) => version.is_published ? "当前发布" : (version.published_version_number || version.snapshot_digest || version.published_at) ? "历史发布" : "草稿";
 
-function WorkspaceApproval({skillId, versionId, reportHref, onPublished}: {
-  skillId: string; versionId: string; reportHref: (runId: string) => string; onPublished: () => void;
+function WorkspaceApproval({skillId, versionId, reportHref, onPublished, showPublish = true}: {
+  skillId: string; versionId: string; reportHref: (runId: string) => string; onPublished: () => void; showPublish?: boolean;
 }) {
   const [ready, setReady] = useState<Awaited<ReturnType<typeof getWorkspaceReviewReadiness>>>();
   const [error, setError] = useState("");
@@ -63,11 +64,14 @@ function WorkspaceApproval({skillId, versionId, reportHref, onPublished}: {
     <h2 className="font-medium">发布前核对试跑</h2>
     <p>{ready.message}</p>
     {ready.run_id && <Link className="text-primary underline" href={reportHref(ready.run_id)}>查看提交的试跑</Link>}
+    {ready.legacy_notice && ready.legacy_notice !== ready.message && <p className="text-sm text-muted-foreground">{ready.legacy_notice}</p>}
+    {ready.review_items && (!ready.legacy_notice || ready.review_items.length > 0) && <ReviewChecklist items={ready.review_items} />}
+    {ready.limits?.map(limit => <p key={limit} className="text-sm text-muted-foreground">{limit}</p>)}
     {error && <p role="alert">{error}</p>}
-    {ready.ready && ready.run_id && <Button disabled={busy} onClick={() => {
+    {showPublish && ready.ready && ready.run_id && ready.review_digest && <Button disabled={busy} onClick={() => {
       setBusy(true);
       setError("");
-      void publishSkillVersion(skillId, versionId, undefined, ready.run_id).then(result => {
+      void publishSkillVersion(skillId, versionId, undefined, ready.run_id, ready.review_digest).then(result => {
         if (result.warnings?.length) setError(result.warnings.join("。"));
         onPublished();
       }).catch(() => setError("提交的试跑已变化或发布未完成，请刷新后核对。")).finally(() => setBusy(false));
@@ -469,8 +473,8 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
             </Card>}
             {canAuthor && hasEncounterInput && !canTrialImport && <EncounterTrialReview
               key={`${user?.user_id}:${versionId}`} skillId={skillId} versionId={versionId} summaryOnly reportHref={runId => trialHref(runId)} />}
-            {!readOnly && isAdmin && version && !version.is_published && !version.snapshot_digest && workspaceVersion(version) && !hasEncounterInput &&
-              <WorkspaceApproval key={versionId} skillId={skillId} versionId={versionId} reportHref={trialHref}
+            {!readOnly && isAdmin && version && !version.is_published && !version.snapshot_digest && workspaceVersion(version) &&
+              <WorkspaceApproval key={versionId} skillId={skillId} versionId={versionId} reportHref={trialHref} showPublish={!hasEncounterInput}
                 onPublished={() => window.location.reload()} />}
           </TabsContent>}
           <TabsContent value="runs" className="space-y-3">

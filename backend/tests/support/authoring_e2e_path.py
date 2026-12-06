@@ -190,7 +190,8 @@ class AuthoringPath:
             f'/api/v1/skills/{skill_id}/versions/{current["version_id"]}/workspace-review-readiness'))
         self.case.assertTrue(ready['ready'], ready.get('message'))
         published = self.ok(self.admin.post(f'/api/v1/skills/{skill_id}/publish', json=dict(
-            version_id=current['version_id'], release_note='路径验收', workspace_review_run_id=ready['run_id'])))
+            version_id=current['version_id'], release_note='路径验收', workspace_review_run_id=ready['run_id'],
+            workspace_review_digest=ready['review_digest'])))
         self.skill_id, self.version_id = skill_id, current['version_id']
         return published
 
@@ -201,8 +202,11 @@ class AuthoringPath:
         base = f'/api/v1/skills/{skill_id}/versions/{current["version_id"]}'
         ready = self.ok(self.admin.get(base + '/encounter-trial-readiness', params={'run_id': target['run_id']}))
         self.case.assertTrue(ready.get('trial_valid') and ready.get('can_approve'), ready)
-        self.ok(self.admin.post(base + '/encounter-trial-approval', json=dict(run_id=target['run_id'], note='路径验收')))
-        published = self.ok(self.admin.post(f'/api/v1/skills/{skill_id}/publish', json=dict(version_id=current['version_id'])))
+        self.ok(self.admin.post(base + '/encounter-trial-approval', json=dict(
+            run_id=target['run_id'], note='路径验收', review_digest=ready['review_digest'])))
+        published = self.ok(self.admin.post(f'/api/v1/skills/{skill_id}/publish', json=dict(
+            version_id=current['version_id'], workspace_review_run_id=target['run_id'],
+            workspace_review_digest=ready['review_digest'])))
         self.skill_id, self.version_id = skill_id, current['version_id']
         return published
 
