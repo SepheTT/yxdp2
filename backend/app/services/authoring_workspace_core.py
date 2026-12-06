@@ -421,9 +421,10 @@ def confirmed_text(text, changes):
     return apply_edits(text, confirmed_edits(text, changes))
 
 
-def preview_call(*, skill_id, version_id, version, material, adapter, author_text):
+def preview_call(*, skill_id, version_id, version, material, adapter, author_text, run_values=None):
     """The generated version and immutable request travel together to the runner."""
     from app.api.v1.skill_test import SavedVersionPreviewRequest
+    from app.services.run_fields import asked_fields, missing_labels
     from app.services.skill_run_service import validate_inputs
 
     matches = getattr(adapter, 'matches_preview_source', None)
@@ -431,6 +432,13 @@ def preview_call(*, skill_id, version_id, version, material, adapter, author_tex
             or not (matches(version, author_text) if matches else version.get('logic_notes') == author_text)):
         raise AuthoringFormError('workspace_version_source_changed', 409)
     req = SavedVersionPreviewRequest.model_validate(adapter.build_preview_request(version, deepcopy(material)))
-    if validate_inputs(version, req.inputs):
+    # The trial answers the version's own questions exactly as the run page would.
+    asked = {field['key'] for field in asked_fields(version)}
+    req.inputs.update({key: value for key, value in (run_values or {}).items() if key in asked})
+    if missing := validate_inputs(version, req.inputs):
+        labels = missing_labels(version, [key for key in missing if key in asked])
+        if labels:
+            raise AuthoringFormError('workspace_run_fields_missing', 422, detail={
+                'code': 'workspace_run_fields_missing', 'fields': labels, 'message': '还没填：' + '、'.join(labels)})
         raise AuthoringFormError('workspace_material_invalid', 422)
     return skill_id, version_id, req

@@ -53,6 +53,9 @@ class AuthoringField(BaseModel):
     # Rule-owned user inputs: text length cap and the run form section.
     maxLength: int | None = Field(default=None, ge=1, le=500)
     ui_section: Literal['evaluation', 'costs'] | None = None
+    # Author-declared questions answered by the user before each run (services/run_fields.py).
+    example: str | None = Field(default=None, max_length=60)
+    asked_at_run: Literal[True] | None = None
 
     @model_validator(mode="after")
     def validate_options(self) -> "AuthoringField":
@@ -67,7 +70,7 @@ class AuthoringField(BaseModel):
     @model_serializer(mode='wrap')
     def serialize(self, handler):
         value = handler(self)
-        for key in ('decision_input', 'step', 'format', 'maxLength', 'ui_section'):
+        for key in ('decision_input', 'step', 'format', 'maxLength', 'ui_section', 'example', 'asked_at_run'):
             if value.get(key) is None:
                 value.pop(key, None)
         return value

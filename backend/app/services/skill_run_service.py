@@ -906,9 +906,12 @@ async def stream_skill_run(
         text_inputs = {k: v for k, v in text_inputs.items() if k not in resources}
     if encounter_input or any(isinstance(v, (dict, list)) for v in text_inputs.values()):
         text_inputs = {k: _stringify_general_value(v) for k, v in text_inputs.items()}
+    from app.services.run_fields import split_inputs, with_block
+    text_inputs, asked_block, _asked = split_inputs(version, text_inputs)
     input_text = _build_input_text(version, text_inputs)
     if encounter_input and not input_text.strip():
         input_text = "分析本次绑定的一次就诊。"
+    input_text = with_block(input_text, asked_block)
 
     if runtime_mode == "deep_agent" and safe_mode:
         raise ValueError("DEEP_AGENT_DISABLED")

@@ -1234,6 +1234,7 @@ export type SkillRunProgressResponse = {
 };
 
 export type SkillRunDetail = {
+  run_answers?: RunAnswer[];
   report_blueprint_view?: ReportBlueprintView;
   packet_presentation?: import("@/components/skill-run/CheckItemsReport").PacketPresentation;
   model_usage?: { calls: number; tokens: number } | null;
@@ -4302,9 +4303,15 @@ export type WorkspaceAttempt = { request_key: string; purpose: string; skill_id:
 type WritingReaderPart = { text: string; reason?: string; source_ids?: string[] };
 export type WorkspaceResultUnit = { run_id: string; unit_id: string; unit_digest: string; text: string; source_ids: string[];
   reader_parts?: unknown };
+/** One question the author asks the user before every run; the server issues `key`. */
+export type RunField = { key?: string; label: string; example?: string; required?: boolean; yes_no?: boolean };
+/** The readback "问题／回答" of one run; `value` is null when not filled in. */
+export type RunAnswer = { label: string; value: string | null };
 export type AuthoringWorkspace = {
   adapter_key: string | null; workspace_revision: number; shape: Record<string, unknown> | null;
   pending_input_file_ids?: string[];
+  /** Present only for kinds that can ask questions at run time. */
+  run_fields?: RunField[]; run_values?: Record<string, string>; run_fields_changed?: boolean;
   identification?: { question: string; key?: string; source_quotes?: string[]; entry_hint?: string | null; answer_separately?: boolean };
   adapter_view?: unknown;
   report_blueprint?: ReportBlueprint;
@@ -4405,6 +4412,7 @@ export type WorkspaceUpdate = Pick<Partial<AuthoringWorkspace>, "shape" | "mater
   review_choice?: WorkspaceReviewChoice;
   recheck_choice?: WorkspaceRecheckChoice;
   feedback_run_id?: string; reference_delta?: WorkspaceReferenceDelta; review_run_id?: string; cancel_reserved_key?: string;
+  run_fields?: RunField[]; run_values?: Record<string, string>;
 };
 export type WorkspaceRun = {
   request_key: string; expected_workspace_revision: number; purpose: "initial" | "revision" | "material" | "secondary" | "repeat";
@@ -7286,6 +7294,7 @@ export type PacketTrialProgress = {
 };
 export type SavedVersionPreviewDetail<TOutput = import("@/components/skill-run/PatientRecordReport").PatientRecordReportValue | import("@/components/skill-run/CheckItemsReport").CheckItemsReportValue> = {
   technical_access?: boolean;
+  run_answers?: RunAnswer[];
   /** Model tokens this trial (and its child runs) recorded; null when none were recorded. */
   model_usage?: { calls: number; tokens: number } | null;
   workspace_attempt?: { current?: boolean; purpose?: string; legacy_source?: boolean };

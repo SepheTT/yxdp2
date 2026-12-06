@@ -44,6 +44,7 @@ import { CheckRunnerReport, type CheckRunnerReportValue } from './CheckRunnerRep
 import { DocumentSectionResult } from './DocumentSectionResult';
 import {RuntimeLimitDetails, RuntimeLimitNotice} from './RuntimeLimitNotice';
 import {RunStageSummary} from './RunStageSummary';
+import {RunAnswers} from './RunAnswers';
 import {WorkflowReportParts, workflowReportParts} from './WorkflowReportParts';
 import {AnswerSources} from '@/components/knowledge-sources/AnswerSources';
 import {SourcePanel} from '@/components/result-view/SourcePanel';
@@ -299,6 +300,7 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
       {(decision || !authorView && !runnerReport && !patientReport && !documentSections) &&
         <RuntimeLimitNotice technical={inlineTechnical} value={publicLimits} />}
       {detail.record_version_status === "voided" ? <Alert><AlertDescription>引用的病历版本已作废</AlertDescription></Alert> : null}
+      <RunAnswers answers={detail.run_answers} />
       {failure ? (
         <Alert variant="destructive">
           <AlertDescription>

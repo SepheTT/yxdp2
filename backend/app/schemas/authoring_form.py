@@ -153,6 +153,37 @@ class ReviewDecisionChapterRequest(BaseModel):
     reviewed: bool = Field(strict=True)
 
 
+RUN_FIELD_LIMIT = 5
+
+
+class RunField(BaseModel):
+    """One question the author asks the user before every run; the host binds the answer verbatim."""
+    model_config = {'extra': 'forbid'}
+    # Host-generated; a public write may omit it for a new row (see services/run_fields.py).
+    key: str | None = Field(default=None, pattern=r'^ask_[0-9a-f]{8}$')
+    label: str = Field(strict=True, min_length=1, max_length=30, pattern=r'^[^\r\n\x00]*$')
+    example: str = Field(default='', strict=True, max_length=60, pattern=r'^[^\r\n\x00]*$')
+    required: bool = Field(default=True, strict=True)
+    yes_no: bool = Field(default=False, strict=True)
+
+    @model_validator(mode='after')
+    def validate_text(self):
+        self.label, self.example = self.label.strip(), self.example.strip()
+        if not self.label:
+            raise ValueError('run_field_label_required')
+        if self.yes_no:
+            self.example = ''
+        return self
+
+
+def validate_run_fields(fields: list[RunField]) -> list[RunField]:
+    labels = [field.label for field in fields]
+    keys = [field.key for field in fields if field.key is not None]
+    if len(set(labels)) != len(labels) or len(set(keys)) != len(keys):
+        raise ValueError('run_field_duplicate')
+    return fields
+
+
 class AuthoringFormInput(CommonFormInput):
     mode: Literal['ability'] = 'ability'
     processing: Literal['material', 'table', 'encounter', 'document'] = 'material'
@@ -177,6 +208,8 @@ class AuthoringFormInput(CommonFormInput):
     creation_intent: CreationIntent | None = None
     writing_section_requirements: WritingRequirements | None = None
     writing_section_source_priorities: WritingSourcePriorities | None = None
+    # Questions asked at run time; absent (not empty) when none, so saved JSON and hashes stay unchanged.
+    run_fields: list[RunField] = Field(default_factory=list, max_length=RUN_FIELD_LIMIT)
 
     @model_validator(mode='before')
     @classmethod
@@ -233,6 +266,9 @@ class AuthoringFormInput(CommonFormInput):
                 raise ValueError('form_text_too_large')
         if len({q.id for q in self.questions}) != len(self.questions):
             raise ValueError('规则问题编号不能重复')
+        validate_run_fields(self.run_fields)
+        if any(field.key is None for field in self.run_fields):
+            raise ValueError('run_field_key_required')
         if self.body is not None:
             if '\x00' in self.body:
                 raise ValueError('form_text_invalid_character')
@@ -271,6 +307,8 @@ class AuthoringFormInput(CommonFormInput):
             data.pop('decision_confirmation', None)
         if not self.decision_chapter_reviews:
             data.pop('decision_chapter_reviews', None)
+        if not self.run_fields:
+            data.pop('run_fields', None)
         return data
 
 
