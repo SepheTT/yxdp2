@@ -239,6 +239,46 @@ def _document_rows(units):
                                     for field, value in row['cells'].items()})
 
 
+def align_rows(reference, projected, *, skip=()):
+    """Pair one trial's document rows with the reference trial's rows on the same material.
+
+    Per-trial keys come from a field that tells rows apart; when the author changed exactly
+    that field, the two trials disagree. Look at both trials together: use a field whose
+    values match one to one (never the field the author asked to change), else the row order
+    when both have the same rows count. Otherwise leave rows unmatched.
+    """
+    def rows(items):
+        grouped = {}
+        for key, item in items.items():
+            if '_field' in item:
+                grouped.setdefault(item['_row_index'], {})[item['_field']] = (key, item)
+        return [grouped[index] for index in sorted(grouped)]
+
+    ref_rows, own_rows = rows(reference), rows(projected)
+    ref_keys = {key for fields in ref_rows for key, _ in fields.values()}
+    if not ref_rows or not own_rows or all(key in ref_keys for fields in own_rows for key, _ in fields.values()):
+        return projected
+    mapping, by_order = None, False
+    common = set.intersection(*(set(fields) for fields in (*ref_rows, *own_rows))) - set(skip)
+    for field in sorted(common):
+        left = [fields[field][1]['value'].strip() for fields in ref_rows]
+        right = [fields[field][1]['value'].strip() for fields in own_rows]
+        if len(set(left)) == len(left) == len(right) and set(left) == set(right):
+            mapping = [left.index(value) for value in right]
+            break
+    if mapping is None and len(ref_rows) == len(own_rows):
+        mapping, by_order = list(range(len(own_rows))), True
+    if mapping is None:
+        return projected
+    result = {key: item for key, item in projected.items() if '_field' not in item}
+    for fields, target in zip(own_rows, (ref_rows[index] for index in mapping)):
+        for field, (key, item) in fields.items():
+            aligned = target[field][0] if field in target else key
+            result[aligned] = dict(item, scope=aligned, _raw_key=key, _aligned=True,
+                                   **({'paired_by_order': True} if by_order else {}))
+    return result
+
+
 def _check_object_keys(snapshot):
     table = snapshot.get('table_ref') or {}
     table_rows = table.get('row_indices') or []
@@ -294,7 +334,9 @@ def items(adapter_key, preview, units, *, read_excerpt=None, check_snapshot=None
             part = unit['reader_parts']
             object_key = object_keys.get(object_id, ('object', object_id))
             key = 'check:' + digest([object_key, check_id])
-            basis = _basis(raw.get('basis') or ())
+            # Calculated checks keep their originals on the witnesses the reader shows.
+            basis = _basis(source for citation in raw.get('basis') or ()
+                           for source in (citation, *(citation.get('calculation_witnesses') or ())))
             if key in result:
                 first = result.pop(key)
                 first_key = f"{key}:{first['unit_id']}"
@@ -321,7 +363,8 @@ def items(adapter_key, preview, units, *, read_excerpt=None, check_snapshot=None
                 label = labels.get(field, field)
                 result[key] = _item(key, f'{index} · {label}', cell.get('text') or '',
                     basis, unit_id=row['unit_id'], pairable=object_key is not None, basis_scope=basis_scope,
-                    item_name=label, _row_key=object_key or row['unit_id'], _row_basis=row_basis)
+                    item_name=label, _row_key=object_key or row['unit_id'], _row_basis=row_basis,
+                    _field=field, _row_index=index)
     if result:
         return result
     by_id = {}
@@ -333,9 +376,11 @@ def items(adapter_key, preview, units, *, read_excerpt=None, check_snapshot=None
     chain = packet.get('report') or output
     workflow_steps = chain.get('steps', [])
     sections = {section['key']: section for section in view.get('sections') or ()}
+    batch_entries = {}
     if adapter_key == 'fixed-workflow':
-        from app.services.workspace_workflow_result import chain_unit_id
+        from app.services.workspace_workflow_result import chain_unit_id, preview_entries
         declared = [chain_unit_id(step['key']) for step in workflow_steps]
+        batch_entries = dict(preview_entries(preview))
     else:
         declared = sections
     for scope in dict.fromkeys([*by_id, *declared]):
@@ -366,10 +411,20 @@ def items(adapter_key, preview, units, *, read_excerpt=None, check_snapshot=None
                 parts = [dict(text=text, unit_id=scope, basis=[source_fact(value_sources[ref], ref) for ref in ids
                                                if ref in value_sources]) for text, ids in _chain_entries(step)]
                 basis = list({source['key']: source for part in parts for source in part['basis']}.values())
-                entries = step.get('rows') if 'rows' in step else step.get('paragraphs')
-                comparison_fields['_comparison_text'] = '\n'.join(
-                    part['text'] if entry['state'] == 'verified' else '待人工核对。'
-                    for entry, part in zip(entries or (), parts))
+            elif scope in batch_entries:
+                parts, pending = [], []
+                for texts, sources in batch_entries[scope]:
+                    pending.extend(texts)
+                    # Lines without originals of their own read as the heading of the next cited entry.
+                    if basis := _basis(sources):
+                        parts.append(dict(text='\n'.join(pending), unit_id=scope, basis=basis))
+                        pending = []
+                if pending:
+                    parts.append(dict(text='\n'.join(pending), unit_id=scope, basis=[]))
+                basis = list({source['key']: source for part in parts for source in part['basis']}.values())
+            if step or scope in batch_entries:
+                # Compare the text each card shows; its originals are compared as page and quote pairs.
+                comparison_fields['_comparison_text'] = '\n'.join(part['text'] for part in parts)
         delivered = bool(group) and completion.get('completed') is not False and completion.get('status') not in (
             'missing', 'not_delivered', 'not_started', 'undelivered', 'failed')
         key = f'part:{scope}'
@@ -551,6 +606,41 @@ def _object_delivery(conn, row, report, user_id):
     return deliveries
 
 
+def _material_texts(conn, material, user_id):
+    """Unit texts of the exact file revision the trial read, through the owner's own file access."""
+    from fastapi import HTTPException
+    from app.services.ordinary_file_material import open_material
+
+    try:
+        opened = open_material(conn, file_id=material['material_id'], user_id=user_id)
+    except (HTTPException, OSError, ValueError, KeyError, TypeError):
+        return {}
+    if opened.manifest()['material_revision'] != material.get('material_revision'):
+        return {}
+    return {unit.key: unit.text for unit in opened.units}
+
+
+def _file_delivery(conn, attempt, preview, trace, user_id):
+    from app.services.tool_runtime.ordinary_file_submission import full_coverage
+
+    coverage = (preview.get('output_object') or {}).get('coverage') or {}
+    complete = bool(coverage) and full_coverage(coverage)
+    delivery = document_delivery(trace, complete=complete, run_id=attempt['run_id'])
+    if any(entry.get('_originals') for entry in delivery['entries']):
+        return delivery
+    # Ordinary file runs keep only hashes of what was sent; the sealed coverage names the
+    # units and ranges, and the same file revision still holds their text.
+    units = [unit for unit in coverage.get('units', ()) if unit.get('sent_ranges')]
+    texts = _material_texts(conn, attempt.get('material') or {}, user_id) if units else {}
+    entries = [dict(ref=unit['unit_key'], page=unit.get('page_no'), ranges=unit['sent_ranges'],
+                    _originals=[texts[unit['unit_key']][start:end] for start, end in unit['sent_ranges']]
+                    if unit['unit_key'] in texts else [])
+               for unit in units]
+    if not entries:
+        return delivery
+    return delivery_fact('document', entries, complete=complete)
+
+
 def run_facts(conn, adapter, attempt, preview, units, *, user_id):
     from app.core.database import fetch_one, loads_json
     from app.services.patient_record_access import saved_writing_excerpt_reader
@@ -588,18 +678,11 @@ def run_facts(conn, adapter, attempt, preview, units, *, user_id):
         return originals[key]
     children = {part['node_id']: part for part in (preview.get('result_completion') or {}).get('parts') or ()
                 if part.get('child_run_id') and part.get('node_id')}
+    file_delivery = _file_delivery(conn, attempt, preview, trace, user_id) if adapter.KEY == 'document-file' else None
     for item in projected.values():
         kind = adapter.KEY
         if kind == 'document-file':
-            from app.services.tool_runtime.ordinary_file_submission import full_coverage
-            coverage = (preview.get('output_object') or {}).get('coverage') or {}
-            complete = bool(coverage) and full_coverage(coverage)
-            delivery = document_delivery(trace, complete=complete, run_id=attempt['run_id'])
-            if not delivery['entries']:
-                entries = [dict(ref=unit['unit_key'], page=unit.get('page_no'), ranges=unit['sent_ranges'])
-                           for unit in coverage.get('units', ()) if unit.get('sent_ranges')]
-                delivery = delivery_fact('document', entries, complete=complete and bool(entries))
-            item['delivery'] = delivery
+            item['delivery'] = file_delivery
         elif kind == 'record-writing':
             section = item['scope'].removeprefix('part:')
             if row['process_cleared_at']:

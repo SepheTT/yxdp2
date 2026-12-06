@@ -64,6 +64,7 @@ class Replay:
         self.conn.execute.side_effect = self.fetch_run
         self.previews = {}
         self.published = False
+        self.file_texts = {}
         self.state = dict(root_id='root', skill_id='skill', adapter_key=adapter.KEY, workspace_revision=0,
                           materials={}, active_attempt_key=None, shape=None, attempts={}, feedback=feedback or {},
                           current=None, review_target=None)
@@ -134,6 +135,8 @@ class Replay:
         # The minimized archive lacks the version source form and original ACL rows.
         context.enter_context(patch.object(workspace, '_resolve_attempt_source', side_effect=KeyError('source form')))
         context.enter_context(patch('app.services.report_blueprint_workspace.project', return_value={}))
+        # Nor does it keep the original files behind ordinary file trials.
+        context.enter_context(patch.object(facts, '_material_texts', side_effect=lambda *_: self.file_texts))
 
     def update(self, **changes):
         def persist(_conn, _row, state, **_):
@@ -365,6 +368,55 @@ class ReviewPhase0(unittest.TestCase):
         changed, = replay.read()['review_loop']['review_items']
         self.assertTrue(changed['result_changed'])
         self.assertFalse(changed['source_changed'])
+
+    def assert_calculation_witness_move_is_listed(self, adapter):
+        witnesses = [dict(page=1, quote='合成日期甲'), dict(page=1, quote='合成日期乙')]
+        report = dict(schema_version='check_items/v1', completion={'expected_pairs': 1},
+            display={'labels': {'done': '未见问题'}},
+            items=[dict(object_id='object', check_id='days', check_label='合成疗程', conclusion_code='done',
+                        basis=[dict(quote='', calculation_witnesses=witnesses)])])
+        before = dict(status='success', output_object=report, workspace_result=report,
+                      result_completion={'state': 'complete', 'coverage_known': True})
+        after = deepcopy(before)
+        after['workspace_result']['items'][0]['basis'][0]['calculation_witnesses'][1]['page'] = 2
+        replay = Replay(adapter, 'before', 'after', previews={'before': before, 'after': after})
+        row, = replay.read()['review_loop']['review_items']
+        self.assertFalse(row['result_changed'])
+        self.assertTrue(row['source_changed'])
+        self.assertEqual(citation_pairs(row['runs'][0]['result']['basis']), {(1, '合成日期甲'), (2, '合成日期乙')})
+
+    def test_record_checking_lists_a_moved_calculation_witness(self):
+        self.assert_calculation_witness_move_is_listed(checking)
+
+    def test_table_checking_lists_a_moved_calculation_witness(self):
+        self.assert_calculation_witness_move_is_listed(table)
+
+    def test_fixed_workflow_lists_a_changed_pending_paragraph_without_feedback(self):
+        tag = 'B-chain-seeded-new1'
+        before = deepcopy(fixed_workflow_preview(tag))
+        pending = before['workspace_result']['report']['steps'][1]['paragraphs'][0]
+        pending.update(state='unverified', reason='见第 1 页')
+        after = deepcopy(before)
+        after['workspace_result']['report']['steps'][1]['paragraphs'][0]['reason'] = '见第 2 页'
+        replay = Replay(workflow, tag, 'changed', previews={tag: before, 'changed': after})
+        row, = replay.read()['review_loop']['review_items']
+        self.assertTrue(row['result_changed'])
+        self.assertEqual(row['runs'][0]['result']['claims'][0]['text'], '待人工核对：见第 2 页')
+
+    def test_table_batch_reports_a_page_only_change_as_a_source_change(self):
+        def preview(page):
+            report = dict(items=[dict(item_index=0, item_key='group', row_indices=[1], result=dict(verdict='不合理',
+                findings=[dict(verdict='不合理', reason='合成剂量超出', basis=[dict(
+                    document_name='合成说明书', document_id='doc', page_no=page, excerpt='合成用量原句')])]))])
+            return dict(status='success', result_completion={'state': 'complete'}, result_view={},
+                        output_object=report, workspace_result=dict(kind=workflow.materials.TABLE, report=report))
+        replay = Replay(workflow, 'before', 'after', previews={'before': preview(1), 'after': preview(2)})
+        row, = replay.read()['review_loop']['review_items']
+        self.assertFalse(row['result_changed'])
+        self.assertTrue(row['source_changed'])
+        claim = row['runs'][0]['result']['claims'][0]
+        self.assertIn('合成剂量超出', claim['text'])
+        self.assertEqual(citation_pairs(claim['basis']), {(2, '合成用量原句')})
 
     def test_record_checking_only_compares_conclusion_and_original(self):
         self.assert_same_check_with_different_reasons(checking)

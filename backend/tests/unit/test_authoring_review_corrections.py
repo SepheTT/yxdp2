@@ -1,4 +1,5 @@
 import unittest
+from contextlib import ExitStack
 from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -348,6 +349,80 @@ class AuthoringReviewCorrections(unittest.TestCase):
         self.assertEqual(author['review_target']['review_items'], replay.admin()['review_items'])
         with self.assertRaisesRegex(AuthoringFormError, 'workspace_review_target_changed'):
             replay.update(recheck_choice=recheck_choice(original, 'undecided'))
+
+    def test_prior_material_feedback_survives_when_new_version_has_no_result_there(self):
+        replay = document_replay(document_preview('A'), dict(document_preview('A'), status='failed'))
+        replay.save_feedback('old', saved_feedback(mark('one', 'same-row', '原材料要带上', item_key='field:same-row:value'),
+                                                   route='execution'))
+        replay.add('switch', version=2, purpose='material', base='new', preview=document_preview('X'),
+                   material={'material_id': 'second', 'material_revision': 'r1'})
+        replay.state['current'] = dict(run_id='switch', version_id='v2')
+        replay.update(review_run_id='switch')
+        admin = replay.admin()
+        self.assertTrue(admin['ready'])
+        row, = admin['review_items']
+        self.assertEqual([entry['text'] for entry in row['feedback']], ['原材料要带上'])
+        self.assertEqual((row['before']['run_id'], row['runs'], row['no_complete_result']), ('old', [], True))
+
+    def test_released_list_cannot_be_resubmitted_with_new_feedback(self):
+        replay = document_replay(document_preview('A'), document_preview('A'))
+        replay.update(review_run_id='new')
+        self.assertEqual(replay.admin()['review_items'], [])
+        replay.published = True
+        replay.save_feedback('new', saved_feedback(mark('late', 'same-row', '发布后才补的反馈')))
+        with self.assertRaisesRegex(AuthoringFormError, 'workspace_review_target_changed'):
+            replay.update(review_run_id='new')
+        self.assertEqual(replay.admin()['review_items'], [])
+
+    def assert_rows_follow_unchanged_field(self, before_rows, after_rows, *, item_key_field, expected, by_order):
+        def preview(rows, run):
+            units = [dict(unit_id=f'{run}-{index}', pairable=False, state='verified', cells=cells,
+                          citations=[dict(page_no=1, quote=quote, unit_key=f'k{place}') for place, quote in enumerate(quotes)])
+                     for index, (cells, quotes) in enumerate(rows)]
+            fields = [dict(key=key, label=key) for key in rows[0][0]]
+            return dict(status='success', output_object=dict(units=units),
+                        result_view=dict(state='done', fields=fields), result_completion=dict(state='complete'))
+        replay = document_replay(preview(before_rows, 'old'), preview(after_rows, 'new'))
+        with ExitStack() as context:
+            replay.mock_store(context)
+            projected = facts.run_facts(replay.conn, document, replay.state['attempts']['old'],
+                                        replay.previews['old'], [], user_id='author')
+        key, = [key for key, item in projected.items() if item['unit_id'] == 'old-0' and item['_field'] == item_key_field]
+        replay.save_feedback('old', saved_feedback(mark('row', 'old-0', '照录原文，带序号', item_key=key)))
+        rows = replay.read()['review_loop']['recheck_rows']
+        target, = [row for row in rows if row['feedback']]
+        self.assertEqual(target['runs'][0]['result']['value'], expected)
+        self.assertEqual(target.get('paired_by_order', False), by_order)
+        self.assertFalse(any(row['pairing_changed'] for row in rows))
+
+    def test_rows_pair_by_order_when_the_author_changed_the_only_distinguishing_field(self):
+        # The cells of the local walkthrough runs: version 3 trial 5 and version 4 trial 7.
+        quotes = ['通用名称：灭菌注射用水', '[规格](1)100ml (2)500ml', '[贮藏]密闭保存。']
+        row = lambda spec: (dict(name='灭菌注射用水', spec=spec, form='未标注', storage='密闭保存。'), quotes)
+        self.assert_rows_follow_unchanged_field([row('100ml'), row('500ml')], [row('(1)100ml'), row('(2)500ml')],
+                                                item_key_field='spec', expected='(1)100ml', by_order=True)
+
+    def test_rows_pair_by_another_field_when_both_rows_changed_their_key_field(self):
+        row = lambda code, value: (dict(code=code, value=value), [f'编号{code}', f'取值{value}'])
+        self.assert_rows_follow_unchanged_field([row('A1', '甲'), row('A2', '乙')], [row('B2', '乙'), row('B1', '甲')],
+                                                item_key_field='code', expected='B1', by_order=False)
+
+    def test_ordinary_file_delivery_reads_sent_text_from_the_same_file_revision(self):
+        preview = document_preview('A')
+        preview['output_object']['coverage'] = dict(expected=1, delivered=1, gaps=[], units=[dict(
+            unit_key='u1', ordinal=1, state='delivered', page_no=1, sent_ranges=[[0, 4]])])
+        replay = document_replay(preview, document_preview('A'))
+        replay.file_texts = {'u1': '合成正文内容'}
+        with ExitStack() as context:
+            replay.mock_store(context)
+            item, = facts.run_facts(replay.conn, document, replay.state['attempts']['old'], preview, [],
+                                    user_id='author').values()
+        entry, = facts.public_result(item, include_delivery=True)['delivery']['entries']
+        self.assertEqual(entry['excerpt'], '合成正文')
+        material = dict(material_id='file', material_revision='saved')
+        opened = SimpleNamespace(manifest=lambda: {'material_revision': 'changed'}, units=())
+        with patch('app.services.ordinary_file_material.open_material', return_value=opened):
+            self.assertEqual(facts._material_texts(None, material, 'author'), {})
 
     def test_feedback_on_second_repeat_uses_its_result_and_waits_for_a_later_same_material_trial(self):
         replay = document_replay(document_preview('初稿'), document_preview('初跑'))

@@ -56,10 +56,11 @@ def compare_columns(key, scope, origin, later, extra, projected, versions, *, an
         return result
 
     before = item(origin) if origin else None
+    after_items, extra_items = [item(attempt) for attempt in later], [item(attempt) for attempt in extra]
     if before and not before.get('pairable', True):
-        after_items, extra_items = [None for _ in later], [None for _ in extra]
-    else:
-        after_items, extra_items = [item(attempt) for attempt in later], [item(attempt) for attempt in extra]
+        # Only rows paired across both trials can stand beside an otherwise unpairable item.
+        after_items = [result if result and result.get('_aligned') else None for result in after_items]
+        extra_items = [result if result and result.get('_aligned') else None for result in extra_items]
     old = result_signature(before)
     compared = [result_signature(result) for result in (*after_items, *extra_items)]
     paired = [signature for signature in compared if signature is not None]
@@ -83,6 +84,9 @@ def compare_columns(key, scope, origin, later, extra, projected, versions, *, an
     row = dict(key=key, label=first.get('label', key), before=before_column, runs=runs, other_runs=other_runs,
                result_changed=result_changed, source_changed=source_changed, pairing_changed=pairing_changed,
                row_source_changed=bool(row_key and source_changed),
-               row_sources_unbound=mixed, evidence_digest=digest([
+               row_sources_unbound=mixed,
+               **({'paired_by_order': True} if any(result and result.get('paired_by_order')
+                                                   for result in (*after_items, *extra_items)) else {}),
+               evidence_digest=digest([
                    key, origin['run_id'] if origin else None, before_column, evidence_columns]))
     return row, row_key

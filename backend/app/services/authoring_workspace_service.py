@@ -224,11 +224,13 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
                                      review_only=True, review_run_id=run_id)
         return loop or {}
 
-    if recheck_choice is not None:
+    if recheck_choice is not None or review_ready:
+        # A released version keeps the list its administrator approved.
         release = fetch_one(conn, 'SELECT is_published,authoring_meta_json FROM skill_versions WHERE skill_version_id=%s',
                             ((ws.get('current') or {}).get('version_id'),)) or {}
         if release.get('is_published') or reference_scope.meta(release).get('published_reference_basis'):
             raise forms.AuthoringFormError('workspace_review_target_changed', 409)
+    if recheck_choice is not None:
         review_loop.save_recheck(ws, pending_review(), recheck_choice)
     if review_ready:
         loop = pending_review(review_run_id)

@@ -88,7 +88,8 @@ def _feedback_groups(attempts, feedback, run, versions):
             route, selected = choice.get('route'), choice.get('item_key')
             projected = run(attempt)
             candidates = dict(facts.selected_items(projected, mark['unit_id']))
-            item = candidates.get(selected) if selected else None
+            item = (candidates.get(selected) or next((part for part in candidates.values()
+                                                       if part.get('_raw_key') == selected), None)) if selected else None
             if item is None and not selected and mark['unit_id'] is not None and len(candidates) == 1:
                 item = next(iter(candidates.values()))
             scope = item['scope'] if item else f'feedback:{mark_id}'
@@ -133,6 +134,7 @@ def _comparison_rows(ws, baselines, primary, main, trials, groups, run, versions
         current_material = digest(attempt.get('material'))
         coordinates.update(((current_material, key), None) for key in run(attempt))
     coordinates.update(groups)
+    tried = {digest(attempt.get('material')) for attempt in trials}
     chosen = ws.get('rechecks') or {}
     decisions = chosen.get('choices', {}) if chosen.get('version_id') == primary['version_id'] else {}
     changed_source_rows = set()
@@ -145,6 +147,8 @@ def _comparison_rows(ws, baselines, primary, main, trials, groups, run, versions
         key = scope if current_material == material_key else f'{scope}:{current_material}'
         row, source_row = comparison.compare_columns(key, scope, origin, later, extra, run, versions, anchor=anchor)
         row['feedback'] = entries
+        if current_material not in tried:
+            row['no_complete_result'] = True
         if entries:
             row['evidence_digest'] = digest([row['evidence_digest'], entries])
         if group and not (row['before'] or {}).get('result') and not any(column['result'] for column in row['runs']):
@@ -209,13 +213,22 @@ def project(conn, ws, adapter, previews, views, feedback, *, user_id, review_rea
     history = sorted(ws['attempts'].values(), key=lambda attempt: attempt['sequence'])
     attempts = [attempt for attempt in history if attempt['run_id'] in previews]
     by_run = {attempt['run_id']: attempt for attempt in attempts}
-    runs = {}
+    raw, runs, references, skips = {}, {}, {}, {}
+
+    def own(attempt):
+        run_id = attempt['run_id']
+        if run_id not in raw:
+            raw[run_id] = facts.run_facts(conn, adapter, attempt, previews[run_id], views[run_id]['units'],
+                                         user_id=user_id)
+        return raw[run_id]
 
     def run(attempt):
         run_id = attempt['run_id']
         if run_id not in runs:
-            runs[run_id] = facts.run_facts(conn, adapter, attempt, previews[run_id], views[run_id]['units'],
-                                          user_id=user_id)
+            material_key = digest(attempt.get('material'))
+            reference = references.get(material_key)
+            runs[run_id] = own(attempt) if not reference or reference['run_id'] == run_id else facts.align_rows(
+                own(reference), own(attempt), skip=skips.get(material_key, ()))
         return runs[run_id]
 
     target = ws.get('review_target') or {}
@@ -261,19 +274,27 @@ def project(conn, ws, adapter, previews, views, feedback, *, user_id, review_rea
                      for part in (previews[run_id].get('result_completion') or {}).get('parts') or ()
                      if part.get('state') not in ('complete', 'completed')]
             if adapter.KEY == 'record-writing':
-                parts.extend(item['label'] for item in run(trial).values() if not item['delivered'])
+                parts.extend(item['label'] for item in own(trial).values() if not item['delivered'])
             incomplete.append(dict(run_id=run_id, parts=list(dict.fromkeys(part for part in parts if part))))
 
     baselines = {}
     for trial in observed:
         baselines.setdefault(digest(trial.get('material')), trial)
+    # Earlier feedback stays readable even when this version has no comparable result on its material.
     previous = [trial for trial in attempts if base and trial['version_id'] == base['version_id']
-                and trial['sequence'] < opening['sequence'] and digest(trial.get('material')) in baselines]
+                and trial['sequence'] < opening['sequence']]
     for trial in previous:
-        if previews[trial['run_id']]['status'] == 'success':
+        if previews[trial['run_id']]['status'] == 'success' and digest(trial.get('material')) in baselines:
             baselines[digest(trial.get('material'))] = trial
     if base and digest(base.get('material')) in baselines:
         baselines[digest(base.get('material'))] = base
+    if adapter.KEY == 'document-file':
+        # Rows on one material are paired against its baseline, skipping fields the author asked to change.
+        references.update(baselines)
+        for attempt in attempts:
+            for choice in ((feedback.get(attempt['run_id']) or {}).get('review_choices') or {}).values():
+                if field := (own(attempt).get(choice.get('item_key')) or {}).get('_field'):
+                    skips.setdefault(digest(attempt.get('material')), set()).add(field)
     groups = _feedback_groups([*previous, *current_trials], feedback, run, versions)
     rows, materials = _comparison_rows(ws, baselines, primary, main, observed, groups, run, versions, opening=opening)
     items = [row for row in rows if row['feedback'] or row['review_reasons']]

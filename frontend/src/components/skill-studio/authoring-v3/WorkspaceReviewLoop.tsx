@@ -168,7 +168,12 @@ function trialLabel(trial: {version_number?: number | null; trial_number?: numbe
 }
 
 function changeText(row: WorkspaceComparisonRow) {
-  if (!row.runs.length) return "等待再跑一次";
+  const text = comparisonText(row);
+  return row.paired_by_order ? `${text} · 按行顺序对应` : text;
+}
+
+function comparisonText(row: WorkspaceComparisonRow) {
+  if (!row.runs.length) return row.no_complete_result ? "新版在这份材料上没有完整结果" : "等待再跑一次";
   if (row.pairing_changed && !row.before?.result) return "改前结果没有可对应的项";
   const missing = row.pairing_changed || [...row.runs, ...row.other_runs].some(run => !run.result);
   const differences = [

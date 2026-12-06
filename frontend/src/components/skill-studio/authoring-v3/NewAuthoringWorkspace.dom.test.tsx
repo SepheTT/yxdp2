@@ -2038,3 +2038,15 @@ test("走查 E3：运行中有一次结果读取失败，也会继续读到结�
     await waitFor(() => assert.equal(screen.queryByRole("button", {name: "停止试跑"}), null));
   } finally { failDocumentRead = false; documentStatus = "running"; }
 });
+
+test("按行顺序对上的项和新版没有完整结果的旧反馈都照实标出", () => {
+  const { ReviewChecklist } = require("./WorkspaceReviewLoop");
+  render(<ReviewChecklist items={[
+    reviewRow({key: "spec", label: "规格", result_changed: true, paired_by_order: true, feedback: reviewFeedback,
+      before: firstColumn(reviewResult("100ml", "[规格](1)100ml")), runs: [nextColumn(reviewResult("(1)100ml", "[规格](1)100ml"))]}),
+    reviewRow({key: "old", label: "原材料", no_complete_result: true, feedback: [{...reviewFeedback[0], mark_id: "m2"}],
+      before: firstColumn(reviewResult("合成结果", "合成原文"))}),
+  ]} />);
+  assert.ok(screen.getByText("结果变了 · 按行顺序对应"));
+  assert.ok(screen.getByText("新版在这份材料上没有完整结果"));
+});
