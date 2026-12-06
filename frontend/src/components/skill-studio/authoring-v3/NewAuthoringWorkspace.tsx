@@ -773,7 +773,6 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
           </div> : null}
           {revisionBaseVersion && <>
             {Object.values(feedback?.review_choices || {}).some(choice => choice.route === "materials") && <>
-              <p className="text-sm text-muted-foreground">参考资料章节送达与引用未验证。</p>
               {ui?.showRevisionReferences !== false && <>
               <label className="block text-sm">补参考资料 <input aria-label="补参考资料" type="file" multiple disabled={busy || !canWrite}
                 onChange={event => void action(() => addReference(event.target.files))} /></label>

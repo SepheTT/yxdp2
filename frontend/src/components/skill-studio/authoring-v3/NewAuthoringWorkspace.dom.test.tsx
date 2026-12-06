@@ -402,7 +402,7 @@ test("B1 先看三栏事实，收起时保留期望，四个去向由作者选�
 test("B1 显示缺节、待人工核对和凭证补齐提示", () => {
   const { ReviewSummary } = require("./WorkspaceReviewLoop");
   render(<ReviewSummary reviewSent={false} loop={{complete: false, next_step: "这一版未完成。请补跑未交付的内容，补齐凭证后再交。",
-    comparable: true, run_count: 2, states: [], limits: ["参考资料章节送达与引用未验证"],
+    comparable: true, run_count: 2, states: [], limits: [],
     manual_items: [{key: "B1", label: "第二步", status: "manual", reason: "复试结果仍未达到期望。"}],
     rows: [{key: "B1-missing", label: "记录范围", target: true, verdict: "undelivered", missing_runs: [2],
       reason: "有一次没有交付这一项，证据不足。", before: null, runs: [null, null]},
@@ -416,6 +416,94 @@ test("B1 显示缺节、待人工核对和凭证补齐提示", () => {
   assert.ok(others.getByText("其他段落 · 保持"));
   assert.ok(target.getByText("新版试用"));
   assert.ok(target.getByText("同材料再试"));
+});
+
+test("走查 第三栏按当前字段显示明确绑定的引文和空态", () => {
+  const { ReviewChoice } = require("./WorkspaceReviewLoop");
+  const citation = (key: string, quote: string) => ({key, quote, page: 1});
+  const name = citation("name", "通用名称：合成名称");
+  const secondName = citation("name2", "通用名称：另一合成名称");
+  const weight = citation("weight", "1000克");
+  const sentence = citation("sentence", "样品甲净重1000克");
+  render(<ReviewChoice missing={false} disabled={false} onSelect={() => undefined}
+    facts={{requirements: [], items: [
+      {key: "name", label: "1 · 名称", value: "合成名称", basis: [name]},
+      {key: "form", label: "1 · 剂型", value: "未标注", basis: [name]},
+      {key: "form2", label: "2 · 剂型", value: "未标注", basis: [secondName]},
+      {key: "weight", label: "1 · 原净重", value: "1000克", basis: [weight]},
+      {key: "converted", label: "1 · 换算净重", value: "1 kg", basis: [weight]},
+      {key: "weight2", label: "2 · 换算净重", value: "1 kg", basis: [sentence]},
+      {key: "missing", label: "1 · 其他", value: "未标注", basis: []},
+    ]}} />);
+  const field = screen.getByRole("combobox", {name: "这次核对哪一项"});
+  for (const [value, source] of [["name", name], ["form", name], ["form2", secondName],
+    ["weight", weight], ["converted", weight], ["weight2", sentence]] as const) {
+    fireEvent.change(field, {target: {value}});
+    const originals = within(screen.getByRole("heading", {name: "结果引用的原文"}).parentElement!);
+    const items = originals.getAllByRole("listitem");
+    assert.equal(items.length, 1);
+    assert.equal(within(items[0]).getByText(source.quote), items[0]);
+  }
+  fireEvent.change(field, {target: {value: "name"}});
+  fireEvent.change(field, {target: {value: "missing"}});
+  const originals = within(screen.getByRole("heading", {name: "结果引用的原文"}).parentElement!);
+  assert.ok(originals.getByText("这一项没有引用原文"));
+  assert.equal(originals.queryByRole("listitem"), null);
+});
+
+test("走查 同材料复核展示反馈项和待复试提示，同一项只出现一次", () => {
+  const { ReviewSummary } = require("./WorkspaceReviewLoop");
+  const form = {key: "form", label: "剂型", verdict: "changed", reason: "请核对。",
+    before: {value: "前版写法", basis: [{key: "old", quote: "前版出处"}]},
+    runs: [{value: "新版写法", basis: [{key: "new", quote: "新版出处"}]}]};
+  const base = {complete: true, next_step: "可以交审。", has_feedback: true, states: [],
+    limits: [], manual_items: [], rows: []};
+  const { rerender } = render(<ReviewSummary reviewSent={false} loop={{...base, comparable: false,
+    run_count: 0, recheck_rows: []}} />);
+  assert.ok(screen.getByText("改完后用同一份材料再试，这里会显示这一项前后对比"));
+  rerender(<ReviewSummary reviewSent={false} loop={{...base, comparable: true, run_count: 1,
+    rows: [form], recheck_rows: [{...form, target: true},
+      {...form, key: "other", label: "规格", verdict: "kept", before: null, runs: []}]}} />);
+  const target = within(screen.getByRole("heading", {name: "你反馈的这一项"}).parentElement!);
+  const other = within(screen.getByRole("heading", {name: "其他项目有什么变化"}).parentElement!);
+  for (const text of ["剂型 · 有变化待核", "前版写法", "前版出处", "新版写法", "新版出处"]) {
+    assert.ok(target.getByText(text));
+  }
+  assert.ok(other.getByText("规格 · 保持"));
+  assert.equal(other.queryByText(/剂型|新版出处/), null);
+});
+
+test("走查 同版复试的反馈保留当次出处和待复试提示，作者交审文案原样显示", () => {
+  const { ReviewSummary } = require("./WorkspaceReviewLoop");
+  const pending = "改完后用同一份材料再试，这里会显示这一项前后对比";
+  const authorMessage = "交审待更新。待你核对的项目有变化，请重新提交。";
+  render(<ReviewSummary reviewSent={false} reviewMessage={authorMessage} loop={{complete: true,
+    comparable: true, version_number: 2, before_version_number: 1, run_count: 2, has_feedback: true,
+    states: [], limits: [], manual_items: [], rows: [], recheck_rows: [{key: "field", label: "字段",
+      verdict: "insufficient", reason: pending, target: true, before_version_number: 2,
+      before: {value: "第二次结果", basis: [{key: "second", quote: "第二次出处"}]}, runs: []}]}} />);
+  const target = within(screen.getByRole("heading", {name: "你反馈的这一项"}).parentElement!);
+  for (const text of ["第 2 版试用", "第二次结果", "第二次出处", pending]) assert.ok(target.getByText(text));
+  assert.equal(target.getByText(pending).closest("details")?.open, true);
+  assert.equal(target.queryByText("新版试用"), null);
+  assert.equal(screen.getByRole("status").textContent, authorMessage);
+});
+
+test("走查 作者状态区只展示本版返回的能力提示", () => {
+  const { ReviewSummary } = require("./WorkspaceReviewLoop");
+  const table = "表格的试跑方式和正式运行还不完全一样，结果仅供参考";
+  const reference = "补充的参考资料是否被逐章看到和引用，系统暂时还核对不了";
+  const base = {complete: true, next_step: "可以交审。", comparable: false, run_count: 0,
+    states: [], manual_items: [], rows: []};
+  const { rerender } = render(<ReviewSummary reviewSent={false} loop={{...base, limits: []}} />);
+  assert.equal(screen.queryByText(table), null);
+  assert.equal(screen.queryByText(reference), null);
+  rerender(<ReviewSummary reviewSent={true} loop={{...base, limits: [reference]}} />);
+  assert.ok(screen.getByText(reference));
+  assert.equal(screen.queryByText(table), null);
+  rerender(<ReviewSummary reviewSent={true} loop={{...base, limits: [table, reference]}} />);
+  assert.ok(screen.getByText(table));
+  assert.ok(screen.getByText(reference));
 });
 
 test("B1 待你核对单列并展示前后正文、原句与逐条出处", () => {

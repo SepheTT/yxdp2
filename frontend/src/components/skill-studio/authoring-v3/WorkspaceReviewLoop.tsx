@@ -39,14 +39,14 @@ const stateLabels: Record<string, string> = {
   saved: "暂存待你再看", fixed: "已改好", awaiting_write: "待写入要求",
 };
 
-function BasisList({ basis }: { basis: WorkspaceBasis[] }) {
+function BasisList({ basis, empty = "无法核对逐字出处。" }: { basis: WorkspaceBasis[]; empty?: string }) {
   const originals = basis.filter(source => source.quote);
   return originals.length ? <ul className="space-y-1">{originals.map((source, index) =>
     <li key={source.key + index} className="whitespace-pre-wrap break-words">
       {(source.name || source.page) && <span className="text-muted-foreground">{source.name} {source.page ? `第 ${source.page} 页 ` : ""}</span>}
       {source.material_ref && <span className="text-muted-foreground">{source.material_ref} · </span>}
       {source.quote}
-    </li>)}</ul> : <p>无法核对逐字出处。</p>;
+    </li>)}</ul> : <p>{empty}</p>;
 }
 
 function Facts({ facts, item }: { facts?: WorkspaceMarkFacts; item?: WorkspaceReviewItem }) {
@@ -73,7 +73,7 @@ function Facts({ facts, item }: { facts?: WorkspaceMarkFacts; item?: WorkspaceRe
     </div>
     <div className="space-y-1">
       <h4 className="font-medium">结果引用的原文</h4>
-      <BasisList basis={item?.basis || []} />
+      <BasisList basis={item?.basis || []} empty={item ? "这一项没有引用原文" : undefined} />
     </div>
   </div>;
 }
@@ -208,11 +208,11 @@ export function ManualReviewList({ items, citationDowngrades = [], beforeVersion
   </div> : null;
 }
 
-export function ChangedReviewList({ items, beforeVersion }: {
-  items: WorkspaceComparisonRow[]; beforeVersion?: number | null;
+export function ChangedReviewList({ items, beforeVersion, title = "待你核对" }: {
+  items: WorkspaceComparisonRow[]; beforeVersion?: number | null; title?: string;
 }) {
-  return items.length ? <section className="space-y-2" aria-label="待你核对">
-    <h3 className="font-medium">待你核对</h3>
+  return items.length ? <section className="space-y-2" aria-label={title}>
+    <h3 className="font-medium">{title}</h3>
     {items.map(row => <ComparisonItem key={row.key} row={row} beforeVersion={beforeVersion} />)}
   </section> : null;
 }
@@ -220,6 +220,10 @@ export function ChangedReviewList({ items, beforeVersion }: {
 export function ReviewSummary({ loop, reviewSent, reviewMessage }: {
   loop: WorkspaceReviewLoop; reviewSent: boolean; reviewMessage?: string;
 }) {
+  const rows = loop.recheck_rows ?? (loop.comparable ? loop.rows : []);
+  const targets = rows.filter(row => row.target);
+  const otherRows = rows.filter(row => !row.target);
+  const beforeVersion = loop.comparable ? loop.before_version_number : loop.version_number;
   return <Card className="space-y-3 p-5">
     <h2 className="text-lg font-semibold">这一版的情况</h2>
     <p role="status">{reviewSent ? "已交给管理员核对。" : reviewMessage || loop.next_step}</p>
@@ -230,14 +234,20 @@ export function ReviewSummary({ loop, reviewSent, reviewMessage }: {
     <ManualReviewList items={loop.manual_items} citationDowngrades={loop.rows.filter(row => row.citation_downgrade)}
       beforeVersion={loop.before_version_number} />
     <ChangedReviewList items={loop.changed_items || []} beforeVersion={loop.before_version_number} />
-    {loop.comparable && <div className="space-y-2 border-t pt-2">
-      <p>同一材料复核 · {loop.run_count} / 2 次</p>
+    {(loop.comparable || loop.has_feedback) && <div className="space-y-2 border-t pt-2">
+      <p>同一材料复核{loop.comparable && ` · ${loop.run_count} / 2 次`}</p>
       <div role="region" aria-label="两次结果对照" className="divide-y rounded border">
-        {[true, false].map(target => <div key={String(target)} className="space-y-2 p-3">
-          <h3 className="font-medium">{target ? "你反馈的这一项" : "其他项目有什么变化"}</h3>
-          {loop.rows.filter(row => Boolean(row.target) === target).map(row => <ComparisonItem key={row.key}
-            row={row} beforeVersion={loop.before_version_number} />)}
-        </div>)}
+        <div className="space-y-2 p-3">
+          <h3 className="font-medium">你反馈的这一项</h3>
+          {targets.length ? targets.map(row => <ComparisonItem key={row.key} row={row}
+            beforeVersion={row.before_version_number ?? beforeVersion}
+            sameVersion={row.before_version_number !== undefined && row.before_version_number === loop.version_number} />)
+            : <p>改完后用同一份材料再试，这里会显示这一项前后对比</p>}
+        </div>
+        {otherRows.length > 0 && <div className="space-y-2 p-3">
+          <h3 className="font-medium">其他项目有什么变化</h3>
+          {otherRows.map(row => <ComparisonItem key={row.key} row={row} beforeVersion={beforeVersion} />)}
+        </div>}
       </div>
     </div>}
     {!loop.comparable && loop.run_count > 0 && <p className="text-sm">这次缺少同材料的可核对版本。</p>}
@@ -245,8 +255,11 @@ export function ReviewSummary({ loop, reviewSent, reviewMessage }: {
   </Card>;
 }
 
-function ComparisonItem({ row, beforeVersion }: { row: WorkspaceComparisonRow; beforeVersion?: number | null }) {
-  return <details className="rounded border p-2 text-sm">
+function ComparisonItem({ row, beforeVersion, sameVersion }: {
+  row: WorkspaceComparisonRow; beforeVersion?: number | null; sameVersion?: boolean;
+}) {
+  const pendingTrial = row.before_version_number !== undefined && row.runs.length === 0;
+  return <details className="rounded border p-2 text-sm" open={pendingTrial || undefined}>
     <summary>{row.label} · {verdictLabels[row.verdict]}{row.manual && " · 需人工"}{row.missing_runs?.length ? " · 有未交付内容" : ""}</summary>
     <p>{row.reason}</p>
     {Boolean(row.lost_sentences?.length) && <div className="mt-2">
@@ -256,8 +269,8 @@ function ComparisonItem({ row, beforeVersion }: { row: WorkspaceComparisonRow; b
     <div className="mt-2 grid gap-3 md:grid-cols-3">
       <div><h4 className="font-medium">{beforeVersion ? `第 ${beforeVersion} 版试用` : "上一次"}</h4>
         <p className="whitespace-pre-wrap break-words">{row.before?.value}</p><BasisList basis={row.before?.basis || []} /></div>
-      {Array.from({length: Math.max(2, row.runs.length)}, (_, index) => <div key={index}>
-        <h4 className="font-medium">{index === 0 ? "新版试用" : "同材料再试"}</h4>
+      {!pendingTrial && Array.from({length: Math.max(2, row.runs.length)}, (_, index) => <div key={index}>
+        <h4 className="font-medium">{index === 0 && !sameVersion ? "新版试用" : "同材料再试"}</h4>
         <p className="whitespace-pre-wrap break-words">{index >= row.runs.length ? "待试" : row.missing_runs?.includes(index + 1)
           ? "未交付、证据不足" : row.runs[index]?.value}</p>
         {index < row.runs.length && <BasisList basis={row.runs[index]?.basis || []} />}

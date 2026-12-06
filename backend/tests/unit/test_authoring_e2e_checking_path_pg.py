@@ -316,7 +316,8 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
         self.assertTrue(ready['ready'], ready)
         self.assertEqual(ready['run_id'], repeat_id)
         self.assertEqual(ready['manual_items'], [manual])
-        self.assertEqual(len(ready['limits']), 2)
+        self.assertEqual(ready['limits'], [])
+        self.assertEqual(ready['limits'], ws['review_loop']['limits'])
 
         ws = path.update(feedback_run_id=repeat_id, review_choice=dict(
             mark_id=repeat_mark, route='saved', item_key=item['key']))
