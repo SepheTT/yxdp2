@@ -1,0 +1,169 @@
+"""Run-time questions on record writing: declare -> trial answers -> hand-off -> publish -> formal run -> readback."""
+from tests.support import test_env  # noqa: F401
+
+import json
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+from app.services import authoring_workspace_writing as writing
+from tests.support.authoring_e2e_path import AuthoringPathPG, Responder
+from tests.support.b2_configuration import CAPACITY
+from tests.unit.test_authoring_e2e_writing_path_pg import SECTIONS, SUGGESTION, TEXT, _body, budgeted, write
+
+WEIGHT, ANTICOAGULANT, ALLERGY = '患者体重（kg）', '出院后是否继续用抗凝药', '过敏史补充'
+QUESTIONS = [dict(label=WEIGHT, example='62'), dict(label=ANTICOAGULANT, required=False, yes_no=True)]
+
+
+class RecordingWriter:
+    """The offline writer, keeping every user_request the writing runtime delivered."""
+
+    def __init__(self):
+        self.requests = []
+
+    def __call__(self, messages, tools, **kwargs):
+        body = _body(messages) or {}
+        if 'user_request' in body:
+            self.requests.append(body['user_request'])
+        return write(messages, tools, **kwargs)
+
+
+class RunFieldsWritingPG(AuthoringPathPG, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(patch('app.services.patient_record_models.resolve_skill_run_model',
+            return_value=SimpleNamespace(model_name='synthetic-approved-runtime', model_id='offline',
+                                         config_version=1, model_capacity=CAPACITY)))
+
+    def start(self, path, purpose='initial', base=None):
+        return path.member.post(f'/api/v1/general-authoring/forms/{path.root}/workspace/runs', json=dict(
+            request_key=str(uuid4()), expected_workspace_revision=path.workspace['workspace_revision'],
+            purpose=purpose, **(dict(base_run_id=base['run_id'], base_version_id=base['version_id']) if base else {})))
+
+    def version_fields(self, version_id):
+        with self.connection() as conn:
+            row = conn.execute('SELECT input_schema_json FROM skill_versions WHERE skill_version_id=%s',
+                               (version_id,)).fetchone()
+        schema = row['input_schema_json']
+        return (json.loads(schema) if isinstance(schema, str) else schema)['fields']
+
+    def test_declared_questions_are_asked_bound_verbatim_and_read_back(self):
+        sample, formal = self.mda_record(), self.mda_record()
+        path = self.path(TEXT, suggestion=SUGGESTION)
+        path.identify()
+        self.assertEqual(path.workspace['adapter_key'], writing.KEY)
+        path.update(shape={'sections': SECTIONS}, materials={'primary': dict(
+            adapter_key=writing.KEY, material_id=sample['encounter_id'], material_revision=sample['version_id'])})
+        shape = path.workspace['shape']
+        self.assertEqual(path.workspace['run_fields'], [])
+
+        # Declaring the questions keeps every other confirmation.
+        path.update(run_fields=QUESTIONS)
+        fields = path.workspace['run_fields']
+        self.assertEqual([f['label'] for f in fields], [WEIGHT, ANTICOAGULANT])
+        self.assertTrue(all(f['key'].startswith('ask_') for f in fields))
+        self.assertEqual(path.workspace['shape'], shape)
+        weight, anticoagulant = fields[0]['key'], fields[1]['key']
+
+        # A required question left empty stops the trial with its name, not an anonymous 422.
+        refused = self.start(path)
+        self.assertEqual(refused.status_code, 422, refused.text[:500])
+        self.assertEqual(refused.json()['detail']['message'], f'还没填：{WEIGHT}')
+
+        path.update(run_values={weight: '23'})
+        self.assertEqual(path.workspace['run_values'], {weight: '23'})
+        trial_writer = RecordingWriter()
+        trial = path.trial(Responder(budgeted(trial_writer)))
+        self.assertEqual(trial['status'], 'success')
+        block = f'【使用者本次填写】\n{WEIGHT}：23\n{ANTICOAGULANT}：使用者未填写'
+        self.assertTrue(trial_writer.requests)
+        self.assertTrue(all(request.endswith(block) for request in trial_writer.requests), trial_writer.requests)
+        self.assertEqual(trial['run_answers'], [dict(label=WEIGHT, value='23'), dict(label=ANTICOAGULANT, value=None)])
+
+        version = path.workspace['current']['version_id']
+        asked = [f for f in self.version_fields(version) if f.get('asked_at_run')]
+        self.assertEqual(asked, [
+            dict(key=weight, label=WEIGHT, required=True, asked_at_run=True, type='text', maxLength=200, example='62'),
+            dict(key=anticoagulant, label=ANTICOAGULANT, required=False, asked_at_run=True, type='select',
+                 options=[dict(value='是', label='是'), dict(value='否', label='否')])])
+
+        path.hand_to_admin(trial)
+        path.admin_publish_record_trial()
+
+        # The formal run with the same answers gives the model the same block as the trial.
+        formal_writer = RecordingWriter()
+        run = path.formal_run(Responder(budgeted(formal_writer)), general_input={'encounter': formal, weight: '23'})
+        self.assertEqual(run['status'], 'success', run.get('error_text'))
+        self.assertEqual({request[request.index('【'):] for request in formal_writer.requests}, {block})
+        self.assertEqual({request[request.index('【'):] for request in trial_writer.requests}, {block})
+        self.assertEqual(run['run_answers'], [dict(label=WEIGHT, value='23'), dict(label=ANTICOAGULANT, value=None)])
+
+        answered = path.formal_run(Responder(budgeted(RecordingWriter())),
+                                   general_input={'encounter': formal, weight: ' 61.5 ', anticoagulant: '是'})
+        self.assertEqual(answered['run_answers'], [dict(label=WEIGHT, value='61.5'), dict(label=ANTICOAGULANT, value='是')])
+
+        missing = path.member.post('/api/v1/skill-runs', json=dict(skill_id=path.skill_id, skill_version_id=path.version_id,
+            runtime_options={'stream': True}, general_input={'encounter': formal}))
+        self.assertNotEqual(missing.status_code, 200)
+        self.assertIn(WEIGHT, missing.text)
+
+    def test_changing_the_questions_needs_a_new_trial_and_keeps_feedback(self):
+        sample, second = self.mda_record(), self.mda_record()
+        path = self.path(TEXT, suggestion=SUGGESTION)
+        path.identify()
+        path.update(shape={'sections': SECTIONS}, run_fields=QUESTIONS, materials={'primary': dict(
+            adapter_key=writing.KEY, material_id=sample['encounter_id'], material_revision=sample['version_id'])})
+        weight = path.workspace['run_fields'][0]['key']
+        path.update(run_values={weight: '23'})
+        first = path.trial(Responder(budgeted(write)))
+        current = path.workspace['current']
+        self.assertFalse(path.workspace['run_fields_changed'])
+
+        # New answers on the same record are a new trial of the same version.
+        path.update(run_values={weight: '40'})
+        writer = RecordingWriter()
+        again = path.trial(Responder(budgeted(writer)), purpose='material',
+                           base=dict(run_id=current['run_id'], skill_version_id=current['version_id']))
+        self.assertEqual(again['skill_version_id'], current['version_id'])
+        self.assertEqual(again['run_answers'][0], dict(label=WEIGHT, value='40'))
+        current = path.workspace['current']
+        self.assertEqual(current['run_id'], again['run_id'])
+
+        path.update(run_fields=[*path.workspace['run_fields'], dict(label=ALLERGY, required=False)])
+        self.assertTrue(path.workspace['run_fields_changed'])
+        self.assertEqual(path.workspace['run_values'], {weight: '40'})
+        path.update(materials={'primary': path.workspace['materials']['primary'], 'secondary': dict(
+            adapter_key=writing.KEY, material_id=second['encounter_id'], material_revision=second['version_id'])})
+        stale = self.start(path, 'material', base=current)
+        self.assertEqual(stale.status_code, 409, stale.text[:500])
+        self.assertEqual(stale.json()['detail']['code'], 'workspace_run_fields_changed')
+
+        revised = path.trial(Responder(budgeted(write)), purpose='revision',
+                             base=dict(run_id=current['run_id'], skill_version_id=current['version_id']))
+        self.assertNotEqual(revised['skill_version_id'], current['version_id'])
+        self.assertEqual([item['label'] for item in revised['run_answers']], [WEIGHT, ANTICOAGULANT, ALLERGY])
+        self.assertFalse(path.workspace['run_fields_changed'])
+        self.assertEqual(path.workspace['shape']['sections'][0]['title'], SECTIONS[0]['title'])
+        self.assertTrue(first['run_id'])
+        # An answer that no longer fits an edited question is dropped, not refused.
+        edited = [dict(field, yes_no=True) if field['key'] == weight else field for field in path.workspace['run_fields']]
+        path.update(run_fields=edited)
+        self.assertEqual(path.workspace['run_values'], {})
+
+    def test_versions_without_questions_keep_their_projection(self):
+        sample = self.mda_record()
+        path = self.path(TEXT, suggestion=SUGGESTION)
+        path.identify()
+        path.update(shape={'sections': SECTIONS}, materials={'primary': dict(
+            adapter_key=writing.KEY, material_id=sample['encounter_id'], material_revision=sample['version_id'])})
+        writer = RecordingWriter()
+        trial = path.trial(Responder(budgeted(writer)))
+        self.assertNotIn('run_answers', trial)
+        self.assertTrue(writer.requests)
+        self.assertFalse(any('【使用者本次填写】' in request for request in writer.requests))
+        self.assertFalse(any(f.get('asked_at_run') for f in self.version_fields(path.workspace['current']['version_id'])))
+
+
+if __name__ == '__main__':
+    unittest.main()

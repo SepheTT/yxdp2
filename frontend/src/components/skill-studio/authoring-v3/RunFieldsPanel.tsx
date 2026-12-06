@@ -1,0 +1,106 @@
+"use client";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { RunValueInput } from "@/components/skill-run/GeneralInputFields";
+import type { AuthoringWorkspace, RunField } from "@/lib/api";
+
+export const RUN_FIELD_LIMIT = 5;
+export type RunFieldRow = { id: string; key?: string; label: string; example: string; required: boolean; yes_no: boolean };
+
+export function runFieldRows(workspace?: AuthoringWorkspace): RunFieldRow[] {
+  return (workspace?.run_fields || []).map(field => ({ id: field.key || crypto.randomUUID(), key: field.key,
+    label: field.label, example: field.example || "", required: field.required !== false, yes_no: Boolean(field.yes_no) }));
+}
+
+/** Rows the server keeps: a question with words in it. */
+export function namedRows(rows: RunFieldRow[]) {
+  return rows.filter(row => row.label.trim());
+}
+
+export function runFieldPayload(rows: RunFieldRow[]): RunField[] {
+  return namedRows(rows).map(row => ({ ...(row.key && { key: row.key }), label: row.label.trim(),
+    example: row.yes_no ? "" : row.example.trim(), required: row.required, yes_no: row.yes_no }));
+}
+
+export function sameRunFields(rows: RunFieldRow[], saved?: RunField[]) {
+  const normal = (fields: RunField[]) => JSON.stringify(fields.map(field => [field.key || null, field.label,
+    field.yes_no ? "" : field.example || "", field.required !== false, Boolean(field.yes_no)]));
+  return normal(runFieldPayload(rows)) === normal(saved || []);
+}
+
+export function missingRunFields(rows: RunFieldRow[], values: Record<string, string>) {
+  return namedRows(rows).filter(row => row.required && !(values[row.id] || "").trim()).map(row => row.label.trim());
+}
+
+/** The same field the run page receives for this question (see backend services/run_fields.py). */
+function runPageField(row: RunFieldRow): Record<string, unknown> {
+  return row.yes_no ? { key: row.id, label: row.label, type: "select", options: ["是", "否"] }
+    : { key: row.id, label: row.label, type: "text", maxLength: 200 };
+}
+
+export function RunFieldsEditor({ rows, onRows, disabled }: {
+  rows: RunFieldRow[]; onRows: (rows: RunFieldRow[]) => void; disabled: boolean;
+}) {
+  const edit = (id: string, fields: Partial<RunFieldRow>) => onRows(rows.map(row => row.id === id ? { ...row, ...fields } : row));
+  return <section aria-label="使用时要问使用者的" className="space-y-3 border-t pt-4">
+    <div>
+      <h3 className="font-medium">使用时要问使用者的</h3>
+      <p className="text-sm text-muted-foreground">病历里没有、但完成这件事必须知道的信息。使用者每次开始前会先填这些。不需要就留空。</p>
+    </div>
+    {rows.map(row => <div key={row.id} className="space-y-2 rounded-md border border-faint p-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <Input aria-label="要问什么" className="min-w-0 flex-1" value={row.label} maxLength={30} disabled={disabled}
+          placeholder="要问什么，例如：患者体重（kg）" onChange={event => edit(row.id, { label: event.target.value })} />
+        <label className="flex items-center gap-1 text-sm">
+          <input type="checkbox" checked={row.required} disabled={disabled}
+            onChange={() => edit(row.id, { required: !row.required })} />必须填
+        </label>
+        <label className="flex items-center gap-1 text-sm">
+          <input type="checkbox" checked={row.yes_no} disabled={disabled}
+            onChange={() => edit(row.id, { yes_no: !row.yes_no })} />只答是或否
+        </label>
+        <Button variant="ghost" size="sm" aria-label="删除这一条" disabled={disabled}
+          onClick={() => onRows(rows.filter(item => item.id !== row.id))}>删除</Button>
+      </div>
+      {!row.yes_no && <Input aria-label="给使用者看的示例" className="text-sm" value={row.example} maxLength={60} disabled={disabled}
+        placeholder="给使用者看的示例（可不写），例如：62" onChange={event => edit(row.id, { example: event.target.value })} />}
+    </div>)}
+    <div className="flex items-center gap-3">
+      {rows.length < RUN_FIELD_LIMIT && <Button variant="outline" size="sm" disabled={disabled}
+        onClick={() => onRows([...rows, { id: crypto.randomUUID(), label: "", example: "", required: true, yes_no: false }])}>＋加一条</Button>}
+      <span className="text-xs text-muted-foreground">最多 {RUN_FIELD_LIMIT} 条，每条不超过 30 字</span>
+    </div>
+  </section>;
+}
+
+/** Before a trial the author answers exactly what the user will see on the run page. */
+export function RunFieldAnswers({ rows, values, onValues, disabled, notice }: {
+  rows: RunFieldRow[]; values: Record<string, string>; onValues: (values: Record<string, string>) => void; disabled: boolean;
+  notice?: string;
+}) {
+  const named = namedRows(rows);
+  if (!named.length) return null;
+  return <section aria-label="试跑前填写" className="space-y-3 border-t pt-4">
+    <div>
+      <h3 className="font-medium">试跑前填写</h3>
+      <p className="text-sm text-muted-foreground">下面这些框，就是使用者以后开始前看到的样子。</p>
+    </div>
+    {named.map(row => {
+      const id = `run-answer-${row.id}`;
+      return <div key={row.id} className="space-y-2">
+        <div>
+          <Label htmlFor={id}>{row.label.trim()}{row.required ? " *" : ""}</Label>
+          {!row.required && <span className="ml-1 text-xs text-muted-foreground">（选填）</span>}
+        </div>
+        <div className="max-w-md">
+          <RunValueInput id={id} field={runPageField(row)} value={values[row.id] ?? ""} disabled={disabled}
+            onChange={value => onValues({ ...values, [row.id]: String(value) })} />
+        </div>
+        {!row.yes_no && row.example.trim() && <p className="text-xs text-muted-foreground">示例：{row.example.trim()}</p>}
+      </div>;
+    })}
+    {notice && <p className="text-sm text-danger-fg">{notice}</p>}
+  </section>;
+}

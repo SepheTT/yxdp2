@@ -1,5 +1,6 @@
 import { moveOrderedItem, OrderedItemActions } from "./ordered-items";
 import { AuthorResult } from "@/components/result-view/AuthorResult";
+import { RunAnswers } from "@/components/skill-run/RunAnswers";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -72,6 +73,7 @@ export const writingWorkspaceUi: WorkspaceUi = {
   Configuration,
   renderResult: preview => preview.result_view
     ? <>
+      <RunAnswers answers={preview.run_answers} />
       {preview.result_completion && <p role="status" className="text-sm font-medium">{preview.result_completion.label}</p>}
       <AuthorResult runId={preview.run_id} view={preview.result_view} readOnly showExport={false} />
     </>

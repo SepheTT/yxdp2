@@ -129,6 +129,8 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
     from app.services.material_blocks.templates import resolve_template
     from app.services.decision_rules_lifecycle import require_confirmed, compile_rules
     require_confirmed(form)
+    if form.run_fields and not is_writing_form(form):
+        raise ValueError('run_fields_unsupported')
     shape = form_shape(form)
     if is_writing_form(form):
         spec = writing_declarations(form)
@@ -138,6 +140,9 @@ def assemble_form_candidate(form: AuthoringFormInput, *, checks: list, bundle_fi
         candidate = dict(object_type='skill', display_name=form.name, description=form.purpose, skill_spec=spec,
             resources=deepcopy(resources), environment_requirements=[], open_questions=[])
         compile_rules(form, spec)
+        # Questions asked at run time join after rule fields; only writing compiles them in this release.
+        from app.services.run_fields import compile_form as compile_run_fields
+        compile_run_fields(form, spec)
         blocking = validate_skill_candidate(candidate, inherited_bundle=inherited_bundle)
         if blocking:
             raise ValueError('candidate_invalid: ' + '; '.join(blocking))

@@ -24,6 +24,7 @@ import { ReviewChoice, ReviewSummary, useReviewDraft } from "./WorkspaceReviewLo
 import { needsInputSampleConfirmation, workspaceUi } from "./workspace-ui-registry";
 import { HistoricalBatchReport, ReportBlueprintEditor, TrialReport, type ReportEditorOptions } from "./report-blueprint-ui";
 import type { MaterialChoice } from "./workspace-ui";
+import { RunFieldAnswers, RunFieldsEditor, missingRunFields, namedRows, runFieldPayload, runFieldRows, sameRunFields } from "./RunFieldsPanel";
 
 const RUNNING = new Set(["running", "pending", "queued"]);
 const MATERIAL_UNCHANGED = "试用资料没有变化。请选择另一批，或用同一批再跑一次。";
@@ -63,6 +64,8 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
   const [text, setText] = useState(initial?.form.authoring_entry?.original_text || "");
   const [shape, setShape] = useState(() => workspaceUi(initial?.workspace?.adapter_key)?.editableShape(initial?.workspace));
   const [materials, setMaterials] = useState(initial?.workspace?.materials || {});
+  const [runRows, setRunRows] = useState(() => runFieldRows(initial?.workspace));
+  const [runValues, setRunValues] = useState<Record<string, string>>(initial?.workspace?.run_values || {});
   const [labels, setLabels] = useState<Partial<Record<"primary" | "secondary", string>>>({});
   const [step, setStep] = useState<"request" | "materials" | "result" | "check">(() => {
     const state = initial?.workspace;
@@ -96,6 +99,9 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
   const workspace = draft?.workspace;
   const ui = workspaceUi(workspace?.adapter_key);
   const canWrite = workspace?.writes_enabled !== false;
+  // Only kinds that can ask questions at run time project this list.
+  const asksAtRun = workspace?.run_fields !== undefined;
+  const runFieldsEdited = asksAtRun && !sameRunFields(runRows, workspace?.run_fields);
   const pendingRevision = ui && workspace ? ui.revision(workspace) : undefined;
   const materialName = ui?.materialName || "材料";
   const Configuration = ui?.Configuration, Picker = ui?.Picker;
@@ -215,6 +221,8 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
     setText(draft.form.authoring_entry?.original_text || "");
     setPendingInputIds(draft.workspace?.pending_input_file_ids || []);
     setShape(ui?.editableShape(draft.workspace));
+    setRunRows(runFieldRows(draft.workspace));
+    setRunValues(draft.workspace?.run_values || {});
     // A new working version carries its saved configuration.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentVersion]);
@@ -287,6 +295,44 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
       pending.current = undefined;
     }
     return saved;
+  }
+
+  /** Saves the questions and the trial answers; neither resets the configuration or feedback. */
+  async function saveRunFields(saved: AuthoringFormDraft) {
+    const ws = saved.workspace;
+    if (!ws || ws.run_fields === undefined) return saved;
+    let next = saved;
+    let values = runValues;
+    if (!sameRunFields(runRows, ws.run_fields)) {
+      const named = namedRows(runRows);
+      next = await updateAuthoringWorkspace(saved.form_draft_id, {
+        expected_workspace_revision: ws.workspace_revision, run_fields: runFieldPayload(runRows) });
+      // The server keeps the order and issues keys for new rows; carry each answer to its row's key.
+      const issued = next.workspace?.run_fields || [];
+      values = Object.fromEntries(named.flatMap((row, index) => issued[index]?.key && runValues[row.id] !== undefined
+        ? [[issued[index].key!, runValues[row.id]]] : []));
+      setRunRows(runFieldRows(next.workspace));
+      setRunValues(values);
+      setDraft(next);
+      pending.current = undefined;
+    }
+    const keys = new Set((next.workspace?.run_fields || []).map(field => field.key));
+    const filled = (entries: Record<string, string>) => JSON.stringify(Object.entries(entries)
+      .filter(([key, value]) => keys.has(key) && value.trim()).sort());
+    if (filled(values) !== filled(next.workspace?.run_values || {})) {
+      next = await updateAuthoringWorkspace(next.form_draft_id, {
+        expected_workspace_revision: next.workspace!.workspace_revision,
+        run_values: Object.fromEntries(Object.entries(values).filter(([key, value]) => keys.has(key) && value.trim())) });
+      setDraft(next);
+      pending.current = undefined;
+    }
+    return next;
+  }
+
+  function runFieldsMissing() {
+    const missing = asksAtRun ? missingRunFields(runRows, runValues) : [];
+    if (missing.length) setError(`还没填：${missing.join("、")}`);
+    return missing.length > 0;
   }
 
   async function requestAction<T>(saved: AuthoringFormDraft, name: string, payload: Record<string, unknown> = {},
@@ -447,6 +493,7 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
   }
 
   async function start() {
+    if (runFieldsMissing()) return;
     if (materialVersion && materialBaseRun && draft && workspace) {
       const selecting = JSON.stringify(materials) !== JSON.stringify(workspace.materials);
       let saved = draft;
@@ -457,7 +504,14 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
         setDraft(saved);
         setMaterials(saved.workspace!.materials);
       }
-      const resumable = !selecting && workspace.attempts.find(attempt => attempt.active && attempt.reserved
+      saved = await saveRunFields(saved);
+      // Changed questions need a new version: the same kind of trial as a confirmed change.
+      if (saved.workspace?.run_fields_changed && saved.workspace.current) {
+        setMaterialBaseRun(undefined);
+        await launchRevision(saved, saved.workspace.current);
+        return;
+      }
+      const resumable = !selecting && saved.workspace!.attempts.find(attempt => attempt.active && attempt.reserved
         && attempt.purpose === "material" && attempt.base_run_id === materialBaseRun);
       await refreshRun(saved, { request_key: resumable ? resumable.request_key : crypto.randomUUID(),
         expected_workspace_revision: resumable ? resumable.expected_workspace_revision : saved.workspace!.workspace_revision,
@@ -470,7 +524,7 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
       return;
     }
     if (!readyToTrial) return;
-    const saved = await save(ui?.savedShape(shape), true);
+    const saved = await saveRunFields(await save(ui?.savedShape(shape), true));
     const resumable = saved.workspace!.attempts.find(attempt => attempt.active && attempt.reserved
       && attempt.purpose === "initial");
     pending.current ||= { request_key: resumable?.request_key || crypto.randomUUID(),
@@ -721,6 +775,13 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
           setShape={setShape} material={materials.primary} onMaterial={value => choose("primary", value)}
           disabled={busy || !canWrite} locked={Boolean(materialVersion)} action={configurationAction} renderReport={reportEditor} />}
         {ui.configOwnsMaterial && materialVersion && !ui.configOwnsSwap && reportEditor()}
+        {asksAtRun && !pendingRevision && <>
+          <RunFieldsEditor rows={runRows} onRows={setRunRows} disabled={busy || !canWrite} />
+          {currentVersion && (runFieldsEdited || workspace.run_fields_changed) &&
+            <p role="status" className="text-sm">使用时要问的内容改过了，开始试跑会按新内容重新试一次。</p>}
+          <RunFieldAnswers rows={runRows} values={runValues} onValues={setRunValues} disabled={busy || !canWrite}
+            notice={error.startsWith("还没填：") ? error : undefined} />
+        </>}
         <div className="flex gap-2">
           <Button variant="ghost" disabled={busy} onClick={() => setStep(materialBaseRun || currentVersion || pendingRevision ? "result" : "request")}>
             {materialBaseRun || currentVersion || pendingRevision ? "返回结果" : "返回工作说明"}
@@ -728,7 +789,7 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
           {pendingRevision && ui.cancelRevisionAction && <Button variant="outline" disabled={busy || !canWrite}
             onClick={() => void action(async () => { await requestAction(draft, ui.cancelRevisionAction!, {}, pendingRevision); setStep("result"); })}>取消这次修改</Button>}
           {!materialVersion && !materialBaseRun && !pendingRevision && !ui.configOwnsMaterial && <Button variant="outline"
-            disabled={busy || !canWrite} onClick={() => void action(async () => { await save(ui.savedShape(shape), true); })}>保存待试跑</Button>}
+            disabled={busy || !canWrite} onClick={() => void action(async () => { await saveRunFields(await save(ui.savedShape(shape), true)); })}>保存待试跑</Button>}
           {(!ui.configOwnsMaterial || materialVersion || readyToTrial) && <Button
             disabled={busy || !canWrite || unplacedEdit || (!pendingRevision && !materials.primary) || Boolean(materialBaseRun && !materialVersion)
               || (!materialVersion && !readyToTrial)}
@@ -791,6 +852,16 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
           setMaterialBaseRun(currentRun || (revisionBaseVersion ? shownRun : undefined));
           setStep("materials");
         }}>{currentRun || revisionBaseVersion ? `换一份${materialName}` : "回到试用材料"}</Button>}
+        {asksAtRun && currentRun && !busy && !runInProgress && <Button variant="outline" disabled={resultActionsBlocked}
+          onClick={() => { setMaterialBaseRun(currentRun); setStep("materials"); }}>
+          {namedRows(runRows).length ? "改一下填写再试" : "加上使用时要问的"}</Button>}
+        {asksAtRun && workspace?.run_fields_changed && currentRun && currentVersion && !runInProgress && <>
+          <p role="status" className="text-sm">使用时要问的内容改过了，需要按新内容重新试跑。</p>
+          <Button disabled={busy || !canWrite || resultActionsBlocked} onClick={() => void action(async () => {
+            if (runFieldsMissing()) return;
+            await launchRevision(await saveRunFields(draft!), { run_id: currentRun, version_id: currentVersion });
+          })}>按新内容重新试跑</Button>
+        </>}
         {feedback?.unavailable && <p>这份材料当前无法查看，之前的修改意见暂不可用。</p>}
         {view && !runInProgress && (!ui?.requireResultUnits || view.units.length > 0) && <div className="space-y-3 border-t pt-4">
           <h3 className="font-semibold">哪里需要改</h3>

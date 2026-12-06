@@ -279,7 +279,12 @@ mock("@/lib/api", {
     }
     const attempts = saved.workspace.attempts.map((attempt: any) => attempt.request_key === request.cancel_reserved_key
       ? { ...attempt, status: "cancelled", active: false, reserved: false } : attempt);
-    saved = { ...saved, workspace: { ...saved.workspace, ...request,
+    // The server issues a key for each new question and keeps the answers of known keys only.
+    const runFields = request.run_fields?.map((field: any, index: number) => ({ required: true, yes_no: false, example: "",
+      ...field, key: field.key || `ask_0000000${index}` }));
+    saved = { ...saved, workspace: { ...saved.workspace, ...request, ...(runFields && { run_fields: runFields,
+        run_values: Object.fromEntries(Object.entries(saved.workspace.run_values || {})
+          .filter(([key]) => runFields.some((field: any) => field.key === key))) }),
       attempts, feedback,
       review_target: request.review_run_id ? { version_id: saved.workspace.current.version_id, run_id: request.review_run_id,
           review_items: saved.workspace.review_loop?.review_items ?? [] }
@@ -2162,4 +2167,54 @@ test("按行顺序对上的项和新版没有完整结果的旧反馈都照实�
   ]} />);
   assert.ok(screen.getByText("结果变了 · 按行顺序对应"));
   assert.ok(screen.getByText("新版在这份材料上没有完整结果"));
+});
+
+test("病历成文作者写下使用时要问的，试跑前按运行页样子填写，必填没填不试跑", async () => {
+  saved = {...base(), workspace: {...base().workspace, run_fields: [], run_values: {}}};
+  render(<NewAuthoringWorkspace initial={saved} />);
+  assert.ok(screen.getByText("使用时要问使用者的"));
+  assert.equal(screen.queryByText("试跑前填写"), null);
+  fireEvent.click(button("＋加一条"));
+  fireEvent.change(screen.getByRole("textbox", {name: "要问什么"}), {target: {value: "患者体重（kg）"}});
+  fireEvent.change(screen.getByRole("textbox", {name: "给使用者看的示例"}), {target: {value: "62"}});
+  fireEvent.click(button("＋加一条"));
+  fireEvent.change(screen.getAllByRole("textbox", {name: "要问什么"})[1], {target: {value: "出院后是否继续用抗凝药"}});
+  const [, secondRequired] = screen.getAllByRole("checkbox", {name: "必须填"});
+  fireEvent.click(secondRequired);
+  fireEvent.click(screen.getAllByRole("checkbox", {name: "只答是或否"})[1]);
+  assert.equal(screen.getAllByRole("textbox", {name: "给使用者看的示例"}).length, 1);
+  // The answers look exactly as on the run page: name, star or 选填, example, and 请选择/是/否.
+  const answers = screen.getByRole("region", {name: "试跑前填写"});
+  assert.ok(within(answers).getByText("患者体重（kg） *"));
+  assert.ok(within(answers).getByText("示例：62"));
+  assert.ok(within(answers).getByText("（选填）"));
+  const choice = within(answers).getByRole("combobox");
+  assert.deepEqual([...choice.querySelectorAll("option")].map((option: any) => option.textContent), ["请选择", "是", "否"]);
+
+  fireEvent.click(button("开始试跑"));
+  assert.equal((await screen.findAllByText("还没填：患者体重（kg）")).length, 2);
+  assert.equal(requests.filter(request => request.purpose).length, 0);
+
+  fireEvent.change(within(answers).getByRole("textbox"), {target: {value: "23"}});
+  fireEvent.click(button("开始试跑"));
+  await waitFor(() => assert.ok(requests.some(request => request.purpose === "initial")));
+  const fields = requests.find(request => request.run_fields)?.run_fields;
+  assert.deepEqual(fields, [{label: "患者体重（kg）", example: "62", required: true, yes_no: false},
+    {label: "出院后是否继续用抗凝药", example: "", required: false, yes_no: true}]);
+  assert.deepEqual(requests.find(request => request.run_values)?.run_values, {ask_00000000: "23"});
+  const order = requests.map(request => request.run_fields ? "fields" : request.run_values ? "values" : request.purpose).filter(Boolean);
+  assert.deepEqual(order.slice(-3), ["fields", "values", "initial"]);
+});
+
+test("结果页顶部逐字列出本次使用者填写，未填写标明；没有问题的技能不显示", () => {
+  const { RunAnswers } = require("@/components/skill-run/RunAnswers");
+  const { container } = render(<RunAnswers answers={[{label: "患者体重（kg）", value: "23"},
+    {label: "出院后是否继续用抗凝药", value: null}]} />);
+  const block = screen.getByRole("region", {name: "本次使用者填写"});
+  assert.deepEqual([...block.querySelectorAll("dt")].map((cell: any) => cell.textContent), ["患者体重（kg）", "出院后是否继续用抗凝药"]);
+  assert.deepEqual([...block.querySelectorAll("dd")].map((cell: any) => cell.textContent), ["23", "未填写"]);
+  cleanup();
+  const empty = render(<RunAnswers answers={undefined} />);
+  assert.equal(empty.container.textContent, "");
+  assert.ok(container);
 });

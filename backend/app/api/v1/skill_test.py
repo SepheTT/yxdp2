@@ -425,6 +425,9 @@ def _saved_version_preview_projection(
     reader_payload['reader_warnings'] = reader_warnings
     if reader_payload.get('status') not in ('running', 'pending', 'queued'):
         reader_payload['model_usage'] = _trial_model_usage(conn, run_id)
+    from app.services.run_fields import run_answers
+    if (asked := run_answers(snapshot, _loads('inputs_json', {}))) is not None:
+        reader_payload['run_answers'] = asked
     return reader_payload
 
 

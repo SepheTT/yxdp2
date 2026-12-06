@@ -3489,6 +3489,11 @@ def _try_record_batch_draft(conn, *, skill_id: str, version_id: str) -> dict:
                                 (skill_id, version_id))
             if not version or not version['is_published'] or not has_encounter_input(version):
                 return {}
+            from app.services.run_fields import asked_fields
+            if any(field.get('required') for field in asked_fields(version)):
+                # Each record would need its own answers; batches cannot ask them yet.
+                return {'record_batch_entry': None,
+                        'record_batch_message': '这个技能每次使用前要先回答必填的问题，暂不生成批量草稿'}
             warnings = []
             entry = materialize_record_batch_after_publish(conn, skill_id=skill_id, version_id=version_id, publish_warnings=warnings)
             if entry:
