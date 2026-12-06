@@ -144,7 +144,10 @@ class PatientRecordM1PGTests(fixture.PatientRecordApiTests):
             row=conn.execute('SELECT parse_run_id FROM encounter_versions WHERE version_id=%s',(version,)).fetchone()
             run=row['parse_run_id']
             self.assertIsNotNone(run)
-            artifact=Path(tempfile.mkdtemp(prefix='prp-m1-'))/'page.json'
+            import shutil
+            workdir=Path(tempfile.mkdtemp(prefix='prp-m1-'))
+            self.addCleanup(shutil.rmtree,workdir,True)
+            artifact=workdir/'page.json'
             artifact.write_text(json.dumps({'page_no':1,'selected_source':'text_layer'}))
             conn.execute("UPDATE document_parse_pages SET status='success',artifact_path=%s,artifact_sha256=%s WHERE parse_run_id=%s AND page_no=1",
                          (str(artifact),parsing.file_hash(artifact),run))
