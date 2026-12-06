@@ -101,7 +101,7 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
 
     # Steps an author clicks, shared by every checking path.
     def walk_to_trial(self, standards=None, label=OK, reason='合成理由', check_material_options=None,
-                      configure_report=None, recommendation='', text=TEXT, suggestion=SUGGESTION, quotes=None):
+                      configure_report=None, recommendation='', text=TEXT, suggestion=SUGGESTION, quotes=None, columns=True):
         record = self.mda_record()
         path = self.path(text, suggestion=suggestion)
         path.identify()
@@ -115,7 +115,7 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
         options = path.act('material_options', {})
         if check_material_options:
             check_material_options(options)
-        confirmation = self.scope(path, 'MEDICATION')
+        confirmation = self.scope(path, 'MEDICATION', columns=columns)
         path.act('select_sample', dict(version_id=record['version_id']))
         restored = path.reload()
         self.assertEqual(restored['adapter_view']['sample']['version_id'], record['version_id'])
@@ -133,7 +133,7 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
         self.assertEqual(trial['status'], 'success', trial.get('error_text'))
         return path, record, trial
 
-    def scope(self, path, source_id, *, base=None):
+    def scope(self, path, source_id, *, base=None, columns=True):
         """The scope suggestion is a model call: replace it with the author's own range."""
         from app.services import authoring_runtime_bridge as bridge
         from app.services import authoring_target_scope as target_owner
@@ -146,8 +146,8 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
         with patch.object(target_owner, 'make_suggestion', side_effect=advice):
             suggested = path.act('suggest_scope', {}, base=base)
         c = deepcopy(suggested['suggestions'])
-        c['columns'] = c['columns'] or [dict(id=bridge.stable_id('column', a['id']), title=a['label'] + '相关记载',
-            purpose='整理与' + a['label'] + '有关的记载。', aspect_ids=[a['id']]) for a in suggested['aspects']]
+        c['columns'] = (c['columns'] or [dict(id=bridge.stable_id('column', a['id']), title=a['label'] + '相关记载',
+            purpose='整理与' + a['label'] + '有关的记载。', aspect_ids=[a['id']]) for a in suggested['aspects']]) if columns else []
         c.update(background_source_ids=[], background_mode='all',
                  label_categories=dict(ok='no_concern', issue='issue', manual='manual_required'), object_unit='source_row')
         return c
@@ -219,14 +219,14 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
                 baseline_status=first['status'], revised_status=preview['status'], external_model_calls=0,
                 compiled_prompt_occurrences=version['logic_notes'].count(new), **receipt), ensure_ascii=False), flush=True)
 
-    def revise_one_sentence(self, new='逐条保留所用依据的原始出处。', edits=((0, 'replace', None),)):
+    def revise_one_sentence(self, new='逐条保留所用依据的原始出处。', edits=((0, 'replace', None),), columns=False):
         """Trial, then edit C3 sentences through results' feedback and open the revision.
 
         edits: (standard index, operation, placement); the C3 quote holds both methods.
         """
         methods = [s['method'] for s in answers('medication')['C3']['standards']]
         old = methods[0]
-        path, record, _ = self.walk_to_trial(text=TEXT + '\n' + '\n'.join(methods), quotes=dict(C3='\n'.join(methods)))
+        path, record, _ = self.walk_to_trial(text=TEXT + '\n' + '\n'.join(methods), quotes=dict(C3='\n'.join(methods)), columns=columns)
         base = path.workspace['current']
         view = path.workspace['views'][base['run_id']]
         with self.connection() as conn:
@@ -353,6 +353,36 @@ class CheckingPathPG(AuthoringPathPG, unittest.TestCase):
         self.confirm_all(path, base, lambda a: a['C7'].update(enough=a['C7']['enough'] + '日期写法不统一时按信息不足处理。'))
         view = path.reload()['adapter_view']
         self.assertIs(view['ready'], True)
+        self.assertEqual(view['material_options']['confirmation']['label_categories']['ok'], 'manual_required')
+
+    def test_column_bound_to_the_edited_standard_goes_back_to_the_full_form_and_asks_to_recheck(self):
+        # Review r2 P1-3: a course-note column bound to this aspect may read any part of its standard.
+        path, record, base, before, old, new = self.revise_one_sentence(columns=True)
+        view = path.workspace['adapter_view']
+        self.assertEqual([q['answer']['key'] for q in self.questions(view) if q['confirmed']], [])
+        self.confirm_all(path, base, lambda a: a['C3']['standards'][0].update(method=new))
+        view = path.reload()['adapter_view']
+        # Full-form path as before the fix: no trial choice is carried, the author confirms them again.
+        self.assertFalse(view.get('ready'))
+        self.assertFalse(view['material_options']['confirmation_current'])
+        self.assertIsNone(view['material_options']['confirmation'])
+
+    def test_after_a_recheck_request_the_trial_choices_are_not_carried_back(self):
+        # Review r2 P1-6: change C2 (re-check asked), then restore it; the trial's mapping must not return.
+        path, record, base, before, _, _ = self.revise_one_sentence()
+        self.confirm_all(path, base)
+        confirmation = deepcopy(path.workspace['adapter_view']['material_options']['confirmation'])
+        confirmation['label_categories'] = {**confirmation['label_categories'], 'ok': 'manual_required'}
+        path.act('preview_scope', dict(sample_version_id=record['version_id'], confirmation=confirmation), base=base)
+        path.act('confirm_material', dict(confirmation=confirmation), base=base)
+        scope = next(q['answer'] for q in self.questions(path.workspace['adapter_view']) if q['answer']['key'] == 'C2')
+        original_range = scope['range']
+        self.confirm_all(path, base, lambda a: a['C2'].update(range=original_range + '只检查首次记录。'))
+        self.assertFalse(path.reload()['adapter_view'].get('ready'))
+        self.confirm_all(path, base, lambda a: a['C2'].update(range=original_range))
+        view = path.reload()['adapter_view']
+        self.assertFalse(view.get('ready'))
+        self.assertIn('需要重新核对', view['material_notice'])
         self.assertEqual(view['material_options']['confirmation']['label_categories']['ok'], 'manual_required')
 
     def packet_answers(self, label=OK, reason='合成理由', recommendation=''):

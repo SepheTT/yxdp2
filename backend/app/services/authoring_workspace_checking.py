@@ -324,11 +324,18 @@ def _save_requirements(conn, row, draft, payload, *, user_id, is_admin, ws=None)
         current = draft.pop('bridge', None)
         draft.pop('rebind_notice', None)
         if source := draft.get('revision_source'):
-            # First re-bind starts from the trial; afterwards from this draft's latest confirmed choices.
+            # The trial's choices are carried only until a re-check was asked; afterwards
+            # only choices the author confirmed again in this draft are carried.
             if prior and (current or {}).get('workspace_confirmed') and (
                     current.get('checkpoint_hash') == bridge.effective_checkpoint_hash(prior)):
-                source = dict(checkpoint=prior, bridge=current)
-            _carry_bridge(conn, draft, source, checkpoint, user_id=user_id, is_admin=is_admin)
+                _carry_bridge(conn, draft, dict(checkpoint=prior, bridge=current), checkpoint,
+                              user_id=user_id, is_admin=is_admin)
+            elif draft.get('rebind_failed'):
+                if (current or {}).get('confirmation'):
+                    current['confirmation']['checkpoint_id'] = checkpoint['checkpoint_id']
+                    draft.update(bridge=current, rebind_notice=REBIND_NOTICE + '。')
+            else:
+                _carry_bridge(conn, draft, source, checkpoint, user_id=user_id, is_admin=is_admin)
     draft.update(checkpoint=checkpoint, answers=list(answers.values()))
     if ws and ws.get('report_blueprint'):
         from app.services.report_blueprint_workspace import remap_checks
@@ -643,8 +650,9 @@ def _locate_edit(original, text, edit, answers, quotes, columns):
 
     Deterministic only. The requirement must not feed the trial choices, its
     quote must occur once and contain the edited span at the same position, the
-    old text must occur once across all requirement fields and in no course-note
-    column purpose, and the revised quote must read back at that position.
+    old text must occur once across all requirement fields, no course-note column
+    may be bound to the edited judgement standard, and the revised quote must read
+    back at that position.
     Returns None otherwise (the author re-checks the full form); mutates answers
     and quotes only on success.
     """
@@ -657,7 +665,7 @@ def _locate_edit(original, text, edit, answers, quotes, columns):
     key, box, name = found[0]
     quote = quotes.get(key) or ''
     if (key in MATERIAL_DEPENDENCIES or original.count(quote) != 1 or quote.count(before) != 1
-            or any(before in column.get('purpose', '') for column in columns)):
+            or key == 'C3' and any(box.get('aspect_id') in column.get('aspect_ids', []) for column in columns)):
         return None
     q0 = utf16_length(original[:original.index(quote)])
     if start - q0 != utf16_length(quote[:quote.index(before)]):
@@ -682,13 +690,13 @@ def _material_inputs_changed(old, new, columns):
     before, after = bridge.core_answers(old), bridge.core_answers(new)
     if any(before[key] != after[key] for key in MATERIAL_DEPENDENCIES):
         return True
+    # Columns are bound to aspects; any change to a bound judgement standard means re-check.
     standards = {s['aspect_id']: s for s in after['C3']['standards']}
-    for standard in before['C3']['standards']:
-        texts = [standard.get(k) for k in ('method', 'note')
-                 if standard.get(k) and standard.get(k) != (standards.get(standard['aspect_id']) or {}).get(k)]
-        if any(t in column.get('purpose', '') for t in texts for column in columns):
-            return True
-    return False
+    changed = {s['aspect_id'] for s in before['C3']['standards'] if standards.get(s['aspect_id']) != s}
+    return any(changed & set(column.get('aspect_ids', [])) for column in columns)
+
+
+REBIND_NOTICE = '原来的试跑设置已保留，这处改动后需要重新核对'
 
 
 def _carry_bridge(conn, draft, source, checkpoint, *, user_id, is_admin):
@@ -733,7 +741,7 @@ def _carry_bridge(conn, draft, source, checkpoint, *, user_id, is_admin):
             checkpoint=checkpoint, target_suggestion=state.get('target_suggestion'), state=state, resolved_inputs=resolved)
     except (AuthoringFormError, HTTPException) as exc:
         message = exc.detail.get('message') if isinstance(exc.detail, dict) else None
-        draft['rebind_notice'] = '原来的试跑设置已保留，这处改动后需要重新核对' + (f'：{message}' if message else '。')
+        draft.update(rebind_failed=True, rebind_notice=REBIND_NOTICE + (f'：{message}' if message else '。'))
         return
     state.update(confirmation=valid, samples=samples, workspace_confirmed=True,
         confirmation_hash=digest(bridge.effective_confirmation(valid, checkpoint)),

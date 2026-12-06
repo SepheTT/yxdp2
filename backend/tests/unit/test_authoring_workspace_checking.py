@@ -370,8 +370,8 @@ class CheckingWorkspaceTests(unittest.TestCase):
                 ('requirement without a quote', dict(text=original, span=edit(original, at), held=dict(C2=scope))),
                 ('requirement read by trial choices', dict(text=original, span=edit(original, at), fields=scope_fields,
                                                            held=dict(C2=scope + rule + old))),
-                ('column purpose generated from the method', dict(text=original, span=edit(original, at),
-                                                                  columns=[dict(purpose=rule + old)])),
+                ('course-note column bound to the standard', dict(text=original, span=edit(original, at),
+                                                                  columns=[dict(purpose='整理相关记载。', aspect_ids=['a'])])),
                 ('same sentence outside the quote', dict(text=twice, span=edit(twice, len(original))))):
             with self.subTest(label):
                 fields = deepcopy(args.pop('fields', answers))
@@ -388,8 +388,12 @@ class CheckingWorkspaceTests(unittest.TestCase):
                 ('judgement sentence only', lambda a: a['C3']['standards'][0].update(method='新的判断标准。'), [], False),
                 ('result word', lambda a: a['C10']['labels'][0].update(word='需要紧急处理'), [], True),
                 ('background', lambda a: a['C4'].update(facts='只用护理记录。'), [], True),
-                ('column purpose built from the method',
-                 lambda a: a['C3']['standards'][0].update(method='新的判断标准。'), [dict(purpose=method)], True)):
+                ('column bound to the changed standard, purpose quoting only part of it',
+                 lambda a: a['C3']['standards'][0].update(method=method + '新增一句。'),
+                 [dict(purpose='只摘一句。', aspect_ids=[answers['C3']['standards'][0]['aspect_id']])], True),
+                ('column bound to another standard',
+                 lambda a: a['C3']['standards'][0].update(method='新的判断标准。'),
+                 [dict(purpose=method, aspect_ids=[answers['C3']['standards'][1]['aspect_id']])], False)):
             with self.subTest(label):
                 revised = deepcopy(answers)
                 change(revised)
