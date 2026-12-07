@@ -1,10 +1,14 @@
 """Two-pass, bounded patient-document annotation; no transcription mutation.
 
-Only strong structural signals become candidates. Types never feed back
-into boundaries. Persistent callers checkpoint exactly one window per advance.
+Only strong structural signals become candidates. Model-judged types never
+feed back into boundaries; a page letterhead title that TITLE_RULES maps to a
+type different from (and not in the same family as) the previous typed
+letterhead deterministically starts a new document. Persistent callers
+checkpoint exactly one window per advance.
 """
 from __future__ import annotations
 import copy
+import hashlib
 import re
 from typing import Literal
 from collections import Counter
@@ -14,7 +18,10 @@ from app.services.patient_record_models import (BOUNDARY_TASK, TYPE_TASK, call_m
 from app.services.patient_record_reading import page_reading_view
 
 CANDIDATES_PER_WINDOW, OVERLAP, UNIT_CHARS = 8, 4, 1200
-RULESET = 'patient_document_structure/4'
+RULESET = 'patient_document_structure/5'
+# Model judgements may be carried over only from the explicitly named previous
+# ruleset. A future bump must add its own entry; otherwise it asks the model again.
+INHERITS_FROM = {'patient_document_structure/5': 'patient_document_structure/4'}
 TYPES = ('病案首页','入院记录','首次病程记录','日常病程记录','查房记录','手术记录','出院记录','死亡记录',
          '死亡讨论记录','术前讨论','术后首次病程记录','抢救记录','交接班记录','转科记录','阶段小结','医嘱单（长期）','医嘱单（临时）','医嘱单','检验报告','检查报告','护理记录',
          '体温单','知情同意书','告知书','费用清单','会诊记录','麻醉记录','麻醉小结',
@@ -32,7 +39,7 @@ TITLE_RULES = (
     ('医嘱单（长期）',r'长期医嘱(?:单|记录单)?'), ('医嘱单（临时）',r'临时医嘱(?:单|记录单)?'),
     ('医嘱单',r'医嘱单'), ('护理记录',r'.{0,12}护理记录(?:单)?'), ('体温单',r'(?:住院病人)?体温(?:单|记录单)'),
     ('知情同意书',r'.{0,20}知情同意书'), ('告知书',r'.{0,20}(?:告知|通知)书'),
-    ('费用清单',r'.{0,12}(?:费用清单|费用明细|费用明细清单|费用汇总单)(?:-明细)?'),
+    ('费用清单',r'.{0,12}费用(?:汇总明细清单|明细汇总清单|汇总明细|明细汇总|明细清单|汇总清单|汇总单|汇总|明细|清单)(?:-明细)?'),
     ('检验报告',r'.{0,15}检验报告(?:单)?'), ('检查报告',r'.{0,15}(?:检查|超声)报告(?:单)?'),
     ('麻醉记录',r'麻醉记录(?:单)?'), ('麻醉小结',r'.{0,15}麻醉小结'),
     ('评估量表',r'.{0,20}(?:评估量表|评分量表|筛查量表|风险筛查表|评估表|评分表|筛查表|营养风险筛查|疼痛评分|跌倒风险评估)(?:单)?'),
@@ -82,7 +89,42 @@ def title_text(u):
     text=re.split(r'(?:床号|患者姓名|姓名|性别|年龄|编号)[:：]?|(?:病区|病房|科室|科别|病案号|住院号|病历号)[:：]',text)[0]
     if re.match(r'患者需|请|建议|需签署|已签署|本人|本报告',text): return ''
     if len(text)>60 or re.search(r'[:：。；，,]',text): return ''
-    return text if re.search(r'(?:记录(?:单)?|报告(?:单)?|表单|清单|单|书|首页|表|证|讨论|小结|计划|评分|筛查|评估)(?:[（(].{0,12}[）)])?(?:-明细)?$',text) else ''
+    return text if re.search(r'(?:记录(?:单)?|报告(?:单)?|表单|清单|单|书|首页|表|证|讨论|小结|计划|评分|筛查|评估|费用汇总)(?:[（(].{0,12}[）)])?(?:-明细)?$',text) else ''
+
+
+def title_category(title):
+    return next((category for category,pattern in TITLE_RULES if re.fullmatch(pattern,title)),None) if title else None
+
+
+def _family(category):
+    # Derived from TYPES naming only: a qualified variant (医嘱单（长期）) belongs to its
+    # base name, and types sharing a >=4-character tail (首次/日常病程记录) are one family.
+    return re.sub(r'（[^）]*）$','',category)
+
+
+def same_family(a,b):
+    a,b=_family(a),_family(b)
+    if a==b: return True
+    tail=0
+    while tail<min(len(a),len(b)) and a[-1-tail]==b[-1-tail]: tail+=1
+    return tail>=4
+
+
+# header_title sources allowed to force a cut (see forced_starts).
+FORCING_TITLE_SOURCES = ('letterhead','top_lines','embedded_table')
+
+
+def forced_starts(units):
+    """Indices where a page's own letterhead type changes family: always a new document."""
+    forced=[]; previous=None
+    for i,u in enumerate(units):
+        if 'header_title' not in u: continue
+        category=title_category(u.get('header_title'))
+        if not category: continue
+        if i and previous and not same_family(category,previous) and u.get('header_title_source') in FORCING_TITLE_SOURCES:
+            forced.append(i)
+        previous=category
+    return forced
 
 
 def record_start(units,i):
@@ -202,6 +244,13 @@ def reading_input(pages):
                 roles[u['unit_id']]={'role':'blank_page','page_no':u['page_no']}
             continue
         header,title=headers[page_index]
+        title_source=''
+        if title:
+            owner=next(u for u in header if title_text(u)==title)
+            coords=owner.get('coordinates') or {}
+            title_source='letterhead' if coords.get('visual_bbox') and (coords.get('geometry') or {}).get('display_height') else 'top_lines'
+        elif embedded[page_index]:
+            title_source='embedded_table'
         title=title or embedded[page_index]
         same_before=page_index>0 and _same_header(headers[page_index-1],headers[page_index])
         repeated=same_before or (page_index+1<len(headers) and _same_header(headers[page_index],headers[page_index+1]))
@@ -240,6 +289,7 @@ def reading_input(pages):
             table=next((_table_signature(u) for u in body if _table_signature(u)), '')
             first=body[0]
             first['header_title']=title
+            first['header_title_source']=title_source
             first['header_continuation']=same_before
             # Form changes are anchored at the body's first unit, not a removed header.
             if title and not same_before and title!=previous_title and not same_table:
@@ -302,24 +352,54 @@ def _preamble(u):
                 re.match(IDENTITY,compact(u['full_text']))) and u['unit_type']!='table'
 
 
-def initial_state(units,roles):
+def _ids_digest(unit_ids):
+    return hashlib.sha256('\n'.join(unit_ids).encode()).hexdigest()
+
+
+def initial_state(units,roles,prior=None):
+    """prior: {'structure_id','state'} of a complete publication under INHERITS_FROM[RULESET]."""
+    forced=set(forced_starts(units))
     candidates=[i for i in range(1,len(units)) if set(signals(units,i)) & {'record_start','heading','new_letterhead','form_change','form_restart'}]
     # Never cut a title/date/identity preamble away from its following body.
-    retained=[]; start=0
-    for i in candidates:
+    # Rule cuts take part in the same chain, so a later same-page candidate cannot
+    # split a forced document's title off on its own.
+    retained=[]; rule=set(); start=0
+    for i in sorted(set(candidates)|forced):
         prefix=units[start:i]
         if units[start]['page_no']==units[i]['page_no'] and all(_preamble(u) for u in prefix):
+            if i in forced and start and start not in rule:
+                # The title cluster already opened at start: the forced document begins there.
+                retained.remove(start); rule.add(start)
             continue
-        retained.append(i); start=i
+        if i in forced: rule.add(i)
+        else: retained.append(i)
+        start=i
     candidates=retained
+    decisions={}; inherited=None; inherited_types={}
+    if prior:
+        old=prior['state']
+        degraded=bool(old.get('boundary_degraded_count'))
+        for i in candidates:
+            value=(old.get('decisions') or {}).get(units[i]['unit_id'])
+            # A degraded window filled missing answers with 'uncertain'; re-ask those.
+            if value and not (degraded and value=='uncertain'): decisions[units[i]['unit_id']]=value
+        inherited_types={_ids_digest(n['unit_ids']):n['document_type'] for n in old.get('nodes') or []
+                         if n.get('type_source')=='model'}
+        inherited={'from_structure_id':prior['structure_id'],'from_ruleset':old.get('ruleset'),
+                   'boundary_decisions':len(decisions),'type_documents':0}
+        candidates=[i for i in candidates if units[i]['unit_id'] not in decisions]
     jobs=[]
     # Pack up to 8 candidates with separate balanced local contexts; sparse gaps
     # cost nothing. This preserves bounded prompts even across many physical pages.
     for start in range(0,len(candidates),CANDIDATES_PER_WINDOW):
         targets=candidates[start:start+CANDIDATES_PER_WINDOW]
         jobs.append({'kind':'window','targets':targets})
-    return {'ruleset':RULESET,'jobs':jobs,'cursor':0,'decisions':{},'roles':roles,'nodes':None,'type_cursor':0,
-            'audits':[],'boundary_degraded_count':0,'type_invalid_outputs':[]}
+    state={'ruleset':RULESET,'jobs':jobs,'cursor':0,'decisions':decisions,'roles':roles,'nodes':None,'type_cursor':0,
+           'audits':[],'boundary_degraded_count':0,'type_invalid_outputs':[],
+           'forced':[units[i]['unit_id'] for i in sorted(rule)]}
+    if inherited:
+        state.update(inherited=inherited,inherited_types=inherited_types)
+    return state
 
 
 def excerpt(u,index):
@@ -356,8 +436,7 @@ def rule_type(units):
     for i,u in enumerate(units[:6]):
         if record_start(units,i):
             text=re.sub('^'+DATE,'',u['full_text'].strip()).strip()
-            title=compact(text or units[i+1]['full_text'])
-            return next((category for category,pattern in TITLE_RULES if re.fullmatch(pattern,title)),None)
+            return title_category(compact(text or units[i+1]['full_text']))
     titles=[]
     for u in units[:6]:
         if u['unit_type']=='table': continue
@@ -366,8 +445,8 @@ def rule_type(units):
         if title: titles.append(title)
     titles.extend(u['header_title'] for u in units[:1] if u.get('header_title'))
     for title in titles:
-        for category,pattern in TITLE_RULES:
-            if re.fullmatch(pattern,title): return category
+        category=title_category(title)
+        if category: return category
     # A title missing from a scanned nursing form is recoverable from column labels.
     for u in units[:3]:
         signature=_table_signature(u)
@@ -431,8 +510,9 @@ def advance(state,units,version_id,policy,model=call_model):
         state['cursor']+=1
         return state
     if state['nodes'] is None:
+        forced=set(state.get('forced') or [])
         starts=[0]+[i for i in range(1,len(units)) if
-            units[i]['page_no']>units[i-1]['page_no']+1 or
+            units[i]['page_no']>units[i-1]['page_no']+1 or units[i]['unit_id'] in forced or
             state['decisions'].get(units[i]['unit_id'],'continue')!='continue'] if units else []
         state['nodes']=[]
         for start,end in zip(starts,starts[1:]+[len(units)]):
@@ -441,7 +521,7 @@ def advance(state,units,version_id,policy,model=call_model):
                 'start_page':selected[0]['page_no'],'end_page':selected[-1]['page_no'],
                 'unit_ids':[u['unit_id'] for u in selected],
                 'boundary_status':'待核对' if state['decisions'].get(selected[0]['unit_id'])=='uncertain' else '确定',
-                'boundary_source':'model' if start else 'document_start'})
+                'boundary_source':'rule' if selected[0]['unit_id'] in forced else 'model' if start else 'document_start'})
         state['coverage']=validate_coverage(units,state['roles'],state['nodes'])
         return state
     if state['type_cursor']<len(state['nodes']):
@@ -449,6 +529,10 @@ def advance(state,units,version_id,policy,model=call_model):
         wanted=set(node['unit_ids']); selected=[u for u in units if u['unit_id'] in wanted]
         category=rule_type(selected)
         source='rule'
+        if category is None and (state.get('inherited_types') or {}).get(_ids_digest(node['unit_ids'])):
+            # Same page span as the previous ruleset's model answer: carry it over.
+            category=state['inherited_types'][_ids_digest(node['unit_ids'])]; source='model'
+            state['inherited']['type_documents']+=1
         if category is None:
             # Classification sees bounded representative ends only; cannot change IDs/ranges.
             indices=sorted(set(range(min(12,len(selected))))|set(range(max(0,len(selected)-4),len(selected))))
