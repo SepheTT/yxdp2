@@ -1,0 +1,193 @@
+"""record.original_pages deliver_originals: declared pages are sent in facts-first input."""
+from tests.support import test_env  # noqa: F401
+import copy
+import json
+import unittest
+
+from app.services.material_blocks.contracts import validate_plan
+from app.services.material_blocks.registry import BLOCKS, DELIVER_ORIGINALS_MAX_CHARS
+from app.services.patient_record_qa_evidence import digest
+from app.services.tool_runtime.registry import RuntimeToolSet, ToolDispatchResult
+from app.services.tool_loop_budget import ToolLoopBudget
+from app.services.material_blocks.skill_input import RecordSkillInput, CONTRACT
+from types import SimpleNamespace
+from tests.unit import test_record_skill_input as fixtures
+from tests.unit.test_patient_record_material_blocks import INPUT, plan, declaration
+
+NAMES = ('patient_record_overview', 'patient_record_medication_list', 'patient_record_list_records',
+         'patient_record_read_original', 'search_skill_kb')
+
+
+class DeclaredOriginalsTests(unittest.TestCase):
+    setUp_base = fixtures.RecordSkillInputTests.setUp
+
+    def setUp(self):
+        self.setUp_base()
+        self.documents = []
+        # page_no -> list of line sources; record_document_id -> HIS units
+        self.pages = {}
+        self.his = {}
+
+    def add_document(self, kind, first, last, *, lines=3, width=20):
+        self.documents.append(dict(document_id=f'doc-{len(self.documents)}', type=kind,
+                                   start_page=first, end_page=last, source_kind='pdf'))
+        for page in range(first, last + 1):
+            rows = []
+            for n in range(lines):
+                text = f'{kind}第{page}页第{n}行' + '项' * width
+                ref = f'r-{page}-{n}'
+                source = dict(self.source, source_ref=ref, page_no=page, unit_id=f'u{page}-{n}', excerpt=text,
+                              start=0, end=len(text), unit_length=len(text), content_hash=digest(text))
+                self.sources[ref] = source
+                rows.append(source)
+            self.pages[page] = rows
+
+    def add_his(self, kind, text):
+        doc_id = f'his-{len(self.documents)}'
+        self.documents.append(dict(document_id=doc_id, record_document_id=doc_id, type=kind, source_kind='mda_medcase'))
+        ref = f'r-{doc_id}'
+        source = dict(self.source, source_ref=ref, page_no=None, unit_id=f'{doc_id}-u',
+                      locator=dict(kind='snapshot_detail', record_document_id=doc_id, detail_id='a'),
+                      excerpt=text, start=0, end=len(text), unit_length=len(text), content_hash=digest(text))
+        self.sources[ref] = source
+        self.his[doc_id] = [source]
+
+    def dispatch(self, name, args):
+        self.calls.append((name, copy.deepcopy(args)))
+        payload = dict(ok=True, **{k: self.context[k] for k in ('general_run_id', 'encounter_id', 'version_id', 'parse_run_id')})
+        if name == 'patient_record_overview':
+            payload.update(items=self.documents, total=len(self.documents), has_more=False)
+        elif name == 'patient_record_read_original':
+            rows = self.his.get(args.get('record_document_id')) if args.get('record_document_id') else self.pages.get(args.get('page_no'), [])
+            if args.get('unit_id'):
+                rows = [s for s in self.sources.values() if s['unit_id'] == args['unit_id']]
+            payload.update(items=[dict(text=s['excerpt'], source=copy.deepcopy(s)) for s in rows or []], has_more=False)
+        elif name == 'patient_record_list_records':
+            payload.update(items=self.rows.get(args['category'], []), has_more=False)
+        elif name == 'patient_record_medication_list':
+            payload.update(items=[], has_more=False)
+        elif name == 'search_skill_kb':
+            payload.update(results=[])
+        return ToolDispatchResult(payload)
+
+    def make(self, blocks, *, capacity=None):
+        tool_set = RuntimeToolSet(schemas=[dict(type='function', function=dict(name=n,
+            parameters=dict(type='object', properties={}))) for n in NAMES],
+            executors={n: (lambda args, n=n: self.dispatch(n, args)) for n in NAMES})
+        material_plan = plan(blocks, ledger_mode='not_applicable')
+        version = dict(input_schema=INPUT, material_inputs={}, skill_config_json={
+            'record_reading_contract': CONTRACT, 'material_plan': material_plan})
+        budget = ToolLoopBudget(SimpleNamespace(skill_tool_loop_max_input_tokens=48000))
+        if capacity is not None:
+            from app.services.runtime_limits import apply_budget, derive_budget
+            apply_budget(budget, derive_budget(dict(S=capacity, O=16384, capacity_source='fixture'), route='record', checks=[]))
+        return RecordSkillInput(conn=None, run_id='run', context=self.context, version=version, tool_set=tool_set,
+            registry=self.registry, loop_budget=budget, prompt='system', user_input='check', findings_enabled=True)
+
+    @staticmethod
+    def fee(kind='费用清单', **kw):
+        return declaration('record.original_pages', dict(document_types=[kind], deliver_originals=True), key='declared', **kw)
+
+    def delivery_step(self, reader):
+        reader.input_sent([reader.message()])
+        return next(s for s in reader.steps if s['step'] == 'material_model_delivery')
+
+    def test_default_declaration_stays_navigation_only_and_block_cap_unchanged(self):
+        self.add_document('费用清单', 4, 5)
+        reader = self.make([declaration('record.original_pages', dict(document_types=['费用清单']), key='admission')])
+        self.assertFalse(any(name == 'patient_record_read_original' for name, _ in self.calls))
+        material = reader.materials[0]
+        self.assertEqual(material['items'], [])
+        self.assertIn('original_navigation_only', [g['code'] for g in material['gaps']])
+        self.assertEqual(self.delivery_step(reader)['record_ranges'], [])
+        self.assertFalse(reader.preparation.declared_originals)
+        # P1-3: the Block default and an undeclared plan keep the 16000 cap.
+        self.assertEqual(BLOCKS['record.original_pages'].max_chars, 16000)
+        over = plan([declaration('record.original_pages', dict(document_types=['费用清单']), max_chars=20000)], ledger_mode='not_applicable')
+        with self.assertRaisesRegex(ValueError, 'block_budget'):
+            validate_plan(over, INPUT)
+        declared = plan([self.fee(max_chars=DELIVER_ORIGINALS_MAX_CHARS)], ledger_mode='not_applicable')
+        self.assertEqual(validate_plan(declared, INPUT)['blocks'][0]['max_chars'], DELIVER_ORIGINALS_MAX_CHARS)
+        with self.assertRaisesRegex(ValueError, 'block_budget'):
+            validate_plan(plan([self.fee(max_chars=DELIVER_ORIGINALS_MAX_CHARS + 1)], ledger_mode='not_applicable'), INPUT)
+
+    def test_declared_pages_are_sent_traced_and_citable(self):
+        self.add_document('入院记录', 1, 1)
+        self.add_document('费用清单', 4, 5)
+        reader = self.make([declaration('record.original_pages', dict(document_types=['入院记录']), key='admission'), self.fee()])
+        read_pages = sorted(a['page_no'] for n, a in self.calls if n == 'patient_record_read_original')
+        self.assertEqual(read_pages, [4, 5])
+        step = self.delivery_step(reader)
+        sent = {r['source_ref'] for r in step['record_ranges']}
+        self.assertEqual(sent, {s['source_ref'] for p in (4, 5) for s in self.pages[p]})
+        self.assertTrue(all(reader.delivery.allows(r['source_ref'], r['start'], r['end']) for r in step['record_ranges']))
+        self.assertFalse(reader.delivery.allows('r-1-0', 0, 5))
+        # The model may cite a declared page without reading it again.
+        line = self.pages[5][1]
+        ok = reader.dispatch('record_finding', dict(label='收费行', status='supported',
+            source_ref=line['source_ref'], quote=line['excerpt'][:8])).payload
+        self.assertTrue(ok['ok'], ok)
+        refused = reader.dispatch('record_finding', dict(label='入院', status='supported',
+            source_ref='r-1-0', quote=self.pages[1][0]['excerpt'][:6])).payload
+        self.assertEqual(refused['error_code'], 'finding_source_not_delivered')
+        # Coverage counts the delivered PDF objects; nothing is pending.
+        declared = next(m for m in reader.materials if reader._declared(m))
+        self.assertNotIn('pending_reads', declared['coverage'])
+        self.assertTrue(all(reader._object_delivered(o) for o in reader.preparation.enumerated_objects.values()))
+
+    def test_document_types_share_one_code_path(self):
+        for kind in ('医嘱单', '检验报告', '费用清单'):
+            with self.subTest(kind=kind):
+                self.setUp()
+                self.add_document('医嘱单', 2, 3)
+                self.add_document('检验报告', 6, 6)
+                self.add_document('费用清单', 8, 9)
+                expected = {'医嘱单': [2, 3], '检验报告': [6], '费用清单': [8, 9]}[kind]
+                reader = self.make([self.fee(kind)])
+                pages = sorted({r['source_ref'].split('-')[1] for r in self.delivery_step(reader)['record_ranges']}, key=int)
+                self.assertEqual([int(p) for p in pages], expected)
+
+    def test_over_budget_trims_tail_with_gap_and_pending_pages_stay_readable(self):
+        self.add_document('费用清单', 10, 21, lines=6, width=400)
+        reader = self.make([self.fee()], capacity=20000)
+        declared = next(m for m in reader.materials if reader._declared(m))
+        codes = {g['code'] for g in declared['gaps']}
+        self.assertTrue(codes & {'first_input_budget', 'block_budget'}, codes)
+        self.assertEqual(reader.input_mode, 'summary')
+        self.assertTrue(declared['items'], 'declared packet is trimmed, never withheld whole')
+        self.assertNotIn(declared, reader.withheld_materials)
+        step = self.delivery_step(reader)
+        sent_pages = {self.sources[r['source_ref']]['page_no'] for r in step['record_ranges']}
+        pending = [r['page_no'] for r in declared['coverage']['pending_reads']]
+        self.assertTrue(pending)
+        self.assertEqual(len(pending), len(set(pending)), 'one pending entry per page')
+        self.assertIn(21, pending)
+        self.assertTrue(set(range(10, 22)) - sent_pages <= set(pending))
+        payload = reader.dispatch('patient_record_read_original', dict(page_no=pending[-1])).payload
+        self.assertTrue(payload['items'])
+        # Within the half-line threshold that the catalogue mode uses.
+        mode = next(s for s in reader.steps if s['step'] == 'record_input_mode')
+        self.assertLessEqual(mode['estimated_tokens']['declared_trimmed'], mode['threshold_tokens'])
+
+    def test_block_full_stops_reading_and_lists_unread_pages(self):
+        self.add_document('费用清单', 30, 49, lines=4, width=300)
+        reader = self.make([self.fee(max_chars=8000)], capacity=200000)
+        read_pages = [a['page_no'] for n, a in self.calls if n == 'patient_record_read_original']
+        self.assertLess(len(read_pages), 20)
+        declared = next(m for m in reader.materials if reader._declared(m))
+        unread = [g for g in declared['gaps'] if g.get('pages_unread')]
+        self.assertEqual(unread[0]['pages_unread'], 20 - len(read_pages))
+        pending = [r['page_no'] for r in declared['coverage']['pending_reads']]
+        self.assertIn(49, pending)
+
+    def test_his_document_is_read_by_record_document_id(self):
+        self.add_his('费用清单', '院内费用明细合成文本一行')
+        reader = self.make([self.fee()])
+        reads = [a for n, a in self.calls if n == 'patient_record_read_original']
+        self.assertEqual(reads, [dict(record_document_id=self.documents[0]['record_document_id'])])
+        step = self.delivery_step(reader)
+        self.assertEqual([r['source_ref'] for r in step['record_ranges']], ['r-' + self.documents[0]['record_document_id']])
+
+
+if __name__ == '__main__':
+    unittest.main()
