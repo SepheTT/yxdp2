@@ -358,7 +358,10 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
     actionKey.current = undefined;
     setDraft(response.draft);
     if (JSON.stringify(response.draft.form) !== JSON.stringify(saved.form)) {
-      setForm(response.draft.form as AbilityAuthoringFormInput);
+      const next = response.draft.form as AbilityAuthoringFormInput;
+      // A name typed but not yet saved survives confirming requirements; identification may suggest a new one.
+      setForm(current => namingOpen && name !== "identify" && current.name !== saved.form.name
+        ? { ...next, name: current.name } : next);
     }
     const updatedMaterials = response.draft.workspace?.materials;
     if (updatedMaterials && name !== "confirm_document_input") {
@@ -808,7 +811,7 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
           {pendingRevision && ui.cancelRevisionAction && <Button variant="outline" disabled={busy || !canWrite}
             onClick={() => void action(async () => { await requestAction(draft, ui.cancelRevisionAction!, {}, pendingRevision); setStep("result"); })}>取消这次修改</Button>}
           {!materialVersion && !materialBaseRun && !pendingRevision && !ui.configOwnsMaterial && <Button variant="outline"
-            disabled={busy || !canWrite} onClick={() => void action(async () => { await saveRunFields(await save(ui.savedShape(shape), true)); })}>保存待试跑</Button>}
+            disabled={busy || !canWrite || namingOpen && !form.name.trim()} onClick={() => void action(async () => { await saveRunFields(await save(ui.savedShape(shape), true)); })}>保存待试跑</Button>}
           {(!ui.configOwnsMaterial || materialVersion || readyToTrial) && <Button
             disabled={busy || !canWrite || unplacedEdit || (!pendingRevision && !materials.primary) || Boolean(materialBaseRun && !materialVersion)
               || (!materialVersion && !readyToTrial) || namingOpen && !form.name.trim()}
@@ -939,7 +942,7 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
                   : feedback?.marks?.some(mark => mark.unit_id === null) ? "核对全部重跑范围" : "核对标记项重跑范围"}</Button> :
               nothingToRevise ? <div className="space-y-2">
                 {currentRun && shownRun === currentRun ? <>
-                  <p role="status" className="text-sm">要求不用改。可以用同一份{materialName}再跑一次，或直接交给管理员。</p>
+                  <p role="status" className="text-sm">要求不用改。可以用同一份{materialName}再跑一次{submitCurrentReview ? "，或直接交给管理员" : ""}。</p>
                   {!showReviewSummary && <div className="flex flex-wrap gap-2">
                     <Button variant="outline" disabled={repeatDisabled}
                       onClick={() => void action(() => followUp("repeat", true))}>同一份再跑一次</Button>

@@ -43,7 +43,7 @@ test('admin reads trial, adds note, approves exact version and sees refreshed st
   fireEvent.click(screen.getByRole('button',{name:'我已核对病历事实与出处，批准这一版'}));await settle();
   assert.equal(approvals.length,1);
   assert.deepEqual(approvals[0],['s','v','run','已核对原件',undefined]);
-  assert.ok(screen.queryByText('管理员已批准。再点“发布这一版”，大家才能用到。'));
+  assert.ok(screen.queryByText('管理员已批准，等待发布。'));
   assert.equal(ready,true);
 });
 test('member waits and refreshes approval without an approval action',async()=>{
@@ -51,7 +51,7 @@ test('member waits and refreshes approval without an approval action',async()=>{
   assert.ok(screen.queryByText('等待管理员核对批准。'));
   assert.equal(!!screen.queryByRole('button',{name:'我已核对病历事实与出处，批准这一版'}),false);
   approved=true;fireEvent.click(screen.getByRole('button',{name:'刷新核对状态'}));await settle();
-  assert.ok(screen.queryByText('管理员已批准。再点“发布这一版”，大家才能用到。'));
+  assert.ok(screen.queryByText('管理员已批准，等待发布。'));
 });
 test('stale proof shows backend explanation and cannot be approved',async()=>{
   valid=false;render(<EncounterTrialReview skillId="s" versionId="v"/>);await settle();
@@ -97,11 +97,15 @@ test('publishes only the approved version and exact report selected for workspac
   fireEvent.click(screen.getByRole('button',{name:'刷新核对状态'}));
   await settle();
   assert.equal(screen.queryByRole('button',{name:'发布这一版'}),null);
+  assert.ok(screen.getByText('管理员已批准，等待发布。'));
   publicationTarget='run';
   fireEvent.click(screen.getByRole('button',{name:'刷新核对状态'}));
   await settle();
+  assert.ok(screen.getByText('管理员已批准。再点“发布这一版”，大家才能用到。'));
   fireEvent.click(screen.getByRole('button',{name:'发布这一版'}));
   await settle();
   assert.deepEqual(publications,[['s','v',undefined,'run','receipt-digest']]);
   assert.ok(screen.getByText('这一版已发布。'));
+  assert.ok(screen.getByText('管理员已批准。'));
+  assert.equal(screen.queryByText(/再点“发布这一版”/),null);
 });

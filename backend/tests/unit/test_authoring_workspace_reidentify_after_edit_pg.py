@@ -75,5 +75,20 @@ class ReidentifyAfterDescriptionEditPG(AuthoringPathPG, unittest.TestCase):
         self.assertEqual(again['adapter_view']['check_text'], '数值超过上限的写明原因。')
 
 
+    def test_table_name_saved_between_requirement_confirmations_is_kept(self):
+        text = '逐行核对测量值。'
+        path = self.path(text, suggestion=dict(processing='table', name='逐行核对', task_intent={'kind': 'checking'},
+                                               sections={'purpose': text}))
+        path.identify()
+        requirements = dict(policy=dict(grouping='row', check_fields={'value': ['测量值']}),
+            checks=[dict(check_id='value', label='测量值', instruction=text, source_quote=text)],
+            labels=table.LABELS, original_grouping='row', confirmed=True)
+        path.act('save_requirements', requirements)
+        path.update(form={**path.draft['form'], 'name': '自己起的名字'})
+        self.assertEqual(path.draft['form']['name'], '自己起的名字')
+        path.act('save_requirements', requirements)
+        self.assertEqual(path.draft['form']['name'], '自己起的名字')
+        self.assertTrue(path.workspace['adapter_view']['requirements_confirmed'])
+
 if __name__ == '__main__':
     unittest.main()

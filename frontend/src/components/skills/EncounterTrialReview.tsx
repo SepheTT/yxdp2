@@ -84,6 +84,8 @@ export function EncounterTrialReview({ id, skillId, versionId, runId, revision, 
         </Link>}
     </div>;
   }
+  const publishHere = Boolean(workspacePublish && state?.workspace_review_current && exactApproval && state.approved
+    && state.review_digest && state.approval?.run_id === runId && !disabled);
   return <section id={id} tabIndex={id ? -1 : undefined} aria-label="试跑核对" className="scroll-mt-20 space-y-3 rounded-md border p-3">
     <h3 className="font-medium">试跑核对</h3>
     {result && <RunResultRenderer markdownOutput sourceOwner={generalRunKnowledgeSourceOwner(result.run_id)} detail={previewRunResultDetail(result)} />}
@@ -92,13 +94,13 @@ export function EncounterTrialReview({ id, skillId, versionId, runId, revision, 
     {!state ? !error && <p role="status">正在读取核对状态…</p> : <>
       {(!state.trial_valid || exactApproval) && <p role="status">{!state.trial_valid ? state.message_zh || '这次试跑未通过核对。'
         : state.workspace_review_current === false ? '这份试跑可作为历史核对记录查看。'
-          : state.approved ? '管理员已批准。再点“发布这一版”，大家才能用到。' : state.can_approve ? '请核对试跑报告中的病历事实与出处。批准后再点“发布这一版”，大家才能用到。' : '等待管理员核对批准。'}</p>}
+          : state.approved ? (isPublished || published ? '管理员已批准。' : publishHere ? '管理员已批准。再点“发布这一版”，大家才能用到。' : '管理员已批准，等待发布。') : state.can_approve ? '请核对试跑报告中的病历事实与出处。批准后再点“发布这一版”，大家才能用到。' : '等待管理员核对批准。'}</p>}
       {state.trial_valid && exactApproval && !state.approved && state.publish_reason !== 'encounter_trial_run_required' && state.publish_message_zh && <p>{state.publish_message_zh}</p>}
       {state.trial_valid && state.can_approve && !state.approved && exactApproval && <>
         <label className="block text-sm">核对说明（选填）<Textarea aria-label="核对说明" maxLength={2000} value={note} disabled={busy || disabled} onChange={e => setNote(e.target.value)} /></label>
         <Button disabled={busy || disabled || (showResult && !result)} onClick={() => void approve()}>我已核对病历事实与出处，批准这一版</Button>
       </>}
-      {workspacePublish && state.workspace_review_current && exactApproval && state.approved && state.review_digest && state.approval?.run_id === runId && !disabled && (
+      {publishHere && (
         isPublished || published ? <p role="status">这一版已发布。</p>
           : <Button disabled={busy} onClick={() => void publish()}>发布这一版</Button>)}
     </>}

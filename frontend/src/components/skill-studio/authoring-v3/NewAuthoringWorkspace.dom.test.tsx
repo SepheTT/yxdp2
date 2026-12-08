@@ -218,6 +218,8 @@ mock("@/lib/api", {
           "workspace_table_check_quote_replaced");
       }
       updateView({requirements_confirmed: true, settings: request.payload, table_selection: request.payload.table_selection});
+      // Like the server, confirming requirements returns a form rewritten from them.
+      saved = { ...saved, form: { ...saved.form, checks: item.source_quote } };
       return { draft: saved, result: null };
     }
     if (saved.workspace.adapter_key === "table-checking" && request.action === "preview_material") {
@@ -1320,6 +1322,7 @@ test("首次试跑前可以改技能名称，随试跑保存；试跑后只显�
   assert.equal(name.value, "病历报告");
   fireEvent.change(name, { target: { value: "  " } });
   assert.equal(button("开始试跑").disabled, true);
+  assert.equal(screen.getAllByRole("button", { name: "保存待试跑" }).at(-1)!.disabled, true);
   fireEvent.change(name, { target: { value: "自己起的名字" } });
   fireEvent.click(button("开始试跑"));
   await waitFor(() => screen.getByText("报告正文 run-v1"));
@@ -1784,6 +1787,20 @@ for (const complete of [true, false]) {
   });
 }
 
+test("不能交给管理员时，“要求不用改”的提示只说同一份再跑一次", async () => {
+  saved = base();
+  const run = { run_id: "run-v1", version_id: "v1" };
+  Object.assign(saved.workspace, { current: run, review_eligible: false,
+    attempts: [{ ...run, request_key: "first", status: "success", active: true }],
+    views: { "run-v1": { units: [], result_digest: "digest" } },
+    feedback: { "run-v1": { marks: [{ mark_id: "m1", text: "这次漏了", unit_id: null }], changes: [],
+      review_choices: { m1: { mark_id: "m1", route: "execution" } } } } });
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await waitFor(() => screen.getByText("报告正文 run-v1"));
+  assert.ok(screen.getByText("要求不用改。可以用同一份病历再跑一次。"));
+  assert.equal(screen.queryByRole("button", { name: "用当前结果交给管理员" }), null);
+});
+
 test("可以补写漏项，未找到对应要求时不能启动", async () => {
   saved = base();
   const current = { run_id: "run-v1", version_id: "v1" };
@@ -2045,6 +2062,27 @@ test("检查修订只改一句时只需确认这一处，全部要求收起备�
   await waitFor(() => assert.equal(requests.at(-1)?.action, "save_requirements"));
   assert.deepEqual(requests.at(-1).payload.confirmed, ["C1", "C3"]);
   assert.deepEqual(requests.at(-1).payload.retain_aspect_ids, ["aspect"]);
+});
+
+test("先改技能名称再确认检查要求，未保存的名称不会被重置", async () => {
+  const text = "逐行核对数量。";
+  saved = {...base(), form: {...base().form, processing: "table", authoring_entry: {original_text: text}},
+    workspace: {...base().workspace, adapter_key: "table-checking", materials: {}, adapter_view: {
+      file_ids: [], output_sample_count: 0, requirements_confirmed: false,
+      checks: [{check_id: "quantity", label: "数量", instruction: text, source_quote: text}]}}};
+  render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.change(screen.getByLabelText("技能名称"), {target: {value: "自己起的名字"}});
+  fireEvent.click(button("从资料库选择表格"));
+  fireEvent.click(button("选试跑文件"));
+  await waitFor(() => screen.getByText(/表头：编号、数量、单位/));
+  fireEvent.change(screen.getByLabelText(/原要求说一次查哪几行/), {target: {value: "row"}});
+  fireEvent.change(screen.getByLabelText("一次查哪几行"), {target: {value: "row"}});
+  fireEvent.click(within(screen.getByRole("group", { name: "数量要看的列" })).getByLabelText("数量"));
+  fireEvent.click(screen.getByLabelText("我已核对行组、检查项、依据和结果用语"));
+  fireEvent.click(button("确认检查要求"));
+  await waitFor(() => assert.equal(requests.filter(request => request.action === "save_requirements").length, 1));
+  await waitFor(() => assert.equal(saved.form.checks, text));
+  assert.equal((screen.getByLabelText("技能名称") as HTMLInputElement).value, "自己起的名字");
 });
 
 test("走查 P1-3：资料库表格和勾选的列直接用于试跑，缺列时指明是哪一项", async () => {
