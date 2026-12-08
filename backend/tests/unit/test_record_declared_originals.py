@@ -70,7 +70,7 @@ class DeclaredOriginalsTests(unittest.TestCase):
             payload.update(results=[])
         return ToolDispatchResult(payload)
 
-    def make(self, blocks, *, capacity=None):
+    def make(self, blocks, *, capacity=None, findings_enabled=True):
         tool_set = RuntimeToolSet(schemas=[dict(type='function', function=dict(name=n,
             parameters=dict(type='object', properties={}))) for n in NAMES],
             executors={n: (lambda args, n=n: self.dispatch(n, args)) for n in NAMES})
@@ -82,7 +82,7 @@ class DeclaredOriginalsTests(unittest.TestCase):
             from app.services.runtime_limits import apply_budget, derive_budget
             apply_budget(budget, derive_budget(dict(S=capacity, O=16384, capacity_source='fixture'), route='record', checks=[]))
         return RecordSkillInput(conn=None, run_id='run', context=self.context, version=version, tool_set=tool_set,
-            registry=self.registry, loop_budget=budget, prompt='system', user_input='check', findings_enabled=True)
+            registry=self.registry, loop_budget=budget, prompt='system', user_input='check', findings_enabled=findings_enabled)
 
     @staticmethod
     def fee(kind='费用清单', **kw):
@@ -311,6 +311,311 @@ class DeclaredOriginalsTests(unittest.TestCase):
         rows = self.catalogue_rows(reader)
         self.assertTrue(rows and all(r['read_ref'].startswith('page_') and r['read_args'] == dict(read_ref=r['read_ref']) for r in rows))
         self.assertIn('read_ref', self.read_schema(reader)['function']['parameters']['properties'])
+
+    # Declared runs: re-reading a page the first packet sent in full.
+    def page_reads(self):
+        return [a for n, a in self.calls if n == 'patient_record_read_original']
+
+    def test_reread_of_fully_sent_page_returns_notice_and_citation_still_verifies(self):
+        self.add_document('费用清单', 4, 5)
+        self.add_his('费用清单', '院内费用明细合成文本一行')
+        reader = self.make([self.fee()])
+        before = len(self.page_reads())
+        # Prefetch is not affected: nothing is suppressed before the first send.
+        self.assertIsNone(reader.first_full_pages)
+        self.delivery_step(reader)
+        his = self.documents[-1]['record_document_id']
+        self.assertEqual(reader.first_full_pages, {json.dumps(dict(page_no=4)): dict(page_no=4),
+            json.dumps(dict(page_no=5)): dict(page_no=5), json.dumps(dict(record_document_id=his), ensure_ascii=False): dict(record_document_id=his)})
+        first = reader.dispatch('patient_record_read_original', dict(page_no=5)).payload
+        again = reader.dispatch('patient_record_read_original', dict(page_no=5)).payload
+        self.assertEqual(first, again, 'the same notice every time, never an error')
+        self.assertIs(first['ok'], True)
+        self.assertEqual(first['reread_suppressed'], dict(page_no=5, reason='first_packet_complete'))
+        self.assertIn('prepared_materials', first['notice'])
+        self.assertIn('页 5', first['notice'])
+        self.assertNotIn('items', first)
+        self.assertEqual(set(first), {'ok', 'reread_suppressed', 'citation_eligible', 'notice'})
+        doc = reader.dispatch('patient_record_read_original', dict(record_document_id=his)).payload
+        self.assertEqual(doc['reread_suppressed'], dict(record_document_id=his, reason='first_packet_complete'))
+        full_text = reader.dispatch('patient_record_read_original', dict(page_no=4, representation='full_text')).payload
+        self.assertIn('reread_suppressed', full_text)
+        self.assertEqual(len(self.page_reads()), before, 'no read reached the record tool')
+        steps = [s for s in reader.steps if s['step'] == 'reread_suppressed']
+        self.assertEqual(steps, [dict(step='reread_suppressed', page_no=5, reason='first_packet_complete')] * 2
+            + [dict(step='reread_suppressed', record_document_id=his, reason='first_packet_complete'),
+               dict(step='reread_suppressed', page_no=4, reason='first_packet_complete')])
+        # Delivery is unchanged: a first-packet row still verifies after the notice.
+        line = self.pages[5][2]
+        reader.input_sent([reader.message(), dict(role='tool', content=json.dumps(first, ensure_ascii=False))])
+        ok = reader.dispatch('record_finding', dict(label='收费行', status='supported',
+            source_ref=line['source_ref'], quote=line['excerpt'][:8])).payload
+        self.assertTrue(ok['ok'], ok)
+        # Any other locator shape reads as before.
+        for args in (dict(page_no=5, unit_id='u5-0'), dict(unit_id='u5-1'), dict(page_no=5, representation='table_text')):
+            payload = reader.dispatch('patient_record_read_original', args).payload
+            self.assertNotIn('reread_suppressed', payload, args)
+            self.assertTrue(payload['items'], args)
+
+    def paged_pages(self, *, package=2, fail_continuation=False):
+        real = self.dispatch
+        def paged(name, args):
+            if name != 'patient_record_read_original':
+                return real(name, args)
+            self.calls.append((name, copy.deepcopy(args)))
+            if args.get('continuation') and fail_continuation and self.fail:
+                return ToolDispatchResult(dict(ok=False, error_code='CONTINUATION_EXPIRED'))
+            page, index = (self.cursor[args['continuation']] if args.get('continuation') else (args['page_no'], 0))
+            rows = self.pages[page][index:index + package]
+            more = index + package < len(self.pages[page])
+            token = rows[-1]['source_ref'] if more else None
+            if token:
+                self.cursor[token] = (page, index + package)
+            return ToolDispatchResult(dict(ok=True, tool='patient_record_read_original',
+                **{k: self.context[k] for k in ('general_run_id', 'encounter_id', 'version_id', 'parse_run_id')},
+                items=[dict(text=s['excerpt'], source=copy.deepcopy(s)) for s in rows], has_more=more, continuation=token))
+        self.cursor, self.fail, self.dispatch = {}, False, paged
+
+    def send_read(self, reader, args):
+        # The loop: dispatch, register the return, then the next request sends it.
+        payload = reader.dispatch('patient_record_read_original', dict(args)).payload
+        reader.returned('patient_record_read_original', payload, args)
+        reader.input_sent([reader.message(), dict(role='tool', content=json.dumps(payload, ensure_ascii=False))])
+        return payload
+
+    def test_partially_sent_page_reread_returns_only_unsent_rows_then_notice(self):
+        # Rows 0-3 of each page went out in the first packet (2 packets x 2
+        # rows); rows 4-6 are the tail, two further packets.
+        self.add_document('费用清单', 4, 5, lines=7)
+        self.paged_pages()
+        reader = self.make([self.fee()])
+        self.delivery_step(reader)
+        self.assertEqual(reader.first_full_pages, {})
+        self.assertEqual(reader.first_partial_pages[json.dumps(dict(page_no=4))],
+                         dict(location=dict(page_no=4), continuation='r-4-3', rows=4))
+        self.assertFalse(reader.delivery.allows('r-4-4', 0, 5))
+        first = self.send_read(reader, dict(page_no=4))
+        self.assertEqual([i['source']['source_ref'] for i in first['items']], ['r-4-4', 'r-4-5'])
+        self.assertEqual(first['reread_redirected'], dict(page_no=4, reason='first_packet_partial',
+                                                          first_packet_rows=4, skipped_packets=0))
+        self.assertIn('前 4 行', first['first_packet_notice'])
+        self.assertEqual(self.calls[-1], ('patient_record_read_original', dict(continuation='r-4-3')))
+        # Ordinary receipt and delivery: the sent tail rows become citable.
+        line = self.pages[4][5]
+        self.assertTrue(reader.delivery.allows(line['source_ref'], 0, len(line['excerpt'])))
+        ok = reader.dispatch('record_finding', dict(label='收费行', status='supported',
+            source_ref=line['source_ref'], quote=line['excerpt'][:8])).payload
+        self.assertTrue(ok['ok'], ok)
+        unsent = self.pages[4][6]
+        refused = reader.dispatch('record_finding', dict(label='尾行', status='supported',
+            source_ref=unsent['source_ref'], quote=unsent['excerpt'][:8])).payload
+        self.assertEqual(refused['error_code'], 'finding_source_not_delivered')
+        # Next whole-page read skips the delivered packet and returns the rest.
+        second = self.send_read(reader, dict(page_no=4))
+        self.assertEqual([i['source']['source_ref'] for i in second['items']], ['r-4-6'])
+        self.assertEqual(second['reread_redirected']['skipped_packets'], 1)
+        # Every row delivered: a short notice, the same each time, no error.
+        third = reader.dispatch('patient_record_read_original', dict(page_no=4)).payload
+        again = reader.dispatch('patient_record_read_original', dict(page_no=4)).payload
+        self.assertEqual(third, again)
+        self.assertEqual(third['reread_suppressed'], dict(page_no=4, reason='all_rows_delivered'))
+        self.assertNotIn('items', third)
+        steps = [(s['step'], s.get('page_no'), s['reason']) for s in reader.steps if s['step'] in ('reread_redirected', 'reread_suppressed')]
+        self.assertEqual(steps, [('reread_redirected', 4, 'first_packet_partial')] * 2
+                         + [('reread_suppressed', 4, 'all_rows_delivered')] * 2)
+        # Page 5 is untouched by page 4's reads; other locators read as before.
+        self.assertEqual([i['source']['source_ref'] for i in reader.dispatch(
+            'patient_record_read_original', dict(page_no=5)).payload['items']], ['r-5-4', 'r-5-5'])
+        top = reader.dispatch('patient_record_read_original', dict(page_no=4, unit_id='u4-0')).payload
+        self.assertNotIn('reread_redirected', top)
+
+    def test_tail_continuation_model_read_counts_as_delivered(self):
+        # The model resumed by continuation itself: the page is complete.
+        self.add_document('费用清单', 4, 4, lines=5)
+        self.paged_pages()
+        reader = self.make([self.fee()])
+        self.delivery_step(reader)
+        self.send_read(reader, dict(continuation='r-4-3'))
+        payload = reader.dispatch('patient_record_read_original', dict(page_no=4)).payload
+        self.assertEqual(payload['reread_suppressed'], dict(page_no=4, reason='all_rows_delivered'))
+
+    def test_unresolvable_tail_reads_page_as_before(self):
+        self.add_document('费用清单', 4, 4, lines=5)
+        self.paged_pages(fail_continuation=True)
+        reader = self.make([self.fee()])
+        self.delivery_step(reader)
+        self.fail = True
+        payload = reader.dispatch('patient_record_read_original', dict(page_no=4)).payload
+        self.assertNotIn('reread_redirected', payload)
+        self.assertEqual([i['source']['source_ref'] for i in payload['items']], ['r-4-0', 'r-4-1'])
+
+    def loop_read(self, reader, messages, args, n):
+        # The runtime loop shape: assistant call, tool message, then the next request.
+        payload = reader.dispatch('patient_record_read_original', dict(args)).payload
+        reader.returned('patient_record_read_original', payload, args)
+        cid = f'call-{n}'
+        messages.append(dict(role='assistant', content='', tool_calls=[dict(id=cid, type='function',
+            function=dict(name='patient_record_read_original', arguments=json.dumps(args)))]))
+        messages.append(dict(role='tool', tool_call_id=cid, content=json.dumps(payload, ensure_ascii=False)))
+        reader.input_sent(messages)
+        return payload
+
+    def test_reclaimed_tail_result_rereads_page_from_top(self):
+        # Review probe A: tail rows delivered by a tool result that the findings
+        # context window then evicts are no longer visible; the whole page reads again.
+        self.add_document('费用清单', 4, 4, lines=7, width=400)
+        self.paged_pages()
+        reader = self.make([self.fee()])
+        messages = [dict(role='system', content='system'), dict(role='user', content='check'), reader.message()]
+        reader.input_sent(messages)
+        first = self.loop_read(reader, messages, dict(page_no=4), 1)
+        self.assertEqual([i['source']['source_ref'] for i in first['items']], ['r-4-4', 'r-4-5'])
+        from app.services.material_blocks.run_budget import estimate_tokens
+        size = estimate_tokens(reader.loop_budget.payload(messages, reader.tool_set.schemas, {}))
+        reader.loop_budget.max_input = size - 200
+        reader.compact_history(messages, reader.tool_set.schemas, {}, force=True)
+        reader.loop_budget.max_input = 48000
+        self.assertNotIn(self.pages[4][4]['excerpt'][:12], json.dumps(messages, ensure_ascii=False))
+        self.assertTrue(reader.original_results_reclaimed)
+        again = reader.dispatch('patient_record_read_original', dict(page_no=4)).payload
+        self.assertNotIn('reread_redirected', again)
+        self.assertNotIn('reread_suppressed', again)
+        self.assertEqual([i['source']['source_ref'] for i in again['items']], ['r-4-0', 'r-4-1'])
+
+    def test_reclaimed_receipt_in_history_compaction_rereads_page_from_top(self):
+        # Runs without findings: a tail result turned into a receipt has the same effect.
+        self.add_document('费用清单', 4, 4, lines=7, width=400)
+        self.paged_pages()
+        reader = self.make([self.fee()], findings_enabled=False)
+        messages = [dict(role='system', content='system'), dict(role='user', content='check'), reader.message()]
+        reader.input_sent(messages)
+        self.loop_read(reader, messages, dict(page_no=4), 1)
+        tail = messages[-1]['content']
+        reader.compact_history(messages, reader.tool_set.schemas, {}, force=True)
+        self.assertNotEqual(messages[-1]['content'], tail)
+        self.assertIn('previously_delivered_original', messages[-1]['content'])
+        self.assertTrue(reader.original_results_reclaimed)
+        again = reader.dispatch('patient_record_read_original', dict(page_no=4)).payload
+        self.assertEqual([i['source']['source_ref'] for i in again['items']], ['r-4-0', 'r-4-1'])
+
+    def test_his_partial_document_advances_and_closes(self):
+        # Review probe B: real snapshot rows carry no page_no and no locator.
+        doc_id = 'his-0'
+        self.documents.append(dict(document_id=doc_id, record_document_id=doc_id, type='费用清单', source_kind='mda_medcase'))
+        units = []
+        for n in range(6):
+            text = f'院内费用明细第{n}行' + '项' * 30
+            src = dict(self.source, source_ref=f'h-{n}', page_no=None, unit_id=f'{doc_id}-u{n}', excerpt=text,
+                       start=0, end=len(text), unit_length=len(text))
+            src.pop('locator', None)
+            self.sources[src['source_ref']] = src
+            units.append(src)
+        self.context = dict(self.context)
+        directory = dict(self.context.get('directory') or {})
+        directory['items'] = [*directory.get('items', []), dict(document_id=doc_id, unit_ids=[u['unit_id'] for u in units])]
+        self.context['directory'] = directory
+        real, cursor = self.dispatch, {}
+        def paged(name, args):
+            if name != 'patient_record_read_original':
+                return real(name, args)
+            self.calls.append((name, copy.deepcopy(args)))
+            index = cursor[args['continuation']] if args.get('continuation') else 0
+            rows = units[index:index + 1]
+            more = index + 1 < len(units)
+            token = rows[-1]['source_ref'] if more else None
+            if token:
+                cursor[token] = index + 1
+            compact = lambda s: {k: s[k] for k in ('source_ref', 'unit_id', 'start', 'end')}
+            return ToolDispatchResult(dict(ok=True, tool='patient_record_read_original', source_kind='mda_medcase',
+                quality='snapshot_original', citation_eligible=True, record_document_id=doc_id,
+                **{k: self.context[k] for k in ('general_run_id', 'encounter_id', 'version_id', 'parse_run_id')},
+                items=[dict(text=s['excerpt'], source=compact(s)) for s in rows], has_more=more, continuation=token))
+        self.dispatch = paged
+        reader = self.make([self.fee()])
+        messages = [dict(role='system', content='system'), dict(role='user', content='check'), reader.message()]
+        reader.input_sent(messages)
+        self.assertIn(json.dumps(dict(record_document_id=doc_id)), reader.first_partial_pages)
+        sent = reader.first_partial_pages[json.dumps(dict(record_document_id=doc_id))]['rows']
+        seen = []
+        for n in range(6 - sent):
+            payload = self.loop_read(reader, messages, dict(record_document_id=doc_id), n)
+            seen.append(([i['source']['source_ref'] for i in payload['items']], payload['reread_redirected']['skipped_packets']))
+        self.assertEqual(seen, [([f'h-{k}'], k - sent) for k in range(sent, 6)])
+        done = self.loop_read(reader, messages, dict(record_document_id=doc_id), 9)
+        self.assertEqual(done['reread_suppressed'], dict(record_document_id=doc_id, reason='all_rows_delivered'))
+
+    def test_notice_registers_no_delivery_step(self):
+        self.add_document('费用清单', 4, 4)
+        reader = self.make([self.fee()])
+        messages = [dict(role='system', content='system'), dict(role='user', content='check'), reader.message()]
+        reader.input_sent(messages)
+        ranges, steps = copy.deepcopy(reader.delivery.ranges), len(reader.steps)
+        payload = self.loop_read(reader, messages, dict(page_no=4), 1)
+        self.assertIn('reread_suppressed', payload)
+        self.assertEqual(reader.delivery.ranges, ranges)
+        self.assertEqual([s['step'] for s in reader.steps[steps:]], ['reread_suppressed', 'material_tool_return'])
+
+    def test_compacted_first_packet_partial_page_reads_as_before(self):
+        self.add_document('费用清单', 4, 6, lines=5, width=400)
+        self.paged_pages()
+        reader = self.make([self.fee()], findings_enabled=False)
+        messages = [dict(role='system', content='system'), dict(role='user', content='check'), reader.message()]
+        reader.input_sent(messages)
+        self.assertTrue(reader.first_partial_pages)
+        reader.compact_history(messages, reader.tool_set.schemas, {}, force=True)
+        self.assertTrue(reader.first_packet_compacted)
+        payload = reader.dispatch('patient_record_read_original', dict(page_no=4)).payload
+        self.assertNotIn('reread_redirected', payload)
+        self.assertEqual([i['source']['source_ref'] for i in payload['items']], ['r-4-0', 'r-4-1'])
+
+    def test_trimmed_page_reads_as_before(self):
+        self.add_document('费用清单', 10, 21, lines=6, width=400)
+        reader = self.make([self.fee()], capacity=20000)
+        step = self.delivery_step(reader)
+        declared = next(m for m in reader.materials if reader._declared(m))
+        pending = [r['page_no'] for r in declared['coverage']['pending_reads']]
+        sent_pages = {self.sources[r['source_ref']]['page_no'] for r in step['record_ranges']}
+        self.assertTrue(set(json.dumps(dict(page_no=p)) for p in sent_pages - set(pending)) >= set(reader.first_full_pages))
+        for page in pending:
+            payload = reader.dispatch('patient_record_read_original', dict(page_no=page)).payload
+            self.assertNotIn('reread_suppressed', payload)
+            self.assertTrue(payload['items'])
+
+    def test_undeclared_run_rereads_return_original(self):
+        self.add_document('入院记录', 1, 2)
+        reader = self.make([declaration('record.original_pages', dict(document_types=['入院记录']), key='admission')])
+        self.delivery_step(reader)
+        self.assertIsNone(reader.first_full_pages)
+        payload = reader.dispatch('patient_record_read_original', dict(page_no=1)).payload
+        self.assertTrue(payload['items'])
+        self.assertFalse([s for s in reader.steps if s['step'] == 'reread_suppressed'])
+
+    def test_compacted_first_packet_rereads_return_original(self):
+        # History compaction (runs without findings) turns first-packet rows
+        # into receipts; from then on a whole-page read returns the text again.
+        self.add_document('费用清单', 4, 6, lines=4, width=400)
+        reader = self.make([self.fee()], findings_enabled=False)
+        messages = [dict(role='system', content='system'), dict(role='user', content='check'), reader.message()]
+        reader.input_sent(messages)
+        self.assertIn('reread_suppressed', reader.dispatch('patient_record_read_original', dict(page_no=4)).payload)
+        reader.compact_history(messages, reader.tool_set.schemas, {}, force=True)
+        self.assertTrue(reader.first_packet_compacted)
+        self.assertIn('previously_delivered_original', messages[-1]['content'])
+        payload = reader.dispatch('patient_record_read_original', dict(page_no=4)).payload
+        self.assertNotIn('reread_suppressed', payload)
+        self.assertEqual([i['source']['source_ref'] for i in payload['items']], [s['source_ref'] for s in self.pages[4]])
+
+    def test_findings_runs_never_compact_the_first_packet(self):
+        # The findings context window reclaims tool results only.
+        self.add_document('费用清单', 4, 6, lines=4, width=400)
+        reader = self.make([self.fee()])
+        messages = [dict(role='system', content='system'), dict(role='user', content='check'), reader.message()]
+        reader.input_sent(messages)
+        first = messages[-1]['content']
+        reader.compact_history(messages, reader.tool_set.schemas, {}, force=True)
+        self.assertEqual(messages[2]['content'], first)
+        self.assertFalse(reader.first_packet_compacted)
+        self.assertIn('reread_suppressed', reader.dispatch('patient_record_read_original', dict(page_no=4)).payload)
 
 
 if __name__ == '__main__':

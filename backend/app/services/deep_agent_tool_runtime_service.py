@@ -6310,7 +6310,10 @@ def run_tool_runtime_agent(
                     elif not repeated_in_round:
                         incomplete_tool_calls.pop(call_signature, None)
                         if record_input is not None and not (record_findings_active and tool_name == 'record_finding'):
-                            if call_signature in completed_tool_calls and not empty_payload:
+                            # A whole-page re-read redirected to the page's unsent rows
+                            # returns new rows: "unchanged" would be false. Counting is unchanged.
+                            if (call_signature in completed_tool_calls and not empty_payload
+                                    and not tool_payload.get('reread_redirected')):
                                 from app.services.patient_record_output_budget import REPEATED_RESULT_NOTICE
                                 tool_payload = dict(tool_payload, notice=(
                                     str(tool_payload.get('notice') or '') + REPEATED_RESULT_NOTICE).strip())
