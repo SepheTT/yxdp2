@@ -20,8 +20,8 @@ export function tablePreparationError(error: unknown): string {
   if (code && messages[code]) return messages[code];
   if (error instanceof ApiRequestError) {
     if (error.status === 403) return '没有权限读取这个文件或运行这个能力，请改选可访问的文件和版本。';
-    if (error.status === 404) return '文件或能力版本已不存在，请重新选择。';
-    if (error.status === 409) return '文件或能力版本状态已变化，请重新读取并预览。';
+    if (error.status === 404) return '文件或技能版本已不存在，请重新选择。';
+    if (error.status === 409) return '文件或技能版本有变化，请重新读取并预览。';
   }
   return '暂时无法读取表格，请稍后重试。';
 }

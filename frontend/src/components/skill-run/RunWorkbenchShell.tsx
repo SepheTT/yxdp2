@@ -22,7 +22,7 @@ export function RunWorkbenchShell({title, status, versionLabel, workspace, recor
   defaultTab = 'workspace', actions, objectLabel, startedLabel = '开始时间', startedAt, operatorLabel, active,
   statusSummary, durationLabel, overview, breadcrumbs, statusNote, keepWorkspaceMounted = false, objectLabelTitle = "检查对象"}: RunWorkbenchShellProps) {
   const [tab, setTab] = useState<WorkbenchTab>(defaultTab);
-  const metadata = [[startedLabel, startedAt], [active ? '已用时' : '用时', tab === 'records' ? null : durationLabel], ['能力版本', versionLabel], ['运行人', operatorLabel]];
+  const metadata = [[startedLabel, startedAt], [active ? '已用时' : '用时', tab === 'records' ? null : durationLabel], ['版本', versionLabel], ['运行人', operatorLabel]];
   return <section className="space-y-4" data-testid="run-workbench-shell">
     <div className="space-y-4 rounded-[10px] border border-faint bg-surface px-6 py-5" data-testid="run-result-header">
       <div className="flex flex-wrap items-start justify-between gap-3">

@@ -227,6 +227,10 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
         if description_changed or not (ws.get('chain_answers') or (ws.get('identification') or {}).get('answer_separately')):
             ws.pop('identification', None)
         ws.pop('adapter_draft', None)
+    # Some adapters keep the form they confirmed requirements against; a name saved
+    # afterwards must reach it, or the next confirmation writes the old name back.
+    if form is not None and isinstance(cached := (ws.get('adapter_draft') or {}).get('form'), dict):
+        cached['name'] = editable.name
     if marks is not None or choices is not None or reference_delta is not None or review_choice is not None:
         self_choices = any(item.get('choice') == 'self' for item in (choices or []))
         if self_choices:

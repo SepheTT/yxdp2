@@ -40,28 +40,28 @@ test('admin reads trial, adds note, approves exact version and sees refreshed st
   render(<EncounterTrialReview skillId="s" versionId="v" showResult onChange={value=>{ready=!!value?.approved;}}/>);await settle();
   assert.ok(screen.queryByText('合成试跑报告和出处'));
   fireEvent.change(screen.getByLabelText('核对说明'),{target:{value:'已核对原件'}});
-  fireEvent.click(screen.getByRole('button',{name:'我已核对病历事实与出处，批准用于发布'}));await settle();
+  fireEvent.click(screen.getByRole('button',{name:'我已核对病历事实与出处，批准这一版'}));await settle();
   assert.equal(approvals.length,1);
   assert.deepEqual(approvals[0],['s','v','run','已核对原件',undefined]);
-  assert.ok(screen.queryByText('管理员已核对批准，可以发布。'));
+  assert.ok(screen.queryByText('管理员已批准，等待发布。'));
   assert.equal(ready,true);
 });
 test('member waits and refreshes approval without an approval action',async()=>{
   admin=false;render(<EncounterTrialReview skillId="s" versionId="v"/>);await settle();
   assert.ok(screen.queryByText('等待管理员核对批准。'));
-  assert.equal(!!screen.queryByRole('button',{name:'我已核对病历事实与出处，批准用于发布'}),false);
+  assert.equal(!!screen.queryByRole('button',{name:'我已核对病历事实与出处，批准这一版'}),false);
   approved=true;fireEvent.click(screen.getByRole('button',{name:'刷新核对状态'}));await settle();
-  assert.ok(screen.queryByText('管理员已核对批准，可以发布。'));
+  assert.ok(screen.queryByText('管理员已批准，等待发布。'));
 });
 test('stale proof shows backend explanation and cannot be approved',async()=>{
   valid=false;render(<EncounterTrialReview skillId="s" versionId="v"/>);await settle();
   assert.ok(screen.queryByText(/试跑后内容已修改/));
   assert.equal(screen.getByRole('region',{name:'试跑核对'}).textContent?.includes('encounter_'),false);
-  assert.equal(!!screen.queryByRole('button',{name:'我已核对病历事实与出处，批准用于发布'}),false);
+  assert.equal(!!screen.queryByRole('button',{name:'我已核对病历事实与出处，批准这一版'}),false);
 });
 test('detail review cannot approve when result cannot be read',async()=>{
   previewFails=true;render(<EncounterTrialReview skillId="s" versionId="v" showResult/>);await settle();
-  assert.equal((screen.getByRole('button',{name:'我已核对病历事实与出处，批准用于发布'}) as HTMLButtonElement).disabled,true);
+  assert.equal((screen.getByRole('button',{name:'我已核对病历事实与出处，批准这一版'}) as HTMLButtonElement).disabled,true);
   assert.ok(screen.queryByRole('alert'));
 });
 test('management queue links to the exact version and offers retry on failure',async()=>{
@@ -97,11 +97,15 @@ test('publishes only the approved version and exact report selected for workspac
   fireEvent.click(screen.getByRole('button',{name:'刷新核对状态'}));
   await settle();
   assert.equal(screen.queryByRole('button',{name:'发布这一版'}),null);
+  assert.ok(screen.getByText('管理员已批准，等待发布。'));
   publicationTarget='run';
   fireEvent.click(screen.getByRole('button',{name:'刷新核对状态'}));
   await settle();
+  assert.ok(screen.getByText('管理员已批准。再点“发布这一版”，大家才能用到。'));
   fireEvent.click(screen.getByRole('button',{name:'发布这一版'}));
   await settle();
   assert.deepEqual(publications,[['s','v',undefined,'run','receipt-digest']]);
   assert.ok(screen.getByText('这一版已发布。'));
+  assert.ok(screen.getByText('管理员已批准。'));
+  assert.equal(screen.queryByText(/再点“发布这一版”/),null);
 });

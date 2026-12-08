@@ -100,7 +100,7 @@ test('trial picker uses the shared search and versions, and only confirms a read
   fireEvent.click(screen.getByRole('button',{name:'选择病历'}));
   assert.equal((screen.getByRole('searchbox',{name:'搜索病历'}) as HTMLInputElement).placeholder,'病案号或就诊号');
   assert.ok(screen.getByRole('columnheader',{name:'就诊概要'}));
-  fireEvent.click(await screen.findByRole('button',{name:'为病案号 SYN-1选择其他上传'}));
+  fireEvent.click(await screen.findByRole('button',{name:'为病案号 SYN-1换用这份病历的其他版本'}));
   assert.equal((await screen.findByRole('button',{name:'选用这份上传'}) as HTMLButtonElement).disabled,true);
   assert.equal(changes.length,0);
   cleanup();

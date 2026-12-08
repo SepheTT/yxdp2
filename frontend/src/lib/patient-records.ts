@@ -200,7 +200,7 @@ export function versionStatusLabel(version: PatientRecordVersion): string {
     if (patientRecordHasEmptySource(version)) return EMPTY_HIS_MESSAGE;
     if (!version.encounter_id) return "待确认身份";
     const status = version.processing?.recognition?.status ?? version.processing_status;
-    if (version.is_readable) return "可查阅 · 可问答与检查";
+    if (version.is_readable) return "已整理好，可以用";
     return status === "success" ? "转录已完成，目录整理中" : status === "failed" ? "转录失败" : "等待转录";
   }
   const recognition = version.processing?.recognition?.status ?? version.processing_status;
