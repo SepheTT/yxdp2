@@ -75,6 +75,32 @@ class RecordRepeatWarningTests(unittest.TestCase):
         self.assertNotIn('[宿主重复检索提醒]', str(requests[1][0]))  # first repeat: no warning yet
 
 
+    def test_redirected_reread_returning_new_rows_gets_no_unchanged_notice(self):
+        # A whole-page re-read the host redirected to unsent rows is not an
+        # unchanged result; counting stays on the model's arguments.
+        from app.services.patient_record_output_budget import REPEATED_RESULT_NOTICE
+        from app.services.material_blocks.skill_input import RecordSkillInput
+        real = RecordSkillInput.dispatch
+        for redirected in (False, True):
+            with self.subTest(redirected=redirected):
+                self.setUp()
+                def dispatch(reader, name, args, redirected=redirected):
+                    result = real(reader, name, args)
+                    if redirected and name == 'patient_record_read_original' and getattr(reader, 'sent_hashes', None):
+                        result.payload['reread_redirected'] = dict(page_no=1, reason='first_packet_partial',
+                                                                   first_packet_rows=1, skipped_packets=0)
+                    return result
+                with patch.object(RecordSkillInput, 'dispatch', dispatch):
+                    result, requests, _, _ = self.exercise(ledger=False, tool_rounds=[
+                        [('patient_record_read_original', dict(page_no=1))]] * 3)
+                # Each read as first sent: the newest tool message of the next request.
+                reads = [json.loads([m for m in messages if m.get('role') == 'tool'][-1]['content'])
+                         for messages, _ in requests[1:4]]
+                notices = [REPEATED_RESULT_NOTICE.strip() in str(r.get('notice') or '') for r in reads]
+                self.assertEqual(notices, [False, not redirected, not redirected])
+                steps = result['trace']['steps']
+                self.assertEqual([s['repeat_count'] for s in steps if s.get('tool') == 'tool_call_repeat_warning'], [2, 3])
+
 class TablePathUnchangedTests(unittest.TestCase):
     exercise = table_loop.RepeatRuntimeTests.exercise
 

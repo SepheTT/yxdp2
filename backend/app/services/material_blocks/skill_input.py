@@ -627,6 +627,9 @@ class RecordSkillInput:
         # fixed when input_sent observes it; void once that packet is compacted.
         self.first_full_pages = None
         self.first_partial_pages = None
+        # Once any original tool result leaves the model's view (evicted or
+        # turned into a receipt), host delivery no longer means visible.
+        self.original_results_reclaimed = False
         self.first_packet_compacted = False
         self.window_warned = set()
         self.pending = {}
@@ -919,6 +922,8 @@ class RecordSkillInput:
                         if isinstance(packet, dict) and 'prepared_materials' in packet:
                             # Its rows are now receipts: whole-page re-reads return text again.
                             self.first_packet_compacted = True
+                        if original.get('role') == 'tool' and _source_refs(original.get('content')):
+                            self.original_results_reclaimed = True
                         original['content'] = candidate['content']
                 # Receipts are smaller views of an existing delivery, not new
                 # deliveries. input_sent must never activate them again.
@@ -1073,6 +1078,8 @@ class RecordSkillInput:
                 basis = _basis_ref_stubs(message.get('content')) if name in KB_TOOLS else []
                 stub = encoded(dict(tool=name, notice=RECORD_CONTEXT_WINDOW_NOTICE,
                     **({'basis_refs': basis} if basis else {})))
+                if message.get('content') != stub and name in ORIGINAL_TOOLS and _source_refs(message.get('content')):
+                    self.original_results_reclaimed = True
                 if message.get('content') != stub:
                     message['content'] = stub
                     evicted += 1
@@ -1225,6 +1232,9 @@ class RecordSkillInput:
             return None
         location, reason, notice = (pages or {}).get(encoded(locator)), 'first_packet_complete', REREAD_SUPPRESSED_NOTICE
         if location is None and encoded(locator) in partial:
+            if getattr(self, 'original_results_reclaimed', False):
+                # Tail rows may have been delivered only by a result now out of view.
+                return None
             entry = partial[encoded(locator)]
             tail = self._unsent_tail(entry)
             if tail is False:
@@ -1275,7 +1285,7 @@ class RecordSkillInput:
             return True
         for item in items:
             source = full_source(payload, item['source'])
-            loc = {k: source[k] for k in ('page_no', 'unit_id', 'start', 'end', 'version_id', 'parse_run_id', 'locator')
+            loc = {k: source[k] for k in ('page_no', 'unit_id', 'start', 'end', 'version_id', 'parse_run_id', 'locator', 'source_kind')
                    if source.get(k) is not None}
             if not self._location_delivered(loc):
                 return False
@@ -1747,6 +1757,9 @@ class RecordSkillInput:
                 if ranges:
                     self.steps.append(dict(step='material_supplement_delivery', tool=READ_TOOL,
                         payload_hash=digest, supplement_ranges=ranges))
+            elif (message.get('role') == 'tool' and digest in self.pending and isinstance(payload, dict)
+                    and 'reread_suppressed' in payload):
+                pass  # A notice is not an original delivery: nothing to register.
             elif message.get('role') == 'tool' and digest in self.pending:
                 name = self.pending[digest]
                 search_receipt = self.delivery.search_mentions.sent(payload)
