@@ -177,6 +177,11 @@ ORIGINAL_REREAD_INSTRUCTION ='需要原文措辞时按回执的 source_ref 补�
 # Declared runs: a whole-page re-read of a page the first packet sent in full.
 REREAD_SUPPRESSED_NOTICE = ('该页已在首轮材料 prepared_materials 中完整给出（{where}），请直接引用首轮材料中各行的 source_ref；'
     '本提示不是原文，不能引用。')
+REREAD_DELIVERED_NOTICE = ('该页各行已全部给出（首轮材料 prepared_materials 及此前读取，{where}），请直接引用已给出各行的 source_ref；'
+    '本提示不是原文，不能引用。')
+REREAD_TAIL_NOTICE = '本页前 {rows} 行已在首轮材料 prepared_materials 中给出，可直接引用；以下为其余行。'
+# Bound on already-delivered continuation packets skipped in one re-read.
+REREAD_TAIL_MAX_PACKETS = 20
 FINDING_INSTRUCTION = ('每核实一个条件或线索就调用 record_finding 记录；全部条件都有记录后调用 finish_findings 结束核查，'
     '随后按报告格式提交报告，不为追加佐证反复读取；读过的原文可能被压缩成回执，以发现清单为准。')
 FAST_CALL_TARGET = '已交付默认材料和绑定资料足够时直接提交报告；否则同一轮集中请求必要补读/计算/检索后提交，正常目标不超过三次模型调用。'
@@ -621,6 +626,7 @@ class RecordSkillInput:
         # Declared runs: page locators the first sent packet delivered in full,
         # fixed when input_sent observes it; void once that packet is compacted.
         self.first_full_pages = None
+        self.first_partial_pages = None
         self.first_packet_compacted = False
         self.window_warned = set()
         self.pending = {}
@@ -1208,7 +1214,8 @@ class RecordSkillInput:
         instead of the page again. Delivery and citation checks are unchanged:
         the page's rows were activated when the first packet was sent."""
         pages = getattr(self, 'first_full_pages', None)
-        if not pages or getattr(self, 'first_packet_compacted', False):
+        partial = getattr(self, 'first_partial_pages', None) or {}
+        if not (pages or partial) or getattr(self, 'first_packet_compacted', False):
             return None
         locator = {k: v for k, v in args.items() if not (k == 'representation' and v == 'full_text')}
         if set(locator) not in ({'page_no'}, {'record_document_id'}):
@@ -1216,27 +1223,80 @@ class RecordSkillInput:
         value = next(iter(locator.values()))
         if not ((type(value) is int and value > 0) or (isinstance(value, str) and value)):
             return None
-        location = pages.get(encoded(locator))
+        location, reason, notice = (pages or {}).get(encoded(locator)), 'first_packet_complete', REREAD_SUPPRESSED_NOTICE
+        if location is None and encoded(locator) in partial:
+            entry = partial[encoded(locator)]
+            tail = self._unsent_tail(entry)
+            if tail is False:
+                return None
+            if tail is not None:
+                return tail
+            location, reason, notice = entry['location'], 'all_rows_delivered', REREAD_DELIVERED_NOTICE
         if location is None:
             return None
         where = (f"页 {location['page_no']}" if 'page_no' in location
                  else f"文书 record_document_id={location['record_document_id']}")
-        receipt = dict(location, reason='first_packet_complete')
+        receipt = dict(location, reason=reason)
         self.steps.append(dict(step='reread_suppressed', **receipt))
         return ToolDispatchResult(dict(ok=True, reread_suppressed=receipt, citation_eligible=False,
-                                       notice=REREAD_SUPPRESSED_NOTICE.format(where=where)))
+                                       notice=notice.format(where=where)))
+
+    def _unsent_tail(self, entry):
+        """Whole-page re-read of a page the first packet sent only in part: read
+        on from the first packet's continuation through the ordinary read path
+        (receipts, delivery on send) and return the first packet still holding
+        rows the host has not delivered. None once every row is delivered."""
+        continuation, skipped = entry['continuation'], 0
+        while continuation and skipped < REREAD_TAIL_MAX_PACKETS:
+            try:
+                payload = self.dispatch('patient_record_read_original', {'continuation': continuation}).payload
+            except HTTPException:
+                # A tail the store no longer resolves reads the page as before.
+                return False
+            if payload.get('ok') is not True:
+                return False
+            if not self._payload_delivered(payload):
+                receipt = dict(entry['location'], reason='first_packet_partial', first_packet_rows=entry['rows'],
+                               skipped_packets=skipped)
+                self.steps.append(dict(step='reread_redirected', **receipt))
+                payload = dict(payload, reread_redirected=receipt,
+                               first_packet_notice=REREAD_TAIL_NOTICE.format(rows=entry['rows']))
+                return ToolDispatchResult(payload)
+            continuation = payload.get('continuation') if payload.get('has_more') else None
+            skipped += 1
+        return None if not continuation else False
+
+    def _payload_delivered(self, payload):
+        """Every row of a read payload already lies in host-delivered ranges
+        (by unit coordinates: a new read issues new source_refs)."""
+        from app.services.patient_record_slim_tools import full_source
+        items = [i for i in payload.get('items') or [] if isinstance(i.get('source'), dict)]
+        if not items:
+            return True
+        for item in items:
+            source = full_source(payload, item['source'])
+            loc = {k: source[k] for k in ('page_no', 'unit_id', 'start', 'end', 'version_id', 'parse_run_id', 'locator')
+                   if source.get(k) is not None}
+            if not self._location_delivered(loc):
+                return False
+        return True
 
     def _first_full_pages(self):
-        """Declared page locators whose every row the first packet delivered,
-        judged on the host delivery record at the moment it was sent."""
-        pages = {}
+        """Declared page locators the first packet delivered in full, and those
+        it delivered up to a continuation, judged on the host delivery record
+        at the moment it was sent."""
+        pages, partial = {}, {}
         for material in self.materials:
             for entry in self.preparation.declared_originals.get((material.get('delivery') or {}).get('material_id'), []):
                 objects = [self.preparation.enumerated_objects[(material['block_id'], o)] for o in entry['object_ids']]
-                if (entry['read'] and entry['complete'] and objects
-                        and all(self._object_delivered(o) for o in objects)):
+                if not (entry['read'] and objects and all(self._object_delivered(o) for o in objects)):
+                    continue
+                if entry['complete']:
                     pages[encoded(entry['location'])] = dict(entry['location'])
-        return pages
+                elif entry.get('continuation'):
+                    partial[encoded(entry['location'])] = dict(location=dict(entry['location']),
+                        continuation=entry['continuation'], rows=len(objects))
+        return pages, partial
 
     def navigation(self):
         from app.services.material_blocks import supplements
@@ -1670,7 +1730,7 @@ class RecordSkillInput:
                     continue
                 self.delivery.activate(packets)
                 if getattr(self, 'compact_view', None) is not None and getattr(self, 'first_full_pages', 0) is None:
-                    self.first_full_pages = self._first_full_pages()
+                    self.first_full_pages, self.first_partial_pages = self._first_full_pages()
                 refs = [o['source'] for m in packets for o in m.get('originals', [])]
                 # A declared record.original_pages carries its originals in items.
                 refs.extend(i['source'] for m in packets if self._declared(m)
