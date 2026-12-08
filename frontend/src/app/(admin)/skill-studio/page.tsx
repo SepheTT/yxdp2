@@ -7,7 +7,7 @@ import { ArrowRight, Loader2, Sparkles } from "lucide-react";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { getCapabilityCardEdit } from "@/lib/capability-editor";
 import { listCapabilityLibrary, type CapabilityLibraryItem } from "@/lib/api";
@@ -66,15 +66,17 @@ export default function SkillStudioPage(): JSX.Element {
           </div>
           <div className="max-w-md">
               <Link href="/skill-studio/create?returnTo=%2Fskill-studio" className="group block rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
-                <Card className="h-full min-h-[196px] gap-0 rounded-md border-border bg-surface p-5 shadow-sm transition-colors group-hover:border-primary group-hover:bg-surface-raised">
+                <Card className="h-full min-h-[196px] cursor-pointer gap-0 rounded-md border-border bg-surface p-5 shadow-sm transition-colors group-hover:border-primary group-hover:bg-surface-raised">
                   <span className="flex size-10 items-center justify-center rounded-md border border-border bg-accent text-primary">
                     <Sparkles className="size-5" aria-hidden="true" />
                   </span>
                   <h3 className="mt-5 text-card-title text-foreground">新建技能</h3>
                   <p className="mt-2 text-sm leading-6 text-muted-foreground">写下工作说明，选一份材料试一试。</p>
-                  <div className="mt-auto flex items-center justify-between gap-3 pt-5 text-xs text-text-tertiary">
-                    <span>可先保存工作说明</span>
-                    <ArrowRight className="size-4 shrink-0 text-primary transition-transform group-hover:translate-x-0.5" />
+                  {/* The whole card is the link; the button look only shows that it can be clicked. */}
+                  <div className="mt-auto pt-5">
+                    <span className={buttonVariants({ size: "sm" })}>
+                      开始新建<ArrowRight className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
+                    </span>
                   </div>
                 </Card>
               </Link>

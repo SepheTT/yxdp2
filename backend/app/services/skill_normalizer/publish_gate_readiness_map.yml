@@ -76,8 +76,8 @@ codes:
     fix_hint_zh: 从待核对列表打开作者提交的结果。
   encounter_trial_fact_check_required:
     severity: error
-    message_zh: "等待管理员核对病历事实与出处并批准用于发布。"
-    fix_hint_zh: "等待管理员核对病历事实与出处并批准用于发布。"
+    message_zh: "等待管理员核对病历事实与出处并批准；批准后再点“发布这一版”，大家才能用到。"
+    fix_hint_zh: "等待管理员核对病历事实与出处并批准；批准后再点“发布这一版”，大家才能用到。"
 
   encounter_trial_approval_invalid:
     severity: error

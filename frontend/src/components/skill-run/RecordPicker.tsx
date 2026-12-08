@@ -131,8 +131,8 @@ export function RecordPicker({ open, onOpenChange, skillId, value, onConfirm, ma
             <div>{title}</div>
             <div className="flex flex-wrap items-center gap-2">
               <Button type="button" size="sm" variant="ghost" className="h-auto px-0" disabled={selecting}
-                aria-label={`为${title}选择其他上传`} aria-expanded={versionRecord === row.encounter_id}
-                onClick={() => setVersionRecord(current => current === row.encounter_id ? null : row.encounter_id)}>选择其他上传</Button>
+                aria-label={`为${title}换用这份病历的其他版本`} aria-expanded={versionRecord === row.encounter_id}
+                onClick={() => setVersionRecord(current => current === row.encounter_id ? null : row.encounter_id)}>换用这份病历的其他版本</Button>
               {chosen && chosen.version_id !== row.default_readable_version_id && <span className="text-xs text-muted-foreground">{uploadedDate ? `已选 ${uploadedDate} 上传` : "已选指定上传"}</span>}
             </div>
           </td>

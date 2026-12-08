@@ -140,7 +140,7 @@ test('single record picker also replaces the previous record when choosing an ex
  render(<RecordPicker open skillId="s" max={1} value={[]} onOpenChange={()=>{}} onConfirm={(v:any[])=>{confirmed=v;}}/>);
  await waitFor(()=>assert.ok(screen.getByLabelText('选择病案号 SYN-0')));
  fireEvent.click(screen.getByLabelText('选择病案号 SYN-0'));
- fireEvent.click(screen.getByRole('button',{name:'为病案号 SYN-2选择其他上传'}));
+ fireEvent.click(screen.getByRole('button',{name:'为病案号 SYN-2换用这份病历的其他版本'}));
  fireEvent.click(await screen.findByRole('button',{name:'选用这份上传'}));
  assert.equal((screen.getByLabelText('选择病案号 SYN-0') as HTMLInputElement).checked,false);
  fireEvent.click(screen.getByRole('button',{name:'确定（1 份）'}));

@@ -27,6 +27,8 @@ ACTIONS = READ_ACTIONS | {'organize_checks', 'save_requirements', 'confirm_mater
                           'open_revision', 'cancel_revision'}
 LABELS = {code: STATUS_LABELS[code] for code in ('issue', 'manual_required', 'no_concern', 'not_checked')}
 REVIEW_ON_PUBLISH = True
+# The check quote comes from identification, so an edited description is understood again.
+REIDENTIFY_AFTER_DESCRIPTION_EDIT = True
 
 
 class Request(BaseModel):

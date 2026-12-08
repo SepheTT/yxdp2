@@ -37,18 +37,19 @@ function Configuration({ draft, shape, setShape, disabled, locked }: WorkspaceCo
         value={section.source_quotes.join("\n\n")} disabled={disabled || locked}
         onChange={event => edit(index, { source_quotes: [event.target.value] })} />
       {options.length > 0 && <details className="col-span-2">
-        <summary className="text-sm">先读哪些原文</summary>
+        <summary className="text-sm">优先看哪些病历内容</summary>
+        <p className="text-xs text-muted-foreground">会先看这些，其余内容仍会读。</p>
         <ol className="space-y-1 pl-6">
           {(section.priority_sources || []).map((id, position, order) => <li key={id}>
-            {options.find(option => option.id === id)?.label || "当前无法使用的原文"}
+            {options.find(option => option.id === id)?.label || "这类内容现在用不了"}
             <OrderedItemActions disabled={disabled || locked} first={position === 0} upText="前移"
               onMoveUp={() => edit(index, { priority_sources: moveOrderedItem(order, position, position - 1) })}
               onRemove={() => edit(index, { priority_sources: order.filter(value => value !== id) })} />
           </li>)}
         </ol>
-        <select aria-label={`第 ${index + 1} 部分增加原文来源`} value="" disabled={disabled || locked}
+        <select aria-label={`第 ${index + 1} 部分再加一类病历内容`} value="" disabled={disabled || locked}
           onChange={event => edit(index, { priority_sources: [...(section.priority_sources || []), event.target.value] })}>
-          <option value="" disabled>增加原文来源</option>
+          <option value="" disabled>再加一类</option>
           {options.filter(option => !section.priority_sources?.includes(option.id)).map(option =>
             <option value={option.id} key={option.id}>{option.label}</option>)}
         </select>

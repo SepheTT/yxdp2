@@ -91,8 +91,8 @@ export function SkillRunMaterialForm({ config, draft, onChange, disabled = false
     const field = declaredSlot && input.key === declaredSlot.key ? declaredSlot : input;
     const key = String(field.key), type = String(field.type);
     const focus = ['focus', 'focus_scope'].includes(key) && recordFields.length > 0;
-    const example = typeof field.example === 'string' && field.example.trim() ? field.example
-      : focus ? '同一项目出现了两次，请对照原文说明原因。' : '';
+    // Only the skill's own example is shown; a fixed sample would not fit every skill.
+    const example = typeof field.example === 'string' && field.example.trim() ? field.example : '';
     const label = focus ? String(field.label || '').trim() && field.label !== key ? String(field.label) : '关注范围' : String(field.label || key);
     const id = flow ? `${type === 'file' || type === 'list<file>' ? 'workflow-file' : 'workflow-input'}-${key}` : key;
     const textType = focus || (flow && type === 'text' && !field.decision_input) ? 'textarea' : String(field.format || type);
@@ -156,7 +156,7 @@ export function SkillRunMaterialForm({ config, draft, onChange, disabled = false
       {!records.length && draft.supplementary.length ? <p className="text-xs text-muted-foreground">已保留 {draft.supplementary.length} 份补充资料，请选择一份病历并重新确认关联。<Button type="button" variant="link" disabled={disabled} onClick={() => onChange(d => ({ ...d, supplementary: [] }))}>清空补充资料</Button></p> : null}
       {records.length > 1 ? <p className="text-xs text-muted-foreground">多份病历将逐份检查，一次最多 {BATCH_OBJECT_MAX} 份。批量不共享补充资料；需共用文件或其它材料时请改为单份。{draft.supplementary.length ? <Button type="button" variant="link" disabled={disabled} onClick={() => onChange(d => ({ ...d, supplementary: [] }))}>清空补充资料</Button> : null}</p> : null}
     </div>}
-    {draft.preparing ? <p role="status">正在核对固定版本材料…</p> : null}
+    {draft.preparing ? <p role="status">正在核对所选材料…</p> : null}
     {files.map((file, index) => <div key={`${file.fileId || file.name}:${index}`} className="flex flex-wrap items-center gap-2 rounded-sm border border-faint bg-surface-raised px-2 py-1 text-xs">
       <File className="size-4 shrink-0" /><span>{file.name} · {file.metadataError || (file.status === 'uploading' ? '上传中' : file.status === 'missing' || file.status === 'failed' ? '不可用' : file.fileId && !file.metadata ? '核对中' : '可读取')}</span>
       {!table && slots.length > 1 ? <label>用于：<select aria-label={`${file.name}用于`} className="rounded-sm border border-input bg-background p-1" disabled={disabled} value={file.slotKey || ''}

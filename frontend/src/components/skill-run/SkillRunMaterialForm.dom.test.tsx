@@ -75,7 +75,7 @@ test('表格材料从发布版读取列和必需性，下载保留顺序并安�
   assert.ok(screen.getByText(/必需列（必需）.*带"引号"（选填）/));
 });
 
-test('疑点展示通用示例并说明文字会用于所有已选病历', async () => {
+test('疑点不再显示固定示例，并说明文字会用于所有已选病历', async () => {
   const config = c([{key:'encounter',label:'病历',type:'encounter'}, {key:'focus_scope',label:'疑点原文',type:'textarea'}]);
   wrapperReady = true;
   const records = ['1', '2'].map(id => ({ encounter_id: id, version_id: 'v' + id,
@@ -84,7 +84,7 @@ test('疑点展示通用示例并说明文字会用于所有已选病历', async
       latest_active_version_id: 'v' + id, default_readable_version_id: 'v' + id, default_run_ready: true, version_count: 1, active_version_count: 1,
       voided_version_count: 0, voided: false } }));
   render(<Harness config={config} initial={{recordsByField: {encounter: records}}} />);
-  assert.ok(screen.getByText(/示例：同一项目出现了两次/));
+  assert.equal(screen.queryByText(/示例：/), null);
   assert.ok(await screen.findByText(/这段疑点用于所有所选病历/));
 });
 
