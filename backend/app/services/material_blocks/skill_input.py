@@ -174,6 +174,9 @@ def _basis_ref_stubs(content):
 
 
 ORIGINAL_REREAD_INSTRUCTION ='需要原文措辞时按回执的 source_ref 补读，不可凭记忆写原文；不要无目的重复读同一页。'
+# Declared runs: a whole-page re-read of a page the first packet sent in full.
+REREAD_SUPPRESSED_NOTICE = ('该页已在首轮材料 prepared_materials 中完整给出（{where}），请直接引用首轮材料中各行的 source_ref；'
+    '本提示不是原文，不能引用。')
 FINDING_INSTRUCTION = ('每核实一个条件或线索就调用 record_finding 记录；全部条件都有记录后调用 finish_findings 结束核查，'
     '随后按报告格式提交报告，不为追加佐证反复读取；读过的原文可能被压缩成回执，以发现清单为准。')
 FAST_CALL_TARGET = '已交付默认材料和绑定资料足够时直接提交报告；否则同一轮集中请求必要补读/计算/检索后提交，正常目标不超过三次模型调用。'
@@ -615,6 +618,10 @@ class RecordSkillInput:
             objects=deepcopy(list(self.preparation.enumerated_objects.values()))))
         self.sent_hashes = set()
         self.sent_tool_hashes = set()
+        # Declared runs: page locators the first sent packet delivered in full,
+        # fixed when input_sent observes it; void once that packet is compacted.
+        self.first_full_pages = None
+        self.first_packet_compacted = False
         self.window_warned = set()
         self.pending = {}
         self.enumeration_pages = {}
@@ -902,6 +909,10 @@ class RecordSkillInput:
             if frees_capacity or necessary:
                 for original, candidate in zip(messages, candidates):
                     if original != candidate:
+                        packet = loads_json(original.get('content'), None) if original.get('role') == 'user' else None
+                        if isinstance(packet, dict) and 'prepared_materials' in packet:
+                            # Its rows are now receipts: whole-page re-reads return text again.
+                            self.first_packet_compacted = True
                         original['content'] = candidate['content']
                 # Receipts are smaller views of an existing delivery, not new
                 # deliveries. input_sent must never activate them again.
@@ -1118,6 +1129,10 @@ class RecordSkillInput:
             if not locations:
                 return ToolDispatchResult(dict(ok=False, error_code='RECORD_INDEX_LOCATION_MISSING'))
             args = {k:v for k,v in locations[0].items() if k in ('page_no','unit_id','record_document_id')}
+        if name == 'patient_record_read_original':
+            suppressed = self._first_packet_page(args)
+            if suppressed is not None:
+                return suppressed
         from app.services.patient_record_slim_tools import SEARCH_FIRST_PAGE_OBSERVER
         search_scan = []
         def observe(match_count, items, unfinished):
@@ -1186,6 +1201,42 @@ class RecordSkillInput:
             if hit_pages is not None:
                 payload['hit_pages'] = hit_pages
         return result
+
+    def _first_packet_page(self, args):
+        """A whole-page read of a page the first sent packet carried in full,
+        while that packet is still in the model's view, returns a short notice
+        instead of the page again. Delivery and citation checks are unchanged:
+        the page's rows were activated when the first packet was sent."""
+        pages = getattr(self, 'first_full_pages', None)
+        if not pages or getattr(self, 'first_packet_compacted', False):
+            return None
+        locator = {k: v for k, v in args.items() if not (k == 'representation' and v == 'full_text')}
+        if set(locator) not in ({'page_no'}, {'record_document_id'}):
+            return None
+        value = next(iter(locator.values()))
+        if not ((type(value) is int and value > 0) or (isinstance(value, str) and value)):
+            return None
+        location = pages.get(encoded(locator))
+        if location is None:
+            return None
+        where = (f"页 {location['page_no']}" if 'page_no' in location
+                 else f"文书 record_document_id={location['record_document_id']}")
+        receipt = dict(location, reason='first_packet_complete')
+        self.steps.append(dict(step='reread_suppressed', **receipt))
+        return ToolDispatchResult(dict(ok=True, reread_suppressed=receipt, citation_eligible=False,
+                                       notice=REREAD_SUPPRESSED_NOTICE.format(where=where)))
+
+    def _first_full_pages(self):
+        """Declared page locators whose every row the first packet delivered,
+        judged on the host delivery record at the moment it was sent."""
+        pages = {}
+        for material in self.materials:
+            for entry in self.preparation.declared_originals.get((material.get('delivery') or {}).get('material_id'), []):
+                objects = [self.preparation.enumerated_objects[(material['block_id'], o)] for o in entry['object_ids']]
+                if (entry['read'] and entry['complete'] and objects
+                        and all(self._object_delivered(o) for o in objects)):
+                    pages[encoded(entry['location'])] = dict(entry['location'])
+        return pages
 
     def navigation(self):
         from app.services.material_blocks import supplements
@@ -1618,6 +1669,8 @@ class RecordSkillInput:
                         self.sent_hashes.add(digest)
                     continue
                 self.delivery.activate(packets)
+                if getattr(self, 'compact_view', None) is not None and getattr(self, 'first_full_pages', 0) is None:
+                    self.first_full_pages = self._first_full_pages()
                 refs = [o['source'] for m in packets for o in m.get('originals', [])]
                 # A declared record.original_pages carries its originals in items.
                 refs.extend(i['source'] for m in packets if self._declared(m)
