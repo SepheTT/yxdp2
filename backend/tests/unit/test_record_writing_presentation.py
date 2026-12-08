@@ -279,7 +279,7 @@ class WritingPresentationTests(unittest.TestCase):
             e.audit_prose()
         projected = author.project_record_writing(e.version, result(e)['output_object'])
         self.assertEqual(projected['sections']['context'],
-            '甲项已执行。【出处：R1】（待核：这句的出处标记无法识别）')
+            '甲项已执行。【出处：R1】（待核：这句的出处没标对）')
         self.assertIn('[C362]', projected['record_writing']['prose'])
 
     def test_only_confirmed_writing_without_a_knowledge_scope_omits_the_warning(self):
@@ -331,7 +331,7 @@ class WritingPresentationTests(unittest.TestCase):
             self.assertIn('（待核：所引原文中没有找到 2025-07-26、16天）', text)
             self.assertNotIn('本句尚未核实', text)
             self.assertNotIn(writing.SEMANTIC_REVIEW_NOTICE, text)
-        self.assertEqual(writing.render_author(projected).count(writing.SEMANTIC_REVIEW_NOTICE), 1)
+        self.assertEqual(writing.render_author(projected).count(writing.SEMANTIC_REVIEW_NOTICE), 0)
         self.assertEqual(report, before)
         self.assertEqual(decisions, [writing.writing_source_audit_decision(report['record_writing'], s)
             for s in report['record_writing']['segments'] if s['kind'] == 'claim'])
@@ -399,7 +399,7 @@ class WritingPresentationTests(unittest.TestCase):
         before = deepcopy(report)
         projected = author.project_record_writing(e.version, report)
         self.assertNotIn('这句不能成为有效正文', projected['sections']['context'])
-        self.assertIn('来源不属于本次病历', projected['sections']['context'])
+        self.assertIn('标注的出处不属于本份病历', projected['sections']['context'])
         self.assertEqual(projected['result_completion']['record_writing']['segments']['blocked'], 3)
         self.assertEqual(report, before)
 

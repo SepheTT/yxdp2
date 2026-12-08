@@ -426,7 +426,11 @@ def attention_messages(view, *, reader=True):
                           if item.get('known') and type(item.get('remaining')) is int and item['remaining'] > 0), None)
         add(notice + (f'还有 {remaining} 项待处理。' if remaining else ''), 'runtime_limits', 'coverage',
             [limits.get('message') or notice], cause=notice)
-    if limit_message and len(active_limits) > len(explicit_limits) and not writing_time_limit:
+    from app.services.check_result_completion import WRITING_BUDGET_STOP
+    # A writing run's unread notice already says why it stopped, in one plain sentence.
+    writing_budget_stop = bool(reader and writing and WRITING_BUDGET_STOP in stops)
+    writing_unread = writing_budget_stop and not (writing.get('reading') or {}).get('completed')
+    if limit_message and len(active_limits) > len(explicit_limits) and not writing_time_limit and not writing_budget_stop:
         limit = limits['message']
         if reader:
             if limit.rstrip('。') in stops_by_text:
@@ -443,6 +447,8 @@ def attention_messages(view, *, reader=True):
             continue
         if writing and reason == stop_label(None):
             continue  # The run banner carries the error, and the coverage summary shows what is missing.
+        if writing_unread and reason == WRITING_BUDGET_STOP:
+            continue  # The unread notice already says this.
         notice = _reader_stop(reason) if reader and not writing else None
         add(notice or '停止原因：' + reason, 'stop_reasons' if reader else 'coverage',
             'coverage', ['停止原因：' + reason], cause=notice)
@@ -623,6 +629,7 @@ SILENT_WARNINGS = {'tool_call_protocol_recovered', 'tool_loop_cumulative_input_c
                    'report_unknown_fields_dropped'}
 FILE_NOTICE = 'tool_runtime_file_operations_unavailable'
 NO_KNOWLEDGE_DOCS = 'tool_runtime_search_skill_kb_no_readable_docs'
+WRITING_NO_KNOWLEDGE = '本技能未配置参考资料，涉及标准、指南的判断未经资料核对，请人工确认。'
 _ATTACHMENT_SKIP_NOTICE = '有一份附件未能读取，请检查后重新上传。'
 _DOCUMENT_REPORT_FAILURE_NOTICE = '文档报告没能整理完成，请查看保留的内容或重新运行。'
 _READER_RUN_WARNING_WORDS = {
@@ -698,23 +705,38 @@ def run_without_knowledge_scope(run):
         and isinstance(snapshot, dict) and '_unavailable_references' in snapshot and not snapshot['_unavailable_references'])
 
 
+def _writing_without_knowledge(view, empty_knowledge_scope):
+    """A writing skill with no reference scope; None when not writing or scope is bound."""
+    if view.get('writing_metrics') is None or not empty_knowledge_scope:
+        return None
+    return any(not part.get('source_ids') and part.get('reason')
+               for section in view.get('sections') or [] for part in section.get('reader_parts') or [])
+
+
 def with_run_warnings(view, warnings, *, admin=False, uses_files=None, empty_knowledge_scope=False, reader=True):
     warnings = list(dict.fromkeys(str(w) for w in warnings or [] if w))
     existing = attention_messages(view, reader=reader)
     explained = any({'pending', 'notes', 'coverage_gap'} & set(m['sources']) for m in existing)
     said = ' '.join(m['text'] for m in existing)
+    unsourced_writing = _writing_without_knowledge(view, empty_knowledge_scope)
     shown = [w for w in warnings if not silent_warning(w, warnings)
              and not (w in REPORT_LEVEL_WORDS and explained) and not (w == FILE_NOTICE and uses_files is False)
-             and not (w == NO_KNOWLEDGE_DOCS and view.get('writing_metrics') is not None and empty_knowledge_scope)
+             and not (w == NO_KNOWLEDGE_DOCS and unsourced_writing is False)
              and not _explained_stop_warning(w, said)]
-    translated = [(reader and _reader_run_warning(w)) or REPORT_LEVEL_WORDS.get(w)
+    translated = [WRITING_NO_KNOWLEDGE if w == NO_KNOWLEDGE_DOCS and unsourced_writing
+                  else (reader and _reader_run_warning(w)) or REPORT_LEVEL_WORDS.get(w)
                   or (f'停止原因：{label}' if (label := _stop_reached(w)) else attention_text(w, reader=reader))
                   for w in shown]
     plain = [w if re.search(r'[\u3400-\u9fff]', w)
              else '本次有一条提醒未能说明具体原因，请联系管理员查看详情；使用结果前请核对原文。' for w in translated]
     value = with_attention({**view, 'warning_messages': plain, 'warning_originals': shown}, reader=reader)
     if admin:
-        return {**value, 'attention_technical': warnings}
+        from app.services.material_blocks.record_writing import SEMANTIC_REVIEW_NOTICE
+        writing = (view.get('record_writing') or {}) if view.get('writing_metrics') is not None else {}
+        detail = writing.get('reading_detail') or ((view.get('result_completion') or {}).get('record_writing') or {}).get('reading_detail')
+        technical = warnings + ([SEMANTIC_REVIEW_NOTICE] if writing.get('semantic_review') is False else []) + (
+            [detail] if detail and view.get('writing_metrics') is not None else [])
+        return {**value, 'attention_technical': technical}
     value.pop('warning_originals', None)
     for item in value['attention']:
         item.pop('originals', None)

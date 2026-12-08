@@ -208,7 +208,7 @@ function sourcePlugin(refs: Record<string, ResultSource>, writing: boolean, fall
 /** The page and Word export share Markdown, escaping, and source-id handling. */
 function sourceKind(source: ResultSource) {
   return ["record", "record_fact", "mda_medcase"].includes(source.source_kind || "") ? "病历"
-    : source.source_kind === "table_object" ? "原表" : "依据";
+    : source.source_kind === "table_object" ? "原表" : source.source_kind === "run_input" ? "本次填写" : "依据";
 }
 
 export function AuthorResultBody({ text, refs, fallbackSources = [], selected = null, onSelect, exportMode = false,

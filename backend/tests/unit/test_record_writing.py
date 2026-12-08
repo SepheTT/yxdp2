@@ -71,6 +71,8 @@ def engine(materials):
     e.draft_batches, e.draft_windows, e.section_plans = [], [], {}
     e.source_priority_fallback = False
     e.original_aliases, e.original_index = {}, {}
+    e.run_input_rows, e.navigation_originals, e.navigation_ranges = {}, [], []
+    e.run_input_items = []
     e.active_sent_refs = None
     e.stop_reason = e.pending_batch = e.pending_review = None
     e.tools = SimpleNamespace(schemas=[], executors={})
@@ -160,7 +162,7 @@ def prose(e, body):
 
 class RecordWritingTests(unittest.TestCase):
     def test_large_writing_checkpoint_keeps_counts_without_copying_record(self):
-        from app.services.check_result_completion import record_writing_parts, writing_reading_notice
+        from app.services.check_result_completion import record_writing_parts, writing_reading_detail, writing_reading_notice
 
         sentinel = '合成原文片段不应进入检查点'
         materials = [original(sentinel, f'unit-{i}', f'receipt-{i}') for i in range(6400)]
@@ -191,7 +193,8 @@ class RecordWritingTests(unittest.TestCase):
         self.assertFalse(complete)
         self.assertEqual([reading[k] for k in ('total_chars', 'acquired_chars', 'delivered_chars', 'processed_chars')],
             [len(sentinel) * len(materials), len(sentinel) * len(materials), 0, 0])
-        self.assertIn(f'未读 {reading["total_chars"]} 字', writing_reading_notice(reading))
+        self.assertIn('本次只读完了不到一成', writing_reading_notice(reading))
+        self.assertIn(f'未读 {reading["total_chars"]} 字', writing_reading_detail(reading))
 
     def test_compact_writing_replays_sealed_locators_without_releasing_invalid_sentences(self):
         from app.services import author_result_service as author
@@ -322,7 +325,7 @@ class RecordWritingTests(unittest.TestCase):
         author = project_record_writing(e.version, result['output_object'])
         self.assertEqual(result['status'], 'success')
         self.assertEqual(author['result_completion']['state'], 'incomplete')
-        self.assertIn('本节未生成（模型返回的章节格式仍不正确）', author['sections']['ticketing'])
+        self.assertIn('这一节这次没写出来，请再试一次。', author['sections']['ticketing'])
         self.assertNotIn('raw_response', writing.encoded(author))
 
     def test_section_formatting_preserves_an_exact_authored_title(self):
@@ -367,7 +370,7 @@ class RecordWritingTests(unittest.TestCase):
                         e.require_section_prose(e.repair_section_title(f'**{step}**' + suffix, key), key)
 
     def test_large_source_is_packed_and_only_successful_windows_are_processed(self):
-        from app.services.check_result_completion import writing_reading_notice
+        from app.services.check_result_completion import writing_reading_detail, writing_reading_notice
 
         materials = [original(('活动背景：布置会场。' + '原文内容。' * 330), str(i), 'r'+str(i))
             for i in range(12)]
@@ -403,8 +406,9 @@ class RecordWritingTests(unittest.TestCase):
         self.assertEqual(reading['delivered_chars'], reading['total_chars'])
         self.assertGreater(reading['processed_chars'], 0)
         self.assertLess(reading['processed_chars'], reading['delivered_chars'])
-        self.assertIn('未读 0 字', writing_reading_notice(reading))
-        self.assertIn('已送达待整理范围涉及第 1 页', writing_reading_notice(reading))
+        self.assertIn('未读 0 字', writing_reading_detail(reading))
+        self.assertIn('已送达待整理范围涉及第 1 页', writing_reading_detail(reading))
+        self.assertIn('病历较长，本次只读完了', writing_reading_notice(reading))
         self.assertTrue(e.prose)
         self.assertTrue(all(s['completed'] for s in e.sections))
 
@@ -490,7 +494,7 @@ class RecordWritingTests(unittest.TestCase):
         self.assertEqual(projected['result_completion']['state'], 'incomplete')
         for key in ('context', 'ticketing'):
             self.assertIn('【出处：', projected['sections'][key])
-            self.assertIn('出处未送达本次成文', projected['sections'][key])
+            self.assertIn('标注的出处不在本次读取的病历内容里', projected['sections'][key])
             self.assertNotIn('跨窗错误出处', projected['sections'][key])
             self.assertIn('这句没有标出处', projected['sections'][key])
         self.assertEqual(projected['sections']['handoff'], '本节未生成')
@@ -549,7 +553,7 @@ class RecordWritingTests(unittest.TestCase):
                     cancelled=lambda:False,max_steps=30)
                 self.assertEqual(host.generation_mode,expected)
                 self.assertEqual(read.call_count,1)
-                self.assertEqual(read.call_args.args[1],'SELECT options_json FROM general_runs WHERE run_id=%s')
+                self.assertEqual(read.call_args.args[1],'SELECT options_json, inputs_json, created_at FROM general_runs WHERE run_id=%s')
                 self.assertEqual(read.call_args.args[2],('run',))
         for row,error in ((None,'options_unavailable'),(dict(options_json='[]'),'options_invalid'),
                 (dict(options_json={writing.GENERATION_MODE_OPTION:'other'}),'mode_invalid')):
@@ -1426,6 +1430,8 @@ class RecordWritingTests(unittest.TestCase):
             e.registry.return_window(ref)
         e.originals=[*parts,safe]; e.source_claims={}
         e.original_aliases, e.original_index = {}, {}
+        e.run_input_rows, e.navigation_originals, e.navigation_ranges = {}, [], []
+        e.run_input_items = []
         e.coverage=full_read.Coverage(e.manifest); e.coverage.observe(e.originals,stage='acquired')
         e.batches=[e.batch(e.originals,set())]
         prose(e,'活动背景\n第一窗。[S1]\n第二窗。[S2]\n独立句。[S3]'); detailed_fake_model(e)
@@ -1444,6 +1450,8 @@ class RecordWritingTests(unittest.TestCase):
         e=engine([full,safe])
         e.originals=[*parts,safe]; e.source_claims={}
         e.original_aliases, e.original_index = {}, {}
+        e.run_input_rows, e.navigation_originals, e.navigation_ranges = {}, [], []
+        e.run_input_items = []
         e.coverage=full_read.Coverage(e.manifest); e.coverage.observe(e.originals,stage='acquired')
         for part in parts:
             source=part['source']

@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import Mock
 
 from app.services import author_result_service as author
+from app.services.material_blocks import record_writing as writing
 from app.services.check_result_completion import derive, for_saved_run, record_writing_parts
 from app.services.skill_result_view_service import author_view, completion_view
 
@@ -261,8 +262,8 @@ class RecordWritingProjectionTests(unittest.TestCase):
         view = completion_view(author_view(output), r, completion=derive(r, status='failed', version=version()))
         self.assertNotIn('必须只留审计', json.dumps({k: output[k] for k in ('sections', 'notes', 'refs')}, ensure_ascii=False))
         self.assertIn(bad_text, output['record_writing']['prose'])
-        self.assertIn('未作为有效正文展示', output['sections']['ticketing'])
-        self.assertIn('出处未实际送达', output['sections']['ticketing'])
+        self.assertIn('此句已隐去', output['sections']['ticketing'])
+        self.assertIn('标注的出处不在本次读取的病历内容里', output['sections']['ticketing'])
         self.assertIn('活动仍处于筹备阶段', view['sections'][0]['text'])
         self.assertIn('场地交接仍待完成', view['sections'][2]['text'])
         self.assertNotIn('receipt-f2', {ref['source_ref'] for ref in view['refs'].values()})
@@ -369,7 +370,12 @@ class RecordWritingProjectionTests(unittest.TestCase):
                 projected = author.project_record_writing(version(), bad)
                 self.assertEqual(projected['state'], 'not_checked')
                 self.assertIn('（待核：', projected['sections']['handoff'])
-                self.assertIn(claim(bad, 2)['text'].strip(), projected['sections']['handoff'])
+                if wrong_role == 'proof_as_original':
+                    # The sentence stays; an unlinked marker stays only in the frozen prose.
+                    self.assertIn(writing.CITATION_TOKEN.sub('', claim(bad, 2)['text']).strip(), projected['sections']['handoff'])
+                    self.assertNotIn('[S', projected['sections']['handoff'])
+                else:  # An unchecked absence proof keeps its literal marker, never a quote link.
+                    self.assertIn(claim(bad, 2)['text'].strip(), projected['sections']['handoff'])
                 self.assertEqual(projected['sources']['handoff'], [])
 
     def test_unknown_or_malformed_inline_markers_do_not_inherit_a_valid_s(self):
@@ -383,7 +389,7 @@ class RecordWritingProjectionTests(unittest.TestCase):
                     output = author.project_record_writing(version(), r)
                     self.assertIn(text, output['record_writing']['prose'])
                     self.assertIn('不能授信的本句', output['sections']['handoff'])
-                    self.assertIn(f'[{token}]', output['sections']['handoff'])
+                    self.assertNotIn(f'[{token}]', output['sections']['handoff'])
                     self.assertIn('（待核：', output['sections']['handoff'])
                     self.assertEqual(len(output['sources']['handoff']), int(mixed))
                     self.assertEqual(output['result_completion']['record_writing']['segments']['unreviewed'], 1)
@@ -394,7 +400,8 @@ class RecordWritingProjectionTests(unittest.TestCase):
         output = author.project_record_writing(version(), r)
         self.assertEqual(output['result_completion']['record_writing']['segments']['blocked'], 0)
         self.assertEqual(output['result_completion']['record_writing']['segments']['unreviewed'], 1)
-        self.assertIn('不存在的合法形状来源。[S999]', output['sections']['handoff'])
+        self.assertIn('不存在的合法形状来源。（待核', output['sections']['handoff'])
+        self.assertIn('[S999]', output['record_writing']['prose'])
         self.assertIn('（待核：', output['sections']['handoff'])
 
     def test_legacy_q_failure_stays_unreviewed_in_saved_readback(self):
@@ -418,7 +425,7 @@ class RecordWritingProjectionTests(unittest.TestCase):
         self.assertEqual(view['state'], 'not_checked')
         self.assertEqual(view['refs'], {})
         self.assertTrue(all('（待核：' in section['text'] for section in view['sections']))
-        self.assertTrue(all(f'[Q{n}]' in section['text'] for n, section in enumerate(view['sections'], 1)))
+        self.assertFalse(any(f'[Q{n}]' in section['text'] for n, section in enumerate(view['sections'], 1)))
         self.assertIn('[Q1]', output['record_writing']['prose'])
 
     def test_host_unreviewed_checkpoint_and_explicit_blocks_keep_their_own_states(self):
@@ -442,13 +449,14 @@ class RecordWritingProjectionTests(unittest.TestCase):
                 self.assertEqual(projected['result_completion']['record_writing']['segments']['unreviewed'], 1)
                 self.assertEqual(projected['result_completion']['record_writing']['segments']['blocked'], 0)
                 self.assertIn('（待核：', projected['sections']['handoff'])
-                self.assertIn(f'[S3][{token}]', projected['sections']['handoff'])
+                self.assertNotIn(f'[{token}]', projected['sections']['handoff'])
+                self.assertNotIn('[S3]', projected['sections']['handoff'])
         blocked = proof_report()
         partial(blocked, 2, blocked=True)
         blocked['record_writing']['missing_checks']['S5']['checked'] = False
         projected = author.project_record_writing(version(), blocked)
         self.assertEqual(projected['result_completion']['record_writing']['segments']['blocked'], 1)
-        self.assertIn('未作为有效正文展示', projected['sections']['handoff'])
+        self.assertIn('此句已隐去', projected['sections']['handoff'])
 
     def test_missing_canonical_data_never_infers_a_source_hard_block_from_old_credit(self):
         for flagged in (False, True):
@@ -465,7 +473,7 @@ class RecordWritingProjectionTests(unittest.TestCase):
                     output = author.project_record_writing(version(), r)
                     self.assertEqual(r, before)
                     self.assertIn('票务款项尚未结算', output['sections']['ticketing'])
-                    self.assertIn('[S2]', output['sections']['ticketing'])
+                    self.assertNotIn('[S2]', output['sections']['ticketing'])
                     self.assertIn('（待核：', output['sections']['ticketing'])
                     self.assertNotIn('细节待核', output['sections']['ticketing'])
                     self.assertEqual(output['result_completion']['record_writing']['segments'],
@@ -477,7 +485,7 @@ class RecordWritingProjectionTests(unittest.TestCase):
         claim(r, 1)['diagnostics'] = []
         output = author.project_record_writing(version(), r)
         self.assertNotIn('票务款项尚未结算', output['sections']['ticketing'])
-        self.assertIn('该句出处已被系统拒绝，但这份旧记录未保存具体原因', output['sections']['ticketing'])
+        self.assertIn('此句已隐去：这句的出处没能核对', output['sections']['ticketing'])
         self.assertNotIn('receipt-f2', {ref['source_ref'] for ref in output['refs'].values()})
 
     def test_mixed_proof_and_literal_miss_keeps_original_but_neither_proves_the_absence(self):
