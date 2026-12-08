@@ -181,6 +181,7 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
     && editorContract?.trial_import_version_id === versionId;
   const editorEntry = editorContract?.editor_url ? matchProductCapability(editorContract.editor_url.split('?')[0]) : undefined;
   const canEdit = !readOnly && canAuthor && studioEnabled && !!editorEntry && !!user && canAccessProductCapability(editorEntry, { role: user.role === "admin" ? "admin" : "member", accessProfile: user.access_profile, featureFlags: { skill_studio: studioEnabled } });
+  const canExport = !!skill && (user?.role === "admin" || (skill.owner_user_id || skill.updated_by) === user?.user_id);
   const canRead = !!skill && !!user && (user.role === "admin" || (skill.owner_user_id || skill.updated_by) === user.user_id);
 
   const canLoadRuns = skill?.skill_id === skillId && !error;
@@ -443,7 +444,7 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
                 <select id="ability-version" className="h-9 max-w-full rounded-md border bg-surface px-3 text-sm" value={versionId} onChange={event => selectVersion(event.target.value)}>
                   {versions.map(item => <option key={item.skill_version_id} value={item.skill_version_id}>{versionOption(item, usageConfig)}</option>)}
                 </select>
-                {isAdmin && version?.snapshot_digest && skill.execution_profile === "general_flexible" && !isWorkflow &&
+                {canExport && version?.snapshot_digest && skill.execution_profile === "general_flexible" && !isWorkflow &&
                   <Button variant="outline" disabled={downloading} onClick={() => void download()}>{downloading ? "正在下载…" : "下载技能内容"}</Button>}
               </div>
               <div className="flex flex-wrap gap-2">

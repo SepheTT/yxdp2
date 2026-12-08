@@ -269,7 +269,7 @@
     {
       "id": "agents.skill_legacy_detail",
       "label": "能力详情",
-      "description": "查看能力文件、版本与有权访问的运行记录",
+      "description": "查看技能内容、版本与有权访问的运行记录",
       "route": "/skills/[skillId]",
       "sourceFile": "src/app/skills/[skillId]/page.tsx",
       "ownerDomain": "agents",

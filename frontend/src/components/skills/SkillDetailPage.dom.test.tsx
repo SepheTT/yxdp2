@@ -464,6 +464,13 @@ test("exact selected version is downloaded; unpublished directory has no false d
   reset(); versions[0].snapshot_digest = null; versions[0].is_published = false; params.set("version_id", "v1"); await mount(); await tab("版本");
   assert.equal(screen.queryByRole("button", { name: "下载技能内容" }), null);
 });
+test("作者本人和管理员都能下载技能内容，其他成员看不到", async () => {
+  for (const [who, owner, visible] of [["member", "owner", true], ["admin", "owner", true], ["member", "unrelated", false]] as const) {
+    cleanup(); reset(); role = who; detail.owner_user_id = owner; await mount();
+    if (visible) { await tab("版本"); assert.ok(screen.getByRole("button", { name: "下载技能内容" }), `${who} ${owner}`); }
+    else assert.equal(screen.queryByRole("button", { name: "下载技能内容" }), null);
+  }
+});
 test("professional edit is exact-version and route/role/flag aware", async () => {
   reset(); editorOverride = { editor_kind: 'form', editor_url: '/skill-studio/create?skill_id=s&version_id=v1' };
   await mount(); assert.match(screen.getByRole("link", { name: "继续编辑" }).getAttribute("href"), /^\/skill-studio\/create\?skill_id=s&version_id=v1&returnTo=/);
@@ -968,7 +975,7 @@ for (const reportState of ["loading", "unavailable", "mismatched"] as const) {
     trialFailure = reportState === "unavailable";
     if (reportState === "loading") previewDelay = () => new Promise(() => {});
     versions[1].input_schema = {fields: [{key: "record", type: "encounter"}]};
-    const publishMessage = "等待管理员核对病历事实与出处并批准用于发布。";
+    const publishMessage = "等待管理员核对病历事实与出处并批准；批准后再点“发布这一版”，大家才能用到。";
     readiness = {run_id: "preview", trial_valid: true, can_approve: true, approved: false,
       publish_reason: "encounter_trial_fact_check_required", publish_message_zh: publishMessage};
 
