@@ -236,7 +236,7 @@ export function AuthorResultBody({ text, refs, fallbackSources = [], selected = 
       if (!source) return null;
       const kinds = new Set(ids.map(ref => sourceKind(refs[ref])));
       // Several originals read like a single one ("病历原文 3"), with a count instead of a number.
-      const kind = kinds.size === 1 ? groupName[sourceKind(source)] : "原文";
+      const kind = kinds.size === 1 ? groupName[sourceKind(source)] : "出处";
       const label = ids.length > 1 ? `查看本句 ${ids.length} 处原文` : sourceLabel(source, id, refs);
       const entry = ids.length > 1 ? `${kind} ${ids.length} 处` : label;
       if (exportMode && wordAnchor) return <a href={wordAnchor(ids)}>（{entry}）</a>;

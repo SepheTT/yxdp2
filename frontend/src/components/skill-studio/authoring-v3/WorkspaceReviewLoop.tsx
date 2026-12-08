@@ -251,7 +251,7 @@ function ComparisonColumn({ trial, title, includeRowSources, feedbackUnits = [] 
         <p className="whitespace-pre-wrap break-words">{result.value || "结果为空。"}</p>
         <div className="space-y-1 border-t pt-2 text-muted-foreground">
           <p className="font-medium">{result.basis_scope === "row" ? "本行引用，未逐项对应" : "引用原文"}</p>
-          <BasisList basis={result.basis} />
+          <BasisList basis={result.basis} empty="这一项没有标出处。" />
         </div>
         {includeRowSources && result.basis_scope !== "row" && result.row_basis && <div className="space-y-1 border-t pt-2 text-muted-foreground">
           <p className="font-medium">本行全部引用</p>

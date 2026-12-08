@@ -330,8 +330,12 @@ class ReaderNoticeTests(unittest.TestCase):
                 patch('app.services.material_blocks.record_writing.windowed_writing_present', return_value=True):
             active = derive(dict(record_writing=dict(reading=reading)), status='running')
             failed = derive(dict(record_writing=dict(reading=reading)), status='failed')
+            finished = derive(dict(record_writing=dict(reading=reading)), status='success')
         self.assertNotIn('只读完了', str(active['pending']))
         self.assertIn('只读完了', str(failed['pending']))
+        # A run that ended without reading everything keeps the notice and is not complete.
+        self.assertIn('只读完了', str(finished['pending']))
+        self.assertNotEqual(finished['state'], 'complete')
 
     def test_writing_without_reference_scope_says_so_only_when_a_sentence_lacks_a_source(self):
         view = dict(writing_metrics={}, sections=[dict(reader_parts=[dict(text='判断一句。', reason='这句没有标出处')])],
