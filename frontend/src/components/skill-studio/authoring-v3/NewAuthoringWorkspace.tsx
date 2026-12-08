@@ -112,7 +112,12 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
   const retryBase = active?.purpose === "material" && workspace?.attempts.find(
     attempt => attempt.can_revise && attempt.run_id === active.base_run_id);
   const partialBase = retryBase || workspace?.attempts.find(attempt => attempt.can_revise);
-  const defaultRun = currentRun || (active && RUNNING.has(active.status) ? active.run_id : partialBase?.run_id || active?.run_id);
+  // A trial reserved from an earlier result has not run yet; keep showing that result so its
+  // changes, their readback and "开始试跑新版" stay on screen.
+  const reservedBase = active?.reserved && active.base_run_id
+    && workspace?.attempts.some(attempt => attempt.run_id === active.base_run_id) ? active.base_run_id : undefined;
+  const defaultRun = currentRun || reservedBase
+    || (active && RUNNING.has(active.status) ? active.run_id : partialBase?.run_id || active?.run_id);
   const shownRun = historyRun || versionRun || defaultRun;
   const [feedbackText, setFeedbackText, discardFeedbackText] = useReviewDraft(shownRun && `${shownRun}:mark`, "");
   // The chosen position is part of the unsaved feedback and survives a reload with its text.

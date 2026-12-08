@@ -390,7 +390,8 @@ mock("@/lib/api", {
     });
     saved = { ...saved, workspace: { ...saved.workspace,
       attempts: [{ ...request, active: true, reserved: true, run_id: "reserved-run",
-        version_id: "reserved-version", status: "reserved" }, ...saved.workspace.attempts] } };
+        version_id: "reserved-version", status: "pending" }, ...saved.workspace.attempts.map(
+          (older: any) => ({ ...older, active: false }))] } };
     return { request_key: request.request_key, run_id: "reserved-run", version_id: "reserved-version", edits };
   },
 });
@@ -1688,6 +1689,33 @@ test("串联中重复的原句按选中的步骤提交", async () => {
     mark_id: "m1", choice: "self", operation: "replace", base_version_id: "v1",
     target: "step-2", anchor_id: "original", self_text: "用两句话。",
   }]));
+});
+
+test("上次试跑未完整（还没有当前版）时改要求，改动预览和“开始试跑新版”仍在原结果下可见", async () => {
+  saved = base();
+  readbackLanded = true;
+  revisionComplete = true;
+  Object.assign(saved.workspace, {
+    attempts: [{ run_id: "run-v1", version_id: "v1", active: true, status: "success", request_key: "first", can_revise: true }],
+    views: { "run-v1": { units: [], result_digest: "digest" } },
+    feedback: { "run-v1": { marks: [{ mark_id: "m1", text: "修改这一处", unit_id: null }],
+      changes: [{ mark_id: "m1", choice: "self", self_before: "合成要求。", self_text: "合成改句。" }] } } });
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await waitFor(() => screen.getByText("报告正文 run-v1"));
+  fireEvent.click(button("查看新版中的改动"));
+  const readback = await screen.findByRole("region", { name: "新版中的改动" });
+  assert.equal(readback.querySelector("mark")?.textContent, "合成改句。");
+  assert.ok(screen.getByText("报告正文 run-v1"));
+  const launch = button("开始试跑新版") as HTMLButtonElement;
+  assert.equal(launch.disabled, false);
+  const preview = requests.find(request => request.previewRevision);
+  fireEvent.click(launch);
+  await waitFor(() => screen.getByText("报告正文 run-v2"));
+  const started = requests.filter(request => request.purpose === "revision" && !request.previewRevision);
+  assert.equal(started.length, 1);
+  assert.equal(started[0].request_key, preview.request_key);
+  assert.equal(started[0].base_run_id, "run-v1");
+  assert.equal(started[0].base_version_id, "v1");
 });
 
 test("可以补写漏项，未找到对应要求时不能启动", async () => {
