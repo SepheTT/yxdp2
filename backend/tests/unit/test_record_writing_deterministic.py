@@ -144,6 +144,10 @@ class WritingDeterministicTests(unittest.TestCase):
                 self.assertEqual(for_saved_run(saved), output['result_completion'])
                 view = completion_view(author_view(output), r['output_object'], completion=for_saved_run(saved))
                 self.assertFalse(any('本次未做语义复核' in item['text'] for item in view['attention']))
+                # Through the real author_view -> completion_view chain, admins still see it as technical detail.
+                from app.services.skill_result_view_service import with_run_warnings
+                self.assertIn(writing.SEMANTIC_REVIEW_NOTICE, with_run_warnings(view, [], admin=True)['attention_technical'])
+                self.assertNotIn('attention_technical', with_run_warnings(view, []))
                 self.assertEqual(e.logical_calls, 0)
                 self.assertEqual(e.budget.attempts, 0)
 

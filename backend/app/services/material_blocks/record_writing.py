@@ -772,7 +772,7 @@ def _check_writing_review_ids(candidate, review):
 
 def _support_text(text):
     """Remove actual presentation boundaries, never arithmetic/negation text."""
-    text = re.sub(r'\[S[1-9][0-9]*\]', '', text)
+    text = re.sub(r'\[S[1-9][0-9]*(?:[ \t]*[,，、;；][ \t]*S[1-9][0-9]*)*\]', '', text)
     text = re.sub(r'(?m)^[ \t]{0,3}(?:#{1,6}[ \t]+|>[ \t]+|[-+*][ \t]+|[0-9]+[.)][ \t]+)', '', text)
     for mark in ('**', '__', '`'):
         text = re.sub(r'(?<![\w*`])' + re.escape(mark) + r'(\S(?:.*?\S)?)'
@@ -1610,7 +1610,8 @@ class RecordWriting:
             sections=[dict(key=s.key, title=s.title) for s in self.shape.sections], materials=rows)
         if gaps := full_read.table_original_gaps(self.manifest):
             body['source_table_gaps'] = gaps
-        return dict(originals=originals, mapping=mapping, rows={row['ref']:row for row in rows},
+        # Only originals actually placed in materials can be recorded as sent.
+        return dict(originals=list(mapping.values()), mapping=mapping, rows={row['ref']:row for row in rows},
             prepared_rows=prepared, sent=False, body=body)
 
     def material_labels(self):
@@ -2417,7 +2418,7 @@ class RecordWriting:
                     own_evidence = [dict(unit, source=host_sources[unit['citation']]['source'],
                         source_ref=host_sources[unit['citation']]['source']['source_ref'])
                         for unit in evidence if unit['citation'] in segment['evidence_refs']
-                        and unit.get('source_kind') in ('record', 'reference')]
+                        and unit.get('source_kind') in ('record', 'reference', RUN_INPUT_KIND)]
                     segment['literal_audit'] = (literal_prose_audit(segment['text'], own_evidence)
                         if own_evidence else dict(scope='detected_literal_mentions_only',
                             status='skipped_proof_claim', evidence_units=[], mentions=[], unmatched=[]))

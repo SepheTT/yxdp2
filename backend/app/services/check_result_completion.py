@@ -561,7 +561,10 @@ def _writing_window_coverage(writing, reading, *, compact=False):
                     return False
                 flattened.append((start, end))
             return union(flattened) == [[0, reading['total_chars']]]
+        navigation_units = {u['unit_id'] for u in reading['manifest']['units'] if u.get('navigation_only')}
         for interval in navigation:
+            if interval['unit_id'] not in navigation_units:
+                return False
             scanned[interval['unit_id']].append([interval['start'], interval['end']])
         expected = {u['unit_id']:[[0, u['chars']]] for u in reading['manifest']['units'] if u['chars']}
         return {unit:union(ranges) for unit, ranges in scanned.items()} == expected
@@ -581,7 +584,9 @@ def writing_reading_notice(reading):
     if (reading.get('manifest_complete') is not True or type(total) is not int or type(processed) is not int
             or not 0 <= processed <= total or not total):
         return '这份病历的阅读范围没能核实，没读到的部分可能有遗漏；请重新运行或联系管理员。'
-    tenths = processed * 10 // total
+    if processed == total:
+        return '已读的病历内容都已整理；无法读取的部分可能有遗漏，请对照原页核对。'
+    tenths = min(9, processed * 10 // total)
     share = '不到一成' if tenths < 1 else f'约{tenths}成'
     return WRITING_UNREAD_NOTICE.format(share=share)
 
@@ -717,6 +722,7 @@ def _record_writing_completion(report, *, status=None, trace=None, reason=None, 
         scope_note=scope_note, checked=sum(p['completed'] for p in parts), manual_count=len(manual),
         issue_count=None, pending=pending, manual=manual, stop_reasons=stop_labels,
         can_claim_clear=False, record_writing=dict(reading={**reading, 'completed': reading_complete},
+            semantic_review=writing.get('semantic_review'),
             **(dict(partial_delivery=True) if partial_delivery else {}),
             sections=dict(expected=len(parts), completed=sum(p['completed'] for p in parts)),
             heading_count=sum(len(p['heading_ids']) for p in parts),

@@ -428,8 +428,8 @@ def attention_messages(view, *, reader=True):
             [limits.get('message') or notice], cause=notice)
     from app.services.check_result_completion import WRITING_BUDGET_STOP
     # A writing run's unread notice already says why it stopped, in one plain sentence.
-    writing_budget_stop = bool(reader and writing and WRITING_BUDGET_STOP in stops
-                               and not (writing.get('reading') or {}).get('completed'))
+    writing_budget_stop = bool(reader and writing and WRITING_BUDGET_STOP in stops)
+    writing_unread = writing_budget_stop and not (writing.get('reading') or {}).get('completed')
     if limit_message and len(active_limits) > len(explicit_limits) and not writing_time_limit and not writing_budget_stop:
         limit = limits['message']
         if reader:
@@ -447,8 +447,8 @@ def attention_messages(view, *, reader=True):
             continue
         if writing and reason == stop_label(None):
             continue  # The run banner carries the error, and the coverage summary shows what is missing.
-        if writing_budget_stop and reason == WRITING_BUDGET_STOP:
-            continue
+        if writing_unread and reason == WRITING_BUDGET_STOP:
+            continue  # The unread notice already says this.
         notice = _reader_stop(reason) if reader and not writing else None
         add(notice or '停止原因：' + reason, 'stop_reasons' if reader else 'coverage',
             'coverage', ['停止原因：' + reason], cause=notice)
@@ -732,8 +732,10 @@ def with_run_warnings(view, warnings, *, admin=False, uses_files=None, empty_kno
     value = with_attention({**view, 'warning_messages': plain, 'warning_originals': shown}, reader=reader)
     if admin:
         from app.services.material_blocks.record_writing import SEMANTIC_REVIEW_NOTICE
-        technical = warnings + ([SEMANTIC_REVIEW_NOTICE] if view.get('writing_metrics') is not None
-                                and (view.get('record_writing') or {}).get('semantic_review') is False else [])
+        writing = (view.get('record_writing') or {}) if view.get('writing_metrics') is not None else {}
+        detail = writing.get('reading_detail') or ((view.get('result_completion') or {}).get('record_writing') or {}).get('reading_detail')
+        technical = warnings + ([SEMANTIC_REVIEW_NOTICE] if writing.get('semantic_review') is False else []) + (
+            [detail] if detail and view.get('writing_metrics') is not None else [])
         return {**value, 'attention_technical': technical}
     value.pop('warning_originals', None)
     for item in value['attention']:

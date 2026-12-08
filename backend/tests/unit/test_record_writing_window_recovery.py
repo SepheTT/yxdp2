@@ -273,6 +273,12 @@ class RecordWritingWindowRecoveryTests(unittest.TestCase):
         self.assertEqual(view['result_completion']['state'], 'incomplete')
         self.assertIn('病历较长，本次只读完了', '\n'.join(view['notes']))
         self.assertIn('已送达但尚未整理 5 字', view['result_completion']['record_writing']['reading_detail'])
+        from app.services.skill_result_view_service import completion_view, with_run_warnings
+        chained = completion_view(view, report, completion=view['result_completion'])
+        technical = with_run_warnings(chained, [], admin=True)['attention_technical']
+        self.assertTrue(any('已送达但尚未整理 5 字' in line for line in technical))
+        self.assertIn(writing.SEMANTIC_REVIEW_NOTICE, technical)
+        self.assertFalse(any('已送达但尚未整理' in item['text'] for item in with_run_warnings(chained, [])['attention']))
         self.assertEqual([s['text'].split('。')[0] for s in view['sections']], ['用药记录', '收费记录', '检查记录'])
 
     def test_located_table_gap_survives_all_window_requests_and_saved_projection(self):

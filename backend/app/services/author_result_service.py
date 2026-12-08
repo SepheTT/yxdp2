@@ -798,28 +798,28 @@ def _writing_hidden_line(text, words):
 
 
 _ALIAS_SPAN = r'S[1-9][0-9]*(?:[ \t]*[-~～至][ \t]*S?[1-9][0-9]*)?'
-_ALIAS_SERIES = re.compile(r'[（(][ \t]*(?P<lead>(?:出处|依据|来源|见)[ \t]*[：:]?[ \t]*)?(?P<list>' + _ALIAS_SPAN
-    + r'(?:[ \t]*[,，、;；][ \t]*' + _ALIAS_SPAN + r')*)[ \t]*[）)]'
-    r'|(?P<bare_lead>(?:出处|依据|来源|见)[ \t]*[：:]?[ \t]*)(?P<bare>' + _ALIAS_SPAN
-    + r'(?:[ \t]*[,，、;；][ \t]*' + _ALIAS_SPAN + r')*)')
+_ALIAS_LIST = _ALIAS_SPAN + r'(?:[ \t]*[,，、;；][ \t]*' + _ALIAS_SPAN + r')*'
+# Parenthesized series, or a bare one only after an explicit citation phrase and colon.
+_ALIAS_SERIES = re.compile(r'[（(][ \t]*(?P<lead>(?:出处|依据|来源|见出处|见原文)[ \t]*[：:][ \t]*)?(?P<list>'
+    + _ALIAS_LIST + r')[ \t]*[）)]'
+    r'|(?P<bare_lead>(?:出处|依据|来源|见出处|见原文)[ \t]*[：:][ \t]*)(?P<bare>' + _ALIAS_LIST + r')(?![A-Za-z0-9])')
 
 
 def _writing_without_alias_series(text, known_max):
     """Drop this run's own alias lists from prose; short pairs without a citation word stay."""
-    def numbers(series):
-        values = []
+    def extent(series):
+        count, highest = 0, 0
         for left, right in re.findall(r'S([1-9][0-9]*)(?:[ \t]*[-~～至][ \t]*S?([1-9][0-9]*))?', series):
-            low = int(left)
-            high = int(right) if right else low
-            values.extend(range(low, high + 1) if high >= low else [low])
-        return values
+            low, high = int(left), int(right or left)
+            count += high - low + 1 if high >= low else 1
+            highest = max(highest, low, high)
+        return count, highest
 
     def replace(match):
-        series = match['list'] or match['bare']
-        values = numbers(series)
-        if not values or max(values) > known_max:
+        count, highest = extent(match['list'] or match['bare'])
+        if not count or highest > known_max:
             return match[0]
-        if match['lead'] or match['bare_lead'] or len(values) >= 3:
+        if match['lead'] or match['bare_lead'] or count >= 3:
             return ''
         return match[0]
     return _ALIAS_SERIES.sub(replace, text)

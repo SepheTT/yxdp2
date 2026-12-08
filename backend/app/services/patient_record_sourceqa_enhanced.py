@@ -169,8 +169,9 @@ def writing_table_structure(text, following=''):
         return False
     if writing_table_separator(line):
         return True
-    next_line = next((row for row in str(following or '').splitlines() if row.strip()), '')
-    return writing_table_row(line) and not writing_citations(line) and writing_table_separator(next_line)
+    next_line = (str(following or '').splitlines() or [''])[0]
+    return (writing_table_row(line) and all(item['kind'] == 'text' for item in writing_citations(line))
+            and writing_table_separator(next_line))
 
 
 def writing_segments(body, titles=()):
@@ -298,10 +299,9 @@ def writing_review_messages(question, segments, sources, *, missing_checks=None)
     """Freeze the shared candidate and complete cited units, without scheduling."""
     from app.services.source_qa_contract import digest
     for segment in segments:
-        tokens = re.findall(r'\[([^\]\r\n]*)\]', segment['text'])
         refs = [*segment['evidence_refs'], *segment.get('missing_check_ids', [])]
-        if (any(not re.fullmatch(r'S[1-9][0-9]*', t) for t in [*tokens, *refs])
-                or set(tokens) != set(refs)):
+        if (writing_unknown_citations(segment['text']) or any(not re.fullmatch(r'S[1-9][0-9]*', r) for r in refs)
+                or set(writing_citation_refs(segment['text'])) != set(refs)):
             raise ValueError('writing_unknown_citation')
     refs = list(dict.fromkeys(r for s in segments for r in
         [*s['evidence_refs'], *s.get('missing_check_ids', [])]))

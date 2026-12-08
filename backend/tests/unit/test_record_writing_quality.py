@@ -16,7 +16,7 @@ from app.services.patient_record_sourceqa_enhanced import (
 from app.services.skill_result_view_service import (
     NO_KNOWLEDGE_DOCS, WRITING_NO_KNOWLEDGE, with_run_warnings,
 )
-from backend.tests.unit.test_record_writing import engine, original, version
+from backend.tests.unit.test_record_writing import detailed_fake_model, engine, original, prose, record_resolver, version
 
 
 class CitationReadingTests(unittest.TestCase):
@@ -49,6 +49,9 @@ class TableTests(unittest.TestCase):
         # A pipe line without a following separator is ordinary text and keeps its own check.
         self.assertEqual(writing_segments('| 甲 | 结论 |\n下一行。')[0]['kind'], 'claim')
         self.assertFalse(writing_table_structure('| 甲 | 结论 |[S1]', '| --- | --- |'))
+        self.assertTrue(writing_table_structure('| 名称 | 备注[选填] |', '| --- | --- |'))
+        self.assertFalse(writing_table_structure('| 甲 | 结论 |', '\n| --- | --- |'))
+        self.assertEqual(writing._support_text('[S1, S2]'), '')
 
     def test_source_and_mark_stay_inside_the_last_cell(self):
         body, tail = author._writing_table_annotated('| 甲 | 1 |', '【出处：R1】', '')
@@ -100,8 +103,10 @@ class AliasSeriesTests(unittest.TestCase):
         drop = author._writing_without_alias_series
         self.assertEqual(drop('检验报告单（S1-S130）、病案首页（出处：S7）。', 200), '检验报告单、病案首页。')
         self.assertEqual(drop('记录（S135-S140, S145, S149）', 200), '记录')
-        for kept in ('影像（S1-S2）', '心音（S1、S2）', '范围（S1-S500）'):
+        for kept in ('影像（S1-S2）', '心音（S1、S2）', '范围（S1-S500）', '听诊可见S1增强，未见S2分裂。',
+                     'MRI见S1神经根受压。', '心电图见S1Q3T3。', '依据S1S2判断。', '腰骶（S1-S9999999999）'):
             self.assertEqual(drop(kept, 200), kept)
+        self.assertEqual(drop('见原文：S3、S4。', 200), '。')
 
 
 class SectionTrimTests(unittest.TestCase):
@@ -192,6 +197,52 @@ class NavigationTests(unittest.TestCase):
         self.assertTrue(_writing_window_coverage(dict(saved, navigation_ranges=nav_ranges), reading, compact=True))
 
 
+class NavigationSendTests(unittest.TestCase):
+    def test_direct_request_never_records_the_unsent_summary_as_sent(self):
+        materials = [original('摘要：甲。', 'nav', 'r-nav'), original('原文正文。', 'u1', 'r1')]
+        e = engine(materials)
+        e.source_claims, e.original_aliases, e.original_index = {}, {}, {}
+        e.batches = [e.batch(e.originals, {'nav'})]
+        self.assertEqual([o['source']['source_ref'] for o in e.batches[0]['originals']], ['r1'])
+        e.pending_batch = e.batches[0]
+        e.budget.input_sent(e.generation_messages())
+        self.assertTrue(e.batches[0]['sent'])
+        self.assertTrue(e.registry.delivery_windows['r1']['actually_sent'])
+        self.assertFalse(e.registry.delivery_windows['r-nav']['actually_sent'])
+
+    def test_full_coverage_check_accepts_navigation_ranges_only_on_navigation_units(self):
+        reading = dict(total_chars=4, manifest=dict(units=[dict(unit_id='nav', chars=2, navigation_only=True),
+                                                            dict(unit_id='u1', chars=2)]))
+        drafts = {}
+        window = dict(index=1, status='processed', sent=True, body_hash='h', sent_body_hash='h', request_hashes=['x'],
+                      response_hash='r', drafts=drafts, drafts_hash=writing._support_hash(drafts),
+                      ranges=[dict(unit_id='u1', start=0, end=2)])
+        saved = dict(windowed_writing_version=writing.WINDOWED_WRITING_VERSION, draft_windows=[window])
+        self.assertTrue(_writing_window_coverage(dict(saved, navigation_ranges=[dict(unit_id='nav', start=0, end=2)]), reading))
+        empty = dict(saved, draft_windows=[dict(window, ranges=[])])
+        self.assertFalse(_writing_window_coverage(dict(empty, navigation_ranges=[
+            dict(unit_id='nav', start=0, end=2), dict(unit_id='u1', start=0, end=2)]), reading))
+
+
+class SemanticReviewTests(unittest.TestCase):
+    def test_review_path_reads_lists_prose_brackets_and_checks_run_answers_literally(self):
+        e = engine([original('甲项已完成。')])
+        e.run_input_items = [('answers', '补充用量：50mg')]
+        e.add_run_inputs(e.batches[0])
+        draft = '活动背景\n甲项已完成。[S1, S1]\n备注[待核实]甲项已完成。[S1]\n补充用量50mg。[S2]\n补充用量70mg。[S2]\n'
+        prose(e, draft)
+        detailed_fake_model(e)
+        with record_resolver(e):
+            e.review_prose()
+        claims = {s['text'].strip(): s for s in e.segments if s['kind'] == 'claim'}
+        self.assertEqual(claims['甲项已完成。[S1, S1]']['status'], 'verified')
+        self.assertEqual(claims['备注[待核实]甲项已完成。[S1]']['status'], 'verified')
+        self.assertEqual(claims['补充用量50mg。[S2]']['status'], 'verified')
+        wrong = claims['补充用量70mg。[S2]']
+        self.assertEqual(wrong['status'], 'unreviewed')
+        self.assertTrue(wrong['literal_audit']['unmatched'])
+
+
 class MaterialLabelTests(unittest.TestCase):
     def test_his_rows_carry_the_record_document_type(self):
         e = engine([original('长期一项。', 'u1', 'r1')])
@@ -254,6 +305,9 @@ class ReaderNoticeTests(unittest.TestCase):
         self.assertEqual(writing_reading_notice(reading),
                          '病历较长，本次只读完了约4成，没读到的部分可能有遗漏；请重新运行或联系管理员。')
         self.assertNotIn('段', writing_reading_notice(reading))
+        full = dict(reading, delivered_chars=1000, processed_chars=1000)
+        self.assertNotIn('成', writing_reading_notice(full))
+        self.assertNotIn('10', writing_reading_notice(full))
         self.assertIn('第 3 至 8 段原文', writing_reading_detail(reading))
 
     def test_writing_without_reference_scope_says_so_only_when_a_sentence_lacks_a_source(self):
