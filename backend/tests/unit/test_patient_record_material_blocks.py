@@ -721,9 +721,10 @@ class RuntimeTests(unittest.TestCase):
         validate=gate.validate_report;checks=[]
         def recheck(*args,**kwargs):
             checks.append(args[2])
-            # Simulate the unchanged gate rejecting the reduced report.
+            # Simulate the unchanged gate rejecting the reduced report (a mistyped
+            # contract field; unknown top-level keys are now dropped, not fatal).
             if len(args[2]['issues'])==2:
-                args=(*args[:2],{**args[2],'unexpected':'shape error'},*args[3:])
+                args=(*args[:2],{**args[2],'facts':'shape error'},*args[3:])
             return validate(*args,**kwargs)
         with patch.object(gate,'validate_report',side_effect=recheck):
             result,steps=self.run_agent(lambda *a,**kw:self.response(first))
