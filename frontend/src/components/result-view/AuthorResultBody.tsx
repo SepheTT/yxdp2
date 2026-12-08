@@ -206,10 +206,14 @@ function sourcePlugin(refs: Record<string, ResultSource>, writing: boolean, fall
 }
 
 /** The page and Word export share Markdown, escaping, and source-id handling. */
-function sourceKind(source: ResultSource) {
+function sourceKind(source: ResultSource): "病历" | "原表" | "本次填写" | "依据" {
   return ["record", "record_fact", "mda_medcase"].includes(source.source_kind || "") ? "病历"
     : source.source_kind === "table_object" ? "原表" : source.source_kind === "run_input" ? "本次填写" : "依据";
 }
+
+const groupName: Record<ReturnType<typeof sourceKind>, string> = {
+  病历: "病历原文", 原表: "原表", 本次填写: "使用者填写", 依据: "依据",
+};
 
 export function AuthorResultBody({ text, refs, fallbackSources = [], selected = null, onSelect, exportMode = false,
   writing = false, wordAnchor, floor = false, oneSourcePerBlock = false, cleanRecordWrappers = oneSourcePerBlock, reportFactIds = false }: {
@@ -231,9 +235,10 @@ export function AuthorResultBody({ text, refs, fallbackSources = [], selected = 
       const source = refs[id];
       if (!source) return null;
       const kinds = new Set(ids.map(ref => sourceKind(refs[ref])));
-      const kind = kinds.size === 1 ? sourceKind(source) : "出处";
+      // Several originals read like a single one ("病历原文 3"), with a count instead of a number.
+      const kind = kinds.size === 1 ? groupName[sourceKind(source)] : "原文";
       const label = ids.length > 1 ? `查看本句 ${ids.length} 处原文` : sourceLabel(source, id, refs);
-      const entry = ids.length > 1 ? `${kind}·${ids.length}` : label;
+      const entry = ids.length > 1 ? `${kind} ${ids.length} 处` : label;
       if (exportMode && wordAnchor) return <a href={wordAnchor(ids)}>（{entry}）</a>;
       if (exportMode) return <span>（{label}）</span>;
       return <button type="button" data-author-citation onClick={() => onSelect?.(ids)} aria-pressed={selected === group}

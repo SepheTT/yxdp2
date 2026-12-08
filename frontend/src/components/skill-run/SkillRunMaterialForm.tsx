@@ -14,7 +14,7 @@ import SupplementaryFilesControl from './SupplementaryFilesControl';
 import { TableReviewPrepare } from './TableReviewPrepare';
 import { LibraryMaterialPicker } from '@/components/skill-editor/LibraryMaterialPicker';
 import { isWorkflowV2RunConfig } from './workflow-v2-run-form';
-import { assignMaterialFiles, batchRecords, fileSlots, materialFields, policySlot, materialStatus, localMaterialFile, readMaterialFile, tableTarget, validateSkillMaterials, type SkillMaterialDraft } from './skill-run-launch';
+import { assignMaterialFiles, batchRecords, fileSlots, materialFields, policySlot, materialStatus, localMaterialFile, readMaterialFile, runFieldLabel, tableTarget, validateSkillMaterials, type SkillMaterialDraft } from './skill-run-launch';
 import type { TableMapping } from './table-review-types';
 
 export type MaterialDraftSetter = Dispatch<SetStateAction<SkillMaterialDraft>>;
@@ -93,11 +93,12 @@ export function SkillRunMaterialForm({ config, draft, onChange, disabled = false
     const focus = ['focus', 'focus_scope'].includes(key) && recordFields.length > 0;
     // Only the skill's own example is shown; a fixed sample would not fit every skill.
     const example = typeof field.example === 'string' && field.example.trim() ? field.example : '';
-    const label = focus ? String(field.label || '').trim() && field.label !== key ? String(field.label) : '关注范围' : String(field.label || key);
+    const label = focus ? String(field.label || '').trim() && field.label !== key ? String(field.label) : '关注范围' : runFieldLabel(field);
     const id = flow ? `${type === 'file' || type === 'list<file>' ? 'workflow-file' : 'workflow-input'}-${key}` : key;
     const textType = focus || (flow && type === 'text' && !field.decision_input) ? 'textarea' : String(field.format || type);
-    const placeholder = typeof field.placeholder === 'string' && field.placeholder.trim() ? field.placeholder : '请输入本次要处理的内容';
     const optionalText = !field.required && ['text', 'textarea', 'string'].includes(textType);
+    // The field's own example is shown right below and "（选填）" beside the name; a generic sentence here would fit no skill.
+    const placeholder = typeof field.placeholder === 'string' && field.placeholder.trim() ? field.placeholder : undefined;
     const optionalHintId = optionalText ? id + '-optional' : undefined;
     const onValue = (value: string | boolean) => setValue(key, value);
     const selected = draft.recordsByField[key] || [];

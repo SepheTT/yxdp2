@@ -115,7 +115,7 @@ test("writing deduplicates each paragraph and keeps its originals in the panel a
   const heading = screen.getByRole("heading", {name: "申诉理由"});
   assert.equal(heading.parentElement!.querySelectorAll("button[aria-pressed]").length, 0);
   const section: HTMLElement = heading.closest("section")!;
-  assert.deepEqual(Array.from(section.querySelectorAll("button[aria-pressed]")).map(n => n.textContent), ["病历·48", "病历原文"]);
+  assert.deepEqual(Array.from(section.querySelectorAll("button[aria-pressed]")).map(n => n.textContent), ["病历原文 48 处", "病历原文"]);
   fireEvent.click(within(section).getByRole("button", {name: "查看本句 48 处原文"}));
   const panel = within(screen.getByRole("complementary", {name: "出处"}));
   assert.equal(panel.getAllByRole("listitem").length, 48);
@@ -127,7 +127,7 @@ test("writing deduplicates each paragraph and keeps its originals in the panel a
   await act(async () => { fireEvent.click(screen.getByRole("button", {name: "导出 Word"})); });
   const word = new JSDOM(await downloads[0].blob.text()).window.document;
   const link = word.querySelector<HTMLAnchorElement>("p a")!;
-  assert.equal(link.textContent, "（病历·48）");
+  assert.equal(link.textContent, "（病历原文 48 处）");
   const destination = word.querySelector(link.hash)!;
   assert.equal(destination.nextElementSibling!.querySelectorAll("li").length, 48);
   assert.match(destination.nextElementSibling!.lastElementChild!.textContent!, /合成摘录 48/);
@@ -589,7 +589,7 @@ test("mixed-case citations in author prose and supplements bind to the saved sou
   const page = render(<AuthorResult runId="r" view={result}/>);
   const supplementary = screen.getByRole("region",{name:"补充说明"});
   assert.doesNotMatch(supplementary.textContent || "", /见事实|事实病历|[Ff]\d|、{2}|\[病历/);
-  assert.match(supplementary.textContent || "",/依据病历·2/);
+  assert.match(supplementary.textContent || "",/依据病历原文 2 处/);
   assert.ok(within(supplementary).getByText("普通用语：维生素b1、依据B12缺乏、[B12]。"));
   assert.ok(within(supplementary).getByText(/缺出处（出处未核实）/));
   const groups=within(supplementary).getAllByRole("button",{name:"查看本句 2 处原文"});

@@ -52,6 +52,18 @@ test('字段必填/枚举/数字与状态同源，disabled 阻止所有输入',(
   for(const element of document.querySelectorAll('input,select,textarea'))assert.equal((element as HTMLInputElement).disabled,true);
 });
 
+test('填写框不用通用提示语：有示例显示在下方，旧技能默认的“一次就诊”显示为病历', () => {
+  const config = c([{key:'encounter',label:'一次就诊',type:'encounter',required:true},
+    {key:'extra',label:'补充用药',type:'text',example:'合成示例'}, {key:'note',label:'备注',type:'text',placeholder:'作者写的提示'}]);
+  render(<Harness config={config}/>);
+  assert.equal(document.querySelector('#extra')!.getAttribute('placeholder'), null);
+  assert.equal(document.querySelector('#note')!.getAttribute('placeholder'), '作者写的提示');
+  assert.ok(screen.getByText('示例：合成示例'));
+  assert.equal(document.body.textContent?.includes('请输入本次要处理的内容'), false);
+  assert.match(document.body.textContent || '', /还缺：病历/);
+  assert.equal(document.body.textContent?.includes('一次就诊'), false);
+});
+
 test('只在批量包装可运行时显示显式多选动作', async () => {
   const config = c([{key:'encounter',label:'一次就诊',type:'encounter',required:true}]);
   const first = render(<Harness config={config}/>);

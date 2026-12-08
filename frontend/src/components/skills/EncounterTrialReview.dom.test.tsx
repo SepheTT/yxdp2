@@ -5,7 +5,7 @@ import {JSDOM} from 'jsdom';
 const dom = new JSDOM('<!doctype html><html><body></body></html>', {url:'http://localhost/platform-config'});
 for (const key of ['window','document','navigator','HTMLElement','Element','Node','MutationObserver','Event'] as const)
   Object.defineProperty(globalThis,key,{value:dom.window[key], configurable:true});
-Object.assign(globalThis,{React,IS_REACT_ACT_ENVIRONMENT:true,getComputedStyle:dom.window.getComputedStyle.bind(dom.window)});
+Object.assign(globalThis,{React,self:dom.window,IS_REACT_ACT_ENVIRONMENT:true,getComputedStyle:dom.window.getComputedStyle.bind(dom.window)});
 globalThis.fetch=async()=>{throw new Error('unexpected network');};
 function mock(name:string,exports:unknown){const path=require.resolve(name);require.cache[path]={id:path,filename:path,loaded:true,exports} as never;}
 const api=require('@/lib/api') as typeof import('@/lib/api');
@@ -105,7 +105,8 @@ test('publishes only the approved version and exact report selected for workspac
   fireEvent.click(screen.getByRole('button',{name:'发布这一版'}));
   await settle();
   assert.deepEqual(publications,[['s','v',undefined,'run','receipt-digest']]);
-  assert.ok(screen.getByText('这一版已发布。'));
+  assert.ok(screen.getByText(/这一版已发布。/));
+  assert.equal(screen.getByRole('link',{name:'去使用'}).getAttribute('href'),'/skills/s/run');
   assert.ok(screen.getByText('管理员已批准。'));
   assert.equal(screen.queryByText(/再点“发布这一版”/),null);
 });
