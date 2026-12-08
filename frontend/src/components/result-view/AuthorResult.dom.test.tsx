@@ -451,6 +451,30 @@ test("writing keeps each structured review marker and drops the count banner in 
   }
 });
 
+test("a written table row keeps its source and review mark inside the last cell, on page and in Word", () => {
+  const report = {...written(), writing_metrics: {section_count: 1}};
+  report.refs = {R1: {source_kind: "record", source_ref: "r1", quote: "合成原文"},
+    B1: {source_kind: "run_input", source_ref: "run_input:answers", document_name: "使用者填写", quote: "补充：甲"}};
+  report.sections[0] = {...report.sections[0], sources: ["R1", "B1"], text: "", reader_parts: [
+    {text: "| 名称 | 数量 |\n| :--- | --- |\n"},
+    {text: "| 甲 | 1【出处：R1】", source_ids: ["R1"], reason: "所引原文中没有找到 1"},
+    {text: " |\n"},
+    {text: "| 乙 | 2【出处：B1】", source_ids: ["B1"]},
+    {text: " |\n"},
+  ]};
+  report.sections[0].text = report.sections[0].reader_parts.map((part: any) => part.text).join("");
+  const {sectionsWordHtml} = require("./AuthorResult");
+  const page = render(<AuthorResult runId="r" view={report} />);
+  const word = new JSDOM(sectionsWordHtml(report)).window.document.body;
+  for (const body of [page.container, word]) {
+    const rows = [...body.querySelectorAll("table tbody tr")];
+    assert.equal(rows.length, 2);
+    assert.match(rows[0].querySelectorAll("td")[1].textContent || "", /1.*（待核）/);
+    assert.doesNotMatch(body.textContent || "", /\|/);
+  }
+  assert.ok(within(page.container.querySelector("table")!).getByRole("button", {name: "使用者填写"}));
+});
+
 test("writing shows the original page order note once, outside manual review", () => {
   const note = '原文类别无法可靠识别，本次按原页序读取。';
   const result = {...written(), writing_metrics: {section_count: 1}, result_completion: {scope_note: note}};

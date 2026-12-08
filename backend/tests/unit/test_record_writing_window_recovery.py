@@ -190,7 +190,8 @@ class RecordWritingWindowRecoveryTests(unittest.TestCase):
                     else:
                         self.assertEqual(result['error'], stop)
                         self.assertFalse(completion['record_writing']['reading']['completed'])
-                        self.assertIn('未读 6 字', completion['pending'][0]['reason'])
+                        self.assertIn('病历较长，本次只读完了', completion['pending'][0]['reason'])
+                        self.assertIn('未读 6 字', completion['record_writing']['reading_detail'])
                     view = author_view(result['author_result'])
                     self.assertNotIn(writing.DRAFT_NOT_FOUND_MESSAGE, str(view['sections']))
 
@@ -270,7 +271,8 @@ class RecordWritingWindowRecoveryTests(unittest.TestCase):
         view = author_view(result['author_result'])
         self.assertEqual(view['state_label'], '部分完成')
         self.assertEqual(view['result_completion']['state'], 'incomplete')
-        self.assertIn('已送达但尚未整理 5 字', '\n'.join(view['notes']))
+        self.assertIn('病历较长，本次只读完了', '\n'.join(view['notes']))
+        self.assertIn('已送达但尚未整理 5 字', view['result_completion']['record_writing']['reading_detail'])
         self.assertEqual([s['text'].split('。')[0] for s in view['sections']], ['用药记录', '收费记录', '检查记录'])
 
     def test_located_table_gap_survives_all_window_requests_and_saved_projection(self):
@@ -342,7 +344,7 @@ class RecordWritingWindowRecoveryTests(unittest.TestCase):
         projected = project_item(item, child, report)
         self.assertEqual((projected['status'], projected['execution_status']), ('partial', 'success'))
         self.assertEqual(projected['report_url'], '/skill-runs/run')
-        self.assertTrue(any('已送达但尚未整理 5 字' in scope for scope in projected['unfinished_scope']))
+        self.assertTrue(any('病历较长，本次只读完了' in scope for scope in projected['unfinished_scope']))
         row = project_batch_row(dict(state='not_checked', execution_status='success',
             result_completion=projected['result_completion'], view=author_view(result['author_result'])), writing_batch=True)
         self.assertEqual((row['bucket'], row['display']), ('partial', '部分完成'))

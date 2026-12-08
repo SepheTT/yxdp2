@@ -734,7 +734,7 @@ def _writing_check_reason(claim):
             reason = '所引原文中没有找到 ' + detail if detail else '请核对这句与所引原文是否一致'
         else:
             reason = {
-                'unknown_citation': '这句的出处标记无法识别',
+                'unknown_citation': '这句的出处没标对',
                 'citation_binding_invalid': '这句标的出处与保存的出处对不上',
                 'claim_empty': '这里只有出处，还没有正文',
                 'source_audit_incomplete': '这句的出处还没有核对完',
@@ -748,6 +748,106 @@ def _writing_check_reason(claim):
         if reason:
             reasons.append(reason)
     return '；'.join(dict.fromkeys(reasons)) or '这句还没有核对完'
+
+
+_WRITING_BLOCK_WORDS = {
+    '出处编号不存在': '标注的出处在本病历中不存在',
+    '仅导航材料不能作为事实出处': '标注的出处是病历摘要，不能作为依据',
+    '来源超出本次允许范围': '标注的出处超出本次可用的范围',
+    '出处未实际送达': '标注的出处不在本次读取的病历内容里',
+    '出处未送达本次成文': '标注的出处不在本次读取的病历内容里',
+    '来源不属于本次病历': '标注的出处不属于本份病历',
+    '该来源不可作为事实出处': '标注的出处不能作为依据',
+    '出处核对回执不完整': '这句的出处核对记录不完整',
+}
+
+
+def _writing_block_words(claim):
+    """Reader words for a hard-blocked sentence; never repeats the blocked text or value."""
+    message = next((d.get('message') for d in claim.get('diagnostics') or []
+        if d.get('code') == 'source_invalid' and d.get('message')), '')
+    detail = str(message).strip().removeprefix('本句').rstrip('。')
+    return _WRITING_BLOCK_WORDS.get(detail, '这句的出处没能核对')
+
+
+def writing_reader_reason(claim):
+    """One plain reason for a sentence that needs a person (blocked or unverified)."""
+    if claim.get('projection_status') == 'blocked' or claim.get('audit_result') == 'blocked':
+        return _writing_block_words(claim) + '，已先隐去，请核对'
+    return _writing_check_reason(claim)
+
+
+_LIST_LEAD = re.compile(r'^([ \t]*(?:[-+*]|[0-9]+[.)])[ \t]+)?')
+# Only a bold field label without digits is kept, e.g. **记录编号：**; nothing after it.
+_SHORT_LABEL = re.compile(r'\*\*[^*\d\n]{1,20}?(?:[：:]\*\*|\*\*[：:])')
+
+
+def _writing_hidden_line(text, words):
+    """Keep list marker, a number-free short label and line ending; replace the rest."""
+    from app.services.patient_record_sourceqa_enhanced import writing_table_row
+    body, ending = text.rstrip(), text[len(text.rstrip()):]
+    lead = body[:len(body) - len(body.lstrip())]
+    if writing_table_row(body):
+        cells = max(1, body.strip().strip('|').count('|') + 1)
+        return lead + '| 此行已隐去，请核对 |' + ' |' * (cells - 1) + ending
+    marker = _LIST_LEAD.match(body)[0]
+    rest = body[len(marker):]
+    label = _SHORT_LABEL.match(rest)
+    kept = label[0].strip() if label else ''
+    return marker + (kept + ' ' if kept else '') + '（此句已隐去：' + words + '，请核对）' + ending
+
+
+_ALIAS_SPAN = r'S[1-9][0-9]*(?:[ \t]*[-~～至][ \t]*S?[1-9][0-9]*)?'
+_ALIAS_SERIES = re.compile(r'[（(][ \t]*(?P<lead>(?:出处|依据|来源|见)[ \t]*[：:]?[ \t]*)?(?P<list>' + _ALIAS_SPAN
+    + r'(?:[ \t]*[,，、;；][ \t]*' + _ALIAS_SPAN + r')*)[ \t]*[）)]'
+    r'|(?P<bare_lead>(?:出处|依据|来源|见)[ \t]*[：:]?[ \t]*)(?P<bare>' + _ALIAS_SPAN
+    + r'(?:[ \t]*[,，、;；][ \t]*' + _ALIAS_SPAN + r')*)')
+
+
+def _writing_without_alias_series(text, known_max):
+    """Drop this run's own alias lists from prose; short pairs without a citation word stay."""
+    def numbers(series):
+        values = []
+        for left, right in re.findall(r'S([1-9][0-9]*)(?:[ \t]*[-~～至][ \t]*S?([1-9][0-9]*))?', series):
+            low = int(left)
+            high = int(right) if right else low
+            values.extend(range(low, high + 1) if high >= low else [low])
+        return values
+
+    def replace(match):
+        series = match['list'] or match['bare']
+        values = numbers(series)
+        if not values or max(values) > known_max:
+            return match[0]
+        if match['lead'] or match['bare_lead'] or len(values) >= 3:
+            return ''
+        return match[0]
+    return _ALIAS_SERIES.sub(replace, text)
+
+
+def _writing_rendered_citations(text, marker):
+    """Apply ``marker`` to each own alias; unrecognised markers leave the reader text."""
+    from app.services.patient_record_sourceqa_enhanced import writing_citations
+    parts, cursor = [], 0
+    for item in writing_citations(text):
+        if item['kind'] == 'text':
+            continue
+        parts.append(text[cursor:item['start']])
+        cursor = item['end']
+        for alias in item['refs']:
+            token = '[' + alias + ']'
+            parts.append(marker(re.match(r'\[(S[1-9][0-9]*)\]', token)))
+    parts.append(text[cursor:])
+    return ''.join(parts)
+
+
+def _writing_table_annotated(rendered, group, mark):
+    """(body, tail): a table row keeps its last cell boundary after the source group and mark."""
+    from app.services.patient_record_sourceqa_enhanced import writing_table_row
+    body = rendered.rstrip()
+    if writing_table_row(body) and body.endswith('|'):
+        return body[:-1].rstrip() + group + mark, ' |'
+    return body + group + mark, ''
 
 
 def _writing_body_length(text):
@@ -764,6 +864,7 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
     from app.services.check_result_completion import (
         _record_writing_completion, record_writing_parts, writing_has_audited_body, writing_reading_notice,
     )
+    from app.services.patient_record_sourceqa_enhanced import writing_table_row, writing_table_separator
     writing, refs, aliases = report['record_writing'], _Refs(), {}
     source_audit = writing_checkpoint_present(writing) or writing_source_audit_present(writing)
     windowed = windowed_writing_present(writing)
@@ -790,6 +891,10 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
     writing_parts = record_writing_parts(report, version, run_id=run_id, version_id=version_id,
         read_writing_excerpt=read_writing_excerpt)
     reading, _, parts, _ = writing_parts
+    known_max = max([int(alias[1:]) for alias in [*(writing.get('source_claims') or {}), *(writing.get('sources') or {})]
+        if re.fullmatch(r'S[1-9][0-9]*', str(alias))] + [int(ref[1:]) for segment in writing.get('segments') or []
+        if isinstance(segment, dict) for ref in segment.get('evidence_refs') or [] if re.fullmatch(r'S[1-9][0-9]*', str(ref))]
+        + [0])
     show_body = not reading.get('source_table_gaps') or writing_has_audited_body(writing_parts)
     sections, sources = {}, {}
     for part in parts:
@@ -801,9 +906,12 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
             for segment in part['segments']:
                 text = segment['text']
                 if segment.get('kind') == 'structure':
-                    if not text.strip():
+                    # Frozen headings are already rendered by the author's shape;
+                    # blank lines and table layout rows stay as written.
+                    if not text.strip() or 'section_title' not in segment and (
+                            writing_table_row(text) or writing_table_separator(text)):
                         fragments.append(text)
-                    continue  # Frozen headings are already rendered by the author's shape.
+                    continue
                 if segment['segment_id'] in part['heading_ids']:
                     fragments.append(text)
                     continue  # Subheadings retain original text but are never factual claims.
@@ -811,10 +919,7 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
                 status = claim['projection_status']
                 if status == 'blocked':
                     has_blocked_claim = True
-                    reason = next((d['message'] for d in claim.get('diagnostics') or []
-                        if d.get('code') == 'source_invalid' and d.get('reason') and d.get('message')),
-                        '该句出处已被系统拒绝，但这份旧记录未保存具体原因')
-                    fragments.append('（' + reason.rstrip('。') + '，未作为有效正文展示。）')
+                    fragments.append(_writing_hidden_line(text, _writing_block_words(claim)))
                     continue  # The original stays only in record_writing's audit, never Word/body.
                 body_length += _writing_body_length(text)
                 sentence_aliases = []
@@ -828,13 +933,14 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
                     if ((source_audit or windowed) and alias not in claim.get('valid_source_refs', [])
                             or alias not in claim.get('evidence_refs', [])
                             or alias in writing.get('missing_checks', {})
-                            or entry.get('source_kind') not in ('record', 'reference')
+                            or entry.get('source_kind') not in ('record', 'reference', 'run_input')
                             or not isinstance(entry.get('source'), dict)
                             or not entry['source'].get('source_ref')):
-                        return match[0]
+                        return ''  # Unlinked markers stay only in the frozen audit.
                     sentence_aliases.append(alias)
                     return ''
-                rendered = re.sub(r'\[(S[1-9][0-9]*)\]', marker, text)
+                rendered = _writing_rendered_citations(text, marker)
+                rendered = _writing_without_alias_series(rendered, known_max)
                 # C-style citation ids are foreign to writing. Keep the
                 # diagnostic in prose and the raw id in the frozen audit.
                 rendered = re.sub(r'\[C[0-9]+\]', '', rendered)
@@ -850,23 +956,25 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
                 if status in ('flagged', 'unreviewed'):
                     reason = _writing_check_reason(claim if source_audit or status == 'flagged' else {})
                     mark = '（待核：' + reason + '）'
+                # A table row keeps its last cell boundary after the source and mark.
+                body, cell_end = _writing_table_annotated(rendered, group, '')
+                tail = cell_end + text[len(text.rstrip()):]
                 if reader_parts is not None and (reason or sentence_refs):
-                    annotations[len(fragments)] = (rendered.rstrip() + group, reason,
-                        list(dict.fromkeys(sentence_refs)), text[len(text.rstrip()):])
+                    annotations[len(fragments)] = (body, reason, list(dict.fromkeys(sentence_refs)), tail)
                 # Preserve original whitespace, even when a citation was the
                 # last thing on a Markdown line or at a sentence boundary.
-                fragments.append(rendered.rstrip() + group + mark + text[len(text.rstrip()):])
+                fragments.append(body + mark + tail)
         if part.get('not_found'):
             fragments.append(DRAFT_NOT_FOUND_MESSAGE)
         elif show_body and not part['completed']:
-            failure = '（' + part['generation_failure'] + '）' if part['generation_failure'] else ''
+            failure = part['generation_failure']
             if body_length:
-                fragments.append('\n\n本节未写完' + failure)
+                fragments.append('\n\n本节未写完' + ('（' + failure + '）' if failure else ''))
             elif not has_blocked_claim:
-                fragments = ['本节未生成' + failure]
+                fragments = [failure + '。' if failure else '本节未生成']
                 annotations.clear()
             elif failure:
-                fragments.append('\n\n本节未生成' + failure)
+                fragments.append('\n\n' + failure + '。')
         sections[part['key']] = ''.join(fragments).strip()
         sources[part['key']] = list(dict.fromkeys(cited))
         if reader_parts is not None:
@@ -888,10 +996,10 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
     notes = [report['platform_rule_change']] if report.get('platform_rule_change') else []
     reading = completion['record_writing']['reading']
     if (windowed or reading.get('source_table_gaps')) and not reading['completed']:
-        notes.append('原文阅读：' + writing_reading_notice(reading))
-    if source_audit:
-        notes.append(SEMANTIC_REVIEW_NOTICE if writing.get('semantic_review') is False
-            else '本次语义复核状态未能确认；出处检查保存信息不完整。')
+        notes.append(writing_reading_notice(reading))
+    # A deterministic-audit run's own notice is technical; only an unconfirmed state reaches readers.
+    if source_audit and writing.get('semantic_review') is not False:
+        notes.append('本次语义复核状态未能确认；出处检查保存信息不完整。')
     projected_writing = writing_without_response_attempts(writing)
     return dict(_base(shape), state='not_checked' if incomplete else 'done', reasons=reasons, notes=notes,
         conclusion=PENDING if shape.conclusion else None, values={}, sections=sections, sources=sources,
@@ -950,7 +1058,9 @@ def saved_record_writing_presentation(view, *, run_id=None, version_id=None, rea
             if 'source_ids' in piece:
                 piece['source_ids'] = [remap.get(ref, ref) for ref in piece['source_ids']]
         sources[key] = [remap.get(ref, ref) for ref in projected['sources'].get(key, [])]
-    notes = [note for note in view.get('notes') or [] if note != SEMANTIC_REVIEW_NOTICE]
+    # Older saved projections stored their own reading/audit notices; the fresh projection replaces them.
+    notes = [note for note in view.get('notes') or [] if note != SEMANTIC_REVIEW_NOTICE
+             and not str(note).startswith('原文阅读：')]
     notes = list(dict.fromkeys([*notes, *projected['notes']]))
     counts = projected['result_completion']['record_writing']['segments']
     metrics = dict(section_count=sum(n > 0 for n in body_lengths.values()),

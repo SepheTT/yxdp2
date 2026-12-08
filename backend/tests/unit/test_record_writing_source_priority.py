@@ -73,11 +73,12 @@ class WritingSourcePriorityTests(unittest.TestCase):
             'context': ['CASE_COVER', 'ADMISSION_RECORD']})
         e.prepare()
         full = e.batches[0]
-        self.assertEqual(list(full['mapping']), [f'S{i}' for i in range(1, 12)])
-        self.assertEqual(list(full['mapping'].values()), materials)
-        self.assertEqual(queued_refs(e), ['S8', 'S6', 'S3', 'S5', 'S7', 'S4', 'S9', 'S1', 'S2', 'S10', 'S11'])
-        self.assertTrue(full['rows']['S10']['navigation_only'])
-        self.assertEqual(e.coverage.compact_summary()['delivered_chars'], 0)
+        # The host summary unit is accounted as navigation, never sent or aliased.
+        self.assertEqual(list(full['mapping']), [f'S{i}' for i in range(1, 11)])
+        self.assertEqual(list(full['mapping'].values()), materials[:9] + materials[10:])
+        self.assertEqual(e.navigation_originals, [materials[9]])
+        self.assertEqual(queued_refs(e), ['S8', 'S6', 'S3', 'S5', 'S7', 'S4', 'S9', 'S1', 'S2', 'S10'])
+        self.assertEqual(e.coverage.compact_summary()['delivered_chars'], len(materials[9]['text']))
 
         def send(messages, tools, **kwargs):
             e.budget.input_sent(messages)
@@ -87,10 +88,10 @@ class WritingSourcePriorityTests(unittest.TestCase):
         first = e.draft_batches[0]
         e.generate_draft(first, None)
         width = len(materials[0]['text'])
-        physical_positions = sorted(int(ref[1:]) - 1 for ref in first['mapping'])
+        physical_positions = sorted(materials.index(original) for original in first['mapping'].values())
         self.assertEqual(e.draft_windows[0]['ranges'], full_read.union((i * width, (i + 1) * width)
             for i in physical_positions))
-        self.assertEqual(e.coverage.compact_summary()['processed_chars'], width * len(physical_positions))
+        self.assertEqual(e.coverage.compact_summary()['processed_chars'], width * (len(physical_positions) + 1))
         for batch in e.draft_batches[1:]:
             e.generate_draft(batch, None)
         with patch('app.services.material_blocks.transaction.validate_report', side_effect=validate_report):
@@ -104,8 +105,8 @@ class WritingSourcePriorityTests(unittest.TestCase):
 
     def test_generic_strata_follow_authored_priority_with_whole_orders_or_labs_first(self):
         for description, sources, first in (
-            ('收费复核', ['LONGTERM_ORDER', 'CASE_COVER', 'LABORATORY_REPORT'], ['S1', 'S3', 'S11', 'S8', 'S4']),
-            ('检验趋势', ['LABORATORY_REPORT', 'LONGTERM_ORDER', 'CASE_COVER'], ['S4', 'S1', 'S3', 'S11', 'S8']),
+            ('收费复核', ['LONGTERM_ORDER', 'CASE_COVER', 'LABORATORY_REPORT'], ['S1', 'S3', 'S10', 'S8', 'S4']),
+            ('检验趋势', ['LABORATORY_REPORT', 'LONGTERM_ORDER', 'CASE_COVER'], ['S4', 'S1', 'S3', 'S10', 'S8']),
         ):
             with self.subTest(description=description):
                 e, _ = fixture({'context': sources})

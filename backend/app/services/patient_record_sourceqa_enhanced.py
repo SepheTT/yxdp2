@@ -104,6 +104,75 @@ def writing_heading(text):
     return True
 
 
+_BRACKET = re.compile(r'\[([^\]\r\n]*)\]')
+_ALIAS_LIST = re.compile(r'S[1-9][0-9]*(?:[ \t]*[,，、;；][ \t]*S[1-9][0-9]*)*')
+_ALIAS = re.compile(r'S[1-9][0-9]*')
+_CJK = re.compile(r'[\u3400-\u9fff]')
+_TABLE_ROW = re.compile(r'^[ \t]{0,3}\|.*\|')
+_TABLE_SEPARATOR = re.compile(r'^[ \t]{0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+\|?[ \t]*$')
+CITATION_PARSE_VERSION = 'writing-citations/v2'
+
+
+def writing_citations(text):
+    """Every square-bracket span with one shared reading for all writing consumers.
+
+    ``refs``: one or more own aliases, e.g. [S1] or [S1, S2]; ``text``: ordinary
+    prose such as a fill-in note or a Markdown link label; ``unknown``: a marker
+    that looks like a citation but names no alias. No business words are read.
+    """
+    result = []
+    for match in _BRACKET.finditer(str(text or '')):
+        inner = match[1].strip()
+        if _ALIAS_LIST.fullmatch(inner):
+            kind, refs = 'refs', _ALIAS.findall(inner)
+        elif (match.end() < len(text) and text[match.end()] == '('
+                or _CJK.search(inner) and not re.search(r'S\d', inner)):
+            kind, refs = 'text', []
+        else:
+            kind, refs = 'unknown', []
+        result.append(dict(start=match.start(), end=match.end(), token=match[0], kind=kind, refs=refs))
+    return result
+
+
+def writing_citation_refs(text):
+    return [ref for item in writing_citations(text) for ref in item['refs']]
+
+
+def writing_unknown_citations(text):
+    return [item['token'] for item in writing_citations(text) if item['kind'] == 'unknown']
+
+
+def writing_without_citations(text):
+    """Drop citation markers (aliases and unrecognised markers); keep prose brackets."""
+    parts, cursor = [], 0
+    for item in writing_citations(text):
+        if item['kind'] == 'text':
+            continue
+        parts.append(text[cursor:item['start']])
+        cursor = item['end']
+    parts.append(text[cursor:])
+    return ''.join(parts)
+
+
+def writing_table_separator(line):
+    return bool(_TABLE_SEPARATOR.match(str(line or '').rstrip('\r\n')))
+
+
+def writing_table_row(line):
+    return bool(_TABLE_ROW.match(str(line or '').rstrip('\r\n')))
+
+
+def writing_table_structure(text, following=''):
+    """A Markdown table's separator, or its header when the next line is a separator."""
+    line = str(text or '').strip('\r\n')
+    if '\n' in line.strip():
+        return False
+    if writing_table_separator(line):
+        return True
+    next_line = next((row for row in str(following or '').splitlines() if row.strip()), '')
+    return writing_table_row(line) and not writing_citations(line) and writing_table_separator(next_line)
+
+
 def writing_segments(body, titles=()):
     """Lossless sentence/item partition with explicit, never inherited refs.
 
@@ -112,23 +181,37 @@ def writing_segments(body, titles=()):
     for review or move citations between them.
     """
     result, cursor = [], 0
-    citation = re.compile(r'\[(S[1-9][0-9]*)\]')
     boundary = re.compile(r'(?:[。！？!?]|(?<!\d)\.(?=\s|$|\[))[”’"\)）]*'
         r'(?:[ \t]*\[[^\]\r\n]*\])*')
 
-    def append(start, end, *, title=None, heading=False):
+    def append(start, end, *, title=None, heading=False, table=False):
         text = body[start:end]
-        refs = list(dict.fromkeys(citation.findall(text)))
-        structure = title is not None or not text.strip()
+        refs = list(dict.fromkeys(writing_citation_refs(text)))
+        structure = title is not None or not text.strip() or table
         result.append(dict(segment_id='segment-'+str(len(result)+1), start=start,
             end=end, text=text, kind='structure' if structure else 'heading' if heading else 'claim',
             evidence_refs=refs, missing_check_ids=[],
             **(dict(section_title=title) if title is not None else {})))
 
     lines = body.splitlines(keepends=True)
+    in_table = False
     for line_index, line in enumerate(lines):
         title = next((t for t in titles if re.fullmatch(
             r'(?:#{1,6}\s+)?'+re.escape(t), line.strip())), None)
+        # A table header is structure only when a valid separator follows; each
+        # later row is one claim, so cell punctuation never splits it.
+        if title is None and writing_table_row(line) or writing_table_separator(line):
+            following = lines[line_index+1] if line_index + 1 < len(lines) else ''
+            if writing_table_separator(line) or writing_table_structure(line, following):
+                in_table = writing_table_separator(line) or in_table
+                append(cursor, cursor+len(line), table=True)
+                cursor += len(line)
+                continue
+            if in_table:
+                append(cursor, cursor+len(line))
+                cursor += len(line)
+                continue
+        in_table = False
         heading = writing_heading(line)
         if heading:
             # A dangling label has no body to introduce; keep uncertainty as a
