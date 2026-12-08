@@ -629,6 +629,17 @@ class RuntimeTests(unittest.TestCase):
         self.tools.executors['patient_record_medication_list']=medications
         return draft
 
+    def test_salvage_keeps_unknown_field_gap_and_audit(self):
+        # Salvage hands unknown top-level keys to the gate, which drops, flags and audits them once.
+        draft=self.issue_draft();draft['issues'][1].update(fact_ids=['missing'],problem='删除内容 {fact:missing}',trigger='{fact:missing}')
+        draft.update(manual_required=True,not_checked=['某项'])
+        result,steps=self.run_agent(lambda *a,**kw:self.response(draft))
+        self.assertEqual(result['status'],'success')
+        self.assertTrue(any(s['step']=='material_salvage' for s in steps))
+        self.assertEqual(result['audit']['dropped_report_fields_with_content'],['manual_required','not_checked'])
+        self.assertTrue(any('未识别的内容' in g.get('detail','') for g in result['output_object']['gaps']))
+        self.assertNotIn('manual_required',result['output'])
+
     def test_unverified_issue_is_dropped_after_repairs_and_ledger_is_remapped(self):
         draft=self.issue_draft();draft['issues'][1].update(fact_ids=['missing'],problem='删除内容 {fact:missing}',trigger='{fact:missing}')
         seen=[]
@@ -721,9 +732,10 @@ class RuntimeTests(unittest.TestCase):
         validate=gate.validate_report;checks=[]
         def recheck(*args,**kwargs):
             checks.append(args[2])
-            # Simulate the unchanged gate rejecting the reduced report.
+            # Simulate the unchanged gate rejecting the reduced report (a mistyped
+            # contract field; unknown top-level keys are now dropped, not fatal).
             if len(args[2]['issues'])==2:
-                args=(*args[:2],{**args[2],'unexpected':'shape error'},*args[3:])
+                args=(*args[:2],{**args[2],'facts':'shape error'},*args[3:])
             return validate(*args,**kwargs)
         with patch.object(gate,'validate_report',side_effect=recheck):
             result,steps=self.run_agent(lambda *a,**kw:self.response(first))

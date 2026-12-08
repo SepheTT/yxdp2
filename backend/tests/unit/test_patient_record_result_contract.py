@@ -82,6 +82,51 @@ class PatientRecordResultContracts(unittest.TestCase):
         rejected = self.validate()
         self.assertNotEqual(rejected['status'], 'success')
 
+    def test_unknown_top_level_fields_are_dropped_and_rest_validated(self):
+        # Medication, charge (no own dimension: other) and lab reports share one gate.
+        for dimension, extras in (('medication', dict(manual_required=False, not_checked=[], no_concern=[])),
+                                  ('other', dict(appeal_summary='', confidence=None)),
+                                  ('lab', {'summary': {}, '结论': ''})):
+            with self.subTest(dimension=dimension):
+                report = copy.deepcopy(self.report)
+                report['facts'][0]['dimension'] = dimension
+                report.update(extras)
+                result = self.validate(report)
+                self.assertEqual(result['status'], 'success', result['audit'])
+                self.assertEqual(len(result['output_object']['issues']), 1)
+                self.assertEqual(result['output_object']['facts'][0]['record_evidence_status'], 'verified')
+                self.assertIn('report_unknown_fields_dropped', result['audit']['warnings'])
+                names = result['audit']['dropped_report_fields']
+                self.assertEqual(len(names), len(extras))
+                # Non-identifier keys may be patient text: logged by ordinal only.
+                self.assertNotIn('结论', names)
+                self.assertEqual(result['output_object']['gaps'], self.validate()['output_object']['gaps'])
+                self.assertNotIn('dropped_report_fields_with_content', result['audit'])
+
+    def test_dropped_field_with_content_becomes_visible_gap(self):
+        self.report.update(manual_required=True, not_checked=['某项'])
+        result = self.validate()
+        self.assertEqual(result['status'], 'success', result['audit'])
+        self.assertEqual(len(result['output_object']['issues']), 1)
+        self.assertEqual(result['audit']['dropped_report_fields_with_content'], ['manual_required', 'not_checked'])
+        gaps = [g for g in result['output_object']['gaps'] if '未识别的内容' in g.get('detail', '')]
+        self.assertEqual(len(gaps), 1)
+        self.assertIn('2 项', gaps[0]['detail'])
+        # Field names are technical words: audit only, never on the page.
+        self.assertNotIn('manual_required', result['output'])
+        self.assertIn('请人工查看原始输出', result['output'])
+
+    def test_unknown_fields_do_not_excuse_missing_or_mistyped_contract_fields(self):
+        for mutate in (lambda r: r.pop('issues'), lambda r: r.pop('facts'), lambda r: r.update(issues={})):
+            report = copy.deepcopy(self.report)
+            mutate(report)
+            report['manual_required'] = False
+            with self.subTest(keys=sorted(report)):
+                self.assertEqual(self.validate(report)['status'], 'failed')
+        wrapped = self.validate({'report': {**copy.deepcopy(self.report), 'no_concern': []}})
+        self.assertEqual(wrapped['status'], 'success', wrapped['audit'])
+        self.assertIn('wrapped_output_unwrapped', wrapped['audit']['warnings'])
+
     def test_notes_are_visible_without_counting_as_issues_or_changing_ledger(self):
         self.report['notes'] = [dict(text='未使用目标药，无法开展专项检查'),
             dict(text='体重未记录，剂量无法核对', fact_ids=['f1'])]
@@ -612,9 +657,13 @@ class PatientRecordResultContracts(unittest.TestCase):
         self.assertIn('basis_refs',prompt)
 
     def test_json_shape_duplicate_keys_and_no_facts(self):
-        for raw in ('broken', '{"facts":[],"facts":[]}', '```json\n{}\n```', json.dumps({**self.report,'summary':'患者发热'})):
+        for raw in ('broken', '{"facts":[],"facts":[]}', '```json\n{}\n```'):
             result=gate.validate_report(None,'run',raw,self.registry)
             self.assertEqual(result['status'],'failed'); self.assertFalse(result['output_object']['facts'])
+        # An extra top-level key is dropped (never rendered), its content flagged, the rest validated.
+        result=gate.validate_report(None,'run',json.dumps({**self.report,'summary':'患者发热'}),self.registry)
+        self.assertEqual(result['status'],'success'); self.assertNotIn('患者发热',result['output'])
+        self.assertEqual(result['audit']['dropped_report_fields_with_content'],['summary'])
         draft=copy.deepcopy(self.report); draft['facts']=[]
         self.assertEqual(self.validate(draft)['status'],'failed')
         for target,key,value in [('facts','record_evidence_status','verified'),('issues','clinical_review_status','approved')]:

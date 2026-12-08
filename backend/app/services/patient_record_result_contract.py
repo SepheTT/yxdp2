@@ -981,9 +981,31 @@ def render_report(report):
     return '\n\n'.join(lines)
 
 
+REPORT_FIELDS = frozenset({'encounter_ref', 'facts', 'issues', 'ledger', 'notes', 'gaps'})
+_FIELD_NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_]{0,63}')
+
+
 def _report_shape(value):
     return (isinstance(value, dict) and {'encounter_ref', 'facts', 'issues', 'gaps'} <= set(value)
-            and not set(value) - {'encounter_ref', 'facts', 'issues', 'ledger', 'notes', 'gaps'})
+            and not set(value) - REPORT_FIELDS)
+
+
+def report_like(value):
+    """A report candidate: contract fields present once unknown top-level keys are ignored.
+
+    The host knows which encounter it delivered (an omitted echo is filled, a
+    different one still fails) and omitted gaps only means the model declared
+    none. Unknown top-level keys are a pure format fault handled by the gate.
+    """
+    return isinstance(value, dict) and _report_shape(
+        {'encounter_ref': None, 'gaps': [], **{k: v for k, v in value.items() if k in REPORT_FIELDS}})
+
+
+def unwrap_report(value):
+    """The single-wrapper interpretation shared by the gate and host salvage."""
+    if isinstance(value, dict) and len(value) == 1 and report_like(next(iter(value.values()))):
+        return next(iter(value.values())), True
+    return value, False
 
 
 def _validate_notes(draft, report, audit):
@@ -1299,13 +1321,26 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
                           model_stopped=getattr(model_delivery, 'output_finish_reason', None) == 'stop')
         else:
             draft = json.loads(raw, object_pairs_hook=object_pairs) if isinstance(raw, str) else raw
-        def report_like(value):
-            # The host knows which encounter it delivered: an omitted echo is filled, a different one still fails below.
-            # Omitted gaps only means the model declared none; host coverage gaps are computed independently.
-            return isinstance(value, dict) and _report_shape({'encounter_ref': None, 'gaps': [], **value})
-        if isinstance(draft, dict) and len(draft) == 1 and report_like(next(iter(draft.values()))):
-            draft = next(iter(draft.values()))
+        draft, unwrapped = unwrap_report(draft)
+        if unwrapped:
             audit['warnings'].append('wrapped_output_unwrapped')
+        if report_like(draft) and set(draft) - REPORT_FIELDS:
+            # Extra top-level keys are a format fault, not a fact violation (R40):
+            # drop them and validate the rest unchanged. Nested keys keep their
+            # own rules. Names are logged only when they look like identifiers.
+            extra = [k for k in draft if k not in REPORT_FIELDS]
+            names = [k if _FIELD_NAME.fullmatch(k) else f'<extra_field[{n}]>' for n, k in enumerate(extra)]
+            # A dropped field that carried content (e.g. a model-side "needs
+            # manual" flag) is never silently lost: it becomes a visible gap in
+            # plain words; field names stay in the audit only.
+            filled = [name for name, k in zip(names, extra) if draft[k] not in (None, False, '', [], {})]
+            draft = {k: v for k, v in draft.items() if k in REPORT_FIELDS}
+            audit['warnings'].append('report_unknown_fields_dropped')
+            audit['dropped_report_fields'] = names
+            if filled:
+                audit['dropped_report_fields_with_content'] = filled
+                report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[],
+                    detail=f'模型报告里有 {len(filled)} 项未识别的内容，未经核对、未采用，请人工查看原始输出'))
         if report_like(draft) and 'encounter_ref' not in draft:
             draft = {**draft, 'encounter_ref': report['encounter_ref']}
             audit['warnings'].append('encounter_ref_filled_by_host')

@@ -618,7 +618,9 @@ def reader_explanations(value):
 SILENT_WARNINGS = {'tool_call_protocol_recovered', 'tool_loop_cumulative_input_cap_reached',
                    # The host repaired these before checking; there is nothing for the reader to do.
                    'encounter_ref_filled_by_host', 'gaps_filled_by_host', 'wrapped_output_unwrapped',
-                   'report_think_wrapper_removed', 'report_json_wrapper_removed', 'report_json_syntax_repaired'}
+                   'report_think_wrapper_removed', 'report_json_wrapper_removed', 'report_json_syntax_repaired',
+                   # Dropped unknown report fields: audit only; content-bearing ones already add a gap.
+                   'report_unknown_fields_dropped'}
 FILE_NOTICE = 'tool_runtime_file_operations_unavailable'
 NO_KNOWLEDGE_DOCS = 'tool_runtime_search_skill_kb_no_readable_docs'
 _ATTACHMENT_SKIP_NOTICE = '有一份附件未能读取，请检查后重新上传。'

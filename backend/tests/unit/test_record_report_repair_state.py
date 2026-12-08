@@ -314,7 +314,8 @@ class RecordReportRepairStateTests(unittest.TestCase):
             if len(seen) == 1:
                 return dict(tool_calls=[dict(id='r', type='function', function=dict(
                     name='patient_record_read_original', arguments='{"page_no":1}'))])
-            return dict(content='格式损坏稿', finish_reason='stop')
+            # Each rejected draft differs, so every repair round is still used.
+            return dict(content=f'格式损坏稿{len(seen)}', finish_reason='stop')
         result = self.runtime(model, steps=2)
         self.assertEqual(len(seen), 7)  # existing round_idx < max_steps + 4
         self.assertEqual(sum(s.get('tool') == 'patient_record_report_repair'
@@ -323,6 +324,44 @@ class RecordReportRepairStateTests(unittest.TestCase):
         self.assertTrue(result['output_object']['material_coverage']['interrupted'])
         self.assertEqual(result['output_object']['material_coverage']['stop_reason'], 'max_rounds')
         self.assertEqual(derive(result['output_object'], status='success')['state'], 'incomplete')
+
+    def test_same_rejected_output_stops_repair_on_second_return(self):
+        self.add_rows('procedure', 1)
+        seen=[]
+        bad = self.valid_report(); bad.pop('facts')
+        def model(messages, tools, **kwargs):
+            seen.append(copy.deepcopy(messages))
+            if len(seen) == 1:
+                return dict(tool_calls=[dict(id='r', type='function', function=dict(
+                    name='patient_record_read_original', arguments='{"page_no":1}'))])
+            # Same object each time; key order and spacing differ after the first.
+            text = json.dumps(bad) if len(seen) == 2 else json.dumps(dict(reversed(list(bad.items()))), indent=1)
+            return dict(content=text, finish_reason='stop')
+        result = self.runtime(model, steps=2)
+        self.assertEqual(len(seen), 3)
+        steps = result['trace']['steps']
+        self.assertEqual(sum(s.get('tool') == 'patient_record_report_repair' for s in steps), 1)
+        stopped = [s for s in steps if s.get('tool') == 'patient_record_report_repair_stopped']
+        self.assertEqual([s['reason'] for s in stopped], ['report_repeated_invalid'])
+        self.assertEqual(result['status'], 'success')
+        report = result['output_object']
+        self.assertTrue(report['material_coverage']['interrupted'])
+        self.assertEqual(report['material_coverage']['stop_reason'], 'report_repeated_invalid')
+        self.assertEqual(report['report_degradation']['reason'], 'report_format_invalid')
+        self.assertIn('原样交回', result['output'])
+        self.assertEqual(derive(report, status='success')['state'], 'incomplete')
+
+    def test_unknown_top_level_fields_pass_without_repair_round(self):
+        self.add_rows('procedure', 1)
+        draft = self.valid_report()
+        draft.update(manual_required=False, not_checked=[], no_concern=[])
+        result, seen = self.repair_runtime(json.dumps(draft))
+        self.assertEqual(len(seen), 2)
+        self.assertFalse(any(s.get('tool') == 'patient_record_report_repair' for s in result['trace']['steps']))
+        self.assertEqual(result['status'], 'success')
+        self.assertEqual(result['output_object']['facts'][0]['record_evidence_status'], 'verified')
+        audit = [s for s in result['trace']['steps'] if s.get('step') == 'patient_record_result_contract'][-1]
+        self.assertEqual(sorted(audit['dropped_report_fields']), ['manual_required', 'no_concern', 'not_checked'])
 
     def test_cancel_between_rejected_candidate_and_repair_does_not_send_again(self):
         from app.services.material_blocks.skill_input import RecordSkillInput

@@ -35,6 +35,7 @@ STOP_LABELS = dict(input_cap='资料太多，超出一次能处理的量',
     budget_exhausted='本次试跑已达到使用限额',
     finalize_output_truncated='收尾答复过长，未能完整保存',
     finalize_empty_output='本次未返回可保存的答复',
+    report_repeated_invalid='报告连续两次原样交回且格式不合格，已停止修复',
     provider_error='检查服务中途出错，未能继续检查',
     object_timeout='该对象的检查时间已用完',object_cancelled='该对象检查已停止',
     record_object_parent_budget_exhausted='本次检查时间已用完')
