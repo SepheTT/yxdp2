@@ -53,6 +53,14 @@ class Block:
 
 
 RECORD = ('patient_record_list_records', 'patient_record_read_original')
+# An author who declares deliver_originals on record.original_pages asks for
+# the selected pages' text in the first request, not navigation only. Only that
+# declaration gets this larger cap; Block.max_chars and every other declaration
+# keep their own. First-request admission still trims (skill_input).
+DELIVER_ORIGINALS_MAX_CHARS = 96000
+DELIVER_ORIGINALS_NOTE = ('默认不写：只给所选页的导航，模型按需读原文。只有判断必须逐行看到所选页全文时才写 true：'
+    f'首轮直接送这些页的原文（本块上限升到 {DELIVER_ORIGINALS_MAX_CHARS} 字），首条明显变大、每轮输入成本随之上升；'
+    '首条装不下时从末尾裁掉，未送的页与每页未读完的部分列为待读，由模型续读。')
 DEFINITIONS = (
     Block('record.medications', '用药清单', 24000,
         ('patient_record_medication_list', 'patient_record_read_original'),
@@ -81,7 +89,8 @@ DEFINITIONS = (
         schema(dict(pages={'type':'array','items':{'type':'integer','minimum':1},'maxItems':30},
                     locations={'type':'array','maxItems':30,'items':schema(dict(page_no={'type':'integer','minimum':1},
                         start_unit_id=STR,end_unit_id=STR,unit_id=STR,record_document_id=STR))},
-                    document_types=TERMS, max_packages={'type':'integer','minimum':1,'maximum':2})),
+                    document_types=TERMS, max_packages={'type':'integer','minimum':1,'maximum':2},
+                    deliver_originals={'type':'boolean', 'description': DELIVER_ORIGINALS_NOTE})),
         '取指定页或同页单元范围，交实际区间和续读缺口。', '核对文书原文或关键歧义。',
         '不能默认通读全文。', '取第3页的手术记录。'),
     Block('knowledge.topic_search', '按主题查知识库', 42000, ('search_skill_kb',),
@@ -99,6 +108,20 @@ DEFINITIONS = (
         model_note='时长和每公斤剂量照抄用药清单里的computed_facts，不要自己计算；fact_ids 为输入出处；missing 为缺失输入，不能猜。'),
 )
 BLOCKS = {block.id: block for block in DEFINITIONS}
+
+
+def block_ceiling(block, params):
+    if block.id == 'record.original_pages' and isinstance(params, dict) and params.get('deliver_originals') is True:
+        return DELIVER_ORIGINALS_MAX_CHARS
+    return block.max_chars
+
+
+def block_budgets(block):
+    """Catalog budgets: the default cap, plus the cap a deliver_originals declaration gets."""
+    budgets = {'max_chars': block.max_chars}
+    if block.id == 'record.original_pages':
+        budgets['deliver_originals_max_chars'] = DELIVER_ORIGINALS_MAX_CHARS
+    return budgets
 
 FACT_TOOLS = frozenset(('patient_record_list_records', 'patient_record_medication_list'))
 

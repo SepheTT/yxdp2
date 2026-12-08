@@ -5197,7 +5197,7 @@ def run_tool_runtime_agent(
                     with loop_budget.activate():
                         before_attempts = loop_budget.attempts
                         response = _call_llm_with_tools(
-                            messages,
+                            loop_budget.view(messages),
                             round_tool_schemas,
                             source_context=llm_source_context,
                             **effective_llm_kwargs,

@@ -182,6 +182,9 @@ class Preparation:
         self.original_cache = {}
         # Set by the skill loop, whose request carries only SENT_SOURCE_FIELDS.
         self.sent_originals = False
+        # Set with the model-side page view (compact_view.packet); declared
+        # original blocks are then charged at their sent size.
+        self.packet_view = None
         self.projection_cache = {}
         self.projection_gaps = {}
         self.medication_rows = None
@@ -194,6 +197,9 @@ class Preparation:
         # Used by the unified reader; never treated as model-delivered evidence.
         self.enumerated_objects = {}
         self.navigation_pages = {}
+        # material_id -> selected locations of a deliver_originals declaration,
+        # in page order, with the objects read from each; drives pending reads.
+        self.declared_originals = {}
         self.enumeration_complete = {}
         self.overview_cache = None
         self._overview_metadata = None
@@ -361,8 +367,16 @@ def prune_originals(material):
     material['originals'] = [o for o in material.get('originals', []) if tuple(o['source'][k] for k in ('source_ref','start','end')) in used]
 
 
+def _block_size(preparation, params):
+    view = getattr(preparation, 'packet_view', None)
+    if view is None or params.get('deliver_originals') is not True:
+        return size
+    return lambda value: size(view(value))
+
+
 def assemble(preparation, block, params, max_chars):
     p = preparation
+    size = _block_size(p, params)
     kind = block.id.split('.')[1]
     result = dict(block_id=block.id, block_version=block.version, status='partial', items=[],
         coverage=dict(expected_count=0, delivered_count=0, pending_count=0), gaps=[], has_more=False, originals=[],
@@ -504,12 +518,25 @@ def assemble(preparation, block, params, max_chars):
                     p.navigation_pages[(block.id, identity)] = dict(block_id=block.id,
                         object_id=identity, **original_navigation(location, documents),
                         locations=[dict(location)], record_refs=[])
-            if getattr(p.delivery, 'facts_first', False):
+            deliver = params.get('deliver_originals') is True
+            if getattr(p.delivery, 'facts_first', False) and not deliver:
                 expected = len(locations)
                 result['gaps'].append(gap('original_navigation_only', count=expected))
                 locations = []
-            for location in locations:
+            # Declared delivery: page order, stop reading once the block is full
+            # so a long document type cannot spend the prefetch window. Unread
+            # pages stay in the frozen navigation and become pending reads.
+            declared = None
+            if deliver:
+                declared = p.declared_originals[result['delivery']['material_id']] = [
+                    dict(location=dict(location), object_ids=[], read=False, complete=False) for location in locations]
+            full = False
+            for index, location in enumerate(locations):
+                if full: break
                 originals, continuation = p.original(location, params.get('max_packages', 2))
+                if declared is not None:
+                    # Unfinished page: the receipt continuation reads only its tail.
+                    declared[index].update(read=True, complete=not continuation, continuation=continuation)
                 for item in originals:
                     expected += 1
                     source = item['source']
@@ -517,11 +544,20 @@ def assemble(preparation, block, params, max_chars):
                     p.enumerated_objects[(block.id, identity)] = dict(block_id=block.id, object_id=identity,
                         locations=[{k:source[k] for k in ('page_no','unit_id','start','end','version_id','parse_run_id','locator') if k in source}],
                         record_refs=[dict(source_ref=source['source_ref'], subrange={k:source[k] for k in ('start','end')})])
+                    if declared is not None:
+                        declared[index]['object_ids'].append(identity)
                 for item in originals:
-                    if not add(item): result['gaps'].append(gap('block_budget')); break
+                    if not add(item):
+                        result['gaps'].append(gap('block_budget'))
+                        full = deliver
+                        break
                 if continuation:
                     enumeration_complete = False
                     result['gaps'].append(gap('original_partial'))
+            unread = sum(1 for entry in declared or [] if not entry['read'])
+            if unread:
+                enumeration_complete = False
+                result['gaps'].append(gap('block_budget', pages_unread=unread))
         else:
             if kind == 'medications':
                 tool = 'patient_record_medication_list'; args = {'detail':True}
@@ -748,7 +784,7 @@ def assemble(preparation, block, params, max_chars):
 
 
 def prepare_materials(plan, inputs, preparation):
-    from app.services.material_blocks.registry import BLOCKS
+    from app.services.material_blocks.registry import BLOCKS, block_ceiling
     from app.services.material_blocks.contracts import resolve_params
     materials = {}
     for declaration in plan['blocks']:
@@ -759,5 +795,5 @@ def prepare_materials(plan, inputs, preparation):
             continue
         params = resolve_params(declaration.get('params', {}), inputs, materials)
         materials[declaration['key']] = block.executor(preparation, block, params,
-            declaration.get('max_chars', block.max_chars))
+            declaration.get('max_chars', block_ceiling(block, params)))
     return list(materials.values())
