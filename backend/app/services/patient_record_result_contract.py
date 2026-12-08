@@ -1331,7 +1331,8 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             extra = [k for k in draft if k not in REPORT_FIELDS]
             names = [k if _FIELD_NAME.fullmatch(k) else f'<extra_field[{n}]>' for n, k in enumerate(extra)]
             # A dropped field that carried content (e.g. a model-side "needs
-            # manual" flag) is never silently lost: it becomes a visible gap.
+            # manual" flag) is never silently lost: it becomes a visible gap in
+            # plain words; field names stay in the audit only.
             filled = [name for name, k in zip(names, extra) if draft[k] not in (None, False, '', [], {})]
             draft = {k: v for k, v in draft.items() if k in REPORT_FIELDS}
             audit['warnings'].append('report_unknown_fields_dropped')
@@ -1339,7 +1340,7 @@ def validate_report(conn, run_id, raw, registry=None, *, medication_deliveries=(
             if filled:
                 audit['dropped_report_fields_with_content'] = filled
                 report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[],
-                    detail=f'模型报告另附了报告格式以外的内容（{"、".join(filled)}），未经核对、未采用，需人工查看'))
+                    detail=f'模型报告里有 {len(filled)} 项未识别的内容，未经核对、未采用，请人工查看原始输出'))
         if report_like(draft) and 'encounter_ref' not in draft:
             draft = {**draft, 'encounter_ref': report['encounter_ref']}
             audit['warnings'].append('encounter_ref_filled_by_host')

@@ -202,7 +202,7 @@ class AttentionPlainTextTests(unittest.TestCase):
     def test_remaining_run_codes_use_existing_words_or_stay_silent(self):
         from app.services.runtime_limits import stop_label
         raw = ['gaps_filled_by_host', 'report_json_wrapper_removed', 'report_json_syntax_repaired',
-               'tool_loop_time_cap_reached', 'tool_loop_tool_call_repeated_reached',
+               'report_unknown_fields_dropped', 'tool_loop_time_cap_reached', 'tool_loop_tool_call_repeated_reached',
                'patient_record_note_fact_unverified', 'patient_record_basis_unverified', 'issue_kept_without_sourceless_fact']
         projected = views.with_run_warnings(dict(state='done', reasons=[], notes=[]), raw)
         texts = self.texts(projected)

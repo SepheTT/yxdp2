@@ -109,10 +109,12 @@ class PatientRecordResultContracts(unittest.TestCase):
         self.assertEqual(result['status'], 'success', result['audit'])
         self.assertEqual(len(result['output_object']['issues']), 1)
         self.assertEqual(result['audit']['dropped_report_fields_with_content'], ['manual_required', 'not_checked'])
-        gaps = [g for g in result['output_object']['gaps'] if '报告格式以外' in g.get('detail', '')]
+        gaps = [g for g in result['output_object']['gaps'] if '未识别的内容' in g.get('detail', '')]
         self.assertEqual(len(gaps), 1)
-        self.assertIn('manual_required', gaps[0]['detail'])
-        self.assertIn('需人工查看', result['output'])
+        self.assertIn('2 项', gaps[0]['detail'])
+        # Field names are technical words: audit only, never on the page.
+        self.assertNotIn('manual_required', result['output'])
+        self.assertIn('请人工查看原始输出', result['output'])
 
     def test_unknown_fields_do_not_excuse_missing_or_mistyped_contract_fields(self):
         for mutate in (lambda r: r.pop('issues'), lambda r: r.pop('facts'), lambda r: r.update(issues={})):

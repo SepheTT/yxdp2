@@ -294,8 +294,8 @@ def salvage_report(conn, run_id, raw, failed, registry, delivery, steps):
     if not isinstance(raw, dict) or not rejections:
         return None
     # Use the same single-wrapper interpretation as validate_report.
+    # Unknown top-level keys stay: the gate drops, flags and audits them once.
     raw, _ = gate.unwrap_report(raw)
-    raw = {k: v for k, v in raw.items() if k in gate.REPORT_FIELDS}
     removed_issues, removed_facts = set(), set()
     for rejection in rejections:
         path, reason = rejection['path'], rejection['reason']
