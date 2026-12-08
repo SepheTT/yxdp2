@@ -8,6 +8,7 @@ from app.llm.provider_quota import find_quota_error
 from app.services.check_runner import TrialOptions
 
 import httpx
+import hashlib
 import json
 from copy import deepcopy
 import logging
@@ -3868,6 +3869,16 @@ def _finalize_yibao_appeal_result(
     return next_step + 1
 
 
+def _record_report_digest(content):
+    """Normalized identity of a rejected report: JSON key order and whitespace do not count."""
+    text = str(content or '').strip()
+    try:
+        text = json.dumps(json.loads(text), ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+    except (ValueError, TypeError):
+        pass
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
 def _record_report_repair_message(report):
     return dict(role='user', content=json.dumps({
         'instruction':'报告未通过来源/格式核验。修正上一条被拒候选，只用已交付来源，修正或补读后交原合同的严格报告JSON。',
@@ -4724,6 +4735,7 @@ def run_tool_runtime_agent(
             text_source_reminded = False
             text_source_corrected = False
             record_source_reminders = 0
+            rejected_report_digest = None
             record_original_read = False
             from app.services.tool_runtime.general_skill_text import SOURCE_TOOLS, declared_source_tools
             from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES
@@ -5543,13 +5555,22 @@ def run_tool_runtime_agent(
                             output_text = patient_report['output']
                             break
                         patient_report = record_input.finish(content)
+                        repair_stop = 'max_rounds'
                         if (patient_report['status'] != 'success' or patient_report.get('repair_required')) and round_idx < max_steps + 4:
-                            messages.extend([{'role':'assistant', 'content':content}, _record_report_repair_message(patient_report)])
-                            trace_steps.append(dict(tool='patient_record_report_repair', round=round_idx+1,
-                                rejections=patient_report['audit']['rejections']))
-                            continue
+                            digest = _record_report_digest(content)
+                            if digest != rejected_report_digest:
+                                rejected_report_digest = digest
+                                messages.extend([{'role':'assistant', 'content':content}, _record_report_repair_message(patient_report)])
+                                trace_steps.append(dict(tool='patient_record_report_repair', round=round_idx+1,
+                                    rejections=patient_report['audit']['rejections']))
+                                continue
+                            # The same rejected report came back unchanged: more repair
+                            # rounds only resend it. Close through the existing path.
+                            repair_stop = 'report_repeated_invalid'
+                            trace_steps.append(dict(tool='patient_record_report_repair_stopped', round=round_idx+1,
+                                reason=repair_stop, output_hash=digest[:16]))
                         if patient_report.get('repair_required'):
-                            patient_report = record_input.finish(content, terminal=True, stop_reason='max_rounds')
+                            patient_report = record_input.finish(content, terminal=True, stop_reason=repair_stop)
                         if _general_run_cancel_requested(host_conn, run_id):
                             return _cancelled_result()
                         challenge = (report_review.challenge(patient_report)
