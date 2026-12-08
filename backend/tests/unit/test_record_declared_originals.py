@@ -243,14 +243,7 @@ class DeclaredOriginalsTests(unittest.TestCase):
         self.assertEqual(step['record_ranges'], [])
         self.assertEqual(reader._coordinates(reader.delivery)[0], [])
 
-
-if __name__ == '__main__':
-    unittest.main()
-
-
-class DeclaredCatalogueArgsTests(DeclaredOriginalsTests):
-    """Declared runs: catalogue page rows name their locator, never a page_ hash."""
-
+    # Declared runs: catalogue page rows name their locator, never a page_ hash.
     def catalogue_rows(self, reader):
         return [row for page in reader.record_index_pages for row in page['items']]
 
@@ -318,3 +311,7 @@ class DeclaredCatalogueArgsTests(DeclaredOriginalsTests):
         rows = self.catalogue_rows(reader)
         self.assertTrue(rows and all(r['read_ref'].startswith('page_') and r['read_args'] == dict(read_ref=r['read_ref']) for r in rows))
         self.assertIn('read_ref', self.read_schema(reader)['function']['parameters']['properties'])
+
+
+if __name__ == '__main__':
+    unittest.main()
