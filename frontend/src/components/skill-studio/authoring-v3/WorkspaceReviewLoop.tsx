@@ -305,7 +305,7 @@ function ComparisonItem({ row, onChoose, disabled }: {
   </article>;
 }
 
-export function ReviewChecklist({ items, title = "交审清单" }: { items: WorkspaceComparisonRow[]; title?: string }) {
+export function ReviewChecklist({ items, title = "交给管理员时要看的地方" }: { items: WorkspaceComparisonRow[]; title?: string }) {
   const feedback = items.filter(row => row.feedback.length > 0);
   const other = items.filter(row => row.feedback.length === 0);
   return <section className="space-y-3" aria-label={title}>

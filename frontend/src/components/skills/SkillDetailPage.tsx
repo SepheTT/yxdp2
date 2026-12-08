@@ -102,6 +102,25 @@ function inputFields(version?: SkillVersion) {
 
 const machineReleaseNote = (note: string) => /^\s*(?:content\s+release|content-|package-|authoring-revise\b)/i.test(note);
 
+const USAGE_SUMMARY_LIMIT = 120;
+
+/** The usage tab shows the opening of the saved description; the whole text stays one click away. */
+function UsageDescription({ text }: { text: string }) {
+  const whole = text.trim();
+  const first = whole.split(/\n\s*\n/)[0].trim();
+  const stop = first.lastIndexOf("。", USAGE_SUMMARY_LIMIT);
+  const summary = first.length <= USAGE_SUMMARY_LIMIT ? first
+    : stop > 0 ? first.slice(0, stop + 1) : `${first.slice(0, USAGE_SUMMARY_LIMIT)}…`;
+  if (summary === whole) return <MarkdownRenderer content={whole} />;
+  return <>
+    <MarkdownRenderer content={summary} />
+    <details className="text-sm">
+      <summary className="cursor-pointer text-primary">查看完整要求</summary>
+      <div className="mt-2"><MarkdownRenderer content={whole} /></div>
+    </details>
+  </>;
+}
+
 export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {}) {
   const { skillId } = useParams<{ skillId: string }>();
   const query = useSearchParams();
@@ -162,7 +181,6 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
     && editorContract?.trial_import_version_id === versionId;
   const editorEntry = editorContract?.editor_url ? matchProductCapability(editorContract.editor_url.split('?')[0]) : undefined;
   const canEdit = !readOnly && canAuthor && studioEnabled && !!editorEntry && !!user && canAccessProductCapability(editorEntry, { role: user.role === "admin" ? "admin" : "member", accessProfile: user.access_profile, featureFlags: { skill_studio: studioEnabled } });
-  const canExport = !!skill && (user?.role === "admin" || (skill.owner_user_id || skill.updated_by) === user?.user_id);
   const canRead = !!skill && !!user && (user.role === "admin" || (skill.owner_user_id || skill.updated_by) === user.user_id);
 
   const canLoadRuns = skill?.skill_id === skillId && !error;
@@ -346,14 +364,14 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
         <section className="flex min-w-0 flex-col gap-4 sm:flex-row sm:justify-between">
           <div className="min-w-0"><h1 className="break-words text-page-title">{skill.skill_name}</h1></div>
           <div className="flex flex-wrap items-start gap-2">
-            {canOpenRun && <Button asChild><Link href={runHref}>运行已发布能力</Link></Button>}
+            {canOpenRun && <Button asChild><Link href={runHref}>开始使用</Link></Button>}
             {canEdit && editorContract?.editor_url && <Button asChild variant="outline"><Link title={capabilityEditorLabel(editorContract)} href={withStudioReturnTo(editorContract.editor_url, selfHref)}>{editorContract.editor_kind === 'form' ? '继续编辑' : editorContract.editor_kind === 'workflow_v2' ? '查看流程步骤' : '专业编辑'}</Link></Button>}
           </div>
         </section>
         <Tabs value={tab} onValueChange={setTab}>
           <TabsList className="w-full sm:w-fit">
             <TabsTrigger className="flex-1" value="usage">使用说明</TabsTrigger>
-            {canRead && versionId && <TabsTrigger className="flex-1" value="files">{isWorkflow ? "流程步骤" : "能力文件"}</TabsTrigger>}
+            {canRead && versionId && <TabsTrigger className="flex-1" value="files">{isWorkflow ? "流程步骤" : "技能内容"}</TabsTrigger>}
             {hasDecision && <TabsTrigger className="flex-1" value="decision">评分规则</TabsTrigger>}
             {canRead && versionId && <TabsTrigger className="flex-1" value="versions">版本</TabsTrigger>}
             <TabsTrigger className="flex-1" value="runs">运行记录</TabsTrigger>
@@ -384,7 +402,7 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
           <TabsContent value="usage"><Card className="space-y-3 p-4">
             {skill.status === 'archived' ? <p role="status">{skill.archived_reason || '这个能力已下线，请在「能力」选择可用能力。'}</p> : <>
               <h2 className="font-medium">用途</h2>
-              <MarkdownRenderer content={usageConfig?.description || skill.description || "请按运行页提示准备本次材料。"} />
+              <UsageDescription text={usageConfig?.description || skill.description || "请按运行页提示准备本次材料。"} />
               {table ? <><h2 className="font-medium">需要准备的材料</h2>
                 <p className="text-sm">请准备 CSV 或 XLSX 表格，在运行页上传。</p>
                 {usageConfig?.can_run && user?.role !== 'viewer' && tableTemplateHelp(usageConfig.table_columns ?? [])}
@@ -425,8 +443,8 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
                 <select id="ability-version" className="h-9 max-w-full rounded-md border bg-surface px-3 text-sm" value={versionId} onChange={event => selectVersion(event.target.value)}>
                   {versions.map(item => <option key={item.skill_version_id} value={item.skill_version_id}>{versionOption(item, usageConfig)}</option>)}
                 </select>
-                {canExport && version?.snapshot_digest && skill.execution_profile === "general_flexible" && !isWorkflow &&
-                  <Button variant="outline" disabled={downloading} onClick={() => void download()}>{downloading ? "正在下载…" : "下载能力文件"}</Button>}
+                {isAdmin && version?.snapshot_digest && skill.execution_profile === "general_flexible" && !isWorkflow &&
+                  <Button variant="outline" disabled={downloading} onClick={() => void download()}>{downloading ? "正在下载…" : "下载技能内容"}</Button>}
               </div>
               <div className="flex flex-wrap gap-2">
                 <select aria-label="对比版本" className="max-w-full rounded-md border bg-surface px-3 text-sm" value={compareId} onChange={event => setCompareId(event.target.value)}>

@@ -1,6 +1,5 @@
 "use client";
 
-import { usageText } from "@/lib/model-usage";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Header } from "@/components/layout/header";
@@ -24,6 +23,7 @@ import { ReviewChoice, ReviewSummary, useReviewDraft } from "./WorkspaceReviewLo
 import { needsInputSampleConfirmation, workspaceUi } from "./workspace-ui-registry";
 import { HistoricalBatchReport, ReportBlueprintEditor, TrialReport, type ReportEditorOptions } from "./report-blueprint-ui";
 import type { MaterialChoice } from "./workspace-ui";
+import { WRITING_WORKSPACE_KEY } from "./writing-workspace-ui";
 import { RunFieldAnswers, RunFieldsEditor, missingRunFields, namedRows, runFieldPayload, runFieldRows, sameRunFields } from "./RunFieldsPanel";
 
 const RUNNING = new Set(["running", "pending", "queued"]);
@@ -145,13 +145,13 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
   const reviewLoop = workspace?.review_loop;
   // A submitted or released list is the saved snapshot; before release the author can still change choices on the result step.
   const reviewChecklist = (released || step === "check") && reviewLoop ? {
-    title: !released && reviewNeedsUpdate ? "重新提交的清单预览" : "交审清单",
+    title: !released && reviewNeedsUpdate ? "重新交给管理员时要看的地方" : "交给管理员时要看的地方",
     items: released || reviewSent ? workspace?.review_target?.review_items ?? [] : reviewLoop.review_items,
   } : undefined;
   const showReviewSummary = Boolean(reviewLoop && (step === "check" || step === "result" && shownRun
     && (reviewLoop.trial_ids || [reviewLoop.run_id]).includes(shownRun)));
   const staleReviewMessage = reviewNeedsUpdate && (reviewLoop?.incomplete_trials?.length
-    ? `交审待更新。${reviewLoop.next_step}` : workspace?.review_target?.message?.replace("请作者重新提交", "请你重新提交"));
+    ? `需要重新交给管理员。${reviewLoop.next_step}` : workspace?.review_target?.message?.replace("请作者重新提交", "请你重新提交"));
   const reviewMessage = workspace?.current_published ? "这一版已发布。" : workspace?.current_previously_published
     ? "这一版曾发布，可在版本记录查看当前使用的版本。" : reviewSent ? "已交给管理员核对。"
       : staleReviewMessage || undefined;
@@ -189,7 +189,6 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
   const nothingToRevise = !ui?.retryMarked && !feedback?.reference_delta
     && markRoutes.some(item => item.route === "execution" && item.choice !== "skip")
     && markRoutes.every(item => item.choice === "skip" || !item.choice && item.route === "execution");
-  const usage = shownPreview?.model_usage;
   const isWorkingResult = defaultRun === shownRun;
   const delta = feedback?.reference_delta || { add_file_ids: [], remove_file_ids: [] };
   const referenceIds = [...new Set([...(step === "result" && shownAttempt?.reference_file_ids
@@ -776,7 +775,8 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
         <Button disabled={busy || !canWrite} onClick={() => void action(copyDraft)}>复制工作说明去新建</Button>
       </Card>}
       {!copyToNew && step === "materials" && Configuration && draft && workspace && ui && <Card className="space-y-4 p-5">
-        <h2 className="text-lg font-semibold">{pendingRevision ? "核对这批改动" : workspace.report_blueprint ? "核对要求" : "这次拿什么试"}</h2>
+        <h2 className="text-lg font-semibold">{pendingRevision ? "核对这批改动" : !workspace.report_blueprint ? "这次拿什么试"
+          : workspace.adapter_key === WRITING_WORKSPACE_KEY ? "确认报告写法" : "核对要求"}</h2>
         {startingRun && <p role="status">正在准备试跑…</p>}
         {/* The name can be changed until the first trial; it is saved with the description. */}
         {!pendingRevision && (namingOpen ? <label className="block text-sm font-medium">技能名称
@@ -825,7 +825,8 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
       </Card>}
       {step === "result" && workspace && workspace.attempts.length > 1 && <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" onClick={() => setHistoryRun(defaultRun)}>继续上次结果</Button>
-        {workspace.attempts.map((attempt, index) => <Button key={attempt.request_key} variant="ghost"
+        {workspace.attempts.map((attempt, index) => <Button key={attempt.request_key}
+          variant={attempt.run_id === shownRun ? "default" : "ghost"} aria-pressed={attempt.run_id === shownRun}
           onClick={() => setHistoryRun(attempt.run_id)}>试跑 {workspace.attempts.length - index}{attempt.status === "unavailable" ? "（无法查看）" : ""}</Button>)}
       </div>}
       {shownRun && step === "result" && <Card className="space-y-3 p-5">
@@ -837,14 +838,20 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
           : shownStatus === "cancelled" ? <p>已停止试跑。</p>
           : <p>{ui?.noResult || "这次没有可查看的结果。"}</p>)}
         {workspace?.report_blueprint && draft && (shownStatus === "success" ||
-          workspace.report_batch_capable && ["partial_failed", "failed", "cancelled"].includes(shownStatus || "")) && <>
-          {isWorkingResult && reportEditor(undefined, workspace.report_batch_capable ? shownRun : undefined)}
-          {!isWorkingResult && workspace.report_batch_capable && <HistoricalBatchReport draftId={draft.form_draft_id} runId={shownRun} />}
-          {shownStatus === "success" && workspace.report_single_capable !== false && <TrialReport
-            draftId={draft.form_draft_id} runId={shownRun} revision={workspace.workspace_revision}
-            canWrite={canWrite && isWorkingResult} hasProse={workspace.report_blueprint.single.parts.some(part => part.kind === "prose")} />}
-        </>}
-        {usage && !runInProgress && <p className="text-sm text-muted-foreground">{usageText(usage.tokens)}</p>}
+          workspace.report_batch_capable && ["partial_failed", "failed", "cancelled"].includes(shownStatus || "")) && (() => {
+          const layout = <>
+            {isWorkingResult && reportEditor(undefined, workspace.report_batch_capable ? shownRun : undefined)}
+            {!isWorkingResult && workspace.report_batch_capable && <HistoricalBatchReport draftId={draft.form_draft_id} runId={shownRun} />}
+            {shownStatus === "success" && workspace.report_single_capable !== false && <TrialReport
+              draftId={draft.form_draft_id} runId={shownRun} revision={workspace.workspace_revision}
+              canWrite={canWrite && isWorkingResult} hasProse={workspace.report_blueprint!.single.parts.some(part => part.kind === "prose")} />}
+          </>;
+          // A written report already shows its text above; the layout tools are optional, so they start folded.
+          return workspace.adapter_key === WRITING_WORKSPACE_KEY ? <details className="rounded-md border p-3">
+            <summary className="cursor-pointer text-sm font-medium">调整报告样式（可不改）</summary>
+            <div className="mt-3 space-y-3">{layout}</div>
+          </details> : layout;
+        })()}
         {reservedInitial && <Button disabled={busy || !canWrite || workspace?.writes_enabled === false} onClick={() => void action(async () => {
           await refreshRun(draft!, { request_key: reservedInitial.request_key,
             expected_workspace_revision: reservedInitial.expected_workspace_revision, purpose: "initial" });
@@ -1010,8 +1017,6 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
   </>;
 }
 
-
-export { usageText };
 
 function FeedbackItem({ mark, change, disabled, baseVersion, onOpen, onChoice, facts, saved, onRoute, runAction }: {
   mark: WorkspaceMark; change?: WorkspaceChange; disabled: boolean; baseVersion?: string;

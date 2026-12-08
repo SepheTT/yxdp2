@@ -209,7 +209,7 @@ test("管理员读取原交审清单，保留作者原因、逐句依据及第�
   await tab("版本");
   assert.ok(screen.getByText(reference));
   assert.equal(screen.queryByText(/表格的试跑方式/), null);
-  const list = within(screen.getByRole("region", {name: "交审清单"}));
+  const list = within(screen.getByRole("region", {name: "交给管理员时要看的地方"}));
   const authors = within(list.getByRole("region", {name: "作者要核对或先不定"}));
   for (const text of ["没改好", "原文要照录。", "旧版原句。", "原有整句依据。", "新版原句。", "只剩标题。"]) {
     assert.ok(authors.getByText(text));
@@ -242,7 +242,7 @@ test("管理员打开旧凭证，能查看已提交试跑并看到重新提交�
   await tab("版本");
   assert.ok(screen.getByText(notice));
   assert.ok(screen.getByRole("link", {name: "查看提交的试跑"}));
-  assert.equal(screen.queryByRole("region", {name: "交审清单"}), null);
+  assert.equal(screen.queryByRole("region", {name: "交给管理员时要看的地方"}), null);
   assert.equal(screen.queryByRole("button", {name: "确认并发布本版"}), null);
 });
 
@@ -354,15 +354,15 @@ async function openTrialReport(href: string) {
 test("usage opens by default and authorized file tree still previews exact text", async () => {
   reset(); await mount();
   assert.equal(screen.getByRole("tab", {name: "使用说明"}).getAttribute("data-state"), "active");
-  for (const name of ["能力文件", "版本", "运行记录"]) assert.ok(screen.getByRole("tab", { name }));
+  for (const name of ["技能内容", "版本", "运行记录"]) assert.ok(screen.getByRole("tab", { name }));
   assert.equal(calls.some(call => call[0] === "resources"), false);
-  await tab("能力文件");
+  await tab("技能内容");
   assert.ok(screen.getByText("example.docx")); assert.ok(screen.getByText("仅文件信息"));
   fireEvent.click(screen.getByRole("button", { name: "查看" })); await waitFor(() => assert.ok(screen.queryByText("原文-v1")));
 });
 
 test("file digest is lazy and admin-only, with no source-file preview for a binary", async () => {
-  reset(); fileMetadata = true; await mount(); await tab("能力文件");
+  reset(); fileMetadata = true; await mount(); await tab("技能内容");
   assert.ok(screen.getByText("已从上传资料复制到能力目录"));
   assert.equal(screen.queryByText(/SHA-256/), null);
   const details = screen.getByText("技术详情").closest("details")!;
@@ -370,7 +370,7 @@ test("file digest is lazy and admin-only, with no source-file preview for a bina
   assert.ok(screen.getByText(/SHA-256.*aaaa/));
   assert.equal(screen.getAllByRole("button", { name: "查看" }).length, 1);
   assert.equal(screen.queryByText("archived-source"), null);
-  cleanup(); reset(); fileMetadata = true; role = "member"; await mount(); await tab("能力文件");
+  cleanup(); reset(); fileMetadata = true; role = "member"; await mount(); await tab("技能内容");
   assert.equal(screen.queryByText("技术详情"), null);
   assert.equal(screen.queryByText(/SHA-256/), null);
 });
@@ -445,12 +445,12 @@ test("unnumbered historical version and current release use readable labels when
 
 test("maintenance selection leaves the exact run target and production page unchanged", async () => {
   reset(); await mount();
-  const run = screen.getByRole("link", {name: "运行已发布能力"});
+  const run = screen.getByRole("link", {name: "开始使用"});
   await tab("运行记录");
   fireEvent.click(screen.getByRole("button", { name: "下一页" }));
   await screen.findByText("正式-2");
   await tab("版本"); await act(async () => select("v2"));
-  assert.equal(screen.getByRole("link", {name: "运行已发布能力"}), run);
+  assert.equal(screen.getByRole("link", {name: "开始使用"}), run);
   assert.match(run.getAttribute("href") || "", /skill_version_id=v1$/);
   await tab("运行记录"); await screen.findByText("正式-2");
   assert.deepEqual(calls.filter(c => c[0] === "usage"), [["usage", "v1"]]);
@@ -459,10 +459,10 @@ test("maintenance selection leaves the exact run target and production page unch
 });
 
 test("exact selected version is downloaded; unpublished directory has no false download", async () => {
-  reset(); await mount(); await tab("版本"); select("v2"); await act(async () => {}); fireEvent.click(screen.getByRole("button", { name: "下载能力文件" }));
+  reset(); await mount(); await tab("版本"); select("v2"); await act(async () => {}); fireEvent.click(screen.getByRole("button", { name: "下载技能内容" }));
   await waitFor(() => assert.deepEqual(calls.find(c => c[0] === "download"), ["download", "s", "v2"])); cleanup();
   reset(); versions[0].snapshot_digest = null; versions[0].is_published = false; params.set("version_id", "v1"); await mount(); await tab("版本");
-  assert.equal(screen.queryByRole("button", { name: "下载能力文件" }), null);
+  assert.equal(screen.queryByRole("button", { name: "下载技能内容" }), null);
 });
 test("professional edit is exact-version and route/role/flag aware", async () => {
   reset(); editorOverride = { editor_kind: 'form', editor_url: '/skill-studio/create?skill_id=s&version_id=v1' };
@@ -497,7 +497,7 @@ test('readonly resource tree nests paths, keeps preview and folds empty groups',
     ] },
     { kind: 'sample_file', items: [] }, { kind: 'data_table', items: [] }, { kind: 'rule_asset', items: [] },
   ] });
-  await mount(); await tab('能力文件');
+  await mount(); await tab('技能内容');
   assert.equal(screen.queryByRole('tab', { name: '目录文件' }), null);
   assert.equal(screen.queryByRole('tab', { name: '随附资料' }), null);
   const tree = screen.getByRole('list', { name: '能力资源目录' });
@@ -523,7 +523,7 @@ test('readonly resource tree nests paths, keeps preview and folds empty groups',
   await waitFor(() => assert.ok(screen.queryByText('参考正文')));
   fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
   await tab('版本');
-  fireEvent.click(screen.getByRole('button', { name: '下载能力文件' }));
+  fireEvent.click(screen.getByRole('button', { name: '下载技能内容' }));
   await waitFor(() => assert.ok(calls.some(c => c[0] === 'download' && c[2] === 'v1')));
 });
 
@@ -532,10 +532,22 @@ test('empty sample group is collapsed and version attachments stay in the tree',
   resourceDelay = async id => ({ ...resource(id), groups: [...resource(id).groups,
     { kind: 'attached_file', items: [{ resource_id: 'f', file_id: 'f', title: '随附模板', actions: { read: { state: 'ready' }, preview: { state: 'ready' } } }] },
   ] });
-  await mount(); await tab('能力文件');
+  await mount(); await tab('技能内容');
   assert.equal(screen.getByText('样例文件（0）').closest('details')?.open, false);
   assert.ok(screen.getByText('随附资料（1）'));
   assert.equal(screen.getByRole('link', { name: '查看资料' }).getAttribute('href'), '/library?file_id=f');
+});
+
+test('使用说明只显示工作说明开头，完整内容收在“查看完整要求”里', async () => {
+  reset(); role = 'viewer'; detail.owner_user_id = 'other';
+  const whole = '根据一份记录写一份合成报告。\n\n第一部分写基本情况。\n\n第二部分写处理经过，按时间先后。';
+  usageOverride = id => ({selected_version_id: id, can_run: true, description: whole,
+    input_schema: {fields: [{key: 'input', label: '检查材料', required: true}]}});
+  await act(async () => { render(<SkillDetailPage />); });
+  const more = screen.getByText('查看完整要求').closest('details') as HTMLDetailsElement;
+  assert.equal(more.open, false);
+  assert.ok(screen.getAllByText('根据一份记录写一份合成报告。').some((node: HTMLElement) => !more.contains(node)));
+  assert.ok(within(more).getByText(/第二部分写处理经过/));
 });
 
 test('viewers see user instructions without fetching technical resources', async () => {
@@ -545,7 +557,7 @@ test('viewers see user instructions without fetching technical resources', async
   assert.ok(screen.getByText('检查材料（必填）'));
   assert.equal(screen.queryByRole('list', { name: '能力资源目录' }), null);
   assert.equal(calls.some(call => call[0] === 'resources'), false);
-  assert.equal(screen.queryByRole('button', { name: '下载能力文件' }), null);
+  assert.equal(screen.queryByRole('button', { name: '下载技能内容' }), null);
 });
 for (const state of ['ready', 'unavailable', 'error'] as const) test(`固定版本的使用说明区分批量状态 ${state}`, async () => {
   reset(); batchStatus = state;
@@ -609,10 +621,10 @@ for (const blocked of [true, false]) test(`关联表格入口状态与单对象�
   if (blocked) {
     assert.ok(screen.getByText('当前版本的表格流程暂不可用，请联系创建者。'));
     assert.ok(!screen.queryByText('本次输入文字（必填）'), '关联批量不可用时应收起文字材料');
-    assert.equal(screen.queryByRole('link', {name: '运行已发布能力'}), null);
+    assert.equal(screen.queryByRole('link', {name: '开始使用'}), null);
   } else {
     assert.ok(screen.getByText('本次输入文字（必填）'));
-    assert.ok(screen.getByRole('link', {name: '运行已发布能力'}));
+    assert.ok(screen.getByRole('link', {name: '开始使用'}));
   }
 });
 
@@ -624,7 +636,7 @@ test('安装私有能力的成员可以重试读取固定版使用说明和批�
   assert.equal(versions[0].input_schema, undefined);
   await act(async () => { render(<SkillDetailPage />); });
   assert.match(screen.getByRole('alert').textContent, /读取失败/);
-  assert.equal(screen.queryByRole('link', { name: '运行已发布能力' }), null);
+  assert.equal(screen.queryByRole('link', { name: '开始使用' }), null);
   assert.deepEqual(calls.filter(call => call[0] === 'batch-status'), []);
 
   usageUnavailable = false;
@@ -658,7 +670,7 @@ test('admin edits another authors published and draft forms through the latest f
 });
 test("nonowner summary has no text preview or export; runs retain permission error", async () => {
   reset(); role = "member"; detail.owner_user_id = "other"; await act(async () => { render(<SkillDetailPage />); });
-  assert.equal(screen.queryByRole("button", { name: "查看" }), null); assert.equal(screen.queryByRole("button", { name: "下载能力文件" }), null);
+  assert.equal(screen.queryByRole("button", { name: "查看" }), null); assert.equal(screen.queryByRole("button", { name: "下载技能内容" }), null);
   runDelay = async () => { throw new Error("没有运行记录访问权限"); }; await tab("运行记录"); await waitFor(() => assert.ok(screen.queryByRole("alert")));
 });
 test("versions use table, switch files, and compare the two exact published snapshots", async () => {
@@ -698,7 +710,7 @@ test("trial history does not load the persisted report until its own route opens
 });
 
 test("trial permission failure and missing files are explicit", async () => {
-  reset(); noFiles = true; await mount(); await tab("能力文件");
+  reset(); noFiles = true; await mount(); await tab("技能内容");
   assert.ok(await screen.findByText("暂时没有可查看的文件"));
   await tab("运行记录"); await expandTrialHistory();
   trialFailure = true;
@@ -841,7 +853,7 @@ test("workflow nonowner cannot request private studio history or resources", asy
 test("F07 viewer may read published details but cannot launch any shell", async () => {
   for (const shell of ['run', 'chat', 'case']) {
     reset(); role = 'viewer'; detail.preferred_entry_shell = shell;
-    await mount(); assert.equal(!!screen.queryByRole('link', { name: '运行已发布能力' }), false);
+    await mount(); assert.equal(!!screen.queryByRole('link', { name: '开始使用' }), false);
     assert.ok(screen.getByText('当前账号只能查看，不能运行能力。')); cleanup();
   }
 });
@@ -892,12 +904,12 @@ test("both old draft deep links expose one exact trial entry without changing th
     trialView = {fields:[{value:"合成作者结果"}]};
     await mount();
     const link = await screen.findByRole("link", {name: "去核对试跑"});
-    assert.equal(screen.queryByRole("button", {name: /批准用于发布/}), null);
+    assert.equal(screen.queryByRole("button", {name: /批准这一版/}), null);
     assert.equal(calls.some(c => c[0] === "preview"), false);
-    assert.match(screen.getByRole("link", {name: "运行已发布能力"}).getAttribute("href"), /skill_version_id=v1/);
+    assert.match(screen.getByRole("link", {name: "开始使用"}).getAttribute("href"), /skill_version_id=v1/);
     await openTrialReport(link.getAttribute("href")!);
     assert.ok(await screen.findByText("统一作者结果：合成作者结果"));
-    await act(async () => fireEvent.click(screen.getByRole("button", {name: /批准用于发布/})));
+    await act(async () => fireEvent.click(screen.getByRole("button", {name: /批准这一版/})));
     assert.deepEqual(calls.find(c => c[0] === "approve")?.slice(0, 4), ["approve", "s", "v2", "preview"]);
   }
 });
@@ -906,8 +918,8 @@ test("late file responses cannot replace a different maintenance version", async
   reset(); await mount();
   let resolveOld!: (value: any) => void;
   resourceDelay = id => id === "v1" ? new Promise(resolve => { resolveOld = resolve; }) : Promise.resolve(resource(id));
-  await tab("能力文件");
-  await tab("版本"); await act(async () => select("v2")); await tab("能力文件");
+  await tab("技能内容");
+  await tab("版本"); await act(async () => select("v2")); await tab("技能内容");
   await act(async () => resolveOld(resource("v1")));
   fireEvent.click(screen.getByRole("button", { name: "查看" }));
   assert.ok(await screen.findByText("原文-v2"));
@@ -928,10 +940,10 @@ test("the pending queue opens the exact trial and shows its full proof only afte
     assert.ok(screen.getByText("试跑原结果"));
     assert.equal(screen.getByRole("link", {name: "返回待核对列表"}).getAttribute("href"), "/platform-config/encounter-trials");
     if (valid) {
-      assert.ok(screen.getByRole("button", {name: /批准用于发布/}));
+      assert.ok(screen.getByRole("button", {name: /批准这一版/}));
     } else {
       assert.ok(screen.getByText("材料有更新，请重新试跑。"));
-      assert.equal(screen.queryByRole("button", {name: /批准用于发布/}), null);
+      assert.equal(screen.queryByRole("button", {name: /批准这一版/}), null);
     }
   }
 });
@@ -946,7 +958,7 @@ test("the pending trial still gets the existing proof reason when its report can
   assert.deepEqual(calls.filter(c => c[0] === "readiness"), [["readiness", "s", "v2", "preview"]]);
   assert.ok(screen.getByText(/病历版本已不可用/));
   assert.equal(screen.queryByText("正在读取核对状态…"), null);
-  assert.equal(screen.queryByRole("button", {name: /批准用于发布/}), null);
+  assert.equal(screen.queryByRole("button", {name: /批准这一版/}), null);
 });
 
 for (const reportState of ["loading", "unavailable", "mismatched"] as const) {
@@ -964,9 +976,9 @@ for (const reportState of ["loading", "unavailable", "mismatched"] as const) {
 
     assert.deepEqual(calls.filter(c => c[0] === "readiness"), [["readiness", "s", "v2", "preview"]]);
     assert.ok(screen.getByText(reportState === "loading" ? "正在读取试跑报告…" : "无法读取这次试跑。请确认版本和查看权限。"));
-    assert.equal(screen.queryAllByRole("button", {name: /批准用于发布/}).length, 0);
+    assert.equal(screen.queryAllByRole("button", {name: /批准这一版/}).length, 0);
     assert.equal(screen.queryByRole("textbox", {name: "核对说明"}), null);
-    assert.equal(screen.queryByText("请核对试跑报告中的病历事实与出处，再批准用于发布。"), null);
+    assert.equal(screen.queryByText("请核对试跑报告中的病历事实与出处。批准后再点“发布这一版”，大家才能用到。"), null);
     assert.equal(screen.queryByText(publishMessage), null);
   });
 }
@@ -977,7 +989,7 @@ test("a mismatched readiness run cannot be approved from a valid trial report", 
   readiness = {run_id:"different", trial_valid:true, can_approve:true, approved:false};
   await openTrialReport("/skills/s/trials/preview?version_id=v1");
   assert.ok(await screen.findByText("试跑原结果"));
-  assert.equal(screen.queryByRole("button", {name:/批准用于发布/}), null);
+  assert.equal(screen.queryByRole("button", {name:/批准这一版/}), null);
 });
 
 test("studio links to an editable draft or the view for a managed release", async () => {

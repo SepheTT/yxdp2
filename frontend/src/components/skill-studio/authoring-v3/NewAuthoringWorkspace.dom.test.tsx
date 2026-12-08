@@ -98,6 +98,7 @@ mock("@/lib/api", {
     } };
   },
   listAuthoringForms: async () => ({ items: [], total: 0 }),
+  getTrialReport: () => new Promise(() => {}),
   getAuthoringForm: async (id: string) => { authoringReads.push(id); return saved; },
   listRunnableEncounters: async () => ({items: selectedEncounters, total: 2, selectable_count: 2}),
   getLibraryFile: async (id: string) => ['synthetic-doc', 'parsed-reference'].includes(id)
@@ -559,8 +560,8 @@ test("交审清单展开作者的原因并保留前后正文、原句和各自�
     review_reasons: ["unfixed", "execution"], feedback: [...reviewFeedback,
       {...reviewFeedback[0], mark_id: "m2", route: "execution", text: "原要求已经写明。", unit_id: "part:1"}],
     before: firstColumn(before), runs: [{...nextColumn(after), section_fallback: true}]});
-  render(<ReviewSummary checklist={{title: "交审清单", items: [row]}} loop={reviewLoop({})} />);
-  const review = within(screen.getByRole("region", {name: "交审清单"}));
+  render(<ReviewSummary checklist={{title: "交给管理员时要看的地方", items: [row]}} loop={reviewLoop({})} />);
+  const review = within(screen.getByRole("region", {name: "交给管理员时要看的地方"}));
   assert.ok(review.getByText("没改好"));
   assert.ok(review.getByText(/要求已写清，这次没做到/));
   assert.ok(review.getByText("原要求已经写明。"));
@@ -629,14 +630,14 @@ test("工作台保存作者选择，重开仍保留，并允许用第一次完�
   screen.getByText("其他变化（1）").closest("details")!.open = true;
   assert.equal(button("撤回看过").getAttribute("aria-pressed"), "true");
   fireEvent.click(button("最后检查"));
-  const checklist = within(screen.getByRole("region", {name: "交审清单"}));
+  const checklist = within(screen.getByRole("region", {name: "交给管理员时要看的地方"}));
   assert.ok(checklist.getByText("请照录贮藏原文。"));
   assert.equal(checklist.queryByText("规格"), null);
   fireEvent.click(button("返回当前版试跑结果"));
   const feedbackList = within(screen.getByRole("region", {name: "你反馈的项目"}));
   fireEvent.click(feedbackList.getByRole("button", {name: "用当前结果交给管理员"}));
   await screen.findByText("已交给管理员核对。");
-  assert.ok(screen.getByRole("region", {name: "交审清单"}));
+  assert.ok(screen.getByRole("region", {name: "交给管理员时要看的地方"}));
   assert.equal(screen.queryByRole("button", {name: "撤回看过"}), null);
   assert.equal(requests.at(-1)?.review_run_id, "new-1");
   assert.equal(requests.some(request => request.purpose === "repeat"), false);
@@ -684,8 +685,8 @@ test("待更新的交审清单标明是重新提交预览，缺节仍指明要�
       next_step: "这一版未完成。未交付：出院用药。请完整补跑后交给管理员。"})});
   render(<NewAuthoringWorkspace initial={saved} />);
   fireEvent.click(button("最后检查"));
-  assert.ok(screen.getByRole("region", {name: "重新提交的清单预览"}));
-  assert.match(screen.getByRole("status").textContent, /交审待更新.*出院用药/);
+  assert.ok(screen.getByRole("region", {name: "重新交给管理员时要看的地方"}));
+  assert.match(screen.getByRole("status").textContent, /需要重新交给管理员.*出院用药/);
   assert.equal(screen.queryByRole("button", {name: "用当前结果交给管理员"}), null);
 });
 
@@ -699,7 +700,7 @@ test("已发布时只显示保存的交审清单和作者选择", () => {
     review_target: {...current, review_items: [row]},
     review_loop: reviewLoop({recheck_rows: [reviewRow({label: "未提交的实时行"})], review_items: []})});
   render(<NewAuthoringWorkspace initial={saved} />);
-  const checklist = within(screen.getByRole("region", {name: "交审清单"}));
+  const checklist = within(screen.getByRole("region", {name: "交给管理员时要看的地方"}));
   assert.ok(checklist.getByText("改好了"));
   assert.equal(checklist.getByText("合成反馈原话").textContent, "合成反馈原话");
   assert.ok(checklist.getByText("补第 1 页原件"));
@@ -1330,6 +1331,25 @@ test("首次试跑前可以改技能名称，随试跑保存；试跑后只显�
   assert.ok(screen.getByText(/^技能名称：/));
 });
 
+test("写文字类试跑结果下的报告样式默认收起，当前所看的试跑标签有选中态", async () => {
+  saved = base();
+  const current = { run_id: "run-v2", version_id: "v2" };
+  Object.assign(saved.workspace, { current, report_batch_capable: true, attempts: [
+    { ...current, request_key: "second", status: "success" }, { run_id: "run-v1", version_id: "v1", request_key: "first", status: "success" }],
+    views: { "run-v2": { units: [], result_digest: "digest" } },
+    report_blueprint: { schema_version: "report_blueprint/v1", batch: { parts: [] },
+      single: { parts: [{ id: "body", kind: "prose", title: "正文", requirement: "照写" }] } } });
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await waitFor(() => screen.getByText("报告正文 run-v2"));
+  const folded = screen.getByText("调整报告样式（可不改）").closest("details") as HTMLDetailsElement;
+  assert.equal(folded.open, false);
+  assert.ok(within(folded).getByText("报告怎么展示"));
+  assert.equal(button("试跑 2").getAttribute("aria-pressed"), "true");
+  assert.equal(button("试跑 1").getAttribute("aria-pressed"), "false");
+  fireEvent.click(button("试跑 1"));
+  await waitFor(() => assert.equal(button("试跑 1").getAttribute("aria-pressed"), "true"));
+});
+
 test("修订失败仍打开上一次报告，历史试改单独可读", async () => {
   saved = base();
   readbackLanded = true;
@@ -1835,7 +1855,7 @@ test("从可读结果直接提交在原句后另起一行", async () => {
   }]));
 });
 
-test("走查 F3/F4/E5：位置下拉不露出处标记，自填改法可从工作说明选句，试跑后显示用量", async () => {
+test("走查 F3/F4：位置下拉不露出处标记，自填改法可从工作说明选句，试跑后不显示模型用量", async () => {
   saved = base();
   previewUsage = { calls: 2, tokens: 63645 };
   const current = { run_id: "run-v1", version_id: "v1" };
@@ -1849,7 +1869,8 @@ test("走查 F3/F4/E5：位置下拉不露出处标记，自填改法可从工�
     await waitFor(() => screen.getByText("报告正文 run-v1"));
     const options = Array.from(screen.getByLabelText(/指出位置/).querySelectorAll("option")).map((node: any) => node.textContent);
     assert.deepEqual(options, ["整份报告或漏了一条", "合成结论一句。"]);
-    await waitFor(() => screen.getByText("本次试跑的模型用量约为 6.4 万 tokens。"));
+    // 12-09: model usage is not shown to authors; no "tokens" wording on the page.
+    assert.equal(screen.queryByText(/tokens|模型用量/), null);
     assert.equal(screen.queryByText(/原始返回|技术详情/), null);
     fireEvent.click(button("我要补充或修改要求"));
     fireEvent.click(await screen.findByRole("button", { name: "填写自己的要求" }));
