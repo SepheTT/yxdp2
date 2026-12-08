@@ -137,6 +137,7 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
     attempt => attempt.run_id === materialBaseRun && attempt.can_revise);
   const materialVersion = materialBaseRun === currentRun ? currentVersion : materialBase ? materialBase.version_id : undefined;
   const configurationShape = materialBase?.shape || shape;
+  const namingOpen = !workspace?.attempts.length;
   const readyToTrial = Boolean(workspace && ui?.ready(workspace, shape));
   const reviewNeedsUpdate = workspace?.review_target?.status === "needs_update";
   const reviewSent = !reviewNeedsUpdate && workspace?.review_target?.version_id === currentVersion && Boolean(currentVersion);
@@ -777,6 +778,12 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
       {!copyToNew && step === "materials" && Configuration && draft && workspace && ui && <Card className="space-y-4 p-5">
         <h2 className="text-lg font-semibold">{pendingRevision ? "核对这批改动" : workspace.report_blueprint ? "核对要求" : "这次拿什么试"}</h2>
         {startingRun && <p role="status">正在准备试跑…</p>}
+        {/* The name can be changed until the first trial; it is saved with the description. */}
+        {!pendingRevision && (namingOpen ? <label className="block text-sm font-medium">技能名称
+          <Input className="mt-1 max-w-md" aria-label="技能名称" maxLength={200} placeholder="给这个技能起个名字"
+            value={form.name} disabled={busy || !canWrite}
+            onChange={event => setForm(current => ({ ...current, name: event.target.value }))} />
+        </label> : <p className="text-sm">技能名称：{form.name}</p>)}
         {(!ui.configOwnsMaterial || materialVersion && !ui.configOwnsSwap) && !pendingRevision && <div className="flex items-center gap-2">
           <Button variant="outline" disabled={busy || !canWrite} onClick={() => setPicker("primary")}>
             {materials.primary ? `更换${materialName}` : `选择${materialName}`}
@@ -804,7 +811,7 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
             disabled={busy || !canWrite} onClick={() => void action(async () => { await saveRunFields(await save(ui.savedShape(shape), true)); })}>保存待试跑</Button>}
           {(!ui.configOwnsMaterial || materialVersion || readyToTrial) && <Button
             disabled={busy || !canWrite || unplacedEdit || (!pendingRevision && !materials.primary) || Boolean(materialBaseRun && !materialVersion)
-              || (!materialVersion && !readyToTrial)}
+              || (!materialVersion && !readyToTrial) || namingOpen && !form.name.trim()}
             onClick={() => void action(start)}>{pendingRevision
               ? hasSelfEdit(pendingRevision.run_id) && !readback ? "查看新版中的改动" : "开始试跑新版"
               : "开始试跑"}</Button>}

@@ -1312,6 +1312,24 @@ test("保存原话后确认部分和病历，首次试跑只启动一次", async
   assert.equal(requests.find(request => request.materials).materials.primary.material_revision, "record");
 });
 
+test("首次试跑前可以改技能名称，随试跑保存；试跑后只显示名称", async () => {
+  saved = base();
+  render(<NewAuthoringWorkspace initial={saved} />);
+  const name = await screen.findByLabelText("技能名称") as HTMLInputElement;
+  assert.equal(name.value, "病历报告");
+  fireEvent.change(name, { target: { value: "  " } });
+  assert.equal(button("开始试跑").disabled, true);
+  fireEvent.change(name, { target: { value: "自己起的名字" } });
+  fireEvent.click(button("开始试跑"));
+  await waitFor(() => screen.getByText("报告正文 run-v1"));
+  assert.equal(requests.find(request => request.form)?.form.name, "自己起的名字");
+  assert.equal(requests.filter(request => request.purpose === "initial").length, 1);
+  fireEvent.click(button("换一份病历"));
+  await waitFor(() => button("开始试跑"));
+  assert.equal(screen.queryByLabelText("技能名称"), null);
+  assert.ok(screen.getByText(/^技能名称：/));
+});
+
 test("修订失败仍打开上一次报告，历史试改单独可读", async () => {
   saved = base();
   readbackLanded = true;
