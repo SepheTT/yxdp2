@@ -4,8 +4,9 @@ Host state -- messages, materials, delivery ranges, coverage, ledger -- keeps th
 full form. Only the request sent to the model groups the original rows of
 ``prepared_materials`` by page: page fields are written once and each line keeps
 its source_ref, its start when not 0, its end when not start+len(text), and its
-text. Every view is expanded back and compared with the host rows; a mismatch
-sends the full form and records one trace step.
+text. Every view is expanded back and compared with the host rows; a mismatch,
+or any error while building the view, sends the full form and records one trace
+step.
 """
 import hashlib
 import json
@@ -176,6 +177,13 @@ class CompactView:
             payload = json.loads(content)
         except ValueError:
             return None
+        try:
+            return self._build(content, payload)
+        except Exception as exc:  # noqa: BLE001 -- any view fault sends the full form
+            self._fallback(content, None, 'view_error:' + type(exc).__name__)
+            return None
+
+    def _build(self, content, payload):
         packets = payload.get('prepared_materials') if isinstance(payload, dict) else None
         if not isinstance(packets, list):
             return None
@@ -193,13 +201,13 @@ class CompactView:
                 if rows is pages or not isinstance(rows, list) or rows == pages:
                     continue
                 if [visible(r) for r in rows] != expand(pages):
-                    self._fallback(content, key)
+                    self._fallback(content, key, 'view_rows_mismatch')
                     return None
         return result
 
-    def _fallback(self, content, key):
+    def _fallback(self, content, key, reason):
         digest = hashlib.sha256(content.encode()).hexdigest()
         if digest not in self.fallbacks:
             self.fallbacks.add(digest)
             self.steps.append(dict(step='record_compact_view_fallback', payload_hash=digest, row_list=key,
-                                   reason='view_rows_mismatch', sent='full_form'))
+                                   reason=reason, sent='full_form'))

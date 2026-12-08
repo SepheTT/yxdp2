@@ -681,10 +681,15 @@ class RecordSkillInput:
             reads, more = [], 0
             for entry in declared.get((material.get('delivery') or {}).get('material_id'), []):
                 objects = [self.preparation.enumerated_objects[(material['block_id'], o)] for o in entry['object_ids']]
-                if entry['read'] and entry['complete'] and all(self._object_delivered(o, probe) for o in objects):
+                delivered = all(self._object_delivered(o, probe) for o in objects)
+                if entry['read'] and entry['complete'] and delivered:
                     continue
-                args = {k: entry['location'][k] for k in ('page_no', 'unit_id', 'record_document_id', 'start_unit_id', 'end_unit_id')
-                        if entry['location'].get(k) is not None}
+                if entry['read'] and entry.get('continuation') and delivered:
+                    # Every row of the read packets went out: resume after them.
+                    args = {'continuation': entry['continuation']}
+                else:
+                    args = {k: entry['location'][k] for k in ('page_no', 'unit_id', 'record_document_id', 'start_unit_id', 'end_unit_id')
+                            if entry['location'].get(k) is not None}
                 key = encoded(args)
                 if key in seen:
                     continue
@@ -1607,8 +1612,8 @@ class RecordSkillInput:
                     continue
                 self.delivery.activate(packets)
                 refs = [o['source'] for m in packets for o in m.get('originals', [])]
-                # record.original_pages carries its originals directly in items.
-                refs.extend(i['source'] for m in packets if m.get('block_id') == 'record.original_pages'
+                # A declared record.original_pages carries its originals in items.
+                refs.extend(i['source'] for m in packets if self._declared(m)
                             for i in m.get('items', []) if isinstance(i.get('source'), dict))
                 self.steps.append(dict(step='material_model_delivery', payload_hash=digest,
                     input_tokens_estimated=estimate_tokens(self.loop_budget.payload(messages, self.tool_set.schemas, {})),
@@ -1795,11 +1800,12 @@ class RecordSkillInput:
 
     def _coordinates(self, delivery):
         originals = [o for m in self.materials for o in m.get('originals', [])]
-        # original_pages carries originals directly in items. Include them (HIS
-        # rows and declared PDF pages) so navigation and coverage count actual
+        # original_pages carries originals directly in items. Include HIS rows,
+        # and declared PDF pages, so navigation and coverage count actual
         # delivery of their prepared ranges.
         originals.extend(i for m in self.materials if m.get('block_id') == 'record.original_pages'
-                         for i in m.get('items', []) if i.get('source', {}).get('unit_id'))
+                         for i in m.get('items', []) if i.get('source', {}).get('unit_id')
+                         and (i['source'].get('page_no') is None or self._declared(m)))
         return [[o['source'] for o in originals
                  if delivery.allows(o['source']['source_ref'], o['source']['start'], o['source']['end'])],
                 getattr(self, '_supplement_sources', [])]

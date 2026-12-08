@@ -188,6 +188,61 @@ class DeclaredOriginalsTests(unittest.TestCase):
         step = self.delivery_step(reader)
         self.assertEqual([r['source_ref'] for r in step['record_ranges']], ['r-' + self.documents[0]['record_document_id']])
 
+    def test_unfinished_page_pending_read_resumes_by_continuation(self):
+        # P2-1: a read page whose first two packets went out but has a tail
+        # lists the receipt continuation, not its page from the top.
+        self.add_document('费用清单', 4, 5, lines=5)
+        package, real = 2, self.dispatch
+        def paged(name, args):
+            if name != 'patient_record_read_original':
+                return real(name, args)
+            self.calls.append((name, copy.deepcopy(args)))
+            if args.get('continuation'):
+                page, index = self.cursor[args['continuation']]
+            else:
+                page, index = args['page_no'], 0
+            rows = self.pages[page][index:index + package]
+            more = index + package < len(self.pages[page])
+            token = rows[-1]['source_ref'] if more else None
+            if token:
+                self.cursor[token] = (page, index + package)
+            payload = dict(ok=True, **{k: self.context[k] for k in ('general_run_id', 'encounter_id', 'version_id', 'parse_run_id')},
+                           items=[dict(text=s['excerpt'], source=copy.deepcopy(s)) for s in rows],
+                           has_more=more, continuation=token)
+            return ToolDispatchResult(payload)
+        self.cursor, self.dispatch = {}, paged
+        reader = self.make([self.fee()])
+        declared = next(m for m in reader.materials if reader._declared(m))
+        self.assertIn('original_partial', [g['code'] for g in declared['gaps']])
+        pending = declared['coverage']['pending_reads']
+        # Rows 0-3 of each page were sent (2 packets x 2 rows); row 4 is the tail.
+        self.assertEqual(pending, [dict(continuation='r-4-3'), dict(continuation='r-5-3')])
+        tail = reader.dispatch('patient_record_read_original', pending[0]).payload
+        self.assertEqual([i['source']['source_ref'] for i in tail['items']], ['r-4-4'])
+
+    def test_trimmed_page_keeps_page_locator_not_continuation(self):
+        # A page whose own rows were trimmed is re-read by page, from the top.
+        self.add_document('费用清单', 10, 21, lines=6, width=400)
+        reader = self.make([self.fee()], capacity=20000)
+        declared = next(m for m in reader.materials if reader._declared(m))
+        self.assertTrue(all('page_no' in r and 'continuation' not in r for r in declared['coverage']['pending_reads']))
+
+    def test_undeclared_non_facts_first_run_keeps_main_delivery_ranges(self):
+        # P2-2: without deliver_originals, a run lacking skill_loop_v1 keeps the
+        # main-branch trace: PDF original_pages rows are not record_ranges and
+        # do not enter delivery coordinates.
+        self.add_document('入院记录', 1, 2)
+        reader = self.make([declaration('record.original_pages', dict(document_types=['入院记录']), key='admission')])
+        reader.delivery.facts_first = False
+        material = reader.materials[0]
+        material['items'] = [dict(text=s['excerpt'], source={k: s[k] for k in ('source_ref', 'start', 'end', 'page_no', 'unit_id')})
+                             for p in (1, 2) for s in self.pages[p]]
+        self.assertFalse(reader._declared(material))
+        reader.input_sent([reader.message()])
+        step = next(s for s in reader.steps if s['step'] == 'material_model_delivery')
+        self.assertEqual(step['record_ranges'], [])
+        self.assertEqual(reader._coordinates(reader.delivery)[0], [])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -32,6 +32,9 @@ class CompactViewTests(declared_fixtures.DeclaredOriginalsTests):
     def test_over_budget_trims_tail_with_gap_and_pending_pages_stay_readable(self): pass
     def test_block_full_stops_reading_and_lists_unread_pages(self): pass
     def test_his_document_is_read_by_record_document_id(self): pass
+    def test_unfinished_page_pending_read_resumes_by_continuation(self): pass
+    def test_trimmed_page_keeps_page_locator_not_continuation(self): pass
+    def test_undeclared_non_facts_first_run_keeps_main_delivery_ranges(self): pass
 
     def test_undeclared_run_has_no_view_and_payload_is_unchanged(self):
         self.add_document('费用清单', 4, 5)
@@ -114,6 +117,31 @@ class CompactViewTests(declared_fixtures.DeclaredOriginalsTests):
         events = [s for s in reader.steps if s['step'] == 'record_compact_view_fallback']
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0]['sent'], 'full_form')
+
+    def test_view_error_falls_back_to_full_form_and_run_continues(self):
+        # P2-3: any fault while building the view (here a receipt notice that is
+        # a list) sends the full form with one event instead of failing the run.
+        self.add_document('费用清单', 4, 5)
+        reader = self.make([self.fee()])
+        source = dict(source_ref='r1', start=0, end=4, page_no=4, citation_eligible=True)
+        receipt = dict(source_ref='r1', start=0, end=4, page_no=4, notice=['a', 'b'])
+        content = json.dumps(dict(prepared_materials=[dict(block_id='record.original_pages',
+            items=[dict(source=source, previously_delivered_original=receipt)])]), ensure_ascii=False)
+        messages = [dict(role='user', content=content)]
+        self.assertIs(reader.loop_budget.view(messages), messages)
+        self.assertIs(reader.loop_budget.view(messages), messages)
+        payload = reader.loop_budget.payload(messages, [], {})
+        self.assertEqual(payload['messages'][0]['content'], content)
+        events = [s for s in reader.steps if s['step'] == 'record_compact_view_fallback']
+        self.assertEqual(len(events), 1)
+        self.assertEqual((events[0]['sent'], events[0]['reason']), ('full_form', 'view_error:TypeError'))
+        # Any other unexpected fault takes the same path.
+        reader.compact_view.cache.clear()
+        with patch.object(CV, 'packet', side_effect=RuntimeError('boom')):
+            host = [reader.message()]
+            self.assertIs(reader.loop_budget.view(host), host)
+        self.assertEqual([s['reason'] for s in reader.steps if s['step'] == 'record_compact_view_fallback'][-1],
+                         'view_error:RuntimeError')
 
     def test_delivery_registers_from_host_messages_and_citations_are_unchanged(self):
         self.add_document('入院记录', 1, 1)

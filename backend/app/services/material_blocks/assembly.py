@@ -535,7 +535,8 @@ def assemble(preparation, block, params, max_chars):
                 if full: break
                 originals, continuation = p.original(location, params.get('max_packages', 2))
                 if declared is not None:
-                    declared[index].update(read=True, complete=not continuation)
+                    # Unfinished page: the receipt continuation reads only its tail.
+                    declared[index].update(read=True, complete=not continuation, continuation=continuation)
                 for item in originals:
                     expected += 1
                     source = item['source']
