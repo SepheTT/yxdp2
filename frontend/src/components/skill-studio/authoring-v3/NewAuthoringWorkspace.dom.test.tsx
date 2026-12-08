@@ -551,7 +551,7 @@ test("整份文书作出处时默认收起，同一份原文不在每句下面�
     before: firstColumn(result), runs: [nextColumn(result, 2)]})]} />);
   const folded = screen.getAllByText("查看原文");
   assert.equal(folded.length, 4);
-  assert.ok(folded.every(summary => !(summary.closest("details") as HTMLDetailsElement).open));
+  assert.ok(folded.every((summary: HTMLElement) => !(summary.closest("details") as HTMLDetailsElement).open));
   assert.equal(screen.getAllByText("合成短原文").length, 2);
   assert.ok(screen.getByText("作者看过：没改好"));
   assert.ok(screen.getByText("第 1 次试跑"));
