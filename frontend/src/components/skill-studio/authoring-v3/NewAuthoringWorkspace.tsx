@@ -181,6 +181,13 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
     ? markedPart.label : undefined;
   const hasSelfEdit = (runId?: string) => Boolean(runId && workspace?.feedback[runId]?.changes?.some(
     change => change.choice === "self"));
+  // Every mark says the requirement was right and this trial missed it: nothing to change, so the
+  // author is told what can be done instead of facing a confirm button that can never be enabled.
+  const markRoutes = feedback?.marks?.map(mark => ({ route: feedback.review_choices?.[mark.mark_id]?.route,
+    choice: feedback.changes?.find(change => change.mark_id === mark.mark_id)?.choice })) || [];
+  const nothingToRevise = !ui?.retryMarked && !feedback?.reference_delta
+    && markRoutes.some(item => item.route === "execution" && item.choice !== "skip")
+    && markRoutes.every(item => item.choice === "skip" || !item.choice && item.route === "execution");
   const usage = shownPreview?.model_usage;
   const isWorkingResult = defaultRun === shownRun;
   const delta = feedback?.reference_delta || { add_file_ids: [], remove_file_ids: [] };
@@ -916,6 +923,16 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
               <Button disabled={busy || !canWrite || Boolean(feedback?.stale_mark_ids?.length)}
                 onClick={() => void action(revise)}>{revisionImpact?.revision === workspace?.workspace_revision ? "确认重跑"
                   : feedback?.marks?.some(mark => mark.unit_id === null) ? "核对全部重跑范围" : "核对标记项重跑范围"}</Button> :
+              nothingToRevise ? <div className="space-y-2">
+                {currentRun && shownRun === currentRun ? <>
+                  <p role="status" className="text-sm">要求不用改。可以用同一份{materialName}再跑一次，或直接交给管理员。</p>
+                  {!showReviewSummary && <div className="flex flex-wrap gap-2">
+                    <Button variant="outline" disabled={repeatDisabled}
+                      onClick={() => void action(() => followUp("repeat", true))}>同一份再跑一次</Button>
+                    {submitCurrentReview}
+                  </div>}
+                </> : <p role="status" className="text-sm">要求不用改。这次试跑没有完整做完，可以点上面的“换一份{materialName}”再试。</p>}
+              </div> :
               <Button disabled={busy || !canWrite || unplacedEdit || (!feedback?.reference_delta && !feedback?.changes?.some(change => change.choice && change.choice !== "skip"))
                 || Boolean(feedback?.marks?.some(mark => !feedback.review_choices?.[mark.mark_id] && !feedback.changes?.find(change => change.mark_id === mark.mark_id)?.choice))}
                 onClick={() => void action(revise)}>{readback ? "开始试跑新版"

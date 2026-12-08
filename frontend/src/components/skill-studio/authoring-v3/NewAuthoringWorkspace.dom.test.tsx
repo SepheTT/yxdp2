@@ -1718,6 +1718,34 @@ test("上次试跑未完整（还没有当前版）时改要求，改动预览�
   assert.equal(started[0].base_version_id, "v1");
 });
 
+for (const complete of [true, false]) {
+  test(complete ? "选“要求已写清，这次没做到”后给出同份再跑与交给管理员，不留灰按钮"
+    : "未完整试跑选“要求已写清，这次没做到”后提示换一份再试", async () => {
+    saved = base();
+    const run = { run_id: "run-v1", version_id: "v1" };
+    Object.assign(saved.workspace, { current: complete ? run : null, review_eligible: complete,
+      attempts: [{ ...run, request_key: "first", status: "success", active: true, can_revise: !complete }],
+      views: { "run-v1": { units: [], result_digest: "digest" } },
+      feedback: { "run-v1": { marks: [{ mark_id: "m1", text: "这次漏了", unit_id: null }], changes: [],
+        review_choices: { m1: { mark_id: "m1", route: "execution" } } } } });
+    render(<NewAuthoringWorkspace initial={saved} />);
+    await waitFor(() => screen.getByText("报告正文 run-v1"));
+    assert.equal(screen.queryByRole("button", { name: "确认这批改动，再试一次" }), null);
+    if (!complete) {
+      assert.ok(screen.getByText("要求不用改。这次试跑没有完整做完，可以点上面的“换一份病历”再试。"));
+      assert.equal(button("换一份病历").disabled, false);
+      return;
+    }
+    assert.ok(screen.getByText("要求不用改。可以用同一份病历再跑一次，或直接交给管理员。"));
+    assert.equal(button("用当前结果交给管理员").disabled, false);
+    fireEvent.click(button("同一份再跑一次"));
+    await waitFor(() => assert.ok(requests.some(request => request.purpose === "repeat")));
+    const repeat = requests.find(request => request.purpose === "repeat");
+    assert.equal(repeat.base_run_id, "run-v1");
+    assert.equal(repeat.base_version_id, "v1");
+  });
+}
+
 test("可以补写漏项，未找到对应要求时不能启动", async () => {
   saved = base();
   const current = { run_id: "run-v1", version_id: "v1" };
