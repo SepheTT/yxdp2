@@ -574,6 +574,7 @@ def _writing_window_coverage(writing, reading, *, compact=False):
 
 BLOCKED_PROBLEM = '有句子找不到对应的病历原文，已先隐去'
 WRITING_UNREAD_NOTICE = '病历较长，本次只读完了{share}，没读到的部分可能有遗漏；请重新运行或联系管理员。'
+WRITING_UNREAD_PREFIX = WRITING_UNREAD_NOTICE.split('{share}')[0]
 WRITING_BUDGET_STOP = '病历较长，本次没能全部读完写完；请重新运行或联系管理员。'
 WRITING_BUDGET_STOPS = frozenset({'cumulative_input_cap', 'time_cap', 'max_steps', 'model_attempt_cap', 'input_cap'})
 
@@ -663,7 +664,8 @@ def _record_writing_completion(report, *, status=None, trace=None, reason=None, 
     source_audit = writing_checkpoint_present(writing) or writing_source_audit_present(writing)
     pending, manual = [], []
     table_notice = writing_table_gap_notice(reading)
-    if not reading_complete:
+    # While the run is still reading, a partial share is progress, not a conclusion; the "运行中" label says enough.
+    if not reading_complete and status not in ACTIVE:
         if windowed_writing_present(writing) or reading.get('source_table_gaps'):
             detail = writing_reading_notice(reading)
             if table_notice:

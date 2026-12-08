@@ -310,6 +310,33 @@ class ReaderNoticeTests(unittest.TestCase):
         self.assertNotIn('10', writing_reading_notice(full))
         self.assertIn('第 3 至 8 段原文', writing_reading_detail(reading))
 
+    def test_running_result_does_not_conclude_how_much_was_read(self):
+        # A mid-run checkpoint has read only part of the record; the share is a conclusion only once the run stops.
+        from app.services.check_result_completion import derive
+        from app.services.skill_result_view_service import completion_view
+        reading = dict(manifest_complete=True, total_chars=1000, delivered_chars=50, processed_chars=50)
+        notice = writing_reading_notice(reading)
+        view = dict(kind='sections', notes=[notice, '别的说明'], sections=[], fields=[], refs={})
+        report = dict(record_writing=dict(reading=reading))
+        running = completion_view(view, report, completion=dict(state='processing', label='运行中', pending=[],
+            manual=[], record_writing={}))
+        self.assertEqual(running['notes'], ['别的说明'])
+        self.assertNotIn(notice, str(running['attention']))
+        stopped = completion_view(view, report, completion=dict(state='incomplete', label='未完成', pending=[],
+            manual=[], record_writing={}))
+        self.assertIn(notice, stopped['notes'])
+        with patch('app.services.check_result_completion.record_writing_parts',
+                   return_value=(reading, False, [], [])), \
+                patch('app.services.material_blocks.record_writing.windowed_writing_present', return_value=True):
+            active = derive(dict(record_writing=dict(reading=reading)), status='running')
+            failed = derive(dict(record_writing=dict(reading=reading)), status='failed')
+            finished = derive(dict(record_writing=dict(reading=reading)), status='success')
+        self.assertNotIn('只读完了', str(active['pending']))
+        self.assertIn('只读完了', str(failed['pending']))
+        # A run that ended without reading everything keeps the notice and is not complete.
+        self.assertIn('只读完了', str(finished['pending']))
+        self.assertNotEqual(finished['state'], 'complete')
+
     def test_writing_without_reference_scope_says_so_only_when_a_sentence_lacks_a_source(self):
         view = dict(writing_metrics={}, sections=[dict(reader_parts=[dict(text='判断一句。', reason='这句没有标出处')])],
                     record_writing=dict(semantic_review=False))

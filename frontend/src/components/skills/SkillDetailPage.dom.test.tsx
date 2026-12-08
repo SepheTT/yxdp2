@@ -211,18 +211,18 @@ test("管理员读取原交审清单，保留作者原因、逐句依据及第�
   assert.equal(screen.queryByText(/表格的试跑方式/), null);
   const list = within(screen.getByRole("region", {name: "交给管理员时要看的地方"}));
   const authors = within(list.getByRole("region", {name: "作者要核对或先不定"}));
-  for (const text of ["没改好", "原文要照录。", "旧版原句。", "原有整句依据。", "新版原句。", "只剩标题。"]) {
+  for (const text of ["作者看过：没改好", "原文要照录。", "旧版原句。", "原有整句依据。", "新版原句。", "只剩标题。"]) {
     assert.ok(authors.getByText(text));
   }
   assert.ok(authors.getByText(/要求已写清，这次没做到/));
-  const other = list.getByText("其他变化（1）").closest("details")!;
+  const other = list.getByText("其他有变化的项目（1 项）").closest("details")!;
   assert.equal(other.open, false);
   other.open = true;
   const fees = within(other);
   assert.equal(fees.getAllByText("按一次收费").length, 3);
   assert.equal(fees.getAllByText("每项计费一次。").length, 3);
   assert.ok(fees.getByText("其他有变化的复跑（1 次）"));
-  assert.ok(fees.getByText("第 2 版 · 第 3 次试跑"));
+  assert.ok(fees.getByText("第 3 次试跑"));
   assert.ok(fees.getByText("按两次收费"));
   assert.ok(fees.getByText("每项计费两次。"));
   assert.equal(list.queryByRole("button"), null);

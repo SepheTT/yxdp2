@@ -83,10 +83,17 @@ export function mapSkillRunEventToTimelineItem(event: SkillRunProgressEvent): Ex
   };
 }
 
+// A step that reports the same progress several times in a row reads as one line (the latest one).
+function sameStep(left: ExecutionTimelineItem, right: ExecutionTimelineItem) {
+  return left.eventType === right.eventType && left.status === right.status
+    && left.title === right.title && left.subtitle === right.subtitle;
+}
+
 export function mapSkillRunEventsToTimeline(events: SkillRunProgressEvent[]): ExecutionTimelineItem[] {
-  return events
+  const sorted = events
     .map(mapSkillRunEventToTimelineItem)
     .sort((left, right) => left.seq - right.seq);
+  return sorted.filter((item, index) => index === sorted.length - 1 || !sameStep(item, sorted[index + 1]));
 }
 
 export function pickCurrentTimelineItem(

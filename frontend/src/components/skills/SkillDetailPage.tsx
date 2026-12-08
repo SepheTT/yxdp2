@@ -38,6 +38,7 @@ import { normalizeStudioReturnHref, withStudioReturnTo } from "@/lib/skill-studi
 import { AdminTechnicalDetails } from "@/components/shared/AdminTechnicalDetails";
 import { RunResultStatusBadge } from "@/components/shared/RunResultStatusBadge";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
+import { DescriptionSummary } from "@/components/skill-run/RunDescription";
 import { formatVersionDate, formatVersionDisplay } from "@/lib/version-label";
 import { readCardsDisplaySnapshot } from "@/components/skill-studio/authoring/workflow-cards/workflow-card-run-projection";
 import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
@@ -101,25 +102,6 @@ function inputFields(version?: SkillVersion) {
 }
 
 const machineReleaseNote = (note: string) => /^\s*(?:content\s+release|content-|package-|authoring-revise\b)/i.test(note);
-
-const USAGE_SUMMARY_LIMIT = 120;
-
-/** The usage tab shows the opening of the saved description; the whole text stays one click away. */
-function UsageDescription({ text }: { text: string }) {
-  const whole = text.trim();
-  const first = whole.split(/\n\s*\n/)[0].trim();
-  const stop = first.lastIndexOf("。", USAGE_SUMMARY_LIMIT);
-  const summary = first.length <= USAGE_SUMMARY_LIMIT ? first
-    : stop > 0 ? first.slice(0, stop + 1) : `${first.slice(0, USAGE_SUMMARY_LIMIT)}…`;
-  if (summary === whole) return <MarkdownRenderer content={whole} />;
-  return <>
-    <MarkdownRenderer content={summary} />
-    <details className="text-sm">
-      <summary className="cursor-pointer text-primary">查看完整要求</summary>
-      <div className="mt-2"><MarkdownRenderer content={whole} /></div>
-    </details>
-  </>;
-}
 
 export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {}) {
   const { skillId } = useParams<{ skillId: string }>();
@@ -403,7 +385,7 @@ export function SkillDetailPage({ readOnly = false }: { readOnly?: boolean } = {
           <TabsContent value="usage"><Card className="space-y-3 p-4">
             {skill.status === 'archived' ? <p role="status">{skill.archived_reason || '这个能力已下线，请在「能力」选择可用能力。'}</p> : <>
               <h2 className="font-medium">用途</h2>
-              <UsageDescription text={usageConfig?.description || skill.description || "请按运行页提示准备本次材料。"} />
+              <DescriptionSummary text={usageConfig?.description || skill.description || "请按运行页提示准备本次材料。"} />
               {table ? <><h2 className="font-medium">需要准备的材料</h2>
                 <p className="text-sm">请准备 CSV 或 XLSX 表格，在运行页上传。</p>
                 {usageConfig?.can_run && user?.role !== 'viewer' && tableTemplateHelp(usageConfig.table_columns ?? [])}

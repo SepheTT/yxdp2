@@ -96,7 +96,7 @@ test('record picker: safe filters, page selection, pagination, cancel and latest
  assert.equal(calls.filter(c=>c.name==='list').length,1); // counts arrive with the first page
  assert.match(screen.getByRole('table').textContent||'',/已完成/);
  assert.doesNotMatch(screen.getByRole('table').textContent||'',/部分合理|未见问题/);
- assert.match(screen.getByRole('table').textContent||'',/没跑过/);
+ assert.match(screen.getByRole('table').textContent||'',/还没用过/);
  fireEvent.click(screen.getByLabelText('全选本页'));assert.ok(screen.getByRole('button',{name:'确定（50 份）'}));
  fireEvent.click(screen.getByRole('button',{name:'下一页'}));await waitFor(()=>assert.ok(screen.getByLabelText('选择病案号 SYN-51')));
  fireEvent.click(screen.getByRole('button',{name:'上一页'}));await waitFor(()=>assert.ok(screen.getByLabelText('选择病案号 SYN-0')));
@@ -157,7 +157,7 @@ test('ids_only selects 300 with truthful counts, summary stays compact, clear is
  assert.ok(calls.some(c=>c.name==='list'&&c.args[1].ids_only===true));
  fireEvent.click(screen.getByRole('button',{name:'确定（300 份）'}));assert.equal(selected.length,300);cleanup();
  const view=render(<RecordSelectionSummary records={selected} onEdit={()=>{}} onClear={()=>{}}/>);
- assert.match(view.container.textContent||'',/等 300 份/);assert.match(view.container.textContent||'',/其中 1 份这个能力已经跑过，会再跑一次/);
+ assert.match(view.container.textContent||'',/等 300 份/);assert.match(view.container.textContent||'',/其中 1 份已经用这个能力处理过，会再处理一次/);
  assert.equal(view.container.querySelectorAll('.rounded-full').length,5);assert.ok(view.getByText('病案号 SYN-0'));assert.doesNotMatch(view.container.textContent||'',/合成医院|合成病历/);reset();
 });
 
@@ -344,30 +344,18 @@ test('record batch capability picker has a neutral visible and accessible label'
   assert.ok(screen.getByRole('option', {name: '选择已发布的能力'}));
 });
 
-test('description renders Markdown, clamps to three lines and expands only when overflowing',async()=>{
+test('run page description shows the opening and folds the full instructions, as on the skill detail page',async()=>{
  const {RunDescription}=require('./RunDescription');
- const originalScroll=Object.getOwnPropertyDescriptor(HTMLElement.prototype,'scrollHeight');
- const originalClient=Object.getOwnPropertyDescriptor(HTMLElement.prototype,'clientHeight');
- Object.defineProperty(HTMLElement.prototype,'scrollHeight',{configurable:true,get(){return this.textContent?.includes('长说明')?280:28;}});
- Object.defineProperty(HTMLElement.prototype,'clientHeight',{configurable:true,get(){return 84;}});
- try {
-  const view=render(<RunDescription description={'# 角色规范\n**长说明**\n'+ '说明内容。'.repeat(100)}/>);
-  const paragraph=view.container.querySelector('.line-clamp-3')!;
-  assert.ok(paragraph.querySelector('strong'));
-  assert.doesNotMatch(paragraph.textContent||'',/#|\*\*/);
-  assert.ok(paragraph.classList.contains('line-clamp-3'));
-  const expand=screen.getByRole('button',{name:'展开'});
-  assert.equal(expand.getAttribute('aria-expanded'),'false');
-  assert.equal(expand.getAttribute('aria-controls'),paragraph.id);
-  fireEvent.click(expand);assert.equal(paragraph.classList.contains('line-clamp-3'),false);
-  fireEvent.click(screen.getByRole('button',{name:'收起'}));assert.ok(paragraph.classList.contains('line-clamp-3'));
-  view.rerender(<RunDescription description="# **一句话说明**"/>);
-  assert.equal(screen.queryByRole('button',{name:'展开'}),null);
-  assert.equal(paragraph.textContent,'一句话说明');
- } finally {
-  if(originalScroll)Object.defineProperty(HTMLElement.prototype,'scrollHeight',originalScroll);else delete (HTMLElement.prototype as any).scrollHeight;
-  if(originalClient)Object.defineProperty(HTMLElement.prototype,'clientHeight',originalClient);else delete (HTMLElement.prototype as any).clientHeight;
- }
+ const view=render(<RunDescription description={'**一句话用途**\n\n# 角色规范\n你是助手。'+'说明内容。'.repeat(100)}/>);
+ const box=view.container.firstElementChild!;
+ assert.ok(box.querySelector('strong'));
+ assert.doesNotMatch(box.textContent?.split('查看完整要求')[0]||'',/#|\*\*|角色规范/);
+ const more=screen.getByText('查看完整要求').closest('details') as HTMLDetailsElement;
+ assert.equal(more.open,false);
+ assert.match(more.textContent||'',/角色规范/);
+ view.rerender(<RunDescription description="# **一句话说明**"/>);
+ assert.equal(screen.queryByText('查看完整要求'),null);
+ assert.equal(view.container.textContent,'一句话说明');
 });
 
 test('picker and summary share date normalisation and retain unknown or invalid dates',async()=>{

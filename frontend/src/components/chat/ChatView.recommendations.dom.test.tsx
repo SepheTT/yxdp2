@@ -133,14 +133,14 @@ test('refresh restores only the recommendation turn record; use-this revalidates
   fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
   await waitFor(() => assert.ok(screen.getByText('病案号 SENT-001 · 可处理')));
   assert.deepEqual(recordChecks, ['SENT_RECORD']);
-  assert.equal(screen.queryByText(/还缺：一次就诊/), null);
+  assert.equal(screen.queryByText(/还缺：病历/), null);
   assert.equal(posts.length, 0);
 });
 
 test('restored record without current access stays missing and never POSTs', async () => {
   recordRequired = recordDenied = true; show(recordHistory());
   fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
-  await waitFor(() => assert.ok(screen.getByText(/还缺：一次就诊.*无权访问所选病历/)));
+  await waitFor(() => assert.ok(screen.getByText(/还缺：病历.*无权访问所选病历/)));
   assert.equal(screen.queryByText(/病案号 .* · 可处理/), null);
   assert.equal((screen.getByRole('button', { name: '发送消息' }) as HTMLButtonElement).disabled, true);
   assert.equal(posts.length, 0);
@@ -158,7 +158,7 @@ test('the current explicitly chosen record wins over the recommendation snapshot
 test('a missing fixed version stays missing even when a newer runnable version exists', async () => {
   recordRequired = fixedVersionMissing = true; show(recordHistory());
   fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
-  await waitFor(() => assert.ok(screen.getByText(/还缺：一次就诊.*预选病历暂不可运行/)));
+  await waitFor(() => assert.ok(screen.getByText(/还缺：病历.*预选病历暂不可运行/)));
   assert.equal(screen.queryByText(/病案号 .* · 可处理/), null);
   assert.equal(posts.length, 0);
 });
@@ -179,7 +179,7 @@ test('a newly chosen record replaces the record retained by cancelling the check
 test('old history without a saved record stays missing rather than guessing a record', async () => {
   recordRequired = true; show();
   fireEvent.click(screen.getByRole('button', { name: '用这个：材料整理' }));
-  await waitFor(() => assert.ok(screen.getByText('还缺：一次就诊')));
+  await waitFor(() => assert.ok(screen.getByText('还缺：病历')));
   assert.deepEqual(recordChecks, []); assert.equal(posts.length, 0);
 });
 

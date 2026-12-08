@@ -56,6 +56,10 @@ def _completion_view(view, report, *, status=None, trace=None, completion=None, 
     if reader and view.get('notes'):
         view['notes'] = _reader_notes(view['notes'], report, c)
     if isinstance(report.get('record_writing'), dict):
+        if c['state'] == 'processing' and view.get('notes'):
+            from app.services.check_result_completion import WRITING_UNREAD_PREFIX
+            # A mid-run checkpoint saved its partial reading share; only a stopped run may say it read too little.
+            view['notes'] = [note for note in view['notes'] if not str(note).startswith(WRITING_UNREAD_PREFIX)]
         view.update(record_writing=c.get('record_writing') or report['record_writing'],
             state='done' if c['state'] == 'complete' else 'not_checked',
             state_label='' if c['state'] == 'complete' else c['label'])

@@ -8,6 +8,7 @@ import { previewRunResultDetail } from "@/components/skill-run/runResultDetail";
 import { RunResultRenderer } from '@/components/skill-run/RunResultRenderer';
 import { ReviewChecklist } from '@/components/skill-studio/authoring-v3/WorkspaceReviewLoop';
 import { generalRunKnowledgeSourceOwner } from '@/lib/knowledge-source-preview';
+import { getSkillPrimaryRunHref } from '@/lib/skill-launch';
 import { approveEncounterTrial, getEncounterTrialReadiness, getPublishGateReadinessFromError, getSavedVersionPreview, publishSkillVersion,
   type EncounterTrialReadiness, type SavedVersionPreviewDetail } from '@/lib/api';
 
@@ -101,7 +102,8 @@ export function EncounterTrialReview({ id, skillId, versionId, runId, revision, 
         <Button disabled={busy || disabled || (showResult && !result)} onClick={() => void approve()}>我已核对病历事实与出处，批准这一版</Button>
       </>}
       {publishHere && (
-        isPublished || published ? <p role="status">这一版已发布。</p>
+        isPublished || published ? <p role="status">这一版已发布。
+          <Link className="ml-2 text-primary underline" href={getSkillPrimaryRunHref(skillId)}>去使用</Link></p>
           : <Button disabled={busy} onClick={() => void publish()}>发布这一版</Button>)}
     </>}
     <Button variant="outline" size="sm" disabled={busy} onClick={() => setRefresh(value => value + 1)}>刷新核对状态</Button>

@@ -61,4 +61,13 @@ assert(!serialized.includes("payload"));
 assert(!serialized.includes("detail"));
 assert(!serialized.includes("command"));
 
+const repeated = mapSkillRunEventsToTimeline([
+  event({ seq: 1, event_type: "started", title: "开始执行" }),
+  ...[2, 3, 4].map(seq => event({ seq, event_type: "record_writing", title: "正在整理正文", created_at: `2026-08-12T10:00:0${seq}Z` })),
+  event({ seq: 5, event_type: "completed", status: "done", title: "执行完成" }),
+]);
+assert(JSON.stringify(repeated.map(item => item.title)) === JSON.stringify(["开始执行", "正在整理正文", "执行完成"]),
+  "consecutive identical progress collapses to one line");
+assert(repeated[1].seq === 4, "the collapsed line keeps the latest report");
+
 console.log("runExecutionTimeline safe projection tests passed");

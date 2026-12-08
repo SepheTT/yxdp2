@@ -17,8 +17,9 @@ import {
   type WorkspaceEditTarget, type WorkspaceMark, type WorkspaceMarkFacts, type WorkspaceRecheckChoice, type WorkspaceReviewChoice,
   type WorkspaceMaterial, type WorkspaceResultUnit, type WorkspaceRevisionPreview, type WorkspaceRun, type WorkspaceTarget, type WorkspaceUpdate,
 } from "@/lib/api";
+import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
 import { ResumeFormsDialog } from "./ResumeFormsDialog";
-import { readableUnitText } from "./workspace-text";
+import { plainText, readableUnitText } from "./workspace-text";
 import { ReviewChoice, ReviewSummary, useReviewDraft } from "./WorkspaceReviewLoop";
 import { needsInputSampleConfirmation, workspaceUi } from "./workspace-ui-registry";
 import { HistoricalBatchReport, ReportBlueprintEditor, TrialReport, type ReportEditorOptions } from "./report-blueprint-ui";
@@ -834,7 +835,7 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
       </div>}
       {shownRun && step === "result" && <Card className="space-y-3 p-5">
         <h2 className="text-lg font-semibold">{recordBatch && shownAttempt?.purpose === "repeat" ? "复跑结果"
-          : isWorkingResult ? "试跑结果" : "之前的试跑结果"}</h2>
+          : isWorkingResult || runInProgress ? "试跑结果" : "之前的试跑结果"}</h2>
         {shownPreview?.workspace_attempt?.legacy_source && <p role="status">这是升级前保存的试跑结果，可在此查看。</p>}
         {reservedInitial ? <p role="status">上次试跑还没开始，可以继续或回去换材料。</p>
           : shownResult ?? (runInProgress || startingRun && !shownStatus ? <p role="status">正在处理试用材料…</p>
@@ -986,7 +987,13 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
         </Card>
         <Card className="space-y-3 p-5">
           <h2 className="text-lg font-semibold">发布</h2>
-          {!showReviewSummary && <p role="status">{reviewMessage || workspace?.review_target?.message || "请选择这一版的试跑结果，交给管理员核对。"}</p>}
+          {/* The outcome of handing over or publishing sits beside the buttons that caused it. */}
+          {(!showReviewSummary || reviewSent || released) && <p role="status">
+            {reviewMessage || workspace?.review_target?.message || "请选择这一版的试跑结果，交给管理员核对。"}
+            {reviewSent && !released && "管理员核对通过并发布后，大家就能用到。"}
+            {workspace?.current_published && currentAttempt?.skill_id && <Link className="ml-2 text-primary underline"
+              href={getSkillPrimaryRunHref(currentAttempt.skill_id)}>去使用</Link>}
+          </p>}
           {!released && !reviewSent && workspace?.review_blocked_reason && !followUps.some(attempt => attempt.review_eligible)
             && <p className="text-sm text-warning-fg">{workspace.review_blocked_reason}</p>}
           {unhandled > 0 && <p className="text-sm text-warning-fg">当前版还有 {unhandled} 处标记未处理，可以返回改动清单。</p>}
@@ -1057,14 +1064,14 @@ function FeedbackItem({ mark, change, disabled, baseVersion, onOpen, onChoice, f
   return <Card className="space-y-2 p-3">
     <p className="font-medium">{mark.text}</p>
     <details open className="space-y-2">
-      <summary className="text-sm">核对这处结果</summary>
+      <summary className="text-sm">这处要怎么处理</summary>
       <ReviewChoice facts={facts} saved={saved} disabled={disabled} missing={missing} draftId={`${draftId}:item`}
         feedbackText={mark.text} onItem={setItemLabel} onSelect={(choice, onSaved) => {
         void runAction(async () => { await onRoute(choice); onSaved(); });
       }} />
     </details>
     {own && <dl className="grid grid-cols-2 gap-2 text-sm">
-      {change.self_before && <div><dt>已确认的原句</dt><dd className="whitespace-pre-wrap">{change.self_before}</dd></div>}
+      {change.self_before && <div><dt>已确认的原句</dt><dd className="whitespace-pre-wrap">{plainText(change.self_before)}</dd></div>}
       <div><dt>已确认的改法</dt><dd className="whitespace-pre-wrap">{change.self_text}</dd></div>
     </dl>}
     {saved?.route === "requirements" && baseVersion && !targets &&
@@ -1090,7 +1097,7 @@ function FeedbackItem({ mark, change, disabled, baseVersion, onOpen, onChoice, f
         <select className="ml-2 max-w-md rounded border bg-background p-1" value={anchor} disabled={disabled}
           onChange={event => setAnchor(event.target.value)}>
           <option value="">{selectedTarget.anchors.length ? "请选择原句" : "这项要求暂无可选原句"}</option>
-          {selectedTarget.anchors.map(item => <option key={item.id} value={item.id}>{item.text}</option>)}
+          {selectedTarget.anchors.map(item => <option key={item.id} value={item.id}>{readableUnitText(item.text)}</option>)}
         </select>
       </label>}
       {operation === "append" && <label className="block text-sm">补在哪里

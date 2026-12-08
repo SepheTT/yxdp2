@@ -12,6 +12,12 @@ import { supplementaryRequest, type SupplementarySelection } from './Supplementa
 import { isWorkflowV2RunConfig, workflowV2DefaultValues, workflowV2RunFields, workflowV2RunInput, workflowV2UploadPlan, type WorkflowV2FileSelection } from './workflow-v2-run-form';
 import { libraryMaterialIssue } from '@/lib/library-material';
 
+// Older record skills saved the platform's default field name "一次就诊"; readers know it as picking a record.
+export function runFieldLabel(field: Record<string, unknown>) {
+  const label = String(field.label || field.key);
+  return label === '一次就诊' && ['encounter', 'list<encounter>'].includes(String(field.type)) ? '病历' : label;
+}
+
 export type MaterialFile = {
   fileId?: string; localFile?: File; name: string; sizeBytes?: number; slotKey?: string;
   status: 'uploading' | 'parsing' | 'readable' | 'searchable' | 'missing' | 'failed';
@@ -101,7 +107,7 @@ export function validateSkillMaterials(config: SkillRunConfigV2, draft: SkillMat
   if (table) { if (!draft.preparedTable?.materialHash) missing.push('表格预览与列对应确认'); else if (!draft.files.some(f => f.fileId === draft.preparedTable?.fileId)) errors.push('表格文件尚未核对'); }
   else {
     for (const field of fields) {
-      const key = String(field.key), label = String(field.label || key), type = String(field.type);
+      const key = String(field.key), label = runFieldLabel(field), type = String(field.type);
       if (type === 'file' || type === 'list<file>') continue;
       if (type === 'encounter' || type === 'list<encounter>') {
         const selected = draft.recordsByField[key] || [];
