@@ -468,6 +468,15 @@ class RecordSkillInput:
         self.preparation = Preparation(self.dispatch, self.budget, self.delivery,
             profiles=self.plan.get('profiles'), available_tools=set(tool_set.executors), cancelled=cancelled)
         self.preparation.sent_originals = self.delivery.facts_first
+        # A run declaring deliver_originals sends prepared original rows grouped
+        # by page (compact_view); host state keeps the full form.
+        self.compact_view = None
+        if self.delivery.facts_first and any(b['block'] == 'record.original_pages'
+                and (b.get('params') or {}).get('deliver_originals') is True for b in self.plan['blocks']):
+            from app.services.material_blocks.compact_view import CompactView, packet
+            self.compact_view = CompactView(self.steps)
+            self.preparation.packet_view = packet
+            loop_budget.message_view = self.compact_view.messages
         self.tool_set = tool_set
         self.supplement_files = supplements.frozen_inputs(conn, run_id)
         inputs = version.get('material_inputs') or {}
@@ -533,7 +542,8 @@ class RecordSkillInput:
         first_packets = {m['attachment']: m for m in self.materials if m.get('attachment')}
         self.materials = select_materials(self.materials, prompt, user_input, tool_set.schemas, self.budget,
             reserve_tokens=min(12000, loop_budget.max_input // 4),
-            facts_first=self.delivery.facts_first, extra=[dict(role='user', content=encoded(self.navigation()))])
+            facts_first=self.delivery.facts_first, extra=[dict(role='user', content=encoded(self.navigation()))],
+            view=self.compact_view.messages if self.compact_view else None)
         for material in self.materials:
             first = first_packets.get(material.get('attachment'))
             if first and len(material['items']) < len(first['items']):
@@ -585,6 +595,8 @@ class RecordSkillInput:
             catalogue_page_chars=[len(encoded(page)) for page in self.record_index_pages],
             catalogue_delivered_count=sum(len(page['items']) for page in self.record_index_pages),
             model_message_chars=len(self.message()['content']),
+            **({'model_view_message_chars': len(self.compact_view.message(self.message())['content'])}
+               if self.compact_view else {}),
             estimate_policy='ceil(serialized_request_chars * 0.5) + 512; provider usage is authoritative'))
         self.steps.append(dict(step='material_prefetch', execution_owner='python_skill_tool_loop',
             prepared_material_chars=len(self.message()['content']),
@@ -866,8 +878,10 @@ class RecordSkillInput:
             else:
                 reduced = compact(payload)
             reduced_content = encoded(reduced)
-            # A large saving elsewhere must not hide growth in this message.
-            if reduced != payload and len(reduced_content) < len(message['content']):
+            # A large saving elsewhere must not hide growth in this message,
+            # measured as sent (the model view, when one is installed).
+            sent_chars = lambda content: len(budget.view([dict(message, content=content)])[0]['content'])
+            if reduced != payload and sent_chars(reduced_content) < sent_chars(message['content']):
                 message['content'] = reduced_content
                 compacted_hashes.add(hashlib.sha256(reduced_content.encode()).hexdigest())
                 count += 1

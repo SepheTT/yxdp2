@@ -182,6 +182,9 @@ class Preparation:
         self.original_cache = {}
         # Set by the skill loop, whose request carries only SENT_SOURCE_FIELDS.
         self.sent_originals = False
+        # Set with the model-side page view (compact_view.packet); declared
+        # original blocks are then charged at their sent size.
+        self.packet_view = None
         self.projection_cache = {}
         self.projection_gaps = {}
         self.medication_rows = None
@@ -364,8 +367,16 @@ def prune_originals(material):
     material['originals'] = [o for o in material.get('originals', []) if tuple(o['source'][k] for k in ('source_ref','start','end')) in used]
 
 
+def _block_size(preparation, params):
+    view = getattr(preparation, 'packet_view', None)
+    if view is None or params.get('deliver_originals') is not True:
+        return size
+    return lambda value: size(view(value))
+
+
 def assemble(preparation, block, params, max_chars):
     p = preparation
+    size = _block_size(p, params)
     kind = block.id.split('.')[1]
     result = dict(block_id=block.id, block_version=block.version, status='partial', items=[],
         coverage=dict(expected_count=0, delivered_count=0, pending_count=0), gaps=[], has_more=False, originals=[],
