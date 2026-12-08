@@ -507,10 +507,14 @@ class RecordSkillInput:
             if conn is not None and self.delivery.expected:
                 from app.services.material_blocks.label_catalog import freeze
                 freeze(conn, run_id, context['user_id'], list(self.delivery.expected.values()))
-        self._install_tools(search_navigation=True)
-        from app.services.material_blocks.record_index import catalogue
+        from app.services.material_blocks.record_index import catalogue, rows
         self.index_snapshot = deepcopy(self.index_objects())
-        self.record_index = catalogue(self.index_snapshot)
+        # Declared runs (compact_view): page rows name their locator, not a
+        # page_ hash the model could copy into a source_ref.
+        self.page_args = self.compact_view is not None
+        self._install_tools(search_navigation=True, read_ref=not self.page_args or any(
+            'read_ref' in row['read_args'] for row in rows(self.index_snapshot, page_args=True)))
+        self.record_index = catalogue(self.index_snapshot, page_args=self.page_args)
         self.record_index_pages = [self.record_index]
         if self.delivery.facts_first:
             self.record_index['cursor'] = 0
@@ -519,7 +523,7 @@ class RecordSkillInput:
             # falsifies its paging metadata. The catalogue input keeps page 1.
             while self.input_mode == 'fast' and self.record_index_pages[-1].get('has_more'):
                 cursor = self.record_index_pages[-1]['next_cursor']
-                page = catalogue(self.index_snapshot, cursor=cursor)
+                page = catalogue(self.index_snapshot, cursor=cursor, page_args=self.page_args)
                 page['cursor'] = cursor
                 self.record_index_pages.append(page)
         # Receipt excerpts are host state. Sending them beside a narrowed text
@@ -1220,13 +1224,15 @@ class RecordSkillInput:
             instruction += FINDING_INSTRUCTION
         if any(m['coverage'].get('pending_reads') or m['coverage'].get('pending_reads_more') for m in self.materials):
             instruction += PENDING_READS_INSTRUCTION
+        if getattr(self, 'page_args', False):
+            instruction = instruction.replace('按read_ref补读', '按目录 read_args 补读').replace('目录 read_ref', '目录 read_args')
         return dict(role='user', content=encoded(dict(prepared_materials=self.materials,
             **self.navigation(), instruction=instruction)))
 
-    def _install_tools(self, *, search_navigation=False):
+    def _install_tools(self, *, search_navigation=False, read_ref=True):
         from app.services.material_blocks import supplements
         for schema in self.tool_set.schemas:
-            if schema['function']['name'] == 'patient_record_read_original':
+            if schema['function']['name'] == 'patient_record_read_original' and read_ref:
                 parameters = schema['function']['parameters']
                 parameters['properties']['read_ref'] = dict(type='string', description='冻结目录中的 read_ref；仅导航，读取原文后才可引用。不可与其他参数混用。')
                 # The base tool already accepts alternative locator forms.
@@ -1477,7 +1483,8 @@ class RecordSkillInput:
     def objects(self, args):
         from app.services.material_blocks.record_index import catalogue, INDEX_PAGE_SIZE
         return dict(ok=True, **catalogue(self.index_snapshot,
-            cursor=args.get('cursor', 0), page_size=args.get('page_size', INDEX_PAGE_SIZE)))
+            cursor=args.get('cursor', 0), page_size=args.get('page_size', INDEX_PAGE_SIZE),
+            page_args=getattr(self, 'page_args', False)))
 
     def index_objects(self):
         return [o for o in self.preparation.enumerated_objects.values()

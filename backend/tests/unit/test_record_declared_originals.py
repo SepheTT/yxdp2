@@ -243,6 +243,75 @@ class DeclaredOriginalsTests(unittest.TestCase):
         self.assertEqual(step['record_ranges'], [])
         self.assertEqual(reader._coordinates(reader.delivery)[0], [])
 
+    # Declared runs: catalogue page rows name their locator, never a page_ hash.
+    def catalogue_rows(self, reader):
+        return [row for page in reader.record_index_pages for row in page['items']]
+
+    def read_schema(self, reader):
+        return next(s for s in reader.tool_set.schemas if s['function']['name'] == 'patient_record_read_original')
+
+    def test_declared_page_rows_use_locator_and_drop_unused_read_ref(self):
+        self.add_document('费用清单', 4, 5, lines=6, width=400)
+        self.add_document('入院记录', 7, 7)
+        self.add_his('费用清单', '院内费用明细合成文本一行')
+        reader = self.make([self.fee(max_chars=4000), declaration('record.original_pages', dict(document_types=['入院记录']), key='admission')])
+        self.assertIsNotNone(reader.compact_view)
+        rows = self.catalogue_rows(reader)
+        self.assertTrue(rows)
+        self.assertTrue(all('read_ref' not in r and 'read_ref' not in r['read_args'] for r in rows), rows)
+        args = [r['read_args'] for r in rows]
+        self.assertIn(dict(page_no=5), args)
+        self.assertIn(dict(page_no=7), args)
+        self.assertIn(dict(record_document_id=self.documents[-1]['record_document_id']), args)
+        message = reader.message()['content']
+        import re
+        self.assertEqual(re.findall(r'page_[0-9a-f]{20}', message), [])
+        self.assertNotIn('read_ref', message)
+        self.assertIn('目录 read_args', message)
+        # No catalogue row uses read_ref, so the parameter leaves the schema.
+        self.assertNotIn('read_ref', json.dumps(self.read_schema(reader), ensure_ascii=False))
+        for row in rows:
+            payload = reader.dispatch('patient_record_read_original', row['read_args']).payload
+            self.assertTrue(payload['ok'] and payload['items'], row)
+        # Same locator the old read_ref resolved to.
+        nav = {o['object_id']: o for o in reader.index_snapshot}
+        from app.services.material_blocks.record_index import page_locator
+        self.assertEqual(sorted(map(json.dumps, args)), sorted(json.dumps(page_locator(o)) for o in nav.values()))
+
+    def test_other_block_rows_keep_read_ref_and_schema(self):
+        self.add_document('费用清单', 4, 4)
+        self.rows['diagnosis'] = []
+        reader = self.make([self.fee(), declaration('record.diagnoses')])
+        reader.preparation.enumerated_objects[('record.diagnoses', 'diagnoses_d1')] = dict(
+            block_id='record.diagnoses', object_id='diagnoses_d1', locations=[dict(page_no=1)], record_refs=[])
+        from app.services.material_blocks.record_index import catalogue
+        page_rows = catalogue(reader.index_objects(), page_args=True)['items']
+        diag = next(r for r in page_rows if r['block'] == 'record.diagnoses')
+        self.assertEqual(diag['read_args'], dict(read_ref='diagnoses_d1'))
+        self.assertEqual(next(r for r in page_rows if r['block'] == 'record.original_pages')['read_args'], dict(page_no=4))
+        # A run built with that object in its snapshot keeps the schema parameter.
+        self.setUp()
+        self.add_document('费用清单', 4, 4)
+        from app.services.material_blocks import skill_input as SI
+        original = SI.RecordSkillInput.index_objects
+        def with_diag(this):
+            return original(this) + [dict(block_id='record.diagnoses', object_id='diagnoses_d1', locations=[dict(page_no=1)], record_refs=[])]
+        SI.RecordSkillInput.index_objects = with_diag
+        try:
+            reader = self.make([self.fee()])
+        finally:
+            SI.RecordSkillInput.index_objects = original
+        self.assertIn('read_ref', self.read_schema(reader)['function']['parameters']['properties'])
+        self.assertIn('目录 read_args', reader.message()['content'])
+
+    def test_undeclared_run_keeps_page_read_ref(self):
+        self.add_document('入院记录', 1, 2)
+        reader = self.make([declaration('record.original_pages', dict(document_types=['入院记录']), key='admission')])
+        self.assertIsNone(reader.compact_view)
+        rows = self.catalogue_rows(reader)
+        self.assertTrue(rows and all(r['read_ref'].startswith('page_') and r['read_args'] == dict(read_ref=r['read_ref']) for r in rows))
+        self.assertIn('read_ref', self.read_schema(reader)['function']['parameters']['properties'])
+
 
 if __name__ == '__main__':
     unittest.main()
