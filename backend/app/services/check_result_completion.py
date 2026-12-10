@@ -992,11 +992,12 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None, r
         pending.append(_pending('本次检查', reason))
     if interrupted and not pending:
         pending.append(_pending('本次检查', '运行中断，未形成完整检查结论'))
-    # A failure says only "no result" when the host has nothing more specific to say (no stop, gap or reason).
+    # Record question reports only. A failure says only "no result" when the host has nothing
+    # more specific to say (no stop, gap or reason); other result types keep their own wording.
     unexplained_failure = status in ('failed', 'error') and not stops and not manual and not reason
-    unusable = (status not in ACTIVE and status not in ('cancelled', 'stopped') and (
-        (question or question_scoped_delivery(report, version)) and (record_no_usable_result(report) or unexplained_failure)
-        or unexplained_failure and not report))
+    unusable = (status not in ACTIVE and status not in ('cancelled', 'stopped')
+                and (question or question_scoped_delivery(report, version))
+                and (record_no_usable_result(report) or unexplained_failure))
     unusable_detail = None
     if unusable:
         unusable_detail = dict(pending=pending, manual=manual,
@@ -1064,6 +1065,8 @@ def explanation(c):
 def list_summary(c):
     # No report prose or source excerpts on list summaries.
     summary = {k: v for k, v in c.items() if k != 'runtime_limits'}
+    if c.get('no_usable_result'):
+        summary['no_usable_result'] = True  # the reasons stay in the report and detail, not in list rows
     if c.get('parts'):
         summary['parts'] = [{**p, 'result_completion': list_summary(p['result_completion'])}
             if isinstance(p.get('result_completion'), dict) else dict(p) for p in c['parts']]

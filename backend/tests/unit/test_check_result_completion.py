@@ -452,6 +452,15 @@ class PlainUnfinishedAndManualTests(unittest.TestCase):
         self.assertEqual(attention_text('指定页原文未随首条交付，准备时有缺口（original_navigation_only、material_pending），'
                                         '已计入未完成，需按需补读或人工复核'), '指定页原文没能一并提供，请对照原文核对')
         self.assertNotIn('{fact', attention_text('问题 I1 已移除，需人工复核；原问题：请核对 {fact:f1}'))
-        c = derive({}, status='failed')
-        self.assertEqual((c['state'], c['scope_note']), ('incomplete', None))
-        self.assertEqual(self.page(c), [NO_RESULT_TEXT])
+        # Outside record question reports a failure keeps its own wording (and the limit notice its trace).
+        self.assertNotIn(NO_RESULT_TEXT, str(derive({}, status='failed')))
+        from app.services.runtime_limit_visibility import build_visibility
+        trace = dict(steps=[dict(tool='tool_loop_finalize', reason='time_cap')])
+        visibility = build_visibility(report={'schema_version': 'decision_record/v1'}, status='failed', trace=trace)
+        self.assertNotIn(NO_RESULT_TEXT, str(visibility))
+        self.assertTrue(visibility['message'])
+        # A record question that failed with nothing to say still gets the one sentence; list rows carry only a flag.
+        from app.services.check_result_completion import list_summary
+        failed = derive(self.report('用药', 'x'), status='failed')
+        self.assertEqual(self.page(failed), [NO_RESULT_TEXT])
+        self.assertIs(list_summary(failed)['no_usable_result'], True)

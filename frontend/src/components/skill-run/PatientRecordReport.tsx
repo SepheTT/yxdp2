@@ -230,7 +230,7 @@ function LegacyPatientRecordReport({ report, technical, headerStatus, runFailure
         })}
     </section>}
     {blocked ? <p role="status">有 {blocked} 项已被拦下，未作为已核实事实或分析结果展示。</p> : null}
-    {gaps.filter(gap => !(gap.code === 'coverage_incomplete' && runFailureShown && (!gap.detail || repeatsFailureNotice(gap.detail))))
+    {!report.result_completion?.no_usable_result && gaps.filter(gap => !(gap.code === 'coverage_incomplete' && runFailureShown && (!gap.detail || repeatsFailureNotice(gap.detail))))
       .filter(gap => !(gap.code === 'coverage_incomplete'
       && gap.detail?.startsWith('存在未交付原文、未完成检查或预算收尾，需人工复核')
       && report.result_completion?.reader_attention?.some(item => item.sources.includes('coverage_gap'))))
