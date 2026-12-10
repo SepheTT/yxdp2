@@ -13,7 +13,7 @@ from fastapi import HTTPException
 from app.core.database import fetch_one, loads_json
 from app.schemas.author_shape import AuthorShape, NOT_CHECKED, PENDING
 from app.services.author_result_edits import author_result_editable, effective, run_edits
-from app.services.check_result_completion import (QUESTION_SCOPE_NOTE, material_gap_notes,
+from app.services.check_result_completion import (NO_RESULT_TEXT, NO_VERIFIABLE_RESULT, QUESTION_SCOPE_NOTE, material_gap_notes,
     saved_trace as completion_trace, table_material_coverage)
 from app.services.result_display import report_status_labels, status_labels
 from app.services.runtime_limit_visibility import safe_for_saved_run as for_saved_run
@@ -257,7 +257,7 @@ _STOP_COPY = {
 _OPEN_GAP_TEXT = '部分内容没查完，请人工核对。'
 _OLD_GAP = '存在未交付原文、未完成检查或预算收尾，需人工复核'
 _OLD_SCOPE_RULE = '完成判断另以明确缺口、执行中断及实际提交为准。'
-_NO_VERIFIABLE_RESULT = '尚未形成有已交付病历原文或已核验查找范围支持的有效检查结果，未完成检查'
+_NO_VERIFIABLE_RESULT = NO_VERIFIABLE_RESULT
 _CHECK_REASON_COPY = {
     _NO_VERIFIABLE_RESULT: '没有能对照原文的可用结果',
     '未读取病历原文，' + _NO_VERIFIABLE_RESULT: '没读到病历原文，没有可用的检查结果',
@@ -312,6 +312,11 @@ def attention_text(text, *, reader=True):
     text = text.removeprefix('没查全的地方：')
     text = _plain_internal_ids(text)
     if reader:
+        # Internal markers and gap codes are host ids, not words; the saved text keeps them.
+        text = re.sub(r'\s*[（(]?\{(?:fact|basis):[^}]*\}[）)]?', '', text)
+        # skill_input's material-gap template: "{材料}未随首条交付，准备时有缺口（codes），已计入未完成…"
+        text = re.sub(r'，准备时有缺口[（(][^）)]*[）)]', '', text).replace('未随首条交付', '没能一并提供').replace(
+            '，已计入未完成，需按需补读或人工复核', '，请对照原文核对')
         text = text.replace('收尾未形成可用报告', '这次没能生成可用的报告').replace(
             '本次检查已达到使用限额', '本次能处理的资料量已用完')
     return text
@@ -353,9 +358,11 @@ def attention_messages(view, *, reader=True):
     """Group plain-language reasons; keep source categories and every original for review."""
     messages = {}
     c = view.get('result_completion') or {}
+    # Nothing usable was produced: one plain reason replaces stop and limit wording.
+    no_result = any(item.get('reason') == NO_RESULT_TEXT for item in c.get('pending') or [])
     stops = c.get('stop_reasons') or []
     stops_by_text = {reason.rstrip('。'): reason for reason in stops}
-    limits = c.get('runtime_limits') or {}
+    limits = {} if no_result else c.get('runtime_limits') or {}
     writing = c.get('record_writing')
     active_limits = [hit for hit in limits.get('hits') or []
                      if hit.get('effect') not in ('continued', 'complete_before_stop', 'quote_preview')]
@@ -422,7 +429,7 @@ def attention_messages(view, *, reader=True):
             add(f'有 {missing} 节正文尚未写完。', 'pending', 'coverage')
         if writing['segments'].get('unreviewed'):
             add('有些句子的出处尚未核对完。', 'pending', 'coverage')
-    elif not writing and (scope or c.get('state') not in ('complete', 'processing')):
+    elif not writing and not no_result and (scope or c.get('state') not in ('complete', 'processing')):
         add(scope or label, 'coverage', 'coverage', [v for v in (label, original_scope) if v])
     for hit in explicit_limits:
         notice = _STOP_COPY[hit['code']]
@@ -470,6 +477,9 @@ def attention_messages(view, *, reader=True):
                     for section in view.get('sections') or []):
                 continue
             originals = [f"{text}；下一步：{item.get('next_step')}"]
+            if reason == NO_RESULT_TEXT:
+                add(NO_RESULT_TEXT, category, 'coverage', originals)
+                continue
             if reader and category == 'pending' and item_label in ('本次检查', '检查范围'):
                 # These are whole-run reasons, while distinct pending objects keep their own labels.
                 if stop := stops_by_text.get(reason.rstrip('。')):
@@ -492,7 +502,7 @@ def attention_messages(view, *, reader=True):
                     cause = _material_shortfall(reason)
                 text = _reader_material_words(f'{item_label}：{attention_text(reason)}')
             step = item.get('next_step')
-            if step and (step != '人工核对' or (category == 'pending' and shortfalls)):
+            if step and step not in text and (step != '人工核对' or (category == 'pending' and shortfalls)):
                 text += '；下一步：' + step
             add(shortfalls.get(cause, text), category, 'coverage' if category == 'pending' else 'manual',
                 originals, cause=cause)
