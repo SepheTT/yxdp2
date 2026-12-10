@@ -1093,8 +1093,12 @@ def organize(version, result, *, call_model) -> dict | None:
                         '本次写作未完成，已生成正文保留；未核实的句子已就地标注。'])
                 return projected
         return not_organized(shape, 'not_checked', '本次写作缺少可核对的宿主结果，请查看已保存记录')
+    from app.services.check_result_completion import NO_RESULT_TEXT, record_no_usable_result
     if str(result.get('status') or 'success') != 'success':
-        return not_organized(shape, 'not_checked', '这次运行没有完成')
+        return not_organized(shape, 'not_checked', NO_RESULT_TEXT)
+    if record_no_usable_result(report):
+        # Every conclusion must trace to verified source text; nothing here can carry one.
+        return not_organized(shape, 'not_checked', NO_RESULT_TEXT)
     from app.services.decision_rules_lifecycle import declaration
     if declaration(version) is not None:
         return _decision_shape(version, result, shape)

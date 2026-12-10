@@ -20,6 +20,27 @@ SECTION_REASONS = dict(boundary_pending='边界待补', unread_source='原文尚
     unmapped_original_units='部分原文尚未覆盖')
 
 
+NO_RESULT_TEXT = '这次没能生成结果，请稍后重新运行'
+# The host's own record that nothing a conclusion can rest on was delivered (skill_input owns when).
+NO_VERIFIABLE_RESULT = '尚未形成有已交付病历原文或已核验查找范围支持的有效检查结果，未完成检查'
+
+
+def record_no_usable_result(report):
+    """A record report no conclusion may rest on (structure only, any task type).
+
+    A degraded closeout, or no verified fact and the host's no-verifiable-result
+    gap. A host-confirmed "not recorded" search never gets that gap, even when cut short.
+    """
+    if not (isinstance(report, dict) and report.get('encounter_ref') and isinstance(report.get('facts'), list)):
+        return False
+    if report.get('report_degradation'):
+        return True
+    verified = any(f.get('record_evidence_status') == 'verified' and f.get('record_refs') for f in report['facts'])
+    return not verified and any(
+        g.get('code') == 'coverage_incomplete' and g.get('detail_origin') != 'model'
+        and str(g.get('detail') or '').endswith(NO_VERIFIABLE_RESULT) for g in report.get('gaps') or [])
+
+
 def _pending(label, reason, *, manual=False):
     why = str(reason or '')
     action = ('人工核对' if manual or any(s in why for s in ('权限', '不可查看', '缺少分组号', '范围未判定'))
