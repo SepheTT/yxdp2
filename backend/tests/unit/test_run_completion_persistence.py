@@ -78,7 +78,7 @@ class CompletionPersistencePG(unittest.TestCase):
 
     def test_second_page_and_total_apply_completion_and_acl_before_paging(self):
         complete=dict(encounter_ref=dict(encounter_id='synthetic',version_id='v'),facts=[],issues=[],ledger_status='not_applicable',ledger=[],gaps=[])
-        incomplete={**complete,'gaps':[dict(code='coverage_incomplete',detail_origin='model',detail='合成未查项')]}
+        incomplete={**complete,'report_degradation':dict(reason='report_format_invalid',detail='合成降级')}
         incomplete_ids=[]
         with self.connection() as conn:
             for index in range(1,7):
@@ -147,7 +147,7 @@ class CompletionPersistencePG(unittest.TestCase):
                     cases.append((current,dict(runtime_limits={**envelope,
                         'result_completion':dict(state='complete'),'hits':[entry]}),state))
         cases.append(({**report,'gaps':[dict(code='coverage_incomplete',detail_origin='model',detail='合成未查范围')]},
-            {},'incomplete'))
+            {},'coverage_unknown'))
         cases.append(({**report,'ledger_status':'partial','material_coverage':{**report['material_coverage'],
             'ledger_mode':'medication_entries','question_scoped':False}}, {},'incomplete'))
         with self.connection() as conn:

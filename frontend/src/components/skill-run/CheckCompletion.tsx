@@ -24,7 +24,7 @@ export function CheckCompletion({value,summaryOnly=false,technical=false,showSta
     && (!summaryOnly || item.sources.some(source => ['coverage', 'runtime_limits', 'stop_reasons', 'coverage_gap'].includes(source))));
   return <section aria-label="检查完成情况" className="space-y-2 text-sm">
     <RuntimeLimitNotice technical={technical} simple={summaryOnly} value={value?.runtime_limits}
-      hideMessage={repeatsFailure(value?.runtime_limits?.message) || attention?.some(item => item.sources.includes('runtime_limits'))} />
+      hideMessage={!!value?.no_usable_result || repeatsFailure(value?.runtime_limits?.message) || attention?.some(item => item.sources.includes('runtime_limits'))} />
     {showStatus && <p role="status" className="font-medium">{value?.label || '检查范围待核对'}</p>}
     {attention ? attentionGroups(attention).map(group => <div key={group.title}>
       {!summaryOnly && <p>{group.title}</p>}<ul>{group.items.map(item => <li key={item.text}>{item.text}</li>)}</ul>

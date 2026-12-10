@@ -20,13 +20,46 @@ SECTION_REASONS = dict(boundary_pending='边界待补', unread_source='原文尚
     unmapped_original_units='部分原文尚未覆盖')
 
 
+NO_RESULT_TEXT = '这次没能生成结果，请稍后重新运行'
+# The host's own record that nothing a conclusion can rest on was delivered (skill_input owns when).
+NO_VERIFIABLE_RESULT = '尚未形成有已交付病历原文或已核验查找范围支持的有效检查结果，未完成检查'
+
+
+def record_no_usable_result(report):
+    """A record report no conclusion may rest on (structure only, any task type).
+
+    A degraded closeout, or no verified fact and the host's no-verifiable-result
+    gap. A host-confirmed "not recorded" search never gets that gap, even when cut short.
+    """
+    if not (isinstance(report, dict) and report.get('encounter_ref') and isinstance(report.get('facts'), list)):
+        return False
+    if report.get('report_degradation'):
+        return True
+    verified = any(f.get('record_evidence_status') == 'verified' and f.get('record_refs') for f in report['facts'])
+    return not verified and any(
+        g.get('code') == 'coverage_incomplete' and g.get('detail_origin') != 'model'
+        and str(g.get('detail') or '').endswith(NO_VERIFIABLE_RESULT) for g in report.get('gaps') or [])
+
+
+CITATION_MISMATCH_TEXT = '部分结论的出处没能对上病历原文，请对照原文核对后再用'
+_REMOVED_FACT = re.compile(r'^事实 ?\S+ 的病历原文引用未通过核对')
+
+
 def _pending(label, reason, *, manual=False):
+    # The item's class decides the step: wording never guesses "补资料/重试".
     why = str(reason or '')
     action = ('人工核对' if manual or any(s in why for s in ('权限', '不可查看', '缺少分组号', '范围未判定'))
-        else '重试' if any(s in why for s in ('服务', '失败', '超时', '报错'))
-        else '补资料' if any(s in why for s in ('资料', '未交付', '原文', '结构缺口', '边界')) else '重试')
+        else '重新运行')
     return dict(label=str(label or '检查项'), reason=str(reason or '尚未交付结论'),
         next_step=action)
+
+
+def _model_gap_item(gap):
+    """What the model said is still missing: a person checks it once the material is supplied."""
+    detail = re.sub(r'[（(]?(?<![A-Za-z0-9_])[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?![A-Za-z0-9_])[)）]?', '',
+                    str(gap.get('detail') or ''))
+    detail = re.sub(r'[，,、；;\s]+([，,、；;。]|$)', r'\1', detail).strip(' ，,、；;。') or '部分所需材料'
+    return _pending('还缺', detail + '（需要补充材料后核对）', manual=True)
 
 
 def _title(problem):
@@ -213,31 +246,35 @@ def material_delivery_missing(report):
     return type(expected) is int and type(delivered) is int and expected > 0 and delivered < expected
 
 
+def _blocker_parts(report, version):
+    """(model gaps, delivery gaps). Model gaps wait for a person; scoped delivery counts only back them."""
+    if isinstance(report.get('record_writing'), dict):
+        # This branch has its own complete-source receipt; prepared check
+        # material and an empty ledger do not describe its writing obligations.
+        return [], []
+    model = [_model_gap_item(gap) for gap in report.get('gaps') or []
+             if gap.get('code') == 'coverage_incomplete' and gap.get('detail_origin') == 'model']
+    delivery = []
+    coverage = required_material_coverage(report)
+    expected, delivered = coverage.get('expected_count'), coverage.get('delivered_count')
+    scoped = question_scoped_delivery(report, version)
+    if material_delivery_missing(report) and (model or not scoped):
+        scope = '本次必需' if coverage.get('delivery_scope') == 'required' else '已列出'
+        why = f'{scope} {expected} 条材料，实际交付 {delivered} 条，尚有 {expected-delivered} 条未交付'
+        if scoped:
+            why += '；本次按问题读取，模型另自报未查全，需核对其明确缺口'
+        delivery.append(_pending('材料交付范围', why))
+    return model, delivery
+
+
 def completion_blockers(report, *, version=None):
     """Negative evidence can downgrade completion; it never proves coverage.
 
     Counts alone do not make unread default material a question obligation.
     Explicit model gaps and non-scoped delivery gaps remain blockers.
     """
-    if isinstance(report.get('record_writing'), dict):
-        # This branch has its own complete-source receipt; prepared check
-        # material and an empty ledger do not describe its writing obligations.
-        return []
-    result = []
-    from app.services.patient_record_report_presentation import gap_detail
-    for gap in report.get('gaps') or []:
-        if gap.get('code') == 'coverage_incomplete' and gap.get('detail_origin') == 'model':
-            result.append(_pending('模型自述的未完成范围', gap_detail(gap) or '模型说明部分要求尚未完成'))
-    coverage = required_material_coverage(report)
-    expected, delivered = coverage.get('expected_count'), coverage.get('delivered_count')
-    scoped = question_scoped_delivery(report, version)
-    if material_delivery_missing(report) and (result or not scoped):
-        scope = '本次必需' if coverage.get('delivery_scope') == 'required' else '已列出'
-        why = f'{scope} {expected} 条材料，实际交付 {delivered} 条，尚有 {expected-delivered} 条未交付'
-        if scoped:
-            why += '；本次按问题读取，模型另自报未查全，需核对其明确缺口'
-        result.append(_pending('材料交付范围', why))
-    return result
+    model, delivery = _blocker_parts(report, version)
+    return model + delivery
 
 
 def _writing_missing_proof(writing, check_id):
@@ -908,12 +945,17 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None, r
         # Causes that mean "every item concluded, some on short evidence".
         manual_only = {'degraded_to_manual', 'class_confirmation'}
         from app.services.patient_record_report_presentation import gap_detail
+        citation_mismatch = False
         for g in report.get('gaps') or []:
             detail = gap_detail(g)
             if g.get('code') == 'coverage_incomplete' and g.get('detail_origin') == 'model':
                 continue  # One shared conservative rule below, including scoped questions.
             # New model explanations are display text, never host coverage annotations.
             host_detail = '' if g.get('detail_origin') == 'model' else detail
+            if g.get('code') == 'coverage_incomplete' and _REMOVED_FACT.match(host_detail):
+                # A fact whose citation failed was removed; the rest still stands. One plain line for all of them.
+                citation_mismatch = True
+                continue
             if question and g.get('code') == 'coverage_incomplete' and not interrupted:
                 causes = set(g.get('reasons') or [])
                 if causes and causes <= {'material_incomplete','material_gap','items_not_checked'}:
@@ -937,14 +979,30 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None, r
                 manual.append(_pending('依据缺口', detail or {
                     'record_evidence_missing':'病历缺少所需记载', 'basis_not_found':'未找到可核对依据',
                     'recognition_uncertain':'原文识别存疑'}[g['code']], manual=True))
+        if citation_mismatch:
+            manual.append(_pending('出处核对', CITATION_MISMATCH_TEXT, manual=True))
     for resource in (version or {}).get('_unavailable_references') or []:
         manual.append(_pending('资料“' + resource['display_name'] + '”',
             resource['reason'] + '；涉及它且缺少其他已核对依据的判断待人工核对', manual=True))
-    pending.extend(completion_blockers(report, version=version))
+    model_gaps, delivery_gaps = _blocker_parts(report, version)
+    manual.extend(model_gaps)
+    if not question_scoped_delivery(report, version):
+        pending.extend(delivery_gaps)
     if reason:
         pending.append(_pending('本次检查', reason))
     if interrupted and not pending:
         pending.append(_pending('本次检查', '运行中断，未形成完整检查结论'))
+    # Record question reports only. A failure says only "no result" when the host has nothing
+    # more specific to say (no stop, gap or reason); other result types keep their own wording.
+    unexplained_failure = status in ('failed', 'error') and not stops and not manual and not reason
+    unusable = (status not in ACTIVE and status not in ('cancelled', 'stopped')
+                and (question or question_scoped_delivery(report, version))
+                and (record_no_usable_result(report) or unexplained_failure))
+    unusable_detail = None
+    if unusable:
+        unusable_detail = dict(pending=pending, manual=manual,
+                               stop_reasons=[stop_label(c) for c in stops if c != 'findings_complete'])
+        pending, manual, stops = [_pending('本次运行', NO_RESULT_TEXT)], [], []
     if status in ACTIVE:
         state, label = 'processing', '运行中'
     elif pending or interrupted:
@@ -968,9 +1026,12 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None, r
         scope_note = f'有 {scope_unknown} 条记录需人工核对是否属于检查范围。'
     if question_scoped_delivery(report, version) and material_delivery_missing(report):
         scope_note = QUESTION_SCOPE_NOTE
+    if unusable:
+        scope_note = None  # nothing was produced, so there is no scope to qualify
     from collections import Counter
     return dict(state=state, label=label, coverage_known=known, expected=expected, scope_note=scope_note,
         **(dict(unfinished_reasons=[dict(reason=why, count=count) for why, count in Counter(unfinished_reasons).items()]) if unfinished_reasons else {}),
+        **(dict(no_usable_result=unusable_detail) if unusable_detail else {}),
         checked=done, manual_count=len(manual), issue_count=issue_count,
         pending=pending, manual=manual, stop_reasons=[stop_label(c) + ('（各项结论已全部提交）' if after_all_submitted else '')
             for c in stops if c != 'findings_complete'],
@@ -1004,6 +1065,8 @@ def explanation(c):
 def list_summary(c):
     # No report prose or source excerpts on list summaries.
     summary = {k: v for k, v in c.items() if k != 'runtime_limits'}
+    if c.get('no_usable_result'):
+        summary['no_usable_result'] = True  # the reasons stay in the report and detail, not in list rows
     if c.get('parts'):
         summary['parts'] = [{**p, 'result_completion': list_summary(p['result_completion'])}
             if isinstance(p.get('result_completion'), dict) else dict(p) for p in c['parts']]

@@ -1067,6 +1067,29 @@ test('missing view, running, failed, and failed author organization are never in
  }
 });
 
+test('a run with no usable result keeps the unverified model output collapsed and says one plain sentence',()=>{
+ const {RunResultRenderer}=require('./RunResultRenderer') as typeof import('./RunResultRenderer');
+ author=result();
+ const noResult='这次没能生成结果，请稍后重新运行';
+ for(const reason of ['report_format_invalid','zero_verified_facts']){
+   const completion={state:'incomplete',label:'未完成',coverage_known:false,scope_note:null,expected:null,checked:0,manual_count:0,issue_count:0,
+     pending:[{label:'本次运行',reason:noResult,next_step:'重新运行'}],manual:[],stop_reasons:[],can_claim_clear:false,no_usable_result:true,
+     runtime_limits:{visibility_version:1,frozen_ref:null,hits:[],message:'合成限额原文 cumulative_input_cap'}} as never;
+   const value={...run(),analysis_result:{output:'模型说明：事实 f1 的病历原文引用未通过核对（original_navigation_only）'},
+     result_completion:completion,
+     result_view:{...author,organized:false,state:'not_checked',reasons:[noResult],notes:[],fields:[],
+       attention:[{text:noResult,sources:['pending','reasons'],group:'coverage'}],result_completion:completion},result_view_source:'author'} as SkillRunDetail;
+   const page=render(<RunResultRenderer detail={value}/>);
+   const panel=page.getByTestId('original-record') as HTMLDetailsElement;
+   assert.equal(panel.open,false,reason);
+   assert.ok(page.getByText('模型原始输出（未核实，仅供排查）'));
+   assert.equal(page.queryByText('这次没能整理成报告，下面是整理前的内容'),null);
+   assert.ok(page.getAllByText(noResult).length>=1);
+   assert.equal(page.queryByText(/合成限额原文/),null);
+   page.unmount();
+ }
+});
+
 test('legacy member batch drawer hides the structured child download without invoking old detail',async()=>{
  rows=batchRows();rows.rows=[{...rows.rows[0],child_run_id:'old-child'}];rows.total=1;
  const result=legacyStructuredResults()[0][1];

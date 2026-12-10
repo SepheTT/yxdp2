@@ -799,8 +799,9 @@ class RecordSkillInputTests(unittest.TestCase):
         self.assertEqual(report['analysis_completion'], 'partial')
         from app.services.check_result_completion import derive
         completion = derive(report, status=result['status'])
-        self.assertEqual(completion['state'], 'incomplete')
-        self.assertTrue(any('后两项' in item['reason'] for item in completion['pending']))
+        # The sealed report still says partial; the page lists it for a person instead of calling the run unfinished.
+        self.assertNotEqual(completion['state'], 'incomplete')
+        self.assertTrue(any(item['label'] == '还缺' and '后两项' in item['reason'] for item in completion['manual']))
 
 
 
@@ -1110,8 +1111,10 @@ class RecordAbsenceCompletionTests(unittest.TestCase):
             draft = self.empty_report(); draft['notes']=[dict(text=text)]
             draft['gaps']=[dict(code='coverage_incomplete',detail='其他声明范围尚未核查')]
             result = reader.finish(draft)
-            from app.services.check_result_completion import derive
-            self.assertEqual(derive(result['output_object'],status='success')['state'],'incomplete')
+            from app.services.check_result_completion import derive, record_no_usable_result
+            completion = derive(result['output_object'],status='success')
+            self.assertTrue(any('其他声明范围尚未核查' in item['reason'] for item in completion['manual']))
+            self.assertFalse(record_no_usable_result(result['output_object']))
 
     def test_kb_only_really_sent_content_cannot_be_record_task_evidence(self):
         for word in self.OBJECTS:

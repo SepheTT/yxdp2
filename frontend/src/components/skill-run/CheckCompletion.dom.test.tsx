@@ -215,7 +215,7 @@ test('未完成项显示原因与下一步，缺旧投影也不声称完成', ()
   const c = cases.find((s: any) => s.name === 'incomplete').completion;
   const page = render(<CheckCompletion value={c} />);
   assert.match(page.container.textContent || '', /未完成/);
-  assert.match(page.container.textContent || '', /下一步：重试/);
+  assert.match(page.container.textContent || '', /下一步：重新运行/);
   cleanup();
   assert.ok(render(<CheckCompletion />).getByText('检查范围待核对'));
 });

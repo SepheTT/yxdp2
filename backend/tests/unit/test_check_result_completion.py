@@ -44,9 +44,10 @@ class CompletionTests(unittest.TestCase):
                     gaps=[dict(code='coverage_incomplete', fact_ids=[], detail=detail,
                         detail_origin='model', citation_eligible=False)])
                 result = derive(r, status='success')
-                self.assertEqual(result['state'], 'incomplete')
-                self.assertEqual(result['manual'], [])
-                self.assertIn(detail, result['pending'][0]['reason'])
+                # Still the model's own words: a "still missing" for a person, never a host annotation.
+                self.assertEqual((result['state'], result['pending']), ('complete', []))
+                self.assertEqual(result['manual'][0]['label'], '还缺')
+                self.assertEqual(result['manual'][0]['reason'], detail + '（需要补充材料后核对）')
 
     def test_all_manual_are_delivered_and_completed(self):
         c = derive(check_report(['manual_required'] * 3), status='success')
@@ -339,7 +340,7 @@ class CompletionTests(unittest.TestCase):
         self.assertEqual(derive(r)['label'], '已完成，需人工 1 项')
         r['sections'].append(dict(section_index=2,status='partial',gaps=['unread_source']))
         self.assertEqual(derive(r)['state'], 'incomplete')
-        self.assertIn('补资料', explanation(derive(r)))
+        self.assertIn('下一步：重新运行', explanation(derive(r)))
 
     def test_page_contract_and_excel_use_same_label_and_keep_issue(self):
         report = check_report(['issue', 'not_checked'])
@@ -370,3 +371,96 @@ class LegacySummaryTextTests(unittest.TestCase):
         self.assertEqual(verdict, '发现问题')
         self.assertNotIn('{', text)
         self.assertEqual(text, '剂量偏低，见指南；疗程过长')
+
+
+class PlainUnfinishedAndManualTests(unittest.TestCase):
+    """Three structural classes, the same for every object a question-scoped record skill reads."""
+    OBJECTS = (('用药', '药品名称: 雷贝拉唑钠肠溶片'), ('收费', '项目名称: 静脉输液 数量: 3'), ('检验', '血红蛋白 85 g/L'))
+
+    def report(self, dimension, excerpt, **extra):
+        return dict(encounter_ref=dict(encounter_id='e', version_id='v'), ledger=[], ledger_status='not_applicable',
+                    facts=[dict(fact_id='f1', dimension=dimension, record_evidence_status='verified',
+                                record_refs=[dict(excerpt=excerpt)])], issues=[], summary_notes=[],
+                    material_coverage=dict(ledger_mode='not_applicable', question_scoped=True), **{'gaps': [], **extra})
+
+    def page(self, completion):
+        from app.services.skill_result_view_service import attention_messages
+        return [m['text'] for m in attention_messages(dict(result_completion=completion, state='done'))]
+
+    def test_no_usable_result_says_one_plain_thing_and_keeps_the_reasons_internally(self):
+        from app.services.check_result_completion import NO_RESULT_TEXT, NO_VERIFIABLE_RESULT
+        from app.services.runtime_limit_visibility import hit
+        for dimension, excerpt in self.OBJECTS:
+            degraded = self.report(dimension, excerpt, report_degradation=dict(reason='ProviderQuotaExhausted', detail='合成'))
+            degraded['gaps'] = [dict(code='coverage_incomplete', fact_ids=[], detail='收尾未形成可用报告，未完成检查，需人工复核')]
+            no_fact = {**self.report(dimension, excerpt), 'facts': [], 'gaps': [
+                dict(code='coverage_incomplete', fact_ids=[], detail=NO_VERIFIABLE_RESULT)]}
+            for name, report, status in (('degraded', degraded, 'success'), ('no_fact', no_fact, 'success'),
+                                         ('provider_error', self.report(dimension, excerpt), 'failed')):
+                with self.subTest(dimension=dimension, case=name):
+                    # A provider error stops with no reason of its own (3fe15484); the others carry a confusing stop.
+                    trace = {} if status == 'failed' else dict(steps=[dict(tool='tool_loop_finalize', reason='findings_required')])
+                    c = derive(report, status=status, trace=trace)
+                    self.assertEqual(c['state'], 'incomplete')
+                    self.assertEqual(c['pending'], [dict(label='本次运行', reason=NO_RESULT_TEXT, next_step='重新运行')])
+                    self.assertEqual((c['manual'], c['stop_reasons']), ([], []))
+                    self.assertTrue(c['no_usable_result']['pending'])  # traceability: the original reasons stay
+                    limited = {**c, 'runtime_limits': dict(message='合成限额', hits=[hit('time_cap', effect='incomplete')])}
+                    self.assertEqual(self.page(limited), [NO_RESULT_TEXT])
+        # A failure the host can explain (a system stop) keeps its explanation.
+        self.assertNotIn(NO_RESULT_TEXT, str(derive({}, status='failed', trace=dict(steps=[dict(tool='tool_loop_finalize', reason='time_cap')]))))
+        # A user stop keeps its own wording.
+        self.assertNotIn(NO_RESULT_TEXT, str(derive(self.report('用药', 'x'), status='cancelled')))
+
+    def test_some_citations_not_matching_is_one_manual_line_without_a_rerun(self):
+        from app.services.check_result_completion import CITATION_MISMATCH_TEXT
+        for dimension, excerpt in self.OBJECTS:
+            with self.subTest(dimension):
+                report = self.report(dimension, excerpt, gaps=[dict(code='coverage_incomplete', fact_ids=[],
+                    detail=f'事实 {n} 的病历原文引用未通过核对，已移除，需人工复核') for n in ('f2', 'f3')])
+                c = derive(report, status='success')
+                self.assertEqual((c['state'], c['pending']), ('complete', []))
+                self.assertEqual(c['manual'], [dict(label='出处核对', reason=CITATION_MISMATCH_TEXT, next_step='人工核对')])
+                self.assertEqual(self.page(c), ['出处核对：' + CITATION_MISMATCH_TEXT])
+
+    def test_model_still_missing_is_manual_in_plain_words_without_internal_codes(self):
+        for dimension, excerpt in self.OBJECTS:
+            with self.subTest(dimension):
+                report = self.report(dimension, excerpt, gaps=[dict(code='coverage_incomplete', fact_ids=[],
+                    detail_origin='model', detail='逐日明细（original_navigation_only、material_pending）')])
+                c = derive(report, status='success')
+                self.assertEqual((c['state'], c['pending']), ('complete', []))
+                self.assertEqual(self.page(c), ['还缺：逐日明细（需要补充材料后核对）'])
+                report['gaps'][0]['detail'] = '疑点原文material_pending'
+                self.assertEqual(self.page(derive(report, status='success')), ['还缺：疑点原文（需要补充材料后核对）'])
+                self.assertNotIn('模型自述', str(c))
+
+    def test_list_and_detail_badges_follow_the_live_reading_of_an_old_run(self):
+        from app.services.saved_run_status import project_verified_report
+        model_gap = self.report('收费', 'x', gaps=[dict(code='coverage_incomplete', fact_ids=[], detail_origin='model', detail='逐日明细')])
+        degraded = self.report('收费', 'x', report_degradation=dict(reason='report_format_invalid', detail='合成'))
+        stale = dict(state='incomplete', manual_count=0)  # saved at run end by the old reading
+        for report, key in ((model_gap, 'manual'), (degraded, 'unfinished'), (self.report('收费', 'x'), 'completed')):
+            with self.subTest(key):
+                facts = project_verified_report('success', 'other', report, trace={}, author_completion=dict(stale))
+                from app.services.run_result_status_projection import get_run_result_status_key
+                self.assertEqual(get_run_result_status_key('success', facts), key)
+
+    def test_reader_words_drop_internal_markers_and_failed_empty_runs_say_one_thing(self):
+        from app.services.check_result_completion import NO_RESULT_TEXT
+        from app.services.skill_result_view_service import attention_text
+        self.assertEqual(attention_text('指定页原文未随首条交付，准备时有缺口（original_navigation_only、material_pending），'
+                                        '已计入未完成，需按需补读或人工复核'), '指定页原文没能一并提供，请对照原文核对')
+        self.assertNotIn('{fact', attention_text('问题 I1 已移除，需人工复核；原问题：请核对 {fact:f1}'))
+        # Outside record question reports a failure keeps its own wording (and the limit notice its trace).
+        self.assertNotIn(NO_RESULT_TEXT, str(derive({}, status='failed')))
+        from app.services.runtime_limit_visibility import build_visibility
+        trace = dict(steps=[dict(tool='tool_loop_finalize', reason='time_cap')])
+        visibility = build_visibility(report={'schema_version': 'decision_record/v1'}, status='failed', trace=trace)
+        self.assertNotIn(NO_RESULT_TEXT, str(visibility))
+        self.assertTrue(visibility['message'])
+        # A record question that failed with nothing to say still gets the one sentence; list rows carry only a flag.
+        from app.services.check_result_completion import list_summary
+        failed = derive(self.report('用药', 'x'), status='failed')
+        self.assertEqual(self.page(failed), [NO_RESULT_TEXT])
+        self.assertIs(list_summary(failed)['no_usable_result'], True)

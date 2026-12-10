@@ -52,6 +52,16 @@ assert.ok(gaps.getByText('信息缺口：剂量依据（回答自述，不能作
 assert.ok(gaps.getByText('信息缺口：宿主说明'));
 cleanup();
 
+// A run with no usable result shows no gap diagnostics (fact ids, internal codes); the page's one sentence says it.
+const noResult = render(<PatientRecordReport report={{ ...report, gaps: [
+  { code: 'coverage_incomplete', fact_ids: [], detail: '事实 f1 的病历原文引用未通过核对，已移除，需人工复核' },
+  { code: 'record_evidence_missing', fact_ids: [], detail: '指定页原文未随首条交付，准备时有缺口（original_navigation_only、material_pending）' },
+], result_completion: { state: 'incomplete', label: '未完成', coverage_known: false, expected: null, checked: 0, manual_count: 0,
+  issue_count: 0, pending: [{ label: '本次运行', reason: '这次没能生成结果，请稍后重新运行', next_step: '重新运行' }], manual: [],
+  stop_reasons: [], can_claim_clear: false, no_usable_result: true } }} />);
+assert.doesNotMatch(noResult.container.textContent, /信息缺口|事实 f1|original_navigation_only|material_pending/);
+cleanup();
+
 // Both persisted formats remain visible, after issues, without issue numbers.
 const view = render(<PatientRecordReport report={report} />);
 const notes = view.getByRole("region", { name: "说明" });

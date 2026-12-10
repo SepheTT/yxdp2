@@ -2239,10 +2239,11 @@ class RecordSkillInput:
         no_task_delivery = question and not (verified or self._submitted_absence(report, required_coverage))
         original_read_count = self.original_read_count()
         if no_task_delivery or (not question and original_read_count == 0):
+            from app.services.check_result_completion import NO_VERIFIABLE_RESULT
             causes['interrupted'] = True
             report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[],
                 detail=('未读取病历原文，' if not original_read_count else '') +
-                    '尚未形成有已交付病历原文或已核验查找范围支持的有效检查结果，未完成检查'))
+                    NO_VERIFIABLE_RESULT))
         incomplete = any(causes.values())
         report['material_coverage'] = dict(expected_count=len(coverage),
             original_read_count=original_read_count,

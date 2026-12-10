@@ -218,7 +218,9 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
 
   const legacy = !composite && detail.result_view_source === 'legacy' && detail.status === 'success' && !authorView && !decision;
   const limits = detail.result_completion?.runtime_limits;
-  const publicLimits = limits && {...limits, message: readerLimitMessage(detail.result_completion)};
+  // Nothing usable was produced: the one plain sentence stands alone; raw limit wording stays in technical views.
+  const noUsableResult = !!detail.result_completion?.no_usable_result;
+  const publicLimits = limits && !noUsableResult ? {...limits, message: readerLimitMessage(detail.result_completion)} : undefined;
   const legacyResultProps = { runId: detail.run_id, output, outputObject: analysis.output_object, technicalAccess: detail.technical_access };
   const publicWarnings = new Map<string, Set<string>>();
   const technicalWarnings = new Set<string>();
@@ -372,8 +374,9 @@ function RunResultContent({ detail, inlineReviews, sourceOwner, runPurpose, head
       {detail.platform_context ? <PlatformContextSection context={detail.platform_context} /> : null}
       {!composite && authorView ? <>
         {/* The run's own result stays one click away; when it could not be arranged, it is what the reader needs. */}
-        <details className="rounded-[10px] border border-faint px-4 py-3" open={authorView.organized === false} data-testid="original-record">
-          <summary className="cursor-pointer text-sm text-muted-foreground">{authorView.organized === false ? "这次没能整理成报告，下面是整理前的内容"
+        <details className="rounded-[10px] border border-faint px-4 py-3" open={authorView.organized === false && !noUsableResult} data-testid="original-record">
+          <summary className="cursor-pointer text-sm text-muted-foreground">{noUsableResult ? "模型原始输出（未核实，仅供排查）"
+            : authorView.organized === false ? "这次没能整理成报告，下面是整理前的内容"
             : packetSummary ? "查看逐项检查与原文" : hostSealedReport ? "查看原文出处" : "查看整理前的内容"}{inlineReviews && authorView.organized !== false && "（含逐条复核）"}</summary>
           <div className="mt-4 space-y-6">{original}</div>
         </details>

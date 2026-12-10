@@ -72,8 +72,11 @@ class VisibilityTests(unittest.TestCase):
         self.assertEqual(build_visibility(report=report,status='success')['message'],'')
         self.assertEqual(report,before)
         report['gaps'] = [dict(code='coverage_incomplete',detail_origin='model',detail='合成未检查范围')]
-        self.assertEqual(derive(report,status='success')['state'],'incomplete')
-        self.assertIn('仍有要求未检查',build_visibility(report=report,status='success')['message'])
+        # The model's own "still missing" is not hidden: it waits for a person, it does not make the run unfinished.
+        c = derive(report,status='success')
+        self.assertEqual((c['state'],c['pending']),('complete',[]))
+        self.assertEqual([(m['label'],m['reason']) for m in c['manual']],[('还缺','合成未检查范围（需要补充材料后核对）')])
+        self.assertEqual(build_visibility(report=report,status='success')['message'],'')
         report['gaps'] = []
         report['material_coverage']['required_delivered_count'] = 1
         report['material_coverage']['required_pending_count'] = 1
