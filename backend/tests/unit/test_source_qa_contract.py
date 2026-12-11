@@ -461,14 +461,31 @@ class PartialPublicationTests(unittest.TestCase):
             parse_answer(json.dumps({"kind": "answer", "body": "x[S1]\ny[S9]", "completeness": "answered"}),
                          self.SOURCES, transport_complete=True)
 
-    def test_insufficient_keeps_only_gap_statement(self):
-        answer = self.parse("**无法比较。**\n1. 已读资料只含片段（S1）。\n2. 目标资料未读[S17]。\n因此缺少依据。",
-                            "insufficient")
-        self.assertEqual((answer["completeness"], answer["source_ids"]), ("insufficient", []))
-        self.assertIn("**无法比较。**", answer["body"])
-        self.assertIn("因此缺少依据。", answer["body"])
-        self.assertNotIn("（S1）", answer["body"])
-        self.assertNotIn("S17", answer["body"])
+    def test_insufficient_without_verifiable_citation_gets_the_fixed_statement(self):
+        for body in ("**无法比较。**\n1. 已读资料只含片段（S1）。\n2. 目标资料未读[S17]。\n因此缺少依据。",
+                     "该设备已通过全部检查[S99]。"):
+            with self.subTest(body=body):
+                answer = self.parse(body, "insufficient")
+                self.assertEqual((answer["completeness"], answer["source_ids"], answer["body"]),
+                                 ("insufficient", [], "本次没有可核验依据，无法回答这个问题。"))
+                self.assertEqual(answer["unverified_citation_removals"], 1)
+
+    def test_citation_only_line_with_punctuation_governs_the_block_above(self):
+        # Review repro: "乙已获批准" must not ride on S1 after its own [S99]。 line is removed.
+        answer = self.parse("甲有据[S1]。\n乙已获批准。\n[S99]。")
+        self.assertIn("甲有据[S1]。", answer["body"])
+        self.assertNotIn("乙已获批准", answer["body"])
+
+    def test_a_bare_source_line_cannot_vouch_for_a_removed_answer(self):
+        with self.assertRaisesRegex(ValueError, "source_qa_unknown_citation"):
+            self.parse("本品可用于儿童[S99]。\n\n来源：[S1]")
+        with self.assertRaisesRegex(ValueError, "source_qa_unknown_citation"):
+            self.parse("本品可用于儿童[S99]。\n\n**出处**：[S1][S2]", "partial")
+
+    def test_trailing_answer_fields_left_in_the_body_are_removed(self):
+        raw = json.dumps({"kind": "answer", "body": '原文有据[S1]。","completeness":"answered"}'}, ensure_ascii=False)
+        answer = parse_answer(raw, self.SOURCES, transport_complete=True, default_partial_completeness=True)
+        self.assertEqual((answer["body"], answer["completeness"]), ("原文有据[S1]。", "partial"))
 
     def test_valid_answer_is_unchanged_when_rules_are_enabled(self):
         body = "原文[S1]。\n[S2]\n| a | [S3] |"

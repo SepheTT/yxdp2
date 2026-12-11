@@ -241,8 +241,13 @@ def record_lookup_ids(query, displayed_entry_ids):
 VERIFIED_CITATION_VIOLATIONS = {"source_qa_unknown_citation", "source_qa_citation_page_mismatch"}
 UNVERIFIED_UNIT_NOTICE = "〔此处一项的出处编号无法核对，已删去〕"
 _LIST_PREFIX = re.compile(r"^(\s*)((?:[-*+•]|[0-9]{1,3}[.、)）]|[（(][0-9一二三四五六七八九十]{1,3}[)）])\s*)?")
-_CITATION_ONLY_LINE = re.compile(r"^\s*(?:[\[【(（]\s*S[^\[\]【】()（）\n]*[\]】)）]\s*)+$")
-_S_MENTION = re.compile(r"(?<![A-Za-z0-9])S[1-9][0-9]*(?![0-9])")
+# A line holding only citations (optionally closed by punctuation, e.g. "[S9]。")
+# governs the content block above it.
+_CITATION_ONLY_LINE = re.compile(r"^\s*(?:[\[【(（]\s*S[^\[\]【】()（）\n]*[\]】)）]\s*)+[。．.，,；;：:！!？?]?\s*$")
+_SOURCE_LABEL_ONLY = re.compile(r"(?:来源|出处|依据|参考|引用|参见|见)(?:资料|文献|原文)?")
+NO_VERIFIABLE_EVIDENCE_ANSWER = "本次没有可核验依据，无法回答这个问题。"
+# A model sometimes leaves the closing fields inside the body string.
+_TRAILING_ANSWER_FIELDS = re.compile(r'"\s*,\s*"completeness"\s*:\s*"(?:answered|partial|insufficient)"\s*\}\s*$')
 
 
 def _governed_blocks(body: str) -> list[list[str]]:
@@ -307,6 +312,14 @@ _TABLE_CONTEXT_ID = re.compile(r"table:[^:]+:(footnote|caption):[0-9]+:window:[0
 _TABLE_CONTEXT_LABELS = {"footnote": "〔原文位于表格注释〕", "caption": "〔原文位于表题〕"}
 
 
+def table_context_table_id(unit: dict) -> str | None:
+    """The table a signed note/caption belongs to, from its re-read identity."""
+    if unit.get("source_type") != "unknown":
+        return None
+    match = re.fullmatch(r"table:([^:]+):(?:footnote|caption):[0-9]+:window:[0-9]+", str(unit.get("paragraph_id") or ""))
+    return match.group(1) if match else None
+
+
 def table_context_label(unit: dict) -> str | None:
     """Label a signed table note or caption from its re-read projection identity.
 
@@ -329,14 +342,28 @@ def annotate_table_context_citations(body: str, sources: dict) -> str:
     return re.sub(r"(?:\[S[1-9][0-9]*\])+", label, body)
 
 
-def _gap_statement_only(body: str) -> str:
-    """With no verifiable citation left, keep only units that name no S number."""
-    kept = []
+def has_cited_substantive_unit(body: str) -> bool:
+    """True when a kept unit states something and carries its own citation.
+
+    A bare "来源：[S1]" line, a removal notice or a heading-only label is not
+    an answer unit and cannot vouch for anything else.
+    """
     for block in _governed_blocks(body):
         text = "\n".join(block)
-        kept.append(text if not text.strip() or UNVERIFIED_UNIT_NOTICE in text or not _S_MENTION.search(text)
-                    else _removed_block(block))
-    return "\n".join(kept)
+        if not re.search(r"\[S[1-9][0-9]*\]", text):
+            continue
+        rest = re.sub(r"\[S[1-9][0-9]*\]", "", text).replace(UNVERIFIED_UNIT_NOTICE, "")
+        rest = _LIST_PREFIX.sub("", rest, count=1)
+        rest = _SOURCE_LABEL_ONLY.sub("", rest)
+        if len(re.findall(r"[\w\u3400-\u9fff]", rest)) >= 2:
+            return True
+    return False
+
+
+def is_removal_placeholder(line: str) -> bool:
+    """Only the exact placeholder ``drop_unverified_units`` writes for a list/line unit."""
+    match = _LIST_PREFIX.match(line)
+    return line[match.end():].strip() == UNVERIFIED_UNIT_NOTICE
 
 
 def parse_answer(raw: str, sources: dict, *, transport_complete: bool,
@@ -365,7 +392,10 @@ def parse_answer(raw: str, sources: dict, *, transport_complete: bool,
     if default_partial_completeness and transport_complete:
         value = _load_answer_object(raw)
         if isinstance(value, dict) and value.get("kind") == "answer" and set(value) == {"kind", "body"}:
-            raw = json.dumps({**value, "completeness": "partial"}, ensure_ascii=False)
+            body = value["body"]
+            if isinstance(body, str):
+                body = _TRAILING_ANSWER_FIELDS.sub("", body)
+            raw = json.dumps({**value, "body": body, "completeness": "partial"}, ensure_ascii=False)
             defaulted = True
     try:
         result = _parse_answer_strict(raw, sources, **options)
@@ -384,11 +414,12 @@ def parse_answer(raw: str, sources: dict, *, transport_complete: bool,
         completeness = "partial" if value["completeness"] == "answered" else value["completeness"]
         result = _parse_answer_strict(json.dumps({**value, "body": body, "completeness": completeness},
                                                  ensure_ascii=False), sources, **options)
-        if not result.get("source_ids"):
+        if not has_cited_substantive_unit(result["body"]):
             if value["completeness"] != "insufficient":
                 raise exc
-            result = _parse_answer_strict(json.dumps({**value, "body": _gap_statement_only(body)},
-                                                     ensure_ascii=False), sources, **options)
+            # Never keep the model's unsupported statements; say so plainly.
+            result = {"kind": "answer", "body": NO_VERIFIABLE_EVIDENCE_ANSWER, "completeness": "insufficient",
+                      "source_ids": []}
         result = {**result, "unverified_citation_removals": removed}
     if defaulted and result.get("kind") == "answer":
         result = {**result, "completeness_defaulted": True}

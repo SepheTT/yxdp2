@@ -1174,8 +1174,9 @@ class PartialPartPublicationTests(unittest.TestCase):
         self.assertNotIn("冷藏七天", body)
 
     def test_selection_part_filters_unissued_numbers_and_is_partial(self):
-        frozen, part = self.single("示例诊疗指南.pdf", selection_only=True)
-        sources = {"S1": {**part, "text": "推荐首选甲方案。", "source_identity": {"complete_excerpt_window": True}}}
+        frozen, part = self.single("示例诊疗指南.pdf", selection_only=True, complete_context=True)
+        sources = {"S1": {**part, "text": "推荐首选甲方案。",
+                          "source_identity": {"complete_excerpt_window": True, "excerpt_order": 0}}}
         raw = output({"id": "D1", "citations": ["S1", "S7"]})
         answer = partitions.parse(raw, frozen, sources, {"S1"}, can_correct=False, lenient=True)
         body, state = publish_fixture(frozen, sources, {"S1"}, answer)
@@ -1189,7 +1190,7 @@ class PartialPartPublicationTests(unittest.TestCase):
     def test_signed_table_note_is_labelled_in_all_three_part_paths(self):
         for flags, item in (({}, {"id": "D1", "body": "禁忌见表注[S1]。"}),
                             ({"excerpt_only": True}, {"id": "D1", "body": "【禁忌】对本品过敏者禁用。[S1]"}),
-                            ({"selection_only": True}, {"id": "D1", "citations": ["S1"]})):
+                            ({"selection_only": True, "complete_context": True}, {"id": "D1", "citations": ["S1"]})):
             with self.subTest(flags=flags):
                 frozen, part = self.single("示例片说明书.pdf", **flags)
                 sources = {"S1": {**part, "source_type": "unknown", "paragraph_id": self.NOTE,
@@ -1244,3 +1245,60 @@ class PartialPartPublicationTests(unittest.TestCase):
         legacy = {k: v for k, v in result.items() if k not in {"unverified_citation_removals", "completeness_defaulted"}}
         shown = display_result(version=frozen["version"], turn_id="id", result=legacy, sources=sources, frozen=frozen)
         self.assertEqual(shown["completeness"], "partial")
+
+
+class PartialPartSecondRoundTests(unittest.TestCase):
+    """Closure-round repros (astra-code.md)."""
+
+    def single(self, title, **flags):
+        return PartialPartPublicationTests.single(self, title, **flags)
+
+    def note(self, part, table="t2"):
+        return {**part, "source_type": "unknown", "paragraph_id": f"table:{table}:footnote:1:window:1",
+                "text": "表注：仅限乙类。"}
+
+    def test_production_selection_backfills_a_single_table_note(self):
+        frozen, part = self.single("示例片说明书.pdf", selection_only=True, complete_context=True)
+        sources = {"S1": self.note(part)}
+        answer = partitions.parse(output({"id": "D1", "citations": ["S1"]}), frozen, sources, {"S1"})
+        body, state = publish_fixture(frozen, sources, {"S1"}, answer)
+        self.assertEqual(answer["source_ids"], ["S1"])
+        self.assertIn("表注：仅限乙类。[S1]〔原文位于表格注释〕", body)
+        self.assertNotIn("未找到可引用的相关原文", body)
+
+    def test_excerpt_only_passes_only_the_program_placeholder(self):
+        frozen, part = self.single("示例检验规程.pdf", excerpt_only=True)
+        sources = {"S1": {**part, "text": "标本应在两小时内送检。"}}
+        raw = output({"id": "D1", "body": "标本应在两小时内送检。[S1]\n杜撰结论。[S1]〔此处一项的出处编号无法核对，已删去〕\n冷藏七天。[S8]"})
+        answer = partitions.parse(raw, frozen, sources, {"S1"}, can_correct=False, lenient=True)
+        body, _ = publish_fixture(frozen, sources, {"S1"}, answer)
+        self.assertNotIn("杜撰结论", body)
+        self.assertNotIn("冷藏七天", body)
+        self.assertIn("标本应在两小时内送检。[S1]", body)
+        self.assertEqual(body.count("〔此处一项的出处编号无法核对，已删去〕"), 1)
+
+    def test_another_tables_note_is_not_evidence_for_a_bound_table(self):
+        frozen, part = self.single("示例检验规程.pdf", table_binding={"table_ids": ["t1"], "actual_title": "表1"})
+        row = {**part, "source_type": "table_row", "structural_ref": {"table_id": "t1"}, "text": "甲类：可用"}
+        sources = {"S1": self.note(part, "t2"), "S2": row}
+        self.assertFalse(partitions._bound_table_reference(part, sources["S1"]))
+        self.assertTrue(partitions._bound_table_reference(part, self.note(part, "t1")))
+        raw = output({"id": "D1", "body": "表1仅限乙类。[S1]\n表1甲类可用。[S2]", "completeness": "answered"})
+        with self.assertRaisesRegex(ValueError, "source_qa_unknown_citation"):
+            partitions.parse(raw, frozen, sources, set(sources), can_correct=False)
+        answer = partitions.parse(raw, frozen, sources, set(sources), can_correct=False, lenient=True)
+        body, _ = publish_fixture(frozen, sources, set(sources), answer)
+        self.assertNotIn("仅限乙类", body)
+        self.assertIn("表1甲类可用。[S2]", body)
+
+    def test_two_key_selection_answer_keeps_its_partial_state(self):
+        frozen, part = self.single("示例诊疗指南.pdf", selection_only=True, complete_context=True)
+        sources = {"S1": {**part, "text": "推荐首选甲方案。",
+                          "source_identity": {"complete_excerpt_window": True, "excerpt_order": 0}}}
+        raw = json.dumps({"kind": "answer", "body": "推荐首选甲方案。[S1]"}, ensure_ascii=False)
+        answer = partitions.parse(raw, frozen, sources, {"S1"}, lenient=True)
+        body, state = publish_fixture(frozen, sources, {"S1"}, answer)
+        self.assertEqual((answer["completeness"], state), ("partial", "partial"))
+        self.assertIn("推荐首选甲方案。[S1]", body)
+        plain = partitions.parse(output({"id": "D1", "citations": ["S1"]}), frozen, sources, {"S1"}, lenient=True)
+        self.assertEqual(publish_fixture(frozen, sources, {"S1"}, plain)[1], "answered")

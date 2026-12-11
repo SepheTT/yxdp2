@@ -5,8 +5,8 @@ import re
 
 from app.services.source_qa_contract import (
     CITATION_FORMAT_POLICIES, CITATION_FORMAT_POLICY_V2, UNIT_AWARE_ANSWER_FIDELITY_POLICY, UNVERIFIED_UNIT_NOTICE,
-    annotate_name_violations, annotate_table_context_citations, name_citation_violations, parse_answer,
-    table_context_label,
+    annotate_name_violations, annotate_table_context_citations, is_removal_placeholder, name_citation_violations,
+    parse_answer, table_context_label, table_context_table_id,
 )
 from app.services.source_qa_identity_evidence import version
 from app.services.source_qa_identity_service import _MISSING_PRODUCT_NOTICE
@@ -204,7 +204,12 @@ def resolve_document_table(conn, doc, selector):
 
 def _bound_table_reference(part, source):
     binding = part.get("table_binding")
-    if binding is None or source.get("source_type") != "table_row":
+    if binding is None:
+        return True
+    if table_context_label(source):
+        # A signed note/caption belongs to the table named in its re-read identity.
+        return table_context_table_id(source) in binding.get("table_ids", ())
+    if source.get("source_type") != "table_row":
         return True
     return (source.get("structural_ref") or {}).get("table_id") in binding.get("table_ids", ())
 
@@ -301,8 +306,11 @@ def _normalize_model_citations(body):
     return _CITATION_GROUP.sub(square, body)
 
 
-def _parse_part(item, part, scoped, options):
+def _parse_part(item, part, scoped, options, *, keep_partial=False):
     selected = part.get("selection_only")
+    # Another table's note/caption is never evidence for a part bound to a table.
+    scoped = {ref: unit for ref, unit in scoped.items()
+              if not table_context_label(unit) or _bound_table_reference(part, unit)}
     allowed = {"id", "body", "completeness"} | ({"citations"} if selected else set())
     if set(item) - allowed:
         raise ValueError("source_qa_part_shape")
@@ -331,7 +339,8 @@ def _parse_part(item, part, scoped, options):
             if removed:
                 raise ValueError("source_qa_unknown_citation")
             return {}
-        return {"citations": refs, **({"unverified_citation_removals": removed} if removed else {})}
+        return {"citations": refs, **({"unverified_citation_removals": removed} if removed else {}),
+                **({"completeness": "partial"} if keep_partial and status == "partial" else {})}
     if status == "insufficient" and not body.strip():
         return {}
     if "body" not in item:
@@ -360,9 +369,11 @@ def parse(raw, frozen, sources, delivered, *, can_correct=True, lenient=False):
         raise ValueError("source_qa_parts_shape")
     partition = frozen["source_partitions"]
     parts = {p["id"]: p for p in partition["parts"]}
+    defaulted = set()
     if "body" in value and set(value) <= {"kind", "body", "completeness"} and len(parts) == 1:
         if lenient and set(value) == {"kind", "body"}:
             value = {**value, "completeness": "partial"}
+            defaulted.add(next(iter(parts)))
         value = {"kind": "answer", "parts": [{"id": next(iter(parts)), **{k: v for k, v in value.items() if k != "kind"}}]}
     if not isinstance(value.get("parts"), list) or set(value) - {"kind", "parts", "completeness"}:
         raise ValueError("source_qa_parts_shape")
@@ -380,7 +391,7 @@ def parse(raw, frozen, sources, delivered, *, can_correct=True, lenient=False):
         if part_id not in parts or part_id in parsed:
             raise ValueError("source_qa_part_unknown_or_duplicate")
         try:
-            parsed[part_id] = _parse_part(item, parts[part_id], scoped, options)
+            parsed[part_id] = _parse_part(item, parts[part_id], scoped, options, keep_partial=part_id in defaulted)
         except ValueError as exc:
             if can_correct or str(exc) not in _UNVERIFIED_REFERENCES:
                 raise
@@ -536,15 +547,19 @@ def _table_reference_notice(part, unit):
 def _render_selection(part, item, sources, delivered):
     refs = item.get("citations")
     removed = item.get("unverified_citation_removals", 0)
-    if set(item) - {"unverified_citation_removals"} != {"citations"} or not refs or refs != _selection_refs(
-            refs, {ref: sources[ref] for ref in delivered if ref in sources}, part):
+    if (set(item) - {"unverified_citation_removals", "completeness"} != {"citations"}
+            or item.get("completeness", "partial") != "partial" or not refs or refs != _selection_refs(
+            refs, {ref: sources[ref] for ref in delivered if ref in sources}, part)):
         raise ValueError("source_qa_part_selection_invalid")
     partial, material = False, []
     binding = part.get("table_binding")
     row_paths = {_section_path(sources[ref]) for ref in refs if sources[ref].get("source_type") == "table_row"}
     for ref in refs:
         unit = sources[ref]
-        if binding and unit.get("source_type") != "table_row":
+        if table_context_label(unit):
+            # A signed note/caption is one complete unit; no excerpt_order walk.
+            text, aliases = (_whole_excerpt(unit), [ref]) if _bound_table_reference(part, unit) else (None, [])
+        elif binding and unit.get("source_type") != "table_row":
             context = _table_prose_context(binding, unit, row_paths)
             if not context:
                 partial = True
@@ -580,7 +595,7 @@ def _render_selection(part, item, sources, delivered):
     if removed:
         lines.append(UNVERIFIED_UNIT_NOTICE)
     return ("\n\n".join(lines), list(dict.fromkeys(s for _, aliases, _ in material for s in aliases)),
-            partial or bool(table_notices) or bool(removed))
+            partial or bool(table_notices) or bool(removed) or item.get("completeness") == "partial")
 
 
 def table_part(frozen, sources, delivered, ref):
@@ -775,7 +790,7 @@ def render(frozen, sources, delivered, parsed):
                 quote = _CITATION.sub("", line).strip().strip("「」“”")
                 if quote and any(_literal_excerpt(sources[ref], quote) for ref in line_refs):
                     lines.append(annotate_table_context_citations(line, sources))
-                elif removed and line.strip().endswith(UNVERIFIED_UNIT_NOTICE):
+                elif removed and is_removal_placeholder(line):
                     lines.append(line)
                 elif line.strip():
                     partial = True
