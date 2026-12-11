@@ -1,9 +1,11 @@
 """Auth API: login, user profile, password, API tokens."""
 from __future__ import annotations
 
+import logging
+
 import psycopg
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.api.deps import get_current_user, get_db, require_role
 from app.schemas.auth import (
@@ -26,13 +28,47 @@ from app.services.auth_service import (
     update_user_profile,
     verify_password,
 )
+# LOCAL（非上游）：SSO 开启时把本地登录收敛成"管理员应急通道"
+from app.services.sso_settings_service import (
+    local_login_policy,
+    resolve_sso_login_config,
+)
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
+def _client_ip(request: Request) -> str:
+    """审计用来源 IP（反代场景取 X-Forwarded-For 第一段；仅记日志，不参与鉴权）。"""
+    forwarded = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    if forwarded:
+        return forwarded
+    return request.client.host if request.client else "unknown"
+
+
+
 @router.post("/login")
-def login(req: LoginRequest, conn=Depends(get_db)):
-    """POST /auth/login — username + password → JWT token."""
+def login(req: LoginRequest, request: Request, conn=Depends(get_db)):
+    """POST /auth/login — username + password → JWT token.
+
+    LOCAL（非上游）：SSO 开启时，本地登录退化为**管理员应急通道**
+    （见 sso_settings_service.local_login_policy）：
+      · allow_local_admin=false → 一律拒绝（连管理员也不行）
+      · allow_local_admin=true  → 只放行 role=admin，其余返回 403 并提示走统一登录
+    SSO 关闭时，本接口的行为与本改动之前**完全一致**。
+    """
+    config = resolve_sso_login_config(conn)
+
+    # 第一道：配置层（不需要校验口令）
+    allowed, reason = local_login_policy(config)
+    if not allowed:
+        logger.warning(
+            "local_login_rejected stage=config username=%s ip=%s",
+            req.username, _client_ip(request),
+        )
+        raise HTTPException(403, reason)
+
     try:
         user = authenticate_user(conn, req.username, req.password)
     except ValueError as exc:
@@ -40,6 +76,23 @@ def login(req: LoginRequest, conn=Depends(get_db)):
     finally:
         if isinstance(conn, psycopg.Connection):
             conn.rollback()  # Password login only reads users.
+
+    # 第二道：角色层（口令已通过，这里才判角色，不泄露账号是否存在）
+    allowed, reason = local_login_policy(config, user.get("role"))
+    if not allowed:
+        logger.warning(
+            "local_login_rejected stage=role user=%s role=%s ip=%s",
+            user.get("username"), user.get("role"), _client_ip(request),
+        )
+        raise HTTPException(403, reason)
+
+    if config.enabled:
+        # 审计：谁、何时、来源 IP、以什么身份走了应急通道
+        logger.info(
+            "local_admin_fallback_login user=%s role=%s ip=%s sso_issuer=%s",
+            user.get("username"), user.get("role"), _client_ip(request), config.issuer,
+        )
+
     try:
         token = create_jwt(
             user["user_id"],

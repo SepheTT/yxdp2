@@ -20,9 +20,23 @@ from app.services.auth_service import (
     normalize_access_profile,
     update_user_password,
 )
+from app.services.sso_settings_service import resolve_sso_login_config
 
 router = APIRouter(prefix="/users", tags=["users"])
 logger = logging.getLogger(__name__)
+
+# LOCAL（非上游）：统一登录开启后，本系统不再是账号与口令的来源。
+# 依据对接规格 §11.2 硬要求（"业务账号不得有自己的密码库 / 删掉新增用户、重置密码入口"），
+# 这里把 UI 的隐藏同步做成接口级拒绝，避免旧标签页或直接调接口继续建本地账号。
+_SSO_OWNS_ACCOUNTS = (
+    "统一登录已启用：账号由统一登录自动开通（首次登录即建号），口令由统一登录管理。"
+    "本系统不再新建账号或重置口令；如需调整权限，请在本页修改角色"
+)
+
+
+def _reject_when_sso_enabled(conn) -> None:
+    if resolve_sso_login_config(conn).enabled:
+        raise HTTPException(status_code=403, detail=_SSO_OWNS_ACCOUNTS)
 
 
 # ── Request / Response schemas ────────────────────────────────────
@@ -189,6 +203,7 @@ def create_user_endpoint(
     current_user: CurrentUser = Depends(require_role("admin")),
 ):
     """POST /users -- create user (admin only)."""
+    _reject_when_sso_enabled(conn)
     access_profile = payload.access_profile
     _validate_role_and_access_profile(payload.role, access_profile)
     if payload.is_clinical_reviewer and payload.role == "viewer":
@@ -398,6 +413,7 @@ def reset_password_endpoint(
     current_user: CurrentUser = Depends(require_role("admin")),
 ):
     """POST /users/{id}/reset-password (admin only)."""
+    _reject_when_sso_enabled(conn)
     user = get_user_by_id(conn, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="user not found")
