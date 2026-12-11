@@ -267,7 +267,9 @@ def _blocks(body: str) -> list[list[str]]:
     blocks: list[list[str]] = []
     for line in body.split("\n"):
         previous = next((block for block in reversed(blocks) if "".join(block).strip()), None)
-        if previous and line.strip() and "[S" in line and not _content_rest(line):
+        # Only an unnumbered, non-table citation line joins; a numbered item stands alone.
+        if (previous and line.strip() and "[S" in line and not _content_rest(line)
+                and not _LIST_PREFIX.match(line).group(2) and not line.lstrip().startswith("|")):
             previous.append(line)
             continue
         previous = blocks[-1] if blocks else None

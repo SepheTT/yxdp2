@@ -566,10 +566,16 @@ class FallbackRoundFourTests(unittest.TestCase):
     def test_citation_only_line_joins_the_block_above(self):
         answer = self.parse("该设备禁止复用。\n[S1]。\n另一项[S99]。")
         self.assertEqual(answer["body"], "该设备禁止复用。\n[S1]。\n〔此处一项的出处编号无法核对，已删去〕")
-        for tail in ("[S99]。", "1. [S99]"):
-            with self.subTest(tail=tail):
-                answer = self.parse("甲有据[S1]。\n乙已获批准。\n" + tail)
-                self.assertEqual(answer["body"], "甲有据[S1]。\n〔此处一项的出处编号无法核对，已删去〕")
+        answer = self.parse("甲有据[S1]。\n乙已获批准。\n[S99]。")
+        self.assertEqual(answer["body"], "甲有据[S1]。\n〔此处一项的出处编号无法核对，已删去〕")
+        # A numbered citation-only item stands alone; the uncited line above is still dropped.
+        answer = self.parse("甲有据[S1]。\n乙已获批准。\n1. [S99]")
+        self.assertEqual(answer["body"], "甲有据[S1]。\n1. 〔此处一项的出处编号无法核对，已删去〕")
+
+    def test_numbered_items_are_judged_on_their_own(self):
+        answer = self.parse("1. 否[S1]。\n2. [S99]。")
+        self.assertEqual(answer["body"], "1. 否[S1]。\n2. 〔此处一项的出处编号无法核对，已删去〕")
+        self.assertEqual((answer["completeness"], answer["source_ids"]), ("partial", ["S1"]))
 
     def test_list_markers_do_not_count_as_content(self):
         for label in ("一、资料来源：[S1]", "① 来源：[S1]", "(1) 出处：[S1]", "1. 参考：[S1]"):
