@@ -240,7 +240,8 @@ def record_lookup_ids(query, displayed_entry_ids):
 # never issued or delivered to this answer, or a page that is not the unit's).
 VERIFIED_CITATION_VIOLATIONS = {"source_qa_unknown_citation", "source_qa_citation_page_mismatch"}
 UNVERIFIED_UNIT_NOTICE = "〔此处一项的出处编号无法核对，已删去〕"
-_LIST_PREFIX = re.compile(r"^(\s*)((?:[-*+•]|[0-9]{1,3}[.、)）]|[（(][0-9一二三四五六七八九十]{1,3}[)）])\s*)?")
+_LIST_PREFIX = re.compile(r"^(\s*)((?:[-*+•]|[0-9]{1,3}[.、)）]|[（(][0-9一二三四五六七八九十]{1,3}[)）]"
+                          r"|[一二三四五六七八九十]{1,3}、|[①-⑳])\s*)?")
 _HEADING_LINE = re.compile(r"^\s{0,3}#{1,6}\s")
 _TABLE_SEPARATOR = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$")
 # A pure source line ("资料来源：[S1]") is made of these label words. It may stay
@@ -252,10 +253,23 @@ NO_VERIFIABLE_EVIDENCE_ANSWER = "本次没有可核验依据，无法回答这�
 _TRAILING_ANSWER_FIELDS = re.compile(r'"\s*,\s*"completeness"\s*:\s*"(?:answered|partial|insufficient)"\s*\}\s*$')
 
 
+def _content_rest(text: str, *, drop_labels: bool = False) -> str:
+    """Text left after citations, list markers, punctuation and blanks (and labels)."""
+    rest = "\n".join(_LIST_PREFIX.sub("", line, count=1) for line in re.sub(r"\[S[^\[\]\n]*\]", "", text).split("\n"))
+    if drop_labels:
+        rest = _SOURCE_LABEL_WORDS.sub("", rest)
+    return re.sub(r"[\W_]+", "", rest)
+
+
 def _blocks(body: str) -> list[list[str]]:
-    """Lines as units; a list item keeps its indented continuation lines."""
+    """Lines as units; a list item keeps its indented continuation lines and a
+    citation-only line (nothing left after ``_content_rest``) joins the block above."""
     blocks: list[list[str]] = []
     for line in body.split("\n"):
+        previous = next((block for block in reversed(blocks) if "".join(block).strip()), None)
+        if previous and line.strip() and "[S" in line and not _content_rest(line):
+            previous.append(line)
+            continue
         previous = blocks[-1] if blocks else None
         if (previous and previous[0].strip() and line.strip() and line[:1].isspace()
                 and not line.lstrip().startswith("|") and not _LIST_PREFIX.match(line).group(2)
@@ -276,8 +290,7 @@ def _removed_block(block: list[str]) -> str:
 
 
 def _states_something(text: str) -> bool:
-    rest = _LIST_PREFIX.sub("", re.sub(r"\[S[^\[\]\n]*\]", "", text), count=1)
-    return bool(re.sub(r"[\W_]+", "", _SOURCE_LABEL_WORDS.sub("", rest)))
+    return bool(_content_rest(text, drop_labels=True))
 
 
 def drop_unverified_units(body: str, check) -> tuple[str, int, bool]:
@@ -317,7 +330,8 @@ def drop_unverified_units(body: str, check) -> tuple[str, int, bool]:
     for index, state in enumerate(states):
         if state == "heading":
             later = next((j for j in range(index + 1, len(states)) if states[j] == "heading"), len(states))
-            keep[index] = any(states[j] in {"cited", "bad", "kept"} for j in range(index + 1, later))
+            # A removal placeholder alone does not keep its heading.
+            keep[index] = any(states[j] in {"cited", "kept"} for j in range(index + 1, later))
         elif state == "table_frame":
             start = end = index
             while start > 0 and blocks[start - 1][0].lstrip().startswith("|"):

@@ -541,7 +541,8 @@ class CitationBasedFallbackTests(unittest.TestCase):
                 "\n## 其他\n\n只有编造[S98]。\n\n| 列 | 值 |\n|---|---|\n| 丙 | 无出处 |")
         answer = self.parse(body)
         self.assertEqual(answer["body"], "## 结论\n\n| 项目 | 结论 |\n|---|---|\n| 甲 | 可用[S1] |\n"
-                         "| 〔此处一项的出处编号无法核对，已删去〕 | |\n\n## 其他\n\n〔此处一项的出处编号无法核对，已删去〕")
+                         "| 〔此处一项的出处编号无法核对，已删去〕 | |\n\n〔此处一项的出处编号无法核对，已删去〕")
+        self.assertNotIn("## 其他", answer["body"])
         self.assertNotIn("说明文字", answer["body"])
         self.assertNotIn("| 列 | 值 |", answer["body"])
 
@@ -550,3 +551,27 @@ class CitationBasedFallbackTests(unittest.TestCase):
         plain = parse_answer(json.dumps({"kind": "answer", "body": body, "completeness": "answered"}, ensure_ascii=False),
                              self.SOURCES, transport_complete=True)
         self.assertEqual(self.parse(body), plain)
+
+
+class FallbackRoundFourTests(unittest.TestCase):
+    SOURCES = CitationBasedFallbackTests.SOURCES
+
+    def parse(self, body, completeness="answered"):
+        return CitationBasedFallbackTests.parse(self, body, completeness)
+
+    def test_heading_above_only_a_placeholder_is_removed(self):
+        answer = self.parse("## 该设备已通过全部检查\n唯一核查记录[S99]。\n## 基本信息\n设备编号为甲。[S1]")
+        self.assertEqual(answer["body"], "〔此处一项的出处编号无法核对，已删去〕\n## 基本信息\n设备编号为甲。[S1]")
+
+    def test_citation_only_line_joins_the_block_above(self):
+        answer = self.parse("该设备禁止复用。\n[S1]。\n另一项[S99]。")
+        self.assertEqual(answer["body"], "该设备禁止复用。\n[S1]。\n〔此处一项的出处编号无法核对，已删去〕")
+        for tail in ("[S99]。", "1. [S99]"):
+            with self.subTest(tail=tail):
+                answer = self.parse("甲有据[S1]。\n乙已获批准。\n" + tail)
+                self.assertEqual(answer["body"], "甲有据[S1]。\n〔此处一项的出处编号无法核对，已删去〕")
+
+    def test_list_markers_do_not_count_as_content(self):
+        for label in ("一、资料来源：[S1]", "① 来源：[S1]", "(1) 出处：[S1]", "1. 参考：[S1]"):
+            with self.subTest(label=label), self.assertRaisesRegex(ValueError, "source_qa_unknown_citation"):
+                self.parse("另一项[S99]。\n" + label)

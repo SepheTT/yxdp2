@@ -1319,3 +1319,17 @@ class BoundTableNoteVisibilityTests(unittest.TestCase):
         self.assertIn("表注：仅限乙类。[S1]〔原文位于表格注释〕", body)
         self.assertNotIn("未找到可引用的相关原文", body)
         self.assertNotIn("另一表", body)
+
+
+class HeadingPlaceholderPartTests(unittest.TestCase):
+    def test_part_rerender_drops_heading_above_only_a_placeholder(self):
+        frozen, part = PartialPartPublicationTests.single(self, "示例检验规程.pdf")
+        sources = {"S1": {**part, "text": "设备编号为甲。"}}
+        raw = output({"id": "D1", "body": "## 该设备已通过全部检查\n唯一核查记录[S99]。\n## 基本信息\n设备编号为甲。[S1]",
+                      "completeness": "answered"})
+        answer = partitions.parse(raw, frozen, sources, {"S1"}, can_correct=False, lenient=True)
+        body, state = publish_fixture(frozen, sources, {"S1"}, answer)
+        self.assertNotIn("该设备已通过全部检查", body)
+        self.assertIn("设备编号为甲。[S1]", body)
+        self.assertIn("〔此处一项的出处编号无法核对，已删去〕", body)
+        self.assertEqual(state, "partial")
