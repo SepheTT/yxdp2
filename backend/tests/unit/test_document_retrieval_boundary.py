@@ -184,6 +184,8 @@ _ALLOWED_DIRECT_SQL = {
     ("app/services/agent_composable_delivery_service.py", "label_title_aliases", "retrieval_chunks"),
     ("app/services/document_retrieval_gateway.py", "discover_canonical_documents_literal", "kb_chunks"),
     ("app/services/document_source_reading_service.py", "read_bound_parent_siblings", "kb_chunks"),
+    # Exact doc/parse-run/projection-bound row count before verifying a large projection.
+    ("app/services/document_table_result_service.py", "read_table_group", "kb_chunks"),
     ("app/core/database_pg.py", "<module>", "kb_chunks"),
     ("app/kb_worker.py", "_execute_sync", "kb_chunks"),
     ("app/retrieval/linearrag/passage_retrieval.py", "retrieve_passages", "kb_chunks"),
