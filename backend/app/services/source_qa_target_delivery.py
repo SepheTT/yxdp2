@@ -14,11 +14,12 @@ from app.services.document_ir_repository_service import load_document_ir_view
 from app.services.document_retrieval_projection_repository_service import load_retrieval_projection
 from app.services.document_section_attribution_service import freeze_requirements
 from app.services.material_blocks.run_budget import estimate_tokens
-from app.services.source_qa_contract import TARGET_DELIVERY_POLICY
+from app.services.source_qa_contract import TARGET_DELIVERY_POLICY, table_context_label
 
 INSTRUCTIONS = (
     "reading_scope 分别记录每份资料的全文、片段或未读；仅标整节已读的章节可以描述完整读取。"
-    "未读到的内容不能据此认定原文没有。表注关系未核实的原文仅供对照，不属于任何一行的引用。"
+    "未读到的内容不能据此认定原文没有。表注、表题有自己的 S 编号时只引用它本身的原文；"
+    "归属未核实的表注不是任何一行的依据。"
 )
 _NOTE = re.compile(r"^\s*(?:注[:：]\s*)?(?:\$?\^\{([A-Za-z*†‡①-⑳])\}\$?|([A-Za-z*†‡①-⑳])(?![A-Za-z]))")
 _MORE_NOTE = re.compile(r"\^\{[a-zA-Z*†‡①-⑳]\}|(?:[。；;\n]|\d)[a-zA-Z](?=\s|[\u3400-\u9fff])")
@@ -213,6 +214,14 @@ def _read_inventory(conn, doc, auth, sections, question, allowed, check, max_uni
                         caption = tables.get(ref.get("table_id"), {}).get("caption") or []
                         if caption:
                             contexts[key]["table_caption"] = caption[0]
+                    # The note/caption is the projection's own hashed text, re-read
+                    # at publication like any unit: sign it as its own citation.
+                    try:
+                        candidate = reading._candidate_from_row(context=doc, exact=exact, row=row, unit_ref="")
+                    except reading.DocumentSourceReadingError:
+                        candidate = {}  # Stays uncitable context, as before.
+                    if table_context_label(candidate):
+                        contexts[key]["_unit"] = {**candidate, "_whole_document_view": True}
                 else:
                     missing.add(key)
                 continue
@@ -260,17 +269,20 @@ def _deliver(parts, selected):
     units = []
     for part in parts:
         available = selected.get(part["doc"]["source_document_id"], set())
-        current = [part["units"][k] for k in part["raw"] if k in available and k in part["units"]]
-        if current:
+        current = [part["units"][k] if k in part["units"] else part["context"][k]["_unit"] for k in part["raw"]
+                   if k in available and (k in part["units"] or "_unit" in part["context"].get(k, {}))]
+        if current and any(k in part["units"] for k in available):
             extra = []
             for key, item in part["context"].items():
-                if key not in available:
+                if key not in available or "_unit" in item:
                     continue
                 bound_rows = part["linked"].get((item["table_id"],item.get("note_index")), set())
                 if item.get("kind") == "table_footnote" and bound_rows & available:
                     item = {**item, "relationship":"同一表格中的已核实标注"}
                 extra.append({**item,"document_title":part["doc"]["document_title"]})
             current[0] = {**current[0],"_whole_document_context":extra}
+        elif not any(k in part["units"] for k in available):
+            current = []
         units.extend(current)
     return units
 

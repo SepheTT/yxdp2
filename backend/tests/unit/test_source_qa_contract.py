@@ -1,3 +1,4 @@
+import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -390,3 +391,100 @@ class RecordLookupContract(unittest.TestCase):
             facts=[dict(entry_id='b' * 24)], category_exclusions=[dict(entry_id='c' * 24)])))}]
         self.assertEqual(qa.displayed_record_lookup_ids({'patient_record_context': {'version_id': 'v'}}, messages), {'a' * 24})
         self.assertIsNone(qa.displayed_record_lookup_ids({}, messages))
+
+
+class PartialPublicationTests(unittest.TestCase):
+    """D2/D3: fill a missing completeness; drop only units with checked citation violations."""
+
+    SOURCES = {"S1": {"text": "a", "page_no": 3}, "S2": {"text": "b", "page_no": 4}, "S3": {"text": "c", "page_no": 5}}
+
+    def parse(self, body, completeness="answered", **kw):
+        raw = json.dumps({"kind": "answer", "body": body, "completeness": completeness}, ensure_ascii=False)
+        return parse_answer(raw, self.SOURCES, transport_complete=True, normalize_citation_ranges=True,
+                            normalize_citation_lists=True, drop_unverified=True, **kw)
+
+    def test_missing_completeness_is_partial_only_when_enabled_and_exact(self):
+        raw = json.dumps({"kind": "answer", "body": "原文[S1]"})
+        with self.assertRaisesRegex(ValueError, "source_qa_answer_shape"):
+            parse_answer(raw, self.SOURCES, transport_complete=True)
+        answer = parse_answer(raw, self.SOURCES, transport_complete=True, default_partial_completeness=True)
+        self.assertEqual((answer["completeness"], answer["completeness_defaulted"]), ("partial", True))
+        for bad in ({"kind": "answer", "body": "原文[S1]", "extra": 1}, {"kind": "answer", "body": "原文[S9]"},
+                    {"kind": "answer", "body": "原文[S1]", "completeness": "maybe"}, {"kind": "answer", "body": ""}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                parse_answer(json.dumps(bad), self.SOURCES, transport_complete=True, default_partial_completeness=True)
+        with self.assertRaisesRegex(ValueError, "source_qa_invalid_json|Duplicate|duplicate"):
+            parse_answer('{"kind":"answer","body":"x[S1]","body":"y"}', self.SOURCES, transport_complete=True,
+                         default_partial_completeness=True)
+
+    def test_list_item_with_bad_citation_is_removed_with_its_conclusion(self):
+        # Shape of a real replay (41963d32): the item's later sentence depends on the bad citation.
+        body = ("归纳如下：\n\n1. **甲药**：说明书写明慎用[S126][S101]。因此，该药未标注禁用。\n"
+                "2. **乙药**：本次未读到。\n\n此外：\n- **丙药**：明确禁用[S1]。\n- **丁药**：明确禁用[S2]。")
+        answer = self.parse(body)
+        self.assertNotIn("甲药", answer["body"])
+        self.assertNotIn("未标注禁用", answer["body"])
+        self.assertIn("1. 〔此处一项的出处编号无法核对，已删去〕", answer["body"])
+        self.assertIn("2. **乙药**：本次未读到。", answer["body"])
+        self.assertIn("- **丙药**：明确禁用[S1]。", answer["body"])
+        self.assertEqual((answer["source_ids"], answer["completeness"], answer["unverified_citation_removals"]),
+                         (["S1", "S2"], "partial", 1))
+
+    def test_governed_units_lines_tables_and_trailing_citation_lines(self):
+        body = ("段落一有据[S1]。\n段落二引用了不存在的出处。\n[S9]\n"
+                "| 项目 | 结论 | 出处 |\n|---|---|---|\n| 甲 | 可用 | [S2] |\n| 乙 | 禁用 | [S9] |\n"
+                "- 列表项[S7]\n  续行说明\n- 列表项有据[S3]")
+        answer = self.parse(body)
+        self.assertIn("段落一有据[S1]。", answer["body"])
+        self.assertNotIn("段落二", answer["body"])
+        self.assertIn("| 甲 | 可用 | [S2] |", answer["body"])
+        self.assertIn("| 〔此处一项的出处编号无法核对，已删去〕 | | |", answer["body"])
+        self.assertNotIn("禁用 |", answer["body"])
+        self.assertNotIn("续行说明", answer["body"])
+        self.assertIn("- 列表项有据[S3]", answer["body"])
+        self.assertEqual(answer["unverified_citation_removals"], 3)
+
+    def test_citation_groups_ranges_pages_use_the_original_parser(self):
+        answer = self.parse("组合引用[S1；S2]。\n区间越界[S2-S4]。\n页码不符[S1, P9]。\n页码相符[S2, P4]。")
+        self.assertIn("组合引用[S1][S2]。", answer["body"])
+        self.assertIn("页码相符[S2]。", answer["body"])
+        self.assertNotIn("区间越界", answer["body"])
+        self.assertNotIn("页码不符", answer["body"])
+        self.assertEqual(answer["unverified_citation_removals"], 2)
+
+    def test_other_errors_and_unsupported_remainders_still_block(self):
+        with self.assertRaisesRegex(ValueError, "source_qa_citation_syntax_invalid"):
+            self.parse("格式坏[S1a]。\n出处不存在[S9]。")
+        with self.assertRaisesRegex(ValueError, "source_qa_unknown_citation"):
+            self.parse("只有坏出处[S9]。\n没有引用的话。", "partial")
+        with self.assertRaisesRegex(ValueError, "source_qa_unknown_citation"):
+            parse_answer(json.dumps({"kind": "answer", "body": "x[S1]\ny[S9]", "completeness": "answered"}),
+                         self.SOURCES, transport_complete=True)
+
+    def test_insufficient_keeps_only_gap_statement(self):
+        answer = self.parse("**无法比较。**\n1. 已读资料只含片段（S1）。\n2. 目标资料未读[S17]。\n因此缺少依据。",
+                            "insufficient")
+        self.assertEqual((answer["completeness"], answer["source_ids"]), ("insufficient", []))
+        self.assertIn("**无法比较。**", answer["body"])
+        self.assertIn("因此缺少依据。", answer["body"])
+        self.assertNotIn("（S1）", answer["body"])
+        self.assertNotIn("S17", answer["body"])
+
+    def test_valid_answer_is_unchanged_when_rules_are_enabled(self):
+        body = "原文[S1]。\n[S2]\n| a | [S3] |"
+        plain = parse_answer(json.dumps({"kind": "answer", "body": body, "completeness": "answered"}),
+                             self.SOURCES, transport_complete=True)
+        self.assertEqual(self.parse(body), plain)
+
+    def test_table_context_label_comes_from_reread_identity(self):
+        from app.services.source_qa_contract import annotate_table_context_citations, table_context_label
+        note = {"source_type": "unknown", "paragraph_id": "table:dtable_1:footnote:1:window:1"}
+        caption = {"source_type": "unknown", "paragraph_id": "table:dtable_1:caption:1:window:1"}
+        self.assertEqual(table_context_label(note), "〔原文位于表格注释〕")
+        self.assertEqual(table_context_label(caption), "〔原文位于表题〕")
+        for other in ({"source_type": "paragraph", "paragraph_id": note["paragraph_id"]},
+                      {"source_type": "unknown", "paragraph_id": "block:b1:window:0"}, {"_context_kind": "table_footnote"}):
+            self.assertIsNone(table_context_label(other))
+        body = annotate_table_context_citations("禁忌原文[S1][S2]。", {"S1": note, "S2": {"source_type": "paragraph"}})
+        self.assertEqual(body, "禁忌原文[S1][S2]〔原文位于表格注释〕。")
+        self.assertEqual(annotate_table_context_citations(body, {"S1": note}), body)

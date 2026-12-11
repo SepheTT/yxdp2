@@ -1436,8 +1436,13 @@ LEGACY_FIRST_CITATION_RANGE = 10
 
 
 def parse_with_name_fallback(raw, sources, frozen, fallback, *, strict_ranges=False, record_lookup_entry_ids=None,
-                             delivered=None, delivered_notes=None, can_correct=True):
-    """A malformed name-only correction cannot erase a previously valid answer."""
+                             delivered=None, delivered_notes=None, can_correct=True, lenient=False):
+    """A malformed name-only correction cannot erase a previously valid answer.
+
+    ``lenient`` is enabled only by the ordinary document Q&A loop: it fills a
+    missing completeness and, on the last attempt, drops only units whose own
+    citations are checked violations. A valid pre-correction answer still wins.
+    """
     from app.services.source_qa_target_delivery import enabled
     targeted = enabled(frozen)
     if targeted:
@@ -1446,22 +1451,25 @@ def parse_with_name_fallback(raw, sources, frozen, fallback, *, strict_ranges=Fa
                    for ref, unit in sources.items() if ref in (delivered or set())}
     if frozen.get("source_partitions"):
         from app.services.source_qa_partitions import parse
-        return parse(raw, frozen, sources, delivered or set(), can_correct=can_correct), False
+        return parse(raw, frozen, sources, delivered or set(), can_correct=can_correct, lenient=lenient), False
     if targeted and (frozen["context"].get("delivery_requirement") or {}).get("target_document_ids"):
         raise ValueError("source_qa_part_binding_required")
+    from app.services.source_qa_contract import CITATION_FORMAT_POLICIES, CITATION_FORMAT_POLICY_V2, SELF_CONTAINED_POLICY
+    options = dict(transport_complete=True,
+        normalize_citation_ranges=frozen.get("citation_format_policy") in CITATION_FORMAT_POLICIES,
+        normalize_citation_lists=frozen.get("citation_format_policy") == CITATION_FORMAT_POLICY_V2,
+        normalize_verified_footnotes=targeted,
+        allow_self_contained=frozen.get("self_contained_policy") == SELF_CONTAINED_POLICY,
+        max_citation_range=LEGACY_FIRST_CITATION_RANGE if strict_ranges else None,
+        record_lookup_entry_ids=record_lookup_entry_ids, default_partial_completeness=lenient)
     try:
-        from app.services.source_qa_contract import CITATION_FORMAT_POLICIES, CITATION_FORMAT_POLICY_V2, SELF_CONTAINED_POLICY
-        answer = parse_answer(raw, sources, transport_complete=True,
-            normalize_citation_ranges=frozen.get("citation_format_policy") in CITATION_FORMAT_POLICIES,
-            normalize_citation_lists=frozen.get("citation_format_policy") == CITATION_FORMAT_POLICY_V2,
-            normalize_verified_footnotes=targeted,
-            allow_self_contained=frozen.get("self_contained_policy") == SELF_CONTAINED_POLICY,
-            max_citation_range=LEGACY_FIRST_CITATION_RANGE if strict_ranges else None,
-            record_lookup_entry_ids=record_lookup_entry_ids)
+        answer = parse_answer(raw, sources, **options)
     except ValueError:
-        if fallback is None:
+        if fallback is not None:
+            return name_citation_outcome(fallback, frozen, sources, can_correct=False)[0], True
+        if not lenient or can_correct:
             raise
-        return name_citation_outcome(fallback, frozen, sources, can_correct=False)[0], True
+        answer = parse_answer(raw, sources, **options, drop_unverified=True)
     if fallback is not None and answer["kind"] != "answer":
         return name_citation_outcome(fallback, frozen, sources, can_correct=False)[0], True
     return answer, False
@@ -1538,6 +1546,10 @@ def finish(turn_id, token, answer, *, error=None):
                                  partitioned=bool(frozen.get("source_partitions"))) if not answer else None
         body = answer["body"] if answer else failure["message"]
         from app.services.source_qa_contract import RECOGNITION_POLICY, source_recognition_notice, strip_recognition_notice
+        if answer and not frozen.get("source_partitions"):
+            # Partitioned bodies are labelled by render(), which finish re-checks above.
+            from app.services.source_qa_contract import annotate_table_context_citations
+            body = annotate_table_context_citations(body, sources)
         if answer and frozen.get("recognition_policy") == RECOGNITION_POLICY:
             body = strip_recognition_notice(body) + source_recognition_notice(sources, answer.get("source_ids", []))
         if answer:
@@ -1561,6 +1573,9 @@ def finish(turn_id, token, answer, *, error=None):
             result["name_citation_violations"] = answer["name_citation_violations"]
         if answer and answer.get("citation_normalizations"):
             result["citation_normalizations"] = answer["citation_normalizations"]
+        for field in ("unverified_citation_removals", "completeness_defaulted"):
+            if answer and answer.get(field):
+                result[field] = answer[field]
         from app.services.runtime_limit_visibility import safe_source_qa_visibility as source_qa_visibility
         result['runtime_limits'] = state['runtime_limits'] = source_qa_visibility(
             frozen, state, result, turn_id=turn_id, input_ceiling=lambda: input_limit(frozen, state.get("traces") or []))
@@ -1801,7 +1816,9 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
                 answer, name_fallback_used = parse_with_name_fallback(
                     raw, sources, frozen, name_fallback_answer, strict_ranges=not corrected and index != 2,
                     record_lookup_entry_ids=displayed_record_lookup_ids(frozen, messages),
-                    **({"can_correct": not corrected and index + 1 < frozen["max_calls"]} if partition else {}),
+                    can_correct=(not corrected and index + 1 < frozen["max_calls"]) if partition
+                    else not (corrected or index == 2),
+                    lenient=enhanced is None and not frozen.get("patient_record_context"),
                     **({"delivered_notes": target_notes(sources, json.loads(messages[-1]["content"]))}
                        if targeted else {}),
                     **({"delivered": delivered} if partition or targeted else {}))

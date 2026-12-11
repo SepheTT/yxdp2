@@ -1112,3 +1112,135 @@ class AntecedentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PartialPartPublicationTests(unittest.TestCase):
+    """D1/D2/D3 on document parts, checked through finish's second rendering."""
+
+    NOTE = "table:dtable_1:footnote:1:window:1"
+
+    def single(self, title, **flags):
+        doc = document("a", title)
+        part = {**version(doc), "id": "D1", "title": doc["document_title"], **flags}
+        split = {"policy": partitions.POLICY, "parts": [part], "missing": []}
+        frozen = freeze(question="本品有哪些限制？", actor="u", session_id="s", context={"documents": [doc]},
+                        scope={}, history=[], source_partitions=split)
+        return frozen, part
+
+    def test_one_bad_line_in_a_part_keeps_the_good_lines_for_three_object_kinds(self):
+        for title in ("示例片说明书.pdf", "示例诊疗指南.pdf", "示例检验规程.pdf"):
+            with self.subTest(title=title):
+                frozen, part = self.single(title)
+                sources = {"S1": {**part, "text": "原文规定记录。"}, "S2": {**part, "text": "另一条原文。"}}
+                raw = output({"id": "D1", "body": "第一条有据[S1]。\n第二条出处是编造的[S9]。\n第三条有据[S2]。",
+                              "completeness": "answered"})
+                with self.assertRaisesRegex(ValueError, "source_qa_unknown_citation"):
+                    partitions.parse(raw, frozen, sources, set(sources), can_correct=False)
+                answer = partitions.parse(raw, frozen, sources, set(sources), can_correct=False, lenient=True)
+                body, state = publish_fixture(frozen, sources, set(sources), answer)
+                self.assertEqual(state, "partial")
+                self.assertIn("第一条有据[S1]。", body)
+                self.assertIn("第三条有据[S2]。", body)
+                self.assertNotIn("编造", body)
+                self.assertIn("〔此处一项的出处编号无法核对，已删去〕\n第三条", body)
+                self.assertEqual(answer["unverified_citation_removals"], 1)
+                # A correction is still tried first.
+                with self.assertRaisesRegex(ValueError, "source_qa_unknown_citation"):
+                    partitions.parse(raw, frozen, sources, set(sources), can_correct=True, lenient=True)
+
+    def test_all_lines_bad_still_omits_the_part(self):
+        frozen, part = self.single("示例片说明书.pdf")
+        sources = {"S1": {**part, "text": "原文。"}}
+        raw = output({"id": "D1", "body": "编造[S9]。", "completeness": "answered"})
+        with self.assertRaisesRegex(ValueError, "source_qa_unknown_citation"):
+            partitions.parse(raw, frozen, sources, set(sources), can_correct=False, lenient=True)
+
+    def test_single_part_two_key_answer_is_partial_only_when_lenient(self):
+        frozen, part = self.single("示例片说明书.pdf")
+        sources = {"S1": {**part, "text": "原文。"}}
+        raw = json.dumps({"kind": "answer", "body": "原文[S1]"})
+        self.assertEqual(partitions.parse(raw, frozen, sources, {"S1"})["completeness"], "answered")
+        self.assertEqual(partitions.parse(raw, frozen, sources, {"S1"}, lenient=True)["completeness"], "partial")
+
+    def test_excerpt_part_keeps_the_removal_notice(self):
+        frozen, part = self.single("示例检验规程.pdf", excerpt_only=True)
+        sources = {"S1": {**part, "text": "标本应在两小时内送检。"}}
+        raw = output({"id": "D1", "body": "标本应在两小时内送检。[S1]\n标本可冷藏七天。[S8]"})
+        answer = partitions.parse(raw, frozen, sources, {"S1"}, can_correct=False, lenient=True)
+        body, state = publish_fixture(frozen, sources, {"S1"}, answer)
+        self.assertEqual(state, "partial")
+        self.assertIn("标本应在两小时内送检。[S1]", body)
+        self.assertIn("〔此处一项的出处编号无法核对，已删去〕", body)
+        self.assertNotIn("冷藏七天", body)
+
+    def test_selection_part_filters_unissued_numbers_and_is_partial(self):
+        frozen, part = self.single("示例诊疗指南.pdf", selection_only=True)
+        sources = {"S1": {**part, "text": "推荐首选甲方案。", "source_identity": {"complete_excerpt_window": True}}}
+        raw = output({"id": "D1", "citations": ["S1", "S7"]})
+        answer = partitions.parse(raw, frozen, sources, {"S1"}, can_correct=False, lenient=True)
+        body, state = publish_fixture(frozen, sources, {"S1"}, answer)
+        self.assertEqual(state, "partial")
+        self.assertIn("推荐首选甲方案。[S1]", body)
+        self.assertIn("〔此处一项的出处编号无法核对，已删去〕", body)
+        with self.assertRaisesRegex(ValueError, "source_qa_unknown_citation"):
+            partitions.parse(output({"id": "D1", "citations": ["S7"]}), frozen, sources, {"S1"},
+                             can_correct=False, lenient=True)
+
+    def test_signed_table_note_is_labelled_in_all_three_part_paths(self):
+        for flags, item in (({}, {"id": "D1", "body": "禁忌见表注[S1]。"}),
+                            ({"excerpt_only": True}, {"id": "D1", "body": "【禁忌】对本品过敏者禁用。[S1]"}),
+                            ({"selection_only": True}, {"id": "D1", "citations": ["S1"]})):
+            with self.subTest(flags=flags):
+                frozen, part = self.single("示例片说明书.pdf", **flags)
+                sources = {"S1": {**part, "source_type": "unknown", "paragraph_id": self.NOTE,
+                                  "text": "表注：【禁忌】对本品过敏者禁用。"}}
+                answer = partitions.parse(output(item), frozen, sources, {"S1"})
+                body, _ = publish_fixture(frozen, sources, {"S1"}, answer)
+                self.assertIn("[S1]〔原文位于表格注释〕", body)
+
+    def test_service_lenient_parse_keeps_name_fallback_priority_and_record_path(self):
+        frozen = freeze(question="q", actor="u", session_id="s", context={}, scope={}, history=[])
+        sources = {"S1": {"text": "原文。"}}
+        two_keys = json.dumps({"kind": "answer", "body": "原文[S1]"})
+        with self.assertRaisesRegex(ValueError, "source_qa_answer_shape"):
+            service.parse_with_name_fallback(two_keys, sources, frozen, None)
+        answer, _ = service.parse_with_name_fallback(two_keys, sources, frozen, None, lenient=True)
+        self.assertEqual(answer["completeness"], "partial")
+        bad = json.dumps({"kind": "answer", "body": "原文[S1]。\n编造[S9]。", "completeness": "answered"})
+        with self.assertRaisesRegex(ValueError, "source_qa_unknown_citation"):
+            service.parse_with_name_fallback(bad, sources, frozen, None, lenient=True, can_correct=True)
+        answer, _ = service.parse_with_name_fallback(bad, sources, frozen, None, lenient=True, can_correct=False)
+        self.assertNotIn("编造", answer["body"])
+        prior = {"kind": "answer", "body": "前稿[S1]", "completeness": "answered", "source_ids": ["S1"]}
+        answer, used = service.parse_with_name_fallback(bad, sources, frozen, prior, lenient=True, can_correct=False)
+        self.assertTrue(used)
+        self.assertEqual(answer["body"], "前稿[S1]")
+        # The generation loop enables these rules only for ordinary document Q&A.
+        import inspect
+        loop = inspect.getsource(service._execute_source_qa)
+        self.assertIn('lenient=enhanced is None and not frozen.get("patient_record_context")', loop)
+
+    def test_finish_result_records_removals_and_old_results_still_display(self):
+        from app.services.source_qa_contract import display_result
+        frozen = freeze(question="q", actor="u", session_id="s", context={}, scope={}, history=[])
+        sources = {"S1": {"text": "原文。", "doc_title": "示例片说明书.pdf", "page_no": 1, "paragraph_id": "p",
+                          "source_type": "unknown"}}
+        answer, _ = service.parse_with_name_fallback(json.dumps({"kind": "answer", "body": "原文[S1]。\n编造[S9]。",
+            "completeness": "answered"}), sources, frozen, None, lenient=True, can_correct=False)
+        turn = {"state": "running", "chat_session_id": "s", "client_message_id": "c", "runtime_session_id": "r",
+                "dispatch_context_json": {"source_qa": frozen, "runtime_run_id": "run",
+                    "source_qa_execution": {"token": "t", "deadline_epoch": 10**12, "sources": sources}}}
+        owner = {"user_id": "u", "runtime_lifecycle_state": "open"}
+        with patch.object(service, "get_conn"), patch.object(service, "fetch_one", side_effect=[turn, owner]), \
+                patch.object(service, "revalidate"), patch.object(service, "execute"), \
+                patch("app.services.agent_runtime_chat_adapter._insert_message") as insert:
+            service.finish("id", "t", answer)
+        result = turn["dispatch_context_json"]["source_qa_execution"]["result"]
+        self.assertEqual((result["status"], result["completeness"], result["unverified_citation_removals"]),
+                         ("success", "partial", 1))
+        stored = json.loads(insert.call_args.kwargs["artifact_json"])["source_qa"]
+        self.assertIn("〔此处一项的出处编号无法核对，已删去〕", insert.call_args.kwargs["content"])
+        self.assertEqual(stored["sources"]["S1"]["title"], "示例片说明书.pdf")
+        legacy = {k: v for k, v in result.items() if k not in {"unverified_citation_removals", "completeness_defaulted"}}
+        shown = display_result(version=frozen["version"], turn_id="id", result=legacy, sources=sources, frozen=frozen)
+        self.assertEqual(shown["completeness"], "partial")

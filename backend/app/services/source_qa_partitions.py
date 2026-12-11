@@ -4,8 +4,9 @@ import json
 import re
 
 from app.services.source_qa_contract import (
-    CITATION_FORMAT_POLICIES, CITATION_FORMAT_POLICY_V2, UNIT_AWARE_ANSWER_FIDELITY_POLICY,
-    annotate_name_violations, name_citation_violations, parse_answer,
+    CITATION_FORMAT_POLICIES, CITATION_FORMAT_POLICY_V2, UNIT_AWARE_ANSWER_FIDELITY_POLICY, UNVERIFIED_UNIT_NOTICE,
+    annotate_name_violations, annotate_table_context_citations, name_citation_violations, parse_answer,
+    table_context_label,
 )
 from app.services.source_qa_identity_evidence import version
 from app.services.source_qa_identity_service import _MISSING_PRODUCT_NOTICE
@@ -310,16 +311,27 @@ def _parse_part(item, part, scoped, options):
         raise ValueError("source_qa_part_shape")
     body = _normalize_model_citations(body)
     if selected:
-        refs = _selection_refs(item.get("citations", []), scoped, part)
+        listed = item.get("citations", [])
+        removed = 0
+        if options.get("drop_unverified") and isinstance(listed, list):
+            # Final attempt: an unissued selection is dropped, the verified rest kept.
+            valid = [ref for ref in listed if isinstance(ref, str) and ref in scoped]
+            removed, listed = len(listed) - len(valid), valid
+        refs = _selection_refs(listed, scoped, part)
         if body.strip():
             # Verify all references before narrowing to the selected version.
             # With no usable reference the body is omitted, never published.
             raw = json.dumps({"kind": "answer", "body": body,
                               "completeness": "partial" if status == "answered" else status})
-            verified = parse_answer(raw, scoped, **options)["source_ids"]
+            parsed = parse_answer(raw, scoped, **options)
+            removed += parsed.get("unverified_citation_removals", 0)
             if "citations" not in item:
-                refs = _selection_refs(verified, scoped, part)
-        return {"citations": refs} if refs and status != "insufficient" else {}
+                refs = _selection_refs(parsed["source_ids"], scoped, part)
+        if not refs or status == "insufficient":
+            if removed:
+                raise ValueError("source_qa_unknown_citation")
+            return {}
+        return {"citations": refs, **({"unverified_citation_removals": removed} if removed else {})}
     if status == "insufficient" and not body.strip():
         return {}
     if "body" not in item:
@@ -329,7 +341,9 @@ def _parse_part(item, part, scoped, options):
     return parse_answer(json.dumps({"kind": "answer", "body": body, "completeness": status}), scoped, **options)
 
 
-def parse(raw, frozen, sources, delivered, *, can_correct=True):
+def parse(raw, frozen, sources, delivered, *, can_correct=True, lenient=False):
+    """``lenient`` (ordinary document Q&A only): fill a missing completeness and,
+    once no correction remains, drop only units with checked citation violations."""
     from app.services.document_source_json_review_service import json_review_body, _unique_object
     from app.services.source_qa_target_delivery import enabled
     def invalid(_):
@@ -347,6 +361,8 @@ def parse(raw, frozen, sources, delivered, *, can_correct=True):
     partition = frozen["source_partitions"]
     parts = {p["id"]: p for p in partition["parts"]}
     if "body" in value and set(value) <= {"kind", "body", "completeness"} and len(parts) == 1:
+        if lenient and set(value) == {"kind", "body"}:
+            value = {**value, "completeness": "partial"}
         value = {"kind": "answer", "parts": [{"id": next(iter(parts)), **{k: v for k, v in value.items() if k != "kind"}}]}
     if not isinstance(value.get("parts"), list) or set(value) - {"kind", "parts", "completeness"}:
         raise ValueError("source_qa_parts_shape")
@@ -354,7 +370,8 @@ def parse(raw, frozen, sources, delivered, *, can_correct=True):
     options = dict(transport_complete=True,
                    normalize_citation_ranges=frozen.get("citation_format_policy") in CITATION_FORMAT_POLICIES,
                    normalize_citation_lists=frozen.get("citation_format_policy") == CITATION_FORMAT_POLICY_V2,
-                   normalize_verified_footnotes=enabled(frozen))
+                   normalize_verified_footnotes=enabled(frozen),
+                   **({"drop_unverified": True} if lenient and not can_correct else {}))
     parsed = {}
     for item in value["parts"]:
         if not isinstance(item, dict) or not isinstance(item.get("id"), str):
@@ -405,6 +422,9 @@ def _whole_excerpt(unit):
         return "\n".join([row, *notes])
     from app.services.document_source_reading_service import sentence_complete
     text = (unit.get("text") or "").strip()
+    if text and table_context_label(unit):
+        # A signed table note/caption is one complete projection unit.
+        return text
     if not text or unit.get("source_type") not in {None, "paragraph", "heading"}:
         return None
     if (unit.get("source_identity", {}).get("complete_excerpt_window") is not True
@@ -515,7 +535,8 @@ def _table_reference_notice(part, unit):
 
 def _render_selection(part, item, sources, delivered):
     refs = item.get("citations")
-    if set(item) != {"citations"} or not refs or refs != _selection_refs(
+    removed = item.get("unverified_citation_removals", 0)
+    if set(item) - {"unverified_citation_removals"} != {"citations"} or not refs or refs != _selection_refs(
             refs, {ref: sources[ref] for ref in delivered if ref in sources}, part):
         raise ValueError("source_qa_part_selection_invalid")
     partial, material = False, []
@@ -553,8 +574,13 @@ def _render_selection(part, item, sources, delivered):
     table_notices = dict.fromkeys(note for _, _, note in material if note)
     lines.extend(note + "。" for note in table_notices)
     for excerpt, aliases, _ in material:
-        lines.append(re.sub(r"([\\`*_{}\[\]()#+!<>|])", r"\\\1", excerpt) + "".join(f"[{s}]" for s in aliases))
-    return "\n\n".join(lines), list(dict.fromkeys(s for _, aliases, _ in material for s in aliases)), partial or bool(table_notices)
+        labels = dict.fromkeys(l for s in aliases if (l := table_context_label(sources[s])))
+        lines.append(re.sub(r"([\\`*_{}\[\]()#+!<>|])", r"\\\1", excerpt) + "".join(f"[{s}]" for s in aliases)
+                     + "".join(labels))
+    if removed:
+        lines.append(UNVERIFIED_UNIT_NOTICE)
+    return ("\n\n".join(lines), list(dict.fromkeys(s for _, aliases, _ in material for s in aliases)),
+            partial or bool(table_notices) or bool(removed))
 
 
 def table_part(frozen, sources, delivered, ref):
@@ -713,6 +739,7 @@ def render(frozen, sources, delivered, parsed):
     for part in parts:
         key = part["id"]
         item = parsed.get(key) or {}
+        removed = item.get("unverified_citation_removals", 0)
         if "dropped_reason" in item:
             if set(item) != {"dropped_reason"} or item["dropped_reason"] not in _UNVERIFIED_REFERENCES:
                 raise ValueError("source_qa_part_shape")
@@ -740,13 +767,15 @@ def render(frozen, sources, delivered, parsed):
             raise ValueError("source_qa_part_citation_outside_document")
         if not seen:
             continue
-        partial |= item.get("completeness") in {"partial", "insufficient"}
+        partial |= item.get("completeness") in {"partial", "insufficient"} or bool(removed)
         if excerpt:
             lines = []
             for line in body.splitlines():
                 line_refs = _CITATION.findall(line)
                 quote = _CITATION.sub("", line).strip().strip("「」“”")
                 if quote and any(_literal_excerpt(sources[ref], quote) for ref in line_refs):
+                    lines.append(annotate_table_context_citations(line, sources))
+                elif removed and line.strip().endswith(UNVERIFIED_UNIT_NOTICE):
                     lines.append(line)
                 elif line.strip():
                     partial = True
@@ -775,7 +804,8 @@ def render(frozen, sources, delivered, parsed):
 
         def annotate(match):
             owner = owners[match[1]]["id"]
-            return match[0] if owner == key else match[0] + "〔出处：" + _plain_line(names[owner]) + "〕"
+            located = match[0] + (table_context_label(sources[match[1]]) or "")
+            return located if owner == key else located + "〔出处：" + _plain_line(names[owner]) + "〕"
 
         # Table notes are keyed by the signed row's actual owner.
         table_notes = dict.fromkeys(note for ref in seen if (note := _table_reference_notice(owners[ref], sources[ref])))
@@ -794,4 +824,7 @@ def render(frozen, sources, delivered, parsed):
     return {"kind": "answer", "body": "\n\n".join([*sections, *missing]),
             "completeness": "partial" if refs and (missing or partial) else "answered" if refs else "insufficient",
             "source_ids": list(dict.fromkeys(refs)), "partition_answers": parsed,
-            **({"name_citation_violations": notices} if notices else {})}
+            **({"name_citation_violations": notices} if notices else {}),
+            **({"unverified_citation_removals": removals} if (removals := sum(
+                (item or {}).get("unverified_citation_removals", 0) for key, item in parsed.items()
+                if key not in dropped)) else {})}

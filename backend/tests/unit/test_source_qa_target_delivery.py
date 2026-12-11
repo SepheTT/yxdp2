@@ -191,3 +191,63 @@ class TargetDeliveryTests(TestCase):
         self.assertEqual(delivery.delivered_notes(sources, payload)["S45"], [])
         with self.assertRaises(ValueError):
             qa.parse_with_name_fallback(raw, sources, request(False), None)
+
+
+class SignedTableContextTests(TestCase):
+    """D1: a delivered table note/caption is its own signed unit, in projection order."""
+
+    def plan(self, part):
+        budget = ReadingBudget()
+        with patch.object(delivery.gateway, "resolve_retrieval_scope", return_value=SimpleNamespace(doc_ids=("a",))), \
+             patch.object(delivery.gateway, "_named_document_topic_hits", return_value=[]), \
+             patch.object(delivery, "freeze_requirements", return_value=[]), \
+             patch.object(delivery, "_read_inventory", return_value=part), \
+             patch.object(qa, "generation_messages", return_value=([], 0)):
+            units, _ = delivery.plan(None, frozen=request(), documents=[part["doc"]], auth=None,
+                query="表1写了什么", budget=budget, source_limit=40960, check=lambda: None,
+                allowed={"table_row", "paragraph"}, previously_read=(), max_units=600, max_tokens=85000, byte_reserve=12000)
+        return units, budget
+
+    def test_note_and_caption_are_signed_between_their_neighbours(self):
+        part = inventory("a", {"p1": "第一段。", "p2": "第二段。"})
+        part["raw"] = {"p1": part["raw"]["p1"], "cap": {"evidence_text": "表1 剂量"},
+                       "note": {"evidence_text": "表注：【禁忌】过敏者禁用。"}, "p2": part["raw"]["p2"]}
+        part["whole_candidate"] = list(part["raw"])
+        for key, kind, pid in (("cap", "table_caption", "table:t:caption:1:window:1"),
+                               ("note", "table_footnote", "table:t:footnote:1:window:1")):
+            part["context"][key] = {"reference": key, "text": part["raw"][key]["evidence_text"], "kind": kind,
+                                    "table_id": "t", "citable": False, "page_no": 1,
+                                    "_unit": {**unit(key, part["raw"][key]["evidence_text"]), "doc_id": "a",
+                                              "source_type": "unknown", "paragraph_id": pid}}
+        part["context"]["nav"] = {"reference": "nav", "text": "导航", "kind": "table_footnote", "table_id": "t",
+                                  "citable": False, "page_no": 1}
+        part["raw"]["nav"] = {"evidence_text": "导航"}
+        # Notes join a table that has a delivered row (unchanged selection rule).
+        part["raw"]["p2"]["source_ref"] = {"table_id": "t"}
+        part["linked"] = {}
+        units, budget = self.plan(part)
+        self.assertEqual([u["chunk_id"] for u in units], ["p1", "cap", "note", "p2"])
+        self.assertEqual(units[0]["_whole_document_context"][0]["reference"], "nav")
+        self.assertFalse(any(item.get("reference") in {"cap", "note"} for item in units[0]["_whole_document_context"]))
+        signed = {}
+        qa.admit_units(request(), signed, units)
+        self.assertEqual([signed[k]["chunk_id"] for k in signed], ["p1", "cap", "note", "p2"])
+
+    def test_inventory_signs_only_table_note_and_caption_rows(self):
+        from app.services.source_qa_contract import table_context_label
+        from app.services.document_version_scope_service import CanonicalDocumentScope
+        exact = CanonicalDocumentScope(doc_id="d", active_parse_run_id="p", active_projection_id="v", retrieval_tier="t")
+        def row(kind, pid):
+            text = kind + "原文"
+            import hashlib
+            return {"kb_chunk_id": "c", "evidence_text": text, "source_unit_id": "u", "paragraph_id": pid,
+                    "page_no": 1, "evidence_text_hash": "sha256:" + hashlib.sha256(text.encode()).hexdigest(),
+                    "source_unit_type": "unknown", "source_ref": {"unit_kind": kind}}
+        from app.services import document_source_reading_service as reading
+        note = reading._candidate_from_row(context={"document_title": "x"}, exact=exact,
+                                           row=row("table_footnote", "table:t:footnote:2:window:1"), unit_ref="")
+        figure = reading._candidate_from_row(context={"document_title": "x"}, exact=exact,
+                                             row=row("figure", "figure:f:window:1"), unit_ref="")
+        self.assertEqual(table_context_label(note), "〔原文位于表格注释〕")
+        self.assertIsNone(table_context_label(figure))
+        self.assertIn("表注、表题有自己的 S 编号时只引用它本身的原文", delivery.INSTRUCTIONS)

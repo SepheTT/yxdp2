@@ -236,19 +236,182 @@ def record_lookup_ids(query, displayed_entry_ids):
     return list(dict.fromkeys(requested))
 
 
+# A unit whose own citation is a checked fact violation (an S number that was
+# never issued or delivered to this answer, or a page that is not the unit's).
+VERIFIED_CITATION_VIOLATIONS = {"source_qa_unknown_citation", "source_qa_citation_page_mismatch"}
+UNVERIFIED_UNIT_NOTICE = "〔此处一项的出处编号无法核对，已删去〕"
+_LIST_PREFIX = re.compile(r"^(\s*)((?:[-*+•]|[0-9]{1,3}[.、)）]|[（(][0-9一二三四五六七八九十]{1,3}[)）])\s*)?")
+_CITATION_ONLY_LINE = re.compile(r"^\s*(?:[\[【(（]\s*S[^\[\]【】()（）\n]*[\]】)）]\s*)+$")
+_S_MENTION = re.compile(r"(?<![A-Za-z0-9])S[1-9][0-9]*(?![0-9])")
+
+
+def _governed_blocks(body: str) -> list[list[str]]:
+    """Split Markdown into the units a trailing citation governs.
+
+    A line is one unit; a list item keeps its indented continuation lines; a
+    line holding only citations belongs to the preceding unit; a table row is
+    its own unit. Blank lines stay separate so layout is preserved.
+    """
+    blocks: list[list[str]] = []
+    for line in body.split("\n"):
+        previous = blocks[-1] if blocks else None
+        if not line.strip():
+            blocks.append([line])
+        elif previous and previous[0].strip() and _CITATION_ONLY_LINE.match(line):
+            previous.append(line)
+        elif (previous and previous[0].strip() and line[:1].isspace() and not line.lstrip().startswith("|")
+              and not _LIST_PREFIX.match(line).group(2) and _LIST_PREFIX.match(previous[0]).group(2)):
+            previous.append(line)
+        else:
+            blocks.append([line])
+    return blocks
+
+
+def _removed_block(block: list[str]) -> str:
+    first = block[0]
+    if first.lstrip().startswith("|"):
+        cells = max(1, first.strip().strip("|").count("|") + 1)
+        return "| " + UNVERIFIED_UNIT_NOTICE + " |" + " |" * (cells - 1)
+    match = _LIST_PREFIX.match(first)
+    return match.group(1) + (match.group(2) or "") + UNVERIFIED_UNIT_NOTICE
+
+
+def drop_unverified_units(body: str, check) -> tuple[str, int]:
+    """Remove each governed unit whose own citations fail ``check``.
+
+    ``check(text)`` runs the ordinary parser on that unit alone, so ranges,
+    lists, page and note citations keep their existing verification. Only a
+    checked citation violation removes a unit; any other error is left for the
+    whole-answer parse to report.
+    """
+    kept, removed = [], 0
+    for block in _governed_blocks(body):
+        text = "\n".join(block)
+        if "S" not in text or not text.strip():
+            kept.append(text)
+            continue
+        try:
+            check(text)
+        except ValueError as exc:
+            if str(exc) not in VERIFIED_CITATION_VIOLATIONS:
+                kept.append(text)
+                continue
+            removed += 1
+            kept.append(_removed_block(block))
+            continue
+        kept.append(text)
+    return "\n".join(kept), removed
+
+
+_TABLE_CONTEXT_ID = re.compile(r"table:[^:]+:(footnote|caption):[0-9]+:window:[0-9]+")
+_TABLE_CONTEXT_LABELS = {"footnote": "〔原文位于表格注释〕", "caption": "〔原文位于表题〕"}
+
+
+def table_context_label(unit: dict) -> str | None:
+    """Label a signed table note or caption from its re-read projection identity.
+
+    ``paragraph_id`` is compared again by publication revalidation, so the
+    label never relies on a field only the delivery step wrote.
+    """
+    if unit.get("source_type") != "unknown":
+        return None
+    match = _TABLE_CONTEXT_ID.fullmatch(str(unit.get("paragraph_id") or ""))
+    return _TABLE_CONTEXT_LABELS[match.group(1)] if match else None
+
+
+def annotate_table_context_citations(body: str, sources: dict) -> str:
+    """Append the location label after each citation group that cites a table note/caption."""
+    def label(match):
+        refs = re.findall(r"\[(S[1-9][0-9]*)\]", match.group())
+        labels = list(dict.fromkeys(l for ref in refs if (l := table_context_label(sources.get(ref) or {}))))
+        tail = body[match.end():match.end() + 12]
+        return match.group() + "".join(l for l in labels if not tail.startswith(l))
+    return re.sub(r"(?:\[S[1-9][0-9]*\])+", label, body)
+
+
+def _gap_statement_only(body: str) -> str:
+    """With no verifiable citation left, keep only units that name no S number."""
+    kept = []
+    for block in _governed_blocks(body):
+        text = "\n".join(block)
+        kept.append(text if not text.strip() or UNVERIFIED_UNIT_NOTICE in text or not _S_MENTION.search(text)
+                    else _removed_block(block))
+    return "\n".join(kept)
+
+
 def parse_answer(raw: str, sources: dict, *, transport_complete: bool,
                  normalize_citation_ranges: bool = False,
                  normalize_citation_lists: bool = False,
                  normalize_verified_footnotes: bool = False,
                  allow_self_contained: bool = False,
                  max_citation_range: int | None = None,
-                 record_lookup_entry_ids=None) -> dict:
+                 record_lookup_entry_ids=None,
+                 default_partial_completeness: bool = False,
+                 drop_unverified: bool = False) -> dict:
+    """Parse one model answer.
+
+    ``default_partial_completeness`` and ``drop_unverified`` are opt-in for the
+    ordinary document Q&A entry only. The first fills a missing completeness of
+    an exact ``{"kind","body"}`` answer with ``partial``; the second removes
+    only the units whose own citations are checked violations (final attempt),
+    publishing the rest when a kept unit still cites delivered evidence.
+    """
+    options = dict(transport_complete=transport_complete, normalize_citation_ranges=normalize_citation_ranges,
+                   normalize_citation_lists=normalize_citation_lists,
+                   normalize_verified_footnotes=normalize_verified_footnotes,
+                   allow_self_contained=allow_self_contained, max_citation_range=max_citation_range,
+                   record_lookup_entry_ids=record_lookup_entry_ids)
+    defaulted = False
+    if default_partial_completeness and transport_complete:
+        value = _load_answer_object(raw)
+        if isinstance(value, dict) and value.get("kind") == "answer" and set(value) == {"kind", "body"}:
+            raw = json.dumps({**value, "completeness": "partial"}, ensure_ascii=False)
+            defaulted = True
+    try:
+        result = _parse_answer_strict(raw, sources, **options)
+    except ValueError as exc:
+        if not drop_unverified or str(exc) not in VERIFIED_CITATION_VIOLATIONS:
+            raise
+        value = _load_answer_object(raw)
+        if (not isinstance(value, dict) or value.get("kind") != "answer" or not isinstance(value.get("body"), str)
+                or value.get("completeness") not in {"answered", "partial", "insufficient"}):
+            raise
+        unit_options = {**options, "record_lookup_entry_ids": None}
+        body, removed = drop_unverified_units(value["body"], lambda text: _parse_answer_strict(json.dumps(
+            {"kind": "answer", "body": text, "completeness": "partial"}, ensure_ascii=False), sources, **unit_options))
+        if not removed:
+            raise
+        completeness = "partial" if value["completeness"] == "answered" else value["completeness"]
+        result = _parse_answer_strict(json.dumps({**value, "body": body, "completeness": completeness},
+                                                 ensure_ascii=False), sources, **options)
+        if not result.get("source_ids"):
+            if value["completeness"] != "insufficient":
+                raise exc
+            result = _parse_answer_strict(json.dumps({**value, "body": _gap_statement_only(body)},
+                                                     ensure_ascii=False), sources, **options)
+        result = {**result, "unverified_citation_removals": removed}
+    if defaulted and result.get("kind") == "answer":
+        result = {**result, "completeness_defaulted": True}
+    return result
+
+
+def _load_answer_object(raw: str):
     from app.services.document_source_json_review_service import json_review_body, _unique_object
-    if not transport_complete:
-        raise ValueError("source_qa_transport_incomplete")
     def invalid(value):
         raise ValueError("source_qa_invalid_json_constant")
-    value = json.loads(json_review_body(raw), object_pairs_hook=_unique_object, parse_constant=invalid)
+    return json.loads(json_review_body(raw), object_pairs_hook=_unique_object, parse_constant=invalid)
+
+
+def _parse_answer_strict(raw: str, sources: dict, *, transport_complete: bool,
+                         normalize_citation_ranges: bool = False,
+                         normalize_citation_lists: bool = False,
+                         normalize_verified_footnotes: bool = False,
+                         allow_self_contained: bool = False,
+                         max_citation_range: int | None = None,
+                         record_lookup_entry_ids=None) -> dict:
+    if not transport_complete:
+        raise ValueError("source_qa_transport_incomplete")
+    value = _load_answer_object(raw)
     if not isinstance(value, dict):
         raise ValueError("source_qa_object_required")
     if value.get("kind") == "table":
