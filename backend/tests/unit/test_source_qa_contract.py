@@ -425,7 +425,8 @@ class PartialPublicationTests(unittest.TestCase):
         self.assertNotIn("甲药", answer["body"])
         self.assertNotIn("未标注禁用", answer["body"])
         self.assertIn("1. 〔此处一项的出处编号无法核对，已删去〕", answer["body"])
-        self.assertIn("2. **乙药**：本次未读到。", answer["body"])
+        # Without its own citation, the gap line is not kept in the fallback.
+        self.assertNotIn("乙药", answer["body"])
         self.assertIn("- **丙药**：明确禁用[S1]。", answer["body"])
         self.assertEqual((answer["source_ids"], answer["completeness"], answer["unverified_citation_removals"]),
                          (["S1", "S2"], "partial", 1))
@@ -505,3 +506,47 @@ class PartialPublicationTests(unittest.TestCase):
         body = annotate_table_context_citations("禁忌原文[S1][S2]。", {"S1": note, "S2": {"source_type": "paragraph"}})
         self.assertEqual(body, "禁忌原文[S1][S2]〔原文位于表格注释〕。")
         self.assertEqual(annotate_table_context_citations(body, {"S1": note}), body)
+
+
+class CitationBasedFallbackTests(unittest.TestCase):
+    """Round 3: in the last-attempt fallback only units with their own valid citation stay."""
+
+    SOURCES = {"S1": {"text": "否", "page_no": 1}, "S2": {"text": "b", "page_no": 2}}
+
+    def parse(self, body, completeness="answered"):
+        raw = json.dumps({"kind": "answer", "body": body, "completeness": completeness}, ensure_ascii=False)
+        return parse_answer(raw, self.SOURCES, transport_complete=True, normalize_citation_ranges=True,
+                            normalize_citation_lists=True, drop_unverified=True)
+
+    def test_uncited_neighbour_of_a_removed_citation_line_is_dropped(self):
+        for tail in ("[S99]。", "[S98]、[S99]。", "[S98][S99]", "（[S99]）"):
+            with self.subTest(tail=tail):
+                answer = self.parse("甲有据[S1]。\n乙已获批准。\n" + tail)
+                self.assertTrue(answer["body"].startswith("甲有据[S1]。"))
+                self.assertNotIn("乙已获批准", answer["body"])
+
+    def test_source_label_line_cannot_publish_an_unsupported_claim(self):
+        for body in ("该设备已通过全部检查。\n唯一核查记录[S99]。\n资料来源：[S1]",
+                     "本品可用于儿童[S99]。\n\n来源：[S1]", "本品可用于儿童[S99]。\n参考资料：[S1][S2]"):
+            with self.subTest(body=body), self.assertRaisesRegex(ValueError, "source_qa_unknown_citation"):
+                self.parse(body)
+
+    def test_one_character_supported_answer_is_published(self):
+        answer = self.parse("否[S1]。\n另一条[S99]。")
+        self.assertEqual(answer["body"], "否[S1]。\n〔此处一项的出处编号无法核对，已删去〕")
+        self.assertEqual((answer["completeness"], answer["source_ids"]), ("partial", ["S1"]))
+
+    def test_headings_and_table_frames_stay_only_above_kept_content(self):
+        body = ("## 结论\n\n说明文字没有出处。\n\n| 项目 | 结论 |\n|---|---|\n| 甲 | 可用[S1] |\n| 乙 | 禁用[S99] |\n"
+                "\n## 其他\n\n只有编造[S98]。\n\n| 列 | 值 |\n|---|---|\n| 丙 | 无出处 |")
+        answer = self.parse(body)
+        self.assertEqual(answer["body"], "## 结论\n\n| 项目 | 结论 |\n|---|---|\n| 甲 | 可用[S1] |\n"
+                         "| 〔此处一项的出处编号无法核对，已删去〕 | |\n\n## 其他\n\n〔此处一项的出处编号无法核对，已删去〕")
+        self.assertNotIn("说明文字", answer["body"])
+        self.assertNotIn("| 列 | 值 |", answer["body"])
+
+    def test_untriggered_answer_keeps_uncited_lines(self):
+        body = "## 结论\n说明文字没有出处。\n甲有据[S1]。"
+        plain = parse_answer(json.dumps({"kind": "answer", "body": body, "completeness": "answered"}, ensure_ascii=False),
+                             self.SOURCES, transport_complete=True)
+        self.assertEqual(self.parse(body), plain)

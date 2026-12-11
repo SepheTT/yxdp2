@@ -238,8 +238,9 @@ def _model_part_citations(part, sources, delivered):
     if not part.get("selection_only") or not binding:
         return list(eligible)
     row_paths = {_section_path(unit) for unit in eligible.values() if unit.get("source_type") == "table_row"}
+    # Same-table notes/captions are already bound by eligible; other tables' are excluded there.
     return [ref for ref, unit in eligible.items() if unit.get("source_type") == "table_row"
-            or _table_prose_context(binding, unit, row_paths)]
+            or table_context_label(unit) or _table_prose_context(binding, unit, row_paths)]
 
 
 def visible_ids(messages):

@@ -1302,3 +1302,20 @@ class PartialPartSecondRoundTests(unittest.TestCase):
         self.assertIn("推荐首选甲方案。[S1]", body)
         plain = partitions.parse(output({"id": "D1", "citations": ["S1"]}), frozen, sources, {"S1"}, lenient=True)
         self.assertEqual(publish_fixture(frozen, sources, {"S1"}, plain)[1], "answered")
+
+
+class BoundTableNoteVisibilityTests(unittest.TestCase):
+    def test_bound_table_selection_lists_and_backfills_its_own_note(self):
+        frozen, part = PartialPartPublicationTests.single(
+            self, "示例检验规程.pdf", selection_only=True, complete_context=True,
+            table_binding={"table_ids": ["t1"], "actual_title": "表1"})
+        own = {**part, "source_type": "unknown", "paragraph_id": "table:t1:footnote:1:window:1", "text": "表注：仅限乙类。"}
+        other = {**part, "source_type": "unknown", "paragraph_id": "table:t2:footnote:1:window:1", "text": "表注：另一表。"}
+        sources = {"S1": own, "S2": other}
+        listed = partitions.model_parts(frozen["source_partitions"], sources, set(sources))[0]["citations"]
+        self.assertEqual(listed, ["S1"])
+        answer = partitions.parse(output({"id": "D1", "citations": listed}), frozen, sources, set(sources))
+        body, _ = publish_fixture(frozen, sources, set(sources), answer)
+        self.assertIn("表注：仅限乙类。[S1]〔原文位于表格注释〕", body)
+        self.assertNotIn("未找到可引用的相关原文", body)
+        self.assertNotIn("另一表", body)

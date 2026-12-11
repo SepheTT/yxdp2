@@ -241,31 +241,25 @@ def record_lookup_ids(query, displayed_entry_ids):
 VERIFIED_CITATION_VIOLATIONS = {"source_qa_unknown_citation", "source_qa_citation_page_mismatch"}
 UNVERIFIED_UNIT_NOTICE = "〔此处一项的出处编号无法核对，已删去〕"
 _LIST_PREFIX = re.compile(r"^(\s*)((?:[-*+•]|[0-9]{1,3}[.、)）]|[（(][0-9一二三四五六七八九十]{1,3}[)）])\s*)?")
-# A line holding only citations (optionally closed by punctuation, e.g. "[S9]。")
-# governs the content block above it.
-_CITATION_ONLY_LINE = re.compile(r"^\s*(?:[\[【(（]\s*S[^\[\]【】()（）\n]*[\]】)）]\s*)+[。．.，,；;：:！!？?]?\s*$")
-_SOURCE_LABEL_ONLY = re.compile(r"(?:来源|出处|依据|参考|引用|参见|见)(?:资料|文献|原文)?")
+_HEADING_LINE = re.compile(r"^\s{0,3}#{1,6}\s")
+_TABLE_SEPARATOR = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$")
+# A pure source line ("资料来源：[S1]") is made of these label words. It may stay
+# in the answer but cannot by itself make the answer publishable. This is the
+# only word list in the fallback; every other decision is citation-based.
+_SOURCE_LABEL_WORDS = re.compile("来源|出处|依据|资料|参考|见")
 NO_VERIFIABLE_EVIDENCE_ANSWER = "本次没有可核验依据，无法回答这个问题。"
 # A model sometimes leaves the closing fields inside the body string.
 _TRAILING_ANSWER_FIELDS = re.compile(r'"\s*,\s*"completeness"\s*:\s*"(?:answered|partial|insufficient)"\s*\}\s*$')
 
 
-def _governed_blocks(body: str) -> list[list[str]]:
-    """Split Markdown into the units a trailing citation governs.
-
-    A line is one unit; a list item keeps its indented continuation lines; a
-    line holding only citations belongs to the preceding unit; a table row is
-    its own unit. Blank lines stay separate so layout is preserved.
-    """
+def _blocks(body: str) -> list[list[str]]:
+    """Lines as units; a list item keeps its indented continuation lines."""
     blocks: list[list[str]] = []
     for line in body.split("\n"):
         previous = blocks[-1] if blocks else None
-        if not line.strip():
-            blocks.append([line])
-        elif previous and previous[0].strip() and _CITATION_ONLY_LINE.match(line):
-            previous.append(line)
-        elif (previous and previous[0].strip() and line[:1].isspace() and not line.lstrip().startswith("|")
-              and not _LIST_PREFIX.match(line).group(2) and _LIST_PREFIX.match(previous[0]).group(2)):
+        if (previous and previous[0].strip() and line.strip() and line[:1].isspace()
+                and not line.lstrip().startswith("|") and not _LIST_PREFIX.match(line).group(2)
+                and _LIST_PREFIX.match(previous[0]).group(2)):
             previous.append(line)
         else:
             blocks.append([line])
@@ -281,31 +275,73 @@ def _removed_block(block: list[str]) -> str:
     return match.group(1) + (match.group(2) or "") + UNVERIFIED_UNIT_NOTICE
 
 
-def drop_unverified_units(body: str, check) -> tuple[str, int]:
-    """Remove each governed unit whose own citations fail ``check``.
+def _states_something(text: str) -> bool:
+    rest = _LIST_PREFIX.sub("", re.sub(r"\[S[^\[\]\n]*\]", "", text), count=1)
+    return bool(re.sub(r"[\W_]+", "", _SOURCE_LABEL_WORDS.sub("", rest)))
 
-    ``check(text)`` runs the ordinary parser on that unit alone, so ranges,
-    lists, page and note citations keep their existing verification. Only a
-    checked citation violation removes a unit; any other error is left for the
-    whole-answer parse to report.
+
+def drop_unverified_units(body: str, check) -> tuple[str, int, bool]:
+    """Last-attempt fallback: keep only units that carry their own valid citation.
+
+    ``check(text)`` parses one unit with the ordinary parser (ranges, lists,
+    pages and note citations keep their verification). A unit with a checked
+    citation violation becomes a placeholder; a unit without its own valid
+    citation is dropped; a heading stays only above a kept unit and a table
+    header/separator only above a kept data row. Returns the body, the number
+    of removed violating units and whether a kept unit states something.
     """
-    kept, removed = [], 0
-    for block in _governed_blocks(body):
+    blocks = _blocks(body)
+    states = []
+    for index, block in enumerate(blocks):
         text = "\n".join(block)
-        if "S" not in text or not text.strip():
-            kept.append(text)
+        first = block[0]
+        if not text.strip():
+            states.append("blank")
+            continue
+        if first.lstrip().startswith("|") and _TABLE_SEPARATOR.match(first):
+            states.append("table_frame")
             continue
         try:
             check(text)
+            state = "cited"
         except ValueError as exc:
-            if str(exc) not in VERIFIED_CITATION_VIOLATIONS:
-                kept.append(text)
-                continue
-            removed += 1
-            kept.append(_removed_block(block))
+            state = ("bad" if str(exc) in VERIFIED_CITATION_VIOLATIONS
+                     else "uncited" if str(exc) == "source_qa_answer_requires_source" else "kept")
+        if state == "uncited" and _HEADING_LINE.match(first):
+            state = "heading"
+        elif (state == "uncited" and first.lstrip().startswith("|") and index + 1 < len(blocks)
+              and _TABLE_SEPARATOR.match(blocks[index + 1][0])):
+            state = "table_frame"
+        states.append(state)
+    keep = [state in {"cited", "bad", "kept", "blank"} for state in states]
+    for index, state in enumerate(states):
+        if state == "heading":
+            later = next((j for j in range(index + 1, len(states)) if states[j] == "heading"), len(states))
+            keep[index] = any(states[j] in {"cited", "bad", "kept"} for j in range(index + 1, later))
+        elif state == "table_frame":
+            start = end = index
+            while start > 0 and blocks[start - 1][0].lstrip().startswith("|"):
+                start -= 1
+            while end + 1 < len(blocks) and blocks[end + 1][0].lstrip().startswith("|"):
+                end += 1
+            keep[index] = any(states[j] == "cited" for j in range(start, end + 1))
+    lines, removed, publishable = [], 0, False
+    for block, state, kept in zip(blocks, states, keep):
+        if not kept:
             continue
-        kept.append(text)
-    return "\n".join(kept), removed
+        if state == "bad":
+            removed += 1
+            lines.append(_removed_block(block))
+        elif state == "blank":
+            if lines and lines[-1].strip():
+                lines.append("")
+        else:
+            text = "\n".join(block)
+            publishable |= state == "cited" and _states_something(text)
+            lines.append(text)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return "\n".join(lines), removed, publishable
 
 
 _TABLE_CONTEXT_ID = re.compile(r"table:[^:]+:(footnote|caption):[0-9]+:window:[0-9]+")
@@ -340,24 +376,6 @@ def annotate_table_context_citations(body: str, sources: dict) -> str:
         tail = body[match.end():match.end() + 12]
         return match.group() + "".join(l for l in labels if not tail.startswith(l))
     return re.sub(r"(?:\[S[1-9][0-9]*\])+", label, body)
-
-
-def has_cited_substantive_unit(body: str) -> bool:
-    """True when a kept unit states something and carries its own citation.
-
-    A bare "来源：[S1]" line, a removal notice or a heading-only label is not
-    an answer unit and cannot vouch for anything else.
-    """
-    for block in _governed_blocks(body):
-        text = "\n".join(block)
-        if not re.search(r"\[S[1-9][0-9]*\]", text):
-            continue
-        rest = re.sub(r"\[S[1-9][0-9]*\]", "", text).replace(UNVERIFIED_UNIT_NOTICE, "")
-        rest = _LIST_PREFIX.sub("", rest, count=1)
-        rest = _SOURCE_LABEL_ONLY.sub("", rest)
-        if len(re.findall(r"[\w\u3400-\u9fff]", rest)) >= 2:
-            return True
-    return False
 
 
 def is_removal_placeholder(line: str) -> bool:
@@ -407,19 +425,20 @@ def parse_answer(raw: str, sources: dict, *, transport_complete: bool,
                 or value.get("completeness") not in {"answered", "partial", "insufficient"}):
             raise
         unit_options = {**options, "record_lookup_entry_ids": None}
-        body, removed = drop_unverified_units(value["body"], lambda text: _parse_answer_strict(json.dumps(
-            {"kind": "answer", "body": text, "completeness": "partial"}, ensure_ascii=False), sources, **unit_options))
+        body, removed, publishable = drop_unverified_units(value["body"], lambda text: _parse_answer_strict(json.dumps(
+            {"kind": "answer", "body": text, "completeness": "answered"}, ensure_ascii=False), sources, **unit_options))
         if not removed:
             raise
-        completeness = "partial" if value["completeness"] == "answered" else value["completeness"]
-        result = _parse_answer_strict(json.dumps({**value, "body": body, "completeness": completeness},
-                                                 ensure_ascii=False), sources, **options)
-        if not has_cited_substantive_unit(result["body"]):
-            if value["completeness"] != "insufficient":
-                raise exc
+        if publishable:
+            completeness = "partial" if value["completeness"] == "answered" else value["completeness"]
+            result = _parse_answer_strict(json.dumps({**value, "body": body, "completeness": completeness},
+                                                     ensure_ascii=False), sources, **options)
+        elif value["completeness"] == "insufficient":
             # Never keep the model's unsupported statements; say so plainly.
             result = {"kind": "answer", "body": NO_VERIFIABLE_EVIDENCE_ANSWER, "completeness": "insufficient",
                       "source_ids": []}
+        else:
+            raise exc
         result = {**result, "unverified_citation_removals": removed}
     if defaulted and result.get("kind") == "answer":
         result = {**result, "completeness_defaulted": True}
