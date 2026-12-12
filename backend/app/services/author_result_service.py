@@ -866,10 +866,11 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
     )
     from app.services.patient_record_sourceqa_enhanced import writing_table_row, writing_table_separator
     writing, refs, aliases = report['record_writing'], _Refs(), {}
-    from app.services.name_list import without_marks
+    from app.services.name_list import coverage_notes, item_mark, without_marks
     listed = writing.get('name_list') if isinstance(writing.get('name_list'), dict) else None
     # The [L] ids only let the host count evaluated hits; readers never see them.
     unmark = without_marks if listed else (lambda text: text)
+    covered_marks = set()
     source_audit = writing_checkpoint_present(writing) or writing_source_audit_present(writing)
     windowed = windowed_writing_present(writing)
     excerpts = {}
@@ -926,6 +927,9 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
                     fragments.append(_writing_hidden_line(text, _writing_block_words(claim)))
                     continue  # The original stays only in record_writing's audit, never Word/body.
                 body_length += _writing_body_length(text)
+                if listed and part['key'] == listed.get('section_key') and (list_mark := item_mark(text)):
+                    # Counted from the same shown, unhidden item the reader sees, opening with its id.
+                    covered_marks.add(list_mark)
                 sentence_aliases = []
 
                 def marker(match):
@@ -1009,7 +1013,7 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
         conclusion=PENDING if shape.conclusion else None, values={}, sections=sections, sources=sources,
         unverified=[], refs=refs.sources, organized=True, record_writing=projected_writing,
         result_completion=completion,
-        **({'supplementary_notes': [str(note) for note in listed.get('notes') or []]} if listed else {}))
+        **({'supplementary_notes': coverage_notes(listed, covered_marks)['notes']} if listed else {}))
 
 
 def saved_record_writing_presentation(view, *, run_id=None, version_id=None, read_writing_excerpt=None):

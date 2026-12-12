@@ -152,7 +152,14 @@ def split_inputs(version: dict, inputs: dict) -> tuple[dict, str, list[dict]]:
         return inputs, '', []
     keys = {field['key'] for field in fields}
     items = answers(fields, inputs)
-    return {key: value for key, value in inputs.items() if key not in keys}, block_text(items), items
+    shown = items
+    if any(field.get('name_list') for field in fields):
+        from app.services.material_blocks.record_writing import enabled as writing_enabled
+        if writing_enabled(version):
+            # Record writing looks the list up itself and sends only the hits.
+            lists = {field['key'] for field in fields if field.get('name_list')}
+            shown = [item for item in items if item['key'] not in lists]
+    return {key: value for key, value in inputs.items() if key not in keys}, block_text(shown), items
 
 
 def with_block(text: str, block: str) -> str:

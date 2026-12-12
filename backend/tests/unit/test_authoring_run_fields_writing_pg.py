@@ -122,10 +122,11 @@ class RunFieldsWritingPG(AuthoringPathPG, unittest.TestCase):
         self.assertGreater(len(pasted), 200)
         path.update(run_values={field['key']: pasted})
         self.assertEqual(path.workspace['run_values'], {field['key']: pasted})
-        lists = []
+        lists, sent = [], []
 
         def recorder(messages, tools, **kwargs):
             body = _body(messages) or {}
+            sent.append(json.dumps(messages, ensure_ascii=False))
             if 'name_list' in body:
                 lists.append((body['sections'][0]['title'], body['name_list']))
             return write(messages, tools, **kwargs)
@@ -136,6 +137,9 @@ class RunFieldsWritingPG(AuthoringPathPG, unittest.TestCase):
         for _, listed in lists:
             self.assertEqual([(h['id'], h['name']) for h in listed['hits']], [('L1', '合成品种')])
             self.assertTrue(all(ref.startswith('S') for ref in listed['hits'][0]['refs']))
+        # The pasted list is neither a citable answer nor repeated in user_request: only hits are sent.
+        self.assertTrue(sent)
+        self.assertFalse([request for request in sent if '未用品种' in request])
         version = path.workspace['current']['version_id']
         [compiled] = [f for f in self.version_fields(version) if f.get('asked_at_run')]
         self.assertEqual(compiled, dict(key=field['key'], label=label, required=True, asked_at_run=True,
@@ -143,13 +147,15 @@ class RunFieldsWritingPG(AuthoringPathPG, unittest.TestCase):
         with self.connection() as conn:
             row = conn.execute('SELECT output_object_json FROM general_runs WHERE run_id=%s', (trial['run_id'],)).fetchone()
         report = row['output_object_json']
-        report = (json.loads(report) if isinstance(report, str) else report)['record_writing']['name_list']
+        writing_report = json.loads(report) if isinstance(report, str) else report
+        report = writing_report['record_writing']['name_list']
+        self.assertNotIn('run_input:answers', json.dumps(writing_report['record_writing'].get('source_claims') or {}))
         # The offline writer never writes 【L1】, so the host lists the hit as not evaluated.
-        self.assertEqual((report['covered'], report['uncovered']), ([], ['L1']))
+        self.assertEqual(report['delivered'], ['L1'])
         self.assertEqual(len(report['not_found']), 20)
-        self.assertIn('未逐项写出评价，需人工核对：合成品种', '\n'.join(report['notes']))
-        # Readback, result page and Word export read the same host notes.
-        self.assertEqual(trial['result_view']['supplementary_notes'], report['notes'])
+        notes = trial['result_view']['supplementary_notes']
+        self.assertIn('已逐项评价 0 项', notes[0])
+        self.assertIn('未逐项写出评价，需人工核对：合成品种', '\n'.join(notes))
 
         path.hand_to_admin(trial)
         path.admin_publish_record_trial()
@@ -157,6 +163,13 @@ class RunFieldsWritingPG(AuthoringPathPG, unittest.TestCase):
             runtime_options={'stream': True}, general_input={'encounter': formal, field['key']: 'x' * 5001}))
         self.assertEqual(too_long.status_code, 422, too_long.text[:500])
         self.assertIn('超过 5000 字', too_long.text)
+        # The stream entry checks the answer as typed, before stringify and strip.
+        for value, words in ((123, '只能填文字'), ('x' * 5000 + '  ', '超过 5000 字')):
+            refused = path.member.post('/api/v1/skill-runs', json=dict(skill_id=path.skill_id,
+                skill_version_id=path.version_id, runtime_options={'stream': True},
+                general_input={'encounter': formal, field['key']: value}))
+            self.assertEqual(refused.status_code, 422, refused.text[:500])
+            self.assertIn(words, refused.text)
         run = path.formal_run(Responder(budgeted(write)), general_input={'encounter': formal, field['key']: pasted})
         self.assertEqual(run['status'], 'success', run.get('error_text'))
         self.assertEqual(run['run_answers'], [dict(label=label, value=pasted)])

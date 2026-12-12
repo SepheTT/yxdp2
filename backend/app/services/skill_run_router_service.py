@@ -510,6 +510,12 @@ async def create_skill_run_stream(
         _raise_public_run_block(target)
 
     version = target.get("version") or {}
+    from app.services.run_fields import RunFieldTooLong, require_fitting
+    try:
+        # Declared answers are checked as typed, before any stringify or strip.
+        require_fitting(version, payload.general_input or {})
+    except RunFieldTooLong as exc:
+        raise SkillRunRouteError(422, exc.detail) from exc
     inputs = _build_general_stream_inputs(payload, version=version)
     material_policy = target.get('material_policy')
     if not inputs and material_policy is not None and not material_policy['required']:
@@ -520,9 +526,8 @@ async def create_skill_run_stream(
             _error_detail("missing_general_input", "general scope 的 /skill-runs 请求需要 input_text 或 general_input"),
         )
 
-    from app.services.run_fields import RunFieldTooLong, require_fitting
     try:
-        require_fitting(version, inputs)
+        require_fitting(version, inputs)  # an input_text mapped onto a declared field
     except RunFieldTooLong as exc:
         raise SkillRunRouteError(422, exc.detail) from exc
     missing = validate_inputs(version, inputs)

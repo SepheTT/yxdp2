@@ -16,8 +16,11 @@ from app.services.text_variant_fold import fold_variants
 
 SEPARATORS = frozenset('\n\r；;、，,')
 OPENING, CLOSING = '([【[', ')]】]'
-# One display marker per evaluated hit, e.g. 【L1】; read back only from the declared section.
-MARK = re.compile(r'[【\[（(]\s*L([1-9][0-9]*)\s*[】\]）)]')
+# The one display marker of an evaluated hit, exactly 【L1】; other bracket forms are ordinary text.
+MARK = re.compile(r'【L([1-9][0-9]*)】')
+# An evaluation item opens with its marker, after optional table pipes, list bullets,
+# ordinal numbers or bold markers; a marker anywhere else (a recap line) is not an item.
+ITEM_START = re.compile(r'^(?:\s|\||\*\*|[-*+•·](?=\s)|[0-9]{1,3}[.、)）]|[（(][0-9]{1,3}[)）])*【L([1-9][0-9]*)】')
 REFS_PER_HIT = 5
 
 
@@ -112,9 +115,40 @@ def find(entries: list[dict], originals: list[tuple[str, str]]) -> tuple[list[di
     return hits, missing
 
 
-def marks(text: str) -> list[str]:
-    return ['L' + number for number in MARK.findall(text or '')]
+def item_mark(text: str) -> str | None:
+    """The L id an evaluation item opens with, or None (mechanical format only, no wording check)."""
+    match = ITEM_START.match(text or '')
+    return 'L' + match[1] if match else None
 
 
 def without_marks(text: str) -> str:
     return MARK.sub('', text or '')
+
+
+def coverage_notes(listed: dict, covered) -> dict:
+    """Readers' notes for one run's list from the ids its shown evaluation items open with.
+
+    ``listed`` is the frozen host lookup (hits, not_found, delivered, reading gap);
+    ``covered`` comes from the same items the reader sees, so counts and body agree.
+    """
+    hits = {hit['id']: hit for hit in listed.get('hits') or []}
+    key, title, label = listed.get('section_key'), listed.get('section_title') or '', listed.get('label') or ''
+    covered = sorted({i for i in covered if i in hits}, key=lambda i: int(i[1:]))
+    delivered = set(listed.get('delivered') or ())
+    undelivered = [i for i in hits if i not in covered and i not in delivered]
+    uncovered = [i for i in hits if i not in covered and i in delivered]
+    names = lambda ids: '、'.join(hits[i]['name'] for i in ids)
+    notes = [f"名单「{label}」共 {listed.get('entries', 0)} 项：病历原文中检索到 {len(hits)} 项"
+             + (f"，「{title}」已逐项评价 {len(covered)} 项。" if key is not None else '。')]
+    if key is None:
+        notes.append(f"作者指定的评价章节「{title}」不在本报告中，未核对逐项评价，需人工核对。")
+    elif uncovered:
+        notes.append(f"以下名单项在病历原文中检索到，但「{title}」未逐项写出评价，需人工核对：{names(uncovered)}。")
+    if key is not None and undelivered:
+        notes.append(f"以下名单项在病历原文中检索到，但本次未送入「{title}」的写作材料，需人工核对：{names(undelivered)}。")
+    if listed.get('not_found'):
+        notes.append('名单中以下项本次病历原文未检索到（只按名称原样查找，同义名、商品名、其他写法不算；'
+                     '未检索到不等于未使用）：' + '、'.join(listed['not_found']) + '。')
+    if listed.get('reading_gap'):
+        notes.append('病历有部分页面本次无法读取，名单项也可能出现在这些页面中。')
+    return dict(covered=covered, uncovered=uncovered, undelivered=undelivered, notes=notes)
