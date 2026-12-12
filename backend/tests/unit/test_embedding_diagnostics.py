@@ -202,3 +202,22 @@ class EmbeddingRejectedTextFallbackTests(TestCase):
                 patch("app.llm.embedding.httpx.post", side_effect=post):
             vectors = embed_texts(["正常", "x<>>y"])
         self.assertEqual(vectors, [[2.0, 0.0, 1.0], [3.0, 0.0, 1.0]])
+
+    def test_slow_batch_rejection_leaves_retry_budget(self) -> None:
+        clock = [100.0]
+        sent, post = self._gateway()
+
+        def timed_post(url, json, headers, timeout):
+            # a rejected 64-text batch takes most of the 30 s budget; each single send 0.5 s
+            clock[0] += 29.0 if len(json["input"]) > 1 else 0.5
+            return post(url, json, headers, timeout)
+
+        texts = [f"正常段落{i}" for i in range(63)] + ["x<>>y"]
+        settings = SimpleNamespace(**{**vars(_settings()), "embedding_timeout_seconds": 30.0})
+        with patch("app.llm.embedding.get_settings", side_effect=lambda: settings), \
+                patch("app.llm.embedding.time.monotonic", side_effect=lambda: clock[0]), \
+                patch("app.llm.embedding.httpx.post", side_effect=timed_post):
+            vectors, status, diagnostic = embed_texts_with_diagnostics(texts)
+        self.assertEqual((status, diagnostic), ("remote_ok", {"failure_kind": None, "stripped_texts": 1}))
+        self.assertEqual(len(vectors), 64)
+        self.assertEqual(len(sent), 1 + 64 + 1)

@@ -57,6 +57,7 @@ def _embedding_url(base: str) -> str:
 # If every text fails alone the provider itself is down and the call fails.
 _CONTENT_REJECTION_EXCLUDED = {401, 403, 404, 429}
 EMPTY_TEXT_PLACEHOLDER = "（无可读文字）"
+RETRY_SECONDS_PER_TEXT = 2.0
 
 
 def strip_to_words(text: str) -> str:
@@ -126,13 +127,15 @@ def _is_content_rejection(diagnostic: dict[str, Any]) -> bool:
     return isinstance(status, int) and status >= 400 and status not in _CONTENT_REJECTION_EXCLUDED
 
 
-def _retry_rejected_batch(texts: list[str], send, deadline: float) -> tuple[list[list[float]] | None, int]:
+def _retry_rejected_batch(
+    texts: list[str], send, deadline: float, per_text_timeout: float
+) -> tuple[list[list[float]] | None, int]:
     """Return (vectors, number of texts sent with symbols removed) or (None, 0)."""
     def one(text: str):
         remaining = deadline - time.monotonic()
         if remaining <= 0.05:
             return None
-        result, _status, _diag = send([text], remaining)
+        result, _status, _diag = send([text], min(per_text_timeout, remaining))
         return result[0] if result else None
 
     vectors: list[list[float] | None] = [None] * len(texts)
@@ -208,7 +211,7 @@ def embed_texts_with_diagnostics(
 
     url = _embedding_url(settings.embedding_api_base or settings.llm_api_base)
     effective_timeout = timeout if timeout is not None else settings.embedding_timeout_seconds
-    deadline = time.monotonic() + effective_timeout
+    started = time.monotonic()
 
     def send(batch: list[str], seconds: float):
         return _request(url, batch, model_name, settings.embedding_dim, api_key, seconds)
@@ -217,7 +220,15 @@ def embed_texts_with_diagnostics(
     if result is not None:
         return result, status, diagnostic
     if _is_content_rejection(diagnostic):
-        retried, stripped = _retry_rejected_batch(texts, send, deadline)
+        # The gateway is slow to reject a large batch (12-12: 64 texts, 10 s
+        # of a 30 s budget), so the per-text retries get their own budget;
+        # a single rejected query keeps the caller's budget.
+        if len(texts) == 1:
+            deadline = started + effective_timeout
+        else:
+            deadline = time.monotonic() + max(
+                effective_timeout, RETRY_SECONDS_PER_TEXT * len(texts))
+        retried, stripped = _retry_rejected_batch(texts, send, deadline, effective_timeout)
         if retried is not None:
             return retried, "remote_ok", {"failure_kind": None, "stripped_texts": stripped}
     return fallback(), status, diagnostic
