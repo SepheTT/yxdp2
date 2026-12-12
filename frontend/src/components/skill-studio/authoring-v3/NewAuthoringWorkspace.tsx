@@ -25,7 +25,8 @@ import { needsInputSampleConfirmation, workspaceUi } from "./workspace-ui-regist
 import { HistoricalBatchReport, ReportBlueprintEditor, TrialReport, type ReportEditorOptions } from "./report-blueprint-ui";
 import type { MaterialChoice } from "./workspace-ui";
 import { WRITING_WORKSPACE_KEY } from "./writing-workspace-ui";
-import { RunFieldAnswers, RunFieldsEditor, missingRunFields, namedRows, runFieldPayload, runFieldRows, sameRunFields } from "./RunFieldsPanel";
+import { RunFieldAnswers, RunFieldsEditor, missingRunFields, namedRows, runFieldPayload, runFieldRows, sameRunFields,
+  oversizedRunFields, unfinishedNameLists } from "./RunFieldsPanel";
 
 const RUNNING = new Set(["running", "pending", "queued"]);
 const MATERIAL_UNCHANGED = "试用资料没有变化。请选择另一批，或用同一批再跑一次。";
@@ -138,6 +139,9 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
     attempt => attempt.run_id === materialBaseRun && attempt.can_revise);
   const materialVersion = materialBaseRun === currentRun ? currentVersion : materialBase ? materialBase.version_id : undefined;
   const configurationShape = materialBase?.shape || shape;
+  // A name list is evaluated in one of the report's own parts.
+  const sectionTitles = ((configurationShape as { sections?: { title?: string }[] } | undefined)?.sections || [])
+    .map(section => (section.title || "").trim()).filter(Boolean);
   const namingOpen = !workspace?.attempts.length;
   const readyToTrial = Boolean(workspace && ui?.ready(workspace, shape));
   const reviewNeedsUpdate = workspace?.review_target?.status === "needs_update";
@@ -316,6 +320,8 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
     if (!ws || ws.run_fields === undefined) return saved;
     let next = saved;
     let values = runValues;
+    const unfinished = unfinishedNameLists(runRows, sectionTitles);
+    if (unfinished.length) throw new Error(`请为名单选一个逐项评价的报告部分：${unfinished.join("、")}`);
     if (!sameRunFields(runRows, ws.run_fields)) {
       const named = namedRows(runRows);
       next = await updateAuthoringWorkspace(saved.form_draft_id, {
@@ -343,6 +349,16 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
   }
 
   function runFieldsMissing() {
+    const unfinished = asksAtRun ? unfinishedNameLists(runRows, sectionTitles) : [];
+    if (unfinished.length) {
+      setError(`请为名单选一个逐项评价的报告部分：${unfinished.join("、")}`);
+      return true;
+    }
+    const oversized = asksAtRun ? oversizedRunFields(runRows, runValues) : [];
+    if (oversized.length) {
+      setError(`填写内容太长，请删减：${oversized.join("、")}`);
+      return true;
+    }
     const missing = asksAtRun ? missingRunFields(runRows, runValues) : [];
     if (missing.length) setError(`还没填：${missing.join("、")}`);
     return missing.length > 0;
@@ -799,7 +815,7 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
           disabled={busy || !canWrite} locked={Boolean(materialVersion)} action={configurationAction} renderReport={reportEditor} />}
         {ui.configOwnsMaterial && materialVersion && !ui.configOwnsSwap && reportEditor()}
         {asksAtRun && !pendingRevision && <>
-          <RunFieldsEditor rows={runRows} onRows={setRunRows} disabled={busy || !canWrite} />
+          <RunFieldsEditor rows={runRows} onRows={setRunRows} disabled={busy || !canWrite} sections={sectionTitles} />
           {currentVersion && (runFieldsEdited || workspace.run_fields_changed) &&
             <p role="status" className="text-sm">使用时要问的内容改过了，开始试跑会按新内容重新试一次。</p>}
           <RunFieldAnswers rows={runRows} values={runValues} onValues={setRunValues} disabled={busy || !canWrite}

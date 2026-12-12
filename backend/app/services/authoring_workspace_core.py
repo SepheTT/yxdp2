@@ -435,6 +435,11 @@ def preview_call(*, skill_id, version_id, version, material, adapter, author_tex
     # The trial answers the version's own questions exactly as the run page would.
     asked = {field['key'] for field in asked_fields(version)}
     req.inputs.update({key: value for key, value in (run_values or {}).items() if key in asked})
+    from app.services.run_fields import RunFieldTooLong, require_fitting
+    try:
+        require_fitting(version, req.inputs)
+    except RunFieldTooLong as exc:
+        raise AuthoringFormError('workspace_run_fields_invalid', 422, detail=exc.detail) from exc
     if missing := validate_inputs(version, req.inputs):
         labels = missing_labels(version, [key for key in missing if key in asked])
         if labels:

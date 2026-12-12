@@ -257,6 +257,9 @@ def _validate_general_request(payload: SkillRunCreateRequest) -> None:
 def map_general_task_error(exc: ValueError) -> SkillRunRouteError:
     if isinstance(exc, LaunchInputValidationError):
         return SkillRunRouteError(exc.status_code, exc.detail)
+    from app.services.run_fields import RunFieldTooLong
+    if isinstance(exc, RunFieldTooLong):
+        return SkillRunRouteError(422, exc.detail)
     msg = str(exc)
     code = msg.upper()
     if code == "SERVICE_UNAVAILABLE":
@@ -517,6 +520,11 @@ async def create_skill_run_stream(
             _error_detail("missing_general_input", "general scope 的 /skill-runs 请求需要 input_text 或 general_input"),
         )
 
+    from app.services.run_fields import RunFieldTooLong, require_fitting
+    try:
+        require_fitting(version, inputs)
+    except RunFieldTooLong as exc:
+        raise SkillRunRouteError(422, exc.detail) from exc
     missing = validate_inputs(version, inputs)
     if missing:
         from app.services.run_fields import missing_labels

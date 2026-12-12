@@ -40,6 +40,7 @@ SOURCE_ALIAS = re.compile(r'S[1-9][0-9]*')
 RUN_INPUT_KIND = 'run_input'
 RUN_INPUT_LABELS = {'answers': '使用者填写', 'run_time': '运行时间'}
 COMPOSITION_RESERVE_MARGIN = 1.25
+NAME_LIST_SCHEMA = 'record-writing-name-list/v1'
 
 
 def citation_tokens(text, writing=None):
@@ -225,6 +226,20 @@ def run_input_texts(version, row):
     return texts + [('run_time', '本次运行时间：' + started.strftime('%Y-%m-%d %H:%M'))]
 
 
+def name_list_input(version, row):
+    """Parsed entries of the version's declared name list as answered in this run; [] when none."""
+    from app.core.database import loads_json
+    from app.services.name_list import parse
+    from app.services.run_fields import answer, name_list_field
+    field = name_list_field(version)
+    if field is None:
+        return []
+    inputs = loads_json((row or {}).get('inputs_json'), {}) or {}
+    general = inputs.get('general_input') if isinstance(inputs, dict) else None
+    value = answer((general or {}).get(field['key'])) if isinstance(general, dict) else None
+    return parse(value) if value else []
+
+
 def encoded(value):
     return json.dumps(value, ensure_ascii=False, separators=(',', ':'))
 
@@ -284,7 +299,8 @@ def render_author(author):
         if not notice or author['sections'].get(s['key'], '').strip()]
     if notice and not sections:
         return notice
-    return '\n\n'.join([*([notice] if notice else []), *sections, *author.get('notes', [])])
+    return '\n\n'.join([*([notice] if notice else []), *sections, *author.get('notes', []),
+        *author.get('supplementary_notes', [])])
 
 
 def unique_object(raw, *, audit=None):
@@ -1114,6 +1130,17 @@ SOURCE_TABLE_GAP_INSTRUCTION = (
     '有可靠章节归属时在对应项旁写“此项尚未核实”；归属未知时不猜测表格内容或所属章节。'
     '不能以缺口断言原文未记载；原文明示的否定可带出处照写。')
 
+NAME_LIST_INSTRUCTION = (
+    'name_list由宿主按使用者填写的名单在本次原文中逐项查找得出：hits是原文中检索到的名单项，'
+    'refs是其中部分命中原文的[S编号]，不是全部，也不是新出处。“{section}”一节对hits中的每一项逐一评价，'
+    '每项评价开头紧跟名称写其编号，格式如【L1】；名单外的项目不单独评价；hits为空表示名单项在本次原文中均未检索到。'
+    '未列入hits的名单项不写，不推断其未使用。')
+NAME_LIST_BACKGROUND = ('name_list是宿主查到的名单命中项，本节只作背景；逐项评价在“{section}”一节，本节不写【L编号】。')
+NAME_LIST_DRAFT = ('name_list是宿主查到的名单命中项及部分命中原文[S编号]；整理时保留与这些命中项相关的原文内容。')
+PRIOR_SECTIONS_INSTRUCTION = (
+    'prior_sections是本报告已写成的前面章节正文，本节涉及汇总、计数或结论时必须与之一致；'
+    'prior_sections不是出处，不能引用，事实仍按materials标[S编号]。')
+
 SECTION_SHAPE_ERROR = 'writing_section_prose_invalid'
 SECTION_SHAPE_MESSAGE = '这一节这次没写出来，请再试一次'
 SECTION_RESPONSE_CHARS = 8192
@@ -1171,6 +1198,9 @@ def writing_stop_code(exc):
 
 
 class RecordWriting:
+    # A run without a declared, answered name list keeps every earlier behaviour.
+    name_list_entries, name_list_field, name_list = (), None, None
+
     def __init__(self, *, conn, run_ctx, version, tool_set, registry, budget, prompt,
                  user_input, call_model, kwargs, cancelled, max_steps, progress=None):
         from app.services.tool_runtime.bound_record_reader import BoundRecordReader
@@ -1181,6 +1211,10 @@ class RecordWriting:
             (run_ctx.run_id,))
         options = _saved_run_options(conn, run_ctx.run_id, row=saved)
         self.run_input_items = run_input_texts(version, saved)
+        self.name_list_entries, self.name_list_field, self.name_list = name_list_input(version, saved), None, None
+        if self.name_list_entries:
+            from app.services.run_fields import name_list_field
+            self.name_list_field = name_list_field(version)
         self.generation_mode = _generation_mode(options)
         self.optional_missing_check = _optional_missing_check(options)
         self.semantic_review = _semantic_review(options)
@@ -1310,7 +1344,37 @@ class RecordWriting:
         batch = {**self.batches[0], 'body':deepcopy(self.batches[0]['body']), 'sent':False}
         batch['body']['sections'] = [dict(key=selected.key, title=selected.title,
             requirement=requirements[selected.key])]
+        if prior := self.prior_sections(selected.key):
+            batch['body']['prior_sections'] = prior
         return batch
+
+    def prior_sections(self, key):
+        """Sections already written in this run, as plain text for consistency only.
+
+        Citation markers, unrecognised markers and list ids are removed: the
+        text grants no source and was not yet audited.
+        """
+        from app.services.author_result_service import _writing_without_alias_series
+        from app.services.name_list import without_marks
+        from app.services.patient_record_sourceqa_enhanced import writing_without_citations
+        known = max([int(alias[1:]) for alias in self.source_claims if SOURCE_ALIAS.fullmatch(alias)] + [0])
+        order = [s.key for s in self.shape.sections]
+        titles = [s.title for s in self.shape.sections]
+        generated = {p['section_key'] for p in self.generation_parts if p['status'] == 'generated'}
+        result = []
+        for section in self.sections:
+            if (section['key'] not in generated or order.index(section['key']) >= order.index(key)
+                    or section['end'] <= section['start']):
+                continue
+            lines = self.prose[section['start']:section['end']].splitlines()
+            first = next((i for i, line in enumerate(lines) if line.strip()), None)
+            if first is not None and _section_title_line(lines[first], titles) == section['title']:
+                lines = lines[first+1:]
+            # The same alias-series removal readers get, so the summary sees the shown wording.
+            text = without_marks(_writing_without_alias_series(writing_without_citations('\n'.join(lines)), known)).strip()
+            if text:
+                result.append(dict(title=section['title'], text=text))
+        return result
 
     def generation_messages(self, section=None, *, batch=None):
         system = GENERATION
@@ -1330,6 +1394,13 @@ class RecordWriting:
             system += WINDOW_SECTION_INSTRUCTION
         if source_gaps:
             system += SOURCE_TABLE_GAP_INSTRUCTION
+        if 'name_list' in batch['body']:
+            listed = self.name_list or {}
+            evaluated = section is None or section == listed.get('section_key')
+            system += (NAME_LIST_INSTRUCTION if evaluated else NAME_LIST_BACKGROUND).format(
+                section=listed.get('section_title') or '')
+        if 'prior_sections' in batch['body']:
+            system += PRIOR_SECTIONS_INSTRUCTION
         return [dict(role='system', content=system), dict(role='user', content=encoded(batch['body']))]
 
     def generation_tools(self):
@@ -1417,6 +1488,8 @@ class RecordWriting:
         navigation = {u['unit_id'] for u in units if u.get('navigation_only')}
         full = self.batch(self.originals, navigation)
         self.add_run_inputs(full)
+        if self.name_list_entries:
+            self.find_name_list(full)
         if self.navigation_originals:
             # A host summary repeats the record; it is not sent, and its range
             # is accounted as navigation so the full-read proof stays complete.
@@ -1534,15 +1607,24 @@ class RecordWriting:
         prepared = [self.prepared_keys[key] for key in map(self.original_key, originals)
             if key in self.prepared_keys]
         run_rows = [self.run_input_rows[ref] for ref in full.get('run_inputs') or ()]
+        body = dict(full['body'], materials=run_rows + [full['rows'][ref] for ref in refs])
+        if 'name_list' in body:
+            # A window names only the hits whose originals it actually carries.
+            listed = self.name_list_body(mapping)
+            if listed['hits'] or not self.name_list['hits']:
+                body['name_list'] = listed
+            else:
+                del body['name_list']
         return dict(originals=originals, mapping=mapping, prepared_rows=prepared, sent=False,
-            run_inputs=list(full.get('run_inputs') or ()),
-            body=dict(full['body'], materials=run_rows + [full['rows'][ref] for ref in refs]))
+            run_inputs=list(full.get('run_inputs') or ()), body=body)
 
     @staticmethod
     def draft_messages(batch, *, correction=False):
         system = DRAFT_GENERATION + ('\n' + DRAFT_FORMAT_CORRECTION if correction else '')
         if batch['body'].get('source_table_gaps'):
             system += SOURCE_TABLE_GAP_INSTRUCTION
+        if 'name_list' in batch['body']:
+            system += NAME_LIST_DRAFT
         return [dict(role='system', content=system), dict(role='user', content=encoded(batch['body']))]
 
     def prepare_rows(self):
@@ -1640,6 +1722,75 @@ class RecordWriting:
         full['run_inputs'] = list(self.run_input_rows)
         full['body']['materials'] = rows + full['body']['materials']
 
+    def find_name_list(self, full):
+        """Look the pasted list up in the citable originals; hits keep their original [S] aliases."""
+        from app.services.name_list import find
+        field = self.name_list_field or {}
+        title = field.get('list_section')
+        key = next((s.key for s in self.shape.sections if s.title == title), None)
+        originals = [(ref, original['text']) for ref, original in full['mapping'].items()
+            if original['source'].get('citation_eligible')]
+        hits, missing = find(self.name_list_entries, originals)
+        self.name_list = dict(label=field.get('label') or '', section_key=key, section_title=title or '',
+            entries=len(self.name_list_entries), hits=hits, not_found=missing)
+        full['body']['name_list'] = self.name_list_body(full['mapping'])
+        self.steps.append(dict(step='record_writing_name_list', entries=len(self.name_list_entries),
+            hits=len(hits), not_found=len(missing), section_found=key is not None))
+
+    def name_list_body(self, mapping):
+        from app.services.name_list import REFS_PER_HIT
+        hits = []
+        for hit in self.name_list['hits']:
+            refs = [ref for ref in hit['refs'] if ref in mapping]
+            if refs:
+                hits.append(dict(id=hit['id'], name=hit['name'], refs=refs[:REFS_PER_HIT],
+                    **({'more_refs': len(refs) - REFS_PER_HIT} if len(refs) > REFS_PER_HIT else {})))
+        return dict(label=self.name_list['label'], section=self.name_list['section_title'], hits=hits)
+
+    def name_list_refs(self, section_key):
+        """Originals the evaluated section must carry in every one of its requests."""
+        from app.services.name_list import REFS_PER_HIT
+        if not self.name_list or self.name_list['section_key'] != section_key:
+            return set()
+        return {ref for hit in self.name_list['hits'] for ref in hit['refs'][:REFS_PER_HIT]}
+
+    def name_list_report(self):
+        """Host coverage of the evaluated section: mechanical [L] ids only, never prose words."""
+        from app.services.name_list import marks
+        listed = self.name_list
+        key, title = listed['section_key'], listed['section_title']
+        hits = {hit['id']: hit for hit in listed['hits']}
+        covered = set()
+        if key is not None:
+            for segment in self.segments:
+                if segment.get('section_key') == key and segment.get('status') != 'blocked':
+                    covered.update(mark for mark in marks(segment['text']) if mark in hits)
+        parts = [p for p in self.generation_parts if p['section_key'] in (key, None) and p.get('sent')]
+        if self.draft_batches:
+            delivered = {ref for p in parts for ref in p.get('input_refs') or ()}
+        else:
+            delivered = set(self.batches[0]['mapping']) if parts else set()
+        undelivered = [i for i, hit in hits.items() if parts and i not in covered and not set(hit['refs']) & delivered]
+        uncovered = [i for i in hits if i not in covered and i not in undelivered]
+        names = lambda ids: '、'.join(hits[i]['name'] for i in ids)
+        notes = [f"名单「{listed['label']}」共 {listed['entries']} 项：病历原文中检索到 {len(hits)} 项"
+                 + (f"，「{title}」已逐项评价 {len(covered)} 项。" if key is not None else '。')]
+        if key is None:
+            notes.append(f"作者指定的评价章节「{title}」不在本报告中，未核对逐项评价，需人工核对。")
+        elif uncovered:
+            notes.append(f"以下名单项在病历原文中检索到，但「{title}」未逐项写出评价，需人工核对：{names(uncovered)}。")
+        if undelivered:
+            notes.append(f"以下名单项在病历原文中检索到，但本次未送入「{title}」的写作材料，需人工核对：{names(undelivered)}。")
+        if listed['not_found']:
+            notes.append('名单中以下项本次病历原文未检索到（只按名称原样查找，同义名、商品名、其他写法不算；'
+                         '未检索到不等于未使用）：' + '、'.join(listed['not_found']) + '。')
+        if full_read.table_original_gaps(self.manifest):
+            notes.append('病历有部分页面本次无法读取，名单项也可能出现在这些页面中。')
+        return dict(schema_version=NAME_LIST_SCHEMA, label=listed['label'], section_key=key, section_title=title,
+            entries=listed['entries'], hits=deepcopy(listed['hits']), not_found=list(listed['not_found']),
+            covered=sorted(covered, key=lambda i: int(i[1:])), uncovered=uncovered, undelivered=undelivered,
+            notes=notes)
+
     def object(self, response, phase):
         audit = {}
         try:
@@ -1725,7 +1876,8 @@ class RecordWriting:
                 if window['status'] == 'processed' for row in window['drafts'].get(section.key, [])}.values())
 
             def size(selected):
-                refs = sorted({ref for row in selected for ref in row['refs'] if ref in order}, key=order.__getitem__)
+                refs = sorted({ref for row in selected for ref in row['refs'] if ref in order}
+                    | self.name_list_refs(section.key), key=order.__getitem__)
                 batch = self.subset(full, refs)
                 batch['body'].update(sections=[row for row in full['body']['sections'] if row['key'] == section.key],
                     drafts=[row['text'] for row in selected])
@@ -1902,11 +2054,17 @@ class RecordWriting:
         candidates.sort(key=lambda row: min((order.get(ref, -1) for ref in row['refs']), default=len(order)))
         schemas = self.generation_tools()
 
+        required = self.name_list_refs(section.key)
+        prior = self.prior_sections(section.key)
+
         def make_batch(rows):
-            refs = sorted({ref for row in rows for ref in row['refs'] if ref in order}, key=order.__getitem__)
+            # The evaluated section carries its hits' originals in every request, so its last one has them.
+            refs = sorted({ref for row in rows for ref in row['refs'] if ref in order} | required, key=order.__getitem__)
             batch = self.subset(full, refs)
             batch['body'].update(sections=[row for row in full['body']['sections'] if row['key'] == section.key],
                 drafts=[row['text'] for row in rows])
+            if prior:
+                batch['body']['prior_sections'] = deepcopy(prior)
             return batch
 
         def size(batch):
@@ -2716,6 +2874,9 @@ class RecordWriting:
             citation_parse_version=self.citation_parse_version,
             manifest_id=self.manifest['manifest_id'], rejected_count=len(self.rejected),
             status='completed' if complete else 'partial', stop_reason=self.stop_reason)
+        if self.name_list is not None:
+            # Host notes only: no prose, section, segment, citation or completion credit.
+            report['record_writing']['name_list'] = self.name_list_report()
         report['record_writing'].update(deepcopy(self.windowed_state()))
         if compact:
             self.seal_checkpoint(report['record_writing'])

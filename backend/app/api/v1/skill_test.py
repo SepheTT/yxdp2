@@ -634,6 +634,11 @@ async def start_saved_version_preview(conn, skill_id, version_id, req, *, curren
             req.inputs = trial_inputs(dict(version), req.inputs, req.runtime_options['check_runner_trial'])
         except ValueError as exc:
             raise HTTPException(status_code=422, detail='check_runner_trial_options_invalid') from exc
+    from app.services.run_fields import RunFieldTooLong, require_fitting
+    try:
+        require_fitting(dict(version), req.inputs)
+    except RunFieldTooLong as exc:
+        raise HTTPException(status_code=422, detail=exc.detail) from exc
     missing = validate_inputs(dict(version), req.inputs)
     if missing:
         raise HTTPException(

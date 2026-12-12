@@ -866,6 +866,10 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
     )
     from app.services.patient_record_sourceqa_enhanced import writing_table_row, writing_table_separator
     writing, refs, aliases = report['record_writing'], _Refs(), {}
+    from app.services.name_list import without_marks
+    listed = writing.get('name_list') if isinstance(writing.get('name_list'), dict) else None
+    # The [L] ids only let the host count evaluated hits; readers never see them.
+    unmark = without_marks if listed else (lambda text: text)
     source_audit = writing_checkpoint_present(writing) or writing_source_audit_present(writing)
     windowed = windowed_writing_present(writing)
     excerpts = {}
@@ -913,7 +917,7 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
                         fragments.append(text)
                     continue
                 if segment['segment_id'] in part['heading_ids']:
-                    fragments.append(text)
+                    fragments.append(unmark(text))
                     continue  # Subheadings retain original text but are never factual claims.
                 claim = claims[segment['segment_id']]
                 status = claim['projection_status']
@@ -943,7 +947,7 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
                 rendered = _writing_without_alias_series(rendered, known_max)
                 # C-style citation ids are foreign to writing. Keep the
                 # diagnostic in prose and the raw id in the frozen audit.
-                rendered = re.sub(r'\[C[0-9]+\]', '', rendered)
+                rendered = unmark(re.sub(r'\[C[0-9]+\]', '', rendered))
                 sentence_aliases = list(dict.fromkeys(sentence_aliases))
                 if source_audit and claim.get('audit_completed'):
                     sentence_aliases = _writing_display_order(text, claim.get('literal_audit'),
@@ -1004,7 +1008,8 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
     return dict(_base(shape), state='not_checked' if incomplete else 'done', reasons=reasons, notes=notes,
         conclusion=PENDING if shape.conclusion else None, values={}, sections=sections, sources=sources,
         unverified=[], refs=refs.sources, organized=True, record_writing=projected_writing,
-        result_completion=completion)
+        result_completion=completion,
+        **({'supplementary_notes': [str(note) for note in listed.get('notes') or []]} if listed else {}))
 
 
 def saved_record_writing_presentation(view, *, run_id=None, version_id=None, read_writing_excerpt=None):
@@ -1067,7 +1072,8 @@ def saved_record_writing_presentation(view, *, run_id=None, version_id=None, rea
         character_count=sum(body_lengths.values()),
         source_count=len({ref for key in body_lengths for ref in sources.get(key, []) if ref in refs}),
         pending_sentence_count=sum(counts[key] for key in ('flagged', 'unreviewed', 'blocked')))
-    return {**view, **{key: projected[key] for key in ('state', 'reasons', 'result_completion')},
+    return {**view, **{key: projected[key] for key in ('state', 'reasons', 'result_completion', 'supplementary_notes')
+                        if key in projected},
         'sections': sections, 'sources': sources, 'refs': refs, 'notes': notes, 'writing_metrics': metrics,
         'reader_parts': reader_parts}
 

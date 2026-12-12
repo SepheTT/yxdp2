@@ -108,6 +108,59 @@ class RunFieldsWritingPG(AuthoringPathPG, unittest.TestCase):
         self.assertNotEqual(missing.status_code, 200)
         self.assertIn(WEIGHT, missing.text)
 
+    def test_name_list_is_pasted_whole_looked_up_and_reported(self):
+        sample, formal = self.mda_record(), self.mda_record()
+        path = self.path(TEXT, suggestion=SUGGESTION)
+        path.identify()
+        path.update(shape={'sections': SECTIONS}, materials={'primary': dict(
+            adapter_key=writing.KEY, material_id=sample['encounter_id'], material_revision=sample['version_id'])})
+        label = '本月重点药品名单'
+        path.update(run_fields=[dict(label=label, name_list=True, list_section='诊疗经过')])
+        [field] = path.workspace['run_fields']
+        self.assertEqual((field['name_list'], field['list_section']), (True, '诊疗经过'))
+        pasted = '(集采)合成品种(0.5mg/合成厂家)\n' + '\n'.join(f'未用品种{i}(10ml:1g/某厂)' for i in range(20))
+        self.assertGreater(len(pasted), 200)
+        path.update(run_values={field['key']: pasted})
+        self.assertEqual(path.workspace['run_values'], {field['key']: pasted})
+        lists = []
+
+        def recorder(messages, tools, **kwargs):
+            body = _body(messages) or {}
+            if 'name_list' in body:
+                lists.append((body['sections'][0]['title'], body['name_list']))
+            return write(messages, tools, **kwargs)
+        trial = path.trial(Responder(budgeted(recorder)))
+        self.assertEqual(trial['status'], 'success')
+        self.assertEqual(trial['run_answers'], [dict(label=label, value=pasted)])
+        self.assertTrue(lists)
+        for _, listed in lists:
+            self.assertEqual([(h['id'], h['name']) for h in listed['hits']], [('L1', '合成品种')])
+            self.assertTrue(all(ref.startswith('S') for ref in listed['hits'][0]['refs']))
+        version = path.workspace['current']['version_id']
+        [compiled] = [f for f in self.version_fields(version) if f.get('asked_at_run')]
+        self.assertEqual(compiled, dict(key=field['key'], label=label, required=True, asked_at_run=True,
+                                        type='textarea', maxLength=5000, name_list=True, list_section='诊疗经过'))
+        with self.connection() as conn:
+            row = conn.execute('SELECT output_object_json FROM general_runs WHERE run_id=%s', (trial['run_id'],)).fetchone()
+        report = row['output_object_json']
+        report = (json.loads(report) if isinstance(report, str) else report)['record_writing']['name_list']
+        # The offline writer never writes 【L1】, so the host lists the hit as not evaluated.
+        self.assertEqual((report['covered'], report['uncovered']), ([], ['L1']))
+        self.assertEqual(len(report['not_found']), 20)
+        self.assertIn('未逐项写出评价，需人工核对：合成品种', '\n'.join(report['notes']))
+        # Readback, result page and Word export read the same host notes.
+        self.assertEqual(trial['result_view']['supplementary_notes'], report['notes'])
+
+        path.hand_to_admin(trial)
+        path.admin_publish_record_trial()
+        too_long = path.member.post('/api/v1/skill-runs', json=dict(skill_id=path.skill_id, skill_version_id=path.version_id,
+            runtime_options={'stream': True}, general_input={'encounter': formal, field['key']: 'x' * 5001}))
+        self.assertEqual(too_long.status_code, 422, too_long.text[:500])
+        self.assertIn('超过 5000 字', too_long.text)
+        run = path.formal_run(Responder(budgeted(write)), general_input={'encounter': formal, field['key']: pasted})
+        self.assertEqual(run['status'], 'success', run.get('error_text'))
+        self.assertEqual(run['run_answers'], [dict(label=label, value=pasted)])
+
     def test_changing_the_questions_needs_a_new_trial_and_keeps_feedback(self):
         sample, second = self.mda_record(), self.mda_record()
         path = self.path(TEXT, suggestion=SUGGESTION)

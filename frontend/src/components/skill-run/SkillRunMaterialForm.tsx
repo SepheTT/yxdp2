@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { RecordRefreshNotice } from '@/components/patient-records/RecordRefreshNotice';
-import { RunInputSections, RunValueInput, decisionUserFields } from './GeneralInputFields';
+import { NameListInput, RunInputSections, RunValueInput, decisionUserFields } from './GeneralInputFields';
 import { RecordPicker, RecordSelectionSummary } from './RecordPicker';
 import SupplementaryFilesControl from './SupplementaryFilesControl';
 import { TableReviewPrepare } from './TableReviewPrepare';
@@ -120,6 +120,8 @@ export function SkillRunMaterialForm({ config, draft, onChange, disabled = false
               onClick={() => setLibraryPicker(true)}>{files.length ? '更换资料' : '选择或上传资料'}</Button>
           : type === 'file' || type === 'list<file>' ? <Input id={id} aria-label={label} type="file" multiple={type === 'list<file>'} disabled={disabled}
             onChange={e => { const added = Array.from(e.target.files || []).map(file => ({ ...localMaterialFile(file), slotKey: key })); onChange(d => ({ ...d, files: [...d.files, ...added] })); e.target.value = ''; }} />
+            : field.name_list === true && typeof field.maxLength === 'number' ? <NameListInput id={id} max={field.maxLength}
+                describedBy={optionalHintId} value={String(draft.values[key] ?? '')} disabled={disabled} onChange={onValue} />
             : textType === 'textarea' ? <Textarea id={id} rows={4} aria-describedby={optionalHintId} placeholder={placeholder} maxLength={typeof field.maxLength === "number" ? field.maxLength : undefined} value={String(draft.values[key] ?? '')}
                 disabled={disabled} onChange={event => onValue(event.target.value)} />
               : ['text', 'string'].includes(textType) ? <Input id={id} aria-describedby={optionalHintId} placeholder={placeholder} maxLength={typeof field.maxLength === "number" ? field.maxLength : undefined} value={String(draft.values[key] ?? '')}

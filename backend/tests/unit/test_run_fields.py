@@ -115,5 +115,74 @@ class RunFieldsTest(unittest.TestCase):
                          dict(key=None, label='体重', example='', required=True, yes_no=True))
 
 
+LIST = dict(key='ask_00aa11bb', label='本月重点药品名单', example='', required=True, yes_no=False,
+            name_list=True, list_section='重点药品评价')
+
+
+class NameListFieldTest(unittest.TestCase):
+    def test_schema_and_shape_of_a_name_list(self):
+        version = version_with([*DECLARED, LIST])
+        field = asked.asked_fields(version)[-1]
+        self.assertEqual(field, dict(key='ask_00aa11bb', label='本月重点药品名单', required=True, asked_at_run=True,
+                                     type='textarea', maxLength=asked.LIST_MAX, name_list=True, list_section='重点药品评价'))
+        self.assertEqual(asked.name_list_field(version), field)
+        self.assertIsNone(asked.name_list_field(version_with(DECLARED)))
+        for bad in (dict(field, list_section=''), dict(field, name_list=None), dict(field, type='text')):
+            self.assertFalse(asked.is_asked_field(bad))
+        from app.schemas.general_authoring import AuthoringField
+        AuthoringField.model_validate(field)
+        with self.assertRaises(ValueError):
+            AuthoringField.model_validate(dict(field, name_list=None, list_section=None))  # 5000 only for a list
+        with self.assertRaises(ValueError):
+            AuthoringField.model_validate(dict(key='note', label='备注', type='textarea', maxLength=501))
+
+    def test_old_questions_keep_their_saved_shape(self):
+        old = RunField(**DECLARED[0]).model_dump()
+        self.assertEqual(old, DECLARED[0])
+        self.assertEqual(RunField(**LIST).model_dump(), LIST)
+        for bad in (dict(LIST, yes_no=True), dict(LIST, list_section=''), dict(DECLARED[0], list_section='重点药品评价')):
+            with self.assertRaises(ValueError):
+                RunField(**bad)
+        with self.assertRaises(ValueError):
+            AuthoringFormInput(name='报告', run_fields=[RunField(**LIST), RunField(**dict(LIST, key='ask_11bb22cc', label='另一份'))])
+
+    def test_compile_requires_a_report_section(self):
+        from app.schemas.author_shape import AuthorShape
+        form = AuthoringFormInput(name='报告', run_fields=[RunField(**LIST)],
+                                  author_shape=AuthorShape(kind='sections', sections=[dict(key='a', title='重点药品评价', cited=True)]))
+        spec = dict(input_schema=RECORD_SCHEMA)
+        asked.compile_form(form, spec)
+        self.assertTrue(spec['input_schema']['fields'][-1]['name_list'])
+        other = form.model_copy(update=dict(author_shape=AuthorShape(kind='sections', sections=[
+            dict(key='a', title='结论', cited=True)])))
+        with self.assertRaisesRegex(ValueError, 'run_field_list_section_unknown'):
+            asked.compile_form(other, dict(input_schema=RECORD_SCHEMA))
+
+    def test_long_list_is_kept_whole_and_over_cap_refused_with_reason(self):
+        version = version_with([*DECLARED, LIST])
+        pasted = '\n'.join(['0.9%氯化钠注射液(100ml:0.9g/山东科伦)'] * 120)
+        self.assertGreater(len(pasted), asked.VALUE_MAX)
+        self.assertEqual(asked.clean_values([LIST], {LIST['key']: pasted}), {LIST['key']: pasted})
+        asked.require_fitting(version, {LIST['key']: pasted, 'ask_0a1b2c3d': '62'})
+        _, block, items = asked.split_inputs(version, {LIST['key']: pasted})
+        self.assertEqual(items[-1]['value'], pasted.strip())
+        self.assertIn(pasted.strip(), block)
+        for inputs, message in (({LIST['key']: 'x' * 5001}, '本月重点药品名单超过 5000 字（现在 5001 字）'),
+                                ({'ask_0a1b2c3d': 'x' * 201}, '患者体重（kg）超过 200 字'),
+                                ({LIST['key']: ['甲', '乙']}, '本月重点药品名单只能填文字')):
+            with self.subTest(message=message):
+                with self.assertRaises(asked.RunFieldTooLong) as caught:
+                    asked.require_fitting(version, inputs)
+                self.assertIn(message, caught.exception.detail['message'])
+        with self.assertRaises(ValueError):
+            asked.clean_values([LIST], {LIST['key']: 'x' * 5001})
+
+    def test_both_entries_refuse_an_over_long_answer(self):
+        from app.services.skill_run_router_service import map_general_task_error
+        error = asked.RunFieldTooLong(asked.oversized(version_with([LIST]), {LIST['key']: 'x' * 5001}))
+        mapped = map_general_task_error(error)
+        self.assertEqual((mapped.status_code, mapped.detail['code']), (422, 'run_field_too_long'))
+
+
 if __name__ == '__main__':
     unittest.main()

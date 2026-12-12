@@ -1240,6 +1240,9 @@ def _create_general_task_internal(
                 for k, v in text_inputs.items() if k not in resources}) or '执行固定流程。'
             payload = {**payload, 'options': {**(payload.get('options') or {}), '_workflow_inputs': workflow_inputs}}
         elif encounter_input:
+            from app.services.run_fields import require_fitting
+            # An answer is checked as typed: a list or an over-long text is refused, never stringified or cut.
+            require_fitting(version, text_inputs)
             normalized = {k: _stringify_general_value(v) for k, v in text_inputs.items()}
             missing = validate_inputs(version, normalized)
             if missing:
