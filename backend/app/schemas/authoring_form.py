@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Annotated, Literal, Union
 from uuid import UUID
 
-from pydantic import BaseModel, Field, TypeAdapter, model_serializer, model_validator
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError, field_validator, model_serializer, model_validator
 from pydantic_core import PydanticCustomError
 from app.schemas.workflow_cards import WorkflowCards, Key
 from app.schemas.decision import Decision
@@ -817,9 +817,30 @@ class WorkspaceStepChain(BaseModel):
     unassigned_quotes: list[Annotated[str, Field(min_length=1, max_length=4000)]] = Field(default_factory=list, max_length=8)
 
 
+class RunQuestionSuggestion(BaseModel):
+    """Something the author's text says the user supplies at each run; a suggestion until the author adopts it."""
+    label: str = Field(min_length=1, max_length=30, pattern=r'^[^\r\n\x00]*$')
+    source_quote: str = Field(min_length=1, max_length=4000)
+    name_list: bool = False
+    list_section: str = Field(default='', max_length=40, pattern=r'^[^\r\n\x00]*$')
+
+
 class WorkspaceDescribeOutput(FormDescribeOutput):
     """The same understanding call can also suggest source-bound rule fields."""
     check_suggestions: list[CoreSuggestion] = Field(default_factory=list, max_length=10)
     preparations: list[FormPreparationSuggestion] = Field(default_factory=list, max_length=10)
     material_organization: WorkspaceMaterialOrganization | None = None
     step_chain: WorkspaceStepChain | None = None
+    run_questions: list[RunQuestionSuggestion] = Field(default_factory=list, max_length=RUN_FIELD_LIMIT)
+
+    @field_validator('run_questions', mode='before')
+    @classmethod
+    def keep_valid_run_questions(cls, value):
+        # An optional suggestion must never fail (and retry) the whole understanding call.
+        kept = []
+        for item in value if isinstance(value, list) else []:
+            try:
+                kept.append(RunQuestionSuggestion.model_validate(item))
+            except ValidationError:
+                continue
+        return kept[:RUN_FIELD_LIMIT]

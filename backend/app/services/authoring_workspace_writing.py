@@ -1,4 +1,5 @@
 """Translate the short record-writing entry to the existing writing track."""
+import logging
 import re
 from difflib import SequenceMatcher
 
@@ -21,6 +22,8 @@ REIDENTIFY_AFTER_DESCRIPTION_EDIT = True
 LEGACY_FORM_ERROR = dict(code='legacy_writing_read_only', message='旧写作草稿可查看。请复制原话去新建报告。')
 PARAGRAPH_BREAK = re.compile(r'\n[ \t]*\n|\n(?=\s*(?:[-*+] |\d+[.)] ))')
 SOURCE_MARK = re.compile(r'【出处[：:][^】\n]*】')
+LABEL = re.compile(r'[^\r\n\x00]{1,30}')
+logger = logging.getLogger(__name__)
 
 
 def identify(form, suggestion):
@@ -34,7 +37,37 @@ def identify(form, suggestion):
     sections = [{key: value for key, value in section.items()
         if key in ('title', 'source_quotes', 'priority_sources') and value is not None}
         for section in suggestion['writing_sections']]
-    return editable_form(selected), dict(adapter_draft={'sections': sections})
+    questions = run_questions(form.authoring_entry.original_text if form.authoring_entry else '',
+                              suggestion.get('run_questions'), [section['title'] for section in sections])
+    return editable_form(selected), dict(adapter_draft={'sections': sections,
+                                                        **({'run_questions': questions} if questions else {})})
+
+
+def run_questions(text, raw, titles):
+    """Run-time questions the text itself asks for, each bound to one unique quote; never issued a key here.
+
+    The author adopts (and may edit) a suggestion, and only then it is saved as a run field.
+    """
+    from app.schemas.authoring_form import RUN_FIELD_LIMIT
+    result, dropped = [], 0
+    for item in raw if isinstance(raw, list) else []:
+        item = item if isinstance(item, dict) else {}
+        label, quote = str(item.get('label') or '').strip(), item.get('source_quote')
+        name_list = item.get('name_list') is True
+        if (not LABEL.fullmatch(label) or not isinstance(quote, str) or not quote
+                or locate_quote(text, quote).status != 'unique'
+                or any(other['label'] == label for other in result)
+                or name_list and any(other['name_list'] for other in result)
+                or len(result) >= RUN_FIELD_LIMIT):
+            dropped += 1
+            continue
+        section = str(item.get('list_section') or '').strip()
+        # A list stays a list; when its section is not exactly one report part the author picks one.
+        result.append(dict(label=label, source_quote=quote, name_list=name_list,
+                           list_section=section if name_list and titles.count(section) == 1 else ''))
+    if dropped:
+        logger.info('run_question_suggestions_dropped count=%s kept=%s', dropped, len(result))
+    return result
 
 
 def creation_seed(form):
@@ -74,7 +107,23 @@ def check_entry(*, is_admin):
 
 
 def project_workspace(conn, row, ws, **actor):
-    return ws.get('adapter_draft')
+    draft = ws.get('adapter_draft')
+    if not draft or not draft.get('run_questions'):
+        return draft
+    # A suggestion the author already has (same question, or a second list) is not offered again.
+    fields = ws.get('run_fields') or []
+    labels = {field['label'] for field in fields}
+    has_list = any(field.get('name_list') for field in fields)
+    pending = [question for question in draft['run_questions']
+               if question['label'] not in labels and not (question['name_list'] and has_list)]
+    return dict(draft, run_questions=pending)
+
+
+def settle_run_questions(ws, labels):
+    """The author adopted or declined these suggestions; they are not offered again."""
+    draft = ws.get('adapter_draft') or {}
+    if draft.get('run_questions'):
+        draft['run_questions'] = [question for question in draft['run_questions'] if question['label'] not in labels]
 
 
 def prepare_version(conn, source, *, user_id, is_admin):
