@@ -309,6 +309,51 @@ class NameListWritingTests(unittest.TestCase):
         self.assertEqual(writing.name_list_input(dict(input_schema=dict(fields=[])), row), [])
         self.assertEqual(writing.name_list_input(v, dict(inputs_json='{}')), [])
 
+    def test_evaluated_direct_request_lists_every_hit_original(self):
+        # Six orders of one listed drug: the evaluated and whole requests carry all six, others five.
+        rows = ['#药品信息 药品名称:注射用艾司奥美拉唑钠 剂量:40mg 日期:07-2' + str(i) for i in range(6)]
+        rows += ['病程记录：患者一般情况可。']
+        e = host(rows=rows)
+        requests, data = run(e, dict(OUTPUT, ticketing='## 票务安排\n【L1】注射用艾司奥美拉唑钠：合理。[S1]'))
+        self.assertEqual(data['status'], 'success')
+        every = e.name_list['hits'][0]['refs']
+        self.assertEqual(len(every), 6)
+        shared = e.batches[0]['body']['name_list']['hits'][0]
+        self.assertEqual((shared['refs'], shared['more_refs']), (every[:5], 1))
+        bodies = {json.loads(r[1]['content'])['sections'][0]['key']: (r[0]['content'], json.loads(r[1]['content']))
+                  for r in requests}
+        system, body = bodies['ticketing']
+        self.assertEqual(body['name_list']['hits'][0], dict(id='L1', name='注射用艾司奥美拉唑钠', refs=every))
+        self.assertIn(writing.NAME_LIST_REFS_ALL, system)
+        self.assertNotIn(writing.NAME_LIST_REFS_PART, system)
+        for key in ('context', 'handoff'):
+            self.assertEqual(bodies[key][1]['name_list']['hits'][0]['refs'], every[:5])
+        # The sent body is the one hashed and receipted.
+        part = next(p for p in e.generation_parts if p['section_key'] == 'ticketing')
+        self.assertEqual(part['sent_body_hash'], part['body_hash'])
+        self.assertEqual(part['body_hash'], writing.hashlib.sha256(writing.encoded(body).encode()).hexdigest())
+        # The budget estimate is measured on the same construction.
+        e = host(rows=rows)
+        e.prepare()
+        estimated = next(s for s in e.steps if s['step'] == 'record_writing_packing')['direct_inputs_estimated']
+        messages = e.generation_messages('ticketing')
+        self.assertEqual(json.loads(messages[1]['content'])['name_list']['hits'][0]['refs'], every)
+        self.assertEqual(estimated[1], e.request_size(messages, e.generation_tools()))
+        # Whole mode is the evaluated request too.
+        e = host(rows=rows)
+        e.generation_mode = 'whole'
+        e.prepare()
+        messages = e.generation_messages()
+        self.assertEqual(json.loads(messages[1]['content'])['name_list']['hits'][0]['refs'], every)
+        self.assertIn(writing.NAME_LIST_REFS_ALL, messages[0]['content'])
+        self.assertEqual(e.batches[0]['body']['name_list']['hits'][0]['refs'], every[:5])
+        # A window still carries at most five, and says it is part.
+        window = e.subset(e.batches[0], list(e.batches[0]['mapping']))
+        self.assertEqual(window['body']['name_list']['hits'][0]['refs'], every[:5])
+        e.draft_batches = [window]
+        system = e.generation_messages('ticketing', batch=window)[0]['content']
+        self.assertIn(writing.NAME_LIST_REFS_PART, system)
+
 
 
 BIG = '原文。' * 1100
