@@ -221,3 +221,63 @@ class EmbeddingRejectedTextFallbackTests(TestCase):
         self.assertEqual((status, diagnostic), ("remote_ok", {"failure_kind": None, "stripped_texts": 1}))
         self.assertEqual(len(vectors), 64)
         self.assertEqual(len(sent), 1 + 64 + 1)
+
+    def _scripted(self, replies, *, cost=lambda batch, timeout: 0.1):
+        """replies(batch) -> 'ok' | int status | 'timeout' | 'transport'."""
+        clock, sent = [100.0], []
+
+        def post(url, json, headers, timeout):
+            batch = list(json["input"])
+            sent.append(batch)
+            clock[0] += cost(batch, timeout)
+            reply = replies(batch)
+            request = httpx.Request("POST", url)
+            if reply == "timeout":
+                raise httpx.ReadTimeout("stalled")
+            if reply == "transport":
+                raise httpx.ConnectError("refused", request=request)
+            if reply != "ok":
+                return httpx.Response(reply, request=request)
+            return httpx.Response(200, request=request, json={"data": [
+                {"index": i, "embedding": [0.1, 0.2, 0.3]} for i in range(len(batch))]})
+        return clock, sent, post
+
+    def _patched(self, clock, post):
+        from contextlib import ExitStack
+        stack = ExitStack()
+        stack.enter_context(patch("app.llm.embedding.get_settings", side_effect=lambda: _settings()))
+        stack.enter_context(patch("app.llm.embedding.time.monotonic", side_effect=lambda: clock[0]))
+        stack.enter_context(patch("app.llm.embedding.httpx.post", side_effect=post))
+        return stack
+
+    def test_other_single_failure_is_not_stripped_and_keeps_its_reason(self) -> None:
+        for reply, expected in ((429, {"failure_kind": "http_status", "http_status": 429}),
+                                ("transport", {"failure_kind": "transport"})):
+            clock, sent, post = self._scripted(
+                lambda batch, reply=reply: 502 if len(batch) > 1 else ("ok" if batch == ["ok"] else reply))
+            with self._patched(clock, post):
+                _vectors, status, diagnostic = embed_texts_with_diagnostics(["ok", "0.5g"])
+            self.assertEqual((status, diagnostic), ("error", expected))
+            self.assertEqual(sent, [["ok", "0.5g"], ["ok"], ["0.5g"]])  # "0 5g" never sent
+
+    def test_stripped_send_timeout_is_reported_and_raised_for_explicit_timeout(self) -> None:
+        replies = lambda batch: 502 if batch == ["x<>>y"] else "timeout"
+        cost = lambda batch, timeout: 0.1 if batch == ["x<>>y"] else timeout
+        clock, sent, post = self._scripted(replies, cost=cost)
+        with self._patched(clock, post):
+            _vectors, status, diagnostic = embed_texts_with_diagnostics(["x<>>y"])
+        self.assertEqual((status, diagnostic), ("timeout", {"failure_kind": "timeout"}))
+        clock, sent, post = self._scripted(replies, cost=cost)
+        with self._patched(clock, post), self.assertRaises(httpx.TimeoutException):
+            embed_texts(["x<>>y"], timeout=1.0)
+
+    def test_explicit_short_budget_is_not_extended_for_a_batch(self) -> None:
+        texts = ["query"] + [f"实体{i}" for i in range(31)] + ["x<>>y"]
+        clock, sent, post = self._scripted(
+            lambda batch: 502 if any("<>>" in t for t in batch) else "ok",
+            cost=lambda batch, timeout: min(timeout, 1.5 if len(batch) > 1 else 0.3))
+        with self._patched(clock, post):
+            _vectors, status, _diagnostic = embed_texts_with_diagnostics(texts, timeout=2.0)
+        self.assertEqual(status, "timeout")
+        self.assertLessEqual(clock[0] - 100.0, 2.0 + 1e-9)
+        self.assertLess(len(sent), 5)

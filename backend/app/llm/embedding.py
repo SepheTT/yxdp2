@@ -129,31 +129,37 @@ def _is_content_rejection(diagnostic: dict[str, Any]) -> bool:
 
 def _retry_rejected_batch(
     texts: list[str], send, deadline: float, per_text_timeout: float
-) -> tuple[list[list[float]] | None, int]:
-    """Return (vectors, number of texts sent with symbols removed) or (None, 0)."""
+) -> tuple[list[list[float]] | None, int, str, dict[str, Any]]:
+    """Return (vectors, texts sent with symbols removed, status, diagnostic);
+    vectors is None on failure and status/diagnostic then carry the real
+    reason of the send that ended the retries."""
     def one(text: str):
         remaining = deadline - time.monotonic()
         if remaining <= 0.05:
-            return None
-        result, _status, _diag = send([text], min(per_text_timeout, remaining))
-        return result[0] if result else None
+            return None, "timeout", {"failure_kind": "timeout"}
+        return send([text], min(per_text_timeout, remaining))
 
     vectors: list[list[float] | None] = [None] * len(texts)
     if len(texts) == 1:
-        failed = [0]  # the rejected batch was this text alone
+        rejected = [0]  # the rejected batch was this text alone
     else:
-        failed = []
+        rejected = []
         for index, text in enumerate(texts):
-            vectors[index] = one(text)
-            if vectors[index] is None:
-                failed.append(index)
-        if len(failed) == len(texts):
-            return None, 0
-    for index in failed:
-        vectors[index] = one(strip_to_words(texts[index]))
-        if vectors[index] is None:
-            return None, 0
-    return vectors, len(failed)
+            result, status, diagnostic = one(text)
+            if result is not None:
+                vectors[index] = result[0]
+            elif _is_content_rejection(diagnostic):
+                rejected.append(index)
+            else:
+                return None, 0, status, diagnostic
+        if len(rejected) == len(texts):
+            return None, 0, status, diagnostic
+    for index in rejected:
+        result, status, diagnostic = one(strip_to_words(texts[index]))
+        if result is None:
+            return None, 0, status, diagnostic
+        vectors[index] = result[0]
+    return vectors, len(rejected), "remote_ok", {"failure_kind": None, "stripped_texts": len(rejected)}
 
 
 def embed_texts(texts: list[str], *, model: str | None = None, timeout: float | None = None) -> list[list[float]]:
@@ -221,16 +227,18 @@ def embed_texts_with_diagnostics(
         return result, status, diagnostic
     if _is_content_rejection(diagnostic):
         # The gateway is slow to reject a large batch (12-12: 64 texts, 10 s
-        # of a 30 s budget), so the per-text retries get their own budget;
-        # a single rejected query keeps the caller's budget.
-        if len(texts) == 1:
+        # of a 30 s budget), so bulk calls without an explicit timeout (index
+        # writes) give the per-text retries their own budget. A caller that
+        # set a timeout (queries, LinearRAG, skill matching) keeps its deadline.
+        if timeout is not None or len(texts) == 1:
             deadline = started + effective_timeout
         else:
             deadline = time.monotonic() + max(
                 effective_timeout, RETRY_SECONDS_PER_TEXT * len(texts))
-        retried, stripped = _retry_rejected_batch(texts, send, deadline, effective_timeout)
+        retried, _stripped, status, diagnostic = _retry_rejected_batch(
+            texts, send, deadline, effective_timeout)
         if retried is not None:
-            return retried, "remote_ok", {"failure_kind": None, "stripped_texts": stripped}
+            return retried, status, diagnostic
     return fallback(), status, diagnostic
 
 
