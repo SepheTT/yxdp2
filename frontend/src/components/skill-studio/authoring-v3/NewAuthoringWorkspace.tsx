@@ -422,8 +422,13 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
       let saved = await save(undefined, false, description);
       if (saved.workspace?.writes_enabled === false) throw new ApiRequestError(503, "workspace_writes_disabled");
       if (answer && !separate) { setText(description); setClarification(""); }
-      if (!saved.workspace?.adapter_key) saved = (await requestAction(saved, "identify",
-        answer && separate ? { answer } : {})).draft;
+      if (!saved.workspace?.adapter_key) {
+        saved = (await requestAction(saved, "identify", answer && separate ? { answer } : {})).draft;
+        // A new identification brings new suggestions; unsaved choices on the old ones no longer apply.
+        setRunRows(runFieldRows(saved.workspace));
+        setRunValues(saved.workspace?.run_values || {});
+        setSettledQuestions([]);
+      }
       if (answer && separate) setClarification("");
       const registered = workspaceUi(saved.workspace?.adapter_key);
       if (!registered || !saved.workspace) return;
