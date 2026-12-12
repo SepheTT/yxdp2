@@ -445,6 +445,10 @@ def items(adapter_key, preview, units, *, read_excerpt=None, check_snapshot=None
             claims=parts, unit_ids=[unit['unit_id'] for unit in group], **comparison_fields)
         if adapter_key == 'record-writing':
             result[key]['writing'] = True
+            if (gap := view.get('name_list_coverage')) and gap.get('section_key') == scope:
+                # The evaluated section owns the list hits nobody could confirm were evaluated.
+                result[key]['name_list_gap'] = dict(section_title=gap['section_title'],
+                    uncovered=list(gap['uncovered']), undelivered=list(gap['undelivered']))
             paragraphs = []
             for index, unit in enumerate(group, 1):
                 claims = [part for part in parts if part['unit_id'] == unit['unit_id']]

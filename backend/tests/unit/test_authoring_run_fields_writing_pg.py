@@ -10,6 +10,7 @@ from uuid import uuid4
 from app.services import authoring_workspace_writing as writing
 from tests.support.authoring_e2e_path import AuthoringPathPG, Responder
 from tests.support.b2_configuration import CAPACITY
+from app.services.material_blocks.record_writing import NAME_LIST_SECTION_REQUIREMENT
 from tests.unit.test_authoring_e2e_writing_path_pg import SECTIONS, SUGGESTION, TEXT, _body, budgeted, write
 
 WEIGHT, ANTICOAGULANT, ALLERGY = '患者体重（kg）', '出院后是否继续用抗凝药', '过敏史补充'
@@ -122,13 +123,15 @@ class RunFieldsWritingPG(AuthoringPathPG, unittest.TestCase):
         self.assertGreater(len(pasted), 200)
         path.update(run_values={field['key']: pasted})
         self.assertEqual(path.workspace['run_values'], {field['key']: pasted})
-        lists, sent = [], []
+        lists, sent, requirements = [], [], {}
 
         def recorder(messages, tools, **kwargs):
             body = _body(messages) or {}
             sent.append(json.dumps(messages, ensure_ascii=False))
             if 'name_list' in body:
                 lists.append((body['sections'][0]['title'], body['name_list']))
+            for section in body.get('sections') or ():
+                requirements.setdefault(section['title'], set()).add(section.get('requirement'))
             return write(messages, tools, **kwargs)
         trial = path.trial(Responder(budgeted(recorder)))
         self.assertEqual(trial['status'], 'success')
@@ -155,9 +158,24 @@ class RunFieldsWritingPG(AuthoringPathPG, unittest.TestCase):
         self.assertEqual(len(report['not_found']), 20)
         notes = trial['result_view']['supplementary_notes']
         self.assertIn('已逐项评价 0 项', notes[0])
-        self.assertIn('未逐项写出评价，需人工核对：合成品种', '\n'.join(notes))
+        self.assertIn('未能按编号确认逐项评价，需人工核对：合成品种', '\n'.join(notes))
+        # The id rule rides inside the evaluated section's own requirement, as sent; others are unchanged.
+        self.assertTrue(requirements['诊疗经过'])
+        self.assertTrue(all(NAME_LIST_SECTION_REQUIREMENT in text for text in requirements['诊疗经过']))
+        self.assertFalse([text for text in requirements['入院情况'] if NAME_LIST_SECTION_REQUIREMENT in (text or '')])
+        # A first trial with no feedback and nothing changed still lists the gap for the administrator.
+        gap = dict(section_title='诊疗经过', uncovered=['合成品种'], undelivered=[], trial_number=1)
+        [row] = path.reload()['review_loop']['review_items']
+        self.assertEqual((row['label'], row['feedback'], row['review_reasons'], row['name_list_gaps']),
+                         ('诊疗经过', [], ['name_list'], [gap]))
 
-        path.hand_to_admin(trial)
+        submitted = path.hand_to_admin(trial)['review_target']['review_items']
+        self.assertEqual([r['name_list_gaps'] for r in submitted], [[gap]])
+        current = path.workspace['current']
+        skill_id = next(a['skill_id'] for a in path.workspace['attempts'] if a['run_id'] == current['run_id'])
+        ready = path.ok(path.admin.get(f'/api/v1/skills/{skill_id}/versions/{current["version_id"]}'
+                                       '/encounter-trial-readiness', params={'run_id': trial['run_id']}))
+        self.assertEqual([r['name_list_gaps'] for r in ready['review_items']], [[gap]])
         path.admin_publish_record_trial()
         too_long = path.member.post('/api/v1/skill-runs', json=dict(skill_id=path.skill_id, skill_version_id=path.version_id,
             runtime_options={'stream': True}, general_input={'encounter': formal, field['key']: 'x' * 5001}))
@@ -173,6 +191,32 @@ class RunFieldsWritingPG(AuthoringPathPG, unittest.TestCase):
         run = path.formal_run(Responder(budgeted(write)), general_input={'encounter': formal, field['key']: pasted})
         self.assertEqual(run['status'], 'success', run.get('error_text'))
         self.assertEqual(run['run_answers'], [dict(label=label, value=pasted)])
+
+    def test_name_list_evaluated_by_id_adds_no_review_item(self):
+        sample = self.mda_record()
+        path = self.path(TEXT, suggestion=SUGGESTION)
+        path.identify()
+        path.update(shape={'sections': SECTIONS}, materials={'primary': dict(
+            adapter_key=writing.KEY, material_id=sample['encounter_id'], material_revision=sample['version_id'])})
+        path.update(run_fields=[dict(label='本月重点药品名单', name_list=True, list_section='诊疗经过')])
+        [field] = path.workspace['run_fields']
+        path.update(run_values={field['key']: '(集采)合成品种(0.5mg/合成厂家)'})
+
+        def by_id(messages, tools, **kwargs):
+            reply = write(messages, tools, **kwargs)
+            body = _body(messages) or {}
+            if body.get('name_list', {}).get('hits') and reply['content']:
+                # The evaluation item opens with its id, as the requirement now asks.
+                title, sentence = reply['content'].split('\n', 1)
+                reply['content'] = f'{title}\n【L1】合成品种：{sentence}'
+            return reply
+        trial = path.trial(Responder(budgeted(by_id)))
+        self.assertEqual(trial['status'], 'success')
+        notes = trial['result_view']['supplementary_notes']
+        self.assertIn('已逐项评价 1 项', notes[0])
+        self.assertNotIn('需人工核对', '\n'.join(notes))
+        self.assertNotIn('name_list_coverage', trial['result_view'])
+        self.assertEqual(path.reload()['review_loop']['review_items'], [])
 
     def test_changing_the_questions_needs_a_new_trial_and_keeps_feedback(self):
         sample, second = self.mda_record(), self.mda_record()

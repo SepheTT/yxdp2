@@ -154,7 +154,7 @@ def coverage_notes(listed: dict, covered) -> dict:
     if key is None:
         notes.append(f"作者指定的评价章节「{title}」不在本报告中，未核对逐项评价，需人工核对。")
     elif uncovered:
-        notes.append(f"以下名单项在病历原文中检索到，但「{title}」未逐项写出评价，需人工核对：{names(uncovered)}。")
+        notes.append(f"以下名单项在病历原文中检索到，但「{title}」未能按编号确认逐项评价，需人工核对：{names(uncovered)}。")
     if key is not None and undelivered:
         notes.append(f"以下名单项在病历原文中检索到，但本次未送入「{title}」的写作材料，需人工核对：{names(undelivered)}。")
     if listed.get('not_found'):
@@ -163,3 +163,21 @@ def coverage_notes(listed: dict, covered) -> dict:
     if listed.get('reading_gap'):
         notes.append('病历有部分页面本次无法读取，名单项也可能出现在这些页面中。')
     return dict(covered=covered, uncovered=uncovered, undelivered=undelivered, notes=notes)
+
+
+def coverage_gaps(listed: dict, notes: dict) -> dict | None:
+    """The found hits a person must check by hand, for the administrator's list.
+
+    Taken from the same coverage_notes result readers see. None when the evaluated
+    section is not in the report (its own note says so) or every found hit was evaluated;
+    hits not found in the record are never gaps.
+    """
+    if listed.get('section_key') is None:
+        return None
+    names = {hit['id']: hit['name'] for hit in listed.get('hits') or []}
+    uncovered = [names[i] for i in notes['uncovered']]
+    undelivered = [names[i] for i in notes['undelivered']]
+    if not uncovered and not undelivered:
+        return None
+    return dict(section_key=listed['section_key'], section_title=listed.get('section_title') or '',
+                uncovered=uncovered, undelivered=undelivered)

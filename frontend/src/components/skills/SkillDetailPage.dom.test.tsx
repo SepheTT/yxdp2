@@ -231,6 +231,30 @@ test("管理员读取原交审清单，保留作者原因、逐句依据及第�
   assert.deepEqual(calls.find(call => call[0] === "publish-workspace"), ["publish-workspace", "s", "v2", "preview", "review-digest"]);
 });
 
+test("管理员清单显示首跑名单逐项评价缺口，不再写没有要核对的项目", async () => {
+  reset();
+  params.set("version_id", "v2");
+  versions[1] = { ...versions[1], snapshot_digest: null, published_version_number: null,
+    authoring_meta: { form_source: { form_draft_id: "draft", workspace_root_id: "root" } } };
+  const result = {value: "地塞米松：合理。", basis: []};
+  const gap = {key: "part:eval", label: "重点药品逐一评价", result_changed: false, source_changed: false,
+    row_source_changed: false, row_sources_unbound: false, pairing_changed: false, review_reasons: ["name_list"],
+    feedback: [], choice: null, evidence_digest: "e", before: {run_id: "preview", version_number: 2, trial_number: 1, result},
+    runs: [], other_runs: [],
+    name_list_gaps: [{trial_number: 1, section_title: "重点药品逐一评价", uncovered: ["地塞米松", "氯化钾"], undelivered: ["维生素C"]}]};
+  workspaceReadiness = {ready: true, run_id: "preview", review_digest: "review-digest", message: "已提交试跑。", limits: [], review_items: [gap]};
+  await mount();
+  await tab("版本");
+  const list = within(screen.getByRole("region", {name: "交给管理员时要看的地方"}));
+  const gaps = within(list.getByRole("region", {name: "名单逐项评价要核对"}));
+  assert.ok(gaps.getByText("第 1 次试跑：名单里的地塞米松、氯化钾在病历中查到了，但「重点药品逐一评价」里未能按编号确认逐项评价，请人工核对这一节是否写到。"));
+  assert.ok(gaps.getByText("第 1 次试跑：名单里的维生素C在病历中查到了，但相关原文没有送到「重点药品逐一评价」的写作材料里，请人工核对。"));
+  assert.ok(gaps.getByText("名单有项目要核对"));
+  assert.ok(gaps.getByText("这次试跑"));
+  assert.equal(list.queryByText("没有需要管理员额外核对的项目。"), null);
+  assert.equal(list.queryByText(/其他有变化的项目/), null);
+});
+
 test("管理员打开旧凭证，能查看已提交试跑并看到重新提交提示", async () => {
   reset();
   params.set("version_id", "v2");
