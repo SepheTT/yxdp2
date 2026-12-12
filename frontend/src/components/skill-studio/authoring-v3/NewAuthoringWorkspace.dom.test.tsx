@@ -2382,6 +2382,33 @@ test("病历成文作者写下使用时要问的，试跑前按运行页样子�
   assert.deepEqual(order.slice(-3), ["fields", "values", "initial"]);
 });
 
+test("名单：作者勾选并选评价部分；整段粘贴保留全文和换行，超长不截断也不试跑", async () => {
+  saved = {...base(), workspace: {...base().workspace, run_fields: [], run_values: {}}};
+  render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.click(button("＋加一条"));
+  fireEvent.change(screen.getByRole("textbox", {name: "要问什么"}), {target: {value: "本月重点药品名单"}});
+  fireEvent.click(screen.getByRole("checkbox", {name: "这是一份名单"}));
+  // The only report part is chosen; the author can still see and change it.
+  assert.equal((screen.getByRole("combobox", {name: "在报告的哪一部分逐项评价"}) as HTMLSelectElement).value, "第一部分");
+  const answers = screen.getByRole("region", {name: "试跑前填写"});
+  const box = within(answers).getByRole("textbox") as HTMLTextAreaElement;
+  assert.equal(box.tagName, "TEXTAREA");
+  assert.equal(box.getAttribute("maxlength"), null);
+  const pasted = Array.from({length: 30}, (_, i) => `(集采)药品${i}(10ml:1g/某厂)`).join("\n");
+  fireEvent.change(box, {target: {value: "x".repeat(5001)}});
+  assert.ok(within(answers).getByText("超过 5000 字（现在 5001 字），请删减后再开始"));
+  fireEvent.click(button("开始试跑"));
+  assert.ok(await screen.findByText("填写内容太长，请删减：本月重点药品名单"));
+  assert.equal(requests.filter(request => request.purpose).length, 0);
+  fireEvent.change(box, {target: {value: pasted}});
+  assert.ok(within(answers).getByText(`${pasted.length} / 5000 字`));
+  fireEvent.click(button("开始试跑"));
+  await waitFor(() => assert.ok(requests.some(request => request.purpose === "initial")));
+  assert.deepEqual(requests.find(request => request.run_fields)?.run_fields, [{label: "本月重点药品名单", example: "",
+    required: true, yes_no: false, name_list: true, list_section: "第一部分"}]);
+  assert.deepEqual(requests.find(request => request.run_values)?.run_values, {ask_00000000: pasted});
+});
+
 test("结果页顶部逐字列出本次使用者填写，未填写标明；没有问题的技能不显示", () => {
   const { RunAnswers } = require("@/components/skill-run/RunAnswers");
   const { container } = render(<RunAnswers answers={[{label: "患者体重（kg）", value: "23"},

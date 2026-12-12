@@ -165,15 +165,33 @@ class RunField(BaseModel):
     example: str = Field(default='', strict=True, max_length=60, pattern=r'^[^\r\n\x00]*$')
     required: bool = Field(default=True, strict=True)
     yes_no: bool = Field(default=False, strict=True)
+    # A pasted name list the host looks up item by item; ``list_section`` is the
+    # title of the report section that evaluates each hit (author's choice).
+    name_list: bool = Field(default=False, strict=True)
+    list_section: str = Field(default='', strict=True, max_length=40, pattern=r'^[^\r\n\x00]*$')
 
     @model_validator(mode='after')
     def validate_text(self):
         self.label, self.example = self.label.strip(), self.example.strip()
+        self.list_section = self.list_section.strip()
         if not self.label:
             raise ValueError('run_field_label_required')
         if self.yes_no:
             self.example = ''
+        if self.name_list and (self.yes_no or not self.list_section):
+            raise ValueError('run_field_name_list_invalid')
+        if not self.name_list and self.list_section:
+            raise ValueError('run_field_name_list_invalid')
         return self
+
+    @model_serializer(mode='wrap')
+    def serialize(self, handler):
+        # Questions saved before name lists existed keep their exact shape and comparisons.
+        value = handler(self)
+        if not value.get('name_list'):
+            value.pop('name_list', None)
+            value.pop('list_section', None)
+        return value
 
 
 def validate_run_fields(fields: list[RunField]) -> list[RunField]:
@@ -181,6 +199,8 @@ def validate_run_fields(fields: list[RunField]) -> list[RunField]:
     keys = [field.key for field in fields if field.key is not None]
     if len(set(labels)) != len(labels) or len(set(keys)) != len(keys):
         raise ValueError('run_field_duplicate')
+    if sum(field.name_list for field in fields) > 1:
+        raise ValueError('run_field_name_list_duplicate')
     return fields
 
 

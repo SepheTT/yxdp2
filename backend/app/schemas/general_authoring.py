@@ -38,6 +38,11 @@ class AuthoringFieldOption(BaseModel):
     value: str = Field(min_length=1)
 
 
+FIELD_TEXT_MAX = 500
+# Same value as services/run_fields.LIST_MAX.
+NAME_LIST_MAX = 5000
+
+
 class AuthoringField(BaseModel):
     model_config = {"extra": "forbid"}
 
@@ -51,11 +56,14 @@ class AuthoringField(BaseModel):
     step: Literal['any'] | int | None = None
     format: Literal['datetime-local'] | None = None
     # Rule-owned user inputs: text length cap and the run form section.
-    maxLength: int | None = Field(default=None, ge=1, le=500)
+    # Only a declared name list (below) may raise the cap to NAME_LIST_MAX.
+    maxLength: int | None = Field(default=None, ge=1, le=NAME_LIST_MAX)
     ui_section: Literal['evaluation', 'costs'] | None = None
     # Author-declared questions answered by the user before each run (services/run_fields.py).
     example: str | None = Field(default=None, max_length=60)
     asked_at_run: Literal[True] | None = None
+    name_list: Literal[True] | None = None
+    list_section: str | None = Field(default=None, min_length=1, max_length=40)
 
     @model_validator(mode="after")
     def validate_options(self) -> "AuthoringField":
@@ -65,12 +73,18 @@ class AuthoringField(BaseModel):
             raise ValueError("select field requires options")
         if self.type != "select" and self.options:
             raise ValueError("only select fields may declare options")
+        if self.maxLength is not None and self.maxLength > FIELD_TEXT_MAX and not self.name_list:
+            raise ValueError("only a name list may exceed the text length cap")
+        if (self.name_list is None) != (self.list_section is None) or self.name_list and (
+                self.type != 'textarea' or self.asked_at_run is not True):
+            raise ValueError("name list fields are asked-at-run textareas with an evaluation section")
         return self
 
     @model_serializer(mode='wrap')
     def serialize(self, handler):
         value = handler(self)
-        for key in ('decision_input', 'step', 'format', 'maxLength', 'ui_section', 'example', 'asked_at_run'):
+        for key in ('decision_input', 'step', 'format', 'maxLength', 'ui_section', 'example', 'asked_at_run',
+                    'name_list', 'list_section'):
             if value.get(key) is None:
                 value.pop(key, None)
         return value

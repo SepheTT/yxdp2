@@ -124,6 +124,9 @@ export function validateSkillMaterials(config: SkillRunConfigV2, draft: SkillMat
       const attachmentOnly = !flow && !fields.some(f => f.type === 'encounter') && files.length && config.launch_contract?.accepts_file_types?.length;
       if (field.required && type !== 'switch' && !(flow && type === 'boolean') && !text && !attachmentOnly) missing.push(label);
       if (type === 'number' && text && !Number.isFinite(Number(text))) errors.push(`${label}须为有效数字`);
+      const length = String(value ?? '').length;
+      // A pasted name list is kept whole on the page and refused here, never cut.
+      if (typeof field.maxLength === 'number' && length > field.maxLength) errors.push(`${label}超过 ${field.maxLength} 字（现在 ${length} 字），请删减`);
       if (['enum', 'select'].includes(String(field.format || type)) && text) {
         const options = Array.isArray(field.options) ? field.options : [];
         if (!options.some(o => String(typeof o === 'object' && o ? o.value : o) === text)) errors.push(`${label}请选择有效选项`);

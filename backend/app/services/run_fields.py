@@ -16,6 +16,8 @@ from app.core.database import loads_json
 MARKER = 'asked_at_run'
 KEY_PREFIX = 'ask_'
 VALUE_MAX = 200
+# A pasted name list (one item per line); same value as schemas.general_authoring.NAME_LIST_MAX.
+LIST_MAX = 5000
 HEADING = '【使用者本次填写】'
 MISSING = '使用者未填写'
 YES_NO = ('是', '否')
@@ -51,6 +53,10 @@ def schema_field(field: dict) -> dict:
                   asked_at_run=True)
     if field.get('yes_no'):
         result.update(type='select', options=[dict(value=value, label=value) for value in YES_NO])
+    elif field.get('name_list'):
+        result.update(type='textarea', maxLength=LIST_MAX, name_list=True, list_section=field['list_section'])
+        if field.get('example'):
+            result['example'] = field['example']
     else:
         result.update(type='text', maxLength=VALUE_MAX)
         if field.get('example'):
@@ -73,6 +79,11 @@ def merge_into_schema(schema: dict | None, fields: list[dict]) -> dict:
 def compile_form(form, spec: dict) -> None:
     """Merge a form's declared questions into a candidate spec (after rule compilation)."""
     fields = [field.model_dump() for field in getattr(form, 'run_fields', None) or []]
+    shape = getattr(form, 'author_shape', None)
+    titles = {section.title for section in getattr(shape, 'sections', None) or []}
+    if any(field.get('name_list') and field['list_section'] not in titles for field in fields):
+        # The evaluated section must be one of the report's own sections.
+        raise ValueError('run_field_list_section_unknown')
     if fields:
         spec['input_schema'] = merge_into_schema(spec.get('input_schema'), fields)
 
@@ -84,8 +95,19 @@ def is_asked_field(field) -> bool:
     key = field.get('key')
     return (isinstance(key, str) and len(key) == len(KEY_PREFIX) + 8 and key.startswith(KEY_PREFIX)
             and all(c in '0123456789abcdef' for c in key[len(KEY_PREFIX):])
-            and (field.get('type') == 'text' or field.get('type') == 'select'
-                 and [o.get('value') if isinstance(o, dict) else o for o in field.get('options') or []] == list(YES_NO)))
+            and (field.get('type') == 'text' and not field.get('name_list') or field.get('type') == 'select'
+                 and [o.get('value') if isinstance(o, dict) else o for o in field.get('options') or []] == list(YES_NO)
+                 or field.get('type') == 'textarea' and field.get('name_list') is True
+                 and isinstance(field.get('list_section'), str) and bool(field['list_section'])))
+
+
+def value_max(field: dict) -> int:
+    return LIST_MAX if field.get('name_list') else VALUE_MAX
+
+
+def name_list_field(version: dict) -> dict | None:
+    """The version's single declared name list, or None."""
+    return next((field for field in asked_fields(version) if field.get('name_list')), None)
 
 
 def _schema(version: dict) -> dict:
@@ -130,7 +152,14 @@ def split_inputs(version: dict, inputs: dict) -> tuple[dict, str, list[dict]]:
         return inputs, '', []
     keys = {field['key'] for field in fields}
     items = answers(fields, inputs)
-    return {key: value for key, value in inputs.items() if key not in keys}, block_text(items), items
+    shown = items
+    if any(field.get('name_list') for field in fields):
+        from app.services.material_blocks.record_writing import enabled as writing_enabled
+        if writing_enabled(version):
+            # Record writing looks the list up itself and sends only the hits.
+            lists = {field['key'] for field in fields if field.get('name_list')}
+            shown = [item for item in items if item['key'] not in lists]
+    return {key: value for key, value in inputs.items() if key not in keys}, block_text(shown), items
 
 
 def with_block(text: str, block: str) -> str:
@@ -170,9 +199,43 @@ def clean_values(fields: list[dict], values: dict | None) -> dict:
         value = values.get(field['key'])
         if value is None:
             continue
-        if not isinstance(value, str) or len(value) > VALUE_MAX or '\x00' in value:
+        if not isinstance(value, str) or len(value) > value_max(field) or '\x00' in value:
             raise ValueError('run_field_value_invalid')
         if field.get('yes_no') and value.strip() and value not in YES_NO:
             raise ValueError('run_field_value_invalid')
         result[field['key']] = value
     return result
+
+
+def oversized(version: dict, inputs: dict | None) -> list[dict]:
+    """Declared questions whose answer is not text or is over its cap; never truncated."""
+    inputs = inputs if isinstance(inputs, dict) else {}
+    result = []
+    for field in asked_fields(version):
+        value = inputs.get(field['key'])
+        if value is None:
+            continue
+        limit = value_max(field)
+        if not isinstance(value, str) or len(value) > limit:
+            result.append(dict(key=field['key'], label=field['label'], max=limit,
+                               length=len(value) if isinstance(value, str) else None))
+    return result
+
+
+def oversized_message(items: list[dict]) -> str:
+    return '；'.join(f"{item['label']}超过 {item['max']} 字（现在 {item['length']} 字），请删减后再开始"
+                    if item['length'] is not None else f"{item['label']}只能填文字" for item in items)
+
+
+def require_fitting(version: dict, inputs: dict | None) -> None:
+    """Both run entries refuse an over-long or non-text answer before it is stringified."""
+    if items := oversized(version, inputs):
+        raise RunFieldTooLong(items)
+
+
+class RunFieldTooLong(ValueError):
+    def __init__(self, items):
+        super().__init__('run_field_too_long')
+        self.items = items
+        self.detail = dict(error='run_field_too_long', code='run_field_too_long',
+                           fields=[item['label'] for item in items], message=oversized_message(items))

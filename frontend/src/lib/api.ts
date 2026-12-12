@@ -4304,7 +4304,9 @@ type WritingReaderPart = { text: string; reason?: string; source_ids?: string[] 
 export type WorkspaceResultUnit = { run_id: string; unit_id: string; unit_digest: string; text: string; source_ids: string[];
   reader_parts?: unknown };
 /** One question the author asks the user before every run; the server issues `key`. */
-export type RunField = { key?: string; label: string; example?: string; required?: boolean; yes_no?: boolean };
+export type RunField = { key?: string; label: string; example?: string; required?: boolean; yes_no?: boolean;
+  /** A pasted list the server looks up item by item; `list_section` is the report section that evaluates each hit. */
+  name_list?: boolean; list_section?: string };
 /** The readback "问题／回答" of one run; `value` is null when not filled in. */
 export type RunAnswer = { label: string; value: string | null };
 export type AuthoringWorkspace = {

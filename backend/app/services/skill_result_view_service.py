@@ -193,7 +193,8 @@ def _reader_summary_notes(view, report):
         normalized = _summary_compare_text(body, refs)
         if not normalized or normalized not in visible:
             supplements.append(note)
-    return {**view, 'notes': notes[:-len(summaries)], 'supplementary_notes': supplements}
+    return {**view, 'notes': notes[:-len(summaries)],
+            'supplementary_notes': list(dict.fromkeys([*(view.get('supplementary_notes') or []), *supplements]))}
 
 
 # Presentation only. Saved coverage, author fields and evidence checks are untouched.
@@ -860,6 +861,7 @@ def author_view(author_result, edits=(), *, editable=False, run_id=None, version
                 state_label=((completion_label or '未完成') if writing and state == 'not_checked' else STATE_LABEL.get(state, '')),
                 **({k: view[k] for k in ('record_writing', 'result_completion', 'writing_metrics') if k in view} if writing else {}),
                 reasons=list(view.get('reasons') or []),
+                **({'supplementary_notes': list(view['supplementary_notes'])} if view.get('supplementary_notes') else {}),
                 notes=list(view.get('notes') or []), conclusion=conclusion, supplementary_sections=supplementary,
                 fields=fields, sections=sections, refs=refs, revision=view['revision'],
                 **({'table_rows': view['table_rows']} if view.get('table_rows') is not None else {}),
