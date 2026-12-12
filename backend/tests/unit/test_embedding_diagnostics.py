@@ -10,7 +10,7 @@ from app.llm.embedding import (
     embed_texts,
     embed_texts_with_diagnostics,
     embed_texts_with_status,
-    sanitize_embedding_input,
+    strip_to_words,
 )
 
 
@@ -135,41 +135,70 @@ class EmbeddingStalledAttemptTests(TestCase):
         self.assertAlmostEqual(timeouts[0], 3 * (0.15 + 16_000 / 40_000))
 
 
-class EmbeddingInputSanitizeTests(TestCase):
-    def test_gateway_failing_samples_are_normalised(self) -> None:
-        self.assertEqual(sanitize_embedding_input("阿莫西林 &&& 口服"), "阿莫西林 & 口服")
-        self.assertEqual(sanitize_embedding_input("x&&&y"), "x&y")
-        self.assertEqual(sanitize_embedding_input("a\x01&b"), "a&b")
-        self.assertEqual(sanitize_embedding_input("a\x85b\x7f\x00c"), "abc")
-        self.assertEqual(sanitize_embedding_input("&&\x01&"), "&")
-        self.assertEqual(sanitize_embedding_input("————、、、***===||||"), "—、*=|")
 
-    def test_plain_text_newlines_tabs_and_short_runs_unchanged(self) -> None:
-        for text in ("阿莫西林胶囊，口服，一次0.5g，一日3次。", "第一行\n第二行\t列", "a&&b", "1000mg", "好好好", ""):
-            self.assertEqual(sanitize_embedding_input(text), text)
+class EmbeddingRejectedTextFallbackTests(TestCase):
+    """Gateway rejects some symbol combinations with 502 (12-08 onward)."""
 
-    def test_idempotent(self) -> None:
-        for text in ("阿莫西林 &&& 口服", "x\x02&&\x03&&y!!!", "……………。。。"):
-            once = sanitize_embedding_input(text)
-            self.assertEqual(sanitize_embedding_input(once), once)
-
-    def test_both_entry_points_send_sanitised_text_and_keep_count(self) -> None:
+    def _gateway(self, *, down=False):
         sent = []
 
         def post(url, json, headers, timeout):
-            sent.append(list(json["input"]))
+            batch = list(json["input"])
+            sent.append(batch)
             request = httpx.Request("POST", url)
+            if down or any("&&&" in text or "<>>" in text for text in batch):
+                return httpx.Response(502, request=request, text="bad gateway")
             return httpx.Response(200, request=request, json={"data": [
-                {"index": i, "embedding": [0.1, 0.2, 0.3]} for i in range(len(json["input"]))]})
+                {"index": i, "embedding": [float(len(text)), 0.0, 1.0]} for i, text in enumerate(batch)]})
+        return sent, post
 
-        texts = ["阿莫西林 &&& 口服", "x&&&y", "正常文本\n第二行", ""]
+    def _run(self, texts, **kwargs):
+        sent, post = self._gateway(**kwargs)
         with patch("app.llm.embedding.get_settings", side_effect=lambda: _settings()), \
                 patch("app.llm.embedding.httpx.post", side_effect=post):
-            vectors, status, _ = embed_texts_with_diagnostics(texts)
-            plain = embed_texts(texts)
-        expected = ["阿莫西林 & 口服", "x&y", "正常文本\n第二行", ""]
-        self.assertEqual(sent, [expected, expected])
+            return embed_texts_with_diagnostics(texts), sent
+
+    def test_strip_to_words(self) -> None:
+        self.assertEqual(strip_to_words("阿莫西林 &&& 口服"), "阿莫西林 口服")
+        self.assertEqual(strip_to_words("x<>>y\n0.5g\x01"), "x y 0 5g")
+        self.assertEqual(strip_to_words("<>>&&&"), "（无可读文字）")
+
+    def test_normal_batch_is_sent_once_unchanged(self) -> None:
+        texts = ["阿莫西林 口服", "a&&b\n第二行"]
+        (vectors, status, diagnostic), sent = self._run(texts)
+        self.assertEqual(sent, [texts])
+        self.assertEqual((status, diagnostic), ("remote_ok", {"failure_kind": None}))
+        self.assertEqual(len(vectors), 2)
+
+    def test_mixed_batch_keeps_good_texts_and_strips_only_rejected(self) -> None:
+        texts = ["阿莫西林 &&& 口服", "正常文本", "x<>>y"]
+        (vectors, status, diagnostic), sent = self._run(texts)
         self.assertEqual(status, "remote_ok")
-        self.assertEqual(len(vectors), len(texts))
-        self.assertEqual(len(plain), len(texts))
-        self.assertEqual(texts[0], "阿莫西林 &&& 口服")  # caller's list is not mutated
+        self.assertEqual(diagnostic, {"failure_kind": None, "stripped_texts": 2})
+        self.assertEqual(sent[1:], [["阿莫西林 &&& 口服"], ["正常文本"], ["x<>>y"], ["阿莫西林 口服"], ["x y"]])
+        self.assertEqual(vectors, [[7.0, 0.0, 1.0], [4.0, 0.0, 1.0], [3.0, 0.0, 1.0]])
+
+    def test_single_rejected_query_is_stripped(self) -> None:
+        (vectors, status, diagnostic), sent = self._run(["x<>>y"])
+        self.assertEqual((status, diagnostic["stripped_texts"]), ("remote_ok", 1))
+        self.assertEqual(sent, [["x<>>y"], ["x y"]])
+
+    def test_provider_down_still_fails(self) -> None:
+        (vectors, status, diagnostic), sent = self._run(["a", "b"], down=True)
+        self.assertEqual((status, diagnostic), ("error", {"failure_kind": "http_status", "http_status": 502}))
+        self.assertEqual(sent, [["a", "b"], ["a"], ["b"]])  # no stripped retries when every text fails alone
+        self.assertEqual(len(vectors), 2)
+
+    def test_auth_failure_is_not_retried(self) -> None:
+        request = httpx.Request("POST", "https://embedding.invalid/v1/embeddings")
+        with patch("app.llm.embedding.get_settings", side_effect=lambda: _settings()), \
+                patch("app.llm.embedding.httpx.post", return_value=httpx.Response(401, request=request)) as post:
+            _vectors, status, _diagnostic = embed_texts_with_diagnostics(["a", "b"])
+        self.assertEqual((status, post.call_count), ("error", 1))
+
+    def test_embed_texts_uses_same_fallback(self) -> None:
+        sent, post = self._gateway()
+        with patch("app.llm.embedding.get_settings", side_effect=lambda: _settings()), \
+                patch("app.llm.embedding.httpx.post", side_effect=post):
+            vectors = embed_texts(["正常", "x<>>y"])
+        self.assertEqual(vectors, [[2.0, 0.0, 1.0], [3.0, 0.0, 1.0]])

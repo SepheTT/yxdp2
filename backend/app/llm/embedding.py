@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import re
 import time
 import unicodedata
 from typing import Any
@@ -38,39 +37,6 @@ def _post(url: str, payload: dict, headers: dict, timeout: float) -> httpx.Respo
             attempt *= 2
 
 
-# Only the text sent to the embedding provider is normalised; stored text,
-# lexical search and display keep the original. Since about 12-08 the remote
-# bge-m3 gateway answers HTTP 502 for inputs such as "x&&&y" (garbled PDF text
-# layers carry such runs), which left whole records/documents without a vector
-# index. Query and document vectors go through the same function, so both sides
-# stay consistent.
-_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
-_REPEATED_CHAR = re.compile(r"(.)\1{2,}")
-
-
-def _collapse_symbol_run(match: re.Match) -> str:
-    char = match.group(1)
-    return char if unicodedata.category(char)[0] in "PS" else match.group(0)
-
-
-def sanitize_embedding_input(text: str) -> str:
-    """Drop C0/C1 control characters (keeping newline and tab) and collapse a
-    run of three or more of the same punctuation/symbol character into one."""
-    cleaned = _CONTROL_CHARS.sub("", text or "")
-    return _REPEATED_CHAR.sub(_collapse_symbol_run, cleaned)
-
-
-def _request_payload(texts: list[str], model_name: str, dimension: int | None) -> dict:
-    payload = {
-        "model": model_name,
-        "input": [sanitize_embedding_input(text) for text in texts],
-        "encoding_format": "float",
-    }
-    if dimension and dimension != 1024:
-        payload["dimensions"] = dimension
-    return payload
-
-
 def _embedding_url(base: str) -> str:
     normalized = base.rstrip("/")
     if normalized.endswith("/embeddings"):
@@ -80,6 +46,111 @@ def _embedding_url(base: str) -> str:
     if re.search(r"/v\d+$", normalized):
         return f"{normalized}/embeddings"
     return f"{normalized}/v1/embeddings"
+
+
+# Since about 12-08 the remote bge-m3 gateway answers HTTP 502 for some symbol
+# combinations ("&&&", "<>>", ...), like a WAF; garbled PDF text layers carry
+# them, and one such text failed its whole batch so a record/document got no
+# vector index. The set cannot be listed, so normal text is sent unchanged (and
+# matches existing indexes); only after a batch is rejected is each text sent
+# alone, and a text that still fails alone is sent with its symbols removed.
+# If every text fails alone the provider itself is down and the call fails.
+_CONTENT_REJECTION_EXCLUDED = {401, 403, 404, 429}
+EMPTY_TEXT_PLACEHOLDER = "（无可读文字）"
+
+
+def strip_to_words(text: str) -> str:
+    """Keep only letters/digits (Unicode L*/N*); every other character becomes
+    a space and whitespace is merged."""
+    kept = "".join(ch if unicodedata.category(ch)[0] in "LN" else " " for ch in text or "")
+    return " ".join(kept.split()) or EMPTY_TEXT_PLACEHOLDER
+
+
+def _request(url: str, texts: list[str], model_name: str, dimension: int | None,
+             api_key: str, timeout: float) -> tuple[list[list[float]] | None, str, dict[str, Any]]:
+    payload = {
+        "model": model_name,
+        "input": texts,
+        "encoding_format": "float",
+    }
+    if dimension and dimension != 1024:
+        payload["dimensions"] = dimension
+    try:
+        resp = _post(
+            url,
+            payload,
+            {
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            timeout,
+        )
+    except httpx.TimeoutException:
+        return None, "timeout", {"failure_kind": "timeout"}
+    except httpx.RequestError:
+        return None, "error", {"failure_kind": "transport"}
+    except Exception:
+        return None, "error", {"failure_kind": "adapter_error"}
+
+    try:
+        resp.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        return None, "error", {
+            "failure_kind": "http_status",
+            "http_status": int(exc.response.status_code),
+        }
+    except Exception:
+        return None, "error", {"failure_kind": "http_status"}
+
+    try:
+        body = resp.json()
+    except Exception:
+        return None, "error", {"failure_kind": "response_shape"}
+    if not isinstance(body, dict) or not isinstance(body.get("data"), list):
+        return None, "error", {"failure_kind": "response_shape"}
+    data = list(body["data"])
+    try:
+        data.sort(key=lambda item: item.get("index", 0))
+        result = [item["embedding"] for item in data]
+    except (AttributeError, KeyError, TypeError):
+        return None, "error", {"failure_kind": "response_shape"}
+    if len(result) != len(texts):
+        return None, "error", {"failure_kind": "result_count"}
+    if any(not isinstance(vector, list) for vector in result):
+        return None, "error", {"failure_kind": "response_shape"}
+    return result, "remote_ok", {"failure_kind": None}
+
+
+def _is_content_rejection(diagnostic: dict[str, Any]) -> bool:
+    status = diagnostic.get("http_status")
+    return isinstance(status, int) and status >= 400 and status not in _CONTENT_REJECTION_EXCLUDED
+
+
+def _retry_rejected_batch(texts: list[str], send, deadline: float) -> tuple[list[list[float]] | None, int]:
+    """Return (vectors, number of texts sent with symbols removed) or (None, 0)."""
+    def one(text: str):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0.05:
+            return None
+        result, _status, _diag = send([text], remaining)
+        return result[0] if result else None
+
+    vectors: list[list[float] | None] = [None] * len(texts)
+    if len(texts) == 1:
+        failed = [0]  # the rejected batch was this text alone
+    else:
+        failed = []
+        for index, text in enumerate(texts):
+            vectors[index] = one(text)
+            if vectors[index] is None:
+                failed.append(index)
+        if len(failed) == len(texts):
+            return None, 0
+    for index in failed:
+        vectors[index] = one(strip_to_words(texts[index]))
+        if vectors[index] is None:
+            return None, 0
+    return vectors, len(failed)
 
 
 def embed_texts(texts: list[str], *, model: str | None = None, timeout: float | None = None) -> list[list[float]]:
@@ -94,44 +165,12 @@ def embed_texts(texts: list[str], *, model: str | None = None, timeout: float | 
                  callers (e.g. LinearRAG entity activation) to enforce a tighter
                  budget without leaving background requests running.
     """
-    settings = get_settings()
-    model_name = model or settings.embedding_model_name
-    api_key = settings.embedding_api_key or settings.llm_api_key
-
-    if not api_key:
-        return [_hash_embed(text, dim=settings.embedding_dim) for text in texts]
-
-    url = _embedding_url(settings.embedding_api_base or settings.llm_api_base)
-    payload = _request_payload(texts, model_name, settings.embedding_dim)
-
-    effective_timeout = timeout if timeout is not None else settings.embedding_timeout_seconds
-    try:
-        resp = _post(
-            url,
-            payload,
-            {
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-            },
-            effective_timeout,
-        )
-        resp.raise_for_status()
-        body = resp.json()
-        data = body.get("data", [])
-        data.sort(key=lambda item: item.get("index", 0))
-        result = [item["embedding"] for item in data]
-        if len(result) == len(texts):
-            return result
-        # Fallback: API returned unexpected result count
-        return [_hash_embed(text, dim=settings.embedding_dim) for text in texts]
-    except Exception as exc:
-        # When the caller passed an explicit timeout, re-raise httpx timeout
-        # exceptions so they can distinguish "timed out" from "other error".
-        # This preserves the "never fails" contract for default-timeout callers
-        # while giving LinearRAG the ability to detect and handle timeouts.
-        if timeout is not None and isinstance(exc, httpx.TimeoutException):
-            raise
-        return [_hash_embed(text, dim=settings.embedding_dim) for text in texts]
+    vectors, status, _diagnostic = embed_texts_with_diagnostics(texts, model=model, timeout=timeout)
+    # A caller that passed an explicit timeout tells "timed out" from "other
+    # error" by the exception; default-timeout callers keep "never fails".
+    if timeout is not None and status == "timeout":
+        raise httpx.TimeoutException("embedding request timed out")
+    return vectors
 
 
 def embed_texts_with_status(
@@ -162,63 +201,26 @@ def embed_texts_with_diagnostics(
     settings = get_settings()
     model_name = model or settings.embedding_model_name
     api_key = settings.embedding_api_key or settings.llm_api_key
+    fallback = lambda: [_hash_embed(text, dim=settings.embedding_dim) for text in texts]
 
     if not api_key:
-        return (
-            [_hash_embed(text, dim=settings.embedding_dim) for text in texts],
-            "placeholder",
-            {"failure_kind": "no_api_key"},
-        )
+        return fallback(), "placeholder", {"failure_kind": "no_api_key"}
 
     url = _embedding_url(settings.embedding_api_base or settings.llm_api_base)
-    payload = _request_payload(texts, model_name, settings.embedding_dim)
-
     effective_timeout = timeout if timeout is not None else settings.embedding_timeout_seconds
-    fallback = lambda: [_hash_embed(text, dim=settings.embedding_dim) for text in texts]
-    try:
-        resp = _post(
-            url,
-            payload,
-            {
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-            },
-            effective_timeout,
-        )
-    except httpx.TimeoutException:
-        return fallback(), "timeout", {"failure_kind": "timeout"}
-    except httpx.RequestError:
-        return fallback(), "error", {"failure_kind": "transport"}
-    except Exception:
-        return fallback(), "error", {"failure_kind": "adapter_error"}
+    deadline = time.monotonic() + effective_timeout
 
-    try:
-        resp.raise_for_status()
-    except httpx.HTTPStatusError as exc:
-        return fallback(), "error", {
-            "failure_kind": "http_status",
-            "http_status": int(exc.response.status_code),
-        }
-    except Exception:
-        return fallback(), "error", {"failure_kind": "http_status"}
+    def send(batch: list[str], seconds: float):
+        return _request(url, batch, model_name, settings.embedding_dim, api_key, seconds)
 
-    try:
-        body = resp.json()
-    except Exception:
-        return fallback(), "error", {"failure_kind": "response_shape"}
-    if not isinstance(body, dict) or not isinstance(body.get("data"), list):
-        return fallback(), "error", {"failure_kind": "response_shape"}
-    data = list(body["data"])
-    try:
-        data.sort(key=lambda item: item.get("index", 0))
-        result = [item["embedding"] for item in data]
-    except (AttributeError, KeyError, TypeError):
-        return fallback(), "error", {"failure_kind": "response_shape"}
-    if len(result) != len(texts):
-        return fallback(), "error", {"failure_kind": "result_count"}
-    if any(not isinstance(vector, list) for vector in result):
-        return fallback(), "error", {"failure_kind": "response_shape"}
-    return result, "remote_ok", {"failure_kind": None}
+    result, status, diagnostic = send(texts, effective_timeout)
+    if result is not None:
+        return result, status, diagnostic
+    if _is_content_rejection(diagnostic):
+        retried, stripped = _retry_rejected_batch(texts, send, deadline)
+        if retried is not None:
+            return retried, "remote_ok", {"failure_kind": None, "stripped_texts": stripped}
+    return fallback(), status, diagnostic
 
 
 def embed_single(text: str, *, model: str | None = None) -> list[float]:
