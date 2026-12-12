@@ -20,7 +20,8 @@ OPENING, CLOSING = '([【[', ')]】]'
 MARK = re.compile(r'【L([1-9][0-9]*)】')
 # An evaluation item opens with its marker, after optional table pipes, list bullets,
 # ordinal numbers or bold markers; a marker anywhere else (a recap line) is not an item.
-ITEM_START = re.compile(r'^(?:\s|\||\*\*|[-*+•·](?=\s)|[0-9]{1,3}[.、)）]|[（(][0-9]{1,3}[)）])*【L([1-9][0-9]*)】')
+ITEM_LEAD = r'(?:\s|\||\*\*|[-*+•·](?=\s)|[0-9]{1,3}[.、)）]|[（(][0-9]{1,3}[)）])*'
+ITEM_START = re.compile('^' + ITEM_LEAD + r'【L([1-9][0-9]*)】')
 REFS_PER_HIT = 5
 
 
@@ -119,6 +120,16 @@ def item_mark(text: str) -> str | None:
     """The L id an evaluation item opens with, or None (mechanical format only, no wording check)."""
     match = ITEM_START.match(text or '')
     return 'L' + match[1] if match else None
+
+
+def has_item_body(shown: str) -> bool:
+    """Whether a shown item (marks and citations already removed) still has words.
+
+    Leading list bullets/ordinals, punctuation and leftover [S..] markers are not words.
+    """
+    rest = re.sub(r'\[S[0-9]+\]', '', without_marks(shown or ''))
+    rest = re.sub('^' + ITEM_LEAD, '', rest)
+    return re.search(r'[^\W_]', rest) is not None
 
 
 def without_marks(text: str) -> str:

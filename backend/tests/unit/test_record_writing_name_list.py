@@ -190,6 +190,20 @@ class NameListWritingTests(unittest.TestCase):
         self.assertNotIn('0.9%氯化钠注射液：合理', hidden['sections']['ticketing'])
         self.assertIn('已逐项评价 0 项', hidden['supplementary_notes'][0])
 
+    def test_item_with_only_marker_and_citation_is_not_an_evaluation(self):
+        # Review P1-2 closure: an item left with no words once marks and citations go is not counted.
+        for empty in ('【L1】[S2]', '【L1】'):
+            with self.subTest(empty=empty):
+                e = host()
+                output = dict(OUTPUT, ticketing='## 票务安排\n' + empty + '\n【L2】0.9%氯化钠注射液：合理。[S1]')
+                _, data = run(e, output)
+                notes = project(e, data)['supplementary_notes']
+                self.assertIn('已逐项评价 1 项', notes[0])
+                self.assertIn('需人工核对：注射用艾司奥美拉唑钠、异甘草酸镁注射液', notes[1])
+        self.assertTrue(name_list.has_item_body('**名称**：评价'))
+        for shown in ('', ' - ', '1. **：**', '| | |', '[S2]。'):
+            self.assertFalse(name_list.has_item_body(shown), shown)
+
     def test_prior_sections_reach_later_requests_without_markers(self):
         requests, _ = run(host())
         bodies = [json.loads(r[1]['content']) for r in requests]
