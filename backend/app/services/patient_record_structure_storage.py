@@ -284,6 +284,19 @@ def publish(job,state,artifact):
         return True
 
 
+def prior_publication(conn,version_id,run):
+    """The complete publication under the one declared previous ruleset, or None (ask the model)."""
+    ruleset=structure.INHERITS_FROM.get(structure.RULESET)
+    if not ruleset: return None
+    row=fetch_one(conn,"""SELECT structure_id,state_json FROM patient_record_structures
+        WHERE version_id=%s AND parse_run_id=%s AND status='complete' AND state_json::jsonb->>'ruleset'=%s
+        ORDER BY updated_at DESC,created_at DESC,structure_id DESC LIMIT 1""",(version_id,run,ruleset))
+    if not row: return None
+    state=json.loads(row['state_json'])
+    if state.get('ruleset')!=ruleset or state.get('complete') is not True: return None
+    return {'structure_id':row['structure_id'],'state':state}
+
+
 def process_step(sid):
     """Run one checkpointed step; True when the task is left pending with more work."""
     job=claim(sid)
@@ -309,9 +322,10 @@ def process_step(sid):
                 if snapshot['input_hash']!=job['input_hash']: raise ValueError('STRUCTURE_INPUT_CHANGED')
                 root= parse_run_dir(v['document_id'],job['parse_run_id'])/'patient-structure'
                 artifact=parsing._artifact(root,snapshot)
-        state=json.loads(job['state_json'])
-        if 'jobs' not in state or state.get('ruleset')!=structure.RULESET:
-            state=structure.initial_state(snapshot['units'],snapshot['roles'])
+            state=json.loads(job['state_json'])
+            if 'jobs' not in state or state.get('ruleset')!=structure.RULESET:
+                state=structure.initial_state(snapshot['units'],snapshot['roles'],
+                                              prior=prior_publication(conn,job['version_id'],job['parse_run_id']))
         state=structure.advance(state,snapshot['units'],job['version_id'],policy,call_model)
         return publish(job,state,artifact) and not state.get('complete')
     except Exception as exc:

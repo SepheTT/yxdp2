@@ -5,7 +5,7 @@ from app.services.material_blocks.run_budget import LIMITS
 
 
 def validate_plan(plan, input_schema, *, runtime_mode='deep_agent', execution_protocol='tool_runtime_v1'):
-    from app.services.material_blocks.registry import BLOCKS
+    from app.services.material_blocks.registry import BLOCKS, block_ceiling
     if plan is None:
         return None
     def fail(reason):
@@ -63,8 +63,9 @@ def validate_plan(plan, input_schema, *, runtime_mode='deep_agent', execution_pr
         errors = list(Draft202012Validator(block.parameters, format_checker=FormatChecker()).iter_errors(expanded))
         if errors: fail('params:' + errors[0].message)
         if 'profile' in params and (not isinstance(params['profile'],str) or params['profile'] not in profiles): fail('profile_not_declared')
-        chars = decl.get('max_chars', block.max_chars)
-        if type(chars) is not int or not 1000 <= chars <= block.max_chars: fail('block_budget')
+        ceiling = block_ceiling(block, params)
+        chars = decl.get('max_chars', ceiling)
+        if type(chars) is not int or not 1000 <= chars <= ceiling: fail('block_budget')
         seen[key] = block.id
     limits = plan.get('limits', {})
     if not isinstance(limits, dict) or set(limits) - set(LIMITS): fail('limits')

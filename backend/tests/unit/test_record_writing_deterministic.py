@@ -134,7 +134,8 @@ class WritingDeterministicTests(unittest.TestCase):
                 self.assertEqual(derive(r['output_object'], version=e.version)['state'], 'complete')
                 self.assertTrue(all(s['audit_completed'] and not s['review_completed'] for s in w['sections']))
                 output = author.project_record_writing(e.version, r['output_object'])
-                self.assertIn('本次未做语义复核', writing.render_author(output))
+                # The deterministic audit's own notice is technical detail, never reader body.
+                self.assertNotIn('本次未做语义复核', writing.render_author(output))
                 self.assertTrue(output['sources']['context'])
                 self.assertNotIn('已核实', writing.render_author(output))
                 self.assertNotIn('正确', writing.render_author(output))
@@ -142,7 +143,11 @@ class WritingDeterministicTests(unittest.TestCase):
                     skill_version_snapshot_json=writing.encoded(tasks.build_skill_version_snapshot(e.version)))
                 self.assertEqual(for_saved_run(saved), output['result_completion'])
                 view = completion_view(author_view(output), r['output_object'], completion=for_saved_run(saved))
-                self.assertTrue(any('本次未做语义复核' in item['text'] for item in view['attention']))
+                self.assertFalse(any('本次未做语义复核' in item['text'] for item in view['attention']))
+                # Through the real author_view -> completion_view chain, admins still see it as technical detail.
+                from app.services.skill_result_view_service import with_run_warnings
+                self.assertIn(writing.SEMANTIC_REVIEW_NOTICE, with_run_warnings(view, [], admin=True)['attention_technical'])
+                self.assertNotIn('attention_technical', with_run_warnings(view, []))
                 self.assertEqual(e.logical_calls, 0)
                 self.assertEqual(e.budget.attempts, 0)
 
@@ -215,8 +220,8 @@ class WritingDeterministicTests(unittest.TestCase):
         self.assertEqual(e.review,dict(status='not_requested',batches=[]))
 
     def test_unknown_undelivered_cross_record_are_hard_blocks_but_audit_executed(self):
-        for error, reason in ((None, '出处编号不存在'), ('record_not_actually_sent', '出处未实际送达'),
-                ('frozen_identity_mismatch', '来源不属于本次病历')):
+        for error, reason in ((None, '标注的出处在本病历中不存在'), ('record_not_actually_sent', '标注的出处不在本次读取的病历内容里'),
+                ('frozen_identity_mismatch', '标注的出处不属于本份病历')):
             e=host(); generated(e, body(e, '这句不能成为有效正文。[S999]' if error is None else '这句不能成为有效正文。[S1]'))
             context = patch('app.services.patient_record_result_contract._record_ref', return_value=(None,error))
             with context:
@@ -251,8 +256,8 @@ class WritingDeterministicTests(unittest.TestCase):
                 self.assertNotEqual(c['projection_status'],'source_checked')
 
     def test_missing_claim_audit_keeps_recomputed_source_hard_block_hidden_but_incomplete(self):
-        for error, reason in (('record_not_actually_sent', '出处未实际送达'),
-                ('frozen_identity_mismatch', '来源不属于本次病历')):
+        for error, reason in (('record_not_actually_sent', '标注的出处不在本次读取的病历内容里'),
+                ('frozen_identity_mismatch', '标注的出处不属于本份病历')):
             e=host(); generated(e,body(e,'这句未经允许不能展示。[S1]'))
             with patch('app.services.patient_record_result_contract._record_ref',return_value=(None,error)):
                 e.audit_prose()

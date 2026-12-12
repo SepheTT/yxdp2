@@ -201,7 +201,7 @@ for (const kind of ['chat', 'run'] as const) {
   test(`${kind}: explicit older version stays fixed and unavailable versions cannot be chosen`, async () => {
     let selected: any;
     mount(kind, value => { selected = value; }); await ready(kind);
-    fireEvent.click(kind === 'chat' ? screen.getByRole('button', { name: /CASE-0 / }) : screen.getByRole('button', { name: '为病案号 CASE-0选择其他上传' }));
+    fireEvent.click(kind === 'chat' ? screen.getByRole('button', { name: /CASE-0 / }) : screen.getByRole('button', { name: '为病案号 CASE-0换用这份病历的其他版本' }));
     const action = kind === 'chat' ? '选择此版' : '选用这份上传';
     await waitFor(() => assert.equal(screen.getAllByRole('button', { name: action }).length, 3));
     const buttons = screen.getAllByRole('button', { name: action }) as HTMLButtonElement[];
@@ -249,8 +249,8 @@ test('run: chosen old version survives paging and can be deselected when the def
   try {
     let selected: any;
     mount('run', value => { selected = value; });
-    await waitFor(() => assert.ok(screen.getByRole('button', { name: '为病案号 CASE-0选择其他上传' })));
-    fireEvent.click(screen.getByRole('button', { name: '为病案号 CASE-0选择其他上传' }));
+    await waitFor(() => assert.ok(screen.getByRole('button', { name: '为病案号 CASE-0换用这份病历的其他版本' })));
+    fireEvent.click(screen.getByRole('button', { name: '为病案号 CASE-0换用这份病历的其他版本' }));
     await waitFor(() => assert.equal(screen.getAllByRole('button', { name: '选用这份上传' }).length, 3));
     fireEvent.click(screen.getAllByRole('button', { name: '选用这份上传' })[0]);
     assert.ok(screen.getByText(/已选.*上传/));

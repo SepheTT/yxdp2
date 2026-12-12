@@ -35,7 +35,7 @@ export function PatientRecordPicker({open,onClose,sessionId,onBound,revision=0,m
   }
   return <Dialog open={open} onOpenChange={value=>{if(!value)onClose();}}><DialogContent aria-describedby={undefined} className="max-h-[85vh] overflow-y-auto sm:max-w-3xl">
     <DialogHeader><DialogTitle>{title||'选择病历'}</DialogTitle></DialogHeader>
-    <p>{description||(mode==='select_material'?'选择固定版本。确认后保留在草稿中，不会自动运行或切换会话。':'固定本次就诊的一个版本。病历会话只读取病历；有新版时可另开对话。')}</p>
+    <p>{description||(mode==='select_material'?'选一份病历来试。选好后不会马上开始。':'选一份病历来问。这次对话只看这一份；病历有更新时可以另开对话。')}</p>
     {error?<p role="alert">{error}</p>:null}{busy?<p role="status">正在读取…</p>:null}
     {!selected?<>
     <Input type="search" aria-label="搜索病历" placeholder={numberType?'病案号':'病案号或就诊号'} value={q} onChange={event=>{setPage(0);setQ(event.target.value);}} />
@@ -43,7 +43,7 @@ export function PatientRecordPicker({open,onClose,sessionId,onBound,revision=0,m
     {loading?<p role="status">正在读取…</p>:null}
     {encounters.map(e=><div className="rounded border p-3" key={e.encounter_id}>
       <button type="button" className="mb-2 w-full text-left font-medium" onClick={()=>{setError('');setSelected(e);}}>
-        {safeVisitTitle(e)} · {e.version_count} 个版本 · {e.default_empty_source ? EMPTY_HIS_MESSAGE : e.default_readable_version_id ? '可查阅' : '处理中'}
+        {safeVisitTitle(e)}{e.version_count > 1 ? ` · ${e.version_count} 个版本` : ''} · {e.default_empty_source ? EMPTY_HIS_MESSAGE : e.default_readable_version_id ? '已整理好，可以用' : '处理中'}
       </button>
       <RecordVisitSummary summary={e.visit_summary}
         evidenceHref={field => e.default_readable_version_id ? visitEvidenceHref(e.encounter_id, e.default_readable_version_id, field) : undefined} />

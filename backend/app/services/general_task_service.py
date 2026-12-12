@@ -446,7 +446,10 @@ def build_skill_version_snapshot(version: dict[str, Any], *, conn=None, packet_s
         "_unavailable_references": version.get("_unavailable_references"),
     }
     from app.services import workspace_material_binding as workspace_binding
+    from app.services.run_fields import MARKER as ASKED_AT_RUN, snapshot_fields
 
+    if asked := snapshot_fields(version):
+        snapshot[ASKED_AT_RUN] = asked
     if material := workspace_binding.declaration(version):
         snapshot[workspace_binding.KEY] = deepcopy(material)
     from app.services.table_one_shot_service import MODE as TABLE_ONE_SHOT, declared as table_one_shot_declared
@@ -1244,10 +1247,13 @@ def _create_general_task_internal(
             normalized = {k: _stringify_general_value(v) for k, v in text_inputs.items()}
             missing = validate_inputs(version, normalized)
             if missing:
-                raise ValueError("missing_required_fields: " + ", ".join(missing))
+                from app.services.run_fields import missing_labels
+                raise ValueError("missing_required_fields: " + ", ".join(missing_labels(version, missing)))
             if not normalized and payload.get("input_text"):
                 normalized["input"] = str(payload["input_text"]).strip()
-            input_text = _build_input_text(version, normalized) or "分析本次绑定的一次就诊。"
+            from app.services.run_fields import split_inputs, with_block
+            normalized, asked_block, _asked = split_inputs(version, normalized)
+            input_text = with_block(_build_input_text(version, normalized) or "分析本次绑定的一次就诊。", asked_block)
         else:
             input_text = _build_general_input_text(SkillRunCreateRequest(
                 skill_id=skill_id, input_text=payload.get("input_text"), general_input=text_inputs,

@@ -13,7 +13,7 @@ from fastapi import HTTPException
 from app.core.database import fetch_one, loads_json
 from app.schemas.author_shape import AuthorShape, NOT_CHECKED, PENDING
 from app.services.author_result_edits import author_result_editable, effective, run_edits
-from app.services.check_result_completion import (QUESTION_SCOPE_NOTE, material_gap_notes,
+from app.services.check_result_completion import (NO_RESULT_TEXT, NO_VERIFIABLE_RESULT, QUESTION_SCOPE_NOTE, material_gap_notes,
     saved_trace as completion_trace, table_material_coverage)
 from app.services.result_display import report_status_labels, status_labels
 from app.services.runtime_limit_visibility import safe_for_saved_run as for_saved_run
@@ -56,6 +56,10 @@ def _completion_view(view, report, *, status=None, trace=None, completion=None, 
     if reader and view.get('notes'):
         view['notes'] = _reader_notes(view['notes'], report, c)
     if isinstance(report.get('record_writing'), dict):
+        if c['state'] == 'processing' and view.get('notes'):
+            from app.services.check_result_completion import WRITING_UNREAD_PREFIX
+            # A mid-run checkpoint saved its partial reading share; only a stopped run may say it read too little.
+            view['notes'] = [note for note in view['notes'] if not str(note).startswith(WRITING_UNREAD_PREFIX)]
         view.update(record_writing=c.get('record_writing') or report['record_writing'],
             state='done' if c['state'] == 'complete' else 'not_checked',
             state_label='' if c['state'] == 'complete' else c['label'])
@@ -253,7 +257,7 @@ _STOP_COPY = {
 _OPEN_GAP_TEXT = '部分内容没查完，请人工核对。'
 _OLD_GAP = '存在未交付原文、未完成检查或预算收尾，需人工复核'
 _OLD_SCOPE_RULE = '完成判断另以明确缺口、执行中断及实际提交为准。'
-_NO_VERIFIABLE_RESULT = '尚未形成有已交付病历原文或已核验查找范围支持的有效检查结果，未完成检查'
+_NO_VERIFIABLE_RESULT = NO_VERIFIABLE_RESULT
 _CHECK_REASON_COPY = {
     _NO_VERIFIABLE_RESULT: '没有能对照原文的可用结果',
     '未读取病历原文，' + _NO_VERIFIABLE_RESULT: '没读到病历原文，没有可用的检查结果',
@@ -308,6 +312,11 @@ def attention_text(text, *, reader=True):
     text = text.removeprefix('没查全的地方：')
     text = _plain_internal_ids(text)
     if reader:
+        # Internal markers and gap codes are host ids, not words; the saved text keeps them.
+        text = re.sub(r'\s*[（(]?\{(?:fact|basis):[^}]*\}[）)]?', '', text)
+        # skill_input's material-gap template: "{材料}未随首条交付，准备时有缺口（codes），已计入未完成…"
+        text = re.sub(r'，准备时有缺口[（(][^）)]*[）)]', '', text).replace('未随首条交付', '没能一并提供').replace(
+            '，已计入未完成，需按需补读或人工复核', '，请对照原文核对')
         text = text.replace('收尾未形成可用报告', '这次没能生成可用的报告').replace(
             '本次检查已达到使用限额', '本次能处理的资料量已用完')
     return text
@@ -349,9 +358,11 @@ def attention_messages(view, *, reader=True):
     """Group plain-language reasons; keep source categories and every original for review."""
     messages = {}
     c = view.get('result_completion') or {}
+    # Nothing usable was produced: one plain reason replaces stop and limit wording.
+    no_result = any(item.get('reason') == NO_RESULT_TEXT for item in c.get('pending') or [])
     stops = c.get('stop_reasons') or []
     stops_by_text = {reason.rstrip('。'): reason for reason in stops}
-    limits = c.get('runtime_limits') or {}
+    limits = {} if no_result else c.get('runtime_limits') or {}
     writing = c.get('record_writing')
     active_limits = [hit for hit in limits.get('hits') or []
                      if hit.get('effect') not in ('continued', 'complete_before_stop', 'quote_preview')]
@@ -418,7 +429,7 @@ def attention_messages(view, *, reader=True):
             add(f'有 {missing} 节正文尚未写完。', 'pending', 'coverage')
         if writing['segments'].get('unreviewed'):
             add('有些句子的出处尚未核对完。', 'pending', 'coverage')
-    elif not writing and (scope or c.get('state') not in ('complete', 'processing')):
+    elif not writing and not no_result and (scope or c.get('state') not in ('complete', 'processing')):
         add(scope or label, 'coverage', 'coverage', [v for v in (label, original_scope) if v])
     for hit in explicit_limits:
         notice = _STOP_COPY[hit['code']]
@@ -426,7 +437,11 @@ def attention_messages(view, *, reader=True):
                           if item.get('known') and type(item.get('remaining')) is int and item['remaining'] > 0), None)
         add(notice + (f'还有 {remaining} 项待处理。' if remaining else ''), 'runtime_limits', 'coverage',
             [limits.get('message') or notice], cause=notice)
-    if limit_message and len(active_limits) > len(explicit_limits) and not writing_time_limit:
+    from app.services.check_result_completion import WRITING_BUDGET_STOP
+    # A writing run's unread notice already says why it stopped, in one plain sentence.
+    writing_budget_stop = bool(reader and writing and WRITING_BUDGET_STOP in stops)
+    writing_unread = writing_budget_stop and not (writing.get('reading') or {}).get('completed')
+    if limit_message and len(active_limits) > len(explicit_limits) and not writing_time_limit and not writing_budget_stop:
         limit = limits['message']
         if reader:
             if limit.rstrip('。') in stops_by_text:
@@ -443,6 +458,8 @@ def attention_messages(view, *, reader=True):
             continue
         if writing and reason == stop_label(None):
             continue  # The run banner carries the error, and the coverage summary shows what is missing.
+        if writing_unread and reason == WRITING_BUDGET_STOP:
+            continue  # The unread notice already says this.
         notice = _reader_stop(reason) if reader and not writing else None
         add(notice or '停止原因：' + reason, 'stop_reasons' if reader else 'coverage',
             'coverage', ['停止原因：' + reason], cause=notice)
@@ -460,6 +477,9 @@ def attention_messages(view, *, reader=True):
                     for section in view.get('sections') or []):
                 continue
             originals = [f"{text}；下一步：{item.get('next_step')}"]
+            if reason == NO_RESULT_TEXT:
+                add(NO_RESULT_TEXT, category, 'coverage', originals)
+                continue
             if reader and category == 'pending' and item_label in ('本次检查', '检查范围'):
                 # These are whole-run reasons, while distinct pending objects keep their own labels.
                 if stop := stops_by_text.get(reason.rstrip('。')):
@@ -482,7 +502,7 @@ def attention_messages(view, *, reader=True):
                     cause = _material_shortfall(reason)
                 text = _reader_material_words(f'{item_label}：{attention_text(reason)}')
             step = item.get('next_step')
-            if step and (step != '人工核对' or (category == 'pending' and shortfalls)):
+            if step and step not in text and (step != '人工核对' or (category == 'pending' and shortfalls)):
                 text += '；下一步：' + step
             add(shortfalls.get(cause, text), category, 'coverage' if category == 'pending' else 'manual',
                 originals, cause=cause)
@@ -618,9 +638,12 @@ def reader_explanations(value):
 SILENT_WARNINGS = {'tool_call_protocol_recovered', 'tool_loop_cumulative_input_cap_reached',
                    # The host repaired these before checking; there is nothing for the reader to do.
                    'encounter_ref_filled_by_host', 'gaps_filled_by_host', 'wrapped_output_unwrapped',
-                   'report_think_wrapper_removed', 'report_json_wrapper_removed', 'report_json_syntax_repaired'}
+                   'report_think_wrapper_removed', 'report_json_wrapper_removed', 'report_json_syntax_repaired',
+                   # Dropped unknown report fields: audit only; content-bearing ones already add a gap.
+                   'report_unknown_fields_dropped'}
 FILE_NOTICE = 'tool_runtime_file_operations_unavailable'
 NO_KNOWLEDGE_DOCS = 'tool_runtime_search_skill_kb_no_readable_docs'
+WRITING_NO_KNOWLEDGE = '本技能未配置参考资料，涉及标准、指南的判断未经资料核对，请人工确认。'
 _ATTACHMENT_SKIP_NOTICE = '有一份附件未能读取，请检查后重新上传。'
 _DOCUMENT_REPORT_FAILURE_NOTICE = '文档报告没能整理完成，请查看保留的内容或重新运行。'
 _READER_RUN_WARNING_WORDS = {
@@ -696,23 +719,38 @@ def run_without_knowledge_scope(run):
         and isinstance(snapshot, dict) and '_unavailable_references' in snapshot and not snapshot['_unavailable_references'])
 
 
+def _writing_without_knowledge(view, empty_knowledge_scope):
+    """A writing skill with no reference scope; None when not writing or scope is bound."""
+    if view.get('writing_metrics') is None or not empty_knowledge_scope:
+        return None
+    return any(not part.get('source_ids') and part.get('reason')
+               for section in view.get('sections') or [] for part in section.get('reader_parts') or [])
+
+
 def with_run_warnings(view, warnings, *, admin=False, uses_files=None, empty_knowledge_scope=False, reader=True):
     warnings = list(dict.fromkeys(str(w) for w in warnings or [] if w))
     existing = attention_messages(view, reader=reader)
     explained = any({'pending', 'notes', 'coverage_gap'} & set(m['sources']) for m in existing)
     said = ' '.join(m['text'] for m in existing)
+    unsourced_writing = _writing_without_knowledge(view, empty_knowledge_scope)
     shown = [w for w in warnings if not silent_warning(w, warnings)
              and not (w in REPORT_LEVEL_WORDS and explained) and not (w == FILE_NOTICE and uses_files is False)
-             and not (w == NO_KNOWLEDGE_DOCS and view.get('writing_metrics') is not None and empty_knowledge_scope)
+             and not (w == NO_KNOWLEDGE_DOCS and unsourced_writing is False)
              and not _explained_stop_warning(w, said)]
-    translated = [(reader and _reader_run_warning(w)) or REPORT_LEVEL_WORDS.get(w)
+    translated = [WRITING_NO_KNOWLEDGE if w == NO_KNOWLEDGE_DOCS and unsourced_writing
+                  else (reader and _reader_run_warning(w)) or REPORT_LEVEL_WORDS.get(w)
                   or (f'停止原因：{label}' if (label := _stop_reached(w)) else attention_text(w, reader=reader))
                   for w in shown]
     plain = [w if re.search(r'[\u3400-\u9fff]', w)
              else '本次有一条提醒未能说明具体原因，请联系管理员查看详情；使用结果前请核对原文。' for w in translated]
     value = with_attention({**view, 'warning_messages': plain, 'warning_originals': shown}, reader=reader)
     if admin:
-        return {**value, 'attention_technical': warnings}
+        from app.services.material_blocks.record_writing import SEMANTIC_REVIEW_NOTICE
+        writing = (view.get('record_writing') or {}) if view.get('writing_metrics') is not None else {}
+        detail = writing.get('reading_detail') or ((view.get('result_completion') or {}).get('record_writing') or {}).get('reading_detail')
+        technical = warnings + ([SEMANTIC_REVIEW_NOTICE] if writing.get('semantic_review') is False else []) + (
+            [detail] if detail and view.get('writing_metrics') is not None else [])
+        return {**value, 'attention_technical': technical}
     value.pop('warning_originals', None)
     for item in value['attention']:
         item.pop('originals', None)

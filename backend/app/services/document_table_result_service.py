@@ -285,7 +285,7 @@ def read_table_group(conn, *, context, auth, seed, budget, binding_id, check_exe
     from app.services.document_ir_repository_service import load_document_ir_view
     from app.services.document_retrieval_projection_repository_service import load_retrieval_projection
     from app.services.document_source_reading_service import ReadingBudget
-    from app.core.database import fetch_one
+    from app.core.database import fetch_all, fetch_one
     check_execution()
     resolved, exact = _resolve_bound_canonical_scope(conn, context=context, authorization_context=auth)
     if seed.get('source_type') != 'table_row' or seed.get('exact_evidence_scope') != {
@@ -299,18 +299,31 @@ def read_table_group(conn, *, context, auth, seed, budget, binding_id, check_exe
                        (exact.active_projection_id,))
     if not record or record['source_document_id'] != exact.doc_id or record['parse_run_id'] != exact.active_parse_run_id:
         raise DocumentSourceReadingError('table_result_projection_identity_invalid')
-    projection = load_retrieval_projection(record, document_ir=ir)
     table_id = (seed.get('structural_ref') or {}).get('table_id')
     roots, groups = _table_groups(ir)
     tables = groups.get(roots.get(table_id), [])
+    state = {'kind': 'table_group', 'document_id': exact.doc_id, 'table_ids': tables,
+             'scope': '仅该同版表格（含续表），不代表全文'}
+    # Count the group's row windows from the stored projection rows before the
+    # whole-document projection is verified (minutes for a large catalogue).
+    stored = fetch_all(conn, """SELECT kb_chunk_id FROM kb_chunks
+        WHERE doc_id=%s AND parse_run_id=%s AND projection_id=%s
+          AND source_ref_json::jsonb->>'unit_kind'='table_row'
+          AND source_ref_json::jsonb->>'table_id'=ANY(%s)""",
+        (exact.doc_id, exact.active_parse_run_id, exact.active_projection_id, list(tables))) if tables else []
+    if len(stored) > max_rows:
+        if seed['chunk_id'] not in {row['kb_chunk_id'] for row in stored}:
+            raise DocumentSourceReadingError('table_result_seed_not_member')
+        return [], {**state, 'expected_rows': len(stored), 'complete': False, 'delivered_rows': 0,
+                    'reason': 'table_group_too_large'}
+    projection = load_retrieval_projection(record, document_ir=ir)
     rank = {t: i for i, t in enumerate(tables)}
     members = sorted((c for c in projection['chunks']
                       if c.get('source_ref', {}).get('unit_kind') == 'table_row'
                       and c['source_ref'].get('table_id') in rank),
                      key=lambda c: (rank[c['source_ref']['table_id']], c['source_ref'].get('row_index') or 0,
                                     c['source_ref'].get('window_index') or 1))
-    state = {'kind': 'table_group', 'document_id': exact.doc_id, 'table_ids': tables,
-             'expected_rows': len(members), 'scope': '仅该同版表格（含续表），不代表全文'}
+    state = {**state, 'expected_rows': len(members)}
     if len(members) <= max_rows:
         state['ordered_chunk_ids'] = [c['chunk_id'] for c in members]
     if seed['chunk_id'] not in {c['chunk_id'] for c in members}:

@@ -109,6 +109,36 @@ class StructureStorageTests(api.PatientRecordApiTests):
         self.assertEqual(old['status'],'superseded')
         self.assertEqual(self.drain(current['structure_id'])['status'],'complete')
 
+    def upgrade_from(self,old_ruleset):
+        from app.services import patient_record_structure as structure
+        with patch.object(structure,'RULESET',old_ruleset):
+            v,run,sid=self.create(); old=self.drain(sid)
+        self.assertEqual(old['status'],'complete',old['error_code'])
+        store.prepare_structure(v)
+        with self.connection() as conn: current=store.current_row(conn,v,run)
+        self.assertNotEqual(current['structure_id'],sid)
+        return sid,json.loads(old['state_json']),current['structure_id']
+
+    def test_upgrade_reuses_previous_ruleset_answers_without_model_calls(self):
+        sid,old_state,new_sid=self.upgrade_from('patient_document_structure/4')
+        self.assertTrue(any(n['type_source']=='model' for n in old_state['nodes']))
+        with patch.object(store,'call_model',side_effect=AssertionError('carried-over answers must not call the model')):
+            row=self.drain(new_sid)
+        self.assertEqual(row['status'],'complete',row['error_code'])
+        state=json.loads(row['state_json'])
+        self.assertEqual(state['inherited']['from_structure_id'],sid)
+        self.assertEqual(state['inherited']['from_ruleset'],'patient_document_structure/4')
+        self.assertEqual([(n['unit_ids'],n['document_type']) for n in state['nodes']],
+                         [(n['unit_ids'],n['document_type']) for n in old_state['nodes']])
+
+    def test_upgrade_from_an_undeclared_ruleset_asks_the_model_again(self):
+        _,old_state,new_sid=self.upgrade_from('patient_document_structure/3')
+        with patch.object(store,'call_model',side_effect=semantic_double) as model:
+            row=self.drain(new_sid)
+        self.assertEqual(row['status'],'complete',row['error_code'])
+        self.assertTrue(model.called)
+        self.assertNotIn('inherited',json.loads(row['state_json']))
+
     def all_pending_versions(self):
         # pending_versions() pages through a shared test DB; collect every page.
         found=[]; after=''

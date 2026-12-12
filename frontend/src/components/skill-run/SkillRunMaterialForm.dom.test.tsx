@@ -52,6 +52,18 @@ test('字段必填/枚举/数字与状态同源，disabled 阻止所有输入',(
   for(const element of document.querySelectorAll('input,select,textarea'))assert.equal((element as HTMLInputElement).disabled,true);
 });
 
+test('填写框不用通用提示语：有示例显示在下方，旧技能默认的“一次就诊”显示为病历', () => {
+  const config = c([{key:'encounter',label:'一次就诊',type:'encounter',required:true},
+    {key:'extra',label:'补充用药',type:'text',example:'合成示例'}, {key:'note',label:'备注',type:'text',placeholder:'作者写的提示'}]);
+  render(<Harness config={config}/>);
+  assert.equal(document.querySelector('#extra')!.getAttribute('placeholder'), null);
+  assert.equal(document.querySelector('#note')!.getAttribute('placeholder'), '作者写的提示');
+  assert.ok(screen.getByText('示例：合成示例'));
+  assert.equal(document.body.textContent?.includes('请输入本次要处理的内容'), false);
+  assert.match(document.body.textContent || '', /还缺：病历/);
+  assert.equal(document.body.textContent?.includes('一次就诊'), false);
+});
+
 test('只在批量包装可运行时显示显式多选动作', async () => {
   const config = c([{key:'encounter',label:'一次就诊',type:'encounter',required:true}]);
   const first = render(<Harness config={config}/>);
@@ -75,7 +87,7 @@ test('表格材料从发布版读取列和必需性，下载保留顺序并安�
   assert.ok(screen.getByText(/必需列（必需）.*带"引号"（选填）/));
 });
 
-test('疑点展示通用示例并说明文字会用于所有已选病历', async () => {
+test('疑点不再显示固定示例，并说明文字会用于所有已选病历', async () => {
   const config = c([{key:'encounter',label:'病历',type:'encounter'}, {key:'focus_scope',label:'疑点原文',type:'textarea'}]);
   wrapperReady = true;
   const records = ['1', '2'].map(id => ({ encounter_id: id, version_id: 'v' + id,
@@ -84,7 +96,7 @@ test('疑点展示通用示例并说明文字会用于所有已选病历', async
       latest_active_version_id: 'v' + id, default_readable_version_id: 'v' + id, default_run_ready: true, version_count: 1, active_version_count: 1,
       voided_version_count: 0, voided: false } }));
   render(<Harness config={config} initial={{recordsByField: {encounter: records}}} />);
-  assert.ok(screen.getByText(/示例：同一项目出现了两次/));
+  assert.equal(screen.queryByText(/示例：/), null);
   assert.ok(await screen.findByText(/这段疑点用于所有所选病历/));
 });
 

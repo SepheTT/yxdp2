@@ -141,7 +141,7 @@ def read_definitions(*, settings, role, access_profile, conn=None):
     from app.services.tool_runtime.registry import build_runtime_tool_set
     from app.services.tool_runtime.run_tool_context import RunToolContext
     from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchContext
-    from app.services.material_blocks.registry import DEFINITIONS
+    from app.services.material_blocks.registry import DEFINITIONS, block_budgets
     from app.services.material_blocks.templates import TEMPLATES
     from app.services.general_workflow_v2_registry import NODE_SPECS, MAX_ITERATION_ITEMS, build_safe_node_catalog
     from app.services.general_workflow_v2_executors import NODE_EXECUTORS
@@ -251,7 +251,7 @@ def read_definitions(*, settings, role, access_profile, conn=None):
                      effect='none' if block.kind == 'computation' else 'read', required_context=[block.input_type],
                      selectable_as=['material_plan.blocks'], gate_refs=['guarantee.patient_record_report_gate'],
                      inputs=[block.input_type], parameters=deepcopy(block.parameters), outputs=legacy['output_shape'],
-                     budgets={'max_chars': block.max_chars}, evidence_boundary=legacy['evidence_boundary']),
+                     budgets=block_budgets(block), evidence_boundary=legacy['evidence_boundary']),
             'material_blocks', legacy, version=block.version,
             dependencies=['tool.' + name for name in block.dependencies] + ['material.' + name for name in block.requires]))
         if identity == packet_original['id']:

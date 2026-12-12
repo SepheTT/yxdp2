@@ -6,8 +6,8 @@
       "encounter_ref": {"encounter_id": "synthetic", "version_id": "v"},
       "facts": [], "issues": [], "ledger": [], "ledger_status": "not_applicable",
       "analysis_completion": "completed",
-      "gaps": [{"code": "coverage_incomplete", "detail_origin": "model", "detail": "合成未查范围", "citation_eligible": false}, {"code": "basis_not_found"}, {"code": "record_evidence_missing"}],
-      "material_coverage": {"expected_count": 12, "delivered_count": 0, "pending_count": 12, "question_scoped": true, "ledger_mode": "not_applicable", "stop_reason": "findings_complete"}
+      "gaps": [{"code": "coverage_incomplete", "detail_origin": "model", "detail": "合成未查范围", "citation_eligible": false}, {"code": "basis_not_found"}, {"code": "record_evidence_missing"}, {"code": "coverage_incomplete", "fact_ids": [], "detail": "尚未形成有已交付病历原文或已核验查找范围支持的有效检查结果，未完成检查"}],
+      "material_coverage": {"expected_count": 12, "delivered_count": 0, "pending_count": 12, "question_scoped": true, "ledger_mode": "not_applicable", "stop_reason": "findings_complete", "interrupted": true}
     },
     "trace": {"agent_trace": {"steps": [{"step": "record_loop_budget", "max_input": 100000, "max_attempts": 60, "max_total_input": 1016256}, {"tool": "tool_loop_finalize", "reason": "findings_complete"}]}},
     "skill_version_snapshot": {"_runtime_limits": {"C": 1016256, "O": 16384, "S": 100000, "T": 1500}},

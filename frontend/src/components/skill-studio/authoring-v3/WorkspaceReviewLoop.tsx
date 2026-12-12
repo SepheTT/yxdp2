@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
+import { plainText } from "./workspace-text";
 import type { WorkspaceBasis, WorkspaceComparisonRow, WorkspaceMarkFacts, WorkspaceRecheckChoice,
   WorkspaceReviewChoice, WorkspaceReviewColumn, WorkspaceReviewItem, WorkspaceReviewLoop } from "@/lib/api";
 
@@ -30,14 +31,23 @@ const deliveryLabels: Record<string, string> = {
   document: "这次收到的原文范围",
   workflow_step: "这一步收到的资料",
 };
-function BasisList({ basis, empty = "这一项没有引用原文。" }: { basis: WorkspaceBasis[]; empty?: string }) {
+// A cited original can be a whole record document; longer ones start folded so the same document
+// is not spread across the page once per sentence.
+const INLINE_QUOTE_CHARS = 120;
+function BasisList({ basis, empty }: { basis: WorkspaceBasis[]; empty?: string }) {
   const originals = basis.filter(source => source.quote);
-  return originals.length ? <ul className="space-y-1">{originals.map((source, index) =>
-    <li key={source.key + index} className="whitespace-pre-wrap break-words">
-      {(source.name || source.page) && <span className="text-muted-foreground">{source.name} {source.page ? `第 ${source.page} 页 ` : ""}</span>}
-      {source.material_ref && <span className="text-muted-foreground">{source.material_ref} · </span>}
-      {source.quote}
-    </li>)}</ul> : <p>{empty}</p>;
+  if (!originals.length) return empty ? <p>{empty}</p> : null;
+  return <ul className="space-y-1">{originals.map((source, index) => {
+    const label = [source.name, source.page ? `第 ${source.page} 页` : "", source.material_ref].filter(Boolean).join(" ");
+    return <li key={source.key + index} className="whitespace-pre-wrap break-words">
+      {source.quote.length <= INLINE_QUOTE_CHARS ? <>
+        {label && <span className="text-muted-foreground">{label} · </span>}{source.quote}
+      </> : <details>
+        <summary className="cursor-pointer text-primary">查看原文{label ? `（${label}）` : ""}</summary>
+        <div className="max-h-60 overflow-auto">{source.quote}</div>
+      </details>}
+    </li>;
+  })}</ul>;
 }
 
 function Facts({ facts, item }: { facts?: WorkspaceMarkFacts; item?: WorkspaceReviewItem }) {
@@ -50,10 +60,10 @@ function Facts({ facts, item }: { facts?: WorkspaceMarkFacts; item?: WorkspaceRe
   return <div className="grid gap-3 rounded-md border bg-muted/30 p-3 text-sm md:grid-cols-3">
     <div className="space-y-1">
       <h4 className="font-medium">当时写的要求</h4>
-      {primary.map(rule => <p className="whitespace-pre-wrap break-words" key={rule.text}>{rule.text}</p>)}
+      {primary.map(rule => <p className="whitespace-pre-wrap break-words" key={rule.text}>{plainText(rule.text)}</p>)}
       {rest.length > 0 && <details>
         <summary>其余要求（{rest.length} 句）</summary>
-        {rest.map(rule => <p className="whitespace-pre-wrap break-words" key={rule.text}>{rule.text}</p>)}
+        {rest.map(rule => <p className="whitespace-pre-wrap break-words" key={rule.text}>{plainText(rule.text)}</p>)}
       </details>}
       {rules.length === 0 && <p>没有可定位的要求。</p>}
     </div>
@@ -66,12 +76,12 @@ function Facts({ facts, item }: { facts?: WorkspaceMarkFacts; item?: WorkspaceRe
             {entry.label}{entry.page ? ` 第 ${entry.page} 页` : ""} · </span>}
           {entry.excerpt}
         </li>)}</ul>
-      </details> : <p>这次的资料原文暂时无法查看。</p>}
+      </details> : <p>可点结果里的出处查看原文。</p>}
     </div>
     <div className="space-y-1">
       <h4 className="font-medium">结果引用的原文</h4>
       {item?.basis_scope === "row" && <p className="text-muted-foreground">本行引用，未逐项对应</p>}
-      <BasisList basis={item?.basis || []} empty={item ? "这一项没有引用原文" : undefined} />
+      <BasisList basis={item?.basis || []} empty={item ? "这一项没有标出处。" : undefined} />
     </div>
   </div>;
 }
@@ -79,6 +89,8 @@ function Facts({ facts, item }: { facts?: WorkspaceMarkFacts; item?: WorkspaceRe
 export function useReviewDraft<T>(id: string | undefined, original: T) {
   const [value, setValue] = useState(original);
   const key = id && `authoring-review:${id}`;
+  const current = useRef(key);
+  current.current = key;
   useEffect(() => {
     try {
       const stored = key && window.sessionStorage.getItem(key);
@@ -99,16 +111,30 @@ export function useReviewDraft<T>(id: string | undefined, original: T) {
       // Text stays open if browser storage is disabled.
     }
   }
-  return [value, update] as const;
+  // Clear a submitted draft by its own id; the page keeps whatever draft is open now.
+  function discard(submitted: string | undefined, cleared: T) {
+    const target = submitted && `authoring-review:${submitted}`;
+    if (!target) return;
+    try { window.sessionStorage.removeItem(target); } catch { /* storage disabled */ }
+    if (current.current === target) setValue(cleared);
+  }
+  return [value, update, discard] as const;
 }
 
-export function ReviewChoice({ facts, saved, disabled, missing, draftId, onSelect, onItem }: {
+// Feedback written as "项目名：……" names its item; preselect it only when exactly one item has that name.
+export function itemFromFeedback(text: string | undefined, items: WorkspaceReviewItem[] = []) {
+  const name = text?.match(/^\s*([^：:\n]+?)\s*[：:]/)?.[1];
+  const matches = name ? items.filter(item => (item.item_name || item.label) === name) : [];
+  return matches.length === 1 ? matches[0].key ?? "" : "";
+}
+
+export function ReviewChoice({ facts, saved, disabled, missing, draftId, feedbackText, onSelect, onItem }: {
   facts?: WorkspaceMarkFacts; saved?: Omit<WorkspaceReviewChoice, "mark_id">; disabled: boolean;
-  missing: boolean; draftId?: string;
+  missing: boolean; draftId?: string; feedbackText?: string;
   onSelect: (choice: Omit<WorkspaceReviewChoice, "mark_id">, onSaved: () => void) => void;
   onItem?: (label?: string) => void;
 }) {
-  const [itemKey, setItemKey] = useReviewDraft(draftId, saved?.item_key ?? "");
+  const [itemKey, setItemKey] = useReviewDraft(draftId, saved ? saved.item_key ?? "" : itemFromFeedback(feedbackText, facts?.items));
   const [material, setMaterial] = useReviewDraft(draftId && `${draftId}:materials`, saved?.material_note);
   const item = facts?.items.find(candidate => candidate.key === itemKey) ??
     (!missing && facts?.items.length === 1 ? facts.items[0] : undefined);
@@ -158,13 +184,25 @@ const choiceLabels = {
   undecided: "先不定",
 } as const;
 
+// What the administrator reads about the author's own check of a fed-back item.
+const authorChoiceText = {
+  fixed: "作者看过：改好了",
+  unfixed: "作者看过：没改好",
+  undecided: "作者还没判断",
+} as const;
+
 const reasonLabels = {
   execution: routeLabels.execution,
 } as const;
 
-function trialLabel(trial: {version_number?: number | null; trial_number?: number | null}) {
-  const version = trial.version_number ? `第 ${trial.version_number} 版 · ` : "";
-  return version + (trial.trial_number ? `第 ${trial.trial_number} 次试跑` : "试跑");
+const resetLabels = {
+  result: "复跑后这一项的结果变了，之前的选择已清空，请重新看一下。",
+  feedback: "这一项有新的反馈，之前的选择已清空，请重新看一下。",
+} as const;
+
+// Trials are numbered across the whole draft; a draft version number would read like the published version.
+function trialLabel(trial: {trial_number?: number | null}) {
+  return trial.trial_number ? `第 ${trial.trial_number} 次试跑` : "试跑";
 }
 
 function changeText(row: WorkspaceComparisonRow) {
@@ -198,7 +236,7 @@ function ComparisonColumn({ trial, title, includeRowSources, feedbackUnits = [] 
       <h4 className="font-medium">{title}</h4>
       <p className="text-muted-foreground">{trialLabel(trial)}</p>
     </div>
-    {trial.section_fallback && <p className="text-muted-foreground">无法唯一对应到原段落，下面展示新版同节内容。</p>}
+    {trial.section_fallback && <p className="text-muted-foreground">下面是新版这一节的内容。</p>}
     {!result ? <p>{title === "改前" ? "没有可对应的结果。" : "这一项在新版里找不到对应。"}</p>
       : result.claims?.length ? <ul className="divide-y">
         {result.claims.map((claim, index) => {
@@ -213,7 +251,7 @@ function ComparisonColumn({ trial, title, includeRowSources, feedbackUnits = [] 
         <p className="whitespace-pre-wrap break-words">{result.value || "结果为空。"}</p>
         <div className="space-y-1 border-t pt-2 text-muted-foreground">
           <p className="font-medium">{result.basis_scope === "row" ? "本行引用，未逐项对应" : "引用原文"}</p>
-          <BasisList basis={result.basis} />
+          <BasisList basis={result.basis} empty="这一项没有标出处。" />
         </div>
         {includeRowSources && result.basis_scope !== "row" && result.row_basis && <div className="space-y-1 border-t pt-2 text-muted-foreground">
           <p className="font-medium">本行全部引用</p>
@@ -239,7 +277,8 @@ function ComparisonItem({ row, onChoose, disabled }: {
       <p className="text-muted-foreground">{changeText(row)}</p>
     </header>
     {showExecutionReason && <p>{reasonLabels.execution}</p>}
-    {hasFeedback && !choosing && <p>作者选择 <span className="font-medium">{choiceLabels[choice]}</span></p>}
+    {onChoose && row.choice_reset && <p role="note">{resetLabels[row.choice_reset]}</p>}
+    {hasFeedback && !choosing && <p className="font-medium">{authorChoiceText[choice]}</p>}
     {hasFeedback && <ul className="space-y-2">
       {row.feedback.map(entry => <li key={entry.mark_id}>
         <p className="text-muted-foreground">{trialLabel(entry)}的反馈{entry.route && ` · ${routeLabels[entry.route]}`}</p>
@@ -283,7 +322,7 @@ function ComparisonItem({ row, onChoose, disabled }: {
   </article>;
 }
 
-export function ReviewChecklist({ items, title = "交审清单" }: { items: WorkspaceComparisonRow[]; title?: string }) {
+export function ReviewChecklist({ items, title = "交给管理员时要看的地方" }: { items: WorkspaceComparisonRow[]; title?: string }) {
   const feedback = items.filter(row => row.feedback.length > 0);
   const other = items.filter(row => row.feedback.length === 0);
   return <section className="space-y-3" aria-label={title}>
@@ -292,7 +331,7 @@ export function ReviewChecklist({ items, title = "交审清单" }: { items: Work
       {feedback.map(row => <ComparisonItem key={row.key} row={row} />)}
     </section>}
     {other.length > 0 && <details className="space-y-2">
-      <summary>其他变化（{other.length}）</summary>
+      <summary>其他有变化的项目（{other.length} 项）</summary>
       {other.map(row => <ComparisonItem key={row.key} row={row} />)}
     </details>}
     {items.length === 0 && <p className="text-sm text-muted-foreground">没有需要管理员额外核对的项目。</p>}
@@ -318,7 +357,7 @@ export function ReviewSummary({ loop, message, checklist, onChoose, onRepeat, su
         {submit}
       </section>}
       {other.length > 0 && <details className="space-y-2">
-        <summary>其他变化（{other.length}）</summary>
+        <summary>其他有变化的项目（{other.length} 项）</summary>
         {other.map(row => <ComparisonItem key={row.key} row={row} onChoose={onChoose} disabled={disabled} />)}
       </details>}
     </>}

@@ -107,7 +107,7 @@ export function RecordPicker({ open, onOpenChange, skillId, value, onConfirm, ma
     <div className="flex flex-wrap items-center gap-2">
       <Input type="search" aria-label="搜索病历" placeholder="病案号或就诊号" className="min-w-52 flex-1" value={q} onChange={e => changeFilter(() => setQ(e.target.value))} />
       <select aria-label="就诊时间" className={selectClass} value={period} onChange={e => changeFilter(() => setPeriod(e.target.value))}><option value="all">就诊时间：不限</option><option value="7">最近 7 天</option><option value="30">最近 30 天</option><option value="custom">自定义…</option></select>
-      <select aria-label="这个能力跑过没有" className={selectClass} value={ran} onChange={e => changeFilter(() => setRan(e.target.value))}><option value="">跑过没有：不限</option><option value="no">这个能力还没跑过的</option><option value="yes">跑过的</option></select>
+      <select aria-label="这个能力跑过没有" className={selectClass} value={ran} onChange={e => changeFilter(() => setRan(e.target.value))}><option value="">用过没有：不限</option><option value="no">还没用这个能力的</option><option value="yes">用过的</option></select>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ready} onChange={e => changeFilter(() => setReady(e.target.checked))} />只看能运行的</label>
       {period === "custom" ? <><Input className="w-auto" type="date" aria-label="就诊开始日期" value={from} onChange={e => changeFilter(() => setFrom(e.target.value))} /><span>至</span><Input className="w-auto" type="date" aria-label="就诊结束日期" value={to} onChange={e => changeFilter(() => setTo(e.target.value))} /></> : null}
     </div>
@@ -116,7 +116,7 @@ export function RecordPicker({ open, onOpenChange, skillId, value, onConfirm, ma
       ? <p role="status" className="text-sm text-muted-foreground">另有 {organizingCount} 份病历尚未就绪，准备完成后才能选</p> : null}
     <div className="overflow-x-auto rounded-md border" aria-busy={loading}><table className="w-full text-left text-sm"><thead className="bg-muted"><tr>
       <th className="p-3">{!single && <input type="checkbox" aria-label="全选本页" disabled={loading || selecting || !selectable.length} checked={selectable.length > 0 && selectable.every(row => selectedIds.has(row.encounter_id))} onChange={e => toggle(selectable, e.target.checked)} />}</th>
-      {["病历", "就诊概要", "就诊时间", "这个能力"].map(label => <th key={label} className="p-3 font-medium">{label}</th>)}</tr></thead>
+      {["病历", "就诊概要", "就诊时间", "上次使用"].map(label => <th key={label} className="p-3 font-medium">{label}</th>)}</tr></thead>
       <tbody>{!loading && items.map(row => {
         const chosen = draft.find(record => record.encounter_id === row.encounter_id);
         const runnable = Boolean(chosen?.runReady || selectedRecord(row));
@@ -131,8 +131,8 @@ export function RecordPicker({ open, onOpenChange, skillId, value, onConfirm, ma
             <div>{title}</div>
             <div className="flex flex-wrap items-center gap-2">
               <Button type="button" size="sm" variant="ghost" className="h-auto px-0" disabled={selecting}
-                aria-label={`为${title}选择其他上传`} aria-expanded={versionRecord === row.encounter_id}
-                onClick={() => setVersionRecord(current => current === row.encounter_id ? null : row.encounter_id)}>选择其他上传</Button>
+                aria-label={`为${title}换用这份病历的其他版本`} aria-expanded={versionRecord === row.encounter_id}
+                onClick={() => setVersionRecord(current => current === row.encounter_id ? null : row.encounter_id)}>换用这份病历的其他版本</Button>
               {chosen && chosen.version_id !== row.default_readable_version_id && <span className="text-xs text-muted-foreground">{uploadedDate ? `已选 ${uploadedDate} 上传` : "已选指定上传"}</span>}
             </div>
           </td>
@@ -146,7 +146,7 @@ export function RecordPicker({ open, onOpenChange, skillId, value, onConfirm, ma
           <td className="p-3">{selectedVisitDate(row, chosen) || "未提供"}</td>
           <td className="p-3">{!runnable ? unavailableReason : latest ? <div className="flex flex-wrap items-center gap-2">
             <span>{localTime(latest.created_at)}</span><RunResultStatusBadge run={latest} />
-          </div> : "没跑过"}</td></tr>
+          </div> : "还没用过"}</td></tr>
           {versionRecord === row.encounter_id && <tr><td colSpan={5} className="p-3"><RecordVersionChoices encounterId={row.encounter_id} requireReady disabled={selecting} actionLabel="选用这份上传" onChoose={version => {
             if (!single && !selectedIds.has(row.encounter_id) && draft.length >= max) { setError(`一次最多选择 ${max} 份病历，请调整选择。`); return; }
             setDraft(previous => [...(single ? [] : previous.filter(record => record.encounter_id !== row.encounter_id)), { encounter_id: row.encounter_id, version_id: version.version_id, versionSequence: version.upload_sequence, versionUploadedAt: version.created_at, versionVisitDate: version.visit_date, versionSummary: version.visit_summary, record: row, runReady: true }]);
@@ -179,7 +179,7 @@ export function RecordSelectionSummary({ records, onEdit, onClear, max = BATCH_O
   return <div className="space-y-3">
     {records.length ? <div className="space-y-3 rounded-md border p-4"><div className="flex flex-wrap items-baseline justify-between gap-2"><p>已选 <strong className="text-xl">{records.length}</strong> 份病历</p>{datesLabel ? <p className="text-sm text-muted-foreground">{datesLabel}</p> : null}</div>
       <div className="flex flex-wrap items-center gap-2">{records.slice(0, 5).map(v => <span className="rounded-full bg-muted px-3 py-1 text-sm" key={v.encounter_id}>{safeVisitTitle(v.record)}</span>)}{records.length > 5 ? <span className="text-sm text-muted-foreground">等 {records.length} 份</span> : null}</div>
-      {ran ? <p className="text-sm text-warning-fg">其中 {ran} 份这个能力已经跑过，会再跑一次</p> : null}</div> : null}
+      {ran ? <p className="text-sm text-warning-fg">其中 {ran} 份已经用这个能力处理过，会再处理一次</p> : null}</div> : null}
     <div className="flex flex-wrap items-center gap-3"><Button type="button" variant="outline" disabled={disabled} onClick={onEdit}>{records.length ? "查看和修改已选的病历" : "选择病历"}</Button>{records.length ? <Button variant="link" disabled={disabled} onClick={onClear}>清空</Button> : null}<span className="text-xs text-muted-foreground">{showLimit ? `一次最多 ${max} 份。` : null}</span></div>
   </div>;
 }

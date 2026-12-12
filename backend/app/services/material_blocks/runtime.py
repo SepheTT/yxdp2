@@ -86,10 +86,14 @@ def first_messages(prompt, user_input, materials, control=None):
     return messages
 
 
-def select_materials(materials, prompt, user_input, schemas, budget, extra=(), gap_code='first_input_budget', reserve_tokens=0, required_only=False, facts_first=False):
+def select_materials(materials, prompt, user_input, schemas, budget, extra=(), gap_code='first_input_budget', reserve_tokens=0, required_only=False, facts_first=False, view=None):
     """Fit one request under the per-call cap; `extra` is the rest of that round and
     `reserve_tokens` keeps room for content that a later round will add."""
     selected = deepcopy(materials)
+    def request():
+        # `view` is the model-side message view; size what is actually sent.
+        messages = first_messages(prompt,user_input,selected) + list(extra)
+        return {'messages':view(messages) if view else messages, 'tools':schemas}
     for material in selected:
         if material['block_id'] == 'record.medications':
             material['items'] = [model_medication(row) for row in material['items']]
@@ -107,7 +111,7 @@ def select_materials(materials, prompt, user_input, schemas, budget, extra=(), g
         return {n for n, item in enumerate(material['items'])
                 if item.get('fact_id') in material.get('required_fact_ids', [])}
 
-    while required_only or estimate_tokens({'messages':first_messages(prompt,user_input,selected) + list(extra), 'tools':schemas}) > budget.limits['max_prompt_tokens'] - 512 - reserve_tokens:
+    while required_only or estimate_tokens(request()) > budget.limits['max_prompt_tokens'] - 512 - reserve_tokens:
         last = next((m for m in order if m['block_id'] != 'record.medications'
                      and any(n not in required_indices(m) for n in range(len(m['items'])))), None)
         removing_required = False
@@ -123,7 +127,7 @@ def select_materials(materials, prompt, user_input, schemas, budget, extra=(), g
             last = next((m for m in order if m['items'] and m['block_id'] != 'record.medications'), None)
             removing_required = last is not None
             # Metadata shedding may already have brought the packet below cap.
-            if estimate_tokens({'messages':first_messages(prompt,user_input,selected) + list(extra), 'tools':schemas}) <= budget.limits['max_prompt_tokens'] - 512 - reserve_tokens:
+            if estimate_tokens(request()) <= budget.limits['max_prompt_tokens'] - 512 - reserve_tokens:
                 break
         if last is None:
             # Keep every medication row. Only after the existing non-medication
@@ -151,7 +155,7 @@ def select_materials(materials, prompt, user_input, schemas, budget, extra=(), g
                 medication['items'][index] = compact_medication(medication['items'][index])
                 medication.update(status='partial', has_more=True)
                 continue
-            required = estimate_tokens({'messages':first_messages(prompt,user_input,selected) + list(extra), 'tools':schemas})
+            required = estimate_tokens(request())
             # Actual admission remains authoritative. If even the compact minimum
             # cannot fit, no transport occurs; keep the required/limit numbers.
             for m in selected:
@@ -290,8 +294,8 @@ def salvage_report(conn, run_id, raw, failed, registry, delivery, steps):
     if not isinstance(raw, dict) or not rejections:
         return None
     # Use the same single-wrapper interpretation as validate_report.
-    if len(raw) == 1 and gate._report_shape(next(iter(raw.values()))):
-        raw = next(iter(raw.values()))
+    # Unknown top-level keys stay: the gate drops, flags and audits them once.
+    raw, _ = gate.unwrap_report(raw)
     removed_issues, removed_facts = set(), set()
     for rejection in rejections:
         path, reason = rejection['path'], rejection['reason']

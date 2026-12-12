@@ -9,6 +9,8 @@ export type CheckCompletionValue = {
   manual: {label: string; reason: string; next_step: string}[];
   stop_reasons: string[]; can_claim_clear: boolean;
   record_writing?: { partial_delivery?: boolean };
+  // Present when the run produced nothing a conclusion can rest on; the page then says one plain sentence.
+  no_usable_result?: unknown;
   parts?: {node_id: string; child_run_id?: string; result_completion?: CheckCompletionValue}[];
 };
 export type CheckCompletionCounts = {total: number; completed: number; manual: number; incomplete: number;

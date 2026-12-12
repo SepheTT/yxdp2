@@ -50,7 +50,7 @@ class FrozenWritingOptionsTests(unittest.TestCase):
                 prompt=seed.prompt, user_input=seed.user_input, call_model=Mock(), kwargs=seed.kwargs,
                 cancelled=lambda: False, max_steps=30)
         self.assertEqual(read.call_count, 1)
-        self.assertEqual(read.call_args.args[1], 'SELECT options_json FROM general_runs WHERE run_id=%s')
+        self.assertEqual(read.call_args.args[1], 'SELECT options_json, inputs_json, created_at FROM general_runs WHERE run_id=%s')
         self.assertEqual(read.call_args.args[2], ('run',))
         host.originals = deepcopy(seed.originals)
         host.coverage.observe(host.originals, stage='acquired')

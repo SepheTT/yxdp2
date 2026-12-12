@@ -1,29 +1,26 @@
 "use client";
 
-import { useId, useLayoutEffect, useRef, useState } from "react";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
-import { Button } from "@/components/ui/button";
+
+const SUMMARY_LIMIT = 120;
+
+/** The opening of a saved description; the whole text (often the full work instructions) stays one click away. */
+export function DescriptionSummary({ text }: { text: string }) {
+  const whole = text.trim();
+  const first = whole.split(/\n\s*\n/)[0].trim();
+  const stop = first.lastIndexOf("。", SUMMARY_LIMIT);
+  const summary = first.length <= SUMMARY_LIMIT ? first
+    : stop > 0 ? first.slice(0, stop + 1) : `${first.slice(0, SUMMARY_LIMIT)}…`;
+  if (summary === whole) return <MarkdownRenderer content={whole} />;
+  return <>
+    <MarkdownRenderer content={summary} />
+    <details className="text-sm">
+      <summary className="cursor-pointer text-primary">查看完整要求</summary>
+      <div className="mt-2"><MarkdownRenderer content={whole} /></div>
+    </details>
+  </>;
+}
 
 export function RunDescription({ description }: { description: string }) {
-  const id = useId();
-  const ref = useRef<HTMLDivElement>(null);
-  const [expanded, setExpanded] = useState(false);
-  const [overflow, setOverflow] = useState(false);
-  useLayoutEffect(() => { setExpanded(false); }, [description]);
-  useLayoutEffect(() => {
-    const node = ref.current;
-    if (!node || expanded) return;
-    const measure = () => setOverflow(node.scrollHeight > node.clientHeight);
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [description, expanded]);
-  return <div>
-    <div ref={ref} id={id} className={`text-sm leading-7 text-muted-foreground${expanded ? "" : " line-clamp-3"}`}>
-      <MarkdownRenderer content={description} />
-    </div>
-    {overflow ? <Button variant="link" className="h-auto px-0 py-1" aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(value => !value)}>{expanded ? "收起" : "展开"}</Button> : null}
-  </div>;
+  return <div className="text-sm leading-7 text-muted-foreground"><DescriptionSummary text={description} /></div>;
 }

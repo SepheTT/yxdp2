@@ -31,6 +31,23 @@ def result_signature(item):
     return value.strip(), original_sources(item.get('_row_basis', item['basis']))
 
 
+def _choice_key(item):
+    # Compare what the author saw (text, page and original quote), not run-local reference numbers.
+    signature = result_signature(item)
+    return None if signature is None else [signature[0], sorted(signature[1], key=lambda pair: (pair[0] or '', pair[1]))]
+
+
+def _choice_digest(key, origin, before, later, after_items, extra, extra_items):
+    """Bind an author's choice to the results shown so far and to the latest comparable one.
+
+    A repeat with the same result keeps the choice; a later run that goes back to an older result does not.
+    """
+    trials = sorted(zip((*later, *extra), (*after_items, *extra_items)), key=lambda pair: pair[0]['sequence'])
+    seen = sorted({digest(_choice_key(result)) for _, result in trials})
+    latest = _choice_key(trials[-1][1]) if trials else None
+    return digest([key, origin['run_id'] if origin else None, _choice_key(before), seen, latest])
+
+
 def _column(attempt, item, versions, anchor=None):
     result = facts.public_result(item)
     column = dict(run_id=attempt['run_id'], version_number=versions[attempt['version_id']],
@@ -87,6 +104,5 @@ def compare_columns(key, scope, origin, later, extra, projected, versions, *, an
                row_sources_unbound=mixed,
                **({'paired_by_order': True} if any(result and result.get('paired_by_order')
                                                    for result in (*after_items, *extra_items)) else {}),
-               evidence_digest=digest([
-                   key, origin['run_id'] if origin else None, before_column, evidence_columns]))
+               evidence_digest=_choice_digest(key, origin, before, later, after_items, extra, extra_items))
     return row, row_key

@@ -585,5 +585,63 @@ class BoundedOrganizeTests(unittest.TestCase):
                 from app.services.skill_result_view_service import author_view
                 self.assertIs(author_view(out)['organized'], False)
 
+
+
+class NoConclusionWithoutEvidenceTests(unittest.TestCase):
+    """A question-scoped record report must not get a conclusion it cannot trace (any task type)."""
+    SHAPE = dict(kind='sections', conclusion=dict(options=['是', '否']), sections=[dict(key='reason', title='理由', cited=True)])
+    OBJECTS = (('用药', '药品名称: 雷贝拉唑钠肠溶片'), ('收费', '项目名称: 静脉输液 数量: 3'), ('检验', '血红蛋白 85 g/L'))
+
+    def report(self, dimension, excerpt, *, verified=True, degraded=False, interrupted=False, facts=True, no_result=False):
+        fact = dict(fact_id='f1', dimension=dimension, assertion=excerpt, record_evidence_status='verified' if verified else 'blocked',
+                    record_refs=[dict(excerpt=excerpt, locator=dict(unit_id='u1'))] if verified else [])
+        report = dict(encounter_ref=dict(encounter_id='e1', version_id='v1'), facts=[fact] if facts else [], issues=[],
+                      summary_notes=[], gaps=[], analysis_completion='completed',
+                      material_coverage=dict(question_scoped=True, interrupted=interrupted))
+        if no_result:
+            from app.services.check_result_completion import NO_VERIFIABLE_RESULT
+            report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[], detail=NO_VERIFIABLE_RESULT))
+        if degraded:
+            report['report_degradation'] = dict(reason='report_format_invalid', detail='报告格式不合格，未完成检查，需人工复核')
+        return report
+
+    def organize(self, report):
+        return svc.organize(version(self.SHAPE), dict(status='success', output_object=report),
+                            call_model=lambda m, t: reply({'结论': '是', '理由': '有依据', '_sources': {'理由': ['F1']}}))
+
+    def test_degraded_report_gets_no_conclusion_for_every_object_type(self):
+        for dimension, excerpt in self.OBJECTS:
+            with self.subTest(dimension):
+                out = svc.organize(version(self.SHAPE), dict(status='success', output_object=self.report(
+                    dimension, excerpt, degraded=True, interrupted=True)), call_model=lambda *a: self.fail('no call'))
+                self.assertEqual((out['state'], out['organized'], out['conclusion'], out['sections']),
+                                 ('not_checked', False, None, {}))
+                self.assertEqual(out['reasons'], ['这次没能生成结果，请稍后重新运行'])
+
+    def test_zero_verified_facts_without_a_verifiable_result_gets_no_conclusion(self):
+        for dimension, excerpt in self.OBJECTS:
+            with self.subTest(dimension):
+                for report in (self.report(dimension, excerpt, verified=False, interrupted=True, no_result=True),
+                               self.report(dimension, excerpt, facts=False, interrupted=True, no_result=True)):
+                    out = svc.organize(version(self.SHAPE), dict(status='success', output_object=report),
+                                       call_model=lambda *a: self.fail('no call'))
+                    self.assertEqual((out['state'], out['conclusion'], out['sections']), ('not_checked', None, {}))
+
+    def test_verified_result_and_host_confirmed_absence_keep_their_conclusion(self):
+        for dimension, excerpt in self.OBJECTS:
+            with self.subTest(dimension):
+                # Verified facts, not degraded: the only change must be none at all.
+                out = self.organize(self.report(dimension, excerpt))
+                self.assertEqual((out['state'], out['conclusion'], out['sections']), ('done', '是', dict(reason='有依据')))
+                # No fact, but a host-confirmed "not recorded" search, even on a run cut short by budget.
+                for interrupted in (False, True):
+                    out = self.organize(self.report(dimension, excerpt, facts=False, interrupted=interrupted))
+                    self.assertEqual(out['conclusion'], '是')
+
+    def test_failed_run_says_it_in_plain_words(self):
+        out = svc.organize(version(self.SHAPE), dict(status='failed'), call_model=lambda *a: self.fail('no call'))
+        self.assertEqual(out['reasons'], ['这次没能生成结果，请稍后重新运行'])
+
+
 if __name__ == '__main__':
     unittest.main()

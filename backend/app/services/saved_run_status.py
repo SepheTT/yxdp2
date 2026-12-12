@@ -44,6 +44,9 @@ def project_verified_report(status, kind, report, *, trace, version=None, object
         report = {**report, 'items': [item if item['adoption_status'] == 'adopted'
             else {**item, 'completion_state': 'not_checked'} for item in report['items']]}
     completion = derive(report, status=status, trace=trace, version=version)
+    if kind == 'other' and author_completion is not None:
+        # A record question's summary was saved at run end; the live reading of the same report is current.
+        author_completion = {**author_completion, 'state': completion['state'], 'manual_count': completion['manual_count']}
     if not completion['expected'] or (
         (report.get('object_scope') or {}).get('mode') == 'scope_first/v1'
         and (report.get('completion') or {}).get('assessed_pairs') == 0

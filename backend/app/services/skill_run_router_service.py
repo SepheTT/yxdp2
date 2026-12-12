@@ -519,12 +519,13 @@ async def create_skill_run_stream(
 
     missing = validate_inputs(version, inputs)
     if missing:
+        from app.services.run_fields import missing_labels
         raise SkillRunRouteError(
             422,
             {
                 "error": "missing_required_fields",
                 "fields": missing,
-                "message": f"缺少必填字段: {', '.join(missing)}",
+                "message": f"缺少必填字段: {', '.join(missing_labels(version, missing))}",
             },
         )
 
@@ -1409,6 +1410,9 @@ def get_skill_run_detail(
         FROM general_runs WHERE run_id=%s''', (run_id,)) or {}
     from fastapi import HTTPException
     from app.services.workspace_material_binding import result_readback
+    from app.services.run_fields import run_answers
+    if (asked := run_answers(loads_json(author.get('skill_version_snapshot_json'), {}), detail.get('inputs'))) is not None:
+        normalized['run_answers'] = asked
     author_result = loads_json(author.get('author_result_json'), None)
     try:
         readback = result_readback(conn, {**detail, **author, 'run_id': run_id}, user_id=user_id)

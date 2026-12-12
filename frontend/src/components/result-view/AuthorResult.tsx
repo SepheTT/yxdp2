@@ -209,7 +209,7 @@ export function sectionsWordHtml(view: AuthorResultView): string {
 export function scopeReviewsWordHtml(items: ItemReview[]): string {
   const rows = items.filter(item => item.scope);
   if (!rows.length) return '';
-  return '<h2>范围未能确认 · 人工复核</h2><ul>' + rows.map(item => `<li>${escapeHtml([
+  return '<h2>没能确认范围，需人工核对</h2><ul>' + rows.map(item => `<li>${escapeHtml([
     item.title, scopeReviewStatusLabels[item.status], item.review_notice, item.note,
     item.user_label, item.updated_at && when(item.updated_at),
   ].filter(Boolean).join(' · '))}</li>`).join('') + '</ul>';
@@ -225,7 +225,7 @@ export function sectionsWordFilename(name: string | undefined, at = new Date()) 
 // Compose the Word file from a view the caller has just read from the server.
 export async function downloadSectionsWord(view: AuthorResultView, runId: string, name?: string) {
   const reportHash = view.item_review_report_hash;
-  if (reportHash === undefined) throw new Error('结果未提供复核版本，请刷新后重新导出。');
+  if (reportHash === undefined) throw new Error('结果有更新，请刷新页面后重新导出。');
   let reviews = '';
   if (reportHash !== null) {
     const value = await getItemReviews(runId);

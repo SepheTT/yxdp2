@@ -13,7 +13,11 @@ from app.services.authoring_workspace_core import apply_edits, legacy_material_r
 from app.services.material_blocks.templates import assert_template_selection
 
 KEY = 'record-writing'
+# Questions the author asks the user before each run (services/run_fields.py).
+RUN_FIELDS = True
 LEGACY_SOURCE_CAN_CHANGE_FORM = True
+# The parts come from identification, so an edited description is understood again.
+REIDENTIFY_AFTER_DESCRIPTION_EDIT = True
 LEGACY_FORM_ERROR = dict(code='legacy_writing_read_only', message='旧写作草稿可查看。请复制原话去新建报告。')
 PARAGRAPH_BREAK = re.compile(r'\n[ \t]*\n|\n(?=\s*(?:[-*+] |\d+[.)] ))')
 SOURCE_MARK = re.compile(r'【出处[：:][^】\n]*】')

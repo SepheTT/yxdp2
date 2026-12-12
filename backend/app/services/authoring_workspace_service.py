@@ -105,10 +105,64 @@ def create_workspace(conn, *, create_request_id, adapter_key, form, user_id, is_
     return forms.get_form(conn, form_draft_id=root['form_draft_id'], user_id=user_id, is_admin=is_admin)
 
 
+def _save_run_fields(ws, adapter, fields, values):
+    """The author's questions and the trial answers; neither resets the configuration or feedback."""
+    from app.schemas.authoring_form import RunField, validate_run_fields
+    from app.services import run_fields as asked
+    if not getattr(adapter, 'RUN_FIELDS', False):
+        raise forms.AuthoringFormError('workspace_run_fields_unsupported', 422)
+    try:
+        if fields is not None:
+            parsed = validate_run_fields([RunField.model_validate(field) for field in fields])
+            ws['run_fields'] = asked.assign_keys([field.model_dump() for field in parsed], ws.get('run_fields') or [])
+        current = ws.get('run_fields') or []
+        if values is None:
+            # Earlier answers survive only where they still fit the edited questions.
+            values = {key: value for key, value in (ws.get('run_values') or {}).items()
+                      if any(field['key'] == key for field in current) and _fits(asked, current, key, value)}
+        ws['run_values'] = asked.clean_values(current, values)
+    except ValueError as exc:
+        raise forms.AuthoringFormError('workspace_run_fields_invalid', 422) from exc
+
+
+def _fits(asked, fields, key, value):
+    try:
+        asked.clean_values([field for field in fields if field['key'] == key], {key: value})
+    except ValueError:
+        return False
+    return True
+
+
+def _attempt_run_inputs(ws, adapter, purpose, previous):
+    """(questions, answers) frozen into one trial; the questions are those its version declares."""
+    from app.services import run_fields as asked
+    if not getattr(adapter, 'RUN_FIELDS', False):
+        return None
+    if purpose in ('repeat', 'secondary'):
+        # A repeat or second record answers exactly as the trial it follows.
+        return previous.get('run_fields') or [], dict(previous.get('run_values') or {})
+    fields = ws.get('run_fields') or []
+    values = asked.clean_values(fields, ws.get('run_values'))
+    if missing := asked.missing_required(fields, values):
+        raise forms.AuthoringFormError('workspace_run_fields_missing', 422, detail={
+            'code': 'workspace_run_fields_missing', 'fields': missing, 'message': '还没填：' + '、'.join(missing)})
+    return fields, values
+
+
+def _project_run_fields(ws, adapter):
+    if not getattr(adapter, 'RUN_FIELDS', False):
+        return {}
+    fields = ws.get('run_fields') or []
+    current = ws.get('current')
+    trial = _attempt_for_run(ws, current['run_id']) if current else None
+    return dict(run_fields=fields, run_values=ws.get('run_values') or {},
+                run_fields_changed=bool(trial is not None and (trial.get('run_fields') or []) != fields))
+
+
 def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspace_revision, form=None,
                      shape=None, materials=None, marks=None, choices=None, feedback_run_id=None,
                      reference_delta=None, review_run_id=None, cancel_reserved_key=None, pending_input_file_ids=None,
-                     report_blueprint=None, review_choice=None, recheck_choice=None):
+                     report_blueprint=None, review_choice=None, recheck_choice=None, run_fields=None, run_values=None):
     require_workspace_writes()
     row, ws, adapter = _owned(conn, root_id, user_id, lock=True)
     _expect(ws, expected_workspace_revision)
@@ -116,8 +170,11 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
     if report_blueprint is not None:
         reports.save_outline(ws, report_blueprint)
     if any(value is not None for value in (shape, materials, marks, choices, reference_delta, review_run_id,
-                                           cancel_reserved_key, feedback_run_id, review_choice, recheck_choice)):
+                                           cancel_reserved_key, feedback_run_id, review_choice, recheck_choice,
+                                           run_fields, run_values)):
         require_adapter(adapter)
+    if run_fields is not None or run_values is not None:
+        _save_run_fields(ws, adapter, run_fields, run_values)
     if cancel_reserved_key is not None:
         attempt = ws['attempts'].get(cancel_reserved_key)
         if not attempt or cancel_reserved_key != ws['active_attempt_key'] or fetch_one(conn,
@@ -170,6 +227,10 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
         if description_changed or not (ws.get('chain_answers') or (ws.get('identification') or {}).get('answer_separately')):
             ws.pop('identification', None)
         ws.pop('adapter_draft', None)
+    # Some adapters keep the form they confirmed requirements against; a name saved
+    # afterwards must reach it, or the next confirmation writes the old name back.
+    if form is not None and isinstance(cached := (ws.get('adapter_draft') or {}).get('form'), dict):
+        cached['name'] = editable.name
     if marks is not None or choices is not None or reference_delta is not None or review_choice is not None:
         self_choices = any(item.get('choice') == 'self' for item in (choices or []))
         if self_choices:
@@ -245,7 +306,7 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
         ws.pop('review_submission_incomplete_trials', None)
         ws.pop('review_submission_sequence', None)
         reports.confirm(conn, ws, review_attempt)
-    if any(value is not None for value in (form, shape, materials, marks, choices, reference_delta)):
+    if any(value is not None for value in (form, shape, materials, marks, choices, reference_delta, run_fields, run_values)):
         ws['active_attempt_key'] = None
     ws['workspace_revision'] += 1
     _write(conn, row, ws, form=editable)
@@ -491,7 +552,8 @@ def _project_workspace(conn, row, *, user_id, is_admin, advance=True, review_onl
         feedback=feedback, views=views, comparison=comparison,
         review_loop={key: value for key, value in loop.items() if not key.startswith('_')} if loop else None,
         current_published=published,
-        current_previously_published=previously_published), readable
+        current_previously_published=previously_published,
+        **_project_run_fields(ws, adapter)), readable
 
 
 def _readable_feedback(conn, adapter, preview, units, saved, *, run_id):
@@ -840,7 +902,9 @@ def _revision_source(conn, ws, adapter, current_attempt, *, user_id, is_admin):
         prepared, shape, source_fields = prepare(conn, ws, current_attempt, form, text, file_ids, feedback,
                                                 user_id=user_id, is_admin=is_admin)
         return prepared, shape, prior, source_fields
-    if text == original and set(file_ids) == set(form.basis_file_ids):
+    asked_changed = getattr(adapter, 'RUN_FIELDS', False) and (
+        [field.model_dump() for field in form.run_fields] != (ws.get('run_fields') or []))
+    if text == original and set(file_ids) == set(form.basis_file_ids) and not asked_changed:
         return None, None, None, None
     prepared, shape = adapter.revise_form(form, current_attempt['shape'], text, edits, file_ids, feedback=feedback)
     return prepared, shape, prior, None
@@ -931,7 +995,15 @@ def reserve_attempt(conn, *, root_id, user_id, is_admin, request_key, expected_w
     elif purpose == 'repeat':
         material = previous['material']
     elif purpose == 'material':
-        if material and (material == previous['material'] or (
+        asks = getattr(adapter, 'RUN_FIELDS', False)
+        if asks and (ws.get('run_fields') or []) != (previous.get('run_fields') or []):
+            # The reused version still asks its old questions.
+            raise forms.AuthoringFormError('workspace_run_fields_changed', 409, detail={
+                'code': 'workspace_run_fields_changed',
+                'message': '使用时要问的内容改过了，请先按新内容重新试跑。'})
+        # New answers to the run questions are a new trial of the same record.
+        answers_changed = asks and (ws.get('run_values') or {}) != (previous.get('run_values') or {})
+        if material and not answers_changed and (material == previous['material'] or (
                 not current and material['material_id'] == previous['material']['material_id'])):
             raise forms.AuthoringFormError('workspace_material_unchanged', 409)
         shape = previous['shape']
@@ -944,11 +1016,17 @@ def reserve_attempt(conn, *, root_id, user_id, is_admin, request_key, expected_w
     if material is None:
         raise forms.AuthoringFormError('workspace_material_required', 409)
     _resolve_material(conn, ws, adapter, material, user_id=user_id)
+    run_inputs = _attempt_run_inputs(ws, adapter, purpose, previous)
+    if run_inputs is not None and prepared is not None:
+        from app.schemas.authoring_form import RunField
+        prepared = prepared.model_copy(update=dict(run_fields=[RunField.model_validate(field) for field in run_inputs[0]]))
     attempt = dict(purpose=purpose, request_digest=request_hash, run_id=str(uuid4()), base=base,
                    current_at_reservation=current,
                    material=material, sequence=len(ws['attempts']), shape=shape,
                    changes_digest=digest(ws.get('feedback', {}).get(base_run_id, {})),
                    expected_workspace_revision=expected_workspace_revision)
+    if run_inputs is not None:
+        attempt.update(run_fields=run_inputs[0], run_values=run_inputs[1])
     if purpose == 'revision':
         attempt['self_edits'] = _revision_readback_plan(conn, ws, adapter, previous,
             user_id=user_id, is_admin=is_admin, revised_shape=shape)
@@ -1119,7 +1197,7 @@ async def start_attempt(conn, *, root_id, actor, **payload):
     if effective_text := getattr(adapter, 'effective_author_text', None):
         author_text = effective_text(author_text, attempt['shape'])
     args = preview_call(skill_id=attempt['skill_id'], version_id=attempt['version_id'], version=version, material=material, adapter=adapter,
-                        author_text=author_text)
+                        author_text=author_text, run_values=attempt.get('run_values'))
     try:
         response = await start_saved_version_preview(conn, *args, current_user=actor,
             reserved_run_id=attempt['run_id'], **launch_kwargs)

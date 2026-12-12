@@ -3,7 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from app.schemas.authoring_form import WritableAuthoringFormInput
+from app.schemas.authoring_form import RUN_FIELD_LIMIT, RunField, WritableAuthoringFormInput
 
 
 class WorkspaceRequest(BaseModel):
@@ -103,6 +103,9 @@ class WorkspaceUpdate(WorkspaceRequest):
     review_run_id: UUID | None = None
     report_blueprint: dict[str, object] | None = None
     cancel_reserved_key: UUID | None = None
+    # The author's run-time questions and the trial answers (services/run_fields.py).
+    run_fields: list[RunField] | None = Field(default=None, max_length=RUN_FIELD_LIMIT)
+    run_values: dict[str, str] | None = Field(default=None, max_length=RUN_FIELD_LIMIT)
 
 
 class WorkspaceRun(WorkspaceRequest):

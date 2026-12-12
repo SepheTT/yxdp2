@@ -37,9 +37,20 @@ def unit(chunk_id):
             "text": "x" * 10, "structural_ref": {"table_id": chunk_id.split("-")[0]}, "exact_evidence_scope": SCOPE}
 
 
-def run(seed, budget, *, max_rows=tables.TABLE_GROUP_MAX_ROWS, previously_read=(), fail_on_batch=None):
-    ir, projection = ir_and_projection()
+def stored_rows(projection):
+    """kb_chunks stand-in: the projection's stored table_row windows, filtered like the SQL."""
+    def query(conn, sql, params):
+        assert "unit_kind" in sql and params[:3] == ("d", "p", "v")
+        return [{"kb_chunk_id": c["chunk_id"]} for c in projection["chunks"]
+                if c["source_ref"].get("unit_kind") == "table_row" and c["source_ref"]["table_id"] in params[3]]
+    return query
+
+
+def run(seed, budget, *, max_rows=tables.TABLE_GROUP_MAX_ROWS, previously_read=(), fail_on_batch=None,
+        ir_projection=None, loads=None):
+    ir, projection = ir_projection or ir_and_projection()
     opened_batches = []
+    loads = loads if loads is not None else []
 
     def open_units(conn, *, descriptors, budget, **_):
         budget.begin()
@@ -55,7 +66,9 @@ def run(seed, budget, *, max_rows=tables.TABLE_GROUP_MAX_ROWS, previously_read=(
     with patch.object(tables, "_resolve_bound_canonical_scope", return_value=(SimpleNamespace(authorization_scope_hash="a"), EXACT)), \
             patch("app.services.document_ir_repository_service.load_document_ir_view", return_value={"document_ir": ir}), \
             patch("app.core.database.fetch_one", return_value={"source_document_id": "d", "parse_run_id": "p"}), \
-            patch("app.services.document_retrieval_projection_repository_service.load_retrieval_projection", return_value=projection), \
+            patch("app.core.database.fetch_all", side_effect=stored_rows(projection)), \
+            patch("app.services.document_retrieval_projection_repository_service.load_retrieval_projection",
+                  side_effect=lambda *a, **k: loads.append(1) or projection), \
             patch.object(tables, "_open_ref_payload", side_effect=lambda **kw: {"chunk_id": kw["row"]["chunk_id"]}), \
             patch.object(tables, "open_bound_units", side_effect=open_units):
         units, state = tables.read_table_group(None, context=CONTEXT, auth=None, seed=seed, budget=budget,
@@ -81,6 +94,42 @@ class TableGroupTests(unittest.TestCase):
         units, state, batches = run(unit("t2-r1"), budget, max_rows=4)
         self.assertEqual((units, batches, state["reason"]), ([], [], "table_group_too_large"))
         self.assertNotIn("ordered_chunk_ids", state)
+
+    def test_forty_one_windows_return_before_the_projection_is_verified(self):
+        def boundary(extra_window):
+            ir, _ = ir_and_projection()
+            chunks = []
+            # Continuation t3 joins t2; row 1 of t2 is split into two windows.
+            for table_id, count in (("t2", 19), ("t3", 20)):
+                for index in range(1, count + 1):
+                    chunks.append({"chunk_id": f"{table_id}-r{index}", "parse_run_id": "p", "projection_id": "v",
+                                   "source_ref": {"unit_kind": "table_row", "table_id": table_id, "row_index": index}})
+            for window in range(2, 3 + extra_window):
+                chunks.append({"chunk_id": f"t2-r1-w{window}", "parse_run_id": "p", "projection_id": "v",
+                               "source_ref": {"unit_kind": "table_row", "table_id": "t2", "row_index": 1,
+                                              "window_index": window}})
+            chunks.append({"chunk_id": "t2-note", "parse_run_id": "p", "projection_id": "v",
+                           "source_ref": {"unit_kind": "table_footnote", "table_id": "t2"}})
+            chunks.append({"chunk_id": "t4-r1", "parse_run_id": "p", "projection_id": "v",
+                           "source_ref": {"unit_kind": "table_row", "table_id": "t4", "row_index": 1}})
+            return ir, {"projection_id": "v", "chunks": chunks}
+        loads = []
+        budget = ReadingBudget(max_total_bytes=100000, max_actions=3)
+        units, state, batches = run(unit("t3-r2"), budget, ir_projection=boundary(0), loads=loads)
+        self.assertEqual((state["expected_rows"], len(loads), state["complete"]), (40, 1, True))
+        self.assertEqual(len(state["ordered_chunk_ids"]), 40)
+        loads = []
+        budget = ReadingBudget(max_total_bytes=100000, max_actions=3)
+        units, state, batches = run(unit("t3-r2"), budget, ir_projection=boundary(1), loads=loads)
+        self.assertEqual(loads, [])
+        self.assertEqual((units, batches), ([], []))
+        self.assertEqual((state["expected_rows"], state["delivered_rows"], state["reason"], state["complete"]),
+                         (41, 0, "table_group_too_large", False))
+        self.assertEqual(state["table_ids"], ["t2", "t3"])
+        self.assertNotIn("ordered_chunk_ids", state)
+        self.assertEqual((budget.consumed_bytes, budget.action_count), (0, 0))
+        with self.assertRaises(tables.DocumentSourceReadingError):
+            run(unit("t4-r1") | {"structural_ref": {"table_id": "t2"}}, ReadingBudget(), ir_projection=boundary(1))
 
     def test_bytes_bound_the_group(self):
         budget = ReadingBudget(max_total_bytes=25, max_actions=3)

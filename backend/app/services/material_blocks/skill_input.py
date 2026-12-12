@@ -174,6 +174,14 @@ def _basis_ref_stubs(content):
 
 
 ORIGINAL_REREAD_INSTRUCTION ='需要原文措辞时按回执的 source_ref 补读，不可凭记忆写原文；不要无目的重复读同一页。'
+# Declared runs: a whole-page re-read of a page the first packet sent in full.
+REREAD_SUPPRESSED_NOTICE = ('该页已在首轮材料 prepared_materials 中完整给出（{where}），请直接引用首轮材料中各行的 source_ref；'
+    '本提示不是原文，不能引用。')
+REREAD_DELIVERED_NOTICE = ('该页各行已全部给出（首轮材料 prepared_materials 及此前读取，{where}），请直接引用已给出各行的 source_ref；'
+    '本提示不是原文，不能引用。')
+REREAD_TAIL_NOTICE = '本页前 {rows} 行已在首轮材料 prepared_materials 中给出，可直接引用；以下为其余行。'
+# Bound on already-delivered continuation packets skipped in one re-read.
+REREAD_TAIL_MAX_PACKETS = 20
 FINDING_INSTRUCTION = ('每核实一个条件或线索就调用 record_finding 记录；全部条件都有记录后调用 finish_findings 结束核查，'
     '随后按报告格式提交报告，不为追加佐证反复读取；读过的原文可能被压缩成回执，以发现清单为准。')
 FAST_CALL_TARGET = '已交付默认材料和绑定资料足够时直接提交报告；否则同一轮集中请求必要补读/计算/检索后提交，正常目标不超过三次模型调用。'
@@ -184,6 +192,8 @@ FAST_INSTRUCTION = ('默认材料为完整药表、整理字段、字段证据�
     '缺新的出处按read_ref补读，集中必要补读后提交报告。指南推荐药名只引用本问题已交付指南逐字存在的名称。检查范围与专业判断来自skill与绑定资料。')
 # Unread first-packet objects: name their exact read arguments, bounded.
 PENDING_READS_LIMIT = 20
+# Same code select_materials uses when the per-call cap trims a packet.
+FIRST_INPUT_GAP = 'first_input_budget'
 PENDING_READ_KEYS = ('pending_reads', 'pending_reads_more')
 PENDING_READS_INSTRUCTION = ('有对象未随首条交付：材料块 coverage.pending_reads 逐个列出这些对象的原文位置，每项即 patient_record_read_original 的参数，'
     '原样调用（同一轮可并列多项，有continuation时续读）；pending_reads_more 是未列出的位置数，用目录 read_ref 补读。'
@@ -466,6 +476,15 @@ class RecordSkillInput:
         self.preparation = Preparation(self.dispatch, self.budget, self.delivery,
             profiles=self.plan.get('profiles'), available_tools=set(tool_set.executors), cancelled=cancelled)
         self.preparation.sent_originals = self.delivery.facts_first
+        # A run declaring deliver_originals sends prepared original rows grouped
+        # by page (compact_view); host state keeps the full form.
+        self.compact_view = None
+        if self.delivery.facts_first and any(b['block'] == 'record.original_pages'
+                and (b.get('params') or {}).get('deliver_originals') is True for b in self.plan['blocks']):
+            from app.services.material_blocks.compact_view import CompactView, packet
+            self.compact_view = CompactView(self.steps)
+            self.preparation.packet_view = packet
+            loop_budget.message_view = self.compact_view.messages
         self.tool_set = tool_set
         self.supplement_files = supplements.frozen_inputs(conn, run_id)
         inputs = version.get('material_inputs') or {}
@@ -496,10 +515,14 @@ class RecordSkillInput:
             if conn is not None and self.delivery.expected:
                 from app.services.material_blocks.label_catalog import freeze
                 freeze(conn, run_id, context['user_id'], list(self.delivery.expected.values()))
-        self._install_tools(search_navigation=True)
-        from app.services.material_blocks.record_index import catalogue
+        from app.services.material_blocks.record_index import catalogue, rows
         self.index_snapshot = deepcopy(self.index_objects())
-        self.record_index = catalogue(self.index_snapshot)
+        # Declared runs (compact_view): page rows name their locator, not a
+        # page_ hash the model could copy into a source_ref.
+        self.page_args = self.compact_view is not None
+        self._install_tools(search_navigation=True, read_ref=not self.page_args or any(
+            'read_ref' in row['read_args'] for row in rows(self.index_snapshot, page_args=True)))
+        self.record_index = catalogue(self.index_snapshot, page_args=self.page_args)
         self.record_index_pages = [self.record_index]
         if self.delivery.facts_first:
             self.record_index['cursor'] = 0
@@ -508,7 +531,7 @@ class RecordSkillInput:
             # falsifies its paging metadata. The catalogue input keeps page 1.
             while self.input_mode == 'fast' and self.record_index_pages[-1].get('has_more'):
                 cursor = self.record_index_pages[-1]['next_cursor']
-                page = catalogue(self.index_snapshot, cursor=cursor)
+                page = catalogue(self.index_snapshot, cursor=cursor, page_args=self.page_args)
                 page['cursor'] = cursor
                 self.record_index_pages.append(page)
         # Receipt excerpts are host state. Sending them beside a narrowed text
@@ -531,7 +554,8 @@ class RecordSkillInput:
         first_packets = {m['attachment']: m for m in self.materials if m.get('attachment')}
         self.materials = select_materials(self.materials, prompt, user_input, tool_set.schemas, self.budget,
             reserve_tokens=min(12000, loop_budget.max_input // 4),
-            facts_first=self.delivery.facts_first, extra=[dict(role='user', content=encoded(self.navigation()))])
+            facts_first=self.delivery.facts_first, extra=[dict(role='user', content=encoded(self.navigation()))],
+            view=self.compact_view.messages if self.compact_view else None)
         for material in self.materials:
             first = first_packets.get(material.get('attachment'))
             if first and len(material['items']) < len(first['items']):
@@ -583,6 +607,8 @@ class RecordSkillInput:
             catalogue_page_chars=[len(encoded(page)) for page in self.record_index_pages],
             catalogue_delivered_count=sum(len(page['items']) for page in self.record_index_pages),
             model_message_chars=len(self.message()['content']),
+            **({'model_view_message_chars': len(self.compact_view.message(self.message())['content'])}
+               if self.compact_view else {}),
             estimate_policy='ceil(serialized_request_chars * 0.5) + 512; provider usage is authoritative'))
         self.steps.append(dict(step='material_prefetch', execution_owner='python_skill_tool_loop',
             prepared_material_chars=len(self.message()['content']),
@@ -597,6 +623,14 @@ class RecordSkillInput:
             objects=deepcopy(list(self.preparation.enumerated_objects.values()))))
         self.sent_hashes = set()
         self.sent_tool_hashes = set()
+        # Declared runs: page locators the first sent packet delivered in full,
+        # fixed when input_sent observes it; void once that packet is compacted.
+        self.first_full_pages = None
+        self.first_partial_pages = None
+        # Once any original tool result leaves the model's view (evicted or
+        # turned into a receipt), host delivery no longer means visible.
+        self.original_results_reclaimed = False
+        self.first_packet_compacted = False
         self.window_warned = set()
         self.pending = {}
         self.enumeration_pages = {}
@@ -637,8 +671,12 @@ class RecordSkillInput:
             estimates['catalogue'] = first_request()
             if estimates['catalogue'] > threshold:
                 self.input_mode = 'summary'
-                self._withhold(lambda m: True)
+                # Author-declared originals are never withheld whole: they are
+                # trimmed from the tail below, and the rest stays readable.
+                self._withhold(lambda m: not self._declared(m))
                 estimates['summary'] = first_request()
+                if estimates['summary'] > threshold and self._trim_declared(first_request, threshold):
+                    estimates['declared_trimmed'] = first_request()
         self.steps.append(dict(step='record_input_mode', input_mode=self.input_mode,
             threshold_tokens=threshold, max_input=budget.max_input, estimated_tokens=estimates,
             large_ledger=self.large_ledger, ledger_entries=len(self.delivery.expected),
@@ -655,9 +693,34 @@ class RecordSkillInput:
             probe.receive('material', material)
         priority = {'record.procedures': 0, 'record.diagnoses': 1, 'record.basics': 2}
         seen, listed = set(), 0
+        declared = getattr(self.preparation, 'declared_originals', {})
+        # A declared page lists once, by its own locator, on its own packet.
+        owned = {('record.original_pages', object_id) for entries in declared.values()
+                 for entry in entries for object_id in entry['object_ids']}
         for material in sorted(self.materials, key=lambda m: priority.get(m['block_id'], 3)):
             reads, more = [], 0
+            for entry in declared.get((material.get('delivery') or {}).get('material_id'), []):
+                objects = [self.preparation.enumerated_objects[(material['block_id'], o)] for o in entry['object_ids']]
+                delivered = all(self._object_delivered(o, probe) for o in objects)
+                if entry['read'] and entry['complete'] and delivered:
+                    continue
+                if entry['read'] and entry.get('continuation') and delivered:
+                    # Every row of the read packets went out: resume after them.
+                    args = {'continuation': entry['continuation']}
+                else:
+                    args = {k: entry['location'][k] for k in ('page_no', 'unit_id', 'record_document_id', 'start_unit_id', 'end_unit_id')
+                            if entry['location'].get(k) is not None}
+                key = encoded(args)
+                if key in seen:
+                    continue
+                seen.add(key)
+                if listed < PENDING_READS_LIMIT:
+                    reads.append(args); listed += 1
+                else:
+                    more += 1
             for obj in self.preparation.enumerated_objects.values():
+                if (obj['block_id'], obj['object_id']) in owned:
+                    continue
                 if obj['block_id'] != material['block_id'] or self._object_delivered(obj, probe):
                     continue
                 locations = obj.get('locations', [])
@@ -678,6 +741,43 @@ class RecordSkillInput:
                     material['coverage']['pending_reads_more'] = more
                 material['delivery'].update(payload_hash=hashlib.sha256(encoded(material).encode()).hexdigest(),
                     chars=len(encoded(material)))
+
+    def _declared(self, material):
+        return (material.get('delivery') or {}).get('material_id') in getattr(self.preparation, 'declared_originals', {})
+
+    def _trim_declared(self, first_request, threshold):
+        """Drop the tail of declared original packets, last declaration first,
+        until the first request fits. Dropped text keeps a first_input_budget
+        gap and is listed as pending reads by its page locator."""
+        trimmed = False
+        for material in reversed([m for m in self.materials if self._declared(m)]):
+            if first_request() <= threshold:
+                break
+            items = material['items']
+            # Size the search with the gap it will carry.
+            material['gaps'] = [g for g in material['gaps'] if g.get('code') != FIRST_INPUT_GAP] + [
+                dict(code=FIRST_INPUT_GAP, count=len(items))]
+            low, high = 0, len(items)
+            while low < high:
+                middle = (low + high + 1) // 2
+                material['items'] = items[:middle]
+                if first_request() <= threshold:
+                    low = middle
+                else:
+                    high = middle - 1
+            material['items'] = items[:low]
+            removed = len(items) - low
+            if not removed:
+                material['gaps'].pop()
+                continue
+            trimmed = True
+            material['gaps'][-1]['count'] = removed
+            material['coverage']['delivered_count'] = max(0, material['coverage']['delivered_count'] - removed)
+            material['coverage']['pending_count'] += removed
+            material.update(status='partial', has_more=True, source_refs=[])
+            material['delivery'].update(payload_hash=hashlib.sha256(encoded(material).encode()).hexdigest(),
+                chars=len(encoded(material)))
+        return trimmed
 
     def _withhold(self, predicate):
         kept = []
@@ -803,8 +903,10 @@ class RecordSkillInput:
             else:
                 reduced = compact(payload)
             reduced_content = encoded(reduced)
-            # A large saving elsewhere must not hide growth in this message.
-            if reduced != payload and len(reduced_content) < len(message['content']):
+            # A large saving elsewhere must not hide growth in this message,
+            # measured as sent (the model view, when one is installed).
+            sent_chars = lambda content: len(budget.view([dict(message, content=content)])[0]['content'])
+            if reduced != payload and sent_chars(reduced_content) < sent_chars(message['content']):
                 message['content'] = reduced_content
                 compacted_hashes.add(hashlib.sha256(reduced_content.encode()).hexdigest())
                 count += 1
@@ -816,6 +918,12 @@ class RecordSkillInput:
             if frees_capacity or necessary:
                 for original, candidate in zip(messages, candidates):
                     if original != candidate:
+                        packet = loads_json(original.get('content'), None) if original.get('role') == 'user' else None
+                        if isinstance(packet, dict) and 'prepared_materials' in packet:
+                            # Its rows are now receipts: whole-page re-reads return text again.
+                            self.first_packet_compacted = True
+                        if original.get('role') == 'tool' and _source_refs(original.get('content')):
+                            self.original_results_reclaimed = True
                         original['content'] = candidate['content']
                 # Receipts are smaller views of an existing delivery, not new
                 # deliveries. input_sent must never activate them again.
@@ -970,6 +1078,8 @@ class RecordSkillInput:
                 basis = _basis_ref_stubs(message.get('content')) if name in KB_TOOLS else []
                 stub = encoded(dict(tool=name, notice=RECORD_CONTEXT_WINDOW_NOTICE,
                     **({'basis_refs': basis} if basis else {})))
+                if message.get('content') != stub and name in ORIGINAL_TOOLS and _source_refs(message.get('content')):
+                    self.original_results_reclaimed = True
                 if message.get('content') != stub:
                     message['content'] = stub
                     evicted += 1
@@ -1032,6 +1142,10 @@ class RecordSkillInput:
             if not locations:
                 return ToolDispatchResult(dict(ok=False, error_code='RECORD_INDEX_LOCATION_MISSING'))
             args = {k:v for k,v in locations[0].items() if k in ('page_no','unit_id','record_document_id')}
+        if name == 'patient_record_read_original':
+            suppressed = self._first_packet_page(args)
+            if suppressed is not None:
+                return suppressed
         from app.services.patient_record_slim_tools import SEARCH_FIRST_PAGE_OBSERVER
         search_scan = []
         def observe(match_count, items, unfinished):
@@ -1101,6 +1215,99 @@ class RecordSkillInput:
                 payload['hit_pages'] = hit_pages
         return result
 
+    def _first_packet_page(self, args):
+        """A whole-page read of a page the first sent packet carried in full,
+        while that packet is still in the model's view, returns a short notice
+        instead of the page again. Delivery and citation checks are unchanged:
+        the page's rows were activated when the first packet was sent."""
+        pages = getattr(self, 'first_full_pages', None)
+        partial = getattr(self, 'first_partial_pages', None) or {}
+        if not (pages or partial) or getattr(self, 'first_packet_compacted', False):
+            return None
+        locator = {k: v for k, v in args.items() if not (k == 'representation' and v == 'full_text')}
+        if set(locator) not in ({'page_no'}, {'record_document_id'}):
+            return None
+        value = next(iter(locator.values()))
+        if not ((type(value) is int and value > 0) or (isinstance(value, str) and value)):
+            return None
+        location, reason, notice = (pages or {}).get(encoded(locator)), 'first_packet_complete', REREAD_SUPPRESSED_NOTICE
+        if location is None and encoded(locator) in partial:
+            if getattr(self, 'original_results_reclaimed', False):
+                # Tail rows may have been delivered only by a result now out of view.
+                return None
+            entry = partial[encoded(locator)]
+            tail = self._unsent_tail(entry)
+            if tail is False:
+                return None
+            if tail is not None:
+                return tail
+            location, reason, notice = entry['location'], 'all_rows_delivered', REREAD_DELIVERED_NOTICE
+        if location is None:
+            return None
+        where = (f"页 {location['page_no']}" if 'page_no' in location
+                 else f"文书 record_document_id={location['record_document_id']}")
+        receipt = dict(location, reason=reason)
+        self.steps.append(dict(step='reread_suppressed', **receipt))
+        return ToolDispatchResult(dict(ok=True, reread_suppressed=receipt, citation_eligible=False,
+                                       notice=notice.format(where=where)))
+
+    def _unsent_tail(self, entry):
+        """Whole-page re-read of a page the first packet sent only in part: read
+        on from the first packet's continuation through the ordinary read path
+        (receipts, delivery on send) and return the first packet still holding
+        rows the host has not delivered. None once every row is delivered."""
+        continuation, skipped = entry['continuation'], 0
+        while continuation and skipped < REREAD_TAIL_MAX_PACKETS:
+            try:
+                payload = self.dispatch('patient_record_read_original', {'continuation': continuation}).payload
+            except HTTPException:
+                # A tail the store no longer resolves reads the page as before.
+                return False
+            if payload.get('ok') is not True:
+                return False
+            if not self._payload_delivered(payload):
+                receipt = dict(entry['location'], reason='first_packet_partial', first_packet_rows=entry['rows'],
+                               skipped_packets=skipped)
+                self.steps.append(dict(step='reread_redirected', **receipt))
+                payload = dict(payload, reread_redirected=receipt,
+                               first_packet_notice=REREAD_TAIL_NOTICE.format(rows=entry['rows']))
+                return ToolDispatchResult(payload)
+            continuation = payload.get('continuation') if payload.get('has_more') else None
+            skipped += 1
+        return None if not continuation else False
+
+    def _payload_delivered(self, payload):
+        """Every row of a read payload already lies in host-delivered ranges
+        (by unit coordinates: a new read issues new source_refs)."""
+        from app.services.patient_record_slim_tools import full_source
+        items = [i for i in payload.get('items') or [] if isinstance(i.get('source'), dict)]
+        if not items:
+            return True
+        for item in items:
+            source = full_source(payload, item['source'])
+            loc = {k: source[k] for k in ('page_no', 'unit_id', 'start', 'end', 'version_id', 'parse_run_id', 'locator', 'source_kind')
+                   if source.get(k) is not None}
+            if not self._location_delivered(loc):
+                return False
+        return True
+
+    def _first_full_pages(self):
+        """Declared page locators the first packet delivered in full, and those
+        it delivered up to a continuation, judged on the host delivery record
+        at the moment it was sent."""
+        pages, partial = {}, {}
+        for material in self.materials:
+            for entry in self.preparation.declared_originals.get((material.get('delivery') or {}).get('material_id'), []):
+                objects = [self.preparation.enumerated_objects[(material['block_id'], o)] for o in entry['object_ids']]
+                if not (entry['read'] and objects and all(self._object_delivered(o) for o in objects)):
+                    continue
+                if entry['complete']:
+                    pages[encoded(entry['location'])] = dict(entry['location'])
+                elif entry.get('continuation'):
+                    partial[encoded(entry['location'])] = dict(location=dict(entry['location']),
+                        continuation=entry['continuation'], rows=len(objects))
+        return pages, partial
+
     def navigation(self):
         from app.services.material_blocks import supplements
         result = dict(record_index=self.record_index,
@@ -1138,13 +1345,15 @@ class RecordSkillInput:
             instruction += FINDING_INSTRUCTION
         if any(m['coverage'].get('pending_reads') or m['coverage'].get('pending_reads_more') for m in self.materials):
             instruction += PENDING_READS_INSTRUCTION
+        if getattr(self, 'page_args', False):
+            instruction = instruction.replace('按read_ref补读', '按目录 read_args 补读').replace('目录 read_ref', '目录 read_args')
         return dict(role='user', content=encoded(dict(prepared_materials=self.materials,
             **self.navigation(), instruction=instruction)))
 
-    def _install_tools(self, *, search_navigation=False):
+    def _install_tools(self, *, search_navigation=False, read_ref=True):
         from app.services.material_blocks import supplements
         for schema in self.tool_set.schemas:
-            if schema['function']['name'] == 'patient_record_read_original':
+            if schema['function']['name'] == 'patient_record_read_original' and read_ref:
                 parameters = schema['function']['parameters']
                 parameters['properties']['read_ref'] = dict(type='string', description='冻结目录中的 read_ref；仅导航，读取原文后才可引用。不可与其他参数混用。')
                 # The base tool already accepts alternative locator forms.
@@ -1395,7 +1604,8 @@ class RecordSkillInput:
     def objects(self, args):
         from app.services.material_blocks.record_index import catalogue, INDEX_PAGE_SIZE
         return dict(ok=True, **catalogue(self.index_snapshot,
-            cursor=args.get('cursor', 0), page_size=args.get('page_size', INDEX_PAGE_SIZE)))
+            cursor=args.get('cursor', 0), page_size=args.get('page_size', INDEX_PAGE_SIZE),
+            page_args=getattr(self, 'page_args', False)))
 
     def index_objects(self):
         return [o for o in self.preparation.enumerated_objects.values()
@@ -1529,7 +1739,12 @@ class RecordSkillInput:
                         self.sent_hashes.add(digest)
                     continue
                 self.delivery.activate(packets)
+                if getattr(self, 'compact_view', None) is not None and getattr(self, 'first_full_pages', 0) is None:
+                    self.first_full_pages, self.first_partial_pages = self._first_full_pages()
                 refs = [o['source'] for m in packets for o in m.get('originals', [])]
+                # A declared record.original_pages carries its originals in items.
+                refs.extend(i['source'] for m in packets if self._declared(m)
+                            for i in m.get('items', []) if isinstance(i.get('source'), dict))
                 self.steps.append(dict(step='material_model_delivery', payload_hash=digest,
                     input_tokens_estimated=estimate_tokens(self.loop_budget.payload(messages, self.tool_set.schemas, {})),
                     blocks=[dict(block_id=m['block_id'], coverage=m['coverage']) for m in packets],
@@ -1542,6 +1757,9 @@ class RecordSkillInput:
                 if ranges:
                     self.steps.append(dict(step='material_supplement_delivery', tool=READ_TOOL,
                         payload_hash=digest, supplement_ranges=ranges))
+            elif (message.get('role') == 'tool' and digest in self.pending and isinstance(payload, dict)
+                    and 'reread_suppressed' in payload):
+                pass  # A notice is not an original delivery: nothing to register.
             elif message.get('role') == 'tool' and digest in self.pending:
                 name = self.pending[digest]
                 search_receipt = self.delivery.search_mentions.sent(payload)
@@ -1715,11 +1933,12 @@ class RecordSkillInput:
 
     def _coordinates(self, delivery):
         originals = [o for m in self.materials for o in m.get('originals', [])]
-        # original_pages carries originals directly in items. Include HIS rows
-        # so document navigation counts actual delivery of its prepared ranges.
+        # original_pages carries originals directly in items. Include HIS rows,
+        # and declared PDF pages, so navigation and coverage count actual
+        # delivery of their prepared ranges.
         originals.extend(i for m in self.materials if m.get('block_id') == 'record.original_pages'
-                         for i in m.get('items', [])
-                         if i.get('source', {}).get('unit_id') and i['source'].get('page_no') is None)
+                         for i in m.get('items', []) if i.get('source', {}).get('unit_id')
+                         and (i['source'].get('page_no') is None or self._declared(m)))
         return [[o['source'] for o in originals
                  if delivery.allows(o['source']['source_ref'], o['source']['start'], o['source']['end'])],
                 getattr(self, '_supplement_sources', [])]
@@ -2020,10 +2239,11 @@ class RecordSkillInput:
         no_task_delivery = question and not (verified or self._submitted_absence(report, required_coverage))
         original_read_count = self.original_read_count()
         if no_task_delivery or (not question and original_read_count == 0):
+            from app.services.check_result_completion import NO_VERIFIABLE_RESULT
             causes['interrupted'] = True
             report['gaps'].append(dict(code='coverage_incomplete', fact_ids=[],
                 detail=('未读取病历原文，' if not original_read_count else '') +
-                    '尚未形成有已交付病历原文或已核验查找范围支持的有效检查结果，未完成检查'))
+                    NO_VERIFIABLE_RESULT))
         incomplete = any(causes.values())
         report['material_coverage'] = dict(expected_count=len(coverage),
             original_read_count=original_read_count,

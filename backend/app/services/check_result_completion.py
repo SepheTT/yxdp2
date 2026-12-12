@@ -20,13 +20,46 @@ SECTION_REASONS = dict(boundary_pending='边界待补', unread_source='原文尚
     unmapped_original_units='部分原文尚未覆盖')
 
 
+NO_RESULT_TEXT = '这次没能生成结果，请稍后重新运行'
+# The host's own record that nothing a conclusion can rest on was delivered (skill_input owns when).
+NO_VERIFIABLE_RESULT = '尚未形成有已交付病历原文或已核验查找范围支持的有效检查结果，未完成检查'
+
+
+def record_no_usable_result(report):
+    """A record report no conclusion may rest on (structure only, any task type).
+
+    A degraded closeout, or no verified fact and the host's no-verifiable-result
+    gap. A host-confirmed "not recorded" search never gets that gap, even when cut short.
+    """
+    if not (isinstance(report, dict) and report.get('encounter_ref') and isinstance(report.get('facts'), list)):
+        return False
+    if report.get('report_degradation'):
+        return True
+    verified = any(f.get('record_evidence_status') == 'verified' and f.get('record_refs') for f in report['facts'])
+    return not verified and any(
+        g.get('code') == 'coverage_incomplete' and g.get('detail_origin') != 'model'
+        and str(g.get('detail') or '').endswith(NO_VERIFIABLE_RESULT) for g in report.get('gaps') or [])
+
+
+CITATION_MISMATCH_TEXT = '部分结论的出处没能对上病历原文，请对照原文核对后再用'
+_REMOVED_FACT = re.compile(r'^事实 ?\S+ 的病历原文引用未通过核对')
+
+
 def _pending(label, reason, *, manual=False):
+    # The item's class decides the step: wording never guesses "补资料/重试".
     why = str(reason or '')
     action = ('人工核对' if manual or any(s in why for s in ('权限', '不可查看', '缺少分组号', '范围未判定'))
-        else '重试' if any(s in why for s in ('服务', '失败', '超时', '报错'))
-        else '补资料' if any(s in why for s in ('资料', '未交付', '原文', '结构缺口', '边界')) else '重试')
+        else '重新运行')
     return dict(label=str(label or '检查项'), reason=str(reason or '尚未交付结论'),
         next_step=action)
+
+
+def _model_gap_item(gap):
+    """What the model said is still missing: a person checks it once the material is supplied."""
+    detail = re.sub(r'[（(]?(?<![A-Za-z0-9_])[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?![A-Za-z0-9_])[)）]?', '',
+                    str(gap.get('detail') or ''))
+    detail = re.sub(r'[，,、；;\s]+([，,、；;。]|$)', r'\1', detail).strip(' ，,、；;。') or '部分所需材料'
+    return _pending('还缺', detail + '（需要补充材料后核对）', manual=True)
 
 
 def _title(problem):
@@ -213,31 +246,35 @@ def material_delivery_missing(report):
     return type(expected) is int and type(delivered) is int and expected > 0 and delivered < expected
 
 
+def _blocker_parts(report, version):
+    """(model gaps, delivery gaps). Model gaps wait for a person; scoped delivery counts only back them."""
+    if isinstance(report.get('record_writing'), dict):
+        # This branch has its own complete-source receipt; prepared check
+        # material and an empty ledger do not describe its writing obligations.
+        return [], []
+    model = [_model_gap_item(gap) for gap in report.get('gaps') or []
+             if gap.get('code') == 'coverage_incomplete' and gap.get('detail_origin') == 'model']
+    delivery = []
+    coverage = required_material_coverage(report)
+    expected, delivered = coverage.get('expected_count'), coverage.get('delivered_count')
+    scoped = question_scoped_delivery(report, version)
+    if material_delivery_missing(report) and (model or not scoped):
+        scope = '本次必需' if coverage.get('delivery_scope') == 'required' else '已列出'
+        why = f'{scope} {expected} 条材料，实际交付 {delivered} 条，尚有 {expected-delivered} 条未交付'
+        if scoped:
+            why += '；本次按问题读取，模型另自报未查全，需核对其明确缺口'
+        delivery.append(_pending('材料交付范围', why))
+    return model, delivery
+
+
 def completion_blockers(report, *, version=None):
     """Negative evidence can downgrade completion; it never proves coverage.
 
     Counts alone do not make unread default material a question obligation.
     Explicit model gaps and non-scoped delivery gaps remain blockers.
     """
-    if isinstance(report.get('record_writing'), dict):
-        # This branch has its own complete-source receipt; prepared check
-        # material and an empty ledger do not describe its writing obligations.
-        return []
-    result = []
-    from app.services.patient_record_report_presentation import gap_detail
-    for gap in report.get('gaps') or []:
-        if gap.get('code') == 'coverage_incomplete' and gap.get('detail_origin') == 'model':
-            result.append(_pending('模型自述的未完成范围', gap_detail(gap) or '模型说明部分要求尚未完成'))
-    coverage = required_material_coverage(report)
-    expected, delivered = coverage.get('expected_count'), coverage.get('delivered_count')
-    scoped = question_scoped_delivery(report, version)
-    if material_delivery_missing(report) and (result or not scoped):
-        scope = '本次必需' if coverage.get('delivery_scope') == 'required' else '已列出'
-        why = f'{scope} {expected} 条材料，实际交付 {delivered} 条，尚有 {expected-delivered} 条未交付'
-        if scoped:
-            why += '；本次按问题读取，模型另自报未查全，需核对其明确缺口'
-        result.append(_pending('材料交付范围', why))
-    return result
+    model, delivery = _blocker_parts(report, version)
+    return model + delivery
 
 
 def _writing_missing_proof(writing, check_id):
@@ -283,9 +320,11 @@ def record_writing_parts(report, version=None, *, run_id=None, version_id=None, 
         checkpoint_question_continuation, checkpoint_writing_source_audit,
         writing_checkpoint_present, writing_checkpoint_valid,
         windowed_writing_present, writing_generation_part, SECTION_SHAPE_ERROR, SECTION_SHAPE_MESSAGE,
-        DRAFT_EMPTY_MESSAGE, empty_draft_report,
+        DRAFT_EMPTY_MESSAGE, empty_draft_report, citation_tokens,
     )
-    from app.services.patient_record_sourceqa_enhanced import writing_heading
+    from app.services.patient_record_sourceqa_enhanced import (
+        CITATION_PARSE_VERSION, writing_heading, writing_table_structure,
+    )
     writing = report.get('record_writing') or {}
     support_contract = writing_support_contract_present(writing)
     compact = writing_checkpoint_present(writing)
@@ -394,7 +433,10 @@ def record_writing_parts(report, version=None, *, run_id=None, version_id=None, 
             at_line_start = mapped and (segment['start'] == 0 or prose[segment['start'] - 1] in '\n\r')
             at_line_end = mapped and (segment['end'] == len(prose) or prose[segment['end']] in '\n\r'
                 or (segment['end'] > segment['start'] and prose[segment['end'] - 1] in '\n\r'))
-            heading = ((not compact or compact_valid) and at_line_start and at_line_end
+            table = (mapped and at_line_start and at_line_end and not segment.get('evidence_refs')
+                and not segment.get('missing_check_ids')
+                and writing_table_structure(segment.get('text', ''), prose[segment['end']:segment['end'] + 4096]))
+            heading = table or ((not compact or compact_valid) and at_line_start and at_line_end
                 and not segment.get('evidence_refs') and not segment.get('missing_check_ids')
                 and writing_heading(segment.get('text', '')) and any(
                     s.get('kind') != 'structure' and s.get('text', '').strip()
@@ -440,7 +482,7 @@ def record_writing_parts(report, version=None, *, run_id=None, version_id=None, 
                         diagnostics=[dict(code='source_invalid', reason='writing_source_not_in_generation_input',
                             message='本句出处未送达本次成文。')], valid_source_refs=[],
                         missing_proof_valid=False, citation_bindings_valid=False))
-                    problems.append('有句子未通过出处或对象核对，未作为有效正文展示')
+                    problems.append(BLOCKED_PROBLEM)
                     continue
             if support_contract:
                 valid_receipt = bool(valid_receipt and saved_writing_support_valid(writing, segment))
@@ -449,8 +491,12 @@ def record_writing_parts(report, version=None, *, run_id=None, version_id=None, 
                 and d.get('message') for d in diagnostics)
             aliases = segment.get('evidence_refs') or []
             missing = segment.get('missing_check_ids') or []
-            tokens = re.findall(r'\[([^\]\r\n]+)\]', segment.get('text') or '')
-            written = [token for token in tokens if re.fullmatch(r'S[1-9][0-9]*', token)]
+            if writing.get('citation_parse_version') == CITATION_PARSE_VERSION:
+                written, unknown_marks = citation_tokens(segment.get('text') or '', writing)
+            else:
+                tokens = re.findall(r'\[([^\]\r\n]+)\]', segment.get('text') or '')
+                written = [token for token in tokens if re.fullmatch(r'S[1-9][0-9]*', token)]
+                unknown_marks = [token for token in tokens if token not in written]
             written_missing = [ref for ref in written if ref in missing]
             written_sources = [ref for ref in written if ref not in missing]
             proof_pool, source_pool = writing.get('missing_checks') or {}, writing.get('sources') or {}
@@ -462,12 +508,12 @@ def record_writing_parts(report, version=None, *, run_id=None, version_id=None, 
             # completed source check can establish a host hard block.
             unknown = any(re.fullmatch(r'S[1-9][0-9]*', ref)
                 and ref not in missing and ref not in proof_pool
-                and (ref not in source_pool or source_pool[ref].get('source_kind') not in ('record', 'reference')
+                and (ref not in source_pool or source_pool[ref].get('source_kind') not in ('record', 'reference', 'run_input')
                     or not isinstance(source_pool[ref].get('source'), dict)
                     or not source_pool[ref]['source'].get('source_ref'))
                 for ref in set(aliases + written_sources))
             bindings = (bool(aliases or missing) and not unknown
-                and len(written) == len(tokens) and not set(aliases).intersection(missing)
+                and not unknown_marks and not set(aliases).intersection(missing)
                 and not any(ref in proof_pool for ref in aliases)
                 and set(aliases) == set(written_sources)
                 and set(missing) == set(written_missing) and missing_proof_valid)
@@ -480,7 +526,7 @@ def record_writing_parts(report, version=None, *, run_id=None, version_id=None, 
             if segment.get('status') == 'blocked':
                 disposition = 'blocked'
             if disposition == 'blocked':
-                problems.append('有句子未通过出处或对象核对，未作为有效正文展示')
+                problems.append(BLOCKED_PROBLEM)
             elif not reviewed:
                 disposition = 'unreviewed'
                 problems.append('有句子尚未完成支持关系核对')
@@ -545,15 +591,45 @@ def _writing_window_coverage(writing, reading, *, compact=False):
             else:
                 for interval in window['ranges']:
                     scanned[interval['unit_id']].append([interval['start'], interval['end']])
+        navigation = writing.get('navigation_ranges') or []
         if compact:
+            for start, end in navigation:
+                if type(start) is not int or type(end) is not int or not 0 <= start < end <= reading['total_chars']:
+                    return False
+                flattened.append((start, end))
             return union(flattened) == [[0, reading['total_chars']]]
+        navigation_units = {u['unit_id'] for u in reading['manifest']['units'] if u.get('navigation_only')}
+        for interval in navigation:
+            if interval['unit_id'] not in navigation_units:
+                return False
+            scanned[interval['unit_id']].append([interval['start'], interval['end']])
         expected = {u['unit_id']:[[0, u['chars']]] for u in reading['manifest']['units'] if u['chars']}
         return {unit:union(ranges) for unit, ranges in scanned.items()} == expected
     except (KeyError, TypeError, ValueError):
         return False
 
 
+BLOCKED_PROBLEM = '有句子找不到对应的病历原文，已先隐去'
+WRITING_UNREAD_NOTICE = '病历较长，本次只读完了{share}，没读到的部分可能有遗漏；请重新运行或联系管理员。'
+WRITING_UNREAD_PREFIX = WRITING_UNREAD_NOTICE.split('{share}')[0]
+WRITING_BUDGET_STOP = '病历较长，本次没能全部读完写完；请重新运行或联系管理员。'
+WRITING_BUDGET_STOPS = frozenset({'cumulative_input_cap', 'time_cap', 'max_steps', 'model_attempt_cap', 'input_cap'})
+
+
 def writing_reading_notice(reading):
+    """One plain sentence for readers; positions stay in the saved reading for technical details."""
+    total, processed = reading.get('total_chars'), reading.get('processed_chars')
+    if (reading.get('manifest_complete') is not True or type(total) is not int or type(processed) is not int
+            or not 0 <= processed <= total or not total):
+        return '这份病历的阅读范围没能核实，没读到的部分可能有遗漏；请重新运行或联系管理员。'
+    if processed == total:
+        return '已读的病历内容都已整理；无法读取的部分可能有遗漏，请对照原页核对。'
+    tenths = min(9, processed * 10 // total)
+    share = '不到一成' if tenths < 1 else f'约{tenths}成'
+    return WRITING_UNREAD_NOTICE.format(share=share)
+
+
+def writing_reading_detail(reading):
     from app.services.material_blocks.full_read import union
     from app.services.material_blocks.record_writing import CHECKPOINT_VERSION
 
@@ -585,8 +661,8 @@ def writing_reading_notice(reading):
 
 def writing_has_audited_body(writing_parts):
     """Partial delivery needs a mapped, visible sentence with a usable own source."""
-    from app.services.material_blocks.record_writing import CITATION_TOKEN, _support_text
-    from app.services.patient_record_sourceqa_enhanced import writing_heading
+    from app.services.material_blocks.record_writing import _support_text
+    from app.services.patient_record_sourceqa_enhanced import writing_heading, writing_without_citations
 
     def body_sentence(claim):
         refs = claim['valid_source_refs']
@@ -594,7 +670,7 @@ def writing_has_audited_body(writing_parts):
             claim.get('reviewed') is True and claim.get('citation_bindings_valid') is True)
         if not checked or claim['projection_status'] == 'blocked' or not refs:
             return False
-        text = CITATION_TOKEN.sub(lambda match: '' if match[1] in refs else match[0], claim['text'])
+        text = writing_without_citations(claim['text'])
         return any(c.isalnum() for c in _support_text(text)) and not writing_heading(text)
 
     _, _, parts, mapping_gaps = writing_parts
@@ -625,7 +701,8 @@ def _record_writing_completion(report, *, status=None, trace=None, reason=None, 
     source_audit = writing_checkpoint_present(writing) or writing_source_audit_present(writing)
     pending, manual = [], []
     table_notice = writing_table_gap_notice(reading)
-    if not reading_complete:
+    # While the run is still reading, a partial share is progress, not a conclusion; the "运行中" label says enough.
+    if not reading_complete and status not in ACTIVE:
         if windowed_writing_present(writing) or reading.get('source_table_gaps'):
             detail = writing_reading_notice(reading)
             if table_notice:
@@ -642,11 +719,11 @@ def _record_writing_completion(report, *, status=None, trace=None, reason=None, 
             pending.append(_pending(part['title'], '；'.join(part['problems']) or '本节尚未整理完整'))
     pending.extend(_pending('正文整理', gap) for gap in mapping_gaps)
     claims = [s for part in parts for s in part['claims']]
+    from app.services.author_result_service import writing_reader_reason
     for part in parts:
         for segment in part['claims']:
             if source_audit and segment.get('audit_completed') and segment.get('audit_result') in ('needs_check', 'blocked'):
-                manual.append(_pending(part['title'], '；'.join(d['message'] for d in segment.get('diagnostics') or []
-                    if d.get('message')), manual=True))
+                manual.append(_pending(part['title'], writing_reader_reason(segment), manual=True))
             elif segment['projection_status'] == 'flagged':
                 manual.append(_pending(part['title'], '；'.join(d['message'] for d in segment.get('diagnostics') or []
                     if d.get('code') in ('detail_unverified', 'support_unestablished') and d.get('message')), manual=True))
@@ -654,7 +731,8 @@ def _record_writing_completion(report, *, status=None, trace=None, reason=None, 
         manual.append(_pending('资料“' + resource['display_name'] + '”', resource['reason'], manual=True))
     stops = [c for c in _stops(report, trace) if c != 'findings_complete']
     draft_stop_labels = {DRAFT_SHAPE_ERROR: '部分原文整理答复的格式有误，未能整理。', DRAFT_EMPTY: DRAFT_EMPTY_MESSAGE}
-    stop_labels = [draft_stop_labels[c] if c in draft_stop_labels else stop_label(c) for c in stops]
+    stop_labels = list(dict.fromkeys(draft_stop_labels[c] if c in draft_stop_labels
+        else WRITING_BUDGET_STOP if c in WRITING_BUDGET_STOPS else stop_label(c) for c in stops))
     pending.extend(_pending('本次写作', label) for label in stop_labels)
     not_found = bool(parts) and all(part.get('not_found') for part in parts)
     if not not_found and not source_audit and (writing.get('review') or {}).get('status') != 'completed':
@@ -683,9 +761,12 @@ def _record_writing_completion(report, *, status=None, trace=None, reason=None, 
         scope_note=scope_note, checked=sum(p['completed'] for p in parts), manual_count=len(manual),
         issue_count=None, pending=pending, manual=manual, stop_reasons=stop_labels,
         can_claim_clear=False, record_writing=dict(reading={**reading, 'completed': reading_complete},
+            semantic_review=writing.get('semantic_review'),
             **(dict(partial_delivery=True) if partial_delivery else {}),
             sections=dict(expected=len(parts), completed=sum(p['completed'] for p in parts)),
             heading_count=sum(len(p['heading_ids']) for p in parts),
+            **({'reading_detail': writing_reading_detail(reading)} if not reading_complete
+                and (windowed_writing_present(writing) or reading.get('source_table_gaps')) else {}),
             subheading_count=sum(len([s for s in p['segments'] if s['segment_id'] in p['heading_ids']
                 and s.get('kind') != 'structure']) for p in parts),
             segments={key: sum(s['projection_status'] == key for s in claims)
@@ -864,12 +945,17 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None, r
         # Causes that mean "every item concluded, some on short evidence".
         manual_only = {'degraded_to_manual', 'class_confirmation'}
         from app.services.patient_record_report_presentation import gap_detail
+        citation_mismatch = False
         for g in report.get('gaps') or []:
             detail = gap_detail(g)
             if g.get('code') == 'coverage_incomplete' and g.get('detail_origin') == 'model':
                 continue  # One shared conservative rule below, including scoped questions.
             # New model explanations are display text, never host coverage annotations.
             host_detail = '' if g.get('detail_origin') == 'model' else detail
+            if g.get('code') == 'coverage_incomplete' and _REMOVED_FACT.match(host_detail):
+                # A fact whose citation failed was removed; the rest still stands. One plain line for all of them.
+                citation_mismatch = True
+                continue
             if question and g.get('code') == 'coverage_incomplete' and not interrupted:
                 causes = set(g.get('reasons') or [])
                 if causes and causes <= {'material_incomplete','material_gap','items_not_checked'}:
@@ -893,14 +979,30 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None, r
                 manual.append(_pending('依据缺口', detail or {
                     'record_evidence_missing':'病历缺少所需记载', 'basis_not_found':'未找到可核对依据',
                     'recognition_uncertain':'原文识别存疑'}[g['code']], manual=True))
+        if citation_mismatch:
+            manual.append(_pending('出处核对', CITATION_MISMATCH_TEXT, manual=True))
     for resource in (version or {}).get('_unavailable_references') or []:
         manual.append(_pending('资料“' + resource['display_name'] + '”',
             resource['reason'] + '；涉及它且缺少其他已核对依据的判断待人工核对', manual=True))
-    pending.extend(completion_blockers(report, version=version))
+    model_gaps, delivery_gaps = _blocker_parts(report, version)
+    manual.extend(model_gaps)
+    if not question_scoped_delivery(report, version):
+        pending.extend(delivery_gaps)
     if reason:
         pending.append(_pending('本次检查', reason))
     if interrupted and not pending:
         pending.append(_pending('本次检查', '运行中断，未形成完整检查结论'))
+    # Record question reports only. A failure says only "no result" when the host has nothing
+    # more specific to say (no stop, gap or reason); other result types keep their own wording.
+    unexplained_failure = status in ('failed', 'error') and not stops and not manual and not reason
+    unusable = (status not in ACTIVE and status not in ('cancelled', 'stopped')
+                and (question or question_scoped_delivery(report, version))
+                and (record_no_usable_result(report) or unexplained_failure))
+    unusable_detail = None
+    if unusable:
+        unusable_detail = dict(pending=pending, manual=manual,
+                               stop_reasons=[stop_label(c) for c in stops if c != 'findings_complete'])
+        pending, manual, stops = [_pending('本次运行', NO_RESULT_TEXT)], [], []
     if status in ACTIVE:
         state, label = 'processing', '运行中'
     elif pending or interrupted:
@@ -924,9 +1026,12 @@ def derive(report=None, *, status=None, trace=None, reason=None, version=None, r
         scope_note = f'有 {scope_unknown} 条记录需人工核对是否属于检查范围。'
     if question_scoped_delivery(report, version) and material_delivery_missing(report):
         scope_note = QUESTION_SCOPE_NOTE
+    if unusable:
+        scope_note = None  # nothing was produced, so there is no scope to qualify
     from collections import Counter
     return dict(state=state, label=label, coverage_known=known, expected=expected, scope_note=scope_note,
         **(dict(unfinished_reasons=[dict(reason=why, count=count) for why, count in Counter(unfinished_reasons).items()]) if unfinished_reasons else {}),
+        **(dict(no_usable_result=unusable_detail) if unusable_detail else {}),
         checked=done, manual_count=len(manual), issue_count=issue_count,
         pending=pending, manual=manual, stop_reasons=[stop_label(c) + ('（各项结论已全部提交）' if after_all_submitted else '')
             for c in stops if c != 'findings_complete'],
@@ -960,6 +1065,8 @@ def explanation(c):
 def list_summary(c):
     # No report prose or source excerpts on list summaries.
     summary = {k: v for k, v in c.items() if k != 'runtime_limits'}
+    if c.get('no_usable_result'):
+        summary['no_usable_result'] = True  # the reasons stay in the report and detail, not in list rows
     if c.get('parts'):
         summary['parts'] = [{**p, 'result_completion': list_summary(p['result_completion'])}
             if isinstance(p.get('result_completion'), dict) else dict(p) for p in c['parts']]

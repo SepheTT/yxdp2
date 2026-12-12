@@ -115,7 +115,7 @@ test("writing deduplicates each paragraph and keeps its originals in the panel a
   const heading = screen.getByRole("heading", {name: "申诉理由"});
   assert.equal(heading.parentElement!.querySelectorAll("button[aria-pressed]").length, 0);
   const section: HTMLElement = heading.closest("section")!;
-  assert.deepEqual(Array.from(section.querySelectorAll("button[aria-pressed]")).map(n => n.textContent), ["病历·48", "病历原文"]);
+  assert.deepEqual(Array.from(section.querySelectorAll("button[aria-pressed]")).map(n => n.textContent), ["病历原文 48 处", "病历原文"]);
   fireEvent.click(within(section).getByRole("button", {name: "查看本句 48 处原文"}));
   const panel = within(screen.getByRole("complementary", {name: "出处"}));
   assert.equal(panel.getAllByRole("listitem").length, 48);
@@ -127,7 +127,7 @@ test("writing deduplicates each paragraph and keeps its originals in the panel a
   await act(async () => { fireEvent.click(screen.getByRole("button", {name: "导出 Word"})); });
   const word = new JSDOM(await downloads[0].blob.text()).window.document;
   const link = word.querySelector<HTMLAnchorElement>("p a")!;
-  assert.equal(link.textContent, "（病历·48）");
+  assert.equal(link.textContent, "（病历原文 48 处）");
   const destination = word.querySelector(link.hash)!;
   assert.equal(destination.nextElementSibling!.querySelectorAll("li").length, 48);
   assert.match(destination.nextElementSibling!.lastElementChild!.textContent!, /合成摘录 48/);
@@ -451,6 +451,30 @@ test("writing keeps each structured review marker and drops the count banner in 
   }
 });
 
+test("a written table row keeps its source and review mark inside the last cell, on page and in Word", () => {
+  const report = {...written(), writing_metrics: {section_count: 1}};
+  report.refs = {R1: {source_kind: "record", source_ref: "r1", quote: "合成原文"},
+    B1: {source_kind: "run_input", source_ref: "run_input:answers", document_name: "使用者填写", quote: "补充：甲"}};
+  report.sections[0] = {...report.sections[0], sources: ["R1", "B1"], text: "", reader_parts: [
+    {text: "| 名称 | 数量 |\n| :--- | --- |\n"},
+    {text: "| 甲 | 1【出处：R1】", source_ids: ["R1"], reason: "所引原文中没有找到 1"},
+    {text: " |\n"},
+    {text: "| 乙 | 2【出处：B1】", source_ids: ["B1"]},
+    {text: " |\n"},
+  ]};
+  report.sections[0].text = report.sections[0].reader_parts.map((part: any) => part.text).join("");
+  const {sectionsWordHtml} = require("./AuthorResult");
+  const page = render(<AuthorResult runId="r" view={report} />);
+  const word = new JSDOM(sectionsWordHtml(report)).window.document.body;
+  for (const body of [page.container, word]) {
+    const rows = [...body.querySelectorAll("table tbody tr")];
+    assert.equal(rows.length, 2);
+    assert.match(rows[0].querySelectorAll("td")[1].textContent || "", /1.*（待核）/);
+    assert.doesNotMatch(body.textContent || "", /\|/);
+  }
+  assert.ok(within(page.container.querySelector("table")!).getByRole("button", {name: "使用者填写"}));
+});
+
 test("writing shows the original page order note once, outside manual review", () => {
   const note = '原文类别无法可靠识别，本次按原页序读取。';
   const result = {...written(), writing_metrics: {section_count: 1}, result_completion: {scope_note: note}};
@@ -565,7 +589,7 @@ test("mixed-case citations in author prose and supplements bind to the saved sou
   const page = render(<AuthorResult runId="r" view={result}/>);
   const supplementary = screen.getByRole("region",{name:"补充说明"});
   assert.doesNotMatch(supplementary.textContent || "", /见事实|事实病历|[Ff]\d|、{2}|\[病历/);
-  assert.match(supplementary.textContent || "",/依据病历·2/);
+  assert.match(supplementary.textContent || "",/依据病历原文 2 处/);
   assert.ok(within(supplementary).getByText("普通用语：维生素b1、依据B12缺乏、[B12]。"));
   assert.ok(within(supplementary).getByText(/缺出处（出处未核实）/));
   const groups=within(supplementary).getAllByRole("button",{name:"查看本句 2 处原文"});

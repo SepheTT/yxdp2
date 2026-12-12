@@ -162,7 +162,9 @@ def normalize_material_config(config, input_schema, *, runtime_mode='deep_agent'
     reference = result.get('template')
     template = resolve_template(reference) if reference is not None else None
     if template:
-        fields = {f.get('key'):f for f in input_schema.get('fields', [])}
+        from app.services.run_fields import is_asked_field
+        # Author-declared run-time questions sit beside the skeleton and never feed the material plan.
+        fields = {f.get('key'):f for f in input_schema.get('fields', []) if not is_asked_field(f)}
         if fields.get('encounter', {}).get('type') != 'encounter' or fields['encounter'].get('required') is not True:
             raise ValueError('material_template_invalid:encounter_skeleton')
         if set(fields) - {'encounter','focus_scope'} or ('focus_scope' in fields and

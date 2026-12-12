@@ -107,6 +107,9 @@ class ToolLoopBudget:
         self.max_output = None
         self.frozen_limits = None
         self.input_observer = None
+        # Optional model-side view of the messages (material_blocks.compact_view).
+        # Host messages stay as they are; only the payload sent and measured changes.
+        self.message_view = None
         self.file_delivery_observer = None
         self.message_compactor = self.output_observer = None
         self.max_total_input = self.max_attempts = None
@@ -236,8 +239,11 @@ class ToolLoopBudget:
     def remaining(self):
         return self.max_seconds - (self.clock() - self.started)
 
+    def view(self, messages):
+        return messages if self.message_view is None else self.message_view(messages)
+
     def payload(self, messages, tools, kwargs):
-        payload = {"messages": messages, "model": kwargs.get("model", ""),
+        payload = {"messages": self.view(messages), "model": kwargs.get("model", ""),
                    "max_tokens": kwargs.get("max_tokens"), "temperature": kwargs.get("temperature")}
         if tools:
             payload.update(tools=tools, tool_choice="auto", stream=True,
@@ -374,7 +380,7 @@ class ToolLoopBudget:
                 self.admit(self.payload(final_messages, [], final_kwargs))
                 with self.activate():
                     before_attempts = self.attempts
-                    response = call_model(final_messages, [], **final_kwargs)
+                    response = call_model(self.view(final_messages), [], **final_kwargs)
                     if self.max_attempts is not None and self.attempts == before_attempts:
                         self.reserve_attempt(self.payload(final_messages, [], final_kwargs))
                     self.input_sent(final_messages)
@@ -460,7 +466,7 @@ class ToolLoopBudget:
                 self.admit(self.payload(final_messages, tools, final_kwargs))
                 with self.activate():
                     before_attempts = self.attempts
-                    response = call_model(final_messages, tools, **final_kwargs)
+                    response = call_model(self.view(final_messages), tools, **final_kwargs)
                     if self.max_attempts is not None and self.attempts == before_attempts:
                         self.reserve_attempt(self.payload(final_messages, tools, final_kwargs))
                     self.input_sent(final_messages)
