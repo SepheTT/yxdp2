@@ -4,13 +4,19 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RunValueInput } from "@/components/skill-run/GeneralInputFields";
-import type { AuthoringWorkspace, RunField } from "@/lib/api";
+import type { AuthoringWorkspace, RunField, RunQuestionSuggestion } from "@/lib/api";
 
 export const RUN_FIELD_LIMIT = 5;
 /** Same caps as backend services/run_fields.py. */
 export const RUN_VALUE_MAX = 200, NAME_LIST_MAX = 5000;
 export type RunFieldRow = { id: string; key?: string; label: string; example: string; required: boolean; yes_no: boolean;
-  name_list: boolean; list_section: string };
+  name_list: boolean; list_section: string; suggested?: boolean };
+
+/** Questions the work description itself asks for; nothing is asked until the author adopts one. */
+export function runQuestionSuggestions(workspace?: AuthoringWorkspace): RunQuestionSuggestion[] {
+  const view = workspace?.adapter_view as { run_questions?: RunQuestionSuggestion[] } | null | undefined;
+  return Array.isArray(view?.run_questions) ? view.run_questions : [];
+}
 
 export function runFieldRows(workspace?: AuthoringWorkspace): RunFieldRow[] {
   return (workspace?.run_fields || []).map(field => ({ id: field.key || crypto.randomUUID(), key: field.key,
@@ -58,17 +64,47 @@ function runPageField(row: RunFieldRow): Record<string, unknown> {
     : { key: row.id, label: row.label, type: "text", maxLength: RUN_VALUE_MAX };
 }
 
-export function RunFieldsEditor({ rows, onRows, disabled, sections = [] }: {
+export function RunFieldsEditor({ rows, onRows, disabled, sections = [], suggestions = [], onSettle }: {
   rows: RunFieldRow[]; onRows: (rows: RunFieldRow[]) => void; disabled: boolean; sections?: string[];
+  /** Suggestions the author has not adopted or declined yet; `onSettle` records either choice. */
+  suggestions?: RunQuestionSuggestion[]; onSettle?: (label: string) => void;
 }) {
   const edit = (id: string, fields: Partial<RunFieldRow>) => onRows(rows.map(row => row.id === id ? { ...row, ...fields } : row));
   const listRow = rows.find(row => row.name_list)?.id;
+  const full = rows.length >= RUN_FIELD_LIMIT;
+  const offered = suggestions.filter(item => !rows.some(row => row.label.trim() === item.label));
+  const adopt = (item: RunQuestionSuggestion) => {
+    onRows([...rows, { id: crypto.randomUUID(), label: item.label, example: "", required: true, yes_no: false,
+      name_list: item.name_list, list_section: item.name_list && sections.includes(item.list_section) ? item.list_section : "",
+      suggested: true }]);
+    onSettle?.(item.label);
+  };
   return <section aria-label="使用时要问使用者的" className="space-y-3 border-t pt-4">
     <div>
       <h3 className="font-medium">使用时要问使用者的</h3>
       <p className="text-sm text-muted-foreground">病历里没有、但完成这件事必须知道的信息。使用者每次开始前会先填这些。不需要就留空。</p>
     </div>
+    {offered.length > 0 && <div role="group" aria-label="根据工作说明建议" className="space-y-2">
+      <p className="text-sm">工作说明里写了下面这些要使用者每次填写。采用后可以再改，不需要就点“不要”。</p>
+      {offered.map(item => {
+        const listTaken = item.name_list && Boolean(listRow);
+        return <div key={item.label} role="group" aria-label={`建议：${item.label}`}
+          className="space-y-1 rounded-md border border-dashed border-faint p-3 text-sm">
+          <p className="font-medium">{item.label}{item.name_list ? "（一份名单）" : ""}</p>
+          <p className="text-muted-foreground">工作说明原句：“{item.source_quote}”</p>
+          {item.name_list && <p className="text-muted-foreground">{sections.includes(item.list_section)
+            ? `在报告的“${item.list_section}”部分逐项评价` : "采用后请选在报告的哪一部分逐项评价"}</p>}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" disabled={disabled || full || listTaken} onClick={() => adopt(item)}>采用</Button>
+            <Button variant="ghost" size="sm" disabled={disabled} onClick={() => onSettle?.(item.label)}>不要</Button>
+            {full ? <span className="text-xs text-muted-foreground">已有 {RUN_FIELD_LIMIT} 条，先删掉一条才能采用</span>
+              : listTaken && <span className="text-xs text-muted-foreground">已经有一份名单，只能有一份</span>}
+          </div>
+        </div>;
+      })}
+    </div>}
     {rows.map(row => <div key={row.id} className="space-y-2 rounded-md border border-faint p-3">
+      {row.suggested && <p className="text-xs text-muted-foreground">根据工作说明建议，可以修改或删除</p>}
       <div className="flex flex-wrap items-center gap-3">
         <Input aria-label="要问什么" className="min-w-0 flex-1" value={row.label} maxLength={30} disabled={disabled}
           placeholder="要问什么，例如：患者体重（kg）" onChange={event => edit(row.id, { label: event.target.value })} />

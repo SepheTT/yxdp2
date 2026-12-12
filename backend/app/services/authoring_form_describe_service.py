@@ -231,13 +231,16 @@ def _result(output: dict | None, sections: dict, *, fallback_reason: str | None 
     if organization and original_text.count(organization['quote']) != 1:
         organization = None
     chain = output.get('step_chain') if workspace and fallback_reason is None else None
+    # Located against the text by the adapter that may turn them into run-time questions.
+    run_questions = output.get('run_questions') if workspace and fallback_reason is None else None
     return dict(processing=output['processing'], multi_step=bool(output.get('multi_step')), name=name,
                 sections=sections, empty_sections=[k for k in SECTION_KEYS if not sections[k].strip()],
                 fallback=fallback_reason is not None, fallback_reason=fallback_reason, task_intent=intent,
                 writing_sections=writing_sections, **({'batch_plan': plan} if plan else {}),
                 **({'material_input': material_input} if material_input else {}),
                 **({'material_organization': organization} if organization else {}),
-                **({'step_chain': deepcopy(chain)} if chain else {}))
+                **({'step_chain': deepcopy(chain)} if chain else {}),
+                **({'run_questions': deepcopy(run_questions)} if run_questions else {}))
 
 
 def _intent_suggestion(output: dict, raw: str, *, failed: bool, workspace=False) -> tuple[dict, list]:
@@ -332,6 +335,10 @@ def draft_form_from_text(conn, *, text: str, user_id: str, llm_client=None, work
             '把同一病历的其他记录用作参考、读取已存在的日期，都仍可逐条检查。'
             '如果无法区分作者是要先计算、合并记录，还是要把相关记录作为参考，'
             '用 task_intent 的 clarify 提出一个具体的澄清问题。'
+            '原话明确写了某项信息由使用者每次运行或使用时填写、贴入或选择的，才列入 run_questions：'
+            'label 用不超过30字写要问使用者什么，source_quote 逐字复制写明这点的一段原话；'
+            '这项是一行一项的名单时 name_list=true，list_section 填逐项评价名单内各项的那个 writing_sections 标题。'
+            '同一项信息只列一次。原话没有写明就留空，不要臆造。'
             + _DRAFT_INSTRUCTION)
         output = None
         # Transport retries do not cover tool arguments decoding or schema validation.

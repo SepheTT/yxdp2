@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -106,6 +106,9 @@ class WorkspaceUpdate(WorkspaceRequest):
     # The author's run-time questions and the trial answers (services/run_fields.py).
     run_fields: list[RunField] | None = Field(default=None, max_length=RUN_FIELD_LIMIT)
     run_values: dict[str, str] | None = Field(default=None, max_length=RUN_FIELD_LIMIT)
+    # Suggested questions the author adopted or declined; they are no longer offered.
+    settled_run_questions: list[Annotated[str, Field(min_length=1, max_length=30)]] | None = Field(
+        default=None, max_length=RUN_FIELD_LIMIT)
 
 
 class WorkspaceRun(WorkspaceRequest):
