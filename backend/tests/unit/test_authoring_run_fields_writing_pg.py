@@ -218,6 +218,53 @@ class RunFieldsWritingPG(AuthoringPathPG, unittest.TestCase):
         self.assertNotIn('name_list_coverage', trial['result_view'])
         self.assertEqual(path.reload()['review_loop']['review_items'], [])
 
+    def test_second_record_handed_in_keeps_its_name_list_gap(self):
+        sample, second = self.mda_record(), self.mda_record()
+        path = self.path(TEXT, suggestion=SUGGESTION)
+        path.identify()
+        path.update(shape={'sections': SECTIONS}, materials={'primary': dict(
+            adapter_key=writing.KEY, material_id=sample['encounter_id'], material_revision=sample['version_id'])})
+        path.update(run_fields=[dict(label='本月重点药品名单', name_list=True, list_section='诊疗经过')])
+        [field] = path.workspace['run_fields']
+        path.update(run_values={field['key']: '(集采)合成品种(0.5mg/合成厂家)'})
+
+        def by_id(messages, tools, **kwargs):
+            reply = write(messages, tools, **kwargs)
+            body = _body(messages) or {}
+            if body.get('name_list', {}).get('hits') and reply['content']:
+                title, sentence = reply['content'].split('\n', 1)
+                reply['content'] = f'{title}\n【L1】合成品种：{sentence}'
+            return reply
+        first = path.trial(Responder(budgeted(by_id)))
+        self.assertEqual(first['status'], 'success')
+        self.assertEqual(path.reload()['review_loop']['review_items'], [])
+        # The second record hits the list but names no id; the author hands that one in, with no feedback.
+        path.update(materials={'primary': path.workspace['materials']['primary'], 'secondary': dict(
+            adapter_key=writing.KEY, material_id=second['encounter_id'], material_revision=second['version_id'])})
+        current = path.workspace['current']
+        other = path.trial(Responder(budgeted(write)), purpose='secondary',
+                           base=dict(run_id=current['run_id'], skill_version_id=current['version_id']))
+        self.assertEqual((other['status'], other['skill_version_id']), ('success', current['version_id']))
+        self.assertIn('未能按编号确认逐项评价，需人工核对：合成品种', '\n'.join(other['result_view']['supplementary_notes']))
+        attempt = next(a for a in path.reload()['attempts'] if a['run_id'] == other['run_id'])
+        self.assertTrue(attempt['review_eligible'])
+        path.update(review_run_id=other['run_id'])
+        submitted = path.workspace['review_target']
+        self.assertEqual(submitted['run_id'], other['run_id'])
+        gap = dict(section_title='诊疗经过', uncovered=['合成品种'], undelivered=[], trial_number=2)
+        [item] = submitted['review_items']
+        self.assertEqual((item['feedback'], item['review_reasons'], item['name_list_gaps']), ([], ['name_list'], [gap]))
+        # The author's list, the administrator's read-back and the publish proof all carry the same gap.
+        loop = path.reload()['review_loop']
+        self.assertEqual([row['name_list_gaps'] for row in loop['review_items']], [[gap]])
+        self.assertNotIn('status', path.workspace['review_target'])
+        skill_id = next(a['skill_id'] for a in path.workspace['attempts'] if a['run_id'] == current['run_id'])
+        ready = path.ok(path.admin.get(f'/api/v1/skills/{skill_id}/versions/{current["version_id"]}'
+                                       '/encounter-trial-readiness', params={'run_id': other['run_id']}))
+        self.assertEqual([row['name_list_gaps'] for row in ready['review_items']], [[gap]])
+        published = path.admin_publish_record_trial()
+        self.assertTrue(published)
+
     def test_changing_the_questions_needs_a_new_trial_and_keeps_feedback(self):
         sample, second = self.mda_record(), self.mda_record()
         path = self.path(TEXT, suggestion=SUGGESTION)

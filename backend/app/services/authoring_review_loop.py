@@ -127,7 +127,7 @@ def _alternatives(origin, main, trials, *, material):
     return later, extra
 
 
-def _comparison_rows(ws, baselines, primary, main, trials, groups, run, versions, *, opening):
+def _comparison_rows(ws, baselines, primary, main, trials, groups, run, versions, *, opening, reviewed):
     # Row keys stay put when the author switches the active material.
     material_key = digest(opening.get('material'))
     coordinates = {}
@@ -148,9 +148,11 @@ def _comparison_rows(ws, baselines, primary, main, trials, groups, run, versions
         key = scope if current_material == material_key else f'{scope}:{current_material}'
         row, source_row = comparison.compare_columns(key, scope, origin, later, extra, run, versions, anchor=anchor)
         row['feedback'] = entries
-        # List hits this version's own trials could not confirm as evaluated; never someone else's run.
-        gaps = [dict(gap, trial_number=attempt['sequence'] + 1) for attempt in (origin, *later)
-                if attempt in main and (gap := (run(attempt).get(scope) or {}).get('name_list_gap'))]
+        # List hits this version's compared or handed-in trials could not confirm as evaluated;
+        # never someone else's run, and not tied to how trials are paired for comparison.
+        gaps = [dict(gap, trial_number=attempt['sequence'] + 1) for attempt in reviewed
+                if digest(attempt.get('material')) == current_material
+                and (gap := (run(attempt).get(scope) or {}).get('name_list_gap'))]
         if gaps:
             row['name_list_gaps'] = gaps
             row['evidence_digest'] = digest([row['evidence_digest'], gaps])
@@ -320,7 +322,11 @@ def project(conn, ws, adapter, previews, views, feedback, *, user_id, review_rea
                 if field := (own(attempt).get(choice.get('item_key')) or {}).get('_field'):
                     skips.setdefault(digest(attempt.get('material')), set()).add(field)
     groups = _feedback_groups([*previous, *current_trials], feedback, run, versions)
-    rows, materials = _comparison_rows(ws, baselines, primary, main, observed, groups, run, versions, opening=opening)
+    # The trial handed to the administrator may be the second record, outside the primary/repeat pair.
+    reviewed = sorted({trial['run_id']: trial for trial in (*main, selected) if trial in observed}.values(),
+                      key=lambda trial: trial['sequence'])
+    rows, materials = _comparison_rows(ws, baselines, primary, main, observed, groups, run, versions,
+                                       opening=opening, reviewed=reviewed)
     items = [row for row in rows if row['feedback'] or row['review_reasons']]
     is_complete = not incomplete and any(completed[trial['run_id']] and trial.get('execution_scope') != 'partial'
                                          for trial in terminal)
