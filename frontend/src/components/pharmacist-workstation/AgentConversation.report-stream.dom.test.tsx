@@ -83,7 +83,8 @@ test("finished run streams its report body into the conversation, chunk by chunk
 
     await waitFor(() => assert.ok(screen.getByRole("button", { name: "发送消息" })));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "发送消息" })); });
-    await waitFor(() => assert.ok(stream), "订阅建立后用例才有分片可发");
+    // 订阅要等发送、建轮次、取配置等几步异步后才建立，机器忙时会超过默认 1 秒。
+    await waitFor(() => assert.ok(stream, "订阅建立后用例才有分片可发"), { timeout: 5000 });
 
     // 运行中：模型正在写的正文逐字出现，标明"生成中"，不再只有"正在回答…"。
     await act(async () => { stream!.onDraft?.({ text: "出院带药：碳酸", round: 1 }); });
