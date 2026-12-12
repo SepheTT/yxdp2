@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import re
 import time
+import unicodedata
 from typing import Any
 
 import httpx
@@ -36,6 +38,39 @@ def _post(url: str, payload: dict, headers: dict, timeout: float) -> httpx.Respo
             attempt *= 2
 
 
+# Only the text sent to the embedding provider is normalised; stored text,
+# lexical search and display keep the original. Since about 12-08 the remote
+# bge-m3 gateway answers HTTP 502 for inputs such as "x&&&y" (garbled PDF text
+# layers carry such runs), which left whole records/documents without a vector
+# index. Query and document vectors go through the same function, so both sides
+# stay consistent.
+_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+_REPEATED_CHAR = re.compile(r"(.)\1{2,}")
+
+
+def _collapse_symbol_run(match: re.Match) -> str:
+    char = match.group(1)
+    return char if unicodedata.category(char)[0] in "PS" else match.group(0)
+
+
+def sanitize_embedding_input(text: str) -> str:
+    """Drop C0/C1 control characters (keeping newline and tab) and collapse a
+    run of three or more of the same punctuation/symbol character into one."""
+    cleaned = _CONTROL_CHARS.sub("", text or "")
+    return _REPEATED_CHAR.sub(_collapse_symbol_run, cleaned)
+
+
+def _request_payload(texts: list[str], model_name: str, dimension: int | None) -> dict:
+    payload = {
+        "model": model_name,
+        "input": [sanitize_embedding_input(text) for text in texts],
+        "encoding_format": "float",
+    }
+    if dimension and dimension != 1024:
+        payload["dimensions"] = dimension
+    return payload
+
+
 def _embedding_url(base: str) -> str:
     normalized = base.rstrip("/")
     if normalized.endswith("/embeddings"):
@@ -67,13 +102,7 @@ def embed_texts(texts: list[str], *, model: str | None = None, timeout: float | 
         return [_hash_embed(text, dim=settings.embedding_dim) for text in texts]
 
     url = _embedding_url(settings.embedding_api_base or settings.llm_api_base)
-    payload = {
-        "model": model_name,
-        "input": texts,
-        "encoding_format": "float",
-    }
-    if settings.embedding_dim and settings.embedding_dim != 1024:
-        payload["dimensions"] = settings.embedding_dim
+    payload = _request_payload(texts, model_name, settings.embedding_dim)
 
     effective_timeout = timeout if timeout is not None else settings.embedding_timeout_seconds
     try:
@@ -142,13 +171,7 @@ def embed_texts_with_diagnostics(
         )
 
     url = _embedding_url(settings.embedding_api_base or settings.llm_api_base)
-    payload = {
-        "model": model_name,
-        "input": texts,
-        "encoding_format": "float",
-    }
-    if settings.embedding_dim and settings.embedding_dim != 1024:
-        payload["dimensions"] = settings.embedding_dim
+    payload = _request_payload(texts, model_name, settings.embedding_dim)
 
     effective_timeout = timeout if timeout is not None else settings.embedding_timeout_seconds
     fallback = lambda: [_hash_embed(text, dim=settings.embedding_dim) for text in texts]

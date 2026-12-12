@@ -6,7 +6,12 @@ from unittest.mock import patch
 
 import httpx
 
-from app.llm.embedding import embed_texts, embed_texts_with_diagnostics, embed_texts_with_status
+from app.llm.embedding import (
+    embed_texts,
+    embed_texts_with_diagnostics,
+    embed_texts_with_status,
+    sanitize_embedding_input,
+)
 
 
 def _settings():
@@ -128,3 +133,43 @@ class EmbeddingStalledAttemptTests(TestCase):
         self.assertEqual((len(vectors), status), (8, "remote_ok"))
         self.assertEqual(len(timeouts), 1)
         self.assertAlmostEqual(timeouts[0], 3 * (0.15 + 16_000 / 40_000))
+
+
+class EmbeddingInputSanitizeTests(TestCase):
+    def test_gateway_failing_samples_are_normalised(self) -> None:
+        self.assertEqual(sanitize_embedding_input("阿莫西林 &&& 口服"), "阿莫西林 & 口服")
+        self.assertEqual(sanitize_embedding_input("x&&&y"), "x&y")
+        self.assertEqual(sanitize_embedding_input("a\x01&b"), "a&b")
+        self.assertEqual(sanitize_embedding_input("a\x85b\x7f\x00c"), "abc")
+        self.assertEqual(sanitize_embedding_input("&&\x01&"), "&")
+        self.assertEqual(sanitize_embedding_input("————、、、***===||||"), "—、*=|")
+
+    def test_plain_text_newlines_tabs_and_short_runs_unchanged(self) -> None:
+        for text in ("阿莫西林胶囊，口服，一次0.5g，一日3次。", "第一行\n第二行\t列", "a&&b", "1000mg", "好好好", ""):
+            self.assertEqual(sanitize_embedding_input(text), text)
+
+    def test_idempotent(self) -> None:
+        for text in ("阿莫西林 &&& 口服", "x\x02&&\x03&&y!!!", "……………。。。"):
+            once = sanitize_embedding_input(text)
+            self.assertEqual(sanitize_embedding_input(once), once)
+
+    def test_both_entry_points_send_sanitised_text_and_keep_count(self) -> None:
+        sent = []
+
+        def post(url, json, headers, timeout):
+            sent.append(list(json["input"]))
+            request = httpx.Request("POST", url)
+            return httpx.Response(200, request=request, json={"data": [
+                {"index": i, "embedding": [0.1, 0.2, 0.3]} for i in range(len(json["input"]))]})
+
+        texts = ["阿莫西林 &&& 口服", "x&&&y", "正常文本\n第二行", ""]
+        with patch("app.llm.embedding.get_settings", side_effect=lambda: _settings()), \
+                patch("app.llm.embedding.httpx.post", side_effect=post):
+            vectors, status, _ = embed_texts_with_diagnostics(texts)
+            plain = embed_texts(texts)
+        expected = ["阿莫西林 & 口服", "x&y", "正常文本\n第二行", ""]
+        self.assertEqual(sent, [expected, expected])
+        self.assertEqual(status, "remote_ok")
+        self.assertEqual(len(vectors), len(texts))
+        self.assertEqual(len(plain), len(texts))
+        self.assertEqual(texts[0], "阿莫西林 &&& 口服")  # caller's list is not mutated
