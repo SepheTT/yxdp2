@@ -127,7 +127,7 @@ def _alternatives(origin, main, trials, *, material):
     return later, extra
 
 
-def _comparison_rows(ws, baselines, primary, main, trials, groups, run, versions, *, opening):
+def _comparison_rows(ws, baselines, primary, main, trials, groups, run, versions, *, opening, reviewed):
     # Row keys stay put when the author switches the active material.
     material_key = digest(opening.get('material'))
     coordinates = {}
@@ -148,6 +148,14 @@ def _comparison_rows(ws, baselines, primary, main, trials, groups, run, versions
         key = scope if current_material == material_key else f'{scope}:{current_material}'
         row, source_row = comparison.compare_columns(key, scope, origin, later, extra, run, versions, anchor=anchor)
         row['feedback'] = entries
+        # List hits this version's compared or handed-in trials could not confirm as evaluated;
+        # never someone else's run, and not tied to how trials are paired for comparison.
+        gaps = [dict(gap, trial_number=attempt['sequence'] + 1) for attempt in reviewed
+                if digest(attempt.get('material')) == current_material
+                and (gap := (run(attempt).get(scope) or {}).get('name_list_gap'))]
+        if gaps:
+            row['name_list_gaps'] = gaps
+            row['evidence_digest'] = digest([row['evidence_digest'], gaps])
         if current_material not in tried:
             row['no_complete_result'] = True
         if entries:
@@ -158,7 +166,7 @@ def _comparison_rows(ws, baselines, primary, main, trials, groups, run, versions
             source_coordinate = (current_material, source_row)
             row['source_changed'] = source_coordinate not in changed_source_rows
             changed_source_rows.add(source_coordinate)
-        if not entries and not (row['result_changed'] or row['source_changed'] or row['pairing_changed']):
+        if not entries and not gaps and not (row['result_changed'] or row['source_changed'] or row['pairing_changed']):
             continue
         saved = decisions.get(key) or {}
         decision = saved.get('choice') if (saved.get('evidence_digest') == row['evidence_digest']
@@ -176,8 +184,11 @@ def _comparison_rows(ws, baselines, primary, main, trials, groups, run, versions
                 reasons.append('execution')
             if decision is None:
                 reasons.append('undecided')
-        elif decision != 'seen':
+        elif decision != 'seen' and (row['result_changed'] or row['source_changed'] or row['pairing_changed']):
             reasons.append('changed')
+        if gaps:
+            # Its own reason: the author's choice does not clear it, even on a first trial with nothing changed.
+            reasons.append('name_list')
         row['review_reasons'] = reasons
         rows.append(row)
         materials[key] = current_material
@@ -311,7 +322,11 @@ def project(conn, ws, adapter, previews, views, feedback, *, user_id, review_rea
                 if field := (own(attempt).get(choice.get('item_key')) or {}).get('_field'):
                     skips.setdefault(digest(attempt.get('material')), set()).add(field)
     groups = _feedback_groups([*previous, *current_trials], feedback, run, versions)
-    rows, materials = _comparison_rows(ws, baselines, primary, main, observed, groups, run, versions, opening=opening)
+    # The trial handed to the administrator may be the second record, outside the primary/repeat pair.
+    reviewed = sorted({trial['run_id']: trial for trial in (*main, selected) if trial in observed}.values(),
+                      key=lambda trial: trial['sequence'])
+    rows, materials = _comparison_rows(ws, baselines, primary, main, observed, groups, run, versions,
+                                       opening=opening, reviewed=reviewed)
     items = [row for row in rows if row['feedback'] or row['review_reasons']]
     is_complete = not incomplete and any(completed[trial['run_id']] and trial.get('execution_scope') != 'partial'
                                          for trial in terminal)

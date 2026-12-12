@@ -4391,7 +4391,8 @@ export type WorkspaceComparisonRow = {
     version_number?: number | null; trial_number?: number | null; unit_id?: string | null;
     material_note?: WorkspaceReviewChoice["material_note"]; result?: WorkspaceReviewItem}[];
   choice: WorkspaceRecheckChoice["choice"] | null; evidence_digest: string;
-  review_reasons: ("unfixed" | "execution" | "undecided" | "changed")[];
+  review_reasons: ("unfixed" | "execution" | "undecided" | "changed" | "name_list")[];
+  name_list_gaps?: {trial_number: number; section_title: string; uncovered: string[]; undelivered: string[]}[];
   result_changed: boolean; pairing_changed: boolean; source_changed: boolean; row_source_changed: boolean; row_sources_unbound: boolean;
   paired_by_order?: boolean; no_complete_result?: boolean; choice_reset?: "result" | "feedback";
   before: WorkspaceReviewColumn | null; runs: WorkspaceReviewColumn[]; other_runs: WorkspaceReviewColumn[];

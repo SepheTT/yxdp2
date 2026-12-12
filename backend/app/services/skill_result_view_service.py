@@ -859,7 +859,7 @@ def author_view(author_result, edits=(), *, editable=False, run_id=None, version
     completion_label = (view.get('result_completion') or {}).get('label')
     return with_attention(dict(schema=VIEW_SCHEMA, source='author', kind=shape.kind, show=shape.show, state=state,
                 state_label=((completion_label or '未完成') if writing and state == 'not_checked' else STATE_LABEL.get(state, '')),
-                **({k: view[k] for k in ('record_writing', 'result_completion', 'writing_metrics') if k in view} if writing else {}),
+                **({k: view[k] for k in ('record_writing', 'result_completion', 'writing_metrics', 'name_list_coverage') if k in view} if writing else {}),
                 reasons=list(view.get('reasons') or []),
                 **({'supplementary_notes': list(view['supplementary_notes'])} if view.get('supplementary_notes') else {}),
                 notes=list(view.get('notes') or []), conclusion=conclusion, supplementary_sections=supplementary,

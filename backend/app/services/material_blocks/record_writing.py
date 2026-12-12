@@ -1141,6 +1141,8 @@ NAME_LIST_INSTRUCTION = (
     '每项评价单独成条，条目以其编号开头，格式如“【L1】名称：评价”；其它句子不写【L编号】；'
     '名单外的项目不单独评价；hits为空表示名单项在本次原文中均未检索到。'
     '未列入hits的名单项不写，不推断其未使用。')
+NAME_LIST_SECTION_REQUIREMENT = ('程序要求：每项先写【L1】这样的实际命中编号，再按作者要求的格式写名称和评价；'
+    '命中清单或复述不写编号。')
 NAME_LIST_BACKGROUND = ('name_list是宿主查到的名单命中项，本节只作背景；逐项评价在“{section}”一节，本节不写【L编号】。')
 NAME_LIST_DRAFT = ('name_list是宿主查到的名单命中项及部分命中原文[S编号]；整理时保留与这些命中项相关的原文内容。')
 PRIOR_SECTIONS_INSTRUCTION = (
@@ -1348,11 +1350,20 @@ class RecordWriting:
             raise ValueError('writing_section_unknown')
         requirements = self.section_requirements if self.section_requirements is not None else self.requirements()
         batch = {**self.batches[0], 'body':deepcopy(self.batches[0]['body']), 'sent':False}
-        batch['body']['sections'] = [dict(key=selected.key, title=selected.title,
-            requirement=requirements[selected.key])]
+        batch['body']['sections'] = [self.section_row(selected, requirements[selected.key])]
         if prior := self.prior_sections(selected.key):
             batch['body']['prior_sections'] = prior
         return batch
+
+    def section_row(self, section, requirement):
+        """One section as sent. The evaluated list section carries the id rule inside its own requirement,
+        where the model follows it over the author's item format; the saved requirement is unchanged."""
+        row = dict(key=section.key, title=section.title)
+        if self.name_list and self.name_list['section_key'] == section.key and self.name_list['hits']:
+            requirement = (requirement + '\n' if requirement else '') + NAME_LIST_SECTION_REQUIREMENT
+        if requirement is not None:
+            row['requirement'] = requirement
+        return row
 
     def prior_sections(self, key):
         """Sections already written in this run, as plain text for consistency only.
@@ -1519,8 +1530,7 @@ class RecordWriting:
             requirements = self.section_requirements
             if requirements is None:
                 requirements = self.requirements() if 'writing_section_requirements' in config(self.version) else {}
-            full['body']['sections'] = [dict(key=s.key, title=s.title, requirement=requirements[s.key])
-                if s.key in requirements else dict(key=s.key, title=s.title) for s in self.shape.sections]
+            full['body']['sections'] = [self.section_row(s, requirements.get(s.key)) for s in self.shape.sections]
             target = min(DRAFT_INPUT_TARGET, int(self.budget.max_input * 0.85))
             self.draft_batches = self.pack(self.draft_refs(full), lambda refs: self.subset(full, refs),
                 lambda batch: self.request_size(self.draft_messages(batch)), target, bounded_growth=True)

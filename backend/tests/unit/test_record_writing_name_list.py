@@ -140,12 +140,19 @@ class NameListWritingTests(unittest.TestCase):
         self.assertIn('“票务安排”一节对hits中的每一项逐一评价', systems[1])
         self.assertIn('条目以其编号开头', systems[1])
         self.assertIn('逐项评价在“票务安排”一节', systems[0])
+        # The id rule is appended to the evaluated section's own requirement as sent; the saved one is not touched.
+        sent = [json.loads(r[1]['content'])['sections'][0] for r in requests]
+        saved = writing.section_requirements(e.version, shape=e.shape)
+        rule = writing.NAME_LIST_SECTION_REQUIREMENT
+        self.assertEqual({row['key']: row['requirement'] for row in sent}, {
+            'context': saved['context'], 'ticketing': saved['ticketing'] + '\n' + rule, 'handoff': saved['handoff']})
+        self.assertNotIn(rule, json.dumps(e.version, ensure_ascii=False))
         report = data['output_object']['record_writing']['name_list']
         self.assertEqual(report['delivered'], ['L1', 'L2', 'L3'])
         self.assertEqual(report['not_found'], ['开塞露'])
         notes = project(e, data)['supplementary_notes']
         self.assertEqual(notes[0], '名单「本月重点药品名单」共 4 项：病历原文中检索到 3 项，「票务安排」已逐项评价 2 项。')
-        self.assertIn('未逐项写出评价，需人工核对：异甘草酸镁注射液', notes[1])
+        self.assertIn('未能按编号确认逐项评价，需人工核对：异甘草酸镁注射液', notes[1])
         self.assertIn('未检索到（只按名称原样查找', notes[2])
         self.assertIn('开塞露', notes[2])
 
@@ -240,6 +247,7 @@ class NameListWritingTests(unittest.TestCase):
                 self.assertNotIn('name_list', e.batches[0]['body'])
                 self.assertNotIn('name_list', data['output_object']['record_writing'])
                 self.assertNotIn('name_list', requests[1][0]['content'])
+                self.assertFalse([r for r in requests if writing.NAME_LIST_SECTION_REQUIREMENT in r[1]['content']])
 
     def test_without_a_list_bracket_ids_in_prose_stay_in_prior_sections(self):
         # Review P1-4: "（L1）" and "(L2)" are ordinary text in a skill without a list.
@@ -342,6 +350,12 @@ class NameListWindowedTests(unittest.TestCase):
         self.assertEqual(ticketing[0]['drafts'], [])
         self.assertIn(hit_ref, [row['ref'] for row in ticketing[0]['materials']])
         self.assertEqual([h['id'] for h in ticketing[0]['name_list']['hits']], ['L1'])
+        # The windowed composing request carries the same rule in its section requirement; others do not.
+        rule = writing.NAME_LIST_SECTION_REQUIREMENT
+        self.assertTrue(ticketing[0]['sections'][0]['requirement'].endswith('\n' + rule))
+        others = [b['sections'][0] for b in requests if 'drafts' in b and b['sections'][0]['key'] != 'ticketing']
+        self.assertTrue(others)
+        self.assertFalse([row for row in others if rule in (row.get('requirement') or '')])
         self.assertTrue(e.section_generated('ticketing'))
         report = e.name_list_report()
         self.assertEqual(report['delivered'], ['L1'])
