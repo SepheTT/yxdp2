@@ -1137,10 +1137,12 @@ SOURCE_TABLE_GAP_INSTRUCTION = (
 
 NAME_LIST_INSTRUCTION = (
     'name_list由宿主按使用者填写的名单在本次原文中逐项查找得出：hits是原文中检索到的名单项，'
-    'refs是其中部分命中原文的[S编号]，不是全部，也不是新出处。“{section}”一节对hits中的每一项逐一评价，'
+    '{refs}“{section}”一节对hits中的每一项逐一评价，'
     '每项评价单独成条，条目以其编号开头，格式如“【L1】名称：评价”；其它句子不写【L编号】；'
     '名单外的项目不单独评价；hits为空表示名单项在本次原文中均未检索到。'
     '未列入hits的名单项不写，不推断其未使用。')
+NAME_LIST_REFS_PART = 'refs是其中部分命中原文的[S编号]，不是全部，也不是新出处。'
+NAME_LIST_REFS_ALL = 'refs是其中全部命中原文的[S编号]，不是新出处。'
 NAME_LIST_SECTION_REQUIREMENT = ('程序要求：每项先写【L1】这样的实际命中编号，再按作者要求的格式写名称和评价；'
     '命中清单或复述不写编号。')
 NAME_LIST_BACKGROUND = ('name_list是宿主查到的名单命中项，本节只作背景；逐项评价在“{section}”一节，本节不写【L编号】。')
@@ -1343,16 +1345,22 @@ class RecordWriting:
         return section_requirements(self.version, shape=self.shape)
 
     def generation_batch(self, section=None):
-        if section is None:
-            return self.batches[0]
-        selected = next((s for s in self.shape.sections if s.key == section), None)
-        if selected is None:
-            raise ValueError('writing_section_unknown')
-        requirements = self.section_requirements if self.section_requirements is not None else self.requirements()
-        batch = {**self.batches[0], 'body':deepcopy(self.batches[0]['body']), 'sent':False}
-        batch['body']['sections'] = [self.section_row(selected, requirements[selected.key])]
-        if prior := self.prior_sections(selected.key):
-            batch['body']['prior_sections'] = prior
+        """The direct request; the evaluated (or whole) one lists every hit original in its own body."""
+        full = self.batches[0]
+        every = 'name_list' in full['body'] and (section is None or section == self.name_list['section_key'])
+        if section is None and not every:
+            return full
+        batch = {**full, 'body':deepcopy(full['body']), 'sent':False}
+        if section is not None:
+            selected = next((s for s in self.shape.sections if s.key == section), None)
+            if selected is None:
+                raise ValueError('writing_section_unknown')
+            requirements = self.section_requirements if self.section_requirements is not None else self.requirements()
+            batch['body']['sections'] = [self.section_row(selected, requirements[selected.key])]
+            if prior := self.prior_sections(selected.key):
+                batch['body']['prior_sections'] = prior
+        if every:
+            batch['body']['name_list'] = self.name_list_body(full['mapping'], every=True)
         return batch
 
     def section_row(self, section, requirement):
@@ -1416,8 +1424,10 @@ class RecordWriting:
         if 'name_list' in batch['body']:
             listed = self.name_list or {}
             evaluated = section is None or section == listed.get('section_key')
+            # Only a direct request lists every hit original (generation_batch); windows carry part.
             system += (NAME_LIST_INSTRUCTION if evaluated else NAME_LIST_BACKGROUND).format(
-                section=listed.get('section_title') or '')
+                section=listed.get('section_title') or '',
+                refs=NAME_LIST_REFS_PART if self.draft_batches else NAME_LIST_REFS_ALL)
         if 'prior_sections' in batch['body']:
             system += PRIOR_SECTIONS_INSTRUCTION
         return [dict(role='system', content=system), dict(role='user', content=encoded(batch['body']))]
@@ -1757,14 +1767,15 @@ class RecordWriting:
         self.steps.append(dict(step='record_writing_name_list', entries=len(self.name_list_entries),
             hits=len(hits), not_found=len(missing), section_found=key is not None))
 
-    def name_list_body(self, mapping):
+    def name_list_body(self, mapping, *, every=False):
         from app.services.name_list import REFS_PER_HIT
+        limit = None if every else REFS_PER_HIT
         hits = []
         for hit in self.name_list['hits']:
             refs = [ref for ref in hit['refs'] if ref in mapping]
             if refs:
-                hits.append(dict(id=hit['id'], name=hit['name'], refs=refs[:REFS_PER_HIT],
-                    **({'more_refs': len(refs) - REFS_PER_HIT} if len(refs) > REFS_PER_HIT else {})))
+                hits.append(dict(id=hit['id'], name=hit['name'], refs=refs[:limit],
+                    **({'more_refs': len(refs) - limit} if limit and len(refs) > limit else {})))
         return dict(label=self.name_list['label'], section=self.name_list['section_title'], hits=hits)
 
     def name_list_refs(self, section_key):
