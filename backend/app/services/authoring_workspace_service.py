@@ -162,7 +162,8 @@ def _project_run_fields(ws, adapter):
 def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspace_revision, form=None,
                      shape=None, materials=None, marks=None, choices=None, feedback_run_id=None,
                      reference_delta=None, review_run_id=None, cancel_reserved_key=None, pending_input_file_ids=None,
-                     report_blueprint=None, review_choice=None, recheck_choice=None, run_fields=None, run_values=None):
+                     report_blueprint=None, review_choice=None, recheck_choice=None, run_fields=None, run_values=None,
+                     settled_run_questions=None):
     require_workspace_writes()
     row, ws, adapter = _owned(conn, root_id, user_id, lock=True)
     _expect(ws, expected_workspace_revision)
@@ -171,10 +172,14 @@ def update_workspace(conn, *, root_id, user_id, is_admin=False, expected_workspa
         reports.save_outline(ws, report_blueprint)
     if any(value is not None for value in (shape, materials, marks, choices, reference_delta, review_run_id,
                                            cancel_reserved_key, feedback_run_id, review_choice, recheck_choice,
-                                           run_fields, run_values)):
+                                           run_fields, run_values, settled_run_questions)):
         require_adapter(adapter)
     if run_fields is not None or run_values is not None:
         _save_run_fields(ws, adapter, run_fields, run_values)
+    if settled_run_questions is not None:
+        if not getattr(adapter, 'RUN_FIELDS', False):
+            raise forms.AuthoringFormError('workspace_run_fields_unsupported', 422)
+        adapter.settle_run_questions(ws, set(settled_run_questions))
     if cancel_reserved_key is not None:
         attempt = ws['attempts'].get(cancel_reserved_key)
         if not attempt or cancel_reserved_key != ws['active_attempt_key'] or fetch_one(conn,

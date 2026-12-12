@@ -4307,6 +4307,8 @@ export type WorkspaceResultUnit = { run_id: string; unit_id: string; unit_digest
 export type RunField = { key?: string; label: string; example?: string; required?: boolean; yes_no?: boolean;
   /** A pasted list the server looks up item by item; `list_section` is the report section that evaluates each hit. */
   name_list?: boolean; list_section?: string };
+/** A run-time question the work description asks for, with the sentence it rests on; not asked until adopted. */
+export type RunQuestionSuggestion = { label: string; source_quote: string; name_list: boolean; list_section: string };
 /** The readback "问题／回答" of one run; `value` is null when not filled in. */
 export type RunAnswer = { label: string; value: string | null };
 export type AuthoringWorkspace = {
@@ -4416,6 +4418,8 @@ export type WorkspaceUpdate = Pick<Partial<AuthoringWorkspace>, "shape" | "mater
   recheck_choice?: WorkspaceRecheckChoice;
   feedback_run_id?: string; reference_delta?: WorkspaceReferenceDelta; review_run_id?: string; cancel_reserved_key?: string;
   run_fields?: RunField[]; run_values?: Record<string, string>;
+  /** Suggested questions the author adopted or declined; the server stops offering them. */
+  settled_run_questions?: string[];
 };
 export type WorkspaceRun = {
   request_key: string; expected_workspace_revision: number; purpose: "initial" | "revision" | "material" | "secondary" | "repeat";
