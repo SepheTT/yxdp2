@@ -1202,6 +1202,10 @@ NAME_LIST_SECTION_REQUIREMENT = ('程序要求：每项先写【L1】这样的�
     '命中清单或复述不写编号。')
 NAME_LIST_BACKGROUND = ('name_list是宿主查到的名单命中项，本节只作背景；逐项评价在“{section}”一节，本节不写【L编号】。')
 NAME_LIST_DRAFT = ('name_list是宿主查到的名单命中项及部分命中原文[S编号]；整理时保留与这些命中项相关的原文内容。')
+# Names only the reference tools actually offered in this request; the host's missing-item check is not one.
+REFERENCE_TOOLS_INSTRUCTION = (
+    '本次可用的参考资料工具有：{tools}。{scope}要求引用外部资料依据时，先用对应工具读取，再引用本次返回的出处编号。'
+    '未读到所需资料时明确说明未读到，不得把病历或运行信息作为外部资料依据。')
 PRIOR_SECTIONS_INSTRUCTION = (
     'prior_sections是本报告已写成的前面章节正文，本节涉及汇总、计数或结论时必须与之一致；'
     'prior_sections不是出处，不能引用，事实仍按materials标[S编号]。')
@@ -1485,6 +1489,10 @@ class RecordWriting:
                 refs=NAME_LIST_REFS_PART if self.draft_batches else NAME_LIST_REFS_ALL)
         if 'prior_sections' in batch['body']:
             system += PRIOR_SECTIONS_INSTRUCTION
+        reference = [s['function']['name'] for s in self.generation_tools() if s['function']['name'] != MISSING_TOOL]
+        if reference:
+            system += REFERENCE_TOOLS_INSTRUCTION.format(tools='、'.join(reference),
+                scope='本节' if section is not None else '各章节')
         return [dict(role='system', content=system), dict(role='user', content=encoded(batch['body']))]
 
     def generation_tools(self):

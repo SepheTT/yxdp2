@@ -185,6 +185,32 @@ class FrozenWritingOptionsTests(unittest.TestCase):
             self.assertIn('零关键词命中不能证明', message)
             self.assertIn('原文明示否定', message)
 
+    def test_reference_tool_hint_lists_only_offered_reference_tools(self):
+        enabled = self.host({OPTION: True})
+        self.assertIn(writing.MISSING_TOOL, [row['function']['name'] for row in enabled.generation_tools()])
+        for section, scope in ((None, '各章节'), ('context', '本节')):
+            system = enabled.generation_messages(section)[0]['content']
+            hint = system[system.index('本次可用的参考资料工具有：'):]
+            self.assertIn('本次可用的参考资料工具有：search_skill_kb、read_skill_kb_section、read_skill_rules。', hint)
+            self.assertIn(scope + '要求引用外部资料依据时，先用对应工具读取', hint)
+            self.assertIn('不得把病历或运行信息作为外部资料依据', hint)
+            self.assertNotIn(writing.MISSING_TOOL, hint)
+            self.assertNotIn('unrelated_tool', hint)
+        label = self.host({OPTION: False})
+        label.tools.schemas = [dict(type='function', function=dict(name=name,
+            parameters=dict(type='object', properties={}))) for name in ('read_drug_label', 'unrelated_tool')]
+        system = label.generation_messages('context')[0]['content']
+        self.assertIn('本次可用的参考资料工具有：read_drug_label。', system)
+
+    def test_reference_tool_hint_absent_without_reference_tools(self):
+        for options in ({OPTION: True}, {OPTION: False}):
+            host = self.host(options)
+            host.tools.schemas = [dict(type='function', function=dict(name='unrelated_tool',
+                parameters=dict(type='object', properties={})))]
+            for section in (None, 'context'):
+                with self.subTest(options=options, section=section):
+                    self.assertNotIn('参考资料工具', host.generation_messages(section)[0]['content'])
+
     def test_requested_unoffered_tool_still_fails_original_protocol_without_receipt(self):
         host = self.host({OPTION: False})
         host.targeted_check = Mock(side_effect=AssertionError('unoffered check executed'))
