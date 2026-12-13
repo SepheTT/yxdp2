@@ -351,7 +351,7 @@ def compare_results(before, after):
     return [dict(key='body', rows=rows)]
 
 
-def assess_progress(_conn, preview):
+def assess_progress(_conn, preview, _revising):
     view = preview.get('result_view') or {}
     if (view.get('shape') or {}).get('kind') == 'row':
         return preview.get('status') == 'success' and any(row['values'] for row in view.get('table_rows') or [])

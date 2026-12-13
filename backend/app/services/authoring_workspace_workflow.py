@@ -1238,7 +1238,7 @@ def assess_revision_base(conn, preview):
     return bool(project_preview(preview['run_id'], preview))
 
 
-def assess_progress(_conn, preview):
+def assess_progress(_conn, preview, _revising):
     return bool(project_preview(preview['run_id'], preview))
 
 

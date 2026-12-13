@@ -255,26 +255,27 @@ class WritingPathPG(AuthoringPathPG, unittest.TestCase):
             refused = path.member.put(f'/api/v1/general-authoring/forms/{path.root}/workspace', json=dict(
                 expected_workspace_revision=ws['workspace_revision'], review_run_id=revised['run_id']))
             self.assertEqual(refused.status_code, 409)
-        partial = dict(revised, result_completion=dict(state='incomplete'))
-        with self.connection() as conn:
-            self.assertTrue(writing.assess_progress(conn, partial))
-            # A cancelled trial never becomes current, whatever it wrote.
-            self.assertFalse(writing.assess_progress(conn, dict(partial, cancel_requested_at='2026-12-14T00:00:00Z')))
-            self.assertFalse(writing.assess_progress(conn, dict(partial, status='cancelled')))
-        with patch.object(workspace_service, '_preview', side_effect=revisions_incomplete):
+            partial = dict(revised, result_completion=dict(state='incomplete'))
+            with self.connection() as conn:
+                self.assertTrue(writing.assess_progress(conn, partial, True))
+                # Without a current version a partial result stays a revision base instead.
+                self.assertFalse(writing.assess_progress(conn, partial, False))
+                # A cancelled trial never becomes current, whatever it wrote.
+                self.assertFalse(writing.assess_progress(
+                    conn, dict(partial, cancel_requested_at='2026-12-14T00:00:00Z'), True))
+                self.assertFalse(writing.assess_progress(conn, dict(partial, status='cancelled'), True))
 
             # "Run the same material again" now runs the revised version.
             repeat = path.trial(Responder(budgeted(windowed_write)), purpose='repeat', base=revised)
-        self.assertEqual(repeat['status'], 'success', self.saved_error(repeat['run_id']))
-        self.assertEqual(repeat['skill_version_id'], revised['skill_version_id'])
-        self.assertEqual(repeat['result_completion']['state'], 'complete')
-        # A repeat follows the current version without replacing it; once complete it can be handed in.
-        ws = path.reload()
-        self.assertEqual(ws['current']['version_id'], repeat['skill_version_id'])
-        self.assertTrue(ws['review_eligible'], ws.get('review_blocked_reason'))
-        path.update(review_run_id=repeat['run_id'])
-        self.admin_approves_record_trial(path, repeat['run_id'])
-
+            self.assertEqual(repeat['status'], 'success', self.saved_error(repeat['run_id']))
+            self.assertEqual(repeat['skill_version_id'], revised['skill_version_id'])
+            self.assertEqual(repeat['result_completion']['state'], 'complete')
+            # A repeat follows the current version without replacing it; once complete it can be handed in.
+            ws = path.reload()
+            self.assertEqual(ws['current']['version_id'], repeat['skill_version_id'])
+            self.assertTrue(next(a for a in ws['attempts'] if a['run_id'] == repeat['run_id'])['review_eligible'])
+            path.update(review_run_id=repeat['run_id'])
+            self.admin_approves_record_trial(path, repeat['run_id'])
 
 if __name__ == '__main__':
     unittest.main()
