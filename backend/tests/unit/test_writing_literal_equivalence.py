@@ -165,6 +165,90 @@ class LiteralEquivalenceTests(unittest.TestCase):
                     for mention in audit['mentions']:
                         self.assertEqual(candidate[mention['start']:mention['end']], mention['text'])
 
+    def test_v4_lone_chinese_numeral_in_source_matches_digit_only_with_proven_boundary(self):
+        exact = (
+            ('每次2粒', '每次两粒'), ('1支', '静滴一支'), ('3片', '口服三 片'),
+            ('10天', '疗程十天'), ('2次', '每日两次'), ('2个月后', '两个月后复查'),
+            ('5mg', '五mg'),
+        )
+        different = (
+            ('2粒', '十二粒'), ('10支', '二十支'), ('2片', '一百零二片'), ('2毫升', '一点二毫升'),
+            ('3粒', '两粒'), ('2片', '第二片'), ('10支', '数十支'), ('2粒', '两盒'), ('2片', '十二片'),
+            ('12小时', 'q12小时一次'), ('2粒', '十 二粒'), ('2片', '一百零\n二片'), ('2毫升', '一点 二毫升'),
+            ('1片', '二分之一片'), ('2毫升', '负二毫升'), ('2毫升', '-二毫升'), ('2粒', '1,两粒'),
+        )
+        for subject in ('用药', '收费', '检验'):
+            for cases, expected in ((exact, 'no_literal_miss'), (different, 'literal_missing')):
+                for candidate, source in cases:
+                    with self.subTest(subject=subject, candidate=candidate, source=source):
+                        text = subject + candidate + '。[S1]'
+                        audit = gate.literal_prose_audit(text, [dict(citation='S1', text=subject + source)],
+                            spelling_version=gate.WRITING_LITERAL_VERSION)
+                        self.assertEqual(audit['equivalence_version'], 'literal-spelling/v4')
+                        self.assertTrue(audit['mentions'])
+                        self.assertEqual(audit['status'], expected)
+                        for mention in audit['mentions']:
+                            self.assertEqual(text[mention['start']:mention['end']], mention['text'])
+
+    def test_chinese_numeral_rule_is_v4_only_and_never_changes_the_written_side(self):
+        for version in (gate.LITERAL_EQUIVALENCE_VERSION, gate.WRITING_LITERAL_V2, gate.WRITING_LITERAL_V3):
+            with self.subTest(version=version):
+                audit = gate.literal_prose_audit('每次2粒。[S1]', [dict(citation='S1', text='每次两粒')],
+                    spelling_version=version)
+                self.assertEqual(audit['equivalence_version'], version)
+                self.assertEqual(audit['status'], 'literal_missing')
+        self.assertEqual(gate.WRITING_LITERAL_V3, 'literal-spelling/v3')
+        # Written Chinese numerals are not detected mentions; nothing is rewritten on that side.
+        written = gate.literal_prose_audit('每次两粒。[S1]', [dict(citation='S1', text='每次3粒')],
+            spelling_version=gate.WRITING_LITERAL_VERSION)
+        self.assertEqual(written['mentions'], [])
+        legacy = gate.literal_prose_audit('每次2粒。[S1]', [dict(citation='S1', text='每次两粒')], equivalences=False)
+        self.assertEqual(legacy['status'], 'literal_missing')
+
+    def test_new_runs_freeze_v4_and_old_v3_receipts_rerun_without_chinese_numerals(self):
+        engine, result = audited('口服每次两粒。', '每次2粒。[S1]')
+        state = result['output_object']['record_writing']
+        claim = next(s for s in state['segments'] if s['kind'] == 'claim')
+        self.assertEqual(claim['literal_audit']['equivalence_version'], gate.WRITING_LITERAL_VERSION)
+        self.assertEqual(claim['status'], 'source_checked')
+        original = gate.literal_prose_audit
+
+        def v3(text, units, **kwargs):
+            return original(text, units, spelling_version=gate.WRITING_LITERAL_V3)
+
+        with patch.object(gate, 'literal_prose_audit', side_effect=v3):
+            _, saved = audited('口服每次两粒。', '每次2粒。[S1]')
+        state = saved['output_object']['record_writing']
+        claim = next(s for s in state['segments'] if s['kind'] == 'claim')
+        for recheck in (False, True):
+            with self.subTest(recheck=recheck):
+                decision = writing.saved_writing_source_audit(state, claim, recheck_spelling=recheck)
+                self.assertTrue(decision['completed'])
+                self.assertEqual(decision['literal_audit']['equivalence_version'], gate.WRITING_LITERAL_V3)
+                self.assertEqual([m['text'] for m in decision['literal_audit']['unmatched']], ['2粒'])
+
+    def test_old_v1_recheck_and_v2_clock_recheck_do_not_gain_chinese_numerals(self):
+        original = gate.literal_prose_audit
+
+        def v1(text, units, **kwargs):
+            return original(text, units, spelling_version=gate.LITERAL_EQUIVALENCE_VERSION)
+
+        with patch.object(gate, 'literal_prose_audit', side_effect=v1):
+            _, saved = audited('R16次/分；每次两粒。', '16次/分，每次2粒。[S1]')
+        state = saved['output_object']['record_writing']
+        segment = next(s for s in state['segments'] if s['kind'] == 'claim')
+        new = writing.saved_writing_source_audit(state, segment, recheck_spelling=True)
+        self.assertEqual(new['literal_audit']['equivalence_version'], gate.WRITING_LITERAL_V3)
+        self.assertEqual([m['text'] for m in new['literal_audit']['unmatched']], ['2粒'])
+        source = '记录10\n时25分，每次两粒。'
+        audit = original('记录10时25分，每次2粒。[S1]', [dict(citation='S1', text=source)],
+            spelling_version=gate.WRITING_LITERAL_V2)
+        decision = dict(completed=True, result='needs_check', valid_source_refs=['S1'],
+            diagnostics=[dict(code='literal_unmatched', message='旧诊断')], literal_audit=audit)
+        rechecked = writing.checkpoint_writing_source_audit(dict(deterministic_audit=decision), valid=True,
+            read_excerpt=lambda _: source)
+        self.assertEqual([m['text'] for m in rechecked['literal_audit']['unmatched']], ['2粒'])
+
     def test_reprojection_requires_an_intact_v1_audit_and_keeps_unmatched_details(self):
         original = gate.literal_prose_audit
 

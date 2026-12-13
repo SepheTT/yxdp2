@@ -295,6 +295,12 @@ def assess_run(preview):
     return preview['status'] == 'success' and completion.get('state') == 'complete'
 
 
+def assess_progress(conn, preview, revising):
+    # An incomplete revision of the current version with an audited body becomes
+    # the current one, so "run again" uses it; review still requires assess_run and trial_proof.
+    return assess_run(preview) or (revising and assess_revision_base(conn, preview))
+
+
 def assess_revision_base(conn, preview):
     if (not preview or preview['status'] != 'success' or preview.get('cancel_requested_at')
             or not preview.get('result_view')

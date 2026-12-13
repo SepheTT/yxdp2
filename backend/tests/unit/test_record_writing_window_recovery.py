@@ -23,6 +23,9 @@ def window_engine(texts):
     return e
 
 
+HIDDEN_CASES = ('hidden', 'hidden_punct', 'hidden_shape', 'vacuum')
+
+
 def synthetic_window_result(case='partial'):
     """Same inputs in baseline and candidate. No DB, external transport or real model."""
     texts = ['用药记录。', '收费记录。', '检查记录。', '补充原文。']
@@ -42,12 +45,19 @@ def synthetic_window_result(case='partial'):
             if case == 'hard_then_capacity' and body['sections'][0]['key'] == 'ticketing':
                 raise ToolLoopBudgetExceeded('time_cap')
             claim = '外窗出处。[S4]' if case == 'blocked' else body['drafts'][0]
+            key = body['sections'][0]['key']
+            if case in HIDDEN_CASES and key == 'handoff':
+                claim = '。[S999]' if case == 'hidden_punct' else '交接事项另有安排。[S999]'
+            if case == 'hidden_shape':
+                if key == 'ticketing':
+                    return dict(content='没有标题的正文。[' + ref + ']', finish_reason='stop')
+                claim = '外窗出处。[S4]'
             if case == 'heading_only':
                 heading = ['用药记录', '收费明细', '检验项目'][int(ref[1:]) - 1]
                 claim = f'**{heading}** [{ref}]'
             content = '## ' + body['sections'][0]['title'] + '\n' + claim
         elif ref == 'S4':
-            if case in ('table_gap', 'complete'):
+            if case in ('table_gap', 'complete') or case in HIDDEN_CASES:
                 return dict(content='{"sections":{}}', finish_reason='stop')
             if case == 'cancelled':
                 raise ToolLoopBudgetExceeded('cancelled')
@@ -56,6 +66,8 @@ def synthetic_window_result(case='partial'):
             if case == 'capacity':
                 raise ToolLoopBudgetExceeded('time_cap')
             content = INVALID_JSON
+        elif case == 'vacuum' and ref == 'S3':
+            return dict(content='{"sections":{}}', finish_reason='stop')
         else:
             index = int(ref[1:]) - 1
             key = e.shape.sections[index].key
@@ -79,6 +91,69 @@ def synthetic_window_result(case='partial'):
             e.save = lambda: writing.RecordWriting.save(e)
             result = e.run()
     return e, result
+
+
+UNCITED = '本窗未见相关记录。'
+
+
+def truncated_split_run(answers, *, deny_correction=None, parent_error='length'):
+    """One full window that is cut at the output limit, then split into two halves.
+
+    answers maps a half's ref to its answers in order; each answer is 'cited',
+    'uncited', 'empty' or 'invalid'. No DB, external transport or real model.
+    """
+    texts = ['用药记录。', '检验记录。']
+    e = window_engine(texts)
+    e.draft_batches = [e.batches[0]]
+    calls, seen = [], {}
+
+    def model(messages, tools, **kwargs):
+        e.budget.input_sent(messages)
+        calls.append(deepcopy(messages))
+        body = json.loads(messages[1]['content'])
+        refs = tuple(row['ref'] for row in body['materials'])
+        if 'drafts' in body:
+            content = '## ' + body['sections'][0]['title'] + '\n' + body['drafts'][0]
+            return dict(content=content, finish_reason='stop')
+        if len(refs) > 1:
+            if parent_error == 'input_cap':
+                raise ToolLoopBudgetExceeded('input_cap')
+            return dict(content='', finish_reason='length')
+        ref = refs[0]
+        index = int(ref[1:]) - 1
+        key = e.shape.sections[index].key
+        answer = answers[ref][seen.get(ref, 0)]
+        seen[ref] = seen.get(ref, 0) + 1
+        content = dict(
+            cited=writing.encoded(dict(sections={key: [texts[index] + '[' + ref + ']']})),
+            uncited=writing.encoded(dict(sections={key: [UNCITED]})),
+            empty='{"sections":{}}', invalid=INVALID_JSON)[answer]
+        return dict(content=content, finish_reason='stop')
+
+    if deny_correction:
+        limit = e.draft_limit
+
+        def draft_limit(size):
+            if any(a.get('uncited_after_truncation') for w in e.draft_windows for a in w['attempts']):
+                return deny_correction
+            return limit(size)
+
+        e.draft_limit = draft_limit
+
+    def original_report(conn, run_id, draft, registry, **kwargs):
+        return dict(output_object=deepcopy(draft), output='', audit=dict(rejections=[]), warnings=[])
+
+    e.call_model, e.prepare = model, lambda: e.draft_batches
+    e.save = lambda: writing.RecordWriting.save(e)
+    with record_resolver(e), patch('app.services.material_blocks.transaction.validate_report',
+            side_effect=original_report):
+        result = e.run()
+    return e, result, calls
+
+
+def draft_phases(calls):
+    return [tuple(row['ref'] for row in json.loads(m[1]['content'])['materials'])
+        for m in calls if 'drafts' not in json.loads(m[1]['content'])]
 
 
 class RecordWritingWindowRecoveryTests(unittest.TestCase):
@@ -362,6 +437,73 @@ class RecordWritingWindowRecoveryTests(unittest.TestCase):
                 self.assertEqual(result['status'], status)
                 self.assertNotEqual(author_view(result['author_result'])['state_label'], '部分完成')
 
+    def test_hidden_section_with_body_completes_when_the_report_has_deliverable_body(self):
+        e, result = synthetic_window_result('hidden')
+        w = result['output_object']['record_writing']
+        handoff = next(s for s in w['sections'] if s['key'] == 'handoff')
+        hidden = [s for s in e.segments if s['kind'] == 'claim' and s['section_key'] == 'handoff']
+        self.assertTrue(hidden and all(s['status'] == 'blocked' for s in hidden))
+        self.assertEqual((handoff['completed'], handoff['status']), (True, 'completed'))
+        self.assertEqual(result['status'], 'success')
+        self.assertTrue(w['completed'])
+        completion = author_view(result['author_result'])['result_completion']
+        self.assertEqual(completion['state'], 'complete')
+        self.assertEqual(completion['label'], f"已完成，{completion['manual_count']} 处细节待核")
+        self.assertEqual([(m['label'], m['reason']) for m in completion['manual']],
+            [('场地交接', '标注的出处在本病历中不存在，已先隐去，请核对')])
+
+    def test_hidden_section_of_only_punctuation_and_a_ref_stays_unwritten(self):
+        e, result = synthetic_window_result('hidden_punct')
+        w = result['output_object']['record_writing']
+        handoff = next(s for s in w['sections'] if s['key'] == 'handoff')
+        self.assertEqual((handoff['completed'], handoff['status']), (False, 'partial'))
+        self.assertFalse(w['completed'])
+        self.assertNotEqual(result['status'], 'success')
+
+    def test_hidden_body_cannot_turn_a_failed_section_into_partial_delivery_without_deliverable_body(self):
+        e, result = synthetic_window_result('hidden_shape')
+        w = result['output_object']['record_writing']
+        self.assertTrue(any(p.get('error') == writing.SECTION_SHAPE_ERROR for p in w['generation_parts']))
+        claims = [s for s in e.segments if s['kind'] == 'claim']
+        self.assertTrue(claims and all(s['status'] == 'blocked' for s in claims))
+        self.assertFalse(any(s['completed'] for s in w['sections']))
+        self.assertFalse(w['completed'])
+        self.assertEqual(result['status'], 'failed')
+        self.assertNotEqual(author_view(result['author_result'])['state_label'], '部分完成')
+
+    def test_a_section_without_any_sentence_stays_pending(self):
+        e, result = synthetic_window_result('vacuum')
+        w = result['output_object']['record_writing']
+        handoff = next(s for s in w['sections'] if s['key'] == 'handoff')
+        self.assertEqual((handoff['completed'], handoff['status']), (False, 'pending'))
+        self.assertTrue(all(s['completed'] for s in w['sections'] if s['key'] != 'handoff'))
+        self.assertFalse(w['completed'])
+        self.assertNotEqual(result['status'], 'success')
+
+    def test_direct_section_writing_keeps_completing_an_all_hidden_section(self):
+        from tests.unit.test_record_writing import engine, original
+
+        e = engine([original('合成原文。')])
+        e.generation_mode, e.section_requirements = 'sections', e.requirements()
+        e.semantic_review = e.optional_missing_check = False
+        wire = ['## 活动背景\n可核对的原文。[S1]', '## 票务安排\n。[S999]', '## 场地交接\n另有安排。[S999]']
+        calls = []
+
+        def model(messages, tools, **kwargs):
+            calls.append(messages)
+            e.budget.input_sent(messages)
+            return dict(content=wire[len(calls) - 1], finish_reason='stop')
+
+        e.call_model = model
+        e.generate()
+        with record_resolver(e):
+            e.audit_prose()
+        self.assertFalse(e.draft_batches)
+        self.assertTrue(all(s['status'] == 'blocked' for s in e.segments
+            if s['kind'] == 'claim' and s['section_key'] != 'context'))
+        # Unchanged non-windowed rule: any hidden sentence with support text completes its section.
+        self.assertEqual([s['completed'] for s in e.sections], [True, True, True])
+
     def test_hard_draft_failure_is_not_overwritten_by_a_later_chapter_timeout(self):
         e, result = synthetic_window_result('hard_then_capacity')
         self.assertEqual(result['status'], 'failed')
@@ -377,6 +519,97 @@ class RecordWritingWindowRecoveryTests(unittest.TestCase):
         self.assertEqual(result['error'], 'writing_draft_invalid')
         self.assertNotEqual(author_view(result['author_result'])['state_label'], '部分完成')
 
+
+    def test_uncited_half_after_output_truncation_is_asked_once_and_only_the_answer_counts(self):
+        e, result, calls = truncated_split_run({'S1': ['uncited', 'cited'], 'S2': ['cited']})
+        self.assertEqual(draft_phases(calls), [('S1', 'S2'), ('S1',), ('S1',), ('S2',)])
+        retry = calls[2][0]['content']
+        self.assertIn(writing.DRAFT_CITATION_CORRECTION, retry)
+        self.assertNotIn(writing.DRAFT_FORMAT_CORRECTION, retry)
+        left = e.draft_windows[1]
+        self.assertEqual(left['retry_of'], 1)
+        self.assertEqual(len(left['attempts']), 2)
+        self.assertTrue(left['attempts'][0]['uncited_after_truncation'])
+        self.assertNotIn('uncited_after_truncation', left['attempts'][1])
+        self.assertEqual(left['status'], 'processed')
+        self.assertEqual([row['refs'] for rows in left['drafts'].values() for row in rows], [['S1']])
+        self.assertNotIn(UNCITED, writing.encoded(e.draft_windows))
+        for section in e.shape.sections:
+            self.assertNotIn(UNCITED, writing.encoded(e.section_batches(section)))
+        self.assertEqual(e.coverage.summary()['processed_chars'], e.manifest['total_chars'])
+        saved = result['output_object']['record_writing']
+        self.assertIsNone(saved['stop_reason'])
+        self.assertEqual(saved['reading']['processed_chars'], e.manifest['total_chars'])
+
+    def test_uncited_half_after_retry_is_left_unprocessed_as_output_truncated(self):
+        for first in ('uncited', 'invalid'):
+            with self.subTest(first=first):
+                e, result, calls = truncated_split_run({'S1': [first, 'uncited'], 'S2': ['cited']})
+                # No third request after a format retry or a citation retry.
+                self.assertEqual(draft_phases(calls), [('S1', 'S2'), ('S1',), ('S1',), ('S2',)])
+                left = e.draft_windows[1]
+                self.assertEqual((left['status'], left['error']), ('failed', 'output_truncated'))
+                self.assertNotIn('drafts', left)
+                self.assertTrue(left['attempts'][1]['uncited_after_truncation'])
+                self.assertEqual(e.draft_windows[2]['status'], 'processed')
+                processed = e.coverage.summary()['processed_chars']
+                self.assertEqual(processed, len('检验记录。'))
+                saved = result['output_object']['record_writing']
+                self.assertEqual(saved['stop_reason'], 'output_truncated')
+                self.assertEqual(saved['reading']['processed_chars'], processed)
+                self.assertNotIn(UNCITED, writing.encoded(saved))
+                view = author_view(result['author_result'])
+                completion = view['result_completion']
+                self.assertNotEqual(completion['state'], 'complete')
+                self.assertEqual(view['state_label'], '部分完成')
+                self.assertIn('已送达但尚未整理', completion['record_writing']['reading_detail'])
+                self.assertEqual(completion['record_writing']['reading']['processed_chars'], processed)
+
+    def test_uncited_half_after_input_split_is_not_retried(self):
+        e, result, calls = truncated_split_run({'S1': ['uncited'], 'S2': ['cited']}, parent_error='input_cap')
+        self.assertEqual(draft_phases(calls), [('S1', 'S2'), ('S1',), ('S2',)])
+        self.assertEqual(e.draft_windows[0]['error'], 'input_cap')
+        left = e.draft_windows[1]
+        self.assertEqual((left['status'], len(left['attempts'])), ('processed', 1))
+        self.assertEqual(e.coverage.summary()['processed_chars'], e.manifest['total_chars'])
+
+    def test_valid_empty_half_after_output_truncation_still_counts_without_retry(self):
+        e, result, calls = truncated_split_run({'S1': ['empty'], 'S2': ['cited']})
+        self.assertEqual(draft_phases(calls), [('S1', 'S2'), ('S1',), ('S2',)])
+        left = e.draft_windows[1]
+        self.assertEqual((left['status'], len(left['attempts']), left['drafts']), ('processed', 1, {}))
+        self.assertEqual(e.coverage.summary()['processed_chars'], e.manifest['total_chars'])
+        self.assertIsNone(result['output_object']['record_writing']['stop_reason'])
+
+    def test_retry_without_budget_keeps_the_verified_half(self):
+        e, result, calls = truncated_split_run({'S1': ['cited'], 'S2': ['uncited', 'cited']},
+            deny_correction='cumulative_input_cap')
+        self.assertEqual(draft_phases(calls), [('S1', 'S2'), ('S1',), ('S2',)])
+        left, right = e.draft_windows[1:]
+        self.assertEqual(left['status'], 'processed')
+        self.assertEqual(right['correction_not_sent'], 'cumulative_input_cap')
+        self.assertEqual((right['status'], right['error'], len(right['attempts'])),
+            ('failed', 'cumulative_input_cap', 1))
+        self.assertEqual(e.coverage.summary()['processed_chars'], len('用药记录。'))
+        saved = result['output_object']['record_writing']
+        self.assertIn('用药记录', saved['prose'])
+        self.assertNotIn(UNCITED, writing.encoded(saved))
+        self.assertEqual(author_view(result['author_result'])['state_label'], '部分完成')
+
+    def test_uncited_truncation_child_uses_only_deterministic_facts(self):
+        parent = [dict(index=1, error='output_truncated')]
+        uncited = {'context': [dict(text='占位。', refs=[])]}
+        cited = {'context': [dict(text='占位。', refs=[]), dict(text='正文。', refs=['S1'])]}
+        invalid = [dict(code='draft_source_invalid', text='错。', refs=['S9'])]
+        check = writing.uncited_truncation_child
+        self.assertTrue(check(parent, 1, uncited, []))
+        self.assertTrue(check(parent, 1, {}, invalid))
+        self.assertFalse(check(parent, 1, cited, []))
+        self.assertFalse(check(parent, 1, {}, []))
+        self.assertFalse(check(parent, 1, {'context': []}, []))
+        self.assertFalse(check(parent, None, uncited, []))
+        self.assertFalse(check([dict(index=1, error='input_cap')], 1, uncited, []))
+        self.assertFalse(check([dict(index=1)], 1, uncited, []))
 
 if __name__ == '__main__':
     unittest.main()
