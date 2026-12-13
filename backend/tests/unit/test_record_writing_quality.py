@@ -408,5 +408,28 @@ class ReaderNoticeTests(unittest.TestCase):
         self.assertFalse(any(writing.SEMANTIC_REVIEW_NOTICE in item['text'] for item in admin['attention']))
 
 
+
+class EmptySectionReaskTests(unittest.TestCase):
+    def test_an_empty_section_reask_asks_for_a_titled_one_sentence_statement(self):
+        e = engine([original('合成原文。')])
+        e.generation_mode, e.section_requirements = 'sections', e.requirements()
+        e.semantic_review = e.optional_missing_check = False
+        wire = ['## 活动背景\n', '## 活动背景\n可核对的原文。[S1]',
+            '## 票务安排\n可核对的原文。[S1]', '## 场地交接\n可核对的原文。[S1]']
+        requests = []
+
+        def model(messages, tools, **kwargs):
+            requests.append(deepcopy(messages))
+            e.budget.input_sent(messages)
+            return dict(content=wire[len(requests) - 1], finish_reason='stop')
+
+        e.call_model = model
+        e.generate()
+        self.assertEqual(len(requests), 4)
+        self.assertNotIn('确无符合要求的内容时，也要写出标题', requests[0][0]['content'])
+        self.assertIn('确无符合要求的内容时，也要写出标题', requests[1][0]['content'])
+        self.assertEqual([p['status'] for p in e.generation_parts], ['generated'] * 3)
+
+
 if __name__ == '__main__':
     unittest.main()
