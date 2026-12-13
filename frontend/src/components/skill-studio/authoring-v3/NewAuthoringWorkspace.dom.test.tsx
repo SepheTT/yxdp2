@@ -46,6 +46,7 @@ let failDocumentRead = false;
 let libraryPickerFilters: {authoringBindableOnly?: boolean} | undefined;
 let rejectMaterial: TestApiRequestError | undefined;
 let rejectRequirements: TestApiRequestError | undefined;
+let rejectStart: Error | undefined;
 let beforeIdentify: (() => Promise<void>) | undefined;
 let unsupportedQuestion: string | undefined;
 let identifyRunQuestions: unknown[] | undefined;
@@ -254,6 +255,10 @@ mock("@/lib/api", {
   },
   updateAuthoringWorkspace: async (_: string, request: any) => {
     requests.push(request);
+    if (request.shape?.sections?.some((section: any) => section.source_quotes.includes("自己改写的话。"))) {
+      throw new TestApiRequestError("conflict", "workspace_section_quote_changed", 409,
+        {code: "workspace_section_quote_changed", section: "第一部分"});
+    }
     const { recheck_choice } = request;
     if (recheck_choice) {
       const loop = saved.workspace.review_loop as WorkspaceReviewLoop;
@@ -311,6 +316,7 @@ mock("@/lib/api", {
   },
   startAuthoringWorkspaceRun: async (_: string, request: any) => {
     requests.push(request);
+    if (rejectStart) throw rejectStart;
     const prior = saved.workspace.current;
     if (saved.workspace.adapter_view?.kind === "encounter_batch") {
       if (request.purpose === "material") throw new TestApiRequestError("unchanged", "workspace_material_unchanged");
@@ -952,7 +958,7 @@ afterEach(() => { cleanup(); saved = undefined; suggestion = undefined; revision
   readbackLanded = false;
   materialComplete = undefined; interruptRevision = false; selectedMaterial = material; resultViews = {};
   packetResults = {}; interruptRepeat = undefined; documentStatus = "running"; workspaceResult = undefined; libraryPickerFilters = undefined;
-  rejectMaterial = undefined; rejectRequirements = undefined;
+  rejectMaterial = undefined; rejectRequirements = undefined; rejectStart = undefined;
   beforeIdentify = undefined; beforeInspect = undefined; unsupportedQuestion = undefined; identifyRunQuestions = undefined; authoringReads.length = 0;
   requests.length = 0; previewReads.length = 0; });
 
@@ -2529,4 +2535,93 @@ test("结果页顶部逐字列出本次使用者填写，未填写标明；没�
   const empty = render(<RunAnswers answers={undefined} />);
   assert.equal(empty.container.textContent, "");
   assert.ok(container);
+});
+
+const twoQuotes = "  合成要求。\n\n第二句要求。\n  ";
+const twoQuoteDraft = () => {
+  const draft = base();
+  draft.form.authoring_entry.original_text = twoQuotes;
+  return draft;
+};
+
+for (const entry of ["保存待试跑", "开始试跑"]) {
+  test(`B2 ${entry}时空一行隔开的原句按多条保存，输入期间保留原样`, async () => {
+    saved = twoQuoteDraft();
+    render(<NewAuthoringWorkspace initial={saved} />);
+    const box = await screen.findByLabelText("第 1 部分的工作说明原句") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "合成要求。\n\n  \n\n第二句要求。\n\n" } });
+    assert.equal(box.value, "合成要求。\n\n  \n\n第二句要求。\n\n");
+    fireEvent.click(screen.getAllByRole("button", { name: entry }).at(-1)!);
+    await waitFor(() => assert.ok(requests.find(request => request.shape)));
+    assert.deepEqual(requests.find(request => request.shape).shape.sections[0].source_quotes, ["合成要求。", "第二句要求。"]);
+    assert.equal(screen.queryByRole("alert"), null);
+  });
+}
+
+test("B2 原句框只剩空行时不能保存或试跑", async () => {
+  saved = base();
+  render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.change(await screen.findByLabelText("第 1 部分的工作说明原句"), { target: { value: "\n\n  \n" } });
+  assert.equal(button("开始试跑").hasAttribute("disabled"), true);
+});
+
+test("B2 原句在工作说明里找不到时说明要用原句、空一行分隔", async () => {
+  saved = base();
+  render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.change(await screen.findByLabelText("第 1 部分的工作说明原句"), { target: { value: "自己改写的话。" } });
+  fireEvent.click(screen.getAllByRole("button", { name: "保存待试跑" }).at(-1)!);
+  const alert = await screen.findByRole("alert");
+  assert.match(alert.textContent || "", /逐字找到、且只出现一次的原句，多句之间空一行/);
+});
+
+const pinnedDraft = () => {
+  const draft = base();
+  const current = { run_id: "run-v2", version_id: "v2" };
+  Object.assign(draft.workspace, { current, attempts: [{ ...current, request_key: "second", status: "success" },
+    { run_id: "run-v1", version_id: "v1", request_key: "first", status: "success" }],
+    views: { "run-v2-new": { result_digest: "digest", units: [{ unit_id: "u", unit_digest: "d", text: "新结论" }] } } });
+  return draft;
+};
+
+async function swapRecord() {
+  selectedMaterial = { ...material, material_id: "other" };
+  fireEvent.click(button("换一份病历"));
+  fireEvent.click(button("更换病历"));
+  fireEvent.click(button("选病历"));
+  fireEvent.click(button("开始试跑"));
+}
+
+test("B5 链接里的版本只决定首次打开所见，新试跑被接受后改看草稿自己的结果", async () => {
+  window.history.replaceState({ keep: 1 }, "", "/skill-studio/create?draft_id=draft&version_id=v1&returnTo=%2Fmy-skills");
+  saved = pinnedDraft();
+  materialComplete = true;
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await screen.findByText("报告正文 run-v1");
+  await swapRecord();
+  await waitFor(() => screen.getByText("报告正文 run-v2-new"));
+  const url = new URL(window.location.href);
+  assert.equal(url.searchParams.get("version_id"), null);
+  assert.equal(url.searchParams.get("draft_id"), "draft");
+  assert.equal(url.searchParams.get("returnTo"), "/my-skills");
+  assert.deepEqual(window.history.state, { keep: 1 });
+  fireEvent.change(await screen.findByLabelText(/指出位置/), { target: { value: "u" } });
+  fireEvent.change(screen.getByLabelText("修改意见"), { target: { value: "这里少写了复诊时间" } });
+  fireEvent.click(button("记下这处"));
+  await waitFor(() => assert.equal(requests.find(item => item.marks)?.feedback_run_id, "run-v2-new"));
+  fireEvent.click(button("试跑 1"));
+  await waitFor(() => screen.getByText("报告正文 run-v1"));
+  assert.equal(button("试跑 1").getAttribute("aria-pressed"), "true");
+});
+
+test("B5 新试跑未被接受时保留链接里的版本和所见结果", async () => {
+  window.history.replaceState(null, "", "/skill-studio/create?draft_id=draft&version_id=v1");
+  saved = pinnedDraft();
+  rejectStart = new TestApiRequestError("busy", "workspace_busy", 409);
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await screen.findByText("报告正文 run-v1");
+  await swapRecord();
+  await screen.findByRole("alert");
+  assert.equal(new URL(window.location.href).searchParams.get("version_id"), "v1");
+  fireEvent.click(button("返回结果"));
+  await screen.findByText("报告正文 run-v1");
 });

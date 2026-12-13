@@ -661,8 +661,7 @@ def writing_reading_detail(reading):
 
 def writing_has_audited_body(writing_parts):
     """Partial delivery needs a mapped, visible sentence with a usable own source."""
-    from app.services.material_blocks.record_writing import _support_text
-    from app.services.patient_record_sourceqa_enhanced import writing_heading, writing_without_citations
+    from app.services.material_blocks.record_writing import writing_substantive
 
     def body_sentence(claim):
         refs = claim['valid_source_refs']
@@ -670,8 +669,7 @@ def writing_has_audited_body(writing_parts):
             claim.get('reviewed') is True and claim.get('citation_bindings_valid') is True)
         if not checked or claim['projection_status'] == 'blocked' or not refs:
             return False
-        text = writing_without_citations(claim['text'])
-        return any(c.isalnum() for c in _support_text(text)) and not writing_heading(text)
+        return writing_substantive(claim['text'])
 
     _, _, parts, mapping_gaps = writing_parts
     return not mapping_gaps and any(part['mapping_valid'] and any(
