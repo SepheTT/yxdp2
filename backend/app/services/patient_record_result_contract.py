@@ -536,7 +536,16 @@ def _mentions(text, matcher, names, *, placeholders=False, short_drugs=(), time_
 
 LITERAL_EQUIVALENCE_VERSION = 'literal-spelling/v1'
 WRITING_LITERAL_V2 = 'literal-spelling/v2'
-WRITING_LITERAL_VERSION = 'literal-spelling/v3'
+WRITING_LITERAL_V3 = 'literal-spelling/v3'
+# v4 = v3 plus one source-side rule: a lone Chinese numeral directly before a
+# unit spells the same quantity as its Arabic digit (原文“两粒”＝成文“2粒”).
+WRITING_LITERAL_VERSION = 'literal-spelling/v4'
+_CHINESE_DIGITS = dict(zip('一二两三四五六七八九十', ('1', '2', '2', '3', '4', '5', '6', '7', '8', '9', '10')))
+# Only a numeral whose left boundary proves it is not the tail of a compound,
+# decimal, ordinal or approximate number: 十二粒, 二十支, 一百零二片, 一点二毫升,
+# 第二片 and 数十支 never yield a quantity.
+_CHINESE_QUANTITY = re.compile(r'(?<![0-9０-９.．〇零一二两三四五六七八九十百千万亿壹贰叁肆伍陆柒捌玖拾佰仟廿卅点第数几多余半初])'
+    r'([一二两三四五六七八九十])(?=\s*(?:' + _UNIT_PATTERN + r'))', re.IGNORECASE)
 _LITERAL_NUMBER = r'[+-]?(?:[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?|\.[0-9]+)'
 _LITERAL_QUANTITY = re.compile(r'(?<![a-z0-9.,^×*])(?P<number>' + _LITERAL_NUMBER + r')'
     r'(?:(?:\s*[×x*]\s*|\s+)10\s*\^\s*(?P<power>[+-]?[0-9]+)|[eE](?P<exponent>[+-]?[0-9]+))?'
@@ -579,6 +588,12 @@ def _literal_number(value):
 
 def _literal_spelling(text):
     return re.sub(r'\s+', '', unicodedata.normalize('NFKC', text))
+
+
+def _chinese_quantity_digits(text):
+    # The leading space keeps the old token boundary: 'q12小时一次' must not become
+    # 'q12小时1次', which would stop the frequency q12h from being recognised.
+    return _CHINESE_QUANTITY.sub(lambda m: ' ' + _CHINESE_DIGITS[m.group(1)], text)
 
 
 def _writing_spelling_scan(text):
@@ -678,15 +693,17 @@ def literal_prose_audit(text, units, *, equivalences=True, spelling_version=LITE
         return match.group() if _DATE.match(match.string, start) else ' ' * len(match.group())
     scanned = re.sub(r'(?m)^[ \t]*(?:[0-9]+\.(?=[ \t])|[0-9]+[、)]|[（(][0-9]+[)）])[ \t]*',
         display_mask, scanned)
-    writing_spelling = equivalences and spelling_version in (WRITING_LITERAL_V2, WRITING_LITERAL_VERSION)
-    clock_spelling = equivalences and spelling_version == WRITING_LITERAL_VERSION
+    writing_spelling = equivalences and spelling_version in (WRITING_LITERAL_V2, WRITING_LITERAL_V3, WRITING_LITERAL_VERSION)
+    clock_spelling = equivalences and spelling_version in (WRITING_LITERAL_V3, WRITING_LITERAL_VERSION)
+    chinese_quantity = equivalences and spelling_version == WRITING_LITERAL_VERSION
     matcher, names = _drug_matcher([])
     if writing_spelling:
         scanned = _writing_spelling_scan(scanned)
     parsed = []
     if equivalences:
         for unit in units:
-            source = _writing_spelling_scan(unit['text']) if writing_spelling else unit['text']
+            source = _chinese_quantity_digits(unit['text']) if chinese_quantity else unit['text']
+            source = _writing_spelling_scan(source) if writing_spelling else source
             detected = _literal_mentions(source, matcher, names, writing_spelling=writing_spelling, clock_spelling=clock_spelling)
             keys = {m['_key'] for m in detected}
             if writing_spelling:
