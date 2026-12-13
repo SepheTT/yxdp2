@@ -312,7 +312,7 @@ def render_author(author):
         *author.get('supplementary_notes', [])])
 
 
-def unique_object(raw, *, audit=None):
+def unique_object(raw, *, audit=None, repair=True):
     if not isinstance(raw, str):
         raise ValueError('writing_json_required')
     try:
@@ -320,6 +320,8 @@ def unique_object(raw, *, audit=None):
     except json.JSONDecodeError as exc:
         if audit is not None:
             audit.update(report_json.diagnostics(raw, exc))
+        if not repair:
+            raise
         result = report_json.repair(raw, audit=audit, unwrap=False)
         if result is None:
             raise
@@ -1858,10 +1860,10 @@ class RecordWriting:
             delivered=[hit['id'] for hit in listed['hits'] if set(hit['refs']) & delivered],
             reading_gap=bool(full_read.table_original_gaps(self.manifest)))
 
-    def object(self, response, phase):
+    def object(self, response, phase, *, repair=True):
         audit = {}
         try:
-            return unique_object(response.get('content'), audit=audit)
+            return unique_object(response.get('content'), audit=audit, repair=repair)
         finally:
             if audit:
                 self.steps.append(dict(step='record_writing_json', phase=phase, **audit))
@@ -2070,7 +2072,9 @@ class RecordWriting:
         if response.get('tool_calls'):
             raise DraftShapeError('tool_calls')
         try:
-            raw = self.object(response, 'draft')
+            # A repaired draft is syntactically valid but may have folded the
+            # next section into this one; ask again instead of guessing.
+            raw = self.object(response, 'draft', repair=False)
         except json.JSONDecodeError as exc:
             raise DraftShapeError('json_syntax') from exc
         except ValueError as exc:
