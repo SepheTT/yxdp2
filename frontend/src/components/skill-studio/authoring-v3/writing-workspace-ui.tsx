@@ -15,10 +15,19 @@ function sectionsFrom(shape: unknown): WorkspaceSections {
   return (shape as { sections?: WorkspaceSections } | undefined | null)?.sections || [];
 }
 
+// The box shows several quotes separated by a blank line and keeps the typed text as one
+// entry while editing; saving splits it back so each quote is located on its own.
+function splitQuotes(quotes: string[]) {
+  return quotes.flatMap(quote => quote.split(/\n[ \t]*\n/)).map(quote => quote.trim()).filter(Boolean);
+}
+
+function savedSections(shape: unknown): WorkspaceSections {
+  return sectionsFrom(shape).map(section => ({ ...section, source_quotes: splitQuotes(section.source_quotes) }));
+}
+
 function ready(shape: unknown) {
-  const sections = sectionsFrom(shape);
-  return sections.length > 0 && sections.every(section => section.title.trim()
-    && section.source_quotes.every(quote => quote.trim()));
+  const sections = savedSections(shape);
+  return sections.length > 0 && sections.every(section => section.title.trim() && section.source_quotes.length > 0);
 }
 
 function Configuration({ draft, shape, setShape, disabled, locked }: WorkspaceConfigurationProps) {
@@ -67,7 +76,7 @@ export const writingWorkspaceUi: WorkspaceUi = {
   step: () => "materials",
   editableShape: workspace => ({ sections: sectionsFrom(workspace?.shape || workspace?.adapter_view).length
     ? sectionsFrom(workspace?.shape || workspace?.adapter_view) : [{ title: "", source_quotes: [""] }] }),
-  savedShape: shape => ready(shape) ? shape : undefined,
+  savedShape: shape => ready(shape) ? { ...(shape as object), sections: savedSections(shape) } : undefined,
   ready: (_workspace, shape) => ready(shape),
   revision: () => undefined,
   Picker: WorkspaceRecordPicker,
