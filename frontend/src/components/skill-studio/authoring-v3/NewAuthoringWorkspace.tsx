@@ -276,6 +276,7 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
         workspace_workflow_attachment_roles_required: "请重新选择主 PDF，并确认随附资料的用途。",
         workspace_material_unchanged: recordBatch ? MATERIAL_UNCHANGED : "试用资料没有变化。请选择另一份资料后再开始试跑。",
         workspace_writes_disabled: "新建方式暂时暂停。已保存的试跑结果仍可查看。",
+        workspace_section_quote_changed: "每部分的说明须是工作说明里能逐字找到、且只出现一次的原句，多句之间空一行。请改回原句后再试。",
       };
       const detail = reason instanceof ApiRequestError && reason.raw_detail;
       const message = detail && typeof detail === "object" && "message" in detail ? String(detail.message) : "";
@@ -489,6 +490,13 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
       const response = await startAuthoringWorkspaceRun(saved.form_draft_id, payload);
       runAccepted = true;
       const runId = response.headers.get("X-Run-Id") || undefined;
+      // A version named in the link only picks the result shown on first open; once a new trial
+      // is accepted the page follows the draft's own results again.
+      if (selectedVersion) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("version_id");
+        window.history.replaceState(window.history.state, "", url);
+      }
       if (!followUp || showRepeat) setHistoryRun(runId);
       setDraft(await getAuthoringForm(saved.form_draft_id));
       if (!followUp || showRepeat) setStep("result");
