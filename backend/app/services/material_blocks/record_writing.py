@@ -611,6 +611,15 @@ def writing_generation_part(writing, segment):
     return part
 
 
+def uncited_truncation_child(windows, retry_of, drafts, diagnostics):
+    """A split half of an output-truncated window answered with rows but no source at all."""
+    if retry_of is None or not 0 < retry_of <= len(windows) or windows[retry_of-1].get('error') != 'output_truncated':
+        return False
+    rows = [row for rows in (drafts or {}).values() for row in rows]
+    invalid = sum(1 for item in diagnostics or () if item.get('code') == 'draft_source_invalid')
+    return bool(rows or invalid) and not any(row.get('refs') for row in rows)
+
+
 def windowed_writing_present(writing):
     return (any(k in writing for k in ('windowed_writing_version', 'draft_windows', 'section_plans'))
         or any('input_refs' in p for p in (writing.get('generation_parts') or []) if isinstance(p, dict)))
@@ -1143,6 +1152,9 @@ DRAFT_EMPTY_MESSAGE = ('已读取原文，但未整理出可用于写作的段�
 DRAFT_FORMAT_CORRECTION = ('上次答复格式不正确。请重新整理同一窗口，仅返回完整、可解析的 JSON 对象。'
     '顶层只含 sections，使用给定章节 key，各值为非空段落字符串组成的数组；没有相关内容可省略对应章节。'
     '不要加解释或调用工具，出处仍仅使用本次窗口送达的编号。')
+DRAFT_CITATION_CORRECTION = ('上次答复的段落都没有标出处编号，无法核对。请重新整理同一窗口，每段末尾标所依据的[S编号]，'
+    '出处仅使用本次窗口送达的编号；不要加解释或调用工具。')
+DRAFT_CORRECTIONS = {'format': DRAFT_FORMAT_CORRECTION, 'citation': DRAFT_CITATION_CORRECTION}
 WINDOW_PARTIAL_STOPS = frozenset({DRAFT_SHAPE_ERROR, 'output_truncated', 'input_cap',
     'time_cap', 'cumulative_input_cap', 'max_steps', 'model_attempt_cap'})
 
@@ -1681,8 +1693,8 @@ class RecordWriting:
             run_inputs=list(full.get('run_inputs') or ()), body=body)
 
     @staticmethod
-    def draft_messages(batch, *, correction=False):
-        system = DRAFT_GENERATION + ('\n' + DRAFT_FORMAT_CORRECTION if correction else '')
+    def draft_messages(batch, *, correction=None):
+        system = DRAFT_GENERATION + ('\n' + DRAFT_CORRECTIONS[correction] if correction else '')
         if batch['body'].get('source_table_gaps'):
             system += SOURCE_TABLE_GAP_INSTRUCTION
         if 'name_list' in batch['body']:
@@ -1994,7 +2006,8 @@ class RecordWriting:
         self.draft_windows.append(window)
         self.pending_batch, self.active_generation_part = batch, window
         try:
-            for correction in (False, True):
+            correction = None
+            while True:
                 messages = self.draft_messages(batch, correction=correction)
                 if correction and (limit := self.draft_limit(self.request_size(messages))):
                     window['correction_not_sent'] = limit
@@ -2003,19 +2016,28 @@ class RecordWriting:
                 window['sent'] = batch['sent'] = False
                 for key in ('sent_body_hash', 'input_refs'):
                     window.pop(key, None)
-                attempt = dict(correction=correction)
+                attempt = dict(correction=bool(correction))
                 window['attempts'].append(attempt)
                 try:
                     response, drafts, diagnostics = self.read_draft_response(messages)
-                    break
                 except DraftShapeError as exc:
                     attempt['shape_error'] = exc.reason
                     if correction:
                         raise
+                    correction = 'format'
+                    continue
                 finally:
                     attempt['sent'] = window['sent']
                     if window['sent']:
                         attempt['sent_body_hash'] = window['sent_body_hash']
+                if not uncited_truncation_child(self.draft_windows, retry_of, drafts, diagnostics):
+                    break
+                # A half of an output-truncated window that answers without any
+                # source is not proof of absence: retry once, else leave it unprocessed.
+                attempt['uncited_after_truncation'] = True
+                if correction:
+                    raise ToolLoopBudgetExceeded('output_truncated')
+                correction = 'citation'
             window.update(drafts=drafts, drafts_hash=_support_hash(drafts), diagnostics=diagnostics,
                 response_hash=_support_hash(response['content']))
             self.coverage.observe(batch['originals'], stage='processed')

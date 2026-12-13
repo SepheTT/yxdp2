@@ -2,7 +2,9 @@
 from tests.support import test_env  # noqa: F401
 
 import json
+from contextlib import nullcontext
 import re
+import traceback
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -183,6 +185,64 @@ class WritingPathPG(AuthoringPathPG, unittest.TestCase):
         refused = path.member.post(direct, json={})
         self.assertEqual((refused.status_code, refused.json()['detail']), (409, 'workspace_edit_not_landed'))
 
+
+    def test_feedback_page_loads_the_bound_record_once_per_review_pass(self):
+        """With a mark on the draft every reload re-resolves the trial's citations; they share one record read."""
+        from app.services import patient_record_bound_snapshot, patient_record_snapshots
+
+        sample = self.mda_record()
+        path = self.path(TEXT, suggestion=dict(SUGGESTION, name='草稿页一次读取'))
+        path.identify()
+        path.update(shape={'sections': SECTIONS}, materials={'primary': dict(adapter_key=writing.KEY,
+            material_id=sample['encounter_id'], material_revision=sample['version_id'])})
+
+        def cite_all(messages, tools, **kwargs):
+            body = _body(messages) or {}
+            materials = [row for row in body.get('materials') or [] if row.get('ref') and row.get('text')]
+            lines = [f'{row["text"].strip().splitlines()[0]}[{row["ref"]}]' for row in materials]
+            content = '\n'.join(f'## {section.get("title")}\n' + '\n'.join(lines) for section in body.get('sections') or [])
+            return dict(content=content, finish_reason='stop')
+
+        trial = path.trial(Responder(budgeted(cite_all)))
+        self.assertEqual(trial['status'], 'success', self.saved_error(trial['run_id']))
+        base = path.workspace['current']
+        view = path.workspace['views'][base['run_id']]
+        path.update(feedback_run_id=base['run_id'], marks=[dict(mark_id=str(uuid4()), run_id=base['run_id'],
+            unit_id=None, unit_digest=view['result_digest'], text='补上出处')])
+        with self.connection() as conn:
+            output = json.loads(conn.execute('SELECT output_object_json FROM general_runs WHERE run_id=%s',
+                                             (base['run_id'],)).fetchone()['output_object_json'])
+        claims = [claim for claim in output['record_writing']['source_claims'].values()
+                  if claim.get('source_kind') == 'record']
+        self.assertGreater(len(claims), 2, 'the trial must cite several originals for the count to mean anything')
+
+        loads = []
+        original = patient_record_snapshots.load_snapshot
+
+        def counted(*args, **kwargs):
+            # Only reads made while re-resolving trial citations; material and review gates read separately.
+            if any(frame.filename.endswith('authoring_review_facts.py') for frame in traceback.extract_stack()):
+                loads.append(1)
+            return original(*args, **kwargs)
+
+        with patch.object(patient_record_snapshots, 'load_snapshot', side_effect=counted):
+            workspace = path.reload()
+        # Feedback facts and the review loop each resolve the trial once: one record read apiece,
+        # not one per citation.
+        self.assertLessEqual(len(loads), 2, len(loads))
+        # Without an applicable record binding there is no session: the original per-citation path,
+        # which must give the same page.
+        with patch.object(patient_record_bound_snapshot, 'launch_reading_session', lambda conn, run_id: nullcontext()):
+            unshared = path.reload()
+        self.assertEqual(json.dumps(workspace, sort_keys=True), json.dumps(unshared, sort_keys=True))
+        # A binding the shared read cannot reuse (historical fences) falls back to the full check per citation.
+        with patch.object(patient_record_bound_snapshot.BoundSnapshotSession, 'ensure',
+                          side_effect=ValueError('PATIENT_RECORD_SCOPE_CHANGED')):
+            refused = path.reload()
+        self.assertEqual(json.dumps(workspace, sort_keys=True), json.dumps(refused, sort_keys=True))
+        excerpts = [entry['excerpt'] for feedback in workspace['feedback'].values() for fact in feedback['facts'].values()
+                    for item in fact['items'] for entry in (item.get('delivery') or {}).get('entries', ())]
+        self.assertGreater(len(excerpts), 2, 'the shared read must still resolve every cited original')
 
 if __name__ == '__main__':
     unittest.main()
