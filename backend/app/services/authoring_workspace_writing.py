@@ -196,6 +196,11 @@ def prepare_form(form, shape):
     return AuthoringFormInput.model_validate(data), {'sections': sections}
 
 
+def revision_material(ws, previous):
+    """A revision runs on the record the page shows as chosen; with none chosen, the base trial's record."""
+    return ws['materials'].get('primary') or previous['material']
+
+
 def resolve_material(conn, material, *, user_id):
     from app.services.patient_record_run_context import authorized_version, load_user
     if material.get('adapter_key') != KEY:
