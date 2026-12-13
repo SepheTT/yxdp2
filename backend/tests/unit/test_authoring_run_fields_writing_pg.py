@@ -311,12 +311,11 @@ class RunFieldsWritingPG(AuthoringPathPG, unittest.TestCase):
         self.assertEqual(path.workspace['run_values'], {})
 
     def run_record(self, run_id):
-        """(encounter_id, version_id) the run actually read."""
+        """(encounter_id, version_id) the run was bound to at launch (patient_record_run_context.bind_run)."""
         with self.connection() as conn:
-            row = conn.execute('SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,)).fetchone()
-        inputs = json.loads(row['inputs_json']) if isinstance(row['inputs_json'], str) else row['inputs_json']
-        record, = [value for value in inputs.values() if isinstance(value, dict) and 'encounter_id' in value]
-        return record['encounter_id'], record['version_id']
+            row = conn.execute('SELECT encounter_id,version_id FROM encounter_run_bindings WHERE run_id=%s',
+                               (run_id,)).fetchone()
+        return row['encounter_id'], str(row['version_id'])
 
     def test_record_chosen_on_the_confirm_page_is_the_one_the_revision_runs(self):
         """Confirm page: questions edited, another record chosen, then a revision trial; it reads the new record."""
