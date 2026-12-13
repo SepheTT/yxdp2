@@ -200,6 +200,31 @@ class WritingPresentationTests(unittest.TestCase):
                 self.assertEqual(view['writing_metrics']['pending_sentence_count'], expected_counts[1])
                 self.assertEqual(report, before)
 
+    def test_saved_question_reprojection_keeps_the_right_halfs_spelling_version(self):
+        from app.services import patient_record_result_contract as gate
+
+        source = '2025-07-25原记录，每次两粒。'
+        candidate = '**记录阶段（2025-07-25至2025-07-26）**\n2025-07-25记录每次2粒、乙项？及丙项。[S1]'
+        current = gate.literal_prose_audit
+
+        def v3(text, units, **kwargs):
+            return current(text, units, spelling_version=gate.WRITING_LITERAL_V3)
+
+        read_excerpt = lambda saved: source if saved['source_ref'] == 'receipt' else None
+        for version in (gate.WRITING_LITERAL_VERSION, gate.WRITING_LITERAL_V3):
+            with self.subTest(version=version):
+                if version == gate.WRITING_LITERAL_V3:
+                    with patch.object(gate, 'literal_prose_audit', side_effect=v3):
+                        e, report = saved_inline_question(source, candidate)
+                else:
+                    e, report = saved_inline_question(source, candidate)
+                claims = record_writing_parts(report, e.version, read_writing_excerpt=read_excerpt)[2][0]['claims']
+                self.assertEqual(len(claims), 1)
+                literal = claims[0]['literal_audit']
+                self.assertEqual(literal['equivalence_version'], version)
+                self.assertEqual([m['text'] for m in literal['unmatched']],
+                    [] if version == gate.WRITING_LITERAL_VERSION else ['2粒'])
+
     def test_saved_question_requires_own_hash_verified_source_and_seal(self):
         source = '2025-07-26原记录。'
         e, report = saved_inline_question(source)

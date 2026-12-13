@@ -542,10 +542,12 @@ WRITING_LITERAL_V3 = 'literal-spelling/v3'
 WRITING_LITERAL_VERSION = 'literal-spelling/v4'
 _CHINESE_DIGITS = dict(zip('一二两三四五六七八九十', ('1', '2', '2', '3', '4', '5', '6', '7', '8', '9', '10')))
 # Only a numeral whose left boundary proves it is not the tail of a compound,
-# decimal, ordinal or approximate number: 十二粒, 二十支, 一百零二片, 一点二毫升,
-# 第二片 and 数十支 never yield a quantity.
-_CHINESE_QUANTITY = re.compile(r'(?<![0-9０-９.．〇零一二两三四五六七八九十百千万亿壹贰叁肆伍陆柒捌玖拾佰仟廿卅点第数几多余半初])'
-    r'([一二两三四五六七八九十])(?=\s*(?:' + _UNIT_PATTERN + r'))', re.IGNORECASE)
+# decimal, fraction, signed, ordinal or approximate number: 十二粒, 十 二粒, 二十支,
+# 一百零二片, 一点二毫升, 二分之一片, 负二毫升, 第二片 and 数十支 never yield a quantity.
+# Whitespace and line breaks do not end a number, so the boundary skips them.
+_CHINESE_QUANTITY = re.compile(r'([一二两三四五六七八九十])(?=\s*(?:' + _UNIT_PATTERN + r'))', re.IGNORECASE)
+_CHINESE_QUANTITY_BLOCKED = frozenset('0123456789０１２３４５６７８９.．,+-－−﹣＋'
+    '〇零一二两三四五六七八九十百千万亿壹贰叁肆伍陆柒捌玖拾佰仟廿卅点第数几多余半初之负正')
 _LITERAL_NUMBER = r'[+-]?(?:[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?|\.[0-9]+)'
 _LITERAL_QUANTITY = re.compile(r'(?<![a-z0-9.,^×*])(?P<number>' + _LITERAL_NUMBER + r')'
     r'(?:(?:\s*[×x*]\s*|\s+)10\s*\^\s*(?P<power>[+-]?[0-9]+)|[eE](?P<exponent>[+-]?[0-9]+))?'
@@ -591,9 +593,16 @@ def _literal_spelling(text):
 
 
 def _chinese_quantity_digits(text):
-    # The leading space keeps the old token boundary: 'q12小时一次' must not become
-    # 'q12小时1次', which would stop the frequency q12h from being recognised.
-    return _CHINESE_QUANTITY.sub(lambda m: ' ' + _CHINESE_DIGITS[m.group(1)], text)
+    def digit(match):
+        index = match.start() - 1
+        while index >= 0 and text[index].isspace():
+            index -= 1
+        if index >= 0 and text[index] in _CHINESE_QUANTITY_BLOCKED:
+            return match.group()
+        # The leading space keeps the old token boundary: 'q12小时一次' must not become
+        # 'q12小时1次', which would stop the frequency q12h from being recognised.
+        return ' ' + _CHINESE_DIGITS[match.group(1)]
+    return _CHINESE_QUANTITY.sub(digit, text)
 
 
 def _writing_spelling_scan(text):
