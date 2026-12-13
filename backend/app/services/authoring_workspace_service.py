@@ -349,8 +349,13 @@ def _review_blocked_reason(adapter, ws, previews, published):
     return REVIEW_UNPROVEN if preview is not None and adapter.assess_run(preview) else REVIEW_BLOCKED
 
 
-def _assess_progress(adapter, preview):
-    return getattr(adapter, 'assess_progress', adapter.assess_run)(preview)
+def _assess_progress(conn, adapter, ws, attempt, preview):
+    if progress := getattr(adapter, 'assess_progress', None):
+        # A revision of an existing current version; without a current, partial
+        # results stay revision bases (_partial_revision_bases) instead.
+        revising = bool(ws['current']) and attempt.get('purpose') == 'revision'
+        return progress(conn, preview, revising)
+    return adapter.assess_run(preview)
 
 
 def _advance(conn, root_id, key, preview, *, user_id, is_admin, reviewable=False):
@@ -360,7 +365,7 @@ def _advance(conn, root_id, key, preview, *, user_id, is_admin, reviewable=False
         return ws
     base = attempt.get('base')
     pair = dict(version_id=attempt['version_id'], run_id=attempt['run_id'])
-    if (attempt.get('cancelled') or ws['current'] == pair or not _assess_progress(adapter, preview)
+    if (attempt.get('cancelled') or ws['current'] == pair or not _assess_progress(conn, adapter, ws, attempt, preview)
             or ws['current'] != attempt.get('current_at_reservation', base)
             or attempt['changes_digest'] != digest(ws.get('feedback', {}).get((base or {}).get('run_id'), {}))):
         return ws
@@ -440,7 +445,7 @@ def _project_workspace(conn, row, *, user_id, is_admin, advance=True, review_onl
             preview = None
         if preview is not None and preview['status'] not in ACTIVE and (
                 not current or current['run_id'] != attempt['run_id']):
-            if _assess_progress(adapter, preview):
+            if _assess_progress(conn, adapter, ws, attempt, preview):
                 qualified = attempt.get('execution_scope') != 'partial' and adapter.assess_review(
                     conn, attempt['skill_id'], attempt['version_id'], attempt['run_id'])
                 ws = _advance(conn, ws['root_id'], key, preview, user_id=user_id, is_admin=is_admin, reviewable=qualified)

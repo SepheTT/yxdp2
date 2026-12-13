@@ -908,7 +908,7 @@ def compare_results(before, after):
     return [dict(key='items', rows=rows)]
 
 
-def assess_progress(preview):
+def assess_progress(_conn, preview, _revising):
     # A trial with any item result becomes the current one: its incomplete
     # items are stated in place, and the publish gate (trial_proof) decides review.
     return preview['status'] == 'success' and bool(_result(preview).get('items'))
