@@ -299,6 +299,8 @@ class RunFieldsWritingPG(AuthoringPathPG, unittest.TestCase):
         revised = path.trial(Responder(budgeted(write)), purpose='revision',
                              base=dict(run_id=current['run_id'], skill_version_id=current['version_id']))
         self.assertNotEqual(revised['skill_version_id'], current['version_id'])
+        # The chosen record is unchanged (only a second one was handed in), so the revision keeps the base record.
+        self.assertEqual(self.run_record(revised['run_id']), self.run_record(current['run_id']))
         self.assertEqual([item['label'] for item in revised['run_answers']], [WEIGHT, ANTICOAGULANT, ALLERGY])
         self.assertFalse(path.workspace['run_fields_changed'])
         self.assertEqual(path.workspace['shape']['sections'][0]['title'], SECTIONS[0]['title'])
@@ -307,6 +309,49 @@ class RunFieldsWritingPG(AuthoringPathPG, unittest.TestCase):
         edited = [dict(field, yes_no=True) if field['key'] == weight else field for field in path.workspace['run_fields']]
         path.update(run_fields=edited)
         self.assertEqual(path.workspace['run_values'], {})
+
+    def run_record(self, run_id):
+        """(encounter_id, version_id) the run actually read."""
+        with self.connection() as conn:
+            row = conn.execute('SELECT inputs_json FROM general_runs WHERE run_id=%s', (run_id,)).fetchone()
+        inputs = json.loads(row['inputs_json']) if isinstance(row['inputs_json'], str) else row['inputs_json']
+        record, = [value for value in inputs.values() if isinstance(value, dict) and 'encounter_id' in value]
+        return record['encounter_id'], record['version_id']
+
+    def test_record_chosen_on_the_confirm_page_is_the_one_the_revision_runs(self):
+        """Confirm page: questions edited, another record chosen, then a revision trial; it reads the new record."""
+        sample, second = self.mda_record(), self.mda_record()
+        path = self.path(TEXT, suggestion=SUGGESTION)
+        path.identify()
+        path.update(shape={'sections': SECTIONS}, run_fields=QUESTIONS, materials={'primary': dict(
+            adapter_key=writing.KEY, material_id=sample['encounter_id'], material_revision=sample['version_id'])})
+        weight = path.workspace['run_fields'][0]['key']
+        path.update(run_values={weight: '23'})
+        first = path.trial(Responder(budgeted(write)))
+        base = path.workspace['current']
+        self.assertEqual(self.run_record(first['run_id']), (sample['encounter_id'], str(sample['version_id'])))
+        view = path.workspace['views'][base['run_id']]
+        mark_id = str(uuid4())
+        path.update(feedback_run_id=base['run_id'], marks=[dict(mark_id=mark_id, run_id=base['run_id'],
+            unit_id=None, unit_digest=view['result_digest'], text='补上出处')])
+
+        # The page's order: the questions change, the newly chosen record is saved, then the revision starts.
+        path.update(run_fields=[*path.workspace['run_fields'], dict(label=ALLERGY, required=False)])
+        path.update(materials={'primary': dict(
+            adapter_key=writing.KEY, material_id=second['encounter_id'], material_revision=second['version_id'])})
+        revised = path.trial(Responder(budgeted(write)), purpose='revision',
+                             base=dict(run_id=base['run_id'], skill_version_id=base['version_id']))
+
+        self.assertEqual(self.run_record(revised['run_id']), (second['encounter_id'], str(second['version_id'])))
+        self.assertNotEqual(revised['skill_version_id'], base['version_id'])
+        self.assertEqual(revised['run_answers'][0], dict(label=WEIGHT, value='23'))
+        self.assertEqual([item['label'] for item in revised['run_answers']], [WEIGHT, ANTICOAGULANT, ALLERGY])
+        workspace = path.workspace
+        self.assertEqual(workspace['current']['run_id'], revised['run_id'])
+        self.assertEqual(workspace['materials']['primary']['material_id'], second['encounter_id'])
+        self.assertEqual([mark['mark_id'] for mark in workspace['feedback'][base['run_id']]['marks']], [mark_id])
+        # Two different patients are never compared.
+        self.assertIsNone(workspace['comparison'])
 
     def test_versions_without_questions_keep_their_projection(self):
         sample = self.mda_record()
