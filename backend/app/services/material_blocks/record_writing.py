@@ -821,6 +821,20 @@ def _support_text(text):
     return re.sub(r'\s+', '', text)
 
 
+def writing_substantive(text):
+    """Body text beyond citations, punctuation and a standalone heading label."""
+    from app.services.patient_record_sourceqa_enhanced import writing_heading, writing_without_citations
+
+    text = writing_without_citations(text)
+    return any(c.isalnum() for c in _support_text(text)) and not writing_heading(text)
+
+
+def writing_deliverable_claim(segment, decision):
+    """A visible, audited sentence with a usable own source and real body text."""
+    return (segment['status'] != 'blocked' and decision['completed'] is True
+        and bool(decision.get('valid_source_refs')) and writing_substantive(segment['text']))
+
+
 def _support_quote_texts(unit, host):
     """A virtual receipt may contain several complete physical units."""
     source = (host or {}).get('source') or {}
@@ -2133,7 +2147,8 @@ class RecordWriting:
                         self.save()
                         return
                     part['shape_retry'] = True
-                    correction = '上次答复格式不符合本章要求。' + exc.reason + '。请用指定标题直接给出本章正文。'
+                    correction = ('上次答复格式不符合本章要求。' + exc.reason + '。请用指定标题直接给出本章正文。'
+                        '本章确无符合要求的内容时，也要写出标题，并用一句话说明没有的情况、标所依据的[S编号]，不要留空。')
                     messages[0] = dict(messages[0], content=messages[0]['content'] + '\n' + correction)
                     try:
                         raw = self.section_prose(
@@ -2823,14 +2838,21 @@ class RecordWriting:
         if not self.semantic_review:
             state = self.source_audit_state()
             self.review = dict(status='not_requested', batches=[])
+            decisions = {id(s): saved_writing_source_audit(state, s, manifest_hash=state['audit_manifest_hash'])
+                for s in claims}
+            # A windowed section whose sentences are all hidden still counts as written when
+            # they carry real body text and the report has some deliverable sentence elsewhere.
+            deliverable = bool(self.draft_batches) and any(
+                writing_deliverable_claim(s, decisions[id(s)]) for s in claims)
             for section in self.sections:
                 rows = [s for s in claims if s['section_key'] == section['key']]
                 section['review_completed'] = False
-                section['audit_completed'] = bool(rows) and all(
-                    saved_writing_source_audit(state, s, manifest_hash=state['audit_manifest_hash'])['completed']
-                    for s in rows)
+                section['audit_completed'] = bool(rows) and all(decisions[id(s)]['completed'] for s in rows)
                 section['completed'] = (section['audit_completed'] and section['end'] > section['start']
-                    and any(_support_text(s['text']) and (not self.draft_batches or s['status'] != 'blocked') for s in rows)
+                    and (any(_support_text(s['text']) and (not self.draft_batches or s['status'] != 'blocked')
+                        for s in rows)
+                        or (deliverable and all(s['status'] == 'blocked' for s in rows)
+                            and any(writing_substantive(s['text']) for s in rows)))
                     and not self.diagnostics and self.section_generated(section['key']))
                 section['status'] = 'completed' if section['completed'] else 'partial' if rows else 'pending'
             return

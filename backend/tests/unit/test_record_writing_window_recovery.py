@@ -23,6 +23,9 @@ def window_engine(texts):
     return e
 
 
+HIDDEN_CASES = ('hidden', 'hidden_punct', 'hidden_shape', 'vacuum')
+
+
 def synthetic_window_result(case='partial'):
     """Same inputs in baseline and candidate. No DB, external transport or real model."""
     texts = ['用药记录。', '收费记录。', '检查记录。', '补充原文。']
@@ -42,12 +45,19 @@ def synthetic_window_result(case='partial'):
             if case == 'hard_then_capacity' and body['sections'][0]['key'] == 'ticketing':
                 raise ToolLoopBudgetExceeded('time_cap')
             claim = '外窗出处。[S4]' if case == 'blocked' else body['drafts'][0]
+            key = body['sections'][0]['key']
+            if case in HIDDEN_CASES and key == 'handoff':
+                claim = '。[S999]' if case == 'hidden_punct' else '交接事项另有安排。[S999]'
+            if case == 'hidden_shape':
+                if key == 'ticketing':
+                    return dict(content='没有标题的正文。[' + ref + ']', finish_reason='stop')
+                claim = '外窗出处。[S4]'
             if case == 'heading_only':
                 heading = ['用药记录', '收费明细', '检验项目'][int(ref[1:]) - 1]
                 claim = f'**{heading}** [{ref}]'
             content = '## ' + body['sections'][0]['title'] + '\n' + claim
         elif ref == 'S4':
-            if case in ('table_gap', 'complete'):
+            if case in ('table_gap', 'complete') or case in HIDDEN_CASES:
                 return dict(content='{"sections":{}}', finish_reason='stop')
             if case == 'cancelled':
                 raise ToolLoopBudgetExceeded('cancelled')
@@ -56,6 +66,8 @@ def synthetic_window_result(case='partial'):
             if case == 'capacity':
                 raise ToolLoopBudgetExceeded('time_cap')
             content = INVALID_JSON
+        elif case == 'vacuum' and ref == 'S3':
+            return dict(content='{"sections":{}}', finish_reason='stop')
         else:
             index = int(ref[1:]) - 1
             key = e.shape.sections[index].key
@@ -361,6 +373,73 @@ class RecordWritingWindowRecoveryTests(unittest.TestCase):
                 _, result = synthetic_window_result(case)
                 self.assertEqual(result['status'], status)
                 self.assertNotEqual(author_view(result['author_result'])['state_label'], '部分完成')
+
+    def test_hidden_section_with_body_completes_when_the_report_has_deliverable_body(self):
+        e, result = synthetic_window_result('hidden')
+        w = result['output_object']['record_writing']
+        handoff = next(s for s in w['sections'] if s['key'] == 'handoff')
+        hidden = [s for s in e.segments if s['kind'] == 'claim' and s['section_key'] == 'handoff']
+        self.assertTrue(hidden and all(s['status'] == 'blocked' for s in hidden))
+        self.assertEqual((handoff['completed'], handoff['status']), (True, 'completed'))
+        self.assertEqual(result['status'], 'success')
+        self.assertTrue(w['completed'])
+        completion = author_view(result['author_result'])['result_completion']
+        self.assertEqual(completion['state'], 'complete')
+        self.assertEqual(completion['label'], f"已完成，{completion['manual_count']} 处细节待核")
+        self.assertEqual([(m['label'], m['reason']) for m in completion['manual']],
+            [('场地交接', '标注的出处在本病历中不存在，已先隐去，请核对')])
+
+    def test_hidden_section_of_only_punctuation_and_a_ref_stays_unwritten(self):
+        e, result = synthetic_window_result('hidden_punct')
+        w = result['output_object']['record_writing']
+        handoff = next(s for s in w['sections'] if s['key'] == 'handoff')
+        self.assertEqual((handoff['completed'], handoff['status']), (False, 'partial'))
+        self.assertFalse(w['completed'])
+        self.assertNotEqual(result['status'], 'success')
+
+    def test_hidden_body_cannot_turn_a_failed_section_into_partial_delivery_without_deliverable_body(self):
+        e, result = synthetic_window_result('hidden_shape')
+        w = result['output_object']['record_writing']
+        self.assertTrue(any(p.get('error') == writing.SECTION_SHAPE_ERROR for p in w['generation_parts']))
+        claims = [s for s in e.segments if s['kind'] == 'claim']
+        self.assertTrue(claims and all(s['status'] == 'blocked' for s in claims))
+        self.assertFalse(any(s['completed'] for s in w['sections']))
+        self.assertFalse(w['completed'])
+        self.assertEqual(result['status'], 'failed')
+        self.assertNotEqual(author_view(result['author_result'])['state_label'], '部分完成')
+
+    def test_a_section_without_any_sentence_stays_pending(self):
+        e, result = synthetic_window_result('vacuum')
+        w = result['output_object']['record_writing']
+        handoff = next(s for s in w['sections'] if s['key'] == 'handoff')
+        self.assertEqual((handoff['completed'], handoff['status']), (False, 'pending'))
+        self.assertTrue(all(s['completed'] for s in w['sections'] if s['key'] != 'handoff'))
+        self.assertFalse(w['completed'])
+        self.assertNotEqual(result['status'], 'success')
+
+    def test_direct_section_writing_keeps_completing_an_all_hidden_section(self):
+        from tests.unit.test_record_writing import engine, original
+
+        e = engine([original('合成原文。')])
+        e.generation_mode, e.section_requirements = 'sections', e.requirements()
+        e.semantic_review = e.optional_missing_check = False
+        wire = ['## 活动背景\n可核对的原文。[S1]', '## 票务安排\n。[S999]', '## 场地交接\n另有安排。[S999]']
+        calls = []
+
+        def model(messages, tools, **kwargs):
+            calls.append(messages)
+            e.budget.input_sent(messages)
+            return dict(content=wire[len(calls) - 1], finish_reason='stop')
+
+        e.call_model = model
+        e.generate()
+        with record_resolver(e):
+            e.audit_prose()
+        self.assertFalse(e.draft_batches)
+        self.assertTrue(all(s['status'] == 'blocked' for s in e.segments
+            if s['kind'] == 'claim' and s['section_key'] != 'context'))
+        # Unchanged non-windowed rule: any hidden sentence with support text completes its section.
+        self.assertEqual([s['completed'] for s in e.sections], [True, True, True])
 
     def test_hard_draft_failure_is_not_overwritten_by_a_later_chapter_timeout(self):
         e, result = synthetic_window_result('hard_then_capacity')
