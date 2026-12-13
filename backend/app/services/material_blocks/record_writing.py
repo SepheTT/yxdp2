@@ -428,7 +428,9 @@ def checkpoint_writing_source_audit(segment, *, valid, read_excerpt=None):
 
 def checkpoint_question_continuation(writing, left, right, *, read_excerpt):
     """Reproject an old punctuation split after the caller validates its seal and section."""
-    from app.services.patient_record_result_contract import WRITING_LITERAL_VERSION, literal_prose_audit
+    from app.services.patient_record_result_contract import (
+        WRITING_LITERAL_V3, WRITING_LITERAL_VERSION, literal_prose_audit,
+    )
     from app.services.patient_record_sourceqa_enhanced import writing_segments
 
     if (left.get('kind') != 'claim' or right.get('kind') != 'claim' or left['end'] != right['start']
@@ -472,7 +474,10 @@ def checkpoint_question_continuation(writing, left, right, *, read_excerpt):
             units.append(dict(citation=alias, source_ref=source['source_ref'], text=excerpt, source=source))
     except (AttributeError, KeyError, OSError, TypeError, ValueError):
         return None
-    literal = literal_prose_audit(text, units, spelling_version=WRITING_LITERAL_VERSION)
+    # Reprojection keeps the right half's spelling rules; older receipts never gain v4 credit.
+    spelling = (WRITING_LITERAL_VERSION if right_audit['literal_audit'].get('equivalence_version')
+        == WRITING_LITERAL_VERSION else WRITING_LITERAL_V3)
+    literal = literal_prose_audit(text, units, spelling_version=spelling)
     diagnostics = []
     if literal['unmatched']:
         diagnostics.append(dict(code='literal_unmatched', message=_literal_unmatched_message(literal['unmatched'])))
@@ -481,7 +486,7 @@ def checkpoint_question_continuation(writing, left, right, *, read_excerpt):
 
 
 def _recheck_checkpoint_time(decision, read_excerpt):
-    from app.services.patient_record_result_contract import WRITING_LITERAL_V2, WRITING_LITERAL_VERSION, literal_prose_audit
+    from app.services.patient_record_result_contract import WRITING_LITERAL_V2, WRITING_LITERAL_V3, literal_prose_audit
 
     literal = decision.get('literal_audit') or {}
     if (literal.get('equivalence_version') != WRITING_LITERAL_V2 or decision.get('result') != 'needs_check'
@@ -498,7 +503,7 @@ def _recheck_checkpoint_time(decision, read_excerpt):
             units.append(dict(citation=alias, text=text))
     matches = {}
     for mention in times:
-        checked = literal_prose_audit(mention['text'], units, spelling_version=WRITING_LITERAL_VERSION)['mentions']
+        checked = literal_prose_audit(mention['text'], units, spelling_version=WRITING_LITERAL_V3)['mentions']
         if len(checked) == 1 and checked[0]['type'] == 'time' and checked[0]['matched_refs']:
             matches[mention['start'], mention['end']] = checked[0]['matched_refs']
     if not matches:
@@ -734,14 +739,14 @@ def saved_writing_source_audit(writing, segment, *, manifest_hash=None, recheck_
     decision = None
     try:
         from app.services.patient_record_result_contract import (
-            LITERAL_EQUIVALENCE_VERSION, WRITING_LITERAL_V2, WRITING_LITERAL_VERSION,
+            LITERAL_EQUIVALENCE_VERSION, WRITING_LITERAL_V2, WRITING_LITERAL_V3, WRITING_LITERAL_VERSION,
         )
         literal = segment.get('literal_audit')
         # Only an absent marker selects the historical algorithm. Unknown or
         # malformed versions never gain credit, but still recompute hard blocks.
         legacy = isinstance(literal, dict) and 'equivalence_version' not in literal
         spelling = literal.get('equivalence_version') if isinstance(literal, dict) else None
-        known = spelling in (LITERAL_EQUIVALENCE_VERSION, WRITING_LITERAL_V2, WRITING_LITERAL_VERSION)
+        known = spelling in (LITERAL_EQUIVALENCE_VERSION, WRITING_LITERAL_V2, WRITING_LITERAL_V3, WRITING_LITERAL_VERSION)
         decision = writing_source_audit_decision(writing, segment, literal_equivalences=not legacy,
             spelling_version=spelling if known else None, manifest_hash=manifest_hash)
         if not legacy and not known:
@@ -753,7 +758,9 @@ def saved_writing_source_audit(writing, segment, *, manifest_hash=None, recheck_
             raise ValueError('writing_source_audit_receipt_invalid')
         if (recheck_spelling and spelling in (LITERAL_EQUIVALENCE_VERSION, WRITING_LITERAL_V2)
                 and any(d['code'] == 'literal_unmatched' for d in decision['diagnostics'])):
-            return writing_source_audit_decision(writing, segment, manifest_hash=manifest_hash)
+            # Old receipts are re-read with v3 rules; the v4 Chinese-numeral rule is new-run only.
+            return writing_source_audit_decision(writing, segment, spelling_version=WRITING_LITERAL_V3,
+                manifest_hash=manifest_hash)
         return decision
     except (KeyError, ValueError, TypeError, AttributeError):
         # Losing a claim receipt cannot release text whose intact source-owner

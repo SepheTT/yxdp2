@@ -47,6 +47,26 @@ def write(messages, tools, **kwargs):
     return dict(content=content, finish_reason='stop')
 
 
+def windowed_write(messages, tools, **kwargs):
+    """Like write, and on a windowed record drafts each requested section from the window's first original."""
+    if '只整理当前原文包' not in messages[0]['content']:
+        return write(messages, tools, **kwargs)
+    body = _body(messages) or {}
+    first = body['materials'][0]
+    sentence = re.split(r'(?<=[。！？\n])', first['text'].strip())[0].strip()
+    return dict(content=json.dumps({'sections': {row['key']: [f'{sentence}[{first["ref"]}]']
+                                                 for row in body['sections']}}, ensure_ascii=False),
+                finish_reason='stop')
+
+
+def nothing_found(messages, tools, **kwargs):
+    return dict(content='{"sections":{}}', finish_reason='stop')
+
+
+def broken(messages, tools, **kwargs):
+    raise RuntimeError('synthetic transport failure')
+
+
 def budgeted(reply):
     """Account the call on the active loop budget, as the real transport does before sending."""
     from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET
@@ -185,6 +205,79 @@ class WritingPathPG(AuthoringPathPG, unittest.TestCase):
         refused = path.member.post(direct, json={})
         self.assertEqual((refused.status_code, refused.json()['detail']), (409, 'workspace_edit_not_landed'))
 
+    def test_incomplete_revision_with_audited_body_becomes_current_and_reruns_on_the_new_version(self):
+        from app.services import authoring_workspace_service as workspace_service
+
+        # A windowed record, where a revision that finds nothing still succeeds with placeholders only.
+        sample = self.mda_record(extra_rows=[dict(data_source='ADMISSION_RECORD', data_type='DOCUMENT',
+            text=f'合成记录第 {i} 段。' + '本段用于试跑。' * 1800, fields={}) for i in range(16)])
+        path = self.path(TEXT, suggestion=dict(SUGGESTION, name='B1-未完成新版成为当前'))
+        path.identify()
+        path.update(shape={'sections': SECTIONS}, materials={'primary': dict(adapter_key=writing.KEY,
+            material_id=sample['encounter_id'], material_revision=sample['version_id'])})
+        first = path.trial(Responder(budgeted(windowed_write)))
+        self.assertEqual(first['status'], 'success', self.saved_error(first['run_id']))
+        base = path.workspace['current']
+        self.assertEqual(base['run_id'], first['run_id'])
+        view = path.workspace['views'][base['run_id']]
+        mark_id = str(uuid4())
+        path.update(feedback_run_id=base['run_id'], marks=[dict(mark_id=mark_id, run_id=base['run_id'],
+            unit_id=None, unit_digest=view['result_digest'], text='补上出处')])
+        path.update(feedback_run_id=base['run_id'], choices=[dict(mark_id=mark_id, choice='self',
+            before='本次入院情况', self_text='入院经过和原始出处')])
+        preview = workspace_service._preview
+
+        def revisions_incomplete(conn, attempt, **kwargs):
+            # Stands in for a revision trial that stopped before every section was delivered.
+            result = preview(conn, attempt, **kwargs)
+            if attempt.get('purpose') == 'revision' and result is not None and result['status'] == 'success':
+                return dict(result, result_completion=dict(state='incomplete',
+                    parts=[dict(title='诊疗经过', state='incomplete')]))
+            return result
+
+        with patch.object(workspace_service, '_preview', side_effect=revisions_incomplete):
+            # A failed revision, and an incomplete one without an audited body, keep the old current.
+            failed = path.trial(Responder(budgeted(broken)), purpose='revision', base=first)
+            self.assertNotEqual(failed['status'], 'success')
+            self.assertEqual(path.reload()['current'], base)
+            empty = path.trial(Responder(budgeted(nothing_found)), purpose='revision', base=first)
+            self.assertEqual(empty['status'], 'success', self.saved_error(empty['run_id']))
+            ws = path.reload()
+            self.assertEqual(ws['current'], base)
+            self.assertFalse(next(a for a in ws['attempts'] if a['run_id'] == empty['run_id'])['complete'])
+
+            # An incomplete revision with an audited body becomes current and cannot be handed in.
+            revised = path.trial(Responder(budgeted(windowed_write)), purpose='revision', base=first)
+            self.assertEqual(revised['status'], 'success', self.saved_error(revised['run_id']))
+            self.assertNotEqual(revised['skill_version_id'], base['version_id'])
+            ws = path.reload()
+            self.assertEqual(ws['current'], dict(version_id=revised['skill_version_id'], run_id=revised['run_id']))
+            self.assertFalse(ws['review_eligible'])
+            self.assertIn('补跑', ws['review_loop']['next_step'])
+            refused = path.member.put(f'/api/v1/general-authoring/forms/{path.root}/workspace', json=dict(
+                expected_workspace_revision=ws['workspace_revision'], review_run_id=revised['run_id']))
+            self.assertEqual(refused.status_code, 409)
+            partial = dict(revised, result_completion=dict(state='incomplete'))
+            with self.connection() as conn:
+                self.assertTrue(writing.assess_progress(conn, partial, True))
+                # Without a current version a partial result stays a revision base instead.
+                self.assertFalse(writing.assess_progress(conn, partial, False))
+                # A cancelled trial never becomes current, whatever it wrote.
+                self.assertFalse(writing.assess_progress(
+                    conn, dict(partial, cancel_requested_at='2026-12-14T00:00:00Z'), True))
+                self.assertFalse(writing.assess_progress(conn, dict(partial, status='cancelled'), True))
+
+            # "Run the same material again" now runs the revised version.
+            repeat = path.trial(Responder(budgeted(windowed_write)), purpose='repeat', base=revised)
+            self.assertEqual(repeat['status'], 'success', self.saved_error(repeat['run_id']))
+            self.assertEqual(repeat['skill_version_id'], revised['skill_version_id'])
+            self.assertEqual(repeat['result_completion']['state'], 'complete')
+            # A repeat follows the current version without replacing it; once complete it can be handed in.
+            ws = path.reload()
+            self.assertEqual(ws['current']['version_id'], repeat['skill_version_id'])
+            self.assertTrue(next(a for a in ws['attempts'] if a['run_id'] == repeat['run_id'])['review_eligible'])
+            path.update(review_run_id=repeat['run_id'])
+            self.admin_approves_record_trial(path, repeat['run_id'])
 
     def test_feedback_page_loads_the_bound_record_once_per_review_pass(self):
         """With a mark on the draft every reload re-resolves the trial's citations; they share one record read."""
