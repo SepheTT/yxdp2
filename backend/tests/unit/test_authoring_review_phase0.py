@@ -105,6 +105,8 @@ class Replay:
                     workspace=self.state, form_json=self.form, assist_json={'workspace': self.state})
 
     def fetch_run(self, sql, args):
+        if 'FROM encounter_run_bindings' in sql:
+            return Mock(**{'fetchone.return_value': None})  # Synthetic records carry no HIS binding.
         assert 'FROM general_runs' in sql, sql
         tag, version_id = args
         attempt = self.state['attempts'][tag]
