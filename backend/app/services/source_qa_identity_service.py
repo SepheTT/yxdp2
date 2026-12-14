@@ -380,6 +380,56 @@ def _collect_spans(pattern, text):
     return list(pattern.finditer(text)) if pattern else []
 
 
+_CJK_RUN = re.compile(r"[\u4e00-\u9fff]+")
+_NEAR_MISS_LENGTHS = range(3, 13)
+# Display only: a salt or acid prefix hides the shorter name a user may mean.
+_NEAR_MISS_PREFIX = re.compile(r"^(?:[\u4e00-\u9fff]{1,4}?酸|盐酸|硫酸)(?=[\u4e00-\u9fff]{3,})")
+_NEAR_MISS_DISPLAY = 5
+
+
+def _adjacent_swaps(word):
+    return {word[:i] + word[i + 1] + word[i] + word[i + 2:]
+            for i in range(len(word) - 1) if word[i] != word[i + 1]}
+
+
+def near_miss_names(text, vocabulary, display, known):
+    """Find words absent from the library that equal a library name with two adjacent characters swapped.
+
+    ``vocabulary`` maps names that may trigger a near miss to document ids;
+    ``display`` adds names only shown as further suggestions; ``known`` is
+    the joined text of every library name and title, so no word written
+    correctly can trigger. Masked text (spaces) separates words.
+    """
+    hits = []
+    for run in _CJK_RUN.finditer(text):
+        word_run = run[0]
+        for length in _NEAR_MISS_LENGTHS:
+            for index in range(len(word_run) - length + 1):
+                word = word_run[index:index + length]
+                strict = sorted(name for name in _adjacent_swaps(word) if vocabulary.get(name))
+                if strict and word not in known:
+                    hits.append((run.start() + index, word, strict))
+    chosen = []
+    for start, word, strict in sorted(hits, key=lambda hit: (-len(hit[1]), hit[0])):
+        if not any(start < a + len(w) and a < start + len(word) for a, w, _ in chosen):
+            chosen.append((start, word, strict))
+    out = []
+    for _, word, strict in sorted(chosen):
+        extra = sorted((name for name, ids in display.items()
+                        if ids and len(name) == len(word) and name not in strict and name[:2] == word[:2]
+                        and sum(a != b for a, b in zip(name, word)) <= 2),
+                       key=lambda name: (sum(a != b for a, b in zip(name, word)), -len(display[name]), name))
+        names = (strict + extra)[:_NEAR_MISS_DISPLAY]
+        out.append({"word": word, "strict": strict,
+                    "candidates": [(name, sorted(display.get(name) or vocabulary[name])) for name in names]})
+    return out
+
+
+def near_miss_clarification(word, candidates):
+    listed = "、".join(f"{name}（{len(ids)} 份）" for name, ids in candidates)
+    return f"资料库里没有“{word}”。你要问的是不是：{listed}？请用正确的名称重新提问。"
+
+
 def _local_strength(local):
     for field in re.split(r"[,、;；]", local[1:-1]):
         value = re.sub(r"^规格[:：为]?|规格$", "", field)
@@ -1114,7 +1164,52 @@ class Resolver:
                     "_span": (start, end), "_name": name, "_full": full or independent,
                 })
         self._separate_role_versions(results, normalized)
+        if origin == "question":
+            results.extend(self._near_miss_gaps(syntax, normalized, readable_set))
         return self._remove_restatements(results, normalized)
+
+    def _near_miss_vocabulary(self):
+        if not hasattr(self, "_near_miss_cache"):
+            vocabulary, display = defaultdict(set), defaultdict(set)
+            for alias, families in self.families.items():
+                for family in families:
+                    if _CJK_RUN.fullmatch(family) and len(family) in _NEAR_MISS_LENGTHS:
+                        vocabulary[family] |= self.names.get(family, set()) | self.names.get(alias, set())
+            for title, ids in self.titles.items():
+                head = re.split(r"[-_ (.]", title)[0]
+                if _CJK_RUN.fullmatch(head) and len(head) in _NEAR_MISS_LENGTHS:
+                    vocabulary[head].update(ids)
+            for name, ids in vocabulary.items():
+                display[name] |= ids
+                core = _NEAR_MISS_PREFIX.sub("", name)
+                if core != name and len(core) in _NEAR_MISS_LENGTHS:
+                    display[core] |= ids
+            known = "\n".join([*self.names, *self.titles])
+            self._near_miss_cache = vocabulary, display, known
+        return self._near_miss_cache
+
+    def _near_miss_gaps(self, syntax, normalized, readable):
+        """Ask back when an unknown word is a library name with two adjacent characters swapped."""
+        masked = list(syntax)
+        for pattern in (self.name_pattern, self.title_pattern, _QUOTE):
+            for m in _collect_spans(pattern, normalized):
+                masked[m.start():m.end()] = " " * (m.end() - m.start())
+        vocabulary, display, known = self._near_miss_vocabulary()
+        def current(names):
+            return {name: ids & readable for name, ids in names.items()}
+        records = []
+        for hit in near_miss_names("".join(masked), current(vocabulary), current(display), known):
+            strict_ids = [d for d in self.documents if d in readable and any(
+                d in vocabulary[name] for name in hit["strict"])]
+            records.append({
+                "origin": "question", "text": hit["word"], "reason": "identity_not_found",
+                "candidate_document_ids": strict_ids, "retained_document_ids": [],
+                "excluded_document_ids": strict_ids, "identity_fields_requested": {},
+                "clarification": near_miss_clarification(hit["word"], hit["candidates"]),
+                "file_locator_requested": None, "explicit_exclusions": [], "field_decisions": [],
+                "bindings": [], "question": hit["word"], "location": None,
+            })
+        return records
 
     @staticmethod
     def _separate_role_versions(records, text):
