@@ -1283,6 +1283,134 @@ _JSON_SPACE = ' \t\n\r'
 _DRAFT_TAIL = ' \t\n\r]}'
 
 
+# The shape of a refused draft answer, kept in the trace so the next failure can be located.
+# Every value is generated here from a fixed vocabulary and counts: no character, slice or
+# parser message of the answer itself is ever copied (the answer quotes the patient record).
+SKELETON_TOKENS = ('OBJ_OPEN', 'OBJ_CLOSE', 'ARRAY_OPEN', 'ARRAY_CLOSE', 'COLON', 'COMMA',
+    'KEY_SECTIONS', 'SECTION_KEY', 'STRING', 'STRING_TABLE', 'STRING_CONTROL', 'STRING_ESCAPE_INVALID',
+    'LITERAL', 'INVALID', 'END_IN_STRING', 'END')
+SKELETON_RUNS = 120
+_SKELETON_STRUCT = {'{': 'OBJ_OPEN', '}': 'OBJ_CLOSE', '[': 'ARRAY_OPEN', ']': 'ARRAY_CLOSE',
+    ':': 'COLON', ',': 'COMMA'}
+_SKELETON_VALUE = frozenset({'KEY_SECTIONS', 'SECTION_KEY', 'STRING', 'STRING_TABLE', 'STRING_CONTROL',
+    'STRING_ESCAPE_INVALID', 'LITERAL'})
+
+
+def _skeleton_tokens(raw, keys):
+    tokens, i, n, keys = [], 0, len(raw), set(keys)
+    while i < n:
+        ch = raw[i]
+        if ch in ' \t\r\n':
+            i += 1
+        elif ch in _SKELETON_STRUCT:
+            tokens.append(_SKELETON_STRUCT[ch])
+            i += 1
+        elif ch == '"':
+            j, control, bad_escape, text = i + 1, False, False, []
+            while j < n and raw[j] != '"':
+                if raw[j] == '\\':
+                    nxt = raw[j+1:j+2]
+                    if nxt == 'u':
+                        bad_escape |= not re.fullmatch(r'[0-9a-fA-F]{4}', raw[j+2:j+6])
+                        j += 6
+                    else:
+                        bad_escape |= nxt not in ('"', '\\', '/', 'b', 'f', 'n', 'r', 't')
+                        j += 2
+                    continue
+                control |= ord(raw[j]) < 0x20
+                text.append(raw[j])
+                j += 1
+            if j >= n:
+                tokens.append('END_IN_STRING')
+                break
+            body = ''.join(text)
+            tokens.append('STRING_ESCAPE_INVALID' if bad_escape else 'STRING_CONTROL' if control
+                else 'KEY_SECTIONS' if body == 'sections' else 'SECTION_KEY' if body in keys
+                else 'STRING_TABLE' if body.count('|') >= 2 else 'STRING')
+            i = j + 1
+        else:
+            j = i
+            while j < n and raw[j] not in _SKELETON_STRUCT and raw[j] not in ' \t\r\n"':
+                j += 1
+            tokens.append('LITERAL' if re.fullmatch(r'-?\d+(\.\d+)?([eE][+-]?\d+)?|true|false|null', raw[i:j])
+                else 'INVALID')
+            i = j
+    return tokens + ['END']
+
+
+def _skeleton_error_at(tokens):
+    """Index of the first token that breaks JSON grammar, or None."""
+    stack, expect = [], 'value'   # value | key_or_close | colon | comma_or_close | value_or_close | done
+    for index, token in enumerate(tokens):
+        if token == 'END':
+            return None if expect == 'done' else index
+        if token == 'INVALID' and expect in ('value', 'done') and not stack:
+            continue   # text or a code fence around the root object
+        if expect == 'done':
+            return index
+        if expect in ('value', 'value_or_close'):
+            if token == 'ARRAY_CLOSE' and expect == 'value_or_close':
+                stack.pop()
+            elif token == 'OBJ_OPEN':
+                stack.append('obj')
+                expect = 'key_or_close'
+                continue
+            elif token == 'ARRAY_OPEN':
+                stack.append('arr')
+                expect = 'value_or_close'
+                continue
+            elif token not in _SKELETON_VALUE:
+                return index
+        elif expect == 'key_or_close':
+            if token == 'OBJ_CLOSE' and stack and stack[-1] == 'obj':
+                stack.pop()
+            elif token in _SKELETON_VALUE and token != 'LITERAL':
+                expect = 'colon'
+                continue
+            else:
+                return index
+        elif expect == 'colon':
+            if token != 'COLON':
+                return index
+            expect = 'value'
+            continue
+        else:  # comma_or_close
+            close = {'obj': 'OBJ_CLOSE', 'arr': 'ARRAY_CLOSE'}[stack[-1]]
+            if token == 'COMMA':
+                expect = 'key_or_close' if stack[-1] == 'obj' else 'value'
+                continue
+            if token != close:
+                return index
+            stack.pop()
+        expect = 'done' if not stack else 'comma_or_close'
+    return None
+
+
+def draft_json_skeleton(raw, keys):
+    """A refused draft answer reduced to enumerated structure tokens, run-length encoded.
+
+    Returns ``runs`` ([token, count] pairs around the first grammar break), ``counts`` per
+    token, ``error_run`` (index in ``runs`` of the break, or None) and sizes. Nothing else.
+    ``error_run`` locates structural breaks only; a fault inside a string (raw control
+    character, invalid escape) shows as its STRING_* token, not as a break.
+    """
+    tokens = _skeleton_tokens(raw if isinstance(raw, str) else '', keys)
+    error = _skeleton_error_at(tokens)
+    runs, error_run = [], None
+    for index, token in enumerate(tokens):
+        if runs and runs[-1][0] == token and index != error and not (error is not None and index == error + 1):
+            runs[-1][1] += 1
+        else:
+            runs.append([token, 1])
+        if index == error:
+            error_run = len(runs) - 1
+    start = 0 if error_run is None else max(0, min(error_run - SKELETON_RUNS // 2, len(runs) - SKELETON_RUNS))
+    counts = {token: tokens.count(token) for token in SKELETON_TOKENS if token in tokens}
+    return dict(runs=runs[start:start + SKELETON_RUNS], runs_total=len(runs), runs_from=start,
+        error_run=None if error_run is None else error_run - start, counts=counts,
+        chars=len(raw) if isinstance(raw, str) else 0)
+
+
 class DraftJsonUnreadable(ValueError):
     def __init__(self, code):
         super().__init__(code)
@@ -2632,7 +2760,8 @@ class RecordWriting:
                 raw, notes = read_draft_json(response.get('content'), keys)
             except DraftJsonUnreadable as unreadable:
                 self.steps.append(dict(step='record_writing_json_recovery', phase='draft',
-                    status='refused', code=unreadable.code))
+                    status='refused', code=unreadable.code,
+                    skeleton=draft_json_skeleton(response.get('content'), keys)))
                 raise DraftShapeError('json_syntax') from exc
             self.steps.append(dict(step='record_writing_json_recovery', phase='draft', status='recovered', **notes))
             if self.active_generation_part is not None and self.active_generation_part.get('attempts'):
