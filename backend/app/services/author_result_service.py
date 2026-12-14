@@ -1004,6 +1004,9 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
     incomplete = completion['state'] != 'complete'
     reasons = ['本次写作未完成，已生成正文保留；未核实的句子已就地标注。'] if incomplete else []
     notes = [report['platform_rule_change']] if report.get('platform_rule_change') else []
+    from app.services.material_blocks.date_slice import notes as date_slice_notes
+    # Nothing when every listed category was complete; one plain sentence per gap otherwise.
+    notes.extend(date_slice_notes(writing.get('date_slices')))
     reading = completion['record_writing']['reading']
     if (windowed or reading.get('source_table_gaps')) and not reading['completed']:
         notes.append(writing_reading_notice(reading))

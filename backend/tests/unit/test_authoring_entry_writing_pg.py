@@ -135,6 +135,43 @@ class WritingDraftPGTests(unittest.TestCase):
         self.assertEqual(response.status_code, 422, response.text)
         self.assertEqual(client.get(self.path(draft)).json()['data']['revision'], draft['revision'])
 
+    def test_date_slice_window_change_clears_confirmation_and_catalogue_is_downlinked(self):
+        client = self.client()
+        field = 'writing_section_date_slices'
+        slices = {'writing_0': [dict(categories=['TEMPORARY_ORDER:MEDICATION', 'LONGTERM_ORDER:MEDICATION'],
+            start='admission_day', from_day=0, to_day=0)]}
+        draft = self.confirm(self.create({**writing_form().model_dump(), field: slices}, client=client))
+        stored = draft['form'][field]['writing_0'][0]
+        self.assertEqual(stored['categories'], ['LONGTERM_ORDER:MEDICATION', 'TEMPORARY_ORDER:MEDICATION'])
+        self.assertIn('author_shape_confirmation', draft['form'])
+        offered = {item['id']: item['label'] for item in draft['writing_slice_source_options']}
+        self.assertEqual(offered['LONGTERM_ORDER:MEDICATION'], '长期医嘱里的用药')
+        self.assertNotIn('writing_slice_source_options', draft['form'])
+        # Same boxes in another order: the receipt stays.
+        same = {**draft['form'], field: {'writing_0': [dict(stored, categories=list(reversed(stored['categories'])))]}}
+        kept = self.save(draft, same)
+        self.assertEqual(kept['form']['author_shape_confirmation'], draft['form']['author_shape_confirmation'])
+        moved = {**kept['form'], field: {'writing_0': [dict(stored, to_day=1)]}}
+        response = client.put(self.path(kept), json={'expected_revision': kept['revision'], 'form': moved})
+        self.assertEqual(response.status_code, 200, response.text)
+        saved = response.json()['data']
+        self.assertEqual(saved['form'][field]['writing_0'][0]['to_day'], 1)
+        self.assertNotIn('author_shape_confirmation', saved['form'])
+        self.assertEqual(client.get(self.path(saved)).json()['data']['form'], saved['form'])
+
+    def test_invalid_date_slices_are_rejected_at_api(self):
+        client = self.client()
+        draft = self.create(writing_form().model_dump(), client=client)
+        field = 'writing_section_date_slices'
+        good = dict(categories=['LONGTERM_ORDER:MEDICATION'], start='admission_day', from_day=0, to_day=0)
+        for value in ({'unknown_chapter': [good]}, {'writing_0': [dict(good, categories=['MADE:UP'])]},
+                      {'writing_0': [dict(good, to_day=31)]}, {'writing_0': good}):
+            response = client.put(self.path(draft), json={'expected_revision': draft['revision'],
+                'form': {**draft['form'], field: value}})
+            self.assertEqual(response.status_code, 422, response.text)
+            self.assertEqual(response.json()['detail'], 'writing_section_date_slices_invalid')
+        self.assertEqual(client.get(self.path(draft)).json()['data']['revision'], draft['revision'])
+
     def test_create_cannot_forge_confirmation_and_empty_drafts_are_saveable(self):
         form = writing_form().model_dump()
         form['author_shape_confirmation'] = dict(shape_hash='a'*64, output_hash='b'*64)
