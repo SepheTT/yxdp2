@@ -992,14 +992,15 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
                     {submitCurrentReview}
                   </div>}
                 </> : <p role="status" className="text-sm">要求不用改。这次试跑没有完整做完，可以点上面的“换一份{materialName}”再试。</p>}
-              </div> :
+              </div> : <>
               <Button disabled={busy || !canWrite || unplacedEdit || (!feedback?.reference_delta && !feedback?.changes?.some(change => change.choice && change.choice !== "skip"))
                 || Boolean(feedback?.marks?.some(mark => !feedback.review_choices?.[mark.mark_id] && !feedback.changes?.find(change => change.mark_id === mark.mark_id)?.choice))}
                 onClick={() => void action(revise)}>{readback ? "开始试跑新版"
                   : ui?.revisionAction || ui?.showRevisionImpact && revisionImpact?.revision !== workspace?.workspace_revision
-                    ? "核对这批改动" : hasSelfEdit(shownRun) ? "查看新版中的改动" : "确认这批改动，再试一次"}</Button>}
-            {canChangeRunAnswers && <p role="note" className="text-sm text-muted-foreground">
-              这次用上次的填写内容试跑，便于对比；要换内容请先点“改一下填写再试”。</p>}
+                    ? "核对这批改动" : hasSelfEdit(shownRun) ? "查看新版中的改动" : "确认这批改动，再试一次"}</Button>
+              {canChangeRunAnswers && <p role="note" className="text-sm text-muted-foreground">
+                这次用上次的填写内容试跑，便于对比；要换内容请先点“改一下填写再试”。</p>}
+            </>}
             {readback && reservation?.base_run_id === shownRun && <RevisionReadback preview={readback} />}
           </>}
         </div>}

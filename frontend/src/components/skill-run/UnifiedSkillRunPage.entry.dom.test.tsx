@@ -133,3 +133,18 @@ test('再跑一次：页面上已经填的内容不被上次填写覆盖', async
   assert.equal((screen.getByLabelText(/监护时段/) as HTMLInputElement).value, '本页手填');
   assert.equal((screen.getByLabelText(/本月重点药品名单/) as HTMLTextAreaElement).value, longList);
 });
+
+test('再跑一次：页面上的填写项都已改过时不带入，也不显示已带入', async () => {
+  config = askingConfig({ input_schema: { fields: [
+    { key: 'encounter', label: '病历', type: 'encounter', required: true },
+    { key: 'ask_period', label: '监护时段', type: 'text', asked_at_run: true, required: true, defaultValue: '' },
+  ] } });
+  const view = render(<UnifiedSkillRunPage skillId="published" versionId="v1" />);
+  await waitFor(() => assert.ok(screen.getByLabelText(/监护时段/)));
+  fireEvent.change(screen.getByLabelText(/监护时段/), { target: { value: '本页手填' } });
+  save('r7', { skill_id: 'published', version_id: 'v1', values: answers });
+  view.rerender(<UnifiedSkillRunPage skillId="published" versionId="v1" valuesFromRunId="r7" />);
+  await waitFor(() => assert.equal(sessionStorage.getItem('run-again-values:r7'), null));
+  assert.equal((screen.getByLabelText(/监护时段/) as HTMLInputElement).value, '本页手填');
+  assert.equal(screen.queryByText('已带入上次填写的内容，可修改。'), null);
+});

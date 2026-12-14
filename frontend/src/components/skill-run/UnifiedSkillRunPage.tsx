@@ -93,10 +93,13 @@ function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = n
         && (!options || options.includes(value)) ? [[key, value]] : [];
     }));
     if (!Object.keys(carried).length) return;
-    setDraft(d => ({ ...d, values: { ...d.values, ...Object.fromEntries(Object.entries(carried)
-      .filter(([key]) => d.values[key] === defaults[key])) } }));
+    // Only what is still at its default is filled; the note only says so when something was filled.
+    const untouched = (values: SkillMaterialDraft['values']) =>
+      Object.entries(carried).filter(([key]) => values[key] === defaults[key]);
+    if (!untouched(draft.values).length) return;
+    setDraft(d => ({ ...d, values: { ...d.values, ...Object.fromEntries(untouched(d.values)) } }));
     setAnswersCarried(true);
-  }, [valuesFromRunId, config]);
+  }, [valuesFromRunId, config]); // eslint-disable-line react-hooks/exhaustive-deps
   async function submit() {
     if (lock.current || blocked || !validation.ready) return;
     lock.current = true; setBusy(true); setError('');

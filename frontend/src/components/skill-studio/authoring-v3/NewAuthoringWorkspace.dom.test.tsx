@@ -1904,6 +1904,36 @@ for (const asks of [true, false]) {
   });
 }
 
+test("有填写项但只重跑标记项或要求不用改时，不说“沿用上次填写试跑新版”", async () => {
+  const hint = "这次用上次的填写内容试跑，便于对比；要换内容请先点“改一下填写再试”。";
+  const asks = { run_fields: [{ key: "ask_list", label: "本月重点药品名单", example: "", required: true, yes_no: false }],
+    run_values: { ask_list: "合成品种甲" } };
+  const run = { run_id: "run-v1", version_id: "v1" };
+  // 要求不用改：只剩“同一份再跑一次”。
+  saved = base();
+  Object.assign(saved.workspace, asks, { current: run, review_eligible: false,
+    attempts: [{ ...run, request_key: "first", status: "success", active: true }],
+    views: { "run-v1": { units: [], result_digest: "digest" } },
+    feedback: { "run-v1": { marks: [{ mark_id: "m1", text: "这次漏了", unit_id: null }], changes: [],
+      review_choices: { m1: { mark_id: "m1", route: "execution" } } } } });
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await waitFor(() => screen.getByText("要求不用改。可以用同一份病历再跑一次。"));
+  assert.equal((button("改一下填写再试") as HTMLButtonElement).disabled, false);
+  assert.equal(screen.queryByText(hint), null);
+  cleanup();
+  // 只重跑标记项：工作流适配器的重跑范围按钮。
+  saved = {...base(), workspace: {...base().workspace, ...asks, adapter_key: "fixed-workflow",
+    adapter_view: {kind: "document_parts", requirements: {columns: ["摘要"]}}, current: run,
+    attempts: [{...run, request_key: "done", status: "success", purpose: "initial", active: true}],
+    views: {"run-v1": {units: [], result_digest: "digest"}},
+    feedback: {"run-v1": {marks: [{mark_id: "local", run_id: "run-v1", unit_id: "page-1", unit_digest: "unit", text: "改这一处"}],
+      changes: [], review_choices: {local: {route: "execution"}}}}}};
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await screen.findByRole("button", {name: "核对标记项重跑范围"});
+  assert.equal((button("改一下填写再试") as HTMLButtonElement).disabled, false);
+  assert.equal(screen.queryByText(hint), null);
+});
+
 test("改动在按钮处只显示一次，并高亮改动及其完整上下文", async () => {
   readbackLanded = true;
   saved = base();
