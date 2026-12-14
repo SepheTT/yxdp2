@@ -20,10 +20,9 @@ from tests.unit.test_record_writing_window_recovery import window_engine
 # The model forgot to close a section, so the next section key ends up inside
 # a string of the previous one. Local repair returns valid JSON with the wrong
 # section ownership (the next key and its text become a paragraph of "context").
+# The two missing-bracket shapes are now read back by read_draft_json (see
+# test_record_writing_draft_reader); the shapes below are still refused by it.
 SWALLOWED = {
-    'missing_bracket_keep_comma': '{"sections":{"context":["基线：男性。[S1]","初始监护计划。",\n'
-        '"ticketing": [\n"11-19：胸闷好转。[S1]"\n]}}',
-    'missing_bracket_and_comma': '{"sections":{"context":["基线。[S1]","计划。"\n"ticketing": [\n"好转。[S1]"\n]}}',
     'unclosed_table_string': '{"sections":{"context":["| 药 | 依据 |\n| 美罗培南 | 1g [S1] |\n],\n'
         '"ticketing": [\n"风险。[S1]"\n]}}',
     'inner_quote_and_missing_bracket': '{"sections":{"context":["医嘱写"慎用"，需核对。[S1]"\n'
@@ -159,7 +158,7 @@ class DraftNoLocalRepairTests(unittest.TestCase):
         return e, result
 
     def test_retry_spent_budget_then_next_window_cannot_send_is_partial_and_honest(self):
-        raw = SWALLOWED['missing_bracket_keep_comma']
+        raw = SWALLOWED['inner_quote_and_missing_bracket']
         e, result = self.run_two_windows([raw, VALID], ToolLoopBudgetExceeded('cumulative_input_cap'))
         first, second = e.draft_windows
         self.assertEqual([a.get('shape_error') for a in first['attempts']], ['json_syntax', None])
@@ -176,7 +175,7 @@ class DraftNoLocalRepairTests(unittest.TestCase):
         self.assertNotEqual(view['result_completion']['state'], 'complete')
 
     def test_broken_retry_with_nothing_deliverable_fails_instead_of_partial(self):
-        raw = SWALLOWED['missing_bracket_keep_comma']
+        raw = SWALLOWED['inner_quote_and_missing_bracket']
         e, result = self.run_two_windows([raw, raw], ToolLoopBudgetExceeded('cumulative_input_cap'))
         self.assertEqual(e.draft_windows[0]['error'], writing.DRAFT_SHAPE_ERROR)
         self.assertEqual(e.coverage.summary()['processed_chars'], 0)
@@ -189,7 +188,8 @@ class DraftNoLocalRepairTests(unittest.TestCase):
 class DraftNoLocalRepairWithTruncationRetryTests(unittest.TestCase):
     # Same shape as SWALLOWED, keyed so a local repair would have produced a
     # cited "context" paragraph and counted the half as processed.
-    BROKEN = '{"sections":{"context":["用药记录。[S1]"\n"ticketing": ["用药记录。[S1]"]}}'
+    # The draft reader refuses it too (an ASCII quote inside the paragraph).
+    BROKEN = '{"sections":{"context":["用药"记录"。[S1]"\n"ticketing": ["用药记录。[S1]"]}}'
 
     def run_split(self, answers):
         with patch.object(recovery, 'INVALID_JSON', self.BROKEN):
