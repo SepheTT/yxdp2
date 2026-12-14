@@ -1314,6 +1314,8 @@ def read_draft_json(raw, keys):
                 raise DraftJsonUnreadable('invalid_string') from None
         # Only the last string, stopped at a line end with nothing but closers after it.
         cut = raw.find('\n', tail)
+        if cut > start and raw[cut-1] == '\r':
+            cut -= 1  # CRLF is one line end; the CR is not paragraph text
         if cut < start or ']' not in raw[cut:] and '}' not in raw[cut:]:
             raise DraftJsonUnreadable('unterminated_string')
         try:

@@ -136,6 +136,29 @@ class DraftReaderTests(unittest.TestCase):
             with self.subTest(end=end), self.assertRaises(Unreadable):
                 read(prefix, KEYS)
 
+    def test_crlf_line_end_closes_the_final_string_like_lf(self):
+        for eol in ('\n', '\r\n'):
+            with self.subTest(eol=repr(eol)):
+                # A section key left as the final paragraph is refused either way.
+                for raw in ('{"sections":{"context":["ticketing' + eol + ']}}',
+                            '{"sections":{"context":["甲[S1]","ticketing' + eol + '}' + eol + '}'):
+                    with self.assertRaises(Unreadable) as caught:
+                        read(raw, KEYS)
+                    self.assertEqual(caught.exception.code, 'section_key_as_paragraph')
+                # A normal paragraph ending in [S1] comes back byte for byte, without the CR.
+                for raw in ('{"sections":{"context":["甲[S1]' + eol + ']}}',
+                            '{"sections":{"context":["甲[S1]' + eol + '}' + eol + '}',
+                            '{"sections":{"context":"甲[S1]' + eol + '}' + eol + '}'):
+                    got, notes = read(raw, KEYS)
+                    self.assertIn(got['sections']['context'], (['甲[S1]'], '甲[S1]'))
+                    self.assertEqual(notes['closed_final_string'], 1)
+
+    def test_a_bracket_alone_on_the_last_line_is_read_as_the_array_closer(self):
+        # Ambiguous by structure alone (an unfinished [S1 or a closed array); recorded as-is:
+        # the bracket closes the array and the paragraph keeps "[S1" without a citation.
+        got, _ = read('{"sections":{"context":["甲[S1\n]\n}}', KEYS)
+        self.assertEqual(got, dict(sections=dict(context=['甲[S1'])))
+
     def test_other_broken_shapes_still_go_to_the_format_retry(self):
         cases = dict(SWALLOWED, **{
             'unknown_key_in_array': '{"sections":{"context":["甲",\n"其他":["乙"]}}',
@@ -201,6 +224,15 @@ class DraftReaderEngineTests(unittest.TestCase):
         recovered, = steps_named(e, 'record_writing_json_recovery')
         self.assertEqual(recovered['status'], 'recovered')
         self.assertNotIn('用药', writing.encoded(e.steps))
+
+    def test_strictly_valid_answer_with_a_key_as_paragraph_never_reaches_the_reader(self):
+        raw = '{"sections":{"context":["用药记录。[S1]","ticketing"]}}'
+        e, calls = one_window(raw)
+        with patch.object(writing, 'read_draft_json') as reader:
+            e.generate_draft(e.draft_batches[0], None)
+        reader.assert_not_called()
+        self.assertEqual((len(calls), e.draft_windows[0]['status']), (1, 'processed'))
+        self.assertEqual(steps_named(e, 'record_writing_json_recovery'), [])
 
     def test_draft_claims_still_check_recovered_sources(self):
         e, calls = one_window('{"sections":{"context":["外窗出处。[S9]",\n"ticketing": ["复查记录。[S1]"\n}}')
