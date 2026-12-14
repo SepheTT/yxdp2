@@ -1079,8 +1079,9 @@ def saved_record_writing_presentation(view, *, run_id=None, version_id=None, rea
                 piece['source_ids'] = [remap.get(ref, ref) for ref in piece['source_ids']]
         sources[key] = [remap.get(ref, ref) for ref in projected['sources'].get(key, [])]
     # Older saved projections stored their own reading/audit notices; the fresh projection replaces them.
+    from app.services.material_blocks.date_slice import NOTE_PREFIX as DATE_SLICE_NOTE
     notes = [note for note in view.get('notes') or [] if note != SEMANTIC_REVIEW_NOTICE
-             and not str(note).startswith('原文阅读：')]
+             and not str(note).startswith(('原文阅读：', DATE_SLICE_NOTE))]
     notes = list(dict.fromkeys([*notes, *projected['notes']]))
     counts = projected['result_completion']['record_writing']['segments']
     metrics = dict(section_count=sum(n > 0 for n in body_lengths.values()),

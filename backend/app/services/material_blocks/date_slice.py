@@ -23,9 +23,11 @@ REASON_NOTES = {
     'pdf': '这份病历不是逐条记录的格式，这次没有先列出{span}的记录，已按全部病历来写。',
     'first_record_gap': '有记录看不清日期，找不到起算的那一天，这次没有先列出{span}的记录，已按全部病历来写。',
     'no_start_day': '入院后没有这几类记录，找不到起算的那一天，这次没有先列出{span}的记录，已按全部病历来写。',
-    'capacity': '这份病历内容较多，这次没有先列出{span}的记录，已按全部病历来写。',
+    'capacity': '内容较多，这次没有先列出{span}的记录，已按全部病历来写。',
 }
-DELIVERY_GAP_NOTE = '先列出的{span}的记录有部分没能一起交给写作，这一节请按原文核对。'
+DELIVERY_GAP_NOTE = '先列出的{span}的记录有部分没能一起交给写作，请按原文核对。'
+# Every reader note opens with this, so a refreshed projection replaces older saved ones.
+NOTE_PREFIX = '先列出的记录：'
 
 
 def check_declaration(value, catalog):
@@ -34,8 +36,10 @@ def check_declaration(value, catalog):
     if not isinstance(value, dict) or set(value) != DECLARATION_KEYS:
         raise ValueError
     categories, start, low, high = (value[k] for k in ('categories', 'start', 'from_day', 'to_day'))
-    if (not isinstance(categories, list) or not categories or len(categories) != len(set(categories))
+    # Element types first: an unhashable element is an invalid declaration, never a server error.
+    if (not isinstance(categories, list) or not categories
             or any(not isinstance(item, str) or item not in order for item in categories)
+            or len(categories) != len(set(categories))
             or start not in STARTS
             or any(type(day) is not int or not 0 <= day <= MAX_DAY for day in (low, high)) or low > high):
         raise ValueError
@@ -118,7 +122,7 @@ def category_line(category):
     """The host's fixed wording; "no such records" and "none in this period" never share a sentence."""
     label = category['label']
     if category['state'] == NO_DATA:
-        return f'{label}：本病历没有这类结构化记录，不能据此认为没有开具，请看其他原文'
+        return f'{label}：本病历没有这类结构化记录，不能据此判断没有发生，请看其他原文'
     refs = '、'.join(category['refs'])
     if category['state'] == PARTIAL:
         found = f'已核对 {category["hits"]} 条（{refs}）' if category['hits'] else '已核对的记录里这段时间没有'
@@ -147,21 +151,26 @@ def delivery(selected, parts):
 
 
 def notes(slices):
-    """Reader notes: nothing for a complete slice, one plain sentence per gap otherwise."""
+    """Reader notes: nothing for a complete slice, one plain sentence per gap otherwise, named by section."""
     result = []
     for selected in slices or ():
         if not isinstance(selected, dict) or not isinstance(selected.get('span'), str):
             continue
         span = selected['span']
+        title = selected.get('section_title')
+        where = f'“{title}”这一节' if isinstance(title, str) and title else '这一节'
+        lines = []
         if selected.get('status') == UNAVAILABLE:
-            result.append(REASON_NOTES.get(selected.get('reason'), REASON_NOTES['capacity']).format(span=span))
-            continue
-        for category in selected.get('categories') or ():
-            label = category.get('label')
-            if category.get('state') == NO_DATA:
-                result.append(f'这份病历没有“{label}”这类记录，这一节已按其余病历内容来写，请留意是否另有记载。')
-            elif category.get('state') == PARTIAL:
-                result.append(f'“{label}”有 {category.get("unverifiable")} 条看不清日期，可能也在{span}，已提示按原文核对。')
-        if selected.get('delivered') == 'gap':
-            result.append(DELIVERY_GAP_NOTE.format(span=span))
+            lines.append(REASON_NOTES.get(selected.get('reason'), REASON_NOTES['capacity']).format(span=span))
+        else:
+            for category in selected.get('categories') or ():
+                label = category.get('label')
+                if category.get('state') == NO_DATA:
+                    lines.append(f'这份病历没有“{label}”这类记录，已按其余病历内容来写，请留意是否另有记载。')
+                elif category.get('state') == PARTIAL:
+                    lines.append(f'“{label}”有 {category.get("unverifiable")} 条看不清日期，可能也在{span}，'
+                        '已提示按原文核对。')
+            if selected.get('delivered') == 'gap':
+                lines.append(DELIVERY_GAP_NOTE.format(span=span))
+        result.extend(f'{NOTE_PREFIX}{where}，{line}' for line in lines)
     return list(dict.fromkeys(result))

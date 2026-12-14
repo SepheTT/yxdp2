@@ -85,7 +85,7 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(date_slice.check_declaration(decl(TM, LT, low=0, high=2), catalog)['categories'], [LT, TM])
         for bad in (decl(), decl('X:Y'), decl(LT, LT), decl(LT, low=3, high=1), decl(LT, high=31),
                     decl(LT, low=-1), dict(decl(LT), start='discharge'), dict(decl(LT), from_day=True),
-                    dict(decl(LT), extra=1)):
+                    dict(decl(LT), extra=1), decl(['nested']), decl({'x': 1})):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 date_slice.check_declaration(bad, catalog)
 
@@ -120,9 +120,12 @@ class CoreTests(unittest.TestCase):
         notes = date_slice.notes([dict(mixed, delivered='complete')])
         self.assertEqual(len(notes), 2)
         self.assertIn('没有“临时医嘱里的用药”这类记录', notes[0])
+        self.assertIn('不能据此判断没有发生', date_slice.category_line(mixed['categories'][1]))
         self.assertIn('“每日用药执行记录”有 1 条看不清日期', notes[1])
-        withdrawn = dict(complete, status='unavailable', reason='capacity')
-        self.assertEqual(date_slice.notes([withdrawn]), ['这份病历内容较多，这次没有先列出入院那天的记录，已按全部病历来写。'])
+        withdrawn = dict(complete, status='unavailable', reason='capacity', section_title='场地交接')
+        self.assertEqual(date_slice.notes([withdrawn]),
+                         ['先列出的记录：“场地交接”这一节，内容较多，这次没有先列出入院那天的记录，已按全部病历来写。'])
+        self.assertTrue(all(note.startswith(date_slice.NOTE_PREFIX) for note in notes))
         self.assertEqual(date_slice.notes(None), [])  # an older report has none
 
 
@@ -167,13 +170,19 @@ def compose_text(body):
     return '## ' + title + '\n按记录整理。[' + ref + ']'
 
 
-def run(e, draft=None):
-    """Direct or windowed run through the real host; ``draft(ref, system)`` answers draft windows."""
+def run(e, draft=None, *, charge=False):
+    """Direct or windowed run through the real host; ``draft(ref, system)`` answers draft windows.
+
+    ``charge`` makes every call consume the cumulative budget as a real transport does.
+    """
     calls = []
 
     def model(messages, tools, **kwargs):
+        if charge:
+            e.budget.reserve_attempt(e.budget.payload(messages, tools, kwargs))
         e.budget.input_sent(messages)
         calls.append(deepcopy(messages))
+        e.charged = [*getattr(e, 'charged', []), e.budget.total_input]
         body = json.loads(messages[1]['content'])
         if 'drafts' in body or not e.draft_batches:
             return dict(content=compose_text(body), finish_reason='stop')
@@ -420,6 +429,114 @@ class BudgetTests(unittest.TestCase):
             e.budget.max_total_input = cap
             self.assertEqual(e.draft_limit(size), expected)
         self.assertFalse(any(s['step'] == 'record_writing_date_slice_withdrawn' for s in e.steps))
+
+
+def sizes(e, calls):
+    return [e.request_size(c, e.generation_tools()) for c in calls]
+
+
+def limited(slices, *, max_input=None, max_total=None, windowed=False):
+    e = slice_engine(slices=slices, windowed=windowed)
+    e.budget.use_host_direct_close_input_reserve()  # as the writing runtime sets it
+    if max_input is not None:
+        e.budget.max_input = max_input
+    e.budget.max_total_input = max_total
+    return e
+
+
+class SendTimeAdmissionTests(unittest.TestCase):
+    """Review P1-1: the real composition request (with prior sections) is admitted before it is sent."""
+
+    def test_listing_over_the_per_request_cap_at_send_time_is_withdrawn_and_matches_baseline(self):
+        base = limited(None)
+        base_result, base_calls = run(base)
+        cap = max(sizes(base, base_calls))
+        e = limited({'handoff': [decl(LT, TM)]}, max_input=cap)
+        base = limited(None, max_input=cap)
+        base_result, base_calls = run(base)
+        result, calls = run(e)
+        rw = result['output_object']['record_writing']
+        self.assertIsNone(rw['stop_reason'])
+        self.assertTrue(rw['completed'])
+        self.assertEqual((rw['date_slices'][0]['status'], rw['date_slices'][0]['reason'],
+                          rw['date_slices'][0]['withdrawn_at']), ('unavailable', 'capacity', 'composition'))
+        self.assertEqual(calls, base_calls)  # the last section sends exactly the baseline request
+        self.assertTrue(base_result['output_object']['record_writing']['completed'])
+
+    def test_listing_over_the_remaining_cumulative_budget_at_send_time_is_withdrawn(self):
+        base = limited(None)
+        run(base, charge=True)
+        total = base.budget.total_input
+        base = limited(None, max_total=total)
+        base_result, base_calls = run(base, charge=True)
+        self.assertTrue(base_result['output_object']['record_writing']['completed'])
+        e = limited({'handoff': [decl(LT, TM)]}, max_total=total)
+        result, calls = run(e, charge=True)
+        rw = result['output_object']['record_writing']
+        self.assertIsNone(rw['stop_reason'])
+        self.assertTrue(rw['completed'])
+        self.assertEqual(rw['date_slices'][0]['withdrawn_at'], 'composition')
+        self.assertEqual(calls, base_calls)
+
+    def test_windowed_composition_after_the_last_draft_is_admitted_with_the_real_charge(self):
+        base = limited(None, windowed=True)
+        _, unlimited = run(base, draft_context_only, charge=True)
+        # Exactly the room the baseline used up to its drafted section's composition.
+        index = next(i for i, c in enumerate(unlimited) if json.loads(c[1]['content']).get('drafts') is not None
+                     and json.loads(c[1]['content'])['sections'][0]['key'] == 'ticketing')
+        total = base.charged[index]
+        # The draft-time reserve is only a projection: switch it off so the final admission alone decides.
+        with patch.object(writing.RecordWriting, 'draft_limit', return_value=None):
+            base = limited(None, max_total=total, windowed=True)
+            base_result, base_calls = run(base, draft_context_only, charge=True)
+            e = limited({'ticketing': [decl(LT, TM)]}, max_total=total, windowed=True)
+            result, calls = run(e, draft_context_only, charge=True)
+        rw = result['output_object']['record_writing']
+        self.assertEqual(rw['stop_reason'], base_result['output_object']['record_writing']['stop_reason'])
+        self.assertTrue(next(s for s in rw['sections'] if s['key'] == 'ticketing')['completed'])
+        self.assertEqual((rw['date_slices'][0]['status'], rw['date_slices'][0]['withdrawn_at'],
+                          rw['date_slices'][0]['refs']), ('unavailable', 'composition', []))
+        self.assertEqual(calls, base_calls)
+
+    def test_a_listing_that_fits_is_still_sent(self):
+        e = limited({'handoff': [decl(LT, TM)]})
+        result, calls = run(e, charge=True)
+        self.assertEqual(result['output_object']['record_writing']['date_slices'][0]['delivered'], 'complete')
+        self.assertFalse(any(s['step'] == 'record_writing_date_slice_withdrawn' for s in e.steps))
+
+
+class PartialWithdrawalTests(unittest.TestCase):
+    """Review P1-2: a section's withdrawn listing leaves no refs, no sealed claims and a note naming it."""
+
+    def test_two_sections_same_day_one_withdrawn(self):
+        from app.services import author_result_service as author
+        reference = limited({'ticketing': [decl(TM)]})
+        _, reference_calls = run(reference)
+        cap = max(sizes(reference, reference_calls))
+        e = limited({'ticketing': [decl(TM)], 'handoff': [decl(LT, TM)]}, max_input=cap)
+        result, calls = run(e)
+        listed = {json.loads(c[1]['content'])['sections'][0]['key']: json.loads(c[1]['content']).get('date_slices')
+                  for c in calls}
+        self.assertEqual(listed['ticketing'][0]['refs'], ['S4'])
+        self.assertIsNone(listed['handoff'])
+        rw = result['output_object']['record_writing']
+        kept, dropped = rw['date_slices']
+        self.assertEqual((kept['status'], kept['delivered'], kept['refs']), ('complete', 'complete', ['S4']))
+        self.assertEqual((dropped['status'], dropped['delivered'], dropped['refs']), ('unavailable', 'not_sent', []))
+        self.assertEqual([c['refs'] for c in dropped['categories']], [[], []])
+        withdrawn = next(s for s in e.steps if s['step'] == 'record_writing_date_slice_withdrawn')
+        self.assertEqual(withdrawn['slices'], [dict(slice_id='handoff:1', refs=2)])
+        self.assertIn('S4', rw['source_claims'])
+        self.assertNotIn('S2', rw['source_claims'])
+        projected = author.project_record_writing(e.version, json.loads(writing.encoded(result['output_object'])))
+        self.assertEqual(projected['result_completion']['state'], 'complete')  # the seal still verifies
+        notes = [n for n in projected['notes'] if n.startswith(date_slice.NOTE_PREFIX)]
+        self.assertEqual(len([n for n in notes if '“场地交接”这一节，内容较多' in n]), 1)
+        self.assertFalse(any('票务安排' in n and '内容较多' in n for n in notes))
+        # A refreshed saved view keeps exactly the fresh notes, never an older wording beside them.
+        saved = dict(projected, notes=[*projected['notes'], date_slice.NOTE_PREFIX + '旧的说法。'])
+        refreshed = author.saved_record_writing_presentation(saved)
+        self.assertEqual([n for n in refreshed['notes'] if n.startswith(date_slice.NOTE_PREFIX)], notes)
 
 
 class ConfirmationTests(unittest.TestCase):

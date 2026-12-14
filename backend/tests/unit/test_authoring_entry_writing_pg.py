@@ -165,7 +165,9 @@ class WritingDraftPGTests(unittest.TestCase):
         field = 'writing_section_date_slices'
         good = dict(categories=['LONGTERM_ORDER:MEDICATION'], start='admission_day', from_day=0, to_day=0)
         for value in ({'unknown_chapter': [good]}, {'writing_0': [dict(good, categories=['MADE:UP'])]},
-                      {'writing_0': [dict(good, to_day=31)]}, {'writing_0': good}):
+                      {'writing_0': [dict(good, to_day=31)]}, {'writing_0': good},
+                      {'writing_0': [dict(good, categories=[['LONGTERM_ORDER:MEDICATION']])]},
+                      {'writing_0': [dict(good, categories=[{'id': 'LONGTERM_ORDER:MEDICATION'}])]}):
             response = client.put(self.path(draft), json={'expected_revision': draft['revision'],
                 'form': {**draft['form'], field: value}})
             self.assertEqual(response.status_code, 422, response.text)

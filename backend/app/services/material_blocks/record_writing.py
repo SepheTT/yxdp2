@@ -2178,15 +2178,49 @@ class RecordWriting:
         return batch
 
     def withdraw_slices(self, *, stage, keys=None):
-        """Drop the listing for capacity; the original task goes on without it."""
+        """Drop the listing for capacity; the original task goes on without it.
+
+        A withdrawn listing keeps no refs: nothing it named was sent, so nothing of
+        it reaches the report or the seal. Its size before is kept in the step.
+        """
         withdrawn = []
         for selected in self.active_slices():
             if keys is None or selected['section_key'] in keys:
-                selected.update(status=date_slice.UNAVAILABLE, reason='capacity', withdrawn_at=stage)
-                withdrawn.append(selected['slice_id'])
+                withdrawn.append(dict(slice_id=selected['slice_id'], refs=len(selected['refs'])))
+                selected.update(status=date_slice.UNAVAILABLE, reason='capacity', withdrawn_at=stage, refs=[])
+                for category in selected['categories']:
+                    category['refs'] = []
         if withdrawn:
             self.steps.append(dict(step='record_writing_date_slice_withdrawn', stage=stage, slices=withdrawn))
         return bool(withdrawn)
+
+    def listing_admitted(self, key, batches):
+        """The real composition requests (with their prior sections) fit the per-request and remaining
+        cumulative limits. Only asked while the requests carry a listing; the budget still admits every call."""
+        if not any('date_slices' in batch['body'] for batch in batches):
+            return True
+        tools, kwargs, budget = list(self.generation_tools()), self.call_kwargs(), self.budget
+        payloads = [budget.payload(self.generation_messages(key, batch=batch), tools, kwargs) for batch in batches]
+        if any(estimate_tokens(payload) > budget.max_input for payload in payloads):
+            return False
+        if budget.max_total_input is None:
+            return True
+        # The same charge and closing room the budget's own admission applies to each call.
+        reserve = 0 if budget.finalizing else budget._closing_reserve()
+        return budget.total_input + sum(map(budget.request_charge, payloads)) + reserve <= budget.max_total_input
+
+    def composition_batches(self, section):
+        """Requests about to be sent for ``section``: without its listing when only the listing would not fit."""
+        batches = self.section_batches(section)
+        if not self.listing_admitted(section.key, batches) and self.withdraw_slices(
+                stage='composition', keys={section.key}):
+            batches = self.section_batches(section)
+        return batches
+
+    def delivered_slice_refs(self):
+        """Listed refs some sent composition request actually carried."""
+        return {ref for part in self.generation_parts if part.get('sent')
+            for row in part.get('date_slices') or () for ref in row['refs_sent']}
 
     def date_slices_report(self):
         """Frozen per slice: categories, refs, and whether every sent request of its section carried them."""
@@ -2246,7 +2280,11 @@ class RecordWriting:
             return self.generate_windowed()
         keys = [None] if self.generation_mode == 'whole' else [s.key for s in self.shape.sections]
         for key in keys:
-            self.generate_part(key, self.generation_batch(key))
+            batch = self.generation_batch(key)
+            if not self.listing_admitted(key, [batch]) and self.withdraw_slices(
+                    stage='composition', keys=None if key is None else {key}):
+                batch = self.generation_batch(key)
+            self.generate_part(key, batch)
 
     def draft_limit(self, size):
         """Keep room for at least one composition request per frozen section."""
@@ -2335,7 +2373,7 @@ class RecordWriting:
             self.section_plans[section.key] = dict(expected=None)
         for section in self.shape.sections:
             try:
-                batches = self.section_batches(section)
+                batches = self.composition_batches(section)
                 self.section_plans[section.key]['expected'] = len(batches)
                 for batch in batches:
                     self.generate_part(section.key, batch)
@@ -2438,7 +2476,7 @@ class RecordWriting:
         self.supplement['sections'] = list(plans)
         for key in plans:
             try:
-                batches = self.section_batches(sections[key])
+                batches = self.composition_batches(sections[key])
                 self.section_plans[key]['expected'] = len(batches)
                 for batch in batches:
                     self.generate_part(key, batch)
@@ -3402,7 +3440,7 @@ class RecordWriting:
         draft_refs = {alias for window in self.draft_windows for rows in window.get('drafts', {}).values()
             for row in rows for alias in row['refs']}
         # Listed originals stay resolvable after the seal even when no sentence cites them.
-        draft_refs |= {alias for selected in self.date_slices for alias in selected['refs']}
+        draft_refs |= self.delivered_slice_refs()
         writing.update(checkpoint_version=CHECKPOINT_VERSION, audit_run_id=self.run_ctx.run_id,
             deterministic_audit_version=DETERMINISTIC_AUDIT_VERSION,
             source_claims={ref:deepcopy(self.source_claims[ref]) for ref in sorted(refs | draft_refs)
