@@ -1391,6 +1391,8 @@ def draft_json_skeleton(raw, keys):
 
     Returns ``runs`` ([token, count] pairs around the first grammar break), ``counts`` per
     token, ``error_run`` (index in ``runs`` of the break, or None) and sizes. Nothing else.
+    ``error_run`` locates structural breaks only; a fault inside a string (raw control
+    character, invalid escape) shows as its STRING_* token, not as a break.
     """
     tokens = _skeleton_tokens(raw if isinstance(raw, str) else '', keys)
     error = _skeleton_error_at(tokens)
