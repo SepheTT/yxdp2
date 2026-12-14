@@ -4752,7 +4752,10 @@ def run_tool_runtime_agent(
             record_source_reminders = 0
             rejected_report_digest = None
             # One reference repair per run, shared by the loop and the closing call.
+            # It is spent only when a model call carrying it actually returns;
+            # a queued loop request that the budget stops is re-worded for closing.
             source_repair_used = False
+            source_repair_pending = None
             record_original_read = False
             from app.services.tool_runtime.general_skill_text import SOURCE_TOOLS, declared_source_tools
             from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES
@@ -5234,6 +5237,10 @@ def run_tool_runtime_agent(
                         if (record_skill_loop or section_active) and loop_budget.attempts == before_attempts:
                             loop_budget.reserve_attempt(loop_budget.payload(messages, round_tool_schemas, effective_llm_kwargs))
                         loop_budget.input_sent(messages)
+                    if source_repair_pending is not None:
+                        source_repair_used, source_repair_pending = True, None
+                        trace_steps.append(dict(tool='patient_record_source_repair', phase='loop',
+                            delivery='sent', round=round_idx+1))
                     if section_active:
                         from app.services.document_section_organize import call_trace
                         section_call=call_trace(response,round_index=round_idx+1,attempts=loop_budget.attempts-before_attempts)
@@ -5573,15 +5580,17 @@ def run_tool_runtime_agent(
                             break
                         patient_report = record_input.finish(content)
                         repair_stop = 'max_rounds'
-                        source_repair = bool(patient_report.get('source_repair_required')) and not source_repair_used
+                        source_repair = (bool(patient_report.get('source_repair_required'))
+                                         and not source_repair_used and source_repair_pending is None)
                         if (patient_report['status'] != 'success' or patient_report.get('repair_required')
                                 or source_repair) and round_idx < max_steps + 4:
                             digest = _record_report_digest(content)
                             if digest != rejected_report_digest:
                                 rejected_report_digest = digest
-                                messages.extend([{'role':'assistant', 'content':content},
-                                    _record_report_repair_message(patient_report, 'loop' if source_repair else None)])
-                                source_repair_used = source_repair_used or source_repair
+                                repair_message = _record_report_repair_message(patient_report, 'loop' if source_repair else None)
+                                messages.extend([{'role':'assistant', 'content':content}, repair_message])
+                                if source_repair:
+                                    source_repair_pending = (repair_message, patient_report)
                                 trace_steps.append(dict(tool='patient_record_report_repair', round=round_idx+1,
                                     rejections=patient_report['audit']['rejections'],
                                     **({'kind':'source_ref'} if source_repair else {})))
@@ -6711,6 +6720,15 @@ def run_tool_runtime_agent(
 
                 if table_rows is not None:
                     table_rows.submission_closing = True
+                if source_repair_pending is not None:
+                    # The loop never sent its reference request; closing has no tools.
+                    queued, queued_report = source_repair_pending
+                    closing_message = _record_report_repair_message(queued_report, 'finalize')
+                    for index, message in enumerate(messages):
+                        if message is queued:
+                            messages[index] = closing_message
+                    source_repair_pending = (closing_message, queued_report)
+                closing_attempts = loop_budget.attempts
                 closing = loop_budget.finalize(
                     messages, call_model=_call_llm_with_tools,
                     kwargs={**llm_kwargs, "source_context": llm_source_context},
@@ -6739,6 +6757,11 @@ def run_tool_runtime_agent(
                 if budget_stop_reason != 'findings_complete':
                     warnings.append(f"tool_loop_{budget_stop_reason}_reached")
                 trace_steps.append({"tool": "tool_loop_finalize", **closing["audit"]})
+                if source_repair_pending is not None:
+                    sent = closing.get('status') != 'failed' or loop_budget.attempts > closing_attempts
+                    source_repair_used, source_repair_pending = source_repair_used or sent, None
+                    trace_steps.append(dict(tool='patient_record_source_repair', phase='finalize',
+                        delivery='sent' if sent else 'not_sent', reason=closing['audit'].get('failure')))
                 if record_input is not None and items_contract is None and not decision_rule_active:
                     # Reuse the final call without declaring a budget interruption;
                     # finish still enforces real evidence and material coverage.
@@ -6755,10 +6778,15 @@ def run_tool_runtime_agent(
                                 **({'kind':'source_ref'} if source_repair else {})))
                             if _general_run_cancel_requested(host_conn, run_id):
                                 return _cancelled_result()
-                            source_repair_used = source_repair_used or source_repair
+                            repair_attempts = loop_budget.attempts
                             repaired = loop_budget.finalize(repair_messages, call_model=_call_llm_with_tools,
                                 kwargs={**llm_kwargs, 'source_context':llm_source_context}, reason=budget_stop_reason)
                             trace_steps.append(dict(tool='patient_record_report_repair_finalize', **repaired['audit']))
+                            if source_repair:
+                                sent = repaired.get('status') != 'failed' or loop_budget.attempts > repair_attempts
+                                source_repair_used = source_repair_used or sent
+                                trace_steps.append(dict(tool='patient_record_source_repair', phase='finalize',
+                                    delivery='sent' if sent else 'not_sent', reason=repaired['audit'].get('failure')))
                             if _general_run_cancel_requested(host_conn, run_id):
                                 return _cancelled_result()
                             # A failed repair must not discard the first candidate's
@@ -6770,6 +6798,11 @@ def run_tool_runtime_agent(
                         bounded=budget_stop_reason != 'findings_complete',
                         failure_reason=closing['audit'].get('failure'), stop_reason=budget_stop_reason, terminal=True)
 
+            if source_repair_pending is not None:
+                # Stopped before any call carried it: recorded, never spent.
+                source_repair_pending = None
+                trace_steps.append(dict(tool='patient_record_source_repair', phase='loop',
+                    delivery='not_sent', reason=budget_stop_reason))
             table_execution_active = False
             if patient_report_bound and decision_rule_active and items_contract is None:
                 # One encounter is one decision object. The model's prose does

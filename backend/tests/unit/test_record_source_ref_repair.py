@@ -60,6 +60,11 @@ class _Base(unittest.TestCase):
         return reader
 
     @staticmethod
+    def deliveries(result, delivery='sent'):
+        return [s for s in result['trace']['steps'] if s.get('tool') == 'patient_record_source_repair'
+                and s.get('delivery') == delivery]
+
+    @staticmethod
     def repairs(result, kind=None):
         return [s for s in result['trace']['steps'] if s.get('tool') == 'patient_record_report_repair'
                 and (kind is None or s.get('kind') == kind)]
@@ -151,6 +156,7 @@ class SourceRepairRuntimeTests(_Base):
                 self.assertIn(LOOP_RULE, repair['source_ref_rule'])
                 self.assertIn('不得为保留结论随意挑一个合法编号', repair['source_ref_rule'])
                 self.assertEqual(len(self.repairs(result, 'source_ref')), 1)
+                self.assertEqual([s['phase'] for s in self.deliveries(result)], ['loop'])
                 self.assertEqual(result['output_object']['facts'][0]['record_evidence_status'], 'verified')
                 self.assertEqual(derive(result['output_object'], status=result['status'])['state'], 'complete')
 
@@ -174,6 +180,8 @@ class SourceRepairRuntimeTests(_Base):
         self.assertGreater(sum(bool(tools) for _, tools in calls), 2)  # it read again after the repair
         self.assertEqual(len(self.repairs(result)), 1)
         self.assertEqual(sum(not tools for _, tools in calls), 1)
+        self.assertEqual([s['phase'] for s in self.deliveries(result)], ['loop'])
+        self.assertFalse(self.deliveries(result, 'not_sent'))
         self.assertFalse(any(s.get('tool') == 'patient_record_report_repair_finalize'
                              for s in result['trace']['steps']))
         self.assertEqual(derive(result['output_object'], status=result['status'])['state'], 'incomplete')
@@ -193,6 +201,7 @@ class SourceRepairRuntimeTests(_Base):
                 self.assertNotIn('补读', rule['instruction'])
                 [step] = self.repairs(result, 'source_ref')
                 self.assertEqual(step['phase'], 'finalize')
+                self.assertEqual([s['phase'] for s in self.deliveries(result)], ['finalize'])
                 self.assertEqual(result['output_object']['facts'][0]['record_evidence_status'], 'verified')
 
     def test_closing_repair_call_failure_keeps_first_candidate_path(self):
@@ -228,22 +237,50 @@ class SourceRepairRuntimeTests(_Base):
         self.assertEqual([s.get('kind') for s in self.repairs(result)], [None, 'source_ref'])
         self.assertEqual(result['output_object']['facts'][0]['record_evidence_status'], 'verified')
 
-    def test_budget_exhausted_after_repair_message_sends_nothing_more(self):
+    def budget_after_bad_draft(self, bad, remaining):
+        """Leave `remaining` model attempts right after the first all-invalid draft."""
         from app.services.material_blocks.skill_input import RecordSkillInput
         real_finish = RecordSkillInput.finish
-        self.add_object(OBJECTS[0])
-        bad = self.report('page_no=3')
 
         def finish(reader, value, **kwargs):
             result = real_finish(reader, value, **kwargs)
             if value == bad and not kwargs.get('terminal') and not kwargs.get('preserve_previous'):
-                reader.loop_budget.max_attempts = reader.loop_budget.attempts
+                reader.loop_budget.max_attempts = reader.loop_budget.attempts + remaining
             return result
+        return patch.object(RecordSkillInput, 'finish', autospec=True, side_effect=finish)
+
+    def test_a_only_closing_budget_left_sends_closing_wording_once(self):
+        for word in OBJECTS:
+            with self.subTest(word=word):
+                self.setUp()
+                ref = self.add_object(word)
+                bad = self.report('page_no=3')
+                call, calls = self.model([bad], closing=[self.report(ref)])
+                with self.budget_after_bad_draft(bad, 1):
+                    result = self.runtime(call)
+                self.assertEqual(len(calls), 3)
+                closing_messages, tools = calls[2]
+                self.assertFalse(tools)
+                rules = [json.loads(m['content']) for m in closing_messages if m.get('role') == 'user'
+                         and 'source_ref_rule' in str(m.get('content'))]
+                self.assertEqual(len(rules), 1)
+                self.assertIn(FINAL_RULE, rules[0]['source_ref_rule'])
+                self.assertNotIn(LOOP_RULE, json.dumps(closing_messages, ensure_ascii=False))
+                self.assertNotIn('补读', rules[0]['instruction'])
+                self.assertEqual([s['phase'] for s in self.deliveries(result)], ['finalize'])
+                self.assertFalse(any(s.get('tool') == 'patient_record_report_repair_finalize'
+                                     for s in result['trace']['steps']))
+                self.assertEqual(result['output_object']['facts'][0]['record_evidence_status'], 'verified')
+
+    def test_b_no_budget_left_records_unsent_not_executed(self):
+        self.add_object(OBJECTS[0])
+        bad = self.report('page_no=3')
         call, calls = self.model([bad])
-        with patch.object(RecordSkillInput, 'finish', autospec=True, side_effect=finish):
+        with self.budget_after_bad_draft(bad, 0):
             result = self.runtime(call)
         self.assertEqual(len(calls), 2)
-        self.assertEqual(len(self.repairs(result)), 1)
+        self.assertFalse(self.deliveries(result))
+        self.assertEqual(len(self.deliveries(result, 'not_sent')), 1)
         self.assertEqual(result['output_object']['material_coverage']['stop_reason'], 'model_attempt_cap')
         self.assertEqual(derive(result['output_object'], status=result['status'])['state'], 'incomplete')
 
