@@ -72,6 +72,16 @@ class _Base(unittest.TestCase):
         return [s for s in result['trace']['steps'] if s.get('tool') == 'patient_record_source_repair'
                 and s.get('delivery') == delivery]
 
+    def assert_at_most_one_repair(self, result, calls):
+        """Upper bound under any path: one reference request built, one model call carrying it."""
+        self.assertLessEqual(len(self.repairs(result, 'source_ref')), 1)
+        self.assertLessEqual(sum(s.get('tool') == 'patient_record_source_repair'
+                                 for s in result['trace']['steps']), 1)
+        carried = [m for m, _ in calls if any('source_ref_rule' in str(x.get('content')) for x in m
+                                             if x.get('role') == 'user')]
+        self.assertLessEqual(len({json.dumps(x, ensure_ascii=False) for m in carried for x in m
+                                  if 'source_ref_rule' in str(x.get('content'))}), 1)
+
     @staticmethod
     def repairs(result, kind=None):
         return [s for s in result['trace']['steps'] if s.get('tool') == 'patient_record_report_repair'
@@ -211,7 +221,7 @@ class SourceRepairRuntimeTests(_Base):
                 self.assertNotIn('补读', rule['instruction'])
                 [step] = self.repairs(result, 'source_ref')
                 self.assertEqual(step['phase'], 'finalize')
-                self.assertEqual([s['phase'] for s in self.deliveries(result)], ['finalize'])
+                self.assertEqual([s['phase'] for s in self.deliveries(result, 'attempted')], ['finalize'])
                 self.assertEqual(result['output_object']['facts'][0]['record_evidence_status'], 'verified')
 
     def test_closing_repair_call_failure_keeps_first_candidate_path(self):
@@ -220,6 +230,8 @@ class SourceRepairRuntimeTests(_Base):
         result = self.runtime(call, steps=1)
         self.assertEqual(sum(not tools for _, tools in calls), 2)
         self.assertEqual(len(self.repairs(result, 'source_ref')), 1)
+        self.assertEqual(len(self.deliveries(result, 'attempted')), 1)
+        self.assert_at_most_one_repair(result, calls)
         self.assertEqual(result['status'], 'success')
         self.assertFalse(result['output_object']['facts'])
         self.assertEqual(derive(result['output_object'], status=result['status'])['state'], 'incomplete')
@@ -277,12 +289,12 @@ class SourceRepairRuntimeTests(_Base):
                 self.assertIn(FINAL_RULE, rules[0]['source_ref_rule'])
                 self.assertNotIn(LOOP_RULE, json.dumps(closing_messages, ensure_ascii=False))
                 self.assertNotIn('补读', rules[0]['instruction'])
-                self.assertEqual([s['phase'] for s in self.deliveries(result)], ['finalize'])
+                self.assertEqual([s['phase'] for s in self.deliveries(result, 'attempted')], ['finalize'])
                 self.assertFalse(any(s.get('tool') == 'patient_record_report_repair_finalize'
                                      for s in result['trace']['steps']))
                 self.assertEqual(result['output_object']['facts'][0]['record_evidence_status'], 'verified')
 
-    def test_pending_loop_request_refused_by_parent_pool_at_closing_is_not_sent(self):
+    def test_pending_loop_request_refused_by_parent_pool_is_labelled_and_bounded(self):
         self.add_object(OBJECTS[1])
         bad = self.report('page_no=3')
         call, calls = self.model([bad], closing=[PARENT_REFUSES])
@@ -290,22 +302,37 @@ class SourceRepairRuntimeTests(_Base):
             result = self.runtime(call)
         self.assertEqual(len(calls), 3)  # the closing call was attempted, refused before sending
         self.assertFalse(self.deliveries(result))
-        [step] = self.deliveries(result, 'not_sent')
+        [step] = self.deliveries(result, 'refused_by_budget')
         self.assertEqual((step['phase'], step['reason']), ('finalize', 'cumulative_input_cap'))
+        self.assert_at_most_one_repair(result, calls)
         self.assertEqual(derive(result['output_object'], status=result['status'])['state'], 'incomplete')
 
-    def test_closing_repair_refused_by_parent_pool_is_not_sent(self):
+    def test_pending_loop_request_closing_quota_unsent_is_attempted_once(self):
+        from app.llm.provider_quota import ProviderQuotaExhausted
+        self.add_object(OBJECTS[0])
+        bad = self.report('page_no=3')
+        call, calls = self.model([bad], closing=[ProviderQuotaExhausted(request_sent=False)])
+        with self.budget_after_bad_draft(bad, 1):
+            result = self.runtime(call)
+        self.assertEqual(len(calls), 3)
+        [step] = self.deliveries(result, 'attempted')
+        self.assertEqual(step['phase'], 'finalize')
+        self.assert_at_most_one_repair(result, calls)
+        self.assertEqual(derive(result['output_object'], status=result['status'])['state'], 'incomplete')
+
+    def test_closing_repair_refused_by_parent_pool_is_labelled_and_bounded(self):
         self.add_object(OBJECTS[2])
         call, calls = self.model([], closing=[self.report('page_no=3'), PARENT_REFUSES])
         result = self.runtime(call, steps=1)
         self.assertEqual(sum(not tools for _, tools in calls), 2)
         self.assertFalse(self.deliveries(result))
-        [step] = self.deliveries(result, 'not_sent')
+        [step] = self.deliveries(result, 'refused_by_budget')
         self.assertEqual((step['phase'], step['reason']), ('finalize', 'cumulative_input_cap'))
         self.assertFalse(result['output_object']['facts'])
+        self.assert_at_most_one_repair(result, calls)
         self.assertEqual(derive(result['output_object'], status=result['status'])['state'], 'incomplete')
 
-    def test_b_no_budget_left_records_unsent_not_executed(self):
+    def test_b_no_budget_left_makes_no_model_call_and_is_labelled_refused(self):
         self.add_object(OBJECTS[0])
         bad = self.report('page_no=3')
         call, calls = self.model([bad])
@@ -313,7 +340,8 @@ class SourceRepairRuntimeTests(_Base):
             result = self.runtime(call)
         self.assertEqual(len(calls), 2)
         self.assertFalse(self.deliveries(result))
-        self.assertEqual(len(self.deliveries(result, 'not_sent')), 1)
+        self.assertEqual(len(self.deliveries(result, 'refused_by_budget')), 1)
+        self.assert_at_most_one_repair(result, calls)
         self.assertEqual(result['output_object']['material_coverage']['stop_reason'], 'model_attempt_cap')
         self.assertEqual(derive(result['output_object'], status=result['status'])['state'], 'incomplete')
 

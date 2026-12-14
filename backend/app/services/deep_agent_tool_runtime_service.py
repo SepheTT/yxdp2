@@ -3890,21 +3890,23 @@ _SOURCE_REF_REPAIR = {
 }
 
 
-def _send_marking(call, state):
-    """Mark a model request as sent unless budget reservation refused it first."""
+def _budget_refusal_label(call, state):
+    """Label only: did the budget refuse this closing call before the model ran?"""
     from app.services.tool_loop_budget import ToolLoopBudgetExceeded
 
     def wrapped(*args, **kwargs):
+        state['called'] = True
         try:
-            response = call(*args, **kwargs)
+            return call(*args, **kwargs)
         except ToolLoopBudgetExceeded:
-            raise  # refused at local or parent reservation: nothing went out
-        except BaseException:
-            state['sent'] = True
+            state['refused'] = True
             raise
-        state['sent'] = True
-        return response
     return wrapped
+
+
+def _closing_repair_delivery(result, state):
+    refused = result.get('status') == 'failed' and (state['refused'] or not state['called'])
+    return 'refused_by_budget' if refused else 'attempted'
 
 
 def _record_report_repair_message(report, source_phase=None):
@@ -6745,9 +6747,13 @@ def run_tool_runtime_agent(
                         if message is queued:
                             messages[index] = closing_message
                     source_repair_pending = (closing_message, queued_report)
-                closing_send = dict(sent=False)
+                closing_label = dict(called=False, refused=False)
+                if source_repair_pending is not None:
+                    # Spent on attempt: a failed closing would fail the same way again,
+                    # so counting it can only skip a doomed call, never allow a second repair.
+                    source_repair_used = True
                 closing = loop_budget.finalize(
-                    messages, call_model=(_send_marking(_call_llm_with_tools, closing_send)
+                    messages, call_model=(_budget_refusal_label(_call_llm_with_tools, closing_label)
                                           if source_repair_pending is not None else _call_llm_with_tools),
                     kwargs={**llm_kwargs, "source_context": llm_source_context},
                     reason=budget_stop_reason,
@@ -6776,10 +6782,9 @@ def run_tool_runtime_agent(
                     warnings.append(f"tool_loop_{budget_stop_reason}_reached")
                 trace_steps.append({"tool": "tool_loop_finalize", **closing["audit"]})
                 if source_repair_pending is not None:
-                    sent = closing_send['sent']
-                    source_repair_used, source_repair_pending = source_repair_used or sent, None
+                    source_repair_pending = None
                     trace_steps.append(dict(tool='patient_record_source_repair', phase='finalize',
-                        delivery='sent' if sent else 'not_sent', reason=closing['audit'].get('failure')))
+                        delivery=_closing_repair_delivery(closing, closing_label), reason=closing['audit'].get('failure')))
                 if record_input is not None and items_contract is None and not decision_rule_active:
                     # Reuse the final call without declaring a budget interruption;
                     # finish still enforces real evidence and material coverage.
@@ -6796,16 +6801,16 @@ def run_tool_runtime_agent(
                                 **({'kind':'source_ref'} if source_repair else {})))
                             if _general_run_cancel_requested(host_conn, run_id):
                                 return _cancelled_result()
-                            repair_send = dict(sent=False)
+                            repair_label = dict(called=False, refused=False)
+                            source_repair_used = source_repair_used or source_repair  # spent on attempt
                             repaired = loop_budget.finalize(repair_messages, call_model=(
-                                _send_marking(_call_llm_with_tools, repair_send) if source_repair else _call_llm_with_tools),
+                                _budget_refusal_label(_call_llm_with_tools, repair_label) if source_repair else _call_llm_with_tools),
                                 kwargs={**llm_kwargs, 'source_context':llm_source_context}, reason=budget_stop_reason)
                             trace_steps.append(dict(tool='patient_record_report_repair_finalize', **repaired['audit']))
                             if source_repair:
-                                sent = repair_send['sent']
-                                source_repair_used = source_repair_used or sent
                                 trace_steps.append(dict(tool='patient_record_source_repair', phase='finalize',
-                                    delivery='sent' if sent else 'not_sent', reason=repaired['audit'].get('failure')))
+                                    delivery=_closing_repair_delivery(repaired, repair_label),
+                                    reason=repaired['audit'].get('failure')))
                             if _general_run_cancel_requested(host_conn, run_id):
                                 return _cancelled_result()
                             # A failed repair must not discard the first candidate's
@@ -6818,7 +6823,7 @@ def run_tool_runtime_agent(
                         failure_reason=closing['audit'].get('failure'), stop_reason=budget_stop_reason, terminal=True)
 
             if source_repair_pending is not None:
-                # Stopped before any call carried it: recorded, never spent.
+                # No closing call ever carried it: recorded as not sent.
                 source_repair_pending = None
                 trace_steps.append(dict(tool='patient_record_source_repair', phase='loop',
                     delivery='not_sent', reason=budget_stop_reason))
