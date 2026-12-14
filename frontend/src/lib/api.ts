@@ -4309,8 +4309,8 @@ export type RunField = { key?: string; label: string; example?: string; required
   name_list?: boolean; list_section?: string };
 /** A run-time question the work description asks for, with the sentence it rests on; not asked until adopted. */
 export type RunQuestionSuggestion = { label: string; source_quote: string; name_list: boolean; list_section: string };
-/** The readback "问题／回答" of one run; `value` is null when not filled in. */
-export type RunAnswer = { label: string; value: string | null };
+/** The readback "问题／回答" of one run; `value` is null when not filled in. Older details carry no `key`. */
+export type RunAnswer = { key?: string; label: string; value: string | null };
 export type AuthoringWorkspace = {
   adapter_key: string | null; workspace_revision: number; shape: Record<string, unknown> | null;
   pending_input_file_ids?: string[];

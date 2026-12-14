@@ -1877,6 +1877,64 @@ test("可以补写漏项，未找到对应要求时不能启动", async () => {
   assert.equal(requests.at(-1)?.previewRevision, true);
 });
 
+for (const asks of [true, false]) {
+  test(`成文自改后试跑新版${asks ? "沿用上次填写，旁边说明怎么换填写" : "没有填写项时不显示填写说明"}`, async () => {
+    readbackLanded = true;
+    saved = base();
+    const current = { run_id: "run-v1", version_id: "v1" };
+    Object.assign(saved.workspace, { current, attempts: [{ ...current, request_key: "first", status: "success" }],
+      views: { "run-v1": { result_digest: "digest", units: [] } },
+      ...(asks && { run_fields: [{ key: "ask_list", label: "本月重点药品名单", example: "", required: true, yes_no: false }],
+        run_values: { ask_list: "合成品种甲" } }),
+      feedback: { "run-v1": { marks: [{ mark_id: "m1", text: "保存过的改法", unit_id: null }],
+        changes: [{ mark_id: "m1", choice: "self", self_before: "原来的顺序", self_text: "保留原来的顺序。" }] } } });
+    render(<NewAuthoringWorkspace initial={saved} />);
+    const launch = await screen.findByRole("button", { name: "查看新版中的改动" });
+    const hint = "这次用上次的填写内容试跑，便于对比；要换内容请先点“改一下填写再试”。";
+    if (!asks) {
+      assert.equal(screen.queryByText(hint), null);
+      return;
+    }
+    assert.equal(launch.nextElementSibling?.textContent?.trim(), hint);
+    assert.equal((button("改一下填写再试") as HTMLButtonElement).disabled, false);
+    fireEvent.click(launch);
+    await screen.findByRole("region", {name: "新版中的改动"});
+    // Once the new version is reserved the answers can no longer be changed here, so the note goes away.
+    assert.equal((button("改一下填写再试") as HTMLButtonElement).disabled, true);
+    assert.equal(screen.queryByText(hint), null);
+  });
+}
+
+test("有填写项但只重跑标记项或要求不用改时，不说“沿用上次填写试跑新版”", async () => {
+  const hint = "这次用上次的填写内容试跑，便于对比；要换内容请先点“改一下填写再试”。";
+  const asks = { run_fields: [{ key: "ask_list", label: "本月重点药品名单", example: "", required: true, yes_no: false }],
+    run_values: { ask_list: "合成品种甲" } };
+  const run = { run_id: "run-v1", version_id: "v1" };
+  // 要求不用改：只剩“同一份再跑一次”。
+  saved = base();
+  Object.assign(saved.workspace, asks, { current: run, review_eligible: false,
+    attempts: [{ ...run, request_key: "first", status: "success", active: true }],
+    views: { "run-v1": { units: [], result_digest: "digest" } },
+    feedback: { "run-v1": { marks: [{ mark_id: "m1", text: "这次漏了", unit_id: null }], changes: [],
+      review_choices: { m1: { mark_id: "m1", route: "execution" } } } } });
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await waitFor(() => screen.getByText("要求不用改。可以用同一份病历再跑一次。"));
+  assert.equal((button("改一下填写再试") as HTMLButtonElement).disabled, false);
+  assert.equal(screen.queryByText(hint), null);
+  cleanup();
+  // 只重跑标记项：工作流适配器的重跑范围按钮。
+  saved = {...base(), workspace: {...base().workspace, ...asks, adapter_key: "fixed-workflow",
+    adapter_view: {kind: "document_parts", requirements: {columns: ["摘要"]}}, current: run,
+    attempts: [{...run, request_key: "done", status: "success", purpose: "initial", active: true}],
+    views: {"run-v1": {units: [], result_digest: "digest"}},
+    feedback: {"run-v1": {marks: [{mark_id: "local", run_id: "run-v1", unit_id: "page-1", unit_digest: "unit", text: "改这一处"}],
+      changes: [], review_choices: {local: {route: "execution"}}}}}};
+  render(<NewAuthoringWorkspace initial={saved} />);
+  await screen.findByRole("button", {name: "核对标记项重跑范围"});
+  assert.equal((button("改一下填写再试") as HTMLButtonElement).disabled, false);
+  assert.equal(screen.queryByText(hint), null);
+});
+
 test("改动在按钮处只显示一次，并高亮改动及其完整上下文", async () => {
   readbackLanded = true;
   saved = base();

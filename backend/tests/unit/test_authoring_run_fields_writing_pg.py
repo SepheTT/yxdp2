@@ -80,7 +80,8 @@ class RunFieldsWritingPG(AuthoringPathPG, unittest.TestCase):
         block = f'【使用者本次填写】\n{WEIGHT}：23\n{ANTICOAGULANT}：使用者未填写'
         self.assertTrue(trial_writer.requests)
         self.assertTrue(all(request.endswith(block) for request in trial_writer.requests), trial_writer.requests)
-        self.assertEqual(trial['run_answers'], [dict(label=WEIGHT, value='23'), dict(label=ANTICOAGULANT, value=None)])
+        self.assertEqual(trial['run_answers'], [dict(key=weight, label=WEIGHT, value='23'),
+                                                dict(key=anticoagulant, label=ANTICOAGULANT, value=None)])
 
         version = path.workspace['current']['version_id']
         asked = [f for f in self.version_fields(version) if f.get('asked_at_run')]
@@ -98,11 +99,13 @@ class RunFieldsWritingPG(AuthoringPathPG, unittest.TestCase):
         self.assertEqual(run['status'], 'success', run.get('error_text'))
         self.assertEqual({request[request.index('【'):] for request in formal_writer.requests}, {block})
         self.assertEqual({request[request.index('【'):] for request in trial_writer.requests}, {block})
-        self.assertEqual(run['run_answers'], [dict(label=WEIGHT, value='23'), dict(label=ANTICOAGULANT, value=None)])
+        self.assertEqual(run['run_answers'], [dict(key=weight, label=WEIGHT, value='23'),
+                                              dict(key=anticoagulant, label=ANTICOAGULANT, value=None)])
 
         answered = path.formal_run(Responder(budgeted(RecordingWriter())),
                                    general_input={'encounter': formal, weight: ' 61.5 ', anticoagulant: '是'})
-        self.assertEqual(answered['run_answers'], [dict(label=WEIGHT, value='61.5'), dict(label=ANTICOAGULANT, value='是')])
+        self.assertEqual(answered['run_answers'], [dict(key=weight, label=WEIGHT, value='61.5'),
+                                                   dict(key=anticoagulant, label=ANTICOAGULANT, value='是')])
 
         missing = path.member.post('/api/v1/skill-runs', json=dict(skill_id=path.skill_id, skill_version_id=path.version_id,
             runtime_options={'stream': True}, general_input={'encounter': formal}))
@@ -135,7 +138,7 @@ class RunFieldsWritingPG(AuthoringPathPG, unittest.TestCase):
             return write(messages, tools, **kwargs)
         trial = path.trial(Responder(budgeted(recorder)))
         self.assertEqual(trial['status'], 'success')
-        self.assertEqual(trial['run_answers'], [dict(label=label, value=pasted)])
+        self.assertEqual(trial['run_answers'], [dict(key=field['key'], label=label, value=pasted)])
         self.assertTrue(lists)
         for _, listed in lists:
             self.assertEqual([(h['id'], h['name']) for h in listed['hits']], [('L1', '合成品种')])
@@ -190,7 +193,7 @@ class RunFieldsWritingPG(AuthoringPathPG, unittest.TestCase):
             self.assertIn(words, refused.text)
         run = path.formal_run(Responder(budgeted(write)), general_input={'encounter': formal, field['key']: pasted})
         self.assertEqual(run['status'], 'success', run.get('error_text'))
-        self.assertEqual(run['run_answers'], [dict(label=label, value=pasted)])
+        self.assertEqual(run['run_answers'], [dict(key=field['key'], label=label, value=pasted)])
 
     def test_name_list_evaluated_by_id_adds_no_review_item(self):
         sample = self.mda_record()
@@ -283,7 +286,7 @@ class RunFieldsWritingPG(AuthoringPathPG, unittest.TestCase):
         again = path.trial(Responder(budgeted(writer)), purpose='material',
                            base=dict(run_id=current['run_id'], skill_version_id=current['version_id']))
         self.assertEqual(again['skill_version_id'], current['version_id'])
-        self.assertEqual(again['run_answers'][0], dict(label=WEIGHT, value='40'))
+        self.assertEqual(again['run_answers'][0], dict(key=weight, label=WEIGHT, value='40'))
         current = path.workspace['current']
         self.assertEqual(current['run_id'], again['run_id'])
 
@@ -343,7 +346,7 @@ class RunFieldsWritingPG(AuthoringPathPG, unittest.TestCase):
 
         self.assertEqual(self.run_record(revised['run_id']), (second['encounter_id'], str(second['version_id'])))
         self.assertNotEqual(revised['skill_version_id'], base['version_id'])
-        self.assertEqual(revised['run_answers'][0], dict(label=WEIGHT, value='23'))
+        self.assertEqual(revised['run_answers'][0], dict(key=weight, label=WEIGHT, value='23'))
         self.assertEqual([item['label'] for item in revised['run_answers']], [WEIGHT, ANTICOAGULANT, ALLERGY])
         workspace = path.workspace
         self.assertEqual(workspace['current']['run_id'], revised['run_id'])
