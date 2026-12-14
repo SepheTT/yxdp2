@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { ApiRequestError, getSkillRunConfigV2, type SkillRunConfigV2 } from '@/lib/api';
+import { ApiRequestError, getSkillRunConfigV2, getSkillRunsMaintenanceStatus, type SkillRunConfigV2 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { isDedicatedSkillRunEntry } from '@/lib/skill-launch';
 import { Header } from '@/components/layout/header';
@@ -23,6 +23,19 @@ import { batchCheckSubmission, type BatchCheckSubmission } from './batch-check-s
 import { isWorkflowV2RunConfig } from './workflow-v2-run-form';
 import { takeRunAgainValues } from './runResultActions';
 
+// Refusals of the version itself. A version the fallback lands on with one of these is not used; a block that
+// depends on the chosen record is not here and is still checked after the record is chosen.
+const VERSION_REFUSALS = new Set(['archived', 'install_required', 'not_published', 'no_published_version',
+  'requested_version_not_runnable', 'unsupported_execution_profile', 'drift_repair_required', 'runtime_not_ready']);
+/** The config of the version published now, for a 「再跑一次」 whose version is gone; null when it may not move on. */
+async function publishedFallback(skillId: string): Promise<SkillRunConfigV2 | null> {
+  // Moving on starts a run on another version: not while new runs are refused, nor when that cannot be checked.
+  const maintenance = await getSkillRunsMaintenanceStatus().catch(() => null);
+  if (maintenance?.create_accept !== true) return null;
+  const value = await getSkillRunConfigV2(skillId).catch(() => null);
+  return value?.selected_version_id && value.selected_version_published === true
+    && !VERSION_REFUSALS.has(value.block_reason || '') ? value : null;
+}
 type Props = { skillId: string; versionId?: string | null; preselectedFileId?: string | null; fromRunId?: string | null; valuesFromRunId?: string | null; fixedEncounter?: BatchResource | null; batchSelectionKey?: string | null; batchInitiallyOpen?: boolean; runAgain?: boolean };
 export function UnifiedSkillRunPage(props: Props) {
   const [loaded, setLoaded] = useState<{ config: SkillRunConfigV2; versionMoved: boolean } | null>(null);
@@ -35,8 +48,8 @@ export function UnifiedSkillRunPage(props: Props) {
       // 「用这份材料再跑一次」 on a version that is no longer published runs the version published now.
       // Only that refusal moves on; an archived skill, a missing permission or maintenance still stops here.
       if (props.runAgain && props.versionId && !value.selected_version_id && value.block_reason === 'requested_version_not_runnable') {
-        value = await getSkillRunConfigV2(props.skillId);
-        versionMoved = Boolean(value.selected_version_id);
+        const fallback = await publishedFallback(props.skillId);
+        if (fallback) { value = fallback; versionMoved = true; }
       }
       if (props.versionId && !versionMoved && value.selected_version_id !== props.versionId) throw Error('所选版本不可用，请重新选择');
       if (live) setLoaded({ config: value, versionMoved });
@@ -47,7 +60,7 @@ export function UnifiedSkillRunPage(props: Props) {
   const { config, versionMoved } = loaded;
   // From here on the form, its checks and the submitted run all use the version actually selected.
   const versionId = versionMoved ? config.selected_version_id : props.versionId;
-  if (isDedicatedSkillRunEntry(config)) return <CaseSkillRunPage {...props} versionId={versionId} />;
+  if (isDedicatedSkillRunEntry(config)) return <CaseSkillRunPage {...props} versionId={versionId} versionMovedNotice={versionMoved ? versionMovedText(props.valuesFromRunId) : undefined} />;
   return <RunForm key={`${props.skillId}:${config.selected_version_id}:${props.preselectedFileId || ''}:${props.fixedEncounter?.encounter_id || ''}:${props.fixedEncounter?.version_id || ''}:${props.batchSelectionKey || ''}:${props.fromRunId || ''}`} {...props} versionId={versionId} config={config} versionMoved={versionMoved} />;
 }
 function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = null, batchInitiallyOpen = false, preselectedFileId, fromRunId, valuesFromRunId, versionMoved = false }: Props & { config: SkillRunConfigV2; versionMoved?: boolean }) {
@@ -160,7 +173,7 @@ function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = n
     </CardContent></Card>
     <Card><CardHeader><CardTitle className="flex items-center gap-3 text-base"><Step n={1} />{stepTitle}</CardTitle></CardHeader><CardContent>
       {fixedEncounter && Object.values(draft.recordsByField).flat().some(row => row.encounter_id === fixedEncounter.encounter_id && row.version_id === fixedEncounter.version_id) ? <p role="note" className="mb-3 text-xs text-muted-foreground">已带入你在病历详情选定的材料。</p> : null}
-      {versionMoved ? <p role="note" className="mb-3 text-xs text-muted-foreground">上次运行用的版本已更新，这次按当前版本运行{valuesFromRunId ? '；上次的填写内容请重新填写' : ''}。</p> : null}
+      {versionMoved ? <p role="note" className="mb-3 text-xs text-muted-foreground">{versionMovedText(valuesFromRunId)}</p> : null}
       {answersCarried ? <p role="note" className="mb-3 text-xs text-muted-foreground">已带入上次填写的内容，可修改。</p> : null}
       <SkillRunMaterialForm config={availability} draft={draft} onChange={setDraft} disabled={busy || !['admin', 'member'].includes(user?.role || '') || maintenance?.create_accept === false} preselectedFileId={tableFileId} fromRunId={fromRunId || undefined} initiallyPickRecords={batchInitiallyOpen} />
     </CardContent></Card>
@@ -170,5 +183,8 @@ function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = n
       <Button size="lg" data-testid="create-run-button" disabled={busy || Boolean(blocked) || !validation.ready} onClick={() => void submit()}>{busy ? '正在创建…' : `开始运行${records.length > 1 ? `（${records.length} 份）` : ''}`}</Button>
     </CardContent></Card>
   </div></Main></>;
+}
+function versionMovedText(valuesFromRunId?: string | null) {
+  return `上次运行用的版本已更新，这次按当前版本运行${valuesFromRunId ? '；上次的填写内容请重新填写' : ''}。`;
 }
 function Step({ n }: { n: number }) { return <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-sm text-primary-foreground">{n}</span>; }
