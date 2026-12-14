@@ -24,6 +24,9 @@ PARAGRAPH_BREAK = re.compile(r'\n[ \t]*\n|\n(?=\s*(?:[-*+] |\d+[.)] ))')
 SOURCE_MARK = re.compile(r'【出处[：:][^】\n]*】')
 LABEL = re.compile(r'[^\r\n\x00]{1,30}')
 logger = logging.getLogger(__name__)
+# Self-edit target for description text outside every section (开头总述、末尾说明).
+OVERVIEW_KEY = '_overview'
+OVERVIEW_LABEL = '开头和其余说明'
 
 
 def identify(form, suggestion):
@@ -353,12 +356,45 @@ def self_edit_scopes(_version, shape, text, unit_id):
             for left, right in ranges)]
         if ranges:
             scopes[key] = edit_scope(section['title'], ranges)
+    # Text outside every section quote (an opening summary, closing notes) is still part of the purpose
+    # the run reads; offer it as its own target whichever section was marked.
+    outside = _outside_ranges(text, [quote for section in sections for quote in section['source_quotes']])
+    if outside:
+        scopes[OVERVIEW_KEY] = edit_scope(OVERVIEW_LABEL, outside)
     return scopes
 
 
+def _outside_ranges(text, pieces):
+    """Non-blank stretches of text not covered by any piece found exactly once."""
+    covered = []
+    for piece in dict.fromkeys(filter(None, pieces)):
+        start = text.find(piece)
+        if start >= 0 and text.find(piece, start + 1) < 0:
+            covered.append((start, start + len(piece)))
+    ranges, cursor = [], 0
+    for start, end in [*sorted(covered), (len(text), len(text))]:
+        left, right = cursor, start
+        while left < right and text[left].isspace():
+            left += 1
+        while right > left and text[right - 1].isspace():
+            right -= 1
+        if left < right:
+            ranges.append((left, right))
+        cursor = max(cursor, end)
+    return ranges
+
+
+def _outside_text(text, pieces):
+    return '\n'.join(text[start:end] for start, end in _outside_ranges(text, pieces))
+
+
 def self_edit_instruction_sources(shape, text, targets):
-    return {section['key']: _section_requirement(text, section)
-            for section in shape['sections'] if section['key'] in targets}
+    sources = {section['key']: _section_requirement(text, section)
+               for section in shape['sections'] if section['key'] in targets}
+    if OVERVIEW_KEY in targets:
+        sources[OVERVIEW_KEY] = _outside_text(
+            text, [quote for section in shape['sections'] for quote in section['source_quotes']])
+    return sources
 
 
 def self_edit_instructions(_conn, version, _targets):
@@ -368,7 +404,14 @@ def self_edit_instructions(_conn, version, _targets):
     requirements = config(version).get('writing_section_requirements') or {}
     raw = loads_json(version.get('output_schema_json'), {}) or {}
     sections = (raw.get('author_shape') or {}).get('sections', [])
-    return {section['key']: (section['title'], requirements.get(section['key'], '')) for section in sections}
+    instructions = {section['key']: (section['title'], requirements.get(section['key'], '')) for section in sections}
+    # A saved version keeps the description (logic_notes) and each section's joined quotes, not the quotes
+    # themselves: a whole requirement or any of its lines found exactly once marks section text.
+    pieces = [piece for requirement in requirements.values() if isinstance(requirement, str)
+              for piece in (requirement, *requirement.split('\n'))]
+    if overview := _outside_text(version.get('logic_notes') or '', pieces):
+        instructions[OVERVIEW_KEY] = (OVERVIEW_LABEL, overview)
+    return instructions
 
 
 def revise_form(form, shape, text, edits, file_ids, *, feedback=None):

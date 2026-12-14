@@ -314,6 +314,94 @@ class WorkspaceCoreTests(unittest.TestCase):
                        output_schema_json={'author_shape': revised.author_shape.model_dump()})
         return writing, revised, version, plan
 
+    def _writing_overview_edit(self, original, sections, unit_id, choice, quote=None):
+        from app.schemas.authoring_form import AuthoringEntry, AuthoringFormInput
+        from app.services import authoring_workspace_service as workspace, authoring_workspace_writing as writing
+
+        form = AuthoringFormInput(authoring_entry=AuthoringEntry(original_text=original))
+        form, shape = writing.prepare_form(form, {'sections': sections})
+        mark = dict(mark_id='m', run_id='run', unit_id=unit_id, unit_digest='result')
+        scopes = writing.self_edit_scopes({}, shape, original, unit_id)
+        if quote is not None:
+            anchor, = [key for key, (text, _, _) in core.self_edit_anchors(
+                original, choice['target'], scopes[choice['target']]).items() if text == quote]
+            choice = dict(choice, anchor_id=anchor)
+        edit = core.plan_self_edit(original, scopes, choice, mark, 'base')
+        changes = [dict(mark_id='m', choice='self', self_edit=edit)]
+        edits = core.confirmed_edits(original, changes)
+        amended = core.apply_edits(original, edits)
+        revised, revised_shape = writing.revise_form(form, shape, amended, edits, [], feedback={'changes': changes})
+        with patch.object(workspace, '_exact_source', return_value=(form, {})):
+            plan = workspace._revision_readback_plan(None, {'feedback': {'run': {'changes': changes}}},
+                writing, {'run_id': 'run', 'shape': shape}, user_id='user', is_admin=False, revised_shape=revised_shape)
+        version = dict(logic_notes=revised.authoring_entry.original_text,
+                       skill_config_json={'writing_section_requirements': revised.writing_section_requirements},
+                       output_schema_json={'author_shape': revised.author_shape.model_dump()})
+        place, = core.edit_readback(revised.authoring_entry.original_text,
+                                    writing.self_edit_instructions(None, version, {writing.OVERVIEW_KEY}), plan)
+        return form, shape, revised, revised_shape, version, place
+
+    def test_writing_text_outside_sections_is_its_own_edit_target(self):
+        from app.services import authoring_workspace_writing as writing
+
+        original = ('本技能根据住院病历写药历，监护时段必须填写。\n## 一、入院\n写明入院经过。\n'
+                    '中间说明：按时间先后排列。\n## 二、出院\n列出出院带药。\n末尾说明一。末尾说明二。\n')
+        sections = [dict(key='one', title='入院', source_quotes=['写明入院经过。']),
+                    dict(key='two', title='出院', source_quotes=['列出出院带药。'])]
+        overview = writing.OVERVIEW_KEY
+        scopes = writing.self_edit_scopes({}, {'sections': sections}, original, None)
+        self.assertEqual(set(scopes), {'one', 'two', overview})
+        self.assertEqual(scopes[overview]['label'], '开头和其余说明')
+        self.assertEqual([original[a:b] for a, b in scopes[overview]['ranges']], [
+            '本技能根据住院病历写药历，监护时段必须填写。\n## 一、入院', '中间说明：按时间先后排列。\n## 二、出院',
+            '末尾说明一。末尾说明二。'])
+        # Marking one section still offers only that section plus the description outside all sections.
+        marked = writing.self_edit_scopes({}, {'sections': sections}, original, 'one:0')
+        self.assertEqual(set(marked), {'one', overview})
+        foreign = next(iter(core.self_edit_anchors(original, 'two', scopes['two'])))
+        with self.assertRaisesRegex(AuthoringFormError, 'workspace_edit_target_mismatch'):
+            core.plan_self_edit(original, marked, dict(operation='replace', target='two', anchor_id=foreign,
+                self_text='改了别的节。'), dict(run_id='run', unit_id='one:0', unit_digest='result'), 'base')
+
+        for before, after, operation in [
+            ('本技能根据住院病历写药历，监护时段必须填写。', '本技能根据住院病历写药历，监护时段可不填。', 'replace'),
+            ('中间说明：按时间先后排列。', '中间说明：按日期先后排列。', 'replace'),
+            ('末尾说明二。', '末尾说明二改。', 'replace'),
+            ('末尾说明一。', '末尾补充一句。', 'append'),
+        ]:
+            with self.subTest(before=before, operation=operation):
+                choice = dict(operation=operation, target=overview, self_text=after,
+                              **({'placement': 'inline'} if operation == 'append' else {}))
+                form, shape, revised, revised_shape, version, place = self._writing_overview_edit(
+                    original, sections, 'one:0', choice, quote=before)
+                expected = (original.replace(before, after) if operation == 'replace'
+                            else original.replace(before, before + after))
+                self.assertEqual(revised.authoring_entry.original_text, expected)
+                self.assertEqual(revised.writing_section_requirements,
+                                 dict(one='写明入院经过。', two='列出出院带药。'))
+                self.assertEqual(revised_shape['sections'], shape['sections'])
+                self.assertEqual([(s['key'], s['title'], s['source_quotes']) for s in revised_shape['sections']],
+                                 [(s['key'], s['title'], s['source_quotes']) for s in sections])
+                self.assertTrue(place['landed'], place)
+                self.assertEqual(place['label'], '开头和其余说明')
+                _, instruction = writing.self_edit_instructions(None, version, {overview})[overview]
+                self.assertNotIn('写明入院经过。', instruction)
+                self.assertNotIn('列出出院带药。', instruction)
+                self.assertIn(after, instruction)
+
+    def test_writing_without_text_outside_sections_keeps_section_targets(self):
+        from app.services import authoring_workspace_writing as writing
+
+        original = '写明入院经过。\n\n  列出出院带药。\n'
+        sections = [dict(key='one', title='入院', source_quotes=['写明入院经过。']),
+                    dict(key='two', title='出院', source_quotes=['列出出院带药。'])]
+        self.assertEqual(set(writing.self_edit_scopes({}, {'sections': sections}, original, None)), {'one', 'two'})
+        self.assertEqual(set(writing.self_edit_scopes({}, {'sections': sections}, original, 'two:0')), {'two'})
+        version = dict(logic_notes=original, skill_config_json={'writing_section_requirements': dict(
+            one='写明入院经过。', two='列出出院带药。')}, output_schema_json={'author_shape': {'sections': [
+            dict(key='one', title='入院'), dict(key='two', title='出院')]}})
+        self.assertEqual(set(writing.self_edit_instructions(None, version, {'one'})), {'one', 'two'})
+
     def test_writing_readback_lands_second_section_requirement_after_first_section_example(self):
         first, second = '## 输出示例\n这里是合成内容。', '记录来源。'
         writing, revised, version, plan = self._writing_revision_readback(first + '\n' + second, [

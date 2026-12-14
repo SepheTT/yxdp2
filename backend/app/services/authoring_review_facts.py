@@ -46,6 +46,8 @@ def requirements(conn, adapter, version, shape, text, unit_id, *, verified_versi
     if not version:
         return []
     scopes = adapter.self_edit_scopes(version, shape, text, unit_id)
+    # The writing description outside every section is offered for editing, not cited as a unit's rule.
+    scopes.pop(getattr(adapter, 'OVERVIEW_KEY', None), None)
     instructions = adapter.self_edit_instructions(conn, version, set(scopes))
     candidates = []
     for target, scope in scopes.items():
