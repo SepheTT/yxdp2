@@ -99,6 +99,13 @@ class BodyQuoteTests(unittest.TestCase):
                 '{"kind":"answer","parts":[{"id":"D"1","body":"x[S1]"}]}',
                 head + '"x[S1]。",completeness":"partial"}]}',
                 head + '"未提及"甲"乙',
+                # Truncated right after a closing quote, with and without paired bare quotes.
+                head + '"甲[S1]"',
+                head + '"未提及"甲"乙[S1]"',
+                # Full-width opening brackets are structure too.
+                head + '"甲"｛乙"丙[S1]"}]}',
+                head + '"甲"［乙"丙[S1]"}]}',
+                head + '"甲"（乙"丙[S1]"}]}',
                 # A part whose body lost its closing quote runs into the next part.
                 head + '"甲"乙"丙[S1]},{"id":"D2","body":"丁[S2]"}]}'):
             with self.subTest(raw=raw):
@@ -174,6 +181,17 @@ class BodyQuoteGenerationTests(unittest.TestCase):
         self.assertIn('原文写"保留记录"[S1]', published[0]["body"])
         self.assertEqual(4, audits[-1][-1]["body_quotes_escaped"])
         self.assertEqual(raw, audits[-1][-1]["raw"])
+
+    def test_truncated_output_still_gets_the_format_correction(self):
+        good = bare(answer({"id": "D1", "body": "保留记录[S1]"}))
+        for truncated in ('{"kind":"answer","parts":[{"id":"D1","body":"甲[S1]"',
+                          '{"kind":"answer","parts":[{"id":"D1","body":"未提及"甲"乙[S1]"'):
+            with self.subTest(raw=truncated):
+                outcome, final, sent, _ = self.run_turn([truncated, good])
+                self.assertEqual({"completed": True}, outcome)
+                self.assertEqual(2, len(sent))
+                self.assertIn("previous_output", json.dumps(sent[1], ensure_ascii=False))
+                self.assertIn("保留记录[S1]", final[-1][0]["body"])
 
     def test_refused_output_keeps_the_single_correction_and_failure(self):
         refused = '{"kind":"answer","parts":[{"id":"D1","body":"甲[S1]"，"completeness"："partial"}]}'

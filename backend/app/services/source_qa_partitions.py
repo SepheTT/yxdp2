@@ -354,7 +354,7 @@ def _parse_part(item, part, scoped, options, *, keep_partial=False):
 # An open "body" string value ending exactly where a quote closed it early.
 _OPEN_BODY = re.compile(r'"body"\s*:\s*"(?:[^"\\]|\\.)*\Z', re.S)
 # A quote followed by these is structure (or a typo of it), never prose.
-_QUOTE_STRUCTURE = set(',:;}]"，：；｝］')
+_QUOTE_STRUCTURE = set(',:;}]"，：；｛｝［］（')
 _KEY_IN_BODY = re.compile(r'"\s*[A-Za-z_]\w*\s*"\s*[:：]')
 _MAX_BODY_QUOTES = 16
 
@@ -377,7 +377,8 @@ def _escape_body_quotes(text):
                 return None
             quote = text.rfind('"', 0, exc.pos)
             body = _OPEN_BODY.search(text[:quote]) if quote > 0 else None
-            if not body or text[quote + 1:exc.pos].strip() or text[exc.pos] in _QUOTE_STRUCTURE:
+            if (not body or exc.pos >= len(text) or text[quote + 1:exc.pos].strip()
+                    or text[exc.pos] in _QUOTE_STRUCTURE):
                 return None
             escaped[body.start()] += 1
             text = text[:quote] + "\\" + text[quote:]
