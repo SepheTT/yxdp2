@@ -115,6 +115,9 @@ def truncated_split_run(answers, *, deny_correction=None, parent_error='length')
         if 'drafts' in body:
             content = '## ' + body['sections'][0]['title'] + '\n' + body['drafts'][0]
             return dict(content=content, finish_reason='stop')
+        if writing.DRAFT_SUPPLEMENT in messages[0]['content']:
+            # The never-drafted tail section stays empty in these truncation cases.
+            return dict(content='{"sections":{}}', finish_reason='stop')
         if len(refs) > 1:
             if parent_error == 'input_cap':
                 raise ToolLoopBudgetExceeded('input_cap')
@@ -152,8 +155,10 @@ def truncated_split_run(answers, *, deny_correction=None, parent_error='length')
 
 
 def draft_phases(calls):
+    """First-round draft requests; a later tail-section supplement round is not a split phase."""
     return [tuple(row['ref'] for row in json.loads(m[1]['content'])['materials'])
-        for m in calls if 'drafts' not in json.loads(m[1]['content'])]
+        for m in calls if 'drafts' not in json.loads(m[1]['content'])
+        and writing.DRAFT_SUPPLEMENT not in m[0]['content']]
 
 
 class RecordWritingWindowRecoveryTests(unittest.TestCase):

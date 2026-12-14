@@ -1168,6 +1168,41 @@ WINDOW_PARTIAL_STOPS = frozenset({DRAFT_SHAPE_ERROR, 'output_truncated', 'input_
     'time_cap', 'cumulative_input_cap', 'max_steps', 'model_attempt_cap'})
 
 
+DRAFT_SUPPLEMENT = ('首轮整理全部窗口后，下列章节都没有写出内容。请只为这些章节整理本窗口原文中相关的内容，'
+    '包括这些章节作评价、汇总或下结论所需的原文事实，每句标本包[S编号]；确无相关内容的章节返回空数组。')
+# A supplemented section's composition stops here, recorded on its plan without a run stop.
+SUPPLEMENT_COMPOSITION_STOPS = frozenset({'input_cap', 'output_truncated', 'writing_prose_required',
+    'writing_section_prose_invalid', 'time_cap', 'cumulative_input_cap', 'max_steps', 'model_attempt_cap'})
+
+
+def missing_draft_sections(windows, section_keys, name_list_keys=()):
+    """Sections no processed window drafted, only when they are exactly the tail of the author's order.
+
+    Pure: reads only each window's status and per-section draft rows (lists, or saved counts).
+    A name-list section is never missing; at least one section must already have drafts.
+    """
+    keys = list(section_keys)
+    drafted = {key for window in windows if window.get('status') == 'processed'
+        for key, rows in (window.get('drafts') or {}).items() if rows}
+    missing = [key for key in keys if key not in drafted and key not in set(name_list_keys)]
+    if not drafted or not missing:
+        return []
+    return missing if keys[keys.index(missing[0]):] == missing else []
+
+
+def supplement_drafts(drafts, diagnostics, targets):
+    """Keep only target sections' rows that carry their own delivered sources."""
+    kept, notes = {}, list(diagnostics)
+    for key, rows in drafts.items():
+        if key not in targets:
+            notes.append(dict(section_key=key, code='supplement_section_ignored', rows=len(rows)))
+            continue
+        kept[key] = [row for row in rows if row['refs']]
+        if len(kept[key]) < len(rows):
+            notes.append(dict(section_key=key, code='supplement_uncited_dropped', rows=len(rows) - len(kept[key])))
+    return kept, notes
+
+
 def empty_draft_windows(windows):
     return bool(windows) and all(isinstance(w, dict) and w.get('status') == 'processed'
         and w.get('sent') is True and w.get('drafts') == {} and w.get('diagnostics') == [] for w in windows)
@@ -1310,6 +1345,7 @@ class RecordWriting:
         self.review = dict(status='pending' if self.semantic_review else 'not_requested', batches=[])
         self.generation_parts, self.active_generation_part = [], None
         self.draft_batches, self.draft_windows, self.section_plans = [], [], {}
+        self.supplement = None
         self.source_priority_fallback = False
         self.original_aliases, self.original_index = {}, {}
         self.run_input_rows, self.navigation_originals, self.navigation_ranges = {}, [], []
@@ -1703,7 +1739,8 @@ class RecordWriting:
 
     @staticmethod
     def draft_messages(batch, *, correction=None):
-        system = DRAFT_GENERATION + ('\n' + DRAFT_CORRECTIONS[correction] if correction else '')
+        system = (DRAFT_GENERATION + (DRAFT_SUPPLEMENT if batch.get('supplement') else '')
+            + ('\n' + DRAFT_CORRECTIONS[correction] if correction else ''))
         if batch['body'].get('source_table_gaps'):
             system += SOURCE_TABLE_GAP_INSTRUCTION
         if 'name_list' in batch['body']:
@@ -1962,7 +1999,7 @@ class RecordWriting:
         from collections import deque
 
         pending = deque((batch, None) for batch in self.draft_batches)
-        stop = None
+        stop, processed = None, []
         while pending:
             batch, retry_of = pending.popleft()
             limit = self.draft_limit(self.request_size(self.draft_messages(batch)))
@@ -1971,6 +2008,7 @@ class RecordWriting:
                 break
             try:
                 self.generate_draft(batch, retry_of)
+                processed.append(batch)
             except (ToolLoopBudgetExceeded, ValueError, RuntimeError, TimeoutError, httpx.HTTPError) as exc:
                 code = writing_stop_code(exc)
                 if code not in WINDOW_PARTIAL_STOPS:
@@ -2002,23 +2040,123 @@ class RecordWriting:
                     raise
                 self.section_plans[section.key]['error'] = code
                 stop = stop or code
+        if stop is None and not self.semantic_review:
+            # Only after every drafted section is composed, so it never spends their budget.
+            self.supplement_missing(processed)
         if stop:
             raise ToolLoopBudgetExceeded(stop)
         if empty_draft_windows(self.draft_windows):
             self.check_control(saving=True)
 
-    def generate_draft(self, batch, retry_of):
-        window = dict(index=len(self.draft_windows)+1, retry_of=retry_of,
+    def supplement_limit(self, inputs, calls):
+        """The first frozen run limit that ``inputs`` estimated tokens over ``calls`` model calls would cross."""
+        if self.budget.remaining() <= self.budget.reserve_seconds + calls * SECTION_TIME_RESERVE:
+            return 'time_cap'
+        if self.logical_calls + calls > self.max_steps + 6:
+            return 'max_steps'
+        attempts = self.budget.max_attempts
+        if attempts is not None and self.budget.attempts + calls > attempts:
+            return 'model_attempt_cap'
+        cumulative = self.budget.max_total_input
+        if cumulative is not None and self.budget.total_input + inputs > cumulative:
+            return 'cumulative_input_cap'
+        return None
+
+    def supplement_missing(self, processed):
+        """Ask every processed window once more for the tail sections no window drafted.
+
+        All or nothing: a window is staged outside ``draft_windows`` until the whole
+        round succeeded and the new candidates' composition fits, so a discarded
+        window never reaches a save, a hash, a seal or a section's candidates.
+        """
+        keys = [s.key for s in self.shape.sections]
+        listed = [self.name_list['section_key']] if self.name_list else []
+        missing = missing_draft_sections(self.draft_windows, keys, listed)
+        if not missing or not processed:
+            return
+        sections = {s.key: s for s in self.shape.sections}
+        batches = []
+        for batch in processed:
+            body = deepcopy(batch['body'])
+            body['sections'] = [row for row in body['sections'] if row['key'] in missing]
+            batches.append({**batch, 'body': body, 'sent': False, 'supplement': True})
+        sizes = [self.request_size(self.draft_messages(batch)) for batch in batches]
+        floor = int(sum(self.section_size(sections[key], self.section_batch(sections[key], [],
+            prior=self.prior_sections(key))) for key in missing) * COMPOSITION_RESERVE_MARGIN)
+        staged, n, m = [], len(batches), len(missing)
+
+        def record(status, reason=None, **extra):
+            # Only requests that actually reached the model count; an admission refusal sent nothing.
+            self.supplement = dict(status=status, targets=missing, sections=[],
+                windows_sent=sum(any(a.get('sent') for a in w['attempts']) for w in staged),
+                calls=sum(bool(a.get('sent')) for w in staged for a in w['attempts']), **extra)
+            if reason:
+                self.supplement['reason'] = reason
+
+        for index, batch in enumerate(batches):
+            rest = sum(sizes[index+1:]) + floor
+            if limit := self.supplement_limit(sizes[index] + rest, n - index + m):
+                return record('not_sent' if index == 0 else 'discarded', limit)
+            try:
+                self.generate_draft(batch, None, staged=staged, targets=missing,
+                    correction_limit=lambda size, rest=rest, later=n-index-1: self.supplement_limit(
+                        size + rest, 1 + later + m))
+            except (ToolLoopBudgetExceeded, ValueError, RuntimeError, TimeoutError, httpx.HTTPError) as exc:
+                code = writing_stop_code(exc)
+                if code not in WINDOW_PARTIAL_STOPS:
+                    raise
+                return record('discarded', code)
+        windows = self.draft_windows + staged
+        try:
+            plans = {key: self.section_batches(sections[key], windows=windows) for key in missing}
+        except ToolLoopBudgetExceeded as exc:
+            # A single candidate request over the per-request cap: not adoptable, never a run stop.
+            if exc.reason != 'input_cap':
+                raise
+            return record('discarded', 'composition_budget', limit='input_cap')
+        plans = {key: rows for key, rows in plans.items() if rows}
+        if not plans:
+            # Nothing new to compose: the windows add no candidate, so they are not adopted.
+            return record('no_candidates')
+        size = sum(self.section_size(sections[key], batch) for key in plans for batch in plans[key])
+        if limit := self.supplement_limit(int(size * COMPOSITION_RESERVE_MARGIN), sum(map(len, plans.values()))):
+            return record('discarded', 'composition_budget', limit=limit)
+        self.draft_windows.extend(staged)
+        record('processed', windows=[w['index'] for w in staged])
+        # Written before the first supplemented request: these sections never count toward others' completion.
+        self.supplement['sections'] = list(plans)
+        for key in plans:
+            try:
+                batches = self.section_batches(sections[key])
+                self.section_plans[key]['expected'] = len(batches)
+                for batch in batches:
+                    self.generate_part(key, batch)
+                    part = self.generation_parts[-1]
+                    if part['status'] != 'generated':
+                        raise ToolLoopBudgetExceeded(part.get('error') or SECTION_SHAPE_ERROR)
+            except (ToolLoopBudgetExceeded, ValueError) as exc:
+                code = writing_stop_code(exc)
+                if code not in SUPPLEMENT_COMPOSITION_STOPS:
+                    raise
+                self.section_plans[key]['error'] = code
+                self.supplement['composition_stop'] = code
+                return
+
+    def generate_draft(self, batch, retry_of, *, staged=None, targets=None, correction_limit=None):
+        windows = self.draft_windows if staged is None else staged
+        window = dict(index=len(self.draft_windows)+(0 if staged is None else len(staged))+1, retry_of=retry_of,
             ranges=self.coverage.receipt_ranges(batch['originals'], flattened=self.compact_checkpoint),
             status='pending', sent=False, request_hashes=[], attempts=[],
             body_hash=hashlib.sha256(encoded(batch['body']).encode()).hexdigest())
-        self.draft_windows.append(window)
+        if targets is not None:
+            window['supplement_sections'] = list(targets)
+        windows.append(window)
         self.pending_batch, self.active_generation_part = batch, window
         try:
             correction = None
             while True:
                 messages = self.draft_messages(batch, correction=correction)
-                if correction and (limit := self.draft_limit(self.request_size(messages))):
+                if correction and (limit := (correction_limit or self.draft_limit)(self.request_size(messages))):
                     window['correction_not_sent'] = limit
                     raise ToolLoopBudgetExceeded(limit)
                 self.active_sent_refs = None
@@ -2047,6 +2185,9 @@ class RecordWriting:
                 if correction:
                     raise ToolLoopBudgetExceeded('output_truncated')
                 correction = 'citation'
+            if targets is not None:
+                # Filtered before hashing: the saved hash is of exactly the candidates kept.
+                drafts, diagnostics = supplement_drafts(drafts, diagnostics, targets)
             window.update(drafts=drafts, drafts_hash=_support_hash(drafts), diagnostics=diagnostics,
                 response_hash=_support_hash(response['content']))
             self.coverage.observe(batch['originals'], stage='processed')
@@ -2121,10 +2262,26 @@ class RecordWriting:
                     drafts[key].append(dict(text=text, refs=refs))
         return drafts, diagnostics
 
-    def section_batches(self, section):
+    def section_batch(self, section, rows, *, prior, required=frozenset()):
+        """One composition request for ``section`` carrying ``rows`` and the originals they cite."""
+        full = self.batches[0]
+        order = {ref:index for index,ref in enumerate(full['mapping'])}
+        # The evaluated section carries its hits' originals in every request, so its last one has them.
+        refs = sorted({ref for row in rows for ref in row['refs'] if ref in order} | required, key=order.__getitem__)
+        batch = self.subset(full, refs)
+        batch['body'].update(sections=[row for row in full['body']['sections'] if row['key'] == section.key],
+            drafts=[row['text'] for row in rows])
+        if prior:
+            batch['body']['prior_sections'] = deepcopy(prior)
+        return batch
+
+    def section_size(self, section, batch):
+        return self.request_size(self.generation_messages(section.key, batch=batch), self.generation_tools())
+
+    def section_batches(self, section, *, windows=None):
         full = self.batches[0]
         unique = {}
-        for window in self.draft_windows:
+        for window in self.draft_windows if windows is None else windows:
             if window['status'] != 'processed':
                 continue
             for sentence in window['drafts'].get(section.key, []):
@@ -2133,23 +2290,15 @@ class RecordWriting:
         # Keep the author's chapter order and use original order within a chapter.
         order = {ref:index for index,ref in enumerate(full['mapping'])}
         candidates.sort(key=lambda row: min((order.get(ref, -1) for ref in row['refs']), default=len(order)))
-        schemas = self.generation_tools()
 
         required = self.name_list_refs(section.key)
         prior = self.prior_sections(section.key)
 
         def make_batch(rows):
-            # The evaluated section carries its hits' originals in every request, so its last one has them.
-            refs = sorted({ref for row in rows for ref in row['refs'] if ref in order} | required, key=order.__getitem__)
-            batch = self.subset(full, refs)
-            batch['body'].update(sections=[row for row in full['body']['sections'] if row['key'] == section.key],
-                drafts=[row['text'] for row in rows])
-            if prior:
-                batch['body']['prior_sections'] = deepcopy(prior)
-            return batch
+            return self.section_batch(section, rows, prior=prior, required=required)
 
         def size(batch):
-            return self.request_size(self.generation_messages(section.key, batch=batch), schemas)
+            return self.section_size(section, batch)
 
         batches = self.pack(candidates, make_batch, size, int(self.budget.max_input * 0.90))
         if not batches and required:
@@ -2719,6 +2868,8 @@ class RecordWriting:
             return {}
         state = dict(windowed_writing_version=WINDOWED_WRITING_VERSION, draft_windows=self.draft_windows,
             section_plans=self.section_plans, generation_parts=self.generation_parts)
+        if getattr(self, 'supplement', None) is not None:
+            state['supplement'] = self.supplement
         if self.navigation_ranges:
             state['navigation_ranges'] = self.navigation_ranges
         return state
@@ -2875,18 +3026,23 @@ class RecordWriting:
                 for s in claims}
             # A windowed section whose sentences are all hidden still counts as written when
             # they carry real body text and the report has some deliverable sentence elsewhere.
+            # Supplemented sections neither lend this report-wide credit nor use it.
+            supplemented = set((getattr(self, 'supplement', None) or {}).get('sections') or ())
             deliverable = bool(self.draft_batches) and any(
-                writing_deliverable_claim(s, decisions[id(s)]) for s in claims)
+                writing_deliverable_claim(s, decisions[id(s)]) for s in claims if s['section_key'] not in supplemented)
             for section in self.sections:
                 rows = [s for s in claims if s['section_key'] == section['key']]
                 section['review_completed'] = False
                 section['audit_completed'] = bool(rows) and all(decisions[id(s)]['completed'] for s in rows)
-                section['completed'] = (section['audit_completed'] and section['end'] > section['start']
-                    and (any(_support_text(s['text']) and (not self.draft_batches or s['status'] != 'blocked')
+                if section['key'] in supplemented:
+                    body = any(writing_deliverable_claim(s, decisions[id(s)]) for s in rows)
+                else:
+                    body = (any(_support_text(s['text']) and (not self.draft_batches or s['status'] != 'blocked')
                         for s in rows)
                         or (deliverable and all(s['status'] == 'blocked' for s in rows)
                             and any(writing_substantive(s['text']) for s in rows)))
-                    and not self.diagnostics and self.section_generated(section['key']))
+                section['completed'] = (section['audit_completed'] and section['end'] > section['start']
+                    and body and not self.diagnostics and self.section_generated(section['key']))
                 section['status'] = 'completed' if section['completed'] else 'partial' if rows else 'pending'
             return
         classified = {'verified', 'flagged', 'blocked'}
