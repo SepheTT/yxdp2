@@ -183,7 +183,8 @@ def run_answers(snapshot: dict | None, inputs: dict | None) -> list[dict] | None
     if not isinstance(fields, list) or not fields:
         return None
     general = (inputs or {}).get('general_input') if isinstance(inputs, dict) else None
-    return [dict(label=item['label'], value=item['value'])
+    # ``key`` lets 「用这份材料再跑一次」 fill the same questions again; pages show label and value.
+    return [dict(key=item['key'], label=item['label'], value=item['value'])
             for item in answers([f for f in fields if isinstance(f, dict) and f.get('key')], general)]
 
 

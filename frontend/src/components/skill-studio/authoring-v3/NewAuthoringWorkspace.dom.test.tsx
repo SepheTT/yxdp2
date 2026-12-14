@@ -1876,6 +1876,34 @@ test("可以补写漏项，未找到对应要求时不能启动", async () => {
   assert.equal(requests.at(-1)?.previewRevision, true);
 });
 
+for (const asks of [true, false]) {
+  test(`成文自改后试跑新版${asks ? "沿用上次填写，旁边说明怎么换填写" : "没有填写项时不显示填写说明"}`, async () => {
+    readbackLanded = true;
+    saved = base();
+    const current = { run_id: "run-v1", version_id: "v1" };
+    Object.assign(saved.workspace, { current, attempts: [{ ...current, request_key: "first", status: "success" }],
+      views: { "run-v1": { result_digest: "digest", units: [] } },
+      ...(asks && { run_fields: [{ key: "ask_list", label: "本月重点药品名单", example: "", required: true, yes_no: false }],
+        run_values: { ask_list: "合成品种甲" } }),
+      feedback: { "run-v1": { marks: [{ mark_id: "m1", text: "保存过的改法", unit_id: null }],
+        changes: [{ mark_id: "m1", choice: "self", self_before: "原来的顺序", self_text: "保留原来的顺序。" }] } } });
+    render(<NewAuthoringWorkspace initial={saved} />);
+    const launch = await screen.findByRole("button", { name: "查看新版中的改动" });
+    const hint = "这次用上次的填写内容试跑，便于对比；要换内容请先点“改一下填写再试”。";
+    if (!asks) {
+      assert.equal(screen.queryByText(hint), null);
+      return;
+    }
+    assert.equal(launch.nextElementSibling?.textContent?.trim(), hint);
+    assert.equal((button("改一下填写再试") as HTMLButtonElement).disabled, false);
+    fireEvent.click(launch);
+    await screen.findByRole("region", {name: "新版中的改动"});
+    // Once the new version is reserved the answers can no longer be changed here, so the note goes away.
+    assert.equal((button("改一下填写再试") as HTMLButtonElement).disabled, true);
+    assert.equal(screen.queryByText(hint), null);
+  });
+}
+
 test("改动在按钮处只显示一次，并高亮改动及其完整上下文", async () => {
   readbackLanded = true;
   saved = base();

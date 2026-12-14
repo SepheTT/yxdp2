@@ -21,6 +21,7 @@ export function runAgainHref(detail: SkillRunDetail): string | null {
   // then re-reads metadata. No scalar carried-file state or bypass remains.
   if (!detail.material_encounter_id && detail.material_file_id) query.set('file_id', detail.material_file_id);
   if (batchResultKind(detail) === 'table') query.set('from_run', detail.run_id);
+  if (detail.capability_version_id && Object.keys(runAgainValues(detail)).length) query.set('values_from', detail.run_id);
   // Text or multiple files have no round-trip selection contract.
   return `/skills/${encodeURIComponent(skill)}/run${query.size ? `?${query}` : ''}`;
 }
@@ -28,6 +29,36 @@ export function runAgainHref(detail: SkillRunDetail): string | null {
 export function prepareRunAgain(detail: SkillRunDetail) {
   if (detail.material_encounters?.length) sessionStorage.setItem(`batch-check-selection:rerun-${detail.run_id}`,
     JSON.stringify(detail.material_encounters.map(({encounter_id, version_id}) => ({encounter_id, version_id}))));
+  const values = runAgainValues(detail);
+  const skill = detail.capability_skill_id || detail.primary_skill_id || detail.skill_id;
+  // The answers are a convenience: when they cannot be kept the run page simply opens empty.
+  if (skill && detail.capability_version_id && Object.keys(values).length) {
+    try {
+      sessionStorage.setItem(RUN_AGAIN_VALUES + detail.run_id,
+        JSON.stringify({skill_id: skill, version_id: detail.capability_version_id, values}));
+    } catch { /* storage full or disabled */ }
+  }
+}
+const RUN_AGAIN_VALUES = 'run-again-values:';
+/** The filled-in answers of a run by question key; answers from details without keys are left out. */
+export function runAgainValues(detail: Pick<SkillRunDetail, 'run_answers'>): Record<string, string> {
+  return Object.fromEntries((detail.run_answers || [])
+    .filter(answer => typeof answer.key === 'string' && answer.key && typeof answer.value === 'string')
+    .map(answer => [answer.key as string, answer.value as string]));
+}
+/** The answers saved for this exact skill version, removed once read; anything else reads as none. */
+export function takeRunAgainValues(runId: string, skillId: string | null | undefined,
+  versionId: string | null | undefined): Record<string, string> | null {
+  if (!skillId || !versionId) return null;
+  try {
+    const saved: unknown = JSON.parse(sessionStorage.getItem(RUN_AGAIN_VALUES + runId) || 'null');
+    if (!saved || typeof saved !== 'object') return null;
+    const {skill_id, version_id, values} = saved as {skill_id?: unknown; version_id?: unknown; values?: unknown};
+    if (skill_id !== skillId || version_id !== versionId || !values || typeof values !== 'object' || Array.isArray(values)) return null;
+    const answers = Object.fromEntries(Object.entries(values).filter(([, value]) => typeof value === 'string')) as Record<string, string>;
+    sessionStorage.removeItem(RUN_AGAIN_VALUES + runId);
+    return answers;
+  } catch { return null; }
 }
 export async function exportRunExcel(runId: string, batchKind: 'record' | 'table' | null) {
   let blob: Blob & {downloadFilename?: string};

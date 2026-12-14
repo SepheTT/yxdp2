@@ -21,8 +21,9 @@ import { MaterialPreparationError, assignMaterialFiles, batchRecords, launchPrep
 import type { BatchResource } from './batch-check-types';
 import { batchCheckSubmission, type BatchCheckSubmission } from './batch-check-submission';
 import { isWorkflowV2RunConfig } from './workflow-v2-run-form';
+import { takeRunAgainValues } from './runResultActions';
 
-type Props = { skillId: string; versionId?: string | null; preselectedFileId?: string | null; fromRunId?: string | null; fixedEncounter?: BatchResource | null; batchSelectionKey?: string | null; batchInitiallyOpen?: boolean };
+type Props = { skillId: string; versionId?: string | null; preselectedFileId?: string | null; fromRunId?: string | null; valuesFromRunId?: string | null; fixedEncounter?: BatchResource | null; batchSelectionKey?: string | null; batchInitiallyOpen?: boolean };
 export function UnifiedSkillRunPage(props: Props) {
   const [config, setConfig] = useState<SkillRunConfigV2 | null>(null);
   const [error, setError] = useState('');
@@ -36,7 +37,7 @@ export function UnifiedSkillRunPage(props: Props) {
   if (isDedicatedSkillRunEntry(config)) return <CaseSkillRunPage {...props} />;
   return <RunForm key={`${props.skillId}:${config.selected_version_id}:${props.preselectedFileId || ''}:${props.fixedEncounter?.encounter_id || ''}:${props.fixedEncounter?.version_id || ''}:${props.batchSelectionKey || ''}:${props.fromRunId || ''}`} {...props} config={config} />;
 }
-function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = null, batchInitiallyOpen = false, preselectedFileId, fromRunId }: Props & { config: SkillRunConfigV2 }) {
+function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = null, batchInitiallyOpen = false, preselectedFileId, fromRunId, valuesFromRunId }: Props & { config: SkillRunConfigV2 }) {
   const router = useRouter();
   const { user } = useAuth();
   const maintenance = useSkillRunsMaintenanceStatus();
@@ -78,6 +79,24 @@ function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = n
     })();
     return () => { live = false; };
   }, [skillId, config, fixedEncounter?.encounter_id, fixedEncounter?.version_id, batchSelectionKey]);
+  // 「用这份材料再跑一次」: fill this version's own questions the user has not changed yet; checks still apply.
+  const [answersCarried, setAnswersCarried] = useState(false);
+  useEffect(() => {
+    if (!valuesFromRunId) return;
+    const saved = takeRunAgainValues(valuesFromRunId, config.skill_id, config.selected_version_id);
+    if (!saved) return;
+    const defaults = newSkillMaterialDraft(config).values;
+    const carried = Object.fromEntries(materialFields(config).flatMap(field => {
+      const key = String(field.key), value = saved[key];
+      const options = Array.isArray(field.options) ? field.options.map(option => String((option as { value?: unknown })?.value)) : null;
+      return ['text', 'textarea', 'select'].includes(String(field.type)) && value?.trim()
+        && (!options || options.includes(value)) ? [[key, value]] : [];
+    }));
+    if (!Object.keys(carried).length) return;
+    setDraft(d => ({ ...d, values: { ...d.values, ...Object.fromEntries(Object.entries(carried)
+      .filter(([key]) => d.values[key] === defaults[key])) } }));
+    setAnswersCarried(true);
+  }, [valuesFromRunId, config]);
   async function submit() {
     if (lock.current || blocked || !validation.ready) return;
     lock.current = true; setBusy(true); setError('');
@@ -125,6 +144,7 @@ function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = n
     </CardContent></Card>
     <Card><CardHeader><CardTitle className="flex items-center gap-3 text-base"><Step n={1} />{stepTitle}</CardTitle></CardHeader><CardContent>
       {fixedEncounter && Object.values(draft.recordsByField).flat().some(row => row.encounter_id === fixedEncounter.encounter_id && row.version_id === fixedEncounter.version_id) ? <p role="note" className="mb-3 text-xs text-muted-foreground">已带入你在病历详情选定的材料。</p> : null}
+      {answersCarried ? <p role="note" className="mb-3 text-xs text-muted-foreground">已带入上次填写的内容，可修改。</p> : null}
       <SkillRunMaterialForm config={availability} draft={draft} onChange={setDraft} disabled={busy || !['admin', 'member'].includes(user?.role || '') || maintenance?.create_accept === false} preselectedFileId={tableFileId} fromRunId={fromRunId || undefined} initiallyPickRecords={batchInitiallyOpen} />
     </CardContent></Card>
     <Card><CardHeader><CardTitle className="flex items-center gap-3 text-base"><Step n={2} />开始运行</CardTitle></CardHeader><CardContent className="space-y-3"><p className="text-sm leading-7 text-muted-foreground">运行在后台进行，点了之后可以离开这个页面，回来在“运行记录”里看{records.length > 1 ? '；每份跑完就能先看结果，不用等全部完成' : ''}。</p>

@@ -89,7 +89,8 @@ class RunFieldsTest(unittest.TestCase):
         version = version_with(DECLARED)
         snapshot = {asked.MARKER: asked.snapshot_fields(version)}
         self.assertEqual(asked.run_answers(snapshot, {'general_input': {'ask_9f8e7d6c': '否'}}),
-                         [dict(label='患者体重（kg）', value=None), dict(label='出院后是否继续用抗凝药', value='否')])
+                         [dict(key='ask_0a1b2c3d', label='患者体重（kg）', value=None),
+                          dict(key='ask_9f8e7d6c', label='出院后是否继续用抗凝药', value='否')])
 
     def test_missing_names_and_values(self):
         version = version_with(DECLARED)
