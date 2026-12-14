@@ -3879,10 +3879,25 @@ def _record_report_digest(content):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def _record_report_repair_message(report):
-    return dict(role='user', content=json.dumps({
-        'instruction':'报告未通过来源/格式核验。修正上一条被拒候选，只用已交付来源，修正或补读后交原合同的严格报告JSON。',
-        'errors':report['audit']['rejections']}, ensure_ascii=False))
+_SOURCE_REF_REPAIR = {
+    'loop':('上一稿所有事实的 source_ref 都不是本次读取回执给出的编号，已全部被拒，没有一条已核实事实。'
+        'source_ref 只能原样复制本次读取工具实际送达的编号；页码、文书名、单元号或自拼的字符串都不是编号。'
+        '需要的原文本次还没读过的，先用读取工具读取，再引用回执里的编号。'
+        '不得为保留结论随意挑一个合法编号；找不到支持该事实的原文时删去该事实，并在报告中如实写明缺口、需人工核对。'),
+    'finalize':('上一稿所有事实的 source_ref 都不是本次读取回执给出的编号，已全部被拒，没有一条已核实事实。'
+        '现在不能再调用任何读取工具。只能引用此前已送达、且原文确实支持该事实的编号；页码、文书名、单元号或自拼的字符串都不是编号。'
+        '不得为保留结论随意挑一个合法编号；无法核实的事实删去，并在报告中如实写明缺口、需人工核对，不得把未核实内容写成结论。'),
+}
+
+
+def _record_report_repair_message(report, source_phase=None):
+    """One repair turn; a source phase adds the reference rule for that phase."""
+    body = {'instruction':('报告未通过来源/格式核验。修正上一条被拒候选，只用已交付来源，'
+        + ('修正后交原合同的严格报告JSON。' if source_phase == 'finalize' else '修正或补读后交原合同的严格报告JSON。')),
+        'errors':report['audit']['rejections']}
+    if source_phase:
+        body['source_ref_rule'] = _SOURCE_REF_REPAIR[source_phase]
+    return dict(role='user', content=json.dumps(body, ensure_ascii=False))
 
 
 def run_tool_runtime_agent(
@@ -4736,6 +4751,8 @@ def run_tool_runtime_agent(
             text_source_corrected = False
             record_source_reminders = 0
             rejected_report_digest = None
+            # One reference repair per run, shared by the loop and the closing call.
+            source_repair_used = False
             record_original_read = False
             from app.services.tool_runtime.general_skill_text import SOURCE_TOOLS, declared_source_tools
             from app.services.tool_runtime.patient_record_tool_catalog import PATIENT_RECORD_TOOL_NAMES
@@ -5556,13 +5573,18 @@ def run_tool_runtime_agent(
                             break
                         patient_report = record_input.finish(content)
                         repair_stop = 'max_rounds'
-                        if (patient_report['status'] != 'success' or patient_report.get('repair_required')) and round_idx < max_steps + 4:
+                        source_repair = bool(patient_report.get('source_repair_required')) and not source_repair_used
+                        if (patient_report['status'] != 'success' or patient_report.get('repair_required')
+                                or source_repair) and round_idx < max_steps + 4:
                             digest = _record_report_digest(content)
                             if digest != rejected_report_digest:
                                 rejected_report_digest = digest
-                                messages.extend([{'role':'assistant', 'content':content}, _record_report_repair_message(patient_report)])
+                                messages.extend([{'role':'assistant', 'content':content},
+                                    _record_report_repair_message(patient_report, 'loop' if source_repair else None)])
+                                source_repair_used = source_repair_used or source_repair
                                 trace_steps.append(dict(tool='patient_record_report_repair', round=round_idx+1,
-                                    rejections=patient_report['audit']['rejections']))
+                                    rejections=patient_report['audit']['rejections'],
+                                    **({'kind':'source_ref'} if source_repair else {})))
                                 continue
                             # The same rejected report came back unchanged: more repair
                             # rounds only resend it. Close through the existing path.
@@ -6724,13 +6746,16 @@ def run_tool_runtime_agent(
                         return _cancelled_result()
                     if closing.get('status') != 'failed' and type(record_input) is RecordSkillInput:
                         candidate = record_input.finish(output_text, preserve_previous=True)
-                        if candidate.get('format_repair_only'):
+                        source_repair = bool(candidate.get('source_repair_required')) and not source_repair_used
+                        if candidate.get('format_repair_only') or source_repair:
                             repair_messages = [*messages, dict(role='assistant', content=output_text),
-                                _record_report_repair_message(candidate)]
+                                _record_report_repair_message(candidate, 'finalize' if source_repair else None)]
                             trace_steps.append(dict(tool='patient_record_report_repair', phase='finalize',
-                                rejections=candidate['audit']['rejections']))
+                                rejections=candidate['audit']['rejections'],
+                                **({'kind':'source_ref'} if source_repair else {})))
                             if _general_run_cancel_requested(host_conn, run_id):
                                 return _cancelled_result()
+                            source_repair_used = source_repair_used or source_repair
                             repaired = loop_budget.finalize(repair_messages, call_model=_call_llm_with_tools,
                                 kwargs={**llm_kwargs, 'source_context':llm_source_context}, reason=budget_stop_reason)
                             trace_steps.append(dict(tool='patient_record_report_repair_finalize', **repaired['audit']))

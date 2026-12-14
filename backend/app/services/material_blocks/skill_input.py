@@ -2237,6 +2237,12 @@ class RecordSkillInput:
         verified = any(f.get('record_evidence_status') == 'verified' and f.get('record_refs')
                        for f in report['facts'])
         no_task_delivery = question and not (verified or self._submitted_absence(report, required_coverage))
+        # One reference-repair chance, only for a draft that is otherwise no
+        # result because its record IDs were invalid. The validator is unchanged.
+        checked['source_repair_required'] = bool(
+            checked['status'] == 'success' and not degraded and stop_reason != 'cancelled'
+            and no_task_delivery
+            and any(r['reason'] == 'PATIENT_RECORD_SOURCE_INVALID' for r in rejections))
         original_read_count = self.original_read_count()
         if no_task_delivery or (not question and original_read_count == 0):
             from app.services.check_result_completion import NO_VERIFIABLE_RESULT
