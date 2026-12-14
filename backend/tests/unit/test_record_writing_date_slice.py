@@ -170,12 +170,13 @@ def compose_text(body):
     return '## ' + title + '\n按记录整理。[' + ref + ']'
 
 
-def run(e, draft=None, *, charge=False):
+def run(e, draft=None, *, charge=False, reask=()):
     """Direct or windowed run through the real host; ``draft(ref, system)`` answers draft windows.
 
-    ``charge`` makes every call consume the cumulative budget as a real transport does.
+    ``charge`` makes every call consume the cumulative budget as a real transport does; a section in
+    ``reask`` first answers with an empty chapter.
     """
-    calls = []
+    calls, asked = [], set()
 
     def model(messages, tools, **kwargs):
         if charge:
@@ -185,6 +186,10 @@ def run(e, draft=None, *, charge=False):
         e.charged = [*getattr(e, 'charged', []), e.budget.total_input]
         body = json.loads(messages[1]['content'])
         if 'drafts' in body or not e.draft_batches:
+            key = body['sections'][0]['key']
+            if key in reask and key not in asked:
+                asked.add(key)  # an empty chapter: the host asks once more
+                return dict(content='## ' + body['sections'][0]['title'], finish_reason='stop')
             return dict(content=compose_text(body), finish_reason='stop')
         answer = draft(body['materials'][0]['ref'], messages[0]['content']) if draft else '{"sections":{}}'
         return dict(content=answer, finish_reason='stop')
@@ -498,27 +503,27 @@ class SendTimeAdmissionTests(unittest.TestCase):
                           rw['date_slices'][0]['refs']), ('unavailable', 'composition', []))
         self.assertEqual(calls, base_calls)
 
-    def cumulative_case(self, windowed, draft=None):
+    def cumulative_case(self, windowed, draft=None, reask=()):
         """Only a middle section declares a listing.
 
         Every limit from what the run without it uses up to just under what the run with it uses
-        must drop the listing and finish exactly like the run without it (the review's 4160/10474
-        cases sit in that range); room for the provable bound still sends it.
+        (the review's 4160/10474/5500 cases sit there) drops the listing and finishes exactly like
+        the run without it; with room the listing is still sent.
         """
         with patch.object(writing.RecordWriting, 'draft_limit', return_value=None):
             base = limited(None, windowed=windowed)
-            run(base, draft, charge=True)
+            run(base, draft, charge=True, reask=reask)
             total = base.budget.total_input
             listed = limited({'ticketing': [decl(TM)]}, windowed=windowed)
-            run(listed, draft, charge=True)
+            run(listed, draft, charge=True, reask=reask)
             needed = listed.budget.total_input
             self.assertGreater(needed, total)  # sending the listing takes room the last section needs
-            for cap in (total, (total + needed) // 2, needed - 1, needed):
+            for cap in (total, (total + needed) // 2, needed - 1):
                 with self.subTest(cap=cap):
                     base = limited(None, max_total=cap, windowed=windowed)
-                    base_result, base_calls = run(base, draft, charge=True)
+                    base_result, base_calls = run(base, draft, charge=True, reask=reask)
                     e = limited({'ticketing': [decl(TM)]}, max_total=cap, windowed=windowed)
-                    result, calls = run(e, draft, charge=True)
+                    result, calls = run(e, draft, charge=True, reask=reask)
                     base_rw, rw = (r['output_object']['record_writing'] for r in (base_result, result))
                     self.assertTrue(base_rw['completed'], base_rw['stop_reason'])
                     self.assertIsNone(rw['stop_reason'])
@@ -526,13 +531,17 @@ class SendTimeAdmissionTests(unittest.TestCase):
                     self.assertEqual((rw['date_slices'][0]['status'], rw['date_slices'][0]['reason'],
                                       rw['date_slices'][0]['withdrawn_at']), ('unavailable', 'capacity', 'composition'))
                     self.assertEqual(calls, base_calls)
-            # Room for the bound: one answer per not-yet-written request at the sent max_tokens.
-            bound = 4 * listed.call_kwargs()['max_tokens'] * writing.PRIOR_ESTIMATE_PER_OUTPUT_TOKEN
-            roomy = limited({'ticketing': [decl(TM)]}, max_total=needed + bound, windowed=windowed)
-            roomy_result, _ = run(roomy, draft, charge=True)
+            roomy = limited({'ticketing': [decl(TM)]}, max_total=2 * needed, windowed=windowed)
+            roomy_result, _ = run(roomy, draft, charge=True, reask=reask)
         roomy_rw = roomy_result['output_object']['record_writing']
         self.assertTrue(roomy_rw['completed'])
         self.assertEqual(roomy_rw['date_slices'][0]['delivered'], 'complete')
+
+    def test_one_format_reask_of_the_listed_section_does_not_cost_the_last_section(self):
+        self.cumulative_case(windowed=False, reask={'ticketing'})
+
+    def test_one_format_reask_of_a_later_section_does_not_cost_it(self):
+        self.cumulative_case(windowed=False, reask={'handoff'})
 
     def test_a_middle_listing_never_takes_the_room_a_later_section_needs(self):
         self.cumulative_case(windowed=False)
@@ -550,6 +559,37 @@ class SendTimeAdmissionTests(unittest.TestCase):
         result, calls = run(e, charge=True)
         self.assertEqual(result['output_object']['record_writing']['date_slices'][0]['delivered'], 'complete')
         self.assertFalse(any(s['step'] == 'record_writing_date_slice_withdrawn' for s in e.steps))
+
+
+class RealQuotaTests(unittest.TestCase):
+    """The production quota (O=16384, C=360000, S=60000 or 100000): short chapters keep their listings."""
+
+    def six_sections(self, max_input):
+        titles = ['入院情况', '入院用药', '首日医嘱', '用药重整', '监护要点', '结论']
+        keys = [f's{i}' for i in range(6)]
+        e = slice_engine()
+        config = e.version['skill_config']
+        config['writing_section_requirements'] = {k: f'按原文整理{t}。' for k, t in zip(keys, titles)}
+        e.version['output_schema']['author_shape']['sections'] = [dict(key=k, title=t) for k, t in zip(keys, titles)]
+        config['writing_section_date_slices'] = {k: [decl(LT, TM)] for k in keys[:4]}
+        e.shape = writing.declaration(e.version)
+        e.section_requirements = e.requirements()
+        e.batches = [e.batch(e.originals, set())]
+        with patch.object(writing.RecordWriting, 'slice_anchor', return_value=(ANCHOR, None)):
+            e.find_date_slices(e.batches[0])
+        e.kwargs['max_tokens'] = 16384
+        e.budget.use_host_direct_close_input_reserve()
+        e.budget.max_input, e.budget.max_total_input = max_input, 360000
+        return e
+
+    def test_early_listings_are_sent_under_the_production_quota(self):
+        for max_input in (60000, 100000):
+            with self.subTest(max_input=max_input):
+                e = self.six_sections(max_input)
+                result, _ = run(e, charge=True)
+                rw = result['output_object']['record_writing']
+                self.assertTrue(rw['completed'])
+                self.assertEqual([s['delivered'] for s in rw['date_slices']], ['complete'] * 4)
 
 
 class PartialWithdrawalTests(unittest.TestCase):

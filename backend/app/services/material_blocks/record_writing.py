@@ -8,6 +8,7 @@ from copy import deepcopy
 from functools import cached_property
 import json
 import hashlib
+import math
 import re
 import time
 import httpx
@@ -1235,11 +1236,15 @@ SOURCE_TABLE_GAP_INSTRUCTION = (
     '有可靠章节归属时在对应项旁写“此项尚未核实”；归属未知时不猜测表格内容或所属章节。'
     '不能以缺口断言原文未记载；原文明示的否定可带出处照写。')
 
-# Request-charge units one answered output token can add to a later section's prior text:
-# estimate_tokens charges 0.5 per serialized character, and a model token is taken to decode
-# to at most 4 characters including JSON escaping (Chinese prose runs about 1.5). Deliberately
-# high: a listing is optional, so a tight budget drops it rather than risk a required section.
-PRIOR_ESTIMATE_PER_OUTPUT_TOKEN = 2
+# Prior text assumed for each not-yet-written section before any section is written, in request
+# estimate units (about 2000 characters, a typical written chapter). Once a section is written
+# the measured average replaces it.
+PRIOR_SECTION_FALLBACK_UNITS = 1000
+SECTION_REASK_HEAD = '上次答复格式不符合本章要求。'
+SECTION_REASK_TAIL = ('。请用指定标题直接给出本章正文。'
+    '本章确无符合要求的内容时，也要写出标题，并用一句话说明没有的情况、标所依据的[S编号]，不要留空。')
+# What one format re-ask adds to its request: the correction above with a reason of at most 64 characters.
+SECTION_REASK_UNITS = math.ceil((len(SECTION_REASK_HEAD) + 64 + len(SECTION_REASK_TAIL) + 1) * 0.5)
 DATE_SLICE_INSTRUCTION = (
     'date_slices由宿主按作者声明的记录类别和日期范围，列出本节应先看的原文编号；lines逐类说明条数，'
     '编号对应materials中排在前面的原文，引用仍按原文编号。'
@@ -1644,7 +1649,7 @@ class RecordWriting:
             row['requirement'] = requirement
         return row
 
-    def prior_sections(self, key):
+    def prior_sections(self, key):  # key None: every written section
         """Sections already written in this run, as plain text for consistency only.
 
         Citation markers, unrecognised markers and list ids are removed: the
@@ -1662,7 +1667,8 @@ class RecordWriting:
         for section in self.sections:
             # A windowed section is prior text only when all its requests were written.
             if (section['key'] not in generated or not self.section_generated(section['key'])
-                    or order.index(section['key']) >= order.index(key) or section['end'] <= section['start']):
+                    or key is not None and order.index(section['key']) >= order.index(key)
+                    or section['end'] <= section['start']):
                 continue
             lines = self.prose[section['start']:section['end']].splitlines()
             first = next((i for i, line in enumerate(lines) if line.strip()), None)
@@ -2200,13 +2206,14 @@ class RecordWriting:
         return bool(withdrawn)
 
     def listing_admitted(self, key, batches, later=()):
-        """Send a listing only when it provably cannot make a required section fail earlier than without it.
+        """Send a listing only when the later required sections are still estimated to fit without it.
 
         The real composition requests (with their prior sections) must fit the per-request and
-        remaining cumulative limits, and leave the later required sections a deterministic upper
-        bound of what they will need without any listing. Unknown means no: the listing is optional,
-        the record's own task is not. Only asked while the requests carry a listing; the budget still
-        admits every call.
+        remaining cumulative limits, and leave the later required sections their estimated need
+        (later_composition_charge). Known limit: several re-asks or unusually long answers can still
+        let a listing make the last section stop earlier than without it; that section is then shown
+        as not completed, never as written. Only asked while the requests carry a listing; the budget
+        still admits every call.
         """
         if not any('date_slices' in batch['body'] for batch in batches):
             return True
@@ -2216,50 +2223,50 @@ class RecordWriting:
             return False
         if budget.max_total_input is None:
             return True
-        later_bound = self.later_composition_bound(later, len(batches))
-        if later_bound is None:
+        charges = list(map(budget.request_charge, payloads))
+        later_charge = self.later_composition_charge(later, charges)
+        if later_charge is None:
             return False
         # The same charge and closing room the budget's own admission applies to each call.
         reserve = 0 if budget.finalizing else budget._closing_reserve()
-        return (budget.total_input + sum(map(budget.request_charge, payloads)) + later_bound
-            + reserve <= budget.max_total_input)
+        return budget.total_input + sum(charges) + later_charge + reserve <= budget.max_total_input
 
-    def later_composition_bound(self, keys, pending):
-        """Upper bound of the later required sections' composition charge without any listing, or None.
+    def later_composition_charge(self, keys, current=()):
+        """Estimated charge of the later required sections' composition without any listing, or None.
 
-        Each later request is measured with today's prior sections, plus, for every request not yet
-        answered before it (``pending`` of the current section, then the earlier later ones), the
-        longest prose the model may return: the max_tokens actually sent, at PRIOR_ESTIMATE_PER_OUTPUT_TOKEN.
-        A later request that this growth could push over its packing target or the request limit
-        would change shape, so it is not provable: None.
+        Each part is an estimate, not a bound:
+        - every later request measured with today's prior sections and no listing, plus, for each
+          section before it not written yet (the current one, then the earlier later ones), the
+          average written section length (PRIOR_SECTION_FALLBACK_UNITS before any is written);
+        - one format re-ask anywhere: the largest of these requests (or of the current ones,
+          ``current``) once more, with its correction text (SECTION_REASK_UNITS).
+        A later request that cannot be measured returns None (the listing is then not sent).
         """
-        if not keys:
+        if not keys and not current:
             return 0
         from app.services.tool_loop_budget import _TOTAL_TOKEN_INPUT_MARGIN
         sections = {s.key: s for s in self.shape.sections}
         tools, kwargs, budget = list(self.generation_tools()), self.call_kwargs(), self.budget
-        per_answer = int(kwargs['max_tokens']) * PRIOR_ESTIMATE_PER_OUTPUT_TOKEN
-        target = int(budget.max_input * 0.90) if self.draft_batches else budget.max_input
-        charge = 0
+        written = [row['text'] for row in self.prior_sections(None)]
+        average = (sum(math.ceil(len(json.dumps(text, ensure_ascii=False)) * 0.5) for text in written)
+            // len(written) if written else PRIOR_SECTION_FALLBACK_UNITS)
+        margin = 100 if not budget.total_token_budget else _TOTAL_TOKEN_INPUT_MARGIN
+        charges = []
         self.slice_hold = True
         try:
-            for key in keys:
+            for index, key in enumerate(keys):
                 try:
                     batches = (self.section_batches(sections[key]) if self.draft_batches
                         else [self.generation_batch(key)])
                 except ToolLoopBudgetExceeded:
                     return None
-                growth = pending * per_answer
-                for batch in batches:
-                    payload = budget.payload(self.generation_messages(key, batch=batch), tools, kwargs)
-                    if estimate_tokens(payload) + growth > target:
-                        return None
-                    charge += budget.request_charge(payload) + (
-                        -(-growth * _TOTAL_TOKEN_INPUT_MARGIN // 100) if budget.total_token_budget else growth)
-                pending += len(batches)
+                growth = -(-(index + 1) * average * margin // 100)
+                charges += [budget.request_charge(budget.payload(self.generation_messages(key, batch=batch),
+                    tools, kwargs)) + growth for batch in batches]
         finally:
             self.slice_hold = False
-        return charge
+        reask = max([*charges, *current]) + -(-SECTION_REASK_UNITS * margin // 100)
+        return sum(charges) + reask
 
     def composition_batches(self, section, later=()):
         """Requests about to be sent for ``section``: without its listing when only the listing would not fit."""
@@ -2752,8 +2759,7 @@ class RecordWriting:
                         self.save()
                         return
                     part['shape_retry'] = True
-                    correction = ('上次答复格式不符合本章要求。' + exc.reason + '。请用指定标题直接给出本章正文。'
-                        '本章确无符合要求的内容时，也要写出标题，并用一句话说明没有的情况、标所依据的[S编号]，不要留空。')
+                    correction = SECTION_REASK_HEAD + exc.reason + SECTION_REASK_TAIL
                     messages[0] = dict(messages[0], content=messages[0]['content'] + '\n' + correction)
                     try:
                         raw = self.section_prose(
