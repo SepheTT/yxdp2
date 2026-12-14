@@ -6770,6 +6770,8 @@ def run_tool_runtime_agent(
                     max_submission_rounds=1 if decision_closing else 2,
                     preserve_submission_arguments=(items_contract is not None
                         and items_contract['object_collection'] == 'table_objects'),
+                    # A reference repair instruction goes to the model at most once.
+                    retry_tool_calls=source_repair_pending is None,
                 )
                 output_text = closing.get('partial_output', closing["output"])
                 if table_rows is not None:
@@ -6805,7 +6807,8 @@ def run_tool_runtime_agent(
                             source_repair_used = source_repair_used or source_repair  # spent on attempt
                             repaired = loop_budget.finalize(repair_messages, call_model=(
                                 _budget_refusal_label(_call_llm_with_tools, repair_label) if source_repair else _call_llm_with_tools),
-                                kwargs={**llm_kwargs, 'source_context':llm_source_context}, reason=budget_stop_reason)
+                                kwargs={**llm_kwargs, 'source_context':llm_source_context}, reason=budget_stop_reason,
+                                retry_tool_calls=not source_repair)
                             trace_steps.append(dict(tool='patient_record_report_repair_finalize', **repaired['audit']))
                             if source_repair:
                                 trace_steps.append(dict(tool='patient_record_source_repair', phase='finalize',

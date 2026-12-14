@@ -17,6 +17,7 @@ from tests.unit.test_record_skill_input import gate, digest
 OBJECTS = ('用药对象甲', '收费对象甲', '检验对象甲')
 LOOP_RULE = '先用读取工具读取'
 PARENT_REFUSES = 'parent-pool-refuses-after-local-reservation'
+TOOL_CALL_ANSWER = 'closing-answers-with-a-tool-call'
 
 
 def _parent_refusal():
@@ -77,10 +78,15 @@ class _Base(unittest.TestCase):
         self.assertLessEqual(len(self.repairs(result, 'source_ref')), 1)
         self.assertLessEqual(sum(s.get('tool') == 'patient_record_source_repair'
                                  for s in result['trace']['steps']), 1)
-        carried = [m for m, _ in calls if any('source_ref_rule' in str(x.get('content')) for x in m
-                                             if x.get('role') == 'user')]
-        self.assertLessEqual(len({json.dumps(x, ensure_ascii=False) for m in carried for x in m
-                                  if 'source_ref_rule' in str(x.get('content'))}), 1)
+        self.assertLessEqual(self.repair_requests(calls), 1)
+
+    @staticmethod
+    def repair_requests(calls):
+        """Model calls whose pending request (last non-system message) is the repair instruction."""
+        def asks(messages):
+            last = next((m for m in reversed(messages) if m.get('role') != 'system'), {})
+            return last.get('role') == 'user' and 'source_ref_rule' in str(last.get('content'))
+        return sum(asks(m) for m, _ in calls)
 
     @staticmethod
     def repairs(result, kind=None):
@@ -152,6 +158,9 @@ class SourceRepairRuntimeTests(_Base):
                 value = closing.pop(0) if isinstance(closing, list) else closing
                 if value == PARENT_REFUSES:
                     _parent_refusal()
+                if value == TOOL_CALL_ANSWER:
+                    return dict(tool_calls=[dict(id='late', type='function', function=dict(
+                        name='patient_record_read_original', arguments='{"page_no":1}'))])
                 if isinstance(value, BaseException):
                     raise value
                 return dict(content=value, finish_reason='stop')
@@ -271,6 +280,18 @@ class SourceRepairRuntimeTests(_Base):
             return result
         return patch.object(RecordSkillInput, 'finish', autospec=True, side_effect=finish)
 
+    def loop_stops_after_bad_draft(self, bad):
+        """Stop the loop right after the draft; closing keeps room for a retry."""
+        from app.services.material_blocks.skill_input import RecordSkillInput
+        real_finish = RecordSkillInput.finish
+
+        def finish(reader, value, **kwargs):
+            result = real_finish(reader, value, **kwargs)
+            if value == bad and not kwargs.get('terminal') and not kwargs.get('preserve_previous'):
+                reader.loop_budget.stop_reason = lambda *args, **kw: 'time_cap'
+            return result
+        return patch.object(RecordSkillInput, 'finish', autospec=True, side_effect=finish)
+
     def test_a_only_closing_budget_left_sends_closing_wording_once(self):
         for word in OBJECTS:
             with self.subTest(word=word):
@@ -331,6 +352,38 @@ class SourceRepairRuntimeTests(_Base):
         self.assertFalse(result['output_object']['facts'])
         self.assert_at_most_one_repair(result, calls)
         self.assertEqual(derive(result['output_object'], status=result['status'])['state'], 'incomplete')
+
+    def test_pending_loop_request_tool_call_answer_is_not_retried(self):
+        self.add_object(OBJECTS[1])
+        bad = self.report('page_no=3')
+        call, calls = self.model([bad], closing=[TOOL_CALL_ANSWER, self.report('page_no=4')])
+        with self.loop_stops_after_bad_draft(bad):
+            result = self.runtime(call)
+        self.assertEqual(self.repair_requests(calls), 1)
+        self.assertEqual(sum(not tools for _, tools in calls), 1)
+        [step] = self.deliveries(result, 'attempted')
+        self.assertEqual(step['reason'], 'finalize_returned_tool_calls')
+        self.assert_at_most_one_repair(result, calls)
+        self.assertEqual(derive(result['output_object'], status=result['status'])['state'], 'incomplete')
+
+    def test_closing_repair_tool_call_answer_is_not_retried_and_keeps_first_draft(self):
+        self.add_object(OBJECTS[2])
+        call, calls = self.model([], closing=[self.report('page_no=3'), TOOL_CALL_ANSWER, self.report('page_no=4')])
+        result = self.runtime(call, steps=1)
+        self.assertEqual(self.repair_requests(calls), 1)
+        self.assertEqual(sum(not tools for _, tools in calls), 2)
+        [step] = self.deliveries(result, 'attempted')
+        self.assertEqual(step['reason'], 'finalize_returned_tool_calls')
+        self.assertFalse(result['output_object']['facts'])
+        self.assert_at_most_one_repair(result, calls)
+
+    def test_closing_without_repair_keeps_tool_call_retry(self):
+        ref = self.add_object(OBJECTS[0])
+        call, calls = self.model([], closing=[TOOL_CALL_ANSWER, self.report(ref)])
+        result = self.runtime(call, steps=1)
+        self.assertEqual(sum(not tools for _, tools in calls), 2)
+        self.assertEqual(self.repair_requests(calls), 0)
+        self.assertEqual(result['output_object']['facts'][0]['record_evidence_status'], 'verified')
 
     def test_b_no_budget_left_makes_no_model_call_and_is_labelled_refused(self):
         self.add_object(OBJECTS[0])
