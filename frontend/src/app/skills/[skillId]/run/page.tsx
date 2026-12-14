@@ -22,5 +22,6 @@ export default function SkillRunEntryPage({
     preselectedFileId={searchParams.get('file_id')}
     fromRunId={searchParams.get('from_run')}
     valuesFromRunId={searchParams.get('values_from')}
+    runAgain={searchParams.get('rerun') === '1'}
     fixedEncounter={encounterId && recordVersionId ? { encounter_id: encounterId, version_id: recordVersionId } : null} />;
 }

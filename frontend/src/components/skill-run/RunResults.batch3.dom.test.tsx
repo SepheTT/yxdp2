@@ -152,7 +152,7 @@ test('single header has capability, object, exact ordinal, runner, exports, pinn
  const header=screen.getByTestId('run-result-header');
  for(const text of ['合成病历 · 住院号 SYN-1','第 3 版','合成运行人','2 分 10 秒'])assert.ok(header.textContent?.includes(text));
  assert.doesNotMatch(header.textContent||'',/package-technical|工作流运行|Skill/);
- assert.equal(within(header).getByRole('link',{name:'用这份材料再跑一次'}).getAttribute('href'),'/skills/single/run?skill_version_id=v3&encounter_id=e1&record_version_id=rv1');
+ assert.equal(within(header).getByRole('link',{name:'用这份材料再跑一次'}).getAttribute('href'),'/skills/single/run?skill_version_id=v3&rerun=1&encounter_id=e1&record_version_id=rv1');
  assert.ok(screen.getByRole('tab',{name:'结果'}));assert.ok(screen.getByRole('tab',{name:'执行过程'}));
  fireEvent.click(within(header).getByRole('button',{name:'导出 Excel'}));await waitFor(()=>assert.deepEqual(exportsCalled,['r']));
  assert.equal(downloads[0].name,'作者.xlsx');
@@ -556,7 +556,7 @@ test('parent rerun round-trips every frozen encounter through batch_selection; 3
  author=result();detail={...run(),material_encounter_id:null,material_record_version_id:null,material_encounters:resources};
  render(<SkillRunDetailPage runId="r"/>);await screen.findByRole('heading',{name:'合成能力'});
  const link=screen.getByRole('link',{name:'用这份材料再跑一次'});
- assert.equal(link.getAttribute('href'),'/skills/single/run?skill_version_id=v3&batch_selection=rerun-r');
+ assert.equal(link.getAttribute('href'),'/skills/single/run?skill_version_id=v3&rerun=1&batch_selection=rerun-r');
  link.addEventListener('click',e=>e.preventDefault());fireEvent.click(link);
  assert.deepEqual(readRunPreselection(null,'rerun-r'),resources);
  prepareRunAgain({...detail,material_encounters:Array.from({length:300},(_,i)=>({encounter_id:`e${i}`,version_id:`v${i}`}))});

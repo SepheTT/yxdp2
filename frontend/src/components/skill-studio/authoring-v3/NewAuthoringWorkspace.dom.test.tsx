@@ -687,6 +687,49 @@ test("工作台保存作者选择，重开仍保留，并允许用第一次完�
   assert.equal(reopened.getByText("请照录贮藏原文。").closest("ul")?.className.includes("rounded"), false);
 });
 
+for (const [currentOk, repeatOk] of [[false, true], [true, false]] as const) {
+  test(`结果页“用当前结果交给管理员”交出正在看的这次（主试跑${currentOk ? "可交" : "不可交"}，复跑${repeatOk ? "可交" : "不可交"}）`, async () => {
+    saved = base();
+    const current = {run_id: "new-1", version_id: "v2"};
+    const target = reviewRow({feedback: reviewFeedback, review_reasons: ["undecided"],
+      before: firstColumn(reviewResult("上一形式", "当时的引文")), runs: [nextColumn(reviewResult("这一形式", "本次的引文"))]});
+    Object.assign(saved.workspace, {current, review_eligible: currentOk,
+      attempts: [{run_id: "new-2", version_id: "v2", base_run_id: "new-1", request_key: "repeat", purpose: "repeat",
+        status: "success", complete: repeatOk, review_eligible: repeatOk},
+        {...current, request_key: "first", status: "success", complete: currentOk, review_eligible: currentOk}],
+      review_loop: reviewLoop({trial_ids: ["new-1", "new-2"], run_count: 2, recheck_rows: [target], review_items: [target]})});
+    render(<NewAuthoringWorkspace initial={saved} />);
+    await screen.findByText("报告正文 new-1");
+    const handOver = () => {
+      const buttons = screen.getAllByRole("button", {name: "用当前结果交给管理员"}) as HTMLButtonElement[];
+      assert.equal(buttons.length, 1);
+      return buttons[0];
+    };
+    // A result that does not qualify is never swapped for another one: its button stays disabled.
+    assert.equal(handOver().disabled, !currentOk);
+    fireEvent.click(button("试跑 2"));
+    await screen.findByText("报告正文 new-2");
+    assert.equal(handOver().disabled, !repeatOk);
+    const shown = repeatOk ? "new-2" : "new-1";
+    if (!repeatOk) {
+      fireEvent.click(button("试跑 1"));
+      await screen.findByText("报告正文 new-1");
+    }
+    const sent = requests.length;
+    fireEvent.click(handOver());
+    await waitFor(() => assert.ok(screen.getAllByText(/已交给管理员核对。/).length));
+    assert.equal(requests.length, sent + 1);
+    assert.equal(requests.at(-1)?.review_run_id, shown);
+    // The administrator's review opens the run that was handed over.
+    assert.equal(saved.workspace.review_target.run_id, shown);
+    if (repeatOk) assert.equal(button("用同份复跑结果交给管理员").disabled, true);
+    fireEvent.click(button("返回当前版试跑结果"));
+    fireEvent.click(button(repeatOk ? "试跑 2" : "试跑 1"));
+    await screen.findByText(`报告正文 ${shown}`);
+    assert.equal(handOver().disabled, true);
+  });
+}
+
 test("旧版交审提示对作者说“请你重新提交”", () => {
   saved = base();
   const current = {run_id: "new-1", version_id: "v2"};

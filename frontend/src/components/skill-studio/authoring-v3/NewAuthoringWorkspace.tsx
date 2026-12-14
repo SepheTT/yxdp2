@@ -756,10 +756,17 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
       onStartRevision={workspace.current ? () => void action(() => launchRevision(draft, workspace.current!)) : undefined} />;
   }
 
-  const submitCurrentReview = workspace?.review_eligible && reviewLoop?.can_review !== false && !released && currentRun &&
-    <Button variant="outline" disabled={reviewActionsDisabled || reviewSent && workspace.review_target?.run_id === currentRun}
+  // On the result step "当前结果" is the result on screen, e.g. a same-material repeat of this version; it is
+  // handed over only when that result itself qualifies. The final check keeps this version's own trial, and
+  // lists each follow-up with its own button.
+  const reviewRun = step === "result" ? shownRun : currentRun;
+  const reviewRunEligible = reviewRun === currentRun ? Boolean(workspace?.review_eligible)
+    : Boolean(followUps.find(attempt => attempt.run_id === reviewRun)?.review_eligible);
+  const anyReviewEligible = workspace?.review_eligible || step === "result" && followUps.some(attempt => attempt.review_eligible);
+  const submitCurrentReview = anyReviewEligible && reviewLoop?.can_review !== false && !released && currentRun && reviewRun &&
+    <Button variant="outline" disabled={!reviewRunEligible || reviewActionsDisabled || reviewSent && workspace.review_target?.run_id === reviewRun}
       onClick={() => void action(async () => {
-        await updateFeedback({ review_run_id: currentRun });
+        await updateFeedback({ review_run_id: reviewRun });
         setStep("check");
       })}>用当前结果交给管理员</Button>;
 
@@ -985,7 +992,7 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
                   : feedback?.marks?.some(mark => mark.unit_id === null) ? "核对全部重跑范围" : "核对标记项重跑范围"}</Button> :
               nothingToRevise ? <div className="space-y-2">
                 {currentRun && shownRun === currentRun ? <>
-                  <p role="status" className="text-sm">要求不用改。可以用同一份{materialName}再跑一次{submitCurrentReview ? "，或直接交给管理员" : ""}。</p>
+                  <p role="status" className="text-sm">要求不用改。可以用同一份{materialName}再跑一次{submitCurrentReview && reviewRunEligible ? "，或直接交给管理员" : ""}。</p>
                   {!showReviewSummary && <div className="flex flex-wrap gap-2">
                     <Button variant="outline" disabled={repeatDisabled}
                       onClick={() => void action(() => followUp("repeat", true))}>同一份再跑一次</Button>

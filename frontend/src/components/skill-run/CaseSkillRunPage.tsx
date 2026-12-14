@@ -421,8 +421,11 @@ export function CaseSkillRunPage({
   fixedEncounter = null,
   batchSelectionKey = null,
   batchInitiallyOpen = false,
+  versionMovedNotice,
 }: {
   skillId: string;
+  /** Said when 「再跑一次」 moved from a version no longer published to the one published now. */
+  versionMovedNotice?: string;
   /**
    * Exact published version this page was opened on (publish handoff).
    * It reaches the host on both the config read and the run submit, so the
@@ -1552,6 +1555,7 @@ export function CaseSkillRunPage({
       <Main>
         <div className="space-y-6" data-testid="unified-skill-run-page">
           <SkillRunsMaintenanceNotice status={maintenanceStatus} />
+          {versionMovedNotice ? <p role="note" className="text-sm text-muted-foreground">{versionMovedNotice}</p> : null}
           <RecordRefreshNotice results={refreshResults} />
           <section className="rounded-md border border-faint bg-surface px-6 py-6">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">

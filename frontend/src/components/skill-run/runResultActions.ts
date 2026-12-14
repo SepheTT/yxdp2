@@ -11,7 +11,8 @@ export function runAgainHref(detail: SkillRunDetail): string | null {
   const skill = detail.capability_skill_id || detail.primary_skill_id || detail.skill_id;
   if (!skill) return null;
   const query = new URLSearchParams();
-  if (detail.capability_version_id) query.set('skill_version_id', detail.capability_version_id);
+  // `rerun` lets the run page move on to the version published now when this one has been replaced.
+  if (detail.capability_version_id) { query.set('skill_version_id', detail.capability_version_id); query.set('rerun', '1'); }
   if (detail.material_encounters?.length) query.set('batch_selection', `rerun-${detail.run_id}`);
   if (detail.material_encounter_id && detail.material_record_version_id) {
     query.set('encounter_id', detail.material_encounter_id);
