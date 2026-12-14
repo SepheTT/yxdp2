@@ -2086,8 +2086,10 @@ class RecordWriting:
         staged, n, m = [], len(batches), len(missing)
 
         def record(status, reason=None, **extra):
-            self.supplement = dict(status=status, targets=missing, sections=[], windows_sent=len(staged),
-                calls=sum(len(w['attempts']) for w in staged), **extra)
+            # Only requests that actually reached the model count; an admission refusal sent nothing.
+            self.supplement = dict(status=status, targets=missing, sections=[],
+                windows_sent=sum(any(a.get('sent') for a in w['attempts']) for w in staged),
+                calls=sum(bool(a.get('sent')) for w in staged for a in w['attempts']), **extra)
             if reason:
                 self.supplement['reason'] = reason
 
@@ -2105,7 +2107,13 @@ class RecordWriting:
                     raise
                 return record('discarded', code)
         windows = self.draft_windows + staged
-        plans = {key: self.section_batches(sections[key], windows=windows) for key in missing}
+        try:
+            plans = {key: self.section_batches(sections[key], windows=windows) for key in missing}
+        except ToolLoopBudgetExceeded as exc:
+            # A single candidate request over the per-request cap: not adoptable, never a run stop.
+            if exc.reason != 'input_cap':
+                raise
+            return record('discarded', 'composition_budget', limit='input_cap')
         plans = {key: rows for key, rows in plans.items() if rows}
         if not plans:
             # Nothing new to compose: the windows add no candidate, so they are not adopted.

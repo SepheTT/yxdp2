@@ -295,6 +295,49 @@ class SupplementTests(unittest.TestCase):
         context = lambda rw: [p['request_hashes'] for p in rw['generation_parts'] if p['section_key'] == 'context']
         self.assertEqual(context(after), context(before))
 
+    def test_adoption_batch_over_the_request_cap_discards_without_a_run_stop(self):
+        _, base, _, _ = supplement_run(baseline=True)
+        long_row = '很长的补充票务说明' * 400 + '。'  # one sentence: one oversized candidate
+
+        def supplement(ref, calls):
+            return cited(ref, 'ticketing', text=long_row) if ref == 'S1' else '{"sections":{}}'
+
+        def shrink(e, ref):
+            if ref == 'S2':  # after the last supplement request was admitted
+                e.budget.max_input = 1500
+        e, result, calls, saves = supplement_run(supplement, hook=shrink)
+        rw = writing_of(result)
+        self.assertEqual((rw['supplement']['status'], rw['supplement']['reason'], rw['supplement']['limit']),
+            ('discarded', 'composition_budget', 'input_cap'))
+        self.assertIsNone(rw['stop_reason'])
+        self.assertEqual(compose_keys(calls), ['context'])
+        self.assertEqual(len(supplement_calls(calls)), 2)
+        self.assertTrue(all(w.get('supplement_sections') is None for s in saves for w in s.get('draft_windows') or []))
+        self.assertEqual(len(rw['draft_windows']), 2)
+        self.assertEqual(without_supplement(rw), without_supplement(writing_of(base)))
+        self.assertTrue(writing.writing_checkpoint_valid(rw, run_id='run'))
+
+    def test_counts_only_requests_that_reached_the_model(self):
+        original = writing.RecordWriting.supplement_missing
+
+        def refused(self, processed):
+            def admit(payload, **kwargs):
+                raise ToolLoopBudgetExceeded('cumulative_input_cap')
+            self.budget.admit = admit
+            return original(self, processed)
+
+        with patch.object(writing.RecordWriting, 'supplement_missing', refused):
+            e, result, calls, _ = supplement_run(lambda ref, _: cited(ref, 'ticketing', 'handoff'))
+        rw = writing_of(result)
+        self.assertEqual((rw['supplement']['status'], rw['supplement']['reason']), ('discarded', 'cumulative_input_cap'))
+        self.assertEqual((rw['supplement']['windows_sent'], rw['supplement']['calls']), (0, 0))
+        self.assertEqual(supplement_calls(calls), [])
+        self.assertIsNone(rw['stop_reason'])
+
+        e, result, calls, _ = supplement_run(lambda ref, _: INVALID_JSON if ref == 'S1' else '{"sections":{}}')
+        rw = writing_of(result)
+        self.assertEqual((rw['supplement']['windows_sent'], rw['supplement']['calls']), (1, 2))
+
     # P1-3
     def test_discarded_round_never_reaches_saves_hashes_or_seal(self):
         texts = ['用药记录。', '收费记录。', '检查记录。']
