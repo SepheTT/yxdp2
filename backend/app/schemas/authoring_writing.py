@@ -6,10 +6,13 @@ from pydantic import BaseModel, Field, field_validator, model_serializer
 from app.schemas.author_shape import Key, Label
 
 WRITING_FIELDS = ('creation_intent', 'record_reading_contract', 'writing_section_requirements',
-                  'writing_section_source_priorities')
+                  'writing_section_source_priorities', 'writing_section_date_slices')
 INVALID_WRITING_SOURCE_PRIORITIES = 'writing_section_source_priorities_invalid'
+INVALID_WRITING_DATE_SLICES = 'writing_section_date_slices_invalid'
 SourcePriorities = Annotated[list[Annotated[str, Field(strict=True)]], Field(strict=True)]
 WritingSourcePriorities = Annotated[dict[Key, SourcePriorities], Field(strict=True, max_length=20)]
+WritingDateSlices = Annotated[dict[Key, Annotated[list[dict], Field(strict=True, max_length=3)]],
+    Field(strict=True, max_length=20)]
 
 
 def _checked_source_priorities(value, allowed):
@@ -32,6 +35,42 @@ def normalize_writing_section_source_priorities(raw, section_keys) -> dict[str, 
     allowed = {option['id'] for option in writing_source_options()}
     checked = {key: _checked_source_priorities(sources, allowed) for key, sources in raw.items()}
     return {key: sources for key, sources in checked.items() if sources}
+
+
+def normalize_writing_section_date_slices(raw, section_keys) -> dict[str, list[dict]]:
+    """Author-declared row categories and day windows per chapter, checked against the host catalogue.
+
+    Normalised before any hash: categories in catalogue order, so ticking the
+    same boxes in another order never changes a confirmation.
+    """
+    from app.services.material_blocks.date_slice import MAX_PER_SECTION, check_declaration
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict) or not raw.keys() <= set(section_keys):
+        raise ValueError(INVALID_WRITING_DATE_SLICES)
+    if not raw:
+        return {}
+    from app.services.patient_record_snapshots import writing_slice_source_options
+    catalog = [option['id'] for option in writing_slice_source_options()]
+    checked = {}
+    for key, items in raw.items():
+        if not isinstance(items, list) or len(items) > MAX_PER_SECTION:
+            raise ValueError(INVALID_WRITING_DATE_SLICES)
+        try:
+            checked[key] = [check_declaration(item, catalog) for item in items]
+        except ValueError as exc:
+            raise ValueError(INVALID_WRITING_DATE_SLICES) from exc
+    return {key: items for key, items in checked.items() if items}
+
+
+def writing_confirmation_inputs(form) -> dict:
+    """Every writing declaration the author's shape confirmation is bound to.
+
+    The one place that generation, validation and retention of a confirmation
+    read them from, so none of the three can drift from the others.
+    """
+    return dict(writing_source_priorities=getattr(form, 'writing_section_source_priorities', None),
+        writing_date_slices=getattr(form, 'writing_section_date_slices', None))
 
 
 class CreationIntent(BaseModel):

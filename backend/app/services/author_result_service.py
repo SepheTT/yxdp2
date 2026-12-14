@@ -1004,6 +1004,9 @@ def _record_writing_projection(shape, report, version, *, body_lengths=None, run
     incomplete = completion['state'] != 'complete'
     reasons = ['本次写作未完成，已生成正文保留；未核实的句子已就地标注。'] if incomplete else []
     notes = [report['platform_rule_change']] if report.get('platform_rule_change') else []
+    from app.services.material_blocks.date_slice import notes as date_slice_notes
+    # Nothing when every listed category was complete; one plain sentence per gap otherwise.
+    notes.extend(date_slice_notes(writing.get('date_slices')))
     reading = completion['record_writing']['reading']
     if (windowed or reading.get('source_table_gaps')) and not reading['completed']:
         notes.append(writing_reading_notice(reading))
@@ -1076,8 +1079,9 @@ def saved_record_writing_presentation(view, *, run_id=None, version_id=None, rea
                 piece['source_ids'] = [remap.get(ref, ref) for ref in piece['source_ids']]
         sources[key] = [remap.get(ref, ref) for ref in projected['sources'].get(key, [])]
     # Older saved projections stored their own reading/audit notices; the fresh projection replaces them.
+    from app.services.material_blocks.date_slice import NOTE_PREFIX as DATE_SLICE_NOTE
     notes = [note for note in view.get('notes') or [] if note != SEMANTIC_REVIEW_NOTICE
-             and not str(note).startswith('原文阅读：')]
+             and not str(note).startswith(('原文阅读：', DATE_SLICE_NOTE))]
     notes = list(dict.fromkeys([*notes, *projected['notes']]))
     counts = projected['result_completion']['record_writing']['segments']
     metrics = dict(section_count=sum(n > 0 for n in body_lengths.values()),

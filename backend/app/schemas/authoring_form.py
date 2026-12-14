@@ -14,8 +14,9 @@ from app.schemas.authoring_light import CoreSuggestion
 from app.schemas.authoring_questions import QuestionnaireMarker, QuestionnaireState, QuestionnaireEdit
 from app.schemas.general_authoring import AuthoringTableColumns
 from app.schemas.authoring_writing import (
-    CreationIntent, INVALID_WRITING_SOURCE_PRIORITIES, TaskIntentSuggestion, WritingRequirements,
-    WritingSectionSuggestion, WritingSourcePriorities, normalize_writing_section_source_priorities,
+    CreationIntent, INVALID_WRITING_DATE_SLICES, INVALID_WRITING_SOURCE_PRIORITIES, TaskIntentSuggestion,
+    WritingDateSlices, WritingRequirements, WritingSectionSuggestion, WritingSourcePriorities,
+    normalize_writing_section_date_slices, normalize_writing_section_source_priorities,
     projected_writing_output,
 )
 
@@ -228,6 +229,7 @@ class AuthoringFormInput(CommonFormInput):
     creation_intent: CreationIntent | None = None
     writing_section_requirements: WritingRequirements | None = None
     writing_section_source_priorities: WritingSourcePriorities | None = None
+    writing_section_date_slices: WritingDateSlices | None = None
     # Questions asked at run time; absent (not empty) when none, so saved JSON and hashes stay unchanged.
     run_fields: list[RunField] = Field(default_factory=list, max_length=RUN_FIELD_LIMIT)
 
@@ -252,6 +254,13 @@ class AuthoringFormInput(CommonFormInput):
                     self.writing_section_source_priorities, keys) or None
             except ValueError as exc:
                 raise PydanticCustomError(INVALID_WRITING_SOURCE_PRIORITIES, INVALID_WRITING_SOURCE_PRIORITIES) from exc
+        if self.writing_section_date_slices is not None:
+            keys = [section.key for section in self.author_shape.sections] if self.author_shape is not None and writing else []
+            try:
+                self.writing_section_date_slices = normalize_writing_section_date_slices(
+                    self.writing_section_date_slices, keys) or None
+            except ValueError as exc:
+                raise PydanticCustomError(INVALID_WRITING_DATE_SLICES, INVALID_WRITING_DATE_SLICES) from exc
         if writing:
             # A describe suggestion can place prose requirements in any of the
             # seven columns. Writing has one editable home for extra wording;
@@ -312,7 +321,8 @@ class AuthoringFormInput(CommonFormInput):
         if not self.table_columns:
             data.pop('table_columns', None)
         for key in ('author_shape', 'author_shape_confirmation', 'batch_report', 'authoring_questions', 'creation_intent',
-                    'writing_section_requirements', 'writing_section_source_priorities'):
+                    'writing_section_requirements', 'writing_section_source_priorities',
+                    'writing_section_date_slices'):
             if getattr(self, key) is None:
                 data.pop(key, None)
         if self.authoring_entry is None:

@@ -103,8 +103,9 @@ def form_input_schema(form):
 def form_shape(form: AuthoringFormInput):
     """The author-confirmed result shape, or None while unconfirmed or stale."""
     from app.schemas.author_shape import confirmed_shape
+    from app.schemas.authoring_writing import writing_confirmation_inputs
     return confirmed_shape(form.author_shape, form.author_shape_confirmation, form.output, form.batch_report,
-        writing_source_priorities=form.writing_section_source_priorities)
+        **writing_confirmation_inputs(form))
 
 
 def document_columns(form: AuthoringFormInput) -> list[str]:

@@ -192,11 +192,17 @@ def prepare_form(form, shape):
     data.update(authoring_entry=AuthoringEntry(original_text=original, route='encounter').model_dump(),
         author_shape=shape.model_dump(), creation_intent=dict(kind='writing'),
         purpose=original, writing_section_requirements=requirements, author_shape_confirmation=None,
-        writing_section_source_priorities={s['key']: s['priority_sources'] for s in sections if s['priority_sources']})
+        writing_section_source_priorities={s['key']: s['priority_sources'] for s in sections if s['priority_sources']},
+        writing_section_date_slices={s['key']: s['date_slices'] for s in sections if s['date_slices']} or None)
+    prepared = AuthoringFormInput.model_validate(data)
+    slices = prepared.writing_section_date_slices or {}
     for section in sections:
-        if not section['priority_sources']:
-            section.pop('priority_sources')
-    return AuthoringFormInput.model_validate(data), {'sections': sections}
+        # The page shows the declaration as checked and normalised, the same the confirmation binds.
+        section['date_slices'] = slices.get(section['key'], [])
+        for key in ('priority_sources', 'date_slices'):
+            if not section[key]:
+                section.pop(key)
+    return prepared, {'sections': sections}
 
 
 def revision_material(ws, previous):

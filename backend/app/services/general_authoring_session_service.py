@@ -498,6 +498,7 @@ def validate_skill_candidate(candidate: dict[str, Any], *, inherited_bundle: boo
             location = {
                 'writing_section_requirements_invalid': 'skill_spec.writing_section_requirements',
                 'writing_section_source_priorities_invalid': 'skill_spec.writing_section_source_priorities',
+                'writing_section_date_slices_invalid': 'skill_spec.writing_section_date_slices',
                 'writing_sections_shape_required': 'skill_spec.output_schema.author_shape',
             }.get(blocked, 'skill_spec.creation_intent')
             issue_details.append(dict(code=blocked, location=location, rule_label='成文要求', message=blocked))
