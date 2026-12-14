@@ -351,6 +351,59 @@ def _parse_part(item, part, scoped, options, *, keep_partial=False):
     return parse_answer(json.dumps({"kind": "answer", "body": body, "completeness": status}), scoped, **options)
 
 
+# An open "body" string value ending exactly where a quote closed it early.
+_OPEN_BODY = re.compile(r'"body"\s*:\s*"(?:[^"\\]|\\.)*\Z', re.S)
+# A quote followed by these is structure (or a typo of it), never prose.
+_QUOTE_STRUCTURE = set(',:;}]"，：；｛｝［］（')
+_KEY_IN_BODY = re.compile(r'"\s*[A-Za-z_]\w*\s*"\s*[:：]')
+_MAX_BODY_QUOTES = 16
+
+
+def _escape_body_quotes(text):
+    """Escape paired bare ASCII quotes inside answer "body" strings; ``None`` when unsure.
+
+    Called only after strict parsing failed. Each repaired quote must close a
+    body string early and be followed by prose; anything that may be a
+    structural boundary (a key, a comma or colon in either width, an unpaired
+    quote) is refused so no key is ever swallowed into a body.
+    """
+    escaped = Counter()
+    while True:
+        try:
+            json.loads(text)
+            break
+        except json.JSONDecodeError as exc:
+            if exc.msg != "Expecting ',' delimiter" or sum(escaped.values()) >= _MAX_BODY_QUOTES:
+                return None
+            quote = text.rfind('"', 0, exc.pos)
+            body = _OPEN_BODY.search(text[:quote]) if quote > 0 else None
+            if (not body or exc.pos >= len(text) or text[quote + 1:exc.pos].strip()
+                    or text[exc.pos] in _QUOTE_STRUCTURE):
+                return None
+            escaped[body.start()] += 1
+            text = text[:quote] + "\\" + text[quote:]
+    if not escaped or any(count % 2 for count in escaped.values()):
+        return None
+    return text, sum(escaped.values())
+
+
+def _repaired_answer(text, load, error):
+    """Parse a strict-JSON failure whose only fault is paired bare quotes in answer bodies."""
+    repaired = _escape_body_quotes(text)
+    if repaired is None:
+        raise error
+    try:
+        value = load(repaired[0])
+    except ValueError:
+        raise error from None
+    parts = value.get("parts") if isinstance(value, dict) else None
+    bodies = [item.get("body") for item in parts if isinstance(item, dict)] if isinstance(parts, list) else []
+    if (not isinstance(value, dict) or value.get("kind") != "answer"
+            or any(isinstance(body, str) and _KEY_IN_BODY.search(body) for body in [value.get("body"), *bodies])):
+        raise error
+    return value, repaired[1]
+
+
 def parse(raw, frozen, sources, delivered, *, can_correct=True, lenient=False):
     """``lenient`` (ordinary document Q&A only): fill a missing completeness and,
     once no correction remains, drop only units with checked citation violations."""
@@ -358,7 +411,13 @@ def parse(raw, frozen, sources, delivered, *, can_correct=True, lenient=False):
     from app.services.source_qa_target_delivery import enabled
     def invalid(_):
         raise ValueError("source_qa_invalid_json_constant")
-    value = json.loads(json_review_body(raw), object_pairs_hook=_unique_object, parse_constant=invalid)
+    def load(text):
+        return json.loads(text, object_pairs_hook=_unique_object, parse_constant=invalid)
+    escaped = 0
+    try:
+        value = load(json_review_body(raw))
+    except json.JSONDecodeError as exc:
+        value, escaped = _repaired_answer(json_review_body(raw), load, exc)
     if isinstance(value, dict) and value.get("kind") == "lookup":
         return parse_answer(raw, sources, transport_complete=True)
     if isinstance(value, dict) and value.get("kind") == "table":
@@ -397,7 +456,8 @@ def parse(raw, frozen, sources, delivered, *, can_correct=True, lenient=False):
             if can_correct or str(exc) not in _UNVERIFIED_REFERENCES:
                 raise
             parsed[part_id] = {"dropped_reason": str(exc)}
-    return render(frozen, sources, delivered, parsed)
+    answer = render(frozen, sources, delivered, parsed)
+    return {**answer, "body_quotes_escaped": escaped} if escaped else answer
 
 
 def _plain_line(text):
