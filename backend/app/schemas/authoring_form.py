@@ -1,6 +1,7 @@
 """Persisted, incomplete form inputs; host generation fields are never writable."""
 from __future__ import annotations
 
+import copy
 from typing import Annotated, Literal, Union
 from uuid import UUID
 
@@ -835,6 +836,24 @@ class RunQuestionSuggestion(BaseModel):
     list_section: str = Field(default='', max_length=40, pattern=r'^[^\r\n\x00]*$')
 
 
+def _without_extra_keys(row, errors):
+    """Copy of ``row`` minus exactly the keys pydantic reported as extra_forbidden."""
+    row = copy.deepcopy(row)
+    for error in errors:
+        node, loc = row, error['loc']
+        for part in loc[:-1]:
+            if isinstance(node, dict) and part in node:
+                node = node[part]
+            elif isinstance(node, list) and isinstance(part, int) and 0 <= part < len(node):
+                node = node[part]
+            elif not (isinstance(node, dict) and node.get('key') == part):  # a union tag such as answer.C3
+                node = None
+                break
+        if isinstance(node, dict):
+            node.pop(loc[-1], None)
+    return row
+
+
 class WorkspaceDescribeOutput(FormDescribeOutput):
     """The same understanding call can also suggest source-bound rule fields."""
     check_suggestions: list[CoreSuggestion] = Field(default_factory=list, max_length=10)
@@ -854,3 +873,23 @@ class WorkspaceDescribeOutput(FormDescribeOutput):
             except ValidationError:
                 continue
         return kept[:RUN_FIELD_LIMIT]
+
+    @field_validator('check_suggestions', mode='before')
+    @classmethod
+    def keep_valid_check_suggestions(cls, value):
+        # Optional candidates: a row whose only fault is an invented field is kept without that field;
+        # any other fault drops the row. Never repairs a value, never fails the whole call.
+        kept = []
+        for row in value if isinstance(value, list) else []:
+            try:
+                kept.append(CoreSuggestion.model_validate(row))
+                continue
+            except ValidationError as exc:
+                errors = exc.errors()
+            if not all(error['type'] == 'extra_forbidden' for error in errors):
+                continue
+            try:
+                kept.append(CoreSuggestion.model_validate(_without_extra_keys(row, errors)))
+            except ValidationError:
+                continue
+        return kept[:10]
