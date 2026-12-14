@@ -392,21 +392,24 @@ def _adjacent_swaps(word):
             for i in range(len(word) - 1) if word[i] != word[i + 1]}
 
 
-def near_miss_names(text, vocabulary, display, known):
+def near_miss_names(text, vocabulary, display, known, readable=None):
     """Find words absent from the library that equal a library name with two adjacent characters swapped.
 
     ``vocabulary`` maps names that may trigger a near miss to document ids;
     ``display`` adds names only shown as further suggestions; ``known`` is
     the joined text of every library name and title, so no word written
-    correctly can trigger. Masked text (spaces) separates words.
+    correctly can trigger. Masked text (spaces) separates words. Only ids in
+    ``readable`` (all ids when ``None``) count, intersected only on a hit.
     """
+    def current(ids):
+        return set(ids or ()) if readable is None else set(ids or ()) & readable
     hits = []
     for run in _CJK_RUN.finditer(text):
         word_run = run[0]
         for length in _NEAR_MISS_LENGTHS:
             for index in range(len(word_run) - length + 1):
                 word = word_run[index:index + length]
-                strict = sorted(name for name in _adjacent_swaps(word) if vocabulary.get(name))
+                strict = sorted(name for name in _adjacent_swaps(word) if current(vocabulary.get(name)))
                 if strict and word not in known:
                     hits.append((run.start() + index, word, strict))
     chosen = []
@@ -415,13 +418,16 @@ def near_miss_names(text, vocabulary, display, known):
             chosen.append((start, word, strict))
     out = []
     for _, word, strict in sorted(chosen):
-        extra = sorted((name for name, ids in display.items()
-                        if ids and len(name) == len(word) and name not in strict and name[:2] == word[:2]
-                        and sum(a != b for a, b in zip(name, word)) <= 2),
-                       key=lambda name: (sum(a != b for a, b in zip(name, word)), -len(display[name]), name))
-        names = (strict + extra)[:_NEAR_MISS_DISPLAY]
+        extra = {name: current(ids) for name, ids in display.items()
+                 if len(name) == len(word) and name not in strict and name[:2] == word[:2]
+                 and sum(a != b for a, b in zip(name, word)) <= 2}
+        extra = sorted((name for name, ids in extra.items() if ids),
+                       key=lambda name: (sum(a != b for a, b in zip(name, word)), -len(extra[name]), name))
+        names = strict + extra[:_NEAR_MISS_DISPLAY - len(strict)]
+        # Strict counts come from the triggering name's own documents only.
         out.append({"word": word, "strict": strict,
-                    "candidates": [(name, sorted(display.get(name) or vocabulary[name])) for name in names]})
+                    "candidates": [(name, sorted(current(vocabulary.get(name)) if name in strict
+                                                 else current(display.get(name)))) for name in names]})
     return out
 
 
@@ -453,6 +459,8 @@ class Resolver:
         self.label_ids = {d for d, material_type in getattr(evidence, "material_types", {}).items()
                           if material_type == "drug_label" and d in self.documents}
         self.families = defaultdict(set)
+        # Source documents of each generic-name family (generic names and label file subjects).
+        self.family_documents = defaultdict(set)
         self.bare_names = set()
         self.composite_titles = defaultdict(set)
         for doc_id, document in self.documents.items():
@@ -472,6 +480,7 @@ class Resolver:
                                 if field == "generic_name":
                                     family = _name_families(value)
                                     self.families[alias].add(family)
+                                    self.family_documents[family].add(doc_id)
                                     if family == alias and family != comparable(value):
                                         self.bare_names.add(alias)
                             self.label_ids.add(doc_id)
@@ -487,6 +496,7 @@ class Resolver:
                     self.names[alias].add(doc_id)
                     family = _name_families(subject)
                     self.families[alias].add(family)
+                    self.family_documents[family].add(doc_id)
                     if family == alias and family != subject:
                         self.bare_names.add(alias)
         self.name_pattern = _pattern_terms(self.names)
@@ -1171,10 +1181,9 @@ class Resolver:
     def _near_miss_vocabulary(self):
         if not hasattr(self, "_near_miss_cache"):
             vocabulary, display = defaultdict(set), defaultdict(set)
-            for alias, families in self.families.items():
-                for family in families:
-                    if _CJK_RUN.fullmatch(family) and len(family) in _NEAR_MISS_LENGTHS:
-                        vocabulary[family] |= self.names.get(family, set()) | self.names.get(alias, set())
+            for family, ids in self.family_documents.items():
+                if _CJK_RUN.fullmatch(family) and len(family) in _NEAR_MISS_LENGTHS:
+                    vocabulary[family] |= ids
             for title, ids in self.titles.items():
                 head = re.split(r"[-_ (.]", title)[0]
                 if _CJK_RUN.fullmatch(head) and len(head) in _NEAR_MISS_LENGTHS:
@@ -1195,10 +1204,8 @@ class Resolver:
             for m in _collect_spans(pattern, normalized):
                 masked[m.start():m.end()] = " " * (m.end() - m.start())
         vocabulary, display, known = self._near_miss_vocabulary()
-        def current(names):
-            return {name: ids & readable for name, ids in names.items()}
         records = []
-        for hit in near_miss_names("".join(masked), current(vocabulary), current(display), known):
+        for hit in near_miss_names("".join(masked), vocabulary, display, known, readable):
             strict_ids = [d for d in self.documents if d in readable and any(
                 d in vocabulary[name] for name in hit["strict"])]
             records.append({

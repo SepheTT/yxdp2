@@ -66,6 +66,18 @@ class NameTranspositionTests(unittest.TestCase):
         self.assertEqual(["t1", "t2", "t3", "t4"], requirement["target_document_ids"])
         self.assertFalse(requirement["needs_clarification"])
 
+    def test_strict_candidates_come_from_the_name_owner_not_a_shared_brand(self):
+        docs = [document("a", "甲乙丙片-甲厂.pdf"), document("b", "丁戊己片-乙厂.pdf")]
+        evidence = Evidence({"a": {"generic_name": "甲乙丙片"},
+                             "b": {"generic_name": "丁戊己片", "brand_name": "甲乙丙片"}})
+        evidence.material_types = {"a": "drug_label", "b": "drug_label"}
+        requirement = freeze_delivery_requirement("甲丙乙有哪些规格", docs,
+                                                  source_identity_resolver=Resolver(docs, evidence))
+        gap, = near_miss(requirement)
+        self.assertEqual(["a"], gap["candidate_document_ids"])
+        self.assertEqual("资料库里没有“甲丙乙”。你要问的是不是：甲乙丙（1 份）？请用正确的名称重新提问。",
+                         gap["clarification"])
+
     def test_history_text_never_asks_back(self):
         docs, resolver = library()
         records = resolver.match(ORIGINAL, [d["source_document_id"] for d in docs], origin="history")
@@ -89,6 +101,7 @@ class NameTranspositionTests(unittest.TestCase):
             frozen, sources, set(sources))
         body, state = publish_fixture(frozen, sources, set(sources), answer)
         self.assertIn("说明书写明与丙磺舒合用可延缓排泄[S1]", body)
+        self.assertIn(ASK, body)
         self.assertTrue(answer["body"].endswith(ASK))
         self.assertEqual("partial", state)
 
