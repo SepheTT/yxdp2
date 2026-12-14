@@ -23,21 +23,34 @@ import { batchCheckSubmission, type BatchCheckSubmission } from './batch-check-s
 import { isWorkflowV2RunConfig } from './workflow-v2-run-form';
 import { takeRunAgainValues } from './runResultActions';
 
-type Props = { skillId: string; versionId?: string | null; preselectedFileId?: string | null; fromRunId?: string | null; valuesFromRunId?: string | null; fixedEncounter?: BatchResource | null; batchSelectionKey?: string | null; batchInitiallyOpen?: boolean };
+type Props = { skillId: string; versionId?: string | null; preselectedFileId?: string | null; fromRunId?: string | null; valuesFromRunId?: string | null; fixedEncounter?: BatchResource | null; batchSelectionKey?: string | null; batchInitiallyOpen?: boolean; runAgain?: boolean };
 export function UnifiedSkillRunPage(props: Props) {
-  const [config, setConfig] = useState<SkillRunConfigV2 | null>(null);
+  const [loaded, setLoaded] = useState<{ config: SkillRunConfigV2; versionMoved: boolean } | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
-    let live = true; setConfig(null); setError('');
-    void getSkillRunConfigV2(props.skillId, props.versionId).then(value => { if (props.versionId && value.selected_version_id !== props.versionId) throw Error('所选版本不可用，请重新选择'); if (live) setConfig(value); })
-      .catch(reason => { if (live) setError(reason instanceof Error ? reason.message : '运行配置加载失败'); });
+    let live = true; setLoaded(null); setError('');
+    void (async () => {
+      let value = await getSkillRunConfigV2(props.skillId, props.versionId);
+      let versionMoved = false;
+      // 「用这份材料再跑一次」 on a version that is no longer published runs the version published now.
+      // Only that refusal moves on; an archived skill, a missing permission or maintenance still stops here.
+      if (props.runAgain && props.versionId && !value.selected_version_id && value.block_reason === 'requested_version_not_runnable') {
+        value = await getSkillRunConfigV2(props.skillId);
+        versionMoved = Boolean(value.selected_version_id);
+      }
+      if (props.versionId && !versionMoved && value.selected_version_id !== props.versionId) throw Error('所选版本不可用，请重新选择');
+      if (live) setLoaded({ config: value, versionMoved });
+    })().catch(reason => { if (live) setError(reason instanceof Error ? reason.message : '运行配置加载失败'); });
     return () => { live = false; };
-  }, [props.skillId, props.versionId]);
-  if (!config) return <><Header fixed /><Main>{error ? <p role="alert">{error}</p> : <Skeleton className="h-60" />}</Main></>;
-  if (isDedicatedSkillRunEntry(config)) return <CaseSkillRunPage {...props} />;
-  return <RunForm key={`${props.skillId}:${config.selected_version_id}:${props.preselectedFileId || ''}:${props.fixedEncounter?.encounter_id || ''}:${props.fixedEncounter?.version_id || ''}:${props.batchSelectionKey || ''}:${props.fromRunId || ''}`} {...props} config={config} />;
+  }, [props.skillId, props.versionId, props.runAgain]);
+  if (!loaded) return <><Header fixed /><Main>{error ? <p role="alert">{error}</p> : <Skeleton className="h-60" />}</Main></>;
+  const { config, versionMoved } = loaded;
+  // From here on the form, its checks and the submitted run all use the version actually selected.
+  const versionId = versionMoved ? config.selected_version_id : props.versionId;
+  if (isDedicatedSkillRunEntry(config)) return <CaseSkillRunPage {...props} versionId={versionId} />;
+  return <RunForm key={`${props.skillId}:${config.selected_version_id}:${props.preselectedFileId || ''}:${props.fixedEncounter?.encounter_id || ''}:${props.fixedEncounter?.version_id || ''}:${props.batchSelectionKey || ''}:${props.fromRunId || ''}`} {...props} versionId={versionId} config={config} versionMoved={versionMoved} />;
 }
-function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = null, batchInitiallyOpen = false, preselectedFileId, fromRunId, valuesFromRunId }: Props & { config: SkillRunConfigV2 }) {
+function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = null, batchInitiallyOpen = false, preselectedFileId, fromRunId, valuesFromRunId, versionMoved = false }: Props & { config: SkillRunConfigV2; versionMoved?: boolean }) {
   const router = useRouter();
   const { user } = useAuth();
   const maintenance = useSkillRunsMaintenanceStatus();
@@ -147,6 +160,7 @@ function RunForm({ skillId, config, fixedEncounter = null, batchSelectionKey = n
     </CardContent></Card>
     <Card><CardHeader><CardTitle className="flex items-center gap-3 text-base"><Step n={1} />{stepTitle}</CardTitle></CardHeader><CardContent>
       {fixedEncounter && Object.values(draft.recordsByField).flat().some(row => row.encounter_id === fixedEncounter.encounter_id && row.version_id === fixedEncounter.version_id) ? <p role="note" className="mb-3 text-xs text-muted-foreground">已带入你在病历详情选定的材料。</p> : null}
+      {versionMoved ? <p role="note" className="mb-3 text-xs text-muted-foreground">上次运行用的版本已更新，这次按当前版本运行{valuesFromRunId ? '；上次的填写内容请重新填写' : ''}。</p> : null}
       {answersCarried ? <p role="note" className="mb-3 text-xs text-muted-foreground">已带入上次填写的内容，可修改。</p> : null}
       <SkillRunMaterialForm config={availability} draft={draft} onChange={setDraft} disabled={busy || !['admin', 'member'].includes(user?.role || '') || maintenance?.create_accept === false} preselectedFileId={tableFileId} fromRunId={fromRunId || undefined} initiallyPickRecords={batchInitiallyOpen} />
     </CardContent></Card>

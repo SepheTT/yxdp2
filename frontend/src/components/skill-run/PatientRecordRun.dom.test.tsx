@@ -37,6 +37,8 @@ type RunConfig = import("@/lib/api").SkillRunConfigV2;
 /** Every host read the page makes, and every run it would submit. */
 const calls: Array<{ name: string; args: unknown[] }> = [];
 let runConfig: RunConfig;
+/** When set, the host answers by the requested version instead of always with runConfig. */
+let configFor: ((versionId: unknown) => RunConfig) | null = null;
 let skillAvailable = true;
 let refreshStatus: 'not_needed' | 'failed' | 'updated' = 'not_needed';
 
@@ -52,7 +54,7 @@ require.cache[apiPath] = {
       read_at: '2026-10-01T03:04:00Z', ...(refreshStatus === 'updated' ? {new_version_id: 'new'} : {}) }),
     getSkillRunConfigV2: async (...args: unknown[]) => {
       calls.push({ name: "run-config", args });
-      return runConfig;
+      return configFor ? configFor(args[1]) : runConfig;
     },
     createUnifiedSkillRun: async (...args: unknown[]) => {
       calls.push({ name: "create-run", args });
@@ -352,6 +354,50 @@ async function run() {
   assert.equal(alternative.searchParams.get("skill_version_id"),"original-v2");
   assert.equal(alternative.searchParams.get("record_version_id"),"v1");
   cleanup();
+  // 「用这份材料再跑一次」 from a run on a version that is no longer published: the page asks once more without
+  // the old version, runs the version published now with the same record, and refills nothing across versions.
+  const replaced = { ...base, selected_version_id: null, can_run: false, block_reason: "requested_version_not_runnable",
+    block_message: "指定的版本不可运行：请确认它属于该能力且已发布" } as RunConfig;
+  sessionStorage.setItem("run-again-values:old-run", JSON.stringify({ skill_id: "skill_1", version_id: "old-v", values: { focus: "上次填写" } }));
+  configFor = versionId => versionId === "old-v" ? replaced : base;
+  calls.length = 0;
+  render(React.createElement(UnifiedSkillRunPage, { skillId: "skill_1", versionId: "old-v", runAgain: true, valuesFromRunId: "old-run",
+    fixedEncounter: { encounter_id: "e1", version_id: "v1" } }));
+  await waitFor(() => assert.ok(screen.getByText("上次运行用的版本已更新，这次按当前版本运行；上次的填写内容请重新填写。")));
+  await waitFor(() => assert.match(document.body.textContent || "", /已选 1 份病历/));
+  assert.deepEqual(calls.filter(c => c.name === "run-config").slice(0, 2).map(c => c.args.slice(0, 2)), [["skill_1", "old-v"], ["skill_1"]]);
+  assert.ok(calls.filter(c => c.name === "run-config").slice(2).every(c => c.args[1] === "sv1"), "later checks use the selected version");
+  assert.equal((screen.getByLabelText("关注范围") as HTMLInputElement).value, "");
+  const moved = await submit();
+  assert.equal(moved.skill_version_id, "sv1");
+  assert.deepEqual((moved.general_input as Record<string, unknown>).record, { encounter_id: "e1", version_id: "v1" });
+  cleanup(); calls.length = 0;
+  // The same link on a version that is still runnable is unchanged; no notice.
+  configFor = versionId => ({ ...base, selected_version_id: String(versionId) }) as RunConfig;
+  render(React.createElement(UnifiedSkillRunPage, { skillId: "skill_1", versionId: "sv1", runAgain: true, fixedEncounter: { encounter_id: "e1", version_id: "v1" } }));
+  await waitFor(() => assert.match(document.body.textContent || "", /已选 1 份病历/));
+  assert.equal(screen.queryByText(/上次运行用的版本已更新/), null);
+  assert.equal(calls.filter(c => c.name === "run-config")[0].args[1], "sv1");
+  cleanup(); calls.length = 0;
+  // Nothing is published any more: the page still says the version cannot be used.
+  configFor = versionId => versionId === "old-v" ? replaced : ({ ...replaced, block_reason: "no_published_version" }) as RunConfig;
+  render(React.createElement(UnifiedSkillRunPage, { skillId: "skill_1", versionId: "old-v", runAgain: true }));
+  await waitFor(() => assert.ok(screen.getByText("所选版本不可用，请重新选择")));
+  assert.equal(calls.filter(c => c.name === "run-config").length, 2);
+  cleanup(); calls.length = 0;
+  // Other refusals, and links that are not 「再跑一次」, never move to another version.
+  for (const [props, answer] of [
+    [{ runAgain: true }, { ...replaced, block_reason: "archived" }],
+    [{ runAgain: true }, { ...replaced, block_reason: "install_required" }],
+    [{}, replaced],
+  ] as const) {
+    configFor = versionId => versionId === "old-v" ? answer as RunConfig : base;
+    render(React.createElement(UnifiedSkillRunPage, { skillId: "skill_1", versionId: "old-v", ...props }));
+    await waitFor(() => assert.ok(screen.getByText("所选版本不可用，请重新选择")));
+    assert.equal(calls.filter(c => c.name === "run-config").length, 1);
+    cleanup(); calls.length = 0;
+  }
+  configFor = null;
   console.log("S4 DOM: primary pin, secondary selector, identical object request, failed/partial list, structured report and ordinary run passed");
 }
 void run().catch((error) => { console.error(error); process.exitCode = 1; });
