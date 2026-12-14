@@ -319,7 +319,8 @@ def unique_object(raw, *, audit=None, repair=True):
         result = report_json.parse(raw, unwrap=False)
     except json.JSONDecodeError as exc:
         if audit is not None:
-            audit.update(report_json.diagnostics(raw, exc))
+            # The decoder message names the broken structure, never the answer text.
+            audit.update(report_json.diagnostics(raw, exc), error_message=exc.msg)
         if not repair:
             raise
         result = report_json.repair(raw, audit=audit, unwrap=False)
@@ -1252,6 +1253,158 @@ class DraftShapeError(ValueError):
     def __init__(self, reason):
         super().__init__(DRAFT_SHAPE_ERROR)
         self.reason = reason
+
+
+_JSON_SPACE = ' \t\n\r'
+_DRAFT_TAIL = ' \t\n\r]}'
+
+
+class DraftJsonUnreadable(ValueError):
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+def read_draft_json(raw, keys):
+    """Read a draft answer that strict parsing refused, in the one draft shape only.
+
+    Shape: {"sections": {key: [paragraph, ...] | paragraph}}. Strings are cut by the
+    standard JSON string scanner (literal line breaks stay text); a quote is never
+    reinterpreted. Tolerated, all from the model leaving a section array open:
+    a declared key followed by ':' where the next paragraph would be, or the
+    sections object's own '}', closes the array; the final string, stopped at a line
+    end with only closers after it, is closed there; surplus '}' after the root are
+    dropped. Every '}' of the sections object and the root must be in the answer.
+    A paragraph equal to a declared key (a key the model may have meant to open)
+    refuses the whole answer. Anything else raises DraftJsonUnreadable.
+    One forward pass: the cursor never moves back past a consumed token.
+    """
+    from json.decoder import scanstring
+
+    if not isinstance(raw, str):
+        raise DraftJsonUnreadable('json_missing')
+    keys, n, pos = frozenset(keys), len(raw), 0
+    notes = dict(closed_arrays=0, closed_final_string=0, trailing_closers=0)
+    tail = n
+    while tail and raw[tail-1] in _DRAFT_TAIL:
+        tail -= 1
+
+    def skip():
+        nonlocal pos
+        while pos < n and raw[pos] in _JSON_SPACE:
+            pos += 1
+        return raw[pos:pos+1]
+
+    def take(char):
+        nonlocal pos
+        if skip() != char:
+            raise DraftJsonUnreadable('unexpected_token')
+        pos += 1
+
+    def string():
+        nonlocal pos
+        if skip() != '"':
+            raise DraftJsonUnreadable('unexpected_token')
+        start = pos + 1
+        try:
+            value, pos = scanstring(raw, start, False)
+            return value
+        except json.JSONDecodeError as exc:
+            if not exc.msg.startswith('Unterminated string'):
+                raise DraftJsonUnreadable('invalid_string') from None
+        # Only the last string, stopped at a line end with nothing but closers after it.
+        cut = raw.find('\n', tail)
+        if cut > start and raw[cut-1] == '\r':
+            cut -= 1  # CRLF is one line end; the CR is not paragraph text
+        if cut < start or ']' not in raw[cut:] and '}' not in raw[cut:]:
+            raise DraftJsonUnreadable('unterminated_string')
+        try:
+            value = json.loads('"' + raw[start:cut] + '"', strict=False)
+        except json.JSONDecodeError:
+            raise DraftJsonUnreadable('invalid_string') from None
+        notes['closed_final_string'] += 1
+        pos = cut
+        return value
+
+    take('{')
+    if string() != 'sections':
+        raise DraftJsonUnreadable('outer_shape')
+    take(':')
+    take('{')
+    sections, paragraphs = {}, []
+    if skip() == '}':
+        pos += 1
+    else:
+        while True:
+            key = string()
+            if key not in keys:
+                raise DraftJsonUnreadable('unknown_section')
+            if key in sections:
+                raise DraftJsonUnreadable('duplicate_key')
+            take(':')
+            opened = False
+            if skip() == '"':
+                sections[key] = string()
+                paragraphs.append(sections[key])
+            elif skip() == '[':
+                pos += 1
+                items = sections[key] = []
+                if skip() == ']':
+                    pos += 1
+                else:
+                    while True:
+                        start = pos
+                        value = string()
+                        if skip() == ':':
+                            # A key where a paragraph was due: this array was left open.
+                            if value not in keys or value in sections or not items:
+                                raise DraftJsonUnreadable('key_in_array')
+                            pos, opened = start, True
+                            notes['closed_arrays'] += 1
+                            break
+                        items.append(value)
+                        char = skip()
+                        if char == ',':
+                            pos += 1
+                            continue
+                        if char == ']':
+                            pos += 1
+                            break
+                        if char == '}':
+                            notes['closed_arrays'] += 1
+                            break
+                        if char != '"':
+                            raise DraftJsonUnreadable('unexpected_token')
+                        # Both ']' and ',' left out before the next key.
+                        start = pos
+                        following = string()
+                        if skip() != ':' or following not in keys or following in sections:
+                            raise DraftJsonUnreadable('unexpected_token')
+                        pos, opened = start, True
+                        notes['closed_arrays'] += 1
+                        break
+                paragraphs.extend(items)
+            else:
+                raise DraftJsonUnreadable('paragraph_shape')
+            if opened:
+                continue
+            char = skip()
+            if char == ',':
+                pos += 1
+                continue
+            if char == '}':
+                pos += 1
+                break
+            raise DraftJsonUnreadable('unexpected_token')
+    take('}')
+    while skip() == '}':
+        pos += 1
+        notes['trailing_closers'] += 1
+    if pos != n:
+        raise DraftJsonUnreadable('trailing_text')
+    if any(paragraph in keys for paragraph in paragraphs):
+        raise DraftJsonUnreadable('section_key_as_paragraph')
+    return dict(sections=sections), notes
 
 
 class SectionShapeError(ValueError):
@@ -2217,7 +2370,18 @@ class RecordWriting:
             # next section into this one; ask again instead of guessing.
             raw = self.object(response, 'draft', repair=False)
         except json.JSONDecodeError as exc:
-            raise DraftShapeError('json_syntax') from exc
+            # Only the draft shape's own unclosed arrays are read back, with the
+            # keys this request declared; anything else is asked again.
+            keys = [row['key'] for row in self.pending_batch['body']['sections']]
+            try:
+                raw, notes = read_draft_json(response.get('content'), keys)
+            except DraftJsonUnreadable as unreadable:
+                self.steps.append(dict(step='record_writing_json_recovery', phase='draft',
+                    status='refused', code=unreadable.code))
+                raise DraftShapeError('json_syntax') from exc
+            self.steps.append(dict(step='record_writing_json_recovery', phase='draft', status='recovered', **notes))
+            if self.active_generation_part is not None and self.active_generation_part.get('attempts'):
+                self.active_generation_part['attempts'][-1]['json_recovered'] = notes
         except ValueError as exc:
             reason = {'writing_json_required': 'json_missing', 'writing_object_required': 'outer_shape',
                 'writing_duplicate_json_key': 'duplicate_key'}.get(str(exc))
