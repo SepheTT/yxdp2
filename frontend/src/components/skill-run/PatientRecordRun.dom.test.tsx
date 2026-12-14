@@ -386,7 +386,7 @@ async function run() {
   cleanup(); calls.length = 0;
   // A block that depends on the chosen record is checked after choosing, as on any run page: still moves on.
   configFor = versionId => versionId === "old-v" ? replaced
-    : ({ ...published, can_run: false, block_reason: "record_not_ready", block_message: "所选病历还在整理。" }) as RunConfig;
+    : ({ ...published, can_run: false, block_reason: "PATIENT_RECORD_FACTS_PAUSED", block_message: "分类信息已暂停整理。也可选择已有分类信息的病历。" }) as RunConfig;
   render(React.createElement(UnifiedSkillRunPage, { skillId: "skill_1", versionId: "old-v", runAgain: true }));
   await waitFor(() => assert.ok(screen.getByText("上次运行用的版本已更新，这次按当前版本运行。")));
   cleanup(); calls.length = 0;
@@ -410,6 +410,11 @@ async function run() {
     ["unpublished form version", { ...base, selected_version_published: false }],
     ["install required", { ...published, can_run: false, block_reason: "install_required" }],
     ["archived", { ...published, can_run: false, block_reason: "archived" }],
+    ["material unavailable", { ...published, can_run: false, block_reason: "workspace_material_unavailable" }],
+    ["no bound files", { ...published, can_run: false, block_reason: "no_bound_files" }],
+    ["workflow disabled", { ...published, can_run: false, block_reason: "workflow_v2_disabled" }],
+    ["table batch unavailable", { ...published, can_run: false, block_reason: "table_batch_unavailable" }],
+    ["unknown block", { ...published, can_run: false, block_reason: null }],
     ["refused", new Error("没有权限")],
   ] as const) {
     configFor = versionId => versionId === "old-v" ? replaced : second as RunConfig | Error;

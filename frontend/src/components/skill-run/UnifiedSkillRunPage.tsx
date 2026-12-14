@@ -23,10 +23,10 @@ import { batchCheckSubmission, type BatchCheckSubmission } from './batch-check-s
 import { isWorkflowV2RunConfig } from './workflow-v2-run-form';
 import { takeRunAgainValues } from './runResultActions';
 
-// Refusals of the version itself. A version the fallback lands on with one of these is not used; a block that
-// depends on the chosen record is not here and is still checked after the record is chosen.
-const VERSION_REFUSALS = new Set(['archived', 'install_required', 'not_published', 'no_published_version',
-  'requested_version_not_runnable', 'unsupported_execution_profile', 'drift_repair_required', 'runtime_not_ready']);
+// Blocks the chosen record can lift (the record-centre prerequisites, re-checked once a record is chosen).
+// Any other block on the version published now stops the move: it is not offered as a fallback.
+const RECORD_BLOCKS = new Set(['PATIENT_RECORD_FACTS_PAUSED', 'PATIENT_RECORD_FACTS_NOT_READY',
+  'PATIENT_RECORD_FACTS_SCOPE_MISMATCH']);
 /** The config of the version published now, for a 「再跑一次」 whose version is gone; null when it may not move on. */
 async function publishedFallback(skillId: string): Promise<SkillRunConfigV2 | null> {
   // Moving on starts a run on another version: not while new runs are refused, nor when that cannot be checked.
@@ -34,7 +34,7 @@ async function publishedFallback(skillId: string): Promise<SkillRunConfigV2 | nu
   if (maintenance?.create_accept !== true) return null;
   const value = await getSkillRunConfigV2(skillId).catch(() => null);
   return value?.selected_version_id && value.selected_version_published === true
-    && !VERSION_REFUSALS.has(value.block_reason || '') ? value : null;
+    && (value.can_run === true || RECORD_BLOCKS.has(value.block_reason || '')) ? value : null;
 }
 type Props = { skillId: string; versionId?: string | null; preselectedFileId?: string | null; fromRunId?: string | null; valuesFromRunId?: string | null; fixedEncounter?: BatchResource | null; batchSelectionKey?: string | null; batchInitiallyOpen?: boolean; runAgain?: boolean };
 export function UnifiedSkillRunPage(props: Props) {
