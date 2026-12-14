@@ -499,29 +499,37 @@ class SendTimeAdmissionTests(unittest.TestCase):
         self.assertEqual(calls, base_calls)
 
     def cumulative_case(self, windowed, draft=None):
-        """Only a middle section declares a listing; the limit is exactly what the run without it uses."""
+        """Only a middle section declares a listing.
+
+        Every limit from what the run without it uses up to just under what the run with it uses
+        must drop the listing and finish exactly like the run without it (the review's 4160/10474
+        cases sit in that range); room for the provable bound still sends it.
+        """
         with patch.object(writing.RecordWriting, 'draft_limit', return_value=None):
             base = limited(None, windowed=windowed)
             run(base, draft, charge=True)
             total = base.budget.total_input
-            base = limited(None, max_total=total, windowed=windowed)
-            base_result, base_calls = run(base, draft, charge=True)
             listed = limited({'ticketing': [decl(TM)]}, windowed=windowed)
             run(listed, draft, charge=True)
             needed = listed.budget.total_input
-            e = limited({'ticketing': [decl(TM)]}, max_total=total, windowed=windowed)
-            result, calls = run(e, draft, charge=True)
-            roomy = limited({'ticketing': [decl(TM)]}, max_total=needed, windowed=windowed)
+            self.assertGreater(needed, total)  # sending the listing takes room the last section needs
+            for cap in (total, (total + needed) // 2, needed - 1, needed):
+                with self.subTest(cap=cap):
+                    base = limited(None, max_total=cap, windowed=windowed)
+                    base_result, base_calls = run(base, draft, charge=True)
+                    e = limited({'ticketing': [decl(TM)]}, max_total=cap, windowed=windowed)
+                    result, calls = run(e, draft, charge=True)
+                    base_rw, rw = (r['output_object']['record_writing'] for r in (base_result, result))
+                    self.assertTrue(base_rw['completed'], base_rw['stop_reason'])
+                    self.assertIsNone(rw['stop_reason'])
+                    self.assertTrue(rw['completed'])
+                    self.assertEqual((rw['date_slices'][0]['status'], rw['date_slices'][0]['reason'],
+                                      rw['date_slices'][0]['withdrawn_at']), ('unavailable', 'capacity', 'composition'))
+                    self.assertEqual(calls, base_calls)
+            # Room for the bound: one answer per not-yet-written request at the sent max_tokens.
+            bound = 4 * listed.call_kwargs()['max_tokens'] * writing.PRIOR_ESTIMATE_PER_OUTPUT_TOKEN
+            roomy = limited({'ticketing': [decl(TM)]}, max_total=needed + bound, windowed=windowed)
             roomy_result, _ = run(roomy, draft, charge=True)
-        base_rw, rw = (r['output_object']['record_writing'] for r in (base_result, result))
-        self.assertGreater(needed, total)  # sending the listing would take room the last section needs
-        self.assertTrue(base_rw['completed'], base_rw['stop_reason'])
-        self.assertIsNone(rw['stop_reason'])
-        self.assertTrue(rw['completed'])
-        self.assertEqual((rw['date_slices'][0]['status'], rw['date_slices'][0]['reason'],
-                          rw['date_slices'][0]['withdrawn_at']), ('unavailable', 'capacity', 'composition'))
-        self.assertEqual(calls, base_calls)
-        # With room for every later section, the listing is still sent.
         roomy_rw = roomy_result['output_object']['record_writing']
         self.assertTrue(roomy_rw['completed'])
         self.assertEqual(roomy_rw['date_slices'][0]['delivered'], 'complete')

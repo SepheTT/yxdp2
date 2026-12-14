@@ -1235,6 +1235,11 @@ SOURCE_TABLE_GAP_INSTRUCTION = (
     '有可靠章节归属时在对应项旁写“此项尚未核实”；归属未知时不猜测表格内容或所属章节。'
     '不能以缺口断言原文未记载；原文明示的否定可带出处照写。')
 
+# Request-charge units one answered output token can add to a later section's prior text:
+# estimate_tokens charges 0.5 per serialized character, and a model token is taken to decode
+# to at most 4 characters including JSON escaping (Chinese prose runs about 1.5). Deliberately
+# high: a listing is optional, so a tight budget drops it rather than risk a required section.
+PRIOR_ESTIMATE_PER_OUTPUT_TOKEN = 2
 DATE_SLICE_INSTRUCTION = (
     'date_slices由宿主按作者声明的记录类别和日期范围，列出本节应先看的原文编号；lines逐类说明条数，'
     '编号对应materials中排在前面的原文，引用仍按原文编号。'
@@ -2195,9 +2200,14 @@ class RecordWriting:
         return bool(withdrawn)
 
     def listing_admitted(self, key, batches, later=()):
-        """The real composition requests (with their prior sections) fit the per-request and remaining
-        cumulative limits, and still leave the required later sections the room they need without
-        any listing. Only asked while the requests carry a listing; the budget still admits every call."""
+        """Send a listing only when it provably cannot make a required section fail earlier than without it.
+
+        The real composition requests (with their prior sections) must fit the per-request and
+        remaining cumulative limits, and leave the later required sections a deterministic upper
+        bound of what they will need without any listing. Unknown means no: the listing is optional,
+        the record's own task is not. Only asked while the requests carry a listing; the budget still
+        admits every call.
+        """
         if not any('date_slices' in batch['body'] for batch in batches):
             return True
         tools, kwargs, budget = list(self.generation_tools()), self.call_kwargs(), self.budget
@@ -2206,18 +2216,30 @@ class RecordWriting:
             return False
         if budget.max_total_input is None:
             return True
+        later_bound = self.later_composition_bound(later, len(batches))
+        if later_bound is None:
+            return False
         # The same charge and closing room the budget's own admission applies to each call.
         reserve = 0 if budget.finalizing else budget._closing_reserve()
-        return (budget.total_input + sum(map(budget.request_charge, payloads)) + self.plain_composition(later)
+        return (budget.total_input + sum(map(budget.request_charge, payloads)) + later_bound
             + reserve <= budget.max_total_input)
 
-    def plain_composition(self, keys):
-        """Charge of the later sections' required composition requests without any listing, with today's
-        prior sections: a listing may only use room the record's own task does not need."""
+    def later_composition_bound(self, keys, pending):
+        """Upper bound of the later required sections' composition charge without any listing, or None.
+
+        Each later request is measured with today's prior sections, plus, for every request not yet
+        answered before it (``pending`` of the current section, then the earlier later ones), the
+        longest prose the model may return: the max_tokens actually sent, at PRIOR_ESTIMATE_PER_OUTPUT_TOKEN.
+        A later request that this growth could push over its packing target or the request limit
+        would change shape, so it is not provable: None.
+        """
         if not keys:
             return 0
+        from app.services.tool_loop_budget import _TOTAL_TOKEN_INPUT_MARGIN
         sections = {s.key: s for s in self.shape.sections}
-        tools, kwargs = list(self.generation_tools()), self.call_kwargs()
+        tools, kwargs, budget = list(self.generation_tools()), self.call_kwargs(), self.budget
+        per_answer = int(kwargs['max_tokens']) * PRIOR_ESTIMATE_PER_OUTPUT_TOKEN
+        target = int(budget.max_input * 0.90) if self.draft_batches else budget.max_input
         charge = 0
         self.slice_hold = True
         try:
@@ -2226,9 +2248,15 @@ class RecordWriting:
                     batches = (self.section_batches(sections[key]) if self.draft_batches
                         else [self.generation_batch(key)])
                 except ToolLoopBudgetExceeded:
-                    continue  # that section cannot be sent with or without any listing
-                charge += sum(self.budget.request_charge(self.budget.payload(
-                    self.generation_messages(key, batch=batch), tools, kwargs)) for batch in batches)
+                    return None
+                growth = pending * per_answer
+                for batch in batches:
+                    payload = budget.payload(self.generation_messages(key, batch=batch), tools, kwargs)
+                    if estimate_tokens(payload) + growth > target:
+                        return None
+                    charge += budget.request_charge(payload) + (
+                        -(-growth * _TOTAL_TOKEN_INPUT_MARGIN // 100) if budget.total_token_budget else growth)
+                pending += len(batches)
         finally:
             self.slice_hold = False
         return charge
