@@ -16,6 +16,14 @@ from tests.unit.test_record_skill_input import gate, digest
 # Object-neutral fixtures: medication, charge/insurance and lab/exam.
 OBJECTS = ('用药对象甲', '收费对象甲', '检验对象甲')
 LOOP_RULE = '先用读取工具读取'
+PARENT_REFUSES = 'parent-pool-refuses-after-local-reservation'
+
+
+def _parent_refusal():
+    """Local attempt reserved, then the parent pool refuses: no request goes out."""
+    from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET, ToolLoopBudgetExceeded
+    ACTIVE_TOOL_LOOP_BUDGET.get().attempts += 1
+    raise ToolLoopBudgetExceeded('cumulative_input_cap')
 FINAL_RULE = '现在不能再调用任何读取工具'
 
 
@@ -132,6 +140,8 @@ class SourceRepairRuntimeTests(_Base):
             calls.append((copy.deepcopy(messages), bool(tools)))
             if not tools:
                 value = closing.pop(0) if isinstance(closing, list) else closing
+                if value == PARENT_REFUSES:
+                    _parent_refusal()
                 if isinstance(value, BaseException):
                     raise value
                 return dict(content=value, finish_reason='stop')
@@ -271,6 +281,29 @@ class SourceRepairRuntimeTests(_Base):
                 self.assertFalse(any(s.get('tool') == 'patient_record_report_repair_finalize'
                                      for s in result['trace']['steps']))
                 self.assertEqual(result['output_object']['facts'][0]['record_evidence_status'], 'verified')
+
+    def test_pending_loop_request_refused_by_parent_pool_at_closing_is_not_sent(self):
+        self.add_object(OBJECTS[1])
+        bad = self.report('page_no=3')
+        call, calls = self.model([bad], closing=[PARENT_REFUSES])
+        with self.budget_after_bad_draft(bad, 1):
+            result = self.runtime(call)
+        self.assertEqual(len(calls), 3)  # the closing call was attempted, refused before sending
+        self.assertFalse(self.deliveries(result))
+        [step] = self.deliveries(result, 'not_sent')
+        self.assertEqual((step['phase'], step['reason']), ('finalize', 'cumulative_input_cap'))
+        self.assertEqual(derive(result['output_object'], status=result['status'])['state'], 'incomplete')
+
+    def test_closing_repair_refused_by_parent_pool_is_not_sent(self):
+        self.add_object(OBJECTS[2])
+        call, calls = self.model([], closing=[self.report('page_no=3'), PARENT_REFUSES])
+        result = self.runtime(call, steps=1)
+        self.assertEqual(sum(not tools for _, tools in calls), 2)
+        self.assertFalse(self.deliveries(result))
+        [step] = self.deliveries(result, 'not_sent')
+        self.assertEqual((step['phase'], step['reason']), ('finalize', 'cumulative_input_cap'))
+        self.assertFalse(result['output_object']['facts'])
+        self.assertEqual(derive(result['output_object'], status=result['status'])['state'], 'incomplete')
 
     def test_b_no_budget_left_records_unsent_not_executed(self):
         self.add_object(OBJECTS[0])

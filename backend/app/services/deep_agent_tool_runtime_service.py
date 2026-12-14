@@ -3890,6 +3890,23 @@ _SOURCE_REF_REPAIR = {
 }
 
 
+def _send_marking(call, state):
+    """Mark a model request as sent unless budget reservation refused it first."""
+    from app.services.tool_loop_budget import ToolLoopBudgetExceeded
+
+    def wrapped(*args, **kwargs):
+        try:
+            response = call(*args, **kwargs)
+        except ToolLoopBudgetExceeded:
+            raise  # refused at local or parent reservation: nothing went out
+        except BaseException:
+            state['sent'] = True
+            raise
+        state['sent'] = True
+        return response
+    return wrapped
+
+
 def _record_report_repair_message(report, source_phase=None):
     """One repair turn; a source phase adds the reference rule for that phase."""
     body = {'instruction':('报告未通过来源/格式核验。修正上一条被拒候选，只用已交付来源，'
@@ -6728,9 +6745,10 @@ def run_tool_runtime_agent(
                         if message is queued:
                             messages[index] = closing_message
                     source_repair_pending = (closing_message, queued_report)
-                closing_attempts = loop_budget.attempts
+                closing_send = dict(sent=False)
                 closing = loop_budget.finalize(
-                    messages, call_model=_call_llm_with_tools,
+                    messages, call_model=(_send_marking(_call_llm_with_tools, closing_send)
+                                          if source_repair_pending is not None else _call_llm_with_tools),
                     kwargs={**llm_kwargs, "source_context": llm_source_context},
                     reason=budget_stop_reason,
                     preserve_partial_output=table_rows is not None,
@@ -6758,7 +6776,7 @@ def run_tool_runtime_agent(
                     warnings.append(f"tool_loop_{budget_stop_reason}_reached")
                 trace_steps.append({"tool": "tool_loop_finalize", **closing["audit"]})
                 if source_repair_pending is not None:
-                    sent = closing.get('status') != 'failed' or loop_budget.attempts > closing_attempts
+                    sent = closing_send['sent']
                     source_repair_used, source_repair_pending = source_repair_used or sent, None
                     trace_steps.append(dict(tool='patient_record_source_repair', phase='finalize',
                         delivery='sent' if sent else 'not_sent', reason=closing['audit'].get('failure')))
@@ -6778,12 +6796,13 @@ def run_tool_runtime_agent(
                                 **({'kind':'source_ref'} if source_repair else {})))
                             if _general_run_cancel_requested(host_conn, run_id):
                                 return _cancelled_result()
-                            repair_attempts = loop_budget.attempts
-                            repaired = loop_budget.finalize(repair_messages, call_model=_call_llm_with_tools,
+                            repair_send = dict(sent=False)
+                            repaired = loop_budget.finalize(repair_messages, call_model=(
+                                _send_marking(_call_llm_with_tools, repair_send) if source_repair else _call_llm_with_tools),
                                 kwargs={**llm_kwargs, 'source_context':llm_source_context}, reason=budget_stop_reason)
                             trace_steps.append(dict(tool='patient_record_report_repair_finalize', **repaired['audit']))
                             if source_repair:
-                                sent = repaired.get('status') != 'failed' or loop_budget.attempts > repair_attempts
+                                sent = repair_send['sent']
                                 source_repair_used = source_repair_used or sent
                                 trace_steps.append(dict(tool='patient_record_source_repair', phase='finalize',
                                     delivery='sent' if sent else 'not_sent', reason=repaired['audit'].get('failure')))
