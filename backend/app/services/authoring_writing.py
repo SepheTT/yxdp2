@@ -2,7 +2,7 @@
 from copy import deepcopy
 
 from app.schemas.author_shape import confirmed_shape
-from app.schemas.authoring_writing import WRITING_FIELDS as WRITING_FIELDS
+from app.schemas.authoring_writing import WRITING_FIELDS as WRITING_FIELDS, writing_confirmation_inputs
 
 
 def is_writing_form(form) -> bool:
@@ -40,7 +40,7 @@ def require_writing_declaration(spec: dict) -> None:
 def writing_form_issue(form, *, require_confirmation=True) -> str | None:
     if not is_writing_form(form):
         return 'writing_intent_required' if (form.writing_section_requirements is not None
-            or form.writing_section_source_priorities
+            or form.writing_section_source_priorities or form.writing_section_date_slices
             or (form.creation_intent is not None and form.creation_intent.kind == 'clarify')) else None
     if form.processing != 'encounter' or form.operation is not None or form.body is not None:
         return 'writing_one_bound_record_required'
@@ -49,7 +49,7 @@ def writing_form_issue(form, *, require_confirmation=True) -> str | None:
     if code:
         return code
     if require_confirmation and confirmed_shape(shape, form.author_shape_confirmation, form.output, form.batch_report,
-            writing_source_priorities=form.writing_section_source_priorities) is None:
+            **writing_confirmation_inputs(form)) is None:
         return 'form_shape_unconfirmed'
     return None
 
@@ -89,6 +89,8 @@ def _project(form) -> dict:
         template=template.reference(), material_plan=plan)
     if form.writing_section_source_priorities:
         spec['writing_section_source_priorities'] = deepcopy(form.writing_section_source_priorities)
+    if form.writing_section_date_slices:
+        spec['writing_section_date_slices'] = deepcopy(form.writing_section_date_slices)
     return spec
 
 
@@ -99,10 +101,11 @@ def retained_shape_confirmation(old, new):
     if has_writing_data(old.model_dump()) or has_writing_data(new.model_dump()):
         keys = ('name', 'purpose', 'input', 'basis', 'notes', 'basis_file_ids', 'assets', 'authoring_entry',
                 'creation_intent', 'writing_section_requirements', 'writing_section_source_priorities',
+                'writing_section_date_slices',
                 'checks', 'steps', 'operation', 'processing')
         before, after = old.model_dump(), new.model_dump()
         if any(before.get(key) != after.get(key) for key in keys):
             return None
     shape = confirmed_shape(new.author_shape, old.author_shape_confirmation, new.output, new.batch_report,
-        writing_source_priorities=new.writing_section_source_priorities)
+        **writing_confirmation_inputs(new))
     return old.author_shape_confirmation if shape is not None else None
