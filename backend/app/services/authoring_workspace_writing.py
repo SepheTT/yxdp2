@@ -24,6 +24,9 @@ PARAGRAPH_BREAK = re.compile(r'\n[ \t]*\n|\n(?=\s*(?:[-*+] |\d+[.)] ))')
 SOURCE_MARK = re.compile(r'【出处[：:][^】\n]*】')
 LABEL = re.compile(r'[^\r\n\x00]{1,30}')
 logger = logging.getLogger(__name__)
+# Self-edit target for description text outside every section (开头总述、末尾说明).
+OVERVIEW_KEY = '_overview'
+OVERVIEW_LABEL = '开头和其余说明'
 
 
 def identify(form, suggestion):
@@ -189,11 +192,17 @@ def prepare_form(form, shape):
     data.update(authoring_entry=AuthoringEntry(original_text=original, route='encounter').model_dump(),
         author_shape=shape.model_dump(), creation_intent=dict(kind='writing'),
         purpose=original, writing_section_requirements=requirements, author_shape_confirmation=None,
-        writing_section_source_priorities={s['key']: s['priority_sources'] for s in sections if s['priority_sources']})
+        writing_section_source_priorities={s['key']: s['priority_sources'] for s in sections if s['priority_sources']},
+        writing_section_date_slices={s['key']: s['date_slices'] for s in sections if s['date_slices']} or None)
+    prepared = AuthoringFormInput.model_validate(data)
+    slices = prepared.writing_section_date_slices or {}
     for section in sections:
-        if not section['priority_sources']:
-            section.pop('priority_sources')
-    return AuthoringFormInput.model_validate(data), {'sections': sections}
+        # The page shows the declaration as checked and normalised, the same the confirmation binds.
+        section['date_slices'] = slices.get(section['key'], [])
+        for key in ('priority_sources', 'date_slices'):
+            if not section[key]:
+                section.pop(key)
+    return prepared, {'sections': sections}
 
 
 def revision_material(ws, previous):
@@ -353,12 +362,50 @@ def self_edit_scopes(_version, shape, text, unit_id):
             for left, right in ranges)]
         if ranges:
             scopes[key] = edit_scope(section['title'], ranges)
+    # Text outside every section quote (an opening summary, closing notes) is still part of the purpose
+    # the run reads; offer it as its own target whichever section was marked.
+    outside = _outside_ranges(text, [quote for section in sections for quote in section['source_quotes']])
+    if outside:
+        scopes[OVERVIEW_KEY] = edit_scope(OVERVIEW_LABEL, outside)
     return scopes
 
 
+def _outside_ranges(text, pieces, *, trim=True):
+    """Non-blank stretches of text not covered by any piece found exactly once.
+
+    Edit scopes trim the edges; readback keeps them so a line added after the last sentence before a
+    section (``总述。\n补充。\n节要求。``) is still found whole.
+    """
+    covered = []
+    for piece in dict.fromkeys(filter(None, pieces)):
+        start = text.find(piece)
+        if start >= 0 and text.find(piece, start + 1) < 0:
+            covered.append((start, start + len(piece)))
+    ranges, cursor = [], 0
+    for start, end in [*sorted(covered), (len(text), len(text))]:
+        left, right = cursor, start
+        if trim:
+            while left < right and text[left].isspace():
+                left += 1
+            while right > left and text[right - 1].isspace():
+                right -= 1
+        if text[left:right].strip():
+            ranges.append((left, right))
+        cursor = max(cursor, end)
+    return ranges
+
+
+def _outside_text(text, sections):
+    quotes = [quote for section in sections for quote in section['source_quotes']]
+    return '\n'.join(text[start:end] for start, end in _outside_ranges(text, quotes, trim=False))
+
+
 def self_edit_instruction_sources(shape, text, targets):
-    return {section['key']: _section_requirement(text, section)
-            for section in shape['sections'] if section['key'] in targets}
+    sources = {section['key']: _section_requirement(text, section)
+               for section in shape['sections'] if section['key'] in targets}
+    if OVERVIEW_KEY in targets:
+        sources[OVERVIEW_KEY] = _outside_text(text, shape['sections'])
+    return sources
 
 
 def self_edit_instructions(_conn, version, _targets):
@@ -369,6 +416,27 @@ def self_edit_instructions(_conn, version, _targets):
     raw = loads_json(version.get('output_schema_json'), {}) or {}
     sections = (raw.get('author_shape') or {}).get('sections', [])
     return {section['key']: (section['title'], requirements.get(section['key'], '')) for section in sections}
+
+
+def self_edit_overview(version, shape):
+    """Readback of 「开头和其余说明」: the saved description outside the revised shape's own section quotes.
+
+    The saved version keeps only each section's joined quotes, so the shape must reproduce exactly those
+    requirements on the saved description; otherwise nothing is offered and the edit reads as not landed.
+    """
+    from app.services.material_blocks.skill_input import config
+
+    requirements = config(version).get('writing_section_requirements') or {}
+    text = version.get('logic_notes') or ''
+    sections = (shape or {}).get('sections') or []
+    try:
+        if not sections or set(requirements) != {section.get('key') for section in sections} or any(
+                requirements[section['key']] != _section_requirement(text, section) for section in sections):
+            return {}
+    except (AuthoringFormError, KeyError, TypeError):
+        return {}
+    overview = _outside_text(text, sections)
+    return {OVERVIEW_KEY: (OVERVIEW_LABEL, overview)} if overview else {}
 
 
 def revise_form(form, shape, text, edits, file_ids, *, feedback=None):

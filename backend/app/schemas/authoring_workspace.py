@@ -21,6 +21,8 @@ class WorkspaceSection(WorkspaceRequest):
     title: str = Field(min_length=1, max_length=40)
     source_quotes: list[str] = Field(min_length=1, max_length=20)
     priority_sources: list[str] = Field(default_factory=list, max_length=30)
+    # Checked with the form (normalize_writing_section_date_slices); empty when the author lists none.
+    date_slices: list[dict] = Field(default_factory=list, max_length=3)
 
 
 class WorkspaceMaterial(WorkspaceRequest):

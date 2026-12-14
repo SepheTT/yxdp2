@@ -1223,6 +1223,9 @@ def _revision_places(conn, adapter, attempt, version, source_form):
     edits = attempt.get('self_edits') or []
     targets = {edit['target'] for _, edit in edits}
     instructions = adapter.self_edit_instructions(conn, version, targets) if targets else {}
+    # A target outside every declared unit is read back against this revision's own shape.
+    if targets and (overview := getattr(adapter, 'self_edit_overview', None)):
+        instructions.update(overview(version, attempt['shape']))
     return edit_readback(_revision_text(adapter, source_form, attempt['shape']), instructions, edits)
 
 

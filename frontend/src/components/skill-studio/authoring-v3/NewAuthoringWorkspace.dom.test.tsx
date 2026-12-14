@@ -50,6 +50,7 @@ let rejectStart: Error | undefined;
 let beforeIdentify: (() => Promise<void>) | undefined;
 let unsupportedQuestion: string | undefined;
 let identifyRunQuestions: unknown[] | undefined;
+let extraEditTargets: any[] = [];
 const selectedEncounters = ["A", "B"].map(suffix => ({
   encounter_id: "synthetic-" + suffix, default_readable_version_id: "version-" + suffix, default_run_ready: true,
   identifier_summary: [{identifier_type: "medical_record_no", raw_value: "合成" + suffix}],
@@ -120,7 +121,7 @@ mock("@/lib/api", {
     if (request.action === "self_edit_options") {
       const steps = saved.workspace.adapter_key === "fixed-workflow";
       return { draft: saved, result: [{ key: steps ? "step-2" : "purpose", label: steps ? "第2步" : "工作要求",
-        anchors: [{ id: "original", text: steps ? "用短句交付。" : "合成要求。" }] }] };
+        anchors: [{ id: "original", text: steps ? "用短句交付。" : "合成要求。" }] }, ...extraEditTargets] };
     }
     if (request.action === "identify") {
       if (beforeIdentify) await beforeIdentify();
@@ -959,7 +960,7 @@ afterEach(() => { cleanup(); saved = undefined; suggestion = undefined; revision
   materialComplete = undefined; interruptRevision = false; selectedMaterial = material; resultViews = {};
   packetResults = {}; interruptRepeat = undefined; documentStatus = "running"; workspaceResult = undefined; libraryPickerFilters = undefined;
   rejectMaterial = undefined; rejectRequirements = undefined; rejectStart = undefined;
-  beforeIdentify = undefined; beforeInspect = undefined; unsupportedQuestion = undefined; identifyRunQuestions = undefined; authoringReads.length = 0;
+  beforeIdentify = undefined; beforeInspect = undefined; unsupportedQuestion = undefined; identifyRunQuestions = undefined; extraEditTargets = []; authoringReads.length = 0;
   requests.length = 0; previewReads.length = 0; });
 
 test("first creation keeps an in-flight identification after the URL changes and loads a different draft", async () => {
@@ -1952,6 +1953,33 @@ test("改动在按钮处只显示一次，并高亮改动及其完整上下文",
   assert.equal(inline.querySelector("mark")?.textContent, quote);
   assert.equal(inline.querySelector("mark")?.parentElement?.textContent, `章节要求。\n${quote}\n下一项要求。`);
   assert.equal(launch.disabled, false);
+});
+
+test("写文字类可改各节以外的开头和其余说明，按所选原句替换", async () => {
+  saved = base();
+  extraEditTargets = [{ key: "_overview", label: "开头和其余说明", anchors: [{ id: "opening", text: "开头总述句。" }] }];
+  const current = { run_id: "run-v1", version_id: "v1" };
+  Object.assign(saved.workspace, { current, attempts: [{ ...current, request_key: "first", status: "success" }],
+    views: { "run-v1": { result_digest: "digest", units: [{ unit_id: "u", unit_digest: "d", text: "当前结论" }] } },
+    feedback: { "run-v1": { marks: [{ mark_id: "m1", text: "开头改一下", unit_id: "u" }], changes: [],
+      facts: {m1: {requirements: [], items: []}} } } });
+  render(<NewAuthoringWorkspace initial={saved} />);
+  fireEvent.click(await screen.findByRole("button", { name: "我要补充或修改要求" }));
+  fireEvent.click(await screen.findByRole("button", { name: "填写自己的要求" }));
+  const target = await screen.findByLabelText("要补充或修改哪项要求") as HTMLSelectElement;
+  assert.deepEqual(Array.from(target.querySelectorAll("option")).map((node: any) => node.textContent),
+    ["请选择", "工作要求", "开头和其余说明"]);
+  fireEvent.change(target, { target: { value: "_overview" } });
+  fireEvent.change(screen.getByLabelText("怎么改"), { target: { value: "replace" } });
+  const picker = screen.getByLabelText("从工作说明里选一句");
+  assert.deepEqual(Array.from(picker.querySelectorAll("option")).map((node: any) => node.textContent), ["请选择原句", "开头总述句。"]);
+  fireEvent.change(picker, { target: { value: "opening" } });
+  fireEvent.change(screen.getByLabelText("我想写") as HTMLTextAreaElement, { target: { value: "新的开头总述句。" } });
+  fireEvent.click(button("按我写的改"));
+  await waitFor(() => assert.deepEqual(requests.find(item => item.choices)?.choices, [{
+    mark_id: "m1", choice: "self", operation: "replace", target: "_overview",
+    base_version_id: "v1", anchor_id: "opening", self_text: "新的开头总述句。",
+  }]));
 });
 
 test("从可读结果直接提交在原句后另起一行", async () => {
