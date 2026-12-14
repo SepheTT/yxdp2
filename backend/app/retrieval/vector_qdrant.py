@@ -269,9 +269,8 @@ def _ensure_qdrant_collection(base_url: str, collection: str, *, patient_record:
 
     on_disk = os.getenv("QDRANT_ON_DISK", "true").strip().lower() in {"1", "true", "yes", "on"}
     dim = _get_embed_dim()
+    # HNSW 索引图保留 Qdrant 默认（内存）；QDRANT_ON_DISK 只决定向量放不放磁盘。
     payload = {"vectors": {"size": dim, "distance": "Cosine", "on_disk": on_disk}}
-    if on_disk:
-        payload["hnsw_config"] = {"on_disk": True}
     code, data = _qdrant_request("PUT", f"{base_url}/collections/{collection}", payload)
     if patient_record and code in {401, 403}:
         raise ValueError("PATIENT_RECORD_INDEX_VECTOR_NOT_AUTHORIZED")
