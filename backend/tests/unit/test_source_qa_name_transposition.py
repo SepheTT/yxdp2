@@ -106,6 +106,86 @@ class NameTranspositionTests(unittest.TestCase):
         self.assertEqual("partial", state)
 
 
+def stem_library(rows, readable=None):
+    """rows: doc_id -> (title, generic name or None); items without a name are other material."""
+    docs = [document(doc_id, title) for doc_id, (title, _) in rows.items()]
+    evidence = Evidence({doc_id: {"generic_name": name} for doc_id, (_, name) in rows.items() if name})
+    evidence.material_types = {doc_id: "drug_label" if name else "other" for doc_id, (_, name) in rows.items()}
+    return docs, Resolver(docs, evidence)
+
+
+def gaps(resolver, question, readable):
+    return [r for r in resolver.match(question, readable)
+            if r.get("clarification", "").startswith("资料库里没有")]
+
+
+class NameStemTests(unittest.TestCase):
+    """A library name with its last character dropped (salt, dosage form) is a near-miss target too."""
+
+    ROWS = {
+        "r1": ("瑞舒伐他汀钙片-甲厂-10mg.pdf", "瑞舒伐他汀钙片"),
+        "r2": ("瑞舒伐他汀钙片-乙厂-5mg.pdf", "瑞舒伐他汀钙片"),
+        "o1": ("奥美拉唑肠溶胶囊-甲厂-20mg.pdf", "奥美拉唑肠溶胶囊"),
+        "o2": ("注射用奥美拉唑钠-乙厂-40mg.pdf", "注射用奥美拉唑钠"),
+        "h1": ("黄体酮注射液-甲厂-1ml：20mg.pdf", "黄体酮注射液"),
+        "h2": ("黄体酮软胶囊-乙厂-0.1g.pdf", "黄体酮软胶囊"),
+        "h3": ("黄体酮软胶囊-丙厂-0.1g.pdf", "黄体酮软胶囊"),
+        "d1": ("双氯芬酸钠肠溶片-甲厂-25mg.pdf", "双氯芬酸钠肠溶片"),
+        "d2": ("双氯芬酸钾片-乙厂-25mg.pdf", "双氯芬酸钾片"),
+        "f1": ("腰椎穿刺术.pdf", None),
+        "f2": ("穴位贴敷治疗.pdf", None),
+    }
+
+    def setUp(self):
+        self.docs, self.resolver = stem_library(self.ROWS)
+        self.ids = [d["source_document_id"] for d in self.docs]
+
+    def ask(self, question, readable=None):
+        found = gaps(self.resolver, question, readable or self.ids)
+        return [(g["text"], g["candidate_document_ids"], g["clarification"]) for g in found]
+
+    def test_dropped_salt_stem_asks_back_with_its_own_documents(self):
+        (word, ids, text), = self.ask("说明书库里 瑞舒他伐汀有几个厂家和规格")
+        self.assertEqual("瑞舒他伐汀", word)
+        self.assertEqual(["r1", "r2"], ids)
+        self.assertIn("你要问的是不是：瑞舒伐他汀（2 份）", text)
+
+    def test_correct_names_do_not_ask_back(self):
+        for question in ("说明书库里 瑞舒伐他汀有几个厂家和规格", "瑞舒伐他汀钙片的用法",
+                         "瑞舒伐他汀和阿托伐他汀哪个好", "奥美拉唑注射液怎么配", "黄体酮软胶囊怎么吃"):
+            with self.subTest(question=question):
+                self.assertEqual([], self.ask(question))
+
+    def test_existing_whole_name_keeps_its_own_count(self):
+        # 奥美拉唑钠 / 黄体酮软 drop one character onto a whole name: no union.
+        (_, ids, text), = self.ask("奥美唑拉的不良反应")
+        self.assertEqual(["o1"], ids)
+        self.assertIn("奥美拉唑（1 份）", text)
+        (_, ids, text), = self.ask("黄酮体的用法")
+        self.assertEqual(["h1"], ids)
+        self.assertIn("黄体酮（1 份）", text)
+
+    def test_several_whole_names_share_one_new_stem(self):
+        (_, ids, text), = self.ask("双氯酸芬能和阿司匹林同用吗")
+        self.assertEqual(["d1", "d2"], ids)
+        self.assertIn("双氯芬酸（2 份）", text)
+
+    def test_readable_scope_filters_stem_candidates(self):
+        (_, ids, text), = self.ask("瑞舒他伐汀有几个规格", readable=["r2", "o1"])
+        self.assertEqual(["r2"], ids)
+        self.assertIn("瑞舒伐他汀（1 份）", text)
+        self.assertEqual([], self.ask("瑞舒他伐汀有几个规格", readable=["o1"]))
+
+    def test_fee_item_stem_asks_back(self):
+        (word, ids, text), = self.ask("腰穿椎刺怎么收费")
+        self.assertEqual(("腰穿椎刺", ["f1"]), (word, ids))
+        self.assertIn("腰椎穿刺（1 份）", text)
+
+    def test_two_dropped_characters_never_ask_back(self):
+        # 穴位贴敷 is two characters short of 穴位贴敷治疗; stems are not shortened again.
+        self.assertEqual([], self.ask("做穴位敷贴多少钱"))
+
+
 class NameTranspositionPublicationTests(unittest.IsolatedAsyncioTestCase):
     async def test_original_question_finishes_with_the_question_back_before_any_read_or_model(self):
         docs, resolver = library()

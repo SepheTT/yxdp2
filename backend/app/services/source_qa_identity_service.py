@@ -1193,7 +1193,15 @@ class Resolver:
                 core = _NEAR_MISS_PREFIX.sub("", name)
                 if core != name and len(core) in _NEAR_MISS_LENGTHS:
                     display[core] |= ids
-            known = "\n".join([*self.names, *self.titles])
+            # A user may drop a trailing character (salt, dosage form) of a
+            # library name. Each such stem joins only when no whole name owns
+            # it, keeping its own sources; stems are never shortened again.
+            stems = defaultdict(set)
+            for name, ids in vocabulary.items():
+                if len(name) - 1 in _NEAR_MISS_LENGTHS and name[:-1] not in vocabulary:
+                    stems[name[:-1]] |= ids
+            vocabulary.update(stems)
+            known ="\n".join([*self.names, *self.titles])
             self._near_miss_cache = vocabulary, display, known
         return self._near_miss_cache
 
