@@ -337,8 +337,9 @@ class WorkspaceCoreTests(unittest.TestCase):
         version = dict(logic_notes=revised.authoring_entry.original_text,
                        skill_config_json={'writing_section_requirements': revised.writing_section_requirements},
                        output_schema_json={'author_shape': revised.author_shape.model_dump()})
-        place, = core.edit_readback(revised.authoring_entry.original_text,
-                                    writing.self_edit_instructions(None, version, {writing.OVERVIEW_KEY}), plan)
+        # The service's readback: the reserved attempt keeps the revised shape and its planned edits.
+        place, = workspace._revision_places(None, writing, {'self_edits': plan, 'shape': revised_shape},
+                                            version, revised)
         return form, shape, revised, revised_shape, version, place
 
     def test_writing_text_outside_sections_is_its_own_edit_target(self):
@@ -384,10 +385,52 @@ class WorkspaceCoreTests(unittest.TestCase):
                                  [(s['key'], s['title'], s['source_quotes']) for s in sections])
                 self.assertTrue(place['landed'], place)
                 self.assertEqual(place['label'], '开头和其余说明')
-                _, instruction = writing.self_edit_instructions(None, version, {overview})[overview]
+                _, instruction = writing.self_edit_overview(version, revised_shape)[overview]
                 self.assertNotIn('写明入院经过。', instruction)
                 self.assertNotIn('列出出院带药。', instruction)
                 self.assertIn(after, instruction)
+
+    def test_writing_overview_readback_uses_the_revised_shape_quotes(self):
+        from app.services import authoring_workspace_writing as writing
+
+        overview = writing.OVERVIEW_KEY
+        cases = [
+            # Multi-line quotes with a shared heading line; the edited sentence sits between one section's quotes.
+            ('## 输出示例\n甲。\n中间。\n乙。\n## 输出示例\n丙。',
+             [dict(key='one', title='一', source_quotes=['## 输出示例\n甲。', '乙。']),
+              dict(key='two', title='二', source_quotes=['## 输出示例\n丙。'])],
+             '中间。', '新说明。', '\n新说明。\n', 'replace'),
+            # A line repeated inside and outside a section.
+            ('注意。\n第一节：\n注意。核对剂量。\n末尾。',
+             [dict(key='one', title='一', source_quotes=['第一节：\n注意。核对剂量。'])],
+             '末尾。', '末尾改。', '注意。\n\n\n末尾改。', 'replace'),
+            # One section with several separate quotes and text between them.
+            ('甲。开头。乙。中段。丙。',
+             [dict(key='one', title='一', source_quotes=['甲。', '乙。', '丙。'])],
+             '中段。', '中段改。', '开头。\n中段改。', 'replace'),
+            # 默认「另起一行」补充，节外与节原句之间没有换行。
+            ('总述。节要求。', [dict(key='one', title='一', source_quotes=['节要求。'])],
+             '总述。', '补充。', '总述。\n补充。\n', 'append'),
+        ]
+        for original, sections, before, after, expected_overview, operation in cases:
+            with self.subTest(original=original):
+                choice = dict(operation=operation, target=overview, self_text=after,
+                              **({'placement': 'line'} if operation == 'append' else {}))
+                form, shape, revised, revised_shape, version, place = self._writing_overview_edit(
+                    original, sections, None, choice, quote=before)
+                expected = (original.replace(before, after, 1) if operation == 'replace'
+                            else original.replace(before, before + '\n' + after + '\n', 1))
+                self.assertEqual(revised.authoring_entry.original_text, expected)
+                self.assertEqual([s['source_quotes'] for s in revised_shape['sections']],
+                                 [s['source_quotes'] for s in sections])
+                self.assertEqual(revised.writing_section_requirements,
+                                 {s['key']: '\n'.join(s['source_quotes']) for s in sections})
+                self.assertEqual(writing.self_edit_overview(version, revised_shape)[overview][1], expected_overview)
+                self.assertTrue(place['landed'], place)
+                self.assertFalse(place['instruction'] is None)
+        # A shape that does not reproduce the saved requirements offers no readback at all.
+        tampered = dict(version, skill_config_json={'writing_section_requirements': {'one': '别的要求。'}})
+        self.assertEqual(writing.self_edit_overview(tampered, revised_shape), {})
 
     def test_writing_without_text_outside_sections_keeps_section_targets(self):
         from app.services import authoring_workspace_writing as writing
@@ -395,12 +438,18 @@ class WorkspaceCoreTests(unittest.TestCase):
         original = '写明入院经过。\n\n  列出出院带药。\n'
         sections = [dict(key='one', title='入院', source_quotes=['写明入院经过。']),
                     dict(key='two', title='出院', source_quotes=['列出出院带药。'])]
-        self.assertEqual(set(writing.self_edit_scopes({}, {'sections': sections}, original, None)), {'one', 'two'})
-        self.assertEqual(set(writing.self_edit_scopes({}, {'sections': sections}, original, 'two:0')), {'two'})
+        start, second = original.index('列出'), original.index('列出') + len('列出出院带药。')
+        self.assertEqual(writing.self_edit_scopes({}, {'sections': sections}, original, None), {
+            'one': core.edit_scope('入院', [(0, len('写明入院经过。'))]),
+            'two': core.edit_scope('出院', [(start, second)])})
+        self.assertEqual(writing.self_edit_scopes({}, {'sections': sections}, original, 'two:0'),
+                         {'two': core.edit_scope('出院', [(start, second)])})
         version = dict(logic_notes=original, skill_config_json={'writing_section_requirements': dict(
             one='写明入院经过。', two='列出出院带药。')}, output_schema_json={'author_shape': {'sections': [
             dict(key='one', title='入院'), dict(key='two', title='出院')]}})
-        self.assertEqual(set(writing.self_edit_instructions(None, version, {'one'})), {'one', 'two'})
+        self.assertEqual(writing.self_edit_instructions(None, version, {'one'}),
+                         {'one': ('入院', '写明入院经过。'), 'two': ('出院', '列出出院带药。')})
+        self.assertEqual(writing.self_edit_overview(version, {'sections': sections}), {})
 
     def test_writing_readback_lands_second_section_requirement_after_first_section_example(self):
         first, second = '## 输出示例\n这里是合成内容。', '记录来源。'
