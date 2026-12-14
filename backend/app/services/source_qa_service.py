@@ -1830,6 +1830,10 @@ async def _execute_source_qa(frozen, *, turn_id, token, runtime_run_id,
                 feedback = format_correction_feedback(frozen, raw, exc)
                 continue
             attempt["status"] = "completed"
+            if answer.get("body_quotes_escaped"):
+                # Audit only: the raw output stays as received; record the repaired quotes.
+                attempt["body_quotes_escaped"] = answer["body_quotes_escaped"]
+                checkpoint(turn_id, token, audit_only=True, attempts=attempts)
             if name_fallback_used:
                 progress(label="名称纠正未被采纳", detail="保留上一份合法回答并就地标注名称与引用不符。")
             parsed_answer = answer
