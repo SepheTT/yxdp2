@@ -498,6 +498,45 @@ class SendTimeAdmissionTests(unittest.TestCase):
                           rw['date_slices'][0]['refs']), ('unavailable', 'composition', []))
         self.assertEqual(calls, base_calls)
 
+    def cumulative_case(self, windowed, draft=None):
+        """Only a middle section declares a listing; the limit is exactly what the run without it uses."""
+        with patch.object(writing.RecordWriting, 'draft_limit', return_value=None):
+            base = limited(None, windowed=windowed)
+            run(base, draft, charge=True)
+            total = base.budget.total_input
+            base = limited(None, max_total=total, windowed=windowed)
+            base_result, base_calls = run(base, draft, charge=True)
+            listed = limited({'ticketing': [decl(TM)]}, windowed=windowed)
+            run(listed, draft, charge=True)
+            needed = listed.budget.total_input
+            e = limited({'ticketing': [decl(TM)]}, max_total=total, windowed=windowed)
+            result, calls = run(e, draft, charge=True)
+            roomy = limited({'ticketing': [decl(TM)]}, max_total=needed, windowed=windowed)
+            roomy_result, _ = run(roomy, draft, charge=True)
+        base_rw, rw = (r['output_object']['record_writing'] for r in (base_result, result))
+        self.assertGreater(needed, total)  # sending the listing would take room the last section needs
+        self.assertTrue(base_rw['completed'], base_rw['stop_reason'])
+        self.assertIsNone(rw['stop_reason'])
+        self.assertTrue(rw['completed'])
+        self.assertEqual((rw['date_slices'][0]['status'], rw['date_slices'][0]['reason'],
+                          rw['date_slices'][0]['withdrawn_at']), ('unavailable', 'capacity', 'composition'))
+        self.assertEqual(calls, base_calls)
+        # With room for every later section, the listing is still sent.
+        roomy_rw = roomy_result['output_object']['record_writing']
+        self.assertTrue(roomy_rw['completed'])
+        self.assertEqual(roomy_rw['date_slices'][0]['delivered'], 'complete')
+
+    def test_a_middle_listing_never_takes_the_room_a_later_section_needs(self):
+        self.cumulative_case(windowed=False)
+
+    def test_a_middle_listing_never_takes_later_composition_room_in_windows(self):
+        def draft_all(ref, system):
+            if writing.DRAFT_SUPPLEMENT in system:
+                return '{"sections":{}}'
+            return writing.encoded(dict(sections={key: ['整理。[' + ref + ']']
+                                                  for key in ('context', 'ticketing', 'handoff')}))
+        self.cumulative_case(windowed=True, draft=draft_all)
+
     def test_a_listing_that_fits_is_still_sent(self):
         e = limited({'handoff': [decl(LT, TM)]})
         result, calls = run(e, charge=True)

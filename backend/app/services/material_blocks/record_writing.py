@@ -2194,9 +2194,10 @@ class RecordWriting:
             self.steps.append(dict(step='record_writing_date_slice_withdrawn', stage=stage, slices=withdrawn))
         return bool(withdrawn)
 
-    def listing_admitted(self, key, batches):
+    def listing_admitted(self, key, batches, later=()):
         """The real composition requests (with their prior sections) fit the per-request and remaining
-        cumulative limits. Only asked while the requests carry a listing; the budget still admits every call."""
+        cumulative limits, and still leave the required later sections the room they need without
+        any listing. Only asked while the requests carry a listing; the budget still admits every call."""
         if not any('date_slices' in batch['body'] for batch in batches):
             return True
         tools, kwargs, budget = list(self.generation_tools()), self.call_kwargs(), self.budget
@@ -2207,12 +2208,35 @@ class RecordWriting:
             return True
         # The same charge and closing room the budget's own admission applies to each call.
         reserve = 0 if budget.finalizing else budget._closing_reserve()
-        return budget.total_input + sum(map(budget.request_charge, payloads)) + reserve <= budget.max_total_input
+        return (budget.total_input + sum(map(budget.request_charge, payloads)) + self.plain_composition(later)
+            + reserve <= budget.max_total_input)
 
-    def composition_batches(self, section):
+    def plain_composition(self, keys):
+        """Charge of the later sections' required composition requests without any listing, with today's
+        prior sections: a listing may only use room the record's own task does not need."""
+        if not keys:
+            return 0
+        sections = {s.key: s for s in self.shape.sections}
+        tools, kwargs = list(self.generation_tools()), self.call_kwargs()
+        charge = 0
+        self.slice_hold = True
+        try:
+            for key in keys:
+                try:
+                    batches = (self.section_batches(sections[key]) if self.draft_batches
+                        else [self.generation_batch(key)])
+                except ToolLoopBudgetExceeded:
+                    continue  # that section cannot be sent with or without any listing
+                charge += sum(self.budget.request_charge(self.budget.payload(
+                    self.generation_messages(key, batch=batch), tools, kwargs)) for batch in batches)
+        finally:
+            self.slice_hold = False
+        return charge
+
+    def composition_batches(self, section, later=()):
         """Requests about to be sent for ``section``: without its listing when only the listing would not fit."""
         batches = self.section_batches(section)
-        if not self.listing_admitted(section.key, batches) and self.withdraw_slices(
+        if not self.listing_admitted(section.key, batches, later) and self.withdraw_slices(
                 stage='composition', keys={section.key}):
             batches = self.section_batches(section)
         return batches
@@ -2279,9 +2303,9 @@ class RecordWriting:
         if self.draft_batches:
             return self.generate_windowed()
         keys = [None] if self.generation_mode == 'whole' else [s.key for s in self.shape.sections]
-        for key in keys:
+        for index, key in enumerate(keys):
             batch = self.generation_batch(key)
-            if not self.listing_admitted(key, [batch]) and self.withdraw_slices(
+            if not self.listing_admitted(key, [batch], keys[index+1:]) and self.withdraw_slices(
                     stage='composition', keys=None if key is None else {key}):
                 batch = self.generation_batch(key)
             self.generate_part(key, batch)
@@ -2371,9 +2395,9 @@ class RecordWriting:
 
         for section in self.shape.sections:
             self.section_plans[section.key] = dict(expected=None)
-        for section in self.shape.sections:
+        for index, section in enumerate(self.shape.sections):
             try:
-                batches = self.composition_batches(section)
+                batches = self.composition_batches(section, [s.key for s in self.shape.sections[index+1:]])
                 self.section_plans[section.key]['expected'] = len(batches)
                 for batch in batches:
                     self.generate_part(section.key, batch)
@@ -2474,9 +2498,9 @@ class RecordWriting:
         record('processed', windows=[w['index'] for w in staged])
         # Written before the first supplemented request: these sections never count toward others' completion.
         self.supplement['sections'] = list(plans)
-        for key in plans:
+        for index, key in enumerate(plans):
             try:
-                batches = self.composition_batches(sections[key])
+                batches = self.composition_batches(sections[key], list(plans)[index+1:])
                 self.section_plans[key]['expected'] = len(batches)
                 for batch in batches:
                     self.generate_part(key, batch)
@@ -2661,13 +2685,14 @@ class RecordWriting:
         def size(batch):
             return self.section_size(section, batch)
 
-        if self.active_slices(section.key) and size(make_batch([])) > target:
+        if not self.slice_hold and self.active_slices(section.key) and size(make_batch([])) > target:
             # The listing alone leaves no room for drafts: this section composes without it.
             self.withdraw_slices(stage='composition', keys={section.key})
         try:
             batches = self.pack(candidates, make_batch, size, target)
         except ToolLoopBudgetExceeded as exc:
-            if exc.reason != 'input_cap' or not self.withdraw_slices(stage='composition', keys={section.key}):
+            if (exc.reason != 'input_cap' or self.slice_hold
+                    or not self.withdraw_slices(stage='composition', keys={section.key})):
                 raise
             batches = self.pack(candidates, make_batch, size, target)
         required = self.name_list_refs(section.key) | self.slice_refs(section.key)
