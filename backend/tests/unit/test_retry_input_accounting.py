@@ -1,12 +1,12 @@
 """A transport retry shares input admission; a new model turn does not."""
 from tests.support import test_env  # noqa: F401
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import httpx
 
 from app.llm.content_stream import ContentIdleTimeout
+from app.services.material_blocks.run_budget import RunBudget, budget_scope
 from app.services.tool_loop_budget import ToolLoopBudget
 from tests.unit import test_budget_actual_compute as fixtures
 
@@ -50,10 +50,10 @@ class RetryInputTests(unittest.TestCase):
 
     def test_retry_reuses_pool_and_material_input_reservations(self):
         loop = ToolLoopBudget(self.cfg)
-        material = SimpleNamespace(remaining=lambda: 900)
-        from unittest.mock import Mock
-        material.reserve, material.reconcile = Mock(return_value=123), Mock()
-        with patch('app.services.material_blocks.run_budget.ACTIVE', SimpleNamespace(get=lambda: material)), \
+        material = RunBudget()
+        with budget_scope(material), \
+                patch.object(material, 'reserve', return_value=123) as reserve, \
+                patch.object(material, 'reconcile') as reconcile, \
                 patch('app.services.patient_record_models.skill_run_target', return_value=self.target), \
                 patch('app.services.runtime_limits.reserve_pool', return_value=dict(run_id='test')) as pool, \
                 patch('app.services.runtime_limits.record_pool_usage') as usage, \
@@ -63,10 +63,10 @@ class RetryInputTests(unittest.TestCase):
         self.assertEqual(pool.call_count, 1)
         self.assertEqual(usage.call_count, 1)
         # The retry is still counted as an attempt, but adds no input.
-        self.assertEqual(material.reserve.call_count, 2)
-        self.assertEqual(material.reserve.call_args_list[1].kwargs['tokens'], 0)
-        self.assertEqual(material.reconcile.call_count, 1)
-        self.assertEqual(material.reconcile.call_args.args[0], 123)
+        self.assertEqual(reserve.call_count, 2)
+        self.assertEqual(reserve.call_args_list[1].kwargs['tokens'], 0)
+        self.assertEqual(reconcile.call_count, 1)
+        self.assertEqual(reconcile.call_args.args[0], 123)
 
     def test_normal_turns_including_identical_requests_are_separate(self):
         loop = ToolLoopBudget(self.cfg)

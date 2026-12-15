@@ -4,7 +4,6 @@ import copy
 import json
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
 
 from app.services.check_items_contract import resolve_item_basis
 from app.services.structured_table_result_service import TableRowAccumulator
@@ -97,16 +96,14 @@ class BudgetPressureTests(unittest.TestCase):
         acc = self.accumulator()
         messages = [dict(role='user', content='已交付的合成任务')]
         acc.item_input = SimpleNamespace(delivery=SimpleNamespace(returned=lambda *args: None))
-        with patch('app.services.material_blocks.run_budget.estimate_tokens', return_value=10000), \
-                patch.object(acc.loop_budget, 'admission_tokens', return_value=0):
-            for total in totals:
-                acc.loop_budget.total_input = total
-                acc.compact_history(messages, [{}], {})
-                # Cumulative use only reminds; reads stay open before and after saving.
-                self.assertFalse(acc.budget_pressure)
-                self.assertIsNone(acc.before_read('search_skill_kb', {}))
-                acc.returned('append_table_rows', dict(ok=True, read_batch_closed=True))
-                self.assertIsNone(acc.before_read('search_skill_kb', {}))
+        for total in totals:
+            acc.loop_budget.total_input = total
+            acc.compact_history(messages, [{}], {})
+            # Cumulative use only reminds; reads stay open before and after saving.
+            self.assertFalse(acc.budget_pressure)
+            self.assertIsNone(acc.before_read('search_skill_kb', {}))
+            acc.returned('append_table_rows', dict(ok=True, read_batch_closed=True))
+            self.assertIsNone(acc.before_read('search_skill_kb', {}))
         return [m['content'] for m in messages if '累计输入额度' in (m.get('content') or '')]
 
     def test_cumulative_plus_closing_reserve_reminds_once_at_65_percent_without_pausing_reads(self):
@@ -125,9 +122,20 @@ class BudgetPressureTests(unittest.TestCase):
     def test_single_request_pressure_still_triggers_without_cumulative_cap(self):
         acc = self.accumulator()
         acc.loop_budget.max_total_input = None
-        with patch('app.services.material_blocks.run_budget.estimate_tokens', return_value=65000):
-            acc.compact_history([], [{}], {})
+        acc.loop_budget.max_input = 1000
+        tools = [{}]
+
+        below = [dict(role='user', content='甲' * 76)]
+        self.assertEqual(acc.loop_budget.estimate_tokens(acc.loop_budget.payload(below, tools, {})), 649)
+        acc.compact_history(below, tools, {})
+        self.assertFalse(acc.budget_pressure)
+        self.assertIsNone(acc.before_read('search_skill_kb', {}))
+
+        at_threshold = [dict(role='user', content='甲' * 78)]
+        self.assertEqual(acc.loop_budget.estimate_tokens(acc.loop_budget.payload(at_threshold, tools, {})), 650)
+        acc.compact_history(at_threshold, tools, {})
         self.assertTrue(acc.budget_pressure)
+        self.assertEqual(acc.before_read('search_skill_kb', {})['error'], 'table_submit_required')
 
     def compact_case(self, *, filler, cached=None, tools=None, previous_tools=None, force=False, max_input=1000):
         acc = self.accumulator()
