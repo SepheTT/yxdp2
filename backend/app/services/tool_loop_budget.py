@@ -328,7 +328,7 @@ class ToolLoopBudget:
 
     def finalize(self, messages, *, call_model, kwargs, reason, preserve_partial_output=False,
                  submission_tools=None, submit_tool=None, preserve_submission_arguments=False,
-                 submission_instruction=None, max_submission_rounds=2, retry_tool_calls=True):
+                 submission_instruction=None, max_submission_rounds=2):
         if submission_tools:
             return self._finalize_submissions(messages, call_model=call_model, kwargs=kwargs,
                 reason=reason, tools=submission_tools, submit_tool=submit_tool,
@@ -388,9 +388,7 @@ class ToolLoopBudget:
                     self.output_observer(response, phase='finalize', max_tokens=final_kwargs['max_tokens'])
                 return response
             response = closing_call()
-            # A caller that may send its instruction only once disables the retry;
-            # a tool-call answer then fails below like an exhausted retry.
-            if response.get("tool_calls") and retry_tool_calls:
+            if response.get("tool_calls"):
                 audit["tool_call_retry"] = True
                 final_messages = _text_only_history(final_messages)
                 final_messages.append({"role": "system", "content": _FINAL_NO_TOOLS})
