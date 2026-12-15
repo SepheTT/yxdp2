@@ -162,6 +162,106 @@ def draft_phases(calls):
 
 
 class RecordWritingWindowRecoveryTests(unittest.TestCase):
+    def test_json_object_is_a_syntax_hint_and_keeps_a_single_string(self):
+        e = window_engine(['用药记录。'])
+
+        def model(messages, tools, **kwargs):
+            self.assertFalse(tools)
+            self.assertEqual(kwargs.get('response_format'), {'type': 'json_object'})
+            e.budget.input_sent(messages)
+            return dict(content='{"sections":{"context":"用药记录。[S1]"}}', finish_reason='stop')
+
+        e.call_model = model
+        e.generate_draft(e.draft_batches[0], None)
+        window, = e.draft_windows
+        self.assertEqual(len(window['attempts']), 1)
+        self.assertEqual(window['drafts'], dict(context=[dict(text='用药记录。[S1]', refs=['S1'])]))
+        self.assertEqual(window['diagnostics'], [dict(section_key='context', code='draft_single_paragraph_normalized')])
+        self.assertEqual(window['status'], 'processed')
+
+    def test_invalid_shape_gets_only_the_original_correction_and_disables_mode(self):
+        e = window_engine(['用药记录。', '检查记录。'])
+        seen = []
+
+        def model(messages, tools, **kwargs):
+            seen.append((deepcopy(messages), kwargs.get('response_format')))
+            e.budget.input_sent(messages)
+            content = ('{"sections":{"context":8}}' if len(seen) < 3 else '{"sections":{"handoff":["检查记录。[S2]"]}}')
+            return dict(content=content, finish_reason='stop')
+
+        e.call_model = model
+        with self.assertRaisesRegex(writing.DraftShapeError, writing.DRAFT_SHAPE_ERROR):
+            e.generate_draft(e.draft_batches[0], None)
+        self.assertEqual(len(seen), 2)
+        self.assertEqual(e.coverage.compact_summary()['processed_chars'], 0)
+        e.generate_draft(e.draft_batches[1], None)
+        self.assertEqual([fmt for _, fmt in seen], [{'type': 'json_object'}, None, None])
+        self.assertEqual(seen[0][0][1], seen[1][0][1])
+        self.assertIn(writing.DRAFT_FORMAT_CORRECTION, seen[1][0][0]['content'])
+        failed, later = e.draft_windows
+        self.assertEqual([a['shape_error'] for a in failed['attempts']], ['paragraph_shape', 'paragraph_shape'])
+        self.assertNotIn('drafts', failed)
+        self.assertEqual(later['status'], 'processed')
+
+    def test_json_object_length_disables_mode_before_the_original_split(self):
+        e, _, calls = truncated_split_run({'S1': ['cited'], 'S2': ['cited']})
+        self.assertEqual(draft_phases(calls), [('S1', 'S2'), ('S1',), ('S2',)])
+        parent, left, right, *supplement = e.draft_windows
+        self.assertEqual(parent['attempts'][0]['response_format'], 'json_object')
+        self.assertEqual((parent['status'], parent['error']), ('failed', 'output_truncated'))
+        for child in (left, right, *supplement):
+            self.assertNotIn('response_format', child['attempts'][0])
+            self.assertEqual(child['status'], 'processed')
+
+    def test_draft_estimate_and_admission_include_the_same_format_in_both_policies(self):
+        from app.core.config import get_settings
+        from app.services.material_blocks.run_budget import CAL3_ESTIMATE, LEGACY_ESTIMATE
+
+        for policy in (LEGACY_ESTIMATE, CAL3_ESTIMATE):
+            with self.subTest(policy=policy):
+                e = window_engine(['收费记录。'])
+                e.budget.settings = get_settings()
+                e.budget.estimate_policy = policy
+                e.budget.frozen_limits = dict(model_name='qwen3.6-35b-a3b')
+                batch = e.draft_batches[0]
+                messages = e.draft_messages(batch)
+                plain = e.request_size(messages)
+                constrained = e.draft_request_size(batch)
+                self.assertGreater(constrained, plain)
+
+                def model(messages, tools, **kwargs):
+                    self.assertEqual(kwargs.get('response_format'), {'type': 'json_object'})
+                    e.budget.input_sent(messages)
+                    return dict(content='{"sections":{}}', finish_reason='stop')
+
+                e.call_model = model
+                with patch.object(e.budget, 'admit', wraps=e.budget.admit) as admit:
+                    e.generate_draft(batch, None)
+                payload, = admit.call_args.args
+                self.assertEqual(payload['response_format'], {'type': 'json_object'})
+                self.assertEqual(e.budget.estimate_tokens(payload), constrained)
+
+    def test_optional_format_does_not_consume_composition_reserve(self):
+        e = window_engine(['收费记录。'])
+        batch, = e.draft_batches
+        plain = e.request_size(e.draft_messages(batch))
+        constrained = e.draft_request_size(batch)
+        self.assertGreater(constrained, plain)
+        e.budget.use_host_direct_close_input_reserve()
+        e.budget.max_total_input = plain + e.composition_reserve()
+
+        def model(messages, tools, **kwargs):
+            self.assertNotIn('response_format', kwargs)
+            e.budget.input_sent(messages)
+            return dict(content='{"sections":{}}', finish_reason='stop')
+
+        e.call_model = model
+        e.generate_windowed()
+        window, = e.draft_windows
+        self.assertEqual(len(window['attempts']), 1)
+        self.assertEqual(window['status'], 'processed')
+        self.assertIsNone(e.draft_response_format)
+
     def test_invalid_json_or_unambiguous_shape_recovers_in_one_same_window_request(self):
         for ref_kind in ('用药记录。', '收费记录。', '检查记录。'):
             with self.subTest(ref_kind=ref_kind):
