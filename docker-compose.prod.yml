@@ -151,6 +151,8 @@ x-backend-env: &backend-env
   SOURCE_QA_DEFAULT_ENABLED: ${SOURCE_QA_DEFAULT_ENABLED:-true}
   SOURCE_QA_ALLOWED_USER_IDS: ${SOURCE_QA_ALLOWED_USER_IDS:-}
   SOURCE_QA_FIELD_IDENTITY_ENABLED: ${SOURCE_QA_FIELD_IDENTITY_ENABLED:-false}
+  # Record writing: host same-name order groups (date facts only), default off.
+  RECORD_WRITING_OBJECT_GROUPS: ${RECORD_WRITING_OBJECT_GROUPS:-false}
   AGENT_RUNTIME_ENABLED: ${AGENT_RUNTIME_ENABLED:-false}
   AGENT_RUNTIME_NODE_URL: http://127.0.0.1:8091
   # Workers have their own loopback; backend alone can reach the Node sidecar.
