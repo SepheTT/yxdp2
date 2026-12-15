@@ -627,6 +627,7 @@ class RecordSkillInput:
             objects=deepcopy(list(self.preparation.enumerated_objects.values()))))
         self.sent_hashes = set()
         self.sent_tool_hashes = set()
+        self.latest_original_tail = None
         # Declared runs: page locators the first sent packet delivered in full,
         # fixed when input_sent observes it; void once that packet is compacted.
         self.first_full_pages = None
@@ -1777,8 +1778,15 @@ class RecordSkillInput:
                     'search_skill_kb' if name in ('read_record_reference', 'read_skill_kb_section') else name, delivered)
                 if name == 'patient_record_read_original' or (record_payload and payload.get('results')):
                     from app.services.patient_record_slim_tools import full_source
-                    self._supplement_sources.extend(deepcopy(full_source(payload, i['source']))
-                                                    for i in payload.get('items', []) if i.get('source'))
+                    sources = [deepcopy(full_source(payload, i['source']))
+                               for i in payload.get('items', []) if i.get('source')]
+                    self._supplement_sources.extend(sources)
+                    if (self.findings_enabled and name == 'patient_record_read_original'
+                            and payload.get('ok') is True and sources):
+                        tail = sources[-1]
+                        token = payload.get('continuation')
+                        self.latest_original_tail = (tail if payload.get('has_more') and token
+                            and tail.get('source_ref') == token else None)
                 if payload.get('status') == 'computed':
                     self.delivery.computed_texts = [*self.delivery.computed_texts, payload['text']]
                     if name == 'calculate_record_values' and payload.get('fact_id'):
@@ -1849,6 +1857,9 @@ class RecordSkillInput:
                 objects=frozen_objects))
 
     def returned(self, name, payload, args=None):
+        if name == 'patient_record_read_original' and self.latest_original_tail and (
+                (args or {}).get('continuation') == self.latest_original_tail.get('source_ref')):
+            self.latest_original_tail = None
         self.delivery.search_mentions.returned(name, payload, args)
         self.pending[hashlib.sha256(encoded(payload).encode()).hexdigest()] = name
         self._observe_object_catalogue(name, payload, args)
@@ -1879,13 +1890,60 @@ class RecordSkillInput:
         refs = obj.get('record_refs') or []
         if refs and all(allows(r['source_ref'], **r['subrange']) for r in refs): return True
         # Objects omitted before linking still have frozen source coordinates.
+        for loc in self._delivery_locations(obj):
+            if not self._location_delivered(loc, delivery): return False
+        return bool(obj.get('locations'))
+
+    def _delivery_locations(self, obj):
         locations = obj.get('locations', [])
         # All physical ranges are required for a declared original fragment.
         if self.DELIVERY_LOCATIONS is not None and obj.get('block_id') != 'record.original_pages':
-            locations = locations[:self.DELIVERY_LOCATIONS]
-        for loc in locations:
-            if not self._location_delivered(loc, delivery): return False
-        return bool(obj.get('locations'))
+            return locations[:self.DELIVERY_LOCATIONS]
+        return locations
+
+    def _material_declarations(self):
+        # Use the frozen declaration. The default plan is navigation.
+        return (config(self.version).get('material_plan') or {}).get('blocks', [])
+
+    def findings_closeout_pending(self):
+        """Return known pending and readable counts, plus one live read locator."""
+        declared = {item['block'] for item in self._material_declarations()}
+        if not (declared or self.requested_object_ids):
+            return 0, 0, None
+        documents = {d['document_id'] for d in (self.context.get('directory') or {}).get('items', [])
+                     if d.get('unit_ids')}
+        pending = readable = 0
+        locator = continuation = None
+        tail = self.latest_original_tail
+        for key, obj in self.preparation.enumerated_objects.items():
+            if (obj['block_id'] not in declared and key not in self.requested_object_ids
+                    or self._object_delivered(obj)):
+                continue
+            pending += 1
+            missing = [loc for loc in self._delivery_locations(obj)
+                       if self._location_readable(loc) and (not loc.get('record_document_id')
+                           or loc['record_document_id'] in documents) and not self._location_delivered(loc)]
+            if not missing:
+                continue
+            readable += 1
+            if locator is None:
+                first = missing[0]
+                keys = ('record_document_id',) if first.get('record_document_id') else ('page_no', 'unit_id')
+                locator = {k: first[k] for k in keys if first.get(k) is not None}
+            if tail and continuation is None:
+                # Recommend a cursor only when its same-unit suffix can fill
+                # a missing range. A partial read elsewhere is just navigation.
+                for loc in missing:
+                    if (not loc.get('record_document_id') and loc.get('unit_id') == tail.get('unit_id')
+                            and all(loc.get(k) in (None, tail.get(k))
+                            for k in ('page_no', 'version_id', 'parse_run_id', 'locator'))
+                            and type(tail.get('end')) is int and type(tail.get('unit_length')) is int):
+                        start = max(tail['end'], loc.get('start') or 0)
+                        end = min(tail['unit_length'], loc.get('end') or tail['unit_length'])
+                        if start < end and not self._location_delivered(dict(loc, start=start, end=end)):
+                            continuation = dict(continuation=tail['source_ref'])
+                            break
+        return pending, readable, continuation or locator
 
     @staticmethod
     def _location_readable(loc):
@@ -2023,8 +2081,7 @@ class RecordSkillInput:
 
         from app.services.material_blocks.contracts import resolve_params
         from app.services.material_blocks.registry import BLOCKS
-        # Use the frozen declaration, not default_plan or assembly's default names.
-        declarations = (config(self.version).get('material_plan') or {}).get('blocks', [])
+        declarations = self._material_declarations()
         for declaration in declarations:
             block_id, params = declaration['block'], declaration.get('params', {})
             names = params.get('names')
