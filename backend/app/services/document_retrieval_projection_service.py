@@ -31,6 +31,11 @@ from app.services.document_ingest_contract import (
     unicode_tokenizer_v1,
 )
 from app.services.document_ocr_quality import EXCLUDED_PAGES, filter_ir_for_ocr_quality
+from app.services.document_parser_self_description import (
+    PARSER_SELF_DESCRIPTION_POLICY,
+    PARSER_SELF_DESCRIPTION_REASON,
+    parser_self_description_block_ids,
+)
 from app.services.document_structure_contract import (
     graph_qa_eligible, FIGURE_CAPTION_POLICY, FIGURE_TEXT_POLICY, FIGURE_TEXT_KIND, figure_text_binding, figure_text_from_ref,
 )
@@ -69,6 +74,24 @@ _BLOCK_KIND_TO_CHUNK_KIND = {
     "section_heading": CHUNK_KIND_HEADING,
     "list_item": CHUNK_KIND_LIST,
 }
+
+
+def projection_parser_self_description_ids(document_ir: dict[str, Any]) -> set[str]:
+    """Self-description blocks this projection would otherwise emit."""
+    return parser_self_description_block_ids(
+        document_ir, skip_roles=EXCLUDED_BLOCK_ROLES, skip_kinds=VISUAL_BLOCK_KINDS
+    )
+
+
+def parser_self_description_chunk_policy(document_ir: dict[str, Any]) -> dict[str, str]:
+    """Chunk-policy entry for the v3 identity; present only when the rule changes output.
+
+    Request and build sides both call this on the same unfiltered IR, so
+    documents without a hit keep their existing projection identity.
+    """
+    if projection_parser_self_description_ids(document_ir):
+        return {"parser_self_description_policy": PARSER_SELF_DESCRIPTION_POLICY}
+    return {}
 
 
 class EmptyProjectionError(ValueError):
@@ -1365,6 +1388,12 @@ def projection_v3_identity_hash(
             raise ProjectionV3Error("table_continuation_policy_unsupported")
         base_identity = canonical_hash({"base_projection_identity_hash": base_identity,
                                         "table_continuation_policy": continuation_policy})
+    self_description_policy = chunk_policy.get("parser_self_description_policy")
+    if self_description_policy is not None:
+        if self_description_policy != PARSER_SELF_DESCRIPTION_POLICY:
+            raise ProjectionV3Error("parser_self_description_policy_unsupported")
+        base_identity = canonical_hash({"base_projection_identity_hash": base_identity,
+                                        "parser_self_description_policy": self_description_policy})
     pages = chunk_policy.get(EXCLUDED_PAGES, [])
     if (not isinstance(pages, list) or any(type(p) is not int or p < 1 for p in pages)
             or pages != sorted(set(pages))):
@@ -1533,6 +1562,9 @@ def build_document_retrieval_projection_v3(
     if str(structure_annotation.get("parse_run_id") or "") != run_key:
         raise ProjectionV3Error("annotation_parse_run_scope_mismatch")
 
+    # Decided on the unfiltered IR, exactly like the request-side identity.
+    self_description_ids = projection_parser_self_description_ids(document_ir)
+    self_description_policy = parser_self_description_chunk_policy(document_ir) if self_description_ids else {}
     ocr_pages = ocr_excluded_pages or []
     document_ir = filter_ir_for_ocr_quality(document_ir, ocr_pages)
     safety_hash = ""
@@ -1559,6 +1591,7 @@ def build_document_retrieval_projection_v3(
         "reading_group_policy": READING_GROUP_POLICY,
         "body_source_policy": BODY_SOURCE_POLICY,
         "table_continuation_policy": TABLE_CONTINUATION_POLICY,
+        **self_description_policy,
     }
     if ocr_pages:
         chunk_policy[EXCLUDED_PAGES] = ocr_pages
@@ -1598,6 +1631,22 @@ def build_document_retrieval_projection_v3(
         annotations = {key: item for key, item in annotations.items()
                        if all(not item.get(field) or item[field] in keep for field in
                               ("section_node_id", "semantic_group_node_id", "list_group_node_id"))}
+    if self_description_ids:
+        # A parser self-description that the structure rules took for a
+        # heading must not reach search text or semantic parents through the
+        # units it "owns"; those units keep their text but lose the context.
+        nodes = {node["structure_node_id"]: node for node in structure_annotation.get("structure_nodes", [])}
+        tainted = set()
+        for node in nodes.values():
+            owner = node
+            while owner:
+                if owner.get("heading_block_id") in self_description_ids:
+                    tainted.add(node["structure_node_id"])
+                    break
+                owner = nodes.get(owner.get("parent_node_id"))
+        annotations = {key: item for key, item in annotations.items()
+                       if not any(item.get(field) in tainted for field in
+                                  ("section_node_id", "semantic_group_node_id", "list_group_node_id"))}
     if table_page_safety is not None:
         # A retained unit remains usable without inherited headings.  Dropping
         # all annotation context is conservative and prevents an excluded-page
@@ -1783,6 +1832,10 @@ def build_document_retrieval_projection_v3(
         explicit_exclusion = str(block.get("retrieval_exclusion_reason") or "").strip()
         if explicit_exclusion:
             coverage[("block", block_id)]["reason"] = explicit_exclusion
+            excluded.append(dict(coverage[("block", block_id)]))
+            continue
+        if original["block_id"] in self_description_ids:
+            coverage[("block", block_id)]["reason"] = PARSER_SELF_DESCRIPTION_REASON
             excluded.append(dict(coverage[("block", block_id)]))
             continue
         if (
@@ -2455,6 +2508,11 @@ def validate_document_retrieval_projection_v3(
     if document_ir is not None:
         if EXCLUDED_PAGES in document_ir and document_ir[EXCLUDED_PAGES] != pages:
             raise ProjectionV3Error("projection_ocr_pages_mismatch")
+        if (projection.get("chunk_policy") or {}).get("parser_self_description_policy"):
+            hidden = projection_parser_self_description_ids(document_ir)
+            if any(str((chunk.get("source_ref") or {}).get("block_id") or "") in hidden
+                   for chunk in projection.get("chunks") or []):
+                raise ProjectionV3Error("projection_parser_self_description_returned")
         document_ir = filter_ir_for_ocr_quality(document_ir, pages)
     from app.services.document_reading_group_service import validate_reading_groups
     try:
