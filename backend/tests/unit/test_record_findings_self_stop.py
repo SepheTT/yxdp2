@@ -7,9 +7,11 @@ import unittest
 from unittest.mock import Mock, patch
 
 from app.services.material_blocks.skill_input import (
-    FINDING_INSTRUCTION, RECORD_CONTEXT_WINDOW_NOTICE, skill_report_prompt,
+    FINDING_INSTRUCTION, RECORD_CONTEXT_WINDOW_NOTICE, RecordSkillInput, skill_report_prompt,
 )
 from app.services.patient_record_output_budget import encoded
+from app.services.tool_runtime.registry import ToolDispatchResult
+from tests.unit.test_patient_record_material_blocks import declaration, plan
 from tests.unit import test_record_skill_input as fixtures
 from tests.unit import test_record_history_compaction as history
 from tests.unit import test_record_calc_missing_loop as loop
@@ -545,7 +547,8 @@ class FindingReminderAndSubmitTests(unittest.TestCase):
         batch = ('record_finding',dict(findings=rows))
         result, _, _, state = self.run_rounds([[batch],[batch]])
         self.assertEqual(state['closing'], 1)
-        stop = next(s for s in result['trace']['steps'] if s.get('trigger') == 'unchanged_findings')
+        stop, = self.closeout_steps(result, 'findings_complete_submit')
+        self.assertEqual(stop['trigger'], 'unchanged_findings')
         self.assertEqual(stop['unchanged_count'], 3)
         result, _, _, state = self.run_rounds([[batch],
             [('record_finding',dict(findings=[*rows,dict(label='新线索',status='out_of_record')]))]])
@@ -886,6 +889,156 @@ class FindingReminderAndSubmitTests(unittest.TestCase):
         details = [g['detail'] for g in result['output_object']['gaps'] if g['code'] == 'coverage_incomplete']
         self.assertTrue(details)
         self.assertFalse(any('停止原因' in d for d in details))
+
+    def closeout_fixture(self, *, declare=True, readable=True, read_tool=True,
+                         object_id='charge', attempts=None):
+        original = RecordSkillInput.__init__
+
+        def configure(reader, **kwargs):
+            block = {'medication': 'record.medications', 'lab': 'record.key_labs'}.get(
+                object_id, 'record.original_pages')
+            params = {'pages': [2], 'deliver_originals': False} if block == 'record.original_pages' else {}
+            ledger_mode = 'medication_entries' if block == 'record.medications' else 'not_applicable'
+            material_plan = plan([declaration(block, params)], ledger_mode=ledger_mode)
+            version = kwargs['version']
+            with patch('app.services.material_blocks.skill_input.default_plan', return_value=material_plan):
+                original(reader, **{**kwargs, 'version': {**version, 'skill_config': {
+                    **version['skill_config'], 'material_plan': material_plan if declare else None}}})
+            # Freeze one authoritative object without any prefetched receipt.
+            obj = dict(block_id=block, object_id=object_id,
+                       locations=[dict(page_no=1, unit_id='unit', start=0, end=self.source['end'])]
+                       if readable else [])
+            reader.preparation.enumerated_objects.clear()
+            reader.preparation.enumerated_objects[(block, object_id)] = obj
+            if not read_tool:
+                reader.tool_set.schemas[:] = [s for s in reader.tool_set.schemas
+                    if s['function']['name'] != 'patient_record_read_original']
+            if attempts is not None:
+                reader.loop_budget.max_attempts = attempts
+
+        return patch.object(RecordSkillInput, '__init__', configure)
+
+    @staticmethod
+    def closeout_steps(result, step):
+        return [s for s in result['trace']['steps'] if s.get('step') == step]
+
+    def test_both_exits_defer_until_same_batch_read_is_sent_for_generic_objects(self):
+        for object_id in ('charge', 'medication', 'lab'):
+            for trigger in ('unchanged_findings', 'finish_findings'):
+                with self.subTest(object_id=object_id, trigger=trigger), self.closeout_fixture(object_id=object_id):
+                    # Read first, then reach the unchanged threshold in the same reply.
+                    candidate = ([self.finding()] * 3 if trigger == 'unchanged_findings'
+                                 else [('finish_findings', {})])
+                    result, requests, _, state = self.run_rounds(
+                        [[self.finding()], [self.read(), *candidate], [('finish_findings', {})]])
+                    deferred, = self.closeout_steps(result, 'findings_closeout_coverage')
+                    self.assertEqual((deferred['trigger'], deferred['pending_count']), (trigger, 1))
+                    self.assertEqual(deferred['reason'], 'required_material_pending')
+                    self.assertIn('patient_record_read_original', [s['function']['name'] for s in requests[2][1]])
+                    self.assertEqual(sum('[宿主收尾核对]' in m['content'] for m in requests[2][0]
+                                         if m.get('role') == 'system'), 1)
+                    submitted, = self.closeout_steps(result, 'findings_complete_submit')
+                    self.assertEqual(submitted['trigger'], 'finish_findings')
+                    self.assertEqual(state['closing'], 1)
+                    self.assertEqual(result['output_object']['material_coverage']['required_delivered_count'], 1)
+                    if trigger == 'finish_findings':
+                        payload, = [json.loads(m['content']) for m in requests[2][0]
+                            if m.get('tool_call_id') == 'script2-1' and m['role'] == 'tool']
+                        self.assertEqual(payload['error_code'], 'REQUIRED_MATERIAL_PENDING')
+                        self.assertNotIn('工具即将关闭', payload['notice'])
+
+    def test_both_exits_allow_closeout_without_a_readable_obligation(self):
+        cases = [(dict(declare=False), None), (dict(readable=False), 'no_readable_location'),
+                 (dict(read_tool=False), 'read_tool_unavailable')]
+        for config, reason in cases:
+            for candidate in ([self.finding()] * 3, [('finish_findings', {})]):
+                with self.subTest(config=config, trigger=candidate[0][0]), self.closeout_fixture(**config):
+                    result, requests, _, state = self.run_rounds([[self.finding()], candidate])
+                    self.assertEqual(state['closing'], 1)
+                    self.assertEqual(requests[-1][1], [])
+                    self.assertEqual(result['output_object']['material_coverage']['required_pending_count'], 1)
+                    self.assertEqual([s['reason'] for s in self.closeout_steps(result, 'findings_closeout_coverage')],
+                                     [reason] if reason else [])
+
+    def test_same_unit_repeated_prefix_does_not_cover_tail_and_hint_uses_valid_continuation(self):
+        original = self.dispatch
+        prefix = dict(self.source, source_ref='prefix', end=3, excerpt=self.source['excerpt'][:3])
+        suffix = dict(self.source, source_ref='suffix', start=3, excerpt=self.source['excerpt'][3:])
+
+        def paged(name, args):
+            result = original(name, args)
+            if name != 'patient_record_read_original':
+                return result
+            continued = args.get('continuation') == 'prefix'
+            source = suffix if continued else prefix
+            return ToolDispatchResult(dict(result.payload, items=[dict(text=source['excerpt'], source=source)],
+                                            has_more=not continued, continuation=None if continued else 'prefix'))
+
+        close = ('finish_findings', {})
+        with self.closeout_fixture(), patch.object(self, 'dispatch', paged):
+            result, requests, _, _ = self.run_rounds([[self.finding()], [self.read()], [self.read()], [close],
+                [('patient_record_read_original', dict(continuation='prefix'))], [close]])
+        deferred, = self.closeout_steps(result, 'findings_closeout_coverage')
+        self.assertEqual(deferred['pending_count'], 1)
+        self.assertIn('{"continuation": "prefix"}', requests[4][0][-1]['content'])
+        self.assertEqual(result['output_object']['material_coverage']['required_pending_count'], 0)
+
+    def test_requested_detail_is_an_obligation_even_without_material_declaration(self):
+        self.rows['lab_result'] = [dict(fact_id='lab', fields=dict(name='合成检验'),
+            sources=[dict(page_no=1, unit_id='unit')])]
+        detail = ('patient_record_list_records', dict(category='lab_result', detail=True))
+        close = ('finish_findings', {})
+        with self.closeout_fixture(declare=False):
+            result, _, _, _ = self.run_rounds([[detail], [self.finding()], [close], [self.read()], [close]])
+        deferred, = self.closeout_steps(result, 'findings_closeout_coverage')
+        self.assertEqual(deferred['pending_count'], 1)
+        coverage = result['output_object']['material_coverage']
+        lab, = [obj for obj in coverage['objects'] if obj['block_id'] == 'record.key_labs']
+        self.assertTrue(lab['required_delivery'])
+        self.assertEqual(lab['delivery_status'], 'delivered')
+
+    def test_original_protections_win_over_findings_closeout(self):
+        close = ('finish_findings', {})
+        repeat = self.read(synthetic_failure=True)
+        cases = [
+            ('model_attempt_cap', [[self.finding()]] * 24, 8),
+            ('tool_call_repeated', [[self.finding()], [close], *([[repeat]] * 6)], None),
+            ('findings_required', [[self.finding()], [self.read(n) for n in range(6)],
+                [self.read(6)], [self.read(7)], [self.read(8), close]], None),
+        ]
+        for reason, rounds, attempts in cases:
+            with self.subTest(reason=reason), self.closeout_fixture(attempts=attempts):
+                result, requests, _, state = self.run_rounds(rounds)
+                self.assertEqual(state['closing'], 1)
+                self.assertFalse(self.closeout_steps(result, 'findings_complete_submit'))
+                self.assertEqual(requests[-1][1], [])
+                report = result['output_object']
+                self.assertEqual(report['analysis_completion'], 'not_completed')
+                self.assertTrue(report['material_coverage']['interrupted'])
+                self.assertEqual(report['material_coverage']['stop_reason'], reason)
+                if reason == 'model_attempt_cap':
+                    self.assertTrue(self.closeout_steps(result, 'findings_closeout_coverage'))
+                    self.assertLessEqual(len(requests), attempts)
+                    self.assertEqual(report['material_coverage']['required_pending_count'], 1)
+
+    def test_cancellation_after_coverage_deferral_uses_existing_cancel_result(self):
+        from app.services import deep_agent_tool_runtime_service as runtime
+        original = RecordSkillInput.returned
+        cancelled = False
+
+        def returned(reader, name, payload, args):
+            nonlocal cancelled
+            original(reader, name, payload, args)
+            cancelled |= payload.get('error_code') == 'REQUIRED_MATERIAL_PENDING'
+
+        with (self.closeout_fixture(), patch.object(RecordSkillInput, 'returned', returned),
+              patch.object(runtime, '_general_run_cancel_requested', side_effect=lambda *_: cancelled)):
+            result, requests, _, state = self.run_rounds([[self.finding()], [('finish_findings', {})], [self.read()]])
+        self.assertEqual(result['status'], 'cancelled')
+        self.assertEqual(result['output_object']['material_coverage']['stop_reason'], 'cancelled')
+        self.assertFalse(any(s.get('tool') == 'tool_loop_finalize' for s in result['trace']['steps']))
+        self.assertEqual(state['closing'], 0)
+        self.assertEqual(len(requests), 2)
 
     def test_check_items_six_reads_have_no_finding_reminder(self):
         result, requests, _, _ = self.exercise(ledger=True,

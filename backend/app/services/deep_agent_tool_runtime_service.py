@@ -6011,6 +6011,27 @@ def run_tool_runtime_agent(
                     and not _is_default_agent_chat_substrate(version_meta))
                 repeat_notice = None
                 finding_notices = []
+                finding_closeout_notice = None
+
+                def defer_findings_closeout(trigger):
+                    nonlocal finding_closeout_notice
+                    pending, readable, locator = record_input.findings_closeout_pending()
+                    if not pending:
+                        return False
+                    can_read = 'patient_record_read_original' in _tool_names_from_schemas(round_tool_schemas)
+                    reason = ('read_tool_unavailable' if not can_read else
+                              'no_readable_location' if locator is None else 'required_material_pending')
+                    trace_steps.append(dict(step='findings_closeout_coverage', trigger=trigger,
+                        pending_count=pending, readable_count=readable if can_read else 0, reason=reason))
+                    if not can_read or locator is None:
+                        return False
+                    finding_closeout_notice = dict(role='system', content=(
+                        '[宿主收尾核对] 仍有显式必需原文待送达，本轮不关闭读取工具。'
+                        '先使用本批已返回的原文；如仍缺原文，优先沿对应续读回执读取，'
+                        f'或调用 patient_record_read_original {json.dumps(locator, ensure_ascii=False)}。'
+                        '补齐后再调用 finish_findings；无需重复保存未变化的发现。'))
+                    return True
+
                 if len(tool_calls) == 1 and not (record_findings_active
                         and (tool_calls[0].get('function', {}).get('name') == 'record_finding'
                              or tool_calls[0].get('function', {}).get('name') == 'patient_record_read_original'
@@ -6133,6 +6154,11 @@ def run_tool_runtime_agent(
                         trace_steps.append(dict(tool=tool_name, phase='record_finding_required',
                             blocked_count=finding_required_blocks,
                             result_preview=json.dumps(tool_payload, ensure_ascii=False)))
+                        if finding_required_blocks >= 3:
+                            budget_stop_reason = 'findings_required'
+                            trace_steps.append(dict(tool='record_finding_required_stop',
+                                blocked_count=finding_required_blocks, stop_reason=budget_stop_reason,
+                                disposition='submit_only_finalize'))
                         continue
                     call_signature = json.dumps(dict(name=tool_name, args=tool_args), sort_keys=True)
                     # Repeats are counted across rounds; identical parallel calls in one
@@ -6258,6 +6284,12 @@ def run_tool_runtime_agent(
                         trace_steps.append(dict(tool='tool_call_repeat_stop', repeated_tool=tool_name,
                             repeat_count=tool_payload['retry_count'], repeat_kind='reference_package_unavailable',
                             disposition='submit_only_finalize'))
+                    finish_deferred = (record_findings_active and tool_name == 'finish_findings'
+                        and tool_payload.get('ok') is True and not budget_stop_reason
+                        and defer_findings_closeout('finish_findings'))
+                    if finish_deferred:
+                        tool_payload = dict(ok=False, tool='finish_findings',
+                            error_code='REQUIRED_MATERIAL_PENDING', notice='请按宿主收尾核对提示补读后再提交。')
                     failed_payload = (tool_payload.get('status') in ('missing', 'failed', 'error')
                                       or tool_payload.get('ok') is False)
                     if tool_name in record_original_tools and not failed_payload:
@@ -6280,10 +6312,16 @@ def run_tool_runtime_agent(
                                     unchanged_findings_count = (unchanged_findings_count + 1
                                         if finding_result.get('unchanged') is True else 0)
                             if unchanged_findings_count >= 3 and not budget_stop_reason:
-                                budget_stop_reason = 'findings_complete'
-                                trace_steps.append(dict(step='findings_complete_submit', trigger='unchanged_findings',
-                                    unchanged_count=unchanged_findings_count,
-                                    stop_reason=budget_stop_reason, disposition='submit_only_finalize'))
+                                if defer_findings_closeout('unchanged_findings'):
+                                    tool_payload = dict(tool_payload, notice='发现已保存，请按宿主收尾核对提示补读。')
+                                    if 'results' in tool_payload:
+                                        tool_payload['results'] = [dict(row, notice=tool_payload['notice'])
+                                            if row.get('ok') else row for row in tool_payload['results']]
+                                else:
+                                    budget_stop_reason = 'findings_complete'
+                                    trace_steps.append(dict(step='findings_complete_submit', trigger='unchanged_findings',
+                                        unchanged_count=unchanged_findings_count,
+                                        stop_reason=budget_stop_reason, disposition='submit_only_finalize'))
                         else:
                             # Failed tools do not break a streak of unchanged findings.
                             unchanged_findings_count = 0
@@ -6308,9 +6346,9 @@ def run_tool_runtime_agent(
                                         repeat_count=repeats, disposition='submit_only_finalize'))
                         empty_tool_calls[empty_signature] = dict(tool_payload)
 
-                    if ((record_input is not None or table_rows is not None)
-                            and (tool_payload.get('status') in ('missing', 'failed', 'error')
-                                 or tool_payload.get('ok') is False)):
+                    if finish_deferred:
+                        incomplete_tool_calls.pop(call_signature, None)
+                    elif (record_input is not None or table_rows is not None) and failed_payload:
                         if not repeated_in_round:
                             incomplete_tool_calls[call_signature] = previous_incomplete + 1
                         if previous_incomplete:
@@ -6530,14 +6568,11 @@ def run_tool_runtime_agent(
                         )
                 if repeat_notice is not None:
                     messages.append(repeat_notice)
-                if finding_required_blocks >= 3 and not budget_stop_reason:
-                    budget_stop_reason = 'findings_required'
-                    trace_steps.append(dict(tool='record_finding_required_stop',
-                        blocked_count=finding_required_blocks, stop_reason=budget_stop_reason,
-                        disposition='submit_only_finalize'))
                 messages.extend(finding_notices)
                 if budget_stop_reason:
                     break
+                if finding_closeout_notice is not None:
+                    messages.append(finding_closeout_notice)
                 if capability_discovery_diverted_this_round:
                     capability_decision_retries += 1
                     if capability_decision_retries > 1:
