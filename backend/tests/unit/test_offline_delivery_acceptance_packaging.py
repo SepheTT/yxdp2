@@ -237,6 +237,8 @@ class OfflineDeliveryAcceptancePackagingTests(unittest.TestCase):
             "scripts/lib/import_seed_checks.py",
             "scripts/lib/merge_hospital_env.py",
             "scripts/lib/deployment_profile.py",
+            "scripts/ops/kb_package.py",
+            "scripts/active_kb_snapshot.py",
             "README.md",
             "hospital.env.example",
         ):

@@ -2176,36 +2176,18 @@ def rollback_active_parse_run(
     return {"doc_id": doc_id, "active_parse_run_id": target_parse_run_id}
 
 
-def rollback_active_projection_pair(
+def prepare_projection_pair_switch(
     conn: Any,
     *,
     doc_id: str,
     target_parse_run_id: str,
     target_projection_id: str,
-    expected_current_active_parse_run_id: str,
-    expected_current_active_projection_id: str,
-    actor: str = "system",
-) -> dict[str, Any]:
-    """Rollback only to an exact verified projection pair; never infer a target."""
-    from app.retrieval.pg_fts import set_retrieval_chunks_searchable_by_run
+    lock_projection: bool = False,
+) -> tuple[dict[str, Any], dict[str, Any] | None, dict[str, Any], dict[str, Any]]:
+    """Verify artifacts and index membership before a package takes the document lock."""
     from app.services import document_retrieval_projection_repository_service as projection_repo
     from app.services import document_structure_annotation_repository_service as annotation_repo
 
-    document = fetch_one(
-        conn,
-        """SELECT doc_id, active_parse_run_id, active_retrieval_projection_id, ingest_warning_codes_json
-             FROM kb_documents WHERE doc_id = %s FOR UPDATE""",
-        (doc_id,),
-    )
-    if not document:
-        raise CanonicalIngestError(contract.STAGE_ACTIVATED, "document_missing", doc_id)
-    if (
-        str(document.get("active_parse_run_id") or "")
-        != str(expected_current_active_parse_run_id or "")
-        or str(document.get("active_retrieval_projection_id") or "")
-        != str(expected_current_active_projection_id or "")
-    ):
-        raise CanonicalIngestError(contract.STAGE_ACTIVATED, "active_pointer_changed", doc_id)
     quality = _parse_ocr_quality(conn, doc_id, target_parse_run_id)
     if (quality or {}).get("outcome") == UNRELIABLE:
         raise CanonicalIngestError(contract.STAGE_ACTIVATED, REJECT_CODE, REPLACE_SOURCE_MESSAGE)
@@ -2213,7 +2195,7 @@ def rollback_active_projection_pair(
         conn,
         """SELECT * FROM document_retrieval_projections
             WHERE projection_id = %s AND source_document_id = %s AND parse_run_id = %s
-              AND status IN ('verified','superseded') FOR UPDATE""",
+              AND status IN ('verified','superseded')""" + (" FOR UPDATE" if lock_projection else ""),
         (target_projection_id, doc_id, target_parse_run_id),
     )
     if not target:
@@ -2258,6 +2240,56 @@ def rollback_active_projection_pair(
         raise CanonicalIngestError(
             contract.STAGE_ACTIVATED, "rollback_target_unavailable", "record_counts"
         )
+    return target, quality, projection, verification
+
+
+def rollback_active_projection_pair(
+    conn: Any,
+    *,
+    doc_id: str,
+    target_parse_run_id: str,
+    target_projection_id: str,
+    expected_current_active_parse_run_id: str,
+    expected_current_active_projection_id: str,
+    actor: str = "system",
+    refresh_identity: bool = True,
+    prepared: tuple[dict[str, Any], dict[str, Any] | None, dict[str, Any], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Rollback only to an exact verified projection pair; never infer a target."""
+    from app.retrieval.pg_fts import set_retrieval_chunks_searchable_by_run
+
+    document = fetch_one(
+        conn,
+        """SELECT doc_id, active_parse_run_id, active_retrieval_projection_id, ingest_warning_codes_json
+             FROM kb_documents WHERE doc_id = %s FOR UPDATE""",
+        (doc_id,),
+    )
+    if not document:
+        raise CanonicalIngestError(contract.STAGE_ACTIVATED, "document_missing", doc_id)
+    if (
+        str(document.get("active_parse_run_id") or "")
+        != str(expected_current_active_parse_run_id or "")
+        or str(document.get("active_retrieval_projection_id") or "")
+        != str(expected_current_active_projection_id or "")
+    ):
+        raise CanonicalIngestError(contract.STAGE_ACTIVATED, "active_pointer_changed", doc_id)
+    if prepared is None:
+        prepared = prepare_projection_pair_switch(
+            conn, doc_id=doc_id, target_parse_run_id=target_parse_run_id,
+            target_projection_id=target_projection_id, lock_projection=True,
+        )
+    else:
+        point_in_time_target = fetch_one(
+            conn,
+            """SELECT * FROM document_retrieval_projections
+                 WHERE projection_id=%s AND source_document_id=%s AND parse_run_id=%s
+                   AND status IN ('verified','superseded') FOR UPDATE""",
+            (target_projection_id, doc_id, target_parse_run_id),
+        )
+        if point_in_time_target != prepared[0]:
+            raise CanonicalIngestError(contract.STAGE_ACTIVATED, "rollback_target_changed", target_projection_id)
+    target, quality, projection, verification = prepared
+    expected_count = int(target.get("chunk_count") or 0)
     local_verified = fetch_one(
         conn,
         """SELECT COUNT(*) AS n FROM kb_chunks
@@ -2350,8 +2382,10 @@ def rollback_active_projection_pair(
             doc_id,
         ),
     )
-    from app.services.document_identity_service import refresh_after_activation
-    refresh_after_activation(conn, doc_id)
+    if refresh_identity:
+        from app.services.document_identity_service import refresh_after_activation
+
+        refresh_after_activation(conn, doc_id)
     logger.info(
         "Rolled back doc=%s active pair %s/%s -> %s/%s by %s",
         doc_id,

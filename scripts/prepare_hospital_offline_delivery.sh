@@ -381,6 +381,11 @@ cp "$ROOT_DIR/scripts/lib/deployment_profile.py" "$OUTPUT_DIR/scripts/lib/deploy
 cp "$ROOT_DIR/scripts/lib/import_seed_checks.py" "$OUTPUT_DIR/scripts/lib/import_seed_checks.py"
 cp "$ROOT_DIR/scripts/lib/merge_hospital_env.py" "$OUTPUT_DIR/scripts/lib/merge_hospital_env.py"
 
+# Run the receiver with the delivered backend image and its pinned dependencies.
+mkdir -p "$OUTPUT_DIR/scripts/ops"
+cp "$ROOT_DIR/scripts/ops/kb_package.py" "$OUTPUT_DIR/scripts/ops/kb_package.py"
+cp "$ROOT_DIR/scripts/active_kb_snapshot.py" "$OUTPUT_DIR/scripts/active_kb_snapshot.py"
+
 # Stdlib-only content rules shared with backend upload validation. Empty package
 # initializers avoid importing application startup/dependencies on offline hosts.
 content_validator_root="$OUTPUT_DIR/scripts/lib/content-release-validator/app"
@@ -613,6 +618,8 @@ manifest = {
         "scripts/hospital-offline-acceptance-harness.sh",
         "scripts/report_external_api_readiness.py",
         "scripts/external_api_smoke.py",
+        "scripts/ops/kb_package.py",
+        "scripts/active_kb_snapshot.py",
     ],
     "required_manual_inputs": [
         "DOMAIN_NAME",
