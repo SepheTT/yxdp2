@@ -11,7 +11,6 @@ later same-name row after a gap. Whether that means simultaneous use, a
 duplicate, a stop or a handover is the skill's judgement, never the host's.
 Nothing here may be read as "not recorded / did not happen / stopped".
 """
-from datetime import timedelta
 import re
 
 INTERVAL, POINT = 'interval', 'point'
@@ -69,7 +68,8 @@ def facts(rows):
     shared.sort()
     overlaps = []
     for low, high, *refs in shared:
-        if overlaps and low <= overlaps[-1]['high'] + timedelta(days=1):
+        # Day differences, never date + timedelta: a valid last day (9999-12-31) must not overflow.
+        if overlaps and (low - overlaps[-1]['high']).days <= 1:
             last = overlaps[-1]
             last['high'] = max(last['high'], high)
             last['refs'].update(refs)
@@ -80,7 +80,7 @@ def facts(rows):
         refs=sorted(o['refs'], key=order.__getitem__)) for o in overlaps]
     gaps, reach = [], None
     for row in spans:
-        if reach is not None and row['start'] > reach['end'] + timedelta(days=1):
+        if reach is not None and (row['start'] - reach['end']).days > 1:
             gaps.append(dict(ended=reach['ref'], end=reach['end'].isoformat(),
                 started=row['ref'], start=row['start'].isoformat()))
         if reach is None or row['end'] > reach['end']:
@@ -111,7 +111,9 @@ def build(entries):
         if len(rows) < 2:
             continue
         result.append(dict(object=obj, key=key, name=rows[0]['name'], rows=rows,
-            unverifiable=sum(not _checkable(r) for r in rows), first=rows[0]['index'], **facts(rows)))
+            unverifiable=sum(not _checkable(r) for r in rows),
+            unverifiable_intervals=sum(r['kind'] == INTERVAL and not _checkable(r) for r in rows),
+            first=rows[0]['index'], **facts(rows)))
     return result, unnamed
 
 
@@ -149,9 +151,12 @@ def render(group, labels, *, unnamed=0, rows=None):
             parts.append(f"{g['ended']} 结束于 {g['end']}，之后 {g['started']} 于 {g['start']} 另有同名{interval}。")
     if cut:
         parts.append(f"未列全：本组另有 {len(group['rows']) - len(listed)} 条未列出，请按原文核对。")
-    elif group['unverifiable']:
+        return ''.join(parts), [r['ref'] for r in listed if r['ref'] is not None]
+    if group['unverifiable']:
         parts.append(f"本组有 {group['unverifiable']} 条日期或内容无法核对，请按原文核对。")
-    elif group['latest_end'] and not unnamed:
+    # Only an unreadable interval row or an unnamed row of this object could hide a later end;
+    # a single-day row without its day is flagged above but cannot.
+    if group['latest_end'] and not group['unverifiable_intervals'] and not unnamed:
         latest = group['latest_end']
         parts.append(f"可核对的同名{interval}中，最晚结束日为 {latest['day']}（{latest['ref']}）。")
     return ''.join(parts), [r['ref'] for r in listed if r['ref'] is not None]

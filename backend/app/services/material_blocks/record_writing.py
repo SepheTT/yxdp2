@@ -2410,9 +2410,25 @@ class RecordWriting:
             delivered = 'not_sent'
         else:
             delivered = 'complete' if all(p['object_groups']['refs_sent'] == listed['refs'] for p in carried) else 'gap'
+        # Only refs some sent request really carried, as the seal keeps them; the candidates are counted.
+        sent = {ref for p in carried for ref in p['object_groups']['refs_sent']}
         return dict(groups=listed['groups'], listed=listed['listed'], unnamed=listed['unnamed'], cut=listed['cut'],
-            chars=listed['chars'], refs=list(listed['refs']), withdrawals=deepcopy(listed['withdrawals']),
+            chars=listed['chars'], candidate_refs=len(listed['refs']), refs=[r for r in listed['refs'] if r in sent],
+            withdrawals=deepcopy(listed['withdrawals']),
             sections_carried=list(dict.fromkeys(p['section_key'] for p in carried)), delivered=delivered)
+
+    def trial_state(self):
+        """Snapshot of every withdrawal state, so an estimate never withdraws anything for real."""
+        listed = self.object_groups
+        saved = (deepcopy(self.date_slices), len(self.steps),
+            listed and (set(listed['withdrawn']), list(listed['withdrawals'])))
+
+        def restore():
+            self.date_slices = saved[0]
+            del self.steps[saved[1]:]
+            if listed:
+                listed['withdrawn'], listed['withdrawals'] = saved[2]
+        return restore
 
     def active_slices(self, key=None):
         """Slices still sent; ``key`` None means every section (a whole-mode request writes them all)."""
@@ -2477,19 +2493,23 @@ class RecordWriting:
             return True
         tools, kwargs, budget = list(self.generation_tools()), self.call_kwargs(), self.budget
         payloads = [budget.payload(self.generation_messages(key, batch=batch), tools, kwargs) for batch in batches]
-        if any(estimate_tokens(payload) > budget.max_input for payload in payloads):
+        grouped = any('object_groups' in batch['body'] for batch in batches)
+        # A request carrying the host groups must also fit once re-asked with its format correction.
+        room = budget.max_input - (SECTION_REASK_UNITS if grouped and key is not None else 0)
+        if any(estimate_tokens(payload) > room for payload in payloads):
             return False
         if budget.max_total_input is None:
             return True
         charges = list(map(budget.request_charge, payloads))
-        later_charge = self.later_composition_charge(later, charges)
+        # The host groups may never take the room later sections need for their author's date slices.
+        later_charge = self.later_composition_charge(later, charges, keep_slices=grouped)
         if later_charge is None:
             return False
         # The same charge and closing room the budget's own admission applies to each call.
         reserve = 0 if budget.finalizing else budget._closing_reserve()
         return budget.total_input + sum(charges) + later_charge + reserve <= budget.max_total_input
 
-    def later_composition_charge(self, keys, current=()):
+    def later_composition_charge(self, keys, current=(), *, keep_slices=False):
         """Estimated charge of the later required sections' composition without any listing, or None.
 
         Each part is an estimate, not a bound:
@@ -2499,6 +2519,8 @@ class RecordWriting:
         - one format re-ask anywhere: the largest of these requests (or of the current ones,
           ``current``) once more, with its correction text (SECTION_REASK_UNITS).
         A later request that cannot be measured returns None (the listing is then not sent).
+        ``keep_slices``: later requests keep their author date slices (only host groups are held);
+        the measurement never withdraws anything for real.
         """
         if not keys and not current:
             return 0
@@ -2510,7 +2532,9 @@ class RecordWriting:
             // len(written) if written else PRIOR_SECTION_FALLBACK_UNITS)
         margin = 100 if not budget.total_token_budget else _TOTAL_TOKEN_INPUT_MARGIN
         charges = []
-        self.slice_hold = True
+        restore = self.trial_state() if keep_slices else None
+        hold = 'groups_hold' if keep_slices else 'slice_hold'
+        setattr(self, hold, True)
         try:
             for index, key in enumerate(keys):
                 try:
@@ -2522,7 +2546,9 @@ class RecordWriting:
                 charges += [budget.request_charge(budget.payload(self.generation_messages(key, batch=batch),
                     tools, kwargs)) + growth for batch in batches]
         finally:
-            self.slice_hold = False
+            setattr(self, hold, False)
+            if restore is not None:
+                restore()
         reask = max([*charges, *current]) + -(-SECTION_REASK_UNITS * margin // 100)
         return sum(charges) + reask
 
@@ -2748,9 +2774,13 @@ class RecordWriting:
             body['sections'] = [row for row in body['sections'] if row['key'] in missing]
             batches.append({**batch, 'body': body, 'sent': False, 'supplement': True})
         sizes = [self.request_size(self.draft_messages(batch)) for batch in batches]
-        floor = int(sum(self.section_size(sections[key], self.section_batch(sections[key], [],
-            prior=self.prior_sections(key), required=self.name_list_refs(key) | self.listed_refs(key)))
-            for key in missing) * COMPOSITION_RESERVE_MARGIN)
+
+        def composition_floor():
+            return int(sum(self.section_size(sections[key], self.section_batch(sections[key], [],
+                prior=self.prior_sections(key), required=self.name_list_refs(key) | self.listed_refs(key)))
+                for key in missing) * COMPOSITION_RESERVE_MARGIN)
+
+        floor = composition_floor()
         staged, n, m = [], len(batches), len(missing)
 
         def record(status, reason=None, **extra):
@@ -2763,7 +2793,13 @@ class RecordWriting:
 
         for index, batch in enumerate(batches):
             rest = sum(sizes[index+1:]) + floor
-            if limit := self.supplement_limit(sizes[index] + rest, n - index + m):
+            limit = self.supplement_limit(sizes[index] + rest, n - index + m)
+            # The host groups of the target sections go before the round is given up.
+            while limit and self.withdraw_groups(stage='supplement', keys=set(missing)):
+                floor = composition_floor()
+                rest = sum(sizes[index+1:]) + floor
+                limit = self.supplement_limit(sizes[index] + rest, n - index + m)
+            if limit:
                 return record('not_sent' if index == 0 else 'discarded', limit)
             try:
                 self.generate_draft(batch, None, staged=staged, targets=missing,
@@ -2787,7 +2823,12 @@ class RecordWriting:
             # Nothing new to compose: the windows add no candidate, so they are not adopted.
             return record('no_candidates')
         size = sum(self.section_size(sections[key], batch) for key in plans for batch in plans[key])
-        if limit := self.supplement_limit(int(size * COMPOSITION_RESERVE_MARGIN), sum(map(len, plans.values()))):
+        limit = self.supplement_limit(int(size * COMPOSITION_RESERVE_MARGIN), sum(map(len, plans.values())))
+        if limit and self.withdraw_groups(stage='supplement', keys=set(plans)):
+            plans = {key: self.section_batches(sections[key], windows=windows) for key in plans}
+            size = sum(self.section_size(sections[key], batch) for key in plans for batch in plans[key])
+            limit = self.supplement_limit(int(size * COMPOSITION_RESERVE_MARGIN), sum(map(len, plans.values())))
+        if limit:
             return record('discarded', 'composition_budget', limit=limit)
         self.draft_windows.extend(staged)
         record('processed', windows=[w['index'] for w in staged])

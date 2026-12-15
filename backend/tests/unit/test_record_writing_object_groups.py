@@ -76,14 +76,33 @@ class CoreTests(unittest.TestCase):
                                       LABELS)['lines'], [])
 
     def test_bad_dates_mark_the_group_and_drop_the_latest_end(self):
-        for bad in (iv('甲', '2025-11-14', '2025-11-13', 'S2'), iv('甲', None, '2025-11-13', 'S2'), pt('甲', None, 'S2')):
+        # Review P2-1 negatives: an unreadable interval row could hide a later end.
+        for bad in (iv('甲', '2025-11-14', '2025-11-13', 'S2'), iv('甲', None, '2025-11-13', 'S2')):
             with self.subTest(bad=bad):
                 [g], _ = core.build([iv('甲', '2025-11-10', '2025-11-20', 'S1'), bad])
                 line, refs = core.render(g, LABELS['x'])
-                self.assertIn('S2 1片 日期无法核对' if bad['kind'] == core.INTERVAL else 'S2 日期无法核对', line)
+                self.assertIn('S2 1片 日期无法核对', line)
                 self.assertIn('本组有 1 条日期或内容无法核对', line)
                 self.assertNotIn('最晚结束日', line)
                 self.assertEqual(refs, ['S1', 'S2'])
+
+    def test_a_single_day_row_without_its_day_is_flagged_but_keeps_the_latest_end(self):
+        # Review P2-1 positive: a point row has no end, so it cannot hide one.
+        [g], _ = core.build([iv('甲', '2025-11-10', '2025-11-20', 'S1'), pt('甲', None, 'S2')])
+        line, _ = core.render(g, LABELS['x'])
+        self.assertIn('S2 日期无法核对', line)
+        self.assertIn('本组有 1 条日期或内容无法核对', line)
+        self.assertIn('可核对的同名区间记录中，最晚结束日为 2025-11-20（S1）', line)
+
+    def test_the_largest_valid_dates_do_not_overflow(self):
+        # Review P1-2: 9999-12-31 is a valid day; no date + timedelta may overflow.
+        [g], _ = core.build([iv('甲', '9999-12-20', '9999-12-31', 'S1'), iv('甲', '9999-12-25', '9999-12-31', 'S2'),
+                             iv('甲', '9999-12-29', '9999-12-31', 'S3'), iv('甲', '0001-01-01', '0001-01-02', 'S4')])
+        self.assertEqual(g['overlaps'], [dict(range=['9999-12-25', '9999-12-31'], days=7, refs=['S1', 'S2', 'S3'])])
+        self.assertEqual(g['gaps'], [dict(ended='S4', end='0001-01-02', started='S1', start='9999-12-20')])
+        self.assertIn('最晚结束日为 9999-12-31', core.render(g, LABELS['x'])[0])
+        self.assertEqual(core.listing([iv('乙', '9999-12-30', '9999-12-31', 'S5'), pt('乙', '9999-12-31', 'S6')],
+                                      LABELS)['refs'], ['S5', 'S6'])
 
     def test_unknown_names_are_counted_and_drop_every_latest_end(self):
         listed = core.listing([iv('甲', '2025-11-10', '2025-11-20', 'S1'), iv('甲', '2025-11-10', '2025-11-12', 'S2'),
@@ -392,6 +411,164 @@ class BudgetTests_(unittest.TestCase):
         self.assertIsNone(rw['stop_reason'])
         self.assertEqual(rw['object_groups']['withdrawals'], [dict(stage='drafting', sections=None)])
         self.assertEqual(rw['date_slices'][0]['delivered'], 'complete')
+
+    def test_report_refs_match_the_sealed_claims_when_all_withdrawn_partly_or_cut(self):
+        # Review P1-3: the frozen refs are only those some sent request carried, as the seal keeps them.
+        cases = {}
+        e = limited()
+        e.withdraw_groups(stage='prepare')
+        cases['all'] = e
+        probe = limited()
+        first = probe.request_size(probe.generation_messages('context', batch=probe.generation_batch('context')),
+                                   probe.generation_tools())
+        # The first section (no prior text) fits with its groups; later ones, longer by prior sections, do not.
+        cases['partial'] = limited(max_input=first + writing.SECTION_REASK_UNITS)
+        cut = slice_engine(ROWS)
+        with patch.object(core, 'MAX_REFS', 3), patch.object(core.listing, '__kwdefaults__', dict(max_chars=4000, max_refs=3)):
+            cut.find_object_groups(cut.batches[0])
+        self.assertTrue(cut.object_groups['groups'] > cut.object_groups['listed'])
+        cases['cut'] = cut
+        for name, e in cases.items():
+            with self.subTest(case=name):
+                result, _ = run(e)
+                rw = result['output_object']['record_writing']
+                frozen = rw['object_groups']
+                sent = {r for p in rw['generation_parts'] if 'object_groups' in p for r in p['object_groups']['refs_sent']}
+                self.assertEqual(set(frozen['refs']), sent)
+                self.assertTrue(set(frozen['refs']) <= set(rw['source_claims']))
+                self.assertEqual(frozen['candidate_refs'], len(e.object_groups['refs']))
+                group_only = set(e.object_groups['refs']) - sent - {a for s in rw['segments'] for a in s['evidence_refs']}
+                self.assertFalse(group_only & set(rw['source_claims']))
+                if name == 'all':
+                    self.assertEqual((frozen['refs'], frozen['delivered']), ([], 'not_sent'))
+                    self.assertTrue(frozen['withdrawals'])
+                if name == 'partial':
+                    self.assertTrue(frozen['withdrawals'])
+                    self.assertTrue(frozen['refs'])
+
+    def test_groups_never_take_the_room_a_later_author_slice_needs(self):
+        # Review P1-1 (1): with both listings, every limit the slices-only run finishes under keeps
+        # the later section's date slice complete; only the host groups give way.
+        slices = {'handoff': [decl(LT)]}
+        # The later slice lists long single-name orders the groups never carry.
+        rows = ROWS + [(long_order(f'单药{i}', '2026-08-25', '2026-08-30', extra='\n- 备注: ' + '说明。' * 1500), LT,
+                        '2026-08-25') for i in range(3)]
+
+        def limited(slices, **kwargs):
+            return globals()['limited'](slices, rows=rows, **kwargs)
+
+        for windowed, draft in ((False, None), (True, draft_all)):
+            with self.subTest(windowed=windowed), patch.object(writing.RecordWriting, 'draft_limit', return_value=None):
+                both = limited(slices, windowed=windowed)
+                run(both, draft, charge=True)
+                needed = both.budget.total_input
+
+                def keeps(cap):
+                    result, _ = run(limited(slices, enabled=False, max_total=cap, windowed=windowed), draft, charge=True)
+                    return result['output_object']['record_writing']['date_slices'][0]['delivered'] == 'complete'
+
+                # The smallest limit under which the slices-only run still sends its later date slice.
+                low, high = 1, 4 * needed
+                self.assertTrue(keeps(high))
+                while low < high:
+                    mid = (low + high) // 2
+                    low, high = (low, mid) if keeps(mid) else (mid + 1, high)
+                withdrawn = 0
+                for cap in (low, low * 11 // 10, low * 5 // 4, low * 3 // 2):
+                    with self.subTest(cap=cap):
+                        base = limited(slices, enabled=False, max_total=cap, windowed=windowed)
+                        base_result, _ = run(base, draft, charge=True)
+                        self.assertTrue(base_result['output_object']['record_writing']['completed'])
+                        self.assertEqual(base_result['output_object']['record_writing']['date_slices'][0]['delivered'],
+                                         'complete')
+                        e = limited(slices, max_total=cap, windowed=windowed)
+                        result, _ = run(e, draft, charge=True)
+                        rw = result['output_object']['record_writing']
+                        self.assertTrue(rw['completed'], rw['stop_reason'])
+                        self.assertEqual(rw['date_slices'][0]['delivered'], 'complete')
+                        self.assertNotIn('withdrawn_at', rw['date_slices'][0])
+                        withdrawn += bool(rw['object_groups']['withdrawals'])
+                self.assertTrue(withdrawn)  # the groups did compete for that room and gave way
+
+    def test_grouped_admission_counts_the_later_author_slices(self):
+        # Review P1-1 (1), at the decision itself: the room that fits only when the later section's
+        # date slice is ignored is refused for the current section's host groups.
+        rows = ROWS + [(long_order(f'单药{i}', '2026-08-25', '2026-08-30', extra='\n- 备注: ' + '说明。' * 300), LT,
+                        '2026-08-25') for i in range(3)]
+        e = limited({'handoff': [decl(LT)]}, rows=rows)
+        e.budget.max_total_input = 10 ** 9
+        batch = e.generation_batch('context')
+        self.assertIn('object_groups', batch['body'])
+        tools, kwargs = list(e.generation_tools()), e.call_kwargs()
+        charges = [e.budget.request_charge(e.budget.payload(e.generation_messages('context', batch=batch), tools, kwargs))]
+        later = ['ticketing', 'handoff']
+        without = e.later_composition_charge(later, charges)
+        kept = e.later_composition_charge(later, charges, keep_slices=True)
+        self.assertGreater(kept, without)
+        reserve = e.budget._closing_reserve()
+        e.budget.max_total_input = e.budget.total_input + sum(charges) + without + reserve
+        self.assertFalse(e.listing_admitted('context', [batch], later))
+        e.budget.max_total_input = e.budget.total_input + sum(charges) + kept + reserve
+        self.assertTrue(e.listing_admitted('context', [batch], later))
+        # A request carrying only the author's slices keeps the earlier estimate.
+        e.withdraw_groups(stage='composition', keys={'handoff'})
+        only = e.generation_batch('handoff')
+        self.assertNotIn('object_groups', only['body'])
+        self.assertIn('date_slices', only['body'])
+
+    def test_estimating_later_sections_never_withdraws_for_real(self):
+        e = limited({'handoff': [decl(LT, TM)]})
+        e.budget.max_total_input = 10 ** 9
+        before = (len(e.steps), set(e.object_groups['withdrawn']), [s['status'] for s in e.date_slices])
+        e.budget.max_input = 1  # every later request would be withdrawn if the estimate were real
+        e.later_composition_charge(['ticketing', 'handoff'], keep_slices=True)
+        self.assertEqual((len(e.steps), set(e.object_groups['withdrawn']), [s['status'] for s in e.date_slices]),
+                         before)
+
+    def test_a_grouped_request_must_also_fit_its_format_reask(self):
+        # Review P1-1 (3): a request that fits only without the correction text drops the groups.
+        probe = limited()
+        batch = probe.generation_batch('context')
+        size = probe.request_size(probe.generation_messages('context', batch=batch), probe.generation_tools())
+        base = limited(enabled=False, max_input=size)
+        base_result, base_calls = run(base, reask={'context', 'ticketing', 'handoff'})
+        self.assertTrue(base_result['output_object']['record_writing']['completed'])
+        e = limited(max_input=size)
+        result, calls = run(e, reask={'context', 'ticketing', 'handoff'})
+        rw = result['output_object']['record_writing']
+        self.assertTrue(rw['completed'], rw['stop_reason'])
+        self.assertTrue(all(sizes(e, [c])[0] <= size for c in calls))
+        self.assertIn(dict(stage='composition', sections=['context']), rw['object_groups']['withdrawals'])
+
+    def supplement_case(self, fail_on):
+        """The undrafted tail section goes to the supplement round; ``fail_on`` says which admission refuses
+        while the groups are still on for the targets (the floor, or the adopted plans)."""
+        e = group_engine(windowed=True)
+        calls, real = [], writing.RecordWriting.supplement_limit
+
+        def limit(self, size, count):
+            calls.append(count)
+            if self.group_refs('handoff') and fail_on(len(calls), len(self.draft_windows)):
+                return 'cumulative_input_cap'
+            return real(self, size, count)
+
+        def draft(ref, system):
+            if writing.DRAFT_SUPPLEMENT in system:
+                return writing.encoded(dict(sections={'handoff': ['整理。[' + ref + ']']}))
+            return draft_context_only(ref, system)
+
+        with patch.object(writing.RecordWriting, 'supplement_limit', limit):
+            result, _ = run(e, draft)
+        return result['output_object']['record_writing']
+
+    def test_supplement_drops_the_target_groups_before_giving_up(self):
+        # Review P1-1 (2): both admissions of the round.
+        for site, fail_on in (('floor', lambda i, n: i == 1), ('plans', lambda i, n: i == n + 1)):
+            with self.subTest(site=site):
+                rw = self.supplement_case(fail_on)
+                self.assertEqual(rw['supplement']['status'], 'processed')
+                self.assertIn(dict(stage='supplement', sections=['handoff']), rw['object_groups']['withdrawals'])
+                self.assertTrue(next(s for s in rw['sections'] if s['key'] == 'handoff')['completed'])
 
     def cumulative_case(self, *, windowed, draft=None, reask=()):
         with patch.object(writing.RecordWriting, 'draft_limit', return_value=None):
