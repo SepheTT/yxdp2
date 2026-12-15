@@ -189,12 +189,74 @@ class EmbeddingRejectedTextFallbackTests(TestCase):
         self.assertEqual(sent, [["a", "b"], ["a"], ["b"]])  # no stripped retries when every text fails alone
         self.assertEqual(len(vectors), 2)
 
-    def test_auth_failure_is_not_retried(self) -> None:
+    def test_excluded_failures_are_not_retried(self) -> None:
         request = httpx.Request("POST", "https://embedding.invalid/v1/embeddings")
-        with patch("app.llm.embedding.get_settings", side_effect=lambda: _settings()), \
-                patch("app.llm.embedding.httpx.post", return_value=httpx.Response(401, request=request)) as post:
-            _vectors, status, _diagnostic = embed_texts_with_diagnostics(["a", "b"])
-        self.assertEqual((status, post.call_count), ("error", 1))
+        for code in (401, 403, 404, 429):
+            error_type = "access_denied" if code == 403 else "upstream_error"
+            reply = httpx.Response(code, request=request, json={"error": {"type": error_type}})
+            with self.subTest(code=code), \
+                    patch("app.llm.embedding.get_settings", return_value=_settings()), \
+                    patch("app.llm.embedding.httpx.post", return_value=reply) as post:
+                _vectors, status, diagnostic = embed_texts_with_diagnostics(["a", "b"])
+                self.assertEqual((status, diagnostic), (
+                    "error", {"failure_kind": "http_status", "http_status": code}))
+                post.assert_called_once()
+
+    def test_upstream_403_diagnostic_only_exposes_fixed_marker(self) -> None:
+        request = httpx.Request("POST", "https://embedding.invalid/v1/embeddings")
+        private = "fixture-key and fixture-body"
+        cases = [
+            ({"text": private}, {}),
+            ({"json": [private]}, {}),
+            ({"json": {"error": private}}, {}),
+            ({"json": {"error": {"type": private, "message": private}}}, {}),
+            ({"json": {"error": {"type": "UPSTREAM_ERROR", "message": private}}}, {}),
+            ({"json": {"error": {"type": "upstream_error", "message": private}}},
+             {"upstream_rejection": True}),
+        ]
+        for index, (body, marker) in enumerate(cases):
+            reply = httpx.Response(403, request=request, **body)
+            with self.subTest(index=index), \
+                    patch("app.llm.embedding.get_settings", return_value=_settings()), \
+                    patch("app.llm.embedding.httpx.post", return_value=reply) as post:
+                _vectors, status, diagnostic = embed_texts_with_diagnostics(["0.5g"])
+                self.assertEqual((status, diagnostic), (
+                    "error", {"failure_kind": "http_status", "http_status": 403, **marker}))
+                post.assert_called_once()
+                self.assertEqual(post.call_args.kwargs["json"]["input"], ["0.5g"])
+
+    def test_upstream_403_batch_retries_original_texts_in_order(self) -> None:
+        texts = ["a&&b", "0.5g"]
+        request = httpx.Request("POST", "https://embedding.invalid/v1/embeddings")
+        expected = [[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]]
+        replies = [httpx.Response(403, request=request, json={"error": {"type": "upstream_error"}})]
+        replies.extend(
+            httpx.Response(200, request=request, json={"data": [{"index": 0, "embedding": values}]})
+            for values in expected
+        )
+        with patch("app.llm.embedding.get_settings", return_value=_settings()), \
+                patch("app.llm.embedding.httpx.post", side_effect=replies) as post:
+            vectors, status, diagnostic = embed_texts_with_diagnostics(texts)
+        self.assertEqual((vectors, status, diagnostic), (
+            expected, "remote_ok", {"failure_kind": None, "stripped_texts": 0}))
+        self.assertEqual([call.kwargs["json"]["input"] for call in post.call_args_list],
+                         [texts, ["a&&b"], ["0.5g"]])
+
+    def test_upstream_403_batch_stops_on_first_original_failure(self) -> None:
+        texts = ["a&&b"] + [f"段落{i}" for i in range(63)]
+        request = httpx.Request("POST", "https://embedding.invalid/v1/embeddings")
+        rejected = httpx.Response(403, request=request, json={"error": {"type": "upstream_error"}})
+        for reply, diagnostic in (
+            (rejected, {"failure_kind": "http_status", "http_status": 403, "upstream_rejection": True}),
+            (httpx.Response(502, request=request), {"failure_kind": "http_status", "http_status": 502}),
+        ):
+            with self.subTest(code=reply.status_code), \
+                    patch("app.llm.embedding.get_settings", return_value=_settings()), \
+                    patch("app.llm.embedding.httpx.post", side_effect=[rejected, reply]) as post:
+                _vectors, status, actual = embed_texts_with_diagnostics(texts)
+                self.assertEqual((status, actual), ("error", diagnostic))
+                self.assertEqual([call.kwargs["json"]["input"] for call in post.call_args_list],
+                                 [texts, ["a&&b"]])
 
     def test_embed_texts_uses_same_fallback(self) -> None:
         sent, post = self._gateway()
