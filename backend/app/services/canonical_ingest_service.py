@@ -1199,8 +1199,9 @@ def _verify_three_way_v3(
     parse_run_id: str,
     projection: dict[str, Any],
     write_token: str,
+    require_active_evidence: bool = False,
 ) -> dict[str, Any]:
-    """Compare exact projection child identities across local, PG and Qdrant."""
+    """Compare exact projection identities, plus literal evidence for active reads."""
     from app.core.config import get_settings
     from app.retrieval.pg_fts import list_retrieval_chunk_identities_by_run
     from app.retrieval.vector_qdrant import scroll_qdrant_chunk_identities_by_run
@@ -1209,12 +1210,13 @@ def _verify_three_way_v3(
     _validate_projection_parent_membership(projection)
     projection_id = str(projection["projection_id"])
     expected = {_v3_identity_tuple(chunk) for chunk in projection.get("chunks") or []}
+    active_columns = ", evidence_text, projection_status" if require_active_evidence else ""
     local_rows = fetch_all(
         conn,
-        """SELECT kb_chunk_id, evidence_text_hash, search_text_hash, source_unit_id,
-                  semantic_parent_id, child_order_in_parent, source_ref_json,
-                  projection_id, projection_write_token
-             FROM kb_chunks
+        f"""SELECT kb_chunk_id, evidence_text_hash, search_text_hash, source_unit_id,
+                   semantic_parent_id, child_order_in_parent, source_ref_json,
+                   projection_id, projection_write_token{active_columns}
+              FROM kb_chunks
             WHERE doc_id = %s AND parse_run_id = %s AND projection_id = %s
               AND projection_write_token = %s""",
         (doc_id, parse_run_id, projection_id, write_token),
@@ -1254,6 +1256,15 @@ def _verify_three_way_v3(
             "three_way_mismatch",
             ";".join(f"{name}:{len(comparisons[name])}!={len(expected)}" for name in problems),
         )
+    if require_active_evidence:
+        expected_evidence = {chunk["chunk_id"]: chunk["evidence_text"] for chunk in projection["chunks"]}
+        local_evidence = {
+            row["kb_chunk_id"]: row["evidence_text"]
+            for row in local_rows if row["projection_status"] == "verified"
+        }
+        searchable = {row["chunk_id"] for row in pg_rows if row.get("is_searchable")}
+        if local_evidence != expected_evidence or searchable != set(expected_evidence):
+            raise CanonicalIngestError(contract.STAGE_VERIFIED, "active_evidence_mismatch", projection_id)
     return {
         "doc_id": doc_id,
         "parse_run_id": parse_run_id,
@@ -1768,6 +1779,21 @@ def activate_projection_pair(
             contract.STAGE_ACTIVATED, "projection_receipt_mismatch", str(exc)
         ) from exc
 
+    repair_meta = None
+    if request_row.get("structure_repair_id"):
+        repair_meta = fetch_one(
+            conn,
+            "SELECT * FROM document_structure_repairs WHERE repair_id=%s",
+            (request_row["structure_repair_id"],),
+        )
+        if (repair_meta or {}).get("repair_kind") == "page_text":
+            from app.services.document_page_text_repair_service import PageTextRepairError, guard_page_text_activation
+
+            try:
+                guard_page_text_activation(conn, dict(request_row), parse_run_id, projection, dict(repair_meta))
+            except PageTextRepairError as exc:
+                raise CanonicalIngestError(contract.STAGE_ACTIVATED, exc.code) from exc
+
     if current_projection and current_projection != projection_id:
         _supersede_active_projection(
             conn,
@@ -1859,28 +1885,22 @@ def activate_projection_pair(
             parse_run_id,
         ),
     )
-    if request_row.get("structure_repair_id"):
-        repair_meta = fetch_one(
-            conn,
-            "SELECT repair_kind FROM document_structure_repairs WHERE repair_id=%s",
-            (request_row["structure_repair_id"],),
-        )
-        if (repair_meta or {}).get("repair_kind") == "text_supplement":
-            from app.services.text_supplement_service import audit
+    if (repair_meta or {}).get("repair_kind") == "text_supplement":
+        from app.services.text_supplement_service import audit
 
-            frozen_ir = ir_repo.load_document_ir(conn, parse_run_id)["document_ir"]
-            audit(
-                conn,
-                "served",
-                request_row["structure_repair_id"],
-                doc_id,
-                {
-                    "parse_run_id": parse_run_id,
-                    "projection_id": projection_id,
-                    "operations": frozen_ir.get("text_supplement_operations") or [],
-                },
-                str(request_row.get("created_by") or "system"),
-            )
+        frozen_ir = ir_repo.load_document_ir(conn, parse_run_id)["document_ir"]
+        audit(
+            conn,
+            "served",
+            request_row["structure_repair_id"],
+            doc_id,
+            {
+                "parse_run_id": parse_run_id,
+                "projection_id": projection_id,
+                "operations": frozen_ir.get("text_supplement_operations") or [],
+            },
+            str(request_row.get("created_by") or "system"),
+        )
     from app.services.document_identity_service import refresh_after_activation
     refresh_after_activation(conn, doc_id)
     from app.services.document_distillation_lifecycle_service import (
@@ -2625,7 +2645,6 @@ def run_canonical_ingest(conn: Any, *, request_id: str, cancel_event: Any = None
             from app.parsing.anydoc_contract import ANYDOC_VERSION
             policy_snapshot = {**policy_snapshot, "binary_word_parser": f"anydoc/{ANYDOC_VERSION}/v1"}
             resolved = {**resolved, "snapshot": policy_snapshot}
-        warning_codes = list(resolved["warning_codes"])
         identity_hash = contract.parse_input_identity_hash(
             source_file_sha256=str(document.get("file_sha256") or ""),
             effective_parse_strategy=str(resolved["effective_strategy"]),
@@ -2652,6 +2671,7 @@ def run_canonical_ingest(conn: Any, *, request_id: str, cancel_event: Any = None
             heartbeat=heartbeat,
         )
         stage = contract.STAGE_IR_PERSISTED
+        warning_codes = list(resolved["warning_codes"])
         document_ir = bundle["document_ir"]
         quality = check_document_ir(document_ir, is_pdf=True) if is_pdf else None
         warning_codes.extend(
@@ -3349,7 +3369,7 @@ def _resolve_parse_run(
         repair_id = str(claimed.get("structure_repair_id") or "").strip()
         repair = fetch_one(
             conn,
-            """SELECT repair_hash,base_parse_run_id,source_document_id
+            """SELECT repair_hash,base_parse_run_id,source_document_id,repair_kind
                  FROM document_structure_repairs WHERE repair_id=%s""",
             (repair_id,),
         )
@@ -3370,7 +3390,8 @@ def _resolve_parse_run(
         base_run = fetch_one(
             conn,
             """SELECT parse_fact_identity_hash,base_parse_fact_identity_hash,
-                      parse_plan_hash,parser_backend
+                      parse_plan_hash,parser_backend,parse_policy_snapshot_json,
+                      source_file_id,source_file_sha256,parse_strategy
                  FROM document_parse_runs
                 WHERE parse_run_id=%s AND source_document_id=%s
                   AND parse_status IN ('success','partial')""",
@@ -3387,14 +3408,36 @@ def _resolve_parse_run(
             or base_run.get("parse_fact_identity_hash")
             or ""
         )
-        if not base_identity or base_identity != parse_fact_identity_hash:
+        page_text_repair = repair.get("repair_kind") == "page_text"
+        repair_outcome = "manual_structure_repair"
+        repair_base_identity = base_identity
+        if page_text_repair:
+            from app.services.document_page_text_repair_service import REPAIR_SOURCE
+
+            repair_outcome = REPAIR_SOURCE
+            repair_base_identity = str(base_run.get("parse_fact_identity_hash") or "")
+            frozen_policy = loads_json(base_run.get("parse_policy_snapshot_json"), {}) or {}
+            if (
+                not base_identity or not repair_base_identity
+                or base_run.get("source_file_id") != document.get("source_file_id")
+                or base_run.get("source_file_sha256") != document.get("file_sha256")
+                or not isinstance(frozen_policy, dict)
+                or not base_run.get("parse_strategy")
+                or frozen_policy.get("effective_strategy") != base_run.get("parse_strategy")
+            ):
+                raise CanonicalIngestError(contract.STAGE_REQUEST_CREATED, "page_repair_stale_base_identity")
+            resolved_policy.update(
+                snapshot=frozen_policy, effective_strategy=base_run["parse_strategy"],
+                warning_codes=[], structure_capability_degraded=not structured_tables_trustworthy(frozen_policy),
+            )
+        elif not base_identity or base_identity != parse_fact_identity_hash:
             raise CanonicalIngestError(
                 contract.STAGE_REQUEST_CREATED,
                 "structure_repair_stale_identity",
                 target,
             )
         repair_identity = contract.structure_repair_parse_fact_identity_hash(
-            base_parse_fact_identity_hash=base_identity,
+            base_parse_fact_identity_hash=repair_base_identity,
             repair_hash=str(repair.get("repair_hash") or ""),
         )
         parse_run_id = contract.new_parse_run_id()
@@ -3422,7 +3465,7 @@ def _resolve_parse_run(
                 document.get("source_file_id"),
                 document.get("file_sha256"),
                 str(resolved_policy["effective_strategy"]),
-                str(base_run.get("parser_backend") or "unknown") + ",manual_structure_repair",
+                str(base_run.get("parser_backend") or "unknown") + "," + repair_outcome,
                 str(base_run.get("parse_plan_hash") or ""),
                 str(claimed.get("created_by") or "system"),
                 now,
@@ -3453,7 +3496,7 @@ def _resolve_parse_run(
                 "base_parse_run_id": target,
                 "structure_repair_id": repair_id,
             },
-            outputs={"outcome": "manual_structure_repair", "parse_status": "success"},
+            outputs={"outcome": repair_outcome, "parse_status": "success"},
         )
         conn.commit()
         try:
@@ -3483,9 +3526,11 @@ def _resolve_parse_run(
             table_page_safety=bundle.get("table_page_safety"),
             table_page_alignment=bundle.get("table_page_alignment"),
         )
-        from app.services.document_parse_orchestrator_service import persist_document_ir_rows
+        from app.services.document_parse_orchestrator_service import persist_document_ir_rows, persist_page_coverage
 
         heartbeat.fence(conn)
+        if page_text_repair:
+            persist_page_coverage(conn, parse_run_id=parse_run_id, receipt=bundle["document_ir"].get("page_coverage"))
         persist_document_ir_rows(
             conn,
             parse_run_id=parse_run_id,
@@ -3501,11 +3546,13 @@ def _resolve_parse_run(
         execute(
             conn,
             """UPDATE document_parse_runs
-                  SET parse_status='success',document_ir_hash=%s,
+                  SET parse_status=%s,document_ir_hash=%s,
                       raw_artifact_hash=%s,table_asset_hash=%s,coverage_state_hash=%s,
                       artifact_paths_json=%s,updated_at=%s
                 WHERE parse_run_id=%s""",
             (
+                ("partial" if page_text_repair and (bundle["document_ir"].get("page_coverage") or {}).get("missing_page_numbers")
+                 else "success"),
                 str(bundle["document_ir"].get("ir_hash") or ""),
                 persisted.get("raw_artifact_hash") or None,
                 table_asset_hash,

@@ -148,6 +148,8 @@ def pdf_source_units(document_ir: dict, *, is_pdf: bool) -> list[SourceUnit]:
             and block.get("role_hint") not in {"header", "footer"}
             and block.get("block_kind") not in {"figure", "table_placeholder"}
         )
+        if ref.get("source_type") == "reviewed_page_text_repair":
+            machine = (ref.get("page_text_repair") or {}).get("source") == "rapidocr_candidate_verified"
         units.append(SourceUnit(
             "block:" + str(identity), page, str(block.get("text") or ""), machine=machine,
             table_like=block.get("block_kind") == "table_like_text_candidate",
