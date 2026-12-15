@@ -5,7 +5,6 @@ import io
 import json
 import tempfile
 import unittest
-from collections import Counter
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -18,9 +17,12 @@ QR = "[QR Code]"
 
 
 def state(pairs):
-    return {"chunk_ids": [f"c{i}" for i in range(len(pairs))], "total": len(pairs), "digest": ops.digest(pairs),
-            "self_descriptions": sum(1 for _, t in pairs if t == QR),
-            "others": Counter(p for p in pairs if p[1] != QR)}
+    conn = MagicMock()
+    conn.execute.return_value.fetchall.return_value = [
+        {"chunk_id": f"c{i}", "page_no": page, "text": text}
+        for i, (page, text) in enumerate(pairs)
+    ]
+    return ops.snapshot(conn, "d")
 
 
 class FakeConn:
@@ -147,6 +149,18 @@ class ExecuteAndRollbackTests(unittest.TestCase):
         self.assertFalse(entry["ok"])
         self.assertFalse(entry["checks"]["other_chunks_unchanged"])
         self.assertTrue(line["changed"])  # kept for rollback
+
+    def test_execute_ignores_only_boundary_whitespace_in_non_target_text(self):
+        conn = FakeConn(active_projection="v2")
+        entry, line = self.run_execute([(1, "\tKeep dry.\n"), (2, "Dose 5 mg.")], conn)
+        self.assertTrue(entry["ok"])
+        self.assertEqual(line["before_digest"], ops.digest(self.before))
+        self.assertNotEqual(state([(1, "Keep dry.\n")])["digest"], state([(1, "Keep dry.")])["digest"])
+
+        for page, text in [(1, "Keep\ndry."), (2, "Keep dry.\n")]:
+            with self.subTest(page=page, text=text):
+                entry, _ = self.run_execute([(page, text), (2, "Dose 5 mg.")], conn)
+                self.assertFalse(entry["checks"]["other_chunks_unchanged"])
 
     def test_execute_stops_after_first_failed_document(self):
         conn = FakeConn()
