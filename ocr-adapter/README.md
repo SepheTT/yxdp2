@@ -9,9 +9,28 @@ selected OCR vendor with its own vendor key.
 - `GET /health`: liveness only.
 - `GET /ready`: validates backend configuration.
 - `POST /api/paas/v4/layout_parsing`: schema-compatible layout parsing entry.
+- `POST /internal/page-text-candidate`: candidate text from one rendered page.
 
 The service is intended to be reachable only inside the Docker network. Use
 `expose`, not host `ports`, in the default compose files.
+
+## 单页文字候选
+
+使用现有适配器令牌（`Authorization: Bearer …`），以 `Content-Type: image/png`
+发送一张静态 PNG 的原始字节。默认识别原彩图。设置 `?red_channel=true`
+时抽取红色通道作为灰度图，减少红色印章对正文识别的干扰。
+
+识别到文字时返回 HTTP 200 和
+`{"status":"complete","text":"…","engine_version":"…"}`。文字按识别行换行，
+版本包含 RapidOCR 3.10.1、CPU ONNX Runtime 1.19.2 和三个 ONNX 模型的身份。
+无文字、引擎或模型不可用、推理失败和进程正忙时，返回 HTTP 200 和
+`{"status":"incomplete","reason":"…"}`。输入超限返回 HTTP 413 和同格式的原因。
+单个请求限 16 MiB、1600 万像素、最长边 8192，每个适配器进程一次接收一张图。
+
+镜像在构建时安装并校验 RapidOCR wheel 内附的中英文模型。各进程收到首个
+单页候选请求后才加载模型，运行时直接读取包内文件。MinerU 布局解析继续走
+原入口和原配置。本机原生 adapter 使用的 Python 环境可通过
+`pip install './ocr-adapter[page-text-candidate]'` 安装相同的可选依赖。
 
 ## Required Environment
 

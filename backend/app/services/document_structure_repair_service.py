@@ -933,7 +933,8 @@ def build_repaired_ir_bundle(
     if (
         str(base_ir.get("ir_hash") or "") != str(repair.get("base_document_ir_hash") or "")
         or str(loaded.get("raw_artifact_hash") or "") != str(repair.get("raw_artifact_hash") or "")
-        or (repair.get("repair_kind") != "text_supplement" and not isinstance(loaded.get("raw_ocr_payload"), dict))
+        or (repair.get("repair_kind") not in {"text_supplement", "page_text"}
+            and not isinstance(loaded.get("raw_ocr_payload"), dict))
     ):
         raise DocumentStructureRepairError("structure_repair_stale_artifact", status=409)
     payload = loads_json(repair.get("repair_payload_json"), {}) or {}
@@ -1016,10 +1017,18 @@ def build_repaired_ir_bundle(
 
         repaired_ir = build_text_repair(conn, document, base_ir, repair, payload)
         repaired_ir["parse_run_id"] = new_parse_run_id
+    elif repair_kind == "page_text":
+        from app.services.document_page_text_repair_service import (
+            REPAIR_SOURCE, build_page_text_repair,
+        )
+
+        repaired_ir = build_page_text_repair(document, base_ir, repair, payload, loaded.get("raw_ocr_payload"))
+        repaired_ir["parse_run_id"] = new_parse_run_id
     else:
         raise DocumentStructureRepairError("structure_repair_kind_invalid", status=409)
+    parser_source = REPAIR_SOURCE if repair_kind == "page_text" else "manual_structure_repair"
     repaired_ir["parser_sources"] = list(
-        dict.fromkeys([*(repaired_ir.get("parser_sources") or []), "manual_structure_repair"])
+        dict.fromkeys([*(repaired_ir.get("parser_sources") or []), parser_source])
     )
     from app.services import document_distillation_ir_service as ir_engine
     from app.services import document_distillation_scope as scope_engine
@@ -1051,6 +1060,8 @@ def build_repaired_ir_bundle(
         "structure_repair_hash": repair.get("repair_hash"),
         "base_parse_run_id": repair.get("base_parse_run_id"),
     }
+    if repair_kind == "page_text":
+        manifest["page_coverage"] = copy.deepcopy(repaired_ir["page_coverage"])
     visual_structure_shadow = copy.deepcopy(loaded.get("visual_structure_shadow"))
     if isinstance(visual_structure_shadow, dict):
         # Preserve the model/candidate audit trail, but never serve a shadow

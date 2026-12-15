@@ -1888,6 +1888,8 @@ def build_document_retrieval_projection_v3(
                     "source_fragment_coverage_status", block.get("source_fragment_coverage_status")
                 ),
                 "source_boundary_receipt": boundary,
+                **({"page_text_repair": original["source_ref"]["page_text_repair"]}
+                   if (original.get("source_ref") or {}).get("source_type") == "reviewed_page_text_repair" else {}),
                 **({"program_recognition": document_ir["program_recognition"]}
                    if document_ir.get("program_recognition") else {}),
             },

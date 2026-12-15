@@ -521,6 +521,33 @@ class CanonicalV3StagingTests(unittest.TestCase):
                 )
         self.assertEqual(caught.exception.code, "three_way_mismatch")
 
+    def test_three_way_active_requires_literal_verified_local_and_searchable_pg(self):
+        projection = _projection()
+        local = [
+            _identity_row(chunk, local=True) | {"evidence_text": chunk["evidence_text"], "projection_status": "verified"}
+            for chunk in projection["chunks"]
+        ]
+        pg = [_identity_row(chunk) | {"is_searchable": True} for chunk in projection["chunks"]]
+        settings = SimpleNamespace(vector_backend="pg", qdrant_url="")
+        params = dict(doc_id="doc-1", parse_run_id="prun-1", projection=projection, write_token="pwt-1")
+
+        with patch.object(canonical, "fetch_all", return_value=local) as fetch_local, patch(
+            "app.retrieval.pg_fts.list_retrieval_chunk_identities_by_run", return_value=pg
+        ), patch("app.core.config.get_settings", return_value=settings):
+            canonical._verify_three_way_v3(object(), **params, require_active_evidence=True)
+            self.assertIn(", evidence_text, projection_status", fetch_local.call_args.args[1])
+            for row, field, invalid in (
+                (local[0], "evidence_text", "Different text with the same stored hash"),
+                (local[0], "projection_status", "staged"),
+                (pg[0], "is_searchable", False),
+            ):
+                with self.subTest(field=field), patch.dict(row, {field: invalid}):
+                    canonical._verify_three_way_v3(object(), **params)
+                    self.assertNotIn(", evidence_text, projection_status", fetch_local.call_args.args[1])
+                    with self.assertRaises(canonical.CanonicalIngestError) as caught:
+                        canonical._verify_three_way_v3(object(), **params, require_active_evidence=True)
+                    self.assertEqual(caught.exception.code, "active_evidence_mismatch")
+
     def test_projection_payload_uses_canonical_tier_without_lifecycle_identity(self):
         payloads = canonical._retrieval_payloads_v3(_projection(), write_token="pwt-1")
         self.assertTrue(payloads)

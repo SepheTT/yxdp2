@@ -11,5 +11,12 @@ dependencies = [
   "pymupdf>=1.24.0",
 ]
 
+[project.optional-dependencies]
+page-text-candidate = [
+  "rapidocr==3.10.1",
+  "onnxruntime==1.19.2",
+  "pillow>=10.0.0",
+]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
