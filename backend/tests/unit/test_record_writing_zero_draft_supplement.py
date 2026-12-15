@@ -1,15 +1,18 @@
-"""Tail sections no window drafted get one supplement round: synthetic transport, no DB or real model."""
+"""Missing draft sections get one supplement round through a synthetic transport."""
 from tests.support import test_env  # noqa: F401
 
 from copy import deepcopy
+from hashlib import sha256
 import json
 import unittest
 from unittest.mock import patch
 
-from app.services.check_result_completion import _writing_window_coverage
+from app.services.check_result_completion import _writing_window_coverage, derive
 from app.services.material_blocks import record_writing as writing
 from app.services.tool_loop_budget import ToolLoopBudgetExceeded
 from tests.unit.test_record_writing import record_resolver
+from tests.unit.test_record_writing_date_slice import LT, decl, run as run_date_slice, slice_engine
+from tests.unit.test_record_writing_name_list import FIELD, LIST, ROWS
 from tests.unit.test_record_writing_window_recovery import INVALID_JSON, window_engine
 
 TEXTS = ['用药记录。', '收费记录。']
@@ -21,16 +24,20 @@ def cited(ref, *keys, text='补充整理。'):
 
 
 def supplement_run(supplement=None, *, first=None, compose=None, texts=TEXTS, baseline=False,
-                   semantic=False, run=True, hook=None):
+                   semantic=False, run=True, hook=None, configure=None, charge=False):
     """First round drafts only ``context``; ``supplement(ref, calls)`` answers the supplement round.
 
     ``baseline`` disables the trigger, the same inputs otherwise.
     """
     e = window_engine(texts)
     e.semantic_review = semantic
+    if configure:
+        configure(e)
     calls, saves = [], []
 
     def model(messages, tools, **kwargs):
+        if charge:
+            e.budget.reserve_attempt(e.budget.payload(messages, tools, kwargs))
         e.budget.input_sent(messages)
         calls.append(deepcopy(messages))
         body = json.loads(messages[1]['content'])
@@ -40,7 +47,10 @@ def supplement_run(supplement=None, *, first=None, compose=None, texts=TEXTS, ba
             if isinstance(answer, Exception):
                 raise answer
             return dict(content=answer if answer is not None else
-                '## ' + body['sections'][0]['title'] + '\n' + body['drafts'][0], finish_reason='stop')
+                '## ' + body['sections'][0]['title'] + '\n' + (
+                    body['drafts'][0] if body['drafts'] else
+                    body['materials'][0]['text'] + '[' + body['materials'][0]['ref'] + ']'),
+                finish_reason='stop')
         ref = body['materials'][0]['ref']
         if writing.DRAFT_SUPPLEMENT in messages[0]['content']:
             answer = supplement(ref, calls) if supplement else '{"sections":{}}'
@@ -100,7 +110,7 @@ class TriggerTests(unittest.TestCase):
         keys = ['a', 'b', 'c']
         drafted = lambda *k: [dict(status='processed', drafts={x: [1] for x in k})]
         self.assertEqual(writing.missing_draft_sections(drafted('a'), keys), ['b', 'c'])
-        self.assertEqual(writing.missing_draft_sections(drafted('a', 'c'), keys), [])  # middle gap: Later
+        self.assertEqual(writing.missing_draft_sections(drafted('a', 'c'), keys), [])  # tail-only selector
         self.assertEqual(writing.missing_draft_sections(drafted(), keys), [])          # nothing drafted
         self.assertEqual(writing.missing_draft_sections(drafted('a', 'b', 'c'), keys), [])
         self.assertEqual(writing.missing_draft_sections(drafted('a'), keys, ['c']), [])  # name list breaks the tail
@@ -394,6 +404,234 @@ class SupplementTests(unittest.TestCase):
         e, result, calls, _ = supplement_run(lambda ref, _: ToolLoopBudgetExceeded('cancelled'))
         rw = writing_of(result)
         self.assertEqual(rw['stop_reason'], 'cancelled')
+        self.assertEqual(len(rw['draft_windows']), 2)
+        self.assertNotIn('supplement', rw)
+
+
+class MidsectionTests(unittest.TestCase):
+    def test_writes_missing_sections_in_author_order(self):
+        cases = [
+            ('用药', ['context', 'handoff'], ['ticketing']),
+            ('收费', ['ticketing', 'handoff'], ['context']),
+            ('检验', ['ticketing'], ['context', 'handoff']),
+        ]
+        for kind, present, targets in cases:
+            with self.subTest(kind=kind):
+                texts = [kind + '记录一。', kind + '记录二。']
+                _, result, calls, _ = supplement_run(
+                    lambda ref, _: cited(ref, *targets, text=texts[int(ref[1:]) - 1]),
+                    first=lambda ref: cited(ref, *present, text=texts[int(ref[1:]) - 1]), texts=texts)
+                rw = writing_of(result)
+                sent = supplement_calls(calls)
+                self.assertEqual(len(sent), 2)
+                self.assertEqual(rw['supplement']['targets'], targets)
+                self.assertEqual(compose_keys(calls), list(TITLES))
+                self.assertEqual(compose_keys(calls[:calls.index(sent[0])]), list(TITLES)[:list(TITLES).index(targets[0])])
+                for index, call in enumerate(c for c in calls if 'drafts' in json.loads(c[1]['content'])):
+                    prior = json.loads(call[1]['content']).get('prior_sections', [])
+                    self.assertEqual([row['title'] for row in prior], list(TITLES.values())[:index])
+                self.assertTrue(rw['completed'], rw['sections'])
+
+    def test_midsection_empty_or_out_of_window_keeps_original_composition(self):
+        first = lambda ref: cited(ref, 'context', 'handoff')
+        _, baseline, base_calls, _ = supplement_run(first=first, baseline=True)
+        for answer in ('{"sections":{}}', cited('S999', 'ticketing')):
+            with self.subTest(answer=answer):
+                _, result, calls, _ = supplement_run(lambda ref, _: answer, first=first)
+                rw = writing_of(result)
+                self.assertEqual(rw['supplement']['status'], 'no_candidates')
+                self.assertEqual(len(supplement_calls(calls)), 2)
+                self.assertEqual([c for c in calls if c not in supplement_calls(calls)], base_calls)
+                self.assertEqual(without_supplement(rw), without_supplement(writing_of(baseline)))
+
+    def test_withholds_supplement_retry_and_preserves_ordinary_retry(self):
+        def compose(key, body):
+            count[key] = count.get(key, 0) + 1
+            if key in ('context', 'ticketing') and count[key] == 1:
+                return '没有标题的正文。'
+
+        count = {}
+        e, result, calls, _ = supplement_run(lambda ref, _: cited(ref, 'context'),
+            first=lambda ref: cited(ref, 'ticketing', 'handoff'), compose=compose,
+            configure=lambda e: setattr(e, 'max_steps', 2))
+        rw = writing_of(result)
+        self.assertEqual(compose_keys(calls), ['context', 'ticketing', 'ticketing', 'handoff'])
+        self.assertEqual(rw['supplement']['composition_stop'], 'max_steps')
+        self.assertEqual(rw['section_plans']['context'], dict(expected=1, error='max_steps'))
+        self.assertEqual(len(rw['generation_parts'][0]['request_hashes']), 1)
+        self.assertTrue(section(rw, 'ticketing')['completed'])
+        self.assertFalse(section(rw, 'context')['completed'])
+        self.assertTrue(section(rw, 'handoff')['completed'])
+        self.assertIsNone(rw['stop_reason'])
+        self.assertTrue(writing.writing_checkpoint_valid(rw, run_id='run'))
+        self.assertTrue(_writing_window_coverage(rw, rw['reading'], compact=True))
+        for part in rw['generation_parts']:
+            if part['status'] == 'generated':
+                fragment = rw['prose'][part['output_start']:part['output_end']]
+                self.assertEqual(part['output_hash'], writing._support_hash(fragment))
+            else:
+                self.assertNotIn('output_start', part)
+        self.assertEqual(rw['prose_hash'], sha256(rw['prose'].encode()).hexdigest())
+        self.assertFalse(rw['completed'])
+        readback = derive(result['output_object'], status=result['status'], trace=result['trace'],
+            reason=result.get('error'), version=e.version, run_id='run')
+        self.assertEqual(readback['state'], 'incomplete')
+
+    def test_corrected_supplement_request_is_measured_with_its_format_instructions(self):
+        def configure(e):
+            nonlocal engine
+            engine = e
+            engine.budget.use_host_direct_close_input_reserve()
+
+        def compose(key, body):
+            if key == 'context':
+                schemas, kwargs = engine.generation_tools(), engine.call_kwargs()
+                first = engine.generation_messages(key, batch=engine.pending_batch)
+                retry = engine.section_reask(first, key)
+                budget = engine.budget
+                first_charge = budget.request_charge(budget.payload(first, schemas, kwargs))
+                retry_charge = budget.request_charge(budget.payload(retry, schemas, kwargs))
+                self.assertGreater(retry_charge, first_charge)
+                ordinary_charge = engine.later_composition_charge(['ticketing', 'handoff'], keep_slices=True)
+                budget.max_total_input = budget.total_input + ordinary_charge + first_charge
+                return '没有标题的正文。'
+
+        engine = None
+        _, result, calls, _ = supplement_run(lambda ref, _: cited(ref, 'context'),
+            first=lambda ref: cited(ref, 'ticketing', 'handoff'),
+            compose=compose, configure=configure, charge=True)
+        report = writing_of(result)
+        self.assertEqual(compose_keys(calls), list(TITLES))
+        self.assertEqual(report['supplement']['composition_stop'], 'cumulative_input_cap')
+        self.assertEqual([s['completed'] for s in report['sections']], [False, True, True])
+        self.assertIsNone(report['stop_reason'])
+
+    def test_later_supplement_yields_after_earlier_supplement_retries(self):
+        count = 0
+
+        def compose(key, body):
+            nonlocal count
+            if key == 'context':
+                count += 1
+                if count == 1:
+                    return '没有标题的正文。'
+
+        _, result, calls, _ = supplement_run(lambda ref, _: cited(ref, 'context', 'ticketing'),
+            first=lambda ref: cited(ref, 'handoff'), compose=compose,
+            configure=lambda e: setattr(e, 'max_steps', 2))
+        rw = writing_of(result)
+        self.assertEqual(compose_keys(calls), ['context', 'context', 'handoff'])
+        self.assertEqual(rw['supplement']['composition_stop'], 'max_steps')
+        self.assertTrue(section(rw, 'context')['completed'])
+        self.assertFalse(section(rw, 'ticketing')['completed'])
+        self.assertTrue(section(rw, 'handoff')['completed'])
+        self.assertIsNone(rw['stop_reason'])
+
+    def test_recalculates_when_long_supplement_prose_repacks_an_ordinary_section(self):
+        excerpts = ['检验记录一。', '检验记录二。']
+        texts = [excerpt * 70 for excerpt in excerpts]
+        trial_counts = []
+        original = writing.RecordWriting.later_composition_charge
+
+        def count_batches(e, keys, **options):
+            charge = original(e, keys, **options)
+            if 'batch_counts' in options:
+                trial_counts.append(options['batch_counts']['handoff'])
+            return charge
+
+        def configure(e):
+            e.max_steps = 2
+            e.budget.max_input = 3500
+
+        def compose(key, body):
+            if key == 'context':
+                return '## 活动背景\n' + '检验记录一。[S1]\n' * 340
+
+        with patch.object(writing.RecordWriting, 'later_composition_charge', count_batches):
+            _, result, calls, _ = supplement_run(
+                lambda ref, _: cited(ref, 'context', 'ticketing', text='检验记录一。'),
+                first=lambda ref: cited(ref, 'handoff', text=excerpts[int(ref[1:]) - 1]),
+                compose=compose, texts=texts, configure=configure)
+        rw = writing_of(result)
+        self.assertEqual(trial_counts, [1, 1, 2])
+        self.assertEqual(compose_keys(calls), ['context', 'handoff', 'handoff'])
+        self.assertEqual(rw['supplement']['composition_stop'], 'max_steps')
+        self.assertEqual(rw['section_plans']['handoff']['expected'], 2)
+        self.assertTrue(section(rw, 'handoff')['completed'])
+        self.assertFalse(section(rw, 'ticketing')['completed'])
+        self.assertIsNone(rw['stop_reason'])
+
+    def test_later_undrafted_date_listing_still_composes_from_its_originals(self):
+        e = slice_engine(slices={'handoff': [decl(LT)]}, windowed=True)
+
+        def draft(ref, system):
+            key = 'ticketing' if writing.DRAFT_SUPPLEMENT in system else 'context'
+            return cited(ref, key)
+
+        result, calls = run_date_slice(e, draft)
+        report = writing_of(result)
+        self.assertEqual(report['supplement']['targets'], ['ticketing'])
+        self.assertEqual(compose_keys(calls), list(TITLES))
+        listed = json.loads(calls[-1][1]['content'])
+        self.assertEqual(listed['drafts'], [])
+        self.assertTrue(listed['date_slices'][0]['refs'])
+        self.assertEqual(report['date_slices'][0]['delivered'], 'complete')
+        self.assertTrue(report['completed'])
+
+    def test_later_undrafted_name_list_still_composes_from_its_hits(self):
+        from app.services.name_list import parse
+
+        def configure(e):
+            e.name_list_field = dict(FIELD, list_section=TITLES['handoff'])
+            e.name_list_entries = parse(LIST)
+            full = e.batches[0]
+            e.find_name_list(full)
+            e.draft_batches = [e.subset(full, [ref]) for ref in full['mapping']]
+
+        _, result, calls, _ = supplement_run(lambda ref, _: cited(ref, 'ticketing'),
+            texts=ROWS[:2], configure=configure)
+        report = writing_of(result)
+        self.assertEqual(report['supplement']['targets'], ['ticketing'])
+        self.assertEqual(compose_keys(calls), list(TITLES))
+        listed = json.loads(calls[-1][1]['content'])
+        self.assertEqual(listed['drafts'], [])
+        self.assertTrue(listed['name_list']['hits'])
+        self.assertEqual(set(report['name_list']['delivered']), {row['id'] for row in listed['name_list']['hits']})
+        self.assertTrue(report['completed'])
+
+    def test_unsupported_midsection_does_not_borrow_other_sections_completion(self):
+        def compose(key, body):
+            if key == 'ticketing':
+                return '## 票务安排\n票务另有安排。[S999]'
+
+        e, result, _, _ = supplement_run(lambda ref, _: cited(ref, 'ticketing'),
+            first=lambda ref: cited(ref, 'context', 'handoff'), compose=compose)
+        report = writing_of(result)
+        self.assertTrue(writing.writing_checkpoint_valid(report, run_id='run'))
+        self.assertEqual([s['completed'] for s in report['sections']], [True, False, True])
+        self.assertFalse(report['completed'])
+        readback = derive(result['output_object'], status=result['status'], trace=result['trace'],
+            reason=result.get('error'), version=e.version, run_id='run')
+        self.assertEqual(readback['state'], 'incomplete')
+
+    def test_empty_initial_drafts_and_semantic_review_do_not_trigger_midsection(self):
+        def answer(*args):
+            self.fail('unexpected supplement')
+
+        for first, semantic in [(lambda ref: '{"sections":{}}', False),
+                                (lambda ref: cited(ref, 'context', 'handoff'), True)]:
+            with self.subTest(semantic=semantic):
+                e, _, calls, _ = supplement_run(answer, first=first, semantic=semantic, run=False)
+                self.assertEqual(supplement_calls(calls), [])
+                self.assertIsNone(getattr(e, 'supplement', None))
+
+    def test_cancel_during_midsection_supplement_keeps_staged_windows_out(self):
+        _, result, calls, _ = supplement_run(
+            lambda ref, _: cited(ref, 'ticketing') if ref == 'S1' else ToolLoopBudgetExceeded('cancelled'),
+            first=lambda ref: cited(ref, 'context', 'handoff'))
+        rw = writing_of(result)
+        self.assertEqual(rw['stop_reason'], 'cancelled')
+        self.assertEqual(compose_keys(calls), ['context'])
         self.assertEqual(len(rw['draft_windows']), 2)
         self.assertNotIn('supplement', rw)
 

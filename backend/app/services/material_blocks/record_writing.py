@@ -1186,8 +1186,8 @@ SUPPLEMENT_COMPOSITION_STOPS = frozenset({'input_cap', 'output_truncated', 'writ
     'writing_section_prose_invalid', 'time_cap', 'cumulative_input_cap', 'max_steps', 'model_attempt_cap'})
 
 
-def missing_draft_sections(windows, section_keys, name_list_keys=()):
-    """Sections no processed window drafted, only when they are exactly the tail of the author's order.
+def missing_draft_sections(windows, section_keys, name_list_keys=(), *, tail_only=True):
+    """Sections no processed window drafted, optionally requiring a continuous tail.
 
     Pure: reads only each window's status and per-section draft rows (lists, or saved counts).
     A name-list section is never missing; at least one section must already have drafts.
@@ -1198,7 +1198,7 @@ def missing_draft_sections(windows, section_keys, name_list_keys=()):
     missing = [key for key in keys if key not in drafted and key not in set(name_list_keys)]
     if not drafted or not missing:
         return []
-    return missing if keys[keys.index(missing[0]):] == missing else []
+    return missing if not tail_only or keys[keys.index(missing[0]):] == missing else []
 
 
 def supplement_drafts(drafts, diagnostics):
@@ -1949,12 +1949,23 @@ class RecordWriting:
     def draft_request_size(self, batch):
         return self.request_size(self.draft_messages(batch), response_format=self.draft_response_format)
 
-    def call(self, messages, tools=(), *, phase, response_format=None):
+    def call(self, messages, tools=(), *, phase, response_format=None, ordinary=None):
         self.check()
         if self.logical_calls >= self.max_steps + 6:
             raise ToolLoopBudgetExceeded('max_steps')
         kwargs = self.call_kwargs(response_format=response_format)
         payload = self.budget.payload(messages, list(tools), kwargs)
+        if ordinary is not None:
+            # Repack from the current prior prose and recheck every outgoing supplemental request.
+            counts = {}
+            charge = self.later_composition_charge(ordinary, keep_slices=True, batch_counts=counts)
+            if charge is None:
+                raise ToolLoopBudgetExceeded('input_cap')
+            calls = sum(counts.values())
+            limit = self.supplement_limit(self.budget.request_charge(payload) + charge,
+                1 + calls + bool(calls), closing=True)
+            if limit:
+                raise ToolLoopBudgetExceeded(limit)
         if phase.startswith('generation') and self.active_generation_part is not None:
             self.active_generation_part['request_hashes'].append(hashlib.sha256(encoded(payload).encode()).hexdigest())
         self.budget.admit(payload)
@@ -2590,7 +2601,7 @@ class RecordWriting:
         reserve = 0 if budget.finalizing else budget._closing_reserve()
         return budget.total_input + sum(charges) + later_charge + reserve <= budget.max_total_input
 
-    def later_composition_charge(self, keys, current_reasks=(), *, keep_slices=False):
+    def later_composition_charge(self, keys, current_reasks=(), *, keep_slices=False, batch_counts=None):
         """Estimated charge of the later required sections' composition without any listing, or None.
 
         Each part is an estimate, not a bound:
@@ -2601,6 +2612,7 @@ class RecordWriting:
         A later request that cannot be measured returns None (the listing is then not sent).
         ``keep_slices``: later requests keep their author date slices (only host groups are held);
         the measurement never withdraws anything for real.
+        When requested, ``batch_counts`` receives the counts from the same trial packing.
         """
         if not keys and not current_reasks:
             return 0
@@ -2623,6 +2635,8 @@ class RecordWriting:
                         else [self.generation_batch(key)])
                 except ToolLoopBudgetExceeded:
                     return None
+                if batch_counts is not None:
+                    batch_counts[key] = len(batches)
                 growth = -(-(index + 1) * average * margin // 100)
                 for batch in batches:
                     messages = self.generation_messages(key, batch=batch)
@@ -2805,58 +2819,95 @@ class RecordWriting:
 
         for section in self.shape.sections:
             self.section_plans[section.key] = dict(expected=None)
+        keys = [s.key for s in self.shape.sections]
         for index, section in enumerate(self.shape.sections):
+            key, later = section.key, keys[index+1:]
+            supplement = getattr(self, 'supplement', None)
+            if supplement and key in supplement['sections']:
+                if 'composition_stop' in supplement:
+                    self.section_plans[key]['expected'] = 0
+                else:
+                    ordinary = [k for k in later if k not in supplement['targets']]
+                    self.compose_supplement_section(section, later, ordinary=ordinary)
+                continue
             try:
-                batches = self.composition_batches(section, [s.key for s in self.shape.sections[index+1:]])
-                self.section_plans[section.key]['expected'] = len(batches)
+                batches = self.composition_batches(section, later)
+                self.section_plans[key]['expected'] = len(batches)
                 for batch in batches:
-                    self.generate_part(section.key, batch)
+                    self.generate_part(key, batch)
             except (ToolLoopBudgetExceeded, ValueError) as exc:
                 code = writing_stop_code(exc)
                 if code not in {'input_cap', 'output_truncated', 'writing_prose_required',
                         'writing_section_prose_invalid'}:
                     raise
-                self.section_plans[section.key]['error'] = code
+                self.section_plans[key]['error'] = code
                 stop = stop or code
-        if stop is None and not self.semantic_review:
-            # Only after every drafted section is composed, so it never spends their budget.
+                continue
+            if not batches and stop is None and not self.semantic_review and supplement is None:
+                ordinary = self.supplement_before_later_sections(processed, key, later)
+                if ordinary is not None and key in self.supplement['sections']:
+                    self.compose_supplement_section(section, later, ordinary=ordinary)
+        if stop is None and not self.semantic_review and getattr(self, 'supplement', None) is None:
+            # A tail-only round still runs after the ordinary sections have composed.
             self.supplement_missing(processed)
         if stop:
             raise ToolLoopBudgetExceeded(stop)
         if empty_draft_windows(self.draft_windows):
             self.check_control(saving=True)
 
-    def supplement_limit(self, inputs, calls):
+    def supplement_before_later_sections(self, processed, key, later):
+        """Start one early round at the first zero-batch slot with ordinary work after it."""
+        if not later or not processed:
+            return None
+        listed = [self.name_list['section_key']] if self.name_list else []
+        missing = missing_draft_sections(self.draft_windows, [key, *later], listed, tail_only=False)
+        if key not in missing:
+            return None
+        counts = {}
+        charge = self.later_composition_charge(later, keep_slices=True, batch_counts=counts)
+        ordinary = [k for k in later if counts.get(k)]
+        if charge is None or not ordinary:
+            return None
+        # A chapter with an author's usable listing already has a composition batch.
+        targets = [k for k in missing if not counts.get(k)]
+        self.supplement_missing(processed, missing=targets,
+            ordinary_charge=charge, ordinary_calls=sum(counts.values()) + 1)
+        return ordinary
+
+    def supplement_limit(self, inputs, calls, *, closing=False):
         """The first frozen run limit that ``inputs`` estimated tokens over ``calls`` model calls would cross."""
         if self.budget.remaining() <= self.budget.reserve_seconds + calls * SECTION_TIME_RESERVE:
             return 'time_cap'
         if self.logical_calls + calls > self.max_steps + 6:
             return 'max_steps'
         attempts = self.budget.max_attempts
-        if attempts is not None and self.budget.attempts + calls > attempts:
+        reserve_attempt = int(closing and not self.budget.finalizing)
+        if attempts is not None and self.budget.attempts + calls + reserve_attempt > attempts:
             return 'model_attempt_cap'
         cumulative = self.budget.max_total_input
-        if cumulative is not None and self.budget.total_input + inputs > cumulative:
-            return 'cumulative_input_cap'
+        if cumulative is not None:
+            reserve = self.budget._closing_reserve() if closing and not self.budget.finalizing else 0
+            if self.budget.total_input + inputs + reserve > cumulative:
+                return 'cumulative_input_cap'
         return None
 
-    def supplement_missing(self, processed):
-        """Ask every processed window once more for the tail sections no window drafted.
+    def supplement_missing(self, processed, *, missing=None, ordinary_charge=0, ordinary_calls=0):
+        """Ask every processed window once more for the selected missing sections.
 
         All or nothing: a window is staged outside ``draft_windows`` until the whole
         round succeeded and the new candidates' composition fits, so a discarded
         window never reaches a save, a hash, a seal or a section's candidates.
         """
-        keys = [s.key for s in self.shape.sections]
-        listed = [self.name_list['section_key']] if self.name_list else []
-        # A section already written from its own date listing is not asked again; a listing
-        # with no hits, withdrawn or unavailable does not take away its supplement round.
-        listed += [key for key in keys if self.slice_refs(key) and any(p['section_key'] == key
-            and p['status'] == 'generated' for p in self.generation_parts)]
-        missing = missing_draft_sections(self.draft_windows, keys, listed)
+        early = missing is not None
+        sections = {s.key: s for s in self.shape.sections}
+        if not early:
+            listed = [self.name_list['section_key']] if self.name_list else []
+            # A section already written from its own date listing does not need a supplement.
+            listed += [key for key in sections if self.slice_refs(key) and any(p['section_key'] == key
+                and p['status'] == 'generated' for p in self.generation_parts)]
+            missing = missing_draft_sections(self.draft_windows, sections, listed)
         if not missing or not processed:
             return
-        sections = {s.key: s for s in self.shape.sections}
         batches = []
         for batch in processed:
             body = deepcopy(batch['body'])
@@ -2864,15 +2915,29 @@ class RecordWriting:
             batches.append({**batch, 'body': body, 'sent': False, 'supplement': True})
         sizes_by_mode = {}
 
+        def request_cost(messages, tools=(), *, response_format=None):
+            if not early:
+                return self.request_size(messages, tools, response_format=response_format)
+            kwargs = self.call_kwargs(response_format=response_format)
+            return self.budget.request_charge(self.budget.payload(messages, list(tools), kwargs))
+
+        def round_limit(inputs, calls):
+            if early:
+                return self.supplement_limit(inputs + ordinary_charge, calls + ordinary_calls, closing=True)
+            return self.supplement_limit(inputs, calls)
+
         def remaining_draft_input(index, response_format):
             mode = bool(response_format)
             if mode not in sizes_by_mode:
-                sizes_by_mode[mode] = [self.request_size(self.draft_messages(batch), response_format=response_format)
+                sizes_by_mode[mode] = [request_cost(self.draft_messages(batch), response_format=response_format)
                     for batch in batches]
             return sum(sizes_by_mode[mode][index:])
 
+        def composition_cost(key, batch):
+            return request_cost(self.generation_messages(key, batch=batch), self.generation_tools())
+
         def composition_floor():
-            return int(sum(self.section_size(sections[key], self.section_batch(sections[key], [],
+            return int(sum(composition_cost(key, self.section_batch(sections[key], [],
                 prior=self.prior_sections(key), required=self.name_list_refs(key) | self.listed_refs(key)))
                 for key in missing) * COMPOSITION_RESERVE_MARGIN)
 
@@ -2890,21 +2955,22 @@ class RecordWriting:
         for index, batch in enumerate(batches):
             calls = n - index + m
             size = remaining_draft_input(index, self.draft_response_format)
-            limit = self.supplement_limit(size + floor, calls)
+            limit = round_limit(size + floor, calls)
             # The host groups of the target sections go before the round is given up.
             while limit and self.withdraw_groups(stage='supplement', keys=set(missing)):
                 floor = composition_floor()
-                limit = self.supplement_limit(size + floor, calls)
+                limit = round_limit(size + floor, calls)
             if limit == 'cumulative_input_cap' and self.draft_response_format:
                 plain = remaining_draft_input(index, None)
-                if not self.supplement_limit(plain + floor, calls):
+                if not round_limit(plain + floor, calls):
                     self.draft_response_format, limit = None, None
             if limit:
                 return record('not_sent' if index == 0 else 'discarded', limit)
             try:
                 self.generate_draft(batch, None, staged=staged, targets=missing,
-                    correction_limit=lambda size: self.supplement_limit(
-                        size + remaining_draft_input(index + 1, self.draft_response_format) + floor, calls))
+                    correction_limit=lambda messages, response_format: round_limit(
+                        request_cost(messages, response_format=response_format)
+                        + remaining_draft_input(index + 1, response_format) + floor, calls))
             except (ToolLoopBudgetExceeded, ValueError, RuntimeError, TimeoutError, httpx.HTTPError) as exc:
                 code = writing_stop_code(exc)
                 if code not in WINDOW_PARTIAL_STOPS:
@@ -2922,34 +2988,42 @@ class RecordWriting:
         if not plans:
             # Nothing new to compose: the windows add no candidate, so they are not adopted.
             return record('no_candidates')
-        size = sum(self.section_size(sections[key], batch) for key in plans for batch in plans[key])
-        limit = self.supplement_limit(int(size * COMPOSITION_RESERVE_MARGIN), sum(map(len, plans.values())))
+        size = sum(composition_cost(key, batch) for key in plans for batch in plans[key])
+        limit = round_limit(int(size * COMPOSITION_RESERVE_MARGIN), sum(map(len, plans.values())))
         if limit and self.withdraw_groups(stage='supplement', keys=set(plans)):
             plans = {key: self.section_batches(sections[key], windows=windows) for key in plans}
-            size = sum(self.section_size(sections[key], batch) for key in plans for batch in plans[key])
-            limit = self.supplement_limit(int(size * COMPOSITION_RESERVE_MARGIN), sum(map(len, plans.values())))
+            size = sum(composition_cost(key, batch) for key in plans for batch in plans[key])
+            limit = round_limit(int(size * COMPOSITION_RESERVE_MARGIN), sum(map(len, plans.values())))
         if limit:
             return record('discarded', 'composition_budget', limit=limit)
         self.draft_windows.extend(staged)
         record('processed', windows=[w['index'] for w in staged])
         # Written before the first supplemented request: these sections never count toward others' completion.
         self.supplement['sections'] = list(plans)
+        if early:
+            return
         for index, key in enumerate(plans):
-            try:
-                batches = self.composition_batches(sections[key], list(plans)[index+1:])
-                self.section_plans[key]['expected'] = len(batches)
-                for batch in batches:
-                    self.generate_part(key, batch)
-                    part = self.generation_parts[-1]
-                    if part['status'] != 'generated':
-                        raise ToolLoopBudgetExceeded(part.get('error') or SECTION_SHAPE_ERROR)
-            except (ToolLoopBudgetExceeded, ValueError) as exc:
-                code = writing_stop_code(exc)
-                if code not in SUPPLEMENT_COMPOSITION_STOPS:
-                    raise
-                self.section_plans[key]['error'] = code
-                self.supplement['composition_stop'] = code
+            if not self.compose_supplement_section(sections[key], list(plans)[index+1:]):
                 return
+
+    def compose_supplement_section(self, section, later, *, ordinary=None):
+        key = section.key
+        try:
+            batches = self.composition_batches(section, later)
+            self.section_plans[key]['expected'] = len(batches)
+            for batch in batches:
+                self.generate_part(key, batch, ordinary=ordinary)
+                part = self.generation_parts[-1]
+                if part['status'] != 'generated':
+                    raise ToolLoopBudgetExceeded(part.get('error') or SECTION_SHAPE_ERROR)
+        except (ToolLoopBudgetExceeded, ValueError) as exc:
+            code = writing_stop_code(exc)
+            if code not in SUPPLEMENT_COMPOSITION_STOPS:
+                raise
+            self.section_plans[key]['error'] = code
+            self.supplement['composition_stop'] = code
+            return False
+        return True
 
     def generate_draft(self, batch, retry_of, *, staged=None, targets=None, correction_limit=None):
         windows = self.draft_windows if staged is None else staged
@@ -2968,8 +3042,9 @@ class RecordWriting:
                 response_format = self.draft_response_format
                 retrying = bool(window['attempts'])
                 if retrying:
-                    size = self.request_size(messages, response_format=response_format)
-                    if limit := (correction_limit or self.draft_limit)(size):
+                    limit = (correction_limit(messages, response_format) if correction_limit else
+                        self.draft_limit(self.request_size(messages, response_format=response_format)))
+                    if limit:
                         window['correction_not_sent' if correction else 'fallback_not_sent'] = limit
                         raise ToolLoopBudgetExceeded(limit)
                 self.active_sent_refs = None
@@ -3166,7 +3241,7 @@ class RecordWriting:
                       f'{heading}。{SECTION_REASK_TAIL}')
         return [dict(messages[0], content=messages[0]['content'] + '\n' + correction), *messages[1:]]
 
-    def generate_part(self, key, batch):
+    def generate_part(self, key, batch, *, ordinary=None):
         schemas = self.generation_tools()
         self.pending_batch = batch
         messages = self.generation_messages(key, batch=batch)
@@ -3175,7 +3250,7 @@ class RecordWriting:
         self.generation_parts.append(part)
         self.active_generation_part = part
         try:
-            raw = self.model_prose(messages, schemas, section=key is not None)
+            raw = self.model_prose(messages, schemas, section=key is not None, ordinary=ordinary)
             if key is not None:
                 try:
                     raw = self.section_prose(raw, key)
@@ -3189,7 +3264,7 @@ class RecordWriting:
                     messages = self.section_reask(messages, key)
                     try:
                         raw = self.section_prose(
-                            self.model_prose(messages, schemas, section=True, correction=True), key)
+                            self.model_prose(messages, schemas, section=True, correction=True, ordinary=ordinary), key)
                     except SectionShapeError as retry_error:
                         part['response_attempts'][-1]['shape_error'] = retry_error.reason
                         part.update(status='failed', error=SECTION_SHAPE_ERROR)
@@ -3205,13 +3280,13 @@ class RecordWriting:
         finally:
             self.pending_batch = self.active_generation_part = self.active_sent_refs = None
 
-    def model_prose(self, messages, schemas, *, section=False, correction=False):
+    def model_prose(self, messages, schemas, *, section=False, correction=False, ordinary=None):
         from app.services.tool_call_protocol import validate_tool_call_response
 
         allowed = {s['function']['name'] for s in schemas}
         while True:
             self.active_sent_refs = None
-            response = validate_tool_call_response(self.call(messages, schemas, phase='generation'))
+            response = validate_tool_call_response(self.call(messages, schemas, phase='generation', ordinary=ordinary))
             calls = response.get('tool_calls') or []
             if not calls or correction:
                 if self.active_sent_refs is None:
