@@ -96,10 +96,19 @@ def _request(url: str, texts: list[str], model_name: str, dimension: int | None,
     try:
         resp.raise_for_status()
     except httpx.HTTPStatusError as exc:
-        return None, "error", {
+        diagnostic: dict[str, Any] = {
             "failure_kind": "http_status",
             "http_status": int(exc.response.status_code),
         }
+        if diagnostic["http_status"] == 403:
+            try:
+                body = exc.response.json()
+            except (ValueError, RecursionError):
+                return None, "error", diagnostic
+            error = body.get("error") if isinstance(body, dict) else None
+            if isinstance(error, dict) and error.get("type") == "upstream_error":
+                diagnostic["upstream_rejection"] = True
+        return None, "error", diagnostic
     except Exception:
         return None, "error", {"failure_kind": "http_status"}
 
@@ -128,7 +137,8 @@ def _is_content_rejection(diagnostic: dict[str, Any]) -> bool:
 
 
 def _retry_rejected_batch(
-    texts: list[str], send, deadline: float, per_text_timeout: float
+    texts: list[str], send, deadline: float, per_text_timeout: float, *,
+    require_first_success: bool = False,
 ) -> tuple[list[list[float]] | None, int, str, dict[str, Any]]:
     """Return (vectors, texts sent with symbols removed, status, diagnostic);
     vectors is None on failure and status/diagnostic then carry the real
@@ -148,7 +158,7 @@ def _retry_rejected_batch(
             result, status, diagnostic = one(text)
             if result is not None:
                 vectors[index] = result[0]
-            elif _is_content_rejection(diagnostic):
+            elif (index > 0 or not require_first_success) and _is_content_rejection(diagnostic):
                 rejected.append(index)
             else:
                 return None, 0, status, diagnostic
@@ -225,7 +235,10 @@ def embed_texts_with_diagnostics(
     result, status, diagnostic = send(texts, effective_timeout)
     if result is not None:
         return result, status, diagnostic
-    if _is_content_rejection(diagnostic):
+    # An upstream 403 may signal an authorization failure. Continue splitting
+    # only if the first original text succeeds against the same provider.
+    upstream_batch = len(texts) > 1 and diagnostic.get("upstream_rejection") is True
+    if upstream_batch or _is_content_rejection(diagnostic):
         # The gateway is slow to reject a large batch (12-12: 64 texts, 10 s
         # of a 30 s budget), so bulk calls without an explicit timeout (index
         # writes) give the per-text retries their own budget. A caller that
@@ -236,7 +249,7 @@ def embed_texts_with_diagnostics(
             deadline = time.monotonic() + max(
                 effective_timeout, RETRY_SECONDS_PER_TEXT * len(texts))
         retried, _stripped, status, diagnostic = _retry_rejected_batch(
-            texts, send, deadline, effective_timeout)
+            texts, send, deadline, effective_timeout, require_first_success=upstream_batch)
         if retried is not None:
             return retried, status, diagnostic
     return fallback(), status, diagnostic
