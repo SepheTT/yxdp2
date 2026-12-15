@@ -6,7 +6,7 @@ from copy import deepcopy
 import httpx
 from app.services.tool_call_protocol import ToolCallProtocolError
 from app.services.material_blocks.assembly import DeliverySet, Preparation, prepare_materials, prune_originals, operational_failure, compact_medication, model_medication, drop_satisfied_required_gaps
-from app.services.material_blocks.run_budget import RunBudget, BudgetExceeded, budget_scope, estimate_tokens
+from app.services.material_blocks.run_budget import RunBudget, BudgetExceeded, budget_scope, CAL3_ESTIMATE, LEGACY_ESTIMATE
 from app.services.patient_record_output_budget import encoded, size
 from app.services import patient_record_result_contract as gate
 from app.services.material_blocks import report_json
@@ -93,7 +93,7 @@ def select_materials(materials, prompt, user_input, schemas, budget, extra=(), g
     def request():
         # `view` is the model-side message view; size what is actually sent.
         messages = first_messages(prompt,user_input,selected) + list(extra)
-        return {'messages':view(messages) if view else messages, 'tools':schemas}
+        return budget.payload(view(messages) if view else messages, schemas)
     for material in selected:
         if material['block_id'] == 'record.medications':
             material['items'] = [model_medication(row) for row in material['items']]
@@ -111,7 +111,7 @@ def select_materials(materials, prompt, user_input, schemas, budget, extra=(), g
         return {n for n, item in enumerate(material['items'])
                 if item.get('fact_id') in material.get('required_fact_ids', [])}
 
-    while required_only or estimate_tokens(request()) > budget.limits['max_prompt_tokens'] - 512 - reserve_tokens:
+    while required_only or budget.estimate_tokens(request()) > budget.limits['max_prompt_tokens'] - 512 - reserve_tokens:
         last = next((m for m in order if m['block_id'] != 'record.medications'
                      and any(n not in required_indices(m) for n in range(len(m['items'])))), None)
         removing_required = False
@@ -127,7 +127,7 @@ def select_materials(materials, prompt, user_input, schemas, budget, extra=(), g
             last = next((m for m in order if m['items'] and m['block_id'] != 'record.medications'), None)
             removing_required = last is not None
             # Metadata shedding may already have brought the packet below cap.
-            if estimate_tokens(request()) <= budget.limits['max_prompt_tokens'] - 512 - reserve_tokens:
+            if budget.estimate_tokens(request()) <= budget.limits['max_prompt_tokens'] - 512 - reserve_tokens:
                 break
         if last is None:
             # Keep every medication row. Only after the existing non-medication
@@ -155,7 +155,7 @@ def select_materials(materials, prompt, user_input, schemas, budget, extra=(), g
                 medication['items'][index] = compact_medication(medication['items'][index])
                 medication.update(status='partial', has_more=True)
                 continue
-            required = estimate_tokens(request())
+            required = budget.estimate_tokens(request())
             # Actual admission remains authoritative. If even the compact minimum
             # cannot fit, no transport occurs; keep the required/limit numbers.
             for m in selected:
@@ -385,8 +385,22 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
         report_base_prompt += '\n' + '\n'.join(note for note in JUDGEMENT if note != TOPICS_JUDGEMENT)
     plan = config.get('material_plan')
     per_medication = bool(plan and plan.get('medication_kb_lookup'))
-    budget = RunBudget(plan['limits'] if plan else None, started=started_at, **({'clock':clock} if clock else {}))
     frozen_limits = version_meta.get('_runtime_limits')
+    policy = (frozen_limits or {}).get('estimate_policy', LEGACY_ESTIMATE)
+    from app.core.config import get_settings
+    from app.llm.request_options import tool_chat_payload
+    settings = get_settings()
+    def payload_builder(messages, tools, options):
+        effective = {**llm_kwargs, **options}
+        payload = tool_chat_payload(messages, tools, model_name=frozen_limits['model_name'],
+            thinking_mode='disabled', settings=settings, temperature=effective.get('temperature'),
+            max_tokens=effective.get('max_tokens'), response_format=effective.get('response_format'))
+        if frozen_limits['O']:
+            payload['max_tokens'] = min(payload['max_tokens'] or frozen_limits['O'], frozen_limits['O'])
+        return payload
+    budget = RunBudget(plan['limits'] if plan else None, started=started_at,
+        estimate_policy=policy, payload_builder=payload_builder if policy == CAL3_ESTIMATE else None,
+        **({'clock':clock} if clock else {}))
     if frozen_limits:
         budget.limits.update(max_prompt_tokens=frozen_limits['S'], max_total_prompt_tokens=frozen_limits['C'],
             max_run_seconds=frozen_limits['item_seconds'], stop_supplement_seconds=max(0,frozen_limits['item_seconds']-120))
@@ -402,7 +416,6 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
     preparation = Preparation(tool_set.dispatch, budget, delivery, (plan or {}).get('profiles'), set(tool_set.executors), cancelled)
     inputs = version_meta.get('material_inputs') or {}
     planned = bool(plan)
-    from app.core.config import get_settings
     from app.llm.request_options import patient_record_schema_enabled, response_format_rejected
     model_name = (version_meta.get('_runtime_limits') or {}).get('model_name') or llm_kwargs.get('model')
     schema_enabled = planned and patient_record_schema_enabled(get_settings(), model_name)
@@ -414,7 +427,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
         schema=dict(type='object', properties={'kb_queries': dict(type='array', items={'type': 'string'})},
                     required=['kb_queries'], additionalProperties=False))) if schema_enabled else None
     # Reserve only the extra request size, using the existing material keep order.
-    schema_tokens = max((estimate_tokens({'response_format': fmt}) - 512 for fmt in
+    schema_tokens = max((budget.estimate_tokens({'response_format': fmt}) - budget.estimate_tokens({}) for fmt in
                         (report_format, topics_format) if fmt), default=0)
     report_prompt = judgement_prompt(report_base_prompt, planned=True, phase='report') if planned else None
     prompt = judgement_prompt(prompt, planned=planned)
@@ -511,7 +524,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
                 drugs=[dict(entry_ids=p['entry_ids'], returned_count=len(p['payload']['results']),
                             selection=p.get('selection',{}), error_code=p['payload'].get('error_code'), matched_doc_ids=p.get('matched_doc_ids',[]), reason_codes=p.get('reason_codes',[]),
                             sections=list(dict.fromkeys(h['section_name'] for h in p['payload']['results'] if h.get('section_name')))) for p in kb_candidates]))
-        initial_tokens = estimate_tokens({'messages':first_messages(prompt,user_input,materials), 'tools':schemas})
+        initial_tokens = budget.estimate_tokens(budget.payload(first_messages(prompt,user_input,materials), schemas))
         steps.append(dict(step='material_prefetch', first_input_tokens_estimate=initial_tokens,
             expected_entry_ids=list(delivery.expected), expected_complete=delivery.expected_complete,
             resource_snapshot={k:context[k] for k in ('encounter_id','version_id','parse_run_id')},
@@ -579,9 +592,7 @@ def run_record_agent(*, conn, run_id, context, version_meta, prompt, user_input,
             try:
                 if progress: progress('judging',{'round':budget.outer_attempts+1})
                 def invoke(options):
-                    payload = {'messages':messages, 'tools':tools_now}
-                    if options.get('response_format'):
-                        payload['response_format'] = options['response_format']
+                    payload = budget.payload(messages, tools_now, options)
                     admitted = budget.admit(payload, outer=True)
                     before = budget.attempts
                     reserved = None

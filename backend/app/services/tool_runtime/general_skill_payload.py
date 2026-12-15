@@ -1,7 +1,6 @@
 """Model-only, lossless section projection for ordinary text skills."""
 import json
 
-from app.services.material_blocks.run_budget import estimate_tokens
 
 MODEL_RESULT_MAX_CHARS = 32000
 CITATION_NOTICE = ('每个fragments子片段带自己的完整source_ref；同次读取中同一来源、同页连续交付的片段可逐字相接引用，'
@@ -40,7 +39,7 @@ def fits_remaining_request(budget, messages, tools, kwargs, tool_call_id, payloa
         content=json.dumps(payload, ensure_ascii=False))]
     request = budget.payload(candidate, tools, kwargs)
     # Leave a small envelope margin for the other tool receipts in this batch.
-    if estimate_tokens(request) + 512 > budget.max_input:
+    if budget.estimate_tokens(request) + 512 > budget.max_input:
         return False
     return (budget.max_total_input is None
         or budget.total_input + budget.admission_tokens(request) + 512 <= budget.max_total_input)

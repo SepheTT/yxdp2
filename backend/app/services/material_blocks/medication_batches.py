@@ -8,7 +8,7 @@ import re
 from fastapi import HTTPException
 
 from app.services.material_blocks.assembly import DeliverySet, Preparation
-from app.services.material_blocks.run_budget import RunBudget, BudgetExceeded, budget_scope, estimate_tokens
+from app.services.material_blocks.run_budget import RunBudget, BudgetExceeded, budget_scope
 from app.services.patient_record_output_budget import encoded
 from app.services import patient_record_result_contract as gate
 from app.services.material_blocks.transaction import validate_report
@@ -24,7 +24,8 @@ BATCH_INSTRUCTION = ('\n[宿主分批检查] 只为本批交付的entry_id填写
 def batch_budget(parent):
     # Existing retry/transport/QA limits apply per report batch. All batches share
     # the ORIGINAL encounter wall deadline, so batching cannot reset run time.
-    return RunBudget(parent.limits, clock=parent.clock, started=parent.started)
+    return RunBudget(parent.limits, clock=parent.clock, started=parent.started,
+        estimate_policy=parent.estimate_policy, payload_builder=parent.payload_builder)
 
 
 def enumerate_medications(preparation):
@@ -235,7 +236,8 @@ def run_batches(*, materials, preparation, budget, steps, report_prompt, report_
             # Check the actual medicine packet before the old fitter can shed
             # evidence. Oversized groups split, never fail the whole encounter.
             control = dict(instruction=REPORT_INSTRUCTION)
-            reserve = estimate_tokens({'response_format': report_format}) - 512 if report_format else 0
+            reserve = (child.estimate_tokens(child.payload([], [], {'response_format': report_format}))
+                       - child.estimate_tokens(child.payload([], [])) if report_format else 0)
             if per_medication:
                 if candidates is None:
                     if agent_args['conn'] is not None or 'search_skill_kb' in agent_args['tool_set'].executors:

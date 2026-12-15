@@ -8,7 +8,6 @@ from copy import deepcopy
 from functools import cached_property
 import json
 import hashlib
-import math
 import re
 import time
 import httpx
@@ -17,7 +16,7 @@ from app.core.database import fetch_one
 from app.services.general_run_persistence import execute_run_write as execute
 from app.services.material_blocks import date_slice, full_read, object_groups, report_json
 from app.services.material_blocks.skill_input import config
-from app.services.material_blocks.run_budget import estimate_tokens
+from app.services.material_blocks.run_budget import CAL3_ESTIMATE, estimate_measurement
 from app.services.tool_loop_budget import ToolLoopBudgetExceeded
 
 MODE = 'full_bound_source'
@@ -1236,15 +1235,11 @@ SOURCE_TABLE_GAP_INSTRUCTION = (
     '有可靠章节归属时在对应项旁写“此项尚未核实”；归属未知时不猜测表格内容或所属章节。'
     '不能以缺口断言原文未记载；原文明示的否定可带出处照写。')
 
-# Prior text assumed for each not-yet-written section before any section is written, in request
-# estimate units (about 2000 characters, a typical written chapter). Once a section is written
-# the measured average replaces it.
-PRIOR_SECTION_FALLBACK_UNITS = 1000
+# Approximate typical prior prose until at least one section has been written.
+PRIOR_SECTION_FALLBACK_CHARS = 2000
 SECTION_REASK_HEAD = '上次答复格式不符合本章要求。'
-SECTION_REASK_TAIL = ('。请用指定标题直接给出本章正文。'
+SECTION_REASK_TAIL = ('随后直接给出本章正文。'
     '本章确无符合要求的内容时，也要写出标题，并用一句话说明没有的情况、标所依据的[S编号]，不要留空。')
-# What one format re-ask adds to its request: the correction above with a reason of at most 64 characters.
-SECTION_REASK_UNITS = math.ceil((len(SECTION_REASK_HEAD) + 64 + len(SECTION_REASK_TAIL) + 1) * 0.5)
 DATE_SLICE_INSTRUCTION = (
     'date_slices由宿主按作者声明的记录类别和日期范围，列出本节应先看的原文编号；lines逐类说明条数，'
     '编号对应materials中排在前面的原文，引用仍按原文编号。'
@@ -1252,9 +1247,9 @@ DATE_SLICE_INSTRUCTION = (
     '不能据此推断未记载、未发生或已停用，其余原文照常可用。')
 OBJECT_GROUPS_INSTRUCTION = (
     'object_groups由宿主把本病历中名称相同（只去空格、统一全半角后完全一致，不做同类或同成分合并）'
-    '且有两条及以上的结构化记录归在一起：lines逐组列出各条原文编号、原文字段与原文日期，'
+    '且有两条及以上的结构化记录归在一起：lines逐组列出各条原文的[S编号]、记录类别和不可核状态，'
     '以及可复算的日期关系（日期区间相交的日期段、一条的结束日与另一条的开始日为同一天、间隔后另有同名记录）；'
-    '编号对应materials中排在前面的原文，引用仍按原文编号。'
+    '用[S编号]定位materials中排在前面的原文，剂量、日期等字段以原文为准。核对原文后在有依据的句末用[S编号]引用。'
     '这些只是记录事实，是否同时使用、是否重复、是否合理、是否已停用按本技能要求判断。'
     '未列出的记录（只有一条的、名称写法不同的、日期或内容无法核对的）仍以materials原文为准，'
     '不能据此推断未记载、未发生或已停用。')
@@ -1262,9 +1257,9 @@ OBJECT_GROUPS_INSTRUCTION = (
 OBJECT_GROUPS_ENV = 'RECORD_WRITING_OBJECT_GROUPS'
 OBJECT_GROUP_SOURCES = {
     'LONGTERM_ORDER:MEDICATION': dict(object='medication', kind=object_groups.INTERVAL, name='drug_name',
-        start='order_start_date', end='order_end_date', shown=('dose', 'route', 'frequency')),
+        start='order_start_date', end='order_end_date'),
     'TEMPORARY_ORDER:MEDICATION': dict(object='medication', kind=object_groups.POINT, name='drug_name',
-        day='execution_date', shown=('dose', 'route', 'frequency')),
+        day='execution_date'),
 }
 OBJECT_GROUP_LABELS = {'medication': dict(name='用药医嘱', interval='长期医嘱', point='临时医嘱')}
 
@@ -1908,7 +1903,7 @@ class RecordWriting:
             'deadline': self.budget.started + self.budget.max_seconds - self.budget.reserve_seconds}
 
     def request_size(self, messages, tools=()):
-        return estimate_tokens(self.budget.payload(messages, list(tools), self.call_kwargs()))
+        return self.budget.estimate_tokens(self.budget.payload(messages, list(tools), self.call_kwargs()))
 
     def call(self, messages, tools=(), *, phase):
         self.check()
@@ -1987,36 +1982,62 @@ class RecordWriting:
         self.batches = [full]
         selected = [None] if self.generation_mode == 'whole' else [s.key for s in self.shape.sections]
         schemas = self.generation_tools()
-        direct_inputs = [self.request_size(self.generation_messages(key), schemas) for key in selected]
+        def direct_sizes():
+            inputs, guarded, continuations, reasks = [], [], [], []
+            prior = []
+            for key in selected:
+                batch = self.generation_batch(key)
+                messages = self.generation_messages(key, batch=batch)
+                inputs.append(self.request_size(messages, schemas))
+                if self.budget.estimate_policy == CAL3_ESTIMATE and key is not None:
+                    if prior:
+                        batch['body']['prior_sections'] = prior
+                        messages = self.generation_messages(key, batch=batch)
+                    corrected = self.section_reask(messages, key)
+                    guarded.append(self.request_size(corrected, schemas))
+                    options = self.call_kwargs()
+                    continuations.append(self.budget.request_charge(self.budget.payload(messages, schemas, options)))
+                    reasks.append(self.budget.request_charge(self.budget.payload(corrected, schemas, options)))
+                    title = next(section.title for section in self.shape.sections if section.key == key)
+                    prior.append(dict(title=title, text='文' * PRIOR_SECTION_FALLBACK_CHARS))
+                else:
+                    guarded.append(inputs[-1])
+            # Before any section is written, plan for the serialized prior
+            # sections and one format correction without assuming cache hits.
+            planned_total = (sum(continuations) + max(reasks) + self.budget._closing_reserve()
+                             if reasks else sum(inputs))
+            return inputs, guarded, planned_total
+
+        direct_inputs, guarded_inputs, direct_total = direct_sizes()
         cumulative = self.budget.max_total_input
 
-        def over(inputs):
-            return (max(inputs) > self.budget.max_input
-                or cumulative is not None and self.budget.total_input + sum(inputs) > cumulative)
+        def over(guarded, planned_total):
+            return (max(guarded) > self.budget.max_input
+                or cumulative is not None and self.budget.total_input + planned_total > cumulative)
 
-        if over(direct_inputs) and self.group_refs(None):
+        if over(guarded_inputs, direct_total) and self.group_refs(None):
             self.groups_hold = True
             try:
-                lean = [self.request_size(self.generation_messages(key), schemas) for key in selected]
+                lean, lean_guarded, lean_total = direct_sizes()
             finally:
                 self.groups_hold = False
-            if not over(lean):
+            if not over(lean_guarded, lean_total):
                 # The host groups go first: only they would turn direct requests into windows.
                 self.withdraw_groups(stage='prepare')
-                direct_inputs = lean
-        if over(direct_inputs) and self.active_slices():
+                direct_inputs, guarded_inputs, direct_total = lean, lean_guarded, lean_total
+        if over(guarded_inputs, direct_total) and self.active_slices():
             self.slice_hold = True
             try:
-                plain = [self.request_size(self.generation_messages(key), schemas) for key in selected]
+                plain, plain_guarded, plain_total = direct_sizes()
             finally:
                 self.slice_hold = False
-            if not over(plain):
+            if not over(plain_guarded, plain_total):
                 # Only the listing would turn direct requests into windows: drop it, the task stays as it was.
                 self.withdraw_groups(stage='prepare')
                 self.withdraw_slices(stage='prepare')
-                direct_inputs = plain
-        if over(direct_inputs):
-            if max(direct_inputs) <= self.budget.max_input and len(full['mapping']) == 1:
+                direct_inputs, guarded_inputs, direct_total = plain, plain_guarded, plain_total
+        if over(guarded_inputs, direct_total):
+            if max(guarded_inputs) <= self.budget.max_input and len(full['mapping']) == 1:
                 # With one indivisible reader window, composing cannot reduce
                 # any chapter's original input. Keep the existing early guard.
                 raise ToolLoopBudgetExceeded('cumulative_input_cap')
@@ -2035,9 +2056,13 @@ class RecordWriting:
             sections=len(self.shape.sections), minimum_calls=minimum_calls,
             logical_call_limit=self.max_steps+6, model_tool_limit=self.max_steps,
             generation_input_estimated=sum(inputs), generation_inputs_estimated=inputs,
-            direct_inputs_estimated=direct_inputs,
+            direct_inputs_estimated=direct_inputs, direct_guarded_inputs_estimated=guarded_inputs,
+            direct_total_reserved=direct_total,
             generation_mode=self.generation_mode, section_requirements_hash=hashlib.sha256(encoded(
                 config(self.version).get('writing_section_requirements')).encode()).hexdigest(),
+            input_estimate=estimate_measurement(self.budget.payload(
+                self.draft_messages(self.draft_batches[0]) if self.draft_batches else self.generation_messages(selected[0]),
+                [] if self.draft_batches else list(schemas), self.call_kwargs()), self.budget.estimate_policy),
             runtime_limits=self.budget.frozen_limits))
         self.steps[-1].update(prepared_rows=len(self.prepared_rows),
             prepared_row_chars=sum(len(f['assertion']) for f in self.prepared_rows),
@@ -2356,8 +2381,7 @@ class RecordWriting:
         for category, ref, original in self.structured_rows(full, OBJECT_GROUP_SOURCES):
             source, text = OBJECT_GROUP_SOURCES[category], original['text'] if original else ''
             entry = dict(object=source['object'], kind=source['kind'], ref=ref,
-                name=labelled_value(text, source['name']) if original else None,
-                shown=[labelled_value(text, field) for field in source['shown']] if original else [])
+                name=labelled_value(text, source['name']) if original else None)
             if source['kind'] == object_groups.INTERVAL:
                 entry.update(start=labelled_day(text, source['start']), end=labelled_day(text, source['end']))
             else:
@@ -2492,46 +2516,48 @@ class RecordWriting:
         if not any('date_slices' in batch['body'] or 'object_groups' in batch['body'] for batch in batches):
             return True
         tools, kwargs, budget = list(self.generation_tools()), self.call_kwargs(), self.budget
-        payloads = [budget.payload(self.generation_messages(key, batch=batch), tools, kwargs) for batch in batches]
+        messages = [self.generation_messages(key, batch=batch) for batch in batches]
+        payloads = [budget.payload(msg, tools, kwargs) for msg in messages]
         grouped = any('object_groups' in batch['body'] for batch in batches)
-        # A request carrying the host groups must also fit once re-asked with its format correction.
-        room = budget.max_input - (SECTION_REASK_UNITS if grouped and key is not None else 0)
-        if any(estimate_tokens(payload) > room for payload in payloads):
+        reasks = [budget.payload(self.section_reask(msg, key), tools, kwargs) for msg in messages] if key else []
+        if any(budget.estimate_tokens(payload) > budget.max_input
+               for payload in [*payloads, *(reasks if grouped else [])]):
             return False
         if budget.max_total_input is None:
             return True
         charges = list(map(budget.request_charge, payloads))
+        reask_charges = list(map(budget.request_charge, reasks))
         # The host groups may never take the room later sections need for their author's date slices.
-        later_charge = self.later_composition_charge(later, charges, keep_slices=grouped)
+        later_charge = self.later_composition_charge(later, reask_charges, keep_slices=grouped)
         if later_charge is None:
             return False
         # The same charge and closing room the budget's own admission applies to each call.
         reserve = 0 if budget.finalizing else budget._closing_reserve()
         return budget.total_input + sum(charges) + later_charge + reserve <= budget.max_total_input
 
-    def later_composition_charge(self, keys, current=(), *, keep_slices=False):
+    def later_composition_charge(self, keys, current_reasks=(), *, keep_slices=False):
         """Estimated charge of the later required sections' composition without any listing, or None.
 
         Each part is an estimate, not a bound:
         - every later request measured with today's prior sections and no listing, plus, for each
           section before it not written yet (the current one, then the earlier later ones), the
-          average written section length (PRIOR_SECTION_FALLBACK_UNITS before any is written);
-        - one format re-ask anywhere: the largest of these requests (or of the current ones,
-          ``current``) once more, with its correction text (SECTION_REASK_UNITS).
+          average serialized prior section length (PRIOR_SECTION_FALLBACK_CHARS before any is written);
+        - one format re-ask anywhere: the largest corrected request, including a re-ask of the current section.
         A later request that cannot be measured returns None (the listing is then not sent).
         ``keep_slices``: later requests keep their author date slices (only host groups are held);
         the measurement never withdraws anything for real.
         """
-        if not keys and not current:
+        if not keys and not current_reasks:
             return 0
         from app.services.tool_loop_budget import _TOTAL_TOKEN_INPUT_MARGIN
         sections = {s.key: s for s in self.shape.sections}
         tools, kwargs, budget = list(self.generation_tools()), self.call_kwargs(), self.budget
-        written = [row['text'] for row in self.prior_sections(None)]
-        average = (sum(math.ceil(len(json.dumps(text, ensure_ascii=False)) * 0.5) for text in written)
-            // len(written) if written else PRIOR_SECTION_FALLBACK_UNITS)
+        written = self.prior_sections(None)
+        examples = written or [dict(text='文' * PRIOR_SECTION_FALLBACK_CHARS)]
+        empty = budget.estimate_tokens(encoded([]))
+        average = sum(budget.estimate_tokens(encoded([row])) - empty for row in examples) // len(examples)
         margin = 100 if not budget.total_token_budget else _TOTAL_TOKEN_INPUT_MARGIN
-        charges = []
+        charges, reasks = [], list(current_reasks)
         restore = self.trial_state() if keep_slices else None
         hold = 'groups_hold' if keep_slices else 'slice_hold'
         setattr(self, hold, True)
@@ -2543,14 +2569,16 @@ class RecordWriting:
                 except ToolLoopBudgetExceeded:
                     return None
                 growth = -(-(index + 1) * average * margin // 100)
-                charges += [budget.request_charge(budget.payload(self.generation_messages(key, batch=batch),
-                    tools, kwargs)) + growth for batch in batches]
+                for batch in batches:
+                    messages = self.generation_messages(key, batch=batch)
+                    charges.append(budget.request_charge(budget.payload(messages, tools, kwargs)) + growth)
+                    corrected = self.section_reask(messages, key)
+                    reasks.append(budget.request_charge(budget.payload(corrected, tools, kwargs)) + growth)
         finally:
             setattr(self, hold, False)
             if restore is not None:
                 restore()
-        reask = max([*charges, *current]) + -(-SECTION_REASK_UNITS * margin // 100)
-        return sum(charges) + reask
+        return sum(charges) + max(reasks, default=0)
 
     def composition_batches(self, section, later=()):
         """Requests about to be sent for ``section``: without its listing when only the listing would not fit."""
@@ -3044,6 +3072,13 @@ class RecordWriting:
             batches = [batch]
         return batches
 
+    def section_reask(self, messages, key):
+        title = next(section.title for section in self.shape.sections if section.key == key)
+        heading = json.dumps(f'## {title}', ensure_ascii=False)
+        correction = (f'{SECTION_REASK_HEAD}首行必须逐字使用以下 JSON 字符串的内容（不含外层引号）：'
+                      f'{heading}。{SECTION_REASK_TAIL}')
+        return [dict(messages[0], content=messages[0]['content'] + '\n' + correction), *messages[1:]]
+
     def generate_part(self, key, batch):
         schemas = self.generation_tools()
         self.pending_batch = batch
@@ -3064,8 +3099,7 @@ class RecordWriting:
                         self.save()
                         return
                     part['shape_retry'] = True
-                    correction = SECTION_REASK_HEAD + exc.reason + SECTION_REASK_TAIL
-                    messages[0] = dict(messages[0], content=messages[0]['content'] + '\n' + correction)
+                    messages = self.section_reask(messages, key)
                     try:
                         raw = self.section_prose(
                             self.model_prose(messages, schemas, section=True, correction=True), key)
@@ -3380,7 +3414,7 @@ class RecordWriting:
         if (len(segments) > shared.MAX_SEGMENTS or sum(len(s['text']) for s in segments) > shared.MAX_TOTAL_CHARS):
             return False
         prepared = self.review_request(segments)
-        return estimate_tokens(self.budget.payload(prepared[3], [], self.kwargs)) <= self.budget.max_input
+        return self.budget.estimate_tokens(self.budget.payload(prepared[3], [], self.kwargs)) <= self.budget.max_input
 
     def _review_issues(self, raw, checked):
         """Use SourceQA's optional issue shape after its core review validates."""

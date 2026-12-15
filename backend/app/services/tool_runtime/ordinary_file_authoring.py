@@ -6,7 +6,6 @@ from time import monotonic
 
 from app.services.author_result_service import version_shape
 from app.services.knowledge_source_projection_service import HostReceiptRegistry
-from app.services.material_blocks.run_budget import estimate_tokens
 from app.services.tool_call_protocol import ToolCallProtocolError, validate_tool_call_response
 from app.services.tool_loop_budget import ToolLoopBudgetExceeded
 from app.services.tool_runtime.document_delivery import DocumentDelivery, nodes
@@ -236,11 +235,11 @@ class FileRuntime:
             room = budget.input_room(envelope) - 256
             for _, window, excerpt in choices:
                 originals.append(window)
-                if estimate_tokens(budget.payload(messages(), self.tools, kwargs)) <= room:
+                if budget.estimate_tokens(budget.payload(messages(), self.tools, kwargs)) <= room:
                     continue
                 # Prefer a literal, addressable excerpt if its full window will not fit.
                 originals[-1] = excerpt
-                if estimate_tokens(budget.payload(messages(), self.tools, kwargs)) <= room:
+                if budget.estimate_tokens(budget.payload(messages(), self.tools, kwargs)) <= room:
                     continue
                 originals.pop()
             if choices and not originals:
@@ -357,7 +356,7 @@ class FileRuntime:
             # Account for the real envelope and submission schema, with room
             # for transport-added request options. Window text is never clipped.
             blank = budget.payload([*prefix, empty], self.tools, kwargs)
-            room = budget.input_room(blank) - estimate_tokens(blank) - 256
+            room = budget.input_room(blank) - budget.estimate_tokens(blank) - 256
             packet = dict(self.read_next({}, window_chars=2 * room), has_gaps=has_gaps)
             messages = [*prefix, {**empty, 'content': json.dumps(packet, ensure_ascii=False)}]
             self.returned(READ, packet, {})

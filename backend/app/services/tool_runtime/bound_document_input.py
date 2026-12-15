@@ -11,7 +11,6 @@ from fastapi import HTTPException
 from app.services.material_blocks.skill_input import RecordSkillInput, config, default_plan, CATALOGUE_INPUT_RATIO, medication_summary
 from app.services.material_blocks.transaction import material_connection_scope
 from app.services.material_blocks.assembly import MATERIAL_FETCH, MATERIAL_CACHE
-from app.services.material_blocks.run_budget import estimate_tokens
 from app.services.tool_runtime.document_delivery import DocumentDelivery, encoded
 from app.services.knowledge_source_projection_service import HostReceiptRegistry, SCOPE_SKILL_KB
 
@@ -269,7 +268,7 @@ class BoundDocumentInput(RecordSkillInput):
         # and counts; the frozen denominator never shrinks to fit a request.
         base = [dict(role='system',content=prompt),dict(role='user',content=user_input)]
         def tokens():
-            return estimate_tokens(loop_budget.payload(base+self.messages(),tool_set.schemas,{}))
+            return loop_budget.estimate_tokens(loop_budget.payload(base+self.messages(),tool_set.schemas,{}))
         threshold = int(loop_budget.max_input * CATALOGUE_INPUT_RATIO)
         estimates = {}
         if not self.per_object:

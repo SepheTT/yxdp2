@@ -367,9 +367,8 @@ class TableRowAccumulator:
             self.item_contract is not None and name.startswith('patient_record_'))
 
     def compact_history(self, messages, tools, kwargs, force=False):
-        from app.services.material_blocks.run_budget import estimate_tokens
         from app.services.tool_runtime.kb_delivery import delivered_text
-        before = estimate_tokens(self.loop_budget.payload(messages, tools, kwargs))
+        before = self.loop_budget.estimate_tokens(self.loop_budget.payload(messages, tools, kwargs))
         count = 0
         original_messages = messages
         compacted_hashes = set()
@@ -440,7 +439,7 @@ class TableRowAccumulator:
                     compacted_hashes.add(self._digest(message['content']))
                     count += 1
         if count:
-            after = estimate_tokens(self.loop_budget.payload(messages, tools, kwargs))
+            after = self.loop_budget.estimate_tokens(self.loop_budget.payload(messages, tools, kwargs))
             ratio = self.loop_budget.last_cache_hit_ratio
             previous = self.loop_budget.last_request
             if previous is not None:
@@ -477,12 +476,12 @@ class TableRowAccumulator:
         if count:
             self.steps.append(dict(tool='table_context_compaction', messages=count,
                 input_tokens_before=before,
-                input_tokens_after=estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)),
+                input_tokens_after=self.loop_budget.estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)),
                 evidence_policy=('actually_sent_only; host_originals_unchanged' if getattr(self, 'submission_closing', False)
                                  else 'actually_sent_and_submitted_only; host_originals_unchanged')))
         # Preserve sent history: changing reminders are appended after complete tool pairs.
         payload = self.loop_budget.payload(messages, tools, kwargs)
-        size = estimate_tokens(payload)
+        size = self.loop_budget.estimate_tokens(payload)
         # Only request size pauses reads: compaction can relieve it. Cumulative
         # use never decreases, so it only reminds once per tier; the hard stop
         # stays with the cumulative cap and its closing reserve.

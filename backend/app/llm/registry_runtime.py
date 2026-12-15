@@ -445,6 +445,13 @@ def record_chat_completion_attempt(
     resolved = target.resolved
     source_kind = str(source.get("source_kind") or "unknown")
     audit_generation_params = dict(generation_params or {})
+    capacity = audit_generation_params.get('runtime_capacity') or {}
+    measurement = capacity.get('input_estimate')
+    actual = (usage or {}).get('prompt_tokens')
+    if measurement and type(actual) is int:
+        audit_generation_params['runtime_capacity'] = {**capacity, 'input_estimate': {
+            **measurement, 'actual_prompt_tokens': actual,
+            'estimate_minus_actual': measurement['estimated_prompt_tokens'] - actual}}
     cache_reported = cached_prompt_tokens(usage) is not None
     audit_generation_params['prompt_cache_reported'] = cache_reported
     audit_generation_params['cumulative_input_measurement'] = (
@@ -749,7 +756,8 @@ def _post_chat_completion_to_target(
             from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET
             loop = ACTIVE_TOOL_LOOP_BUDGET.get()
             loop_reserved = loop.reserve_attempt(payload) if loop else None
-            pool_reservation = reserve_pool(target, payload, tokens=loop_reserved)
+            pool_reservation = reserve_pool(target, payload, tokens=loop_reserved if loop else
+                capacity['input_estimate']['estimated_prompt_tokens'])
             started = time.monotonic()
             caller_deadlines = [deadline] if deadline is not None else []
             if timeout:

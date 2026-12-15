@@ -15,6 +15,63 @@ from app.services.material_blocks.run_budget import estimate_tokens
 
 
 class RuntimeLimitsTests(unittest.TestCase):
+    def test_cal3_counts_the_complete_tool_request_and_survives_object_derivation(self):
+        from hashlib import sha256
+        from math import ceil
+        from app.llm.request_options import tool_chat_payload
+        from app.services.material_blocks import run_budget
+
+        from tests.unit.test_packet_v2_capacity import approved
+
+        template = 'frozen fixture template'
+        capacity = approved(effective=100000, output=16384)
+        capacity['packet_v2']['chat_template_identity'] = template
+        resolved = SimpleNamespace(task_name='patient_record_skill_run', model_name='qwen3.6-35b-a3b',
+            model_id=run_budget._CAL3_MODEL_ID, api_base_fingerprint=run_budget._CAL3_ENDPOINT,
+            config_version=279, model_capacity=capacity)
+        target = SimpleNamespace(model_name=resolved.model_name, resolved=resolved,
+            qwen36_thinking_mode='disabled')
+        settings = SimpleNamespace(llm_temperature=.2, llm_top_p=.9, llm_max_tokens=16500,
+            llm_reasoning_split=True)
+        loop = ToolLoopBudget(settings)
+        frozen = derive_budget(capacity_limits(target), route='record', checks=[])
+        digest = sha256(template.encode()).hexdigest()
+        with patch.object(run_budget, '_CAL3_TEMPLATE_SHA', digest):
+            frozen.update(model_name=resolved.model_name, model_id=resolved.model_id,
+                config_version=resolved.config_version, estimate_policy=run_budget.target_estimate_policy(target))
+            self.assertEqual(frozen['estimate_policy'], run_budget.CAL3_ESTIMATE)
+            apply_budget(loop, frozen, objects=3)
+            for key in ('model_name', 'model_id', 'config_version', 'estimate_policy'):
+                self.assertEqual(loop.frozen_limits[key], frozen[key])
+            messages = [dict(role='user', content='漢𠀀あ한 １２ 42 😀\n')]
+            tools = [dict(type='function', function=dict(name='look_up', description='資料1'))]
+            actual = tool_chat_payload(messages, tools, model_name=resolved.model_name,
+                thinking_mode='disabled', settings=settings)
+            actual['max_tokens'] = loop.max_output
+            self.assertEqual(loop.payload(messages, tools, {}), actual)
+            chars = len(json.dumps(actual, ensure_ascii=False))
+            digits = sum(c in '0123456789' for c in json.dumps(actual, ensure_ascii=False))
+            h = 6
+            expected = ceil(.768178 * h + .281042 * (chars - h - digits) + 1.363917 * digits) + 562
+            with loop.activate():
+                loop.max_input = expected
+                info = admit_target_payload(target, actual)['input_estimate']
+                self.assertEqual((info['H'], info['O'], info['D'], info['estimated_prompt_tokens']),
+                                 (h, chars - h - digits, digits, expected))
+                loop.max_input -= 1
+                with self.assertRaisesRegex(ToolLoopBudgetExceeded, 'input_cap'):
+                    admit_target_payload(target, actual)
+                loop.max_input = frozen['S']
+                override = {**actual, 'chat_template_kwargs': {'enable_thinking': False, 'extra': True}}
+                self.assertFalse(admit_target_payload(target, override)['input_estimate']['calibrated'])
+                self.assertEqual(loop.estimate_policy, run_budget.LEGACY_ESTIMATE)
+            for field, value in (('model_name', 'different'), ('config_version', 280),
+                    ('api_base_fingerprint', 'new'), ('model_id', 'new'),
+                    ('model_capacity', {'packet_v2': {'chat_template_identity': 'new'}})):
+                other = SimpleNamespace(**{**vars(resolved), field: value})
+                self.assertEqual(run_budget.target_estimate_policy(other, thinking_mode='disabled'),
+                    run_budget.LEGACY_ESTIMATE)
+
     def test_unbounded_object_count_and_concurrency_are_clamped_by_budget(self):
         for n, q in ((0, 1), (61, 1), (84, 70), (10**400, 1), (10**400, 10**400)):
             with self.subTest(objects=n, concurrency=q):

@@ -39,16 +39,16 @@ class CoreTests(unittest.TestCase):
         [g], _ = core.build([iv('乙', '2025-11-13', '2025-11-24', 'S1'), iv('乙', '2025-11-21', '2025-11-25', 'S2')])
         self.assertEqual(g['overlaps'][0]['range'], ['2025-11-21', '2025-11-24'])
         line, refs = core.render(g, LABELS['x'])
-        self.assertIn('日期区间相交：2025-11-21至2025-11-24（S1、S2）', line)
-        self.assertIn('最晚结束日为 2025-11-25（S2）', line)
+        self.assertIn('日期区间相交：2025-11-21至2025-11-24（[S1]、[S2]）', line)
+        self.assertIn('最晚结束日为 2025-11-25（[S2]）', line)
         self.assertEqual(refs, ['S1', 'S2'])
 
     def test_same_day_touch_is_listed_on_its_own_never_dropped(self):
         [g], _ = core.build([iv('丙', '2025-11-13', '2025-11-17', 'S3'), iv('丙', '2025-11-17', '2025-11-19', 'S4')])
         self.assertEqual((g['overlaps'], g['touches']), ([], [dict(day='2025-11-17', ended='S3', started='S4')]))
         line, _ = core.render(g, LABELS['x'])
-        self.assertIn('S3 的结束日与 S4 的开始日同为 2025-11-17', line)
-        self.assertIn('最晚结束日为 2025-11-19（S4）', line)
+        self.assertIn('[S3] 的结束日与 [S4] 的开始日同为 2025-11-17', line)
+        self.assertIn('最晚结束日为 2025-11-19（[S4]）', line)
         for word in ('同时', '停用', '已停', '交接', '重复', '没有'):
             self.assertNotIn(word, line)
 
@@ -63,12 +63,12 @@ class CoreTests(unittest.TestCase):
         [g], _ = core.build([iv('戊', '2024-12-30', '2024-12-31', 'S1'), iv('戊', '2025-01-02', '2025-01-05', 'S2'),
                              iv('戊', '2025-01-06', '2025-01-07', 'S3')])
         self.assertEqual(g['gaps'], [dict(ended='S1', end='2024-12-31', started='S2', start='2025-01-02')])
-        self.assertIn('S1 结束于 2024-12-31，之后 S2 于 2025-01-02 另有同名区间记录', core.render(g, LABELS['x'])[0])
+        self.assertIn('[S1] 结束于 2024-12-31，之后 [S2] 于 2025-01-02 另有同名区间记录', core.render(g, LABELS['x'])[0])
 
-    def test_points_are_listed_with_their_days(self):
+    def test_points_keep_refs_and_kinds(self):
         [g], _ = core.build([pt('己', '2024-12-31', 'S7'), pt('己', '2025-01-01', 'S8')])
         line, refs = core.render(g, LABELS['x'])
-        self.assertIn('己（单日记录 2 条）：S7 2024-12-31；S8 2025-01-01。', line)
+        self.assertIn('己（单日记录 2 条）：[S7] 单日记录；[S8] 单日记录。', line)
         self.assertEqual(refs, ['S7', 'S8'])
 
     def test_single_rows_are_not_listed(self):
@@ -81,7 +81,7 @@ class CoreTests(unittest.TestCase):
             with self.subTest(bad=bad):
                 [g], _ = core.build([iv('甲', '2025-11-10', '2025-11-20', 'S1'), bad])
                 line, refs = core.render(g, LABELS['x'])
-                self.assertIn('S2 1片 日期无法核对', line)
+                self.assertIn('[S2] 区间记录 日期无法核对', line)
                 self.assertIn('本组有 1 条日期或内容无法核对', line)
                 self.assertNotIn('最晚结束日', line)
                 self.assertEqual(refs, ['S1', 'S2'])
@@ -90,9 +90,9 @@ class CoreTests(unittest.TestCase):
         # Review P2-1 positive: a point row has no end, so it cannot hide one.
         [g], _ = core.build([iv('甲', '2025-11-10', '2025-11-20', 'S1'), pt('甲', None, 'S2')])
         line, _ = core.render(g, LABELS['x'])
-        self.assertIn('S2 日期无法核对', line)
+        self.assertIn('[S2] 单日记录 日期无法核对', line)
         self.assertIn('本组有 1 条日期或内容无法核对', line)
-        self.assertIn('可核对的同名区间记录中，最晚结束日为 2025-11-20（S1）', line)
+        self.assertIn('可核对的同名区间记录中，最晚结束日为 2025-11-20（[S1]）', line)
 
     def test_the_largest_valid_dates_do_not_overflow(self):
         # Review P1-2: 9999-12-31 is a valid day; no date + timedelta may overflow.
@@ -167,7 +167,7 @@ class AdapterGeneralityTests(unittest.TestCase):
     def test_treatment_orders_same_day(self):
         labels = {'treat': dict(name='治疗医嘱', interval='长期治疗', point='临时治疗')}
         listed = core.listing([pt('纤维支气管镜检查', '2025-01-01', f'S{i}', obj='treat') for i in range(3)], labels)
-        self.assertIn('（临时治疗 3 条）：S0 2025-01-01；S1 2025-01-01；S2 2025-01-01。', listed['lines'][0])
+        self.assertIn('（临时治疗 3 条）：[S0] 临时治疗；[S1] 临时治疗；[S2] 临时治疗。', listed['lines'][0])
 
     def test_synthetic_charge_rows(self):
         labels = {'fee': dict(name='收费明细', interval='区间', point='计费')}
@@ -235,11 +235,14 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual((listed['groups'], listed['listed'], listed['unnamed']), (3, 3, 0))
         self.assertEqual(listed['refs'], ['S2', 'S3', 'S4', 'S5', 'S6', 'S7'])
         joined = '\n'.join(listed['lines'])
-        self.assertIn('甲药（长期医嘱 2 条）：S2 50mg 口服 qd 2026-08-25至2026-08-28；S3 100mg 口服 qd 2026-08-26至2026-08-28。'
-                      '日期区间相交：2026-08-26至2026-08-28（S2、S3）。', joined)
-        self.assertIn('S4 的结束日与 S5 的开始日同为 2026-08-26', joined)
-        self.assertIn('丙药（临时医嘱 2 条）：S6 5mg 静推 临时 2026-08-25；S7 5mg 静推 临时 2026-08-26。', joined)
+        self.assertIn('甲药（长期医嘱 2 条）：[S2] 长期医嘱；[S3] 长期医嘱。'
+                      '日期区间相交：2026-08-26至2026-08-28（[S2]、[S3]）。', joined)
+        self.assertIn('[S4] 的结束日与 [S5] 的开始日同为 2026-08-26', joined)
+        self.assertIn('丙药（临时医嘱 2 条）：[S6] 临时医嘱；[S7] 临时医嘱。', joined)
         self.assertNotIn('丁药', joined)
+        for field in ('50mg', '100mg', '口服', 'qd', '静推'):
+            self.assertNotIn(field, joined)
+        self.assertIn('50mg', e.originals[1]['text'])
         step = next(s for s in e.steps if s['step'] == 'record_writing_object_groups')
         self.assertEqual((step['rows'], step['groups'], step['refs']), (7, 3, 6))
 
@@ -419,10 +422,10 @@ class BudgetTests_(unittest.TestCase):
         e.withdraw_groups(stage='prepare')
         cases['all'] = e
         probe = limited()
-        first = probe.request_size(probe.generation_messages('context', batch=probe.generation_batch('context')),
-                                   probe.generation_tools())
+        first = probe.generation_messages('context', batch=probe.generation_batch('context'))
+        corrected = probe.request_size(probe.section_reask(first, 'context'), probe.generation_tools())
         # The first section (no prior text) fits with its groups; later ones, longer by prior sections, do not.
-        cases['partial'] = limited(max_input=first + writing.SECTION_REASK_UNITS)
+        cases['partial'] = limited(max_input=corrected)
         cut = slice_engine(ROWS)
         with patch.object(core, 'MAX_REFS', 3), patch.object(core.listing, '__kwdefaults__', dict(max_chars=4000, max_refs=3)):
             cut.find_object_groups(cut.batches[0])

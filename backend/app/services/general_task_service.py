@@ -5198,7 +5198,7 @@ def _call_llm_with_tools(
         request_hash,
         resolve_chat_completion_target,
     )
-    from app.llm.request_options import apply_llm_request_options, qwen36_thinking_metadata
+    from app.llm.request_options import tool_chat_payload, qwen36_thinking_metadata
 
     if not patient_record_run_id:
         target = resolve_chat_completion_target(
@@ -5207,28 +5207,9 @@ def _call_llm_with_tools(
             source_context=source_context,
             settings=settings,
         )
-    payload: dict[str, Any] = {
-        "model": target.model_name,
-        "messages": normalize_chat_messages(messages),
-        "temperature": temperature if temperature is not None else settings.llm_temperature,
-        "top_p": settings.llm_top_p,
-        "max_tokens": max_tokens if max_tokens is not None else settings.llm_max_tokens,
-    }
-    if response_format and not tools:
-        # Tool-free calls may ask the service for syntactically valid JSON.
-        payload["response_format"] = response_format
-    if tools:
-        payload["tools"] = tools
-        payload["tool_choice"] = "auto"
-        payload["stream"] = True  # some models (kimi) only return tool arguments in streaming mode
-        payload["stream_options"] = {"include_usage": True}
-    apply_llm_request_options(
-        payload,
-        model_name=target.model_name,
-        qwen36_thinking_mode=target.qwen36_thinking_mode,
-        reasoning_split=settings.llm_reasoning_split,
-        legacy_enable_thinking=getattr(settings, "llm_enable_thinking", False),
-    )
+    payload = tool_chat_payload(messages, tools, model_name=target.model_name,
+        thinking_mode=target.qwen36_thinking_mode, settings=settings, temperature=temperature,
+        max_tokens=max_tokens, response_format=response_format)
     if prepare_payload is not None:
         prepare_payload(target, payload)
     from app.services.runtime_limits import admit_target_payload
@@ -5298,7 +5279,8 @@ def _call_llm_with_tools(
             else:
                 loop_reserved = loop_budget.reserve_attempt(payload) if loop_budget else None
                 from app.services.runtime_limits import reserve_pool, record_pool_usage
-                pool_reservation = reserve_pool(target, payload, tokens=loop_reserved)
+                pool_reservation = reserve_pool(target, payload, tokens=loop_reserved if loop_budget else
+                    capacity['input_estimate']['estimated_prompt_tokens'])
                 reserved = material_budget.reserve(payload, outer=True, tokens=loop_reserved) if material_budget else None
             reuse_input_reservation = False
             request_options = {}
