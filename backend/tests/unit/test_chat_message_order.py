@@ -12,6 +12,7 @@ import httpx
 
 from app.core.config import get_settings
 from app.llm.registry_runtime import ChatCompletionTarget, request_hash
+from app.services.material_blocks.run_budget import LEGACY_ESTIMATE, estimate_tokens
 
 
 PREFIX = '【系统提示】\n'
@@ -25,7 +26,6 @@ class ChatMessageOrderTests(unittest.TestCase):
         self.target = ChatCompletionTarget(settings=self.settings, task_name='general_task',
             source_context={}, model_name='safe-model', api_base='https://provider.test/v1',
             api_key='test-only', registry_mode='false')
-        self.enterContext(patch('app.services.runtime_limits.admit_target_payload', return_value={}))
         self.enterContext(patch('app.services.runtime_limits.reserve_pool', return_value=None))
         self.enterContext(patch('app.services.runtime_limits.record_pool_usage'))
         from app.llm.provider_quota import QuotaCircuit
@@ -46,6 +46,13 @@ class ChatMessageOrderTests(unittest.TestCase):
                 message.update(role='user', content=PREFIX + message['content'])
         self.assertEqual(sent, expected)
 
+    def assert_sent_capacity(self, audit, payload):
+        capacity = audit.call_args.kwargs['generation_params']['runtime_capacity']
+        self.assertEqual(capacity['capacity_source'], 'unknown')
+        estimate = capacity['input_estimate']
+        self.assertEqual(estimate['formula_version'], LEGACY_ESTIMATE)
+        self.assertEqual(estimate['estimated_prompt_tokens'], estimate_tokens(payload))
+
     def test_registry_boundary_normalizes_even_when_request_options_disabled(self):
         from app.llm.registry_runtime import post_chat_completion_to_target
         for obj in OBJECTS:
@@ -65,6 +72,7 @@ class ChatMessageOrderTests(unittest.TestCase):
                     self.assert_sent(original, sent[0]['messages'])
                     self.assertEqual(messages, original)
                     self.assertEqual(audit.call_args.kwargs['request_hash_value'], request_hash(sent[0]))
+                    self.assert_sent_capacity(audit, sent[0])
 
     def test_actual_table_first_turn_reminder_at_general_task_boundary(self):
         from app.services.structured_table_result_service import TableRowAccumulator
@@ -94,6 +102,7 @@ class ChatMessageOrderTests(unittest.TestCase):
                 self.assert_sent(original, sent[0]['messages'])
                 self.assertEqual(messages, original)
                 self.assertEqual(audit.call_args.kwargs['request_hash_value'],request_hash(sent[0]))
+                self.assert_sent_capacity(audit, sent[0])
 
     def test_agent_gateway_async_stream_boundary_and_hash(self):
         from app.llm.chat_stream import stream_chat_completion_to_target
@@ -115,6 +124,7 @@ class ChatMessageOrderTests(unittest.TestCase):
                 self.assert_sent(original, sent[0]['messages'])
                 self.assertEqual(messages, original)
                 self.assertEqual(audit.call_args.kwargs['request_hash_value'],request_hash(sent[0]))
+                self.assert_sent_capacity(audit, sent[0])
 
     def test_client_exact_tools_boundary_and_hash(self):
         from app.llm.client import LLMClient

@@ -1,9 +1,8 @@
 """Same-name record groups: a pure, object-agnostic core of checkable date facts.
 
 The core sees only an opaque object id, a name read from the original, an
-interval (start/end day) or a point (one day), the original's [S] alias and
-the field values shown verbatim. It never knows what an object is; adapters
-declare where those values come from and how the rows are called.
+interval (start/end day) or a point (one day), and the original's [S] alias.
+Adapters declare where those values come from and how the rows are called.
 
 Only recomputable facts are written: date ranges two rows share (split where
 they are not contiguous), one row's end day being another's start day, and a
@@ -96,7 +95,7 @@ def build(entries):
     ``entries``: dicts in record order with ``object``, ``name`` (None when the
     name cannot be read from exactly one labelled line), ``kind``, ``ref`` (None
     when the row is not one complete original), ``start``/``end`` or ``day``
-    (None when unreadable) and ``shown`` (verbatim field values).
+    (None when unreadable).
     Unnamed rows join no group; they are only counted per object.
     """
     groups, unnamed = {}, {}
@@ -121,15 +120,14 @@ def _priority(group):
     return (not group['overlaps'], not group['gaps'], -len(group['rows']), group['first'])
 
 
-def _row_text(row):
-    shown = ' '.join(v for v in row.get('shown') or () if v)
-    if not _checkable(row):
-        when = '日期无法核对'
-    elif row['kind'] == INTERVAL:
-        when = f"{row['start'].isoformat()}至{row['end'].isoformat()}"
-    else:
-        when = row['day'].isoformat()
-    return ' '.join(part for part in (row['ref'], shown, when) if part)
+def _citation(ref):
+    return f'[{ref}]'
+
+
+def _row_text(row, labels):
+    label = labels['interval' if row['kind'] == INTERVAL else 'point']
+    status = '' if _checkable(row) else ' 日期无法核对'
+    return f"{_citation(row['ref'])} {label}{status}"
 
 
 def render(group, labels, *, unnamed=0, rows=None):
@@ -141,14 +139,14 @@ def render(group, labels, *, unnamed=0, rows=None):
     counts = [f'{label} {n} 条' for label, n in (
         (interval, sum(r['kind'] == INTERVAL for r in group['rows'])),
         (point, sum(r['kind'] == POINT for r in group['rows']))) if n]
-    parts = [f"{group['name']}（{'，'.join(counts)}）：" + '；'.join(_row_text(r) for r in listed) + '。']
+    parts = [f"{group['name']}（{'，'.join(counts)}）：" + '；'.join(_row_text(r, labels) for r in listed) + '。']
     for o in known['overlaps']:
-        parts.append(f"日期区间相交：{_span(*o['range'])}（{'、'.join(o['refs'])}）。")
+        parts.append(f"日期区间相交：{_span(*o['range'])}（{'、'.join(map(_citation, o['refs']))}）。")
     for t in known['touches']:
-        parts.append(f"{t['ended']} 的结束日与 {t['started']} 的开始日同为 {t['day']}。")
+        parts.append(f"{_citation(t['ended'])} 的结束日与 {_citation(t['started'])} 的开始日同为 {t['day']}。")
     if not cut:
         for g in known['gaps']:
-            parts.append(f"{g['ended']} 结束于 {g['end']}，之后 {g['started']} 于 {g['start']} 另有同名{interval}。")
+            parts.append(f"{_citation(g['ended'])} 结束于 {g['end']}，之后 {_citation(g['started'])} 于 {g['start']} 另有同名{interval}。")
     if cut:
         parts.append(f"未列全：本组另有 {len(group['rows']) - len(listed)} 条未列出，请按原文核对。")
         return ''.join(parts), [r['ref'] for r in listed if r['ref'] is not None]
@@ -158,7 +156,7 @@ def render(group, labels, *, unnamed=0, rows=None):
     # a single-day row without its day is flagged above but cannot.
     if group['latest_end'] and not group['unverifiable_intervals'] and not unnamed:
         latest = group['latest_end']
-        parts.append(f"可核对的同名{interval}中，最晚结束日为 {latest['day']}（{latest['ref']}）。")
+        parts.append(f"可核对的同名{interval}中，最晚结束日为 {latest['day']}（{_citation(latest['ref'])}）。")
     return ''.join(parts), [r['ref'] for r in listed if r['ref'] is not None]
 
 

@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 from app.llm.usage import billable_prompt_tokens, cumulative_prompt_tokens
-from app.services.material_blocks.run_budget import estimate_tokens
+from app.services.material_blocks.run_budget import CAL3_ESTIMATE, LEGACY_ESTIMATE, estimate_tokens
 
 ACTIVE_TOOL_LOOP_BUDGET = ContextVar("native_tool_loop_budget", default=None)
 # The long projected-file replay measured about 8% more input than the local
@@ -58,9 +58,9 @@ def _text_only_history(messages):
 
 
 class ToolLoopBudgetExceeded(RuntimeError):
-    def __init__(self, reason):
+    def __init__(self, reason, *, message=None):
         self.reason = reason
-        super().__init__(reason)
+        super().__init__(message or reason)
 
 
 def _positive(value, default):
@@ -75,7 +75,7 @@ def _request_shape(payload):
     return (digest(payload.get("tools") or []), *(digest(m) for m in payload.get("messages") or []))
 
 
-def request_growth(previous, payload):
+def request_growth(previous, payload, policy=LEGACY_ESTIMATE):
     """Admission estimate for one request, and the state to compare the next one with.
 
     A request that only appends messages to the previous one (same tool list)
@@ -85,7 +85,7 @@ def request_growth(previous, payload):
     replaces that estimate only when provider cache usage is known. Failed
     retries and missing cache measurements keep it.
     """
-    full = estimate_tokens(payload)
+    full = estimate_tokens(payload, policy)
     shape = _request_shape(payload)
     if previous is not None and len(previous[0]) < len(shape) and shape[:len(previous[0])] == previous[0]:
         return max(0, full - previous[1]), (shape, full)
@@ -106,6 +106,8 @@ class ToolLoopBudget:
         self.final_output_tokens = int(_positive(getattr(settings, "skill_tool_loop_final_output_tokens", None), 8192))
         self.max_output = None
         self.frozen_limits = None
+        self.estimate_policy = LEGACY_ESTIMATE
+        self.settings = settings
         self.input_observer = None
         # Optional model-side view of the messages (material_blocks.compact_view).
         # Host messages stay as they are; only the payload sent and measured changes.
@@ -150,7 +152,7 @@ class ToolLoopBudget:
         }[reason]
         if payload is not None:
             if reason == 'input_cap':
-                used = attempted = estimate_tokens(payload)
+                used = attempted = self.estimate_tokens(payload)
             elif reason == 'cumulative_input_cap':
                 attempted = self.request_charge(payload)
         provenance = self.limit_provenance.get(key, {})
@@ -168,10 +170,10 @@ class ToolLoopBudget:
         """What this request adds to the cumulative input before its usage is known."""
         if self.total_token_budget:
             return self.request_charge(payload)
-        return request_growth(self.last_request, payload)[0]
+        return request_growth(self.last_request, payload, self.estimate_policy)[0]
 
     def request_charge(self, payload):
-        size = estimate_tokens(payload)
+        size = self.estimate_tokens(payload)
         if not self.total_token_budget:
             return size
         return (size * _TOTAL_TOKEN_INPUT_MARGIN + 99) // 100 + self._output_reserve(payload)
@@ -194,7 +196,7 @@ class ToolLoopBudget:
         if self.total_token_budget:
             tokens = self.request_charge(payload)
         else:
-            tokens, self.last_request = request_growth(self.last_request, payload)
+            tokens, self.last_request = request_growth(self.last_request, payload, self.estimate_policy)
         self.total_input += tokens
         return tokens
 
@@ -242,7 +244,18 @@ class ToolLoopBudget:
     def view(self, messages):
         return messages if self.message_view is None else self.message_view(messages)
 
+    def estimate_tokens(self, payload):
+        return estimate_tokens(payload, self.estimate_policy)
+
     def payload(self, messages, tools, kwargs):
+        if self.estimate_policy == CAL3_ESTIMATE:
+            from app.llm.request_options import tool_chat_payload
+            payload = tool_chat_payload(self.view(messages), tools, model_name=self.frozen_limits['model_name'],
+                thinking_mode='disabled', settings=self.settings, temperature=kwargs.get('temperature'),
+                max_tokens=kwargs.get('max_tokens'), response_format=kwargs.get('response_format'))
+            if self.max_output:
+                payload['max_tokens'] = self.output_limit(payload['max_tokens'] or self.max_output)
+            return payload
         payload = {"messages": self.view(messages), "model": kwargs.get("model", ""),
                    "max_tokens": kwargs.get("max_tokens"), "temperature": kwargs.get("temperature")}
         if tools:
@@ -266,7 +279,7 @@ class ToolLoopBudget:
         if self.max_attempts is not None and self.attempts >= self.max_attempts - 1:
             return record('model_attempt_cap', reserved=1)
         payload = self.payload(messages, tools, kwargs)
-        size = estimate_tokens(payload)
+        size = self.estimate_tokens(payload)
         if self.max_total_input is not None:
             reserve = self._closing_reserve()
             # Cache hits are reconciled after a response, never promised before
@@ -306,7 +319,7 @@ class ToolLoopBudget:
         if self.remaining() <= (0 if self.finalizing else self.reserve_seconds):
             self.record_limit_hit('time_cap', reserved=0 if self.finalizing else self.reserve_seconds)
             raise ToolLoopBudgetExceeded("time_cap")
-        if estimate_tokens(payload) > self.max_input:
+        if self.estimate_tokens(payload) > self.max_input:
             self.record_limit_hit('input_cap', payload=payload)
             raise ToolLoopBudgetExceeded("input_cap")
         if self.max_attempts is not None and self.attempts >= self.max_attempts - (0 if self.finalizing else 1):
@@ -344,14 +357,14 @@ class ToolLoopBudget:
             _FINDINGS_COMPLETE_INSTRUCTION if reason == 'findings_complete'
             else _FINAL_INSTRUCTION.format(reason=reason))})
         from app.services.runtime_limits import stop_label
-        before = estimate_tokens(self.payload(final_messages, [], final_kwargs))
+        before = self.estimate_tokens(self.payload(final_messages, [], final_kwargs))
         audit = {"reason": reason, "input_tokens_before": before, "compressed_results": 0,
             'runtime_limits':copy.deepcopy(self.frozen_limits),'cumulative_input_estimated':self.total_input}
         content = ''
         try:
             if self.ordinary_text_policy:
                 _lossless_general_text_results(final_messages, audit)
-                audit['input_tokens_after_lossless'] = estimate_tokens(self.payload(final_messages, [], final_kwargs))
+                audit['input_tokens_after_lossless'] = self.estimate_tokens(self.payload(final_messages, [], final_kwargs))
             compression_source = copy.deepcopy(final_messages) if self.ordinary_text_policy else messages
             # Earlier results are reduced first. Protocol pairs and host metadata
             # remain intact; referenced evidence objects are never truncated.
@@ -361,7 +374,7 @@ class ToolLoopBudget:
             audit['input_token_target'] = target
             for limit in (2000, 1000, 400, 0):
                 for index, message in enumerate(final_messages):
-                    if estimate_tokens(self.payload(final_messages, [], final_kwargs)) <= target:
+                    if self.estimate_tokens(self.payload(final_messages, [], final_kwargs)) <= target:
                         break
                     if message.get("role") != "tool":
                         continue
@@ -372,7 +385,7 @@ class ToolLoopBudget:
                         audit["compressed_results"] += 1
                         if self.ordinary_text_policy:
                             audit['lossy_compressed_results'] = audit.get('lossy_compressed_results', 0) + 1
-            audit["input_tokens_after"] = estimate_tokens(self.payload(final_messages, [], final_kwargs))
+            audit["input_tokens_after"] = self.estimate_tokens(self.payload(final_messages, [], final_kwargs))
             self.finalizing = True
             # The final answer must cover every requested item at once; the
             # per-round output cap of the tool loop is too small for that.
@@ -393,7 +406,7 @@ class ToolLoopBudget:
                 final_messages = _text_only_history(final_messages)
                 final_messages.append({"role": "system", "content": _FINAL_NO_TOOLS})
                 audit['retry_history_mode'] = 'text_only'
-                audit['retry_input_tokens'] = estimate_tokens(self.payload(final_messages, [], final_kwargs))
+                audit['retry_input_tokens'] = self.estimate_tokens(self.payload(final_messages, [], final_kwargs))
                 response = closing_call()
             content = str(response.get("content") or "").strip()
             if response.get("tool_calls"):
@@ -427,7 +440,7 @@ class ToolLoopBudget:
         from app.services.tool_call_protocol import validate_tool_call_response
         audit = dict(reason=reason, mode='submit_only', rounds=0, submitted_batches=0,
                      runtime_limits=copy.deepcopy(self.frozen_limits),cumulative_input_estimated=self.total_input,
-                     compressed_results=0, input_tokens_before=estimate_tokens(self.payload(messages, tools, kwargs)))
+                     compressed_results=0, input_tokens_before=self.estimate_tokens(self.payload(messages, tools, kwargs)))
         final_kwargs = {**kwargs, 'max_tokens': self.output_limit(max(int(kwargs.get('max_tokens') or 0), self.final_output_tokens))}
         self.finalizing = True
         content = '' if instruction else '{"complete":true}'
@@ -455,14 +468,14 @@ class ToolLoopBudget:
                 protected = '\n'.join(str(m.get('content') or '') for m in final_messages if m.get('role') == 'assistant')
                 for limit in (2000, 1000, 400):
                     for message in final_messages:
-                        if estimate_tokens(self.payload(final_messages, tools, final_kwargs)) <= target:
+                        if self.estimate_tokens(self.payload(final_messages, tools, final_kwargs)) <= target:
                             break
                         if message.get('role') == 'tool':
                             reduced = _compact_result(message['content'], limit, protected)
                             if len(reduced) < len(message['content']):
                                 message['content'] = reduced
                                 audit['compressed_results'] += 1
-                audit['input_tokens_after'] = estimate_tokens(self.payload(final_messages, tools, final_kwargs))
+                audit['input_tokens_after'] = self.estimate_tokens(self.payload(final_messages, tools, final_kwargs))
                 self.admit(self.payload(final_messages, tools, final_kwargs))
                 with self.activate():
                     before_attempts = self.attempts

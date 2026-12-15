@@ -4080,7 +4080,14 @@ def run_tool_runtime_agent(
     file_delivery_state = {}
     loop_budget.file_delivery_observer = lambda messages: observe_file_delivery(messages, trace_steps, file_delivery_state)
     from app.services.runtime_limits import apply_budget
-    apply_budget(loop_budget, version_meta.get("_runtime_limits"))
+    frozen_limits = version_meta.get("_runtime_limits")
+    from app.services.material_blocks.run_budget import CAL3_ESTIMATE, target_estimate_policy
+    if frozen_limits and frozen_limits.get('estimate_policy') == CAL3_ESTIMATE:
+        from app.services.patient_record_models import resolve_skill_run_model
+        policy = target_estimate_policy(resolve_skill_run_model(host_conn), thinking_mode='disabled')
+        frozen_limits = dict(frozen_limits, estimate_policy=policy)
+        version_meta["_runtime_limits"] = frozen_limits
+    apply_budget(loop_budget, frozen_limits)
     strategy = _infer_tool_runtime_strategy(
         user_input=user_input,
         runtime_files=runtime_files,
@@ -4492,7 +4499,8 @@ def run_tool_runtime_agent(
                     tool_set=runtime_tool_set, registry=dispatch_ctx.knowledge_receipt_registry,
                     loop_budget=loop_budget, prompt=prompt + ('' if items_contract is not None else evidence_prompt(version_meta)), user_input=user_input,
                     cancelled=lambda: _general_run_cancel_requested(host_conn, run_id),
-                    **(dict(findings_enabled=record_findings_active) if input_adapter is RecordSkillInput else {}))
+                    **(dict(findings_enabled=record_findings_active, llm_kwargs=llm_kwargs)
+                       if input_adapter is RecordSkillInput else {}))
                 dispatch_ctx.decision_record_input = record_input
                 if items_contract is not None:
                     table_rows.bind_items(record_input,version_meta.get('skill_version_id'))
@@ -5225,6 +5233,8 @@ def run_tool_runtime_agent(
                     # bypass the provider wrapper's validation marker.
                     response = validate_tool_call_response(response)
                 except ToolLoopBudgetExceeded as exc:
+                    if exc.reason == 'estimate_policy_drift':
+                        raise
                     budget_stop_reason = exc.reason
                     break
                 except httpx.HTTPStatusError as exc:

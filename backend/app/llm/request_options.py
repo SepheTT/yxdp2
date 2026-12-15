@@ -105,6 +105,25 @@ def apply_llm_request_options(
     return payload
 
 
+def tool_chat_payload(messages, tools, *, model_name, thinking_mode, settings,
+                      temperature=None, max_tokens=None, response_format=None):
+    from app.llm.chat_messages import normalize_chat_messages
+
+    payload = dict(model=model_name, messages=normalize_chat_messages(messages),
+        temperature=settings.llm_temperature if temperature is None else temperature,
+        top_p=settings.llm_top_p,
+        max_tokens=settings.llm_max_tokens if max_tokens is None else max_tokens)
+    if tools:
+        payload.update(tools=tools, tool_choice="auto", stream=True,
+                       stream_options={"include_usage": True})
+    elif response_format:
+        payload["response_format"] = response_format
+    apply_llm_request_options(payload, model_name=model_name, qwen36_thinking_mode=thinking_mode,
+        reasoning_split=settings.llm_reasoning_split,
+        legacy_enable_thinking=getattr(settings, "llm_enable_thinking", False))
+    return payload
+
+
 def qwen36_thinking_metadata(
     *,
     model_name: str,

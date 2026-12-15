@@ -6,6 +6,7 @@ from copy import deepcopy
 from contextvars import ContextVar
 from fastapi import HTTPException
 from app.services.patient_record_output_budget import size, encoded
+from app.services.material_blocks.full_read import physical_parts
 from app.services.material_blocks.run_budget import BudgetExceeded
 from app.services.tool_runtime.kb_delivery import delivered_text
 
@@ -541,8 +542,15 @@ def assemble(preparation, block, params, max_chars):
                     expected += 1
                     source = item['source']
                     identity = 'original_' + hashlib.sha256(encoded([source['source_ref'], source['start'], source['end']]).encode()).hexdigest()[:20]
+                    loc = {k:source[k] for k in ('page_no','unit_id','start','end','version_id','parse_run_id','locator') if k in source}
+                    # A reread mints a fresh fragment receipt and virtual unit ID.
+                    # Coverage must still match the same underlying text ranges.
+                    original_locations = [loc]
+                    if source.get('physical_spans'):
+                        original_locations = [{**loc, 'unit_id':unit_id, 'start':start, 'end':end}
+                            for unit_id, start, end, _ in physical_parts(item)]
                     p.enumerated_objects[(block.id, identity)] = dict(block_id=block.id, object_id=identity,
-                        locations=[{k:source[k] for k in ('page_no','unit_id','start','end','version_id','parse_run_id','locator') if k in source}],
+                        locations=original_locations,
                         record_refs=[dict(source_ref=source['source_ref'], subrange={k:source[k] for k in ('start','end')})])
                     if declared is not None:
                         declared[index]['object_ids'].append(identity)

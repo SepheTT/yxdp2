@@ -247,7 +247,8 @@ async def stream_chat_completion_to_target(
     material_budget = ACTIVE.get()
     reserved = material_budget.reserve(payload, outer=False) if material_budget else None
     from app.services.runtime_limits import reserve_pool, record_pool_usage
-    pool_reservation = reserve_pool(target, payload)
+    pool_reservation = reserve_pool(target, payload,
+        tokens=generation_params["runtime_capacity"]['input_estimate']['estimated_prompt_tokens'])
     headers = {"Authorization": f"Bearer {target.api_key}"} if target.api_key else {}
     call_id = logical_call_id or new_logical_call_id()
     req_hash = request_hash(payload)

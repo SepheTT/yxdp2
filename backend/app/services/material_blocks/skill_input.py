@@ -23,7 +23,7 @@ from app.services.material_blocks.run_budget import RunBudget, LIMITS, UNLEDGERE
 from app.services.material_blocks.runtime import select_materials, item_names
 from app.services.material_blocks.transaction import material_connection_scope, validate_report
 from app.services.patient_record_output_budget import encoded, paginate, size, OUTPUT_LIMITS, REPEATED_RESULT_NOTICE
-from app.services.material_blocks.run_budget import estimate_tokens
+from app.services.material_blocks.run_budget import input_fragment_chars
 from app.services.structured_table_result_service import INPUT_PRESSURE
 from app.services.tool_loop_budget import _request_shape
 from app.services.tool_runtime.registry import ToolSpec, ToolDispatchResult, Realm, BudgetClass
@@ -421,13 +421,14 @@ class RecordSkillInput:
     supplement_files = ()
 
     def __init__(self, *, conn, run_id, context, version, tool_set, registry, loop_budget,
-                 prompt, user_input, cancelled=lambda: False, findings_enabled=False):
+                 prompt, user_input, cancelled=lambda: False, findings_enabled=False, llm_kwargs=None):
         from app.services.material_blocks.contracts import validate_plan
         from app.services.material_blocks import supplements
         self.conn, self.run_id, self.context = conn, run_id, deepcopy(context)
         self.version = version
         self.registry, self.loop_budget = registry, loop_budget
         self.cancelled, self.steps = cancelled, []
+        self.llm_kwargs = dict(llm_kwargs or {})
         self.findings_enabled = findings_enabled
         self.findings = {}
         # not_found means looked up and not seen: reading a few pages, or searching for
@@ -444,7 +445,10 @@ class RecordSkillInput:
         # New skills use explicit source-bound arithmetic below instead.
         self.plan['blocks'] = [b for b in self.plan['blocks'] if b['block'] != 'compute.medication_math']
         self.delivery.ledger_mode = self.plan['ledger_mode']
-        self.budget = RunBudget(self.plan['limits'], started=loop_budget.started, clock=loop_budget.clock)
+        self.budget = RunBudget(self.plan['limits'], started=loop_budget.started, clock=loop_budget.clock,
+            estimate_policy=loop_budget.estimate_policy,
+            payload_builder=lambda messages, tools, options: loop_budget.payload(
+                messages, tools, {**self.llm_kwargs, **options}))
         if loop_budget.frozen_limits is not None:
             self.budget.limits.update(max_prompt_tokens=loop_budget.max_input, max_total_prompt_tokens=loop_budget.max_total_input, max_run_seconds=loop_budget.max_seconds,
                 stop_supplement_seconds=max(0,loop_budget.max_seconds-loop_budget.reserve_seconds))
@@ -590,14 +594,14 @@ class RecordSkillInput:
         self._attach_pending_reads()
         if self.record_overview:
             messages = [dict(role='system', content=prompt), dict(role='user', content=user_input), self.message()]
-            estimated = estimate_tokens(loop_budget.payload(messages, tool_set.schemas, {}))
+            estimated = loop_budget.estimate_tokens(loop_budget.payload(messages, tool_set.schemas, self.llm_kwargs))
             # Choose the mode and all material first. Navigation alone uses the spare room.
             threshold = int(loop_budget.max_input * CATALOGUE_INPUT_RATIO)
-            remaining = 2 * (threshold - estimated) - 4
+            remaining = input_fragment_chars(threshold - estimated, loop_budget.estimate_policy) - 4
             if remaining > 0:
                 self.document_navigation = project_document_navigation(self.record_overview.get('items', []), remaining)
                 messages[-1] = self.message()
-                if estimate_tokens(loop_budget.payload(messages, tool_set.schemas, {})) > threshold:
+                if loop_budget.estimate_tokens(loop_budget.payload(messages, tool_set.schemas, self.llm_kwargs)) > threshold:
                     self.document_navigation = None
         self.steps.append(dict(step='record_initial_input_composition', input_mode=self.input_mode,
             prompt_chars=len(prompt), user_input_chars=len(user_input),
@@ -609,7 +613,7 @@ class RecordSkillInput:
             model_message_chars=len(self.message()['content']),
             **({'model_view_message_chars': len(self.compact_view.message(self.message())['content'])}
                if self.compact_view else {}),
-            estimate_policy='ceil(serialized_request_chars * 0.5) + 512; provider usage is authoritative'))
+            estimate_policy=loop_budget.estimate_policy))
         self.steps.append(dict(step='material_prefetch', execution_owner='python_skill_tool_loop',
             prepared_material_chars=len(self.message()['content']),
             resource_snapshot={k:context[k] for k in ('encounter_id', 'version_id', 'parse_run_id')},
@@ -658,8 +662,8 @@ class RecordSkillInput:
         threshold = int(budget.max_input * CATALOGUE_INPUT_RATIO)
         self.material_summary = self._material_summary()
         def first_request():
-            return estimate_tokens(budget.payload([dict(role='system', content=prompt),
-                dict(role='user', content=user_input), self.message()], self.tool_set.schemas, {}))
+            return budget.estimate_tokens(budget.payload([dict(role='system', content=prompt),
+                dict(role='user', content=user_input), self.message()], self.tool_set.schemas, self.llm_kwargs))
         estimates = {}
         if self.input_mode == 'fast':
             estimates['fast'] = first_request()
@@ -681,7 +685,7 @@ class RecordSkillInput:
             threshold_tokens=threshold, max_input=budget.max_input, estimated_tokens=estimates,
             large_ledger=self.large_ledger, ledger_entries=len(self.delivery.expected),
             withheld_blocks=[m['block_id'] for m in self.withheld_materials],
-            estimate_policy='ceil(serialized_request_chars * 0.5) + 512'))
+            estimate_policy=budget.estimate_policy))
 
     def _attach_pending_reads(self):
         """Name the read_original arguments of objects the first packet leaves
@@ -823,7 +827,7 @@ class RecordSkillInput:
             return
         budget = self.loop_budget
         original_payload = budget.payload(messages, tools, kwargs)
-        before = estimate_tokens(original_payload)
+        before = budget.estimate_tokens(original_payload)
         if not force and before < budget.max_input * INPUT_PRESSURE:
             return
         previous = budget.last_request
@@ -911,7 +915,7 @@ class RecordSkillInput:
                 compacted_hashes.add(hashlib.sha256(reduced_content.encode()).hexdigest())
                 count += 1
         if count:
-            after = estimate_tokens(budget.payload(candidates, tools, kwargs))
+            after = budget.estimate_tokens(budget.payload(candidates, tools, kwargs))
             frees_capacity = before - after >= before * HISTORY_MIN_SAVINGS_RATIO
             necessary = (after < before and before + budget.admission_tokens(original_payload) > budget.max_input
                          and after <= budget.max_input)
@@ -936,7 +940,7 @@ class RecordSkillInput:
         # Finalize appends a host instruction after this callback; leave room.
         target_tokens = max(1, self.loop_budget.max_input - (512 if force else 0))
         for message in messages:
-            if estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)) <= target_tokens:
+            if self.loop_budget.estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)) <= target_tokens:
                 break
             if message.get('role') != 'tool': continue
             try: payload = json.loads(message.get('content') or '')
@@ -959,7 +963,7 @@ class RecordSkillInput:
                 candidate = deepcopy(original)
                 bound_kb_results(candidate, middle)
                 message['content'] = encoded(candidate)
-                if estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)) <= target_tokens:
+                if self.loop_budget.estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)) <= target_tokens:
                     payload, best = candidate, message['content']
                     low = middle + 1
                 else:
@@ -978,7 +982,7 @@ class RecordSkillInput:
         if count:
             self.steps.append(dict(step='record_context_compaction', messages=count,
                 input_tokens_before=before,
-                input_tokens_after=estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)),
+                input_tokens_after=self.loop_budget.estimate_tokens(self.loop_budget.payload(messages, tools, kwargs)),
                 evidence_policy='previously_delivered_only; source_receipts; host_originals_unchanged'))
 
     def _compact_consumed_catalogue_pages(self, messages):
@@ -1026,7 +1030,7 @@ class RecordSkillInput:
 
     def _apply_context_window(self, messages, tools, kwargs, force=False):
         budget = self.loop_budget
-        size = lambda: estimate_tokens(budget.payload(messages, tools, kwargs))
+        size = lambda: budget.estimate_tokens(budget.payload(messages, tools, kwargs))
         before = size()
         if not force and before < budget.max_input * RECORD_CONTEXT_WINDOW_TRIGGER_RATIO:
             return
@@ -1087,7 +1091,7 @@ class RecordSkillInput:
             # a pending call, assistant text, IDs, or provider reasoning fields.
             arguments = function.get('arguments')
             if (name == 'record_finding' and isinstance(arguments, str)
-                    and estimate_tokens(arguments) - 512 > RECORD_FINDING_ARGUMENT_STUB_MIN_TOKENS):
+                    and budget.estimate_tokens(arguments) - budget.estimate_tokens('') + 1 > RECORD_FINDING_ARGUMENT_STUB_MIN_TOKENS):
                 function['arguments'] = arguments_stub
                 shortened += 1
             self.sent_tool_hashes.add(hashlib.sha256(encoded(message).encode()).hexdigest())
@@ -1117,7 +1121,7 @@ class RecordSkillInput:
                         break
                     self.window_warned.add(messages[index].get('tool_call_id'))
                     warning.extend(r for r in _source_refs(messages[index].get('content')) if r not in warning)
-                    excess -= estimate_tokens(messages[index]) - 512
+                    excess -= budget.estimate_tokens(messages[index]) - budget.estimate_tokens('') + 1
                 messages.append(dict(role='user', content=RECORD_CONTEXT_WINDOW_WARNING.format(
                     refs='、'.join(warning) or '较早的原文')))
         if evicted or shortened or warning:
@@ -1746,7 +1750,7 @@ class RecordSkillInput:
                 refs.extend(i['source'] for m in packets if self._declared(m)
                             for i in m.get('items', []) if isinstance(i.get('source'), dict))
                 self.steps.append(dict(step='material_model_delivery', payload_hash=digest,
-                    input_tokens_estimated=estimate_tokens(self.loop_budget.payload(messages, self.tool_set.schemas, {})),
+                    input_tokens_estimated=self.loop_budget.estimate_tokens(self.loop_budget.payload(messages, self.tool_set.schemas, self.llm_kwargs)),
                     blocks=[dict(block_id=m['block_id'], coverage=m['coverage']) for m in packets],
                     record_ranges=[{k:r[k] for k in ('source_ref','start','end')} for r in refs],
                     supplement_ranges=[dict(source_ref=ref, start=a, end=b)
@@ -1876,7 +1880,10 @@ class RecordSkillInput:
         if refs and all(allows(r['source_ref'], **r['subrange']) for r in refs): return True
         # Objects omitted before linking still have frozen source coordinates.
         locations = obj.get('locations', [])
-        for loc in locations if self.DELIVERY_LOCATIONS is None else locations[:self.DELIVERY_LOCATIONS]:
+        # All physical ranges are required for a declared original fragment.
+        if self.DELIVERY_LOCATIONS is not None and obj.get('block_id') != 'record.original_pages':
+            locations = locations[:self.DELIVERY_LOCATIONS]
+        for loc in locations:
             if not self._location_delivered(loc, delivery): return False
         return bool(obj.get('locations'))
 
