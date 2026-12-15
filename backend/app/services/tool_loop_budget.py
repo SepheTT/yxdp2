@@ -261,6 +261,8 @@ class ToolLoopBudget:
         if tools:
             payload.update(tools=tools, tool_choice="auto", stream=True,
                            stream_options={"include_usage": True})
+        elif kwargs.get('response_format'):
+            payload["response_format"] = kwargs['response_format']
         return payload
 
     @contextmanager

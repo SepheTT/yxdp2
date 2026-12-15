@@ -144,14 +144,29 @@ class SupplementTests(unittest.TestCase):
 
     # P1-1
     def test_only_cited_rows_of_target_sections_become_candidates(self):
-        answer = writing.encoded(dict(sections=dict(ticketing=['有出处的票务。[S1]', '没有出处的票务。'],
-            context=['已有节夹带。[S1]'])))
-        e, result, calls, _ = supplement_run(lambda ref, _: answer if ref == 'S1' else '{"sections":{}}')
+        def answer(ref, calls):
+            if ref != 'S1':
+                return '{"sections":{}}'
+            sections = dict(ticketing=['有出处的票务。[S1]', '没有出处的票务。'])
+            if writing.DRAFT_FORMAT_CORRECTION not in calls[-1][0]['content']:
+                sections['context'] = ['已有节夹带。[S1]']
+            return writing.encoded(dict(sections=sections))
+
+        _, result, calls, _ = supplement_run(answer)
         rw = writing_of(result)
         window = rw['draft_windows'][2]
+        self.assertEqual(len(supplement_calls(calls)), 3)
+        first, retry, later = supplement_calls(calls)
+        self.assertEqual(first[1], retry[1])
+        self.assertIn(writing.DRAFT_FORMAT_CORRECTION, retry[0]['content'])
+        self.assertNotIn(writing.DRAFT_FORMAT_CORRECTION, later[0]['content'])
+        self.assertEqual(window['attempts'][0]['shape_error'], 'unknown_section')
+        self.assertEqual(window['attempts'][0]['response_format'], 'json_object')
+        self.assertNotIn('response_format', window['attempts'][1])
+        self.assertNotIn('response_format', rw['draft_windows'][3]['attempts'][0])
         self.assertEqual(window['drafts'], dict(ticketing=[dict(text='有出处的票务。[S1]', refs=['S1'])]))
-        codes = {d['code'] for d in window['diagnostics']}
-        self.assertTrue({'supplement_uncited_dropped', 'supplement_section_ignored'} <= codes)
+        self.assertEqual([d['code'] for d in window['diagnostics']],
+            ['draft_citation_missing', 'supplement_uncited_dropped'])
         ticketing = [json.loads(c[1]['content']) for c in calls if 'drafts' in json.loads(c[1]['content'])
             and json.loads(c[1]['content'])['sections'][0]['key'] == 'ticketing']
         self.assertEqual(len(ticketing), 1)
