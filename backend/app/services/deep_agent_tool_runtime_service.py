@@ -6154,11 +6154,6 @@ def run_tool_runtime_agent(
                         trace_steps.append(dict(tool=tool_name, phase='record_finding_required',
                             blocked_count=finding_required_blocks,
                             result_preview=json.dumps(tool_payload, ensure_ascii=False)))
-                        if finding_required_blocks >= 3:
-                            budget_stop_reason = 'findings_required'
-                            trace_steps.append(dict(tool='record_finding_required_stop',
-                                blocked_count=finding_required_blocks, stop_reason=budget_stop_reason,
-                                disposition='submit_only_finalize'))
                         continue
                     call_signature = json.dumps(dict(name=tool_name, args=tool_args), sort_keys=True)
                     # Repeats are counted across rounds; identical parallel calls in one
@@ -6284,8 +6279,11 @@ def run_tool_runtime_agent(
                         trace_steps.append(dict(tool='tool_call_repeat_stop', repeated_tool=tool_name,
                             repeat_count=tool_payload['retry_count'], repeat_kind='reference_package_unavailable',
                             disposition='submit_only_finalize'))
+                    # Check before record_finding can reset the block count. Let
+                    # the batch drain before deciding whether to stop for it.
+                    can_complete_findings = not budget_stop_reason and finding_required_blocks < 3
                     finish_deferred = (record_findings_active and tool_name == 'finish_findings'
-                        and tool_payload.get('ok') is True and not budget_stop_reason
+                        and tool_payload.get('ok') is True and can_complete_findings
                         and defer_findings_closeout('finish_findings'))
                     if finish_deferred:
                         tool_payload = dict(ok=False, tool='finish_findings',
@@ -6300,7 +6298,7 @@ def run_tool_runtime_agent(
                         or tool_payload.get('results') == [] and 'reason_codes' in tool_payload))
                     if record_findings_active and not failed_payload:
                         if tool_name == 'finish_findings':
-                            if not budget_stop_reason:
+                            if can_complete_findings:
                                 budget_stop_reason = 'findings_complete'
                                 trace_steps.append(dict(step='findings_complete_submit', trigger='finish_findings',
                                     stop_reason=budget_stop_reason, disposition='submit_only_finalize'))
@@ -6311,7 +6309,7 @@ def run_tool_runtime_agent(
                                 if finding_result.get('ok'):
                                     unchanged_findings_count = (unchanged_findings_count + 1
                                         if finding_result.get('unchanged') is True else 0)
-                            if unchanged_findings_count >= 3 and not budget_stop_reason:
+                            if unchanged_findings_count >= 3 and can_complete_findings:
                                 if defer_findings_closeout('unchanged_findings'):
                                     tool_payload = dict(tool_payload, notice='发现已保存，请按宿主收尾核对提示补读。')
                                     if 'results' in tool_payload:
@@ -6568,6 +6566,11 @@ def run_tool_runtime_agent(
                         )
                 if repeat_notice is not None:
                     messages.append(repeat_notice)
+                if finding_required_blocks >= 3 and not budget_stop_reason:
+                    budget_stop_reason = 'findings_required'
+                    trace_steps.append(dict(tool='record_finding_required_stop',
+                        blocked_count=finding_required_blocks, stop_reason=budget_stop_reason,
+                        disposition='submit_only_finalize'))
                 messages.extend(finding_notices)
                 if budget_stop_reason:
                     break

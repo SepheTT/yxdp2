@@ -604,6 +604,26 @@ class FindingReminderAndSubmitTests(unittest.TestCase):
         self.assertEqual([s['reads_since_finding'] for s in self.reminders(result)], [6, 6])
         self.assertEqual(state['closing'], 0)
 
+    def test_finding_after_third_block_in_same_reply_is_saved_and_resets_counts(self):
+        finding = dict(label='新线索', status='supported', source_ref='record', quote='未使用阿司匹林')
+        rounds = [[self.read(n) for n in range(6)], [self.read(6)], [self.read(7)],
+                  [self.read(8), ('record_finding', finding), *[self.read(n) for n in range(9, 15)]],
+                  [self.read(15), ('finish_findings', {})]]
+        result, requests, _, _ = self.run_rounds(rounds)
+        steps = result['trace']['steps']
+        closing, = [s for s in steps if s.get('tool') == 'tool_loop_finalize']
+        self.assertEqual(closing['reason'], 'findings_complete')
+        self.assertNotIn('tool_loop_findings_required_reached', result['warnings'])
+        self.assertEqual([s['blocked_count'] for s in steps
+            if s.get('phase') == 'record_finding_required'], [1, 2, 3, 1])
+        self.assertEqual([s['reads_since_finding'] for s in self.reminders(result)], [6, 6])
+        self.assertEqual([a['start'] for n, a in self.calls if n == 'patient_record_read_original'],
+            [*range(6), *range(9, 15)])
+        payloads = [json.loads(m['content']) for m in requests[-1][0] if m.get('role') == 'tool']
+        saved, = [p for p in payloads if p.get('tool') == 'record_finding' and p.get('ok')]
+        row, = saved['findings']
+        self.assertEqual({key: row[key] for key in finding}, finding)
+
     def test_third_block_finalizes_with_findings_required_and_preserves_unread_coverage(self):
         rounds = [[self.read(n) for n in range(6)], [self.read(6)],
                   [('record_finding', dict(label='错误', status='supported'))],
