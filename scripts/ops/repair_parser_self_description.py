@@ -17,9 +17,13 @@ parse_run_id, pages and reason, when that check would exclude a page the active 
 exclude yet, when its IR cannot be loaded, or when its active parse run/projection is not what the
 run expects. Such documents need separate handling; this script never changes their pages.
 
---scan only reads: one JSON line per candidate (self-description count, total chunks, precheck
-result) and a summary. --doc-ids limits --scan/--execute to a list: bare doc_ids or the --scan JSONL;
-an empty list or an id that is not a candidate is an error.
+--scan only reads: one JSON line per candidate (parse_run_id, projection_id, self-description count,
+total chunks, precheck result) and a summary. --doc-ids limits --scan/--execute to a list: bare
+doc_ids or the --scan JSONL; an empty list, an id that is not a candidate, or one id listed with two
+different versions is an error. parse_run_id/projection_id given in the list are the versions the
+run expects: a document whose active version changed since is skipped (parse_run_changed /
+projection_changed). A listed document that no longer holds any self-description is reported
+(not_matched) and makes the run exit non-zero; a full scan just passes over such documents.
 
 --execute appends one JSON line per document to --manifest (doc_id, original parse_run_id and
 projection_id, original chunk total and (page, text) digest, new projection_id, checks) and checks:
@@ -239,8 +243,12 @@ def rollback_one(conn, entry: dict) -> dict:
             "after_total": after["total"], "checks": checks, "ok": all(checks.values())}
 
 
-def read_doc_ids(path: Path) -> list[str]:
-    ids = []
+VERSION_FIELDS = ("parse_run_id", "projection_id")
+
+
+def read_doc_ids(path: Path) -> dict[str, dict]:
+    """doc_id -> versions the list expects (parse_run_id/projection_id from --scan JSONL; none for bare ids)."""
+    wanted: dict[str, dict] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line:
@@ -249,12 +257,18 @@ def read_doc_ids(path: Path) -> list[str]:
             record = json.loads(line)
             if "doc_id" not in record:  # scan summary line
                 continue
-            ids.append(str(record["doc_id"]))
+            doc_id = str(record["doc_id"])
+            versions = {k: str(record[k]) for k in VERSION_FIELDS if record.get(k) not in (None, "")}
         else:
-            ids.append(line)
-    if not ids:
+            doc_id, versions = line, {}
+        known = wanted.setdefault(doc_id, {})
+        for key, value in versions.items():
+            if known.get(key, value) != value:
+                raise RunError(f"doc_id_version_conflict:{doc_id}:{key}:{known[key]}!={value}")
+            known[key] = value
+    if not wanted:
         raise RunError(f"empty_doc_id_list:{path}")
-    return sorted(set(ids))
+    return dict(sorted(wanted.items()))
 
 
 def read_manifest(path: Path) -> list[dict]:
@@ -308,19 +322,29 @@ def main(argv=None) -> int:
                         raise RunError(f"rollback_failed:{entry['doc_id']}")
                 return 0
             candidates = [r["doc_id"] for r in conn.execute(CANDIDATES).fetchall()]
+            expected: dict[str, dict] = {}
             if args.doc_ids:
-                wanted = read_doc_ids(args.doc_ids)
-                unmatched = sorted(set(wanted) - set(candidates))
+                expected = read_doc_ids(args.doc_ids)
+                unmatched = sorted(set(expected) - set(candidates))
                 if unmatched:
                     raise RunError(f"doc_ids_not_candidates:{len(unmatched)}:{','.join(unmatched[:10])}")
-                candidates = wanted
+                candidates = list(expected)
             manifest = open(args.manifest, "a", encoding="utf-8") if args.execute else None
             try:
                 for doc_id in candidates:
                     state = snapshot(conn, doc_id)
                     if not state["self_descriptions"]:
+                        if args.doc_ids:
+                            # A listed document must still hold what the list was made for.
+                            failed = True
+                            counts["not_matched:no_self_description"] += 1
+                            print(json.dumps({"doc_id": doc_id, "event": "not_matched",
+                                              "reason": "no_self_description", "total": state["total"]},
+                                             ensure_ascii=False), flush=True)
                         continue
-                    gate = precheck(conn, doc_id)
+                    versions = expected.get(doc_id, {})
+                    gate = precheck(conn, doc_id, expect_parse_run_id=versions.get("parse_run_id"),
+                                    expect_projection_id=versions.get("projection_id"))
                     if not gate["ok"]:
                         counts["skipped:" + gate["reason"].split(":")[0]] += 1
                         print(json.dumps(dict(gate, event="skipped",
@@ -331,6 +355,7 @@ def main(argv=None) -> int:
                         counts["to_repair"] += 1
                         counts["self_descriptions"] += state["self_descriptions"]
                         print(json.dumps({"doc_id": doc_id, "parse_run_id": gate["parse_run_id"],
+                                          "projection_id": gate["projection_id"],
                                           "self_descriptions": state["self_descriptions"],
                                           "total": state["total"], "precheck": "ok"},
                                          ensure_ascii=False), flush=True)
