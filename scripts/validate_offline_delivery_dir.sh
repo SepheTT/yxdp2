@@ -134,6 +134,8 @@ INNER_SCRIPTS = [
     "scripts/external_api_smoke.py",
 ]
 INNER_FILES = [
+    "scripts/ops/kb_package.py",
+    "scripts/active_kb_snapshot.py",
     "scripts/lib/offline-report.sh",
     "scripts/lib/import_seed_checks.py",
     "scripts/lib/merge_hospital_env.py",
