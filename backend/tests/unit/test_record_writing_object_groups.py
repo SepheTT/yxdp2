@@ -253,7 +253,8 @@ class RuntimeTests(unittest.TestCase):
                 result, calls = run(e)
                 self.assertIsNone(e.object_groups)
                 self.assertEqual(calls, base_calls)
-                self.assertEqual(e.steps, base.steps)
+                untimed = lambda steps: [{k: v for k, v in s.items() if k != 'seconds'} for s in steps]
+                self.assertEqual(untimed(e.steps), untimed(base.steps))
                 self.assertEqual(json.dumps(result['output_object'], sort_keys=True, default=str),
                                  json.dumps(base_result['output_object'], sort_keys=True, default=str))
 
