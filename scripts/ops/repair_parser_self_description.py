@@ -27,8 +27,9 @@ projection_changed). A listed document that no longer holds any self-description
 
 --execute appends one JSON line per document to --manifest (doc_id, original parse_run_id and
 projection_id, original chunk total and (page, text) digest, new projection_id, checks) and checks:
-no self-description left, all other chunks unchanged, every active chunk has a Qdrant point. The
-first failed check stops the run; the manifest keeps what is needed to roll back what was changed.
+no self-description left, all other chunks unchanged apart from boundary whitespace, every active
+chunk has a Qdrant point. The first failed check stops the run; the manifest keeps what is needed to
+roll back what was changed.
 
 --rollback (after redeploying the previous backend) reads the manifest, handles only documents that
 were changed, requires their active parse run and projection to be exactly the ones the repair left,
@@ -91,9 +92,11 @@ def snapshot(conn, doc_id: str) -> dict:
     match = _matcher() or (lambda _text: False)
     rows = conn.execute(ACTIVE_CHUNKS, (doc_id,)).fetchall()
     pairs = [(r["page_no"], r["text"]) for r in rows]
+    # Older index writes stripped boundary whitespace; canonical evidence now
+    # preserves the exact IR slice. Keep the raw pairs for the rollback digest.
     return {"chunk_ids": [str(r["chunk_id"]) for r in rows], "total": len(rows),
             "digest": digest(pairs), "self_descriptions": sum(1 for _, t in pairs if match(t)),
-            "others": Counter(p for p in pairs if not match(p[1]))}
+            "others": Counter((page, text.strip()) for page, text in pairs if not match(text))}
 
 
 def new_excluded_pages(document_ir: dict, *, is_pdf: bool, active_pages) -> list[int]:
