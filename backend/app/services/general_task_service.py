@@ -5454,9 +5454,11 @@ def _call_llm_with_tools(
             except httpx.HTTPStatusError as exc:
                 status_code = exc.response.status_code
                 audit_error = exc
-                if patient_record_run_id and payload.get('response_format', {}).get('type') == 'json_schema':
-                    from app.llm.request_options import response_format_rejected
-                    if response_format_rejected(exc):
+                format_type = (payload.get('response_format') or {}).get('type')
+                if patient_record_run_id and format_type in {'json_schema', 'json_object'}:
+                    from app.llm.request_options import json_object_format_rejected, response_format_rejected
+                    rejected = json_object_format_rejected if format_type == 'json_object' else response_format_rejected
+                    if rejected(exc):
                         # This new compatibility branch must not persist a
                         # provider error body that may echo patient messages.
                         audit_error = httpx.HTTPStatusError('response_format_rejected', request=exc.request,
