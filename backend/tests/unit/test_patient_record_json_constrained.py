@@ -468,7 +468,17 @@ class JsonObjectFormatRejectionTests(unittest.TestCase):
         from app.llm.request_options import json_object_format_rejected
 
         examples = [
+            (True, {'text': 'Unknown parameter: response_format'}),
+            (True, {'text': 'Unknown parameter: response_format.'}),
+            (True, {'text': 'Unknown parameter: response_format,'}),
+            (True, {'text': 'Unknown parameter: response_format:'}),
             (True, {'text': "Unknown parameter: 'response_format'"}),
+            (True, {'text': 'Unknown parameter: response_format.type.'}),
+            (False, {'text': 'Unknown parameter: response_format-extra'}),
+            (False, {'text': 'Unknown parameter: response_format[other]'}),
+            (False, {'text': 'Unknown parameter: response_format_extra'}),
+            (False, {'text': 'Unknown parameter: response_format.unrelated'}),
+            (False, {'text': 'Unknown parameter: response_format.type.other'}),
             (True, {'text': "Invalid parameter: 'response_format' of type 'json_object' is not supported"}),
             (True, {'json': {'detail': 'The response_format parameter is not supported'}}),
             (True, {'text': "Invalid value for 'response_format': json_object"}),

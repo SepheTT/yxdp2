@@ -47,7 +47,11 @@ def response_format_rejected(error: httpx.HTTPStatusError) -> bool:
     return 400 <= error.response.status_code < 500 and 'response_format' in error.response.text.lower()
 
 
-_FORMAT_PARAM = r"""['"`]?response_format(?:\.type)?(?![.\w])['"`]?"""
+# A period ends the name only before whitespace, a closing quote, or end of text.
+_FORMAT_PARAM = (
+    r"""['"`]?response_format(?:\.type)?"""
+    r"""(?=$|[\s'"`,:;!?，：；！？。]|\.(?=$|[\s'"`]))['"`]?"""
+)
 _FORMAT_REJECTION = re.compile(
     rf"^(?:(?:unknown|unrecognized|unsupported|unexpected|not allowed)\s+"
     rf"(?:(?:request\s+)?(?:parameter|field|argument)\s*:?\s*)?{_FORMAT_PARAM}"
