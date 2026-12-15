@@ -13,6 +13,7 @@ import time
 import httpx
 
 from app.core.database import fetch_one
+from app.llm.request_options import json_object_format_rejected
 from app.services.general_run_persistence import execute_run_write as execute
 from app.services.material_blocks import date_slice, full_read, object_groups, report_json
 from app.services.material_blocks.skill_input import config
@@ -1200,13 +1201,10 @@ def missing_draft_sections(windows, section_keys, name_list_keys=()):
     return missing if keys[keys.index(missing[0]):] == missing else []
 
 
-def supplement_drafts(drafts, diagnostics, targets):
-    """Keep only target sections' rows that carry their own delivered sources."""
+def supplement_drafts(drafts, diagnostics):
+    """Keep only rows that carry their own delivered sources."""
     kept, notes = {}, list(diagnostics)
     for key, rows in drafts.items():
-        if key not in targets:
-            notes.append(dict(section_key=key, code='supplement_section_ignored', rows=len(rows)))
-            continue
         kept[key] = [row for row in rows if row['refs']]
         if len(kept[key]) < len(rows):
             notes.append(dict(section_key=key, code='supplement_uncited_dropped', rows=len(rows) - len(kept[key])))
@@ -1452,6 +1450,44 @@ class DraftJsonUnreadable(ValueError):
         self.code = code
 
 
+def draft_sections(raw, keys):
+    sections = raw.get('sections')
+    if set(raw) != {'sections'} or not isinstance(sections, dict):
+        raise DraftShapeError('outer_shape')
+    if not set(sections) <= set(keys):
+        raise DraftShapeError('unknown_section')
+    for paragraphs in sections.values():
+        if isinstance(paragraphs, str) and paragraphs.strip():
+            continue
+        if not isinstance(paragraphs, list) or any(not isinstance(p, str) or not p.strip() for p in paragraphs):
+            raise DraftShapeError('paragraph_shape')
+    return sections
+
+
+_DRAFT_JSON_FENCE = re.compile(r'(?:[ \t]*\r?\n)*```json\r?\n(.*)\r?\n```(?:\r?\n[ \t\r\n]*)?', re.DOTALL)
+
+
+def read_draft_envelope(raw, error, finish_reason, keys):
+    """Try one outer-only change, with strict parsing and the same window contract."""
+    if finish_reason != 'stop':
+        return None
+    fence = _DRAFT_JSON_FENCE.fullmatch(raw)
+    if fence:
+        candidate, method = fence[1], 'json_fence'
+    elif error.pos == len(raw) and raw.rstrip(_JSON_SPACE).endswith('}'):
+        # A successful parse with exactly one appended brace proves the inner
+        # sections object already closed. The shape gate rules out other roots.
+        candidate, method = raw + '}', 'missing_root_closer'
+    else:
+        return None
+    try:
+        parsed = unique_object(candidate, repair=False)
+        draft_sections(parsed, keys)
+    except ValueError:
+        return None
+    return parsed, dict(envelope=method)
+
+
 def read_draft_json(raw, keys):
     """Read a draft answer that strict parsing refused, in the one draft shape only.
 
@@ -1644,6 +1680,9 @@ class RecordWriting:
     date_slices, slice_hold = (), False
     # Likewise with the host groups off: nothing of them reaches a body, a size, a step or a report.
     object_groups, groups_hold = None, False
+
+    # The record-writing instance owns the mode for the lifetime of its run.
+    draft_response_format = {'type': 'json_object'}
 
     def __init__(self, *, conn, run_ctx, version, tool_set, registry, budget, prompt,
                  user_input, call_model, kwargs, cancelled, max_steps, progress=None):
@@ -1894,22 +1933,27 @@ class RecordWriting:
                 search_terms=dict(type='array', items=dict(type='string'))),
                 required=['target', 'search_terms'], additionalProperties=False)))]
 
-    def call_kwargs(self):
-        return {**self.kwargs, 'max_tokens': self.budget.output_limit(
+    def call_kwargs(self, *, response_format=None):
+        return {**self.kwargs, **({'response_format': response_format} if response_format else {}),
+            'max_tokens': self.budget.output_limit(
             int(self.kwargs.get('max_tokens') or self.budget.final_output_tokens)),
             'source_context': dict(source_kind='general_run', source_id=self.run_ctx.run_id,
                 general_run_id=self.run_ctx.run_id, run_id=self.run_ctx.run_id),
             'should_stop': self.cancelled,
             'deadline': self.budget.started + self.budget.max_seconds - self.budget.reserve_seconds}
 
-    def request_size(self, messages, tools=()):
-        return self.budget.estimate_tokens(self.budget.payload(messages, list(tools), self.call_kwargs()))
+    def request_size(self, messages, tools=(), *, response_format=None):
+        kwargs = self.call_kwargs(response_format=response_format)
+        return self.budget.estimate_tokens(self.budget.payload(messages, list(tools), kwargs))
 
-    def call(self, messages, tools=(), *, phase):
+    def draft_request_size(self, batch):
+        return self.request_size(self.draft_messages(batch), response_format=self.draft_response_format)
+
+    def call(self, messages, tools=(), *, phase, response_format=None):
         self.check()
         if self.logical_calls >= self.max_steps + 6:
             raise ToolLoopBudgetExceeded('max_steps')
-        kwargs = self.call_kwargs()
+        kwargs = self.call_kwargs(response_format=response_format)
         payload = self.budget.payload(messages, list(tools), kwargs)
         if phase.startswith('generation') and self.active_generation_part is not None:
             self.active_generation_part['request_hashes'].append(hashlib.sha256(encoded(payload).encode()).hexdigest())
@@ -2046,9 +2090,18 @@ class RecordWriting:
                 requirements = self.requirements() if 'writing_section_requirements' in config(self.version) else {}
             full['body']['sections'] = [self.section_row(s, requirements.get(s.key)) for s in self.shape.sections]
             target = min(DRAFT_INPUT_TARGET, int(self.budget.max_input * 0.85))
-            self.draft_batches = self.pack(self.draft_refs(full), lambda refs: self.subset(full, refs),
-                lambda batch: self.request_size(self.draft_messages(batch)), target, bounded_growth=True)
-        inputs = ([self.request_size(self.draft_messages(batch)) for batch in self.draft_batches]
+            refs = self.draft_refs(full)
+            make_batch = lambda refs: self.subset(full, refs)
+            try:
+                self.draft_batches = self.pack(refs, make_batch, self.draft_request_size, target, bounded_growth=True)
+            except ToolLoopBudgetExceeded as exc:
+                if exc.reason != 'input_cap' or not self.draft_response_format:
+                    raise
+                # An indivisible original can fit only without the optional field.
+                self.draft_batches = self.pack(refs, make_batch,
+                    lambda batch: self.request_size(self.draft_messages(batch)), target, bounded_growth=True)
+                self.draft_response_format = None
+        inputs = ([self.draft_request_size(batch) for batch in self.draft_batches]
             if self.draft_batches else direct_inputs)
         minimum_calls = len(self.draft_batches) + (len(self.shape.sections) if self.draft_batches
             else len(selected)) + int(self.semantic_review)
@@ -2062,7 +2115,9 @@ class RecordWriting:
                 config(self.version).get('writing_section_requirements')).encode()).hexdigest(),
             input_estimate=estimate_measurement(self.budget.payload(
                 self.draft_messages(self.draft_batches[0]) if self.draft_batches else self.generation_messages(selected[0]),
-                [] if self.draft_batches else list(schemas), self.call_kwargs()), self.budget.estimate_policy),
+                [] if self.draft_batches else list(schemas), self.call_kwargs(
+                    response_format=self.draft_response_format if self.draft_batches else None)),
+                self.budget.estimate_policy),
             runtime_limits=self.budget.frozen_limits))
         self.steps[-1].update(prepared_rows=len(self.prepared_rows),
             prepared_row_chars=sum(len(f['assertion']) for f in self.prepared_rows),
@@ -2719,7 +2774,13 @@ class RecordWriting:
         stop, processed = None, []
         while pending:
             batch, retry_of = pending.popleft()
-            limit = self.draft_limit(self.request_size(self.draft_messages(batch)))
+            size = self.draft_request_size(batch)
+            limit = self.draft_limit(size)
+            if self.draft_response_format and (
+                    limit == 'cumulative_input_cap' or limit is None and size > self.budget.max_input):
+                plain = self.request_size(self.draft_messages(batch))
+                if plain <= self.budget.max_input and not self.draft_limit(plain):
+                    self.draft_response_format, limit = None, None
             if limit:
                 stop = stop or limit
                 break
@@ -2801,7 +2862,14 @@ class RecordWriting:
             body = deepcopy(batch['body'])
             body['sections'] = [row for row in body['sections'] if row['key'] in missing]
             batches.append({**batch, 'body': body, 'sent': False, 'supplement': True})
-        sizes = [self.request_size(self.draft_messages(batch)) for batch in batches]
+        sizes_by_mode = {}
+
+        def remaining_draft_input(index, response_format):
+            mode = bool(response_format)
+            if mode not in sizes_by_mode:
+                sizes_by_mode[mode] = [self.request_size(self.draft_messages(batch), response_format=response_format)
+                    for batch in batches]
+            return sum(sizes_by_mode[mode][index:])
 
         def composition_floor():
             return int(sum(self.section_size(sections[key], self.section_batch(sections[key], [],
@@ -2820,19 +2888,23 @@ class RecordWriting:
                 self.supplement['reason'] = reason
 
         for index, batch in enumerate(batches):
-            rest = sum(sizes[index+1:]) + floor
-            limit = self.supplement_limit(sizes[index] + rest, n - index + m)
+            calls = n - index + m
+            size = remaining_draft_input(index, self.draft_response_format)
+            limit = self.supplement_limit(size + floor, calls)
             # The host groups of the target sections go before the round is given up.
             while limit and self.withdraw_groups(stage='supplement', keys=set(missing)):
                 floor = composition_floor()
-                rest = sum(sizes[index+1:]) + floor
-                limit = self.supplement_limit(sizes[index] + rest, n - index + m)
+                limit = self.supplement_limit(size + floor, calls)
+            if limit == 'cumulative_input_cap' and self.draft_response_format:
+                plain = remaining_draft_input(index, None)
+                if not self.supplement_limit(plain + floor, calls):
+                    self.draft_response_format, limit = None, None
             if limit:
                 return record('not_sent' if index == 0 else 'discarded', limit)
             try:
                 self.generate_draft(batch, None, staged=staged, targets=missing,
-                    correction_limit=lambda size, rest=rest, later=n-index-1: self.supplement_limit(
-                        size + rest, 1 + later + m))
+                    correction_limit=lambda size: self.supplement_limit(
+                        size + remaining_draft_input(index + 1, self.draft_response_format) + floor, calls))
             except (ToolLoopBudgetExceeded, ValueError, RuntimeError, TimeoutError, httpx.HTTPError) as exc:
                 code = writing_stop_code(exc)
                 if code not in WINDOW_PARTIAL_STOPS:
@@ -2893,23 +2965,43 @@ class RecordWriting:
             correction = None
             while True:
                 messages = self.draft_messages(batch, correction=correction)
-                if correction and (limit := (correction_limit or self.draft_limit)(self.request_size(messages))):
-                    window['correction_not_sent'] = limit
-                    raise ToolLoopBudgetExceeded(limit)
+                response_format = self.draft_response_format
+                retrying = bool(window['attempts'])
+                if retrying:
+                    size = self.request_size(messages, response_format=response_format)
+                    if limit := (correction_limit or self.draft_limit)(size):
+                        window['correction_not_sent' if correction else 'fallback_not_sent'] = limit
+                        raise ToolLoopBudgetExceeded(limit)
                 self.active_sent_refs = None
                 window['sent'] = batch['sent'] = False
                 for key in ('sent_body_hash', 'input_refs'):
                     window.pop(key, None)
                 attempt = dict(correction=bool(correction))
+                if response_format:
+                    attempt['response_format'] = response_format['type']
                 window['attempts'].append(attempt)
                 try:
-                    response, drafts, diagnostics = self.read_draft_response(messages)
+                    response, drafts, diagnostics = self.read_draft_response(messages, response_format=response_format)
                 except DraftShapeError as exc:
                     attempt['shape_error'] = exc.reason
-                    if correction:
+                    if response_format:
+                        self.draft_response_format = None
+                    if retrying:
                         raise
                     correction = 'format'
                     continue
+                except httpx.HTTPStatusError as exc:
+                    if not response_format or not json_object_format_rejected(exc):
+                        raise
+                    self.draft_response_format = None
+                    attempt['format_rejected'] = True
+                    if retrying:
+                        raise
+                    continue
+                except ToolLoopBudgetExceeded as exc:
+                    if response_format and exc.reason == 'output_truncated':
+                        self.draft_response_format = None
+                    raise
                 finally:
                     attempt['sent'] = window['sent']
                     if window['sent']:
@@ -2919,12 +3011,12 @@ class RecordWriting:
                 # A half of an output-truncated window that answers without any
                 # source is not proof of absence: retry once, else leave it unprocessed.
                 attempt['uncited_after_truncation'] = True
-                if correction:
+                if retrying:
                     raise ToolLoopBudgetExceeded('output_truncated')
                 correction = 'citation'
             if targets is not None:
                 # Filtered before hashing: the saved hash is of exactly the candidates kept.
-                drafts, diagnostics = supplement_drafts(drafts, diagnostics, targets)
+                drafts, diagnostics = supplement_drafts(drafts, diagnostics)
             window.update(drafts=drafts, drafts_hash=_support_hash(drafts), diagnostics=diagnostics,
                 response_hash=_support_hash(response['content']))
             self.coverage.observe(batch['originals'], stage='processed')
@@ -2936,11 +3028,12 @@ class RecordWriting:
             self.pending_batch = self.active_generation_part = self.active_sent_refs = None
             self.save()
 
-    def read_draft_response(self, messages):
+    def read_draft_response(self, messages, *, response_format=None):
         from app.services.tool_call_protocol import ToolCallProtocolError, validate_tool_call_response
 
         try:
-            response = validate_tool_call_response(self.call(messages, phase='generation_draft'))
+            response = validate_tool_call_response(self.call(messages, phase='generation_draft',
+                response_format=response_format))
         except ToolCallProtocolError as exc:
             if self.active_sent_refs is None:
                 raise ValueError('writing_batch_not_actually_sent') from exc
@@ -2949,20 +3042,20 @@ class RecordWriting:
             raise ValueError('writing_batch_not_actually_sent')
         if response.get('tool_calls'):
             raise DraftShapeError('tool_calls')
+        keys = [row['key'] for row in self.pending_batch['body']['sections']]
         try:
             # A repaired draft is syntactically valid but may have folded the
             # next section into this one; ask again instead of guessing.
             raw = self.object(response, 'draft', repair=False)
         except json.JSONDecodeError as exc:
-            # Only the draft shape's own unclosed arrays are read back, with the
-            # keys this request declared; anything else is asked again.
-            keys = [row['key'] for row in self.pending_batch['body']['sections']]
+            content = response['content']
             try:
-                raw, notes = read_draft_json(response.get('content'), keys)
+                recovered = read_draft_envelope(content, exc, response.get('finish_reason'), keys)
+                raw, notes = recovered or read_draft_json(content, keys)
             except DraftJsonUnreadable as unreadable:
                 self.steps.append(dict(step='record_writing_json_recovery', phase='draft',
                     status='refused', code=unreadable.code,
-                    skeleton=draft_json_skeleton(response.get('content'), keys)))
+                    skeleton=draft_json_skeleton(content, keys)))
                 raise DraftShapeError('json_syntax') from exc
             self.steps.append(dict(step='record_writing_json_recovery', phase='draft', status='recovered', **notes))
             if self.active_generation_part is not None and self.active_generation_part.get('attempts'):
@@ -2973,24 +3066,18 @@ class RecordWriting:
             if reason is None:
                 raise
             raise DraftShapeError(reason) from exc
-        drafts, diagnostics = self.draft_claims(raw, self.active_sent_refs)
+        drafts, diagnostics = self.draft_claims(raw, self.active_sent_refs, keys=keys)
         return response, drafts, diagnostics
 
-    def draft_claims(self, raw, sent_refs):
+    def draft_claims(self, raw, sent_refs, *, keys):
         from app.services.patient_record_sourceqa_enhanced import writing_segments
 
-        sections = raw.get('sections')
-        if set(raw) != {'sections'} or not isinstance(sections, dict):
-            raise DraftShapeError('outer_shape')
-        if not set(sections) <= {s.key for s in self.shape.sections}:
-            raise DraftShapeError('unknown_section')
+        sections = draft_sections(raw, keys)
         drafts, diagnostics = {}, []
         for key, paragraphs in sections.items():
-            if isinstance(paragraphs, str) and paragraphs.strip():
+            if isinstance(paragraphs, str):
                 paragraphs = [paragraphs]
                 diagnostics.append(dict(section_key=key, code='draft_single_paragraph_normalized'))
-            if not isinstance(paragraphs, list) or any(not isinstance(p, str) or not p.strip() for p in paragraphs):
-                raise DraftShapeError('paragraph_shape')
             drafts[key] = []
             for paragraph in paragraphs:
                 for sentence in writing_segments(paragraph):

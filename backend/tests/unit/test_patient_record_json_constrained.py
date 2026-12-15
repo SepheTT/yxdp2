@@ -347,3 +347,153 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(result['status'], 'success')
         self.assertEqual(steps[-1]['attempts'], 2)
         self.assertNotIn('json_repaired', result['audit'])
+
+
+class DraftJsonObjectTransportTests(unittest.TestCase):
+    def setUp(self):
+        from contextlib import ExitStack
+
+        from app.llm.registry_runtime import ChatCompletionTarget
+        from app.services import general_task_service as tasks, patient_record_models as models
+        from tests.unit.test_record_writing_window_recovery import window_engine
+
+        settings = replace(get_settings(), llm_enabled=True, llm_mock_mode=False, llm_retry_attempts=0)
+        target = ChatCompletionTarget(settings=settings, task_name=models.SKILL_RUN_TASK,
+            source_context={'source_kind': 'general_run', 'source_id': 'run', 'run_id': 'run'},
+            model_name='qwen3.6-35b-a3b', api_base='http://fixture/v1', api_key='test-only', registry_mode='true',
+            qwen36_thinking_mode='disabled', qwen36_thinking_source='patient_record_required',
+            resolved=SimpleNamespace(capability='chat', provider_id='fixture', provider_name='fixture',
+                api_base_fingerprint='fixture', model_id='fixture', model_alias='qwen3.6-35b-a3b', config_version=1))
+        self.request = httpx.Request('POST', target.url)
+        self.engine = window_engine(['收费记录。'])
+        self.engine.kwargs['patient_record_run_id'] = 'run'
+        self.engine.call_model = tasks._call_llm_with_tools
+        self.client = MagicMock()
+        self.client.__enter__.return_value = self.client
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(patch.object(tasks, 'get_settings', return_value=settings))
+        self.resolve = stack.enter_context(patch.object(models, 'skill_run_target', return_value=target))
+        stack.enter_context(patch.object(tasks.httpx, 'Client', return_value=self.client))
+        self.audit = stack.enter_context(patch('app.llm.registry_runtime.record_chat_completion_attempt'))
+
+    def format_rejection(self):
+        return httpx.Response(400, request=self.request, json={'error': {
+            'param': 'response_format', 'code': 'unsupported_parameter',
+            'message': '合成供应商回显。'}})
+
+    def success(self, content):
+        return httpx.Response(200, request=self.request, json={'choices': [{'finish_reason': 'stop',
+            'message': {'role': 'assistant', 'content': content}}], 'usage': {'prompt_tokens': 100}})
+
+    def generate(self):
+        self.engine.generate_draft(self.engine.draft_batches[0], None)
+
+    def test_explicit_rejection_resends_the_identical_request_without_format_and_redacts_audit(self):
+        from app.llm.registry_runtime import _audit_error_text
+
+        self.client.post.side_effect = [
+            self.format_rejection(), self.success('{"sections":{"context":["收费记录。[S1]"]}}')]
+        self.generate()
+        first, second = self.client.post.call_args_list
+        self.assertEqual(first.args[0], second.args[0])
+        constrained = dict(first.kwargs['json'])
+        self.assertEqual(constrained.pop('response_format'), {'type': 'json_object'})
+        self.assertEqual(constrained, second.kwargs['json'])
+        self.assertFalse(constrained['enable_thinking'])
+        self.assertFalse(constrained['chat_template_kwargs']['enable_thinking'])
+        self.assertEqual(self.resolve.call_count, 2)
+        self.assertEqual(self.engine.budget.attempts, 2)
+        self.assertEqual(self.engine.budget.total_input, sum(self.engine.budget.estimate_tokens(
+            call.kwargs['json']) for call in (first, second)))
+        window, = self.engine.draft_windows
+        self.assertEqual(window['status'], 'processed')
+        first_attempt, second_attempt = window['attempts']
+        self.assertTrue(first_attempt['format_rejected'])
+        self.assertFalse(first_attempt['sent'])
+        self.assertTrue(second_attempt['sent'])
+        self.assertFalse(second_attempt['correction'])
+        self.assertIsNone(self.engine.draft_response_format)
+        first_audit, second_audit = [call.kwargs for call in self.audit.call_args_list]
+        self.assertEqual(first_audit['status_code'], 400)
+        self.assertEqual(first_audit['generation_params']['response_format'], 'json_object')
+        self.assertEqual(_audit_error_text(first_audit['error']), 'response_format_rejected')
+        self.assertEqual(first_audit['error'].response.content, b'')
+        self.assertNotIn('response_format', second_audit['generation_params'])
+
+    def test_rejection_uses_the_only_retry_and_still_needs_reserve(self):
+        from app.services.material_blocks.record_writing import DraftShapeError
+        from app.services.tool_loop_budget import ToolLoopBudgetExceeded
+
+        self.client.post.side_effect = [self.format_rejection(), self.success('{"sections":{"context":8}}')]
+        with self.assertRaises(DraftShapeError):
+            self.generate()
+        self.assertEqual(self.client.post.call_count, 2)
+        self.assertEqual(self.engine.coverage.compact_summary()['processed_chars'], 0)
+
+        self.client.post.reset_mock(side_effect=True)
+        self.engine.draft_response_format = {'type': 'json_object'}
+        self.client.post.side_effect = [self.format_rejection()]
+        # One attempt plus one call for every section would overrun the remaining budget.
+        self.engine.budget.max_attempts = self.engine.budget.attempts + len(self.engine.shape.sections) + 1
+        with self.assertRaisesRegex(ToolLoopBudgetExceeded, 'model_attempt_cap'):
+            self.generate()
+        self.assertEqual(self.client.post.call_count, 1)
+        self.assertEqual(self.engine.draft_windows[-1]['fallback_not_sent'], 'model_attempt_cap')
+        self.assertEqual(self.engine.coverage.compact_summary()['processed_chars'], 0)
+
+    def test_other_4xx_preserve_http_class_and_mode(self):
+        from app.llm.registry_runtime import _audit_error_text
+
+        cases = [(400, {'error': {'message': 'Invalid messages, request echoed response_format'}}),
+                 (422, {'error': {'param': 'messages', 'message': 'Unknown parameter response_format'}})]
+        cases.extend((status, {'error': {'code': 'unsupported_parameter', 'param': 'response_format'}})
+            for status in (401, 403, 404, 429))
+        for status, body in cases:
+            with self.subTest(status=status):
+                self.client.post.reset_mock(side_effect=True)
+                self.audit.reset_mock()
+                self.client.post.return_value = httpx.Response(status, request=self.request, json=body)
+                with self.assertRaises(httpx.HTTPStatusError) as error:
+                    self.generate()
+                self.assertEqual(error.exception.response.status_code, status)
+                self.assertEqual(self.engine.draft_response_format, {'type': 'json_object'})
+                self.assertEqual(self.client.post.call_count, 1)
+                self.assertIn(f'provider_http_error; http_status={status}',
+                    _audit_error_text(self.audit.call_args.kwargs['error']))
+
+
+class JsonObjectFormatRejectionTests(unittest.TestCase):
+    def test_only_clear_rejections_of_the_format_are_recognized(self):
+        from app.llm.request_options import json_object_format_rejected
+
+        examples = [
+            (True, {'text': 'Unknown parameter: response_format'}),
+            (True, {'text': 'Unknown parameter: response_format.'}),
+            (True, {'text': 'Unknown parameter: response_format,'}),
+            (True, {'text': 'Unknown parameter: response_format:'}),
+            (True, {'text': "Unknown parameter: 'response_format'"}),
+            (True, {'text': 'Unknown parameter: response_format.type.'}),
+            (False, {'text': 'Unknown parameter: response_format-extra'}),
+            (False, {'text': 'Unknown parameter: response_format[other]'}),
+            (False, {'text': 'Unknown parameter: response_format_extra'}),
+            (False, {'text': 'Unknown parameter: response_format.unrelated'}),
+            (False, {'text': 'Unknown parameter: response_format.type.other'}),
+            (True, {'text': "Invalid parameter: 'response_format' of type 'json_object' is not supported"}),
+            (True, {'json': {'detail': 'The response_format parameter is not supported'}}),
+            (True, {'text': "Invalid value for 'response_format': json_object"}),
+            (False, {'text': "Unknown parameter: 'response_format.unrelated'"}),
+            (True, {'json': {'error': {'param': 'response_format.type', 'message': 'Invalid value: json_object'}}}),
+            (True, {'json': {'detail': [{'loc': ['body', 'response_format', 'type'], 'type': 'literal_error'}]}}),
+            (False, {'text': 'Invalid messages: unsupported response_format was included in the request'}),
+            (False, {'json': {'error': {'param': 'response_format', 'message': 'Authentication failed'}}}),
+            (False, {'json': {'error': {'param': 'response_format', 'code': ['unsupported_parameter']}}}),
+            (False, {'json': {'detail': [{'loc': ['body', 'response_format'], 'type': 'extra_forbidden'},
+                                        {'loc': ['body', 'messages'], 'type': 'literal_error'}]}}),
+        ]
+        request = httpx.Request('POST', 'http://fixture/v1/chat/completions')
+        for expected, parts in examples:
+            with self.subTest(parts=parts):
+                response = httpx.Response(422, request=request, **parts)
+                error = httpx.HTTPStatusError('fixture', request=request, response=response)
+                self.assertEqual(json_object_format_rejected(error), expected)
