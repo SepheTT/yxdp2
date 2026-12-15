@@ -15,7 +15,7 @@ import httpx
 
 from app.core.database import fetch_one
 from app.services.general_run_persistence import execute_run_write as execute
-from app.services.material_blocks import date_slice, full_read, report_json
+from app.services.material_blocks import date_slice, full_read, object_groups, report_json
 from app.services.material_blocks.skill_input import config
 from app.services.material_blocks.run_budget import estimate_tokens
 from app.services.tool_loop_budget import ToolLoopBudgetExceeded
@@ -1250,6 +1250,46 @@ DATE_SLICE_INSTRUCTION = (
     '编号对应materials中排在前面的原文，引用仍按原文编号。'
     '某类写着本病历没有这类记录、这段时间没有记录或日期无法核对时，'
     '不能据此推断未记载、未发生或已停用，其余原文照常可用。')
+OBJECT_GROUPS_INSTRUCTION = (
+    'object_groups由宿主把本病历中名称相同（只去空格、统一全半角后完全一致，不做同类或同成分合并）'
+    '且有两条及以上的结构化记录归在一起：lines逐组列出各条原文编号、原文字段与原文日期，'
+    '以及可复算的日期关系（日期区间相交的日期段、一条的结束日与另一条的开始日为同一天、间隔后另有同名记录）；'
+    '编号对应materials中排在前面的原文，引用仍按原文编号。'
+    '这些只是记录事实，是否同时使用、是否重复、是否合理、是否已停用按本技能要求判断。'
+    '未列出的记录（只有一条的、名称写法不同的、日期或内容无法核对的）仍以materials原文为准，'
+    '不能据此推断未记载、未发生或已停用。')
+# Host same-name groups, default off. Adapters only: the core (object_groups) knows no object.
+OBJECT_GROUPS_ENV = 'RECORD_WRITING_OBJECT_GROUPS'
+OBJECT_GROUP_SOURCES = {
+    'LONGTERM_ORDER:MEDICATION': dict(object='medication', kind=object_groups.INTERVAL, name='drug_name',
+        start='order_start_date', end='order_end_date', shown=('dose', 'route', 'frequency')),
+    'TEMPORARY_ORDER:MEDICATION': dict(object='medication', kind=object_groups.POINT, name='drug_name',
+        day='execution_date', shown=('dose', 'route', 'frequency')),
+}
+OBJECT_GROUP_LABELS = {'medication': dict(name='用药医嘱', interval='长期医嘱', point='临时医嘱')}
+
+
+def object_groups_enabled():
+    from app.core.config import _parse_strict_bool_env
+    return _parse_strict_bool_env(OBJECT_GROUPS_ENV, False)
+
+
+def labelled_value(text, field):
+    """The value of the one labelled template line for ``field``; None when absent or repeated."""
+    from app.services.patient_record_his_mapping import LABELS
+    labels = '|'.join(re.escape(label) for label in LABELS[field])
+    found = re.findall(r'(?m)^\s*-?\s*(?:' + labels + r')\s*[:：][ \t]*(.*?)[ \t]*$', text)
+    return found[0] if len(found) == 1 and found[0] else None
+
+
+def labelled_day(text, field):
+    """A complete calendar day, optionally followed by a clock time; never a partial date."""
+    from app.services.patient_record_snapshots import visit_calendar_date
+    value = labelled_value(text, field)
+    match = value and re.fullmatch(r'(\S+?)(?:[ T][0-9]{1,2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]+)?)?)?', value)
+    return visit_calendar_date(match[1]) if match else None
+
+
 NAME_LIST_INSTRUCTION = (
     'name_list由宿主按使用者填写的名单在本次原文中逐项查找得出：hits是原文中检索到的名单项，'
     '{refs}“{section}”一节对hits中的每一项逐一评价，'
@@ -1607,6 +1647,8 @@ class RecordWriting:
     name_list_entries, name_list_field, name_list = (), None, None
     # Likewise without author date slices: no slice ever reaches a body, a size or a report.
     date_slices, slice_hold = (), False
+    # Likewise with the host groups off: nothing of them reaches a body, a size, a step or a report.
+    object_groups, groups_hold = None, False
 
     def __init__(self, *, conn, run_ctx, version, tool_set, registry, budget, prompt,
                  user_input, call_model, kwargs, cancelled, max_steps, progress=None):
@@ -1714,6 +1756,9 @@ class RecordWriting:
                         self.active_generation_part['date_slices'] = [dict(slice_id=row['slice_id'],
                             refs_sent=[ref for ref in row['refs'] if ref in batch['mapping']])
                             for row in body['date_slices']]
+                    if 'object_groups' in body:
+                        self.active_generation_part['object_groups'] = dict(refs_sent=[ref
+                            for ref in body['object_groups']['refs'] if ref in batch['mapping']])
                 for fact in batch['prepared_rows']:
                     ref = fact['record_refs'][0]
                     bounds = ref['subrange']
@@ -1751,7 +1796,7 @@ class RecordWriting:
         """The direct request; the evaluated (or whole) one lists every hit original in its own body."""
         full = self.batches[0]
         every = 'name_list' in full['body'] and (section is None or section == self.name_list['section_key'])
-        listing = not self.slice_hold and bool(self.active_slices(section))
+        listing = self.has_listing(section)
         if section is None and not every and not listing:
             return full
         batch = {**full, 'body':deepcopy(full['body']), 'sent':False}
@@ -1837,6 +1882,8 @@ class RecordWriting:
             system += PRIOR_SECTIONS_INSTRUCTION
         if 'date_slices' in batch['body']:
             system += DATE_SLICE_INSTRUCTION
+        if 'object_groups' in batch['body']:
+            system += OBJECT_GROUPS_INSTRUCTION
         return [dict(role='system', content=system), dict(role='user', content=encoded(batch['body']))]
 
     def generation_tools(self):
@@ -1928,6 +1975,8 @@ class RecordWriting:
             self.find_name_list(full)
         if config(self.version).get('writing_section_date_slices'):
             self.find_date_slices(full)
+        if object_groups_enabled() and self.context.get('source_kind') == 'mda_medcase':
+            self.find_object_groups(full)
         if self.navigation_originals:
             # A host summary repeats the record; it is not sent, and its range
             # is accounted as navigation so the full-read proof stays complete.
@@ -1945,6 +1994,16 @@ class RecordWriting:
             return (max(inputs) > self.budget.max_input
                 or cumulative is not None and self.budget.total_input + sum(inputs) > cumulative)
 
+        if over(direct_inputs) and self.group_refs(None):
+            self.groups_hold = True
+            try:
+                lean = [self.request_size(self.generation_messages(key), schemas) for key in selected]
+            finally:
+                self.groups_hold = False
+            if not over(lean):
+                # The host groups go first: only they would turn direct requests into windows.
+                self.withdraw_groups(stage='prepare')
+                direct_inputs = lean
         if over(direct_inputs) and self.active_slices():
             self.slice_hold = True
             try:
@@ -1953,6 +2012,7 @@ class RecordWriting:
                 self.slice_hold = False
             if not over(plain):
                 # Only the listing would turn direct requests into windows: drop it, the task stays as it was.
+                self.withdraw_groups(stage='prepare')
                 self.withdraw_slices(stage='prepare')
                 direct_inputs = plain
         if over(direct_inputs):
@@ -2264,31 +2324,95 @@ class RecordWriting:
             day = None
         return (date.fromisoformat(day), None) if day else (None, None)
 
-    def slice_entries(self, full, categories):
-        """(category, alias or None, day or None) for every candidate row, in record order.
-
-        A row counts as checkable only when it is one complete structured row
-        delivered by exactly one original covering all of it.
-        """
+    def structured_rows(self, full, categories):
+        """(category, alias, original) for every candidate row, in record order; (category, None, None)
+        unless it is one complete structured row delivered by exactly one original covering all of it."""
         from app.services.material_blocks.full_read import physical_parts
-        from app.services.patient_record_snapshots import visit_calendar_date
         touching = {}
         for ref, original in full['mapping'].items():
             parts = list(physical_parts(original))
             for uid, start, end, _ in parts:
                 touching.setdefault(uid, []).append((ref, original, start, end, len(parts)))
-        entries = []
         for unit in self.manifest['units']:
             category = f"{unit.get('data_source')}:{unit.get('data_type')}"
             if category not in categories or not unit['chars'] or unit.get('navigation_only'):
                 continue
-            found, ref, day = touching.get(unit['unit_id'], []), None, None
+            found = touching.get(unit['unit_id'], [])
             if (unit.get('representation') == 'structured_row' and unit.get('row_complete') and len(found) == 1
                     and found[0][2:] == (0, unit['chars'], 1)):
-                ref, original = found[0][:2]
-                day = visit_calendar_date(original['source'].get('source_date'))
-            entries.append((category, ref, day))
-        return entries
+                yield (category, *found[0][:2])
+            else:
+                yield category, None, None
+
+    def slice_entries(self, full, categories):
+        """(category, alias or None, day or None) for every candidate row, in record order."""
+        from app.services.patient_record_snapshots import visit_calendar_date
+        return [(category, ref, None if original is None else visit_calendar_date(original['source'].get('source_date')))
+            for category, ref, original in self.structured_rows(full, categories)]
+
+    def find_object_groups(self, full):
+        """Host same-name groups over the declared structured rows; values read from the originals' own lines."""
+        entries = []
+        for category, ref, original in self.structured_rows(full, OBJECT_GROUP_SOURCES):
+            source, text = OBJECT_GROUP_SOURCES[category], original['text'] if original else ''
+            entry = dict(object=source['object'], kind=source['kind'], ref=ref,
+                name=labelled_value(text, source['name']) if original else None,
+                shown=[labelled_value(text, field) for field in source['shown']] if original else [])
+            if source['kind'] == object_groups.INTERVAL:
+                entry.update(start=labelled_day(text, source['start']), end=labelled_day(text, source['end']))
+            else:
+                entry['day'] = labelled_day(text, source['day'])
+            entries.append(entry)
+        listed = object_groups.listing(entries, OBJECT_GROUP_LABELS)
+        self.object_groups = dict(listed, withdrawn=set(), withdrawals=[])
+        self.steps.append(dict(step='record_writing_object_groups', rows=len(entries),
+            **{key: listed[key] if key != 'refs' else len(listed['refs'])
+               for key in ('groups', 'listed', 'refs', 'unnamed', 'cut', 'chars')}))
+
+    def group_refs(self, key):
+        """Originals the host groups make every request of ``key`` carry (None: a whole-mode request)."""
+        listed = self.object_groups
+        if (not listed or not listed['refs'] or self.slice_hold or self.groups_hold
+                or '*' in listed['withdrawn'] or key in listed['withdrawn']):
+            return set()
+        return set(listed['refs'])
+
+    def listed_refs(self, key):
+        return self.slice_refs(key) | self.group_refs(key)
+
+    def has_listing(self, key):
+        return not self.slice_hold and bool(self.active_slices(key)) or bool(self.group_refs(key))
+
+    def withdraw_groups(self, *, stage, keys=None):
+        """Drop the host groups for capacity (all requests, or these sections'); never the author's slices."""
+        listed = self.object_groups
+        if not listed or not listed['refs'] or '*' in listed['withdrawn']:
+            return False
+        targets = {'*'} if keys is None else set(keys)
+        if targets <= listed['withdrawn']:
+            return False
+        listed['withdrawn'] |= targets
+        sections = None if keys is None else sorted(keys, key=str)
+        listed['withdrawals'].append(dict(stage=stage, sections=sections))
+        self.steps.append(dict(step='record_writing_object_groups_withdrawn', stage=stage, sections=sections,
+            refs=len(listed['refs'])))
+        return True
+
+    def withdraw_listing(self, *, stage, keys=None):
+        """One step down: the host groups first, then the author's date slices."""
+        return self.withdraw_groups(stage=stage, keys=keys) or self.withdraw_slices(stage=stage, keys=keys)
+
+    def object_groups_report(self):
+        """Frozen host facts: counts, refs and whether every sent request that carried them carried all."""
+        listed = self.object_groups
+        carried = [p for p in self.generation_parts if p.get('sent') and 'object_groups' in p]
+        if not carried:
+            delivered = 'not_sent'
+        else:
+            delivered = 'complete' if all(p['object_groups']['refs_sent'] == listed['refs'] for p in carried) else 'gap'
+        return dict(groups=listed['groups'], listed=listed['listed'], unnamed=listed['unnamed'], cut=listed['cut'],
+            chars=listed['chars'], refs=list(listed['refs']), withdrawals=deepcopy(listed['withdrawals']),
+            sections_carried=list(dict.fromkeys(p['section_key'] for p in carried)), delivered=delivered)
 
     def active_slices(self, key=None):
         """Slices still sent; ``key`` None means every section (a whole-mode request writes them all)."""
@@ -2302,18 +2426,24 @@ class RecordWriting:
         return {ref for s in self.active_slices(key) for ref in s['refs']}
 
     def attach_date_slices(self, batch, key):
-        """Only formal composition requests carry the listing; drafts never do."""
+        """Only formal composition requests carry the listings; drafts never do."""
         listed = [] if self.slice_hold else [date_slice.request_entry(s, s['section_title'])
             for s in self.active_slices(key)]
-        if not listed:
+        groups = self.group_refs(key) and dict(lines=list(self.object_groups['lines']),
+            refs=list(self.object_groups['refs']))
+        if not listed and not groups:
             return batch
         body, run = batch['body'], set(batch.get('run_inputs') or ())
-        rank = {ref: i for i, ref in enumerate(dict.fromkeys(r for entry in listed for r in entry['refs']))}
+        rank = {ref: i for i, ref in enumerate(dict.fromkeys([*(r for entry in listed for r in entry['refs']),
+            *(groups['refs'] if groups else ())]))}
         rows = body['materials']
         body['materials'] = ([row for row in rows if row['ref'] in run]
             + sorted((row for row in rows if row['ref'] in rank and row['ref'] not in run), key=lambda r: rank[r['ref']])
             + [row for row in rows if row['ref'] not in run and row['ref'] not in rank])
-        body['date_slices'] = listed
+        if listed:
+            body['date_slices'] = listed
+        if groups:
+            body['object_groups'] = groups
         return batch
 
     def withdraw_slices(self, *, stage, keys=None):
@@ -2343,7 +2473,7 @@ class RecordWriting:
         as not completed, never as written. Only asked while the requests carry a listing; the budget
         still admits every call.
         """
-        if not any('date_slices' in batch['body'] for batch in batches):
+        if not any('date_slices' in batch['body'] or 'object_groups' in batch['body'] for batch in batches):
             return True
         tools, kwargs, budget = list(self.generation_tools()), self.call_kwargs(), self.budget
         payloads = [budget.payload(self.generation_messages(key, batch=batch), tools, kwargs) for batch in batches]
@@ -2399,7 +2529,7 @@ class RecordWriting:
     def composition_batches(self, section, later=()):
         """Requests about to be sent for ``section``: without its listing when only the listing would not fit."""
         batches = self.section_batches(section)
-        if not self.listing_admitted(section.key, batches, later) and self.withdraw_slices(
+        while not self.listing_admitted(section.key, batches, later) and self.withdraw_listing(
                 stage='composition', keys={section.key}):
             batches = self.section_batches(section)
         return batches
@@ -2407,7 +2537,8 @@ class RecordWriting:
     def delivered_slice_refs(self):
         """Listed refs some sent composition request actually carried."""
         return {ref for part in self.generation_parts if part.get('sent')
-            for row in part.get('date_slices') or () for ref in row['refs_sent']}
+            for row in [*(part.get('date_slices') or ()), *([part['object_groups']] if 'object_groups' in part else ())]
+            for ref in row['refs_sent']}
 
     def date_slices_report(self):
         """Frozen per slice: categories, refs, and whether every sent request of its section carried them."""
@@ -2468,7 +2599,7 @@ class RecordWriting:
         keys = [None] if self.generation_mode == 'whole' else [s.key for s in self.shape.sections]
         for index, key in enumerate(keys):
             batch = self.generation_batch(key)
-            if not self.listing_admitted(key, [batch], keys[index+1:]) and self.withdraw_slices(
+            while not self.listing_admitted(key, [batch], keys[index+1:]) and self.withdraw_listing(
                     stage='composition', keys=None if key is None else {key}):
                 batch = self.generation_batch(key)
             self.generate_part(key, batch)
@@ -2486,8 +2617,9 @@ class RecordWriting:
         cumulative = self.budget.max_total_input
         if cumulative is not None:
             reserve = self.composition_reserve()
-            if self.budget.total_input + size + reserve > cumulative and self.withdraw_slices(stage='drafting'):
-                # Drafts never carry the listing, so ``size`` stands; only the composing reserve shrinks.
+            # Drafts never carry a listing, so ``size`` stands; only the composing reserve shrinks,
+            # first without the host groups, then without the author's date slices.
+            while self.budget.total_input + size + reserve > cumulative and self.withdraw_listing(stage='drafting'):
                 reserve = self.composition_reserve()
             if self.budget.total_input + size + reserve > cumulative:
                 return 'cumulative_input_cap'
@@ -2513,7 +2645,7 @@ class RecordWriting:
 
             def size(selected):
                 refs = sorted({ref for row in selected for ref in row['refs'] if ref in order}
-                    | self.name_list_refs(section.key) | self.slice_refs(section.key), key=order.__getitem__)
+                    | self.name_list_refs(section.key) | self.listed_refs(section.key), key=order.__getitem__)
                 batch = self.subset(full, refs)
                 batch['body'].update(sections=[row for row in full['body']['sections'] if row['key'] == section.key],
                     drafts=[row['text'] for row in selected])
@@ -2617,7 +2749,7 @@ class RecordWriting:
             batches.append({**batch, 'body': body, 'sent': False, 'supplement': True})
         sizes = [self.request_size(self.draft_messages(batch)) for batch in batches]
         floor = int(sum(self.section_size(sections[key], self.section_batch(sections[key], [],
-            prior=self.prior_sections(key), required=self.name_list_refs(key) | self.slice_refs(key)))
+            prior=self.prior_sections(key), required=self.name_list_refs(key) | self.listed_refs(key)))
             for key in missing) * COMPOSITION_RESERVE_MARGIN)
         staged, n, m = [], len(batches), len(missing)
 
@@ -2844,21 +2976,24 @@ class RecordWriting:
 
         def make_batch(rows):
             return self.section_batch(section, rows, prior=prior,
-                required=self.name_list_refs(section.key) | self.slice_refs(section.key))
+                required=self.name_list_refs(section.key) | self.listed_refs(section.key))
 
         def size(batch):
             return self.section_size(section, batch)
 
-        if not self.slice_hold and self.active_slices(section.key) and size(make_batch([])) > target:
-            # The listing alone leaves no room for drafts: this section composes without it.
-            self.withdraw_slices(stage='composition', keys={section.key})
-        try:
-            batches = self.pack(candidates, make_batch, size, target)
-        except ToolLoopBudgetExceeded as exc:
-            if (exc.reason != 'input_cap' or self.slice_hold
-                    or not self.withdraw_slices(stage='composition', keys={section.key})):
-                raise
-            batches = self.pack(candidates, make_batch, size, target)
+        # A listing alone leaving no room for drafts is dropped: host groups first, then date slices.
+        while (self.has_listing(section.key) and size(make_batch([])) > target
+                and self.withdraw_listing(stage='composition', keys={section.key})):
+            pass
+        while True:
+            try:
+                batches = self.pack(candidates, make_batch, size, target)
+                break
+            except ToolLoopBudgetExceeded as exc:
+                if (exc.reason != 'input_cap' or self.slice_hold
+                        or not self.withdraw_listing(stage='composition', keys={section.key})):
+                    raise
+        # Host groups alone never make an undrafted section compose; the author's declarations do.
         required = self.name_list_refs(section.key) | self.slice_refs(section.key)
         if not batches and required:
             # No window drafted the evaluated section, yet its hits' originals must reach it.
@@ -3694,6 +3829,9 @@ class RecordWriting:
         if self.date_slices:
             # Frozen before the seal; host notes only, never prose coverage or completion credit.
             report['record_writing']['date_slices'] = self.date_slices_report()
+        if self.object_groups is not None:
+            # Likewise host facts only: counts, refs and delivery.
+            report['record_writing']['object_groups'] = self.object_groups_report()
         report['record_writing'].update(deepcopy(self.windowed_state()))
         if compact:
             self.seal_checkpoint(report['record_writing'])
