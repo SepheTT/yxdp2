@@ -1880,7 +1880,10 @@ class RecordSkillInput:
         if refs and all(allows(r['source_ref'], **r['subrange']) for r in refs): return True
         # Objects omitted before linking still have frozen source coordinates.
         locations = obj.get('locations', [])
-        for loc in locations if self.DELIVERY_LOCATIONS is None else locations[:self.DELIVERY_LOCATIONS]:
+        # All physical ranges are required for a declared original fragment.
+        if self.DELIVERY_LOCATIONS is not None and obj.get('block_id') != 'record.original_pages':
+            locations = locations[:self.DELIVERY_LOCATIONS]
+        for loc in locations:
             if not self._location_delivered(loc, delivery): return False
         return bool(obj.get('locations'))
 

@@ -4,10 +4,12 @@ import json
 import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
+from app.core.config import get_settings
 from app.services import per_object_scope_service as service
 from app.services.knowledge_source_projection_service import HostReceiptRegistry, SCOPE_SKILL_KB
 from app.services.tool_runtime.document_delivery import DocumentDelivery
 from app.services.tool_loop_budget import ToolLoopBudget
+from app.services.material_blocks.run_budget import CAL3_ESTIMATE, LEGACY_ESTIMATE, estimate_tokens
 from app.services.record_per_object_fanout import aggregate
 from app.services.check_items_contract import digest, MARKER
 
@@ -99,6 +101,33 @@ class ScopeValidation(unittest.TestCase):
         response=dict(tool_calls=[dict(function=dict(name='submit_object_scope',arguments='{"decisions":[]}'))])
         self.assertEqual(service.parse(response),[])
         with self.assertRaises(ValueError):service.parse(dict(tool_calls=[]))
+
+    def test_scope_batches_follow_frozen_input_policy(self):
+        _, _, objects, _, scope = fixture(2)
+        cap = 8000
+        for text, fitting_policy, splitting_policy in (
+                ('0' * 4100, LEGACY_ESTIMATE, CAL3_ESTIMATE),
+                ('a' * 7800, CAL3_ESTIMATE, LEGACY_ESTIMATE)):
+            for obj in objects:
+                row = obj['rows'][0]
+                row.update(text=text, source={**row['source'], 'end': len(text)})
+            for policy, count in ((fitting_policy, 1), (splitting_policy, 2)):
+                with self.subTest(policy=policy, expected_batches=count):
+                    budget = ToolLoopBudget(get_settings())
+                    budget.estimate_policy = policy
+                    budget.frozen_limits = dict(model_name='qwen3.6-35b-a3b')
+                    budget.max_input = cap
+                    full = budget.payload(service.messages(scope, objects, 'scope_submission_shape'),
+                                          [service.TOOL], {})
+                    self.assertEqual(estimate_tokens(full, policy) <= cap, count == 1)
+                    groups, gaps = service.batches(scope, objects, budget=budget, kwargs={})
+                    self.assertFalse(gaps)
+                    self.assertEqual(len(groups), count)
+                    self.assertEqual([obj for group in groups for obj in group], objects)
+                    for group in groups:
+                        budget.admit(budget.payload(service.messages(scope, group, 'scope_submission_shape'),
+                                                    [service.TOOL], {}))
+
 
     def test_original_rows_unreliable_offsets_ocr_and_truncation_continue(self):
         from app.services.tool_runtime.registry import ToolDispatchResult

@@ -58,9 +58,9 @@ def _text_only_history(messages):
 
 
 class ToolLoopBudgetExceeded(RuntimeError):
-    def __init__(self, reason):
+    def __init__(self, reason, *, message=None):
         self.reason = reason
-        super().__init__(reason)
+        super().__init__(message or reason)
 
 
 def _positive(value, default):

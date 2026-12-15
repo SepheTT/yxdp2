@@ -147,6 +147,43 @@ class DeclaredOriginalsTests(unittest.TestCase):
                 pages = sorted({r['source_ref'].split('-')[1] for r in self.delivery_step(reader)['record_ranges']}, key=int)
                 self.assertEqual([int(p) for p in pages], expected)
 
+    def test_trimmed_fragment_coverage_follows_all_physical_ranges_on_reread(self):
+        self.add_document('费用清单', 4, 4, lines=3)
+        physical = self.pages[4]
+        text = ''.join(row['excerpt'] for row in physical)
+        spans = []
+        cursor = 0
+        for row in physical:
+            end = cursor + len(row['excerpt'])
+            spans.append(dict(unit_id=row['unit_id'], start=row['start'], end=row['end'],
+                              chunk_start=cursor, chunk_end=end))
+            cursor = end
+        prepared = dict(physical[0], source_ref='prepared-fragment', unit_id='record-fragment:prepare',
+                        excerpt=text, end=len(text), unit_length=len(text), content_hash=digest(text),
+                        physical_spans=spans)
+        self.sources[prepared['source_ref']] = prepared
+        self.pages[4] = [prepared]
+        reader = self.make([self.fee()])
+        obj, = reader.preparation.enumerated_objects.values()
+        self.assertFalse(reader._object_delivered(obj))
+
+        # Send only the first two units from the new read, with a fresh receipt.
+        name = 'patient_record_read_original'
+        head = dict(prepared, source_ref='reread-fragment', unit_id='record-fragment:reread',
+                    excerpt=text[:spans[1]['chunk_end']], end=spans[1]['chunk_end'],
+                    physical_spans=spans[:2])
+        head.update(unit_length=head['end'], content_hash=digest(head['excerpt']))
+        self.sources[head['source_ref']] = head
+        for row, covered in ((head, False), (physical[-1], True)):
+            args = dict(page_no=4, unit_id=row['unit_id'])
+            payload = reader.dispatch(name, args).payload
+            self.assertTrue(payload['ok'])
+            reader.returned(name, payload, args)
+            reader.input_sent([dict(role='tool', content=json.dumps(payload, ensure_ascii=False))])
+            self.assertTrue(reader.delivery.allows(row['source_ref'], row['start'], row['end']))
+            self.assertEqual(reader._object_delivered(obj), covered)
+        self.assertFalse(reader.delivery.allows(prepared['source_ref'], 0, len(text)))
+
     def test_over_budget_trims_tail_with_gap_and_pending_pages_stay_readable(self):
         self.add_document('费用清单', 10, 21, lines=6, width=400)
         reader = self.make([self.fee()], capacity=20000)

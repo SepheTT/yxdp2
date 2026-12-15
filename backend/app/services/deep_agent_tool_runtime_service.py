@@ -5233,6 +5233,8 @@ def run_tool_runtime_agent(
                     # bypass the provider wrapper's validation marker.
                     response = validate_tool_call_response(response)
                 except ToolLoopBudgetExceeded as exc:
+                    if exc.reason == 'estimate_policy_drift':
+                        raise
                     budget_stop_reason = exc.reason
                     break
                 except httpx.HTTPStatusError as exc:

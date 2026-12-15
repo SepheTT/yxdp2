@@ -5212,8 +5212,10 @@ def _call_llm_with_tools(
         max_tokens=max_tokens, response_format=response_format)
     if prepare_payload is not None:
         prepare_payload(target, payload)
+    from app.services.material_blocks.run_budget import ACTIVE
     from app.services.runtime_limits import admit_target_payload
-    capacity = admit_target_payload(target, payload)
+    material_budget = ACTIVE.get() if patient_record_run_id else None
+    capacity = admit_target_payload(target, payload, material_budget=material_budget)
     generation_params = {
         "runtime_capacity": capacity,
         "temperature": payload.get("temperature"),
@@ -5232,7 +5234,6 @@ def _call_llm_with_tools(
     attempts = 1 if single_attempt else max(1, settings.llm_retry_attempts + 1)
     last_error: Optional[Exception] = None
     logical_call_id = new_logical_call_id()
-    from app.services.material_blocks.run_budget import ACTIVE
     from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET, ToolLoopBudgetExceeded
     loop_budget = ACTIVE_TOOL_LOOP_BUDGET.get()
     if loop_budget:
@@ -5244,7 +5245,6 @@ def _call_llm_with_tools(
     from app.services.runtime_limits import reserve_workspace_trial_attempt, settle_workspace_trial_attempt
     generation_params['max_tokens'] = payload.get('max_tokens')
     req_hash = request_hash(payload)
-    material_budget = ACTIVE.get() if patient_record_run_id else None
     request_timeout = max(settings.llm_timeout_seconds, 360) if patient_record_run_id else settings.llm_timeout_seconds
     from app.core.execution_settings import stream_content_idle_seconds, stream_tool_args_idle_seconds
     from app.llm.content_stream import content_lines, ContentIdleTimeout

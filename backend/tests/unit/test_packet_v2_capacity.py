@@ -10,9 +10,11 @@ import unittest
 from unittest.mock import Mock, patch
 
 from tests.support.packet_v2 import version, frozen, row, snapshot, preparation, ROUTE
+from app.core.config import get_settings
 from app.services import packet_v2_input as inputs
 from app.services.packet_capacity import PacketBudget
-from app.services.tool_loop_budget import ToolLoopBudget
+from app.services.material_blocks.run_budget import CAL3_ESTIMATE, LEGACY_ESTIMATE, estimate_tokens
+from app.services.tool_loop_budget import ToolLoopBudget, ToolLoopBudgetExceeded
 
 
 def approved(window=262144, input_limit=200000, effective=200000, output=32768):
@@ -24,6 +26,28 @@ def approved(window=262144, input_limit=200000, effective=200000, output=32768):
 
 
 class CapacityTests(unittest.TestCase):
+    def test_non_v2_packet_admission_follows_parent_estimate_policy(self):
+        for text, fitting_policy, crossing_policy in (
+                ('0' * 7000, LEGACY_ESTIMATE, CAL3_ESTIMATE),
+                ('a' * 16000, CAL3_ESTIMATE, LEGACY_ESTIMATE)):
+            for policy in (fitting_policy, crossing_policy):
+                with self.subTest(policy=policy, fitting_policy=fitting_policy):
+                    parent = ToolLoopBudget(get_settings())
+                    parent.estimate_policy = policy
+                    parent.frozen_limits = dict(model_name='qwen3.6-35b-a3b')
+                    parent.max_input = 6500
+                    messages = [dict(role='user', content=text)]
+                    tools = [dict(type='function', function=dict(name='submit_packet'))]
+                    payload = parent.payload(messages, tools, {})
+                    fit = estimate_tokens(payload, policy) <= parent.max_input
+                    self.assertEqual(fit, policy == fitting_policy)
+                    budget = PacketBudget(parent)
+                    if fit:
+                        self.assertEqual(budget.reserve_attempt(payload), estimate_tokens(payload, policy))
+                    else:
+                        with self.assertRaisesRegex(ToolLoopBudgetExceeded, 'input_cap'):
+                            budget.reserve_attempt(payload)
+
     def freeze(self,capacity=None,runtime=None):
         from app.services.packet_v2_capacity import freeze_capacity
         cfg=deepcopy(version()['skill_config']['packet_runtime']);cfg.update(runtime or {})
@@ -73,10 +97,14 @@ class CapacityTests(unittest.TestCase):
             messages=[dict(role='user',content='hello world '*40000)]
             receipt=count_request(f,messages)
             self.assertLess(receipt['input_upper_tokens'],100000)
-            budget=PacketBudget(ToolLoopBudget(SimpleNamespace(skill_tool_loop_max_input_tokens=100000)))
+            parent=ToolLoopBudget(SimpleNamespace(skill_tool_loop_max_input_tokens=100000))
+            parent.estimate_policy=CAL3_ESTIMATE
+            budget=PacketBudget(parent)
             budget.packet_v2_snapshot=f
             budget.packet_count_receipt=receipt
             payload=dict(messages=messages,max_tokens=16384)
+            self.assertGreater(estimate_tokens(payload,CAL3_ESTIMATE),budget.max_input)
+            self.assertGreater(estimate_tokens(payload,LEGACY_ESTIMATE),budget.max_input)
             self.assertEqual(budget.reserve_attempt(payload),receipt['input_upper_tokens'])
             self.assertEqual(budget.total_input,receipt['input_upper_tokens'])
             wrong=deepcopy(payload);wrong['messages'][0]['content']+='changed'

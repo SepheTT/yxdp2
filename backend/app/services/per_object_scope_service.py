@@ -52,7 +52,7 @@ def batches(scope, originals, *, budget, kwargs):
         output = estimate_tokens(dict(decisions=[dict(object_id=o['object_id'],decision='out_of_scope',
             scope_quote=scope['text'],basis=[dict(source_ref=r['source']['source_ref'],quote=r['text'])
                 for r in o['rows']], reason='x'*300) for o in values]))
-        return (estimate_tokens(budget.payload(messages(scope,values,'scope_submission_shape'),[TOOL],kwargs)) <= min(8000,budget.max_input)
+        return (budget.estimate_tokens(budget.payload(messages(scope,values,'scope_submission_shape'),[TOOL],kwargs)) <= min(8000,budget.max_input)
                 and (budget.max_output is None or output <= budget.max_output))
     for obj in originals:
         if not fits([obj]):

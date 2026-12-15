@@ -8,11 +8,12 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
+from app.core.config import get_settings
 from app.services.decision_runtime_service import DecisionSession, NAME
 from app.services.decision_fact_collection import applicability
 from app.services.knowledge_source_projection_service import HostReceiptRegistry
 from app.services.tool_loop_budget import ToolLoopBudget
-from app.services.material_blocks.run_budget import estimate_tokens
+from app.services.material_blocks.run_budget import CAL3_ESTIMATE, LEGACY_ESTIMATE, estimate_tokens
 from tests.unit.test_decision_runtime import version_at, reply
 from tests.unit.test_decision_rules import text_rule
 
@@ -21,6 +22,48 @@ FIXTURE = Path(__file__).parents[1] / 'fixtures' / '632ffc69_collection_replay.j
 
 
 class CollectionTextInputs(TestCase):
+    def test_complete_request_uses_frozen_policy_for_batch_and_submit_only_fallback(self):
+        with TemporaryDirectory() as root:
+            def prepare(policy, text, cap, *, fallback=False):
+                rules = text_rule()
+                rules['inputs'] += [dict(id=key, label=key, instruction='查证', type='boolean',
+                                         evidence='user_value') for key in ('first', 'second')]
+                session = DecisionSession(version_at(root, rule=rules), run_id='capacity',
+                    run_inputs=dict(general_input=dict(indication='已给定')))
+                budget = ToolLoopBudget(get_settings())
+                budget.estimate_policy = policy
+                budget.frozen_limits = dict(model_name='qwen3.6-35b-a3b')
+                budget.max_input = cap
+                collection = session.collection
+                collection.batch_size = 1 if fallback else 2
+                collection.bind(budget, [])
+                messages = [dict(role='user', content='a' * 9500 if fallback else '合成输入')]
+                tools = [session.schema(), dict(type='function',
+                    function=dict(name='read_original', description=text))]
+                projected, stop = collection.prepare(messages, tools, {})
+                return collection.current, stop, projected, budget.payload(messages, projected, {})
+
+            for text, fitting_policy, crossing_policy in (
+                    ('0' * 4000, LEGACY_ESTIMATE, CAL3_ESTIMATE),
+                    ('a' * 12000, CAL3_ESTIMATE, LEGACY_ESTIMATE)):
+                with self.subTest(policy=fitting_policy):
+                    _, _, _, full = prepare(fitting_policy, text, 100000)
+                    cap = 8500 if fitting_policy == CAL3_ESTIMATE else 6500
+                    self.assertLess(estimate_tokens(full, fitting_policy), .8 * cap)
+                    self.assertGreaterEqual(estimate_tokens(full, crossing_policy), .8 * cap)
+                    ids, stop, _, _ = prepare(fitting_policy, text, cap)
+                    self.assertEqual((ids, stop), (['first', 'second'], None))
+                    ids, stop, tools, _ = prepare(crossing_policy, text, cap)
+                    self.assertEqual((ids, stop), (['first'], None))
+                    self.assertEqual([t['function']['name'] for t in tools], [NAME])
+
+            cap = 7200
+            ids, stop, tools, payload = prepare(CAL3_ESTIMATE, '0' * 7000, cap, fallback=True)
+            self.assertEqual((ids, stop), (['first'], None))
+            self.assertEqual([t['function']['name'] for t in tools], [NAME])
+            self.assertLess(estimate_tokens(payload, CAL3_ESTIMATE), .8 * cap)
+            self.assertGreaterEqual(estimate_tokens(payload, LEGACY_ESTIMATE), .8 * cap)
+
     def test_original_user_text_survives_batch_release_in_model_task_context(self):
         rules = text_rule()
         rules['inputs'] += [dict(id=key, label=key, instruction='查证', type='boolean',

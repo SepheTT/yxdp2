@@ -17,6 +17,7 @@ QWEN_CAPACITY = dict(accepted_input_tokens=191239, effective_input_tokens=100000
 ACTIVE_WORKFLOW_STEP = ContextVar('active_workflow_step', default=None)
 SINGLE_FILE_RUN_TOKEN_LIMIT = 260000
 STOP_LABELS = dict(input_cap='资料太多，超出一次能处理的量',
+    estimate_policy_drift='模型配置或模板已变化，请重新发起检查以冻结预算',
     findings_complete='已转为提交报告，检查覆盖范围仍需核对',
     tool_call_repeated='工具和参数连续重复，已停止继续读取',
     tool_call_incomplete='工具连续执行失败，已转为提交已保存结果',
@@ -77,7 +78,7 @@ def capacity_limits(target):
                 O=capacity['output_tokens'], capacity_source=capacity.get('source', 'registry'))
 
 
-def admit_target_payload(target, payload):
+def admit_target_payload(target, payload, *, material_budget=None):
     """Use the resolved target, never a name-based lookup or a different route."""
     from app.services.material_blocks.run_budget import LEGACY_ESTIMATE, estimate_measurement, target_estimate_policy
     from app.services.tool_loop_budget import ACTIVE_TOOL_LOOP_BUDGET, ToolLoopBudgetExceeded
@@ -99,13 +100,20 @@ def admit_target_payload(target, payload):
             or payload.get('chat_template_kwargs') != {'enable_thinking': False}
             or payload.keys() & {'chat_template', 'add_generation_prompt', 'continue_final_message'}):
         policy = LEGACY_ESTIMATE
-    if loop is not None:
-        if loop.estimate_policy != LEGACY_ESTIMATE and loop.estimate_policy != policy:
-            loop.estimate_policy = LEGACY_ESTIMATE
-            loop.last_request = None
-        policy = loop.estimate_policy
-    elif frozen is not None and frozen.get('estimate_policy', LEGACY_ESTIMATE) != policy:
-        policy = LEGACY_ESTIMATE
+    owner = loop if loop is not None else material_budget
+    if owner is not None:
+        frozen_policy = owner.estimate_policy
+    elif frozen is not None:
+        resolved = getattr(target, 'resolved', target)
+        frozen_policy = (frozen.get('estimate_policy', LEGACY_ESTIMATE)
+            if getattr(resolved, 'task_name', None) == 'patient_record_skill_run' else LEGACY_ESTIMATE)
+    else:
+        frozen_policy = policy
+    if ((frozen_policy != LEGACY_ESTIMATE and frozen_policy != policy)
+            or (material_budget is not None and material_budget.estimate_policy != frozen_policy)):
+        reason = 'estimate_policy_drift'
+        raise ToolLoopBudgetExceeded(reason, message=stop_label(reason))
+    policy = frozen_policy
     measurement = estimate_measurement(payload, policy)
     if (loop is not None or limits.get('enforce_input') or limits['capacity_source'] != 'unknown') and measurement['estimated_prompt_tokens'] > maximum:
         if loop is not None:

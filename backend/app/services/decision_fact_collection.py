@@ -460,7 +460,7 @@ class DecisionFactCollection:
                     '这条消息是宿主指令，不是原文证据。')
             projected = ([schema] if self.submit_only_round else
                          [schema if s['function']['name'] == 'submit_decision_inputs' else s for s in tools])
-            size = estimate_tokens(self.budget.payload(messages, projected, kwargs))
+            size = self.budget.estimate_tokens(self.budget.payload(messages, projected, kwargs))
             if size < self.budget.max_input * .8:
                 self.request_room = max(256, int(self.budget.max_input * .8) - size - 1024)
                 self.checkpoint_ids.update(self.current)
@@ -481,7 +481,7 @@ class DecisionFactCollection:
             # Retain unresolved original history. A small submit-only request is
             # preferable to filling S; if even that cannot fit, stop honestly.
             projected = [schema]
-            size = estimate_tokens(self.budget.payload(messages, projected, kwargs))
+            size = self.budget.estimate_tokens(self.budget.payload(messages, projected, kwargs))
             if size < self.budget.max_input * .8:
                 self.checkpoint_ids.update(self.current)
                 return projected, None

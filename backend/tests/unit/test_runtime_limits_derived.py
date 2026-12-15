@@ -63,14 +63,70 @@ class RuntimeLimitsTests(unittest.TestCase):
                     admit_target_payload(target, actual)
                 loop.max_input = frozen['S']
                 override = {**actual, 'chat_template_kwargs': {'enable_thinking': False, 'extra': True}}
-                self.assertFalse(admit_target_payload(target, override)['input_estimate']['calibrated'])
-                self.assertEqual(loop.estimate_policy, run_budget.LEGACY_ESTIMATE)
+                with self.assertRaises(ToolLoopBudgetExceeded) as caught:
+                    admit_target_payload(target, override)
+                self.assertEqual(caught.exception.reason, 'estimate_policy_drift')
+                self.assertEqual(loop.estimate_policy, run_budget.CAL3_ESTIMATE)
             for field, value in (('model_name', 'different'), ('config_version', 280),
                     ('api_base_fingerprint', 'new'), ('model_id', 'new'),
                     ('model_capacity', {'packet_v2': {'chat_template_identity': 'new'}})):
                 other = SimpleNamespace(**{**vars(resolved), field: value})
                 self.assertEqual(run_budget.target_estimate_policy(other, thinking_mode='disabled'),
                     run_budget.LEGACY_ESTIMATE)
+
+    def test_template_drift_after_material_budget_freeze_stops_before_transport(self):
+        from contextlib import nullcontext
+        from dataclasses import replace
+        from hashlib import sha256
+        from app.core.config import get_settings
+        from app.llm.request_options import tool_chat_payload
+        from app.services.general_task_service import _call_llm_with_tools
+        from app.services.material_blocks import run_budget
+        from tests.unit.test_packet_v2_capacity import approved
+
+        template = 'frozen fixture template'
+        capacity = approved(effective=100000, output=16384)
+        capacity['packet_v2']['chat_template_identity'] = template
+        resolved = SimpleNamespace(task_name='patient_record_skill_run', model_name='qwen3.6-35b-a3b',
+            model_id=run_budget._CAL3_MODEL_ID, api_base_fingerprint=run_budget._CAL3_ENDPOINT,
+            config_version=279, model_capacity=capacity)
+        target = SimpleNamespace(model_name=resolved.model_name, resolved=resolved,
+            qwen36_thinking_mode='disabled', qwen36_thinking_source='patient_record_required')
+        settings = replace(get_settings(), llm_enabled=True, llm_mock_mode=False)
+        messages = [dict(role='user', content='核查记录 0123')]
+        payload = tool_chat_payload(messages, [], model_name=target.model_name,
+                                    thinking_mode='disabled', settings=settings)
+        with patch.object(run_budget, '_CAL3_TEMPLATE_SHA', sha256(template.encode()).hexdigest()):
+            frozen = derive_budget(capacity_limits(target), route='record', checks=[])
+            frozen.update(estimate_policy=run_budget.target_estimate_policy(target))
+            self.assertEqual(frozen['estimate_policy'], run_budget.CAL3_ESTIMATE)
+            material = run_budget.RunBudget(estimate_policy=frozen['estimate_policy'], clock=lambda: 0)
+            material.reserve(payload, outer=True)
+            loop = ToolLoopBudget(settings, clock=lambda: 0)
+            apply_budget(loop, frozen)
+            loop.reserve_attempt(payload)
+            snapshot = deepcopy(material.snapshot())
+            state = deepcopy((loop.frozen_limits, loop.last_request, loop.attempts, loop.total_input))
+            capacity['packet_v2']['chat_template_identity'] = 'changed template'
+
+            owners = (
+                ('both', loop.activate(), run_budget.budget_scope(material), frozen),
+                ('material', nullcontext(), run_budget.budget_scope(material), None),
+                ('snapshot', nullcontext(), nullcontext(), frozen),
+            )
+            for owner, loop_scope, material_scope, snapshot_limits in owners:
+                with self.subTest(owner=owner), loop_scope, material_scope, (
+                    patch('app.services.general_task_service.get_settings', return_value=settings)
+                ), patch('app.services.patient_record_models.skill_run_target', return_value=target), (
+                    patch('app.services.runtime_limits.target_run_limits', return_value=snapshot_limits)
+                ), patch('app.services.general_task_service.guarded_post') as send:
+                    with self.assertRaisesRegex(ToolLoopBudgetExceeded, '重新发起') as caught:
+                        _call_llm_with_tools(messages, [], patient_record_run_id='fixture')
+                    self.assertEqual(caught.exception.reason, 'estimate_policy_drift')
+                    send.assert_not_called()
+                    self.assertEqual(material.snapshot(), snapshot)
+                    self.assertEqual(loop.estimate_policy, run_budget.CAL3_ESTIMATE)
+                    self.assertEqual((loop.frozen_limits, loop.last_request, loop.attempts, loop.total_input), state)
 
     def test_unbounded_object_count_and_concurrency_are_clamped_by_budget(self):
         for n, q in ((0, 1), (61, 1), (84, 70), (10**400, 1), (10**400, 10**400)):
