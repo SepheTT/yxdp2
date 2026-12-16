@@ -167,6 +167,37 @@ class KbPackageUpdateTests(unittest.TestCase):
         with patch.object(kb_package, 'load_table_rows', return_value=iter([{'visibility_scope': 'system'}])):
             check(self.conn, package, {})
 
+    def test_import_new_v2_document_rechecks_acl_with_member_manifest(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            doc_id = self.new['doc_id']
+            self.write_package_member(root, doc_id, department='target-department')
+            member = root/'documents'/kb_package.digest(doc_id)
+            manifest = kb_package.load(member/'manifest.json')
+            receipt = root/'receipt.json'
+            intent = {'action': 'add', 'source': manifest['source_baseline']}
+            self.conn.execute.return_value.fetchone.return_value = {'id': '42'}
+            preflight = Mock(return_value={'verdict': 'OK', **{
+                field: {table: {} for table in kb_package.TABLES}
+                for field in ('omitted_columns', 'json_conversions')
+            }})
+            with patch.multiple(
+                kb_package, connection=Mock(return_value=nullcontext(self.conn)),
+                roots=Mock(return_value={'ir': str(root/'target-ir')}),
+                target_fingerprint=Mock(return_value='target'), preflight=preflight,
+                classify_document=Mock(return_value=('add', None)), write_and_verify_points=Mock(),
+                stage=Mock(), actual_rows=Mock(return_value={}), verify_artifacts=Mock(), record_written_rows=Mock(),
+            ):
+                result = kb_package._import_package_body(member, receipt, intent=intent)
+
+            preflight.assert_called_once_with(member, preserving_target=False, validated_manifest=manifest)
+            self.conn.execute.assert_any_call(
+                'SELECT 1 FROM departments WHERE department_id=%s AND is_active IS TRUE', ('target-department',),
+            )
+            self.conn.commit.assert_called_once_with()
+            self.assertEqual(result['verdict'], 'OK')
+            self.assertTrue(kb_package.load(receipt)['complete'])
+
     def test_target_only_supplement_stops(self):
         self.conn.execute.side_effect = ([], [], [{'event_id': 'target-only'}])
         manifest = {'tables': {
@@ -413,7 +444,7 @@ class KbPackageUpdateTests(unittest.TestCase):
                     assert_isolated(kb_package.rollback_v2(receipt, execute=True), 'rollback_target_unavailable')
                     self.assertEqual(rollback.call_count, 3)
 
-    def write_package_member(self, package, doc_id, defect=None, *, title=None, family=None):
+    def write_package_member(self, package, doc_id, defect=None, *, title=None, family=None, department=None):
         from app.services.document_distillation_scope import canonical_hash
         from app.services.document_retrieval_projection_service import build_document_retrieval_projection_v3
         from app.services.document_structure_annotation_service import build_document_structure_annotation
@@ -497,6 +528,9 @@ class KbPackageUpdateTests(unittest.TestCase):
                  'projection_id': scope['projection_id'], 'source_scope': 'kb'} for chunk in chunks
             ],
         }
+        if department:
+            records['kb_documents'][0].update(kb_tier='department', department_id=department)
+            records['files'][0]['visibility_scope'] = 'system'
         if defect == 'supplement_payload_pair':
             records['text_supplement_events'] = [{
                 'doc_id': doc_id, 'event_kind': 'rollback', 'subject_id': 'draft',
