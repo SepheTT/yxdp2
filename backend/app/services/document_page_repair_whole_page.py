@@ -316,7 +316,8 @@ def analyze(layout, ocr_lines, first, second, *, png=None, protected_table_boxes
         context = [p for p in (before, after) if p]
         points.append(_point(union([p["bbox"] for p in context]) if context else [0, 0, 1000, 1000],
                              "reader_difference_without_ocr", _excerpt(readers[0], start, end),
-                             _excerpt(readers[1], c, d), "\n".join(p["rapidocr"] for p in context)))
+                             _excerpt(readers[1], c, d), "\n".join(p["rapidocr"] for p in context),
+                             first_span=[start, end], second_span=[c, d]))
     _flag_unwitnessed_critical(points, readers, edits, inverse)
     boxes = [_expanded(row["bbox"]) for row in ocr_lines]
     boxes += [_expanded(box) for box in protected_table_boxes if box_valid(box)]
@@ -357,7 +358,8 @@ def _flag_unwitnessed_critical(points, readers, edits, inverse):
         span_key = name + "_span"
         other = ("second", "first")[index]
         _, offsets, raw, tokens = readers[index]
-        anchors = [point for point in points if point.get(span_key) and point[span_key][0] < point[span_key][1]]
+        # Reader-only edits also carry spans, but only OCR lines can witness critical tokens.
+        anchors = [point for point in points if "ocr_line" in point and point[span_key][0] < point[span_key][1]]
         for token in tokens:
             low, high = (bisect_left(offsets, pos) for pos in token.span())
             if any(point[span_key][0] <= low and high <= point[span_key][1] for point in anchors):

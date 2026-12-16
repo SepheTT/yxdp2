@@ -86,6 +86,22 @@ class WholePageCoverageTests(unittest.TestCase):
         report = whole.analyze(self.layout, self.lines, self.text, changed)
         self.assertEqual(report["points"][1]["reasons"], ["readers_disagree"])
 
+    def test_reader_only_edits_before_a_later_insertion_keep_both_spans(self):
+        first = "甲\n" + self.text
+        second = self.text + "\n禁用"
+        report = whole.analyze(self.layout, self.lines, first, second)
+        first_length = len(whole.normalized_text(first))
+        second_length = len(whole.normalized_text(second))
+        self.assertEqual([point["reasons"] for point in report["points"]], [
+            [], ["reader_critical_without_ocr"],
+            ["reader_difference_without_ocr"], ["reader_difference_without_ocr"],
+        ])
+        self.assertEqual(report["points"][1]["unwitnessed_critical"], {"second": ["禁用"]})
+        deletion, insertion = report["points"][2:]
+        self.assertEqual((deletion["first_span"], deletion["second_span"]), ([0, 1], [0, 0]))
+        self.assertEqual((insertion["first_span"], insertion["second_span"]),
+                         ([first_length, first_length], [second_length - 2, second_length]))
+
     def test_noncritical_fuzzy_match_preserves_agreed_reader_text(self):
         witness = "说明书应当妥善保存以便需要的时候可以查询并向使用者完整展示产品资料。"
         self.lines[0]["text"] = witness.replace("妥", "委")
