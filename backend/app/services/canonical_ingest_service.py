@@ -38,7 +38,7 @@ from app.services.document_ocr_quality import (
 from app.services.document_retrieval_projection_service import (
     EmptyProjectionError,
     build_document_retrieval_projection,
-    build_document_retrieval_projection_v3,
+    build_kb_retrieval_projection_v3,
     new_projection_id,
     parser_self_description_chunk_policy,
     projection_v3_identity_hash,
@@ -757,21 +757,13 @@ def _resolve_v3_derived_layers(
         projection_outcome = "reused"
         target_write_token = str(projection_row["write_token"])
     else:
-        projection = build_document_retrieval_projection_v3(
+        projection = build_kb_retrieval_projection_v3(
+            document,
             document_ir,
             annotation,
-            source_document_id=doc_id,
-            parse_run_id=parse_run_id,
             projection_id=new_projection_id(),
             embedding_identity=embedding_identity,
-            file_id=str(document.get("source_file_id") or ""),
-            visibility_scope=str(document.get("visibility_scope") or "user"),
-            owner_user_id=document.get("owner_user_id"),
-            folder_id=document.get("folder_id"),
-            doc_title=str(document.get("doc_title") or ""),
-            doc_version=str(document.get("doc_version") or "uploaded"),
             table_page_safety=table_page_safety,
-            figure_text_policy=FIGURE_TEXT_POLICY,
             ocr_excluded_pages=ocr_pages,
         )
         if str(projection.get("projection_identity_hash") or "") != projection_identity:
@@ -1780,6 +1772,7 @@ def activate_projection_pair(
         ) from exc
 
     repair_meta = None
+    projection_rule_replay = {}
     if request_row.get("structure_repair_id"):
         repair_meta = fetch_one(
             conn,
@@ -1800,7 +1793,10 @@ def activate_projection_pair(
             payload = loads_json(repair_meta.get("repair_payload_json"), {})
             if local.is_local_payload(payload):
                 try:
-                    local.guard_activation(conn, request_row, parse_run_id, projection, repair_meta, payload)
+                    projection_rule_replay = local.guard_activation(
+                        conn, _load_document(conn, doc_id), request_row, parse_run_id,
+                        projection, repair_meta, payload,
+                    )
                 except local.DocumentStructureRepairError as exc:
                     raise CanonicalIngestError(contract.STAGE_ACTIVATED, exc.code) from exc
 
@@ -1938,6 +1934,7 @@ def activate_projection_pair(
             "local_searchable_count": expected_count,
             "pg_searchable_count": int(pg_searchable),
             "document_knowledge_reconciliation": reconciliation,
+            **({"projection_rule_replay": projection_rule_replay} if projection_rule_replay else {}),
         },
     )
     requests.finish_request_fenced(
@@ -2106,6 +2103,27 @@ def _parse_ocr_quality(conn: Any, doc_id: str, parse_run_id: str) -> dict | None
         (parse_run_id, doc_id),
     )
     return (row or {}).get("ocr_quality_json")
+
+
+def _candidate_pdf_ocr_quality(conn: Any, doc_id: str, parse_run_id: str, bundle: dict) -> dict:
+    if (bundle.get("manifest") or {}).get("structure_repair_id"):
+        base = fetch_one(
+            conn,
+            """SELECT base.ocr_quality_json
+                 FROM document_parse_runs candidate
+                 JOIN document_structure_repairs repair ON repair.repair_id = candidate.structure_repair_id
+                     AND repair.source_document_id = candidate.source_document_id
+                 JOIN document_parse_runs base ON base.parse_run_id = repair.base_parse_run_id
+                     AND base.source_document_id = candidate.source_document_id
+                WHERE candidate.parse_run_id = %s AND candidate.source_document_id = %s
+                  AND repair.repair_kind = 'text_supplement'""",
+            (parse_run_id, doc_id),
+        )
+        if base is not None:
+            # A legacy base without a receipt served all pages. Persist that
+            # decision explicitly, including when rebuilding an older supplement.
+            return loads_json(base["ocr_quality_json"], None) or {"outcome": "ok", "hits": []}
+    return check_document_ir(bundle["document_ir"], is_pdf=True)
 
 
 def _rollback_ocr_warnings(document: dict, quality: dict | None) -> str:
@@ -2717,7 +2735,7 @@ def run_canonical_ingest(conn: Any, *, request_id: str, cancel_event: Any = None
         stage = contract.STAGE_IR_PERSISTED
         warning_codes = list(resolved["warning_codes"])
         document_ir = bundle["document_ir"]
-        quality = check_document_ir(document_ir, is_pdf=True) if is_pdf else None
+        quality = _candidate_pdf_ocr_quality(conn, doc_id, parse_run_id, bundle) if is_pdf else None
         warning_codes.extend(
             _document_ir_warning_codes(
                 document_ir,

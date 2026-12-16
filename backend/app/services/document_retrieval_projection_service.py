@@ -1516,6 +1516,36 @@ def _projection_v3_hash_payload(projection: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
+def build_kb_retrieval_projection_v3(
+    document: dict[str, Any],
+    document_ir: dict[str, Any],
+    annotation: dict[str, Any],
+    *,
+    projection_id: str,
+    embedding_identity: dict[str, Any],
+    table_page_safety: dict[str, Any] | None,
+    ocr_excluded_pages: list[int] | None,
+) -> dict[str, Any]:
+    """Apply the current canonical KB projection rules without persisting anything."""
+    return build_document_retrieval_projection_v3(
+        document_ir,
+        annotation,
+        source_document_id=str(document["doc_id"]),
+        parse_run_id=str(document_ir["parse_run_id"]),
+        projection_id=projection_id,
+        embedding_identity=embedding_identity,
+        file_id=str(document.get("source_file_id") or ""),
+        visibility_scope=str(document.get("visibility_scope") or "user"),
+        owner_user_id=document.get("owner_user_id"),
+        folder_id=document.get("folder_id"),
+        doc_title=str(document.get("doc_title") or ""),
+        doc_version=str(document.get("doc_version") or "uploaded"),
+        table_page_safety=table_page_safety,
+        figure_text_policy=FIGURE_TEXT_POLICY,
+        ocr_excluded_pages=ocr_excluded_pages,
+    )
+
+
 def build_document_retrieval_projection_v3(
     document_ir: dict[str, Any],
     structure_annotation: dict[str, Any],

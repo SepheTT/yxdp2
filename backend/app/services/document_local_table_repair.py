@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from base64 import b64encode
-from collections import defaultdict
+from collections import Counter, defaultdict
 from copy import deepcopy
 from typing import Annotated, Literal
 
@@ -539,6 +539,8 @@ def validate_record(repair, payload):
 
 
 def _attempt(conn, repair, payload, document):
+    from app.services.document_ingest_request_service import load_stage_receipts
+
     request = page_repair._repair_request(conn, repair["repair_id"])
     if not request:
         return None
@@ -555,6 +557,10 @@ def _attempt(conn, repair, payload, document):
             result["new_pair"] = page_repair._success_pair(request, {"identity": identity})
         except page_repair.PageTextRepairError as exc:
             _reject(exc.code)
+        activation = load_stage_receipts(request)[ingest.STAGE_ACTIVATED]
+        replay = activation["outputs"].get("projection_rule_replay")
+        if replay:
+            result["projection_rule_replay"] = replay
         current = pair(document)
         result["status"] = ("already_active" if current == result["new_pair"] else
                             "already_rolled_back" if current == result["old_pair"] else "replaced")
@@ -602,7 +608,7 @@ def confirm(conn, file_id, body, actor):
     try:
         result = enqueue_canonical_ingest(conn, doc_id=document["doc_id"],
                  operation_kind=ingest.OPERATION_STRUCTURE_REPAIR, structure_repair_id=repair_id,
-                 target_parse_run_id=base["base_parse_run_id"], created_by=repair["created_by"] if repair else actor,
+                 created_by=repair["created_by"] if repair else actor,
                  expected_active_pair=_old_pair(base), job_action="local_table_repair")
     except IngestRequestConflict:
         _reject("ingest_in_progress")
@@ -778,7 +784,7 @@ def _table_evidence(ir, projection, target, edit):
             _reject("table_group_exceeds_reader_limit")
 
 
-def verify_evidence(base_ir, base_projection, candidate, projection, payload, repair_hash):
+def verify_evidence(base_ir, baseline_projection, candidate, projection, payload, repair_hash):
     from app.services.document_distillation_ir_service import rebuild_document_ir_derived_fields
 
     derived, target, consumed = derive(base_ir, payload, repair_hash)
@@ -787,7 +793,7 @@ def verify_evidence(base_ir, base_projection, candidate, projection, payload, re
     if candidate != expected:
         _reject("repaired_ir_changed")
     page = payload["edit"]["page_no"]
-    old_ocr, old_table = page_repair._excluded_pages(base_projection)
+    old_ocr, old_table = page_repair._excluded_pages(baseline_projection)
     new_ocr, new_table = page_repair._excluded_pages(projection)
     if page in new_ocr or old_ocr != new_ocr or old_table - {page} != new_table - {page} or new_table - old_table:
         _reject("projection_page_exclusions_changed")
@@ -801,15 +807,51 @@ def verify_evidence(base_ir, base_projection, candidate, projection, payload, re
                 chunk.get("evidence_segments"))
 
     if (any(c["source_ref"].get("block_id") in consumed for c in projection["chunks"])
-            or [fingerprint(c) for c in base_projection["chunks"] if unaffected(c)] !=
+            or [fingerprint(c) for c in baseline_projection["chunks"] if unaffected(c)] !=
                [fingerprint(c) for c in projection["chunks"] if unaffected(c)]):
         _reject("unaffected_evidence_changed")
     _table_evidence(candidate, projection, target, payload["edit"])
     return target
 
 
-def guard_activation(conn, request, parse_run_id, projection, repair, payload):
+def _projection_rule_replay(old, current, *, old_ruleset, current_ruleset):
+    from app.services.document_ocr_quality import EXCLUDED_PAGES
+
+    def rules(projection, ruleset):
+        return {
+            "projection_schema_version": projection["schema_version"],
+            "structure_ruleset_version": ruleset,
+            "lexical_analyzer_version": projection["lexical_analyzer_version"],
+            "chunk_policy": {key: value for key, value in projection["chunk_policy"].items()
+                             if key != EXCLUDED_PAGES},
+        }
+
+    def evidence(projection):
+        return Counter((chunk["source_unit_id"], page_repair._evidence_fingerprint(chunk))
+                       for chunk in projection["chunks"])
+
+    # Both here are projections of the same IR. Count evidence windows by
+    # source and literal so a replacement counts as a removal and an addition.
+    old_evidence, current_evidence = evidence(old), evidence(current)
+    excluded = old_evidence - current_evidence
+    reasons = {unit["source_unit_id"]: unit["reason"] for unit in current["excluded_units"]}
+    excluded_by_reason = Counter()
+    for (source_unit_id, _), count in excluded.items():
+        if source_unit_id in reasons:
+            excluded_by_reason[reasons[source_unit_id]] += count
+    return {
+        "base_rules": rules(old, old_ruleset),
+        "current_rules": rules(current, current_ruleset),
+        "excluded_evidence_count": sum(excluded.values()),
+        "added_evidence_count": sum((current_evidence - old_evidence).values()),
+        "excluded_evidence_by_reason": dict(excluded_by_reason),
+    }
+
+
+def guard_activation(conn, document, request, parse_run_id, projection, repair, payload):
+    from app.services.document_retrieval_projection_service import build_kb_retrieval_projection_v3
     from app.services.document_source_coverage_service import build_source_coverage_ledger
+    from app.services.document_structure_annotation_service import build_document_structure_annotation
 
     base = payload["base"]
     if (request["source_document_id"] != base["doc_id"] or request["source_file_id"] != base["file_id"]
@@ -826,15 +868,38 @@ def guard_activation(conn, request, parse_run_id, projection, repair, payload):
         page_repair._verify_active_indices(conn, record, old_projection)
     except page_repair.PageTextRepairError as exc:
         _reject(exc.code)
+    base_ir = loaded["document_ir"]
+    old_annotation = fetch_one(
+        conn, "SELECT ruleset_version FROM document_structure_annotations WHERE annotation_id=%s",
+        (old_projection["structure_annotation_id"],),
+    )
+    if not old_annotation:
+        _reject("base_annotation_unavailable")
+    # Replay current rules on the verified original IR, with its pinned OCR
+    # page exclusions and table safety. The historical projection stays intact.
+    baseline_annotation = build_document_structure_annotation(
+        base_ir, source_document_id=base["doc_id"], parse_run_id=base["base_parse_run_id"],
+        annotation_id=old_projection["structure_annotation_id"],
+    )
+    baseline_projection = build_kb_retrieval_projection_v3(
+        document, base_ir, baseline_annotation,
+        projection_id=base["base_projection_id"], embedding_identity=projection["embedding_identity"],
+        table_page_safety=loaded["table_page_safety"],
+        ocr_excluded_pages=sorted(page_repair._excluded_pages(old_projection)[0]),
+    )
     candidate = new["document_ir"]
-    target = verify_evidence(loaded["document_ir"], old_projection, candidate, projection,
+    target = verify_evidence(base_ir, baseline_projection, candidate, projection,
                              payload, repair["repair_hash"])
     if (new["raw_artifact_hash"] != loaded["raw_artifact_hash"]
             or new["table_page_alignment"] != loaded["table_page_alignment"]
             or new["table_page_safety"] != update_safety(loaded["table_page_safety"], candidate, target, page)
             or _physical_coverage(conn, candidate, page)[0] != base["physical_coverage_hash"]):
         _reject("base_artifacts_changed")
-    ledger = carry_coverage(conn, loaded["document_ir"], candidate, build_source_coverage_ledger(candidate), payload)
+    ledger = carry_coverage(conn, base_ir, candidate, build_source_coverage_ledger(candidate), payload)
     if (_ledger(conn, parse_run_id)["coverage_state_hash"] != ledger["coverage_state_hash"]
             or (new.get("coverage_ledger") or {}).get("coverage_state_hash") != ledger["coverage_state_hash"]):
         _reject("source_coverage_readback_changed")
+    return _projection_rule_replay(
+        old_projection, baseline_projection,
+        old_ruleset=old_annotation["ruleset_version"], current_ruleset=baseline_annotation["ruleset_version"],
+    )

@@ -71,6 +71,40 @@ def receipt(page=2):
 
 
 class OcrPartialEvidenceTests(unittest.TestCase):
+    def test_text_supplement_does_not_reopen_a_page_excluded_by_base_ocr(self):
+        from app.services import canonical_ingest_service as ingest
+        from app.services.document_ocr_quality import check_document_ir, unreliable_pages
+        from app.services.text_supplement_contract import apply_operations
+        from backend.tests.unit.test_text_supplement import operation, range_for
+
+        wrong = "含有待改的词"
+        approved = "人工逐字确认的完整句子。"
+        ir = chapter_ir(f"未经确认的前文。{wrong}未经确认的后文。", "另一页正文。")
+        ir.update(tables=[], table_rows=[], table_cells=[], parser_sources=["mineru_table_first"])
+        ir["blocks"][0]["source_ref"] = {"source_type": "mineru_document_block"}
+        ir["blocks"].append(dict(ir["blocks"][0], block_id="repeat", order_index=2,
+                                 page_order_index=2, text="异常循环片段" * 30))
+        start = ir["blocks"][0]["text"].index(wrong)
+        edit = operation(ir, text=approved, kind="correct_text")
+        edit.update(anchor=None, ranges=[range_for(ir, "b1", start, start + len(wrong))],
+                    source_bbox=[1, 1, 100, 100])
+        confirmation = edit["confirmation_receipt"]
+        confirmation["receipt_hash"] = canonical_hash(confirmation)
+        base_quality = check_document_ir(ir, is_pdf=True)
+        self.assertEqual(unreliable_pages(base_quality), [1])
+        repaired = apply_operations(ir, [edit])
+        repaired["ir_hash"] = canonical_hash(repaired)
+        self.assertIn(approved, repaired["blocks"][0]["text"])
+        bundle = {"manifest": {"structure_repair_id": "repair"}, "document_ir": repaired}
+        with patch.object(ingest, "fetch_one", return_value={"ocr_quality_json": base_quality}):
+            quality = ingest._candidate_pdf_ocr_quality(None, "doc-equipment", "candidate", bundle)
+        self.assertEqual(quality, base_quality)
+        pages = unreliable_pages(quality)
+        result = build(repaired, pages)
+        self.assertEqual(result["chunk_policy"][EXCLUDED_PAGES], [1])
+        self.assertEqual({chunk["page_no"] for chunk in result["chunks"]}, {2})
+        self.assertEqual({block["page_no"] for block in filter_ir_for_ocr_quality(repaired, pages)["blocks"]}, {2})
+
     def test_reference_attachment_filters_before_model_receives_text_and_refs(self):
         from app.services.material_blocks import supplements as sup
 

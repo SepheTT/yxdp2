@@ -186,7 +186,7 @@ class RealRoundTripPgTests(unittest.TestCase):
             # Actual vector payload serializer is JSON (not float32 vectors).
             for point in json.loads(json.dumps(payload))['points']: vector_rows.append(point['payload'])
             return 200,{}
-        with patch.object(vector_qdrant,'_get_embed_dim',return_value=8),patch.object(vector_qdrant,'embed_texts_with_diagnostics',side_effect=lambda texts: ([[1.]*8 for _ in texts],'remote_ok',{})),patch.object(vector_qdrant,'_qdrant_request',side_effect=http):
+        with patch.object(vector_qdrant,'_get_embed_dim',return_value=8),patch.object(vector_qdrant,'embed_texts_with_diagnostics',side_effect=lambda texts, **kwargs: ([[1.]*8 for _ in texts],'remote_ok',{})),patch.object(vector_qdrant,'_qdrant_request',side_effect=http):
             self.assertEqual(vector_qdrant._upsert_qdrant_points('http://fixture','fixture',payloads,raise_on_error=True),len(payloads))
         with patch('app.retrieval.vector_qdrant.scroll_qdrant_chunk_identities_by_run',return_value=vector_rows),patch('app.core.config.get_settings',return_value=SimpleNamespace(vector_backend='qdrant',qdrant_url='http://fixture')),patch.object(pg_fts,'_table_name',return_value='pg_temp.retrieval_chunks'):
             parity=ingest._verify_three_way_v3(self.conn,doc_id=doc,parse_run_id=run,projection=p,write_token='token')
