@@ -1112,6 +1112,9 @@ def build_text_repair(conn, row: dict, base_ir: dict, repair: dict, payload: dic
     from app.parsing.text_layer_audit import _unmappable_text_layer_pages
 
     source_path = require_local_path(row)
+    expected_sha256 = str(repair["source_file_sha256"]).removeprefix("sha256:")
+    if hashlib.sha256(source_path.read_bytes()).hexdigest() != expected_sha256:
+        raise SupplementError("supplement_source_file_changed", 409)
     geometry = _pdf_text_geometry(source_path)
     for page in _unmappable_text_layer_pages(source_path, set(geometry)):
         geometry[page]["text_layer_unmappable"] = True
