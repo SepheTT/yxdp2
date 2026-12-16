@@ -136,7 +136,10 @@ def _marker_span(original, left, right, marker, *, allow_plain_marker=False):
     if allow_plain_marker:
         matches = [match for match in matches
                    if _marker(next(part for part in match.groups() if part is not None)) == marker]
-        matches.extend(re.finditer(re.escape(marker), original))
+        # Restore a flattened digit only at the end of a purely textual label.
+        if (not right and marker.isdecimal() and left.isalpha()
+                and not any(char.isnumeric() for char in left)):
+            matches.extend(re.finditer(re.escape(marker), original))
         return [match for match in matches
                 if literal(original[:match.start()]) == left and literal(original[match.end():]) == right]
     return [match for match in matches

@@ -1,11 +1,9 @@
 """Human-confirmed table edits on one physical page of an active IR."""
 from __future__ import annotations
 
-import re
 from base64 import b64encode
 from collections import defaultdict
 from copy import deepcopy
-from difflib import SequenceMatcher
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
@@ -160,7 +158,7 @@ def table_hash(ir, table):
     return canonical_hash([table, structure._cells(ir, table["table_id"])])
 
 
-def _consume(ir, note, page, consumed, *, identical):
+def _consume(ir, note, page, consumed, *, allow_missing_leading_marker=False):
     wanted = note["old_block"]
     if wanted is None:
         return
@@ -173,22 +171,15 @@ def _consume(ir, note, page, consumed, *, identical):
     if (block["page_no"] != page or canonical_hash(block) != wanted["block_hash"]
             or not contains(note["bbox"], box, tolerance=2)
             or not contains(box, note["bbox"], tolerance=4)
-            or not block.get("text") or (identical and
-                structure.note_literal(block["text"]) != structure.note_literal(note["text"])
-                and structure.note_literal(block["text"]) != _note_body(note["text"]))):
+            or not block.get("text")):
         _reject("unverified_old_block")
-    if not identical:
-        old = structure.note_literal(block["text"])
-        new = structure.note_literal(note["text"])
-        if (len(block["text"].splitlines()) > len(note["text"].splitlines())
-                or len(re.findall(r"[。！？]", old)) > len(re.findall(r"[。！？]", new))
-                or SequenceMatcher(None, old, new, autojunk=False).ratio() < 0.82):
-            _reject("unverified_old_block")
+    old = structure.note_literal(block["text"])
+    text = note["text"]
+    leading_marker = structure._CELL_MARKER.match(text) if allow_missing_leading_marker else None
+    if (old != structure.note_literal(text)
+            and not (leading_marker and old == structure.note_literal(text[leading_marker.end():]))):
+        _reject("unverified_old_block")
     consumed.add(block_id)
-
-
-def _note_body(text):
-    return structure.note_literal(structure._CELL_MARKER.sub("", text, count=1))
 
 
 def _attach_note(ir, edit, proof, consumed):
@@ -207,7 +198,7 @@ def _attach_note(ir, edit, proof, consumed):
     for other in ir["tables"]:
         if other is not table and structure._belongs(other, page) and overlaps(band, _member_box(other)):
             _reject("note_table_ambiguous")
-    _consume(ir, note, page, consumed, identical=True)
+    _consume(ir, note, page, consumed, allow_missing_leading_marker=note["scope"] == "cells")
     for block in ir["blocks"]:
         if block["page_no"] != page or block["block_id"] in consumed:
             continue
@@ -272,7 +263,7 @@ def _add_table(ir, edit, proof, consumed, repair_hash):
         note_box = _box(note["bbox"], within=edit["crop"])
         if not _same_column(bbox, note_box) or not _ordered_vertical(prior_box, note_box):
             _reject("note_outside_table_column")
-        _consume(ir, note, page, consumed, identical=False)
+        _consume(ir, note, page, consumed)
         prior_box = note_box
     end = max([bbox[3], *(note["bbox"][3] for note in edit["notes"])])
     footprint = [top[0], top[1], top[2], end]

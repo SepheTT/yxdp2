@@ -126,6 +126,30 @@ class LocalTableGeometryTests(unittest.TestCase):
         with self.assertRaisesRegex(DocumentStructureRepairError, "unverified_old_block"):
             self.derive(edit, ir)
 
+    def test_add_table_consumes_only_a_matching_old_note(self):
+        note = "本表各组结果均按实际完成随访的人数计算。"
+        for old_text, accepted in (
+            ("本表各组结果均按实际完成随访的 人数计算。", True),
+            (note + "禁止混用", False),
+            ("禁止混用" + note, False),
+            (note + "128", False),
+            (note + "另行复核。", False),
+        ):
+            with self.subTest(old_text=old_text):
+                ir, edit = ir_base(), edit_grid()
+                old = block("note", 405, old_text)
+                ir["blocks"].append(old)
+                edit["notes"] = [{"text": note, "bbox": old["bbox"],
+                                  "old_block": {"block_id": "note", "block_hash": digest(old)}}]
+                if accepted:
+                    repaired, _, consumed = self.derive(edit, ir)
+                    self.assertEqual(consumed, {"note"})
+                    self.assertEqual(repaired["tables"][0]["footnote"], [note])
+                else:
+                    with self.assertRaisesRegex(DocumentStructureRepairError, "unverified_old_block"):
+                        self.derive(edit, ir)
+                    self.assertIn(old, ir["blocks"])
+
     def test_split_binds_one_old_table_and_duplicate_confirmation_cannot_insert_again(self):
         ir = ir_base()
         left = {"table_id": "left", "page_no": 2, "bbox": [100, 80, 720, 390],
@@ -177,6 +201,50 @@ class LocalTableGeometryTests(unittest.TestCase):
         self.assertEqual(result["table_cells"][2]["cell_id"], ir["table_cells"][2]["cell_id"])
         self.assertEqual(result["tables"][1], neighbor)
         self.assertEqual(result["table_cells"][-1], ir["table_cells"][-1])
+
+    def test_attach_keeps_explicit_marker_after_numeric_text(self):
+        for text in ("12.3¹", "12.3 $^{1}$"):
+            with self.subTest(text=text):
+                ir, edit = self.note_case()
+                ir["table_cells"][2]["text"] = text
+                edit["table_hash"] = local.table_hash(ir, ir["tables"][0])
+                edit["note"]["cells"][0]["observed"] = "12.3¹"
+                repaired, _, consumed = self.derive(edit, ir)
+                self.assertEqual(consumed, {"note"})
+                self.assertEqual(repaired["table_cells"][2]["text"], text)
+                self.assertEqual(repaired["tables"][0]["reviewed_table_notes"]["2"]["cell_ids"],
+                                 [ir["table_cells"][2]["cell_id"]])
+
+    def test_plain_marker_outside_label_end_stops_before_record_and_enqueue(self):
+        for text, observed, marker, raised in (
+            ("12.31", "12.3¹", "1", "¹"),
+            ("123", "12³", "3", "³"),
+            ("12mg1", "12mg¹", "1", "¹"),
+            ("十二1", "十二¹", "1", "¹"),
+            ("标记项1后续", "标记项¹后续", "1", "¹"),
+        ):
+            with self.subTest(text=text):
+                ir, edit = self.note_case()
+                ir["page_coverage"] = {"pages": [{}, {}]}
+                ir["table_cells"][2]["text"] = text
+                edit["table_hash"] = local.table_hash(ir, ir["tables"][0])
+                edit["note"].update(marker=marker, text=raised + "完整注文")
+                edit["note"]["cells"][0]["observed"] = observed
+                proof = payload(edit)
+                with (
+                    patch.object(local, "_review_document"),
+                    patch.object(local, "_baseline", return_value=(proof["base"], {"document_ir": ir}, {}, {})),
+                    patch.object(local, "_render", return_value=(b"png", proof["crop_hash"])),
+                    patch.object(local, "fetch_one", return_value=None),
+                    patch.object(ingest, "unified_ingest_mode", return_value=ingest.MODE_ACTIVE),
+                    patch.object(local, "execute") as insert,
+                    patch("app.services.kb_service.enqueue_canonical_ingest") as enqueue,
+                ):
+                    with self.assertRaisesRegex(DocumentStructureRepairError, "table_note_scope_changed"):
+                        local.confirm(MagicMock(), "file", decision(proof), "admin")
+                    insert.assert_not_called()
+                    enqueue.assert_not_called()
+                self.assertEqual(ir["table_cells"][2]["text"], text)
 
     def test_table_safety_readmits_only_the_confirmed_table(self):
         ir, target, _ = self.derive(edit_grid())
