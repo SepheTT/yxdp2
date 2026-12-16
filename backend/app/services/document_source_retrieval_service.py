@@ -218,6 +218,7 @@ def index_document_source_run(
     parse_run_id: str = "",
     document_ir_hash: str = "",
     run_dir: Path | None = None,
+    split_timeout: bool = False,
 ) -> dict[str, Any]:
     chunks = build_document_source_chunks(
         document_ir,
@@ -229,7 +230,7 @@ def index_document_source_run(
     if pg_count != len(chunks):
         raise RuntimeError(f"document source PG index incomplete: {pg_count}/{len(chunks)}")
     delete_qdrant_by_run(run_id)
-    semantic = upsert_document_source_semantic_chunks(chunks)
+    semantic = upsert_document_source_semantic_chunks(chunks, split_timeout=split_timeout)
     mode = "hybrid" if semantic.get("semantic_ready") else "lexical_only"
     receipt = {
         "schema_version": SOURCE_PROJECTION_SCHEMA,

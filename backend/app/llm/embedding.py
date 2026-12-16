@@ -20,26 +20,29 @@ from app.retrieval.remote_reranker import first_attempt_seconds
 # on hash placeholders during the 11-03 stall.
 RETRY_MAX_TEXTS = 8
 BULK_FIRST_ATTEMPT_SECONDS = 5.0
-_GATEWAY_403_MAX_ATTEMPTS = 32  # actual HTTP sends, including timeout retries
+_INDEX_BATCH_MAX_ATTEMPTS = 32  # actual HTTP sends, including timeout retries
 
 
-class _Gateway403RequestBudget:
+class _IndexBatchRequestBudget:
     def __init__(self) -> None:
-        self.remaining = _GATEWAY_403_MAX_ATTEMPTS
+        self.remaining = _INDEX_BATCH_MAX_ATTEMPTS
 
 
 def _post(
     url: str, payload: dict, headers: dict, timeout: float, *,
-    request_budget: _Gateway403RequestBudget | None = None,
+    request_budget: _IndexBatchRequestBudget | None = None,
+    use_full_timeout: bool = False,
 ) -> httpx.Response:
     deadline = time.monotonic() + timeout
     chars = sum(len(text) for text in payload["input"])
     attempt = (first_attempt_seconds(chars) if len(payload["input"]) <= RETRY_MAX_TEXTS
                else max(BULK_FIRST_ATTEMPT_SECONDS, 3 * first_attempt_seconds(chars)))
+    if use_full_timeout:
+        attempt = timeout
     while True:
         remaining = deadline - time.monotonic()
         if request_budget is not None:
-            if request_budget.remaining == 0:
+            if request_budget.remaining == 0 or remaining <= 0:
                 raise httpx.TimeoutException("embedding HTTP request budget exhausted")
             request_budget.remaining -= 1
         try:
@@ -72,7 +75,7 @@ _CONTENT_REJECTION_EXCLUDED = {401, 403, 404, 429}
 EMPTY_TEXT_PLACEHOLDER = "（无可读文字）"
 RETRY_SECONDS_PER_TEXT = 2.0
 GATEWAY_BAD_RESPONSE_CODE = "bad_response_status_code"
-_GATEWAY_403_MAX_SPLIT_DEPTH = 8  # a maximum 256-text index window can reach singletons
+_INDEX_BATCH_MAX_SPLIT_DEPTH = 8  # a maximum 256-text index window can reach singletons
 
 
 def strip_to_words(text: str) -> str:
@@ -84,7 +87,8 @@ def strip_to_words(text: str) -> str:
 
 def _request(
     url: str, texts: list[str], model_name: str, dimension: int | None, api_key: str, timeout: float, *,
-    request_budget: _Gateway403RequestBudget | None = None,
+    request_budget: _IndexBatchRequestBudget | None = None,
+    use_full_timeout: bool = False,
 ) -> tuple[list[list[float]] | None, str, dict[str, Any]]:
     payload = {
         "model": model_name,
@@ -103,6 +107,7 @@ def _request(
             },
             timeout,
             request_budget=request_budget,
+            use_full_timeout=use_full_timeout,
         )
     except httpx.TimeoutException:
         return None, "timeout", {"failure_kind": "timeout"}
@@ -159,40 +164,63 @@ def _is_content_rejection(diagnostic: dict[str, Any]) -> bool:
     return isinstance(status, int) and status >= 400 and status not in _CONTENT_REJECTION_EXCLUDED
 
 
-def _retry_gateway_403_batch(
-    texts: list[str], send, deadline: float, per_request_timeout: float, rejection: dict[str, Any],
-    request_budget: _Gateway403RequestBudget,
-) -> tuple[list[list[float]] | None, str, dict[str, Any]]:
-    """Retry confirmed batch rejections with contiguous slices of the original input."""
-    remaining = deadline - time.monotonic()
-    if request_budget.remaining == 0 or remaining <= 0.05:
-        return None, "error", rejection
-    first_vectors, status, diagnostic = send(
-        texts[:1], min(per_request_timeout, remaining), request_budget=request_budget)
-    if first_vectors is None:
-        return None, status, diagnostic
+def _can_split_index_batch(diagnostic: dict[str, Any], *, split_gateway_403: bool, split_timeout: bool) -> bool:
+    return ((split_timeout and diagnostic.get("failure_kind") == "timeout")
+            or (split_gateway_403 and diagnostic.get("gateway_code") == GATEWAY_BAD_RESPONSE_CODE))
 
-    def split(start: int, stop: int, depth: int, parent_rejection: dict[str, Any]):
+
+def _retry_index_batch(
+    texts: list[str], send, deadline: float, per_request_timeout: float, failure: tuple[str, dict[str, Any]],
+    request_budget: _IndexBatchRequestBudget, *, split_gateway_403: bool, split_timeout: bool,
+) -> tuple[list[list[float]] | None, str, dict[str, Any]]:
+    """Bisect failed batches into contiguous slices under one deadline and send budget."""
+    probe_index = None
+    probe_vectors = None
+
+    def send_slice(start, stop, slow, parent_failure):
+        if stop - start == 1 and start == probe_index:
+            return probe_vectors, "remote_ok", {"failure_kind": None}
+        remaining = deadline - time.monotonic()
+        if request_budget.remaining == 0 or remaining <= 0.05:
+            return None, *parent_failure
+        seconds = min(per_request_timeout, remaining)
+        if slow:
+            # Fit ~1 s/text with 2 s overhead, with enough room for slow singletons.
+            # Give the slice that time on its first send to avoid repeating slow work.
+            seconds = min(seconds, max(BULK_FIRST_ATTEMPT_SECONDS, stop - start + 2))
+        result = send(texts[start:stop], seconds, request_budget=request_budget, use_full_timeout=slow)
+        if time.monotonic() > deadline:
+            return None, "timeout", {"failure_kind": "timeout"}
+        return result
+
+    def split(start, stop, depth, parent_failure, slow):
+        nonlocal probe_index, probe_vectors
+        if request_budget.remaining == 0 or deadline - time.monotonic() <= 0.05:
+            return None, *parent_failure
+        status, diagnostic = parent_failure
+        slow = slow or status == "timeout"
+        if probe_vectors is None and diagnostic.get("gateway_code") == GATEWAY_BAD_RESPONSE_CODE:
+            # A 403 can mean access denied. Require a successful original-text
+            # probe against this provider before splitting a rejection.
+            result, status, diagnostic = send_slice(start, start + 1, slow, parent_failure)
+            if result is None:
+                return None, status, diagnostic
+            probe_index, probe_vectors = start, result
+
         midpoint = (start + stop) // 2
         vectors = []
         for left, right in ((start, midpoint), (midpoint, stop)):
-            if right == 1:
-                vectors.extend(first_vectors)  # reuse the successful probe for position zero
-                continue
-            remaining = deadline - time.monotonic()
-            if request_budget.remaining == 0 or remaining <= 0.05:
-                return None, "error", parent_rejection
-            result, status, diagnostic = send(
-                texts[left:right], min(per_request_timeout, remaining), request_budget=request_budget)
-            if (result is None and diagnostic.get("gateway_code") == GATEWAY_BAD_RESPONSE_CODE
-                    and right - left > 1 and depth < _GATEWAY_403_MAX_SPLIT_DEPTH):
-                result, status, diagnostic = split(left, right, depth + 1, diagnostic)
+            result, status, diagnostic = send_slice(left, right, slow, parent_failure)
+            if (result is None and right - left > 1 and depth < _INDEX_BATCH_MAX_SPLIT_DEPTH
+                    and _can_split_index_batch(diagnostic, split_gateway_403=split_gateway_403,
+                                               split_timeout=split_timeout)):
+                result, status, diagnostic = split(left, right, depth + 1, (status, diagnostic), slow)
             if result is None:
                 return None, status, diagnostic
             vectors.extend(result)
         return vectors, "remote_ok", {"failure_kind": None}
 
-    return split(0, len(texts), 1, rejection)
+    return split(0, len(texts), 1, failure, False)
 
 
 def _retry_rejected_batch(
@@ -252,7 +280,7 @@ def embed_texts(texts: list[str], *, model: str | None = None, timeout: float | 
 
 
 def embed_texts_with_status(
-    texts: list[str], *, model: str | None = None, timeout: float | None = None
+    texts: list[str], *, model: str | None = None, timeout: float | None = None, split_timeout: bool = False,
 ) -> tuple[list[list[float]], str]:
     """Return (vectors, status) with explicit status for callers that need
     to distinguish real embeddings from fallback placeholders.
@@ -267,13 +295,14 @@ def embed_texts_with_status(
         texts,
         model=model,
         timeout=timeout,
+        split_timeout=split_timeout,
     )
     return vectors, status
 
 
 def embed_texts_with_diagnostics(
     texts: list[str], *, model: str | None = None, timeout: float | None = None,
-    split_gateway_403: bool = False,
+    split_gateway_403: bool = False, split_timeout: bool = False,
 ) -> tuple[list[list[float]], str, dict[str, Any]]:
     """Default-Agent diagnostic variant with a bounded, secret-free taxonomy."""
 
@@ -289,32 +318,39 @@ def embed_texts_with_diagnostics(
     effective_timeout = timeout if timeout is not None else settings.embedding_timeout_seconds
     started = time.monotonic()
 
-    def send(batch: list[str], seconds: float, *, request_budget: _Gateway403RequestBudget | None = None):
+    def send(batch: list[str], seconds: float, *, request_budget: _IndexBatchRequestBudget | None = None,
+             use_full_timeout: bool = False):
         return _request(url, batch, model_name, settings.embedding_dim, api_key, seconds,
-                        request_budget=request_budget)
+                        request_budget=request_budget, use_full_timeout=use_full_timeout)
 
-    request_budget = _Gateway403RequestBudget() if split_gateway_403 and len(texts) > 1 else None
+    request_budget = _IndexBatchRequestBudget() if (split_gateway_403 or split_timeout) and len(texts) > 1 else None
     result, status, diagnostic = send(texts, effective_timeout, request_budget=request_budget)
     if result is not None:
         return result, status, diagnostic
     # An upstream 403 may signal an authorization failure. Continue splitting
     # only if the first original text succeeds against the same provider.
     upstream_batch = len(texts) > 1 and diagnostic.get("upstream_rejection") is True
-    gateway_batch = (request_budget is not None
-                     and diagnostic.get("gateway_code") == GATEWAY_BAD_RESPONSE_CODE)
-    if gateway_batch or upstream_batch or _is_content_rejection(diagnostic):
+    split_batch = request_budget is not None and _can_split_index_batch(
+        diagnostic, split_gateway_403=split_gateway_403, split_timeout=split_timeout)
+    if split_batch or upstream_batch or _is_content_rejection(diagnostic):
         # The gateway is slow to reject a large batch (12-12: 64 texts, 10 s
         # of a 30 s budget), so bulk calls without an explicit timeout (index
-        # writes) give the per-text retries their own budget. A caller that
+        # writes) give recovery its own budget. Two seconds per text also lets
+        # the default 64-text window finish timeout splits at ~1 s/text. A caller that
         # set a timeout (queries, LinearRAG, skill matching) keeps its deadline.
         if timeout is not None or len(texts) == 1:
             deadline = started + effective_timeout
         else:
-            deadline = time.monotonic() + max(
+            recovery_started = time.monotonic()
+            if split_batch:
+                recovery_started = min(recovery_started, started + effective_timeout)
+            deadline = recovery_started + max(
                 effective_timeout, RETRY_SECONDS_PER_TEXT * len(texts))
-        if gateway_batch:
-            retried, status, diagnostic = _retry_gateway_403_batch(
-                texts, send, deadline, effective_timeout, diagnostic, request_budget)
+        if split_batch:
+            retried, status, diagnostic = _retry_index_batch(
+                texts, send, deadline, effective_timeout, (status, diagnostic), request_budget,
+                split_gateway_403=split_gateway_403, split_timeout=split_timeout,
+            )
         else:
             retried, _stripped, status, diagnostic = _retry_rejected_batch(
                 texts, send, deadline, effective_timeout, require_first_success=upstream_batch)

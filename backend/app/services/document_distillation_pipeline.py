@@ -768,7 +768,7 @@ def bind_model_authorization(run_dir: Path) -> dict[str, Any]:
     return snapshots
 
 
-def prepare_preflight(run_dir: Path) -> dict[str, Any]:
+def prepare_preflight(run_dir: Path, *, split_timeout: bool = False) -> dict[str, Any]:
     with run_lock(run_dir):
         manifest = load_manifest(run_dir)
         source_only = manifest.get("run_kind") == "source_ingest"
@@ -905,6 +905,7 @@ def prepare_preflight(run_dir: Path) -> dict[str, Any]:
                 parse_run_id=str(manifest.get("parse_run_id") or ""),
                 document_ir_hash=str(manifest.get("document_ir_hash") or ""),
                 run_dir=run_dir,
+                split_timeout=split_timeout,
             )
         except Exception as exc:  # source parsing remains valid when retrieval indexing is unavailable
             source_index_receipt = {
@@ -3742,7 +3743,8 @@ def execute_pipeline_sync(run_id: str) -> dict[str, Any]:
     run_dir = resolve_run_dir(run_id)
     try:
         if not (run_dir / "preflight.json").exists():
-            prepare_preflight(run_dir)
+            # Only the background worker opts into the longer recovery budget.
+            prepare_preflight(run_dir, split_timeout=True)
         manifest = load_manifest(run_dir)
         if manifest.get("run_kind") == "source_ingest":
             preflight = json.loads(
