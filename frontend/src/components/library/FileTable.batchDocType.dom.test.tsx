@@ -10,6 +10,13 @@ for (const [key,value] of Object.entries({window:dom.window,self:dom.window,docu
   Event:dom.window.Event,CustomEvent:dom.window.CustomEvent,getComputedStyle:dom.window.getComputedStyle.bind(dom.window)})) {
   Object.defineProperty(globalThis,key,{value,configurable:true});
 }
+for (const name of ["scrollIntoView", "hasPointerCapture", "setPointerCapture", "releasePointerCapture"]) {
+  Object.defineProperty(dom.window.HTMLElement.prototype, name, { value() { return false; }, configurable: true });
+}
+Object.defineProperty(globalThis, "ResizeObserver", {
+  value: class { observe() {} disconnect() {} unobserve() {} },
+  configurable: true,
+});
 Object.assign(globalThis,{React,IS_REACT_ACT_ENVIRONMENT:true});
 const {render,fireEvent,waitFor,cleanup,act} = require('@testing-library/react') as typeof import('@testing-library/react');
 const apiPath = require.resolve('@/lib/api');
@@ -36,9 +43,9 @@ async function main(){
   fireEvent.click(view.getByRole('checkbox',{name:'选择 合成指南.pdf'}));
   fireEvent.click(view.getByRole('checkbox',{name:'选择 合成说明书.pdf'}));
   fireEvent.click(view.getByRole('button',{name:'修改资料类型'}));
-  const select=view.getByRole('combobox',{name:'批量资料类型'});
-  assert.equal(select.querySelectorAll('option').length,6);
-  fireEvent.change(select,{target:{value:'guideline'}});
+  fireEvent.keyDown(view.getByRole('combobox',{name:'批量资料类型'}),{key:'ArrowDown'});
+  await waitFor(()=>assert.equal(view.getAllByRole('option').length,6));
+  fireEvent.click(view.getByRole('option',{name:'指南'}));
   assert.equal((view.getByRole('button',{name:'确认修改'}) as HTMLButtonElement).disabled,true);
   fireEvent.change(view.getByRole('textbox',{name:'修改原因'}),{target:{value:'纠正误标'}});
   fireEvent.click(view.getByRole('button',{name:'确认修改'}));

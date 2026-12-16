@@ -10,6 +10,13 @@ for (const [key,value] of Object.entries({window:dom.window,self:dom.window,docu
   Event:dom.window.Event,CustomEvent:dom.window.CustomEvent,getComputedStyle:dom.window.getComputedStyle.bind(dom.window)})) {
   Object.defineProperty(globalThis,key,{value,configurable:true});
 }
+for (const name of ["scrollIntoView", "hasPointerCapture", "setPointerCapture", "releasePointerCapture"]) {
+  Object.defineProperty(dom.window.HTMLElement.prototype, name, { value() { return false; }, configurable: true });
+}
+Object.defineProperty(globalThis, "ResizeObserver", {
+  value: class { observe() {} disconnect() {} unobserve() {} },
+  configurable: true,
+});
 Object.assign(globalThis,{React,IS_REACT_ACT_ENVIRONMENT:true});
 const {render,fireEvent,waitFor,cleanup,act} = require('@testing-library/react') as typeof import('@testing-library/react');
 const apiPath = require.resolve('@/lib/api');
@@ -43,6 +50,12 @@ require.cache[apiPath]={id:apiPath,filename:apiPath,loaded:true,exports:{...actu
 const {default:FileTable}=require('./FileTable');
 const {default:BatchFileActions}=require('./BatchFileActions');
 const selectFiles=(view:any)=>{fireEvent.click(view.getByRole('checkbox',{name:'选择 合成附件.txt'}));fireEvent.click(view.getByRole('checkbox',{name:'选择 合成指南.pdf'}));};
+const openMoveTarget=async(view:any)=>{
+  await waitFor(()=>assert.ok(view.getByRole('combobox',{name:'目标目录'})));
+  fireEvent.keyDown(view.getByRole('combobox',{name:'目标目录'}),{key:'ArrowDown'});
+  await waitFor(()=>assert.ok(view.getByRole('option',{name:'不放进目录（未归类）'})));
+};
+const optionLabels=(view:any)=>view.getAllByRole('option').map((option:HTMLElement)=>option.textContent||'');
 const table=()=>render(<FileTable currentUserId="owner" category="my_files" folderId="parent" scope="user" selectedFileId={null} onSelectFile={()=>{}} refreshKey={0}/>);
 async function main(){
   let view=table();
@@ -50,11 +63,11 @@ async function main(){
   assert.equal((view.getByRole('checkbox',{name:'选择 他人共享.pdf'}) as HTMLInputElement).disabled,true);
   selectFiles(view);
   fireEvent.click(view.getByRole('button',{name:'移动到目录'}));
-  await waitFor(()=>assert.ok(view.getByRole('combobox',{name:'目标目录'})));
-  const options=view.getByRole('combobox',{name:'目标目录'});
-  assert.match(options.textContent||'',/上级 \/ 下级/);
-  assert.doesNotMatch(options.textContent||'',/他人目录|系统目录/);
-  fireEvent.change(options,{target:{value:'child'}});
+  await openMoveTarget(view);
+  const labels=optionLabels(view);
+  assert.ok(labels.some((label:string)=>label.includes('上级 / 下级')));
+  assert.ok(!labels.some((label:string)=>/他人目录|系统目录/.test(label)));
+  fireEvent.click(view.getByRole('option',{name:'上级 / 下级'}));
   const confirm=view.getByRole('button',{name:'确认移动'});
   fireEvent.click(confirm);fireEvent.click(confirm);
   await waitFor(()=>assert.match(view.getByRole('status').textContent||'',/成功 1 个，失败 1 个/));
@@ -107,8 +120,10 @@ async function main(){
 
   let refreshes=0;let successful:string[]=[];
   view=render(<BatchFileActions files={[files[0],{...files[1],source_channel:'system_kb_upload',visibility_scope:'system'}] as any} currentUserId="admin" isAdmin category="my_files" scope="user" disabled={false} onBusyChange={()=>{}} onComplete={async (ids:string[])=>{refreshes++;successful=ids;}}/>);
-  fireEvent.click(view.getByRole('button',{name:'移动到目录'}));await waitFor(()=>assert.ok(view.getByRole('combobox',{name:'目标目录'})));
-  assert.match(view.getByRole('combobox',{name:'目标目录'}).textContent||'',/他人目录/);
+  fireEvent.click(view.getByRole('button',{name:'移动到目录'}));
+  await openMoveTarget(view);
+  assert.ok(optionLabels(view).some((label:string)=>label.includes('他人目录')));
+  fireEvent.click(view.getByRole('option',{name:'不放进目录（未归类）'}));
   fireEvent.click(view.getByRole('button',{name:'确认移动'}));
   await waitFor(()=>assert.match(view.getByRole('status').textContent||'',/文件不在当前分类或范围，未移动/));
   assert.equal(refreshes,1);assert.deepEqual(successful,['one']);assert.ok(requests.includes('move:one:null'));cleanup();
@@ -170,9 +185,8 @@ async function main(){
   assert.equal((disabledDelete as HTMLButtonElement).disabled,true);
   assert.doesNotMatch(disabledDelete.className,/destructive|danger/);
   selectFiles(view);fireEvent.click(view.getByRole('button',{name:'移动到目录'}));
-  await waitFor(()=>assert.ok(view.getByRole('combobox',{name:'目标目录'})));
-  assert.ok(view.getByRole('option',{name:'不放进目录（未归类）'}));
-  fireEvent.change(view.getByRole('combobox',{name:'目标目录'}),{target:{value:'parent'}});
+  await openMoveTarget(view);
+  fireEvent.click(view.getByRole('option',{name:'上级'}));
   assert.equal((view.getByRole('button',{name:'确认移动'}) as HTMLButtonElement).disabled,true);
   assert.ok(view.getByText('所选文件已在目标目录，无需移动。'));assert.equal(requests.filter(r=>r.startsWith('move:')).length,0);cleanup();
   console.log('Batch move/delete DOM: 13 scenarios passed.');

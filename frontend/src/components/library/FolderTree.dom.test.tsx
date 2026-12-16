@@ -166,13 +166,14 @@ async function main() {
   await waitFor(() => assert.ok(view.getByRole("menuitem", { name: "移动到…" })));
   fireEvent.click(view.getByRole("menuitem", { name: "移动到…" }));
   await waitFor(() => assert.ok(view.getByRole("dialog")));
-  const moveSelect = within(view.getByRole("dialog")).getByRole("combobox", { name: "放在" }) as HTMLSelectElement;
-  const moveOptions = [...moveSelect.options].map((option) => option.textContent);
+  const moveDialog = within(view.getByRole("dialog"));
+  fireEvent.keyDown(moveDialog.getByRole("combobox", { name: "放在" }), { key: "ArrowDown" });
+  const moveOptions = (await view.findAllByRole("option")).map((option) => option.textContent || "");
   assert.ok(moveOptions.includes("顶层"));
   assert.ok(moveOptions.includes("药品说明书"));
-  assert.ok(!moveOptions.some((label) => /抗菌药|头孢类|他人目录|系统目录/.test(label || "")));
-  fireEvent.change(moveSelect, { target: { value: "" } });
-  fireEvent.click(within(view.getByRole("dialog")).getByRole("button", { name: "移动" }));
+  assert.ok(!moveOptions.some((label) => /抗菌药|头孢类|他人目录|系统目录/.test(label)));
+  fireEvent.click(view.getByRole("option", { name: "顶层" }));
+  fireEvent.click(moveDialog.getByRole("button", { name: "移动" }));
   await waitFor(() => assert.deepEqual(calls, ['update:b:{"parent_folder_id":""}']));
   calls.length = 0;
 
@@ -183,7 +184,7 @@ async function main() {
   await waitFor(() => assert.ok(view.getByRole("dialog")));
   const dialog = within(view.getByRole("dialog"));
   assert.equal(dialog.getByTestId("folder-create-scope").textContent, "谁能看到：仅自己");
-  assert.equal((dialog.getByRole("combobox", { name: "放在" }) as HTMLSelectElement).value, "a");
+  assert.match(dialog.getByRole("combobox", { name: "放在" }).textContent || "", /药品说明书/);
   fireEvent.change(dialog.getByRole("textbox", { name: "目录名称" }), { target: { value: "心血管" } });
   fireEvent.click(dialog.getByRole("button", { name: "创建" }));
   await waitFor(() => assert.deepEqual(calls, ['create:{"folder_name":"心血管","visibility_scope":"user","parent_folder_id":"a"}']));

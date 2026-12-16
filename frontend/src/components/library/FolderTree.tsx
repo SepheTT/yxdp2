@@ -36,6 +36,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -126,6 +133,35 @@ function folderErrorMessage(error: unknown, fallback: string): string {
 
 /** `parent_folder_id: ""` is the backend's "top level". */
 const TOP_LEVEL = "";
+/** Radix Select 不允许空字符串作为选项值，顶层用这个占位，提交时仍写成 ""。 */
+const TOP_LEVEL_OPTION = "__top__";
+
+function ParentFolderSelect({
+  value,
+  options,
+  onChange,
+}: {
+  value: string;
+  options: Array<{ value: string; label: string }>;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <Select
+      value={value || TOP_LEVEL_OPTION}
+      onValueChange={(next) => onChange(next === TOP_LEVEL_OPTION ? TOP_LEVEL : next)}
+    >
+      <SelectTrigger aria-label="放在">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value={TOP_LEVEL_OPTION}>顶层</SelectItem>
+        {options.map((option) => (
+          <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
 
 export default function FolderTree({
   selectedFolderId,
@@ -530,7 +566,6 @@ export default function FolderTree({
 
   const topFolders = childrenOf.get(null) ?? [];
   const moveParentOptions = dialog?.kind === "move" ? parentOptions(subtreeIds(dialog.folder.folder_id)) : [];
-  const selectClass = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
 
   return (
     <div className="folder-tree-container">
@@ -606,10 +641,7 @@ export default function FolderTree({
               </label>
               <label className="block space-y-1.5 text-sm">
                 <span>放在</span>
-                <select aria-label="放在" className={selectClass} value={parentInput} onChange={(event) => setParentInput(event.target.value)}>
-                  <option value={TOP_LEVEL}>顶层</option>
-                  {parentOptions().map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </select>
+                <ParentFolderSelect value={parentInput} options={parentOptions()} onChange={setParentInput} />
               </label>
               <p className="text-sm text-muted-foreground" data-testid="folder-create-scope">
                 谁能看到：{scope === "system" ? "所有人（系统知识库）" : "仅自己"}
@@ -642,10 +674,7 @@ export default function FolderTree({
               </DialogHeader>
               <label className="block space-y-1.5 text-sm">
                 <span>放在</span>
-                <select aria-label="放在" className={selectClass} value={parentInput} onChange={(event) => setParentInput(event.target.value)}>
-                  <option value={TOP_LEVEL}>顶层</option>
-                  {moveParentOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </select>
+                <ParentFolderSelect value={parentInput} options={moveParentOptions} onChange={setParentInput} />
               </label>
               <DialogFooter>
                 <Button type="button" variant="outline" disabled={submitting} onClick={() => setDialog(null)}>取消</Button>

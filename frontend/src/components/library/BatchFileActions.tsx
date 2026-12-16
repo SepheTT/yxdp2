@@ -12,6 +12,7 @@ import {
   AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle,
   AlertDialogDescription, AlertDialogFooter, AlertDialogCancel,
 } from "@/components/ui/alert-dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 type FileResult = { file: LibraryFile; success: boolean; reason: string; referenced?: boolean; blockers?: FileDeleteBlocker[] };
 type Props = {
@@ -158,11 +159,17 @@ export default function BatchFileActions({ files, currentUserId, isAdmin, catego
               : `所选 ${snapshot.length} 个文件：将删除 ${allowedCount} 个，不能删除 ${plan.length - allowedCount} 个；将被拦截 ${plan.filter(item => item.referenced).length} 个（被能力引用或内容发布受管）。删除后标记为已删除，不再出现在默认列表中。确认时会再次检查权限和引用。`}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        {dialog === "move" ? <label className="text-sm">目标目录
-          <select aria-label="目标目录" className="ml-2 rounded border p-2" value={target} disabled={working} onChange={event => setTarget(event.target.value)}>
-            <option value="__root__">不放进目录（未归类）</option>
-            {writableFolders.map(folder => <option key={folder.folder_id} value={folder.folder_id}>{folderLabel(folder)}</option>)}
-          </select>
+        {dialog === "move" ? <label className="block space-y-1.5 text-sm">
+          <span>目标目录</span>
+          <Select value={target} disabled={working} onValueChange={setTarget}>
+            <SelectTrigger aria-label="目标目录">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__root__">不放进目录（未归类）</SelectItem>
+              {writableFolders.map(folder => <SelectItem key={folder.folder_id} value={folder.folder_id}>{folderLabel(folder)}</SelectItem>)}
+            </SelectContent>
+          </Select>
         </label> : <div className="max-h-48 overflow-y-auto text-sm">
           {snapshot.some(file=>file.source_channel==='chat_upload') && <p>所选对话附件删除后还会清理其临时检索内容。</p>}
           {plan.filter(item => !item.success).map(item => <p key={item.file.file_id}>{item.file.original_name}：{linkedReason(item)}</p>)}

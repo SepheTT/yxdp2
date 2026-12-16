@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { LibraryFilePreviewBody } from "@/components/library/LibraryFilePreviewDialog";
@@ -281,15 +282,18 @@ export function DocumentIdentityDrawer({
                     <section className="space-y-3">
                       <div className="file-detail-section-title">基本</div>
                       <FieldRow title="类别">
-                        <select
-                          aria-label="身份类别"
-                          className="h-9 w-full rounded-md border border-border bg-surface-raised px-2 text-sm"
+                        <Select
                           disabled={!editable}
                           value={edit.proposed_changes.doc_type}
-                          onChange={(e) => setField("proposed_changes", { ...edit.proposed_changes, doc_type: e.target.value })}
+                          onValueChange={(value) => setField("proposed_changes", { ...edit.proposed_changes, doc_type: value })}
                         >
-                          {DOCUMENT_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-                        </select>
+                          <SelectTrigger aria-label="身份类别">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {DOCUMENT_TYPES.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
+                          </SelectContent>
+                        </Select>
                       </FieldRow>
                       <FieldRow title="版本标签" doubtful={isDoubtful("版本标签")}>
                         <Input

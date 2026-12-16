@@ -487,9 +487,24 @@ export default function FileTable({
       </div>}
       {typeEditorOpen && <div className="shrink-0 space-y-2 rounded border p-3" role="group" aria-label="批量修改资料类型">
         <p className="text-sm">将所选 {checked.size} 个文件的资料类型改为以下类型。此操作立即生效并留存审计记录；已有身份核对将需要复核。</p>
-        <label>资料类型<select aria-label="批量资料类型" disabled={batchBusy} value={batchType} onChange={e => {
-          setBatchType(e.target.value as DocumentType); batchOperation.current = null;
-        }}>{DOCUMENT_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}</select></label>
+        <label className="block space-y-1.5 text-sm">
+          <span>资料类型</span>
+          <Select
+            value={batchType}
+            disabled={batchBusy}
+            onValueChange={(value) => {
+              setBatchType(value as DocumentType);
+              batchOperation.current = null;
+            }}
+          >
+            <SelectTrigger aria-label="批量资料类型">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {DOCUMENT_TYPES.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </label>
         <Input aria-label="修改原因" placeholder="修改原因（必填）" maxLength={500} value={batchReason} disabled={batchBusy} onChange={e => {
           setBatchReason(e.target.value); batchOperation.current = null;
         }}/>
