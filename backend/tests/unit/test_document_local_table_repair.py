@@ -241,6 +241,34 @@ class LocalTableGeometryTests(unittest.TestCase):
                 with self.assertRaisesRegex(DocumentStructureRepairError, "local_table_protected_ocr_correction$"):
                     self.derive(edit, ir)
 
+    def test_ocr_corrections_check_neighbors_after_full_text_normalization(self):
+        for original, proposed in (
+            ("剂量 1 x 3 mg", "剂量 1e3 mg"),
+            ("A_{1x} 3", "A₁e3"),
+            (r"A\text{３} x B", "A3eB"),
+            ("A x\t．B", "Ae.B"),
+            (r"A x \pm B", "Ae±B"),
+            ("A_1 x B", "A₁eB"),
+            ("A^{12} x B", "A¹²eB"),
+            ("A_{1x} ₃", "A₁e₃"),
+        ):
+            with self.subTest(original=original):
+                ir, edit = self.ocr_note(original, proposed, [(original.rindex("x"), "x", "e")])
+                with self.assertRaisesRegex(DocumentStructureRepairError, "local_table_protected_ocr_correction$"):
+                    self.derive(edit, ir)
+
+    def test_ocr_corrections_allow_left_closed_numeric_subscript(self):
+        for original, proposed in (
+            (r"A_{\text{1}} \text{xB}", "A₁eB"),
+            ("A_{12} x B", "A₁₂eB"),
+            ("A₁ x B", "A₁eB"),
+        ):
+            with self.subTest(original=original):
+                ir, edit = self.ocr_note(original, proposed, [(original.rindex("x"), "x", "e")])
+                repaired, _, consumed = self.derive(edit, ir)
+                self.assertEqual(consumed, {"ocr-note"})
+                self.assertEqual(repaired["tables"][0]["footnote"], [proposed])
+
     def test_new_table_caption_and_cell_can_consume_only_their_matching_blocks(self):
         ir, edit = ir_base(), edit_grid()
         cell = edit["cells"][0]

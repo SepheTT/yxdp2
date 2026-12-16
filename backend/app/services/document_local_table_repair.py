@@ -15,7 +15,7 @@ from app.core.measurement_units import LITERAL_UNIT_SPELLINGS
 from app.services import document_ingest_contract as ingest
 from app.services import document_page_repair_structure as structure
 from app.services import document_page_text_repair_service as page_repair
-from app.services.content_reference_relocation import normalize_reference_text
+from app.services.content_reference_relocation import _escaped, _group_end, normalize_reference_text
 from app.services.document_distillation_scope import canonical_hash, sha256_uri
 from app.services.document_failed_table_repair_service import verify_source_file
 from app.services.document_page_repair_review import box_valid, contains, literal, overlaps
@@ -42,6 +42,9 @@ _UNIT = re.compile("|".join(
 _TEX_COMMAND = re.compile(r"\\[A-Za-z]+")
 _MIXED_SUBSCRIPT = re.compile(r"(?<!\\)_\{([0-9]+)([A-Za-z])\}")
 _DISPLAY_DIGITS = re.compile(r"([₀-₉]+)|([⁰¹²³⁴⁵⁶⁷⁸⁹]+)")
+_SCRIPT_GROUP = re.compile(r"([_^])\{")
+_BRACED_SUBSCRIPT = re.compile(r"_(?=\s*\{)")
+_OCR_LETTER_MARK = "\x00"
 
 
 class StrictModel(BaseModel):
@@ -202,13 +205,51 @@ def table_hash(ir, table):
     return canonical_hash([table, structure._cells(ir, table["table_id"])])
 
 
-def _ocr_literal(text):
+def _ocr_literal(text, *, probe_subscripts=False):
     # Express Unicode script digits in the existing exact reference decoder's spelling.
     text = _DISPLAY_DIGITS.sub(
         lambda match: ("_" if match[1] else "^") + "{" + unicode_normalize("NFKC", match[0]) + "}",
         _fold_width(text),
     )
+    if probe_subscripts:
+        text = _BRACED_SUBSCRIPT.sub(
+            lambda match: "_" if _escaped(text, match.start()) else "^", text,
+        )
     return normalize_reference_text(re.sub(r"(?<!\\)\\%", "%", text))
+
+
+def _numeric_neighbor(char):
+    return char.isnumeric() or unicode_normalize("NFKC", char) in {".", "+", "-", "−", "±", "∓", "٫"}
+
+
+def _check_ocr_neighbors(display, position, matching_key):
+    # Track this letter through exactly the same decoder as the whole-text match.
+    probe = display[:position] + _OCR_LETTER_MARK + display[position + 1:]
+    left, marker, right = _ocr_literal(probe).partition(_OCR_LETTER_MARK)
+    if not marker or left + display[position] + right != matching_key:
+        _reject("protected_ocr_correction", 422)
+
+    if _numeric_neighbor(re.sub(r"^[_^]\{?", "", right)[:1]):
+        _reject("protected_ocr_correction", 422)
+
+    group = None
+    if left.endswith("}"):
+        group = next((match for match in _SCRIPT_GROUP.finditer(left)
+                      if not _escaped(left, match.start()) and _group_end(left, match.end() - 1) == len(left) - 1),
+                     None)
+    previous = left[-2:-1] if group else left[-1:]
+    if not _numeric_neighbor(previous):
+        return
+    if previous.isnumeric():
+        if group and group[1] == "_":
+            return
+        if left.endswith("_" + previous):
+            # The decoder drops single-atom braces. Switching only braced
+            # subscripts to ^ proves where this digit came from.
+            probed_left = _ocr_literal(probe, probe_subscripts=True).partition(_OCR_LETTER_MARK)[0]
+            if probed_left.endswith("^" + previous):
+                return
+    _reject("protected_ocr_correction", 422)
 
 
 def _matches_ocr_corrections(raw, text, corrections):
@@ -245,10 +286,7 @@ def _matches_ocr_corrections(raw, text, corrections):
             return False
     for offset in offsets:
         position = offset + (1 if offset in moved else 0)  # The suffix crosses the closing brace.
-        neighbors = display[max(0, position - 1):position] + display[position + 1:position + 2]
-        if any(ch.isnumeric() or unicode_normalize("NFKC", ch) in {".", "+", "-", "−", "±", "∓", "٫"}
-               for ch in neighbors):
-            _reject("protected_ocr_correction", 422)
+        _check_ocr_neighbors(display, position, wanted)
     return True
 
 
