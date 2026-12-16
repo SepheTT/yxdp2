@@ -11,6 +11,7 @@ from app.retrieval.query_priority_terms import select_lexical_query_facets
 from app.services import document_retrieval_gateway as gateway
 from app.services import document_source_reading_service as reading
 from app.services.document_ir_repository_service import load_document_ir_view
+from app.services.document_retrieval_projection_service import row_cell_ids_with_merged_origins
 from app.services.document_retrieval_projection_repository_service import load_retrieval_projection
 from app.services.document_section_attribution_service import freeze_requirements
 from app.services.material_blocks.run_budget import estimate_tokens
@@ -63,6 +64,12 @@ def _table_footnotes(unit, tables, rows, cells):
     notes = table.get("footnote") or []
     cell_text = [str(cells.get((table_id, cell), {}).get("text") or "") for cell in row.get("cell_ids", [])]
     bound = linked_note_markers(notes, cell_text)
+    row_cells = set(row_cell_ids_with_merged_origins(table, row))
+    for index, note in (table.get("reviewed_table_notes") or {}).items():
+        index = int(index)
+        bound.pop(index, None)
+        if note.get("marker") and row_cells.intersection(note.get("cell_ids") or []):
+            bound[index] = note["marker"]
     # Reuse the hosted row's own original indices; a textual lookalike cannot
     # enlarge what the signed row represents.
     binding = structure.get("table_context_binding") or {}

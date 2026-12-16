@@ -45,7 +45,7 @@ export function ReparseGuardDialog({
             <p>{preflight.message}</p>
             <label>
               <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />{" "}
-              我知道补录需要重做
+              我知道重新解析后需要重新核对上述内容
             </label>
           </div>
         ) : null}

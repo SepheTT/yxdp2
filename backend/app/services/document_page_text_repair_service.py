@@ -27,6 +27,8 @@ from app.services.text_supplement_contract import (
     units_for_page,
 )
 
+from app.services import document_page_repair_review as review_v2
+
 REPAIR_KIND = "page_text"
 REPAIR_SOURCE = "reviewed_page_text_repair"
 REPAIR_PROVENANCE = "page_text_repair"
@@ -53,9 +55,26 @@ def confirmation_hash(approval: dict) -> str:
     return canonical_hash({key: value for key, value in approval.items() if key != "confirmation_hash"})
 
 
+def _is_v2(approval: dict) -> bool:
+    return approval.get("approval_version") == review_v2.VERSION
+
+
+def _review_validation(function, *args):
+    try:
+        return function(*args)
+    except review_v2.ReviewError as exc:
+        raise PageTextRepairError(exc.code) from exc
+
+
 def _check_approval(approval: dict) -> None:
     if not isinstance(approval, dict):
         raise PageTextRepairError("page_repair_invalid_approval")
+    v2 = _is_v2(approval)
+    if approval.get("approval_version") not in (None, "page_text_repair/v1", review_v2.VERSION):
+        raise PageTextRepairError("page_repair_approval_version_unsupported")
+    if v2 and (not isinstance(approval.get("base_projection_hash"), str)
+               or not DIGEST.fullmatch(approval["base_projection_hash"])):
+        raise PageTextRepairError("page_repair_projection_hash_required")
     identity = approval.get("identity")
     if (
         not isinstance(identity, dict)
@@ -80,9 +99,12 @@ def _check_approval(approval: dict) -> None:
             raise PageTextRepairError("page_repair_invalid_source")
         if not _nonempty(page.get("confirmed_by")):
             raise PageTextRepairError("page_repair_reviewer_required")
+        if v2 and (source != "manual_transcription" or page.get("mode") != "replace"
+                   or page.get("before_anchor") or page.get("after_anchor") or page.get("bbox") is not None):
+            raise PageTextRepairError("page_repair_v2_requires_reviewed_blocks")
         for field in ("candidate", "confirmed"):
             text = page.get(field + "_text")
-            if (not (_nonempty(text) or (field == "candidate" and text == ""))
+            if (not (_nonempty(text) or ((field == "candidate" or v2) and text == ""))
                     or "\x00" in text or "\r" in text):
                 raise PageTextRepairError("page_repair_invalid_text")
             try:
@@ -91,6 +113,11 @@ def _check_approval(approval: dict) -> None:
                 raise PageTextRepairError("page_repair_invalid_text") from exc
             if digest != page.get(field + "_sha256"):
                 raise PageTextRepairError("page_repair_text_hash_mismatch")
+        if v2:
+            if not isinstance(page.get("render"), dict):
+                raise PageTextRepairError("page_repair_render_required")
+            _review_validation(review_v2.check_page_review, identity, page)
+            continue
         _check_candidate_source(page)
         mode = page.get("mode")
         if mode == "insert":
@@ -182,7 +209,7 @@ def _open_pdf(path: Path, source_sha256: str):
     return pdf
 
 
-def _render_page(pdf, page_no: int, source_sha256: str) -> tuple[dict, bytes]:
+def _render_page(pdf, page_no: int, source_sha256: str, *, dpi: int = 200) -> tuple[dict, bytes]:
     import fitz
 
     if type(page_no) is not int or not 1 <= page_no <= len(pdf):
@@ -191,7 +218,7 @@ def _render_page(pdf, page_no: int, source_sha256: str) -> tuple[dict, bytes]:
     rect = page.rect
     if rect.is_empty or rect.is_infinite:
         raise PageTextRepairError("page_repair_page_unavailable")
-    zoom = min(200 / 72, 4199 / max(rect.width, rect.height),
+    zoom = min(dpi / 72, 4199 / max(rect.width, rect.height),
                math.sqrt(15_990_000 / (rect.width * rect.height)))
     try:
         pix = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), colorspace=fitz.csRGB, alpha=False)
@@ -203,7 +230,7 @@ def _render_page(pdf, page_no: int, source_sha256: str) -> tuple[dict, bytes]:
         "source_sha256": source_sha256,
         "image_sha256": "sha256:" + hashlib.sha256(png).hexdigest(),
         "page_no": page_no,
-        "dpi": 200,
+        "dpi": dpi,
         "zoom": zoom,
         "channel": "rgb",
         "rotation": page.rotation,
@@ -347,7 +374,7 @@ def _load_projection(conn, record: dict, ir: dict) -> dict:
         raise PageTextRepairError("page_repair_projection_unavailable") from exc
 
 
-def _baseline(conn, document: dict, identity: dict | None = None) -> tuple[dict, dict, dict]:
+def _baseline(conn, document: dict, identity: dict | None = None, *, v2: bool = False) -> tuple[dict, dict, dict]:
     pair = _pair(document)
     if not all(pair.values()) or not document["is_searchable"] or document["retrieval_tier"] != "canonical":
         raise PageTextRepairError("page_repair_active_v3_required")
@@ -362,7 +389,7 @@ def _baseline(conn, document: dict, identity: dict | None = None) -> tuple[dict,
     ir_file_hash = ir.get("source_file_sha256")
     if not _nonempty(file_hash) or not _nonempty(ir_file_hash) or file_hash.removeprefix("sha256:") != ir_file_hash.removeprefix("sha256:"):
         raise PageTextRepairError("page_repair_source_changed")
-    if effective_operations(ir):
+    if not v2 and effective_operations(ir):
         raise PageTextRepairError("page_repair_active_supplement")
     record = _projection_record(conn, doc_id, pair, status="active")
     identity = {**pair, "doc_id": doc_id, "file_id": document["source_file_id"],
@@ -370,23 +397,27 @@ def _baseline(conn, document: dict, identity: dict | None = None) -> tuple[dict,
     return identity, loaded, record
 
 
-def scan_document(conn, doc_id: str) -> dict:
+def scan_document(conn, doc_id: str, *, v2: bool = False) -> dict:
     try:
         document = _document(conn, doc_id)
-        identity, loaded, record = _baseline(conn, document)
-        _load_projection(conn, record, loaded["document_ir"])
+        identity, loaded, record = _baseline(conn, document, v2=True) if v2 else _baseline(conn, document)
+        projection = _load_projection(conn, record, loaded["document_ir"])
         with _open_pdf(_source_path(document), identity["source_sha256"]) as pdf:
-            return {"status": "eligible", "identity": identity, "page_count": len(pdf)}
+            outcome = {"status": "eligible", "identity": identity, "page_count": len(pdf)}
+            if v2:
+                outcome["base_projection_hash"] = projection["projection_hash"]
+            return outcome
     except PageTextRepairError as exc:
         return {"status": "skipped", "reason": exc.code}
 
 
-def load_review_page(conn, identity: dict, page_no: int) -> dict:
+def load_review_page(conn, identity: dict, page_no: int, *, v2: bool = False) -> dict:
     document = _document(conn, identity["doc_id"])
-    _, loaded, _ = _baseline(conn, document, identity)
+    _, loaded, record = (_baseline(conn, document, identity, v2=True)
+                         if v2 else _baseline(conn, document, identity))
     ir = loaded["document_ir"]
     current = units_for_page(ir, page_no)
-    return {
+    result = {
         "source_path": _source_path(document),
         "current_text": "\n\n".join(u["text"] for u in current if u["text"]),
         "old_body_blocks": [
@@ -394,6 +425,20 @@ def load_review_page(conn, identity: dict, page_no: int) -> dict:
             for block in _ordered_blocks(ir, page_no) if _matches_body(block) and _nonempty(block.get("text"))
         ],
     }
+    if v2:
+        from app.services.document_page_repair_v2 import supplement_dependencies
+
+        keys = ("blocks", "tables", "table_cells", "figures")
+        result["current_units"] = {key: [unit for unit in ir.get(key, []) if _has_page(unit, page_no)]
+                                   for key in keys}
+        result["table_cell_hashes"] = {table["table_id"]: canonical_hash([
+            cell for cell in ir.get("table_cells", []) if cell.get("table_id") == table["table_id"]
+        ]) for table in result["current_units"]["tables"]}
+        result["protected_supplement_ids"] = sorted(supplement_dependencies(ir))
+        projection = _load_projection(conn, record, ir)
+        result["current_evidence"] = [chunk for chunk in projection["chunks"] if chunk["page_no"] == page_no]
+        result["base_projection_hash"] = projection["projection_hash"]
+    return result
 
 
 def _has_page(item: dict, page_no: int) -> bool:
@@ -513,6 +558,23 @@ def _new_block(page: dict, identity: dict, repair_hash: str) -> dict:
     }
 
 
+def _new_v2_block(page, draft, identity, repair_hash):
+    individual = {**page, "confirmed_text": draft["text"], "confirmed_sha256": text_sha256(draft["text"]),
+                  "bbox": draft["bbox"]}
+    block = _new_block(individual, identity, repair_hash)
+    block_id = "dblock_" + canonical_hash([repair_hash, page["page_no"], draft["draft_id"]])[7:31]
+    proof = block["source_ref"][REPAIR_PROVENANCE]
+    proof.update({"approval_version": review_v2.VERSION, "agreement": page["agreement"],
+                  "region_ids": draft["region_ids"]})
+    block.update(block_id=block_id, source_item_id=block_id,
+                 block_kind={"heading": "section_heading", "paragraph": "text_segment", "list": "list"}[draft["kind"]],
+                 role_hint="heading" if draft["kind"] == "heading" else "body",
+                 page_order_index=draft["page_order_index"], order_index=draft["page_order_index"])
+    block["block_hash"] = canonical_hash(
+        {"text": block["text"], "source_ref": block["source_ref"], "bbox": block["bbox"]})
+    return block
+
+
 def _matches_body(block: dict) -> bool:
     return (block.get("block_kind") in TEXT_KINDS
             and block.get("role_hint") not in MARGIN_ROLES)
@@ -614,32 +676,71 @@ def _apply_page(
     )
 
 
-def _derive_ir(ir: dict, approval: dict, raw_ocr: dict | None = None) -> dict:
+def _derive_ir(ir: dict, approval: dict, raw_ocr: dict | None = None, page_pixels: dict | None = None) -> dict:
     result = copy.deepcopy(ir)
-    for page in approval["pages"]:
-        _apply_page(result, page, approval["identity"], approval["confirmation_hash"], raw_ocr)
+    if _is_v2(approval):
+        from app.services.document_page_repair_v2 import apply_page
+
+        manifest = dict(result.get("page_repair_manifest") or {})
+        for page in approval["pages"]:
+            _review_validation(apply_page, result, page, approval["identity"], approval["confirmation_hash"],
+                               raw_ocr, (page_pixels or {}).get(page["page_no"]))
+            manifest[str(page["page_no"])] = {
+                "approval_version": review_v2.VERSION, "confirmation_hash": approval["confirmation_hash"],
+                "source_sha256": approval["identity"]["source_sha256"], "agreement": page["agreement"],
+            }
+        result["page_repair_manifest"] = manifest
+    else:
+        for page in approval["pages"]:
+            _apply_page(result, page, approval["identity"], approval["confirmation_hash"], raw_ocr)
     return result
 
 
 def _prepare(conn, document: dict, approval: dict) -> tuple[dict, dict]:
-    identity, loaded, record = _baseline(conn, document, approval["identity"])
+    v2 = _is_v2(approval)
+    identity, loaded, record = (_baseline(conn, document, approval["identity"], v2=True)
+                                if v2 else _baseline(conn, document, approval["identity"]))
     ir = loaded["document_ir"]
     projection = _load_projection(conn, record, ir)
+    _check_projection_hash(approval, projection)
     table_exclusions = _excluded_pages(projection)[1]
     from app.parsing.page_coverage import source_page_state
 
+    page_pixels = {}
     with _open_pdf(_source_path(document), identity["source_sha256"]) as pdf:
         for page in approval["pages"]:
-            meta, _ = _render_page(pdf, page["page_no"], identity["source_sha256"])
-            if page["render"] != meta:
-                raise PageTextRepairError("page_repair_render_changed")
+            page_pixels[page["page_no"]] = _check_render(pdf, identity, page, v2)
             if source_page_state(pdf[page["page_no"] - 1]) in {"blank", "source_check_unavailable"}:
                 raise PageTextRepairError("page_repair_source_page_unavailable")
             if page["page_no"] in table_exclusions:
                 raise PageTextRepairError("page_repair_table_figure_boundary")
-            _check_native_page(pdf, page)
-    _derive_ir(ir, approval, loaded.get("raw_ocr_payload"))
+    _derive_ir(ir, approval, loaded.get("raw_ocr_payload"), page_pixels)
     return identity, loaded
+
+
+def _check_projection_hash(approval, projection):
+    if _is_v2(approval) and projection.get("projection_hash") != approval["base_projection_hash"]:
+        raise PageTextRepairError("page_repair_base_projection_changed")
+
+
+def _check_render(pdf, identity, page, v2):
+    meta, png = _render_page(pdf, page["page_no"], identity["source_sha256"],
+                             dpi=review_v2.RENDER_DPI if v2 else 200)
+    if meta != page["render"]:
+        raise PageTextRepairError("page_repair_render_changed")
+    if v2:
+        return _review_validation(review_v2.check_rendered_layout, png, page)
+    _check_native_page(pdf, page)
+
+
+def _verify_source_geometry(document, approval):
+    identity = approval["identity"]
+    source_path = _source_path(document)
+    if not _is_v2(approval):
+        _verified_pdf_bytes(source_path, identity["source_sha256"])
+        return None
+    with _open_pdf(source_path, identity["source_sha256"]) as pdf:
+        return {page["page_no"]: _check_render(pdf, identity, page, True) for page in approval["pages"]}
 
 
 def preflight_document(conn, approval: dict) -> dict:
@@ -662,19 +763,16 @@ def build_page_text_repair(
             or base_ir.get("page_semantics") != "physical_page"
             or base_ir.get("ir_hash") != identity["ir_hash"]):
         raise PageTextRepairError("page_repair_active_pair_changed")
-    if effective_operations(base_ir):
+    if not _is_v2(approval) and effective_operations(base_ir):
         raise PageTextRepairError("page_repair_active_supplement")
-    rendered = _derive_ir(base_ir, approval, raw_ocr)
     previous = base_ir.get("page_coverage") or {}
     states = {page["page_no"]: page["source_state"] for page in previous.get("pages", [])}
     with _open_pdf(_source_path(document), identity["source_sha256"]) as pdf:
         if set(states) != set(range(1, len(pdf) + 1)):
             states = {number: source_page_state(pdf[number - 1]) for number in range(1, len(pdf) + 1)}
-        for page in approval["pages"]:
-            meta, _ = _render_page(pdf, page["page_no"], identity["source_sha256"])
-            if meta != page["render"]:
-                raise PageTextRepairError("page_repair_render_changed")
-            _check_native_page(pdf, page)
+        page_pixels = {page["page_no"]: _check_render(pdf, identity, page, _is_v2(approval))
+                       for page in approval["pages"]}
+    rendered = _derive_ir(base_ir, approval, raw_ocr, page_pixels)
     rendered["page_coverage"] = coverage_receipt(states, ir_content_pages(rendered), previous=previous)
     rendered["parser_backend"] = str(base_ir.get("parser_backend") or "unknown") + "," + REPAIR_SOURCE
     return rendered
@@ -697,15 +795,29 @@ def _evidence_fingerprint(chunk: dict) -> tuple:
     )
 
 
+def _unaffected_evidence_fingerprint(chunk: dict) -> tuple:
+    ref = chunk.get("source_ref") or {}
+    return (
+        _evidence_fingerprint(chunk),
+        chunk.get("page_order_index"),
+        canonical_hash({key: ref.get(key) for key in (
+            "bbox", "locator", "page_order_index", "row_index", "cell_ids", "footnote_index",
+            "serialized_evidence_kind", "paired_structure_kind", "paired_structure_hash",
+        )}),
+    )
+
+
 def _verify_repaired_evidence(
     base_ir: dict, base_projection: dict, candidate_ir: dict, projection: dict, approval: dict, raw_ocr: dict | None,
+    page_pixels: dict | None = None,
 ) -> None:
     from app.services.document_distillation_ir_service import rebuild_document_ir_derived_fields
 
-    derived = _derive_ir(base_ir, approval, raw_ocr)
+    derived = _derive_ir(base_ir, approval, raw_ocr, page_pixels)
     derived["parse_run_id"] = candidate_ir["parse_run_id"]
     expected_ir = rebuild_document_ir_derived_fields(derived)
-    if any(candidate_ir.get(key) != expected_ir.get(key) for key in ("blocks", *STRUCTURAL_KEYS)):
+    if any(candidate_ir.get(key) != expected_ir.get(key)
+           for key in ("blocks", *STRUCTURAL_KEYS, "page_repair_manifest", "text_supplement_operations", "text_supplement_inverse_markers")):
         raise PageTextRepairError("page_repair_ir_content_changed")
     targets = {page["page_no"] for page in approval["pages"]}
     for old, new in zip(_excluded_pages(base_projection), _excluded_pages(projection)):
@@ -722,39 +834,70 @@ def _verify_repaired_evidence(
         or not (chunk.get("source_ref") or {}).get("block_id")
         or chunk["source_ref"]["block_id"] in candidate_blocks
     )
+    if _is_v2(approval):
+        old_tables = {t["table_id"]: t for t in base_ir.get("tables", [])}
+        new_tables = {t["table_id"]: t for t in candidate_ir.get("tables", [])}
+        edited_tables = {key for key, table in old_tables.items() if new_tables.get(key) != table}
+        expected_old = Counter(
+            _evidence_fingerprint(chunk) for chunk in base_projection["chunks"]
+            if chunk.get("page_no") not in targets or (
+                (chunk.get("source_ref") or {}).get("table_id") not in edited_tables
+                and (not (chunk.get("source_ref") or {}).get("block_id")
+                     or chunk["source_ref"]["block_id"] in candidate_blocks)))
+        new_chunks = [c for c in projection["chunks"] if c.get("page_no") in targets]
+        removed_blocks = {b["block_id"] for b in base_ir["blocks"] if b.get("page_no") in targets} - candidate_blocks.keys()
+        if any((c.get("source_ref") or {}).get("block_id") in removed_blocks
+               or (c.get("source_ref") or {}).get("table_id") in old_tables.keys() - new_tables.keys()
+               for c in new_chunks):
+            raise PageTextRepairError("page_repair_superseded_evidence_present")
+        for table_id, table in new_tables.items():
+            if old_tables.get(table_id) == table:
+                continue
+            table_chunks = [c for c in new_chunks if (c.get("source_ref") or {}).get("table_id") == table_id]
+            if not table_chunks or any(not any(str(note) in c.get("evidence_text", "") for c in table_chunks)
+                                       for note in table.get("footnote") or []):
+                raise PageTextRepairError("page_repair_structure_evidence_incomplete")
     actual = Counter(_evidence_fingerprint(chunk) for chunk in projection["chunks"])
     if expected_old - actual:
         raise PageTextRepairError("page_repair_previous_evidence_lost")
-    non_target_old = Counter(_evidence_fingerprint(chunk) for chunk in base_projection["chunks"]
-                             if chunk.get("page_no") not in targets)
-    non_target_new = Counter(_evidence_fingerprint(chunk) for chunk in projection["chunks"]
-                             if chunk.get("page_no") not in targets)
+    fingerprint = _unaffected_evidence_fingerprint if _is_v2(approval) else _evidence_fingerprint
+    non_target_old = [fingerprint(chunk) for chunk in base_projection["chunks"] if chunk.get("page_no") not in targets]
+    non_target_new = [fingerprint(chunk) for chunk in projection["chunks"] if chunk.get("page_no") not in targets]
+    if not _is_v2(approval):
+        non_target_old, non_target_new = Counter(non_target_old), Counter(non_target_new)
     if non_target_old != non_target_new:
         raise PageTextRepairError("page_repair_unaffected_evidence_changed")
 
     for page in approval["pages"]:
-        expected = _new_block(page, approval["identity"], approval["confirmation_hash"])
-        proof = expected["source_ref"][REPAIR_PROVENANCE]
-        text = expected["text"]
-        intervals = []
-        for chunk in projection["chunks"]:
-            ref = chunk.get("source_ref") or {}
-            if ref.get("block_id") != expected["block_id"]:
-                continue
-            start, end = ref.get("char_start"), ref.get("char_end")
-            if (chunk.get("page_no") != page["page_no"] or ref.get("page_no") != page["page_no"]
-                    or type(start) is not int or type(end) is not int or not 0 <= start < end <= len(text)
-                    or chunk.get("evidence_text") != text[start:end] or ref.get(REPAIR_PROVENANCE) != proof
-                    or ref.get("bbox") != expected["bbox"] or ref.get("locator") != expected["locator"]):
-                raise PageTextRepairError("page_repair_target_evidence_mismatch")
-            intervals.append((start, end))
-        position = 0
-        for start, end in sorted(intervals):
-            if text[position:start].strip():
-                raise PageTextRepairError("page_repair_target_evidence_incomplete")
-            position = max(position, end)
-        if not intervals or text[position:].strip():
+        blocks = ([_new_v2_block(page, draft, approval["identity"], approval["confirmation_hash"])
+                   for draft in page["body_blocks"]] if _is_v2(approval)
+                  else [_new_block(page, approval["identity"], approval["confirmation_hash"])])
+        for expected in blocks:
+            _verify_block_evidence(page, projection, expected)
+
+
+def _verify_block_evidence(page, projection, expected):
+    proof = expected["source_ref"][REPAIR_PROVENANCE]
+    text = expected["text"]
+    intervals = []
+    for chunk in projection["chunks"]:
+        ref = chunk.get("source_ref") or {}
+        if ref.get("block_id") != expected["block_id"]:
+            continue
+        start, end = ref.get("char_start"), ref.get("char_end")
+        if (chunk.get("page_no") != page["page_no"] or ref.get("page_no") != page["page_no"]
+                or type(start) is not int or type(end) is not int or not 0 <= start < end <= len(text)
+                or chunk.get("evidence_text") != text[start:end] or ref.get(REPAIR_PROVENANCE) != proof
+                or ref.get("bbox") != expected["bbox"] or ref.get("locator") != expected["locator"]):
+            raise PageTextRepairError("page_repair_target_evidence_mismatch")
+        intervals.append((start, end))
+    position = 0
+    for start, end in sorted(intervals):
+        if text[position:start].strip():
             raise PageTextRepairError("page_repair_target_evidence_incomplete")
+        position = max(position, end)
+    if not intervals or text[position:].strip():
+        raise PageTextRepairError("page_repair_target_evidence_incomplete")
 
 
 def _get_repair(conn, repair_id: str) -> dict | None:
@@ -790,18 +933,20 @@ def guard_page_text_activation(conn, request: dict, parse_run_id: str, projectio
             or request.get("target_projection_id") != projection.get("projection_id")):
         raise PageTextRepairError("page_repair_active_pair_changed")
     document = _document(conn, source_document_id)
-    _, loaded, old_record = _baseline(conn, document, identity)
+    _, loaded, old_record = (_baseline(conn, document, identity, v2=True)
+                             if _is_v2(approval) else _baseline(conn, document, identity))
     base_ir = loaded["document_ir"]
     candidate = _load_ir(conn, source_document_id, parse_run_id)
     if (candidate.get("raw_artifact_hash") != loaded.get("raw_artifact_hash")
             or candidate.get("table_page_safety") != loaded.get("table_page_safety")
             or candidate.get("table_page_alignment") != loaded.get("table_page_alignment")):
         raise PageTextRepairError("page_repair_structural_artifacts_changed")
-    _verified_pdf_bytes(_source_path(document), identity["source_sha256"])
+    page_pixels = _verify_source_geometry(document, approval)
     old_projection = _load_projection(conn, old_record, base_ir)
+    _check_projection_hash(approval, old_projection)
     _verify_active_indices(conn, old_record, old_projection)
     _verify_repaired_evidence(base_ir, old_projection, candidate["document_ir"], projection,
-                              approval, loaded.get("raw_ocr_payload"))
+                              approval, loaded.get("raw_ocr_payload"), page_pixels)
 
 
 def _repair_id(approval: dict) -> str:
@@ -896,20 +1041,23 @@ def _verify_locked(conn, document: dict, approval: dict, request: dict) -> dict:
     new_pair = _success_pair(request, approval)
     old_pair = _approval_pair(approval["identity"])
     if _pair(document) == old_pair:
-        _, _, verification = _readback(conn, doc_id, old_pair)
+        old, projection, verification = _readback(conn, doc_id, old_pair)
+        _check_rollback_readback(approval, old, projection)
         return _result(approval, "already_rolled_back", request=request, new_pair=new_pair,
                        verification=verification)
     if _pair(document) != new_pair:
         raise PageTextRepairError("page_repair_active_pair_changed")
     if not document["is_searchable"] or document["retrieval_tier"] != "canonical":
         raise PageTextRepairError("page_repair_active_index_mismatch")
-    _verified_pdf_bytes(_source_path(document), approval["identity"]["source_sha256"])
+    page_pixels = _verify_source_geometry(document, approval)
     loaded, projection, verification = _readback(conn, doc_id, new_pair)
     old = _load_ir(conn, doc_id, old_pair["parse_run_id"], expected_hash=approval["identity"]["ir_hash"])
     base_ir = old["document_ir"]
     old_record = _projection_record(conn, doc_id, old_pair, status="superseded")
-    _verify_repaired_evidence(base_ir, _load_projection(conn, old_record, base_ir),
-                              loaded["document_ir"], projection, approval, old.get("raw_ocr_payload"))
+    old_projection = _load_projection(conn, old_record, base_ir)
+    _check_projection_hash(approval, old_projection)
+    _verify_repaired_evidence(base_ir, old_projection, loaded["document_ir"], projection,
+                              approval, old.get("raw_ocr_payload"), page_pixels)
     return _result(approval, "verified", request=request, new_pair=new_pair, verification=verification)
 
 
@@ -1012,6 +1160,13 @@ def execute_document(conn, approval: dict) -> dict:
     return _verify_after_activation(conn, approval, success_status="activated")
 
 
+def _check_rollback_readback(approval, old, projection):
+    if _is_v2(approval):
+        _check_projection_hash(approval, projection)
+        if old["document_ir"]["ir_hash"] != approval["identity"]["ir_hash"]:
+            raise PageTextRepairError("page_repair_rollback_target_unavailable")
+
+
 def rollback_document(conn, approval: dict) -> dict:
     from app.services.canonical_ingest_service import CanonicalIngestError, rollback_active_projection_pair
 
@@ -1052,7 +1207,8 @@ def rollback_document(conn, approval: dict) -> dict:
             )
         except CanonicalIngestError as exc:
             raise PageTextRepairError("page_repair_rollback_target_unavailable") from exc
-        _, _, verification = _readback(conn, identity["doc_id"], old_pair)
+        old, projection, verification = _readback(conn, identity["doc_id"], old_pair)
+        _check_rollback_readback(approval, old, projection)
         conn.commit()
         return _result(approval, "rolled_back", request=request, new_pair=new_pair,
                        verification=verification)
