@@ -22,6 +22,34 @@ QR = ("The image provided is a QR code. It does not contain any text, mathematic
 LINES = ("The image contains no text. The horizontal lines are stylistic or background elements and "
          "must be ignored according to the rules.")
 
+
+class PageRepairAcceptanceTests(unittest.TestCase):
+    def test_non_target_comparison_ignores_only_parser_no_text_placeholders(self):
+        from scripts.acceptance.page_repair_evidence import non_target_evidence
+
+        def evidence(block_id, source_type, text, page=8):
+            block = dict(block_id=block_id, text=text, block_kind="text_segment",
+                         source_ref={"source_type": source_type}, page_no=page)
+            chunk = dict(page_no=page, evidence_text=text,
+                         source_ref={"block_id": block_id, "block_kind": "text_segment"})
+            return block, chunk
+
+        placeholder = evidence("placeholder", "mineru_document_block", "[NO TEXT]")
+        kept = [
+            evidence("confirmed", "confirmed_document_text", "[NO TEXT]"),
+            evidence("unreadable", "mineru_document_block", "[Unreadable]"),
+            evidence("authored", "mineru_document_block", "Run the [NO TEXT] diagnostic."),
+            evidence("target", "mineru_document_block", "Changed target prose.", page=1),
+        ]
+
+        def signatures(pairs):
+            blocks, chunks = zip(*pairs)
+            return non_target_evidence({"blocks": blocks}, {"chunks": chunks}, {1})
+
+        self.assertEqual(signatures([placeholder, *kept]), signatures(kept))
+        self.assertEqual(sum(signatures(kept).values()), 3)
+
+
 # Real middle-machine samples, one per observed form (frozen 2026-12-15).
 POSITIVES = [
     QR,
