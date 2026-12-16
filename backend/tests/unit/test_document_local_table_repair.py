@@ -150,6 +150,95 @@ class LocalTableGeometryTests(unittest.TestCase):
                         self.derive(edit, ir)
                     self.assertIn(old, ir["blocks"])
 
+    def ocr_note(self, old_text, text, corrections):
+        ir, edit = ir_base(), edit_grid()
+        old = block("ocr-note", 405, old_text)
+        ir["blocks"].append(old)
+        ref = {"block_id": old["block_id"], "block_hash": digest(old),
+               "ocr_corrections": [{"offset": offset, "before": before, "after": after}
+                                   for offset, before, after in corrections]}
+        edit["notes"] = [{"text": text, "bbox": old["bbox"], "old_block": ref}]
+        return ir, edit
+
+    def test_explicit_ocr_corrections_require_the_entire_note(self):
+        old = r"HbA_{1t} \leqslant 6.5\%，Cl=置信区间"
+        text = "HbA₁c≤６.５%，CI=置信区间"
+        fixes = [(old.index("t"), "t", "c"), (old.index("Cl") + 1, "l", "I")]
+        ir, edit = self.ocr_note(old, text, fixes)
+        repaired, _, consumed = self.derive(edit, ir)
+        self.assertEqual(consumed, {"ocr-note"})
+        self.assertEqual(repaired["tables"][0]["footnote"], [text])
+        for original, proposed, edits in (
+            (old + "禁止混用", text, fixes),
+            (old, text, fixes[:1]),
+            (old, text.replace("CI", "ci"), fixes),
+            (old, text.replace("HbA₁c", "HbA1c"), fixes),
+            (old, text.replace("HbA₁c", "HbA¹c"), fixes),
+            (old, text.replace("%，", "%"), fixes),
+            (old, text, [(0, "t", "c"), fixes[1]]),
+            (old, text, [fixes[0], fixes[0], fixes[1]]),
+            (old, text, [fixes[0], (len(old), "l", "I")]),
+        ):
+            with self.subTest(original=original, proposed=proposed, edits=edits):
+                ir, edit = self.ocr_note(original, proposed, edits)
+                with self.assertRaisesRegex(DocumentStructureRepairError, "unverified_old_block|ocr_correction"):
+                    self.derive(edit, ir)
+
+    def test_only_typography_can_differ_without_an_ocr_correction(self):
+        original = r"HbA_{1}c \leqslant 6.5\%（m^{2}）"
+        for proposed, allowed in (
+            ("HbA₁c≤６.５% (m²)", True),
+            ("HbA₁c≤６.５% (m₂)", False),
+            ("HbA1c≤６.５% (m²)", False),
+            ("HbA₁c<６.５% (m²)", False),
+        ):
+            with self.subTest(proposed=proposed):
+                ir, edit = self.ocr_note(original, proposed, [])
+                if allowed:
+                    self.assertEqual(self.derive(edit, ir)[2], {"ocr-note"})
+                else:
+                    with self.assertRaisesRegex(DocumentStructureRepairError, "unverified_old_block"):
+                        self.derive(edit, ir)
+
+    def test_ocr_corrections_exclude_protected_content_and_excess_edits(self):
+        ir, edit = self.ocr_note("甲乙丙", "春夏秋", list(zip(range(3), "甲乙丙", "春夏秋")))
+        self.assertEqual(self.derive(edit, ir)[2], {"ocr-note"})
+        for original, proposed, fixes, code in (
+            ("甲乙丙丁", "春夏秋冬", list(zip(range(4), "甲乙丙丁", "春夏秋冬")), "invalid_edit"),
+            ("甲乙", "夏", [(0, "甲乙", "夏")], "invalid_edit"),
+            ("剂量 5 mg", "剂量 6 mg", [(3, "5", "6")], "invalid_ocr_correction"),
+            ("剂量 五 mg", "剂量 六 mg", [(3, "五", "六")], "invalid_ocr_correction"),
+            ("剂量 5 mg", "剂量 5 ng", [(5, "m", "n")], "protected_ocr_correction"),
+            ("剂量 5 MG", "剂量 5 NG", [(5, "M", "N")], "protected_ocr_correction"),
+            ("剂量 5 摩尔", "剂量 5 摩耳", [(6, "尔", "耳")], "protected_ocr_correction"),
+            ("阈值 ≤5", "阈值 ≥5", [(3, "≤", "≥")], "invalid_ocr_correction"),
+            (r"阈值 \leq 5", r"阈值 \geq 5", [(4, "l", "g")], "protected_ocr_correction"),
+            ("不宜混用", "不宣混用", [(1, "宜", "宣")], "protected_ocr_correction"),
+            ("can now mix", "can not mix", [(6, "w", "t")], "protected_ocr_correction"),
+        ):
+            with self.subTest(original=original, fixes=fixes):
+                ir, edit = self.ocr_note(original, proposed, fixes)
+                with self.assertRaisesRegex(DocumentStructureRepairError, f"local_table_{code}$"):
+                    self.derive(edit, ir)
+
+    def test_new_table_caption_and_cell_can_consume_only_their_matching_blocks(self):
+        ir, edit = ir_base(), edit_grid()
+        cell = edit["cells"][0]
+        caption = {**block("ocr-caption", 70, "表5 比较"), "bbox": edit["caption_bbox"]}
+        header = {**block("ocr-cell", 100, "指票"), "bbox": cell["bbox"]}
+        ir["blocks"].extend([caption, header])
+        edit["caption_old_block"] = {"block_id": "ocr-caption", "block_hash": digest(caption)}
+        cell["old_block"] = {"block_id": "ocr-cell", "block_hash": digest(header),
+                             "ocr_corrections": [{"offset": 1, "before": "票", "after": "标"}]}
+        result, _, consumed = self.derive(edit, ir)
+        self.assertEqual(consumed, {"ocr-caption", "ocr-cell"})
+        self.assertEqual(result["tables"][0]["caption"], [edit["caption"]])
+        self.assertEqual(result["table_cells"][0]["text"], cell["text"])
+        self.assertNotIn("old_block", result["table_cells"][0])
+        edit["caption_old_block"]["block_hash"] = digest(header)
+        with self.assertRaisesRegex(DocumentStructureRepairError, "unverified_old_block"):
+            self.derive(edit, ir)
+
     def test_split_binds_one_old_table_and_duplicate_confirmation_cannot_insert_again(self):
         ir = ir_base()
         left = {"table_id": "left", "page_no": 2, "bbox": [100, 80, 720, 390],
@@ -298,6 +387,52 @@ class LocalTableConfirmationTests(unittest.TestCase):
                        "source_blocks_json": "[]", "repair_payload_json": dumps_json(self.proof)}
         self.record["source_span_receipts_json"] = dumps_json(local._receipt(
             self.proof, self.record["created_by"], self.record["created_at"]))
+
+    def test_ocr_corrections_are_bound_at_preview_and_stored_under_the_confirming_actor(self):
+        old = block("ocr-note", 405, "Cl=置信区间")
+        self.ir["blocks"].append(old)
+        edit = edit_grid()
+        correction = {"offset": 1, "before": "l", "after": "I"}
+        edit["notes"] = [{"text": "CI=置信区间", "bbox": old["bbox"],
+                          "old_block": {"block_id": "ocr-note", "ocr_corrections": [correction]}}]
+        with (
+            patch.object(local, "_review_document", return_value=self.doc),
+            patch.object(local, "_document", return_value=self.doc),
+            patch.object(local, "_baseline", return_value=(self.base, {"document_ir": self.ir}, {}, {})),
+            patch.object(local, "_render", return_value=(b"png", self.proof["crop_hash"])),
+            patch.object(local, "fetch_one", return_value=None),
+            patch.object(local, "execute") as insert,
+            patch.object(ingest, "unified_ingest_mode", return_value=ingest.MODE_ACTIVE),
+            patch("app.services.kb_service.enqueue_canonical_ingest",
+                  return_value={"status": ingest.REQUEST_QUEUED, "request_id": "req"}) as enqueue,
+        ):
+            preview = local.preview(self.conn, "file", local.LocalTableDraft.model_validate({"edit": edit}), "reviewer")
+            result = {key: preview[key] for key in ("schema_version", "base", "edit", "crop_hash")}
+            ref = result["edit"]["notes"][0]["old_block"]
+            self.assertEqual(ref, {"block_id": "ocr-note", "block_hash": digest(old), "ocr_corrections": [correction]})
+            self.assertEqual(result["edit"]["notes"][0]["text"], "CI=置信区间")
+            self.assertEqual(preview["absorbed_blocks"][0]["text"], old["text"])
+            self.assertEqual(preview["confirmation_hash"], digest(result))
+            changed = deepcopy(result)
+            changed["edit"]["notes"][0]["old_block"]["ocr_corrections"][0]["after"] = "L"
+            with self.assertRaisesRegex(DocumentStructureRepairError, "confirmation_changed"):
+                local.confirm(self.conn, "file", decision(changed).model_copy(
+                    update={"confirmation_hash": preview["confirmation_hash"]}), "reviewer")
+            insert.assert_not_called()
+            enqueue.assert_not_called()
+            local.confirm(self.conn, "file", decision(result), "reviewer")
+            insert.assert_called_once()
+            enqueue.assert_called_once()
+            bindings = local._record_bindings(result)
+            stored = insert.call_args.args[2]
+            stored_payload, stored_receipt, actor, created = stored[len(bindings):]
+            self.assertEqual(actor, "reviewer")
+            self.assertEqual(local.loads_json(stored_payload, {}), result)
+            record = {**bindings, "source_blocks_json": "[]", "repair_payload_json": stored_payload,
+                      "source_span_receipts_json": stored_receipt, "created_by": actor, "created_at": created}
+            local.validate_record(record, result)
+            with self.assertRaisesRegex(DocumentStructureRepairError, "confirmation_receipt_changed"):
+                local.validate_record(record, changed)
 
     def test_confirmation_checks_every_baseline_field_and_crop_before_insert(self):
         with (

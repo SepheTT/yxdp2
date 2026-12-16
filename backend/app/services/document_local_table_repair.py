@@ -1,21 +1,26 @@
 """Human-confirmed table edits on one physical page of an active IR."""
 from __future__ import annotations
 
+import re
 from base64 import b64encode
 from collections import defaultdict
 from copy import deepcopy
 from typing import Annotated, Literal
+from unicodedata import normalize as unicode_normalize
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json, utc_now_iso
+from app.core.measurement_units import LITERAL_UNIT_SPELLINGS
 from app.services import document_ingest_contract as ingest
 from app.services import document_page_repair_structure as structure
 from app.services import document_page_text_repair_service as page_repair
+from app.services.content_reference_relocation import normalize_reference_text
 from app.services.document_distillation_scope import canonical_hash, sha256_uri
 from app.services.document_failed_table_repair_service import verify_source_file
 from app.services.document_page_repair_review import box_valid, contains, literal, overlaps
 from app.services.document_page_repair_v2 import supplement_dependencies
+from app.services.document_page_repair_whole_page import CRITICAL, _fold_width
 from app.services.document_parsed_content_service import ParsedContentError, render_pdf_bbox_crop
 from app.services.document_structure_contract import CELL_SOURCE_BLANK, CELL_SOURCE_VALUE
 from app.services.document_structure_repair_service import (
@@ -28,15 +33,34 @@ Index = Annotated[int, Field(ge=1)]
 Text = Annotated[str, Field(min_length=1, max_length=MAX_CELL_CHARS)]
 Box = Annotated[list[float], Field(min_length=4, max_length=4)]
 Hash = Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")]
+_UNIT_BOUNDARY = r"[a-zμµ]"
+_UNIT = re.compile("|".join(
+    (rf"(?<!{_UNIT_BOUNDARY}){re.escape(unit)}(?!{_UNIT_BOUNDARY})"
+     if unit.isascii() or unit.startswith(("μ", "µ", "°")) else re.escape(unit))
+    for unit in sorted(LITERAL_UNIT_SPELLINGS, key=lambda unit: (-len(unit), unit))
+), re.IGNORECASE)
+_TEX_COMMAND = re.compile(r"\\[A-Za-z]+")
+_MIXED_SUBSCRIPT = re.compile(r"(?<!\\)_\{([0-9]+)([A-Za-z])\}")
+_DISPLAY_DIGITS = re.compile(r"([₀-₉]+)|([⁰¹²³⁴⁵⁶⁷⁸⁹]+)")
 
 
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True, allow_inf_nan=False)
 
 
+class OCRCorrection(StrictModel):
+    model_config = ConfigDict(str_strip_whitespace=False)
+
+    # Zero-based Unicode code-point offset in the original block, before normalization.
+    offset: Annotated[int, Field(ge=0)]
+    before: str = Field(min_length=1, max_length=1)
+    after: str = Field(min_length=1, max_length=1)
+
+
 class SourceBlock(StrictModel):
     block_id: Text
     block_hash: Hash | None = None
+    ocr_corrections: list[OCRCorrection] = Field(default_factory=list, max_length=3)
 
 
 class Note(StrictModel):
@@ -65,6 +89,7 @@ class GridCell(StrictModel):
     colspan: Index
     bbox: Box
     text: str = Field(max_length=MAX_CELL_CHARS)
+    old_block: SourceBlock | None = None
 
 
 class AddNote(StrictModel):
@@ -90,6 +115,7 @@ class AddTable(StrictModel):
     bbox: Box
     caption: Text
     caption_bbox: Box
+    caption_old_block: SourceBlock | None = None
     row_count: int = Field(ge=2, le=MAX_ROWS)
     column_count: int = Field(ge=2, le=MAX_COLUMNS)
     cells: list[GridCell] = Field(min_length=2, max_length=MAX_ROWS * MAX_COLUMNS)
@@ -123,9 +149,27 @@ def normalize(draft):
         edit["note"]["cells"].sort(key=lambda c: (c["row_index"], c["column_index"]))
     else:
         edit["notes"].sort(key=lambda note: (note["bbox"][1], note["bbox"][0]))
+        # Preserve the receipt shape and hashes of existing requests.
+        if edit["caption_old_block"] is None:
+            del edit["caption_old_block"]
+        for cell in edit["cells"]:
+            if cell["old_block"] is None:
+                del cell["old_block"]
+    for ref in _source_blocks(edit):
+        if not ref["ocr_corrections"]:
+            del ref["ocr_corrections"]
     if len(dumps_json(edit).encode("utf-8", "surrogatepass")) > MAX_PAYLOAD_BYTES:
         _reject("payload_too_large", 422)
     return edit
+
+
+def _source_blocks(edit):
+    if edit["operation"] == "attach_note":
+        refs = [edit["note"]["old_block"]]
+    else:
+        refs = [edit.get("caption_old_block"), *(cell.get("old_block") for cell in edit["cells"]),
+                *(note["old_block"] for note in edit["notes"])]
+    return (ref for ref in refs if ref is not None)
 
 
 def _box(box, *, within=None):
@@ -158,8 +202,48 @@ def table_hash(ir, table):
     return canonical_hash([table, structure._cells(ir, table["table_id"])])
 
 
-def _consume(ir, note, page, consumed, *, allow_missing_leading_marker=False):
-    wanted = note["old_block"]
+def _ocr_literal(text):
+    # Express Unicode script digits in the existing exact reference decoder's spelling.
+    text = _DISPLAY_DIGITS.sub(
+        lambda match: ("_" if match[1] else "^") + "{" + unicode_normalize("NFKC", match[0]) + "}",
+        _fold_width(text),
+    )
+    return normalize_reference_text(re.sub(r"(?<!\\)\\%", "%", text))
+
+
+def _matches_ocr_corrections(raw, text, corrections):
+    offsets, chars = set(), list(raw)
+    for item in corrections:
+        offset, before, after = item["offset"], item["before"], item["after"]
+        if (offset in offsets or offset >= len(raw) or raw[offset] != before or before == after
+                or any(not ch.isalpha() or ch.isnumeric() for ch in (before, after))):
+            _reject("invalid_ocr_correction", 422)
+        offsets.add(offset)
+        chars[offset] = after
+    corrected = "".join(chars)
+    for version in (raw, corrected):
+        folded = _fold_width(version)
+        if any(match.start() <= offset < match.end()
+               for pattern in (CRITICAL, _UNIT, _TEX_COMMAND)
+               for match in pattern.finditer(folded) for offset in offsets):
+            _reject("protected_ocr_correction", 422)
+    # Also protect tokens that become visible only after display decoding.
+    before_key, corrected_key = _ocr_literal(raw), _ocr_literal(corrected)
+    if any(pattern.findall(before_key) != pattern.findall(corrected_key) for pattern in (CRITICAL, _UNIT)):
+        _reject("protected_ocr_correction", 422)
+    wanted = _ocr_literal(text)
+    if corrected_key == wanted:
+        return True
+    # MinerU can put the final, explicitly corrected letter in the same TeX
+    # group as the subscript digits. Only that witnessed suffix can leave the group.
+    display = _MIXED_SUBSCRIPT.sub(
+        lambda match: "_{" + match[1] + "}" + match[2] if match.start(2) in offsets else match[0],
+        corrected,
+    )
+    return _ocr_literal(display) == wanted
+
+
+def _consume(ir, text, bbox, wanted, page, consumed, *, allow_missing_leading_marker=False):
     if wanted is None:
         return
     block_id = wanted["block_id"]
@@ -169,15 +253,18 @@ def _consume(ir, note, page, consumed, *, allow_missing_leading_marker=False):
     block = matches[0]
     box = _member_box(block)
     if (block["page_no"] != page or canonical_hash(block) != wanted["block_hash"]
-            or not contains(note["bbox"], box, tolerance=2)
-            or not contains(box, note["bbox"], tolerance=4)
-            or not block.get("text")):
+            or not contains(bbox, box, tolerance=2)
+            or not contains(box, bbox, tolerance=4)
+            or not block.get("text") or not text):
         _reject("unverified_old_block")
-    old = structure.note_literal(block["text"])
-    text = note["text"]
-    leading_marker = structure._CELL_MARKER.match(text) if allow_missing_leading_marker else None
-    if (old != structure.note_literal(text)
-            and not (leading_marker and old == structure.note_literal(text[leading_marker.end():]))):
+    if corrections := wanted.get("ocr_corrections"):
+        matches_text = _matches_ocr_corrections(block["text"], text, corrections)
+    else:
+        old = structure.note_literal(block["text"])
+        marker = structure._CELL_MARKER.match(text) if allow_missing_leading_marker else None
+        matches_text = (old == structure.note_literal(text) or _ocr_literal(block["text"]) == _ocr_literal(text)
+                        or marker and old == structure.note_literal(text[marker.end():]))
+    if not matches_text:
         _reject("unverified_old_block")
     consumed.add(block_id)
 
@@ -198,7 +285,8 @@ def _attach_note(ir, edit, proof, consumed):
     for other in ir["tables"]:
         if other is not table and structure._belongs(other, page) and overlaps(band, _member_box(other)):
             _reject("note_table_ambiguous")
-    _consume(ir, note, page, consumed, allow_missing_leading_marker=note["scope"] == "cells")
+    _consume(ir, note["text"], note_box, note["old_block"], page, consumed,
+             allow_missing_leading_marker=note["scope"] == "cells")
     for block in ir["blocks"]:
         if block["page_no"] != page or block["block_id"] in consumed:
             continue
@@ -238,7 +326,8 @@ def _grid(edit, table_id):
         structure.check_cell_placement(slots, positions, used, (row, col, rs, cs), box)
         slots.update(used)
         positions.append(((row, col, rs, cs), box))
-        cells.append({**cell, "table_id": table_id, "page_no": edit["page_no"],
+        cells.append({**{key: value for key, value in cell.items() if key != "old_block"},
+                      "table_id": table_id, "page_no": edit["page_no"],
                       "cell_id": "dcell_" + canonical_hash([table_id, row, col])[7:31],
                       "is_header": row == 1, "text_hash": sha256_uri(cell["text"]),
                       "cell_value_state": CELL_SOURCE_VALUE if cell["text"] else CELL_SOURCE_BLANK,
@@ -258,12 +347,16 @@ def _add_table(ir, edit, proof, consumed, repair_hash):
             or contains([caption_bbox[0], 0, caption_bbox[2], 1000], bbox, tolerance=5))):
         _reject("caption_outside_table_column")
     top = [min(bbox[0], caption_bbox[0]), caption_bbox[1], max(bbox[2], caption_bbox[2]), bbox[3]]
+    _consume(ir, edit["caption"], caption_bbox, edit.get("caption_old_block"), page, consumed)
+    for cell in edit["cells"]:
+        if ref := cell.get("old_block"):
+            _consume(ir, cell["text"], _box(cell["bbox"], within=bbox), ref, page, consumed)
     prior_box = bbox
     for note in edit["notes"]:
         note_box = _box(note["bbox"], within=edit["crop"])
         if not _same_column(bbox, note_box) or not _ordered_vertical(prior_box, note_box):
             _reject("note_outside_table_column")
-        _consume(ir, note, page, consumed)
+        _consume(ir, note["text"], note_box, note["old_block"], page, consumed)
         prior_box = note_box
     end = max([bbox[3], *(note["bbox"][3] for note in edit["notes"])])
     footprint = [top[0], top[1], top[2], end]
@@ -456,10 +549,8 @@ def _resolve_draft_hashes(edit, ir):
             _reject("target_table_changed")
         table_ref["table_hash"] = table_hash(ir, table)
     blocks = {b["block_id"]: b for b in ir["blocks"]}
-    notes = [edit["note"]] if edit["operation"] == "attach_note" else edit["notes"]
-    for note in notes:
-        ref = note["old_block"]
-        if ref and ref["block_hash"] is None:
+    for ref in _source_blocks(edit):
+        if ref["block_hash"] is None:
             if ref["block_id"] not in blocks:
                 _reject("unverified_old_block")
             ref["block_hash"] = canonical_hash(blocks[ref["block_id"]])
