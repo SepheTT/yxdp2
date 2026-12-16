@@ -602,7 +602,7 @@ def confirm(conn, file_id, body, actor):
     try:
         result = enqueue_canonical_ingest(conn, doc_id=document["doc_id"],
                  operation_kind=ingest.OPERATION_STRUCTURE_REPAIR, structure_repair_id=repair_id,
-                 target_parse_run_id=base["base_parse_run_id"], created_by=repair["created_by"] if repair else actor,
+                 created_by=repair["created_by"] if repair else actor,
                  expected_active_pair=_old_pair(base), job_action="local_table_repair")
     except IngestRequestConflict:
         _reject("ingest_in_progress")
