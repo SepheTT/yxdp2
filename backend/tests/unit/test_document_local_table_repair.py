@@ -11,6 +11,8 @@ from app.core.database import dumps_json
 from app.parsing.page_coverage import coverage_receipt
 from app.services import document_ingest_contract as ingest
 from app.services import document_local_table_repair as local
+from app.services import document_mineru_ir_service as mineru_ir
+from app.services.document_distillation_ir_service import IR_SCHEMA_VERSION, rebuild_document_ir_derived_fields
 from app.services.document_structure_repair_service import DocumentStructureRepairError
 from app.services.document_ir_repository_service import DOCUMENT_IR_FILE
 from app.services.document_table_page_safety_service import (
@@ -87,6 +89,36 @@ class LocalTableGeometryTests(unittest.TestCase):
         cells = result["table_cells"]
         self.assertEqual((cells[3]["text"], cells[3]["cell_value_state"]), ("-", local.CELL_SOURCE_VALUE))
         self.assertEqual((cells[5]["text"], cells[5]["cell_value_state"]), ("", local.CELL_SOURCE_BLANK))
+
+    def test_unaffected_projection_requires_same_literal_identity_and_order(self):
+        base_ir = {
+            **ir_base(), "schema_version": IR_SCHEMA_VERSION, "page_semantics": "physical_page",
+            "source_file_sha256": "a" * 64, "parser_backend": "mineru",
+            "source_alignment_contract_version": mineru_ir.PDF_BBOX_TEXT_ALIGNMENT_VERSION,
+            "source_fragment_repair_version": mineru_ir.SOURCE_FRAGMENT_REPAIR_VERSION,
+            "page_order_contract_version": mineru_ir.PDF_READING_ORDER_VERSION,
+        }
+        proof = payload(edit_grid())
+        repair_hash = digest(proof)
+        derived, _, _ = local.derive(base_ir, proof, repair_hash)
+        candidate = rebuild_document_ir_derived_fields({**derived, "parse_run_id": "new-parse"})
+        chunks = [
+            {"chunk_kind": "body", "page_no": item["page_no"],
+             "page_order_index": item["page_order_index"], "evidence_text": item["text"],
+             "source_ref": {"unit_kind": "block", "block_id": item["block_id"]}}
+            for item in (base_ir["blocks"][2], base_ir["blocks"][0])
+        ]
+        for name, alter in (
+            ("literal", lambda values: values[0].update(evidence_text="别页改文")),
+            ("identity", lambda values: values[0]["source_ref"].update(block_id="another-block")),
+            ("order", lambda values: values.reverse()),
+        ):
+            with self.subTest(name=name), self.assertRaisesRegex(
+                DocumentStructureRepairError, "local_table_unaffected_evidence_changed",
+            ):
+                changed = deepcopy(chunks)
+                alter(changed)
+                local.verify_evidence(base_ir, {"chunks": chunks}, candidate, {"chunks": changed}, proof, repair_hash)
 
     def test_bad_grid_geometry_is_rejected(self):
         def swap(cells, a, b):

@@ -730,6 +730,7 @@ def get_structure_repair(
         status = "stale"
     else:
         status = request_status
+    projection_rule_replay = (local_attempt or {}).get("projection_rule_replay")
     return {
         "repair_id": row.get("repair_id"),
         "repair_kind": row.get("repair_kind"),
@@ -744,6 +745,7 @@ def get_structure_repair(
         "result_parse_run_id": result_parse_run_id,
         "result_projection_id": (result_projection or {}).get("projection_id"),
         "created_at": row.get("created_at"),
+        **({"projection_rule_replay": projection_rule_replay} if projection_rule_replay else {}),
     }
 
 
