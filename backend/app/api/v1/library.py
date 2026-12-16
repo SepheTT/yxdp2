@@ -102,6 +102,8 @@ from app.services.document_parsed_content_service import (
     render_structure_candidate_asset,
     review_figure_structure,
 )
+from app.services import document_local_table_repair as local_table
+from app.services.document_local_table_repair import LocalTableConfirmation, LocalTableDraft
 from app.services.document_structure_repair_service import (
     DocumentStructureRepairError,
     create_figure_graph_structure_repair,
@@ -1483,6 +1485,42 @@ def post_parsed_structure_repair(
         if code == "structure_repair_activation_disabled":
             raise HTTPException(status_code=409, detail=code) from exc
         raise HTTPException(status_code=404, detail="FILE_NOT_FOUND") from exc
+
+
+@router.post("/files/{file_id}/parsed-content/local-table-repairs/preview")
+def preview_local_table_repair(
+    file_id: str,
+    body: LocalTableDraft,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+    reference_source: bool = Depends(reference_source_read),
+):
+    row = _read_library_file(conn, file_id=file_id, user_id=current_user.user_id, is_admin=True,
+                             reference_source=reference_source)
+    if not _can_repair_document_structure(row, current_user):
+        raise HTTPException(status_code=403, detail="STRUCTURE_REPAIR_FORBIDDEN")
+    try:
+        return ok(local_table.preview(conn, file_id, body, current_user.user_id))
+    except DocumentStructureRepairError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.code) from exc
+
+
+@router.post("/files/{file_id}/parsed-content/local-table-repairs/confirm", status_code=202)
+def confirm_local_table_repair(
+    file_id: str,
+    body: LocalTableConfirmation,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+    reference_source: bool = Depends(reference_source_read),
+):
+    row = _read_library_file(conn, file_id=file_id, user_id=current_user.user_id, is_admin=True,
+                             reference_source=reference_source)
+    if not _can_repair_document_structure(row, current_user):
+        raise HTTPException(status_code=403, detail="STRUCTURE_REPAIR_FORBIDDEN")
+    try:
+        return ok(local_table.confirm(conn, file_id, body, current_user.user_id))
+    except DocumentStructureRepairError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.code) from exc
 
 
 @router.get("/files/{file_id}/parsed-content/structure-repairs/{repair_id}")
