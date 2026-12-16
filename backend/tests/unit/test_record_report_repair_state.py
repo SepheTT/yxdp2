@@ -4,6 +4,7 @@ import copy
 import hashlib
 import json
 import unittest
+import httpx
 from contextlib import ExitStack, contextmanager
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -109,7 +110,11 @@ def _review_http_wire(test, settings, normal_response, cancelled, cancel, *, win
         else:
             state['normal_wire'] += 1
             observation['phase'] = 'normal_response_' + str(state['normal_wire'])
-            message, finish = normal_response(payload, state['normal_wire'])
+            reply = normal_response(payload, state['normal_wire'])
+            if isinstance(reply, httpx.Response):
+                reply.request = request
+                return reply
+            message, finish = reply
         usage = dict(prompt_tokens=1000, completion_tokens=100)
         if payload.get('stream'):
             body = dict(choices=[dict(index=0, delta=message, finish_reason=finish)], usage=usage)
@@ -158,15 +163,19 @@ class RecordReportRepairStateTests(unittest.TestCase):
             record_refs=[dict(source_ref='record-procedure-0')])]
         return draft
 
-    def repair_runtime(self, candidate):
+    def issue(self, fact_id='f'):
+        return dict(problem='合成对象需核对', trigger='合成范围', reasoning='按合成规则检查',
+                    recommendation='人工查看', fact_ids=[fact_id], basis_refs=[])
+
+    def repair_runtime(self, candidate, *, replacement=None):
         seen = []
-        good = self.valid_report()
+        good = json.dumps(self.valid_report()) if replacement is None else replacement
         def model(messages, tools, **kwargs):
-            seen.append(copy.deepcopy(messages))
+            seen.append((copy.deepcopy(messages), copy.deepcopy(tools), kwargs))
             if len(seen) == 1:
                 return dict(tool_calls=[dict(id='read', type='function', function=dict(
                     name='patient_record_read_original', arguments='{"page_no":1}'))])
-            return dict(content=candidate if len(seen) == 2 else json.dumps(good), finish_reason='stop')
+            return dict(content=candidate if len(seen) == 2 else good, finish_reason='stop')
         result = self.runtime(model)
         return result, seen
 
@@ -175,8 +184,12 @@ class RecordReportRepairStateTests(unittest.TestCase):
         raw = '[报告 JSON 缺少结构'
         result, seen = self.repair_runtime(raw)
         self.assertEqual(len(seen), 3)
-        self.assertEqual(sum(m.get('content') == raw for m in seen[2]), 1)
-        diagnostic = json.loads(seen[2][-1]['content'])
+        messages, tools, options = seen[2]
+        self.assertEqual(sum(m.get('content') == raw for m in messages), 1)
+        self.assertEqual(tools, [])
+        self.assertEqual(options.get('response_format'), {'type': 'json_object'})
+        self.assertTrue(options.get('single_attempt'))
+        diagnostic = json.loads(messages[-1]['content'])
         self.assertEqual(diagnostic['errors'][0]['path'], 'report')
         self.assertTrue(diagnostic['errors'][0]['reason'])
         self.assertEqual(result['status'], 'success')
@@ -196,8 +209,8 @@ class RecordReportRepairStateTests(unittest.TestCase):
         self.assertEqual(gate['status'], 'success')
         result, seen = self.repair_runtime(raw)
         self.assertEqual(len(seen), 3)
-        self.assertEqual(sum(m.get('content') == raw for m in seen[2]), 1)
-        diagnostic = json.loads(seen[2][-1]['content'])
+        self.assertEqual(sum(m.get('content') == raw for m in seen[2][0]), 1)
+        diagnostic = json.loads(seen[2][0][-1]['content'])
         self.assertIn(dict(path='issues[0]', reason='issue_shape_invalid'), diagnostic['errors'])
         self.assertEqual(result['output_object']['facts'][0]['record_evidence_status'], 'verified')
         self.assertFalse(result['output_object']['issues'])
@@ -306,7 +319,173 @@ class RecordReportRepairStateTests(unittest.TestCase):
                 self.assertEqual(report['material_coverage']['stop_reason'], stop)
                 self.assertEqual(derive(report, status='success')['state'], 'incomplete')
 
-    def test_repair_rounds_exhaust_without_new_retry_allowance(self):
+    def test_format_repair_changed_malformed_output_stops_after_one_replacement(self):
+        self.add_rows('procedure', 1)
+        draft = self.valid_report()
+        draft['issues'] = [self.issue(), dict(problem='格式不合格')]
+        result, seen = self.repair_runtime(json.dumps(draft), replacement='另一份格式损坏稿')
+        self.assertEqual(len(seen), 3)
+        steps = result['trace']['steps']
+        self.assertFalse(any(s.get('tool') == 'tool_loop_finalize' for s in steps))
+        self.assertEqual(result['output_object']['facts'][0]['record_evidence_status'], 'verified')
+        self.assertEqual([i['issue_id'] for i in result['output_object']['issues']], ['I1'])
+        self.assertEqual(result['output_object']['report_degradation']['reason'], 'report_format_invalid')
+        self.assertEqual(derive(result['output_object'], status=result['status'])['state'], 'incomplete')
+
+    def test_mixed_format_and_source_rejections_keep_the_existing_request(self):
+        self.add_rows('procedure', 1)
+        draft = self.valid_report()
+        draft['facts'][0]['record_refs'] = [dict(source_ref='fake-source')]
+        draft['issues'] = [dict(problem='格式不合格')]
+        result, seen = self.repair_runtime(json.dumps(draft))
+        messages, tools, options = seen[2]
+        self.assertTrue(tools)
+        self.assertNotIn('response_format', options)
+        diagnostic = json.loads(messages[-1]['content'])
+        self.assertIn(dict(path='issues[0]', reason='issue_shape_invalid'), diagnostic['errors'])
+        self.assertTrue(any(e['path'] == 'facts[0]' for e in diagnostic['errors']))
+        self.assertEqual(result['output_object']['facts'][0]['record_evidence_status'], 'verified')
+
+    def test_unreadable_pending_does_not_block_format_repair(self):
+        from app.services.material_blocks.skill_input import RecordSkillInput
+        self.add_rows('procedure', 1)
+        with patch.object(RecordSkillInput, 'findings_closeout_pending', return_value=(1, 0, None)):
+            result, seen = self.repair_runtime('格式损坏稿')
+        self.assertEqual(seen[2][1], [])
+        self.assertEqual(seen[2][2].get('response_format'), {'type': 'json_object'})
+        self.assertEqual(result['output_object']['facts'][0]['record_evidence_status'], 'verified')
+
+    def test_ledger_and_non_ledger_repair_templates_on_direct_delivery(self):
+        from tests.unit.test_patient_record_material_blocks import plan, declaration
+        self.add_rows('procedure', 1)
+        for mode in ('medication_entries', 'not_applicable'):
+            for malformed in (False, True):
+                with self.subTest(mode=mode, malformed=malformed):
+                    draft = self.valid_report()
+                    draft['issues'] = [self.issue()]
+                    if mode == 'not_applicable':
+                        draft.pop('ledger')
+                    good = json.dumps(draft)
+                    seen = []
+                    def model(messages, tools, **kwargs):
+                        seen.append((copy.deepcopy(messages), bool(tools), kwargs))
+                        return dict(content='## 报告\n- 检查发现' if malformed and len(seen) == 1 else good,
+                                    finish_reason='stop')
+                    blocks = [declaration('record.procedures')]
+                    if mode == 'medication_entries':
+                        blocks.append(declaration('record.medications'))
+                    materials = plan(blocks, ledger_mode=mode)
+                    with patch.object(s3, 'plan', return_value=materials):
+                        result = self.runtime(model, medication_tool=mode == 'medication_entries')
+                    self.assertEqual(len(seen), 2 if malformed else 1)
+                    self.assertTrue(seen[0][1])
+                    self.assertNotIn('response_format', seen[0][2])
+                    if malformed:
+                        messages, tools, options = seen[1]
+                        self.assertFalse(tools)
+                        self.assertEqual(options.get('response_format'), {'type': 'json_object'})
+                        correction = json.loads(messages[-1]['content'])
+                        shape = correction['report_shape']
+                        self.assertEqual(set(shape), set(draft))
+                        self.assertEqual(shape['encounter_ref'], draft['encounter_ref'])
+                        self.assertTrue(all(v == [] for k, v in shape.items() if k != 'encounter_ref'))
+                    self.assertFalse(result['output_object']['material_coverage']['interrupted'])
+                    expected = 'complete' if mode == 'not_applicable' else 'coverage_unknown'
+                    self.assertEqual(derive(result['output_object'], status=result['status'])['state'], expected)
+
+    def test_repair_runs_local_source_and_literal_checks(self):
+        self.add_rows('procedure', 2)
+        draft = self.valid_report()
+        draft['facts'][0]['assertion'] = '与送达原文不同'
+        draft['facts'].append(dict(fact_id='forged', dimension='other', record_refs=[dict(source_ref='made-up')]))
+        draft['issues'] = [self.issue(), self.issue('forged')]
+        result, seen = self.repair_runtime('格式损坏稿', replacement=json.dumps(draft))
+        self.assertEqual(len(seen), 3)
+        self.assertEqual(seen[2][1], [])
+        report = result['output_object']
+        self.assertEqual([f['fact_id'] for f in report['facts']], ['f'])
+        self.assertEqual(report['facts'][0]['model_text_status'], 'unverified')
+        self.assertEqual(report['facts'][0]['assertion'], self.sources['record-procedure-0']['excerpt'])
+        self.assertEqual([i['issue_id'] for i in report['issues']], ['I1'])
+        self.assertIn('patient_record_model_text_unverified', result['warnings'])
+
+    def test_repair_empty_shell_does_not_complete(self):
+        self.add_rows('procedure', 1)
+        result, seen = self.repair_runtime('格式损坏稿', replacement=json.dumps(self.empty_report()))
+        self.assertEqual(len(seen), 3)
+        self.assertEqual(seen[2][1], [])
+        self.assertEqual(derive(result['output_object'], status=result['status'])['state'], 'incomplete')
+
+    def test_valid_format_repair_still_runs_normal_review_and_challenge(self):
+        from app.services import deep_agent_tool_runtime_service as runtime
+        from app.services.consistency_review_service import PROMPT
+        self.add_rows('procedure', 1)
+        draft = self.valid_report()
+        draft['issues'] = [self.issue()]
+        rule = '合成对象不列为检查问题。'
+        good = json.dumps(draft)
+        seen = []
+        real_run = runtime.run_tool_runtime_agent
+        def run(**kwargs):
+            kwargs['version_meta']['logic_notes'] = rule
+            return real_run(**kwargs)
+        def model(messages, tools, **kwargs):
+            seen.append((copy.deepcopy(messages), bool(tools), kwargs))
+            if len(seen) == 1:
+                return dict(content='## 初稿', finish_reason='stop')
+            if len(seen) == 2:
+                return dict(content=good, finish_reason='stop')
+            if len(seen) == 3:
+                self.assertEqual(messages[0]['content'], PROMPT)
+                saved = json.loads(messages[-1]['content'])['saved_items']
+                self.assertEqual([item['key'] for item in saved], ['I1'])
+                return dict(content=json.dumps(dict(items=[dict(key='I1', rule_conclusion='不列为问题',
+                    deciding_rule=rule, why='检查规则明确排除')])), finish_reason='stop')
+            revised = {**draft, 'issues': []}
+            return dict(content=json.dumps(revised), finish_reason='stop')
+        with patch.object(runtime, 'run_tool_runtime_agent', side_effect=run):
+            result = self.runtime(model)
+        self.assertEqual(len(seen), 4)
+        self.assertEqual(seen[1][2].get('response_format'), {'type': 'json_object'})
+        self.assertTrue(seen[3][1])
+        self.assertNotIn('response_format', seen[3][2])
+        self.assertEqual(seen[3][0][-2], dict(role='assistant', content=good))
+        self.assertFalse(result['output_object']['issues'])
+        self.assertEqual([s['contradictions'] for s in result['trace']['steps']
+                          if s.get('tool') == 'consistency_review'], [1])
+
+    def test_failed_format_repair_reviews_saved_issue_without_another_submission(self):
+        from app.services import deep_agent_tool_runtime_service as runtime
+        from app.services.consistency_review_service import PROMPT
+        self.add_rows('procedure', 1)
+        draft = self.valid_report()
+        draft['issues'] = [self.issue(), dict(problem='格式不合格')]
+        rule = '合成对象不列为检查问题。'
+        calls = []
+        real_run = runtime.run_tool_runtime_agent
+
+        def run(**kwargs):
+            kwargs['version_meta']['logic_notes'] = rule
+            return real_run(**kwargs)
+
+        def model(messages, tools, **kwargs):
+            calls.append(messages[0]['content'] == PROMPT)
+            if calls[-1]:
+                return dict(content=json.dumps(dict(items=[dict(key='I1', rule_conclusion='不列为问题',
+                    deciding_rule=rule, why='检查规则明确排除')])), finish_reason='stop')
+            content = json.dumps(draft) if len(calls) == 1 else '## 再次提交损坏稿'
+            return dict(content=content, finish_reason='stop')
+
+        with patch.object(runtime, 'run_tool_runtime_agent', side_effect=run):
+            result = self.runtime(model)
+        self.assertEqual(calls, [False, False, True])
+        self.assertFalse(any(s.get('tool') == 'consistency_review_challenge' for s in result['trace']['steps']))
+        self.assertEqual([s['kept_after_challenge'] for s in result['trace']['steps']
+                          if s.get('tool') == 'consistency_review'], [1])
+        self.assertEqual(result['output_object']['report_degradation']['reason'], 'report_format_invalid')
+
+    def test_readable_pending_keeps_existing_repair_round_allowance(self):
+        from app.services.material_blocks.skill_input import RecordSkillInput
         self.add_rows('procedure', 1)
         seen=[]
         def model(messages, tools, **kwargs):
@@ -316,7 +495,9 @@ class RecordReportRepairStateTests(unittest.TestCase):
                     name='patient_record_read_original', arguments='{"page_no":1}'))])
             # Each rejected draft differs, so every repair round is still used.
             return dict(content=f'格式损坏稿{len(seen)}', finish_reason='stop')
-        result = self.runtime(model, steps=2)
+        with patch.object(RecordSkillInput, 'findings_closeout_pending',
+                return_value=(1, 1, {'page_no': 2, 'unit_id': 'unread'})):
+            result = self.runtime(model, steps=2)
         self.assertEqual(len(seen), 7)  # existing round_idx < max_steps + 4
         self.assertEqual(sum(s.get('tool') == 'patient_record_report_repair'
             for s in result['trace']['steps']), 5)
@@ -448,6 +629,37 @@ class RecordReportCancellationWireTests(unittest.TestCase):
     runtime = s3.S3BudgetReportTests.runtime
     valid_report = RecordReportRepairStateTests.valid_report
     observations = []
+
+    def test_json_object_rejection_or_truncation_does_not_retry_or_finalize(self):
+        self.add_rows('procedure', 1)
+        config = SimpleNamespace(llm_enabled=True, llm_mock_mode=False, llm_api_key='offline-stub',
+            model_registry_enabled='false', llm_temperature=0, llm_top_p=1, llm_max_tokens=8192,
+            llm_reasoning_split=True, llm_retry_attempts=2, llm_retry_backoff_seconds=0,
+            llm_timeout_seconds=120)
+        for failure in ('response_format_rejected', 'report_output_truncated', 'provider_error'):
+            with self.subTest(failure=failure):
+                def normal_response(payload, index):
+                    if index == 1:
+                        self.assertNotIn('response_format', payload)
+                        return dict(content='## 初稿'), 'stop'
+                    self.assertEqual(index, 2)
+                    self.assertNotIn('tools', payload)
+                    self.assertNotIn('tool_choice', payload)
+                    self.assertEqual(payload.get('response_format'), {'type': 'json_object'})
+                    if failure == 'response_format_rejected':
+                        return httpx.Response(400, json=dict(error=dict(param='response_format',
+                            code='unsupported_parameter')))
+                    if failure == 'provider_error':
+                        return httpx.Response(500)
+                    return dict(content='{"facts": ['), 'length'
+                with _review_http_wire(self, config, normal_response, lambda: False, lambda: None,
+                        window=None, before_review=None) as (wire, call):
+                    result = self.runtime(call)
+                self.assertEqual(wire['state']['normal_wire'], 2)
+                self.assertEqual(wire['audit_calls'], 2)
+                self.assertFalse(any(s.get('tool') == 'tool_loop_finalize' for s in result['trace']['steps']))
+                self.assertEqual(result['output_object']['report_degradation']['reason'], failure)
+                self.assertEqual(derive(result['output_object'], status=result['status'])['state'], 'incomplete')
 
     def test_review_call_adds_stop_only_for_legacy_report(self):
         import ast
