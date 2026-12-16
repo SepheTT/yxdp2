@@ -13,7 +13,8 @@ from app.services.document_ocr_quality import PARTIAL_CODE, REJECT_CODE, UNRELIA
 
 class OcrQualityIngestTests(unittest.TestCase):
     def run_candidate(self, operation, *, serving=False, mild=False, reused=False, all_bad=False,
-                      same_run=False, mode="active", configured=True, schema="document_ir/v3"):
+                      same_run=False, mode="active", configured=True, schema="document_ir/v3",
+                      repair_kind=None, base_ocr_quality=None):
         request = dict(request_id="req", source_document_id="doc", operation_kind=operation,
                        lease_owner_token="owner", lease_epoch=1)
         conn = MagicMock()
@@ -26,6 +27,9 @@ class OcrQualityIngestTests(unittest.TestCase):
             dict(block_id="b", page_no=2, text="清楚可读的原文"),
         ]
         ir = dict(schema_version=schema, parse_strategy="mineru_table_first", blocks=blocks[:1] if all_bad else blocks)
+        bundle = {"document_ir": ir}
+        if repair_kind:
+            bundle["manifest"] = {"structure_repair_id": "repair", "base_parse_run_id": "good"}
         policy = dict(snapshot={}, warning_codes=[], effective_strategy="mineru_table_first",
                       policy={"configured": configured})
 
@@ -42,6 +46,11 @@ class OcrQualityIngestTests(unittest.TestCase):
 
         settle = ingest._settle_ocr_projection
         def fetch(conn, sql, args):
+            if "base.ocr_quality_json" in sql:
+                self.assertEqual(args, ("candidate", "doc"))
+                if repair_kind == "text_supplement":
+                    return {"ocr_quality_json": base_ocr_quality}
+                return None
             if "FROM document_retrieval_projections" in sql:
                 return dict(status="active", write_token="active-write", chunk_count=1)
             if "SET status = 'superseded'" in sql:
@@ -59,7 +68,7 @@ class OcrQualityIngestTests(unittest.TestCase):
             patch.object(ingest, "_load_document", return_value=document),
             patch.object(ingest, "_source_path", return_value=Path("candidate.pdf")),
             patch.object(ingest, "resolve_parse_policy", return_value=policy),
-            patch.object(ingest, "_resolve_parse_run", return_value=("candidate", {"document_ir": ir}, reused, "fact")),
+            patch.object(ingest, "_resolve_parse_run", return_value=("candidate", bundle, reused, "fact")),
             patch.object(ingest, "fetch_one", side_effect=fetch) as fetched,
             patch.object(ingest, "execute") as execute,
             patch.object(ingest, "_resolve_v3_derived_layers", side_effect=stage) as project,
@@ -151,6 +160,41 @@ class OcrQualityIngestTests(unittest.TestCase):
                 self.assertEqual(applied.call_args.kwargs["warning_codes"], [PARTIAL_CODE])
                 args = next(call.args[2] for call in execute.call_args_list if "SET ocr_quality_json" in call.args[1])
                 self.assertEqual(json.loads(args[0])["outcome"], "partial")
+
+    def test_text_supplement_keeps_all_previously_admitted_pages_on_apply_and_reuse(self):
+        for operation in ("structure_repair", "ensure", "projection_repair"):
+            with self.subTest(operation=operation):
+                reused = operation != "structure_repair"
+                _, execute, finish, project, applied = self.run_candidate(
+                    operation, serving=True, same_run=reused, reused=reused, repair_kind="text_supplement",
+                )
+                finish.assert_not_called()
+                self.assertEqual(project.call_args.kwargs["ocr_pages"], [])
+                self.assertEqual(applied.call_args.kwargs["chunk_count"], 2)
+                self.assertEqual(applied.call_args.kwargs["warning_codes"], [])
+                cleared = {"outcome": "ok", "hits": []}
+                self.assertEqual(applied.call_args.kwargs["quality"], cleared)
+                if reused:
+                    self.assertTrue(applied.call_args.kwargs["defer_receipt"])
+                else:
+                    args = next(call.args[2] for call in execute.call_args_list if "SET ocr_quality_json" in call.args[1])
+                    self.assertEqual(json.loads(args[0]), cleared)
+
+    def test_text_supplement_keeps_existing_exclusion_without_adding_a_page(self):
+        receipt = {"outcome": "partial", "hits": [{"page": 2, "source_id": "block:b", "reason": "repeat_loop"}]}
+        _, execute, finish, project, applied = self.run_candidate(
+            "structure_repair", serving=True, repair_kind="text_supplement", base_ocr_quality=receipt,
+        )
+        finish.assert_not_called()
+        self.assertEqual(project.call_args.kwargs["ocr_pages"], [2])
+        self.assertEqual(applied.call_args.kwargs["quality"], receipt)
+        self.assertEqual(applied.call_args.kwargs["warning_codes"], [PARTIAL_CODE])
+        args = next(call.args[2] for call in execute.call_args_list if "SET ocr_quality_json" in call.args[1])
+        self.assertEqual(json.loads(args[0]), receipt)
+
+    def test_page_repair_still_checks_candidate_ocr(self):
+        _, _, _, project, _ = self.run_candidate("structure_repair", serving=True, repair_kind="page_text")
+        self.assertEqual(project.call_args.kwargs["ocr_pages"], [1])
 
     def test_rollback_rejects_the_exact_target_before_any_pointer_update(self):
         document = dict(active_parse_run_id="good", active_retrieval_projection_id="projection-good")

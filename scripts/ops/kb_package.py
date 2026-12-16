@@ -693,9 +693,24 @@ def check_repair_ledgers(conn, package, manifest, doc_id):
         metadata = manifest['tables'][table]
         keys = metadata['pk']
         source_keys = {tuple(r[key] for key in keys) for r in load_table_rows(package, table, manifest)}
-        query = sql.SQL('SELECT {} FROM {} WHERE {}=%s').format(
-            sql.SQL(',').join(map(sql.Identifier, keys)), sql.Identifier(table), sql.Identifier(owner),
-        )
+        if table == 'document_structure_repairs':
+            # A ledger row can exist before a repair builds or activates a
+            # parse run. Match the export's dependency rule for the target's
+            # active parse and its ancestors, independent of attempt state.
+            query = sql.SQL("""WITH RECURSIVE ancestry(parse_run_id) AS (
+                SELECT active_parse_run_id FROM kb_documents WHERE doc_id=%s
+                UNION
+                SELECT repair.base_parse_run_id FROM ancestry a
+                   JOIN document_parse_runs r USING(parse_run_id)
+                   JOIN document_structure_repairs repair ON repair.repair_id=r.structure_repair_id
+            )
+            SELECT r.structure_repair_id AS repair_id FROM ancestry a
+               JOIN document_parse_runs r USING(parse_run_id)
+            WHERE r.structure_repair_id IS NOT NULL""")
+        else:
+            query = sql.SQL('SELECT {} FROM {} WHERE {}=%s').format(
+                sql.SQL(',').join(map(sql.Identifier, keys)), sql.Identifier(table), sql.Identifier(owner),
+            )
         if any(tuple(record[key] for key in keys) not in source_keys for record in conn.execute(query, (doc_id,))):
             raise Stop('target_only_repair:' + table)
 
@@ -1546,12 +1561,30 @@ def validate_package(package, manifest=None):
     for table,info in m.get('acl_policy', {}).get('tables', {}).items():
         if table not in ACL_FIELDS or info['path']!='acl/'+table+'.jsonl' or _sha256(package/info['path'])!=info['sha256']:
             raise Stop('package_acl_audit_invalid')
+    parse_runs, structure_repairs = {}, {}
     for table, info in m['tables'].items():
         path = package / 'tables' / (table + '.jsonl')
         if not path.is_file() or _sha256(path) != info['sha256']:
             raise Stop('table_integrity_failed:' + table)
-        for _ in load_table_rows(package, table, m):
-            pass
+        for row in load_table_rows(package, table, m):
+            if table == 'document_parse_runs':
+                parse_runs[row['parse_run_id']] = (
+                    row['source_document_id'], row.get('structure_repair_id'), row['document_ir_hash'],
+                )
+            elif table == 'document_structure_repairs':
+                structure_repairs[row['repair_id']] = (
+                    row['source_document_id'], row.get('base_parse_run_id'), row.get('base_document_ir_hash'),
+                )
+    for doc_id, repair_id, _ in parse_runs.values():
+        if repair_id:
+            repair_doc_id, base_run_id, expected_base_hash = structure_repairs.get(repair_id, (None, None, None))
+            if repair_doc_id != doc_id:
+                raise Stop('structure_repair_dependency_missing')
+            base = parse_runs.get(base_run_id)
+            if not base or base[0] != doc_id:
+                raise Stop('structure_repair_base_dependency_missing')
+            if base[2] != expected_base_hash:
+                raise Stop('structure_repair_base_dependency_hash_mismatch')
     if _sha256(package / 'points.jsonl') != m['qdrant']['sha256']:
         raise Stop('points_integrity_failed')
     for f in m['files']:
@@ -1649,6 +1682,11 @@ def validate_json_batch(conn,table,column,target_type,values):
 
 
 def comparable_row(table, row, *, preserving_target=False):
+    if table == 'document_parse_runs':
+        # Compare the portable row. Live request/job bindings are deliberately
+        # nulled by export, while receipts and the target row stay untouched.
+        row = {key: value for key, value in row.items()
+               if value is not None or key not in OPERATIONAL_NULLS[table]}
     if not preserving_target:
         return row
     if table in UPDATE_GOVERNANCE_TABLES:
