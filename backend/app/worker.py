@@ -372,8 +372,9 @@ class WorkerSettings:
     # are handled exactly the same way as other ARQ workers.
     redis_settings = get_arq_redis_settings()
     # Batch children run in workflow_item_dispatch threads, not ARQ jobs.
-    from app.core.execution_settings import batch_concurrency
+    from app.core.execution_settings import batch_concurrency, rejection_requeue_codes
     max_jobs = batch_concurrency()
+    rejection_requeue_codes()  # an invalid value stops startup, not the first model call
     # Keep the health key fresh enough that ingest fallback can treat it as
     # near-real-time worker liveness instead of a stale hourly heartbeat.
     health_check_interval = 10

@@ -198,6 +198,12 @@ test('internal failures have a plain-language message and preserve long multilin
 test('quota failure keeps the next step visible and hides the error code for members', async () => {
   current = { ...base, status: 'failed', failure_summary: 'HTTP 429: quota exhausted', failure_stage: 'provider_quota_exhausted' };
   render(<ChatSkillRunCard sessionId="chat" initialCard={current} />);
-  assert.ok(screen.getByText('服务额度暂时不足，可以稍后继续'));
+  assert.ok(screen.getByText('模型服务暂时不可用，请稍后重试或联系管理员。'));
   assert.equal(screen.queryByText('技术详情'),null);
+});
+test('quota failure after an automatic wait shows the public waited text', async () => {
+  const waited = '模型服务暂时不可用，已自动等待仍未恢复。请稍后重试，如持续出现请联系管理员检查服务和账户额度。';
+  current = { ...base, status: 'failed', failure_summary: waited, failure_stage: 'provider_quota_exhausted' };
+  render(<ChatSkillRunCard sessionId="chat" initialCard={current} />);
+  assert.ok(screen.getByText(waited));
 });

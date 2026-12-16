@@ -45,3 +45,19 @@ def stream_content_idle_seconds():
 def stream_tool_args_idle_seconds():
     """Gap allowed after a tool call starts; providers may send its arguments at once."""
     return _positive_seconds('LLM_STREAM_TOOL_ARGS_IDLE_SECONDS', '120')
+
+
+REJECTION_REQUEUE_CODES = ('insufficient_quota', 'limit_burst_rate')
+
+
+def rejection_requeue_codes():
+    """429 codes whose explicit rejections a tool call may wait out and resend.
+
+    Empty (the default) keeps every 429 terminal as before. Enabling a code
+    accepts that the provider might bill a rejected request.
+    """
+    raw = os.getenv('LLM_REJECTION_REQUEUE_CODES', '')
+    codes = frozenset(part.strip() for part in raw.split(',') if part.strip())
+    if not codes <= frozenset(REJECTION_REQUEUE_CODES):
+        raise ValueError('LLM_REJECTION_REQUEUE_CODES may only list insufficient_quota, limit_burst_rate')
+    return codes

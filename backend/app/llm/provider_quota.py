@@ -21,7 +21,15 @@ import redis
 import httpx
 
 CODE = 'provider_quota_exhausted'
-MESSAGE = '模型账号额度不足，已暂停，充值后可继续'
+# Public texts (D): a bare 429 code cannot tell throttling from billing, so
+# only explicit arrears/disabled codes mention the account.
+MESSAGE = '模型服务暂时不可用，请稍后重试或联系管理员。'
+WAITED_MESSAGE = '模型服务暂时不可用，已自动等待仍未恢复。请稍后重试，如持续出现请联系管理员检查服务和账户额度。'
+ARREARS_MESSAGE = '模型账户余额不足，请联系管理员处理后继续。'
+DISABLED_MESSAGE = '模型账户已停用，请联系管理员恢复。'
+PUBLIC_MESSAGES = frozenset((MESSAGE, WAITED_MESSAGE, ARREARS_MESSAGE, DISABLED_MESSAGE))
+_ARREARS_CODES = frozenset(('Arrearage', 'AccountOverdue', 'InsufficientBalance', 'billing_hard_limit_reached'))
+_DISABLED_CODES = frozenset(('account_deactivated', 'AccountDisabled'))
 COOLDOWN_SECONDS = 60
 SYNC_WAIT_SECONDS = 150
 CHAT_WAIT_SECONDS = 15
@@ -43,13 +51,36 @@ class ProviderQuotaExhausted(RuntimeError):
     code = CODE
     error_stage = CODE
     retryable = False
-    def __init__(self, provider_code='circuit_open', status_code=None, *, request_sent=False, explicit_rejection=True, waitable=False):
-        super().__init__(MESSAGE)
+    def __init__(self, provider_code='circuit_open', status_code=None, *, request_sent=False, explicit_rejection=True,
+                 waitable=False, waited=False, rejection=None):
         self.provider_code = provider_code if provider_code in _CODES.values() else 'circuit_open'
         self.status_code = status_code
         self.request_sent = request_sent
         self.explicit_rejection = explicit_rejection
         self.waitable = waitable
+        # Whitelisted resend kind of the rejected response (see rejection_kind).
+        self.rejection = rejection
+        self.waited = False
+        super().__init__(public_message(self.provider_code))
+        if waited:
+            self.mark_waited()
+
+    def mark_waited(self):
+        """Set only by a caller that really waited or resent before giving up."""
+        self.waited = True
+        self.args = (public_message(self.provider_code, waited=True),)
+
+    @property
+    def public_message(self):
+        return str(self)
+
+
+def public_message(provider_code, waited=False):
+    if provider_code in _ARREARS_CODES:
+        return ARREARS_MESSAGE
+    if provider_code in _DISABLED_CODES:
+        return DISABLED_MESSAGE
+    return WAITED_MESSAGE if waited else MESSAGE
 
 
 def quota_code(data):
@@ -274,7 +305,35 @@ def check_response(response, breaker, provider):
         if code:
             breaker.trip(provider, code)
             processing = isinstance(data, dict) and bool(data.get('usage') or data.get('choices') or data.get('id'))
-            raise ProviderQuotaExhausted(code, response.status_code, request_sent=True, explicit_rejection=not processing)
+            raise ProviderQuotaExhausted(code, response.status_code, request_sent=True, explicit_rejection=not processing,
+                                         rejection=rejection_kind(response))
+
+
+_RESEND_CODES = {'insufficientquota': 'insufficient_quota', 'limitburstrate': 'limit_burst_rate'}
+_PROCESSING_KEYS = ('usage', 'choices', 'id', 'output')
+
+
+def rejection_kind(response):
+    """Classify an explicit, unprocessed 429 that a caller may resend after waiting.
+
+    Only a JSON 429 whose error code/type is a whitelisted resend code and that
+    carries no processing sign qualifies; anything else (non-JSON, other status,
+    billing/disabled codes, unknown codes) returns None and keeps its existing policy.
+    """
+    if getattr(response, 'status_code', None) != 429:
+        return None
+    try:
+        data = response.json()
+    except (ValueError, AttributeError, httpx.ResponseNotRead):
+        return None
+    error = data.get('error') if isinstance(data, dict) else None
+    if not isinstance(error, dict) or any(key in part for part in (data, error) for key in _PROCESSING_KEYS):
+        return None
+    codes = [''.join(c for c in value.lower() if c.isalnum())
+             for value in (error.get('code'), error.get('type')) if isinstance(value, str)]
+    if any(code in _CODES and _CODES[code] != _WAITABLE_CODE for code in codes):
+        return None
+    return next((_RESEND_CODES[code] for code in codes if code in _RESEND_CODES), None)
 
 
 def _wait_or_admit(breaker, provider, wait_budget, *, check_wait=None):
@@ -328,7 +387,8 @@ def wait_blocked():
 
 
 def guarded_post(client, url, *, settings, resolved=None, api_base='', stream=False,
-                 wait_budget=SYNC_WAIT_SECONDS, deadline=None, check_wait=None, hard_deadline=None, **kwargs):
+                 wait_budget=SYNC_WAIT_SECONDS, deadline=None, check_wait=None, hard_deadline=None,
+                 min_send_seconds=None, **kwargs):
     breaker = circuit(settings)
     provider = provider_identity(resolved, api_base)
     if wait_blocked():
@@ -339,7 +399,16 @@ def guarded_post(client, url, *, settings, resolved=None, api_base='', stream=Fa
     token, waited = _wait_or_admit(breaker, provider, wait_budget, check_wait=check_wait)
     response = None
     try:
-        if waited and deadline is not None:
+        if min_send_seconds is not None:
+            # Opt-in pre-send check: after any admission wait or caller backoff,
+            # recheck cancellation and send only with enough time left.
+            if check_wait is not None:
+                from app.core.database import run_read_only_wait_check
+                run_read_only_wait_check(check_wait)
+            limits = [limit for limit in (deadline, hard_deadline) if limit is not None]
+            if limits and min(limits) - time.monotonic() < min_send_seconds:
+                raise TimeoutError('llm_call_deadline')
+        if (waited or min_send_seconds is not None) and deadline is not None:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise httpx.ReadTimeout('llm_call_deadline')
