@@ -569,7 +569,11 @@ def upsert_distilled_semantic_chunks(chunks: list[dict[str, Any]]) -> dict[str, 
     }
 
 
-def upsert_document_source_semantic_chunks(chunks: list[dict[str, Any]]) -> dict[str, Any]:
+def upsert_document_source_semantic_chunks(
+    chunks: list[dict[str, Any]],
+    *,
+    split_timeout: bool = False,
+) -> dict[str, Any]:
     """Strictly embed run-scoped source chunks without accepting hash fallback."""
     settings = get_settings()
     identity = distilled_embedding_identity()
@@ -607,7 +611,7 @@ def upsert_document_source_semantic_chunks(chunks: list[dict[str, Any]]) -> dict
         vectors, status = embed_texts_with_status(
             [str(chunk.get("search_text") or chunk.get("text") or "") for chunk in window],
             model=settings.embedding_model_name,
-            split_timeout=True,
+            split_timeout=split_timeout,
         )
         if status != "remote_ok":
             return {**base_result, "written_count": written, "embedding_status": status}

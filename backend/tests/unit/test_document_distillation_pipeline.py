@@ -345,8 +345,9 @@ class DocumentDistillationPipelineTests(unittest.TestCase):
         self.assertEqual(3, result["source_readiness"]["chunk_count"])
         distill.assert_not_called()
 
-    def test_preflight_writes_ir_coverage_and_raw_structured_sidecars(self):
+    def test_worker_preflight_writes_ir_sidecars_and_enables_index_timeout_splitting(self):
         manifest = json.loads((self.run_dir / "source_manifest.json").read_text())
+        manifest["run_kind"] = "source_ingest"
         manifest["artifact_mode"] = pipeline.SCOPE_ARTIFACT_MODE
         manifest["parse_strategy"] = "mineru_table_first"
         manifest["ocr_transmission_authorized"] = True
@@ -399,10 +400,9 @@ class DocumentDistillationPipelineTests(unittest.TestCase):
         conn_cm = MagicMock()
         conn_cm.__enter__.return_value = fake_conn
         conn_cm.__exit__.return_value = False
-        snapshots = {"config_version": 3, "distiller": pipeline._target_snapshot(_target()), "reviewer": None}
         with patch.object(pipeline, "ROOT", fake_root), \
+             patch.object(pipeline, "resolve_run_dir", return_value=self.run_dir), \
              patch.object(pipeline, "_parse_source", return_value=parsed), \
-             patch.object(pipeline, "resolve_attempt_targets", return_value=(_target(), None, snapshots)), \
              patch.object(pipeline, "_source_file_row", return_value={"file_id": "file-1"}), \
              patch.object(pipeline, "require_local_path", return_value=source_path), \
              patch.object(pipeline, "write_native_table_evidence_packet", return_value=empty_native), \
@@ -420,8 +420,10 @@ class DocumentDistillationPipelineTests(unittest.TestCase):
                      "semantic_ready": False,
                  },
              ) as index_source:
-            preflight = pipeline.prepare_preflight(self.run_dir)
+            result = pipeline.execute_pipeline_sync(self.run_dir.name)
 
+        self.assertTrue(result["source_ready"])
+        preflight = json.loads((self.run_dir / "preflight.json").read_text())
         self.assertTrue((self.run_dir / "raw_ocr_structured_payload.json").exists())
         self.assertTrue((self.run_dir / "document_ir.json").exists())
         self.assertTrue((self.run_dir / "source_coverage_ledger.json").exists())
@@ -446,6 +448,7 @@ class DocumentDistillationPipelineTests(unittest.TestCase):
         # very store other checks measure.
         index_source.assert_called_once()
         self.assertEqual(self.run_dir.name, index_source.call_args.kwargs["run_id"])
+        self.assertIs(index_source.call_args.kwargs["split_timeout"], True)
 
     def test_model_input_exposes_reference_id_but_not_internal_block_hash(self):
         manifest = pipeline.load_manifest(self.run_dir)

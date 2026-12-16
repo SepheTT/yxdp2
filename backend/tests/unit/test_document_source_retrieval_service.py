@@ -164,8 +164,9 @@ class DocumentSourceRetrievalServiceTests(unittest.TestCase):
         ), patch(
             "app.services.document_source_retrieval_service.upsert_document_source_semantic_chunks",
             return_value={"semantic_ready": False, "embedding_status": "qdrant_unavailable"},
-        ):
-            receipt = index_document_source_run(_ir(), run_id="run-1", run_dir=Path(tmp))
+        ) as upsert:
+            receipt = index_document_source_run(_ir(), run_id="run-1", run_dir=Path(tmp), split_timeout=True)
+            self.assertIs(upsert.call_args.kwargs["split_timeout"], True)
             self.assertEqual(receipt["retrieval_mode"], "lexical_only")
             self.assertEqual(receipt["chunk_count"], 2)
             stored = json.loads((Path(tmp) / "document_source_index_receipt.json").read_text(encoding="utf-8"))
