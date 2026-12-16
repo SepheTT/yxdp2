@@ -166,7 +166,7 @@ export function RecordProgress({ versionId, canRetry, onFilter, onPage, onRetry,
       {quotaPaused && canRetry ? <Button size="sm" variant="outline" onClick={() => {
         void resumePatientRecordFacts(versionId).then(() => { setRefresh(v => v + 1); onRetry?.(); })
           .catch(reason => setError(patientRecordError(reason)));
-      }}>充值后继续整理</Button> : null}
+      }}>继续整理</Button> : null}
       {error ? <p role="alert">{error}</p> : null}
       {progress.error_code || facts?.error_code ? <AdminTechnicalDetails>{progress.error_code || facts?.error_code}</AdminTechnicalDetails> : null}
     </section>;
@@ -183,12 +183,12 @@ export function RecordProgress({ versionId, canRetry, onFilter, onPage, onRetry,
         {quotaPaused && canRetry ? <Button variant="outline" size="sm" onClick={() => {
           void resumePatientRecordFacts(versionId).then(() => { setRefresh((v) => v + 1); onRetry?.(); })
             .catch((reason) => setError(patientRecordError(reason)));
-        }}>充值后继续整理</Button> : null}
+        }}>继续整理</Button> : null}
         {!compact && qaIndex ? <span className="text-muted-foreground">问答索引：{indexText}</span> : null}
         <Button variant="ghost" size="sm" onClick={() => setExpanded((value) => !value)}>
           {compact ? (expanded ? "收起读入详情" : "读入详情") : (expanded ? "收起" : "展开")}
         </Button>
-        {!compact ? <span className="text-muted-foreground">{quotaPaused ? "充值后点击继续整理" : "关闭页面也会继续处理"}</span> : null}
+        {!compact ? <span className="text-muted-foreground">{quotaPaused ? "模型服务暂时不可用，可稍后点击继续整理" : "关闭页面也会继续处理"}</span> : null}
       </div>
       {compact && failedReading ? <p className="text-muted-foreground">部分页面或文书未能整理，打开读入详情可核对。</p> : null}
       {error ? (

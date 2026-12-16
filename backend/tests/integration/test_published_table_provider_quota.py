@@ -294,6 +294,7 @@ class PublishedTableQuotaTests(unittest.TestCase):
             report = conn.execute('SELECT status,docx_path,xlsx_path,model_name FROM batch_reports WHERE parent_run_id=%s',
                                   (self.run_id,)).fetchone()
             audit = conn.execute('''SELECT task_name,source_kind,source_id,status_code,error_kind,
+                logical_call_id,retry_index,
                 generation_params_json ? 'budget_attempt_id' AS has_budget_attempt
                 FROM llm_call_audit WHERE provider_id=%s ORDER BY created_at''', (self.provider_id,)).fetchall()
         report_calls = [entry for entry in observations if entry['phase'] == 'report']
@@ -332,6 +333,28 @@ class PublishedTableQuotaTests(unittest.TestCase):
         with self.subTest('only the triggering row fails'):
             self.assertEqual([item['status'] for item in items], ['failed', 'success', 'success'],
                              (items, child_calls, child_audit))
+
+    def test_triggering_row_recovers_when_insufficient_quota_resend_is_enabled(self):
+        self.enterContext(patch.dict(os.environ, {'LLM_REJECTION_REQUEUE_CODES': 'insufficient_quota'}))
+        parent, items, observations, audit = self.replay(reject_first_child=True)
+        child_calls = [entry for entry in observations if entry['phase'] == 'child']
+        self.assertTrue(all(not entry['open_transaction'] and entry.get('advisory_locks') == []
+                            for entry in child_calls), child_calls)
+        self.assertEqual([item['status'] for item in items], ['success'] * 3, (parent, items, audit))
+        child_audit = [row for row in audit if row['task_name'] == 'general_task']
+        [rejection] = [row for row in child_audit if row['status_code'] == 429]
+        same_call = [row for row in child_audit if row['logical_call_id'] == rejection['logical_call_id']]
+        self.assertEqual([(row['retry_index'], row['status_code']) for row in same_call],
+                         [(rejection['retry_index'], 429), (rejection['retry_index'] + 1, 200)])
+        self.assertTrue(any(entry.get('waited') for entry in child_calls if entry['in_tool_runtime']), child_calls)
+
+    def test_triggering_row_still_fails_when_waiting_is_forbidden(self):
+        self.enterContext(patch.dict(os.environ, {'LLM_REJECTION_REQUEUE_CODES': 'insufficient_quota'}))
+        self.enterContext(patch.object(quota, 'wait_blocked', return_value=True))
+        _, items, _, audit = self.replay(reject_first_child=True)
+        self.assertEqual(items[0]['status'], 'failed', (items, audit))
+        child_audit = [row for row in audit if row['task_name'] == 'general_task']
+        self.assertEqual(sum(row['status_code'] == 429 for row in child_audit), 1, child_audit)
 
     def test_published_concurrent_children_share_probe_and_stagger(self):
         _, items, observations, audit = self.replay(reject_first_child=True, max_concurrency=4)

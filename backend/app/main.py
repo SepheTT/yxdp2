@@ -62,6 +62,8 @@ except Exception:  # pragma: no cover - metrics fallback
 settings = get_settings()
 from app.startup.preflight import preflight_check_env_and_keys
 preflight_check_env_and_keys(settings)
+from app.core.execution_settings import rejection_requeue_codes
+rejection_requeue_codes()  # an invalid value stops startup, not the first model call
 
 app = FastAPI(title=settings.app_name, version="0.1.0")
 app.add_middleware(RequestTransactionMiddleware)
