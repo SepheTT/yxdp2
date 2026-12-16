@@ -3443,6 +3443,7 @@ def _resolve_parse_run(
             or ""
         )
         page_text_repair = repair.get("repair_kind") == "page_text"
+        text_supplement = repair.get("repair_kind") == "text_supplement"
         repair_outcome = "manual_structure_repair"
         repair_base_identity = base_identity
         if page_text_repair:
@@ -3450,18 +3451,29 @@ def _resolve_parse_run(
 
             repair_outcome = REPAIR_SOURCE
             repair_base_identity = str(base_run.get("parse_fact_identity_hash") or "")
+        if page_text_repair or text_supplement:
             frozen_policy = loads_json(base_run.get("parse_policy_snapshot_json"), {}) or {}
+            frozen_strategy = base_run.get("parse_strategy")
             if (
                 not base_identity or not repair_base_identity
                 or base_run.get("source_file_id") != document.get("source_file_id")
                 or base_run.get("source_file_sha256") != document.get("file_sha256")
                 or not isinstance(frozen_policy, dict)
-                or not base_run.get("parse_strategy")
-                or frozen_policy.get("effective_strategy") != base_run.get("parse_strategy")
+                or not frozen_strategy
+                or frozen_policy.get("effective_strategy") != frozen_strategy
             ):
-                raise CanonicalIngestError(contract.STAGE_REQUEST_CREATED, "page_repair_stale_base_identity")
+                if page_text_repair:
+                    raise CanonicalIngestError(contract.STAGE_REQUEST_CREATED, "page_repair_stale_base_identity")
+                raise CanonicalIngestError(contract.STAGE_REQUEST_CREATED, "structure_repair_stale_identity", target)
+            # Successive supplements preserve the root identity of the parsed facts.
+            if text_supplement and base_identity != contract.parse_fact_identity_hash(
+                source_file_sha256=str(document.get("file_sha256") or ""),
+                effective_parse_strategy=frozen_strategy,
+                parse_policy_snapshot=frozen_policy,
+            ):
+                raise CanonicalIngestError(contract.STAGE_REQUEST_CREATED, "structure_repair_stale_identity", target)
             resolved_policy.update(
-                snapshot=frozen_policy, effective_strategy=base_run["parse_strategy"],
+                snapshot=frozen_policy, effective_strategy=frozen_strategy,
                 warning_codes=[], structure_capability_degraded=not structured_tables_trustworthy(frozen_policy),
             )
         elif not base_identity or base_identity != parse_fact_identity_hash:
