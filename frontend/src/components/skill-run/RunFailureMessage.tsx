@@ -1,5 +1,6 @@
 import { interruptionMessage, serviceInterrupted } from '@/lib/run-interruption';
 import { AdminTechnicalDetails } from '@/components/shared/AdminTechnicalDetails';
+import { providerQuotaMessage } from '@/lib/provider-quota-message';
 
 export const SYSTEM_ERROR_MESSAGE = '运行遇到系统错误，请稍后重新运行。';
 
@@ -16,7 +17,7 @@ export function runFailurePresentation({status, error, stage, userMessage}: Fail
   const technical = /^\s*[\[{]/.test(core) || !/[\u3400-\u9fff]/.test(core)
     || /Traceback|\b(?:\w*Error|Exception)\b|\bHTTP\s*\d{3}\b|\b[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+\b/.test(core);
   const message = serviceInterrupted(status, error) || serviceInterrupted(status, core) ? interruptionMessage
-    : stage === 'provider_quota_exhausted' ? '模型账号额度不足，已暂停，充值后可继续'
+    : stage === 'provider_quota_exhausted' ? providerQuotaMessage(core, userMessage)
     : error === 'writing_full_source_too_large' ? '这份病历太长，当前写作方式一次读不完'
     : error === 'record_writing_incomplete' ? '本次写作未完成，已生成的正文保留。'
     : technical && !missingFields ? userMessage || SYSTEM_ERROR_MESSAGE : core;

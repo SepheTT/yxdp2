@@ -3,6 +3,7 @@
 import json
 import re
 
+from app.llm.provider_quota import MESSAGE as QUOTA_MESSAGE, PUBLIC_MESSAGES as QUOTA_PUBLIC_MESSAGES
 from app.services.common_result_exit_service import verify_submission
 from app.services.tool_runtime.kb_citation_audit import KB_CITATION_UNVERIFIED_NOTICE, KB_CITATION_UNVERIFIED_WARNING
 
@@ -19,7 +20,7 @@ _GENERIC_FAILURE = '运行遇到系统错误，请稍后重新运行。'
 _MISSING_KEYS_CODE = 'authoring_result_json_missing_keys'
 _FAILURE_MESSAGES = {
     'retrieval_deadline_exceeded': '知识库检索超时，请稍后重新提问。',
-    'provider_quota_exhausted': '模型账号额度不足，已暂停，充值后可继续',
+    'provider_quota_exhausted': QUOTA_MESSAGE,
     'writing_full_source_too_large': '这份资料太长，当前写作方式一次读不完。请缩小资料范围后重试。',
     'record_writing_incomplete': '本次写作未完成，已生成的正文保留。',
     # The saved preview previously translated these codes in the browser.
@@ -203,6 +204,10 @@ def _business_reason(content):
 
 
 def reader_failure_message(error, stage=None, receipts=()):
+    if stage == 'provider_quota_exhausted':
+        # Only a public quota text is shown as is; older or raw texts get the neutral one.
+        text = error.strip() if isinstance(error, str) else ''
+        return text if text in QUOTA_PUBLIC_MESSAGES else QUOTA_MESSAGE
     if not isinstance(error, str) or not error.strip():
         return _FAILURE_MESSAGES.get(stage) if isinstance(stage, str) else None
     error = error.strip()

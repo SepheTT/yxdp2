@@ -68,7 +68,7 @@ class BatchLedgerPG(unittest.TestCase):
             return store.items(conn, self.parent)
 
     def test_quota_child_pauses_entire_batch_without_failing_items_and_can_resume(self):
-        from app.llm.provider_quota import ProviderQuotaExhausted, CODE, MESSAGE
+        from app.llm.provider_quota import ProviderQuotaExhausted, CODE, ARREARS_MESSAGE
         self.freeze();calls=[]
         def child(run_id,*args,**kwargs):
             calls.append(run_id)
@@ -81,7 +81,7 @@ class BatchLedgerPG(unittest.TestCase):
         self.assertEqual([r['status'] for r in paused],['success','pending','pending'])
         with self.connection() as conn:
             row=conn.execute('SELECT error_stage,error_text FROM general_runs WHERE run_id=%s',(calls[1],)).fetchone()
-        self.assertEqual(row['error_stage'],CODE);self.assertEqual(row['error_text'],MESSAGE)
+        self.assertEqual(row['error_stage'],CODE);self.assertEqual(row['error_text'],ARREARS_MESSAGE)  # explicit arrears code keeps the account text
         with patch.object(tasks,'_execute_deep_agent',side_effect=self.saved_report) as recovered:
             batch.execute_iteration(self.ctx)
         self.assertEqual(recovered.call_count,2)
