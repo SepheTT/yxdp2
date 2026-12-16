@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import unittest
 from contextlib import nullcontext
-from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -72,7 +71,8 @@ def receipt(page=2):
 
 
 class OcrPartialEvidenceTests(unittest.TestCase):
-    def test_only_confirmed_text_is_searchable_on_an_ocr_excluded_page(self):
+    def test_text_supplement_does_not_reopen_a_page_excluded_by_base_ocr(self):
+        from app.services import canonical_ingest_service as ingest
         from app.services.document_ocr_quality import check_document_ir, unreliable_pages
         from app.services.text_supplement_contract import apply_operations
         from backend.tests.unit.test_text_supplement import operation, range_for
@@ -90,24 +90,20 @@ class OcrPartialEvidenceTests(unittest.TestCase):
                     source_bbox=[1, 1, 100, 100])
         confirmation = edit["confirmation_receipt"]
         confirmation["receipt_hash"] = canonical_hash(confirmation)
+        base_quality = check_document_ir(ir, is_pdf=True)
+        self.assertEqual(unreliable_pages(base_quality), [1])
         repaired = apply_operations(ir, [edit])
         repaired["ir_hash"] = canonical_hash(repaired)
-        pages = unreliable_pages(check_document_ir(repaired, is_pdf=True))
-        self.assertEqual(pages, [1])
+        self.assertIn(approved, repaired["blocks"][0]["text"])
+        bundle = {"manifest": {"structure_repair_id": "repair"}, "document_ir": repaired}
+        with patch.object(ingest, "fetch_one", return_value={"ocr_quality_json": base_quality}):
+            quality = ingest._candidate_pdf_ocr_quality(None, "doc-equipment", "candidate", bundle)
+        self.assertEqual(quality, base_quality)
+        pages = unreliable_pages(quality)
         result = build(repaired, pages)
         self.assertEqual(result["chunk_policy"][EXCLUDED_PAGES], [1])
-        self.assertEqual([c["evidence_text"] for c in result["chunks"] if c["page_no"] == 1], [approved])
-        view = filter_ir_for_ocr_quality(repaired, pages)
-        projection.validate_document_retrieval_projection_v3(result, document_ir=view)
-        admitted = next(c for c in result["chunks"] if c["page_no"] == 1)
-        self.assertEqual(projection.rebuild_v3_evidence_text(view, admitted), approved)
-        self.assertEqual(admitted["source_ref"]["bbox"], edit["source_bbox"])
-
-        forged = deepcopy(result)
-        next(c for c in forged["chunks"] if c["page_no"] == 1)["source_ref"]["block_id"] = "repeat"
-        forged["projection_hash"] = canonical_hash(projection._projection_v3_hash_payload(forged))
-        with self.assertRaisesRegex(projection.ProjectionV3Error, "projection_excluded_page_membership"):
-            projection.validate_document_retrieval_projection_v3(forged, document_ir=view)
+        self.assertEqual({chunk["page_no"] for chunk in result["chunks"]}, {2})
+        self.assertEqual({block["page_no"] for block in filter_ir_for_ocr_quality(repaired, pages)["blocks"]}, {2})
 
     def test_reference_attachment_filters_before_model_receives_text_and_refs(self):
         from app.services.material_blocks import supplements as sup

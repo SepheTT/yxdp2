@@ -33,7 +33,6 @@ from app.services.document_ocr_quality import (
     UNRELIABLE,
     check_document_ir,
     filter_ir_for_ocr_quality,
-    ocr_confirmed_text_chunk_policy,
     unreliable_pages,
 )
 from app.services.document_retrieval_projection_service import (
@@ -727,7 +726,6 @@ def _resolve_v3_derived_layers(
             "figure_caption_policy": FIGURE_CAPTION_POLICY,
             **parser_self_description_chunk_policy(document_ir),
             **({EXCLUDED_PAGES: ocr_pages} if ocr_pages else {}),
-            **ocr_confirmed_text_chunk_policy(filter_ir_for_ocr_quality(document_ir, ocr_pages or [])),
         },
         lexical_analyzer_version=contract.LEXICAL_ANALYZER_VERSION,
         embedding_identity=embedding_identity,

@@ -30,9 +30,7 @@ from app.services.document_ingest_contract import (
     retrieval_projection_identity_hash,
     unicode_tokenizer_v1,
 )
-from app.services.document_ocr_quality import (
-    CONFIRMED_TEXT_POLICY, EXCLUDED_PAGES, filter_ir_for_ocr_quality, ocr_confirmed_text_chunk_policy,
-)
+from app.services.document_ocr_quality import EXCLUDED_PAGES, filter_ir_for_ocr_quality
 from app.services.document_parser_self_description import (
     PARSER_SELF_DESCRIPTION_POLICY,
     PARSER_SELF_DESCRIPTION_REASON,
@@ -1407,12 +1405,6 @@ def projection_v3_identity_hash(
         raise ProjectionV3Error("projection_ocr_pages_invalid")
     if pages:
         base_identity = canonical_hash({"base_projection_identity_hash": base_identity, EXCLUDED_PAGES: pages})
-    confirmed_text_policy = chunk_policy.get(CONFIRMED_TEXT_POLICY)
-    if confirmed_text_policy is not None:
-        if confirmed_text_policy != "confirmed_spans/v1" or not pages:
-            raise ProjectionV3Error("projection_ocr_confirmed_text_policy_invalid")
-        base_identity = canonical_hash({"base_projection_identity_hash": base_identity,
-                                        CONFIRMED_TEXT_POLICY: confirmed_text_policy})
     if not str(table_page_safety_hash or "").strip():
         return base_identity
     return canonical_hash(
@@ -1580,7 +1572,6 @@ def build_document_retrieval_projection_v3(
     self_description_policy = parser_self_description_chunk_policy(document_ir) if self_description_ids else {}
     ocr_pages = ocr_excluded_pages or []
     document_ir = filter_ir_for_ocr_quality(document_ir, ocr_pages)
-    confirmed_text_policy = ocr_confirmed_text_chunk_policy(document_ir)
     safety_hash = ""
     if table_page_safety is not None:
         from app.services.document_table_page_safety_service import (
@@ -1606,7 +1597,6 @@ def build_document_retrieval_projection_v3(
         "body_source_policy": BODY_SOURCE_POLICY,
         "table_continuation_policy": TABLE_CONTINUATION_POLICY,
         **self_description_policy,
-        **confirmed_text_policy,
     }
     if ocr_pages:
         chunk_policy[EXCLUDED_PAGES] = ocr_pages
@@ -2524,8 +2514,6 @@ def validate_document_retrieval_projection_v3(
     pages = (projection.get("chunk_policy") or {}).get(EXCLUDED_PAGES, [])
     if pages != (projection.get("stats") or {}).get(EXCLUDED_PAGES, []):
         raise ProjectionV3Error("projection_ocr_pages_mismatch")
-    confirmed_text_policy = (projection.get("chunk_policy") or {}).get(CONFIRMED_TEXT_POLICY)
-    confirmed_blocks = {}
     if document_ir is not None:
         if EXCLUDED_PAGES in document_ir and document_ir[EXCLUDED_PAGES] != pages:
             raise ProjectionV3Error("projection_ocr_pages_mismatch")
@@ -2535,11 +2523,6 @@ def validate_document_retrieval_projection_v3(
                    for chunk in projection.get("chunks") or []):
                 raise ProjectionV3Error("projection_parser_self_description_returned")
         document_ir = filter_ir_for_ocr_quality(document_ir, pages)
-        confirmed_blocks = {
-            block["block_id"]: block["page_no"] for block in document_ir.get("blocks") or []
-            if block.get("ocr_confirmed_text")
-            and (block.get("source_ref") or {}).get("source_type") == "confirmed_document_text"
-        }
     from app.services.document_reading_group_service import validate_reading_groups
     try:
         validate_reading_groups(projection, document_ir=document_ir)
@@ -2613,16 +2596,9 @@ def validate_document_retrieval_projection_v3(
         raise ProjectionV3Error("projection_stats_mismatch")
     continuation_views: dict[str, dict[str, Any]] = {}
     for chunk in chunks:
-        ref = chunk.get("source_ref") or {}
         if chunk.get("page_no") in pages:
-            boundary = ref.get("source_boundary_receipt") or {}
-            if (not confirmed_text_policy or ref.get("unit_kind") != "block"
-                    or boundary.get("contract_version") != mineru_ir.MINERU_CONTENT_POLICY
-                    or boundary.get("page_no") != chunk["page_no"]
-                    or chunk.get("search_context") or chunk.get("section_path_json")
-                    or chunk.get("semantic_parent_id") is not None
-                    or (document_ir is not None and confirmed_blocks.get(ref.get("block_id")) != chunk["page_no"])):
-                raise ProjectionV3Error("projection_excluded_page_membership")
+            raise ProjectionV3Error("projection_excluded_page_membership")
+        ref = chunk.get("source_ref") or {}
         if ref.get("unit_kind") == FIGURE_TEXT_KIND:
             if (projection.get("chunk_policy", {}).get("figure_text_policy") != FIGURE_TEXT_POLICY
                     or ref.get("projection_id") != projection.get("projection_id")

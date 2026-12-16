@@ -1065,43 +1065,6 @@ def validate_segmented_source(block: dict, ir: dict) -> None:
             raise SupplementError("supplement_source_origin_invalid", 409)
 
 
-def confirmed_text_on_excluded_pages(ir: dict, excluded: set[int]) -> list[dict]:
-    """Derive source blocks containing only independently confirmed text."""
-    from app.services.document_mineru_ir_service import _valid_normalized_bbox
-
-    operations = {op["operation_id"]: op for op in ir.get(MANIFEST_KEY) or []}
-    confirmed = []
-    for block in ir.get("blocks") or []:
-        segments = block.get("text_supplement_segments") or []
-        if block.get("page_no") not in excluded or not segments:
-            continue
-        if not any(segment.get("origin") == "confirmed_text" for segment in segments):
-            continue
-        validate_segmented_source(block, ir)
-        for index, segment in enumerate(segments):
-            if segment.get("origin") != "confirmed_text":
-                continue
-            operation = operations[segment["operation_id"]]
-            bbox = _valid_normalized_bbox(operation.get("source_bbox"))
-            if not bbox or not segment["text"].strip() or operation.get("page_no") != block["page_no"]:
-                continue
-            source = {
-                "block_id": "dblock_" + canonical_hash([block["block_id"], index, "ocr_confirmed_text"])[7:31],
-                "block_kind": "text_segment",
-                "role_hint": "body",
-                "page_no": block["page_no"],
-                "page_order_index": block["page_order_index"],
-                "order_index": block["order_index"],
-                "bbox": bbox,
-                "bbox_space": "mineru_normalized_1000",
-                "ocr_confirmed_text": True,
-            }
-            _set_segments(source, [copy.deepcopy(segment)])
-            bind_segmented_source(source, ir.get("source_file_sha256") or "")
-            confirmed.append(source)
-    return confirmed
-
-
 def retrieval_source_boundary(block: dict) -> dict | None:
     """The same position/text receipt for every source-bound body block.
 

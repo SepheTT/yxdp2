@@ -262,6 +262,19 @@ class KbPackageUpdateTests(unittest.TestCase):
                 with self.assertRaisesRegex(kb_package.Stop, 'structure_repair_.*dependency_missing'):
                     kb_package.validate_package(package / 'documents' / kb_package.digest('d'))
 
+    def test_member_rejects_active_repair_pointing_to_wrong_base_in_same_document(self):
+        with TemporaryDirectory() as directory:
+            for defect in ('matching_active_repair_base', 'wrong_active_repair_base'):
+                with self.subTest(defect=defect):
+                    package = Path(directory) / defect
+                    member = package / 'documents' / kb_package.digest('d')
+                    self.write_package_member(package, 'd', defect)
+                    if defect == 'matching_active_repair_base':
+                        kb_package.validate_package(member)
+                    else:
+                        with self.assertRaisesRegex(kb_package.Stop, 'structure_repair_base_dependency_hash_mismatch'):
+                            kb_package.validate_package(member)
+
     def test_vector_failure_logs_only_points_owned_by_attempt(self):
         with TemporaryDirectory() as directory:
             package = Path(directory)
@@ -593,13 +606,31 @@ class KbPackageUpdateTests(unittest.TestCase):
             records['document_parse_runs'][0]['ocr_quality_json'] = {'hits': {}}
         if defect == 'missing_active_repair':
             records['document_parse_runs'][0]['structure_repair_id'] = 'absent'
-        if defect == 'missing_active_repair_base':
+        if defect in ('missing_active_repair_base', 'matching_active_repair_base', 'wrong_active_repair_base'):
             records['document_parse_runs'][0]['structure_repair_id'] = 'repair'
+            base_run_id = doc_id + '-base-run'
+            base_hash = doc_id + '-base-ir-hash'
             records['document_structure_repairs'] = [{
-                'source_document_id': doc_id, 'repair_id': 'repair', 'base_parse_run_id': 'absent',
+                'source_document_id': doc_id, 'repair_id': 'repair', 'base_parse_run_id': base_run_id,
+                'base_document_ir_hash': base_hash,
                 'repair_kind': 'table', 'source_blocks_json': '[]', 'source_span_receipts_json': '[]',
                 'repair_payload_json': '{"matrix":[],"caption":[],"footnote":[]}',
             }]
+            if defect != 'missing_active_repair_base':
+                actual_hash = base_hash if defect == 'matching_active_repair_base' else doc_id + '-wrong-ir-hash'
+                base_ir = {**ir, 'parse_run_id': base_run_id, 'ir_hash': actual_hash}
+                base_path = write_blob('base/document_ir.json', base_ir)
+                base_hashes = {'document_ir.json': canonical_hash(base_ir)}
+                write_blob('base/source_manifest.json', {
+                    'schema_version': 'source', 'source_document_id': doc_id, 'parse_run_id': base_run_id,
+                    'document_ir_hash': actual_hash, 'projection_write_token': 'token',
+                    'artifact_hashes': base_hashes,
+                })
+                records['document_parse_runs'].append({
+                    'parse_run_id': base_run_id, 'source_document_id': doc_id, 'document_ir_hash': actual_hash,
+                    'artifact_paths_json': kb_package.canonical({'generation_dir': str(Path(base_path).parent),
+                        'files': {'document_ir.json': base_path}, 'hashes': base_hashes}),
+                })
         if defect == 'supplement_image_metadata':
             records['text_supplement_page_images'] = [{
                 'doc_id': doc_id, 'render_id': 'image', 'file_sha256': 'sha', 'page_no': 1,

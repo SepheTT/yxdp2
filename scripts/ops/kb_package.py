@@ -1568,17 +1568,23 @@ def validate_package(package, manifest=None):
             raise Stop('table_integrity_failed:' + table)
         for row in load_table_rows(package, table, m):
             if table == 'document_parse_runs':
-                parse_runs[row['parse_run_id']] = (row['source_document_id'], row.get('structure_repair_id'))
+                parse_runs[row['parse_run_id']] = (
+                    row['source_document_id'], row.get('structure_repair_id'), row['document_ir_hash'],
+                )
             elif table == 'document_structure_repairs':
-                structure_repairs[row['repair_id']] = (row['source_document_id'], row.get('base_parse_run_id'))
-    for doc_id, repair_id in parse_runs.values():
+                structure_repairs[row['repair_id']] = (
+                    row['source_document_id'], row.get('base_parse_run_id'), row.get('base_document_ir_hash'),
+                )
+    for doc_id, repair_id, _ in parse_runs.values():
         if repair_id:
-            repair = structure_repairs.get(repair_id)
-            if not repair or repair[0] != doc_id:
+            repair_doc_id, base_run_id, expected_base_hash = structure_repairs.get(repair_id, (None, None, None))
+            if repair_doc_id != doc_id:
                 raise Stop('structure_repair_dependency_missing')
-            base = parse_runs.get(repair[1])
+            base = parse_runs.get(base_run_id)
             if not base or base[0] != doc_id:
                 raise Stop('structure_repair_base_dependency_missing')
+            if base[2] != expected_base_hash:
+                raise Stop('structure_repair_base_dependency_hash_mismatch')
     if _sha256(package / 'points.jsonl') != m['qdrant']['sha256']:
         raise Stop('points_integrity_failed')
     for f in m['files']:
