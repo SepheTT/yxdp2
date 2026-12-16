@@ -151,6 +151,8 @@ x-backend-env: &backend-env
   SOURCE_QA_DEFAULT_ENABLED: ${SOURCE_QA_DEFAULT_ENABLED:-true}
   SOURCE_QA_ALLOWED_USER_IDS: ${SOURCE_QA_ALLOWED_USER_IDS:-}
   SOURCE_QA_FIELD_IDENTITY_ENABLED: ${SOURCE_QA_FIELD_IDENTITY_ENABLED:-false}
+  # Model 429 rejections to wait out and resend (insufficient_quota, limit_burst_rate); empty = off.
+  LLM_REJECTION_REQUEUE_CODES: ${LLM_REJECTION_REQUEUE_CODES:-}
   # Record writing: host same-name order groups (date facts only), default off.
   RECORD_WRITING_OBJECT_GROUPS: ${RECORD_WRITING_OBJECT_GROUPS:-false}
   AGENT_RUNTIME_ENABLED: ${AGENT_RUNTIME_ENABLED:-false}
