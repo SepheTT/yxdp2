@@ -19,11 +19,12 @@ from fastapi import HTTPException
 
 from app.core.database import loads_json
 from app.services.material_blocks.assembly import DeliverySet, Preparation, prepare_materials, sent_original
-from app.services.material_blocks.run_budget import RunBudget, LIMITS, UNLEDGERED_MODEL_ATTEMPTS
+from app.services.material_blocks.run_budget import (
+    CAL3_ESTIMATE, RunBudget, LIMITS, UNLEDGERED_MODEL_ATTEMPTS, input_fragment_chars,
+)
 from app.services.material_blocks.runtime import select_materials, item_names
 from app.services.material_blocks.transaction import material_connection_scope, validate_report
 from app.services.patient_record_output_budget import encoded, paginate, size, OUTPUT_LIMITS, REPEATED_RESULT_NOTICE
-from app.services.material_blocks.run_budget import input_fragment_chars
 from app.services.structured_table_result_service import INPUT_PRESSURE
 from app.services.tool_loop_budget import _request_shape
 from app.services.tool_runtime.registry import ToolSpec, ToolDispatchResult, Realm, BudgetClass
@@ -31,8 +32,7 @@ from app.services.tool_runtime.registry import ToolSpec, ToolDispatchResult, Rea
 CONTRACT = 'skill_loop_v1'
 READ_TOOLS = frozenset(('patient_record_overview', 'patient_record_list_records',
     'patient_record_search', 'patient_record_read_original', 'patient_record_medication_list'))
-# A first request above this share of the per-call input cap starts from the
-# catalogue instead: navigation and counts first, medication rows on demand.
+# Half the per-call input cap is the default fast gate and the fallback target.
 CATALOGUE_INPUT_RATIO = 0.5
 SEARCH_RESPONSE_CHARS = 4000
 HIT_PAGES_CHARS = 256
@@ -554,10 +554,11 @@ class RecordSkillInput:
                     original['source'].pop('excerpt', None)
                     if self.delivery.facts_first:
                         sent_original(original)
-        self._choose_input_mode(prompt, user_input)
+        supplement_reserve_tokens = min(12000, loop_budget.max_input // 4)
+        self._choose_input_mode(prompt, user_input, supplement_reserve_tokens)
         first_packets = {m['attachment']: m for m in self.materials if m.get('attachment')}
         self.materials = select_materials(self.materials, prompt, user_input, tool_set.schemas, self.budget,
-            reserve_tokens=min(12000, loop_budget.max_input // 4),
+            reserve_tokens=supplement_reserve_tokens,
             facts_first=self.delivery.facts_first, extra=[dict(role='user', content=encoded(self.navigation()))],
             view=self.compact_view.messages if self.compact_view else None)
         for material in self.materials:
@@ -647,13 +648,15 @@ class RecordSkillInput:
         self.steps.append(dict(step='record_loop_budget', max_input=loop_budget.max_input,
             max_attempts=loop_budget.max_attempts, max_total_input=loop_budget.max_total_input,
             limit_sources=deepcopy(loop_budget.limit_provenance),
-            supplement_reserve_tokens=min(12000, loop_budget.max_input // 4),
+            supplement_reserve_tokens=supplement_reserve_tokens,
             record_search_page_size=20, record_search_response_chars=SEARCH_RESPONSE_CHARS,
             kb_search_content_chars=min(40000, loop_budget.max_input // 2),
             kb_search_budget_policy='up_to_10_x_4000_chars; quarter_request_tokens; shared_ranked_prefixes'))
 
-    def _choose_input_mode(self, prompt, user_input):
-        """Fast path unless the first request would exceed half the per-call cap.
+    def _choose_input_mode(self, prompt, user_input, supplement_reserve_tokens):
+        """Use half the per-call cap by default. Calibrated findings runs with
+        frozen input and output limits may start fast below the reclaim trigger
+        after reserving room for supplements.
 
         The catalogue input withholds only the medication block; a still too
         large request keeps only the counts and catalogue page 1. The frozen
@@ -661,6 +664,11 @@ class RecordSkillInput:
         """
         budget = self.loop_budget
         threshold = int(budget.max_input * CATALOGUE_INPUT_RATIO)
+        fast_threshold = threshold
+        if budget.estimate_policy == CAL3_ESTIMATE and self.findings_enabled \
+                and budget.frozen_limits and budget.max_output is not None:
+            fast_threshold = max(threshold,
+                int(budget.max_input * RECORD_CONTEXT_WINDOW_TRIGGER_RATIO) - supplement_reserve_tokens)
         self.material_summary = self._material_summary()
         def first_request():
             return budget.estimate_tokens(budget.payload([dict(role='system', content=prompt),
@@ -668,7 +676,7 @@ class RecordSkillInput:
         estimates = {}
         if self.input_mode == 'fast':
             estimates['fast'] = first_request()
-            if estimates['fast'] > threshold:
+            if estimates['fast'] > fast_threshold:
                 self.input_mode = 'catalogue'
         if self.input_mode != 'fast':
             self.record_index_pages = [self.record_index]
@@ -683,7 +691,8 @@ class RecordSkillInput:
                 if estimates['summary'] > threshold and self._trim_declared(first_request, threshold):
                     estimates['declared_trimmed'] = first_request()
         self.steps.append(dict(step='record_input_mode', input_mode=self.input_mode,
-            threshold_tokens=threshold, max_input=budget.max_input, estimated_tokens=estimates,
+            fast_threshold_tokens=fast_threshold, threshold_tokens=threshold,
+            max_input=budget.max_input, estimated_tokens=estimates,
             large_ledger=self.large_ledger, ledger_entries=len(self.delivery.expected),
             withheld_blocks=[m['block_id'] for m in self.withheld_materials],
             estimate_policy=budget.estimate_policy))

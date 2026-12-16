@@ -721,6 +721,8 @@ class FindingReminderAndSubmitTests(unittest.TestCase):
         for finding in expected:
             source = sources[finding['source_ref']]
             self.assertEqual(readers[0].delivery.ranges[finding['source_ref']], [(0, source['end'])])
+            self.assertTrue(readers[0]._location_delivered(dict(page_no=source['page_no'],
+                unit_id=source['unit_id'], start=0, end=source['end'])))
         self.assertTrue(any(p == dict(tool='patient_record_read_original', notice=RECORD_CONTEXT_WINDOW_NOTICE)
             for p in payloads))
 
