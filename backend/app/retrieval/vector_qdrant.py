@@ -11,11 +11,20 @@ import urllib.request
 from typing import Any
 
 from app.core.config import get_settings
-from app.llm.embedding import embed_single, embed_texts, embed_texts_with_diagnostics, embed_texts_with_status
+from app.llm.embedding import (
+    GATEWAY_BAD_RESPONSE_CODE,
+    embed_single,
+    embed_texts,
+    embed_texts_with_diagnostics,
+    embed_texts_with_status,
+)
 
 
 DISTILLED_PROJECTION_KIND = "distilled_skill_v1"
 DOCUMENT_SOURCE_PROJECTION_KIND = "document_source_v1"
+_EMBEDDING_FAILURE_KINDS = {
+    "adapter_error", "http_status", "no_api_key", "response_shape", "result_count", "timeout", "transport",
+}
 
 
 def _get_embed_dim() -> int:
@@ -310,11 +319,11 @@ def _upsert_qdrant_points(
     for idx in range(0, len(rows), batch_size):
         window = rows[idx : idx + batch_size]
 
-        # Batch embed all texts in this window at once
+        patient_record = any(chunk.get("source_scope") == "patient_record" for _, chunk in window)
         texts = [str(chunk.get("search_text") or chunk.get("text") or "") for _, chunk in window]
-        vectors, status, diagnostic = embed_texts_with_diagnostics(texts)
+        vectors, status, diagnostic = embed_texts_with_diagnostics(texts, split_gateway_403=not patient_record)
         valid = _vectors_are_valid(vectors, expected=len(window), dimension=_get_embed_dim())
-        if any(chunk.get("source_scope") == "patient_record" for _, chunk in window):
+        if patient_record:
             if status == "placeholder" or diagnostic.get("http_status") in {400, 401, 403, 404}:
                 raise ValueError("PATIENT_RECORD_INDEX_EMBEDDING_NOT_AUTHORIZED")
             if status != "remote_ok" or not valid:
@@ -323,7 +332,21 @@ def _upsert_qdrant_points(
             # Offline (no API key) keeps its deterministic placeholders; a failed
             # remote call must never index hash vectors as if they were real.
             if raise_on_error:
-                raise RuntimeError(f"INDEX_EMBEDDING_UNAVAILABLE: {status}")
+                details = [f"INDEX_EMBEDDING_UNAVAILABLE: {status}"]
+                failure_kind = diagnostic.get("failure_kind")
+                if failure_kind in _EMBEDDING_FAILURE_KINDS:
+                    details.append(f"failure_kind={failure_kind}")
+                elif not valid:
+                    details.append("failure_kind=invalid_vectors")
+                http_status = diagnostic.get("http_status")
+                if type(http_status) is int and 100 <= http_status <= 599:
+                    details.append(f"http_status={http_status}")
+                if diagnostic.get("gateway_code") == GATEWAY_BAD_RESPONSE_CODE:
+                    details.append(f"gateway_code={GATEWAY_BAD_RESPONSE_CODE}")
+                elif diagnostic.get("upstream_rejection") is True:
+                    details.append("gateway_code=upstream_error")
+                details.extend((f"batch={idx // batch_size + 1}", f"batch_size={len(window)}"))
+                raise RuntimeError(" ".join(details))
             return written
 
         points = []
@@ -379,7 +402,7 @@ def _upsert_qdrant_points(
             {"points": points},
         )
         if code >= 300:
-            if code in {401, 403} and any(chunk.get("source_scope") == "patient_record" for _, chunk in window):
+            if code in {401, 403} and patient_record:
                 raise ValueError("PATIENT_RECORD_INDEX_VECTOR_NOT_AUTHORIZED")
             if raise_on_error:
                 raise RuntimeError(f"Qdrant upsert failed: status={code}")
