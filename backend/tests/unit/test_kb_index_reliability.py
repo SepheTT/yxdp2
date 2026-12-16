@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -155,12 +156,14 @@ class KBIndexReliabilityTests(unittest.TestCase):
         mock_request.assert_called_once()
 
 
-class QdrantEmbedding403Tests(unittest.TestCase):
-    def check_batch(self, texts, rejection_for, *, batch_size=64, timeout_on_request=None):
+class QdrantEmbeddingRetryTests(unittest.TestCase):
+    def check_batch(self, texts, rejection_for, *, batch_size=64, timeout_on_request=None,
+                    delay_for=None, embedding_timeout=5.0):
         sent = []
+        clock = [100.0]
         expected = {text: [float(i + 1), 0.25, -0.5] for i, text in enumerate(texts)}
         settings = SimpleNamespace(
-            embedding_model_name="fixture", embedding_dim=3, embedding_timeout_seconds=5.0,
+            embedding_model_name="fixture", embedding_dim=3, embedding_timeout_seconds=embedding_timeout,
             embedding_api_base="https://embedding.invalid/v1", embedding_api_key="fixture",
         )
 
@@ -170,6 +173,12 @@ class QdrantEmbedding403Tests(unittest.TestCase):
             request = httpx.Request("POST", url)
             if len(sent) == timeout_on_request:
                 raise httpx.ReadTimeout("fixture read timeout", request=request)
+            if delay_for is not None:
+                delay = delay_for(batch)
+                self.assertGreater(timeout, 0)
+                clock[0] += min(delay, timeout)
+                if delay > timeout:
+                    raise httpx.ReadTimeout("fixture read timeout", request=request)
             rejection = rejection_for(batch)
             if rejection == 403:
                 return httpx.Response(403, request=request, json={"error": {
@@ -188,6 +197,7 @@ class QdrantEmbedding403Tests(unittest.TestCase):
         with (
             patch.dict("os.environ", {"QDRANT_UPSERT_BATCH_SIZE": str(batch_size)}),
             patch("app.llm.embedding.get_settings", return_value=settings),
+            patch("app.llm.embedding.time.monotonic", side_effect=lambda: clock[0]) if delay_for else nullcontext(),
             patch("app.llm.embedding.httpx.post", side_effect=post),
             patch("app.retrieval.vector_qdrant._get_embed_dim", return_value=3),
             patch("app.retrieval.vector_qdrant._qdrant_request", return_value=(200, {})) as upsert,
@@ -196,6 +206,7 @@ class QdrantEmbedding403Tests(unittest.TestCase):
                 count = _upsert_qdrant_points("http://qdrant", "chunks", chunks, raise_on_error=True)
             except RuntimeError as exc:
                 upsert.assert_not_called()
+                self.elapsed = clock[0] - 100.0
                 return sent, str(exc)
 
         self.assertEqual(count, len(chunks))
@@ -203,7 +214,50 @@ class QdrantEmbedding403Tests(unittest.TestCase):
         points = upsert.call_args.args[2]["points"]
         self.assertEqual([(point["payload"]["chunk_id"], point["vector"]) for point in points],
                          [(chunk["chunk_id"], expected[text]) for chunk, text in zip(chunks, texts)])
+        self.elapsed = clock[0] - 100.0
         return sent, None
+
+    def test_timeout_bisects_a_slow_64_text_window_in_order(self):
+        texts = [f"原文 {i}" for i in range(64)]
+        sent, failure = self.check_batch(
+            texts, lambda _: None, delay_for=lambda batch: float(len(batch)), embedding_timeout=30,
+        )
+        self.assertIsNone(failure)
+        self.assertEqual(list(dict.fromkeys(map(tuple, sent))), [
+            tuple(texts[start:stop]) for start, stop in
+            ((0, 64), (0, 32), (0, 16), (16, 32), (32, 64), (32, 48), (48, 64))
+        ])
+        self.assertLessEqual(self.elapsed, 158)
+
+    def test_timeout_on_later_singleton_fails_whole_window_without_writing(self):
+        texts = ["甲", "乙", "丙"]
+        sent, failure = self.check_batch(
+            texts, lambda _: None, delay_for=lambda batch: 100 if "丙" in batch else 0.5,
+            embedding_timeout=8,
+        )
+        self.assertEqual(sent[-3:], [["乙", "丙"], ["乙"], ["丙"]])
+        self.assertIn("INDEX_EMBEDDING_UNAVAILABLE: timeout failure_kind=timeout", failure)
+
+    def test_timeout_split_stops_at_window_deadline(self):
+        texts = [f"原文 {i}" for i in range(64)]
+        sent, failure = self.check_batch(
+            texts, lambda _: None, delay_for=lambda batch: 60 if len(batch) > 1 else 0.5,
+            embedding_timeout=30,
+        )
+        self.assertIn("INDEX_EMBEDDING_UNAVAILABLE: timeout failure_kind=timeout", failure)
+        self.assertLess(len(sent), 32)
+        self.assertAlmostEqual(self.elapsed, 158, delta=0.05)
+
+    def test_timeout_and_gateway_403_share_request_budget(self):
+        texts = [f"原文 {i}" for i in range(64)]
+        sent, failure = self.check_batch(
+            texts, lambda batch: 403 if len(batch) > 1 else None,
+            delay_for=lambda batch: 60 if batch == texts else 0.1, embedding_timeout=30,
+        )
+        self.assertEqual(len(sent), 32)
+        first_split = next(i for i, batch in enumerate(sent) if len(batch) < 64)
+        self.assertEqual(sent[first_split:first_split + 3], [texts[:32], texts[:1], texts[:16]])
+        self.assertIn("failure_kind=http_status http_status=403 gateway_code=bad_response_status_code", failure)
 
     def test_gateway_403_bisects_only_rejected_batches_in_order(self):
         texts = [f"原文 [{i}] <>>\n" for i in range(64)]

@@ -281,8 +281,9 @@ class DocumentRetrievalV3AdapterTests(unittest.TestCase):
         settings = SimpleNamespace(qdrant_timeout_seconds=1, qdrant_api_key="", embedding_dim=2)
         captured = {}
 
-        def fake_embed(texts, *, split_gateway_403):
+        def fake_embed(texts, *, split_gateway_403, split_timeout):
             self.assertTrue(split_gateway_403)
+            self.assertTrue(split_timeout)
             captured["texts"] = list(texts)
             return [[0.0, 1.0] for _ in texts], "remote_ok", {"failure_kind": None}
 

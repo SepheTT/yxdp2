@@ -321,7 +321,9 @@ def _upsert_qdrant_points(
 
         patient_record = any(chunk.get("source_scope") == "patient_record" for _, chunk in window)
         texts = [str(chunk.get("search_text") or chunk.get("text") or "") for _, chunk in window]
-        vectors, status, diagnostic = embed_texts_with_diagnostics(texts, split_gateway_403=not patient_record)
+        vectors, status, diagnostic = embed_texts_with_diagnostics(
+            texts, split_gateway_403=not patient_record, split_timeout=True,
+        )
         valid = _vectors_are_valid(vectors, expected=len(window), dimension=_get_embed_dim())
         if patient_record:
             if status == "placeholder" or diagnostic.get("http_status") in {400, 401, 403, 404}:
@@ -531,6 +533,7 @@ def upsert_distilled_semantic_chunks(chunks: list[dict[str, Any]]) -> dict[str, 
         vectors, status = embed_texts_with_status(
             [str(chunk.get("search_text") or chunk.get("text") or "") for chunk in window],
             model=settings.embedding_model_name,
+            split_timeout=True,
         )
         if status != "remote_ok":
             return {**base_result, "written_count": written, "embedding_status": status}
@@ -604,6 +607,7 @@ def upsert_document_source_semantic_chunks(chunks: list[dict[str, Any]]) -> dict
         vectors, status = embed_texts_with_status(
             [str(chunk.get("search_text") or chunk.get("text") or "") for chunk in window],
             model=settings.embedding_model_name,
+            split_timeout=True,
         )
         if status != "remote_ok":
             return {**base_result, "written_count": written, "embedding_status": status}
