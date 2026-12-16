@@ -1898,7 +1898,7 @@ def _import_package_body(package, receipt_path, *, intent=None):
                 action, _ = classify_document(conn, intent['source'], None, allow_update=False)
                 if action != 'add':
                     raise Stop('target_baseline_changed_during_import')
-                check_new_document_acl(conn, package)
+                check_new_document_acl(conn, package, m)
         # Re-check under table locks. Stage only rows this import owns.
         for table in TABLES:
             meta=m['tables'][table]
