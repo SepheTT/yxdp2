@@ -296,7 +296,7 @@ def resolve_table_continuations(
         if not first or not prior_headers:
             return None
         first_values = {}
-        for cid in _row_cell_ids_with_merged_origins(table, first):
+        for cid in row_cell_ids_with_merged_origins(table, first):
             cell = cells.get(cid) or {}
             col = _int_or_none(cell.get("column_index"))
             if col is not None:
@@ -373,7 +373,7 @@ def table_row_context_view(document_ir: dict[str, Any], source_ref: dict[str, An
     return document_ir
 
 
-def _row_cell_ids_with_merged_origins(
+def row_cell_ids_with_merged_origins(
     table: dict[str, Any],
     row: dict[str, Any],
 ) -> list[str]:
@@ -399,7 +399,7 @@ def _row_cell_ids_with_merged_origins(
 
 
 def _display_row_cell_ids(table: dict[str, Any], row: dict[str, Any], cells: dict[str, Any]) -> list[str]:
-    ids = _row_cell_ids_with_merged_origins(table, row)
+    ids = row_cell_ids_with_merged_origins(table, row)
     if table.get("_projection_column_order"):
         ids.sort(key=lambda cid: _int_or_none((cells.get(cid) or {}).get("column_index")) or 1 << 30)
     return ids
@@ -422,10 +422,8 @@ def _table_footnotes_for_row(
     its label explicitly avoids claiming that it applies to this row alone.
     """
 
-    row_text = " ".join(
-        _compact((cells_by_id.get(cell_id) or {}).get("text"))
-        for cell_id in _row_cell_ids_with_merged_origins(table, row)
-    )
+    row_cell_ids = row_cell_ids_with_merged_origins(table, row)
+    row_text = " ".join(_compact((cells_by_id.get(cell_id) or {}).get("text")) for cell_id in row_cell_ids)
     linked: list[tuple[int, str]] = []
     whole_table: list[tuple[int, str]] = []
     for index, value in enumerate(table.get("footnote") or [], start=1):
@@ -435,6 +433,13 @@ def _table_footnotes_for_row(
             (match.group("sup") or match.group("plain") or "") if match else ""
         ).strip()
         if not text:
+            continue
+        reviewed = (table.get("reviewed_table_notes") or {}).get(str(index))
+        if reviewed:
+            if reviewed["scope"] == "table":
+                whole_table.append((index, text))
+            elif set(row_cell_ids).intersection(reviewed["cell_ids"]):
+                linked.append((index, text))
             continue
         if not marker:
             whole_table.append((index, text))
@@ -484,7 +489,7 @@ def build_table_row_context(
     """
 
     row_key_conflict = _fused_sequence_row(table,row,table_rows,cells_by_id)
-    target_ids = _row_cell_ids_with_merged_origins(table, row)
+    target_ids = row_cell_ids_with_merged_origins(table, row)
     target_origin_ids = [str(value) for value in row.get("cell_ids") or [] if str(value)]
     inherited_target_ids = [value for value in target_ids if value not in set(target_origin_ids)]
     target_nonempty = sum(
@@ -588,7 +593,7 @@ def build_table_row_context(
                 *(
                     cell_id
                     for component in component_rows
-                    for cell_id in _row_cell_ids_with_merged_origins(table, component)
+                    for cell_id in row_cell_ids_with_merged_origins(table, component)
                 ),
             ]
         )
@@ -1984,7 +1989,7 @@ def build_document_retrieval_projection_v3(
                 for index, value in enumerate(row_table.get("caption") or [], start=1)
                 if _compact(value)
             ]
-            serialized_cell_ids = _row_cell_ids_with_merged_origins(table, row)
+            serialized_cell_ids = row_cell_ids_with_merged_origins(table, row)
             for cell_id in serialized_cell_ids:
                 cell = cells_by_id.get(str(cell_id))
                 if not cell or not _compact(cell.get("text")):
@@ -2058,6 +2063,7 @@ def build_document_retrieval_projection_v3(
             evidence = f"表注：{_compact(raw_footnote)}" if _compact(raw_footnote) else ""
             unit_id = _v3_source_unit_id("table_footnote", table_id, footnote_index)
             page_numbers = table.get("page_numbers") or []
+            note_proof = (table.get("reviewed_table_notes") or {}).get(str(footnote_index))
             _emit_windows(
                 chunk_kind=CHUNK_KIND_TABLE_FOOTNOTE,
                 unit_kind="table",
@@ -2072,6 +2078,7 @@ def build_document_retrieval_projection_v3(
                     "unit_kind": "table_footnote",
                     "table_id": table_id,
                     "footnote_index": footnote_index,
+                    **({"reviewed_table_note": note_proof} if note_proof else {}),
                     "serialized_evidence_kind": "table_footnote/v1",
                     "retrieval_representation": "natural_language_source",
                     "paired_structure_kind": "html",

@@ -110,6 +110,7 @@ async def ready() -> dict[str, Any]:
 async def page_text_candidate(
     request: Request,
     red_channel: bool = False,
+    include_lines: bool = False,
     authorization: str | None = Header(default=None),
 ):
     _require_internal_token(authorization, get_settings())
@@ -141,6 +142,8 @@ async def page_text_candidate(
                         png.extend(chunk)
             except TimeoutError as exc:
                 raise PageTextCandidateError("body_timeout", 408) from exc
+            if include_lines:
+                return await run_in_threadpool(recognize_page_text, bytes(png), red_channel, include_lines=True)
             return await run_in_threadpool(recognize_page_text, bytes(png), red_channel)
     except PageTextCandidateError as exc:
         return JSONResponse(

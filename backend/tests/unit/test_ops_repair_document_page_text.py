@@ -161,6 +161,22 @@ class FileTests(unittest.TestCase):
             "frozen_document_identity_changed", ops.ACTIVE_SUPPLEMENT,
         ])
 
+    def test_v2_scan_preserves_risk_and_checks_frozen_projection_hash(self):
+        original = "sha256:" + "a" * 64
+        record = {"doc_id": "a", "pages": [2], "identity": identity("a"),
+                  "base_projection_hash": original, "historical_risk": False}
+        source = self.write("selection.jsonl", json.dumps(record))
+        selected = ops.read_selection(source)
+        with patch.object(self.service, "scan_document", return_value={
+            "status": "eligible", "identity": identity("a"), "page_count": 4,
+            "base_projection_hash": original,
+        }) as scan:
+            outcome, = ops.scan_selection(selected, connect, self.service, v2=True)
+            self.assertIs(outcome["historical_risk"], False)
+            scan.return_value["base_projection_hash"] = "sha256:" + "b" * 64
+            outcome, = ops.scan_selection(selected, connect, self.service, v2=True)
+            self.assertEqual(outcome["reason"], "frozen_document_projection_changed")
+
     def test_manifest_rejects_invalid_or_duplicate_documents_and_pages(self):
         approval = {"identity": identity("a"), "pages": [{"page_no": 2}]}
         for docs, reason in (
