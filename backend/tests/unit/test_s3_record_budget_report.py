@@ -199,11 +199,13 @@ class S3BudgetReportTests(unittest.TestCase):
         reader.index_snapshot = copy.deepcopy(list(reader.preparation.enumerated_objects.values()))
         self.assertTrue(reader.objects(dict(cursor=0,page_size=20))['has_more'])
 
-    def runtime(self, model, *, steps=7):
+    def runtime(self, model, *, steps=7, medication_tool=False):
         from app.services import deep_agent_tool_runtime_service as runtime, general_task_service as tasks
         from app.services.tool_runtime.run_tool_context import RunToolContext
         from tests.unit.test_deep_agent_runtime import _FakeToolRuntimeSession
         names = ('patient_record_list_records','patient_record_read_original','patient_record_search')
+        if medication_tool:
+            names += ('patient_record_medication_list',)
         tool_set = RuntimeToolSet(schemas=[dict(type='function', function=dict(name=n,
             parameters=dict(type='object', properties={}))) for n in names],
             executors={n:(lambda a,n=n:self.dispatch(n,a)) for n in names})
