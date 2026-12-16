@@ -10,7 +10,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 import psycopg
 from psycopg.rows import dict_row
 from app.services import text_supplement_service as s
@@ -160,6 +160,86 @@ class TextSupplementPostgresTests(unittest.TestCase):
         self.assertEqual(inverse["ui_state"], "pending")
         self.assertTrue(inverse["payload"]["inverse_preview"])
         self.assertEqual(self.confirm(inverse)["decision"], "confirm_revert")
+
+    def test_replacing_pdf_after_submit_rejects_worker_before_ir_persistence(self):
+        import fitz
+        from app.services import canonical_ingest_service as canonical
+        from app.services import document_ingest_contract as contract
+        from app.services import document_mineru_ir_service as mineru
+        from app.services import document_parse_orchestrator_service as orchestrator
+        from app.services import document_structure_repair_service as structure_repair
+
+        self.loaded["document_ir"].update(
+            schema_version="document_ir/v3",
+            page_semantics="physical_page",
+            parser_backend="mineru",
+            source_alignment_contract_version=mineru.PDF_BBOX_TEXT_ALIGNMENT_VERSION,
+            source_fragment_repair_version=mineru.SOURCE_FRAGMENT_REPAIR_VERSION,
+            page_order_contract_version=mineru.PDF_READING_ORDER_VERSION,
+        )
+        draft = s.save_draft(self.conn, self.row, self.user, self.payload())
+        self.confirm(draft)
+        selected = [{"draft_id": draft["draft_id"], "revision": draft["revision"]}]
+        active_pair = s.pair(self.row)
+        with (
+            patch.object(contract, "unified_ingest_mode", return_value=contract.MODE_ACTIVE),
+            patch("app.services.kb_service.enqueue_canonical_ingest", return_value={"request_id": "request"}),
+        ):
+            submitted = s.apply_confirmed(self.conn, self.row, self.user, selected, active_pair, "batch")
+        self.assertEqual(submitted["ui_state"], "applying")
+
+        with fitz.open() as replacement:
+            replacement.new_page(width=700, height=900)
+            self.path.write_bytes(replacement.tobytes())
+
+        repair = self.conn.execute("SELECT * FROM document_structure_repairs").fetchone()
+        strategy = "mineru_table_first"
+        frozen_policy = {"effective_strategy": strategy, "policy_mode": "local_trusted"}
+        base_identity = contract.parse_fact_identity_hash(
+            source_file_sha256=self.row["file_sha256"],
+            effective_parse_strategy=strategy,
+            parse_policy_snapshot=frozen_policy,
+        )
+        base_run = {
+            "parse_fact_identity_hash": base_identity,
+            "parse_policy_snapshot_json": s.dumps_json(frozen_policy),
+            "parse_strategy": strategy,
+            "source_file_id": self.row["source_file_id"],
+            "source_file_sha256": self.row["file_sha256"],
+            "parser_backend": "mineru",
+        }
+        with (
+            patch.object(canonical, "fetch_one", side_effect=[repair, base_run]),
+            patch.object(canonical, "execute"),
+            patch.object(canonical.requests, "record_incremental_request_identity"),
+            patch.object(canonical.requests, "record_stage"),
+            patch.object(structure_repair, "load_document_ir", return_value=self.loaded),
+            patch.object(mineru, "_pdf_text_geometry", wraps=mineru._pdf_text_geometry) as read_geometry,
+            patch.object(canonical.ir_repo, "persist_document_ir", return_value={"artifact_paths": {}}) as persist_ir,
+            patch.object(orchestrator, "persist_document_ir_rows") as persist_rows,
+        ):
+            with self.assertRaisesRegex(canonical.CanonicalIngestError, "ir_persisted:supplement_source_file_changed"):
+                canonical._resolve_parse_run(
+                    self.conn,
+                    claimed={
+                        "request_id": submitted["request_id"],
+                        "structure_repair_id": submitted["repair_id"],
+                        "expected_old_active_parse_run_id": active_pair["parse_run_id"],
+                    },
+                    document=self.row,
+                    operation=contract.OPERATION_STRUCTURE_REPAIR,
+                    identity_hash=base_identity,
+                    parse_fact_identity_hash=base_identity,
+                    resolved_policy={"snapshot": frozen_policy.copy(), "effective_strategy": strategy},
+                    source_path=self.path,
+                    owner_token="owner",
+                    lease_epoch=1,
+                    write_token="token",
+                    heartbeat=MagicMock(),
+                )
+            read_geometry.assert_not_called()
+            persist_ir.assert_not_called()
+            persist_rows.assert_not_called()
 
     def test_round5_save_normalizes_browser_precision_before_persisting(self):
         payload = self.payload()
