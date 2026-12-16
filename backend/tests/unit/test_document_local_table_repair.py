@@ -201,19 +201,21 @@ class LocalTableGeometryTests(unittest.TestCase):
                         self.derive(edit, ir)
 
     def test_ocr_corrections_exclude_protected_content_and_excess_edits(self):
-        ir, edit = self.ocr_note("甲乙丙", "春夏秋", list(zip(range(3), "甲乙丙", "春夏秋")))
+        ir, edit = self.ocr_note("abc", "xyz", list(zip(range(3), "abc", "xyz")))
         self.assertEqual(self.derive(edit, ir)[2], {"ocr-note"})
         for original, proposed, fixes, code in (
-            ("甲乙丙丁", "春夏秋冬", list(zip(range(4), "甲乙丙丁", "春夏秋冬")), "invalid_edit"),
+            ("abcd", "wxyz", list(zip(range(4), "abcd", "wxyz")), "invalid_edit"),
             ("甲乙", "夏", [(0, "甲乙", "夏")], "invalid_edit"),
+            ("剂量 1e3 mg", "剂量 1至3 mg", [(4, "e", "至")], "invalid_ocr_correction"),
+            ("剂量5毫克以下", "剂量5毫克以上", [(6, "下", "上")], "invalid_ocr_correction"),
             ("剂量 5 mg", "剂量 6 mg", [(3, "5", "6")], "invalid_ocr_correction"),
             ("剂量 五 mg", "剂量 六 mg", [(3, "五", "六")], "invalid_ocr_correction"),
             ("剂量 5 mg", "剂量 5 ng", [(5, "m", "n")], "protected_ocr_correction"),
             ("剂量 5 MG", "剂量 5 NG", [(5, "M", "N")], "protected_ocr_correction"),
-            ("剂量 5 摩尔", "剂量 5 摩耳", [(6, "尔", "耳")], "protected_ocr_correction"),
+            ("剂量 5 摩尔", "剂量 5 摩耳", [(6, "尔", "耳")], "invalid_ocr_correction"),
             ("阈值 ≤5", "阈值 ≥5", [(3, "≤", "≥")], "invalid_ocr_correction"),
             (r"阈值 \leq 5", r"阈值 \geq 5", [(4, "l", "g")], "protected_ocr_correction"),
-            ("不宜混用", "不宣混用", [(1, "宜", "宣")], "protected_ocr_correction"),
+            ("不宜混用", "不宣混用", [(1, "宜", "宣")], "invalid_ocr_correction"),
             ("can now mix", "can not mix", [(6, "w", "t")], "protected_ocr_correction"),
         ):
             with self.subTest(original=original, fixes=fixes):
@@ -221,15 +223,34 @@ class LocalTableGeometryTests(unittest.TestCase):
                 with self.assertRaisesRegex(DocumentStructureRepairError, f"local_table_{code}$"):
                     self.derive(edit, ir)
 
+    def test_ocr_corrections_reject_letters_next_to_numeric_characters(self):
+        for original, proposed in (
+            ("剂量 1e3 mg", "剂量 1x3 mg"),
+            ("1eb", "1xb"),
+            ("be３", "bx３"),
+            (".eb", ".xb"),
+            ("be．", "bx．"),
+            ("+eb", "+xb"),
+            ("be-", "bx-"),
+            ("−eb", "−xb"),
+            ("A_{1e}", "A_{1x}"),
+            ("A_{1e}3", "A₁x3"),
+        ):
+            with self.subTest(original=original):
+                ir, edit = self.ocr_note(original, proposed, [(original.index("e"), "e", "x")])
+                with self.assertRaisesRegex(DocumentStructureRepairError, "local_table_protected_ocr_correction$"):
+                    self.derive(edit, ir)
+
     def test_new_table_caption_and_cell_can_consume_only_their_matching_blocks(self):
         ir, edit = ir_base(), edit_grid()
         cell = edit["cells"][0]
         caption = {**block("ocr-caption", 70, "表5 比较"), "bbox": edit["caption_bbox"]}
-        header = {**block("ocr-cell", 100, "指票"), "bbox": cell["bbox"]}
+        header = {**block("ocr-cell", 100, "Iten"), "bbox": cell["bbox"]}
+        cell["text"] = "Item"
         ir["blocks"].extend([caption, header])
         edit["caption_old_block"] = {"block_id": "ocr-caption", "block_hash": digest(caption)}
         cell["old_block"] = {"block_id": "ocr-cell", "block_hash": digest(header),
-                             "ocr_corrections": [{"offset": 1, "before": "票", "after": "标"}]}
+                             "ocr_corrections": [{"offset": 3, "before": "n", "after": "m"}]}
         result, _, consumed = self.derive(edit, ir)
         self.assertEqual(consumed, {"ocr-caption", "ocr-cell"})
         self.assertEqual(result["tables"][0]["caption"], [edit["caption"]])

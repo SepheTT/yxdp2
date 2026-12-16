@@ -216,7 +216,7 @@ def _matches_ocr_corrections(raw, text, corrections):
     for item in corrections:
         offset, before, after = item["offset"], item["before"], item["after"]
         if (offset in offsets or offset >= len(raw) or raw[offset] != before or before == after
-                or any(not ch.isalpha() or ch.isnumeric() for ch in (before, after))):
+                or not re.fullmatch(r"[A-Za-z]{2}", before + after)):
             _reject("invalid_ocr_correction", 422)
         offsets.add(offset)
         chars[offset] = after
@@ -232,15 +232,24 @@ def _matches_ocr_corrections(raw, text, corrections):
     if any(pattern.findall(before_key) != pattern.findall(corrected_key) for pattern in (CRITICAL, _UNIT)):
         _reject("protected_ocr_correction", 422)
     wanted = _ocr_literal(text)
-    if corrected_key == wanted:
-        return True
-    # MinerU can put the final, explicitly corrected letter in the same TeX
-    # group as the subscript digits. Only that witnessed suffix can leave the group.
-    display = _MIXED_SUBSCRIPT.sub(
-        lambda match: "_{" + match[1] + "}" + match[2] if match.start(2) in offsets else match[0],
-        corrected,
-    )
-    return _ocr_literal(display) == wanted
+    display, moved = corrected, set()
+    if corrected_key != wanted:
+        # MinerU can put the corrected suffix inside the numeric subscript.
+        # Check adjacency in the restored layout only if it matches the full witness.
+        moved = offsets.intersection(match.start(2) for match in _MIXED_SUBSCRIPT.finditer(corrected))
+        display = _MIXED_SUBSCRIPT.sub(
+            lambda match: "_{" + match[1] + "}" + match[2] if match.start(2) in moved else match[0],
+            corrected,
+        )
+        if _ocr_literal(display) != wanted:
+            return False
+    for offset in offsets:
+        position = offset + (1 if offset in moved else 0)  # The suffix crosses the closing brace.
+        neighbors = display[max(0, position - 1):position] + display[position + 1:position + 2]
+        if any(ch.isnumeric() or unicode_normalize("NFKC", ch) in {".", "+", "-", "−", "±", "∓", "٫"}
+               for ch in neighbors):
+            _reject("protected_ocr_correction", 422)
+    return True
 
 
 def _consume(ir, text, bbox, wanted, page, consumed, *, allow_missing_leading_marker=False):
