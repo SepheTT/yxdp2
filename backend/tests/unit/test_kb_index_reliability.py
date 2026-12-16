@@ -156,7 +156,7 @@ class KBIndexReliabilityTests(unittest.TestCase):
 
 
 class QdrantEmbedding403Tests(unittest.TestCase):
-    def check_batch(self, texts, rejection_for, *, batch_size=64):
+    def check_batch(self, texts, rejection_for, *, batch_size=64, timeout_on_request=None):
         sent = []
         expected = {text: [float(i + 1), 0.25, -0.5] for i, text in enumerate(texts)}
         settings = SimpleNamespace(
@@ -168,6 +168,8 @@ class QdrantEmbedding403Tests(unittest.TestCase):
             batch = json["input"]
             sent.append(batch)
             request = httpx.Request("POST", url)
+            if len(sent) == timeout_on_request:
+                raise httpx.ReadTimeout("fixture read timeout", request=request)
             rejection = rejection_for(batch)
             if rejection == 403:
                 return httpx.Response(403, request=request, json={"error": {
@@ -234,6 +236,33 @@ class QdrantEmbedding403Tests(unittest.TestCase):
                                          batch_size=256)
         self.assertEqual(len(sent), 32)
         self.assertIn("http_status=403 gateway_code=bad_response_status_code", failure)
+
+    def test_gateway_403_counts_timeout_resends_toward_request_budget(self):
+        texts = [f"原文 {i}" for i in range(256)]
+        for stage, attempt in (("initial", 1), ("probe", 2), ("split", 3)):
+            with self.subTest(stage=stage):
+                sent, failure = self.check_batch(
+                    texts, lambda batch: 403 if len(batch) > 1 else None,
+                    batch_size=256, timeout_on_request=attempt,
+                )
+                self.assertEqual(sent[attempt - 1], sent[attempt])
+                self.assertEqual(len(sent), 32)
+                self.assertIn("http_status=403 gateway_code=bad_response_status_code", failure)
+
+    def test_gateway_403_does_not_resend_after_timeout_on_final_attempt(self):
+        texts = [f"原文 {i}" for i in range(256)]
+        sent, failure = self.check_batch(
+            texts, lambda batch: 403 if len(batch) > 1 else None,
+            batch_size=256, timeout_on_request=32,
+        )
+        self.assertEqual(len(sent), 32)
+        self.assertIn("failure_kind=timeout", failure)
+
+    def test_existing_502_recovery_is_not_limited_by_403_request_budget(self):
+        texts = [f"原文 {i}" for i in range(64)]
+        sent, failure = self.check_batch(texts, lambda batch: (502, {}) if batch == texts else None)
+        self.assertIsNone(failure)
+        self.assertEqual(sent, [texts, *([text] for text in texts)])
 
     def test_forbidden_without_known_gateway_signature_does_not_split(self):
         texts = ["第一条", "第二条"]
