@@ -225,6 +225,65 @@ class DraftReaderEngineTests(unittest.TestCase):
         self.assertEqual(recovered['status'], 'recovered')
         self.assertNotIn('用药', writing.encoded(e.steps))
 
+    def test_outer_recovery_keeps_all_paragraphs_and_the_original_response_hash(self):
+        # D1's two EOF shapes had 5 arrays / 25 strings and 1 array / 6 strings.
+        # M1's six-array shape is compatible with an exact fence.
+        for category, (a, b, table) in CATEGORIES.items():
+            keys = KEYS + ['detail', 'review', 'summary']
+            for method, counts in (
+                    ('missing_root_closer', [5] * 5),
+                    ('missing_root_closer', [6]),
+                    ('json_fence', [1] * 6)):
+                with self.subTest(category=category, method=method, counts=counts):
+                    sections = {key: [a, b, '原文「双引号」及"直引号"。[S1]', a, b, a][:count]
+                        for key, count in zip(keys, counts)}
+                    sections[keys[0]][-1] = table + ' [S1]'
+                    full = writing.encoded(dict(sections=sections))
+                    if method == 'json_fence':
+                        raw = '```json\r\n' + full + '\r\n```\r\n'
+                    else:
+                        raw = full[:-1] + '\n\t'
+                    e, calls = one_window(raw)
+                    batch = e.draft_batches[0]
+                    batch['body']['sections'] = [{'key': key} for key in keys]
+                    with self.assertRaises(json.JSONDecodeError):
+                        writing.unique_object(raw, repair=False)
+                    with self.assertRaises(Unreadable):
+                        read(raw, keys)
+                    with patch.object(e, 'draft_claims', wraps=e.draft_claims) as claims:
+                        e.generate_draft(batch, None)
+                    self.assertEqual(len(calls), 1)
+                    self.assertEqual(claims.call_args.args[:2], (dict(sections=sections), {'S1'}))
+                    window = e.draft_windows[0]
+                    self.assertEqual(window['response_hash'], writing._support_hash(raw))
+                    self.assertEqual(window['attempts'][0]['json_recovered'], {'envelope': method})
+                    self.assertEqual(window['status'], 'processed')
+                    self.assertNotIn(a, writing.encoded(e.steps))
+
+    def test_outer_recovery_rejects_ambiguous_or_incomplete_answers(self):
+        valid = '{"sections":{"context":["甲。[S1]"]}}'
+        cases = (
+            '{"sections":{"unknown":["甲"]}',
+            '{"sections":{"context":["甲"],"context":["乙"]}',
+            valid[:-2],
+            valid[:-1] + '{"sections":{}}',
+            valid[:-1] + '附注',
+            '{"sections":{"context":["甲]}',
+            '{"sections":{"context":["甲"}',
+            '{"sections":{"context":[NaN]}',
+            '```json ' + valid + '\n```',
+            '```json\n' + valid + '\n``` end',
+            '首语\n```json\n' + valid + '\n```',
+            '```json\n' + valid[:-1] + '\n```',
+            '```json\n' + valid + ' {}\n```',
+        )
+        for raw in cases:
+            with self.subTest(raw=raw):
+                e, calls = one_window(raw)
+                e.generate_draft(e.draft_batches[0], None)
+                self.assertEqual(len(calls), 2)
+                self.assertNotIn('json_recovered', e.draft_windows[0]['attempts'][0])
+
     def test_strictly_valid_answer_with_a_key_as_paragraph_never_reaches_the_reader(self):
         raw = '{"sections":{"context":["用药记录。[S1]","ticketing"]}}'
         e, calls = one_window(raw)
@@ -263,21 +322,33 @@ class DraftReaderEngineTests(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertEqual(e.draft_windows[0]['status'], 'failed')
 
-    def test_length_finish_never_reaches_the_reader(self):
+    def test_length_finish_never_reaches_either_reader(self):
         e = recovery.window_engine(['用药记录。'])
 
         def model(messages, tools, **kwargs):
             e.budget.input_sent(messages)
-            return dict(content=self.SHAPE, finish_reason='length')
+            return dict(content='{"sections":{"context":["甲。[S1]"]}', finish_reason='length')
 
         e.call_model = model
-        with patch.object(writing, 'read_draft_json') as reader, \
-                self.assertRaisesRegex(ToolLoopBudgetExceeded, 'output_truncated'):
+        with (
+            patch.object(writing, 'read_draft_json') as reader,
+            patch.object(writing, 'read_draft_envelope') as envelope,
+            self.assertRaisesRegex(ToolLoopBudgetExceeded, 'output_truncated'),
+        ):
             e.generate_draft(e.draft_batches[0], None)
         reader.assert_not_called()
+        envelope.assert_not_called()
         window = e.draft_windows[0]
         self.assertEqual((window['status'], window['error']), ('failed', 'output_truncated'))
         self.assertNotIn('drafts', window)
+
+    def test_outer_change_requires_stop(self):
+        e, calls = one_window('{"sections":{"context":["甲。[S1]"]}')
+        call = e.call_model
+        e.call_model = lambda *a, **kw: {**call(*a, **kw), 'finish_reason': None}
+        e.generate_draft(e.draft_batches[0], None)
+        self.assertEqual(len(calls), 2)
+        self.assertNotIn('json_recovered', e.draft_windows[0]['attempts'][0])
 
 
 @unittest.skipUnless(hasattr(recovery, 'truncated_split_run'), 'needs the output-truncation split')

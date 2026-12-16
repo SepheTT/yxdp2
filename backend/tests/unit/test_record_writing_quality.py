@@ -164,7 +164,7 @@ class RunInputTests(unittest.TestCase):
             source_ref='run_input:answers', source_kind=writing.RUN_INPUT_KIND, document_name='使用者填写',
             excerpt='补充情况：家属补充一项')))
         drafts, diagnostics = e.draft_claims(dict(sections=dict(context=['家属补充一项。[' + answer + ']'])),
-                                             {answer, *e.batches[0]['mapping']})
+                                             {answer, *e.batches[0]['mapping']}, keys=['context'])
         self.assertEqual(drafts['context'][0]['refs'], [answer])
         self.assertEqual(diagnostics, [])
         e.run_input_rows[answer]['text'] = '被改动的填写'
