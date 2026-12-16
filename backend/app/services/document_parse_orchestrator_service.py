@@ -1281,14 +1281,18 @@ def persist_coverage_ledger(
 def load_source_coverage_ledger(
     conn: Any,
     *,
-    distillation_run_id: str,
+    distillation_run_id: str | None = None,
+    parse_run_id: str | None = None,
     lock: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Rebuild the Phase A coverage ledger from PostgreSQL and verify its hash."""
+    if bool(distillation_run_id) == bool(parse_run_id):
+        raise DocumentParseOrchestratorError("coverage_run_identity_required")
+    key = "parse_run_id" if parse_run_id else "distillation_run_id"
     parse_row = fetch_one(
         conn,
-        "SELECT * FROM document_parse_runs WHERE distillation_run_id=%s" + (" FOR UPDATE" if lock else ""),
-        (distillation_run_id,),
+        f"SELECT * FROM document_parse_runs WHERE {key}=%s" + (" FOR UPDATE" if lock else ""),
+        (parse_run_id or distillation_run_id,),
     )
     if not parse_row:
         raise DocumentParseOrchestratorError("parse_run_not_found")
