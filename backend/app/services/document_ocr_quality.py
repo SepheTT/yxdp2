@@ -11,6 +11,7 @@ UNRELIABLE = "unreliable"
 PARTIAL = "partial"
 PARTIAL_CODE = "ocr_quality_pages_excluded"
 EXCLUDED_PAGES = "ocr_excluded_page_numbers"
+CONFIRMED_TEXT_POLICY = "ocr_confirmed_text_policy"
 REPLACE_SOURCE_MESSAGE = "识别结果质量差：原件可能模糊、过密或倾斜，请上传清晰的扫描件或电子版。"
 
 _OCR_SOURCES = {"mineru", "mineru_table_first", "vlm_ocr", "force_vlm_ocr"}
@@ -196,6 +197,7 @@ def filter_ir_for_ocr_quality(document_ir: dict, pages: list[int]) -> dict:
         return document_ir
     from app.services.document_distillation_scope import sha256_uri
     from app.services.document_table_page_safety_service import filter_document_ir_pages
+    from app.services.text_supplement_contract import confirmed_text_on_excluded_pages
 
     excluded = set(pages)
 
@@ -217,7 +219,12 @@ def filter_ir_for_ocr_quality(document_ir: dict, pages: list[int]) -> dict:
             and receipt.get("parser_text_hash") == sha256_uri(block.get("text") or "")
         )
 
-    return {
-        **filter_document_ir_pages(document_ir, excluded, allow_block=verified_fragment, keep_figures=True),
-        EXCLUDED_PAGES: pages,
-    }
+    filtered = filter_document_ir_pages(document_ir, excluded, allow_block=verified_fragment, keep_figures=True)
+    confirmed = confirmed_text_on_excluded_pages(document_ir, excluded)
+    return {**filtered, "blocks": [*filtered["blocks"], *confirmed], EXCLUDED_PAGES: pages}
+
+
+def ocr_confirmed_text_chunk_policy(filtered_ir: dict) -> dict[str, str]:
+    if any(block.get("ocr_confirmed_text") for block in filtered_ir.get("blocks") or []):
+        return {CONFIRMED_TEXT_POLICY: "confirmed_spans/v1"}
+    return {}

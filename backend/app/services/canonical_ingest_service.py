@@ -33,6 +33,7 @@ from app.services.document_ocr_quality import (
     UNRELIABLE,
     check_document_ir,
     filter_ir_for_ocr_quality,
+    ocr_confirmed_text_chunk_policy,
     unreliable_pages,
 )
 from app.services.document_retrieval_projection_service import (
@@ -726,6 +727,7 @@ def _resolve_v3_derived_layers(
             "figure_caption_policy": FIGURE_CAPTION_POLICY,
             **parser_self_description_chunk_policy(document_ir),
             **({EXCLUDED_PAGES: ocr_pages} if ocr_pages else {}),
+            **ocr_confirmed_text_chunk_policy(filter_ir_for_ocr_quality(document_ir, ocr_pages or [])),
         },
         lexical_analyzer_version=contract.LEXICAL_ANALYZER_VERSION,
         embedding_identity=embedding_identity,
@@ -2098,6 +2100,27 @@ def _parse_ocr_quality(conn: Any, doc_id: str, parse_run_id: str) -> dict | None
     return (row or {}).get("ocr_quality_json")
 
 
+def _candidate_pdf_ocr_quality(conn: Any, doc_id: str, parse_run_id: str, bundle: dict) -> dict:
+    if (bundle.get("manifest") or {}).get("structure_repair_id"):
+        base = fetch_one(
+            conn,
+            """SELECT base.ocr_quality_json
+                 FROM document_parse_runs candidate
+                 JOIN document_structure_repairs repair ON repair.repair_id = candidate.structure_repair_id
+                     AND repair.source_document_id = candidate.source_document_id
+                 JOIN document_parse_runs base ON base.parse_run_id = repair.base_parse_run_id
+                     AND base.source_document_id = candidate.source_document_id
+                WHERE candidate.parse_run_id = %s AND candidate.source_document_id = %s
+                  AND repair.repair_kind = 'text_supplement'""",
+            (parse_run_id, doc_id),
+        )
+        if base is not None:
+            # A legacy base without a receipt served all pages. Persist that
+            # decision explicitly, including when rebuilding an older supplement.
+            return loads_json(base["ocr_quality_json"], None) or {"outcome": "ok", "hits": []}
+    return check_document_ir(bundle["document_ir"], is_pdf=True)
+
+
 def _rollback_ocr_warnings(document: dict, quality: dict | None) -> str:
     warnings = set(loads_json(document.get("ingest_warning_codes_json"), []) or [])
     warnings.discard(REJECT_CODE)
@@ -2707,7 +2730,7 @@ def run_canonical_ingest(conn: Any, *, request_id: str, cancel_event: Any = None
         stage = contract.STAGE_IR_PERSISTED
         warning_codes = list(resolved["warning_codes"])
         document_ir = bundle["document_ir"]
-        quality = check_document_ir(document_ir, is_pdf=True) if is_pdf else None
+        quality = _candidate_pdf_ocr_quality(conn, doc_id, parse_run_id, bundle) if is_pdf else None
         warning_codes.extend(
             _document_ir_warning_codes(
                 document_ir,

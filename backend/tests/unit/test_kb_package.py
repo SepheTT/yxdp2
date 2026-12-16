@@ -209,6 +209,59 @@ class KbPackageUpdateTests(unittest.TestCase):
             with self.assertRaisesRegex(kb_package.Stop, 'target_only_repair:text_supplement_events'):
                 kb_package.check_repair_ledgers(self.conn, Path('/irrelevant'), manifest, 'd')
 
+    def test_target_only_failed_repair_does_not_stop_but_active_ancestor_does(self):
+        import sqlite3
+
+        # Execute the scope query against a deterministic active/base chain and
+        # a failed off-chain attempt. No knowledge database is involved.
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        db.row_factory = sqlite3.Row
+        db.executescript("""
+            CREATE TABLE document_structure_repairs
+                (repair_id text, source_document_id text, base_parse_run_id text);
+            CREATE TABLE document_parse_runs (parse_run_id text, structure_repair_id text);
+            CREATE TABLE kb_documents (doc_id text, active_parse_run_id text);
+            INSERT INTO kb_documents VALUES ('d', 'active');
+            INSERT INTO document_parse_runs VALUES
+                ('active','current'), ('base','ancestor'), ('root',NULL), ('failed','unapplied');
+            INSERT INTO document_structure_repairs VALUES
+                ('current','d','base'), ('ancestor','d','root'), ('unapplied','d','root');
+        """)
+        self.conn.execute.side_effect = (
+            lambda query, args: db.execute(query.as_string().replace('%s', '?'), args)
+        )
+        package = Path('/irrelevant')
+        manifest = {'tables': {'document_structure_repairs': {'pk': ['repair_id']}}}
+        with patch.dict(kb_package.REPAIR_LEDGERS, {'document_structure_repairs': 'source_document_id'}, clear=True):
+            for keys in (('current', 'ancestor'), ('current',)):
+                with patch.object(kb_package, 'load_table_rows',
+                                  return_value=iter({'repair_id': key} for key in keys)):
+                    if len(keys) == 2:
+                        kb_package.check_repair_ledgers(self.conn, package, manifest, 'd')
+                    else:
+                        with self.assertRaisesRegex(kb_package.Stop, 'target_only_repair:document_structure_repairs'):
+                            kb_package.check_repair_ledgers(self.conn, package, manifest, 'd')
+
+    def test_same_host_parse_row_compares_using_exported_runtime_nulls(self):
+        table = 'document_parse_runs'
+        live = {'parse_run_id': 'r', 'origin_ingest_request_id': 'request',
+                'distillation_run_id': 'distillation', 'document_id': 'operational-document',
+                'document_ir_hash': 'hash'}
+        exported = kb_package.normalize(table, dict(live))
+        for preserving_target in (False, True):
+            comparison = kb_package.comparable_row(table, exported, preserving_target=preserving_target)
+            self.assertFalse(kb_package.row_conflict(comparison, live))
+            self.assertTrue(kb_package.row_conflict(comparison, {**live, 'document_ir_hash': 'changed'}))
+
+    def test_member_missing_active_repair_or_base_is_rejected(self):
+        for defect in ('missing_active_repair', 'missing_active_repair_base'):
+            with self.subTest(defect=defect), TemporaryDirectory() as directory:
+                package = Path(directory)
+                self.write_package_member(package, 'd', defect)
+                with self.assertRaisesRegex(kb_package.Stop, 'structure_repair_.*dependency_missing'):
+                    kb_package.validate_package(package / 'documents' / kb_package.digest('d'))
+
     def test_vector_failure_logs_only_points_owned_by_attempt(self):
         with TemporaryDirectory() as directory:
             package = Path(directory)
@@ -538,6 +591,15 @@ class KbPackageUpdateTests(unittest.TestCase):
             }]
         if defect == 'ocr_hits':
             records['document_parse_runs'][0]['ocr_quality_json'] = {'hits': {}}
+        if defect == 'missing_active_repair':
+            records['document_parse_runs'][0]['structure_repair_id'] = 'absent'
+        if defect == 'missing_active_repair_base':
+            records['document_parse_runs'][0]['structure_repair_id'] = 'repair'
+            records['document_structure_repairs'] = [{
+                'source_document_id': doc_id, 'repair_id': 'repair', 'base_parse_run_id': 'absent',
+                'repair_kind': 'table', 'source_blocks_json': '[]', 'source_span_receipts_json': '[]',
+                'repair_payload_json': '{"matrix":[],"caption":[],"footnote":[]}',
+            }]
         if defect == 'supplement_image_metadata':
             records['text_supplement_page_images'] = [{
                 'doc_id': doc_id, 'render_id': 'image', 'file_sha256': 'sha', 'page_no': 1,
