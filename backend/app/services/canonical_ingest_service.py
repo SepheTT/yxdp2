@@ -1794,6 +1794,16 @@ def activate_projection_pair(
             except PageTextRepairError as exc:
                 raise CanonicalIngestError(contract.STAGE_ACTIVATED, exc.code) from exc
 
+        elif (repair_meta or {}).get("repair_kind") == "table":
+            from app.services import document_local_table_repair as local
+
+            payload = loads_json(repair_meta.get("repair_payload_json"), {})
+            if local.is_local_payload(payload):
+                try:
+                    local.guard_activation(conn, request_row, parse_run_id, projection, repair_meta, payload)
+                except local.DocumentStructureRepairError as exc:
+                    raise CanonicalIngestError(contract.STAGE_ACTIVATED, exc.code) from exc
+
     if current_projection and current_projection != projection_id:
         _supersede_active_projection(
             conn,
@@ -3403,7 +3413,7 @@ def _resolve_parse_run(
         repair_id = str(claimed.get("structure_repair_id") or "").strip()
         repair = fetch_one(
             conn,
-            """SELECT repair_hash,base_parse_run_id,source_document_id,repair_kind
+            """SELECT repair_hash,base_parse_run_id,source_document_id,repair_kind,repair_payload_json
                  FROM document_structure_repairs WHERE repair_id=%s""",
             (repair_id,),
         )
@@ -3442,16 +3452,21 @@ def _resolve_parse_run(
             or base_run.get("parse_fact_identity_hash")
             or ""
         )
+        from app.services.document_local_table_repair import is_local_payload
+
         page_text_repair = repair.get("repair_kind") == "page_text"
+        local_table = repair.get("repair_kind") == "table" and is_local_payload(
+            loads_json(repair.get("repair_payload_json"), {}))
         text_supplement = repair.get("repair_kind") == "text_supplement"
         repair_outcome = "manual_structure_repair"
         repair_base_identity = base_identity
-        if page_text_repair:
+        if page_text_repair or local_table:
             from app.services.document_page_text_repair_service import REPAIR_SOURCE
 
-            repair_outcome = REPAIR_SOURCE
+            if page_text_repair:
+                repair_outcome = REPAIR_SOURCE
             repair_base_identity = str(base_run.get("parse_fact_identity_hash") or "")
-        if page_text_repair or text_supplement:
+        if page_text_repair or local_table or text_supplement:
             frozen_policy = loads_json(base_run.get("parse_policy_snapshot_json"), {}) or {}
             frozen_strategy = base_run.get("parse_strategy")
             if (
@@ -3462,7 +3477,7 @@ def _resolve_parse_run(
                 or not frozen_strategy
                 or frozen_policy.get("effective_strategy") != frozen_strategy
             ):
-                if page_text_repair:
+                if page_text_repair or local_table:
                     raise CanonicalIngestError(contract.STAGE_REQUEST_CREATED, "page_repair_stale_base_identity")
                 raise CanonicalIngestError(contract.STAGE_REQUEST_CREATED, "structure_repair_stale_identity", target)
             # Successive supplements preserve the root identity of the parsed facts.
@@ -3575,7 +3590,7 @@ def _resolve_parse_run(
         from app.services.document_parse_orchestrator_service import persist_document_ir_rows, persist_page_coverage
 
         heartbeat.fence(conn)
-        if page_text_repair:
+        if page_text_repair or local_table:
             persist_page_coverage(conn, parse_run_id=parse_run_id, receipt=bundle["document_ir"].get("page_coverage"))
         persist_document_ir_rows(
             conn,

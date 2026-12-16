@@ -411,6 +411,17 @@ def select_queries(conn, docs, retained=()):
     all_projections = sql.SQL('SELECT projection_id FROM document_retrieval_projections WHERE projection_id IN ({}) UNION {}').format(proset,proof)
     initial_runs = sql.SQL('SELECT parse_run_id FROM document_parse_runs WHERE parse_run_id IN ({}) UNION SELECT parse_run_id FROM document_retrieval_projections WHERE projection_id IN ({})').format(runset,proof)
     all_runs = sql.SQL('WITH RECURSIVE selected(parse_run_id) AS (({}) UNION SELECT r.base_parse_run_id FROM selected s JOIN document_parse_runs p ON p.parse_run_id=s.parse_run_id JOIN document_structure_repairs r ON r.repair_id=p.structure_repair_id) SELECT parse_run_id FROM selected').format(initial_runs)
+    local_table_bases = sql.SQL("""SELECT repair.repair_payload_json::jsonb->'base' AS base
+        FROM document_structure_repairs repair
+        WHERE repair.repair_id IN (SELECT structure_repair_id FROM document_parse_runs WHERE parse_run_id IN ({}))
+          AND repair.repair_kind='table'
+          AND repair.repair_payload_json::jsonb->>'schema_version'='local-table-repair/v1'""").format(all_runs)
+    all_projections = sql.SQL("""{} UNION SELECT p.projection_id
+        FROM ({}) repair JOIN document_retrieval_projections p
+          ON p.projection_id=repair.base->>'base_projection_id'
+          AND p.projection_hash=repair.base->>'base_projection_hash'
+          AND p.parse_run_id=repair.base->>'base_parse_run_id'
+          AND p.source_document_id=repair.base->>'doc_id'""").format(all_projections, local_table_bases)
     result = {}
     result['library_folders'] = sql.SQL('SELECT * FROM library_folders WHERE folder_id IN (WITH RECURSIVE selected AS (SELECT f.* FROM library_folders f JOIN files s ON s.folder_id=f.folder_id WHERE s.file_id IN ({}) UNION SELECT p.* FROM library_folders p JOIN selected c ON c.parent_folder_id=p.folder_id) SELECT folder_id FROM selected)').format(fileset)
     result['files'] = sql.SQL('SELECT * FROM files WHERE file_id IN ({})').format(fileset)
@@ -418,6 +429,9 @@ def select_queries(conn, docs, retained=()):
     result['kb_documents'] = sql.SQL('SELECT * FROM kb_documents WHERE doc_id IN ({})').format(docset)
     for t in ('document_parse_runs', 'document_parse_pages', 'document_content_units', *_PARSE_MEMBER_TABLES):
         result[t] = sql.SQL('SELECT * FROM {} WHERE parse_run_id IN ({})').format(sql.Identifier(t), runset)
+    result['document_parse_pages'] = sql.SQL("""SELECT * FROM document_parse_pages
+        WHERE parse_run_id IN ({}) OR parse_run_id IN (
+          SELECT base->>'base_parse_run_id' FROM ({}) repair)""").format(runset, local_table_bases)
     result['document_structure_repairs'] = sql.SQL('SELECT * FROM document_structure_repairs WHERE repair_id IN (SELECT structure_repair_id FROM document_parse_runs WHERE parse_run_id IN ({}))').format(all_runs)
     result['document_parse_runs'] = sql.SQL('SELECT * FROM document_parse_runs WHERE parse_run_id IN ({})').format(all_runs)
     result['document_structure_annotations'] = sql.SQL('SELECT * FROM document_structure_annotations WHERE annotation_id IN (SELECT structure_annotation_id FROM document_retrieval_projections WHERE projection_id IN ({}))').format(all_projections)
@@ -1386,6 +1400,19 @@ def validate_repair_payloads(row):
     require_shape(decode_json(row['source_span_receipts_json'], reason), [dict], reason)
     payload = decode_json_object(row['repair_payload_json'], reason)
     kind = row.get('repair_kind') or 'table'
+    if kind == 'table' and payload.get('schema_version') == 'local-table-repair/v1':
+        from app.services.document_local_table_repair import DocumentStructureRepairError, validate_record
+
+        require_shape(payload, {'base': {key: nonempty_text for key in (
+            'doc_id', 'file_id', 'source_file_sha256', 'base_parse_run_id', 'base_projection_id',
+            'base_document_ir_hash', 'raw_artifact_hash', 'base_projection_hash',
+            'physical_coverage_hash', 'coverage_state_hash',
+        )}, 'crop_hash': nonempty_text, 'edit': dict}, reason)
+        try:
+            validate_record(row, payload)
+        except DocumentStructureRepairError:
+            raise Stop(reason) from None
+        return
     shapes = {
         'table': {'matrix': [[str]], 'caption': [str], 'footnote': [str]},
         'figure_graph': {'nodes': [dict], 'edges': [dict], 'caption': [str]},
@@ -1462,6 +1489,56 @@ def load_package_manifest(path, *, version=None):
     return m
 
 
+def validate_local_table_dependencies(package, manifest):
+    from app.services.document_ir_repository_service import DOCUMENT_IR_FILE
+    from app.services.document_distillation_scope import canonical_hash
+    from app.services.document_local_table_repair import physical_page_rows
+
+    repairs = {r['repair_id']: r for r in load_table_rows(package, 'document_structure_repairs', manifest)}
+    runs = {r['parse_run_id']: r for r in load_table_rows(package, 'document_parse_runs', manifest)}
+    if any(run.get('structure_repair_id') and run['structure_repair_id'] not in repairs for run in runs.values()):
+        raise Stop('structure_repair_dependency_missing')
+    local_bases = []
+    for repair in repairs.values():
+        payload = decode_json_object(repair['repair_payload_json'], 'member_structure_repair_payload_invalid')
+        if repair.get('repair_kind') == 'table' and payload.get('schema_version') == 'local-table-repair/v1':
+            validate_repair_payloads(repair)
+            local_bases.append(payload['base'])
+    if not local_bases:
+        return
+    projections = {r['projection_id']: r for r in load_table_rows(package, 'document_retrieval_projections', manifest)}
+    declared = {f['source']: package / 'blobs' / f['sha256'] for f in manifest['files']}
+    pages = list(load_table_rows(package, 'document_parse_pages', manifest))
+    for base in local_bases:
+        run = runs.get(base['base_parse_run_id'], {})
+        projection = projections.get(base['base_projection_id'], {})
+        if (run.get('source_document_id') != base['doc_id'] or run.get('source_file_id') != base['file_id']
+                or run.get('source_file_sha256') != base['source_file_sha256'] or run.get('parse_status') != 'success'
+                or run.get('document_ir_hash') != base['base_document_ir_hash']
+                or run.get('raw_artifact_hash') != base['raw_artifact_hash']
+                or run.get('coverage_state_hash') != base['coverage_state_hash']
+                or projection.get('source_document_id') != base['doc_id']
+                or projection.get('parse_run_id') != base['base_parse_run_id']
+                or projection.get('projection_hash') != base['base_projection_hash']):
+            raise Stop('local_table_base_dependency_missing_or_changed')
+        paths = load_ir_artifact_paths(run['artifact_paths_json'])
+        path = paths['files'].get(DOCUMENT_IR_FILE)
+        if path not in declared:
+            raise Stop('member_ir_missing')
+        ir = load_document_ir_blob(declared[path])
+        if (ir['parse_run_id'] != base['base_parse_run_id'] or ir['ir_hash'] != base['base_document_ir_hash']
+                or canonical_hash(ir) != paths['hashes'].get(DOCUMENT_IR_FILE)):
+            raise Stop('member_ir_identity_mismatch')
+        receipt = ir.get('page_coverage') or {}
+        if canonical_hash(receipt) != base['physical_coverage_hash']:
+            raise Stop('local_table_base_page_receipt_changed')
+        expected = physical_page_rows(receipt)
+        stored = sorted(({key: p.get(key) for key in expected[0]} for p in pages
+                         if p['parse_run_id'] == base['base_parse_run_id']), key=lambda p: p['page_no']) if expected else []
+        if not expected or expected != stored:
+            raise Stop('local_table_base_page_receipt_changed')
+
+
 def validate_package(package, manifest=None):
     m = manifest if manifest is not None else load_package_manifest(package/'manifest.json')
     if m['format'] not in (FORMAT, MEMBER_FORMAT):
@@ -1485,6 +1562,8 @@ def validate_package(package, manifest=None):
         if not blob.is_file() or blob.stat().st_size != f['bytes'] or _sha256(blob) != f['sha256']:
             raise Stop('file_integrity_failed:' + f['sha256'])
     required_artifact_members(package,m,validate_json=m['format'] == MEMBER_FORMAT)
+    if m['format'] == MEMBER_FORMAT:
+        validate_local_table_dependencies(package, m)
     scopes={(x['doc_id'],x['parse_run_id'],x['projection_id']) for x in m['scopes'] + m.get('retained_scopes', [])}
     expected={}
     for row in load_table_rows(package, 'retrieval_chunks', m):

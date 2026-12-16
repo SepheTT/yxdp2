@@ -256,12 +256,13 @@ def enqueue_canonical_ingest(
         **(
             {
                 "text_supplement_ack": text_supplement_ack,
-                "expected_active_pair": expected_active_pair,
                 "reparse_intent": reparse_intent,
             }
             if text_supplement_ack is not None
             else {}
         ),
+        **({"expected_active_pair": expected_active_pair}
+           if expected_active_pair is not None or text_supplement_ack is not None else {}),
     )
     request_id = str(request["request_id"])
     job_id = _generate_job_id(doc_id, job_action)
