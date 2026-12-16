@@ -115,6 +115,12 @@ def create_ingest_request(
     if not document:
         raise ValueError(f"kb_document_not_found:{doc_id}")
 
+    if operation_kind == contract.OPERATION_STRUCTURE_REPAIR and expected_active_pair is not None:
+        current_pair = {"parse_run_id": document.get("active_parse_run_id"),
+                        "projection_id": document.get("active_retrieval_projection_id")}
+        if current_pair != expected_active_pair:
+            raise ValueError("structure_repair_active_pair_changed")
+
     supplement_ack_proof = None
     if operation_kind in {contract.OPERATION_REPARSE, contract.OPERATION_ENSURE, contract.OPERATION_MIGRATION}:
         from app.services.text_supplement_service import guard_reparse

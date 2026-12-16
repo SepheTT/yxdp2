@@ -54,6 +54,18 @@ def _ordered_before(first, second, axis):
             and first[axis] + first[axis + 2] < second[axis] + second[axis + 2])
 
 
+def check_cell_placement(slots, cell_boxes, used, coords, cell_box):
+    if slots.intersection(used) or any(overlaps(cell_box, other) for _, other in cell_boxes):
+        raise ReviewError("page_repair_table_cells_overlap")
+    for other_coords, other_box in cell_boxes:
+        for axis, start in ((0, 1), (1, 0)):
+            if (coords[start] + coords[start + 2] <= other_coords[start]
+                    and not _ordered_before(cell_box, other_box, axis)
+                    or other_coords[start] + other_coords[start + 2] <= coords[start]
+                    and not _ordered_before(other_box, cell_box, axis)):
+                raise ReviewError("page_repair_table_cell_order_changed")
+
+
 def _check_shared_band_witnesses(parts, bbox):
     witnesses = list(parts.items())
     for (row, column), part in witnesses:
@@ -117,10 +129,16 @@ def note_literal(text):
     return literal(_CELL_MARKER.sub(canonical_marker, text))
 
 
-def _marker_span(original, left, right, marker):
+def _marker_span(original, left, right, marker, *, allow_plain_marker=False):
     matches = list(_CELL_MARKER.finditer(original))
     matches.extend(match for match in _BRACKETED_MARKER.finditer(original)
                    if _marker(match[1]) == marker)
+    if allow_plain_marker:
+        matches = [match for match in matches
+                   if _marker(next(part for part in match.groups() if part is not None)) == marker]
+        matches.extend(re.finditer(re.escape(marker), original))
+        return [match for match in matches
+                if literal(original[:match.start()]) == left and literal(original[match.end():]) == right]
     return [match for match in matches
             if literal(original[:match.start()]).endswith(left)
             and literal(original[match.end():]).startswith(right)]
@@ -142,7 +160,7 @@ def _check_whole_table_note(text, cells):
         raise ReviewError("page_repair_table_note_scope_changed")
 
 
-def _table_footnote(table, cells, op, text, reads, proof, witnesses=None):
+def _table_footnote(table, cells, op, text, reads, proof, witnesses=None, *, allow_plain_marker=False):
     raw_marker = op.get("marker")
     marker = _marker(raw_marker)
     scope = op.get("note_scope")
@@ -184,9 +202,10 @@ def _table_footnote(table, cells, op, text, reads, proof, witnesses=None):
                 raise ReviewError("page_repair_table_note_scope_changed")
             left = literal(observed[:visible[0].start()])
             right = literal(observed[visible[0].end():])
-            previous = _marker_span(original, left, right, marker)
+            previous = _marker_span(original, left, right, marker, allow_plain_marker=allow_plain_marker)
             if (len(left) < 2 or len(previous) != 1 or
-                    sum(len(_marker_span(c.get("text") or "", left, right, marker)) for c in cells) != 1):
+                    sum(len(_marker_span(c.get("text") or "", left, right, marker,
+                                         allow_plain_marker=allow_plain_marker)) for c in cells) != 1):
                 raise ReviewError("page_repair_table_note_scope_changed")
             if rc not in relevant:
                 # Change the proved marker alone, retaining the cell ID and all other text.
@@ -456,15 +475,7 @@ def apply_structure(ir, page, coverage, regions, image, repair_hash, source_item
                     raise ReviewError("page_repair_table_cell_witness_outside_cell")
                 r, c, rs, cs = coords
                 used = {(y, x) for y in range(r, r+rs) for x in range(c, c+cs)}
-                if slots.intersection(used) or any(overlaps(cell_box, other) for _, other in cell_boxes):
-                    raise ReviewError("page_repair_table_cells_overlap")
-                for other_coords, other_box in cell_boxes:
-                    for axis, start in ((0, 1), (1, 0)):
-                        if (coords[start] + coords[start + 2] <= other_coords[start]
-                                and not _ordered_before(cell_box, other_box, axis)
-                                or other_coords[start] + other_coords[start + 2] <= coords[start]
-                                and not _ordered_before(other_box, cell_box, axis)):
-                            raise ReviewError("page_repair_table_cell_order_changed")
+                check_cell_placement(slots, cell_boxes, used, coords, cell_box)
                 slots.update(used)
                 cell_boxes.append((coords, cell_box))
                 text_regions.update(cell_regions)

@@ -262,6 +262,26 @@ class TestParsedContentRoutes(unittest.TestCase):
                 self.assertEqual("admin-1", create.call_args.kwargs["created_by"])
                 self.assertEqual(body["matrix"], create.call_args.kwargs["payload"]["matrix"])
 
+    def test_local_table_endpoints_require_admin_and_document_access(self):
+        from backend.tests.unit.test_document_local_table_repair import edit_grid, payload, decision
+
+        url = "/api/v1/library/files/f1/parsed-content/local-table-repairs/"
+        member = TestClient(_make_library_app(user=_MEMBER_USER, conn=_mock_conn()))
+        admin = TestClient(_make_library_app(user=_ADMIN_USER, conn=_mock_conn()))
+        for endpoint, body, status in (
+            ("preview", {"edit": edit_grid()}, 200),
+            ("confirm", decision(payload(edit_grid())).model_dump(), 202),
+        ):
+            with self.subTest(endpoint=endpoint), patch(f"app.api.v1.library.local_table.{endpoint}") as call:
+                self.assertEqual(403, member.post(url + endpoint, json=body).status_code)
+                with patch("app.api.v1.library.get_file_or_raise", return_value=_user_file("another-owner")):
+                    self.assertEqual(403, admin.post(url + endpoint, json=body).status_code)
+                call.assert_not_called()
+                call.return_value = {"status": "test"}
+                with patch("app.api.v1.library.get_file_or_raise", return_value=_system_file(doc_id="doc-1")):
+                    self.assertEqual(status, admin.post(url + endpoint, json=body).status_code)
+                self.assertEqual(call.call_args.args[-1], "admin-1")
+
     def test_structure_repair_status_requires_admin_and_owner_or_system_scope(self):
         app = _make_library_app(user=_ADMIN_USER, conn=_mock_conn())
         client = TestClient(app, raise_server_exceptions=False)
