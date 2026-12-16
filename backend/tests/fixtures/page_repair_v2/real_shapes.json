@@ -1,0 +1,2335 @@
+{
+  "loss": {
+    "page_no": 5,
+    "render": {
+      "render_version": "pymupdf/1.27.2.2",
+      "source_sha256": "46c81bb6b347a242b310151be5dda1d767ccb474d87d439a474e505d19c1ec41",
+      "image_sha256": "sha256:d8f1c16b2ac255ebdd06f545212ec7ac63b515cfce2ce0ee847aa3958d98215d",
+      "page_no": 5,
+      "dpi": 200,
+      "zoom": 2.7777777777777777,
+      "channel": "rgb",
+      "rotation": 0,
+      "cropbox": [
+        0.0,
+        0.0,
+        595.0,
+        842.0
+      ],
+      "page_rect": [
+        0.0,
+        0.0,
+        595.0,
+        842.0
+      ],
+      "width": 1653,
+      "height": 2339
+    },
+    "footer": {
+      "asset_hash": "",
+      "asset_ref": "",
+      "bbox": [
+        798.0,
+        951.0,
+        847.0,
+        986.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "block_hash": "sha256:1277e00c320738f6652d831faec347e2d41e27ff5656bfa010c3cc16ecde0b16",
+      "block_id": "dblock_ea891df3ed06f35803c437c0",
+      "block_kind": "text_segment",
+      "figure_kind": null,
+      "locator": "page:5;item:1;bbox:798.0,951.0,847.0,986.0",
+      "order_index": 30,
+      "page_no": 5,
+      "page_order_index": 2,
+      "page_order_source": "pdf_reading_regions/v6",
+      "region_ordinal": null,
+      "role_hint": "footer",
+      "source_block_id": "p5:mineru_p5_i2",
+      "source_boundary_reason": "non_retrievable_parser_unit",
+      "source_boundary_receipt": {
+        "bbox": [
+          798.0,
+          951.0,
+          847.0,
+          986.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "contract_version": "pdf_bbox_text_alignment/v3",
+        "page_no": 5,
+        "parser_text_hash": "sha256:b47c58f50a8179ec9d9902fbac73399c987b1729a1b7be70332cc46fc9494ebb",
+        "reason": "non_retrievable_parser_unit",
+        "source_file_sha256": "46c81bb6b347a242b310151be5dda1d767ccb474d87d439a474e505d19c1ec41",
+        "status": "not_applicable",
+        "verifier_engine": null
+      },
+      "source_boundary_status": "not_applicable",
+      "source_fragment_coverage_status": "discarded",
+      "source_fragment_index": 1,
+      "source_heading_label": null,
+      "source_heading_label_kind": null,
+      "source_item_id": "p5:mineru_p5_i2",
+      "source_ref": {
+        "bbox": [
+          798.0,
+          951.0,
+          847.0,
+          986.0
+        ],
+        "bbox_space": "mineru_normalized_1000",
+        "fragment_count": 1,
+        "fragment_index": 1,
+        "native_word_span": null,
+        "page_no": 5,
+        "source_boundary_receipt": {
+          "bbox": [
+            798.0,
+            951.0,
+            847.0,
+            986.0
+          ],
+          "bbox_space": "mineru_normalized_1000",
+          "contract_version": "pdf_bbox_text_alignment/v3",
+          "page_no": 5,
+          "parser_text_hash": "sha256:b47c58f50a8179ec9d9902fbac73399c987b1729a1b7be70332cc46fc9494ebb",
+          "reason": "non_retrievable_parser_unit",
+          "source_file_sha256": "46c81bb6b347a242b310151be5dda1d767ccb474d87d439a474e505d19c1ec41",
+          "status": "not_applicable",
+          "verifier_engine": null
+        },
+        "source_fragment_coverage_status": "discarded",
+        "source_item_bbox": [
+          798.0,
+          951.0,
+          847.0,
+          986.0
+        ],
+        "source_item_id": "p5:mineru_p5_i2",
+        "source_item_page_no": 5,
+        "source_type": "mineru_document_block"
+      },
+      "text": "The image provided is a QR code. It does not contain any text, mathematical formulas, tables, or figures that can be processed according to the OCR instructions. Therefore, no textual content can be extracted from this image.",
+      "text_hash": "sha256:b47c58f50a8179ec9d9902fbac73399c987b1729a1b7be70332cc46fc9494ebb",
+      "unit_kind": "block"
+    },
+    "qr_region": {
+      "region_id": "r0172",
+      "bbox": [
+        801,
+        954,
+        848,
+        988
+      ],
+      "crop_bbox": [
+        787,
+        942,
+        862,
+        1000
+      ],
+      "crop_sha256": "sha256:fb21c1819d84972160a3dc27d48e6882bcb8e459c8709594c1010711d5eb0d50",
+      "ink_kind": "ink"
+    }
+  },
+  "kept_table": {
+    "page_no": 2,
+    "render": {
+      "render_version": "pymupdf/1.27.2.2",
+      "source_sha256": "87945d7ace1892862d3504e7a9e0583029229059064b7d2d92e0c33d9e88c19d",
+      "image_sha256": "sha256:ef55e30b586fba8624c517c854fe4638523ed0d54d2f06622c6a26579356dc3d",
+      "page_no": 2,
+      "dpi": 200,
+      "zoom": 2.7777777777777777,
+      "channel": "rgb",
+      "rotation": 0,
+      "cropbox": [
+        0.0,
+        0.0,
+        595.0,
+        842.0
+      ],
+      "page_rect": [
+        0.0,
+        0.0,
+        595.0,
+        842.0
+      ],
+      "width": 1653,
+      "height": 2339
+    },
+    "table": {
+      "table_id": "dtable_e8ce66fb2bd6edfcb4b79ce1",
+      "page_no": 2,
+      "page_numbers": [
+        2
+      ],
+      "page_order_index": 14,
+      "page_order_index_by_page": {
+        "2": 14
+      },
+      "bbox": [
+        371.0,
+        558.0,
+        764.0,
+        669.0
+      ],
+      "parser": "mineru_structured_content",
+      "source_item_ids": [
+        "p2:mineru_p2_i14"
+      ]
+    },
+    "cell_text": [
+      "规格",
+      "批准文号",
+      "包装",
+      "有效期",
+      "100ml:葡萄糖5g与氯化钠0.9g",
+      "国药准字 H20023224",
+      "玻璃输液瓶;聚丙烯输液瓶(拉环式);聚丙烯-聚丙烯-聚丙烯输液用袋(单阀:拉环式;双阀:易折式、双阀双塞、双层无菌包装)。",
+      "24个月",
+      "200ml:葡萄糖10g与氯化钠1.8g"
+    ],
+    "table_item": {
+      "item_id": "p2:mineru_p2_i14",
+      "type": "table",
+      "bbox": [
+        371,
+        558,
+        764,
+        669
+      ]
+    },
+    "witnesses": [
+      [
+        "规格 批准文号 包装 有效期",
+        {
+          "region_id": "r0042",
+          "bbox": [
+            375,
+            558,
+            766,
+            575
+          ],
+          "crop_bbox": [
+            361,
+            546,
+            780,
+            587
+          ],
+          "crop_sha256": "sha256:a036ae0b1f84b048125052d0ab821d4bddb0069a7182cb5db93a3ed5cfa62d9a",
+          "ink_kind": "ink"
+        }
+      ],
+      [
+        "玻璃输液瓶;聚丙烯输液瓶（拉环式）；聚丙",
+        {
+          "region_id": "r0046",
+          "bbox": [
+            574,
+            577,
+            722,
+            585
+          ],
+          "crop_bbox": [
+            560,
+            565,
+            736,
+            597
+          ],
+          "crop_sha256": "sha256:7783726f20bcde81ee4924a8c2695d2cce2a1f8ec02be86a87ecc101becd8d7c",
+          "ink_kind": "ink"
+        }
+      ],
+      [
+        "100ml:葡萄糖5g 与氯化钠0.9g",
+        {
+          "region_id": "r0047",
+          "bbox": [
+            376,
+            580,
+            480,
+            588
+          ],
+          "crop_bbox": [
+            362,
+            568,
+            494,
+            600
+          ],
+          "crop_sha256": "sha256:f1fc016fb586ffb95759cd45bd67431ec65386d0a13498185adbac82d728d35f",
+          "ink_kind": "ink"
+        }
+      ],
+      [
+        "国药准字 H20023224 烯-聚丙烯-聚丙烯输液用袋（单阀:拉环式; 24个月",
+        {
+          "region_id": "r0048",
+          "bbox": [
+            495,
+            581,
+            762,
+            593
+          ],
+          "crop_bbox": [
+            481,
+            569,
+            776,
+            605
+          ],
+          "crop_sha256": "sha256:06af4e08f9ccbc8074de0a06809dcacde5e473abe2496119d59f9cf8f7400317",
+          "ink_kind": "ink"
+        }
+      ],
+      [
+        "双阀：易折式、双阀双塞、双层无菌包装）。",
+        {
+          "region_id": "r0049",
+          "bbox": [
+            573,
+            590,
+            726,
+            599
+          ],
+          "crop_bbox": [
+            559,
+            578,
+            740,
+            611
+          ],
+          "crop_sha256": "sha256:607ae474210fb1184091e74187a38a32b6e7b6a4f4f2eac3fabd5f7d1fd5dc68",
+          "ink_kind": "ink"
+        }
+      ]
+    ]
+  },
+  "footnote": {
+    "page_no": 1,
+    "render": {
+      "render_version": "pymupdf/1.27.2.2",
+      "source_sha256": "b9acd1a96541bba84f79954c2e5ed0b8896643315ae8e3cb305e629f9c1a11f0",
+      "image_sha256": "sha256:04cdd71817ede867a6882cc982b9e41f65a6fc92dd040cce6b932a34aa33f3b1",
+      "page_no": 1,
+      "dpi": 200,
+      "zoom": 2.7777777777777777,
+      "channel": "rgb",
+      "rotation": 0,
+      "cropbox": [
+        0.0,
+        0.0,
+        595.0,
+        842.0
+      ],
+      "page_rect": [
+        0.0,
+        0.0,
+        595.0,
+        842.0
+      ],
+      "width": 1653,
+      "height": 2339
+    },
+    "right": {
+      "table": {
+        "table_id": "dtable_c440b9d62db5c8fe4a2a2312",
+        "page_no": 1,
+        "page_numbers": [
+          1
+        ],
+        "caption": [],
+        "footnote": [
+          "低钙血症^{(1)}：与低镁血症有关的低钙血症"
+        ],
+        "bbox": [
+          519.0,
+          229.0,
+          964.0,
+          362.0
+        ],
+        "parser": "mineru_structured_content",
+        "source_item_ids": [
+          "p1:mineru_p1_i32"
+        ],
+        "table_asset_hash": "sha256:10cacff12be2b214919251eb7fe0066d7fd57d65f03e1142d449ed02f1419d8d",
+        "page_order_index": 35
+      },
+      "cell": {
+        "table_id": "dtable_c440b9d62db5c8fe4a2a2312",
+        "cell_id": "dcell_f3ebe3755093965d64b10098",
+        "row_index": 2,
+        "column_index": 6,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "横纹肌溶解症;肌肉痉挛 $^{12}$",
+        "text_hash": "sha256:93fe660310b6fc2a2a04a964baa0726f65b3fa8467b5ab89eea8ca9e4e70ae49"
+      }
+    },
+    "left": {
+      "table": {
+        "table_id": "dtable_7af4effe3a83059a0b9a9128",
+        "page_no": 1,
+        "page_numbers": [
+          1
+        ],
+        "caption": [
+          "表 1. 洋托拉唑在临床试验和上市后经验中的不良反应列表"
+        ],
+        "footnote": [],
+        "bbox": [
+          42.0,
+          638.0,
+          485.0,
+          869.0
+        ],
+        "parser": "mineru_structured_content",
+        "source_item_ids": [
+          "p1:mineru_p1_i31"
+        ],
+        "table_asset_hash": "sha256:f33b2363b32b75312f50a40b53317426c8e3f96551145132684efb52bcb65ccc",
+        "page_order_index": 34
+      },
+      "cell": {
+        "table_id": "dtable_7af4effe3a83059a0b9a9128",
+        "cell_id": "dcell_68d762b66c6c54e66bad3870",
+        "row_index": 4,
+        "column_index": 6,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "肌酸激酶升高(CPK);低钠血症;低镁血症;低钙血症[1];低钾血症",
+        "text_hash": "sha256:8343e89e56ac0a158851eadaf63e29992d72c9b09631193b78883b4c8dde60ce"
+      }
+    },
+    "witnesses": {
+      "r0085": {
+        "region": {
+          "region_id": "r0085",
+          "bbox": [
+            547,
+            370,
+            745,
+            378
+          ],
+          "crop_bbox": [
+            533,
+            358,
+            759,
+            390
+          ],
+          "crop_sha256": "sha256:554454f7646a4c3a5d57deb3b5947d132c46166daf0b5ae62e16d64460a41308",
+          "ink_kind": "ink"
+        },
+        "text": "低钙血症⁽¹⁾：与低镁血症有关的低钙血症"
+      },
+      "r0086": {
+        "region": {
+          "region_id": "r0086",
+          "bbox": [
+            547,
+            377,
+            745,
+            385
+          ],
+          "crop_bbox": [
+            533,
+            365,
+            759,
+            397
+          ],
+          "crop_sha256": "sha256:236966c49d3377f155e82cd38958c0c04c1b9aa5686b494eb7f056fa15f83f19",
+          "ink_kind": "ink"
+        },
+        "text": "肌肉痉挛⁽²⁾：电解质紊乱导致的肌肉痉挛"
+      },
+      "r0028": {
+        "region": {
+          "region_id": "r0028",
+          "bbox": [
+            879,
+            252,
+            965,
+            268
+          ],
+          "crop_bbox": [
+            865,
+            240,
+            979,
+            280
+          ],
+          "crop_sha256": "sha256:fc3baf9fe90ba66c7efec71ca2591eb905f57b9cc8de00fce25a3c225118f595",
+          "ink_kind": "ink"
+        },
+        "text": "横纹肌溶解症；肌肉痉\n挛⁽²⁾"
+      },
+      "r0201": {
+        "region": {
+          "region_id": "r0201",
+          "bbox": [
+            400,
+            720,
+            472,
+            726
+          ],
+          "crop_bbox": [
+            386,
+            708,
+            486,
+            738
+          ],
+          "crop_sha256": "sha256:1e7c2a1c279c96918140d8f1437c8fef6ccca791bdae34e82e10950121a99a34",
+          "ink_kind": "ink"
+        },
+        "text": "血症；低钙血症⁽¹⁾；"
+      }
+    },
+    "figure": {
+      "figure_id": "dfigure_f40a3d35afd83b21460bd492",
+      "source_block_id": "dblock_fe23632155fae660d2388899",
+      "page_no": 1,
+      "bbox": [
+        141.0,
+        292.0,
+        366.0,
+        372.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "page_order_index": 14
+    },
+    "figure_block": {
+      "block_id": "dblock_fe23632155fae660d2388899",
+      "block_kind": "figure",
+      "page_no": 1,
+      "role_hint": "body",
+      "text": "images/b2b68c062784c773166ca0f443a8e9e76c7f3950889303828a4ecf622e972e6d.jpg",
+      "bbox": [
+        141.0,
+        292.0,
+        366.0,
+        372.0
+      ],
+      "bbox_space": "mineru_normalized_1000",
+      "page_order_index": 14,
+      "source_boundary_reason": "non_retrievable_parser_unit"
+    },
+    "figure_region": {
+      "region_id": "r0056",
+      "bbox": [
+        144,
+        295,
+        369,
+        373
+      ],
+      "crop_bbox": [
+        130,
+        283,
+        383,
+        385
+      ],
+      "crop_sha256": "sha256:b3151e09f2a1c9e6a495b250260f7128f0e498862fa071cee1b8dba09b8c17ca",
+      "ink_kind": "ink"
+    },
+    "rounded_neighbor": {
+      "r0086": {
+        "region_id": "r0086",
+        "bbox": [
+          547,
+          377,
+          745,
+          385
+        ],
+        "crop_bbox": [
+          533,
+          365,
+          759,
+          397
+        ],
+        "crop_sha256": "sha256:236966c49d3377f155e82cd38958c0c04c1b9aa5686b494eb7f056fa15f83f19",
+        "ink_kind": "ink"
+      },
+      "r0088": {
+        "region_id": "r0088",
+        "bbox": [
+          530,
+          384,
+          563,
+          392
+        ],
+        "crop_bbox": [
+          516,
+          372,
+          577,
+          404
+        ],
+        "crop_sha256": "sha256:7de9e87ea1534d7bdc36d23287f51c7f2916fae2d7cb9c7b2099947b2cdd55e3",
+        "ink_kind": "ink"
+      }
+    },
+    "original_pixel_bounds": {
+      "r0086": [
+        541,
+        528,
+        736,
+        538
+      ],
+      "r0088": [
+        525,
+        538,
+        556,
+        548
+      ]
+    }
+  },
+  "missing_table": {
+    "page_no": 1,
+    "render": {
+      "render_version": "pymupdf/1.27.2.2",
+      "source_sha256": "0e6efd36004d0d730d70ee6e1c1473290e0f5b3f6eb43a73b7dad78a24215d45",
+      "image_sha256": "sha256:0ec976f51fc27c9d696e912859c9a4fbce7436f09dea9d2b6fa201123c0bbb93",
+      "page_no": 1,
+      "dpi": 200,
+      "zoom": 2.7777777777777777,
+      "channel": "rgb",
+      "rotation": 0,
+      "cropbox": [
+        0.0,
+        0.0,
+        595.0,
+        842.0
+      ],
+      "page_rect": [
+        0.0,
+        0.0,
+        595.0,
+        842.0
+      ],
+      "width": 1653,
+      "height": 2339
+    },
+    "cells": [
+      {
+        "row_index": 1,
+        "column_index": 1,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "亮氨酸",
+        "region_ids": [
+          "r0045"
+        ],
+        "bbox": [
+          134,
+          375,
+          380,
+          389
+        ]
+      },
+      {
+        "row_index": 1,
+        "column_index": 2,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "18.3mg",
+        "region_ids": [
+          "r0045"
+        ],
+        "bbox": [
+          380,
+          375,
+          500,
+          389
+        ]
+      },
+      {
+        "row_index": 1,
+        "column_index": 3,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "异亮氨酸",
+        "region_ids": [
+          "r0044"
+        ],
+        "bbox": [
+          500,
+          375,
+          792,
+          389
+        ]
+      },
+      {
+        "row_index": 1,
+        "column_index": 4,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "5.9mg",
+        "region_ids": [
+          "r0044"
+        ],
+        "bbox": [
+          792,
+          375,
+          861,
+          389
+        ]
+      },
+      {
+        "row_index": 2,
+        "column_index": 1,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "盐酸赖氨酸",
+        "region_ids": [
+          "r0047"
+        ],
+        "bbox": [
+          134,
+          389,
+          380,
+          405
+        ]
+      },
+      {
+        "row_index": 2,
+        "column_index": 2,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "25.0mg",
+        "region_ids": [
+          "r0047"
+        ],
+        "bbox": [
+          380,
+          389,
+          500,
+          405
+        ]
+      },
+      {
+        "row_index": 2,
+        "column_index": 3,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "苯丙氨酸",
+        "region_ids": [
+          "r0046"
+        ],
+        "bbox": [
+          500,
+          389,
+          792,
+          405
+        ]
+      },
+      {
+        "row_index": 2,
+        "column_index": 4,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "5.0mg",
+        "region_ids": [
+          "r0046"
+        ],
+        "bbox": [
+          792,
+          389,
+          861,
+          405
+        ]
+      },
+      {
+        "row_index": 3,
+        "column_index": 1,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "苏氨酸",
+        "region_ids": [
+          "r0049"
+        ],
+        "bbox": [
+          134,
+          405,
+          380,
+          422
+        ]
+      },
+      {
+        "row_index": 3,
+        "column_index": 2,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "4.2mg",
+        "region_ids": [
+          "r0049"
+        ],
+        "bbox": [
+          380,
+          405,
+          500,
+          422
+        ]
+      },
+      {
+        "row_index": 3,
+        "column_index": 3,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "缬氨酸",
+        "region_ids": [
+          "r0048"
+        ],
+        "bbox": [
+          500,
+          405,
+          792,
+          422
+        ]
+      },
+      {
+        "row_index": 3,
+        "column_index": 4,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "6.7mg",
+        "region_ids": [
+          "r0048"
+        ],
+        "bbox": [
+          792,
+          405,
+          861,
+          422
+        ]
+      },
+      {
+        "row_index": 4,
+        "column_index": 1,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "色氨酸",
+        "region_ids": [
+          "r0051"
+        ],
+        "bbox": [
+          134,
+          422,
+          380,
+          438
+        ]
+      },
+      {
+        "row_index": 4,
+        "column_index": 2,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "5.0mg",
+        "region_ids": [
+          "r0053"
+        ],
+        "bbox": [
+          380,
+          422,
+          500,
+          438
+        ]
+      },
+      {
+        "row_index": 4,
+        "column_index": 3,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "甲硫氨酸",
+        "region_ids": [
+          "r0050"
+        ],
+        "bbox": [
+          500,
+          422,
+          792,
+          438
+        ]
+      },
+      {
+        "row_index": 4,
+        "column_index": 4,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "18.4mg",
+        "region_ids": [
+          "r0052"
+        ],
+        "bbox": [
+          792,
+          422,
+          861,
+          438
+        ]
+      },
+      {
+        "row_index": 5,
+        "column_index": 1,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "5-羟基邻氨苯甲酸盐酸盐",
+        "region_ids": [
+          "r0055"
+        ],
+        "bbox": [
+          134,
+          438,
+          380,
+          454
+        ]
+      },
+      {
+        "row_index": 5,
+        "column_index": 2,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "0.2mg",
+        "region_ids": [
+          "r0056"
+        ],
+        "bbox": [
+          380,
+          438,
+          500,
+          454
+        ]
+      },
+      {
+        "row_index": 5,
+        "column_index": 3,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "维生素A",
+        "region_ids": [
+          "r0054"
+        ],
+        "bbox": [
+          500,
+          438,
+          792,
+          454
+        ]
+      },
+      {
+        "row_index": 5,
+        "column_index": 4,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "2,000I.U.",
+        "region_ids": [
+          "r0054"
+        ],
+        "bbox": [
+          792,
+          438,
+          861,
+          454
+        ]
+      },
+      {
+        "row_index": 6,
+        "column_index": 1,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "维生素D₂",
+        "region_ids": [
+          "r0058"
+        ],
+        "bbox": [
+          134,
+          454,
+          380,
+          470
+        ]
+      },
+      {
+        "row_index": 6,
+        "column_index": 2,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "200I.U.",
+        "region_ids": [
+          "r0058"
+        ],
+        "bbox": [
+          380,
+          454,
+          500,
+          470
+        ]
+      },
+      {
+        "row_index": 6,
+        "column_index": 3,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "硝酸硫胺",
+        "region_ids": [
+          "r0057"
+        ],
+        "bbox": [
+          500,
+          454,
+          792,
+          470
+        ]
+      },
+      {
+        "row_index": 6,
+        "column_index": 4,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "5.0mg",
+        "region_ids": [
+          "r0057"
+        ],
+        "bbox": [
+          792,
+          454,
+          861,
+          470
+        ]
+      },
+      {
+        "row_index": 7,
+        "column_index": 1,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "维生素B₂",
+        "region_ids": [
+          "r0060"
+        ],
+        "bbox": [
+          134,
+          470,
+          380,
+          486
+        ]
+      },
+      {
+        "row_index": 7,
+        "column_index": 2,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "3.0mg",
+        "region_ids": [
+          "r0062"
+        ],
+        "bbox": [
+          380,
+          470,
+          500,
+          486
+        ]
+      },
+      {
+        "row_index": 7,
+        "column_index": 3,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "烟酰胺",
+        "region_ids": [
+          "r0059"
+        ],
+        "bbox": [
+          500,
+          470,
+          792,
+          486
+        ]
+      },
+      {
+        "row_index": 7,
+        "column_index": 4,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "20.0mg",
+        "region_ids": [
+          "r0061"
+        ],
+        "bbox": [
+          792,
+          470,
+          861,
+          486
+        ]
+      },
+      {
+        "row_index": 8,
+        "column_index": 1,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "维生素B₆",
+        "region_ids": [
+          "r0064"
+        ],
+        "bbox": [
+          134,
+          486,
+          380,
+          502
+        ]
+      },
+      {
+        "row_index": 8,
+        "column_index": 2,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "2.5mg",
+        "region_ids": [
+          "r0065"
+        ],
+        "bbox": [
+          380,
+          486,
+          500,
+          502
+        ]
+      },
+      {
+        "row_index": 8,
+        "column_index": 3,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "叶酸",
+        "region_ids": [
+          "r0063"
+        ],
+        "bbox": [
+          500,
+          486,
+          792,
+          502
+        ]
+      },
+      {
+        "row_index": 8,
+        "column_index": 4,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "0.2mg",
+        "region_ids": [
+          "r0063"
+        ],
+        "bbox": [
+          792,
+          486,
+          861,
+          502
+        ]
+      },
+      {
+        "row_index": 9,
+        "column_index": 1,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "泛酸钙",
+        "region_ids": [
+          "r0067"
+        ],
+        "bbox": [
+          134,
+          502,
+          380,
+          519
+        ]
+      },
+      {
+        "row_index": 9,
+        "column_index": 2,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "5.0mg",
+        "region_ids": [
+          "r0068"
+        ],
+        "bbox": [
+          380,
+          502,
+          500,
+          519
+        ]
+      },
+      {
+        "row_index": 9,
+        "column_index": 3,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "维生素B₁₂",
+        "region_ids": [
+          "r0066"
+        ],
+        "bbox": [
+          500,
+          502,
+          792,
+          519
+        ]
+      },
+      {
+        "row_index": 9,
+        "column_index": 4,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "1.0μg",
+        "region_ids": [
+          "r0069"
+        ],
+        "bbox": [
+          792,
+          502,
+          861,
+          519
+        ]
+      },
+      {
+        "row_index": 10,
+        "column_index": 1,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "维生素C",
+        "region_ids": [
+          "r0072"
+        ],
+        "bbox": [
+          134,
+          519,
+          380,
+          536
+        ]
+      },
+      {
+        "row_index": 10,
+        "column_index": 2,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "20.0mg",
+        "region_ids": [
+          "r0074"
+        ],
+        "bbox": [
+          380,
+          519,
+          500,
+          536
+        ]
+      },
+      {
+        "row_index": 10,
+        "column_index": 3,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "维生素E",
+        "region_ids": [
+          "r0071"
+        ],
+        "bbox": [
+          500,
+          519,
+          792,
+          536
+        ]
+      },
+      {
+        "row_index": 10,
+        "column_index": 4,
+        "rowspan": 1,
+        "colspan": 1,
+        "is_header": false,
+        "text": "1.0mg",
+        "region_ids": [
+          "r0073"
+        ],
+        "bbox": [
+          792,
+          519,
+          861,
+          536
+        ]
+      }
+    ],
+    "coverage": [
+      {
+        "text": "异亮氨酸 5.9mg",
+        "kind": "table",
+        "column": "right",
+        "region_id": "r0044",
+        "order": 44,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 1,
+            "column_index": 3,
+            "text": "异亮氨酸"
+          },
+          {
+            "row_index": 1,
+            "column_index": 4,
+            "text": "5.9mg"
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "亮氨酸 18.3mg",
+        "kind": "table",
+        "column": "left",
+        "region_id": "r0045",
+        "order": 45,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 1,
+            "column_index": 1,
+            "text": "亮氨酸"
+          },
+          {
+            "row_index": 1,
+            "column_index": 2,
+            "text": "18.3mg"
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "苯丙氨酸 5.0mg",
+        "kind": "table",
+        "column": "right",
+        "region_id": "r0046",
+        "order": 46,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 2,
+            "column_index": 3,
+            "text": "苯丙氨酸"
+          },
+          {
+            "row_index": 2,
+            "column_index": 4,
+            "text": "5.0mg"
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "盐酸赖氨酸 25.0mg",
+        "kind": "table",
+        "column": "left",
+        "region_id": "r0047",
+        "order": 47,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 2,
+            "column_index": 1,
+            "text": "盐酸赖氨酸"
+          },
+          {
+            "row_index": 2,
+            "column_index": 2,
+            "text": "25.0mg"
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "缬氨酸 6.7mg",
+        "kind": "table",
+        "column": "right",
+        "region_id": "r0048",
+        "order": 48,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 3,
+            "column_index": 3,
+            "text": "缬氨酸"
+          },
+          {
+            "row_index": 3,
+            "column_index": 4,
+            "text": "6.7mg"
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "苏氨酸 4.2mg",
+        "kind": "table",
+        "column": "left",
+        "region_id": "r0049",
+        "order": 49,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 3,
+            "column_index": 1,
+            "text": "苏氨酸"
+          },
+          {
+            "row_index": 3,
+            "column_index": 2,
+            "text": "4.2mg"
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "甲硫氨酸",
+        "kind": "table",
+        "column": "right",
+        "region_id": "r0050",
+        "order": 50,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 4,
+            "column_index": 3,
+            "text": "甲硫氨酸"
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "色氨酸",
+        "kind": "table",
+        "column": "left",
+        "region_id": "r0051",
+        "order": 51,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 4,
+            "column_index": 1,
+            "text": "色氨酸"
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "18.4mg",
+        "kind": "table",
+        "column": "right",
+        "region_id": "r0052",
+        "order": 52,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 4,
+            "column_index": 4,
+            "text": "18.4mg"
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "5.0mg",
+        "kind": "table",
+        "column": "left",
+        "region_id": "r0053",
+        "order": 53,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 4,
+            "column_index": 2,
+            "text": "5.0mg"
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "维生素A 2,000I.U.",
+        "kind": "table",
+        "column": "right",
+        "region_id": "r0054",
+        "order": 54,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 5,
+            "column_index": 3,
+            "text": "维生素A"
+          },
+          {
+            "row_index": 5,
+            "column_index": 4,
+            "text": "2,000I.U."
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "5-羟基邻氨苯甲酸盐酸盐",
+        "kind": "table",
+        "column": "left",
+        "region_id": "r0055",
+        "order": 55,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 5,
+            "column_index": 1,
+            "text": "5-羟基邻氨苯甲酸盐酸盐"
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "0.2mg",
+        "kind": "table",
+        "column": "left",
+        "region_id": "r0056",
+        "order": 56,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 5,
+            "column_index": 2,
+            "text": "0.2mg"
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "硝酸硫胺 5.0mg",
+        "kind": "table",
+        "column": "right",
+        "region_id": "r0057",
+        "order": 57,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 6,
+            "column_index": 3,
+            "text": "硝酸硫胺"
+          },
+          {
+            "row_index": 6,
+            "column_index": 4,
+            "text": "5.0mg"
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "维生素D₂ 200I.U.",
+        "kind": "table",
+        "column": "left",
+        "region_id": "r0058",
+        "order": 58,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 6,
+            "column_index": 1,
+            "text": "维生素D₂"
+          },
+          {
+            "row_index": 6,
+            "column_index": 2,
+            "text": "200I.U."
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "烟酰胺",
+        "kind": "table",
+        "column": "right",
+        "region_id": "r0059",
+        "order": 59,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 7,
+            "column_index": 3,
+            "text": "烟酰胺"
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "20.0mg",
+        "kind": "table",
+        "column": "right",
+        "region_id": "r0061",
+        "order": 60,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 7,
+            "column_index": 4,
+            "text": "20.0mg"
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "维生素B₂",
+        "kind": "table",
+        "column": "left",
+        "region_id": "r0060",
+        "order": 61,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 7,
+            "column_index": 1,
+            "text": "维生素B₂"
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "3.0mg",
+        "kind": "table",
+        "column": "left",
+        "region_id": "r0062",
+        "order": 62,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 7,
+            "column_index": 2,
+            "text": "3.0mg"
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "叶酸 0.2mg",
+        "kind": "table",
+        "column": "right",
+        "region_id": "r0063",
+        "order": 63,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 8,
+            "column_index": 3,
+            "text": "叶酸"
+          },
+          {
+            "row_index": 8,
+            "column_index": 4,
+            "text": "0.2mg"
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "维生素B₆",
+        "kind": "table",
+        "column": "left",
+        "region_id": "r0064",
+        "order": 64,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 8,
+            "column_index": 1,
+            "text": "维生素B₆"
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "2.5mg",
+        "kind": "table",
+        "column": "left",
+        "region_id": "r0065",
+        "order": 65,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 8,
+            "column_index": 2,
+            "text": "2.5mg"
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "维生素B₁₂",
+        "kind": "table",
+        "column": "right",
+        "region_id": "r0066",
+        "order": 67,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 9,
+            "column_index": 3,
+            "text": "维生素B₁₂"
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "泛酸钙",
+        "kind": "table",
+        "column": "left",
+        "region_id": "r0067",
+        "order": 68,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 9,
+            "column_index": 1,
+            "text": "泛酸钙"
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "5.0mg",
+        "kind": "table",
+        "column": "left",
+        "region_id": "r0068",
+        "order": 69,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 9,
+            "column_index": 2,
+            "text": "5.0mg"
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "1.0μg",
+        "kind": "table",
+        "column": "right",
+        "region_id": "r0069",
+        "order": 70,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 9,
+            "column_index": 4,
+            "text": "1.0μg"
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "维生素E",
+        "kind": "table",
+        "column": "right",
+        "region_id": "r0071",
+        "order": 71,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 10,
+            "column_index": 3,
+            "text": "维生素E"
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "维生素C",
+        "kind": "table",
+        "column": "left",
+        "region_id": "r0072",
+        "order": 72,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 10,
+            "column_index": 1,
+            "text": "维生素C"
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "1.0mg",
+        "kind": "table",
+        "column": "right",
+        "region_id": "r0073",
+        "order": 73,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 10,
+            "column_index": 4,
+            "text": "1.0mg"
+          }
+        ],
+        "target_id": "composition"
+      },
+      {
+        "text": "20.0mg",
+        "kind": "table",
+        "column": "left",
+        "region_id": "r0074",
+        "order": 74,
+        "association": "【成份】下双列药名与各自的含量，原图无表头",
+        "table_cell_parts": [
+          {
+            "row_index": 10,
+            "column_index": 2,
+            "text": "20.0mg"
+          }
+        ],
+        "target_id": "composition"
+      }
+    ],
+    "regions": [
+      {
+        "region_id": "r0044",
+        "bbox": [
+          550,
+          375,
+          856,
+          388
+        ],
+        "crop_bbox": [
+          536,
+          363,
+          870,
+          400
+        ],
+        "crop_sha256": "sha256:f92835a43c52d1eece12324537adb5b6da07215ffbaf6220853a918fc88f615f",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0045",
+        "bbox": [
+          134,
+          376,
+          446,
+          390
+        ],
+        "crop_bbox": [
+          120,
+          364,
+          460,
+          402
+        ],
+        "crop_sha256": "sha256:49248604f8570a6d591313541291c4f76262724d945c84ad583bc5e8ab91edbf",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0046",
+        "bbox": [
+          550,
+          390,
+          856,
+          404
+        ],
+        "crop_bbox": [
+          536,
+          378,
+          870,
+          416
+        ],
+        "crop_sha256": "sha256:ad89efd910464d52ca62a25de65b94c8d230907c317c38639a1d49dbc574a517",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0047",
+        "bbox": [
+          134,
+          392,
+          446,
+          408
+        ],
+        "crop_bbox": [
+          120,
+          380,
+          460,
+          420
+        ],
+        "crop_sha256": "sha256:8c96c2889abf33239ffd38091f8beb6a255f43068be3d3ee67291f08145f5c2f",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0048",
+        "bbox": [
+          553,
+          407,
+          858,
+          420
+        ],
+        "crop_bbox": [
+          539,
+          395,
+          872,
+          432
+        ],
+        "crop_sha256": "sha256:e1aeb77fddb04648df70a9003c370b8d8fd747e43fc1134db9ae2ec3debdf20a",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0049",
+        "bbox": [
+          134,
+          409,
+          446,
+          423
+        ],
+        "crop_bbox": [
+          120,
+          397,
+          460,
+          435
+        ],
+        "crop_sha256": "sha256:64a2d8406e8af39de5e168ba06993d59c3c921a0c43571caba544504e05e2a56",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0050",
+        "bbox": [
+          551,
+          423,
+          631,
+          437
+        ],
+        "crop_bbox": [
+          537,
+          411,
+          645,
+          449
+        ],
+        "crop_sha256": "sha256:3499365f403cb417e60ed407f046a41572de9147766abdaa529c287b48695168",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0051",
+        "bbox": [
+          135,
+          425,
+          196,
+          438
+        ],
+        "crop_bbox": [
+          121,
+          413,
+          210,
+          450
+        ],
+        "crop_sha256": "sha256:40e519f94ab807779b5582502a97c16807ef65b1253bee13321dd781a122a8d3",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0052",
+        "bbox": [
+          647,
+          425,
+          857,
+          438
+        ],
+        "crop_bbox": [
+          633,
+          413,
+          871,
+          450
+        ],
+        "crop_sha256": "sha256:644355953d33e83f0114c58c6a67e830e135320ef241880a0ab8e1259b7750b7",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0053",
+        "bbox": [
+          207,
+          427,
+          449,
+          440
+        ],
+        "crop_bbox": [
+          193,
+          415,
+          463,
+          452
+        ],
+        "crop_sha256": "sha256:c5b6f53b74671fb20a088cb1609e20f380d98624cced14c6733f4e94a07d6ff7",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0054",
+        "bbox": [
+          554,
+          440,
+          861,
+          454
+        ],
+        "crop_bbox": [
+          540,
+          428,
+          875,
+          466
+        ],
+        "crop_sha256": "sha256:4cf0aef9df73d992a37471584e56a8aa15598a6791fdc68aa1c65d8af86f9516",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0055",
+        "bbox": [
+          134,
+          442,
+          362,
+          455
+        ],
+        "crop_bbox": [
+          120,
+          430,
+          376,
+          467
+        ],
+        "crop_sha256": "sha256:30a1c5275efda2bf56e3401b4159d28b6a3458e4f383c4d9a98ee3c71aaea815",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0056",
+        "bbox": [
+          373,
+          443,
+          445,
+          456
+        ],
+        "crop_bbox": [
+          359,
+          431,
+          459,
+          468
+        ],
+        "crop_sha256": "sha256:73ec68c6933318d99844664fcfb4541a73c0a7e92e0cf4231ab2d97d6205016d",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0057",
+        "bbox": [
+          553,
+          456,
+          856,
+          470
+        ],
+        "crop_bbox": [
+          539,
+          444,
+          870,
+          482
+        ],
+        "crop_sha256": "sha256:eb1f0c06605fa0785d8b95210394bd4e6a047c2ba933b52558c0ac67f6ee74cb",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0058",
+        "bbox": [
+          134,
+          458,
+          449,
+          473
+        ],
+        "crop_bbox": [
+          120,
+          446,
+          463,
+          485
+        ],
+        "crop_sha256": "sha256:b66f4bdd86c91e3520b62f7b1392ab06d2ff4a9c3872dc9a162ed6342427bc73",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0059",
+        "bbox": [
+          550,
+          472,
+          611,
+          485
+        ],
+        "crop_bbox": [
+          536,
+          460,
+          625,
+          497
+        ],
+        "crop_sha256": "sha256:64dd7cc40564bbd35bbf3f0cf244861ec0ecc03d0a3cec4aeb9ef189ce0705fa",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0060",
+        "bbox": [
+          135,
+          474,
+          214,
+          488
+        ],
+        "crop_bbox": [
+          121,
+          462,
+          228,
+          500
+        ],
+        "crop_sha256": "sha256:9dc80098a1fd612025bf9f84713714ffb2c93b98b99b4f356cf684475d0a8ab0",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0061",
+        "bbox": [
+          621,
+          474,
+          856,
+          486
+        ],
+        "crop_bbox": [
+          607,
+          462,
+          870,
+          498
+        ],
+        "crop_sha256": "sha256:886757f0762eacadfaa2d4ff8006c3dee7e649a30e52bd0c0e1a9c58527882c6",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0062",
+        "bbox": [
+          226,
+          475,
+          443,
+          488
+        ],
+        "crop_bbox": [
+          212,
+          463,
+          457,
+          500
+        ],
+        "crop_sha256": "sha256:b3527d3d7b00476b39c71d97b19930a18caf75b4cfd8288e2ebebf9485489a6d",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0063",
+        "bbox": [
+          553,
+          488,
+          857,
+          503
+        ],
+        "crop_bbox": [
+          539,
+          476,
+          871,
+          515
+        ],
+        "crop_sha256": "sha256:e0bb4f45ca5dd1a4cc8aa559fc25c8f06c2dc9f03eba56d482a47d6493a27207",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0064",
+        "bbox": [
+          135,
+          490,
+          378,
+          504
+        ],
+        "crop_bbox": [
+          121,
+          478,
+          392,
+          516
+        ],
+        "crop_sha256": "sha256:46f07f6b8dbbabf725e2a0cb49776a76bb23a7aabbcc8d566657442330cb63ee",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0065",
+        "bbox": [
+          392,
+          491,
+          444,
+          503
+        ],
+        "crop_bbox": [
+          378,
+          479,
+          458,
+          515
+        ],
+        "crop_sha256": "sha256:3bdaca9b0bb4d57e46a2ff2f0bfc21dc3d796aca2dc261048248a5291a739732",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0066",
+        "bbox": [
+          553,
+          505,
+          638,
+          519
+        ],
+        "crop_bbox": [
+          539,
+          493,
+          652,
+          531
+        ],
+        "crop_sha256": "sha256:3bed3ca0450d731f8f54234e1747c680894610e85afd1b0126fe8b00589d0d40",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0067",
+        "bbox": [
+          135,
+          506,
+          382,
+          519
+        ],
+        "crop_bbox": [
+          121,
+          494,
+          396,
+          531
+        ],
+        "crop_sha256": "sha256:8fe12572afe896e89440cd3552fc4c8a3e45ca90035b905cc98807b567ad66e5",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0068",
+        "bbox": [
+          392,
+          507,
+          445,
+          520
+        ],
+        "crop_bbox": [
+          378,
+          495,
+          459,
+          532
+        ],
+        "crop_sha256": "sha256:2685183cd079f931426467945ffc2e65c034d865c59dde029e7763e0064f1b1b",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0069",
+        "bbox": [
+          800,
+          507,
+          856,
+          520
+        ],
+        "crop_bbox": [
+          786,
+          495,
+          870,
+          532
+        ],
+        "crop_sha256": "sha256:30358ca7b1cdfa6999d6ab1ececae778a5e14d4dea099dae99174e14169a6686",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0071",
+        "bbox": [
+          553,
+          521,
+          795,
+          535
+        ],
+        "crop_bbox": [
+          539,
+          509,
+          809,
+          547
+        ],
+        "crop_sha256": "sha256:4346a8d7b74d60c8ef5ff3ebf923c5d4525c2edcd43fc4da77b5587790376cb8",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0072",
+        "bbox": [
+          134,
+          522,
+          372,
+          535
+        ],
+        "crop_bbox": [
+          120,
+          510,
+          386,
+          547
+        ],
+        "crop_sha256": "sha256:eff8fd79c94da3adc1a45c10c43bd65404a06dcf30f43a31e097518d2d6891da",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0073",
+        "bbox": [
+          805,
+          523,
+          857,
+          536
+        ],
+        "crop_bbox": [
+          791,
+          511,
+          871,
+          548
+        ],
+        "crop_sha256": "sha256:753269c68d4d369f599df80518b8c99186483246f3aef0d7b24b4ced1127989f",
+        "ink_kind": "ink"
+      },
+      {
+        "region_id": "r0074",
+        "bbox": [
+          382,
+          524,
+          446,
+          536
+        ],
+        "crop_bbox": [
+          368,
+          512,
+          460,
+          548
+        ],
+        "crop_sha256": "sha256:050d62ac17c69ba210216a83c574c1ee7385ee6fd74e8432b55a49a6fcad1245",
+        "ink_kind": "ink"
+      }
+    ]
+  }
+}

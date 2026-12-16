@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from hashlib import file_digest
+from hashlib import sha256
 from importlib.metadata import PackageNotFoundError, distribution
 from io import BytesIO
 from pathlib import Path
@@ -57,8 +57,11 @@ def verified_model_params() -> dict[str, str]:
     for stage, (name, digest) in MODELS.items():
         path = Path(rapidocr_package.locate_file(f"rapidocr/models/{name}"))
         try:
+            hasher = sha256()
             with path.open("rb") as stream:
-                actual_digest = file_digest(stream, "sha256").hexdigest()
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    hasher.update(chunk)
+            actual_digest = hasher.hexdigest()
         except OSError as exc:
             raise PageTextCandidateError("model_unavailable") from exc
         if actual_digest != digest:
@@ -114,14 +117,32 @@ def _decode_png(png: bytes, red_channel: bool):
         raise PageTextCandidateError("invalid_png", 400) from exc
 
 
-def recognize_page_text(png: bytes, red_channel: bool) -> dict[str, str]:
+def recognize_page_text(png: bytes, red_channel: bool, *, include_lines: bool = False) -> dict:
     with _decode_png(png, red_channel) as image:
         engine = _load_engine()
         try:
             result = engine(image)
-            text = "\n".join(getattr(result, "txts", None) or ()).strip()
+            strings = getattr(result, "txts", None) or ()
+            text = "\n".join(strings).strip()
+            boxes = getattr(result, "boxes", None)
+            width, height = image.size
+            lines = []
+            if include_lines and boxes is not None and len(strings) == len(boxes):
+                for string, quad in zip(strings, boxes):
+                    if not string or len(quad) != 4:
+                        continue
+                    xs, ys = zip(*quad)
+                    lines.append({"text": string, "bbox": [
+                        max(0, float(min(xs)) * 1000 / width),
+                        max(0, float(min(ys)) * 1000 / height),
+                        min(1000, float(max(xs)) * 1000 / width),
+                        min(1000, float(max(ys)) * 1000 / height),
+                    ]})
         except Exception as exc:
             raise PageTextCandidateError("engine_failed") from exc
     if not text:
         raise PageTextCandidateError("no_text")
-    return {"status": "complete", "text": text, "engine_version": ENGINE_VERSION}
+    receipt = {"status": "complete", "text": text, "engine_version": ENGINE_VERSION}
+    if include_lines:
+        receipt["lines"] = lines
+    return receipt
