@@ -393,7 +393,7 @@ def wait_blocked():
 
 def guarded_post(client, url, *, settings, resolved=None, api_base='', stream=False,
                  wait_budget=SYNC_WAIT_SECONDS, deadline=None, check_wait=None, hard_deadline=None,
-                 min_send_seconds=None, admission_deadline=None, **kwargs):
+                 min_send_seconds=None, admission_deadline=None, resend=False, **kwargs):
     breaker = circuit(settings)
     provider = provider_identity(resolved, api_base)
     if wait_blocked():
@@ -410,8 +410,9 @@ def guarded_post(client, url, *, settings, resolved=None, api_base='', stream=Fa
             if check_wait is not None:
                 from app.core.database import run_read_only_wait_check
                 run_read_only_wait_check(check_wait)
-            # admission_deadline bounds sends that follow an admission wait, never the request itself.
-            limits = [limit for limit in (deadline, hard_deadline, admission_deadline if waited else None)
+            # admission_deadline bounds sends that follow an admission wait or a caller's
+            # resend wait (even when admitted at once), never the request itself.
+            limits = [limit for limit in (deadline, hard_deadline, admission_deadline if waited or resend else None)
                       if limit is not None]
             if limits and min(limits) - time.monotonic() < min_send_seconds:
                 raise TimeoutError('llm_call_deadline')

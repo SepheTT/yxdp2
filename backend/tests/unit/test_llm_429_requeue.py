@@ -443,3 +443,23 @@ class ReviewClosureTests(RequeueHarness):
         self.assertIsInstance(result, Exception)
         self.assertNotIsInstance(result, dict)
         self.assertEqual((len(requests), len(audit)), (1, 1))
+
+
+class ReviewClosure2Tests(RequeueHarness):
+    def test_p1_3_resend_admitted_at_once_still_checks_the_shared_window(self):
+        start = self.now[0]
+        calls = []
+
+        def should_stop():
+            calls.append(self.now[0])
+            if len(calls) == 4:  # the resend's pre-send check: cancellation lookup is slow
+                self.now[0] = start + 9.5
+            return False
+
+        with patch.object(quota, 'SYNC_WAIT_SECONDS', 10):
+            result, requests, audit = self.call(
+                [rejected('limit_burst_rate', headers={'Retry-After': '2'}), ok],
+                deadline=start + 600, should_stop=should_stop)
+        self.assertEqual(len(calls), 4)
+        self.assertIsInstance(result, TimeoutError)
+        self.assertEqual((len(requests), len(audit)), (1, 1))

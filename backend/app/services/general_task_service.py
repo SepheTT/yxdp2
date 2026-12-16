@@ -5373,7 +5373,7 @@ def _call_llm_with_tools(
                     status_code = None  # each send records only its own response status
                     requeue_options = dict(
                         wait_budget=quota_deadline - started, min_send_seconds=1.0, check_wait=check_cancelled,
-                        admission_deadline=quota_deadline,
+                        admission_deadline=quota_deadline, resend=any(requeues.values()),
                     ) if requeue_codes else dict(check_wait=check_cancelled if should_stop is not None else None)
                     try:
                         resp = guarded_post(client,
