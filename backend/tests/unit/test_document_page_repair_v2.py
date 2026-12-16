@@ -79,7 +79,9 @@ class PageRepairV2Tests(unittest.TestCase):
         task = review.review_task(self.identity, self.page["page_no"], self.page["image_layout"])
         references = [sha256_uri(model) for model in ("first", "second")]
         self.page["reading_record_sha256s"] = references
-        binding = _approval_binding(task, self.page)
+        for field in ("candidate", "confirmed"):
+            self.page[field + "_sha256"] = service.text_sha256(self.page[field + "_text"])
+        binding = _approval_binding(task, self.page, self.approval)
         payload = canonical_json({**binding, "proof_sha256": sha256_uri("fixture coverage proof")})
         self.page["whole_page_record_sha256"] = readings._save_record({
             "version": readings.VERSION, "record_kind": "whole-page", "raw_output": payload,
@@ -89,8 +91,6 @@ class PageRepairV2Tests(unittest.TestCase):
             "status": "agree", "task_sha256": canonical_hash(task), "reading_record_sha256s": references,
             "coverage_sha256": canonical_hash(self.page["coverage"]),
         }
-        for field in ("candidate", "confirmed"):
-            self.page[field + "_sha256"] = service.text_sha256(self.page[field + "_text"])
         self.approval["confirmation_hash"] = service.confirmation_hash(self.approval)
 
     def test_identical_ocr_candidate_can_pass_two_readings_and_replace_old_full_body(self):
@@ -511,6 +511,23 @@ class PageRepairV2Tests(unittest.TestCase):
         self.assertFalse(review.regions_overlap(note, heading, pixels))
         overlapping_pixels = {**pixels, "r0088": [525, 537, 556, 548]}
         self.assertTrue(review.regions_overlap(note, heading, overlapping_pixels))
+
+    def test_marked_note_cannot_be_promoted_from_first_row_to_whole_table(self):
+        cells = [{"cell_id": "a", "row_index": 1, "column_index": 1, "text": "甲*"},
+                 {"cell_id": "b", "row_index": 2, "column_index": 1, "text": "乙"}]
+        rows = [{"row_index": n, "cell_ids": [cell["cell_id"]]} for n, cell in enumerate(cells, 1)]
+        all_cells = {cell["cell_id"]: cell for cell in cells}
+        whole_table = {"note_scope": "table", "marker": None, "cells": []}
+        for marker_text in ("* 仅限甲", "注：* 仅限甲", "＊ 仅限甲"):
+            with self.subTest(note=marker_text):
+                with self.assertRaisesRegex(review.ReviewError, "table_note_scope_changed"):
+                    structure._table_footnote({}, cells, whole_table, marker_text, [whole_table], {})
+        cell_scope = {"note_scope": "cells", "marker": "*", "cells": [[1, 1]]}
+        table = {}
+        structure._table_footnote(table, cells, cell_scope, "* 仅限甲", [cell_scope], {})
+        structure._table_footnote(table, cells, whole_table, "全部行适用", [whole_table], {})
+        notes = [projection._table_footnotes_for_row(table, row, all_cells) for row in rows]
+        self.assertEqual(notes, [([(1, "* 仅限甲")], [(2, "全部行适用")]), ([], [(2, "全部行适用")])])
 
     def test_reviewed_note_follows_merged_origin_and_signed_index(self):
         table = {"table_id": "table", "footnote": ["*注"],

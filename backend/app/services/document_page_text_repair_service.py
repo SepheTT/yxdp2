@@ -59,9 +59,9 @@ def _is_v2(approval: dict) -> bool:
     return approval.get("approval_version") == review_v2.VERSION
 
 
-def _review_validation(function, *args):
+def _review_validation(function, *args, **kwargs):
     try:
-        return function(*args)
+        return function(*args, **kwargs)
     except review_v2.ReviewError as exc:
         raise PageTextRepairError(exc.code) from exc
 
@@ -86,10 +86,12 @@ def _check_approval(approval: dict) -> None:
     pages = approval.get("pages")
     if not isinstance(pages, list) or not pages:
         raise PageTextRepairError("page_repair_pages_required")
+    if any(not isinstance(page, dict) for page in pages):
+        raise PageTextRepairError("page_repair_invalid_page")
     seen = set()
     for page in pages:
-        if not isinstance(page, dict):
-            raise PageTextRepairError("page_repair_invalid_page")
+        if not v2 and "whole_page_record_sha256" in page:
+            raise PageTextRepairError("page_repair_whole_page_proof_changed")
         number = page.get("page_no")
         if type(number) is not int or number < 1 or number in seen:
             raise PageTextRepairError("page_repair_invalid_page")
@@ -116,7 +118,7 @@ def _check_approval(approval: dict) -> None:
         if v2:
             if not isinstance(page.get("render"), dict):
                 raise PageTextRepairError("page_repair_render_required")
-            _review_validation(review_v2.check_page_review, identity, page)
+            _review_validation(review_v2.check_page_review, identity, page, approval=approval)
             continue
         _check_candidate_source(page)
         mode = page.get("mode")

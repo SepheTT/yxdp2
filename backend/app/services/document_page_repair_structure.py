@@ -126,6 +126,22 @@ def _marker_span(original, left, right, marker):
             and literal(original[match.end():]).startswith(right)]
 
 
+def _note_has_marker(note, marker):
+    key = re.escape(marker)
+    return (marker in _cell_markers(note.split(":", 1)[0])
+            or re.match(rf"^(?:注:?)?(?:\({key}\)|\[{key}\]|{key}(?![0-9A-Za-z]))", note)
+            or re.match(rf"^[^:()]+\({key}\):", note))
+
+
+def _check_whole_table_note(text, cells):
+    note = literal(text)
+    prefix = re.sub(r"^注(?:释)?:?", "", note, count=1)
+    if (_CELL_MARKER.match(prefix) or _BRACKETED_MARKER.match(prefix)
+            or any(_note_has_marker(note, marker)
+                   for cell in cells for marker in _cell_markers(literal(cell.get("text") or "")))):
+        raise ReviewError("page_repair_table_note_scope_changed")
+
+
 def _table_footnote(table, cells, op, text, reads, proof, witnesses=None):
     raw_marker = op.get("marker")
     marker = _marker(raw_marker)
@@ -137,22 +153,16 @@ def _table_footnote(table, cells, op, text, reads, proof, witnesses=None):
             or any(row.get("note_scope") != scope or row.get("marker") != raw_marker or row.get("cells") != coords
                    for row in reads)):
         raise ReviewError("page_repair_table_note_scope_required")
-    notes = table.setdefault("footnote", [])
+    notes = table.get("footnote", [])
     if any(note_literal(note) == note_literal(text) for note in notes):
         raise ReviewError("page_repair_structure_already_present")
     if scope == "table":
-        if raw_marker is not None or coords:
+        if raw_marker is not None or coords or witnesses:
             raise ReviewError("page_repair_table_note_scope_changed")
+        _check_whole_table_note(text, cells)
         cell_ids = []
     else:
-        if not marker:
-            raise ReviewError("page_repair_table_note_scope_changed")
-        key = re.escape(marker)
-        note = literal(text)
-        if marker not in _cell_markers(re.split(r"[:：]", note, maxsplit=1)[0]) and not (
-            re.match(rf"^(?:注:?)?(?:\({key}\)|{key}(?![0-9A-Za-z]))", note)
-            or re.match(rf"^[^:()]+\({key}\):", note)
-        ):
+        if not marker or not _note_has_marker(literal(text), marker):
             raise ReviewError("page_repair_table_note_scope_changed")
         relevant = {(cell["row_index"], cell["column_index"]): cell["cell_id"] for cell in cells
                     if marker in _cell_markers(str(cell.get("text") or ""))}
@@ -193,6 +203,7 @@ def _table_footnote(table, cells, op, text, reads, proof, witnesses=None):
 
             table["header_rows_json"] = assign_table_header_paths(cells)
         cell_ids = [relevant[tuple(rc)] for rc in coords]
+    notes = table.setdefault("footnote", [])
     notes.append(text)
     table.setdefault("reviewed_table_notes", {})[str(len(notes))] = {
         "cell_ids": cell_ids, "scope": scope, "marker": marker, "source": proof,
@@ -472,6 +483,8 @@ def apply_structure(ir, page, coverage, regions, image, repair_hash, source_item
             if (remaining_parts or len(slots) != nr * nc or not any(literal(c["text"]) for c in cells)
                     or literal("".join(residual)) != literal("".join(caption + footnote))):
                 raise ReviewError("page_repair_table_matrix_unverified")
+            for note in footnote:
+                _check_whole_table_note(note, cells)
             from app.services.document_mineru_ir_service import assign_table_header_paths
             table = {
                 **position, "table_id": target, "source_item_id": target, "source_item_ids": [target],

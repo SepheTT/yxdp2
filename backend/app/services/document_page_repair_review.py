@@ -204,7 +204,7 @@ def _index(rows, expected, code):
     return dict(zip(names, rows))
 
 
-def check_page_review(identity, page):
+def check_page_review(identity, page, *, approval=None):
     layout = page.get("image_layout")
     if (not isinstance(layout, dict) or layout.get("version") != COVERAGE_VERSION
             or layout.get("image_sha256") != page["render"].get("image_sha256")
@@ -227,12 +227,17 @@ def check_page_review(identity, page):
     references = page.get("reading_record_sha256s")
     from app.services.document_page_repair_whole_page import check_sealed_approval
 
-    check_sealed_approval(task, page)
+    check_sealed_approval(task, page, approval)
     conclusion = {"status": "agree", "task_sha256": canonical_hash(task),
                   "reading_record_sha256s": references,
                   "coverage_sha256": canonical_hash(page["coverage"])}
     if page.get("agreement") != conclusion:
         raise ReviewError("page_repair_agreement_required")
+    check_page_destinations(page, coverage, regions)
+    return coverage, regions
+
+
+def check_page_destinations(page, coverage, regions):
     orders = set()
     for row in coverage.values():
         kind, order = row.get("kind"), row.get("order")
@@ -276,7 +281,6 @@ def check_page_review(identity, page):
         raise ReviewError("page_repair_image_coverage_incomplete")
     if page.get("confirmed_text") != "\n\n".join(block["text"] for block in blocks):
         raise ReviewError("page_repair_body_not_independently_read")
-    return coverage, regions
 
 
 def check_rendered_layout(png, page):

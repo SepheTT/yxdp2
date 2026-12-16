@@ -710,9 +710,9 @@ def confirm_document(path, doc_id, reviewer, get_conn, service, *, prepare_page=
                 _review_v2_page(path.parent, approval, page, service)
             else:
                 _review_page(path.parent, approval["identity"], page, service)
+            page["confirmed_by"] = reviewer
             if prepare_page is not None:
                 prepare_page(approval, page)
-            page["confirmed_by"] = reviewer
         approval["confirmation_hash"] = service.confirmation_hash(approval)
         with read_connection(get_conn) as conn:
             outcome = service.preflight_document(conn, approval)
@@ -929,14 +929,15 @@ def _read_whole_page(args, get_conn, service, get_settings):
                    "status": "needs_manual_review" if manual else "coverage_proven"}
         if args.reviewer and not manual:
             task = review_task(approval["identity"], page["page_no"], layout)
-            frozen = canonical_hash(page)
+            frozen = canonical_hash({**page, "confirmed_by": args.reviewer.strip()})
 
             def attach_proof(locked_approval, locked_page):
                 if (locked_approval["identity"] != approval["identity"]
                         or locked_approval["base_projection_hash"] != approval["base_projection_hash"]
                         or canonical_hash(locked_page) != frozen):
                     raise RunError("manifest_changed_during_confirmation")
-                locked_page.update(seal_approval(task, locked_page, records, png=png, ocr_lines=ocr["lines"]))
+                locked_page.update(seal_approval(task, locked_page, records, approval=locked_approval,
+                                                 png=png, ocr_lines=ocr["lines"], protected_table_boxes=table_boxes))
 
             summary["confirmation"] = confirm_document(args.manifest, args.doc_id, args.reviewer,
                                                         get_conn, service, prepare_page=attach_proof)
