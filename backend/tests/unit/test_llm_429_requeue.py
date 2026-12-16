@@ -376,3 +376,70 @@ class StreamIdleTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ReviewClosureTests(RequeueHarness):
+    """astra code review P1-1..P1-3: each reproduces the reviewed failure."""
+
+    def test_p1_1_billing_or_conflicting_classification_is_never_resent(self):
+        cases = {
+            'overdue_message': httpx.Response(429, json={'error': {
+                'code': 'limit_burst_rate', 'message': 'Service suspended due to unpaid fees'}}),
+            'code_type_conflict': httpx.Response(429, json={'error': {
+                'code': 'limit_burst_rate', 'type': 'insufficient_quota'}}),
+        }
+        self.assertIsNone(quota.rejection_kind(cases['overdue_message']))
+        self.assertIsNone(quota.rejection_kind(cases['code_type_conflict']))
+        for name, reply in cases.items():
+            with self.subTest(name):
+                quota._local.clear()
+                result, requests, audit = self.call([reply, ok])
+                self.assertIsInstance(result, quota.ProviderQuotaExhausted)
+                self.assertEqual((len(requests), len(audit)), (1, 1))
+        quota._local.clear()
+        result, _, _ = self.call([cases['overdue_message'], ok])
+        self.assertEqual((result.provider_code, str(result)), ('AccountOverdue', quota.ARREARS_MESSAGE))
+
+    def test_p1_2_unsent_circuit_open_after_a_rejection_writes_no_send_row(self):
+        admissions = []
+        def admit(provider):
+            admissions.append(provider)
+            if len(admissions) == 1:
+                return None
+            # Another caller owns the recovery probe for the rest of this call's window.
+            raise quota.ProviderQuotaExhausted(waitable=True)
+        with patch.object(self.breaker, 'admit', side_effect=admit):
+            result, requests, audit = self.call([rejected('insufficient_quota'), ok])
+        self.assertIsInstance(result, quota.ProviderQuotaExhausted)
+        self.assertFalse(result.request_sent)
+        self.assertEqual((len(requests), len(audit)), (1, 1))
+        self.assertEqual((audit[0].kwargs['retry_index'], audit[0].kwargs['status_code']), (0, 429))
+
+    def test_p1_2_transport_failure_after_a_rejection_is_audited_without_status(self):
+        def refuse(request):
+            raise httpx.ConnectError('synthetic connect failure', request=request)
+        result, requests, audit = self.call([rejected('limit_burst_rate', headers={'Retry-After': '1'}), refuse, ok])
+        self.assertEqual(result['content'], '已核对')
+        self.assertEqual([(c.kwargs['retry_index'], c.kwargs['status_code']) for c in audit],
+                         [(0, 429), (1, None), (2, 200)])
+
+    def test_p1_3_shared_window_is_checked_at_the_send_point(self):
+        # A: the admission wait ends with 0.5 s left in the 150 s window; the caller has 300 s.
+        start = self.now[0]
+        self.breaker.trip(self.provider, 'insufficient_quota')
+        self.now[0] -= 0  # the gate opens at start + 60
+        with patch.object(quota, 'SYNC_WAIT_SECONDS', quota.COOLDOWN_SECONDS + .5):
+            result, requests, audit = self.call([ok], deadline=start + 300)
+        self.assertIsInstance(result, TimeoutError)
+        self.assertEqual((len(requests), len(audit)), (0, 0))
+        self.assertIsNotNone(self.breaker.admit(self.provider))  # probe released
+        # C: the backoff overruns the window (scheduling delay); the resend must not go out.
+        quota._local.clear()
+        self.sleeps.clear()
+        late = lambda seconds: self.sleep(seconds + 200)
+        with patch.object(quota.time, 'sleep', side_effect=late):
+            result, requests, audit = self.call([rejected('limit_burst_rate', headers={'Retry-After': '2'}), ok],
+                                                deadline=self.now[0] + 600)
+        self.assertIsInstance(result, Exception)
+        self.assertNotIsInstance(result, dict)
+        self.assertEqual((len(requests), len(audit)), (1, 1))

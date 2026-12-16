@@ -333,7 +333,12 @@ def rejection_kind(response):
              for value in (error.get('code'), error.get('type')) if isinstance(value, str)]
     if any(code in _CODES and _CODES[code] != _WAITABLE_CODE for code in codes):
         return None
-    return next((_RESEND_CODES[code] for code in codes if code in _RESEND_CODES), None)
+    kinds = {_RESEND_CODES[code] for code in codes if code in _RESEND_CODES}
+    billing = quota_code(data)  # code/type or exact documented message
+    # A recognised billing/disabled verdict or a conflicting classification wins over resending.
+    if len(kinds) != 1 or (billing is not None and {billing} != kinds):
+        return None
+    return kinds.pop()
 
 
 def _wait_or_admit(breaker, provider, wait_budget, *, check_wait=None):
@@ -388,7 +393,7 @@ def wait_blocked():
 
 def guarded_post(client, url, *, settings, resolved=None, api_base='', stream=False,
                  wait_budget=SYNC_WAIT_SECONDS, deadline=None, check_wait=None, hard_deadline=None,
-                 min_send_seconds=None, **kwargs):
+                 min_send_seconds=None, admission_deadline=None, **kwargs):
     breaker = circuit(settings)
     provider = provider_identity(resolved, api_base)
     if wait_blocked():
@@ -405,7 +410,9 @@ def guarded_post(client, url, *, settings, resolved=None, api_base='', stream=Fa
             if check_wait is not None:
                 from app.core.database import run_read_only_wait_check
                 run_read_only_wait_check(check_wait)
-            limits = [limit for limit in (deadline, hard_deadline) if limit is not None]
+            # admission_deadline bounds sends that follow an admission wait, never the request itself.
+            limits = [limit for limit in (deadline, hard_deadline, admission_deadline if waited else None)
+                      if limit is not None]
             if limits and min(limits) - time.monotonic() < min_send_seconds:
                 raise TimeoutError('llm_call_deadline')
         if (waited or min_send_seconds is not None) and deadline is not None:

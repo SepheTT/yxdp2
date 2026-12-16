@@ -5168,6 +5168,9 @@ def _call_llm_with_tools(
     deadline (time.monotonic) bounds the whole call, transport replays and streaming included;
     should_stop is asked before every attempt. Both are optional and unused by ordinary calls.
     """
+    from app.llm import provider_quota
+    # Frozen at entry: every admission wait or resend wait of this logical call shares this window.
+    quota_deadline = time.monotonic() + provider_quota.SYNC_WAIT_SECONDS
     if packet_v2_snapshot is not None:
         if tools:
             raise ValueError('packet_v2_tools_forbidden')
@@ -5267,9 +5270,7 @@ def _call_llm_with_tools(
     # budgets stay reserved once, every send is audited, and all waits of this
     # logical call share one SYNC_WAIT_SECONDS window. Off by default.
     from app.core.execution_settings import rejection_requeue_codes
-    from app.llm import provider_quota
     requeue_codes = frozenset() if single_attempt or before_dispatch is not None else rejection_requeue_codes()
-    quota_deadline = time.monotonic() + provider_quota.SYNC_WAIT_SECONDS
     send_index = -1
     requeues = {'insufficient_quota': 0, 'limit_burst_rate': 0}
     audited_rejection = None
@@ -5278,8 +5279,14 @@ def _call_llm_with_tools(
         """Audit an eligible rejection, wait if needed and say whether to resend."""
         nonlocal audited_rejection
         response = getattr(exc, 'response', None)
-        kind = (exc.rejection if exc.request_sent else None) if isinstance(exc, ProviderQuotaExhausted) \
-            else provider_quota.rejection_kind(response)
+        if isinstance(exc, ProviderQuotaExhausted):
+            # Only an A rejection that the quota classifier and the whitelist agree on.
+            kind = 'insufficient_quota' if exc.request_sent and exc.provider_code == exc.rejection == \
+                'insufficient_quota' else None
+        else:
+            # C needs the real response (Retry-After); billing verdicts never arrive here.
+            kind = provider_quota.rejection_kind(response)
+            kind = kind if kind == 'limit_burst_rate' else None
         if kind not in requeue_codes:
             return False
         audit_call_id = record_chat_completion_attempt(
@@ -5302,6 +5309,8 @@ def _call_llm_with_tools(
         requeues[kind] += 1
         if kind == 'limit_burst_rate':
             time.sleep(margin)
+            if quota_deadline - time.monotonic() < 1:
+                return False  # the shared window ran out during the backoff: do not send
         return True
 
     with httpx.Client(timeout=httpx.Timeout(request_timeout, connect=10.0)) as client:
@@ -5361,8 +5370,10 @@ def _call_llm_with_tools(
                 while True:
                     send_index += 1
                     started = time.monotonic()
+                    status_code = None  # each send records only its own response status
                     requeue_options = dict(
                         wait_budget=quota_deadline - started, min_send_seconds=1.0, check_wait=check_cancelled,
+                        admission_deadline=quota_deadline,
                     ) if requeue_codes else dict(check_wait=check_cancelled if should_stop is not None else None)
                     try:
                         resp = guarded_post(client,
@@ -5505,7 +5516,8 @@ def _call_llm_with_tools(
                     backoff = max(0.2, settings.llm_retry_backoff_seconds) * float(attempt + 1)
                     time.sleep(min(backoff, 4.0))
             except ProviderQuotaExhausted as exc:
-                if exc is not audited_rejection:
+                # On the opt-in path the audit lists real sends only; an unsent circuit_open is not one.
+                if exc is not audited_rejection and not (requeue_codes and not exc.request_sent):
                     record_chat_completion_attempt(
                         target, logical_call_id=logical_call_id, retry_index=send_index,
                         request_hash_value=req_hash, status_code=exc.status_code,
