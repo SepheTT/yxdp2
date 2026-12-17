@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import defaultdict
 from difflib import SequenceMatcher
 
@@ -16,14 +17,26 @@ LOCATION_VERSION = "checked_text_locations/v1"
 MODEL = "Qwen4-35B-A3B-NoThinking"
 EVIDENCE_ERROR = "page_repair_checked_text_evidence_invalid"
 ADJUDICATION_ERROR = "page_repair_checked_text_adjudication_invalid"
+SPLICE_ERROR = "page_repair_checked_text_splice_invalid"
 CONTEXT = 20
 ADJACENT = 4
+SPLICE_CONTEXT = 10
 OCR_AGENT = "RapidOCR"
 PLAIN_FOOTNOTES = "plain_footnotes/v1"
 _PLAIN_LETTERS = {char: value for char, value in SUP.items() if chr(value).isalpha()}
 _RAISED_DIGITS = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
 _LATEX_FOOTNOTE = re.compile(r"\$?\^(?:\{([a-h]{1,2})\}|([a-h])(?![a-zA-Z]))\$?")
 _FOOTNOTE_DELIMITER = re.compile(r"\$([a-h]{1,2})\$|(?<=[a-h])\$(?![\w$])|\$(?=[a-h]{1,2}(?![a-zA-Z0-9]))")
+_SPLICE_ARTIFACT = re.compile(
+    r"□|�|【\s*[?？]\s*】|\\[A-Za-z]+|[\^_]\{|\$[^\s$]*\$|\$(?!\d)"
+    r"|`|[，。、；：,.!?！？;]{2,}|(?m:^[ \t]*[，。、；：,;]+[ \t]*$)")
+_DELIMITERS = {"(": ")", "（": "）", "[": "]", "［": "］", "【": "】", "{": "}"}
+
+
+class SpliceReviewError(ReviewError):
+    def __init__(self, findings):
+        super().__init__(SPLICE_ERROR)
+        self.findings = findings
 
 
 def checked_literal(text):
@@ -224,22 +237,114 @@ def _default_decision(row, lines):
             "basis": _line_reference(lines, indices)}
 
 
-def _apply_differences(old, differences, decisions):
+def _gap(raw, offsets, position):
+    left = offsets[position - 1][1] if position else 0
+    right = offsets[position][0] if position < len(offsets) else len(raw)
+    return left, right, raw[left:right]
+
+
+def _edge_text(old, new, text, *, leading, preserve_break):
+    # Preserve a visual row break when the reader flattened the table to spaces.
+    gap = old if old.strip() == new.strip() and (preserve_break or "\n" not in new or "\n" in old) else new
+    edge = text.lstrip()[:1] if leading else text.rstrip()[-1:]
+    if edge and unicodedata.category(edge).startswith(("P", "S")):
+        # A reviewed literal may already include the delimiter that normalized
+        # alignment treated as context. Give that occurrence one owner.
+        edge_gap = gap.rstrip() if leading else gap.lstrip()
+        marker = edge_gap[-1:] if leading else edge_gap[:1]
+        if marker and unicodedata.normalize("NFKC", edge) == unicodedata.normalize("NFKC", marker):
+            gap = gap[:len(edge_gap) - 1] + gap[len(edge_gap):] if leading else (
+                gap[:len(gap) - len(edge_gap)] + edge_gap[1:])
+    return gap
+
+
+def _paired_suffix(old, new, old_left, new_right, b, d):
+    # An insertion may move the opening delimiter to the other side of the
+    # inserted token. Keep both halves of the literal from the same reading.
+    old_close = _DELIMITERS.get(old_left.strip())
+    new_close = _DELIMITERS.get(new_right.strip())
+    if not old_close or not new_close or old_close == new_close:
+        return None
+    raw, offsets = old
+    new_raw, new_offsets = new
+    old_start = offsets[b][0] if b < len(offsets) else len(raw)
+    new_start = new_offsets[d][0] if d < len(new_offsets) else len(new_raw)
+    old_end = raw.find(old_close, old_start, old_start + SPLICE_CONTEXT)
+    new_end = new_raw.find(new_close, new_start, new_start + SPLICE_CONTEXT)
+    if min(old_end, new_end) < 0 or raw[old_start:old_end] != new_raw[new_start:new_end]:
+        return None
+    return old_end + 1, new_raw[new_start:new_end + 1]
+
+
+def _custom_overlap(text, raw, new_raw, row, start, end, new_start, new_end):
+    for size in range(SPLICE_CONTEXT, 0, -1):
+        prefix = raw[max(0, start - size):start]
+        if (len(prefix) == size and prefix.strip() and prefix == new_raw[max(0, new_start - size):new_start]
+                and text.startswith(prefix) and not row["qwen4"].startswith(prefix)):
+            start -= size
+            break
+    for size in range(SPLICE_CONTEXT, 0, -1):
+        suffix = raw[end:end + size]
+        if (len(suffix) == size and suffix.strip() and suffix == new_raw[new_end:new_end + size]
+                and text.endswith(suffix) and not row["qwen4"].endswith(suffix)):
+            end += size
+            break
+    return start, end
+
+
+def _apply_differences(old, new, differences, decisions):
     raw, offsets = old.raw_and_offsets()
+    new_raw, new_offsets = new.raw_and_offsets()
     pieces = []
     cursor = 0
     for row in differences:
         a, b = row["old_span"]
+        c, d = row["qwen_span"]
         decision = decisions.get(row["id"])
         if decision is None or checked_literal(decision["text"]) == checked_literal(row["old_ir"]):
             continue
-        start = offsets[a][0] if a < len(offsets) else len(raw)
-        end = offsets[b - 1][1] if a < b else start
+        start, old_start, old_left = _gap(raw, offsets, a)
+        _, end, old_right = _gap(raw, offsets, b)
+        new_start, _, new_left = _gap(new_raw, new_offsets, c)
+        _, new_end, new_right = _gap(new_raw, new_offsets, d)
+        if a == b:
+            old_right = ""
+        if c == d:
+            new_right = ""
+        text = decision["text"]
+        custom = decision.get("choice", "custom") == "custom" and decision["reviewer"] != OCR_AGENT
+        if custom:
+            start, end = _custom_overlap(text, raw, new_raw, row, start, end, new_start, new_end)
+            # These are reader presentation delimiters adjacent to the replaced
+            # token. The adjudicated literal supplies its own presentation.
+            new_left = new_left.replace("`", "")
+            if re.search(r"[\^_]\{", row["qwen4"]):
+                new_left = new_left.replace("$", "")
+                new_right = new_right.replace("$", "")
+        if start < cursor <= old_start:
+            # The edit on the other side of this gap already supplied it.
+            start, old_left, new_left = cursor, "", ""
         if start < cursor:
             raise ReviewError(ADJUDICATION_ERROR)
-        pieces.extend((raw[cursor:start], decision["text"]))
+        left = _edge_text(old_left, new_left, text, leading=True, preserve_break=a != b)
+        right = _edge_text(old_right, new_right, text, leading=False, preserve_break=a != b)
+        existing_left = raw[max(cursor, start - SPLICE_CONTEXT):start] + left
+        close = _DELIMITERS.get(existing_left.rstrip()[-1:])
+        if close and old_right.strip() == close and not right.strip() and close not in text:
+            # A reader can stop partway into a field. Its voted interior does
+            # not own a closing delimiter that pairs with retained context.
+            right = old_right
+        if a == b and (suffix := _paired_suffix((raw, offsets), (new_raw, new_offsets), old_left, new_right, b, d)):
+            end, literal = suffix
+            right += literal
+        pieces.extend(piece for piece in (raw[cursor:start], left, text, right) if piece)
         cursor = end
-    return "".join([*pieces, raw[cursor:]])
+    pieces.append(raw[cursor:])
+    boundaries, position = [], 0
+    for piece in pieces[:-1]:
+        position += len(piece)
+        boundaries.append(position)
+    return "".join(pieces), boundaries
 
 
 def _format_checked_text(text, style):
@@ -252,9 +357,48 @@ def _format_checked_text(text, style):
     text = re.sub(r"\\times\b", "×", text)
     text = re.sub(r"\^\{(\d+)\}", lambda match: match[1].translate(_RAISED_DIGITS), text)
     text = re.sub(r"_\{\\mathrm\{([\w/,]+)\}\}", r"\1", text)
-    # A replacement of the variable inside \left(...\right. can leave the invisible delimiter behind.
-    text = re.sub(r"\\([A-Z][a-zA-Z0-9,]*)\.(?=[\u3400-\u9fff])", r"(\1", text)
     return text.translate(_PLAIN_LETTERS)
+
+
+def splice_findings(text, boundaries):
+    findings = {}
+    artifacts = list(_SPLICE_ARTIFACT.finditer(text))
+    for boundary in sorted(set(boundaries)):
+        start, end = max(0, boundary - SPLICE_CONTEXT), min(len(text), boundary + SPLICE_CONTEXT)
+        window = text[start:end]
+        matches = [(match.start(), match[0], "artifact") for match in artifacts
+                   if match.start() < end and start < match.end()]
+        left, right = text[start:boundary], text[boundary:end]
+        for size in range(min(len(left), len(right)), 0, -1):
+            repeated = right[:size]
+            if (left.endswith(repeated) and repeated.isalpha()
+                    and (size > 1 or "\u3400" <= repeated <= "\u9fff")):
+                matches.append((boundary - size, repeated * 2, "repeat"))
+                break
+        for offset, literal, kind in matches:
+            findings.setdefault((offset, literal, kind), {
+                "offset": offset, "kind": kind, "text": literal, "boundary": boundary, "context": window})
+    return list(findings.values())
+
+
+def assemble_checked_text(old, new, differences, decisions, style):
+    raw, boundaries = _apply_differences(old, new, differences, decisions)
+    final = _format_checked_text(raw, style)
+    if final != raw:
+        # Transfer joins through the declared display convention. The draft is
+        # still built solely from source ranges and explicit decisions.
+        offsets = []
+        for _, a, b, c, d in SequenceMatcher(None, raw, final, autojunk=False).get_opcodes():
+            offsets.extend(c + min(offset - a, d - c) for offset in boundaries if a <= offset < b)
+        if len(raw) in boundaries:
+            offsets.append(len(final))
+        boundaries = offsets
+    return final, splice_findings(final, boundaries)
+
+
+def _require_clean_splices(findings):
+    if findings:
+        raise SpliceReviewError(findings)
 
 
 def apply_reviewed_adjudications(page, reviews, *, reviewer, verified_ids=(), plain_numeric_footnotes=()):
@@ -336,7 +480,7 @@ def prepare_evidence(page):
 def _prepare(old, new, lines):
     differences = list(_difference_rows(old, new, lines))
     defaults = [_default_decision(row, lines) for row in differences if row["vote"] != "pending"]
-    provisional = _apply_differences(old, differences, {row["id"]: row for row in defaults})
+    provisional, _ = _apply_differences(old, new, differences, {row["id"]: row for row in defaults})
     omissions = [_omission(lines, number) for number in sorted(_missing_lines(lines, provisional))]
     return differences, omissions, defaults
 
@@ -396,6 +540,7 @@ def _verify_line_dispositions(rows, lines, final):
         if any(low < position < high for low, high in covered_ranges):
             raise ReviewError(ADJUDICATION_ERROR)
         final = final[:position] + text + final[position:]
+        _require_clean_splices(splice_findings(final, [position, position + len(text)]))
     if not _missing_lines(lines, final).issubset(by_id):
         raise ReviewError("page_repair_checked_text_ocr_line_undisposed")
     return final
@@ -442,7 +587,8 @@ def verify_destinations(page):
         decision = decisions[row["id"]]
         if decision.get("choice") == "unclear" and decision["text"] != row["old_ir"]:
             raise ReviewError(ADJUDICATION_ERROR)
-    final = _format_checked_text(_apply_differences(old, differences, decisions), evidence.get("text_format"))
+    final, findings = assemble_checked_text(old, new, differences, decisions, evidence.get("text_format"))
+    _require_clean_splices(findings)
     final = _verify_line_dispositions(evidence["line_adjudications"], lines, final)
     actual = "\n".join(row["text"] for row in sorted(page["coverage"], key=lambda row: row["order"]))
     if UNKNOWN.search(actual) or checked_literal(actual) != checked_literal(final):

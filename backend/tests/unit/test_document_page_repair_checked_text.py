@@ -168,6 +168,79 @@ class CheckedTextTest(unittest.TestCase):
         evidence["rapidocr"]["lines"][0]["text"] = "2mg"
         self.assertEqual(checked.prepare_evidence(page), ([], [], []))
 
+    def replay_splice(self, old, new, *, custom=None):
+        before = checked.Corpus([checked.Part(old)])
+        reader = checked.Corpus([checked.Part(new)])
+        rows = list(checked._difference_rows(before, reader, []))
+        decisions = {
+            row["id"]: {"text": row["qwen4"] if custom is None else custom,
+                        "choice": "qwen4" if custom is None else "custom", "reviewer": "裁定人"}
+            for row in rows
+        }
+        if custom is not None:
+            self.assertEqual(len(rows), 1)
+        return checked.assemble_checked_text(before, reader, rows, decisions, None)
+
+    def test_replay_preserves_reader_punctuation_at_ecog_edit(self):
+        self.assertEqual(
+            self.replay_splice("ECOG PS为，O，甲和ECOG PS为。Z，乙", "ECOG PS为0，甲和ECOG PS为2，乙"),
+            ("ECOG PS为0，甲和ECOG PS为2，乙", []),
+        )
+
+    def test_reviewed_literal_owns_shared_prefix_once(self):
+        self.assertEqual(
+            self.replay_splice("无遗漏生存存", "无进展生存期ab", custom="无进展生存期ab"),
+            ("无进展生存期ab", []),
+        )
+
+    def test_footnote_replaces_incorrect_ocr_marker_and_placeholder(self):
+        self.assertEqual(
+            self.replay_splice(
+                "Kaplan-Meier估计值的□。\n/截止日期为2018年10月11日",
+                "Kaplan-Meier估计值的CI。\nh截止日期为2018年10月11日",
+                custom="CI。\n*",
+            ),
+            ("Kaplan-Meier估计值的CI。\n*截止日期为2018年10月11日", []),
+        )
+
+    def test_translocation_insertion_keeps_both_delimiters_from_adopted_reading(self):
+        self.assertEqual(
+            self.replay_splice(
+                "del(17p)，t(4;14)和[14;16]分别存在", "del(17p)，t(4;14)和t(14;16)分别存在",
+            ),
+            ("del(17p)，t(4;14)和t(14;16)分别存在", []),
+        )
+
+    def test_voted_interior_does_not_remove_retained_field_delimiter(self):
+        self.assertEqual(
+            self.replay_splice("78.90(10.02)\n第24周", "78.90 (10.0\n第24周"),
+            ("78.90(10.0)\n第24周", []),
+        )
+
+    def test_splice_rejects_repeats_and_marks_artifacts_in_window(self):
+        for text, boundary, bad in (
+            ("无无进展生存期ab", 1, "无无"),
+            ("ECOG PS为，。2", 9, "，。"),
+            ("该行\n；\n下一行", 5, "；"),
+            ("估计值的□。", 4, "□"),
+            ("估计值的�。", 4, "�"),
+            (r"估计值的\left(", 4, r"\left"),
+        ):
+            with self.subTest(text=text):
+                findings = checked.splice_findings(text, [boundary])
+                with self.assertRaises(checked.SpliceReviewError) as caught:
+                    checked._require_clean_splices(findings)
+                self.assertEqual(caught.exception.findings[0]["text"], bad)
+        self.assertFalse(checked.splice_findings("□" + "文" * 20 + "稿末", [21]))
+
+    def test_sealing_reports_artifact_in_reviewed_literal(self):
+        png, approval, _ = approval_fixture()
+        page = approval["pages"][0]
+        page["checked_text"]["adjudications"][0]["text"] = "μg□"
+        with self.assertRaises(checked.SpliceReviewError) as caught:
+            self.seal(approval, page, png)
+        self.assertEqual(caught.exception.findings[0]["text"], "□")
+
     def test_ocr_can_vote_for_either_text_without_geometric_ink_regions(self):
         _, approval, _ = approval_fixture()
         page = approval["pages"][0]
@@ -212,9 +285,9 @@ class CheckedTextTest(unittest.TestCase):
         expected = "输液反应a、风险比 b、缓解率c、ad，1 × 10⁹/L，1.73m²，[¹⁴C]，$25"
         self.assertEqual(checked._format_checked_text(raw, checked.PLAIN_FOOTNOTES), expected)
         self.assertEqual(checked._format_checked_text(raw, None), raw)
-        self.assertEqual(checked._format_checked_text(r"血药暴露量\Cmax.和AUC），半衰期t_{\mathrm{1/2}}",
+        self.assertEqual(checked._format_checked_text(r"血药暴露量（Cmax和AUC），半衰期t_{\mathrm{1/2}}",
                                                       checked.PLAIN_FOOTNOTES),
-                         "血药暴露量(Cmax和AUC），半衰期t1/2")
+                         "血药暴露量（Cmax和AUC），半衰期t1/2")
 
     def test_line_covered_by_applied_adjudication_needs_no_dismissal(self):
         _, approval, _ = approval_fixture()

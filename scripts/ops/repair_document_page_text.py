@@ -813,7 +813,7 @@ def _prepare_checked_text(args, get_conn, service):
 
 
 def _confirm_checked_text(args, get_conn, service):
-    from app.services.document_page_repair_checked_text import METHOD, text_layout
+    from app.services.document_page_repair_checked_text import METHOD, SpliceReviewError, text_layout
     from app.services.document_page_repair_review import ReviewError, review_task
     from app.services.document_page_repair_whole_page import seal_approval, validate_checked_draft
 
@@ -831,7 +831,11 @@ def _confirm_checked_text(args, get_conn, service):
             except (AttributeError, KeyError, TypeError) as exc:
                 raise ReviewError("page_repair_image_coverage_incomplete") from exc
             png = (folder / "original.png").read_bytes()
-            validate_checked_draft(page, png)
+            try:
+                validate_checked_draft(page, png)
+            except SpliceReviewError as exc:
+                emit("checked_splice_rejected", {"page_no": page["page_no"], "findings": exc.findings})
+                raise
             originals[page["page_no"]] = png
 
     def seal(approval, page):
