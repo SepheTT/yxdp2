@@ -59,6 +59,7 @@ def _source_chunk(excerpt: dict, document: dict, projection: dict, ir: dict) -> 
         boundary = ref.get("source_boundary_receipt")
         if (not block or block.get("page_no") != chunk.get("page_no")
             or block.get("page_order_index") != chunk.get("page_order_index")
+            or (ref.get("source_item_id") is not None and ref["source_item_id"] != block.get("source_item_id"))
             or any(chunk.get(k) != ref.get(k) for k in ("char_start", "char_end"))
             or (boundary is not None and not (
                 retrieval_source_boundary_matches(block, boundary)
