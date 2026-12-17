@@ -1,6 +1,7 @@
 """Prepare and verify a page draft against two text readings and its active IR."""
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from collections import defaultdict
@@ -401,6 +402,79 @@ def _require_clean_splices(findings):
         raise SpliceReviewError(findings)
 
 
+def _proof_entries(page, evidence):
+    proof = evidence.get("page_proof")
+    if proof is None:
+        return []
+    # Keep the raw proof with the approval so replay can verify the exact bytes
+    # even after the authoring directory is moved.
+    path = proof["path"]
+    content = proof["content"]
+    if (not isinstance(path, str) or not path.strip() or "\x00" in path
+            or not isinstance(content, str) or sha256_uri(content) != proof["sha256"]
+            or proof["image_sha256"] != page["render"]["image_sha256"]):
+        raise ValueError
+    entries = json.loads(content)
+    if (not isinstance(entries, list) or not entries or any(
+            entry["type"] not in {"wrong", "missing", "unclear"}
+            or not isinstance(entry["where"], str) or not entry["where"].strip() for entry in entries)):
+        raise ValueError
+    return entries
+
+
+def _proof_entry(entries, row):
+    index = row["proof_entry"]
+    if type(index) is not int or not 0 <= index < len(entries) or row["reviewer"] == OCR_AGENT:
+        raise ValueError
+    return entries[index]
+
+
+def apply_page_proof(page, draft, lines):
+    """Replay image-backed character ranges against the assembled page draft."""
+    evidence = page["checked_text"]
+    try:
+        entries = _proof_entries(page, evidence)
+        rows = evidence.get("page_adjudications", [])
+        if not isinstance(rows, list):
+            raise ValueError
+        used = set()
+        for row in evidence["adjudications"]:
+            if "proof_entry" in row:
+                entry = _proof_entry(entries, row)
+                if (entry["type"] == "unclear") != (row.get("choice") == "unclear"):
+                    raise ValueError
+                used.add(row["proof_entry"])
+        for row in evidence["line_adjudications"]:
+            if "proof_entry" in row:
+                _proof_entry(entries, row)
+        pieces, joins = [], []
+        cursor = length = 0
+        for row in rows:
+            _check_decision(row, lines)
+            entry = _proof_entry(entries, row)
+            start, end = row["span"]
+            before, after = row["before"], row["text"]
+            if (type(start) is not int or type(end) is not int or not cursor <= start < end <= len(draft)
+                    or draft[start:end] != before
+                    or (entry["type"] == "unclear") != (before == after)):
+                raise ValueError
+            used.add(row["proof_entry"])
+            unchanged = draft[cursor:start]
+            pieces.extend((unchanged, after))
+            length += len(unchanged)
+            if before != after:
+                joins.extend((length, length + len(after)))
+            length += len(after)
+            cursor = end
+        if len(used) != len(entries):
+            raise ValueError
+        pieces.append(draft[cursor:])
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise ReviewError(ADJUDICATION_ERROR) from exc
+    final = "".join(pieces)
+    return final, splice_findings(final, joins)
+
+
 def apply_reviewed_adjudications(page, reviews, *, reviewer, verified_ids=(), plain_numeric_footnotes=()):
     """Join external decisions to the frozen pending differences and source boxes."""
     evidence = page["checked_text"]
@@ -588,6 +662,8 @@ def verify_destinations(page):
         if decision.get("choice") == "unclear" and decision["text"] != row["old_ir"]:
             raise ReviewError(ADJUDICATION_ERROR)
     final, findings = assemble_checked_text(old, new, differences, decisions, evidence.get("text_format"))
+    _require_clean_splices(findings)
+    final, findings = apply_page_proof(page, final, lines)
     _require_clean_splices(findings)
     final = _verify_line_dispositions(evidence["line_adjudications"], lines, final)
     actual = "\n".join(row["text"] for row in sorted(page["coverage"], key=lambda row: row["order"]))

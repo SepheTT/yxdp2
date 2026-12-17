@@ -152,8 +152,10 @@ def checked_body_correspondence(page, body, coverage, regions, image, source_ite
 
     evidence = page["checked_text"]
     old_ids = {identifier for row in evidence["differences"] for identifier in row["old_unit_ids"]}
-    insertion_boxes = [basis["bbox"] for row in evidence["line_adjudications"]
-                       if row["action"] == "insert" for basis in row["basis"]]
+    reviewed_boxes = [basis["bbox"] for row in evidence["line_adjudications"]
+                      if row["action"] == "insert" for basis in row["basis"]]
+    reviewed_boxes.extend(basis["bbox"] for row in evidence.get("page_adjudications", [])
+                          if row["before"] != row["text"] for basis in row["basis"])
     used, previous_order = set(), 0
     for block in body:
         text = checked_literal(block.get("text") or "")
@@ -179,8 +181,8 @@ def checked_body_correspondence(page, body, coverage, regions, image, source_ite
             raise ReviewError("page_repair_checked_text_old_body_order_changed")
         if (not decision or decision.get("block_sha256") != canonical_hash(block)
                 or decision.get("region_ids") != identifiers
-                or (block_id not in old_ids and not any(contains(box, inserted, tolerance=4)
-                                                         for inserted in insertion_boxes))
+                or (block_id not in old_ids and not any(contains(box, reviewed, tolerance=4)
+                                                         for reviewed in reviewed_boxes))
                 or decision.get("disposition") not in ("ocr_error_confirmed", "image_margin_confirmed")
                 or not isinstance(decision.get("reason"), str) or not decision["reason"].strip()
                 or (decision["disposition"] == "image_margin_confirmed"

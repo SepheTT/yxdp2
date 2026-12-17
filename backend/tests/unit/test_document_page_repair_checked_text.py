@@ -160,6 +160,66 @@ class CheckedTextTest(unittest.TestCase):
                 with self.assertRaisesRegex(review.ReviewError, "proof_changed"):
                     whole.check_sealed_approval(task, changed)
 
+    def test_page_proof_corrects_agreed_text_and_binds_the_source_and_range(self):
+        png, approval, base = approval_fixture()
+        page = approval["pages"][0]
+        evidence = page["checked_text"]
+        self.assertFalse(any("邻段一" in row["qwen4"] for row in evidence["differences"]))
+        proof = json.dumps([{"type": "wrong", "where": "原图第二段",
+                             "final_snippet": "邻段一", "image_text": "邻段甲"}], ensure_ascii=False)
+        evidence["page_proof"] = {"path": "proof-r4/p2/proof.json", "sha256": sha256_uri(proof),
+                                  "image_sha256": page["render"]["image_sha256"], "content": proof}
+        evidence["page_adjudications"] = [{
+            "span": [4, 7], "before": "邻段一", "text": "邻段甲", "proof_entry": 0,
+            "basis": [{"bbox": page["coverage"][1]["bbox"]}], "reviewer": "main-session-verified",
+        }]
+        evidence["line_adjudications"].append({
+            "id": "l0002", "basis": checked._line_reference(evidence["rapidocr"]["lines"], [2]),
+            "action": "dismiss", "reason": "原图为邻段甲", "text": "",
+            "reviewer": "main-session-verified", "proof_entry": 0,
+        })
+        page["coverage"][1]["text"] = page["body_blocks"][1]["text"] = "邻段甲"
+        page["confirmed_text"] = page["confirmed_text"].replace("邻段一", "邻段甲")
+        page["confirmed_sha256"] = service.text_sha256(page["confirmed_text"])
+        page["replace_old_blocks"].append({
+            "block_id": base["blocks"][1]["block_id"], "block_sha256": canonical_hash(base["blocks"][1]),
+            "disposition": "ocr_error_confirmed", "reason": "整页校对",
+            "region_ids": [page["coverage"][1]["region_id"]],
+        })
+
+        for field, value in (("span", [5, 8]), ("proof_entry", 1), ("before", "邻段乙")):
+            with self.subTest(field=field):
+                changed = copy.deepcopy(approval)
+                changed["pages"][0]["checked_text"]["page_adjudications"][0][field] = value
+                with self.assertRaisesRegex(review.ReviewError, "adjudication_invalid"):
+                    self.seal(changed, changed["pages"][0], png)
+        for field, value in (("content", proof + " "), ("image_sha256", sha256_uri("other"))):
+            with self.subTest(field=field):
+                changed = copy.deepcopy(approval)
+                changed["pages"][0]["checked_text"]["page_proof"][field] = value
+                with self.assertRaisesRegex(review.ReviewError, "adjudication_invalid"):
+                    self.seal(changed, changed["pages"][0], png)
+
+        self.seal(approval, page, png)
+        task = review.review_task(approval["identity"], 2, page["image_layout"])
+        whole.check_sealed_approval(task, page, approval)
+        for field, value in (("path", "other/proof.json"), ("sha256", sha256_uri("other"))):
+            with self.subTest(field=field):
+                changed = copy.deepcopy(page)
+                changed["checked_text"]["page_proof"][field] = value
+                with self.assertRaisesRegex(review.ReviewError, "proof_changed"):
+                    whole.check_sealed_approval(task, changed)
+        changed = copy.deepcopy(page)
+        changed["checked_text"]["page_adjudications"][0]["span"] = [5, 8]
+        with self.assertRaisesRegex(review.ReviewError, "proof_changed"):
+            whole.check_sealed_approval(task, changed)
+
+        self.seal(approval, approval["pages"][1], png)
+        approval["confirmation_hash"] = service.confirmation_hash(approval)
+        revised = service._derive_ir(base, approval)
+        self.assertEqual([block["text"] for block in revised["blocks"][:3]], ["2μg", "邻段甲", "邻段二"])
+        self.assertEqual(revised["blocks"][-1], base["blocks"][-1])
+
     def test_normalizes_reader_wrapping_and_equivalent_punctuation(self):
         _, approval, _ = approval_fixture()
         page = approval["pages"][0]
