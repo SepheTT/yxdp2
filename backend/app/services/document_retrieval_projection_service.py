@@ -37,10 +37,11 @@ from app.services.document_parser_self_description import (
     parser_self_description_block_ids,
 )
 from app.services.document_structure_contract import (
-    graph_qa_eligible, FIGURE_CAPTION_POLICY, FIGURE_TEXT_POLICY, FIGURE_TEXT_KIND, figure_text_binding, figure_text_from_ref,
+    graph_qa_eligible, FIGURE_CAPTION_POLICY, FIGURE_TEXT_POLICY, FIGURE_TEXT_KIND, figure_text_binding,
+    figure_text_from_ref, page_order_at,
 )
 from app.services.document_structure_serialization_service import linearize_figure_edge
-from app.services.text_supplement_contract import retrieval_source_boundary
+from app.services.text_supplement_contract import retrieval_source_boundary, retrieval_source_boundary_matches
 
 MAX_CHUNK_CHARS = 1100
 
@@ -274,7 +275,7 @@ def resolve_table_continuations(
             return False
         page_no = page(table)
         region, prior_region = _int_or_none(table.get("region_ordinal")), _int_or_none(previous.get("region_ordinal"))
-        start, end = _int_or_none(previous.get("page_order_index")), _int_or_none(table.get("page_order_index"))
+        start, end = (_int_or_none(page_order_at(item, page_no)) for item in (previous, table))
         if (page_no is None or page_no != page(previous, last=True) or None in (region, prior_region, start, end)
                 or region <= prior_region or end <= start):
             return False
@@ -733,14 +734,8 @@ def _anchor_for_row(table: dict[str, Any], row: dict[str, Any]) -> int | None:
     explicit = _int_or_none(row.get("page_order_index"))
     if explicit is not None:
         return explicit
-    anchors = table.get("page_order_index_by_page") or {}
-    page_no = _int_or_none(row.get("page_no"))
-    if page_no is not None and anchors:
-        candidate = anchors.get(page_no, anchors.get(str(page_no)))
-        resolved = _int_or_none(candidate)
-        if resolved is not None:
-            return resolved
-    return _int_or_none(table.get("page_order_index"))
+    page_order = _int_or_none(page_order_at(table, _int_or_none(row.get("page_no"))))
+    return page_order if page_order is not None else _int_or_none(table.get("page_order_index"))
 
 
 def build_document_retrieval_projection(
@@ -936,7 +931,11 @@ def build_document_retrieval_projection(
 
     for table_id, table in tables_by_id.items():
         structure_status = str(table.get("structure_status") or "unknown")
-        table_anchor = _int_or_none(table.get("page_order_index"))
+        table_anchor = _int_or_none(page_order_at(table, table.get("page_no")))
+        note_anchor = (
+            _int_or_none(table.get("page_order_index"))
+            if len(table.get("page_numbers") or []) > 1 else table_anchor
+        )
         unit_cursor = 0
 
         for caption_index, caption in enumerate(table.get("caption") or [], start=1):
@@ -1015,7 +1014,7 @@ def build_document_retrieval_projection(
             _emit(
                 chunk_kind=CHUNK_KIND_TABLE_FOOTNOTE,
                 page_no=table.get("page_numbers")[-1] if table.get("page_numbers") else table.get("page_no"),
-                page_order_index=table_anchor,
+                page_order_index=note_anchor,
                 unit_index=unit_cursor,
                 paragraph_id=f"table:{table_id}:footnote:{footnote_index}",
                 text=f"表注：{_compact(footnote)}",
@@ -1031,7 +1030,7 @@ def build_document_retrieval_projection(
                     "page_no": _int_or_none(
                         table.get("page_numbers")[-1] if table.get("page_numbers") else table.get("page_no")
                     ),
-                    "page_order_index": table_anchor,
+                    "page_order_index": note_anchor,
                     "structure_status": structure_status,
                 },
             )
@@ -1907,9 +1906,7 @@ def build_document_retrieval_projection_v3(
             source_ref={
                 "unit_kind": "block",
                 "block_id": original["block_id"],
-                **({"source_item_id": block.get("source_item_id")}
-                   if (block.get("source_boundary_receipt") or {}).get("contract_version")
-                   not in {"mineru_source_bound/v1", "text-supplement-source/v1"} else {}),
+                **({"source_item_id": original["source_item_id"]} if original.get("source_item_id") else {}),
                 "block_kind": original.get("block_kind"),
                 "role_hint": original.get("role_hint"),
                 **({"label_heading_span": span} if span else {}),
@@ -1958,6 +1955,10 @@ def build_document_retrieval_projection_v3(
         )
         _begin_coverage("table", table_id, table_source_unit_id)
         structure_status = str(table.get("structure_status") or "unknown")
+        table_anchor = _int_or_none(page_order_at(table, table.get("page_no")))
+        page_numbers = table.get("page_numbers") or [table.get("page_no")]
+        # Cross-page footnotes retain their established table-level anchor.
+        note_anchor = _int_or_none(table.get("page_order_index")) if len(page_numbers) > 1 else table_anchor
         emitted_before = len(staged)
         table_unit_cursor = 0
         for caption_index, caption in enumerate(table.get("caption") or [], start=1):
@@ -1971,7 +1972,7 @@ def build_document_retrieval_projection_v3(
                 unit_id=table_id,
                 source_unit_id=unit_id,
                 page_no=table.get("page_no"),
-                page_order_index=table.get("page_order_index"),
+                page_order_index=table_anchor,
                 paragraph_prefix=f"table:{table_id}:caption:{caption_index}",
                 source_sort_index=table_unit_cursor,
                 evidence_source=evidence,
@@ -1984,7 +1985,7 @@ def build_document_retrieval_projection_v3(
                     "paired_structure_kind": "html",
                     "paired_structure_hash": table.get("structure_html_hash"),
                     "page_no": _int_or_none(table.get("page_no")),
-                    "page_order_index": _int_or_none(table.get("page_order_index")),
+                    "page_order_index": table_anchor,
                 },
                 annotation=annotation,
                 search_extra=(f"表格结构状态：{structure_status}",),
@@ -2092,15 +2093,14 @@ def build_document_retrieval_projection_v3(
             raw_footnote = str(footnote or "")
             evidence = f"表注：{_compact(raw_footnote)}" if _compact(raw_footnote) else ""
             unit_id = _v3_source_unit_id("table_footnote", table_id, footnote_index)
-            page_numbers = table.get("page_numbers") or []
             note_proof = (table.get("reviewed_table_notes") or {}).get(str(footnote_index))
             _emit_windows(
                 chunk_kind=CHUNK_KIND_TABLE_FOOTNOTE,
                 unit_kind="table",
                 unit_id=table_id,
                 source_unit_id=unit_id,
-                page_no=page_numbers[-1] if page_numbers else table.get("page_no"),
-                page_order_index=table.get("page_order_index"),
+                page_no=page_numbers[-1],
+                page_order_index=note_anchor,
                 paragraph_prefix=f"table:{table_id}:footnote:{footnote_index}",
                 source_sort_index=table_unit_cursor,
                 evidence_source=evidence,
@@ -2113,8 +2113,8 @@ def build_document_retrieval_projection_v3(
                     "retrieval_representation": "natural_language_source",
                     "paired_structure_kind": "html",
                     "paired_structure_hash": table.get("structure_html_hash"),
-                    "page_no": _int_or_none(page_numbers[-1] if page_numbers else table.get("page_no")),
-                    "page_order_index": _int_or_none(table.get("page_order_index")),
+                    "page_no": _int_or_none(page_numbers[-1]),
+                    "page_order_index": note_anchor,
                 },
                 annotation=annotation,
                 search_extra=(f"表格结构状态：{structure_status}",),
@@ -2679,6 +2679,8 @@ def validate_document_retrieval_projection_v3(
                 )
                 if not isinstance(block, dict):
                     raise ProjectionV3Error("projection_source_block_missing")
+                if ref.get("source_item_id") is not None and ref["source_item_id"] != block.get("source_item_id"):
+                    raise ProjectionV3Error("projection_source_item_mismatch")
                 boundary = (
                     block.get("source_boundary_receipt")
                     if isinstance(block.get("source_boundary_receipt"), dict)
@@ -2698,7 +2700,7 @@ def validate_document_retrieval_projection_v3(
                     from app.services.text_supplement_contract import validate_segmented_source
 
                     validate_segmented_source(block, document_ir)
-                    if chunk_boundary != retrieval_source_boundary(block):
+                    if not retrieval_source_boundary_matches(block, chunk_boundary):
                         raise ProjectionV3Error("projection_source_boundary_receipt_mismatch")
                 if source_type in {
                     "mineru_document_block",
@@ -2734,8 +2736,9 @@ def validate_document_retrieval_projection_v3(
                         if (
                             not boundary
                             or not (verified_proof or ocr_proof)
-                            or chunk_boundary != (retrieval_source_boundary(block)
-                                if projection.get("chunk_policy", {}).get("body_source_policy") == BODY_SOURCE_POLICY else boundary)
+                            or not (retrieval_source_boundary_matches(block, chunk_boundary)
+                                if projection.get("chunk_policy", {}).get("body_source_policy") == BODY_SOURCE_POLICY
+                                else chunk_boundary == boundary)
                             or boundary.get("page_no") != chunk.get("page_no")
                             or block.get("page_no") != chunk.get("page_no")
                             or boundary.get("bbox") != ref.get("bbox")

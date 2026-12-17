@@ -3,6 +3,7 @@ from collections import Counter
 import json
 import re
 
+from app.services.document_structure_contract import page_order_at
 from app.services.source_qa_contract import (
     CITATION_FORMAT_POLICIES, CITATION_FORMAT_POLICY_V2, UNIT_AWARE_ANSWER_FIDELITY_POLICY, UNVERIFIED_UNIT_NOTICE,
     annotate_name_violations, annotate_table_context_citations, is_removal_placeholder, name_citation_violations,
@@ -188,8 +189,9 @@ def resolve_document_table(conn, doc, selector):
         table_ids = groups[root]
         # The original may store a table's immediate explanation as prose,
         # outside the projection's table section (e.g. a note after a scan).
-        after_table = {(t["page_no"], t["page_order_index"] + 1) for t in ir["tables"]
-                       if t["table_id"] in table_ids and type(t.get("page_order_index")) is int}
+        after_table = {(t["page_no"], order + 1) for t in ir["tables"]
+                       if t["table_id"] in table_ids
+                       and type(order := page_order_at(t, t.get("page_no"))) is int}
         adjacent = [b for b in ir.get("blocks", ()) if (b.get("page_no"), b.get("page_order_index")) in after_table]
         explanations = [b["block_id"] for b in adjacent if re.match(r"\s*(?:表注|说明)[:：]", b.get("text") or "")]
         return {"table_ids": table_ids, **({"actual_title": actual_title} if actual_title else {}),

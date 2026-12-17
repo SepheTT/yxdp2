@@ -16,6 +16,7 @@ from typing import Any
 
 from app.services import document_mineru_ir_service as mineru_ir
 from app.services.document_distillation_scope import canonical_hash, canonical_json
+from app.services.document_structure_contract import page_order_at
 from app.services.document_ingest_contract import (
     STRUCTURE_ANNOTATION_SCHEMA_VERSION,
     STRUCTURE_RULESET_VERSION,
@@ -127,7 +128,7 @@ def _ordered_ir_units(document_ir: dict[str, Any], *, label_spans: bool = False,
                 "unit_id": table_id,
                 "source_unit_id": _source_unit_id("table", table_id),
                 "page_no": _safe_int(table.get("page_no")),
-                "page_order_index": _safe_int(table.get("page_order_index")),
+                "page_order_index": _safe_int(page_order_at(table, table.get("page_no"))),
                 "order_index": None,
                 "value": table,
             }

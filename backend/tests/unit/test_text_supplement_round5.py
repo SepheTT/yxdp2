@@ -97,8 +97,15 @@ class RealProjectionTests(unittest.TestCase):
                 normal, fixed = groups.values()
                 self.assertTrue(normal); self.assertTrue(fixed)
                 # Structural spans are optional for either source; compare like-shaped ordinary units.
+                def delivery_shape(ref):
+                    fields = {k: v for k, v in ref.items() if k != 'source_item_id'}
+                    fields['source_boundary_receipt'] = {
+                        k: v for k, v in ref['source_boundary_receipt'].items() if k != 'source_item_id'
+                    }
+                    return shape(fields)
+
                 for ref,status,model in fixed:
-                    self.assertIn(shape(ref), [shape(x[0]) for x in normal])
+                    self.assertIn(delivery_shape(ref), [delivery_shape(x[0]) for x in normal])
                     for field in ('unit_kind','block_kind','role_hint','source_fragment_coverage_status'):
                         self.assertIn(ref[field], [x[0][field] for x in normal],field)
                     for field in ('status','reason','contract_version','bbox_space','source_fragment_coverage_status','verifier_engine','quality_issues'):

@@ -53,16 +53,18 @@ def _source_chunk(excerpt: dict, document: dict, projection: dict, ir: dict) -> 
     text, text_hash = chunk.get("evidence_text"), chunk.get("evidence_text_hash")
     if excerpt.get("source_type", "paragraph") in {"paragraph", "heading"}:
         from app.services.document_retrieval_projection_service import BODY_SOURCE_POLICY, rebuild_v3_evidence_text
-        from app.services.text_supplement_contract import retrieval_source_boundary
+        from app.services.text_supplement_contract import retrieval_source_boundary_matches
         ref = chunk.get("source_ref", {})
         block = next((b for b in ir.get("blocks", []) if b.get("block_id") == ref.get("block_id")), None)
+        boundary = ref.get("source_boundary_receipt")
         if (not block or block.get("page_no") != chunk.get("page_no")
             or block.get("page_order_index") != chunk.get("page_order_index")
             or any(chunk.get(k) != ref.get(k) for k in ("char_start", "char_end"))
-            or (ref.get("source_boundary_receipt") is not None
-                and ref["source_boundary_receipt"] != (retrieval_source_boundary(block)
-                    if projection.get("chunk_policy", {}).get("body_source_policy") == BODY_SOURCE_POLICY
-                    else block.get("source_boundary_receipt")))):
+            or (boundary is not None and not (
+                retrieval_source_boundary_matches(block, boundary)
+                if projection.get("chunk_policy", {}).get("body_source_policy") == BODY_SOURCE_POLICY
+                else boundary == block.get("source_boundary_receipt")
+            ))):
             raise ValueError("source_structure_replay_mismatch")
         if rebuild_v3_evidence_text(ir, chunk) != text:
             raise ValueError("source_text_replay_mismatch")
