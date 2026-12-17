@@ -676,14 +676,16 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
         ? delta.remove_file_ids.filter(file => file !== id) : [...delta.remove_file_ids, id],
     } });
   }
-  const referenceList = referenceIds.length ? <ul className="space-y-1 text-sm">
+  const referenceList = referenceIds.length ? <div data-testid="selected-references" className="max-h-60 overflow-y-auto rounded-md border border-border px-3 py-2">
+    <ul className="space-y-1 text-sm">
     {referenceIds.map(id => <li key={id} className="flex items-center gap-2">
-      <span>{referenceNames[id] || "参考资料"}</span>
+      <span className="min-w-0 flex-1 truncate">{referenceNames[id] || "参考资料"}</span>
       <Button variant="ghost" size="sm" disabled={busy || !canWrite} onClick={() => void action(() => toggleReference(id))}>
         {delta.remove_file_ids.includes(id) ? "撤销移除" : "移除"}
       </Button>
     </li>)}
-  </ul> : null;
+    </ul>
+  </div> : null;
 
   async function cancel() {
     if (shownRun) {
@@ -1010,7 +1012,7 @@ export function NewAuthoringWorkspace({ initial, notice, onDraftCreated }: {
           </div>
         </Card>
       </>}
-      {referencePicker && <EnhancedFilePicker open referenceDocumentsOnly authoringBindableOnly maxFiles={100}
+      {referencePicker && <EnhancedFilePicker open referenceDocumentsOnly authoringBindableOnly retrievalBinding maxFiles={100}
         excludeFileIds={new Set(referenceIds)} onClose={() => setReferencePicker(false)}
         onConfirm={selection => {
           const added = selection.map(item => item.file.file_id);

@@ -45,6 +45,8 @@ type EnhancedFilePickerProps = {
   referenceDocumentsOnly?: boolean;
   /** Only files the server's authoring resource binding accepts (same predicate, server-side). */
   authoringBindableOnly?: boolean;
+  /** Basis picker: hide failed ingests and missing files, and offer select-all for the current page. */
+  retrievalBinding?: boolean;
   open: boolean;
   onClose: () => void;
   onConfirm: (files: SelectedFileWithRole[]) => void;
@@ -76,6 +78,7 @@ export default function EnhancedFilePicker({
   maxFiles = DEFAULT_MAX_FILES,
   referenceDocumentsOnly = false,
   authoringBindableOnly = false,
+  retrievalBinding = false,
   initialFileIds = [],
   selectAsInput = false,
   selectionIssue,
@@ -180,23 +183,7 @@ export default function EnhancedFilePicker({
       setExcludedOtherCount(0);
     }
     try {
-      const effectiveScope = category === "system_knowledge_base"
-        ? "system"
-        : category === "my_files"
-          ? "user"
-          : scope;
-      const res = await listLibraryFiles({
-        category: category === "all" ? undefined : category,
-        reference_documents_only: referenceDocumentsOnly,
-        authoring_bindable_only: authoringBindableOnly || undefined,
-        scope: effectiveScope as "system" | "user" | undefined,
-        folder_id: folderId ?? undefined,
-        q: searchText || undefined,
-        lifecycle_status: "active",
-        storage_status: "usable",
-        page,
-        page_size: PAGE_SIZE,
-      });
+      const res = await listLibraryFiles(listQuery(page, PAGE_SIZE));
       if (request !== requestSequence.current) return;
       setFiles(res.items);
       setTotal(res.total);
@@ -209,7 +196,7 @@ export default function EnhancedFilePicker({
     } finally {
       if (request === requestSequence.current && !background) setLoading(false);
     }
-  }, [category, scope, folderId, searchText, page, listRefreshKey, referenceDocumentsOnly, authoringBindableOnly]);
+  }, [category, scope, folderId, searchText, page, listRefreshKey, referenceDocumentsOnly, authoringBindableOnly, retrievalBinding]);
 
   useEffect(() => {
     if (open) void loadFiles();
@@ -263,6 +250,38 @@ export default function EnhancedFilePicker({
     setSearchText(searchInput);
   }
 
+  function listQuery(pageNum: number, pageSize: number) {
+    const effectiveScope = category === "system_knowledge_base"
+      ? "system"
+      : category === "my_files"
+        ? "user"
+        : scope;
+    return {
+      category: category === "all" ? undefined : category,
+      reference_documents_only: referenceDocumentsOnly,
+      authoring_bindable_only: authoringBindableOnly || undefined,
+      exclude_failed_and_missing: retrievalBinding || undefined,
+      scope: effectiveScope as "system" | "user" | undefined,
+      folder_id: folderId ?? undefined,
+      q: searchText || undefined,
+      lifecycle_status: "active" as const,
+      storage_status: "usable" as const,
+      page: pageNum,
+      page_size: pageSize,
+    };
+  }
+
+  function unavailableForRetrieval(file: LibraryFile) {
+    if (file.storage_status === "missing" || file.stored_file_exists === false) return true;
+    return resolveAvailabilityState(file) === "failed";
+  }
+
+  const visibleFiles = retrievalBinding ? files.filter((file) => !unavailableForRetrieval(file)) : files;
+
+  function canToggle(file: LibraryFile) {
+    return !seeding && !excludeFileIds.has(file.file_id) && !selectionIssue?.(file);
+  }
+
   function toggleFile(file: LibraryFile) {
     if (selectionIssue?.(file) && !selectedFiles.has(file.file_id)) return;
     if (seeding) return;
@@ -271,6 +290,24 @@ export default function EnhancedFilePicker({
       if (next.has(file.file_id)) {
         next.delete(file.file_id);
       } else if (excludeFileIds.size + next.size < maxFiles) {
+        next.set(file.file_id, { file, role: "reference" });
+      }
+      return next;
+    });
+  }
+
+  function togglePageSelection() {
+    const selectable = visibleFiles.filter(canToggle);
+    const allSelected = selectable.length > 0 && selectable.every((file) => selectedFiles.has(file.file_id));
+    setSelectedFiles((prev) => {
+      const next = new Map(prev);
+      if (allSelected) {
+        for (const file of selectable) next.delete(file.file_id);
+        return next;
+      }
+      for (const file of selectable) {
+        if (next.has(file.file_id)) continue;
+        if (excludeFileIds.size + next.size >= maxFiles) break;
         next.set(file.file_id, { file, role: "reference" });
       }
       return next;
@@ -343,22 +380,22 @@ export default function EnhancedFilePicker({
   // ── Keyboard navigation for file list ──
   const handleListKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      if (files.length === 0) return;
+      if (visibleFiles.length === 0) return;
       if (e.key === "ArrowDown") {
         e.preventDefault();
-        setFocusedIndex((prev) => Math.min(prev + 1, files.length - 1));
+        setFocusedIndex((prev) => Math.min(prev + 1, visibleFiles.length - 1));
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
         setFocusedIndex((prev) => Math.max(prev - 1, 0));
       } else if (e.key === " " && focusedIndex >= 0) {
         e.preventDefault();
-        const file = files[focusedIndex];
+        const file = visibleFiles[focusedIndex];
         if (file && !excludeFileIds.has(file.file_id)) {
           toggleFile(file);
         }
       }
     },
-    [files, focusedIndex, excludeFileIds, toggleFile]
+    [visibleFiles, focusedIndex, excludeFileIds, toggleFile]
   );
 
   // Scroll focused item into view
@@ -408,6 +445,7 @@ export default function EnhancedFilePicker({
                 category: category === "all" ? undefined : category,
                 reference_documents_only: referenceDocumentsOnly,
                 authoring_bindable_only: authoringBindableOnly || undefined,
+                exclude_failed_and_missing: retrievalBinding || undefined,
                 q: searchText || undefined,
               }}
             />
@@ -475,6 +513,24 @@ export default function EnhancedFilePicker({
               </a>
             )}
 
+            {retrievalBinding && !loading && !loadError && visibleFiles.length > 0 && (() => {
+              const selectable = visibleFiles.filter(canToggle);
+              const allSelected = selectable.length > 0 && selectable.every((file) => selectedFiles.has(file.file_id));
+              return (
+                <label className="shrink-0 flex items-center gap-2.5 px-3 py-2 text-sm border-b border-faint cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="size-4 rounded border border-border accent-primary"
+                    checked={allSelected}
+                    disabled={selectable.length === 0}
+                    aria-label={allSelected ? "取消全选" : "全选"}
+                    onChange={togglePageSelection}
+                  />
+                  <span>{allSelected ? "取消全选" : "全选"}</span>
+                </label>
+              );
+            })()}
+
             {/* File list */}
             <div
               ref={listRef}
@@ -494,13 +550,13 @@ export default function EnhancedFilePicker({
                     重试
                   </Button>
                 </div>
-              ) : files.length === 0 ? (
+              ) : visibleFiles.length === 0 ? (
                 <p className="text-center text-sm text-muted-foreground py-12">
                   {searchText ? "未找到匹配文件" : "暂无可用文件"}
                 </p>
               ) : (
                 <div className="divide-y divide-faint">
-                  {files.map((file, idx) => {
+                  {visibleFiles.map((file, idx) => {
                     const isExcluded = excludeFileIds.has(file.file_id);
                     const isSelected = selectedFiles.has(file.file_id);
                     const issue = selectionIssue?.(file);

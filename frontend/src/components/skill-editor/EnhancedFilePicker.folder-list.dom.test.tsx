@@ -184,6 +184,35 @@ test('background polling keeps the active file rows mounted and stops when proce
   }
 });
 
+test('basis picker hides failed and missing files and toggles select-all', async () => {
+  pollFiles = [
+    {...rows[0], file_id:'ready', original_name:'可用指南.pdf', availability_state:'ready', index_status:'success', storage_status:'available', stored_file_exists:true},
+    {...rows[0], file_id:'pending', original_name:'索引未就绪.pdf', availability_state:'processing', index_status:'building', is_searchable:false, storage_status:'available', stored_file_exists:true},
+    {...rows[0], file_id:'failed', original_name:'处理失败.pdf', availability_state:'failed', index_status:'failed', storage_status:'available', stored_file_exists:true},
+    {...rows[0], file_id:'missing', original_name:'存储缺失.pdf', availability_state:'ready', index_status:'success', storage_status:'missing', stored_file_exists:false},
+  ];
+  const requestStart = queries.length;
+  try {
+    const view = render(<Picker open retrievalBinding referenceDocumentsOnly authoringBindableOnly maxFiles={100} onClose={()=>{}} onConfirm={()=>{}} />);
+    await view.findByText('可用指南.pdf');
+    assert.ok(view.getByText('索引未就绪.pdf'));
+    assert.equal(view.queryByText('处理失败.pdf'), null);
+    assert.equal(view.queryByText('存储缺失.pdf'), null);
+    assert.equal(queries[requestStart].exclude_failed_and_missing, true);
+    assert.equal(folderQueries.at(-1).exclude_failed_and_missing, true);
+    const selectAll = view.getByRole('checkbox', {name:'全选'});
+    assert.equal((selectAll as HTMLInputElement).checked, false);
+    fireEvent.click(selectAll);
+    await waitFor(()=>assert.equal((view.getByRole('checkbox', {name:'取消全选'}) as HTMLInputElement).checked, true));
+    assert.equal(queries.some(query => query.page_size === 100), false);
+    fireEvent.click(view.getByRole('checkbox', {name:'取消全选'}));
+    await waitFor(()=>assert.equal((view.getByRole('checkbox', {name:'全选'}) as HTMLInputElement).checked, false));
+  } finally {
+    cleanup();
+    pollFiles = undefined;
+  }
+});
+
 test('the table picker requests bindable files and counts and uses a shared badge', async () => {
   const requestStart = queries.length;
   const folderStart = folderQueries.length;

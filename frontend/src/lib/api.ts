@@ -8686,6 +8686,8 @@ export type LibraryFileQuery = {
   reference_documents_only?: boolean;
   /** Same server predicate authoring resource binding uses; readable is not always bindable. */
   authoring_bindable_only?: boolean;
+  /** Drop failed ingests and missing originals. Index-not-ready files stay. */
+  exclude_failed_and_missing?: boolean;
   /** With folder_id: also list files in that folder's subfolders. */
   include_subfolders?: boolean;
 };
@@ -8887,6 +8889,7 @@ export async function listLibraryFiles(
       category: query?.category,
       reference_documents_only: query?.reference_documents_only ? "true" : undefined,
       authoring_bindable_only: query?.authoring_bindable_only ? "true" : undefined,
+      exclude_failed_and_missing: query?.exclude_failed_and_missing ? "true" : undefined,
       scope: query?.scope,
       folder_id: query?.folder_id,
       include_subfolders: query?.include_subfolders ? "true" : undefined,
@@ -9329,7 +9332,7 @@ export type LibraryFolderListResponse = {
 
 export async function listLibraryFolders(
   scope?: "system" | "user" | "system_kb",
-  pickerFilters?: Pick<LibraryFileQuery, "category" | "reference_documents_only" | "authoring_bindable_only" | "q"> & { include_archived?: boolean }
+  pickerFilters?: Pick<LibraryFileQuery, "category" | "reference_documents_only" | "authoring_bindable_only" | "exclude_failed_and_missing" | "q"> & { include_archived?: boolean }
 ): Promise<LibraryFolderListResponse> {
   return requestJson<LibraryFolderListResponse>(
     withQuery("/library/folders", {
@@ -9339,6 +9342,7 @@ export async function listLibraryFolders(
       category: pickerFilters?.category,
       reference_documents_only: pickerFilters?.reference_documents_only ? "true" : undefined,
       authoring_bindable_only: pickerFilters?.authoring_bindable_only ? "true" : undefined,
+      exclude_failed_and_missing: pickerFilters?.exclude_failed_and_missing ? "true" : undefined,
       q: pickerFilters?.q,
     }),
     { headers: libraryHeaders() }

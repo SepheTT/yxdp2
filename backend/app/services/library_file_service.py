@@ -90,6 +90,7 @@ def library_file_base_where(
     hide_system_kb: bool = False, reference_documents_only: bool = False,
     authoring_bindable_only: bool = False,
     include_subfolders: bool = False,
+    exclude_failed_and_missing: bool = False,
 ) -> tuple[list[str], list]:
     """Shared file predicates for picker folder counts and paginated lists.
 
@@ -199,6 +200,17 @@ def library_file_base_where(
         elif normalized_storage_status != "all":
             raise ValueError("INVALID_STORAGE_STATUS_FILTER")
 
+    if exclude_failed_and_missing:
+        # Bindable retrieval material. A missing original cannot be read, and a
+        # failed ingest has nothing to retrieve. Index-not-ready rows stay:
+        # availability is still processing, deferred, or not recorded yet.
+        where_clauses.append("COALESCE(f.storage_status, '') <> %s")
+        params.append(STORAGE_STATUS_MISSING)
+        where_clauses.append(
+            "NOT (COALESCE(kd.availability_state, '') = 'failed' "
+            "OR (COALESCE(kd.availability_state, '') = '' AND COALESCE(kd.index_status, '') = 'failed'))"
+        )
+
     return where_clauses, params
 
 
@@ -223,6 +235,7 @@ def list_library_files(
     reference_documents_only: bool = False,
     authoring_bindable_only: bool = False,
     include_subfolders: bool = False,
+    exclude_failed_and_missing: bool = False,
     page: int = 1,
     page_size: int = 20,
 ) -> dict[str, Any]:
@@ -235,6 +248,7 @@ def list_library_files(
         reference_documents_only=reference_documents_only,
         authoring_bindable_only=authoring_bindable_only,
         include_subfolders=include_subfolders,
+        exclude_failed_and_missing=exclude_failed_and_missing,
     )
 
     if index_status:
@@ -341,6 +355,7 @@ def list_library_files(
             folder_id=folder_id, q=q, lifecycle_status=lifecycle_status,
             storage_status=storage_status, hide_system_kb=hide_system_kb,
             authoring_bindable_only=authoring_bindable_only,
+            exclude_failed_and_missing=exclude_failed_and_missing,
         )
         other_clauses.extend(["kd.doc_type = 'other'", "f.source_channel = ANY(%s)"])
         other_params.append(list(REFERENCE_FILE_SOURCES))

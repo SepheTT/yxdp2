@@ -11,7 +11,7 @@ type FolderNavProps = {
   selectedScope: string | null;
   refreshKey?: number;
   mode?: "all" | "user_only" | "system_kb";
-  pickerFilters?: Pick<LibraryFileQuery, "category" | "reference_documents_only" | "authoring_bindable_only" | "q">;
+  pickerFilters?: Pick<LibraryFileQuery, "category" | "reference_documents_only" | "authoring_bindable_only" | "exclude_failed_and_missing" | "q">;
 };
 
 type NavNode = {
@@ -34,6 +34,7 @@ export default function FolderNav({
   const category = pickerFilters?.category;
   const referenceOnly = pickerFilters?.reference_documents_only;
   const bindableOnly = pickerFilters?.authoring_bindable_only;
+  const excludeFailedAndMissing = pickerFilters?.exclude_failed_and_missing;
   const query = pickerFilters?.q;
   const requestSequence = useRef(0);
   const [folders, setFolders] = useState<LibraryFolder[]>([]);
@@ -46,7 +47,7 @@ export default function FolderNav({
     try {
       const res = await listLibraryFolders(
         mode === "user_only" ? "user" : mode === "system_kb" ? "system_kb" : undefined,
-        pickerCounts ? { category, reference_documents_only: referenceOnly, authoring_bindable_only: bindableOnly, q: query } : undefined,
+        pickerCounts ? { category, reference_documents_only: referenceOnly, authoring_bindable_only: bindableOnly, exclude_failed_and_missing: excludeFailedAndMissing, q: query } : undefined,
       );
       if (request === requestSequence.current) setFolders(res.folders);
     } catch {
@@ -54,7 +55,7 @@ export default function FolderNav({
     } finally {
       if (request === requestSequence.current) setLoading(false);
     }
-  }, [mode, pickerCounts, category, referenceOnly, bindableOnly, query]);
+  }, [mode, pickerCounts, category, referenceOnly, bindableOnly, excludeFailedAndMissing, query]);
 
   useEffect(() => {
     void loadFolders();

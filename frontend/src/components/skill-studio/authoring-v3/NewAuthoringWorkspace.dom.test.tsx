@@ -1298,6 +1298,9 @@ for (const saveFirst of [true, false]) {
       fireEvent.click(button("选合成资料"));
     }
     await waitFor(() => screen.getByText("合成参考.pdf"));
+    const selected = screen.getByTestId("selected-references");
+    assert.match(selected.className, /max-h-60/);
+    assert.match(selected.className, /overflow-y-auto/);
     fireEvent.change(screen.getByLabelText("结果示例"), {target: {files: [new dom.window.File([], "合成示例.xlsx")]}});
     await waitFor(() => screen.getByText("已选 1 份结果示例"));
     if (saveFirst) {
