@@ -40,31 +40,50 @@ CRITICAL = re.compile(
 )
 
 
+def _reader_response(record, render):
+    response, = record["responses"]
+    if (render["dpi"] != RENDER_DPI or record["operation"] != "read"
+            or not HASH.fullmatch(record["prompt_sha256"])
+            or any(record[key] != render[key] for key in ("source_sha256", "page_no", "image_sha256"))
+            or response["part"] != "page" or response["viewport"] != [0, 0, 1000, 1000]
+            or response["input_image_sha256"] != render["image_sha256"]
+            or response["http_status"] != 200 or response["finish_reason"] != "stop"
+            or not all(isinstance(response[key], str) and response[key].strip()
+                       for key in ("output", "returned_model", "request_id"))):
+        raise ValueError
+    requested = record["requested_model"]
+    returned = response["returned_model"]
+    if (not requested.strip() or is_forbidden_model(requested, returned)
+            or returned not in (requested, MODEL_ALIASES.get(requested))):
+        raise ValueError
+    return response
+
+
+def checked_reader_output(record, render):
+    from app.services.document_page_repair_checked_text import EVIDENCE_ERROR, MODEL
+
+    try:
+        if record["requested_model"] != MODEL:
+            raise ValueError
+        return _reader_response(record, render)["output"]
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise ReviewError(EVIDENCE_ERROR) from exc
+
+
 def validate_reader_receipts(records, render):
     """Validate the binding of single-image provider receipts, without model coordinates."""
     try:
-        if len(records) != 2 or render["dpi"] != RENDER_DPI:
+        if len(records) != 2:
             raise ValueError
         requests, models, configured_models, outputs = set(), set(), set(), []
         for record in records:
-            response, = record["responses"]
-            if (record["operation"] != "read" or not HASH.fullmatch(record["prompt_sha256"])
-                    or record["prompt_sha256"] != records[0]["prompt_sha256"]
-                    or any(record[key] != render[key] for key in ("source_sha256", "page_no", "image_sha256"))
-                    or response["part"] != "page" or response["viewport"] != [0, 0, 1000, 1000]
-                    or response["input_image_sha256"] != render["image_sha256"]
-                    or response["http_status"] != 200 or response["finish_reason"] != "stop"
-                    or not all(isinstance(response[key], str) and response[key].strip()
-                               for key in ("output", "returned_model", "request_id"))):
+            response = _reader_response(record, render)
+            if record["prompt_sha256"] != records[0]["prompt_sha256"]:
                 raise ValueError
-            requested = record["requested_model"]
             returned = response["returned_model"]
-            if (not requested.strip() or is_forbidden_model(requested, returned)
-                    or returned not in (requested, MODEL_ALIASES.get(requested))):
-                raise ValueError
             requests.add(response["request_id"])
             models.add(MODEL_ALIASES.get(returned, returned).casefold())
-            configured_models.add(requested.casefold())
+            configured_models.add(record["requested_model"].casefold())
             outputs.append(response["output"])
         if min(len(ids) for ids in (requests, models, configured_models)) != 2:
             raise ValueError
@@ -419,7 +438,7 @@ def _approval_binding(task, page, approval=None):
     # The agreement is derived and checked on read. The proof reference and
     # outer confirmation hash are only available after sealing.
     page_payload = {k: v for k, v in page.items() if k not in {"whole_page_record_sha256", "agreement"}}
-    binding = {"method": VERSION, "task_sha256": canonical_hash(task),
+    binding = {"method": page.get("evidence_method", VERSION), "task_sha256": canonical_hash(task),
                "page_sha256": canonical_hash(page_payload),
                "reading_record_sha256s": page["reading_record_sha256s"],
                "coverage_sha256": canonical_hash(page["coverage"])}
@@ -472,9 +491,40 @@ def _check_new_table_grids(operations, first, second):
                 raise ReviewError(code)
 
 
-def seal_approval(task, page, records, *, approval, png, ocr_lines, protected_table_boxes=()):
-    """Bind an existing region destination draft to the independent whole-page reads."""
-    from app.services.document_page_repair_readings import VERSION as RECORD_VERSION, _save_record
+def validate_checked_draft(page, png):
+    from app.services.document_page_repair_checked_text import verify_destinations
+    from app.services.document_page_repair_review import check_rendered_layout
+
+    if sha256_uri(png) != page["render"]["image_sha256"]:
+        raise ReviewError("page_repair_image_layout_changed")
+    check_rendered_layout(png, page)
+    regions = {row["region_id"]: row for row in page["image_layout"]["regions"]}
+    coverage = page.get("coverage")
+    if (not isinstance(coverage, list) or len(coverage) != len(regions)
+            or any(not isinstance(row, dict) or not isinstance(row.get("region_id"), str)
+                   for row in coverage)
+            or {row["region_id"] for row in coverage} != regions.keys()):
+        raise ReviewError("page_repair_image_coverage_incomplete")
+    check_page_destinations(page, {row["region_id"]: row for row in coverage}, regions)
+    _check_text_order(sorted(coverage, key=lambda row: row["order"]),
+                      {name: region["bbox"] for name, region in regions.items()})
+    return verify_destinations(page)
+
+
+def seal_approval(task, page, records=(), *, approval, png, ocr_lines=None, protected_table_boxes=()):
+    """Bind each method's source evidence and the frozen destination document."""
+    from app.services.document_page_repair_checked_text import METHOD
+
+    method = page.get("evidence_method", VERSION)
+    if method == METHOD:
+        if records or ocr_lines is not None or protected_table_boxes or approval is None:
+            raise ReviewError("page_repair_checked_text_evidence_invalid")
+        result = validate_checked_draft(page, png)
+        evidence = page["checked_text"]
+        references = [canonical_hash(evidence[key]) for key in ("qwen", "rapidocr")]
+        return _seal_proof(task, page, approval, references, result)
+    if method != VERSION or "checked_text" in page:
+        raise ReviewError("page_repair_whole_page_proof_changed")
 
     first, second = validate_reader_receipts(records, page["render"])
     layout = page["image_layout"]
@@ -523,7 +573,12 @@ def seal_approval(task, page, records, *, approval, png, ocr_lines, protected_ta
         raise ReviewError("page_repair_whole_page_text_destination_unverified")
 
     check_page_destinations(page, {row["region_id"]: row for row in coverage}, regions)
-    references = [canonical_hash(record) for record in records]
+    return _seal_proof(task, page, approval, [canonical_hash(record) for record in records], result)
+
+
+def _seal_proof(task, page, approval, references, result):
+    from app.services.document_page_repair_readings import VERSION as RECORD_VERSION, _save_record
+
     fields = {**page, "reading_record_sha256s": references}
     binding = _approval_binding(task, fields, approval)
     payload = canonical_json({**binding, "proof_sha256": canonical_hash(result)})
@@ -535,7 +590,12 @@ def seal_approval(task, page, records, *, approval, png, ocr_lines, protected_ta
 
 
 def check_sealed_approval(task, page, approval=None):
+    from app.services.document_page_repair_checked_text import METHOD, verify_destinations
     from app.services.document_page_repair_readings import _load_record
+
+    method = page.get("evidence_method", VERSION)
+    if method not in (VERSION, METHOD) or ("checked_text" in page) != (method == METHOD):
+        raise ReviewError("page_repair_whole_page_proof_changed")
 
     record = _load_record(page.get("whole_page_record_sha256"))
     if record.get("record_kind") != "whole-page":
@@ -547,3 +607,14 @@ def check_sealed_approval(task, page, approval=None):
         raise ReviewError("page_repair_whole_page_proof_changed") from exc
     if not isinstance(payload, dict) or any(payload.get(key) != value for key, value in expected.items()):
         raise ReviewError("page_repair_whole_page_proof_changed")
+
+    if method == METHOD:
+        try:
+            evidence = page["checked_text"]
+            references = [canonical_hash(evidence[key]) for key in ("qwen", "rapidocr")]
+            result = verify_destinations(page)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ReviewError("page_repair_whole_page_proof_changed") from exc
+        if (references != page["reading_record_sha256s"]
+                or payload.get("proof_sha256") != canonical_hash(result)):
+            raise ReviewError("page_repair_whole_page_proof_changed")

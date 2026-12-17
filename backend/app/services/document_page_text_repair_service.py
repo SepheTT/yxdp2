@@ -413,7 +413,7 @@ def scan_document(conn, doc_id: str, *, v2: bool = False) -> dict:
         return {"status": "skipped", "reason": exc.code}
 
 
-def load_review_page(conn, identity: dict, page_no: int, *, v2: bool = False) -> dict:
+def load_review_page(conn, identity: dict, page_no: int, *, v2: bool = False, checked_render=None) -> dict:
     document = _document(conn, identity["doc_id"])
     _, loaded, record = (_baseline(conn, document, identity, v2=True)
                          if v2 else _baseline(conn, document, identity))
@@ -433,6 +433,13 @@ def load_review_page(conn, identity: dict, page_no: int, *, v2: bool = False) ->
         keys = ("blocks", "tables", "table_cells", "figures")
         result["current_units"] = {key: [unit for unit in ir.get(key, []) if _has_page(unit, page_no)]
                                    for key in keys}
+        if checked_render is not None:
+            from app.services.document_page_repair_checked_text import old_units
+
+            raw_pages = (loaded.get("raw_ocr_payload") or {}).get("pages", [])
+            source_items = [item for raw_page in raw_pages if raw_page.get("page_idx") == page_no - 1
+                            for item in raw_page.get("items", [])]
+            result["checked_old_units"] = old_units(result["current_units"], checked_render, source_items)
         result["table_cell_hashes"] = {table["table_id"]: canonical_hash([
             cell for cell in ir.get("table_cells", []) if cell.get("table_id") == table["table_id"]
         ]) for table in result["current_units"]["tables"]}

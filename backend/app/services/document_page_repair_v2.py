@@ -140,9 +140,55 @@ def _check_old_body(page, body, coverage, regions):
         raise ReviewError("page_repair_old_block_review_invalid")
 
 
+def checked_body_correspondence(page, body, coverage, regions, image, source_items):
+    from app.services.document_page_repair_checked_text import checked_literal
+
+    decisions = {}
+    for row in page.get("replace_old_blocks", []):
+        if (not isinstance(row, dict) or not isinstance(row.get("block_id"), str)
+                or row["block_id"] in decisions):
+            raise ReviewError("page_repair_old_block_review_invalid")
+        decisions[row["block_id"]] = row
+
+    litigated = {i for group in page["checked_text"]["differences"] for i in group["region_ids"]}
+    used, previous_order = set(), 0
+    for block in body:
+        text = checked_literal(block.get("text") or "")
+        if not text.strip():
+            continue
+        block_id = block["block_id"]
+        box = structure_box(block, page["page_no"], image, body, source_items)
+        local = sorted((row for name, row in coverage.items() if box
+                        and contains(box, regions[name]["bbox"], tolerance=4)),
+                       key=lambda row: row["order"])
+        identifiers = [row["region_id"] for row in local]
+        if not local or used.intersection(identifiers):
+            raise ReviewError("page_repair_checked_text_old_body_location_unverified")
+        used.update(identifiers)
+        decision = decisions.pop(block_id, None)
+        printed = "".join(checked_literal(row["text"]) for row in local if row["kind"] == "body")
+        if printed == text:
+            if decision or local[0]["order"] <= previous_order:
+                raise ReviewError("page_repair_checked_text_old_body_order_changed")
+            previous_order = local[-1]["order"]
+            continue
+        if (not decision or decision.get("block_sha256") != canonical_hash(block)
+                or decision.get("region_ids") != identifiers or not litigated.intersection(identifiers)
+                or decision.get("disposition") not in ("ocr_error_confirmed", "image_margin_confirmed")
+                or not isinstance(decision.get("reason"), str) or not decision["reason"].strip()
+                or (decision["disposition"] == "image_margin_confirmed"
+                    and any(row["kind"] not in {"decoration", "header", "footer"} for row in local))):
+            raise ReviewError("page_repair_checked_text_old_body_disposition_required")
+    if decisions:
+        raise ReviewError("page_repair_old_block_review_invalid")
+
+
 def apply_page(ir, page, identity, repair_hash, raw_ocr=None, pixel_boxes=None):
     from app.services import document_page_text_repair_service as service
+    from app.services.document_page_repair_checked_text import METHOD, checked_literal, old_units
 
+    checked = page.get("evidence_method") == METHOD
+    compare = checked_literal if checked else literal
     coverage, regions = check_page_review(identity, page)
     image = service._coordinates(page["render"])
     page_no = page["page_no"]
@@ -150,11 +196,17 @@ def apply_page(ir, page, identity, repair_hash, raw_ocr=None, pixel_boxes=None):
     dependencies = supplement_dependencies(ir)
     source_items = [item for raw_page in (raw_ocr or {}).get("pages", [])
                     if raw_page.get("page_idx") == page_no - 1 for item in raw_page.get("items", [])]
+    if checked:
+        units = {key: [unit for unit in ir.get(key, []) if service._has_page(unit, page_no)]
+                 for key in ("blocks", "tables", "table_cells")}
+        if page["checked_text"]["old_units"] != old_units(units, page["render"], source_items):
+            raise ReviewError("page_repair_checked_text_old_ir_changed")
     aliases, changes, consumed = apply_structure(ir, page, coverage, regions, image, repair_hash, source_items)
     visual = service._protected_units(ir, page_no)
     protected = {_object_id(item): item for item in visual if _object_id(item) not in consumed}
     for block in blocks:
-        if (block["block_id"] in dependencies or block.get("role_hint") in MARGIN_ROLES
+        if (block["block_id"] in dependencies or (checked and len(set(block.get("page_numbers") or [])) > 1)
+                or block.get("role_hint") in MARGIN_ROLES
                 or block.get("text_supplement_segments") and any(
                     seg.get("operation_id") or seg.get("revert_operation_id")
                     for seg in block["text_supplement_segments"])):
@@ -165,7 +217,10 @@ def apply_page(ir, page, identity, repair_hash, raw_ocr=None, pixel_boxes=None):
     body = [b for b in blocks if b["block_id"] not in protected and b["block_id"] not in consumed]
     if any(not service._matches_body(b) for b in body):
         raise ReviewError("page_repair_table_figure_boundary")
-    _check_old_body(page, body, coverage, regions)
+    if checked:
+        checked_body_correspondence(page, body, coverage, regions, image, source_items)
+    else:
+        _check_old_body(page, body, coverage, regions)
     boxes = {}
     for identifier, value in protected.items():
         box = structure_box(value, page_no, image, blocks, source_items)
@@ -241,7 +296,7 @@ def apply_page(ir, page, identity, repair_hash, raw_ocr=None, pixel_boxes=None):
         if not rows and identifier not in aliases.values():
             if value.get("text") or value.get("table_id") or value.get("figure_id"):
                 raise ReviewError("page_repair_protected_region_unaccounted")
-        if value.get("text") and literal(value["text"]) != "".join(literal(r["text"]) for r in rows):
+        if value.get("text") and compare(value["text"]) != "".join(compare(r["text"]) for r in rows):
             raise ReviewError("page_repair_protected_region_conflict")
         if value.get("table_id"):
             table_witnesses = [(i, row) for i, row in coverage.items() if row["kind"] == "table"
@@ -282,10 +337,10 @@ def apply_page(ir, page, identity, repair_hash, raw_ocr=None, pixel_boxes=None):
         new_blocks.append(service._new_v2_block(page, draft, identity, repair_hash))
     if not new_blocks and not changes:
         raise ReviewError("page_repair_no_change")
-    old_text = "".join(literal(b.get("text") or "") for b in body)
-    if not changes and old_text == literal(page["confirmed_text"]):
-        old_parts = [(literal(b.get("text") or ""), b.get("block_kind")) for b in body]
-        new_parts = [(literal(b["text"]), b["block_kind"]) for b in new_blocks]
+    old_text = "".join(compare(b.get("text") or "") for b in body)
+    if not changes and old_text == compare(page["confirmed_text"]):
+        old_parts = [(compare(b.get("text") or ""), b.get("block_kind")) for b in body]
+        new_parts = [(compare(b["text"]), b["block_kind"]) for b in new_blocks]
         if old_parts == new_parts:
             raise ReviewError("page_repair_no_change")
     removed = {b["block_id"] for b in body} | consumed

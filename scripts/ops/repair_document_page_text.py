@@ -23,6 +23,11 @@ bbox 中填写原图上已核对的 [x0,y0,x1,y1]（以整页为基准，每轴 
 或 image_margin_confirmed，并在 reason 记录依据。
 无法核对阅读顺序、完整性或表图边界的页暂缓。候选和渲染字段随原包保留。
 --confirm 只读核对原包和数据库，将所选文档的核对人、文本哈希和确认哈希写回本地清单。
+核对稿先用 v2 候选包，逐页执行 --prepare-checked-text --manifest PATH --doc-id ID --page-no N
+--checked-qwen-receipt QWEN.json --whole-page-ocr RAPIDOCR.json，写出 checked-text.json 和待裁裁图。
+填写 checked-text.json 的 adjudications（region_id、bbox、text、region_texts、reviewer）和清单的去向、
+正文与旧段处置后，用 --confirm-checked-text --manifest PATH --doc-id ID --reviewer 姓名一次签署。
+核对稿准备和签署均读取指定的回执文件，不发起模型或 OCR 请求。
 v2 整页模式使用两份独立的整页原图转写和 RapidOCR 行，输出逐点核对 JSON 与原图裁块。
 --whole-page-receipts 重放回执。--whole-page-ocr 可重放同一原图的 RapidOCR 回执，
 否则调用内部 OCR adapter。实时采集默认依次使用 Qwen4-35B-A3B-NoThinking 和 qwen3.6-35b-a3b，
@@ -689,7 +694,7 @@ def _review_v2_page(root, approval, page, service):
     page["confirmed_sha256"] = service.text_sha256(page["confirmed_text"])
 
 
-def confirm_document(path, doc_id, reviewer, get_conn, service, *, prepare_page=None):
+def confirm_document(path, doc_id, reviewer, get_conn, service, *, prepare_page=None, prepare_document=None):
     doc_id = _doc_id(doc_id)
     reviewer = reviewer.strip()
     if not reviewer:
@@ -707,11 +712,16 @@ def confirm_document(path, doc_id, reviewer, get_conn, service, *, prepare_page=
             raise RunError("document_already_confirmed")
         for page in approval["pages"]:
             if approval.get("approval_version") == "page_text_repair/v2":
+                if prepare_document is None and _has_checked_text(path.parent, doc_id, page):
+                    raise RunError("page_repair_checked_text_mode_required")
                 _review_v2_page(path.parent, approval, page, service)
             else:
                 _review_page(path.parent, approval["identity"], page, service)
             page["confirmed_by"] = reviewer
-            if prepare_page is not None:
+        if prepare_document is not None:
+            prepare_document(approval)
+        if prepare_page is not None:
+            for page in approval["pages"]:
                 prepare_page(approval, page)
         approval["confirmation_hash"] = service.confirmation_hash(approval)
         with read_connection(get_conn) as conn:
@@ -734,6 +744,92 @@ def confirm_document(path, doc_id, reviewer, get_conn, service, *, prepare_page=
                 "confirmation_hash": approval["confirmation_hash"]}
     finally:
         os.close(parent_fd)
+
+
+def _has_checked_text(root, doc_id, page):
+    from app.services.document_page_repair_checked_text import METHOD
+
+    return (page.get("evidence_method") == METHOD or "checked_text" in page
+            or (_page_folder(root, doc_id, page["page_no"]) / "checked-text.json").exists())
+
+
+def _prepare_checked_text(args, get_conn, service):
+    from io import BytesIO
+
+    from PIL import Image
+
+    from app.services.document_page_repair_checked_text import differences
+    from app.services.document_page_repair_review import ReviewError, _image_bounds, check_rendered_layout
+
+    manifest = read_manifest(args.manifest.read_bytes())
+    approval = next((doc for doc in manifest["documents"] if doc["identity"]["doc_id"] == args.doc_id), None)
+    if approval is None or approval.get("approval_version") != "page_text_repair/v2" or approval.get("confirmation_hash"):
+        raise RunError("page_repair_checked_text_unconfirmed_v2_required")
+    page = next((row for row in approval["pages"] if row["page_no"] == args.page_no), None)
+    if page is None:
+        raise RunError("page_repair_page_unavailable")
+    if _has_checked_text(args.manifest.parent, args.doc_id, page):
+        raise RunError("page_repair_checked_text_already_prepared")
+    _review_v2_page(args.manifest.parent, approval, page, service)
+    folder = _page_folder(args.manifest.parent, args.doc_id, args.page_no)
+    png = (folder / "original.png").read_bytes()
+    with read_connection(get_conn) as conn:
+        current = service.load_review_page(conn, approval["identity"], args.page_no, v2=True,
+                                           checked_render=page["render"])
+    if current["base_projection_hash"] != approval["base_projection_hash"]:
+        raise RunError("frozen_document_projection_changed")
+    evidence = {"qwen": _read_json(args.checked_qwen_receipt.read_bytes()),
+                "rapidocr": _read_json(args.whole_page_ocr.read_bytes()),
+                "old_units": current["checked_old_units"],
+                "adjudications": []}
+    try:
+        check_rendered_layout(png, page)
+        groups = differences({**page, "checked_text": evidence})
+    except ReviewError as exc:
+        raise RunError(exc.code) from exc
+    evidence["differences"] = [row for row in groups if row["reasons"]]
+    queue = []
+    with Image.open(BytesIO(png)) as image:
+        for group in evidence["differences"]:
+            x0, y0, x1, y1 = group["bbox"]
+            context = [max(0, x0 - 8), max(0, y0 - 5), min(1000, x1 + 8), min(1000, y1 + 5)]
+            crop = folder / f"checked-{group['region_id']}.png"
+            image.crop(_image_bounds(image, context)).save(crop)
+            queue.append({**group, "doc_id": args.doc_id, "page_no": args.page_no, "crop": str(crop.resolve())})
+    _write_json(folder / "adjudication-needed.json", queue)
+    with (folder / "checked-text.json").open("x", encoding="utf-8") as output:
+        output.write(_json(evidence) + "\n")
+    return {"page_no": args.page_no, "auto": len(groups) - len(queue), "manual": len(queue),
+            "status": "NEED_ADJUDICATION" if queue else "READY_FOR_DESTINATIONS"}
+
+
+def _confirm_checked_text(args, get_conn, service):
+    from app.services.document_page_repair_checked_text import METHOD
+    from app.services.document_page_repair_review import ReviewError, review_task
+    from app.services.document_page_repair_whole_page import seal_approval, validate_checked_draft
+
+    originals = {}
+
+    def prepare(approval):
+        if approval.get("approval_version") != "page_text_repair/v2":
+            raise RunError("page_repair_checked_text_unconfirmed_v2_required")
+        for page in approval["pages"]:
+            folder = _page_folder(args.manifest.parent, args.doc_id, page["page_no"])
+            page["evidence_method"] = METHOD
+            page["checked_text"] = _read_json((folder / "checked-text.json").read_bytes())
+            png = (folder / "original.png").read_bytes()
+            validate_checked_draft(page, png)
+            originals[page["page_no"]] = png
+
+    def seal(approval, page):
+        task = review_task(approval["identity"], page["page_no"], page["image_layout"])
+        page.update(seal_approval(task, page, approval=approval, png=originals[page["page_no"]]))
+
+    try:
+        return confirm_document(args.manifest, args.doc_id, args.reviewer, get_conn, service,
+                                prepare_document=prepare, prepare_page=seal)
+    except ReviewError as exc:
+        raise RunError(exc.code) from exc
 
 
 def run_approved(mode, manifest, get_conn, service):
@@ -884,6 +980,8 @@ def _read_whole_page(args, get_conn, service, get_settings):
     page = next((row for row in approval["pages"] if row["page_no"] == args.page_no), None)
     if page is None or (args.reviewer and (len(approval["pages"]) != 1 or approval.get("confirmation_hash"))):
         raise RunError("page_repair_whole_page_unconfirmed_single_page_required")
+    if _has_checked_text(args.manifest.parent, args.doc_id, page):
+        raise RunError("page_repair_checked_text_mode_required")
     _review_v2_page(args.manifest.parent, approval, page, service)
     folder = _page_folder(args.manifest.parent, args.doc_id, args.page_no)
     png = (folder / "original.png").read_bytes()
@@ -950,7 +1048,8 @@ def _read_whole_page(args, get_conn, service, get_settings):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     modes = parser.add_mutually_exclusive_group(required=True)
-    for flag in ("scan", "candidates", "read-whole-page", "confirm", "execute", "verify", "rollback"):
+    for flag in ("scan", "candidates", "read-whole-page", "prepare-checked-text", "confirm-checked-text",
+                 "confirm", "execute", "verify", "rollback"):
         modes.add_argument(f"--{flag}", dest="mode", action="store_const", const=flag)
     parser.add_argument("--selection", type=Path, help="疑页 CSV 或 --scan 的 JSONL")
     parser.add_argument("--output-dir", type=Path, help="新建的候选包目录")
@@ -968,6 +1067,7 @@ def main(argv=None):
     inputs.add_argument("--whole-page-models", nargs=2, metavar=("FIRST", "SECOND"),
                         help="分别采集两份独立的整页转写")
     parser.add_argument("--whole-page-ocr", type=Path, help="重放同一原图的 RapidOCR 行回执")
+    parser.add_argument("--checked-qwen-receipt", type=Path, help="核对稿用同一原图的 Qwen4 免费模型回执")
     parser.add_argument("--round-trip", action="store_true", help="签署后执行、验证、撤回，并核对撤回读回")
     args = parser.parse_args(argv)
     selection_mode = args.mode in {"scan", "candidates"}
@@ -986,8 +1086,14 @@ def main(argv=None):
             parser.error("签署整页草稿需要当次采集的独立模型回执与已配置的内部 OCR 服务")
         if args.whole_page_ocr and args.adapter_url:
             parser.error("整页核对每次只使用一个 RapidOCR 来源")
+    elif args.mode == "prepare-checked-text":
+        if not (args.doc_id and args.page_no and args.page_no > 0 and args.checked_qwen_receipt
+                and args.whole_page_ocr) or args.whole_page_receipts or args.whole_page_models:
+            parser.error("准备核对稿需要文档、页号、Qwen4 回执及 RapidOCR 行回执")
     elif args.whole_page_receipts or args.whole_page_models or args.whole_page_ocr or args.page_no is not None:
-        parser.error("整页读图参数需要 --read-whole-page")
+        parser.error("整页读图参数需要 --read-whole-page 或 --prepare-checked-text")
+    if args.checked_qwen_receipt and args.mode != "prepare-checked-text":
+        parser.error("--checked-qwen-receipt 用于 --prepare-checked-text")
     if (args.mode in {"candidates", "read-whole-page"}) != bool(args.output_dir):
         parser.error("--candidates 和 --read-whole-page 需要 --output-dir")
     if args.mode != "candidates" and (args.color or args.native_text):
@@ -996,9 +1102,10 @@ def main(argv=None):
         parser.error("--adapter-url 用于 --candidates 和 --read-whole-page")
     if args.native_text and (args.color or args.adapter_url):
         parser.error("--native-text 提取原生文字层，--color 和 --adapter-url 用于 RapidOCR")
-    if (args.mode == "confirm" and not (args.doc_id and args.reviewer)
-            or args.mode not in {"confirm", "read-whole-page"} and args.reviewer
-            or args.mode not in {"confirm", "read-whole-page"} and args.doc_id):
+    confirm_modes = {"confirm", "confirm-checked-text"}
+    if (args.mode in confirm_modes and not (args.doc_id and args.reviewer)
+            or args.mode not in {*confirm_modes, "read-whole-page"} and args.reviewer
+            or args.mode not in {*confirm_modes, "read-whole-page", "prepare-checked-text"} and args.doc_id):
         parser.error("确认需要 --doc-id 和 --reviewer")
 
     from app.core.config import get_settings
@@ -1008,6 +1115,10 @@ def main(argv=None):
     try:
         if args.mode == "confirm":
             emit("confirm", confirm_document(args.manifest, args.doc_id, args.reviewer, get_conn, service))
+        elif args.mode == "prepare-checked-text":
+            emit("prepare_checked_text", _prepare_checked_text(args, get_conn, service))
+        elif args.mode == "confirm-checked-text":
+            emit("confirm_checked_text", _confirm_checked_text(args, get_conn, service))
         elif args.mode == "read-whole-page":
             result = _read_whole_page(args, get_conn, service, get_settings)
             emit("read_whole_page", result)
