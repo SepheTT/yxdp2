@@ -838,7 +838,7 @@ def _confirm_checked_text(args, get_conn, service):
                 raise
             originals[page["page_no"]] = png
         with read_connection(get_conn) as conn:
-            service.freeze_checked_body_orders(conn, approval)
+            service.freeze_checked_slices(conn, approval)
 
     def seal(approval, page):
         task = review_task(approval["identity"], page["page_no"], page["image_layout"])

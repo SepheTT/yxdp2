@@ -632,84 +632,14 @@ def text_layout(page):
 def check_image(png, page):
     if sha256_uri(png) != page["render"]["image_sha256"]:
         raise ReviewError("page_repair_image_layout_changed")
-    from io import BytesIO
-
-    from PIL import Image
-
-    from app.services.document_page_repair_review import _png
-
-    for row in cell_adjudications(page).values():
-        if "crop" not in row:
-            continue
-        crop = row["crop"]
-        with Image.open(BytesIO(png)) as image:
-            x0, y0, x1, y1 = crop["bbox"]
-            if not (0 <= x0 < x1 <= image.width and 0 <= y0 < y1 <= image.height
-                    and sha256_uri(_png(image.crop((x0, y0, x1, y1)))) == crop["sha256"]):
-                raise ReviewError(ADJUDICATION_ERROR)
-
-
-def cell_adjudications(page):
-    rows = page["checked_text"].get("cell_adjudications", [])
-    basic = {"cell_id", "cell_sha256"}
-    result = {}
-    proof_entries = set()
-    structure = "page_repair_active_table_requires_structure_repair"
-    if not isinstance(rows, list):
-        raise ReviewError(ADJUDICATION_ERROR)
-    for row in rows:
-        if not isinstance(row, dict):
-            raise ReviewError(ADJUDICATION_ERROR)
-        if set(row) - basic - {"proof_entry", "crop", "text", "reviewer"}:
-            raise ReviewError(structure)
-        identifier = row.get("cell_id")
-        if not isinstance(identifier, str) or not identifier or identifier in result:
-            raise ReviewError(ADJUDICATION_ERROR)
-        if set(row) == basic | {"proof_entry"}:
-            entry = row["proof_entry"]
-            if type(entry) is not int or entry < 0 or entry in proof_entries:
-                raise ReviewError(ADJUDICATION_ERROR)
-            proof_entries.add(entry)
-        elif set(row) == basic | {"crop", "text", "reviewer"}:
-            crop = row["crop"]
-            if (not isinstance(crop, dict) or set(crop) != {"bbox", "sha256", "image_sha256"}
-                    or not isinstance(crop["bbox"], list) or len(crop["bbox"]) != 4
-                    or any(type(value) is not int for value in crop["bbox"])
-                    or crop["image_sha256"] != page["render"]["image_sha256"]
-                    or not isinstance(row["reviewer"], str) or not row["reviewer"].strip()
-                    or row["reviewer"] == OCR_AGENT or not isinstance(row["text"], str)):
-                raise ReviewError(ADJUDICATION_ERROR)
-        else:
-            raise ReviewError(ADJUDICATION_ERROR)
-        result[identifier] = row
-    return result
-
-
-def cell_adjudication_text(page, decision):
-    """Resolve the exact reviewed cell literal and its parent-image location."""
-    if "crop" in decision:
-        crop = decision["crop"]
-        width, height = page["render"]["width"], page["render"]["height"]
-        x0, y0, x1, y1 = crop["bbox"]
-        return decision["text"], [[1000 * x0 / width, 1000 * y0 / height,
-                                   1000 * x1 / width, 1000 * y1 / height]]
-    evidence = page["checked_text"]
-    number = decision["proof_entry"]
-    entries = _proof_entries(page, evidence)
-    matches = [row for row in evidence.get("page_adjudications", []) if row["proof_entry"] == number]
-    if (number >= len(entries) or len(matches) != 1 or entries[number]["type"] != "wrong"
-            or entries[number].get("image_text") != matches[0]["text"]):
-        raise ReviewError(ADJUDICATION_ERROR)
-    adjudication = matches[0]
-    return adjudication["text"], [basis["bbox"] for basis in adjudication["basis"]]
-
-
 def verify_destinations(page):
     from app.services.document_page_repair_whole_page import UNKNOWN
 
     if page.get("structure_operations"):
         raise ReviewError("page_repair_checked_text_structure_change_unsupported")
     evidence = page["checked_text"]
+    if evidence.get("cell_adjudications", []) != []:
+        raise ReviewError("page_repair_active_table_requires_structure_repair")
     old, new, lines = _page_readings(page)
     differences, omissions, defaults = _prepare(old, new, lines)
     if evidence.get("differences") != differences or evidence.get("omissions") != omissions:

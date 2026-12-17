@@ -450,14 +450,14 @@ def load_review_page(conn, identity: dict, page_no: int, *, v2: bool = False, ch
     return result
 
 
-def freeze_checked_body_orders(conn, approval):
-    from app.services.document_page_repair_v2 import freeze_checked_body_order
+def freeze_checked_slices(conn, approval):
+    from app.services.document_page_repair_v2 import freeze_checked_slice
 
     identity = approval["identity"]
     document = _document(conn, identity["doc_id"])
     _, loaded, _ = _baseline(conn, document, identity, v2=True)
     for page in approval["pages"]:
-        freeze_checked_body_order(loaded["document_ir"], page, loaded.get("raw_ocr_payload"))
+        freeze_checked_slice(loaded["document_ir"], page, loaded.get("raw_ocr_payload"))
 
 
 def _has_page(item: dict, page_no: int) -> bool:
@@ -577,18 +577,23 @@ def _new_block(page: dict, identity: dict, repair_hash: str) -> dict:
     }
 
 
-def _new_v2_block(page, draft, identity, repair_hash):
+def _new_v2_block(page, draft, identity, repair_hash, *, original=None):
     individual = {**page, "confirmed_text": draft["text"], "confirmed_sha256": text_sha256(draft["text"]),
                   "bbox": draft["bbox"]}
     block = _new_block(individual, identity, repair_hash)
-    block_id = "dblock_" + canonical_hash([repair_hash, page["page_no"], draft["draft_id"]])[7:31]
     proof = block["source_ref"][REPAIR_PROVENANCE]
     proof.update({"approval_version": review_v2.VERSION, "agreement": page["agreement"],
                   "region_ids": draft["region_ids"]})
-    block.update(block_id=block_id, source_item_id=block_id,
-                 block_kind={"heading": "section_heading", "paragraph": "text_segment", "list": "list"}[draft["kind"]],
-                 role_hint="heading" if draft["kind"] == "heading" else "body",
-                 page_order_index=draft["page_order_index"], order_index=draft["page_order_index"])
+    if original is not None:
+        proof["old_block_sha256"] = draft["block_sha256"]
+        ref = {**(original.get("source_ref") or {}), **block["source_ref"]}
+        block = {**original, "source_ref": ref, "text": block["text"], "text_hash": block["text_hash"]}
+    else:
+        block_id = "dblock_" + canonical_hash([repair_hash, page["page_no"], draft["draft_id"]])[7:31]
+        block.update(block_id=block_id, source_item_id=block_id,
+                     block_kind={"heading": "section_heading", "paragraph": "text_segment", "list": "list"}[draft["kind"]],
+                     role_hint="heading" if draft["kind"] == "heading" else "body",
+                     page_order_index=draft["page_order_index"], order_index=draft["page_order_index"])
     block["block_hash"] = canonical_hash(
         {"text": block["text"], "source_ref": block["source_ref"], "bbox": block["bbox"]})
     return block
@@ -708,8 +713,9 @@ def _derive_ir(ir: dict, approval: dict, raw_ocr: dict | None = None, page_pixel
                 "approval_version": review_v2.VERSION, "confirmation_hash": approval["confirmation_hash"],
                 "source_sha256": approval["identity"]["source_sha256"], "agreement": page["agreement"],
             }
-            if "checked_body_order" in page:
-                manifest[str(page["page_no"])]["checked_body_order"] = page["checked_body_order"]
+            if "checked_writes" in page:
+                manifest[str(page["page_no"])].update(
+                    checked_slots_sha256=page["checked_slots_sha256"], checked_writes=page["checked_writes"])
         result["page_repair_manifest"] = manifest
     else:
         for page in approval["pages"]:
@@ -821,11 +827,19 @@ def _evidence_fingerprint(chunk: dict) -> tuple:
     )
 
 
-def _unaffected_evidence_fingerprint(chunk: dict) -> tuple:
+def _unaffected_evidence_fingerprint(
+    chunk: dict, *, checked: bool = False, baseline_source_ids: dict | None = None,
+) -> tuple:
     ref = chunk.get("source_ref") or {}
+    source_item_id = ref.get("source_item_id")
+    if checked and source_item_id is None and baseline_source_ids is not None:
+        # Older frozen projections identify a block by block_id alone. Resolve
+        # that missing field against the signed original IR, never the candidate.
+        source_item_id = baseline_source_ids.get(ref.get("block_id"))
     return (
         _evidence_fingerprint(chunk),
         chunk.get("page_order_index"),
+        source_item_id if checked else None,
         canonical_hash({key: ref.get(key) for key in (
             "bbox", "locator", "page_order_index", "row_index", "cell_ids", "footnote_index",
             "serialized_evidence_kind", "paired_structure_kind", "paired_structure_hash",
@@ -851,6 +865,32 @@ def _verify_repaired_evidence(
             raise PageTextRepairError("page_repair_projection_pages_changed")
 
     candidate_blocks = {block["block_id"]: block for block in candidate_ir["blocks"]}
+    checked_pages = {page["page_no"] for page in approval["pages"] if "checked_writes" in page}
+    checked_ids = {write["block_id"] for page in approval["pages"] for write in page.get("checked_writes", [])}
+
+    if checked_pages:
+        baseline_source_ids = {b["block_id"]: b.get("source_item_id") for b in base_ir["blocks"]}
+
+        def retained(projection, source_ids=None):
+            evidence = []
+            for chunk in projection["chunks"]:
+                if chunk.get("page_no") not in checked_pages:
+                    continue
+                block_id = (chunk.get("source_ref") or {}).get("block_id")
+                if block_id in checked_ids:
+                    # A longer correction can add windows within its slot.
+                    # Collapse consecutive windows but keep the block's place
+                    # among neighbouring body and protected evidence.
+                    slot = (block_id,)
+                    if not evidence or evidence[-1] != slot:
+                        evidence.append(slot)
+                else:
+                    evidence.append(_unaffected_evidence_fingerprint(
+                        chunk, checked=True, baseline_source_ids=source_ids))
+            return evidence
+
+        if retained(base_projection, baseline_source_ids) != retained(projection):
+            raise PageTextRepairError("page_repair_unaffected_evidence_changed")
     # Retain old evidence windows for every source unit that survived the edit.
     # Compare exact evidence and source identity, independent of version IDs
     # and headings that contribute only to search context.
@@ -869,7 +909,8 @@ def _verify_repaired_evidence(
             if chunk.get("page_no") not in targets or (
                 (chunk.get("source_ref") or {}).get("table_id") not in edited_tables
                 and (not (chunk.get("source_ref") or {}).get("block_id")
-                     or chunk["source_ref"]["block_id"] in candidate_blocks)))
+                     or (chunk["source_ref"]["block_id"] in candidate_blocks
+                         and chunk["source_ref"]["block_id"] not in checked_ids))))
         new_chunks = [c for c in projection["chunks"] if c.get("page_no") in targets]
         removed_blocks = {b["block_id"] for b in base_ir["blocks"] if b.get("page_no") in targets} - candidate_blocks.keys()
         if any((c.get("source_ref") or {}).get("block_id") in removed_blocks
@@ -895,9 +936,13 @@ def _verify_repaired_evidence(
         raise PageTextRepairError("page_repair_unaffected_evidence_changed")
 
     for page in approval["pages"]:
-        blocks = ([_new_v2_block(page, draft, approval["identity"], approval["confirmation_hash"])
-                   for draft in page["body_blocks"]] if _is_v2(approval)
-                  else [_new_block(page, approval["identity"], approval["confirmation_hash"])])
+        if page["page_no"] in checked_pages:
+            blocks = [candidate_blocks[write["block_id"]] for write in page["checked_writes"]]
+        elif _is_v2(approval):
+            blocks = [_new_v2_block(page, draft, approval["identity"], approval["confirmation_hash"])
+                      for draft in page["body_blocks"]]
+        else:
+            blocks = [_new_block(page, approval["identity"], approval["confirmation_hash"])]
         for expected in blocks:
             _verify_block_evidence(page, projection, expected)
 
@@ -914,9 +959,13 @@ def _verify_block_evidence(page, projection, expected):
         if (chunk.get("page_no") != page["page_no"] or ref.get("page_no") != page["page_no"]
                 or type(start) is not int or type(end) is not int or not 0 <= start < end <= len(text)
                 or chunk.get("evidence_text") != text[start:end] or ref.get(REPAIR_PROVENANCE) != proof
-                or ref.get("bbox") != expected["bbox"] or ref.get("locator") != expected["locator"]):
+                or ref.get("bbox") != expected["bbox"] or ref.get("locator") != expected["locator"]
+                or ("old_block_sha256" in proof and (ref.get("source_item_id") != expected["source_item_id"]
+                    or chunk.get("page_order_index") != expected["page_order_index"]))):
             raise PageTextRepairError("page_repair_target_evidence_mismatch")
         intervals.append((start, end))
+    if "old_block_sha256" in proof and len(set(intervals)) != len(intervals):
+        raise PageTextRepairError("page_repair_target_evidence_mismatch")
     position = 0
     for start, end in sorted(intervals):
         if text[position:start].strip():

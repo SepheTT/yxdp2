@@ -519,8 +519,8 @@ def seal_approval(task, page, records=(), *, approval, png, ocr_lines=None, prot
         if records or ocr_lines is not None or protected_table_boxes or approval is None:
             raise ReviewError("page_repair_checked_text_evidence_invalid")
         result = validate_checked_draft(page, png)
-        if not isinstance(page.get("checked_body_order"), list):
-            raise ReviewError("page_repair_checked_text_body_order_mapping_changed")
+        if not isinstance(page.get("checked_writes"), list) or not page.get("checked_slots_sha256"):
+            raise ReviewError("page_repair_checked_text_write_scope_changed")
         evidence = page["checked_text"]
         references = [canonical_hash(evidence[key]) for key in ("qwen", "rapidocr")]
         return _seal_proof(task, page, approval, references, result)

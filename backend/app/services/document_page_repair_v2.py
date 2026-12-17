@@ -1,9 +1,10 @@
 """Derive reviewed page edits while preserving immutable source objects."""
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
+from difflib import SequenceMatcher
 
-from app.services.document_distillation_scope import canonical_hash, sha256_uri
+from app.services.document_distillation_scope import canonical_hash
 from app.services.document_page_repair_review import (
     ReviewError, check_page_review, contains, literal, overlaps, regions_overlap, union,
 )
@@ -140,71 +141,6 @@ def _check_old_body(page, body, coverage, regions):
         raise ReviewError("page_repair_old_block_review_invalid")
 
 
-def checked_body_correspondence(page, body, coverage, regions, image, source_items):
-    from app.services.document_page_repair_checked_text import checked_literal, page_adjudication_id
-
-    decisions = {}
-    for row in page.get("replace_old_blocks", []):
-        if (not isinstance(row, dict) or not isinstance(row.get("block_id"), str)
-                or row["block_id"] in decisions):
-            raise ReviewError("page_repair_old_block_review_invalid")
-        decisions[row["block_id"]] = row
-
-    evidence = page["checked_text"]
-    adjudications = {row["id"]: row for row in evidence["adjudications"]}
-    by_block = defaultdict(list)
-    for difference in evidence["differences"]:
-        decision = adjudications[difference["id"]]
-        if checked_literal(decision["text"]) != checked_literal(difference["old_ir"]):
-            for identifier in difference["old_unit_ids"]:
-                by_block[identifier].append(decision["id"])
-    regional = [(row["id"], row) for row in evidence["line_adjudications"] if row["action"] == "insert"]
-    regional.extend((page_adjudication_id(row), row) for row in evidence.get("page_adjudications", [])
-                    if row["before"] != row["text"])
-    ordered = sorted(coverage.values(), key=lambda row: row["order"])
-    new_text = "".join(checked_literal(row["text"]) if row["kind"] == "body" else "\x00" for row in ordered)
-    old_text = "\x00".join(checked_literal(block.get("text") or "") for block in body)
-    used, mapping = set(), []
-    for block in body:
-        text = checked_literal(block.get("text") or "")
-        if not text.strip():
-            continue
-        block_id = block["block_id"]
-        box = structure_box(block, page["page_no"], image, body, source_items)
-        local = [row for row in ordered if box and contains(box, regions[row["region_id"]]["bbox"], tolerance=4)]
-        identifiers = [row["region_id"] for row in local]
-        if not local or used.intersection(identifiers):
-            raise ReviewError("page_repair_checked_text_old_body_location_unverified")
-        used.update(identifiers)
-        decision = decisions.pop(block_id, None)
-        printed = "".join(checked_literal(row["text"]) for row in local if row["kind"] == "body")
-        decision_ids = []
-        if printed == text:
-            if decision or new_text.count(text) > old_text.count(text):
-                raise ReviewError("page_repair_checked_text_old_body_disposition_required")
-        else:
-            decision_ids = sorted(set(by_block[block_id]) | {
-                identifier for identifier, row in regional
-                if checked_literal(row["text"]) in printed
-                and any(contains(box, basis["bbox"], tolerance=4) for basis in row["basis"])
-            })
-            if (not decision or decision.get("block_sha256") != canonical_hash(block)
-                    or decision.get("region_ids") != identifiers or not decision_ids
-                    or decision.get("disposition") not in ("ocr_error_confirmed", "image_margin_confirmed")
-                    or not isinstance(decision.get("reason"), str) or not decision["reason"].strip()
-                    or (not printed and decision["disposition"] != "image_margin_confirmed")
-                    or (decision["disposition"] == "image_margin_confirmed"
-                        and any(row["kind"] not in {"decoration", "header", "footer"} for row in local))):
-                raise ReviewError("page_repair_checked_text_old_body_disposition_required")
-        mapping.append({"block_id": block_id,
-                        "old_order": block.get("page_order_index", block.get("order_index", 0)),
-                        "new_order": [row["order"] for row in local], "region_ids": identifiers,
-                        "adjudication_ids": decision_ids})
-    if decisions:
-        raise ReviewError("page_repair_old_block_review_invalid")
-    return mapping
-
-
 def _protected_blocks(blocks, dependencies, *, checked):
     return [block for block in blocks if (
         block["block_id"] in dependencies or (checked and len(set(block.get("page_numbers") or [])) > 1)
@@ -218,122 +154,150 @@ def _source_items(raw_ocr, page_no):
             if raw_page.get("page_idx") == page_no - 1 for item in raw_page.get("items", [])]
 
 
-def freeze_checked_body_order(ir, page, raw_ocr=None):
-    """Fill the mapping before any page of the document is sealed."""
-    from app.services import document_page_text_repair_service as service
-
-    page_no = page["page_no"]
-    blocks = service._ordered_blocks(ir, page_no)
-    protected = {_object_id(unit) for unit in [*service._protected_units(ir, page_no),
-                 *_protected_blocks(blocks, supplement_dependencies(ir), checked=True)]}
-    body = [block for block in blocks if block["block_id"] not in protected]
-    page["checked_body_order"] = checked_body_correspondence(
-        page, body, {row["region_id"]: row for row in page["coverage"]},
-        {row["region_id"]: row for row in page["image_layout"]["regions"]},
-        service._coordinates(page["render"]), _source_items(raw_ocr, page_no))
+def freeze_checked_slice(ir, page, raw_ocr=None):
+    """Resolve and bind every old slot and only the edits this page can apply."""
+    coverage = {row["region_id"]: row for row in page["coverage"]}
+    regions = {row["region_id"]: row for row in page["image_layout"]["regions"]}
+    page["checked_slots_sha256"], page["checked_writes"] = checked_slice(ir, page, coverage, regions, raw_ocr)
 
 
-def _checked_cell_texts(page, cells, witnesses, decisions, image, table_box):
-    from app.services.document_page_repair_checked_text import ADJUDICATION_ERROR, cell_adjudication_text, checked_literal
-    from app.services.text_supplement_contract import page_image_bbox
+def _located_edit(page, block_id, box):
+    from app.services.document_page_repair_checked_text import checked_literal
 
-    structure = "page_repair_active_table_requires_structure_repair"
-    active = {(cell["row_index"], cell["column_index"]): cell for cell in cells
-              if cell.get("page_no", page["page_no"]) == page["page_no"]}
-    displayed = defaultdict(list)
-    for _, row in sorted(witnesses, key=lambda witness: witness[1]["order"]):
-        try:
-            parts = table_cell_parts(row)
-        except ReviewError as exc:
-            raise ReviewError(structure) from exc
-        for slot, part in parts.items():
-            cell = active.get(slot)
-            if (cell is None or any(key in part and part[key] != cell.get(key) for key in
-                                    ("table_id", "cell_id", "rowspan", "colspan", "bbox", "is_header"))
-                    or any(key in part and type(part[key]) is not int for key in ("rowspan", "colspan"))):
-                raise ReviewError(structure)
-            displayed[slot].append(part["text"])
-    edits = {}
-    for slot, fragments in displayed.items():
-        cell = active[slot]
-        identifier = cell["cell_id"]
-        decision = decisions.get(identifier)
-        if decision is None:
+    evidence = page["checked_text"]
+    decisions = {row["id"]: row for row in evidence["adjudications"]}
+    located = [
+        decisions[row["id"]] for row in evidence["differences"]
+        if row["old_unit_ids"] == [block_id]
+        and checked_literal(row["old_ir"]) != checked_literal(decisions[row["id"]]["text"])
+    ]
+    located.extend(row for row in evidence.get("page_adjudications", []) if row["before"] != row["text"])
+    located.extend(row for row in evidence["line_adjudications"] if row["action"] == "insert")
+    return any(row["basis"] and all(contains(box, basis["bbox"], tolerance=4) for basis in row["basis"])
+               for row in located)
+
+
+def _literal_offsets(rows, key):
+    text, offsets, start = [], {}, 0
+    for row in rows:
+        fragment = "".join(row["text"].split())
+        offsets[row[key]] = (start, start + len(fragment))
+        text.append(fragment)
+        start += len(fragment)
+    return "".join(text), offsets
+
+
+def _same_edit_window(opcodes, old_span, new_span):
+    """Every edit and every surviving character must stay in this old/new window."""
+    old_start, old_end = old_span
+    new_start, new_end = new_span
+    anchored = False
+    for tag, a, b, c, d in opcodes:
+        old_hit = max(a, old_start) < min(b, old_end)
+        new_hit = max(c, new_start) < min(d, new_end)
+        if not (old_hit or new_hit):
             continue
-        if decision["cell_sha256"] != canonical_hash(cell):
-            raise ReviewError(structure)
-        text, boxes = cell_adjudication_text(page, decision)
-        target, _ = page_image_bbox(cell, image)
-        if (not text.strip() or checked_literal(text) == checked_literal(cell.get("text") or "")
-                or checked_literal(text) != "".join(checked_literal(fragment) for fragment in fragments)
-                or not all(contains(target or table_box, box, tolerance=4) for box in boxes)):
-            raise ReviewError(ADJUDICATION_ERROR)
-        edits[identifier] = text
-    return edits
+        if tag == "equal":
+            if not (old_hit and new_hit and max(a, old_start) - a == max(c, new_start) - c
+                    and min(b, old_end) - a == min(d, new_end) - c):
+                return False
+            anchored = True
+        elif not (old_start <= a <= b <= old_end and new_start <= c <= d <= new_end):
+            return False
+    return anchored
 
 
-def _rebuild_checked_table(table, cells, edits, page_no):
-    from app.services.document_mineru_ir_service import assign_table_header_paths
-    from app.services.document_structure_contract import CELL_SOURCE_BLANK, CELL_SOURCE_VALUE, apply_table_matrix_contract
-
-    corrected = [dict(cell) for cell in cells]
-    for cell in corrected:
-        if cell["cell_id"] in edits:
-            cell["text"] = edits[cell["cell_id"]]
-            cell["text_hash"] = sha256_uri(cell["text"])
-            if cell.get("cell_value_state") == CELL_SOURCE_BLANK:
-                cell["cell_value_state"] = CELL_SOURCE_VALUE
-    header_rows = assign_table_header_paths(corrected)
-    if any(before != after for before, after in zip(cells, corrected, strict=True)
-           if before.get("page_no", page_no) != page_no):
-        raise ReviewError("page_repair_active_table_requires_structure_repair")
-    table["header_rows_json"] = header_rows
-    apply_table_matrix_contract(table, corrected)
-    table["table_asset_hash"] = canonical_hash([table["table_id"], table.get("caption"), table.get("footnote"),
-                                                table.get("bbox"), table["slot_map_hash"], corrected])
-    return {cell["cell_id"]: cell for cell in corrected}
-
-
-def apply_page(ir, page, identity, repair_hash, raw_ocr=None, pixel_boxes=None):
+def checked_slice(ir, page, coverage, regions, raw_ocr=None):
     from app.services import document_page_text_repair_service as service
-    from app.services.document_page_repair_checked_text import METHOD, cell_adjudications, checked_literal, old_units
+    from app.services.document_page_repair_checked_text import old_units
 
-    checked = page.get("evidence_method") == METHOD
-    compare = checked_literal if checked else literal
-    coverage, regions = check_page_review(identity, page)
-    image = service._coordinates(page["render"])
+    if page.get("replace_old_blocks") or "checked_body_order" in page or page.get("structure_operations"):
+        raise ReviewError("page_repair_checked_text_write_scope_changed")
     page_no = page["page_no"]
-    blocks = service._ordered_blocks(ir, page_no)
-    dependencies = supplement_dependencies(ir)
-    source_items = _source_items(raw_ocr, page_no)
-    if checked:
-        units = {key: [unit for unit in ir.get(key, []) if service._has_page(unit, page_no)]
-                 for key in ("blocks", "tables", "table_cells")}
-        if page["checked_text"]["old_units"] != old_units(units, page["render"], source_items):
-            raise ReviewError("page_repair_checked_text_old_ir_changed")
-    aliases, changes, consumed = apply_structure(ir, page, coverage, regions, image, repair_hash, source_items)
-    visual = service._protected_units(ir, page_no)
-    protected = {_object_id(item): item for item in visual if _object_id(item) not in consumed}
-    for block in _protected_blocks(blocks, dependencies, checked=checked):
-        if block["block_id"] in consumed:
-            raise ReviewError("page_repair_protected_block_changed")
-        protected[block["block_id"]] = block
+    image = service._coordinates(page["render"])
+    units = {key: [unit for unit in ir.get(key, []) if service._has_page(unit, page_no)]
+             for key in ("blocks", "tables", "table_cells", "figures")}
+    blocks = units["blocks"]
+    raw = _source_items(raw_ocr, page_no)
+    if page["checked_text"]["old_units"] != old_units(units, page["render"], raw):
+        raise ReviewError("page_repair_checked_text_old_ir_changed")
 
-    body = [b for b in blocks if b["block_id"] not in protected and b["block_id"] not in consumed]
-    if any(not service._matches_body(b) for b in body):
-        raise ReviewError("page_repair_table_figure_boundary")
-    if checked:
-        if page.get("checked_body_order") != checked_body_correspondence(
-                page, body, coverage, regions, image, source_items):
-            raise ReviewError("page_repair_checked_text_body_order_mapping_changed")
-    else:
-        _check_old_body(page, body, coverage, regions)
+    dependencies = supplement_dependencies(ir)
+    visual = service._protected_units(ir, page_no)
+    protected = {_object_id(item): item for item in [*visual, *_protected_blocks(blocks, dependencies, checked=True)]}
+    by_id = {block["block_id"]: block for block in blocks}
+    # Full objects bind source identities, native frames, multiplicities, both
+    # slot fields, and ownership links. Keep the IR list order in the receipt.
+    slots = canonical_hash([page_no, units, sorted(protected), sorted(dependencies)])
+    id_counts = Counter(block["block_id"] for block in ir["blocks"])
+    if any(id_counts[key] != 1 for key in by_id):
+        raise ReviewError("page_repair_checked_text_ambiguous_slot")
+    boxes = {key: structure_box(block, page_no, image, blocks, raw) for key, block in by_id.items()}
+    _, destinations = _check_protected(ir, page, coverage, regions, image, blocks, raw, dependencies,
+                                        visual, protected, {}, None, checked=True)
+    protected_boxes = [
+        box for item in protected.values() if (box := structure_box(item, page_no, image, blocks, raw))
+    ]
+    old_text, old_offsets = _literal_offsets(page["checked_text"]["old_units"], "id")
+    ordered = sorted(coverage.values(), key=lambda row: row["order"])
+    new_text, new_offsets = _literal_offsets(ordered, "region_id")
+    slot_counts = Counter(block.get("page_order_index") for block in blocks)
+    opcodes = SequenceMatcher(None, old_text, new_text, autojunk=False).get_opcodes()
+    writes = []
+    previous_order = -1
+    for draft in page["body_blocks"]:
+        key = draft["draft_id"]
+        original = by_id.get(key)
+        order = draft["page_order_index"]
+        box = boxes.get(key)
+        ids = draft["region_ids"]
+        if (original is None or key in protected or original.get("page_no") != page_no
+                or not service._matches_body(original) or not original.get("source_item_id")
+                or not original.get("bbox") or not box
+                or order != original.get("page_order_index") or order <= previous_order
+                or any(not contains(box, regions[i]["bbox"], tolerance=4) for i in ids)
+                or any(other != key and other_box and any(
+                    contains(other_box, regions[i]["bbox"], tolerance=4) for i in ids
+                ) for other, other_box in boxes.items())):
+            raise ReviewError("page_repair_checked_text_ambiguous_slot")
+        if any(any((row["order"] < coverage[ids[0]]["order"])
+                   != (service._block_order(protected[target]) < order) for row in rows)
+               for target, rows in destinations.items()):
+            raise ReviewError("page_repair_protected_region_order_conflict")
+        previous_order = order
+
+        text = draft["text"]
+        if "".join(text.split()) == "".join((original.get("text") or "").split()):
+            continue
+        if (slot_counts[order] != 1 or key not in old_offsets
+                or [row["region_id"] for row in ordered
+                    if coverage[ids[0]]["order"] <= row["order"] <= coverage[ids[-1]]["order"]] != ids
+                or not _same_edit_window(opcodes, old_offsets[key], (new_offsets[ids[0]][0], new_offsets[ids[-1]][1]))
+                or not _located_edit(page, key, box)
+                # Allow only the same four-pixel grid tolerance used for source crops.
+                or any(all(min(target[axis + 2], regions[i]["bbox"][axis + 2])
+                           - max(target[axis], regions[i]["bbox"][axis]) > 4 for axis in (0, 1))
+                       for target in protected_boxes for i in ids)):
+            raise ReviewError("page_repair_checked_text_edit_unverified")
+        writes.append({"block_id": key, "block_sha256": canonical_hash(original), "page_no": page_no,
+                       "bbox": original["bbox"], "source_item_id": original["source_item_id"],
+                       "page_order_index": order, "region_ids": ids, "text": text})
+    return slots, writes
+
+
+def _check_protected(ir, page, coverage, regions, image, blocks, source_items, dependencies,
+                     visual, protected, aliases, repair_hash, *, checked=False):
+    from app.services import document_page_text_repair_service as service
+    from app.services.document_page_repair_checked_text import checked_literal
+
+    page_no = page["page_no"]
+    compare = checked_literal if checked else literal
+    assigned = {row["target_id"] for row in coverage.values()
+                if row["kind"] not in {"body", "decoration", "deferred"}}
     boxes = {}
-    cell_decisions = cell_adjudications(page) if checked else {}
-    cell_edits = set()
-    corrected_tables = {}
-    corrected_cells = {}
     for identifier, value in protected.items():
+        if checked and identifier not in assigned:
+            continue
         box = structure_box(value, page_no, image, blocks, source_items)
         if box is None and value.get("table_id"):
             box = _ordered_table_box(value, ir, page, coverage, regions)
@@ -349,7 +313,7 @@ def apply_page(ir, page, identity, repair_hash, raw_ocr=None, pixel_boxes=None):
                      if row["kind"] == "table" and literal(row["text"])}
     for region_id, row in coverage.items():
         kind = row["kind"]
-        if kind in {"body", "decoration"}:
+        if kind in {"body", "decoration", "deferred"}:
             if kind == "decoration":
                 box = regions[region_id]["bbox"]
                 for identifier, protected_box in boxes.items():
@@ -392,7 +356,9 @@ def apply_page(ir, page, identity, repair_hash, raw_ocr=None, pixel_boxes=None):
             destinations[target].append(row)
 
     for identifier, value in protected.items():
-        rows = sorted(destinations[identifier], key=lambda row: row["order"])
+        rows = sorted(destinations.get(identifier, ()), key=lambda row: row["order"])
+        if checked and not rows:
+            continue
         if identifier in inherited_decoration and not rows:
             continue
         if (not rows and value.get("block_kind") in {"figure", "image"}
@@ -415,32 +381,57 @@ def apply_page(ir, page, identity, repair_hash, raw_ocr=None, pixel_boxes=None):
             marker_regions = {i for operation in page.get("structure_operations", [])
                               if operation["operation"] == "table_footnote" and operation.get("table_id") == identifier
                               for i in operation.get("cell_marker_regions", [])}
-            table_ir = ir
-            if checked:
-                cells = [cell for cell in ir.get("table_cells", []) if cell["table_id"] == identifier]
-                edits = _checked_cell_texts(page, cells, table_witnesses, cell_decisions, image, boxes[identifier])
-                if edits:
-                    table = dict(value)
-                    corrected = _rebuild_checked_table(table, cells, edits, page_no)
-                    corrected_tables[identifier] = table
-                    corrected_cells.update(corrected)
-                    cell_edits.update(edits)
-                    table_ir = {**ir, "table_cells": [corrected.get(cell["cell_id"], cell)
-                                                      for cell in ir["table_cells"]]}
-                    changes.add(("checked_cell_text", identifier))
-            if _table_literals(value, table_ir, page_no, table_witnesses, marker_regions) is None:
+            if _table_literals(value, ir, page_no, table_witnesses, marker_regions) is None:
                 raise ReviewError("page_repair_active_table_requires_structure_repair")
             notes = [row for row in rows if row["kind"] == "table_note"]
             reviewed = value.get("reviewed_table_notes") or {}
-            added = any(ref["repair_hash"] == repair_hash and ref["operation"] == "add_table"
-                        for ref in value.get("page_repair_regions", []))
+            added = not checked and any(ref["repair_hash"] == repair_hash and ref["operation"] == "add_table"
+                                        for ref in value.get("page_repair_regions", []))
             expected_notes = [note for index, note in enumerate(value.get("footnote") or [], 1)
-                              if reviewed.get(str(index), {}).get("source", {}).get("repair_hash") != repair_hash]
-            if not added and "".join(note_literal(note) for note in expected_notes) != "".join(
+                              if checked or reviewed.get(str(index), {}).get("source", {}).get("repair_hash")
+                              != repair_hash]
+            if not added and (not checked or notes) and "".join(note_literal(note) for note in expected_notes) != "".join(
                     note_literal(row["text"]) for row in notes):
                 raise ReviewError("page_repair_protected_region_conflict")
-    if cell_edits != cell_decisions.keys():
-        raise ReviewError("page_repair_active_table_requires_structure_repair")
+    return boxes, destinations
+
+
+def apply_page(ir, page, identity, repair_hash, raw_ocr=None, pixel_boxes=None):
+    from app.services import document_page_text_repair_service as service
+    from app.services.document_page_repair_checked_text import METHOD
+
+    coverage, regions = check_page_review(identity, page)
+    if page.get("evidence_method") == METHOD:
+        slots, writes = checked_slice(ir, page, coverage, regions, raw_ocr)
+        if page.get("checked_slots_sha256") != slots or page.get("checked_writes") != writes:
+            raise ReviewError("page_repair_checked_text_write_scope_changed")
+        edits = {write["block_id"]: write for write in writes}
+        ir["blocks"] = [
+            service._new_v2_block(page, edits[block["block_id"]], identity, repair_hash, original=block)
+            if block["block_id"] in edits else block
+            for block in ir["blocks"]
+        ]
+        return set()
+
+    image = service._coordinates(page["render"])
+    page_no = page["page_no"]
+    blocks = service._ordered_blocks(ir, page_no)
+    dependencies = supplement_dependencies(ir)
+    source_items = _source_items(raw_ocr, page_no)
+    aliases, changes, consumed = apply_structure(ir, page, coverage, regions, image, repair_hash, source_items)
+    visual = service._protected_units(ir, page_no)
+    protected = {_object_id(item): item for item in visual if _object_id(item) not in consumed}
+    for block in _protected_blocks(blocks, dependencies, checked=False):
+        if block["block_id"] in consumed:
+            raise ReviewError("page_repair_protected_block_changed")
+        protected[block["block_id"]] = block
+
+    body = [b for b in blocks if b["block_id"] not in protected and b["block_id"] not in consumed]
+    if any(not service._matches_body(b) for b in body):
+        raise ReviewError("page_repair_table_figure_boundary")
+    _check_old_body(page, body, coverage, regions)
+    boxes, destinations = _check_protected(ir, page, coverage, regions, image, blocks, source_items,
+                                           dependencies, visual, protected, aliases, repair_hash)
     pixel_boxes = pixel_boxes or {}
     reserved_regions = [regions[i] for i, row in coverage.items()
                         if row["kind"] not in {"body", "decoration"}]
@@ -463,16 +454,13 @@ def apply_page(ir, page, identity, repair_hash, raw_ocr=None, pixel_boxes=None):
         new_blocks.append(service._new_v2_block(page, draft, identity, repair_hash))
     if not new_blocks and not changes:
         raise ReviewError("page_repair_no_change")
-    old_text = "".join(compare(b.get("text") or "") for b in body)
-    if not changes and old_text == compare(page["confirmed_text"]):
-        old_parts = [(compare(b.get("text") or ""), b.get("block_kind")) for b in body]
-        new_parts = [(compare(b["text"]), b["block_kind"]) for b in new_blocks]
+    old_text = "".join(literal(b.get("text") or "") for b in body)
+    if not changes and old_text == literal(page["confirmed_text"]):
+        old_parts = [(literal(b.get("text") or ""), b.get("block_kind")) for b in body]
+        new_parts = [(literal(b["text"]), b["block_kind"]) for b in new_blocks]
         if old_parts == new_parts:
             raise ReviewError("page_repair_no_change")
     removed = {b["block_id"] for b in body} | consumed
     ir["blocks"] = sorted([b for b in ir.get("blocks", []) if b["block_id"] not in removed] + new_blocks,
                           key=lambda b: (int(b.get("page_no") or 0), service._block_order(b)))
-    if corrected_tables:
-        ir["tables"] = [corrected_tables.get(table["table_id"], table) for table in ir["tables"]]
-        ir["table_cells"] = [corrected_cells.get(cell["cell_id"], cell) for cell in ir["table_cells"]]
     return changes

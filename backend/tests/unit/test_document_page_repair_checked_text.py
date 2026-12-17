@@ -16,7 +16,6 @@ from app.services import document_page_repair_v2 as v2
 from app.services import document_page_repair_whole_page as whole
 from app.services import document_page_text_repair_service as service
 from app.services.document_distillation_scope import canonical_hash, sha256_uri
-from app.services.document_distillation_ir_service import rebuild_document_ir_derived_fields
 from app.services.document_retrieval_projection_service import rebuild_v3_evidence_text
 from backend.tests.unit.test_document_page_repair_whole_page import reader_receipts
 from backend.tests.unit.test_ops_repair_document_page_text import connect, ops
@@ -46,10 +45,11 @@ def approval_fixture():
             blocks.append({"block_id": f"old-{number}-{order}", "page_no": number,
                            "bbox": box, "bbox_space": "mineru_normalized_1000",
                            "block_kind": "text_segment", "role_hint": "body",
-                           "page_order_index": order, "text": before})
+                           "page_order_index": order, "order_index": order, "text": before,
+                           "source_item_id": f"parser-{number}-{order}", "locator": f"page:{number}"})
             coverage.append({"region_id": identifier, "bbox": box, "kind": "body", "column": "one",
-                             "order": order, "text": after, "target_id": f"draft-{order}"})
-            drafts.append({"draft_id": f"draft-{order}", "kind": "paragraph", "bbox": box,
+                             "order": order, "text": after, "target_id": f"old-{number}-{order}"})
+            drafts.append({"draft_id": f"old-{number}-{order}", "kind": "paragraph", "bbox": box,
                            "region_ids": [identifier], "page_order_index": order, "text": after})
         evidence = {"qwen": reader_receipts(render, "\n".join(qwen), "", (checked.MODEL, "unused"))[0],
                     "rapidocr": {"status": "complete", "engine_version": "RapidOCR test", "render": render,
@@ -63,10 +63,7 @@ def approval_fixture():
                 "candidate_text": "", "candidate_sha256": service.text_sha256(""),
                 "confirmed_by": "签署人", "body_blocks": drafts, "mode": "replace",
                 "source": "manual_transcription", "checked_text": evidence, "evidence_method": checked.METHOD,
-                "structure_operations": [], "replace_old_blocks": [{
-                    "block_id": blocks[0]["block_id"], "block_sha256": canonical_hash(blocks[0]),
-                    "disposition": "ocr_error_confirmed", "reason": "原图",
-                    "region_ids": [coverage[0]["region_id"]]}]}
+                "structure_operations": []}
         page["image_layout"] = checked.text_layout(page)
         differences, omissions, _ = checked.prepare_evidence(page)
         disagreement, = differences
@@ -93,15 +90,16 @@ class CheckedTextTest(unittest.TestCase):
 
     def seal(self, approval, page, png):
         for draft in approval["pages"]:
-            draft.setdefault("checked_body_order", [])
+            draft.setdefault("checked_slots_sha256", sha256_uri("test-slots"))
+            draft.setdefault("checked_writes", [])
         task = review.review_task(approval["identity"], page["page_no"], page["image_layout"])
         page.update(whole.seal_approval(task, page, approval=approval, png=png))
 
-    def test_multi_page_seal_preserves_old_evidence_and_reissues_edited_body_ids(self):
+    def test_multi_page_seal_changes_only_the_signed_old_slots(self):
         png, approval, base = approval_fixture()
         baseline = copy.deepcopy(base)
         for page in approval["pages"]:
-            v2.freeze_checked_body_order(base, page)
+            v2.freeze_checked_slice(base, page)
         for page in approval["pages"]:
             self.seal(approval, page, png)
         approval["confirmation_hash"] = service.confirmation_hash(approval)
@@ -111,10 +109,16 @@ class CheckedTextTest(unittest.TestCase):
         self.assertEqual(amended["blocks"][-1], base["blocks"][-1])
         self.assertEqual([b["text"] for b in amended["blocks"][:6]],
                          ["2μg", "邻段一", "邻段二", "4μg", "邻段一", "邻段二"])
-        self.assertNotEqual(amended["blocks"][1]["block_id"], base["blocks"][1]["block_id"])
+        for before, after in zip(base["blocks"], amended["blocks"], strict=True):
+            if before["block_id"] in {"old-2-1", "old-4-1"}:
+                for key in ("block_id", "source_item_id", "bbox", "bbox_space", "page_no",
+                            "page_order_index", "order_index", "locator"):
+                    self.assertEqual(after[key], before[key])
+            else:
+                self.assertEqual(after, before)
         old_chunk = {"source_ref": {"unit_kind": "block", "block_id": "old-2-1", "char_start": 0, "char_end": 3}}
         self.assertEqual(rebuild_v3_evidence_text(base, old_chunk), "2mg")
-        for field, value in (("confirmed_by", "另一个人"), ("confirmed_text", "修改第二页")):
+        for field, value in (("confirmed_by", "另一个人"), ("confirmed_text", "修改第二页"), ("checked_writes", [])):
             updated = copy.deepcopy(approval)
             updated["pages"][1][field] = value
             first = updated["pages"][0]
@@ -186,12 +190,6 @@ class CheckedTextTest(unittest.TestCase):
         page["coverage"][1]["text"] = page["body_blocks"][1]["text"] = "邻段甲"
         page["confirmed_text"] = page["confirmed_text"].replace("邻段一", "邻段甲")
         page["confirmed_sha256"] = service.text_sha256(page["confirmed_text"])
-        page["replace_old_blocks"].append({
-            "block_id": base["blocks"][1]["block_id"], "block_sha256": canonical_hash(base["blocks"][1]),
-            "disposition": "ocr_error_confirmed", "reason": "整页校对",
-            "region_ids": [page["coverage"][1]["region_id"]],
-        })
-
         for field, value in (("span", [5, 8]), ("proof_entry", 1), ("before", "邻段乙")):
             with self.subTest(field=field):
                 changed = copy.deepcopy(approval)
@@ -206,7 +204,7 @@ class CheckedTextTest(unittest.TestCase):
                     self.seal(changed, changed["pages"][0], png)
 
         for draft in approval["pages"]:
-            v2.freeze_checked_body_order(base, draft)
+            v2.freeze_checked_slice(base, draft)
         self.seal(approval, page, png)
         task = review.review_task(approval["identity"], 2, page["image_layout"])
         whole.check_sealed_approval(task, page, approval)
@@ -398,137 +396,117 @@ class CheckedTextTest(unittest.TestCase):
         page["body_blocks"][0]["text"] = "原图补行\n2μg"
         self.assertTrue(checked.verify_destinations(page)["final_text"].startswith("原图补行"))
 
-    def test_reordered_body_conserves_old_blocks_and_rejects_drop_or_repeat(self):
+    def test_identical_neighbors_cannot_be_swapped_duplicated_or_moved(self):
         _, approval, ir = approval_fixture()
         page = approval["pages"][0]
-        regions = {row["region_id"]: row for row in page["image_layout"]["regions"]}
-        original = {row["region_id"]: row for row in page["coverage"]}
-        image = service._coordinates(page["render"])
-        body = service._ordered_blocks(ir, page["page_no"])
-        for replacement in ("", "邻段一邻段一", "邻段二"):
-            coverage = copy.deepcopy(original)
-            coverage[page["coverage"][1]["region_id"]]["text"] = replacement
-            with self.subTest(text=replacement), self.assertRaisesRegex(
-                    review.ReviewError, "old_body_disposition_required"):
-                v2.checked_body_correspondence(page, body, coverage, regions, image, [])
-        coverage = copy.deepcopy(original)
-        first, second = page["coverage"][1:3]
-        coverage[first["region_id"]]["order"] = 3
-        coverage[second["region_id"]]["order"] = 2
-        mapping = v2.checked_body_correspondence(page, body, coverage, regions, image, [])
-        self.assertEqual([row["new_order"] for row in mapping], [[1], [3], [2]])
-        self.assertEqual([row["adjudication_ids"] for row in mapping], [["d0001"], [], []])
-        coverage["extra"] = {**first, "region_id": "extra", "order": 4}
-        regions["extra"] = {"bbox": [100, 760, 150, 820]}
-        with self.assertRaisesRegex(review.ReviewError, "old_body_disposition_required"):
-            v2.checked_body_correspondence(page, body, coverage, regions, image, [])
+        ir["blocks"][2]["text"] = "邻段一"
+        page["checked_text"]["old_units"] = checked.old_units(
+            {"blocks": service._ordered_blocks(ir, 2)}, page["render"])
+        page["coverage"][2]["text"] = page["body_blocks"][2]["text"] = "邻段一"
+        v2.freeze_checked_slice(ir, page)
+        self.assertEqual([row["block_id"] for row in page["checked_writes"]], ["old-2-1"])
 
-    def test_resealed_forged_body_mapping_fails_rederivation(self):
+        for label, mutate in (
+            ("same-text swap", lambda p: [row.update(draft_id=key) for row, key in
+                zip(p["body_blocks"][1:], ("old-2-3", "old-2-2"), strict=True)]),
+            ("duplicate", lambda p: p["body_blocks"].append(p["body_blocks"][1])),
+            ("new block", lambda p: p["body_blocks"][1].update(draft_id="new")),
+            ("different old slot", lambda p: p["body_blocks"][1].update(page_order_index=4)),
+        ):
+            forged = copy.deepcopy(page)
+            mutate(forged)
+            with self.subTest(case=label), self.assertRaisesRegex(review.ReviewError, "ambiguous_slot"):
+                v2.freeze_checked_slice(ir, forged)
+
+    def test_resealed_forged_write_and_changed_baseline_are_rejected(self):
         png, approval, ir = approval_fixture()
         page = approval["pages"][0]
-        v2.freeze_checked_body_order(ir, page)
-        page["checked_body_order"][0]["new_order"] = [3]
+        v2.freeze_checked_slice(ir, page)
+        page["checked_writes"][0]["source_item_id"] = "other-parser-key"
         self.seal(approval, page, png)
-        with self.assertRaisesRegex(review.ReviewError, "body_order_mapping_changed"):
+        with self.assertRaisesRegex(review.ReviewError, "write_scope_changed"):
+            v2.apply_page(ir, page, approval["identity"], sha256_uri("approval"))
+        v2.freeze_checked_slice(ir, page)
+        self.seal(approval, page, png)
+        ir["blocks"][1]["source_item_id"] = "other-neighbor-key"
+        with self.assertRaisesRegex(review.ReviewError, "old_ir_changed"):
             v2.apply_page(ir, page, approval["identity"], sha256_uri("approval"))
 
-    def cell_fixture(self):
-        from io import BytesIO
-
-        png, approval, ir = approval_fixture()
+    def test_legacy_cell_adjudication_is_rejected_before_sealing(self):
+        png, approval, _ = approval_fixture()
         page = approval["pages"][0]
-        approval["pages"] = [page]
-        block = ir["blocks"].pop(0)
-        geometry = {key: block[key] for key in ("bbox", "bbox_space", "page_no", "page_order_index")}
-        table = {**geometry, "table_id": "table-1", "row_count": 1, "column_count": 1}
-        cell = {**geometry, "table_id": "table-1", "cell_id": "cell-1", "text": "2mg",
-                "row_index": 1, "column_index": 1, "rowspan": 1, "colspan": 1, "is_header": False}
-        ir.update(tables=[table], table_cells=[cell])
-        ir.update(schema_version="document_ir/v3", source_file_sha256=page["render"]["source_sha256"],
-                  page_semantics="physical_page", parser_backend="test", source_alignment_contract_version="test",
-                  source_fragment_repair_version="test", page_order_contract_version="test")
-        page["body_blocks"].pop(0)
-        page["replace_old_blocks"].clear()
-        page["confirmed_text"] = "邻段一\n\n邻段二"
-        page["confirmed_sha256"] = service.text_sha256(page["confirmed_text"])
-        part = {"row_index": 1, "column_index": 1, "text": "2μg"}
-        page["coverage"][0].update(kind="table", target_id="table-1", association="table-1", table_cell_parts=[part])
-        evidence = page["checked_text"]
-        evidence["old_units"] = checked.old_units({**ir, "blocks": service._ordered_blocks(ir, 2)}, page["render"])
-        evidence["differences"], evidence["omissions"], _ = checked.prepare_evidence(page)
-        with Image.open(BytesIO(png)) as image:
-            crop = {"bbox": [33, 41, 45, 46], "image_sha256": page["render"]["image_sha256"],
-                    "sha256": sha256_uri(review._png(image.crop((33, 41, 45, 46))))}
-        evidence["cell_adjudications"] = [{"cell_id": "cell-1", "cell_sha256": canonical_hash(cell),
-                                         "reviewer": "裁定人", "text": "2μg", "crop": crop}]
-        return png, approval, ir, part
-
-    def test_cell_literal_preserves_identity_and_rebuilds_table(self):
-        png, approval, ir, _ = self.cell_fixture()
-        page = approval["pages"][0]
-        v2.freeze_checked_body_order(ir, page)
-        self.seal(approval, page, png)
-        original = ir["table_cells"][0].copy()
-        self.assertEqual(v2.apply_page(ir, page, approval["identity"], sha256_uri("approval")),
-                         {("checked_cell_text", "table-1")})
-        rebuilt = rebuild_document_ir_derived_fields(ir)
-        cell, = rebuilt["table_cells"]
-        self.assertEqual({key: cell[key] for key in original if key != "text"},
-                         {key: value for key, value in original.items() if key != "text"})
-        self.assertEqual(cell["text"], "2μg")
-        self.assertEqual(rebuilt["table_rows"][0]["text"], "2μg")
-        self.assertEqual(rebuilt["tables"][0]["slot_map"][0]["text"], "2μg")
-        self.assertIn("2μg", rebuilt["tables"][0]["structure_html"])
-
-    def test_cell_literal_can_use_frozen_page_proof(self):
-        png, approval, ir, _ = self.cell_fixture()
-        page = approval["pages"][0]
-        evidence = page["checked_text"]
-        content = json.dumps([{"type": "wrong", "where": "表格首格", "image_text": "2μg"}], ensure_ascii=False)
-        evidence["page_proof"] = {"path": "proof.json", "content": content, "sha256": sha256_uri(content),
-                                  "image_sha256": page["render"]["image_sha256"]}
-        evidence["adjudications"][0]["text"] = "mL"
-        evidence["page_adjudications"] = [{"span": [0, 3], "before": "2mL", "text": "2μg", "proof_entry": 0,
-                                           "basis": [{"bbox": page["coverage"][0]["bbox"]}], "reviewer": "裁定人"}]
-        evidence["cell_adjudications"] = [{"cell_id": "cell-1", "cell_sha256": canonical_hash(ir["table_cells"][0]),
-                                          "proof_entry": 0}]
-        v2.freeze_checked_body_order(ir, page)
-        self.seal(approval, page, png)
-        v2.apply_page(ir, page, approval["identity"], sha256_uri("approval"))
-        self.assertEqual(ir["table_cells"][0]["text"], "2μg")
-
-    def test_cell_literal_rejects_structure_changes_and_missing_adjudication(self):
-        for field, value in (("row_index", 2), ("column_index", 2), ("rowspan", 2), ("colspan", 2),
-                             ("bbox", [10, 10, 20, 20]), ("adjudication", None)):
-            png, approval, ir, part = self.cell_fixture()
-            page = approval["pages"][0]
-            if field == "adjudication":
-                page["checked_text"]["cell_adjudications"].clear()
-            else:
-                part[field] = value
-            v2.freeze_checked_body_order(ir, page)
+        page["checked_text"]["cell_adjudications"] = [{"cell_id": "old-cell"}]
+        with self.assertRaisesRegex(review.ReviewError, "requires_structure_repair"):
             self.seal(approval, page, png)
-            with self.subTest(field=field), self.assertRaisesRegex(review.ReviewError, "requires_structure_repair"):
-                v2.apply_page(ir, page, approval["identity"], sha256_uri("approval"))
 
-    def test_same_text_cannot_replace_a_supplement_anchor(self):
+    def test_missing_neighbor_proof_and_extra_neighbor_are_rejected(self):
+        png, approval, _ = approval_fixture()
+        page = approval["pages"][0]
+        for drop in (True, False):
+            forged = copy.deepcopy(page)
+            if drop:
+                forged["coverage"].pop(1)
+                forged["body_blocks"].pop(1)
+            else:
+                added = {**forged["coverage"][1], "region_id": "extra", "order": 4,
+                         "kind": "deferred", "reason": "重复"}
+                forged["coverage"].append(added)
+            forged["image_layout"] = checked.text_layout(forged)
+            forged["confirmed_text"] = "\n\n".join(block["text"] for block in forged["body_blocks"])
+            with self.assertRaisesRegex(review.ReviewError, "destination_changed"):
+                self.seal({**approval, "pages": [forged]}, forged, png)
+
+    def test_supplement_slot_cannot_change_even_with_same_text(self):
         png, approval, ir = approval_fixture()
         page = approval["pages"][0]
         with patch.object(v2, "supplement_dependencies", return_value={"old-2-2"}):
-            v2.freeze_checked_body_order(ir, page)
-            self.seal(approval, page, png)
-            with self.assertRaisesRegex(review.ReviewError, "protected_region_unaccounted"):
-                v2.apply_page(copy.deepcopy(ir), page, approval["identity"], sha256_uri("approval"))
-            row = page["coverage"][1]
-            row.update(kind="protected_body", target_id="old-2-2")
+            with self.assertRaisesRegex(review.ReviewError, "ambiguous_slot"):
+                v2.freeze_checked_slice(ir, page)
+            page["coverage"][1].update(kind="protected_body", target_id="old-2-2")
             page["body_blocks"].pop(1)
             page["confirmed_text"] = "2μg\n\n邻段二"
             page["confirmed_sha256"] = service.text_sha256(page["confirmed_text"])
-            v2.freeze_checked_body_order(ir, page)
+            # The same protected literal moved across an old slot must also fail.
+            moved = copy.deepcopy(page)
+            moved["coverage"][0]["order"], moved["coverage"][1]["order"] = 2, 1
+            with self.assertRaisesRegex(review.ReviewError, "protected_region_order_conflict"):
+                v2.freeze_checked_slice(ir, moved)
+            v2.freeze_checked_slice(ir, page)
             self.seal(approval, page, png)
             amended = copy.deepcopy(ir)
             v2.apply_page(amended, page, approval["identity"], sha256_uri("approval"))
-            self.assertIn(ir["blocks"][1], amended["blocks"])
+            self.assertEqual(ir["blocks"][1], amended["blocks"][1])
+
+    def test_table_cannot_move_across_a_selected_body_slot(self):
+        _, approval, ir = approval_fixture()
+        page = approval["pages"][0]
+        table = {"table_id": "active-table", "page_no": 2, "page_order_index": 4,
+                 "caption": ["原表题"], "bbox": [45, 760, 250, 850],
+                 "bbox_space": "mineru_normalized_1000"}
+        ir["tables"] = [table]
+        row = {"region_id": "table-proof", "bbox": table["bbox"], "kind": "table",
+               "column": "one", "order": 4, "text": "原表题",
+               "target_id": table["table_id"], "association": table["table_id"]}
+        page["coverage"].append(row)
+        page["image_layout"] = checked.text_layout(page)
+        v2.freeze_checked_slice(ir, page)
+        self.assertEqual([entry["block_id"] for entry in page["checked_writes"]], ["old-2-1"])
+
+        for old in page["coverage"][:-1]:
+            old["order"] += 1
+        row["order"] = 1
+        with self.assertRaisesRegex(review.ReviewError, "protected_region_order_conflict"):
+            v2.freeze_checked_slice(ir, page)
+
+    def test_frozen_missing_projection_source_key_uses_only_original_ir_identity(self):
+        old = {"source_ref": {"block_id": "old"}}
+        new = {"source_ref": {"block_id": "old", "source_item_id": "original"}}
+        fingerprint = service._unaffected_evidence_fingerprint
+        signed_baseline = fingerprint(old, checked=True, baseline_source_ids={"old": "original"})
+        self.assertEqual(signed_baseline, fingerprint(new, checked=True))
+        self.assertNotEqual(signed_baseline, fingerprint(old, checked=True))
+        self.assertNotEqual(signed_baseline, fingerprint(
+            {"source_ref": {"block_id": "old", "source_item_id": "unrelated"}}, checked=True))
 
     def test_unfrozen_old_ir_fails_even_with_valid_page_proof(self):
         png, approval, ir = approval_fixture()
@@ -565,9 +543,9 @@ class CheckedTextTest(unittest.TestCase):
         def freeze(conn, approval):
             self.assertTrue(conn.read_only)
             for page in approval["pages"]:
-                v2.freeze_checked_body_order(ir, page)
+                v2.freeze_checked_slice(ir, page)
 
-        with (patch.object(ops, "_review_v2_page"), patch.object(service, "freeze_checked_body_orders", side_effect=freeze),
+        with (patch.object(ops, "_review_v2_page"), patch.object(service, "freeze_checked_slices", side_effect=freeze),
               patch.object(service, "preflight_document", side_effect=preflight) as gate):
             with self.assertRaisesRegex(ops.RunError, "needs_adjudication"):
                 ops._confirm_checked_text(args, connect, service)
