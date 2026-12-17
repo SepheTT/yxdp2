@@ -183,6 +183,53 @@ class CheckedTextTest(unittest.TestCase):
         self.assertEqual(decisions[0]["text"], "mg")
         self.assertEqual(omissions, [])
 
+    def test_apply_reviewed_adjudications_preserves_ocr_votes_and_unclear_literal(self):
+        _, approval, _ = approval_fixture()
+        page = approval["pages"][0]
+        evidence = page["checked_text"]
+        decision, = evidence["adjudications"]
+        difference, = evidence["differences"]
+        difference["vote"] = "pending"
+        voted = {"id": "d0002", "text": "甲", "reviewer": checked.OCR_AGENT}
+        evidence["differences"].append({"id": "d0002", "vote": "candidate_new"})
+        evidence["adjudications"] = [voted]
+        review_row = {"id": decision["id"], "choice": "unclear", "text": "", "basis": "crop,1",
+                      "note": "原图过小"}
+        ocr_vote, human = checked.apply_reviewed_adjudications(
+            page, [review_row], reviewer="claude-sonnet-subagent", verified_ids=[decision["id"]])
+        self.assertEqual(ocr_vote, voted)
+        self.assertEqual(human["text"], difference["old_ir"])
+        self.assertEqual(human["reviewer"], "claude-sonnet-subagent")
+        self.assertEqual(human["verified_by"], "main-session-verified")
+        self.assertEqual(human["basis"], [{"bbox": difference["bbox"]}, *difference["rapidocr_lines"]])
+        for rows in ([], [review_row, review_row], [{**review_row, "basis": "999"}],
+                     [{**review_row, "choice": "qwen4", "text": "不同读法"}]):
+            with self.subTest(rows=rows), self.assertRaisesRegex(review.ReviewError, "adjudication_invalid"):
+                checked.apply_reviewed_adjudications(page, rows, reviewer="裁定人")
+
+    def test_plain_footnotes_remove_delimiters_without_flattening_scientific_powers(self):
+        raw = r"输液反应ᵃ、风险比 $^{b}$、缓解率c$、$ad，1 \times 10^{9}/L，1.73m²，[¹⁴C]，$25"
+        expected = "输液反应a、风险比 b、缓解率c、ad，1 × 10⁹/L，1.73m²，[¹⁴C]，$25"
+        self.assertEqual(checked._format_checked_text(raw, checked.PLAIN_FOOTNOTES), expected)
+        self.assertEqual(checked._format_checked_text(raw, None), raw)
+        self.assertEqual(checked._format_checked_text(r"血药暴露量\Cmax.和AUC），半衰期t_{\mathrm{1/2}}",
+                                                      checked.PLAIN_FOOTNOTES),
+                         "血药暴露量(Cmax和AUC），半衰期t1/2")
+
+    def test_line_covered_by_applied_adjudication_needs_no_dismissal(self):
+        _, approval, _ = approval_fixture()
+        page = approval["pages"][0]
+        evidence = page["checked_text"]
+        evidence["rapidocr"]["lines"][0]["text"] = "2μg"
+        evidence["rapidocr"]["lines"].append({"text": "另文药品", "bbox": [800, 800, 850, 850]})
+        differences, omissions, _ = checked.prepare_evidence(page)
+        evidence.update(differences=differences, omissions=omissions, line_adjudications=[])
+        evidence["adjudications"] = [{"id": differences[0]["id"], "text": "μg\n另文药品",
+                                      "reviewer": "裁定人", "basis": [{"bbox": [800, 800, 850, 850]}]}]
+        self.assertIn("l0004", [row["id"] for row in omissions])
+        page["coverage"][0]["text"] = page["body_blocks"][0]["text"] = "2μg\n另文药品"
+        self.assertTrue(checked.verify_destinations(page)["final_text"].startswith("2μg\n另文药品"))
+
     def test_ocr_duplicate_line_requires_two_occurrences(self):
         _, approval, _ = approval_fixture()
         page = approval["pages"][0]

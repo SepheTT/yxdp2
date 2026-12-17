@@ -1,13 +1,14 @@
 """Prepare and verify a page draft against two text readings and its active IR."""
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from difflib import SequenceMatcher
 
 from app.services.document_distillation_scope import canonical_hash, sha256_uri
 from app.services.document_page_repair_review import ReviewError, box_valid, union
 from app.services.document_page_repair_structure import structure_box
-from app.services.document_page_repair_text_alignment import Corpus, Part, alignment_tokens, criticals, normalize, units
+from app.services.document_page_repair_text_alignment import SUP, Corpus, Part, alignment_tokens, criticals, normalize, units
 from app.services.text_supplement_contract import page_image_bbox
 
 METHOD = "page_checked_text/v2"
@@ -18,6 +19,11 @@ ADJUDICATION_ERROR = "page_repair_checked_text_adjudication_invalid"
 CONTEXT = 20
 ADJACENT = 4
 OCR_AGENT = "RapidOCR"
+PLAIN_FOOTNOTES = "plain_footnotes/v1"
+_PLAIN_LETTERS = {char: value for char, value in SUP.items() if chr(value).isalpha()}
+_RAISED_DIGITS = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
+_LATEX_FOOTNOTE = re.compile(r"\$?\^(?:\{([a-h]{1,2})\}|([a-h])(?![a-zA-Z]))\$?")
+_FOOTNOTE_DELIMITER = re.compile(r"\$([a-h]{1,2})\$|(?<=[a-h])\$(?![\w$])|\$(?=[a-h]{1,2}(?![a-zA-Z0-9]))")
 
 
 def checked_literal(text):
@@ -236,6 +242,82 @@ def _apply_differences(old, differences, decisions):
     return "".join([*pieces, raw[cursor:]])
 
 
+def _format_checked_text(text, style):
+    if style is None:
+        return text
+    if style != PLAIN_FOOTNOTES:
+        raise ReviewError(ADJUDICATION_ERROR)
+    text = _LATEX_FOOTNOTE.sub(lambda match: match[1] or match[2], text)
+    text = _FOOTNOTE_DELIMITER.sub(lambda match: match[1] or "", text)
+    text = re.sub(r"\\times\b", "×", text)
+    text = re.sub(r"\^\{(\d+)\}", lambda match: match[1].translate(_RAISED_DIGITS), text)
+    text = re.sub(r"_\{\\mathrm\{([\w/,]+)\}\}", r"\1", text)
+    # A replacement of the variable inside \left(...\right. can leave the invisible delimiter behind.
+    text = re.sub(r"\\([A-Z][a-zA-Z0-9,]*)\.(?=[\u3400-\u9fff])", r"(\1", text)
+    return text.translate(_PLAIN_LETTERS)
+
+
+def apply_reviewed_adjudications(page, reviews, *, reviewer, verified_ids=(), plain_numeric_footnotes=()):
+    """Join external decisions to the frozen pending differences and source boxes."""
+    evidence = page["checked_text"]
+    _, _, lines = _page_readings(page)
+    pending = {row["id"]: row for row in evidence["differences"] if row["vote"] == "pending"}
+    verified_ids = set(verified_ids)
+    plain_numeric_footnotes = set(plain_numeric_footnotes)
+    decisions = []
+    seen = set()
+    try:
+        automated = {row["id"]: row for row in evidence["adjudications"]}
+        if (not isinstance(reviewer, str) or not reviewer.strip() or reviewer == OCR_AGENT
+                or len(automated) != len(evidence["adjudications"])
+                or automated.keys() != {row["id"] for row in evidence["differences"] if row["id"] not in pending}
+                or any(row["reviewer"] != OCR_AGENT for row in automated.values())):
+            raise ValueError
+        for review in reviews:
+            identifier = review["id"]
+            row = pending[identifier]
+            choice = review["choice"]
+            if identifier in seen or choice not in ("qwen4", "old", "custom", "unclear"):
+                raise ValueError
+            seen.add(identifier)
+            text = row["old_ir"] if choice in ("old", "unclear") else review["text"]
+            if choice == "qwen4" and normalize(text)[0] != normalize(row["qwen4"])[0]:
+                raise ValueError
+            if identifier in plain_numeric_footnotes and choice in ("qwen4", "custom"):
+                text = re.sub(r"[⁰¹²³⁴⁵⁶⁷⁸⁹]", lambda match: match[0].translate(SUP), text)
+            basis = _review_basis(review["basis"], row, lines)
+            decision = {"id": identifier, "reviewer": reviewer, "choice": choice, "text": text, "basis": basis,
+                        "note": review["note"]}
+            if text != review["text"]:
+                decision["submitted_text"] = review["text"]
+            if identifier in verified_ids:
+                decision["verified_by"] = "main-session-verified"
+            _check_decision(decision, lines)
+            decisions.append(decision)
+        if seen != pending.keys() or not (verified_ids | plain_numeric_footnotes) <= seen:
+            raise ValueError
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise ReviewError(ADJUDICATION_ERROR) from exc
+    return [*evidence["adjudications"], *decisions]
+
+
+def _review_basis(basis, row, lines):
+    references = []
+    if not isinstance(basis, str):
+        raise ValueError
+    for value in basis.split(","):
+        value = value.strip()
+        if value == "crop":
+            references.append({"bbox": row["bbox"]})
+            continue
+        start, separator, end = value.partition("-")
+        first, last = int(start), int(end if separator else start)
+        if not 1 <= first <= last <= len(lines):
+            raise ValueError
+        references.extend(_line_reference(lines, range(first, last + 1)))
+    return references
+
+
 def _missing_lines(lines, final):
     corpus = Corpus([Part(line) for line in final.splitlines()])
     return set(range(1, len(lines) + 1)) - _line_links(lines, corpus, coverage=True).keys()
@@ -275,7 +357,7 @@ def _check_decision(row, lines):
                 raise ValueError
 
 
-def _verify_line_dispositions(rows, lines, final, omissions):
+def _verify_line_dispositions(rows, lines, final):
     by_id = {}
     inserts = {}
     covered_ranges = []
@@ -314,9 +396,7 @@ def _verify_line_dispositions(rows, lines, final, omissions):
         if any(low < position < high for low, high in covered_ranges):
             raise ReviewError(ADJUDICATION_ERROR)
         final = final[:position] + text + final[position:]
-    missing = _missing_lines(lines, final)
-    required = missing | {int(row["id"][1:]) for row in omissions}
-    if not required.issubset(by_id):
+    if not _missing_lines(lines, final).issubset(by_id):
         raise ReviewError("page_repair_checked_text_ocr_line_undisposed")
     return final
 
@@ -358,8 +438,12 @@ def verify_destinations(page):
         raise ReviewError("page_repair_checked_text_needs_adjudication")
     if not isinstance(evidence.get("line_adjudications"), list):
         raise ReviewError(ADJUDICATION_ERROR)
-    final = _verify_line_dispositions(evidence["line_adjudications"], lines,
-                                      _apply_differences(old, differences, decisions), omissions)
+    for row in differences:
+        decision = decisions[row["id"]]
+        if decision.get("choice") == "unclear" and decision["text"] != row["old_ir"]:
+            raise ReviewError(ADJUDICATION_ERROR)
+    final = _format_checked_text(_apply_differences(old, differences, decisions), evidence.get("text_format"))
+    final = _verify_line_dispositions(evidence["line_adjudications"], lines, final)
     actual = "\n".join(row["text"] for row in sorted(page["coverage"], key=lambda row: row["order"]))
     if UNKNOWN.search(actual) or checked_literal(actual) != checked_literal(final):
         raise ReviewError("page_repair_checked_text_destination_changed")
